@@ -108,7 +108,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
       }
     }
 
-    const token = await createToken(w.owner.id, { access: "read" });
+    const token = await createToken(w.owner.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const opened = await openAs(w.owner, w.ws, { spaces: [{ spaceId: w.spaceA, permission: "view" }] });
     readers = {
       owner: w.owner.ctx, member: w.member.ctx,
@@ -147,7 +147,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
       const body = queryBody(rng);
       for (const [name, reader] of Object.entries(readers)) {
         const old = await runNodeQueryBefore(reader, w.ws, body);
-        const now = await runNodeQuery(reader, w.ws, body);
+        const now = await runNodeQuery(reader, w.ws, body, { within: null });
         const wire = (res: unknown) => JSON.parse(JSON.stringify(res)) as unknown; // Date and ISO text are the same on the wire
         const oldWire = wire(old) as { rows: Array<{ updated_at: string }> };
         expect(wire(now), `${name} run ${i} ${JSON.stringify(body)}`).toEqual({
@@ -265,7 +265,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
         const now: Array<{ id: string; attributes: Record<string, string | null> }> = [];
         let total = 0;
         for (let offset: number | null = 0; offset !== null;) {
-          const page = await runBaseBlock(reader, w.ws, { spec, view }, { limit: 7, offset }, { thisTitle });
+          const page = await runBaseBlock(reader, w.ws, { spec, view }, { limit: 7, offset }, { thisTitle, within: null, published: false });
           now.push(...page.rows);
           total = page.total;
           offset = page.next;
@@ -330,7 +330,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
     // Taipei 11-14 04:30, which is 11-13 20:30 UTC: the 14th's day, before UTC midnight of the 14th.
     await q(`INSERT INTO node_event_meta (node_id, actor_id, last_event_at) VALUES ($1,$2,'2026-11-13T20:30:00Z')`, [note, w.owner.id]);
     try {
-      const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 });
+      const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 }, { within: null, published: false });
       expect(now.rows.map((n) => n.id)).toContain(note);
       const old = await oldRoad(await appNotes(w.owner.ctx), spec, undefined);
       expect(old.map((n) => n.id)).not.toContain(note);
@@ -356,7 +356,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
       expect(named.rows.map((r) => r.last_actor)).toEqual([first, first]);
       for (const [who, notes] of [[first, made], [second, []]] as const) {
         const spec = parseBaseSpec(`filters:\n  and:\n    - file.lastActor == "${who}"\nviews:\n  - type: list`);
-        const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 });
+        const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 }, { within: null, published: false });
         expect(now.rows.map((n) => n.id).filter((id) => made.includes(id)).sort()).toEqual([...notes].sort());
       }
     } finally {
@@ -370,7 +370,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
     const view = spec.views[0]!;
     const notes = await appNotes(w.owner.ctx);
     const old = (await oldRoad(notes, spec, undefined)).map((n) => n.id);
-    const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view }, { limit: 500, offset: 0 });
+    const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view }, { limit: 500, offset: 0 }, { within: null, published: false });
     expect(now.rows.map((n) => n.id)).toEqual(old);
     await runBaseBlock(w.owner.ctx, w.ws, { spec, view }, { limit: 500, offset: 0 }, { within: old, published: true });
   });
@@ -391,7 +391,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
     expect(hidden.size).toBeGreaterThan(5);
     const spec = parseBaseSpec('filters:\n  not:\n    - "false"\nviews:\n  - type: list');
     for (const [name, reader] of Object.entries(readers)) {
-      const got = await runBaseBlock(reader, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 });
+      const got = await runBaseBlock(reader, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 }, { within: null, published: false });
       expect(got.rows.filter((n) => hidden.has(n.id)).length > 0, name).toBe(name === "owner");
     }
   });

@@ -70,7 +70,7 @@ describe.skipIf(!isTestDatabase())("a write tool's agent is removed after its wr
   it("the write stands, nothing records the call, the answer is 401 like a never-issued token, and one line is logged", async () => {
     const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, $2, 'agent') RETURNING id::text`, [w.ws, `agent-${randomUUID()}`])).rows[0]!.id;
     await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [w.spaceA, agent]);
-    const token = await createToken(agent, { access: "write", allowedTools: toolsForAccess("write") });
+    const token = await createToken(agent, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
     const note = await newNote(w.ws, "before", w.spaceA, "body");
     logged = [];
 

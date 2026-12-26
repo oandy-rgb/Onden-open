@@ -102,7 +102,7 @@ export async function createTask(
     // named, else the creator's personal space (judged for the actor as they
     // are now, under the event lock); the spine checks write there again.
     const spaceId = hostId ? null : await withEventTransaction(workspaceId, async () =>
-      newNoteSpace(await resolveCurrentActor(actor, workspaceId), workspaceId, { spaceId: input.space_id }));
+      newNoteSpace(await resolveCurrentActor(actor, workspaceId), workspaceId, { parentId: null, spaceId: input.space_id ?? null }));
     // Spine create: NODE_CREATED + node + tasks reference + _task_* attrs, attributed.
     // Authority: write on the host note, or in the space of a standalone task.
     const id = await createTaskNode({ followNamingNotes: namingNotesFollow, ...fields, workspaceId, actor, hostId, spaceId, id: input.id, title: input.title });

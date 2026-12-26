@@ -539,6 +539,16 @@ describe("ViewTabs", () => {
       layout();
     }
 
+    it("unmounted with a tab held: the finger's listeners go with it", async () => {
+      await two();
+      touch("pointerdown", 250, 10, tab("B"));
+      await hold();
+      cleanup();
+      const after = new Event("touchmove", { cancelable: true });
+      window.dispatchEvent(after);
+      expect(after.defaultPrevented).toBe(false);
+    });
+
     it("holding a tab and letting go with a little wobble opens its menu, nothing moves", async () => {
       await two();
       touch("pointerdown", 250, 10, tab("B"));

@@ -122,7 +122,7 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     expect((await call(session, "POST", "/import", importBody())).status).toBe(403);
     expect((await call(session, "GET", "/import?library=l")).status).toBe(403);
 
-    const token = await createToken(w.owner.id, { access: "write" });
+    const token = await createToken(w.owner.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const agent = (await resolveBearerActor(token.plaintext, w.ws))!;
     expect((await call(agent, "GET", "?deleted=1")).status).toBe(403);
     expect((await call(agent, "GET", "")).status).toBe(403);
@@ -146,8 +146,8 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     expect(await stickerEvents(w.owner.ctx)).toEqual([`${mine} STICKER_SAVED`]);
     expect(await stickerEvents(w.member.ctx)).toEqual([`${theirs} STICKER_RENAMED`, `${theirs} STICKER_SAVED`].sort());
     // the rule for one loaded row (inbox, agent sessions, cascade previews) says the same
-    const rows = (await q<{ event_type: string; target_type: string; target_id: string; actor_id: string | null; payload: Record<string, unknown> }>(
-      `SELECT event_type, target_type, target_id, actor_id::text, payload FROM domain_events WHERE workspace_id = $1 AND target_type = 'sticker'`, [w.ws])).rows;
+    const rows = (await q<{ event_type: string; target_type: string; target_id: string; actor_id: string | null; payload: Record<string, unknown>; tx_meta: unknown }>(
+      `SELECT event_type, target_type, target_id, actor_id::text, payload, tx_meta FROM domain_events WHERE workspace_id = $1 AND target_type = 'sticker'`, [w.ws])).rows;
     const audienceOf = async (as: ActorCtx) => eventAudience(as, w.ws, await readableNodeIdSet(as, w.ws));
     const ownerSees = await audienceOf(w.owner.ctx);
     expect(rows.filter((r) => eventVisible(r, ownerSees)).map((r) => r.target_id)).toEqual([mine]);
@@ -156,7 +156,7 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     // a temporary session the owner opened, and a token, see none
     const session = await sessionOf(w);
     expect(await stickerEvents(session)).toEqual([]);
-    const token = await createToken(w.owner.id, { access: "write" });
+    const token = await createToken(w.owner.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     expect(await stickerEvents((await resolveBearerActor(token.plaintext, w.ws))!)).toEqual([]);
   });
 
@@ -201,6 +201,10 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     expect(a!.hash).toBe(files[0]!.content_hash);
     expect(a!.hash).toBe(sha256Hex((await mediaFiles().read(files[0]!.filename))!));
     expect(a!.type).toBe(uploaded.filename.endsWith(".webp") ? "image/webp" : "image/png");
+    // the list names the file, which is what a placed sticker copies into its note; the stored content does not
+    const listed = (await call(w.owner.ctx, "GET", "")).body.stickers as Array<{ content: { images: Array<{ src?: string }> } }>;
+    expect(listed[0]!.content.images[0]!.src).toBe(`/api/media/${files[0]!.filename}`);
+    expect(JSON.stringify((await q(`SELECT content FROM stickers WHERE workspace_id = $1`, [w.ws])).rows)).not.toContain("/api/media/");
     // another member cannot make a sticker of a picture they cannot read
     expect((await save(w.member.ctx, randomUUID(), { content: content({ images: [picture] }) })).status).toBe(404);
   });
@@ -361,6 +365,28 @@ describe.skipIf(!isTestDatabase())("importing a sticker library", () => {
     // an undo from before the purge is about the rows that are gone, not these
     expect(await restoreEvent(String(back.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ code: "already_in_state" });
     expect((await importRows()).map((r) => r.deleted)).toEqual([false, false]);
+  });
+
+  it("an imported sticker and one with a picture are one list: both renamed, deleted and gone for good the same way, the picture's file staying", async () => {
+    const w = await world("import-with-picture");
+    await call(w.owner.ctx, "POST", "/import", importBody({ items: [libraryItem("a")] }));
+    const stored = await storeMedia(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"), ".png",
+      { actor: w.owner.ctx, workspaceId: w.ws, origin: "import", spaceId: null });
+    if (!stored.ok) throw new Error("picture not stored");
+    const made = await save(w.owner.ctx, randomUUID(), { name: "圖", content: content({ images: [{ x: 0, y: 0, w: 10, h: 10, src: `/api/media/${stored.filename}`, alt: "" }] }) });
+    expect(made.status).toBe(200);
+
+    const list = async () => (await call(w.owner.ctx, "GET", "")).body.stickers as Array<{ id: string; name: string; source: string; content: { images: Array<{ src?: string }> } }>;
+    expect((await list()).map((s) => [s.name, s.source, s.content.images.length]).sort()).toEqual([["a", "excalidraw-lib", 0], ["圖", "drawn", 1]].sort());
+    const pictureSrc = (await list()).find((s) => s.source === "drawn")!.content.images[0]!.src!;
+    for (const s of await list()) expect((await call(w.owner.ctx, "PATCH", `/${s.id}`, { name: `${s.name}!` })).status).toBe(200);
+    expect((await list()).map((s) => s.name).sort()).toEqual(["a!", "圖!"].sort());
+    for (const s of await list()) {
+      expect((await call(w.owner.ctx, "POST", `/${s.id}/delete`)).status).toBe(200);
+      expect((await call(w.owner.ctx, "DELETE", `/${s.id}`)).status).toBe(200);
+    }
+    expect(await importRows()).toEqual([]);
+    expect(await mediaFiles().read(pictureSrc.split("/").pop()!)).toBeTruthy();
   });
 
   it("is one's own: another member gets their own rows, a temporary session and a delegated token import nothing, and a bad item writes nothing", async () => {

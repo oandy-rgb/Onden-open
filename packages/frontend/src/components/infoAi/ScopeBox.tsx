@@ -200,6 +200,11 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
           }}
           onKeyDown={(event) => {
             if (isImeComposing(event)) return;
+            // Tab takes a completion (a typed `/` or `@`), as in the note editor. Shift+Tab, a list with nothing typed or
+            // highlighted (`+`) and no list leave Tab to move the focus.
+            const takes = event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+            if (takes && open && (index >= 0 || slash)) { event.preventDefault(); run(commands[Math.max(index, 0)]!); return; }
+            if (takes && !open && rows.length > 0) { event.preventDefault(); choose(rows[0]!); return; }
             if (open) {
               const next = stepActive(event.key, index, commands.length);
               if (next !== null) { event.preventDefault(); setActive(next); return; }

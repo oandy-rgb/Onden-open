@@ -24,6 +24,8 @@
 `base_value` 三方合併（`mergeInk`）、`value_patch`（`patchedBody.ts`）、離線佇列與 ATTRIBUTE_SET 事件（內容定址：`attributeSnapshot.encodeSnapshot`）。
 懶 bootstrap 把兩者都留到打開才載（`BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`、本機資料庫 worker 的 `DRAWING_KEYS_SQL`），`/sync/drawings` 依鍵列出。
 
+頁面上的圖片存 `page_images`、放上去的貼紙存 `page_stickers`（獨立屬性：不認得它的舊版合併、存檔、備份時原樣留著）。一步同時改到兩者時用 `PUT /api/nodes/:id/attributes`，一次交易寫兩個。歷史事件裡 `page_stickers` 和筆跡一樣只用雜湊指向內容（`isStrokeDataAttr`），AI 讀筆記的工具也不帶它。
+
 ## 存檔的 base：只有伺服器收下的才算
 
 `saveInk` 的結果分四種（`InkSaveResult`）：`synced`（伺服器收下，帶它存的內容）、`queued`（只有離線佇列握著；`later` 在這個分頁的佇列送出後

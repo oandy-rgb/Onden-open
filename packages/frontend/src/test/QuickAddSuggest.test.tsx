@@ -151,7 +151,7 @@ describe("@ lists notes", () => {
     await userEvent.click(within(list).getByRole("option", { name: "My trip" }));
     expect((box as HTMLInputElement).value).toBe("ship it @My_trip ");
     // another note has the same words as its title: the id decides, not the name
-    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "other", title: "My_trip", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "other", title: "My_trip", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false });
     await userEvent.type(box, "{Enter}");
     await waitFor(() => expect(createQuickTask).toHaveBeenCalledTimes(1));
     expect(createQuickTask.mock.calls[0]![0]).toMatchObject({ title: "ship it", note: { id: "c", title: "My trip" } });
@@ -159,7 +159,7 @@ describe("@ lists notes", () => {
   });
 
   it("searches as you type with the one note search", async () => {
-    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "bb", title: "Reading list", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "bb", title: "Reading list", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false });
     const box = await openSheet();
     await userEvent.type(box, "@read");
     expect(await screen.findByRole("option", { name: "Reading list" })).toBeInTheDocument();
@@ -167,12 +167,12 @@ describe("@ lists notes", () => {
   });
 
   it("says the list may be incomplete when the search's own outcome says so (offline, text not all downloaded), and not otherwise", async () => {
-    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "bb", title: "Reading list", node_type: "content", snippet: null }], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: true });
+    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "bb", title: "Reading list", node_type: "content", snippet: null }], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: true, capped: false });
     const box = await openSheet();
     await userEvent.type(box, "@read");
     expect(await screen.findByRole("option", { name: "Reading list" })).toBeInTheDocument();
     expect(screen.getByText(/may be incomplete/)).toBeInTheDocument();
-    search.mockResolvedValue({ rows: [{ id: "bb", title: "Reading list", node_type: "content", snippet: null }], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    search.mockResolvedValue({ rows: [{ id: "bb", title: "Reading list", node_type: "content", snippet: null }], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false });
     await userEvent.type(box, "i");
     await waitFor(() => expect(screen.queryByText(/may be incomplete/)).toBeNull());
   });
@@ -182,7 +182,7 @@ describe("@ lists notes", () => {
     await userEvent.type(box, "x @");
     await userEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Roadmap" }));
     await userEvent.type(box, "{Backspace}{Backspace}");
-    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false });
     await userEvent.type(box, "{Enter}");
     await waitFor(() => expect(search).toHaveBeenCalled());
     expect(createQuickTask).not.toHaveBeenCalled();

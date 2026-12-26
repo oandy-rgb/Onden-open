@@ -4,6 +4,7 @@ import { deckVars } from "@onden/site/look";
 import SlideView from "./SlideView";
 import { slideRenderer } from "./slideRender";
 import { LAYOUT_IDS, pagesOf } from "./pages";
+import { placeBoxes } from "./exportPptx/testkit";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -57,10 +58,9 @@ describe("a slide", () => {
 });
 
 describe("放不下", () => {
-  const body = (el: HTMLElement) => (el.classList.contains("sv-fit") ? el : null);
-  function crowd(heightFits: (el: HTMLElement) => boolean) {
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return body(this) ? 2000 : 0; });
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return body(this) ? (heightFits(this) ? 5000 : 100) : 0; });
+  // What is inside the area runs past its bottom unless `fits` says the area has grown enough.
+  function crowd(fits: (el: Element) => boolean) {
+    placeBoxes((el) => ({ top: 0, bottom: el.closest(".sv-fit") && !el.classList.contains("sv-fit") && !fits(el) ? 2000 : 100 }));
   }
   const [page] = pagesOf("## T\n- a\n- b");
 
@@ -69,14 +69,14 @@ describe("放不下", () => {
     const onFit = vi.fn();
     const { container } = render(<SlideView page={page} layout="bullets" vars={vars} render={renderMd} onFit={onFit} />);
     expect(container.querySelector(".sv-canvas")?.classList.contains("sv-shrunk")).toBe(true);
-    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: false });
+    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: false, left: [] });
   });
 
   it("when one level is not enough it reports the overflow and keeps every word", () => {
     crowd(() => false);
     const onFit = vi.fn();
     const { container } = render(<SlideView page={page} layout="bullets" vars={vars} render={renderMd} onFit={onFit} />);
-    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true });
+    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true, left: [] });
     expect(container.textContent).toContain("a");
   });
 
@@ -84,7 +84,7 @@ describe("放不下", () => {
     const onFit = vi.fn();
     const { container } = render(<SlideView page={page} layout="bullets" vars={vars} render={renderMd} onFit={onFit} />);
     expect(container.querySelector(".sv-canvas")?.classList.contains("sv-shrunk")).toBe(false);
-    expect(onFit).toHaveBeenLastCalledWith({ shrunk: false, overflow: false });
+    expect(onFit).toHaveBeenLastCalledWith({ shrunk: false, overflow: false, left: [] });
   });
 });
 
@@ -109,16 +109,16 @@ describe("撐開版面 (the mirror of 放不下)", () => {
 
   it("a grown slide that does not fit steps back one level at a time, before 放不下 shrinks it", () => {
     const sizes: string[] = [];
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
-      if (!this.classList.contains("sv-fit")) return 0;
-      sizes.push(this.className.match(/sv-grow-\d/)?.[0] ?? (this.closest(".sv-shrunk") ? "shrunk" : "body"));
-      return 2000;
+    placeBoxes((el) => {
+      const area = el.closest(".sv-fit");
+      if (!area || area === el) return { top: 0, bottom: 100 };
+      sizes.push(area.className.match(/sv-grow-\d/)?.[0] ?? (el.closest(".sv-shrunk") ? "shrunk" : "body"));
+      return { top: 0, bottom: 2000 };
     });
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("sv-fit") ? 100 : 0; });
     const onFit = vi.fn();
     render(<SlideView page={few} layout="bullets" vars={vars} render={renderMd} onFit={onFit} />);
     expect([...new Set(sizes)]).toEqual(["sv-grow-2", "sv-grow-1", "body", "shrunk"]);
-    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true });
+    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true, left: [] });
   });
 });
 
@@ -145,10 +145,7 @@ describe("no raw Markdown on a slide", () => {
 });
 
 describe("a long cover or section line", () => {
-  const crowdCentre = () => {
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("sv-fit") ? 2000 : 0; });
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("sv-fit") ? 100 : 0; });
-  };
+  const crowdCentre = () => placeBoxes((el) => ({ top: 0, bottom: el.closest(".sv-fit") && !el.classList.contains("sv-fit") ? 2000 : 100 }));
   const [page] = pagesOf("# Title\n\nA subtitle");
 
   it("is measured like any other text: the centred block steps down and reports when it still does not fit", () => {
@@ -157,14 +154,14 @@ describe("a long cover or section line", () => {
     const { container } = render(<SlideView page={page} layout="cover" vars={vars} render={renderMd} onFit={onFit} />);
     expect(container.querySelector(".sv-center")?.classList.contains("sv-fit")).toBe(true);
     expect(container.querySelector(".sv-canvas")?.classList.contains("sv-shrunk")).toBe(true);
-    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true });
+    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true, left: [] });
   });
 
   it("a section slide is measured the same way", () => {
     crowdCentre();
     const onFit = vi.fn();
     render(<SlideView page={page} layout="section" vars={vars} render={renderMd} onFit={onFit} />);
-    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true });
+    expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true, left: [] });
   });
 });
 
@@ -173,10 +170,10 @@ describe("a slide whose words change", () => {
     const crowded = pagesOf("## T\n- " + "word ".repeat(80))[0];
     const short = pagesOf("## T\n- ok")[0];
     // Too full only while the long text is on the slide.
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("sv-fit") && this.textContent!.length > 100 ? 2000 : 0;
+    placeBoxes((el) => {
+      const area = el.closest(".sv-fit");
+      return { top: 0, bottom: area && area !== el && area.textContent!.length > 100 ? 2000 : 100 };
     });
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("sv-fit") ? 100 : 0; });
     const { container, rerender } = render(<SlideView page={{ ...crowded, key: "same" }} layout="bullets" vars={vars} render={renderMd} />);
     expect(container.querySelector(".sv-canvas")?.classList.contains("sv-shrunk")).toBe(true);
     rerender(<SlideView page={{ ...short, key: "same" }} layout="bullets" vars={vars} render={renderMd} />);
@@ -254,7 +251,7 @@ describe("a table on a slide", () => {
       const canvas = container.querySelector<HTMLElement>(".sv-canvas")!;
       expect(has(canvas, "sv-shrunk")).toBe(true);
       expect(has(canvas, "sv-shrunk-2")).toBe(false);
-      expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: false });
+      expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: false, left: [] });
     });
 
     it("goes down to the smallest readable size when it must, and reports it only if it still does not fit", () => {
@@ -262,14 +259,14 @@ describe("a table on a slide", () => {
       const fits = vi.fn();
       const a = draw(TABLE, "text", fits);
       expect(has(a.container.querySelector<HTMLElement>(".sv-canvas")!, "sv-shrunk-2")).toBe(true);
-      expect(fits).toHaveBeenLastCalledWith({ shrunk: true, overflow: false });
+      expect(fits).toHaveBeenLastCalledWith({ shrunk: true, overflow: false, left: [] });
       a.unmount();
       vi.restoreAllMocks();
       squeeze(() => false);
       const gone = vi.fn();
       const b = draw(TABLE, "text", gone);
       expect(has(b.container.querySelector<HTMLElement>(".sv-canvas")!, "sv-shrunk-2")).toBe(true);
-      expect(gone).toHaveBeenLastCalledWith({ shrunk: true, overflow: true });
+      expect(gone).toHaveBeenLastCalledWith({ shrunk: true, overflow: true, left: [] });
       expect(b.container.textContent).toContain("引用不適用的法源");
     });
 
@@ -280,12 +277,11 @@ describe("a table on a slide", () => {
       const { container } = draw(TABLE, "text", onFit);
       expect(container.querySelectorAll(".sv-nowrap")).toHaveLength(0);
       expect(has(container.querySelector<HTMLElement>(".sv-canvas")!, "sv-shrunk-2")).toBe(true);
-      expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: false });
+      expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: false, left: [] });
     });
 
     it("a table that is only too TALL never lets its short cells wrap (it cannot help)", () => {
-      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("sv-fit") ? 5000 : 100; });
-      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => 100);
+      placeBoxes((el) => ({ top: 0, bottom: el.tagName === "TABLE" ? 5000 : 100 }));
       vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => 100);
       vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 100);
       const onFit = vi.fn();
@@ -293,7 +289,7 @@ describe("a table on a slide", () => {
       const canvas = container.querySelector<HTMLElement>(".sv-canvas")!;
       expect(container.querySelectorAll(".sv-nowrap").length).toBeGreaterThan(0);
       expect(canvas.dataset.relax).toBeUndefined();
-      expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true });
+      expect(onFit).toHaveBeenLastCalledWith({ shrunk: true, overflow: true, left: [] });
     });
 
     it("steps the relaxing in order: short cells wrap first, a word without a break point breaks only after that", () => {

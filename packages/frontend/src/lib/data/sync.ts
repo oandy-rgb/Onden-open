@@ -49,7 +49,9 @@ export const dataSync = {
   get hydrateNode() { return engine.hydrateNode; },
   get hydrateFullBootstrap() { return engine.hydrateFullBootstrap; },
   /** Max full bodies kept in memory during a slim session. */
-  get HYDRATED_BODY_CAP() { return engine.HYDRATED_BODY_CAP; },
+  get HYDRATED_BODY_BUDGET() { return engine.HYDRATED_BODY_BUDGET; },
+  /** Views reach this through hooks/useShownBodies.ts. */
+  get holdBodies() { return engine.holdBodies; },
   /** Fill the on-device copy with bodies never opened (big workspaces). */
   get downloadBodiesForOffline() { return cache.downloadBodiesForOffline; },
   /** SSE membership tick: gate now, reconcile once the burst settles. */

@@ -31,6 +31,7 @@
 // another member's personal notes. A delegated token cannot download one.
 // Streaming is archiveStream.ts's: a batch of notes in memory at a time.
 
+import { PAGE_LAYER_ATTRS } from "@onden/markdown/contract";
 import { anchorBackupRowsByNote, type AnchorBackupRow } from "./blockAnchors/index.js";
 import { bindingBackupRowsByNote, type BindingBackupRow } from "./blockLinks.js";
 import { shownBlocksOf, shownBodiesOf } from "./shownBody.js";
@@ -429,7 +430,7 @@ async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: st
     else if (n.deleted_at) counts.deleted_notes++;
     else counts.notes++;
     // A page with only text boxes or pictures on it is a drawing for the count too.
-    if (attributes.some((a) => (isInkPageAttr(a.key) || a.key === "page_text" || a.key === "page_images") && a.value)) counts.drawings++;
+    if (attributes.some((a) => (isInkPageAttr(a.key) || (PAGE_LAYER_ATTRS as readonly string[]).includes(a.key)) && a.value)) counts.drawings++;
   };
   // A tag's full path from its own row up. The tags of the backup are in the
   // index; only a parent outside the read set (in theory: tag definitions are
@@ -495,7 +496,7 @@ async function selectedIndex(index: Awaited<ReturnType<typeof vaultIndex>>, work
   const readable = index.filter((n) => !isTag(n) && !n.deleted).map((n) => n.id);
   const chosen = new Set<string>();
   // A note of PDF pages counts as written even with no title or text (its pages are its content).
-  const drawingKeys = [...INK_PAGE_ATTRS, "page_text", "page_images", NOTE_PAGES_ATTR];
+  const drawingKeys = [...INK_PAGE_ATTRS, ...PAGE_LAYER_ATTRS, NOTE_PAGES_ATTR];
   for (let at = 0; at < readable.length; at += ID_CHUNK) {
     const rows = await db.selectFrom("content_nodes as cn").select("cn.id")
       .where("cn.workspace_id", "=", workspaceId).where("cn.id", "in", readable.slice(at, at + ID_CHUNK))

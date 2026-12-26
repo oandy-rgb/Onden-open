@@ -62,7 +62,7 @@ import { descendantsOf, memberTagIds } from "../../services/tagHierarchy.js";
 import type { ActorCtx } from "../../types.js";
 import { persistActor } from "../helpers/persistActor.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
-import { PROPS_RUNS, PROPS_SEED, checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
+import { PROPS_RUNS, PROPS_SEED, checkAsync, fixedCase, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
 
 const database = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(database) || /_test\b/.test(database);
@@ -144,7 +144,7 @@ const frontendLib = (file: string): string => join(import.meta.dirname, "../../.
 // ── The model ───────────────────────────────────────────────────────────────
 
 type MTag = { id: string; name: string; parent: string | null; module: string | null; extends: string[]; deleted: boolean; group: number; groupRoot: boolean };
-type MNote = { id: string; tags: Set<string>; deleted: boolean; venue: string | null; path: string[] | null;
+type MNote = { id: string; tags: Set<string>; deleted: boolean; venue: string | null; path: string[] | null; pathTag: string | null;
   /** A note of tagged paragraphs (CreateParagraphNote): the tag each tagged mark carries, and the tag's path as written. */
   paragraphs?: { marks: string[]; tagged: string[]; tagId: string; written: string } };
 
@@ -188,6 +188,15 @@ class Model {
     const names: string[] = [];
     for (let t = this.tags.get(id); t; t = t.parent ? this.tags.get(t.parent) : undefined) names.unshift(t.name);
     return names.join("/");
+  }
+  /** The live tag a written path names, walking it name by name from the top. */
+  tagAt(segments: string[]): MTag | undefined {
+    let found: MTag | undefined;
+    for (const segment of segments) {
+      found = this.siblingNamed(found?.id ?? null, segment);
+      if (!found) return undefined;
+    }
+    return found;
   }
   siblingNamed(parent: string | null, name: string, except?: string): MTag | undefined {
     return this.liveTags().find((t) => t.parent === parent && t.name === name && t.id !== except);
@@ -373,7 +382,7 @@ class CreateFromNoteBody implements Cmd {
     const written = this.segments.join("/");
     const res = await savingWrittenPath(m, real, `note body writes {${written}}`, this.segments,
       () => real.call("POST", "/api/nodes", { title: m.fresh("n"), markdown: `## see {${written}}` }));
-    m.notes.set(res.body.id, { id: res.body.id, tags: new Set(), deleted: false, venue: null, path: this.segments });
+    m.notes.set(res.body.id, { id: res.body.id, tags: new Set(), deleted: false, venue: null, path: this.segments, pathTag: m.tagAt(this.segments)!.id });
   }
   toString = () => `CreateFromNoteBody(#${this.segments.join("/")})`;
 }
@@ -389,7 +398,7 @@ class CreateParagraphNote implements Cmd {
     const markdown = bodyOfParagraphs(marks.map((mark) => (tagged.includes(mark) ? `${mark} {${written}}` : mark)));
     const res = await attempt(real, `write paragraphs {${written}}`, () => real.call("POST", "/api/nodes", { title: m.fresh("n"), markdown }), { ok: true });
     m.notes.set(res.body.id, {
-      id: res.body.id, tags: new Set(), deleted: false, venue: null, path: written.split("/"),
+      id: res.body.id, tags: new Set(), deleted: false, venue: null, path: written.split("/"), pathTag: tag.id,
       paragraphs: { marks, tagged, tagId: tag.id, written },
     });
   }
@@ -513,7 +522,9 @@ class MergeTags implements Cmd {
     const source = at(tags, this.sourcePick)!;
     const target = this.target(m);
     if (source.id === target.id) return false;
-    return m.fixed || (!m.hasTrashedMember(source.id) && ![...m.notes.values()].some((n) => n.paragraphs?.tagId === source.id));
+    // A note in the trash keeps its words (services/tagNameFollow.ts), so a paragraph there stays on the merged-away tag.
+    const moving = [source.id, ...m.descendants(source.id)];
+    return m.fixed || (!m.hasTrashedMember(source.id) && ![...m.notes.values()].some((n) => n.deleted && n.paragraphs && moving.includes(n.paragraphs.tagId)));
   };
   /** One pick in five may name a module tag: the preview and the merge refuse it, and the picker leaves it out. */
   private target = (m: Model) => at(this.targetPick % 5 === 0 ? m.liveTags() : m.userTags(), this.targetPick)!;
@@ -536,14 +547,25 @@ class MergeTags implements Cmd {
     const movers = [...m.notes.values()].filter((n) => !n.deleted && n.tags.has(source.id));
     const gained = movers.filter((n) => !n.tags.has(target.id)).length;
     if (!m.fixed) expect(res.body.members_gained_target, `${label}: members that gained the target`).toBe(gained);
+    // A skill note keeps its words (services/tagNameFollow.ts): asked before the merge gives the note the target.
+    const skills = new Set(m.liveNotes().filter((n) => [...n.tags].some((t) => m.abilities(t).has("skills"))));
     // A member in the trash is a member too: it gets the target as well, so it has it when restored (review #4).
     for (const n of m.notes.values()) {
       if (n.tags.has(source.id) && (m.fixed || !n.deleted)) n.tags.add(target.id);
     }
-    for (const n of m.notes.values()) if (n.paragraphs?.tagId === source.id) n.paragraphs.tagId = target.id;
     for (const p of m.promises) if (p.tagId === source.id) p.tagId = target.id;
     for (const n of m.notes.values()) if (n.tags.has(target.id) && n.tags.has(source.id) && (m.fixed || !n.deleted)) m.promises.push({ noteId: n.id, tagId: target.id });
+    // A paragraph that carries #source or a sub-tag is rewritten to the path that tag has after the merge, also where its
+    // words still say a name the tag had before.
+    const moving = new Set([source.id, ...m.descendants(source.id)]);
+    const rewritten = m.liveNotes().flatMap((n) => (!skills.has(n) && n.path && n.pathTag && moving.has(n.pathTag) && !m.tags.get(n.pathTag)!.deleted
+      ? [{ note: n, tagId: n.pathTag === source.id ? target.id : n.pathTag }] : []));
     for (const c of children) c.parent = target.id;
+    for (const { note, tagId } of rewritten) {
+      note.path = m.pathOf(tagId).split("/");
+      note.pathTag = tagId;
+      if (note.paragraphs) Object.assign(note.paragraphs, { tagId, written: note.path.join("/") });
+    }
     source.deleted = true;
     source.group = ++m.groupSeq;
     source.groupRoot = true;
@@ -587,7 +609,7 @@ class CreateNote implements Cmd {
     const label = `create a note${tag ? ` with tag ${tag.name || tag.module}` : ""}`;
     const res = await attempt(real, label,
       () => real.call("POST", "/api/nodes", { title: m.fresh("n"), markdown: "x", ...(tag ? { tag_ids: [tag.id] } : {}) }), { ok: true });
-    m.notes.set(res.body.id, { id: res.body.id, tags: new Set(tag ? [tag.id] : []), deleted: false, venue: null, path: null });
+    m.notes.set(res.body.id, { id: res.body.id, tags: new Set(tag ? [tag.id] : []), deleted: false, venue: null, path: null, pathTag: null });
   }
   toString = () => `CreateNote(tag=${show(this.tagPick)})`;
 }
@@ -656,7 +678,7 @@ class DuplicateNote implements Cmd {
     const duplicate = () => real.call("POST", `/api/nodes/${note.id}/duplicate`, {});
     const res = note.path ? await savingWrittenPath(m, real, label, note.path, duplicate) : await attempt(real, label, duplicate, { ok: true });
     m.notes.set(res.body.id, {
-      id: res.body.id, deleted: false, venue: note.venue, path: note.path,
+      id: res.body.id, deleted: false, venue: note.venue, path: note.path, pathTag: note.path ? m.tagAt(note.path)!.id : null,
       tags: new Set([...note.tags].filter((t) => !m.tags.get(t)!.deleted)),
     });
   }
@@ -880,9 +902,9 @@ async function replay(commands: Cmd[]): Promise<void> {
 }
 
 describe.skipIf(!isTestDb)("tags and functions: model-based random test", () => {
-  it(`random command sequences keep every invariant (known review items ${INCLUDE_KNOWN ? "included" : "left out"})`, async () => {
+  const randomRun = async (seed: number) => {
     const runs = process.env.PROPS_RUNS ? PROPS_RUNS : DEFAULT_RUNS;
-    writeSync(2, `[tags.property] PROPS_SEED=${PROPS_SEED} PROPS_RUNS=${runs} (replay with both set)\n`);
+    writeSync(2, `[tags.property] PROPS_SEED=${seed} PROPS_RUNS=${runs} (replay with both set)\n`);
     await checkAsync(fc.asyncProperty(
       fc.commands(commandArbs, { maxCommands: MAX_COMMANDS, size: "large" }),
       async (commands) => {
@@ -897,9 +919,15 @@ describe.skipIf(!isTestDb)("tags and functions: model-based random test", () => 
         }));
         await fc.asyncModelRun(() => ({ model, real }), verifying);
       },
-    ), process.env.PROPS_RUNS ? Infinity : DEFAULT_RUNS);
+    ), process.env.PROPS_RUNS ? Infinity : DEFAULT_RUNS, seed);
     writeSync(2, `[tags.property] reach: ${[...reach].sort().map(([k, n]) => `${k}=${n}`).join(", ")}\n`);
-  }, 600_000);
+  };
+
+  it(`random command sequences keep every invariant (known review items ${INCLUDE_KNOWN ? "included" : "left out"})`, () => randomRun(PROPS_SEED), 600_000);
+
+  // Each of these reached a note's written path being merged away and the note then copied.
+  it.each([918273645, 40414243, 777123001])("seed %i keeps every invariant", (seed) =>
+    randomRun(fixedCase(seed, "a recorded failure: a merged tag's written path, then a copy of the note")), 600_000);
 
   // Review items #4 and #5 are fixed by PR fix/a2-structure-import-backup. `it.fails` goes
   // red when the fix lands: then delete the `.fails` and the INCLUDE_KNOWN check.

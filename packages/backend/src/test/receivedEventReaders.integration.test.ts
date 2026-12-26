@@ -250,12 +250,12 @@ async function makeAgent(a: Peer): Promise<ActorCtx> {
   const id = randomUUID();
   await writeAsOwner(a, `INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Helper AI', 'agent')`, [id, a.ws]);
   await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT (space_id, actor_id) DO NOTHING`, [a.space, id]);
-  const token = await createToken(id, { access: "write", allowedTools: null, expiresAt: null });
+  const token = await createToken(id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
   return { id, name: "Helper AI", role: "editor", type: "agent", tokenScope: { tokenId: token.id, allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } };
 }
 /** The same AI with a token of `p`'s (tokens never leave their node). */
 const agentOn = (p: Peer, agent: ActorCtx): Promise<ActorCtx> => onNode(p.node, async () =>
-  ({ ...agent, tokenScope: { ...agent.tokenScope!, tokenId: (await createToken(agent.id, { access: "write", allowedTools: null, expiresAt: null })).id } }));
+  ({ ...agent, tokenScope: { ...agent.tokenScope!, tokenId: (await createToken(agent.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).id } }));
 const aiSaves = (a: Peer, agent: ActorCtx, id: string, markdown: string) => onNode(a.node, async () => {
   await updateNode(a.ws, id, { markdown }, { actor: agent });
   await awaitAllDispatchers();
@@ -433,7 +433,7 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         expect(boot.events.map((e) => String(e.id)), "its recent events").toContain(head);
         expect((await membershipDigest(b.owner, b.ws, { expectedEpoch: undefined, expectedEventCursor: undefined })).event_cursor).toBe(head);
         expect(String((await buildCandidate(b.ws, { title: "the site", actor: null })).eventCursor), "a publish's cursor").toBe(head);
-        const extras: BackupExtras = { version: 1, review: [], focus: [], rss: [], prefs: [], moduleSettings: [], stickers: [], functionRefs: [], modules: null,
+        const extras: BackupExtras = { version: 1, review: [], blockReview: [], focus: [], rss: [], prefs: [], moduleSettings: [], stickers: [], functionRefs: [], modules: null,
           site: { title: "restored site", home_node_id: null, payload: {}, artifact_ref: null, created_at: new Date().toISOString() } };
         await withTransaction(() => withEventTransaction(b.ws, async () => {
           await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });

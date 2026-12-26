@@ -1,8 +1,9 @@
 import { BLOCK_ID, isUuid, NODE_MARKDOWN_MAX, PART_LINK_EXPORT_MODES, type PartLinkExportMode } from "@onden/markdown";
+import { PAGE_PICTURE_ATTRS } from "@onden/markdown/contract";
 import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { readStandpoint } from "../services/sync/index.js";
 import { StatusError } from "../statusError.js";
-import { SEARCH_QUERY_MAX_CHARS } from "@onden/markdown/contract";
+import { SEARCH_ALL_LIMIT, SEARCH_QUERY_MAX_CHARS, SEARCH_RESULT_LIMIT } from "@onden/markdown/contract";
 import { parseBody, parseQuery, readJsonBody, uuidParam } from "./params.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import { readEditorBodyChange } from "../services/blockAnchors/index.js";
 import { readBasedOnVersion } from "../services/bodyEdits.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { applyTagToNode, removeTagFromNode } from "../services/tagMembershipWrites.js";
-import { setNodeAttribute } from "../services/attributeWrites.js";
+import { setNodeAttribute, setPagePictures } from "../services/attributeWrites.js";
 import { computeRollupAttributes, computeInheritedAttributes } from "../services/nodeAttributes.js";
 import { fieldForKey } from "../services/schemaValidation.js";
 import { moveGraphPosition } from "../services/boardWrites.js";
@@ -54,6 +55,8 @@ import { CLIENT_NOW_HEADER, editAgeMs } from "../services/clientClock.js";
 type Env = { Variables: { actor: ActorCtx | null } };
 const router = new Hono<Env>();
 
+const searchQuerySchema = z.object({ q: z.string().optional(), tasks: z.string().optional(), all: z.string().optional() });
+
 // search must be registered before /:id
 //
 // Query syntax supports text + structural filters:
@@ -64,7 +67,8 @@ const router = new Hono<Env>();
 // is present — "show me all #task with status=blocked" is a valid query.
 router.get("/search", async (c) => {
   const workspaceId = await getWorkspaceId();
-  const raw = c.req.query("q")?.trim() ?? "";
+  const { q: typed, tasks, all } = parseQuery(c, searchQuerySchema);
+  const raw = typed?.trim() ?? "";
   // No length rule here: searchNodes answers any text of one grapheme or more (the contract of
   // TextSearchEngine.build) and a query that parses to nothing; the AI tool asks it the same way.
   // Read-policy iron law: every list endpoint bounds its rows by the caller's
@@ -74,13 +78,15 @@ router.get("/search", async (c) => {
   // .filter() that under-fills a low-rank caller's page. Equivalence guarded by
   // readableScope.integration.test; the leak this closed (a viewer reading
   // restricted titles/snippets) is pinned by compositionLaws.integration.test.
-  // ?tasks=1 also finds tasks (marked `is_task`); the readable-scope push-down is the same.
+  // ?tasks=1 also finds tasks (marked `is_task`); ?all=1 answers up to SEARCH_ALL_LIMIT instead of the first page.
+  // The readable-scope push-down is the same for both.
   // The same bound as the AI tool's query (agentTools/searchNodes.ts): one typed line, not a document.
   if (raw.length > SEARCH_QUERY_MAX_CHARS) throw new StatusError(400, "search_query_too_long");
   // `c.req.raw.signal` aborts when the client goes away (a newer keystroke replaced this request): the scan stops with it.
   const signal = c.req.raw.signal;
   try {
-    return c.json(await searchNodes(workspaceId, raw, c.get("actor"), undefined, { tasks: c.req.query("tasks") === "1", signal }));
+    const limit = all === "1" ? SEARCH_ALL_LIMIT : SEARCH_RESULT_LIMIT;
+    return c.json(await searchNodes(workspaceId, raw, c.get("actor"), limit, { tasks: tasks === "1", signal }));
   } catch (error) {
     // The client hung up and the statement was cancelled: nobody reads an answer, and it is not a server error.
     if (signal.aborted) return c.json([]);
@@ -574,6 +580,19 @@ router.get("/:id/inherited-attributes", async (c) => {
   const id = c.req.param("id");
   if (!(await canReadNode(requireActor(c.get("actor")), id))) throw new StatusError(404, "node not found"); // unreadable = missing (no existence probe)
   return c.json(await computeInheritedAttributes(workspaceId, id));
+});
+
+// The pictures and the placed stickers of a note's pages in one write, for a step that changed both (a mixed selection
+// moved or deleted): services/attributeWrites.ts setPagePictures.
+router.put("/:id/attributes", async (c) => {
+  const workspaceId = await getWorkspaceId();
+  const layer = z.object({ value: noNul(z.string()), value_type: z.literal("text"), is_inheritable: z.boolean(), base_value: z.string() });
+  const { attributes } = await parseBody(c, z.object({ attributes: z.object({ page_images: layer, page_stickers: layer }).strict() }));
+  const saved = await setPagePictures({
+    workspaceId, actor: requireActor(c.get("actor")), nodeId: uuidParam(c, "id"),
+    attributes: PAGE_PICTURE_ATTRS.map((key) => ({ key, ...attributes[key] })),
+  });
+  return c.json({ attributes: saved.map(({ conflict, ...attribute }) => ({ ...attribute, ...(conflict ? { conflict } : {}) })) });
 });
 
 router.put("/:id/attributes/:key", async (c) => {

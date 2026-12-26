@@ -87,9 +87,9 @@ describe.skipIf(!isTestDb)("a focus record on a task the reader of a node cannot
     await sameEverywhere([a, b]);
   }, 300_000);
 
-  // B writes the record while the task is not there; the note reaching B later changes nothing of it. Which value both nodes end with is issue #2237; here only that
-  // they are the same.
-  it("B edits the record while the task is out of its reach, then the task reaches B: the old id is not given back, both nodes the same", async () => {
+  // B writes the record while the task is not there. A record is one unit (task, times, sentence), so B's write sends the task too: the id B holds, never the
+  // "no task" its readers see. The note reaching B later changes nothing of it.
+  it("B edits the record's sentence while the task is out of its reach: both nodes keep the task, before and after it reaches B", async () => {
     const { a, na, world } = await worldOnA();
     const nb = await openNode("b");
     open.push(nb);
@@ -101,12 +101,18 @@ describe.skipIf(!isTestDb)("a focus record on a task the reader of a node cannot
     await exchange(a, b); await exchange(b, a); await exchange(a, b);
     await onNode(nb, () => writeAsOwner(b, `UPDATE focus_sessions SET note = 'edited on B' WHERE id = $1`, [record]));
     await exchange(b, a); await exchange(a, b);
+    const kept = { column: world.secretNote, said: world.secretNote };
+    expect([await recordOn(na, world, record), await recordOn(nb, world, record)]).toEqual([kept, kept]);
+    // the same through the person's own edit, which reads the record on B as one on no task
+    expect(await onNode(nb, () => editFocus(world.owner, record, editFocusSchema.parse({ note: "edited on B again" })))).toMatchObject({ task_id: null });
+    await exchange(b, a); await exchange(a, b);
+    expect([await recordOn(na, world, record), await recordOn(nb, world, record)]).toEqual([kept, kept]);
     await onNode(na, async () => {
       await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'view')`, [world.secretSpace, world.owner.id]);
       await writeAsOwner(a, `UPDATE content_nodes SET title = 'Friend only (shared now)' WHERE id = $1`, [world.secretNote]);
     });
     await resendAll(a, b); await exchange(b, a); await exchange(a, b);
-    expect(await recordOn(nb, world, record)).toEqual(await recordOn(na, world, record));
+    expect([await recordOn(na, world, record), await recordOn(nb, world, record)]).toEqual([kept, kept]);
     await sameEverywhere([a, b]);
   }, 300_000);
 

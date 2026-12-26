@@ -79,6 +79,8 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
     catch (e) { if (!writeErrors.wasReported(e)) onError(writeErrors.message(e)); }
   }, [onRefresh, onError]);
 
+  // Those of them that were waiting when ticked: the row stays in the group it was ticked in.
+  const [justDoneWaiting, setJustDoneWaiting] = useState<ReadonlySet<string>>(new Set());
   const keepDone = useCallback((id: string, keep: boolean) => setJustDone((prev) => {
     const next = new Set(prev);
     if (keep) next.add(id); else next.delete(id);
@@ -93,6 +95,7 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
 
   const complete = useCallback(async (task: TaskItem) => {
     keepDone(task.id, true);
+    if (task.status === "waiting") setJustDoneWaiting((prev) => new Set(prev).add(task.id));
     const saved = await write(task.id, { status: "done" });
     if (!saved) { keepDone(task.id, false); return; }
     const undo = { label: t("Undo"), onClick: () => { void reopen(task); } };
@@ -151,6 +154,6 @@ export function useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenS
   const toggle = (task: TaskItem) => { void (isOpen(task.status) ? complete(task) : reopen(task)); };
 
   return {
-    today, items, tasksRead, justDone, clearJustDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday, spaceOfTask,
+    today, items, tasksRead, justDone, justDoneWaiting, clearJustDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday, spaceOfTask,
   };
 }

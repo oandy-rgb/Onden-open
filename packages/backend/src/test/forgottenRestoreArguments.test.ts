@@ -52,7 +52,7 @@ export async function neverCalled(a: ActorCtx, ws: string, any: never, doors: Do
   // @ts-expect-error ids
   backedUpView({});
   // @ts-expect-error startHeld: the restore's job would never start and the page would wait for it
-  createRestoreRelay({ saveLoop: any, waitForRestore: any });
+  createRestoreRelay({ saveLoop: any, temporary: any });
 }
 
 it("is checked by the compiler, not run", () => {});

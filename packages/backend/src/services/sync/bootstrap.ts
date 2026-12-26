@@ -7,6 +7,7 @@
 // catalog (a collection IS a schema tag), so there is no separate collections
 // projection to keep fresh (D97).
 
+import { PAGE_STICKERS_ATTRIBUTE } from "@onden/markdown/page-images";
 import { anchorRowsForNotes } from "../blockAnchors/index.js";
 import { bindingRowsForNotes } from "../blockLinks.js";
 import { q } from "../../db.js";
@@ -60,7 +61,7 @@ const BOOTSTRAP_NODE_LIMIT = config.int("BOOTSTRAP_NODE_LIMIT", 5000, { min: 1 }
 // attribute once and no drawings:
 //   • no nodes[].attrs map — it repeated every typed `attributes` row; the
 //     client rebuilds the map from those rows (lib/data/syncEngine);
-//   • none of these keys' values: drawings, the largest values a workspace
+//   • none of these keys' values: drawings and placed stickers (which carry their own strokes), the largest values a workspace
 //     has (ink_data was 38 of 64 MB of a 20k-note slim payload). Every reader
 //     loads them on open (lib/ink/store → GET /api/nodes/:id/attributes) and
 //     keeps a copy on the device for offline; deltas still carry changes.
@@ -68,7 +69,7 @@ const BOOTSTRAP_NODE_LIMIT = config.int("BOOTSTRAP_NODE_LIMIT", 5000, { min: 1 }
 //   • `pdf_text` (a PDF's text for search, up to ~60,000 characters a note) and `pdf_lines` (the same text with where it is on
 //     each page, read by the note's 「手寫」 tab when it opens) are left out too: the offline local search does not find PDF text,
 //     the server's search and the semantic index do. `note_pages` (a few hundred bytes) stays in.
-export const BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS = [...INK_PAGE_ATTRS, "pdf_annotations", PDF_TEXT_ATTR, PDF_LINES_ATTR] as const;
+export const BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS = [...INK_PAGE_ATTRS, PAGE_STICKERS_ATTRIBUTE, "pdf_annotations", PDF_TEXT_ATTR, PDF_LINES_ATTR] as const;
 
 /** The bootstrap payload for `authenticated`, re-read with its current role
  *  and scopes. `slimBodies`: every node without its markdown (body_len

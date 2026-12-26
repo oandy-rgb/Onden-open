@@ -130,6 +130,15 @@ describe("board copy and paste", () => {
     expect(t.history.result.current.canUndo).toBe(false);
   });
 
+  it("a placed sticker copied from a handwriting page lands as its strokes", async () => {
+    const t = setup();
+    const art = { v: 1, box: { w: 10, h: 10 }, ink: { strokes: [stroke("k", 0, 0)], shapes: [] }, texts: [], images: [] };
+    const held = holdBoardClip({ cards: [], links: [], ink: null, layers: { texts: [], images: [{ x: 0, y: 0, w: 100, h: 100, src: "", alt: "貓", art }] } });
+    pasteEvent(document.body, held);
+    await flush();
+    expect(t.engine.serialize().strokes).toHaveLength(4);
+  });
+
   it("without the pointer over the board, paste lands in the middle of what is on screen", async () => {
     const t = setup(["c"]);
     t.setInk(null);

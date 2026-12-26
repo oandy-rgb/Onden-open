@@ -51,3 +51,33 @@ describe("origin guard", () => {
     expect(refused(await send("/api/nodes", { origin: "https://notes.example.evil.example", host: "notes.example" }))).toBe(true);
   });
 });
+
+// The browser half: which origin may READ an answer made with the person's cookie (ASVS V3.4.2).
+describe("CORS allow-list", () => {
+  const allowOrigin = async (origin: string, method = "GET") => {
+    const headers: Record<string, string> = { origin };
+    if (method === "OPTIONS") headers["access-control-request-method"] = "DELETE";
+    return (await app.request("/health", { method, headers })).headers.get("access-control-allow-origin");
+  };
+
+  it("names a listed origin, and no other, in Access-Control-Allow-Origin", async () => {
+    for (const method of ["GET", "OPTIONS"]) {
+      expect(await allowOrigin(ALLOWED, method)).toBe(ALLOWED);
+      for (const origin of ["https://evil.example", "http://localhost.evil.example", "http://localhost:9999", "https://localhost:4321", "null"]) {
+        expect(await allowOrigin(origin, method), `${method} ${origin}`).toBeNull();
+      }
+    }
+  });
+
+  // "*" with credentials would let any origin read with the person's cookie: a production server does not start with it.
+  it("refuses to start in production with CORS_ORIGIN=\"*\"", async () => {
+    const boot = async (origin: string) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("CORS_ORIGIN", origin);
+      vi.resetModules();
+      try { await import("../app.js"); } finally { vi.unstubAllEnvs(); }
+    };
+    await expect(boot("*")).rejects.toThrow(/refused in production/);
+    await expect(boot("https://notes.example.com")).resolves.toBeUndefined();
+  }, 60_000);
+});

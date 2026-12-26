@@ -304,7 +304,7 @@ router.patch("/:tagId/views/:viewId", async (c) => {
 router.get("/:tagId/views/:viewId/exec", async (c) => {
   // services/paging.ts: `?limit=-5` is a 400, not `LIMIT -4` (D66).
   const page = parsePage(pageQueryOf(c), VIEW_PAGE);
-  const result = await executeTagView(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("tagId"), c.req.param("viewId"), page);
+  const result = await executeTagView(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("tagId"), c.req.param("viewId"), page, null);
   if (!result) throw new StatusError(404, "not_found");
   return c.json(result);
 });

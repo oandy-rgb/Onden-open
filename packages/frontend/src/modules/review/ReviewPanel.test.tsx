@@ -136,7 +136,7 @@ describe("ReviewPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: /Show answer/ }));
     refuse = true;
     changed();
-    await screen.findByText("tag not found");
+    await screen.findByText("It no longer exists, or you can't see it.");
     expect(screen.queryByText("body 1")).toBeNull();
     refuse = false;
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -216,7 +216,7 @@ describe("ReviewPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: /Show answer/ }));
     refuse = true;
     changed();
-    await screen.findByText("tag not found");
+    await screen.findByText("It no longer exists, or you can't see it.");
     expect(screen.queryByText("Card 1")).toBeNull();
     expect(screen.queryByText("body 1")).toBeNull();
   });

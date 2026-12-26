@@ -27,6 +27,9 @@ export type PaletteItem =
       disabledReason?: string;
     }
   | { kind: "canvas"; id: string; label: string; hint: string; group?: string; run: PaletteAction }
+  // Under the first notes of a search: how many more there are (pressing shows them), or, `disabled`, that a limit
+  // cut the full list off.
+  | { kind: "more"; id: string; label: string; group?: string; disabled?: boolean }
   // Create-on-miss row: `title` is the raw query to create; `label` is the
   // rendered "Create note: …" text.
   | { kind: "create"; id: string; title: string; label: string; hint: string; group?: string; run: PaletteAction };

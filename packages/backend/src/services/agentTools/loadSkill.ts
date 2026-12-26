@@ -11,8 +11,8 @@ import type { AgentTool } from "./types.js";
 // what the suggestion card shows: 「AI 建議 · 自己挑了「X」」.
 
 const Args = z.object({
-  skillId: z.string().min(1).max(64),
-  reason: z.string().max(500).optional(),
+  skillId: z.string().min(1).max(64).describe("The skill's id, from the <available_skills> list."),
+  reason: z.string().max(500).optional().describe("One short sentence on why the skill fits; the person sees it."),
 });
 
 type LoadSkillResult = { id: string; name: string; instructions: string } | null;

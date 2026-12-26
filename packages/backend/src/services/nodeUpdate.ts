@@ -1,9 +1,10 @@
 import { withQuietStamps } from "../spine/stamps.js";
+import { setRewriteSaver } from "./noteBodyHook.js";
 import { savedTasksForNote } from "./savedTasks.js";
 import { planTagMatches } from "./blockNodes.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
-import { anchorsForSaveOver, shownBodiesOf } from "./shownBody.js";
+import { anchorsForSaveOver, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
 import { appendOrderKey, assertOrderKey, respaceIfTooLong, translateLegacySortOrder } from "./orderKeys.js";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
@@ -31,7 +32,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange, type BodyChange } from "./bodySideEffects.js";
-import { watchHeldVersions } from "./bodyLineage.js";
+import { carriesBase, watchHeldVersions } from "./bodyLineage.js";
 import { noteSaveMerge } from "./bodyShadow/index.js";
 import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
@@ -572,8 +573,15 @@ async function saveNodeChange(
       bodyConflicts = conflicts;
       if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
     }
+    // What the write says it was made from: the base sent, but not where what is stored does not carry that text's own changes (services/bodyLineage.ts
+    // carriesBase; a cleanly merged view shows both): then the record names the note's last body event instead (db.ts). The text stored is the same
+    // either way; the two versions just stay two. A base that is what the note holds now needs no question: the writer saw what this save replaces
+    // (a view put together of two versions is no version, so nothing could be asked about it).
+    const namedBase = viewText !== undefined && baseMarkdown !== undefined && "markdown" in nodeInput && newBody !== baseMarkdown && baseMarkdown !== oldBody
+      && (await shownBodyKinds(workspaceId, [id])).get(id) !== "merged" && !(await carriesBase(id, baseMarkdown, writerSent ?? newBody, newBody))
+      ? undefined : baseMarkdown;
     // for its change record: asked now, while the heads still stand
-    const written = await writing({ body: "markdown" in nodeInput ? newBody : null, editor: { base: baseMarkdown, conflicted: bodyConflicts.length > 0 } });
+    const written = await writing({ body: "markdown" in nodeInput ? newBody : null, editor: { base: namedBase, conflicted: bodyConflicts.length > 0 } });
     // History keeps every word: the text this writer sent is a version of its own when the merge stores another one and no version holds it yet,
     // whatever the merge made of it. An unchanged base re-sent wrote nothing, and an undo's text ("current") is one history already held.
     const sentAlone = writerSent !== undefined && writerSent !== baseMarkdown && record.keepOnConflict !== "current"
@@ -648,7 +656,7 @@ async function saveNodeChange(
         payload: { title: next.title, ...(({ sort_order: _legacyPlace, ...rest }) => rest)(record.payload), ...("order_key" in nodeInput ? { order_key: nextOrderKey } : {}), ...(bodyHash !== null ? { body_hash: bodyHash } : {}) },
         txMeta: { inverse_patch: inversePatch, prev_field_values: prevFieldValues, ...record.txMeta },
         // The body the editor started from; without one the write is based on the body it replaced.
-        ...(bodyHash !== null && baseMarkdown !== undefined ? { baseHash: sha256Hex(baseMarkdown) } : {}),
+        ...(bodyHash !== null && namedBase !== undefined ? { baseHash: sha256Hex(namedBase) } : {}),
       },
       apply: async ({ eventId }) => {
         // PATCH changes only explicitly supplied columns; other fields retain
@@ -738,3 +746,5 @@ async function saveNodeChange(
     return { node, eventId: renamed!.eventId ?? result!.eventId, bodyConflicts };
   }));
 }
+
+setRewriteSaver(updateNode);

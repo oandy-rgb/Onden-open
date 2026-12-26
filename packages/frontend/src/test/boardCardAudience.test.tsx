@@ -21,7 +21,7 @@ import { ownerData } from "./ownerData";
 const space = (id: string, name: string, over: Partial<Space> = {}): Space => ({
   id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...over,
 });
-const ME = space("sp-me", "me", { kind: "personal", can_manage: true });
+const ME = space("sp-me", "personal", { kind: "personal", can_manage: true, only_me: true });
 const TEAM = space("sp-team", "Team", { is_default: true });
 const CLUB = space("sp-club", "Club");
 const note = (id: string, title: string, space_id: string) => ({ id, title, parent_id: null, space_id, node_type: "content" }) as ContentNode;
@@ -163,6 +163,16 @@ describe("chooseNotesToPlace", () => {
       await expect(result).resolves.toEqual([]);
     });
 
+    it("calls the own space by the name its owner gave it", async () => {
+      vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces: [{ ...ME, name: "My drawer" }, TEAM, CLUB] } as never);
+      await refreshSpaces();
+      vi.spyOn(spaceApi, "previewMove").mockImplementation(async (id) => look(id, [ANN]));
+      void ask(["mine"]);
+      expect(await screen.findByText("This card is in “My drawer”; the other people on the board can't see it")).toBeInTheDocument();
+      expect(screen.getByText("A note in “My drawer” goes on a board in another space only once it is moved there.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+
     it("「Place anyway」 places the other notes and leaves it off", async () => {
       vi.spyOn(spaceApi, "previewMove").mockImplementation(async (id) => look(id, [ANN]));
       const move = vi.spyOn(moveLib, "moveToSpace");
@@ -176,7 +186,7 @@ describe("chooseNotesToPlace", () => {
       vi.spyOn(spaceApi, "previewMove").mockRejectedValue(new Error("offline"));
       const toast = vi.spyOn(appStore, "addToast");
       await expect(chooseNotesToPlace("board", ["mine", "club1"])).resolves.toEqual(["club1"]);
-      expect(toast).toHaveBeenCalledWith("A note in “Only me” goes on a board in another space only after it is moved to the board's space. It was not placed.", "error");
+      expect(toast).toHaveBeenCalledWith("A note in your own space goes on a board in another space only after it is moved to the board's space. It was not placed.", "error");
       expect(toast).not.toHaveBeenCalledWith("Placed. Some people on the board may not be able to see this card.", "info");
     });
   });

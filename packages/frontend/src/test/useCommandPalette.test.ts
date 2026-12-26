@@ -14,6 +14,7 @@ import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
 import { capabilitiesFor } from "../lib/capabilities";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { reads } from "../lib/data";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import type { Space } from "../lib/spaces";
@@ -290,4 +291,103 @@ it.each(["任務", "tasks", "日程", "schedule"])("finds the 日程 page by 「
     const page = result.current.paletteItems.find(x => x.id === "a-tasks");
     expect(page).toMatchObject({ label: "前往日程" });
   } finally { act(() => setLocalePref("en")); }
+});
+
+const many = (n: number) => Response.json(Array.from({ length: n }, (_, i) => ({ id: `n${i}`, title: `note ${i}`, node_type: "content", snippet: null })));
+type Palette = { current: ReturnType<typeof useCommandPalette> };
+const noteIds = (result: Palette) => result.current.paletteItems.filter(x => x.kind === "node").map(x => x.id);
+const moreRow = (result: Palette) => result.current.paletteItems.find(x => x.kind === "more");
+
+async function searched(query: string, count: number) {
+  request.mockResolvedValueOnce(many(count));
+  const opts = options();
+  const { result } = renderHook(() => useCommandPalette(opts, usePaletteState()));
+  act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery(query); });
+  await searchSettled(result);
+  return result;
+}
+
+it.each(["note", "?note"])("says how many more %s found and shows them all in place", async (query) => {
+  const result = await searched(query, 11);
+  expect(noteIds(result)).toHaveLength(8);
+  expect(moreRow(result)).toMatchObject({ label: "3 more. Show all" });
+  await act(async () => { await result.current.runPaletteItem(moreRow(result)!); });
+  expect(result.current.paletteOpen).toBe(true);
+  expect(result.current.paletteQuery).toBe(query);
+  expect(noteIds(result)).toHaveLength(11);
+  expect(moreRow(result)).toBeUndefined();
+  // Everything was already there: nothing is asked again.
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("has no such row for 8 or fewer", async () => {
+  const result = await searched("note", 8);
+  expect(noteIds(result)).toHaveLength(8);
+  expect(moreRow(result)).toBeUndefined();
+});
+
+it("a search cut off at its limit says so, and asks for all when pressed", async () => {
+  const result = await searched("note", 30);
+  expect(moreRow(result)).toMatchObject({ label: "At least 22 more. Show all" });
+  request.mockResolvedValueOnce(many(44));
+  await act(async () => { await result.current.runPaletteItem(moreRow(result)!); });
+  await searchSettled(result);
+  expect(String(request.mock.calls[1]![0])).toContain("&all=1");
+  expect(noteIds(result)).toHaveLength(44);
+  expect(moreRow(result)).toBeUndefined();
+  // A new query starts short again.
+  request.mockResolvedValueOnce(many(11));
+  act(() => result.current.setPaletteQuery("notes"));
+  await searchSettled(result);
+  expect(noteIds(result)).toHaveLength(8);
+  expect(String(request.mock.calls[2]![0])).not.toContain("all=1");
+});
+
+it("never calls a list complete that was still cut off after asking for all", async () => {
+  const result = await searched("note", 30);
+  request.mockResolvedValueOnce(many(500));
+  await act(async () => { await result.current.runPaletteItem(moreRow(result)!); });
+  await searchSettled(result);
+  expect(noteIds(result)).toHaveLength(500);
+  expect(moreRow(result)).toMatchObject({ label: "There may be more notes not listed", disabled: true });
+});
+
+const listed = async (result: Palette) => { await act(async () => { await result.current.runPaletteItem(moreRow(result)!); }); };
+
+it("keeps the listed notes while asking for all of them, and when that fails", async () => {
+  const result = await searched("note", 30);
+  const answer = pending(); request.mockReturnValueOnce(answer.promise);
+  await listed(result);
+  await act(async () => vi.advanceTimersByTime(201));
+  // Still on screen and usable; the row says it is looking.
+  expect(result.current.searchLoading).toBe(false);
+  expect(noteIds(result)).toHaveLength(30);
+  expect(moreRow(result)).toMatchObject({ label: "Searching…", disabled: true });
+  await act(async () => answer.resolve(new Response("Unavailable", { status: 503 })));
+  await act(() => new Promise<void>(done => realSetTimeout(done, 20)));
+  expect(result.current.searchError).toBe(true);
+  expect(noteIds(result)).toHaveLength(30);
+});
+
+it("never lists fewer after asking for all, and keeps the listed ones in place", async () => {
+  const result = await searched("note", 30);
+  request.mockResolvedValueOnce(Response.json([{ id: "fresh", title: "fresh", node_type: "content", snippet: null }, { id: "n3", title: "note 3", node_type: "content", snippet: null }]));
+  await listed(result);
+  await searchSettled(result);
+  await act(() => new Promise<void>(done => realSetTimeout(done, 20)));
+  expect(noteIds(result)).toEqual([...Array.from({ length: 30 }, (_, i) => `n${i}`), "fresh"]);
+});
+
+it("says there may be more even when nothing is left to unfold", async () => {
+  // A cut-off answer of which no more than 8 can be shown: the index stopped, not the list.
+  const search = vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [{ id: "n0", title: "note 0", node_type: "content", snippet: null }], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: true });
+  const { result } = renderHook(() => useCommandPalette(options(), usePaletteState()));
+  act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery("note"); });
+  await searchSettled(result);
+  expect(moreRow(result)).toMatchObject({ label: "There may be more. Show all" });
+  await listed(result);
+  await searchSettled(result);
+  await act(async () => {});
+  expect(moreRow(result)).toMatchObject({ label: "There may be more notes not listed", disabled: true });
+  search.mockRestore();
 });

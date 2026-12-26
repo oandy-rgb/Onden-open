@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
 vi.mock("../lib/localDb", () => ({
+  saveLocalCopyNow: vi.fn(async () => {}),
   applySync: vi.fn(async delta => delta), upsertNode: vi.fn(), removeNode: vi.fn(), upsertAttribute: vi.fn(), removeAttribute: vi.fn(async () => {}),
   addPendingWrite: vi.fn(), getPendingWrites: vi.fn(async () => []), clearPendingWrite: vi.fn(async () => {}),
   storeRejectedWrite: vi.fn(async (request, rejection) => ({ ...request, id: 301, attempts: 0, rejection })),
 }));
 
 import { ApiError, type ContentNode, type NodeTask } from "../lib/api";
-import { upsertNode, removeNode, addPendingWrite, upsertAttribute, removeAttribute, getPendingWrites, clearPendingWrite } from "../lib/localDb";
+import { saveLocalCopyNow, upsertNode, removeNode, addPendingWrite, upsertAttribute, removeAttribute, getPendingWrites, clearPendingWrite } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
 
 // What is left queued once a write settled (every save is recorded first; see helpers/memoryQueue).
@@ -339,6 +340,14 @@ describe("note write lifecycle", () => {
     secondResponse.resolve({ ...note, markdown: "second edit", saved_tasks: { head: "11", rows: [latest] } });
     await second;
     expect(h.get().tasks).toEqual([latest]);
+  });
+
+  it("reports a refusal without waiting for the copy's save", async () => {
+    const h = harness();
+    vi.mocked(saveLocalCopyNow).mockReturnValueOnce(new Promise<void>(() => {}));
+    mocks.api.mockRejectedValueOnce(new ApiError(422, JSON.stringify({ error: "field_invalid", detail: "Title is invalid" })));
+    await expect(h.writer.patch(note.id, { title: "Rejected title" })).rejects.toMatchObject({ status: 422 });
+    expect(saveLocalCopyNow).toHaveBeenCalled();
   });
 
   it("rolls back only rejected fields and does not mirror a stale snapshot from the next operation", async () => {

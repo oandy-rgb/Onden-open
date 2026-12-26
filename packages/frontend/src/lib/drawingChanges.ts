@@ -1,3 +1,4 @@
+import { PAGE_LAYER_ATTRS } from "@onden/markdown/contract";
 import { registerModuleState } from "./moduleState";
 
 // "This note's handwriting changed": the one signal quoted areas of a drawing (`![[drawing|ink=…]]`,
@@ -56,7 +57,7 @@ export function announceDrawingChangesOf(delta: {
   const handwriting = new Map<string, RemoteNoteInk>();
   for (const row of delta.attributes?.upsert ?? []) {
     const id = String(row.node_id);
-    if (row.key === "ink_data" || row.key === "page_text" || row.key === "page_images") ids.add(id);
+    if (row.key === "ink_data" || (PAGE_LAYER_ATTRS as readonly unknown[]).includes(row.key)) ids.add(id);
     else if ((row.key === "note_ink" || row.key === "note_pages") && typeof row.value === "string") {
       ids.add(id);
       handwriting.set(id, { ...handwriting.get(id), [row.key === "note_ink" ? "ink" : "pages"]: row.value });

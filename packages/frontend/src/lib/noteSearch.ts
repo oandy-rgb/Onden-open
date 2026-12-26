@@ -110,3 +110,6 @@ export function rankByTitle<T>(query: string, items: readonly T[], title: (item:
   }
   return tiers.flat().slice(0, limit);
 }
+
+/** The most this device's own index answers for one search (lib/localDbWorker.ts). */
+export const LOCAL_INDEX_LIMIT = 50;

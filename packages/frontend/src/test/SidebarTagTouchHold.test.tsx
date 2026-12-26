@@ -37,6 +37,7 @@ function placeRows() {
   ["proj", "draft", "solo"].forEach((name, i) => rowsAtX.set(100 * (i + 1), rowOf(name)));
 }
 const originalMatchMedia = window.matchMedia;
+let unmountTree = () => {};
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number);
@@ -51,7 +52,7 @@ beforeEach(() => {
   document.elementFromPoint = (x: number) => rowsAtX.get(x) ?? null;
   navigator.vibrate = vi.fn(() => true);
   resetAppState({ data: { ...ownerData, actor_is_owner: true, nodes: [], tags: [PROJ, DRAFT, SOLO] }, online: true });
-  render(<SidebarTagTree nav={{ openTag: vi.fn() }} rename={rename} />);
+  unmountTree = render(<SidebarTagTree nav={{ openTag: vi.fn() }} rename={rename} />).unmount;
   // The sub-tag row is folded under its parent: open it.
   act(() => { fireEvent.click(screen.getByRole("button", { name: /Show sub-tags of #proj/ })); });
   placeRows();
@@ -64,6 +65,15 @@ afterEach(() => {
 
 
 describe("holding a tag row on the phone", () => {
+  it("unmounted with a row held: the finger's listeners go with it", () => {
+    fireEvent.pointerDown(pressOf("solo"), { pointerType: "touch", button: 0, clientX: 300, clientY: 0 });
+    act(() => { vi.advanceTimersByTime(320); });
+    unmountTree();
+    const after = new Event("touchmove", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
   it("lifts the row with a short vibration", () => {
     fireEvent.pointerDown(pressOf("solo"), { pointerType: "touch", button: 0, clientX: 300, clientY: 0 });
     act(() => { vi.advanceTimersByTime(320); });

@@ -44,5 +44,6 @@ test("mobile history: grouped edits, compact rows, one filter button, no Refresh
   await rows.click();
   const history = page.getByRole("dialog", { name: "Version history" });
   await expect(history).toBeVisible();
+  await history.getByRole("button", { name: "Steps within this day" }).click();
   await expect(history.getByRole("slider", { name: "Move through this note's history" })).toBeVisible();
 });

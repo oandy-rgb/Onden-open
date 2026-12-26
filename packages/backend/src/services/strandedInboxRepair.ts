@@ -23,7 +23,7 @@ export async function moveStrandedCaptures(workspaceId: string): Promise<{ moved
   const ownerId = (await db.selectFrom("workspaces").select("owner_actor_id").where("id", "=", workspaceId).executeTakeFirst())?.owner_actor_id;
   if (!ownerId) throw new Error("workspace has no owner");
   return withEventTransaction(workspaceId, async () => {
-    const actor = await resolveCurrentActor({ id: ownerId }, workspaceId);
+    const actor = await resolveCurrentActor({ id: ownerId, tokenScope: undefined }, workspaceId);
     let moved = 0;
     const left: Array<{ nodeId: string; reason: string }> = [];
     for (const found of await findStrandedInboxes(workspaceId)) {

@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
+import * as nodeActionsModule from "../lib/data/nodeActions";
 import { makeNodeActions } from "../lib/data/nodeActions";
 import { onPaneDelete } from "../lib/historyIntent";
 import { getSplit, handOffDeletedPane, setRight } from "../lib/splitViewStore";
+
+const { registerDeleteQuestion } = nodeActionsModule as { registerDeleteQuestion?: (ask: (message: string) => Promise<boolean>) => void };
 
 const note = { id: "n1", title: "Note", node_type: "content" } as ContentNode;
 
@@ -164,5 +167,69 @@ describe("nodeActions", () => {
     await h.actions.promote("n1");
     expect(h.mutations.duplicateNode).toHaveBeenCalledExactlyOnceWith(note);
     expect(h.mutations.promoteNode).toHaveBeenCalledExactlyOnceWith("n1", "Note");
+  });
+});
+
+describe("deleting a journal that holds tasks still ahead", () => {
+  const journal = { id: "j", title: "2026-10-01", node_type: "content" } as ContentNode;
+  const task = (id: string, extra: Record<string, unknown>) => ({ id, node_id: "j", title: id, status: "todo", when_date: null, ...extra });
+  const run = async (tasks: ReturnType<typeof task>[], answer: boolean, node: ContentNode = journal, id = "j") => {
+    const questions: string[] = [];
+    registerDeleteQuestion?.(async (message: string) => { questions.push(message); return answer; });
+    const mutations = { deleteNode: vi.fn(async () => true), duplicateNode: vi.fn(async () => {}), promoteNode: vi.fn(async () => {}), renameNode: vi.fn(async () => true), assignToGroup: vi.fn(async () => {}) };
+    const selection = { selectedId: id as string | null, clear: vi.fn(), select: vi.fn(), listIsSeparateScreen: false };
+    const data = { ...noWorkspaceData, nodes: [node], tasks: tasks as never };
+    const deleted = await makeNodeActions({ data }, mutations, selection).delete(id);
+    return { questions, deleted, mutations, selection };
+  };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-10-24T12:00:00")); });
+  afterEach(() => vi.useRealTimers());
+
+  it("asks first, naming them, and a no leaves the journal and the focus alone", async () => {
+    const r = await run([task("交報告", { when_date: "2026-10-30" }), task("繳費", { deadline: "2026-10-24" }), task("澆花", { recur: "1w" })], false);
+    expect(r.questions).toHaveLength(1);
+    for (const name of ["交報告", "繳費", "澆花"]) expect(r.questions[0]).toContain(name);
+    expect(r.deleted).toBe(false);
+    expect(r.mutations.deleteNode).not.toHaveBeenCalled();
+    expect(r.selection.clear).not.toHaveBeenCalled();
+  });
+
+  it("a yes deletes it", async () => {
+    const r = await run([task("交報告", { when_date: "2026-10-30" })], true);
+    expect(r.deleted).toBe(true);
+    expect(r.mutations.deleteNode).toHaveBeenCalledOnce();
+  });
+
+  it("asks nothing when what it holds is past, finished, undated or parked, or it is not a journal", async () => {
+    const quiet = await run([
+      task("舊的", { when_date: "2026-10-01", deadline: "2026-10-02" }), task("完成", { when_date: "2026-11-01", status: "done" }),
+      task("沒日期", {}), task("某天", { when_date: "2026-11-01", someday: true }),
+    ], false);
+    expect([quiet.questions, quiet.deleted]).toEqual([[], true]);
+    const other = await run([task("交報告", { when_date: "2026-10-30" })], false, { ...journal, title: "讀書筆記" });
+    expect([other.questions, other.deleted]).toEqual([[], true]);
+  });
+
+  it("asks about an open task with no date in the journal of a day still to come, not in today's or a past one", async () => {
+    const future = await run([task("帶雨傘", {})], false, { ...journal, title: "2026-10-30" });
+    expect([future.questions.length, future.deleted]).toEqual([1, false]);
+    expect(future.questions[0]).toContain("帶雨傘");
+    for (const title of ["2026-10-24", "2026-10-01"]) {
+      const quiet = await run([task("沒日期", {})], false, { ...journal, title });
+      expect([quiet.questions, quiet.deleted]).toEqual([[], true]);
+    }
+    const parked = await run([task("某天", { someday: true }), task("做完", { status: "done" })], false, { ...journal, title: "2026-10-30" });
+    expect(parked.questions).toEqual([]);
+  });
+
+  it("asks when the journal goes with the page above it", async () => {
+    const questions: string[] = [];
+    registerDeleteQuestion?.(async (message: string) => { questions.push(message); return false; });
+    const parent = { id: "p", title: "日記", node_type: "content" } as ContentNode;
+    const mutations = { deleteNode: vi.fn(async () => true), duplicateNode: vi.fn(async () => {}), promoteNode: vi.fn(async () => {}), renameNode: vi.fn(async () => true), assignToGroup: vi.fn(async () => {}) };
+    const selection = { selectedId: null, clear: vi.fn(), select: vi.fn(), listIsSeparateScreen: false };
+    const data = { ...noWorkspaceData, nodes: [parent, { ...journal, parent_id: "p" }], tasks: [task("交報告", { when_date: "2026-10-30" })] as never };
+    expect(await makeNodeActions({ data }, mutations, selection).delete("p")).toBe(false);
+    expect(questions).toHaveLength(1);
   });
 });

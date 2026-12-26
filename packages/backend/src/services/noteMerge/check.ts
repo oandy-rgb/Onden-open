@@ -33,7 +33,7 @@ export function travellersOf(base: readonly Unit[]): (units: readonly Unit[]) =>
 }
 
 /** Runs of letters and digits, and each symbol: a word put twice is seen here when the deletion of another word hides its letters in marks. */
-const words = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}]+|\p{S}/gu);
+export const words = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}]+|\p{S}/gu);
 
 /** The paragraphs of `text` that `base` does not have, and those of `base` it does not, copy for copy. */
 function apartFrom(base: readonly Unit[], text: readonly Unit[]): { only: Unit[]; missing: Unit[] } {

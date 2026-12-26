@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { sortChildren } from "@onden/markdown";
 import { compareOrdered, keyBetween, ORDER_KEY_RESPACE_LENGTH } from "@onden/markdown/contract";
 import { apiOnError } from "../httpError.js";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { q, getWorkspaceId } from "../db.js";
 import nodesRouter from "../routes/nodes.js";
 import pointersRouter from "../routes/pointers.js";
@@ -99,6 +100,93 @@ describe.skipIf(!isTestDb)("order keys through the routes (DB)", () => {
     expect(key < c.order_key).toBe(true);
     expect(key > a.order_key).toBe(true);
     expect(rows.map((r) => r.id)).toEqual([a.id, c.id, b.id]);
+  });
+
+  // services/eventRestore/place.ts: whether the note is still where the undone move left it is read from the log, move by move.
+  it("undoing an earlier move leaves a later one standing; once the later moves are undone, newest first, the first one undoes too", async () => {
+    const parent = await parentOf("two-moves");
+    const [a, b, c, d] = [await make("a", parent), await make("b", parent), await make("c", parent), await make("d", parent)];
+    const order = async () => (await keysOf(parent)).map((r) => r.id);
+    const move = async (key: string) => {
+      expect((await send("PATCH", `/api/nodes/${d.id}`, { order_key: key })).status).toBe(200);
+      return (await lastEvent(d.id)).id;
+    };
+    const undo = (eventId: string) => restoreEvent(eventId, { actor: admin, workspaceId: ws, cascade: false });
+    const first = await move(keyBetween(a.order_key, b.order_key));
+    const second = await move(keyBetween(b.order_key, c.order_key));
+    expect(await order()).toEqual([a.id, b.id, d.id, c.id]);
+    expect(await undo(first)).not.toMatchObject({ restored: true });
+    expect(await order()).toEqual([a.id, b.id, d.id, c.id]);
+
+    // Undo the second, redo it (undo the undo), and the first still has a move standing on top of it.
+    const undone = await undo(second) as { restore_event_id: string };
+    expect(await order()).toEqual([a.id, d.id, b.id, c.id]);
+    const redone = await undo(undone.restore_event_id) as { restore_event_id: string };
+    expect(await order()).toEqual([a.id, b.id, d.id, c.id]);
+    expect(await undo(first)).not.toMatchObject({ restored: true });
+    expect(await order()).toEqual([a.id, b.id, d.id, c.id]);
+
+    // Take the redo back: the second move is undone again, so the first one is the newest standing and comes back.
+    expect(await undo(redone.restore_event_id)).toMatchObject({ restored: true });
+    expect(await order()).toEqual([a.id, d.id, b.id, c.id]);
+    expect(await undo(first)).toMatchObject({ restored: true });
+    expect(await order()).toEqual([a.id, b.id, c.id, d.id]);
+  });
+
+  it("a note moved back onto the same place by hand has been placed again: undoing the first move leaves it there", async () => {
+    const parent = await parentOf("same-place");
+    const [a, b, c, d] = [await make("a", parent), await make("b", parent), await make("c", parent), await make("d", parent)];
+    const [early, late] = [keyBetween(a.order_key, b.order_key), keyBetween(b.order_key, c.order_key)];
+    const move = async (key: string) => {
+      expect((await send("PATCH", `/api/nodes/${d.id}`, { order_key: key })).status).toBe(200);
+      return (await lastEvent(d.id)).id;
+    };
+    const first = await move(early);
+    await move(late);
+    await move(early);
+    expect(await restoreEvent(first, { actor: admin, workspaceId: ws, cascade: false })).not.toMatchObject({ restored: true });
+    expect((await keysOf(parent)).map((r) => r.id)).toEqual([a.id, d.id, b.id, c.id]);
+  });
+
+  /** Drops `mover` into the gap between `low` and `high` until its group is respaced. */
+  async function respaceByDropping(mover: string, low: string, high: string) {
+    for (let i = 0; i < 400; i++) {
+      const key = keyBetween(low, high);
+      const answer = await (await send("PATCH", `/api/nodes/${mover}`, { order_key: key })).json() as { order_key: string };
+      if (answer.order_key !== key) return;
+      low = key;
+    }
+    expect.unreachable("the group was never respaced");
+  }
+
+  /** r0…r5 in one group, s0…s2 in another; r2 moves over (the parent only), one of the two groups is respaced, the move is undone. */
+  async function undoMoveAfterRespace(respaced: "the group left" | "the group joined") {
+    const [parent, elsewhere] = [await parentOf("left"), await parentOf("joined")];
+    const rows = [] as Array<{ id: string; order_key: string }>;
+    for (let i = 0; i < 6; i++) rows.push(await make(`r${i}`, parent));
+    const others = [await make("s0", elsewhere), await make("s1", elsewhere), await make("s2", elsewhere)];
+    const leaver = rows[2]!;
+    expect((await send("PATCH", `/api/nodes/${leaver.id}`, { parent_id: elsewhere })).status).toBe(200);
+    const moved = (await lastEvent(leaver.id)).id;
+    if (respaced === "the group left") await respaceByDropping(rows[5]!.id, rows[0]!.order_key, rows[1]!.order_key);
+    else await respaceByDropping(others[2]!.id, others[0]!.order_key, others[1]!.order_key);
+    expect(await restoreEvent(moved, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ restored: true });
+    const after = await keysOf(parent);
+    const names = after.map((r) => `r${rows.findIndex((row) => row.id === r.id)}`).join(" ");
+    return { names, keys: after.map((r) => r.order_key) };
+  }
+
+  // #3575: the note comes back carrying the key it has in the other group, so it lands where nobody put it.
+  // Its old place or last are both places someone can expect; a key shared with a sibling never is.
+  itFailsBecause(/FINDING respaced-source/)("FINDING: undoing a move out of a group respaced since puts the note in its old place or last", async () => {
+    const { names } = await undoMoveAfterRespace("the group left");
+    expect(["r0 r5 r1 r2 r3 r4", "r0 r5 r1 r3 r4 r2"], "FINDING respaced-source").toContain(names);
+  });
+
+  itFailsBecause(/FINDING respaced-target/)("FINDING: undoing a move into a group respaced since gives the note no key a sibling holds", async () => {
+    const { names, keys } = await undoMoveAfterRespace("the group joined");
+    expect({ shared: keys.length - new Set(keys).size, oldPlaceOrLast: ["r0 r1 r2 r3 r4 r5", "r0 r1 r3 r4 r5 r2"].includes(names) },
+      "FINDING respaced-target").toEqual({ shared: 0, oldPlaceOrLast: true });
   });
 
   it("an integer from an older client (a queued offline write) is translated, not lost", async () => {

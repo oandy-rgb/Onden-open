@@ -79,6 +79,8 @@ export class World {
   people: string[] | null = null;
   readers: Set<string> | null = null;
   private counter = 0;
+  /** Times a device came back online with writes still in its queue (the coverage tally, coverage.ts). */
+  reconnectedWithQueue = 0;
 
   constructor(readonly server: SimServer, readonly spaceId: string, readonly tagIds: string[], readonly startCursor: string, deviceCount = DEVICE_COUNT) {
     this.clients = Array.from({ length: deviceCount }, (_, i) => new SimClient(String.fromCharCode(65 + i), server, spaceId, startCursor));
@@ -492,16 +494,35 @@ const OPS = {
   }),
   online: define({
     arb: fc.record({ kind: fc.constant("online" as const), client: clientArb, fates: fc.array(fateArb, { maxLength: 6 }) }),
-    async run(w, op) { await w.clients[op.client].comeOnline(op.fates); },
+    async run(w, op) {
+      if (w.clients[op.client].queue.length) w.reconnectedWithQueue++;
+      await w.clients[op.client].comeOnline(op.fates);
+    },
     words: (op) => `${name(op)} comes online, sends its queued writes, then pulls${op.fates.some((f) => f !== "deliver") ? ` (network faults: ${op.fates.join(", ")})` : ""}`,
   }),
 };
 
-export const opArbitrary: fc.Arbitrary<Op> = fc.oneof(
-  { arbitrary: OPS.create.arb, weight: 3 }, { arbitrary: OPS.edit.arb, weight: 8 }, { arbitrary: OPS.rename.arb, weight: 1 },
-  { arbitrary: OPS.move.arb, weight: 3 }, { arbitrary: OPS.delete.arb, weight: 2 }, { arbitrary: OPS.undelete.arb, weight: 2 },
-  { arbitrary: OPS.tag.arb, weight: 2 }, { arbitrary: OPS.createTask.arb, weight: 3 }, { arbitrary: OPS.patchTask.arb, weight: 6 }, { arbitrary: OPS.place.arb, weight: 3 }, { arbitrary: OPS.arrangeCard.arb, weight: 5 }, { arbitrary: OPS.removeCard.arb, weight: 2 }, { arbitrary: OPS.checkbox.arb, weight: 6 }, { arbitrary: OPS.createLooseTask.arb, weight: 2 }, { arbitrary: OPS.setCard.arb, weight: 6 }, { arbitrary: OPS.reviewOpen.arb, weight: 4 }, { arbitrary: OPS.grade.arb, weight: 10 }, { arbitrary: OPS.undoGrade.arb, weight: 5 }, { arbitrary: OPS.tomorrow.arb, weight: 3 }, { arbitrary: OPS.view.arb, weight: 10 }, { arbitrary: OPS.draw.arb, weight: 5 }, { arbitrary: OPS.eraseInk.arb, weight: 2 }, { arbitrary: OPS.undoStroke.arb, weight: 2 }, { arbitrary: OPS.reopenInk.arb, weight: 2 }, { arbitrary: OPS.setAttr.arb, weight: 4 }, { arbitrary: OPS.removeAttr.arb, weight: 2 }, { arbitrary: OPS.deliverLate.arb, weight: 4 }, { arbitrary: OPS.offline.arb, weight: 3 }, { arbitrary: OPS.online.arb, weight: 4 },
-);
+/** How often each operation is drawn, among those a run has on. `setMember` is only the members run's. */
+const WEIGHTS = {
+  create: 3, edit: 8, rename: 1, move: 3, delete: 2, undelete: 2, tag: 2, createTask: 3, patchTask: 6, place: 3, arrangeCard: 5, removeCard: 2, checkbox: 6, createLooseTask: 2, setCard: 6, reviewOpen: 4, grade: 10, undoGrade: 5, tomorrow: 3, view: 10, draw: 5, eraseInk: 2, undoStroke: 2, reopenInk: 2, setAttr: 4, removeAttr: 2, deliverLate: 4, offline: 3, online: 4,
+} as const;
+export type SimKind = keyof typeof WEIGHTS;
+export const SIM_KINDS = Object.keys(WEIGHTS) as SimKind[];
+/** The operations of these kinds only (a swarmed run: scripts/lib/swarm.mjs). */
+export const opArbitraryOf = (kinds: readonly SimKind[]): fc.Arbitrary<Op> =>
+  fc.oneof(...kinds.map((kind) => ({ arbitrary: (OPS[kind] as Def<Op["kind"]>).arb as fc.Arbitrary<Op>, weight: WEIGHTS[kind] })));
+export const opArbitrary: fc.Arbitrary<Op> = opArbitraryOf(SIM_KINDS);
+
+/** How the sync simulator swarms them. Editing is always on (kept lines are what the run judges); a kind that does
+ *  nothing without another brings it along. */
+export const SIM_SWARM: { always: SimKind[]; needs: Partial<Record<SimKind, SimKind[]>> } = {
+  always: ["edit"],
+  needs: {
+    undelete: ["delete"], patchTask: ["createTask"], removeCard: ["arrangeCard"], reviewOpen: ["setCard"], grade: ["reviewOpen"],
+    undoGrade: ["grade"], tomorrow: ["reviewOpen"], eraseInk: ["draw"], undoStroke: ["draw"], reopenInk: ["draw"], removeAttr: ["setAttr"],
+    online: ["offline"],
+  },
+};
 
 /** The members run: the same operations, plus the owner changing who is in the shared space. Device C starts with
  *  view only, so its edits are refused (the web client has no "suggestion" write: that is an agent's write_mode). */

@@ -6,7 +6,7 @@ import { redrawRegions, regionsToRedo } from "./editorRegions";
 import { docString } from "./editorDocText";
 import { embedSourceVersion, resolveEmbed, taskVersion } from "./embeds";
 import { setEmbeddedTaskDone } from "./embedTasks";
-import { mountEmbed, type EditableEmbed } from "./embedDom";
+import { mountEmbed, pressSelectsExcerpt, type EditableEmbed } from "./embedDom";
 import type { WikilinkNode, WikilinkSource } from "./wikilinks";
 import { createLongPress } from "./touchHold";
 
@@ -67,9 +67,12 @@ function revealEmbedSource(view: EditorView, el: HTMLElement) {
  *  widget is not text, so the browser would drop the caret somewhere else in
  *  the note (the end of it, on a tablet), open the keyboard and scroll there.
  *  Taps the widget handles (links, checkboxes, the strip after it) are click
- *  events and still arrive. */
+ *  events and still arrive. A mouse selecting an embed's text while nobody is
+ *  typing is let through (lib/embedDom `pressSelectsExcerpt`). */
 function keepCaretOnPress(el: HTMLElement) {
-  el.addEventListener("mousedown", (e) => { e.preventDefault(); });
+  let pointer = "";
+  el.addEventListener("pointerdown", (e) => { pointer = e.pointerType; });
+  el.addEventListener("mousedown", (e) => { if (!pressSelectsExcerpt(e, pointer)) e.preventDefault(); });
 }
 
 class EmbedWidget extends WidgetType {

@@ -24,7 +24,7 @@ import { useCallback, useRef, useSyncExternalStore } from "react";
 import { nodeIndexOf } from "./nodeIndex";
 import type { AccessRefusal } from "./accessRevoked";
 import { registerModuleState } from "./moduleState";
-import { noWorkspaceData, type Bootstrap, type Canvas, type CanvasMeta, type ContentNode, type Tag, type Workspace } from "./api";
+import { nodeNeedsBody, noWorkspaceData, type Bootstrap, type Canvas, type CanvasMeta, type ContentNode, type Tag, type Workspace } from "./api";
 import type { LocalCopyState } from "./localCopyState";
 import { t } from "./i18n";
 import { isSystemNode, tagsById } from "./systemNodes";
@@ -412,6 +412,11 @@ const parentIdsOf = memoLast((nodes: ContentNode[]) => new Set(nodes.map((node) 
  *  note under it), in O(1). */
 export function hasChildNote(id: string): boolean {
   return parentIdsOf(state.data.nodes).has(id);
+}
+
+/** Which of these notes' rows are slim (their body is not in memory: nodeNeedsBody), as one comma-joined string. */
+export function useSlimNoteIds(ids: string): string {
+  return useAppSelector(() => ids.split(",").filter((id) => nodeNeedsBody(getNode(id))).join(","));
 }
 
 /** Whether the app can reach the server right now (the online write paths and 「需要連線」 states read this). */

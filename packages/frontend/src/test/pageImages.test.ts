@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { decodePageImages, encodePageImages, type PageImage } from "@onden/markdown/page-images";
 import {
-  PageImagesController, centeredIn, insertedSize, moved, resizedFromCorner, undoTarget, visiblePageBand,
+  PageImagesController, centeredIn, insertedSize, moved, resizedFromCorner, visiblePageBand,
 } from "../lib/pageImages";
 
 const SRC = "/api/media/0123456789abcdef0123456789abcdef.png";
@@ -200,77 +200,14 @@ describe("geometry", () => {
   });
 });
 
-describe("undoTarget", () => {
-  const has = { canUndo: true, canRedo: false };
-  const none = { canUndo: false, canRedo: false };
-  const pick = (over: Partial<Parameters<typeof undoTarget>[0]>) => undoTarget({ tool: "pen", text: none, images: none, imageSelected: false, ...over });
-
-  it("the drawing tools undo the drawing, whatever else has steps", () => {
-    for (const tool of ["pen", "highlighter", "eraser", "shape"]) expect(pick({ tool, text: has, images: has }), tool).toBe("drawing");
+describe("a picture put on a page that holds a sticker", () => {
+  it("lies under it at once, as it reads after a reload", () => {
+    let saved = "";
+    let n = 0;
+    const pics = new PageImagesController({ initial: null, save: (value) => { saved = value; }, newId: () => `p${++n}` });
+    pics.addImage("page", { x: 0, y: 0, w: 100, h: 100, src: "", alt: "s", art: { v: 1 } });
+    pics.addImage("page", { x: 0, y: 0, w: 100, h: 100, src: `/api/media/${"a".repeat(32)}.png`, alt: "p" });
+    expect(pics.images("page").map((i) => i.alt)).toEqual(["p", "s"]);
+    expect(decodePageImages(saved).pages.page!.images.map((i) => i.alt)).toEqual(["p", "s"]);
   });
-  it("the Text tool undoes the text boxes, even before they have a step", () => {
-    expect(pick({ tool: "text" })).toBe("text");
-    expect(pick({ tool: "text", images: has })).toBe("text");
-  });
-  it("the Hand tool undoes the text boxes while they have steps, then the pictures, else the drawing", () => {
-    expect(pick({ tool: "hand", text: has, images: has })).toBe("text");
-    expect(pick({ tool: "hand", images: has })).toBe("images");
-    expect(pick({ tool: "hand" })).toBe("drawing");
-    expect(pick({ tool: "hand", text: { canUndo: false, canRedo: true } })).toBe("text"); // a redo is a step to give back
-  });
-  it("a selected picture takes the undo, over the text boxes", () => {
-    expect(pick({ tool: "hand", text: has, images: has, imageSelected: true })).toBe("images");
-    expect(pick({ tool: "hand", text: has, images: none, imageSelected: true })).toBe("text"); // nothing to undo among the pictures
-  });
-  it("a page without a text layer or picture layer simply never sends undo there", () => {
-    expect(pick({ tool: "text", text: null })).toBe("drawing");
-    expect(pick({ tool: "hand", images: null, imageSelected: true })).toBe("drawing");
-  });
-});
-
-it("a peer sees images without inheriting handles and cancelling a drag never removes its edit", () => {
-  const layer = {};
-  const save = vi.fn();
-  const a = new PageImagesController({ layer, initial: null, save });
-  const b = new PageImagesController({ layer, initial: null, save });
-  const photo = a.addImage("page", NEW)!;
-  expect(b.images("page")).toEqual([photo]);
-  expect(b.getSelection()).toBeNull();
-  a.preview("page", photo.id, { x: 250 });
-  const other = b.addImage("page", NEW)!;
-  a.cancelPreview();
-  expect(a.image("page", other.id)).toEqual(other);
-  a.undo();
-  expect(b.getSelection()).toBeNull();
-  expect(b.images("page")).toHaveLength(1);
-  expect(save.mock.calls[1]![1]).toBe(save.mock.calls[0]![0]);
-});
-
-it("a late reader cannot overwrite a newer image format in the open notebook", () => {
-  const layer = {};
-  const save = vi.fn();
-  const current = new PageImagesController({ layer, initial: null, save });
-  const newer = new PageImagesController({ layer, initial: JSON.stringify({ v: 2, pages: {} }), save });
-  expect(newer.readOnly).toBe(true);
-  expect(current.addImage("page", NEW)).toBeUndefined();
-  expect(save).not.toHaveBeenCalled();
-});
-
-it("closing the second view neither commits a drag preview nor restores an old selection on undo", () => {
-  const layer = {};
-  const save = vi.fn();
-  const a = new PageImagesController({ layer, initial: null, save });
-  const b = new PageImagesController({ layer, initial: null, save });
-  const stop = b.subscribe(vi.fn());
-  const photo = a.addImage("page", NEW)!;
-  b.select("page", photo.id);
-  a.removeImage("page", photo.id);
-  a.undo();
-  expect(b.getSelection()).toBeNull();
-  a.preview("page", photo.id, { x: 240 });
-  stop();
-  b.dispose();
-  a.cancelPreview();
-  expect(a.image("page", photo.id)).toEqual(photo);
-  expect(save).toHaveBeenCalledTimes(3);
 });

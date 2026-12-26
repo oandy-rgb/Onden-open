@@ -11,16 +11,6 @@
       ],
       "seed": "20261023"
     },
-    "exportImportRoundTrip: keeps titles, bodies, links": {
-      "file": "packages/backend/src/test/properties/exportImportRoundTrip.property.test.ts",
-      "issues": [
-        2143
-      ],
-      "pins": [
-        "FINDING colon-title-wikilink-gains-alias"
-      ],
-      "seed": "20261023"
-    },
     "backupRestoreRerun: a rerun ends like once": {
       "file": "packages/backend/src/test/properties/backupRestoreRerun.property.test.ts",
       "issues": [
@@ -38,16 +28,6 @@
       ],
       "pins": [
         "nightly 2026-11-19: a start edited one minute into the future cannot be ended"
-      ],
-      "seed": "20261023"
-    },
-    "unicodeEditing: deleteCharBackward": {
-      "file": "packages/frontend/src/test/properties/unicodeEditing.property.test.ts",
-      "issues": [
-        2144
-      ],
-      "pins": [
-        "FINDING backspace-after-two-spaces"
       ],
       "seed": "20261023"
     },

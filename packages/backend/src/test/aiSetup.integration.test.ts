@@ -242,7 +242,7 @@ describe.skipIf(!isTestDb)("設定 › AI over HTTP: not for anyone but the owne
   it("a token of an AI (not the owner) is refused by every entry the page uses, and nothing is made", async () => {
     const w = await agentWorld("setup-http");
     const { createToken } = await import("../services/agentTokens.js");
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id });
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const { app } = await import("../app.js");
     const call = (path: string, method: string, json?: unknown) => app.request(path, {
       method, headers: { origin: "http://localhost", authorization: `Bearer ${token.plaintext}`, ...(json ? { "content-type": "application/json" } : {}) },

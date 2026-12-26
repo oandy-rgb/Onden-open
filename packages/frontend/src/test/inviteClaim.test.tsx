@@ -6,9 +6,10 @@ vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("..
 import { api, ApiError } from "../lib/api";
 import { captureInviteFromUrl, forgetInviteToken, inviteRequestHeaders, pendingInviteToken } from "../lib/invite";
 import InviteClaimGate from "../components/InviteClaimGate";
+import * as pageUrl from "../lib/pageUrl";
 
-// D110: the one-time invite link. `?invite=` is read once at boot and kept for
-// the tab; after sign-in the claim runs BEFORE the workspace mounts, and a
+// D110: the one-time invite link. `#invite=` (or `?invite=`, links made earlier) is
+// read once at boot and kept for the tab; after sign-in the claim runs BEFORE the workspace mounts, and a
 // refused link says why.
 
 const apiMock = vi.mocked(api);
@@ -29,6 +30,29 @@ describe("invite link capture", () => {
     forgetInviteToken();
     expect(pendingInviteToken()).toBeNull();
     expect(inviteRequestHeaders()).toEqual({});
+  });
+
+  it("reads the invite from the part of the link the server never gets, and strips it", () => {
+    // The shape the server makes (backend services/actors.ts): the query only makes the browser load the page afresh.
+    window.history.replaceState(null, "", "/?join#invite=ondi_frag");
+    expect(captureInviteFromUrl()).toBe("ondi_frag");
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe("/");
+    expect(inviteRequestHeaders()).toEqual({ "X-Onden-Invite": "ondi_frag" });
+  });
+
+  it.each([["http://onden.local", false], ["https://onden.example", true]])("on %s the invite cookie is SameSite=Lax and Secure=%s", (origin, secure) => {
+    vi.spyOn(pageUrl, "pageOrigin").mockReturnValue(origin);
+    const written: string[] = [];
+    vi.spyOn(document, "cookie", "set").mockImplementation((value: string) => { written.push(value); });
+    window.history.replaceState(null, "", "/?join#invite=ondi_cookie");
+    captureInviteFromUrl();
+    forgetInviteToken();
+    expect(written).toHaveLength(2); // set, then removed
+    for (const cookie of written) {
+      expect(cookie).toContain("SameSite=Lax");
+      expect(cookie.includes("; Secure")).toBe(secure);
+    }
+    vi.restoreAllMocks();
   });
 
   it("recovers the invite from its cookie after an OAuth callback reload", () => {

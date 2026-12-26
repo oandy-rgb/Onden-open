@@ -58,7 +58,7 @@ export type EventAudience = {
     unreadableNoteIds: ReadonlySet<string>;
     /** Tag definitions the reader may not know the name of (spine/spaceScope.ts tagScopeSql: only a temporary session has any), so the events about
      *  them are hidden too; a view of a tag (`collection_view`) is hidden from a reader who has any. Empty for everyone else. */
-    hiddenTagIds?: ReadonlySet<string>;
+    hiddenTagIds: ReadonlySet<string>;
   };
 };
 
@@ -135,7 +135,7 @@ function namesNoUnreadableNoteSql(alias: string, unreadable: string): string {
 }
 
 /** The ids a row's payload and recorded tool arguments name. */
-function namedIds(row: { payload?: Record<string, unknown> | null; tx_meta?: unknown }): string[] {
+function namedIds(row: { payload: Record<string, unknown> | null; tx_meta: unknown }): string[] {
   const ids: string[] = [];
   for (const key of NOTE_REF_PAYLOAD_KEYS) {
     const id = row.payload?.[key];
@@ -151,7 +151,7 @@ function namedIds(row: { payload?: Record<string, unknown> | null; tx_meta?: unk
 }
 
 /** A pointer event's parent is one the reader may know (see POINTER_PARENT_EVENTS); true for any other event. */
-function pointerParentKnown(row: { event_type: string; payload?: Record<string, unknown> | null }, audience: EventAudience): boolean {
+function pointerParentKnown(row: { event_type: string; payload: Record<string, unknown> | null }, audience: EventAudience): boolean {
   if (!POINTER_PARENT_EVENTS.includes(row.event_type) || audience.others === "all") return true;
   const parentId = row.payload?.parent_id;
   if (typeof parentId !== "string") return true;
@@ -160,7 +160,7 @@ function pointerParentKnown(row: { event_type: string; payload?: Record<string, 
 
 /** The same rule for one event row already loaded (select payload and tx_meta). */
 export function eventVisible(
-  row: { target_type: string; target_id: string; event_type: string; actor_id?: string | null; payload?: Record<string, unknown> | null; tx_meta?: unknown },
+  row: { target_type: string; target_id: string; event_type: string; actor_id: string | null; payload: Record<string, unknown> | null; tx_meta: unknown },
   audience: EventAudience,
 ): boolean {
   if (NOTE_TARGETS.includes(row.target_type)) return audience.readable.has(row.target_id) && pointerParentKnown(row, audience);

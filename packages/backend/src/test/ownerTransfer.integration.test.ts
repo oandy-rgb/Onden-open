@@ -82,7 +82,7 @@ describe.skipIf(!isTestDatabase())("ownership transfer", () => {
   it("only the owner's session may start it: a member, a token and an invitee-to-be are all refused, and nothing changes (§8.1.11)", async () => {
     currentActor = member;
     expect((await transfer(heir.id, heir.name)).status).toBe(403);
-    const t = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write") });
+    const t = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
     currentActor = await resolveCurrentActor({ id: bot.id, tokenScope: { tokenId: t.id } }, WS);
     expect((await transfer(heir.id, heir.name)).status).toBe(403);
     expect(await ownerId()).toBe(owner.id);

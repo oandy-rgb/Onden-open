@@ -1,14 +1,16 @@
 // The inbox page (收件匣): first what waits for a decision (DecideSection), then the
 // captures nobody has filed yet, newest first. Each
-// can be moved under a note (that files it: the inbox tag comes off), given a
+// can be kept as it is (only the inbox tag comes off; undo puts it back), moved
+// under a note (that files it too), given a
 // tag (the note's own tag row, ＋ Tag), turned into a task, or deleted. Nothing here asks a question the person
 // did not start; an empty inbox is the good state.
 
 import { useState } from "react";
-import { FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
+import { Check, FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
 import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
+import { readerMarkdown } from "@onden/markdown/reader";
 import type { ContentNode } from "../../lib/api";
-import { useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
+import { addToast, getNode, useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
 import { nodeActions, tagWriter } from "../../lib/data";
 import { getLocale, useT } from "../../lib/i18n";
 import { dayAndClock } from "../../lib/localDate";
@@ -23,6 +25,7 @@ import { createQuickTaskUnder, quickTaskFromReading } from "../taskParts";
 import { inboxTagId, pendingCaptures } from "./inbox";
 import { openQuickCapture } from "./openQuickCapture";
 import { displayTitle } from "../../lib/noteLabel";
+import { nodeTagIds } from "../../lib/nodeTags";
 import DecideSection from "./DecideSection";
 import "./InboxScreen.css";
 import EmptyState from "../../components/EmptyState";
@@ -30,9 +33,18 @@ import { taskFromLine } from "./captureText";
 
 /** The words under the title: the body without its first line (that is the title), kept short. */
 function excerpt(node: ContentNode): string {
-  const rest = (node.markdown ?? "").trim().split("\n").slice(1).map(stripLineMarker).map((line) => plainInline(line)).join(" ").replace(/\s+/g, " ").trim();
+  const rest = readerMarkdown(node.markdown ?? "").trim().split("\n").slice(1).map(stripLineMarker).map((line) => plainInline(line)).join(" ").replace(/\s+/g, " ").trim();
   return ellipsize(rest, 140);
 }
+
+/** Where a note is filed, as the person arranged it: its parent, space and tags. Null once it is gone. */
+function placeOf(id: string): { parent: string | null; space: string | null | undefined; tags: string } | null {
+  const node = getNode(id);
+  return node && !node.deleted_at ? { parent: node.parent_id ?? null, space: node.space_id, tags: nodeTagIds(node).sort().join() } : null;
+}
+// A space the server has not named yet (a note made offline) is no move.
+const samePlace = (a: ReturnType<typeof placeOf>, b: ReturnType<typeof placeOf>) =>
+  !!a && !!b && a.parent === b.parent && a.tags === b.tags && (!a.space || !b.space || a.space === b.space);
 
 export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenProps) {
   const t = useT();
@@ -44,17 +56,32 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   const tagId = inboxTagId(tags);
   const waiting = pendingCaptures(nodes, tags);
   const [moving, setMoving] = useState<ContentNode | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
   /** Runs one change to a capture; the writers report their own failures. */
   async function run(node: ContentNode, job: () => Promise<unknown>) {
-    if (busy) return;
-    setBusy(node.id);
-    try { await job(); } catch { /* reported by the writer */ } finally { setBusy(null); }
+    if (busy.has(node.id)) return;
+    setBusy((ids) => new Set(ids).add(node.id));
+    try { await job(); } catch { /* reported by the writer */ } finally {
+      setBusy((ids) => new Set([...ids].filter((id) => id !== node.id)));
+    }
   }
 
   /** Filed: taken out of the inbox (the creation time stays, and so does the capture flag). */
   const file = (node: ContentNode) => tagId ? tagWriter.remove(node.id, tagId) : Promise.resolve();
+
+  // Kept where it is: filing with no move, so it can be put back. Undo takes back only that: once the note has been
+  // moved, tagged or deleted since, the inbox tag would hide it from the tree again, so nothing is changed.
+  async function keep(node: ContentNode) {
+    if (!tagId) return;
+    await file(node);
+    const kept = placeOf(node.id);
+    const undo = () => {
+      if (!samePlace(kept, placeOf(node.id))) return addToast(t("The note was changed since, so this was not undone."), "info");
+      void tagWriter.apply(node.id, tagId).catch(() => { /* reported by the writer */ });
+    };
+    addToast(t("Kept “{title}” here", { title: displayTitle(node.title) }), "success", { label: t("Undo"), onClick: undo });
+  }
 
   // A task on the capture's own note: the words are read as quick-add reads them, and
   // the capture is filed — it stays a note, now with a task in it.
@@ -84,7 +111,7 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
         <ul className="capture-inbox-list">
           {waiting.map((node) => {
             const title = displayTitle(node.title);
-            const rowBusy = busy === node.id;
+            const rowBusy = busy.has(node.id);
             return (
               <li key={node.id} className="capture-inbox-item">
                 <Pressable type="button" className="capture-inbox-text" onClick={() => onOpenNode(node.id)}>
@@ -93,6 +120,9 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
                   <span className="capture-inbox-when phone-small-label">{agoLabel(node.created_at)}</span>
                 </Pressable>
                 <div className="capture-inbox-actions phone-control-text">
+                  <Button size="sm" disabled={rowBusy} onClick={() => void run(node, () => keep(node))} aria-label={t("Keep “{title}” here", { title })}>
+                    <Check size={16} aria-hidden="true" /> {t("Keep here")}
+                  </Button>
                   <Button size="sm" disabled={rowBusy} onClick={() => setMoving(node)} aria-label={t("Move “{title}” to…", { title })}>
                     <FolderInput size={16} aria-hidden="true" /> {t("Move to…")}
                   </Button>

@@ -106,7 +106,7 @@ export async function resumeIndexing(): Promise<void> {
 
 async function ownerActor(workspaceId: string): Promise<ActorCtx | null> {
   const row = await db.selectFrom("workspaces").select("owner_actor_id").where("id", "=", workspaceId).executeTakeFirst();
-  return row?.owner_actor_id ? resolveCurrentActor({ id: row.owner_actor_id }, workspaceId) : null;
+  return row?.owner_actor_id ? resolveCurrentActor({ id: row.owner_actor_id, tokenScope: undefined }, workspaceId) : null;
 }
 
 /** Switch to the current model if no workspace would lose a note by it (one with the module off searches nothing);

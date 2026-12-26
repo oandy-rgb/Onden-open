@@ -14,13 +14,15 @@ import { sha256Hex } from "../utils.js";
 import { derivedId } from "../services/derivedIds.js";
 import { derivedIdName } from "@onden/markdown";
 import { onNode } from "./helpers/distSim/realNode.js";
-import { exchange, resendAll, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, peerOf, resendAll, type Peer } from "./helpers/stampedBundleWorld.js";
+import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
+import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { readUnit } from "../spine/stampedMerge/dbUnits.js";
 import { anchorsOfVersion, type AnchorFact } from "../spine/stampedMerge/body.js";
 import type { Unit } from "../spine/stampedMerge/unit.js";
 import { FIND_BUDGET, recoverAnchors } from "../services/blockAnchors/index.js";
-import { threeNodes, Replicated, replicated, unitNotRows, unitHeads, body, writeBodyByRoute as write, newReplicatedNote as newNote, P, docOfParagraphs as doc, SERIES, settleBothWays as settle, purgeByRoute as purge, toChild, firstAnchor, whereIs, goneStamps, ORDERS, stampedSql, keyStamps, keptValues, onlyIds, paragraphOf, star, heldByAll, taskStamps, closeOpenNodes } from "./helpers/anchorsReplicatedWorld.js";
+import { threeNodes, Replicated, replicated, unitNotRows, unitHeads, body, writeBodyByRoute as write, newReplicatedNote as newNote, P, docOfParagraphs as doc, SERIES, settleBothWays as settle, purgeByRoute as purge, toChild, firstAnchor, whereIs, goneStamps, ORDERS, stampedSql, keyStamps, keptValues, onlyIds, paragraphOf, star, heldByAll, taskStamps, closeOpenNodes, open } from "./helpers/anchorsReplicatedWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterEach(closeOpenNodes);
@@ -581,4 +583,90 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
       for (const p of [h, a, d]) expect(onlyIds(await keptValues(p, [row, x])), p.name).toBe(true);
     }, 900_000);
   }
+
+  // A hidden row's text is no unit: a node that did not see the last edit before the paragraph went holds an older one, unless it is taken from what did travel
+  // (the anchor's quote). The next save that brings the line back reads it as "the line before", so the two nodes would write different things to its task.
+  it.each(["where the line was last edited", "on a node that never saw that edit"].flatMap((where) => ["the whole line", "only its {task}"].map((what) => ({ where, what }))))(
+    "after removing $what, the row reads the same on every node, and putting the line back $where keeps the task's new name", async ({ where, what }) => {
+    const { a, b, c } = await threeNodes(2);
+    const note = await newNote(a, "2b2b2b2b-2b2b-4b2b-8b2b-2b2b2b2b2b2b", "Errands");
+    const all = async () => { for (let k = 0; k < 2; k++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a], [b, c], [c, b]] as const) await exchange(x, y); };
+    await all();
+    await write(a, note, "intro\n\n- [ ] buy milk and bread {task}\n\ntail\n");
+    await all();
+    const edited = (await body(a, note)).replace("bread", "eggs");
+    await write(a, note, edited);
+    const without = what === "the whole line" ? "intro\n\ntail\n" : edited.replace(" {task}", "");
+    await write(a, note, without); // B and C get only this
+    await all();
+    const rowOf = (p: Peer) => onNode(p.node, async () => (await q<{ task_id: string; label: string; text_cache: string; kind: string; hidden: boolean }>(
+      `SELECT task_id::text, label, text_cache, kind, hidden_at IS NOT NULL AS hidden FROM block_nodes WHERE note_id = $1`, [note])).rows);
+    const onA = await rowOf(a);
+    expect(onA).toMatchObject([{ hidden: true, kind: "listItem", label: "buy milk and eggs" }]);
+    expect(onA[0]!.text_cache).toContain("buy milk and eggs");
+    expect(await rowOf(b)).toEqual(onA);
+    expect(await rowOf(c)).toEqual(onA);
+    const task = onA[0]!.task_id;
+    await onNode(a.node, () => a.call("POST", `/api/nodes/${task}/undelete`));
+    await onNode(a.node, () => a.call("PATCH", `/api/nodes/${task}`, { title: "shop on friday" }));
+    await all();
+    await write(where === "where the line was last edited" ? a : b, note, edited);
+    await all();
+    for (const p of [a, b, c]) {
+      expect(await onNode(p.node, async () => (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1`, [task])).rows[0]!.title), p.name).toBe("shop on friday");
+    }
+  }, 180_000);
+
+  it("a paragraph whose {tag} was taken out and typed back after the tag was renamed keeps the renamed tag", async () => {
+    const { a, b, c } = await threeNodes(3);
+    const note = await newNote(a, "3c3c3c3c-3c3c-4c3c-8c3c-3c3c3c3c3c3c", "Reading");
+    const all = async () => { for (let k = 0; k < 2; k++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a], [b, c], [c, b]] as const) await exchange(x, y); };
+    await write(a, note, "a chapter to read {plan}\n");
+    await all();
+    const marked = await body(a, note);
+    await write(a, note, marked.replace(" {plan}", ""));
+    await all();
+    const tagsOf = (p: Peer) => onNode(p.node, async () => (await q<{ title: string }>(
+      `SELECT t.title FROM block_node_tags x JOIN block_nodes b ON b.id = x.block_node_id JOIN content_nodes t ON t.id = x.tag_id WHERE b.note_id = $1`, [note])).rows.map((r) => r.title));
+    const tag = await onNode(a.node, async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = 'plan'`, [a.ws])).rows[0]!.id);
+    await onNode(a.node, () => a.call("PATCH", `/api/nodes/${tag}`, { title: "schedule" }));
+    await all();
+    await write(a, note, marked);
+    await all();
+    for (const p of [a, b, c]) expect(await tagsOf(p), p.name).toEqual(["schedule"]);
+  }, 180_000);
+
+  // Which words a paragraph's tags answered to travels only in its row's text: a node that first gets the paragraph after its `{…}` went has nothing else to tell it by.
+  it.each(["B syncs for the first time", "a new node joins before the rename", "a new node joins after the rename"] as const)(
+    "a paragraph whose {tag} was taken out before %s keeps the renamed tag when typed back there", async (how) => {
+    const { a, b, c, world } = await threeNodes(4);
+    const note = await newNote(a, "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d", "Reading");
+    let nodes: Peer[] = [a, b, c];
+    const all = async () => { for (let k = 0; k < 2; k++) for (const x of nodes) for (const y of nodes) if (x !== y) await exchange(x, y); };
+    await write(a, note, "a chapter to read {plan}\n");
+    const marked = await body(a, note);
+    await write(a, note, marked.replace(" {plan}", ""));
+    const tag = await onNode(a.node, async () => (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = 'plan'`, [a.ws])).rows[0]!.id);
+    const rename = () => onNode(a.node, () => a.call("PATCH", `/api/nodes/${tag}`, { title: "schedule" }));
+    const join = async () => {
+      const nd = await openNode("d");
+      open.push(nd);
+      await fillFrom(nd, world, await capture(a.node, world, 12_000));
+      const d = peerOf("D", nd, world);
+      for (const x of nodes) { await admit(x, d); await admit(d, x); }
+      await onNode(d.node, () => setModulesOn(d.ws, null));
+      nodes = [...nodes, d];
+      return d;
+    };
+    let typist = b;
+    if (how === "a new node joins before the rename") typist = await join();
+    await all();
+    await rename();
+    if (how === "a new node joins after the rename") typist = await join();
+    await all();
+    await write(typist, note, marked);
+    await all();
+    for (const p of nodes) expect(await onNode(p.node, async () => (await q<{ title: string }>(
+      `SELECT t.title FROM block_node_tags x JOIN block_nodes n ON n.id = x.block_node_id JOIN content_nodes t ON t.id = x.tag_id WHERE n.note_id = $1`, [note])).rows.map((r) => r.title)), p.name).toEqual(["schedule"]);
+  }, 180_000);
 });

@@ -16,8 +16,8 @@ import type { AgentTool } from "./types.js";
 // at the query.
 
 const Args = z.object({
-  query: z.string().min(1).max(SEARCH_QUERY_MAX_CHARS),
-  limit: z.number().int().min(1).max(50).default(20),
+  query: z.string().min(1).max(SEARCH_QUERY_MAX_CHARS).describe("Words to find. `#tag`, `key:value`, \"quoted phrase\", `a OR b` and `-excluded` work; a query of only excluded words finds nothing."),
+  limit: z.number().int().min(1).max(50).default(20).describe("The most results to return."),
 });
 
 type SearchNodesResult = NodeSearchResult[];

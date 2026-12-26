@@ -62,7 +62,7 @@ export function useBlockDrag(options: Options) {
     if (keyTimer.current) { clearTimeout(keyTimer.current); keyTimer.current = null; }
     setGesture(null);
   }, gesture !== null);
-  useEffect(() => () => { if (keyTimer.current) flushKeys(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- unmount only
+  useEffect(() => () => { running.current?.cancel(); if (keyTimer.current) flushKeys(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- unmount only
 
   /** Pointer press on a block (`edge` false: moves it) or its grip (`edge` true: stretches it). */
   const press = (id: string, date: string, span: BlockSpan, edge: boolean) => (event: React.PointerEvent) => {

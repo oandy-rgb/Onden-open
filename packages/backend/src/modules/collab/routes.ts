@@ -45,7 +45,7 @@ router.post("/notes/:nodeId/join", async (c) => {
   const noteId = uuidParam(c, "nodeId");
   const actor = requireActor(c.get("actor"));
   const { engines } = await parseBody(c, joinBody, { optional: true });
-  return c.json(await collabRooms.join(actor, await getWorkspaceId(), noteId, () => {}, { follows: engines }));
+  return c.json(await collabRooms.join(actor, await getWorkspaceId(), noteId, () => {}, { admit: null, follows: engines }));
 });
 
 // GET /api/collab/notes/:nodeId/stream?client_id=… — the editor's stream. A reconnect sends Last-Event-ID.

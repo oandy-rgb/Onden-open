@@ -1,6 +1,7 @@
 // The RSS 2.0 response of the site's two feeds (/site/feed.xml and a tag's feed.xml). It lives with the pages
 // because the article text in each item is drawn by _siteFeedBody, which lib/ may not import.
 import { escapeHtml } from "@onden/markdown";
+import { stripXmlForbidden } from "@onden/markdown/contract";
 import { feedSummary, headSiteMedia, sortByUpdatedDesc, type SiteSnapshot } from "../../lib/siteFeed";
 import { enclosureXml, firstAudioEnclosure, itunesChannelTags } from "../../lib/siteFeedAudio";
 import { shareImageUrl } from "../../lib/siteShareImage";
@@ -53,5 +54,5 @@ ${hasAudio ? `${itunesChannelTags(brand, shareImageUrl(site.logo, origin), escap
   </channel>
 </rss>
 `;
-  return new Response(xml, { headers: { "Content-Type": "application/rss+xml; charset=utf-8" } });
+  return new Response(stripXmlForbidden(xml), { headers: { "Content-Type": "application/rss+xml; charset=utf-8" } });
 }

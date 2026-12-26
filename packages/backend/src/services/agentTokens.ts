@@ -22,20 +22,20 @@ export type CreateTokenOpts = {
   access?: TokenAccess;
   /** The tool surface stored with the token; callers expand it from `access`
    *  (agentTools/templates.ts toolsForAccess). null = every tool. */
-  allowedTools?: string[] | null;
-  expiresAt?: Date | string | null;
+  allowedTools: string[] | null;
+  expiresAt: Date | string | null;
   /** Who issued the token: kept for audit, and the token is revoked with them
    *  (revokeTokensIssuedBy). It no longer bounds the token's spaces. */
-  issuedBy?: string | null;
+  issuedBy: string | null;
   /** A session token (services/agentSessions.ts claimSession): bound to that
    *  one session, revoked when it ends. */
-  sessionId?: string | null;
+  sessionId: string | null;
 };
 
 /** Mint a new token row. Returns the plaintext; only the hash is stored. */
 export async function createToken(
   actorId: string,
-  opts: CreateTokenOpts = {},
+  opts: CreateTokenOpts,
 ): Promise<{ id: string; plaintext: string }> {
   const plaintext = generateRawToken();
   // q() (tx-aware) so a caller wrapping this in the spine's mutate() gets the
@@ -50,10 +50,10 @@ export async function createToken(
       sha256Hex(plaintext),
       opts.name ?? "",
       opts.access ?? "read",
-      opts.allowedTools ?? null,
-      opts.expiresAt ?? null,
-      opts.issuedBy ?? null,
-      opts.sessionId ?? null,
+      opts.allowedTools,
+      opts.expiresAt,
+      opts.issuedBy,
+      opts.sessionId,
     ],
   );
   return { id: res.rows[0].id, plaintext };
@@ -67,12 +67,12 @@ export async function createToken(
 export async function setTokenAccess(
   actorId: string,
   tokenId: string,
-  opts: { access: TokenAccess; allowedTools: string[] | null; issuedBy?: string },
+  opts: { access: TokenAccess; allowedTools: string[] | null; issuedBy: string },
 ): Promise<boolean> {
   const res = await q(
     `UPDATE agent_tokens SET access = $3, allowed_tools = $4, issued_by = COALESCE($5, issued_by)
       WHERE id = $1 AND actor_id = $2 AND revoked_at IS NULL`,
-    [tokenId, actorId, opts.access, opts.allowedTools, opts.issuedBy ?? null],
+    [tokenId, actorId, opts.access, opts.allowedTools, opts.issuedBy],
   );
   return (res.rowCount ?? 0) > 0;
 }

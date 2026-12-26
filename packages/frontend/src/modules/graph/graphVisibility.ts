@@ -56,6 +56,8 @@ export type GraphView = {
   /** How many notes have no line, and tags no note: the 「顯示」 menu's two switches (unlinked notes start shown, empty tags start hidden). */
   isolatedNotes: number;
   emptyTags: number;
+  /** Which notes `isolatedNotes` counts. */
+  isolatedIds: ReadonlySet<string>;
 };
 
 /**
@@ -76,7 +78,7 @@ export function graphView(
     const tag = tagOf.get(n.id);
     return !tag || isOwnShownTag(tag);
   });
-  if (options.all) return { nodes: candidates, lines: graphLines(candidates, edges, tags), isolatedNotes: 0, emptyTags: 0 };
+  if (options.all) return { nodes: candidates, lines: graphLines(candidates, edges, tags), isolatedNotes: 0, emptyTags: 0, isolatedIds: new Set() };
 
   // A tag is empty when no note carries it and no tag drawn under it has notes.
   const first = graphLines(candidates, edges, tags);
@@ -99,5 +101,6 @@ export function graphView(
     lines,
     isolatedNotes: isolated.size,
     emptyTags: emptyTags.size,
+    isolatedIds: new Set([...isolated].map((n) => n.id)),
   };
 }

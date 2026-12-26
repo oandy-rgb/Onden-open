@@ -1,4 +1,5 @@
 {
-  "_": "後端執行時會 import 的 @onden/* 套件，建置順序即陣列順序（markdown 先，其餘依賴它）。伺服器映像（Dockerfile）與桌面版（packages/desktop/scripts/stage.mjs）共用這一份；守門：packages/backend/src/test/guards/runtimePackages.guard.test.ts",
-  "packages": ["markdown", "site", "contract"]
+  "_": "後端執行時會 import 的 @onden/* 套件，建置順序即陣列順序（markdown 先，其餘依賴它）。伺服器映像（Dockerfile）與桌面版（packages/desktop/scripts/stage.mjs）共用這一份；守門：packages/backend/src/test/guards/runtimePackages.guard.test.ts。transformersVersion：語意搜尋執行環境 @huggingface/transformers（帶原生程式，不在鎖檔裡，建置時另外安裝）的固定版本，同樣兩邊共用；要升版改這裡，再照 packages/backend/src/test/embedderModels.test.ts 的紅燈改安裝說明。",
+  "packages": ["markdown", "site", "contract"],
+  "transformersVersion": "4.3.2"
 }

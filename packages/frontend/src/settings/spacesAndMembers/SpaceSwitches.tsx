@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useT } from "../../lib/i18n";
 import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
-import { refreshSpaces, spaceApi, spaceLabel, type Space } from "../../lib/spaces";
+import { isUnnamedPersonal, refreshSpaces, spaceApi, spaceLabel, type Space } from "../../lib/spaces";
 import type { SpaceCapability } from "@onden/contract";
 import { useIsOwner } from "../../lib/capabilities";
 import { Button, Switch, TextField } from "../../components/ui";
@@ -11,7 +11,7 @@ import SpaceDeleteDialog from "../SpaceDeleteDialog";
 import { SPACE_NAME_MAX } from "@onden/markdown";
 
 // 「X 裡的筆記」: what notes in a space may do (publish, AI reading, backup) as
-// switches, then rename and delete. Who is in a space is not set here; that is
+// switches, then rename and delete (a space of one's own can only be renamed). Who is in a space is not set here; that is
 // the member list's permission menus, so there is one place for it.
 // The website is the workspace owner's (owner 2026-11-14): a member's personal
 // space has no 「發布到網站」 switch (the server refuses it too).
@@ -31,7 +31,7 @@ export default function SpaceSwitches({ space, onChanged }: { space: Space; onCh
   const isOwner = useIsOwner();
   const [more, setMore] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const [rename, setRename] = useState(space.name);
+  const [rename, setRename] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -52,7 +52,11 @@ export default function SpaceSwitches({ space, onChanged }: { space: Space; onCh
       <span className="sm-switch-text"><strong>{t(c.label)}</strong><small>{t(c.hint)}</small></span>
     </label>
   );
-  const canRenameOrDelete = shared && !space.is_default;
+  // Everybody's space keeps its name; a space of one's own is named but never deleted.
+  const canRename = !space.is_default;
+  const canDelete = shared && !space.is_default;
+  // An unnamed space of one's own has no name to edit: the field starts empty, showing what it is called now.
+  const currentName = isUnnamedPersonal(space) ? "" : space.name;
   return (
     <section className="sm-switches" aria-label={t("Notes in {space}", { space: spaceLabel(space) })}>
       <h4>{t("Notes in {space}", { space: spaceLabel(space) })}</h4>
@@ -65,17 +69,17 @@ export default function SpaceSwitches({ space, onChanged }: { space: Space; onCh
             {more ? t("Fewer settings") : t("More settings")}
           </Button>
         )}
-        {canRenameOrDelete && !renaming && (
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setRename(space.name); setRenaming(true); }}>{t("Rename")}</Button>
+        {canRename && !renaming && (
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setRename(currentName); setRenaming(true); }}>{t("Rename")}</Button>
         )}
-        {canRenameOrDelete && (
+        {canDelete && (
           <Button variant="ghost" size="sm" className="settings-text-danger" disabled={busy} onClick={() => setDeleting(true)}>{t("Delete space…")}</Button>
         )}
       </div>
-      {renaming && canRenameOrDelete && (
+      {renaming && canRename && (
         <form className="spaces-create" onSubmit={(e) => { e.preventDefault(); void run(() => spaceApi.update(space.id, { name: rename.trim() })).then((ok) => { if (ok) setRenaming(false); }); }}>
-          <TextField value={rename} onChange={(e) => setRename(e.target.value)} aria-label={t("Space name")} maxLength={SPACE_NAME_MAX} disabled={busy} autoFocus />
-          <Button type="submit" variant="primary" size="sm" disabled={busy || !rename.trim() || rename.trim() === space.name}>{t("Rename")}</Button>
+          <TextField value={rename} onChange={(e) => setRename(e.target.value)} aria-label={t("Space name")} placeholder={spaceLabel(space)} maxLength={SPACE_NAME_MAX} disabled={busy} autoFocus />
+          <Button type="submit" variant="primary" size="sm" disabled={busy || !rename.trim() || rename.trim() === currentName}>{t("Rename")}</Button>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => setRenaming(false)}>{t("Cancel")}</Button>
         </form>
       )}

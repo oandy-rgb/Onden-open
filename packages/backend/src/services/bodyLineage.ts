@@ -129,6 +129,29 @@ export async function watchHeldVersions(workspaceId: string, noteId: string, wri
   };
 }
 
+/**
+ * Whether `stored` carries every change `base` made on the version(s) it was written from, as far as the writer kept it (`sent`): what base added and the
+ * writer kept is there, what base removed and the writer left out is not back. A save from a window left open on a version the screen does not show is
+ * merged with the shown text, which may never have had base's changes; saying it was made from base then lets a later join with any other write on base
+ * (here, or on a device not heard yet) read base's own changes as removed. Only this record's own texts decide it, so every device and order gives the same
+ * answer. Base's parents not known here: false (nothing shows it carries them).
+ */
+export async function carriesBase(noteId: string, base: string, sent: string, stored: string): Promise<boolean> {
+  const parents = (await sql<{ text: string }>`
+    SELECT b.content AS text FROM note_versions v
+      JOIN note_body_edits e ON e.note_id = v.note_id AND e.version_key = v.version_key
+      CROSS JOIN LATERAL unnest(${sql.raw(PARENT_KEYS_SQL)}) AS p(key)
+      JOIN note_versions pv ON pv.note_id = v.note_id AND pv.unit = 'body' AND pv.version_key = p.key
+      JOIN blobs b ON b.hash = pv.content_hash
+     WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.content_hash = ${sha256Hex(base)}`.execute(db)).rows.map((r) => r.text);
+  if (parents.length === 0) return false;
+  const had = linesOf(parents), everyParent = parents.map((t) => linesOf([t]));
+  const [mine, kept, now] = [linesOf([base]), linesOf([sent]), linesOf([stored])];
+  const added = [...mine].filter((line) => !had.has(line) && kept.has(line));
+  const removed = [...had].filter((line) => everyParent.every((p) => p.has(line)) && !mine.has(line) && !kept.has(line));
+  return added.every((line) => now.has(line)) && removed.every((line) => !now.has(line));
+}
+
 /** The versions behind `tips` (them included), as far as the edit log goes: each with the versions it comes from and whether those can be believed.
  *  `held`: the version has an edit here. At most `limit` of them, the nearest first; what lies beyond reads as unknown. */
 /** `doubted`: why the versions it names cannot be believed (null: they can). `line`: it names one parent, the one its edit is made on. */

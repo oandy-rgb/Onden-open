@@ -22,7 +22,7 @@ import type { StrokeOptions, Vec2 } from "./vendor/perfect-freehand/index.js";
 import { INK_SHAPE_FILL_ALPHA, inkShapeIsFilled, inkShapePathD, inkShapePolylines, polylineOutline } from "./inkShapes.js";
 import { blankPageRecord, inkPageOrder, notePages, type InkPageRecord, type InkPages } from "./inkPages.js";
 import { INK_PAGE_KEY, decodePageText } from "./pageText.js";
-import { decodePageImages } from "./pageImages.js";
+import { decodePageImages, isPageSticker, turnedBounds, type PageImage } from "./pageImages.js";
 import { clampInkRegion, type InkRegion } from "./inkRegion.js";
 import { decodeInk, inkHasContent, type EraseInterval, type InkDocument, type InkPoint, type InkShape, type InkStroke } from "./inkFormat.js";
 
@@ -141,6 +141,9 @@ function safeColor(c: unknown): string {
 type Filled = { d: string; color: string; highlighter: boolean };
 type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 
+/** What lies on a page under the strokes, drawn by the caller: placed stickers (placedSticker.ts placedStickersUnder). */
+export type InkUnder = { body: string; bounds: Bounds };
+
 const grow = (b: Bounds, x: number, y: number) => {
   if (x < b.minX) b.minX = x;
   if (y < b.minY) b.minY = y;
@@ -223,6 +226,10 @@ function renderPaths(doc: InkDocument, bounds: Bounds, within?: Rect): Filled[] 
 
 const n1 = (n: number) => n.toFixed(1);
 
+/** The `transform` of a turned picture or sticker (about its middle), or "". */
+export const turnedAttr = (p: { x: number; y: number; w: number; h: number; rot?: number }): string =>
+  (p.rot ? ` transform="rotate(${n1(p.rot)} ${n1(p.x + p.w / 2)} ${n1(p.y + p.h / 2)})"` : "");
+
 /** One shape as SVG markup, growing `bounds` by what it covers (stroke width
  *  included). A kind this version does not know (a newer app's) or malformed
  *  geometry is skipped, never an error. Every value is a fixed-precision number
@@ -266,8 +273,19 @@ function shapeTouches(shape: InkShape, bounds: Bounds, r: Rect): boolean {
  *  a decoded page. `width`/`height` are the drawing's own size in document
  *  units, so an `<img>` of it has a natural size; hosts scale it with CSS
  *  (`width: 100%; height: auto` keeps the aspect ratio). Pure. */
-export function inkToSvg(ink: string | InkDocument | null | undefined): string | null {
-  return inkToSvgFrame(ink)?.svg ?? null;
+export function inkToSvg(ink: string | InkDocument | null | undefined, under?: InkUnder | null): string | null {
+  return inkToSvgFrame(ink, under)?.svg ?? null;
+}
+
+/** A drawing as it shows where it is embedded whole: its first page (a `carrier` notebook: its first page with anything on it,
+ *  a stroke or what lies under) with what `under` puts beneath that page. Null when there is nothing to draw. */
+export function wholeInkToSvg(ink: string | null | undefined, under: (pageKey: string) => InkUnder | null): string | null {
+  const decoded = decodeInk(ink);
+  if (decoded.kind !== "page") return null;
+  if (!decoded.doc.morePages?.carrier) return inkToSvg(decoded.doc, under(INK_PAGE_KEY));
+  const notebook = notePages(decoded.doc);
+  const key = inkPageOrder(notebook).find((k) => inkHasContent(notebook.pages[k]!.doc) || under(k));
+  return key ? inkToSvg(notebook.pages[key]!.doc, under(key)) : null;
 }
 
 /** inkToSvg plus where the picture sits: `x`/`y`/`width`/`height` are its
@@ -275,8 +293,8 @@ export function inkToSvg(ink: string | InkDocument | null | undefined): string |
  *  exporter places the picture at, e.g. a JSON Canvas file node). */
 export type InkSvgFrame = { svg: string; x: number; y: number; width: number; height: number };
 
-export function inkToSvgFrame(ink: string | InkDocument | null | undefined): InkSvgFrame | null {
-  const drawn = drawDocument(ink);
+export function inkToSvgFrame(ink: string | InkDocument | null | undefined, under?: InkUnder | null): InkSvgFrame | null {
+  const drawn = withUnder(drawDocument(ink), under);
   if (!drawn) return null;
   const { body, bounds } = drawn;
   const pad = 8;
@@ -302,9 +320,10 @@ const PAGE_MIN_HEIGHT = 320;
  *  wide from x = 0 (not cropped to the strokes, so every page of a note has
  *  the same width and the same scale), on paper, as tall as its ink plus a
  *  margin (at most `page.size.height`, so a short note is not a mostly empty
- *  sheet). `texts`: the page's text boxes, drawn over the strokes. Null when there is nothing to draw, as inkToSvg. Pure. */
-export function inkPageToSvg(page: Pick<InkPageRecord, "size" | "doc">, texts: readonly InkOverlayText[] = []): string | null {
-  const drawn = drawDocument(page.doc);
+ *  sheet). `texts`: the page's text boxes, drawn over the strokes; `under`: what lies beneath them (its placed stickers).
+ *  Null when there is nothing to draw, as inkToSvg. Pure. */
+export function inkPageToSvg(page: Pick<InkPageRecord, "size" | "doc">, texts: readonly InkOverlayText[] = [], under?: InkUnder | null): string | null {
+  const drawn = withUnder(drawDocument(page.doc), under);
   const boxes = texts.filter(hasWords);
   if (!drawn && boxes.length === 0) return null;
   const width = Math.max(1, Math.round(page.size.width));
@@ -344,7 +363,7 @@ function wrapText(text: string, width: number, size: number): string[] {
   return lines;
 }
 
-function textMarkup(box: InkOverlayText): string {
+export function textMarkup(box: InkOverlayText): string {
   const size = Number.isFinite(box.size) && box.size > 0 ? box.size : 22;
   const lines = wrapText(box.text, Math.max(1, box.w), size);
   const anchor = box.align === "center" ? "middle" : box.align === "right" ? "end" : "start";
@@ -356,8 +375,8 @@ function textMarkup(box: InkOverlayText): string {
 /** One page's strokes, shapes and text boxes alone, on a transparent sheet of
  *  the page's size (a PDF page without the PDF: the picture goes next to
  *  the page it was drawn on). Null when there is nothing on it. Pure. */
-export function inkOverlayToSvg(page: Pick<InkPageRecord, "size" | "doc">, texts: readonly InkOverlayText[] = []): string | null {
-  const drawn = drawDocument(page.doc);
+export function inkOverlayToSvg(page: Pick<InkPageRecord, "size" | "doc">, texts: readonly InkOverlayText[] = [], under?: InkUnder | null): string | null {
+  const drawn = withUnder(drawDocument(page.doc), under);
   const words = texts.filter(hasWords).map(textMarkup).join("");
   if (!drawn && !words) return null;
   const width = Math.max(1, Math.round(page.size.width));
@@ -383,20 +402,22 @@ export type InkNotePage = {
 
 /** A handwriting note's pages, top to bottom (inkPageOrder); a page with
  *  nothing on it is skipped. Reads the stored drawing but draws nothing (see
- *  `draw`). `ink_data` of a PDF: none. `texts`: the text boxes by page key, for
- *  a host that draws them; a page that holds only text is a page too, after the
- *  drawn ones when the drawing has no record of it. */
-export function inkPages(ink: string | null | undefined, texts: Readonly<Record<string, readonly InkOverlayText[]>> = {}): InkNotePage[] {
+ *  `draw`). `ink_data` of a PDF: none. `texts`: the text boxes by page key and `under` what lies beneath each page, for
+ *  a host that draws them; a page that holds only those is a page too. The pages of those that the drawing has no record
+ *  of come after the drawn ones: the keys of `texts`, and `also` (the pages `under` has something for). */
+export function inkPages(ink: string | null | undefined, texts: Readonly<Record<string, readonly InkOverlayText[]>> = {},
+  under: (pageKey: string) => InkUnder | null = () => null, also: readonly string[] = []): InkNotePage[] {
   const decoded = decodeInk(ink);
   if (decoded.kind === "pdf") return [];
   const notebook = decoded.kind === "page" ? notePages(decoded.doc) : null;
   const keys = notebook ? inkPageOrder(notebook) : [];
-  keys.push(...Object.keys(texts).filter((key) => !keys.includes(key)));
+  for (const key of [...Object.keys(texts), ...also]) if (!keys.includes(key)) keys.push(key);
   return keys.flatMap((key) => {
     const page = notebook?.pages[key] ?? blankPageRecord(key);
     const boxes = (texts[key] ?? []).filter(hasWords);
-    if (!(page.doc.strokes?.length || page.doc.shapes?.length || boxes.length)) return [];
-    return [{ key, draw: () => inkPageToSvg(page, boxes) ?? blankPageSvg(page.size.width) }];
+    const stuck = under(key);
+    if (!(page.doc.strokes?.length || page.doc.shapes?.length || boxes.length || stuck)) return [];
+    return [{ key, draw: () => inkPageToSvg(page, boxes, stuck) ?? blankPageSvg(page.size.width) }];
   });
 }
 
@@ -407,9 +428,18 @@ function blankPageSvg(width: number): string {
     + `<path d="M1 1H${w - 1}V${PAGE_MIN_HEIGHT - 1}H1Z" fill="none" stroke="${INK_PAPER_EDGE}" stroke-width="2"/></svg>`;
 }
 
+/** The strokes with what lies under them; null when there is neither. */
+function withUnder(drawn: { body: string; bounds: Bounds } | null, under: InkUnder | null | undefined): { body: string; bounds: Bounds } | null {
+  if (!under) return drawn;
+  if (!drawn) return { body: under.body, bounds: { ...under.bounds } };
+  const bounds = { ...drawn.bounds };
+  mergeBounds(bounds, under.bounds);
+  return { body: under.body + drawn.body, bounds };
+}
+
 /** The strokes and shapes of a document as SVG markup, with the bounds they
  *  cover; null when there is nothing visible. */
-function drawDocument(ink: string | InkDocument | null | undefined, within?: Rect): { body: string; bounds: Bounds } | null {
+export function drawDocument(ink: string | InkDocument | null | undefined, within?: Rect): { body: string; bounds: Bounds } | null {
   let doc: InkDocument | null;
   if (typeof ink === "string" || ink == null) {
     const decoded = decodeInk(ink);
@@ -452,6 +482,8 @@ export type InkRegionPicture =
 export type InkRegionLayers = {
   text?: string | null;
   images?: string | null;
+  /** One placed sticker as SVG markup (placedSticker.ts placedStickerMarkup). */
+  sticker?: (entry: PageImage) => string;
   /** Draw the pictures too. Off where the picture cannot load another file (an SVG used as an image: the published site). */
   withImages?: boolean;
   /** How a picture's stored address (`/api/media/<id>`) is reached from where the SVG is shown (the app's API origin). */
@@ -497,13 +529,16 @@ export function inkRegionToSvg(ink: string | null | undefined, region: InkRegion
   const drawn = record ? drawDocument(record.doc, rect) : null;
   const texts = layers.text ? decodePageText(layers.text).pages[region.page]?.boxes ?? [] : [];
   const words = texts.filter((box) => box.text.trim() !== "" && meets(textBounds(box), rect)).map(textMarkup).join("");
-  const pictures = layers.withImages && layers.images
-    ? (decodePageImages(layers.images).pages[region.page]?.images ?? []).filter((image) => meets({ minX: image.x, minY: image.y, maxX: image.x + image.w, maxY: image.y + image.h }, rect))
+  const placed = layers.images
+    ? (decodePageImages(layers.images).pages[region.page]?.images ?? []).filter((image) => meets(turnedBounds(image), rect))
     : [];
-  if (!drawn && !words && pictures.length === 0 && !backdrop) return { kind: "empty" };
+  // Stickers carry their own lines, so they are drawn whether or not the picture may load another file.
+  const pictures = layers.withImages ? placed.filter((image) => !isPageSticker(image)) : [];
+  const stickers = placed.filter(isPageSticker).map((entry) => layers.sticker?.(entry) ?? "").join("");
+  if (!drawn && !words && !stickers && pictures.length === 0 && !backdrop) return { kind: "empty" };
   const w = Math.max(1, Math.round(rect.w)), h = Math.max(1, Math.round(rect.h));
   const behind = backdrop ? `<image href="${escapeXml(backdrop.href)}" x="${n1(backdrop.at.x)}" y="${n1(backdrop.at.y)}" width="${n1(backdrop.at.w)}" height="${n1(backdrop.at.h)}" preserveAspectRatio="none"/>` : "";
-  const images = behind + pictures.map((p) => `<image href="${escapeXml(layers.imageSrc ? layers.imageSrc(p.src) : p.src)}" x="${n1(p.x)}" y="${n1(p.y)}" width="${n1(p.w)}" height="${n1(p.h)}" preserveAspectRatio="none"/>`).join("");
+  const images = behind + pictures.map((p) => `<image href="${escapeXml(layers.imageSrc ? layers.imageSrc(p.src) : p.src)}" x="${n1(p.x)}" y="${n1(p.y)}" width="${n1(p.w)}" height="${n1(p.h)}"${turnedAttr(p)} preserveAspectRatio="none"/>`).join("") + stickers;
   return {
     kind: "picture", width: w, height: h,
     // Pictures under the strokes, text over them: the page's own order.

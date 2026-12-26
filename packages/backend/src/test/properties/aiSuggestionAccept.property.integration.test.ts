@@ -45,10 +45,11 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
     const w = await agentWorld(name);
     await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
-    /** The note accepted at once, and one place at a time, after the person rewrote paragraph `which`. */
-    return async (base: string, proposed: string, which: number, orderOf = (n: number) => [...Array(n).keys()]): Promise<string[]> => {
+    /** The note accepted at once, and one place at a time, after the person rewrote the paragraphs `which`. */
+    return async (base: string, proposed: string, which: number | number[], orderOf = (n: number) => [...Array(n).keys()]): Promise<string[]> => {
       const paragraphs = splitParagraphs(base);
-      const mine = paragraphs.length === 0 ? base : `${base.slice(0, paragraphs[which % paragraphs.length]!.start)}my own words${base.slice(paragraphs[which % paragraphs.length]!.end)}`;
+      const picks = paragraphs.length === 0 ? [] : [...new Set([which].flat().map((w) => w % paragraphs.length))].sort((a, b) => b - a);
+      const mine = picks.reduce((text, i) => `${text.slice(0, paragraphs[i]!.start)}my own words${text.slice(paragraphs[i]!.end)}`, base);
       const ends: string[] = [];
       for (const atOnce of [true, false]) {
         const nodeId = await w.note(base);
@@ -87,6 +88,7 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
     ["repeated dividers (#3034)", "- 「幻覺」\n\n***\n\n| a | 「幻覺」 |\n| --- | --- |\n| 1 | 2 |\n\n***\n\n> a\n\n***\n", "> 一\n\n***\n\n> 一\n", 45, undefined, "> 一\n\n***\n\n> 一\n\nmy own words\n"],
     ["a moved paragraph rewritten, new place first (#3036 A)", "> 一\n\n- 「幻覺」\n  - a\n\na ^000aa0\n", "a ^000aa0\n\n- 「幻覺」\n  - a\n", 3, [2, 1, 0], "a ^000aa0\n\n- 「幻覺」\n  - a\n\nmy own words\n"],
     ["the same divider deleted last (#3036 B)", "一\n\n一\n# a\n***\n\n- a\n", "***\n\n一 改\n# a\n***\n\n***\n", 3, [1, 2, 3, 4, 5, 0], undefined],
+    ["a moved paragraph rewritten, the AI's copy not taken for it", "# 一\n***\n\n二\n", "# 一\n二\n\n***\n", [0, 2], [1, 0], "my own words\n***\n\nmy own words\n\n二\n"],
   ])("ends the same at once, in order and in another order: %s", async (_name, base, proposed, which, other, end) => {
     const both = await endsOfBothWays("accept-fixed");
     const [atOnce, inOrder] = await both(base, proposed, which);
@@ -94,5 +96,29 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
     if (other) expect((await both(base, proposed, which, () => other))[1]).toBe(atOnce);
     if (end) expect(atOnce).toBe(end);
     expect(atOnce).toContain("my own words");
+  });
+
+  // A paragraph accepting wrote may read the same as one of `base`: telling them apart must not move where a later
+  // new paragraph is written.
+  it.each([
+    ["a second divider, rewritten", "a\n\n***\n\nb\n", "a\n\n***\n\nb\n\n***\n\nc\n", [0, 1], "***", "mine", "a\n\n***\n\nb\n\nmine\n\nc\n"],
+    ["a copy of the first line, rewritten", "todo\n\nm\n\nz\n", "todo\n\nnew\n\nm\n\nz\n\ntodo\n", [1, 0], "todo", "mine", "todo\n\nnew\n\nm\n\nz\n\nmine\n"],
+    ["a copy of a list item, rewritten", "- a\n- k\n- b\n", "- a\n- k\n- a\n- n\n", [0, 1], "- a", "- mine", "- a\n- k\n- mine\n- n\n"],
+    ["the moved paragraph rewritten at its new place, the old one still taken out", "c\n\na\n\nb\n", "a\n\nb\n\nc\n", [1, 0], "c", "mine", "a\n\nb\n\nmine\n"],
+  ])("writes in the proposal's place after the person rewrote what was accepted: %s", async (_name, base, proposed, [first, then], was, mine, end) => {
+    const w = await agentWorld("accept-between");
+    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
+    const nodeId = await w.note(base);
+    const saved = await createSuggestions(w.ws, { actor: agent, proposer: { agentActorId: agent.id, sessionId: null }, nodeId, baseMarkdown: base, proposedMarkdown: proposed });
+    const items = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!.suggestions[0]!.items;
+    const accept = (i: number) => acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: saved.suggestionId!, itemIds: [items[i]!.id] });
+    const now = async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [nodeId])).rows[0]!.markdown;
+    await accept(first!);
+    const written = await now();
+    const at = written.lastIndexOf(was);
+    await updateNode(w.ws, nodeId, { markdown: written.slice(0, at) + mine + written.slice(at + was.length) }, { actor: w.owner });
+    expect((await accept(then!)).stale).toEqual([]);
+    expect(await now()).toBe(end);
   });
 });

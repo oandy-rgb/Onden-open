@@ -21,6 +21,7 @@
 | 前後端要一致的常數（任務模組 id、`_task_*` 屬性鍵、回溯上限、密碼長度、檢視欄位、排序欄位、彙總運算、筆的粗細…） | `sharedContract.ts` | `crossPackage.guard.test.ts`、`sharedStringLists.guard.test.ts` |
 | 同步的線上格式（開機資料 lean2 的版本與省略規則、成員清單的分桶雜湊） | `syncProtocol.ts`（由 `sharedContract.ts` 轉出，`@onden/markdown/contract`） | `crossPackage.guard.test.ts`、`sharedStringLists.guard.test.ts` |
 | UUID、顏色、區塊 id 長什麼樣 | `isUuid`／`UUID_SOURCE`、`isHexColor`、`BLOCK_ID_CHARS` | `crossPackage.guard.test.ts` |
+| 密碼學（雜湊、加密、簽章）、SHA-1／MD5、`Math.random`（所有套件） | `node:crypto`、WebCrypto、`@noble/*`；要猜不到的值用 `randomBytes` | `crypto.guard.test.ts` |
 | 一段文字是哪一天、任務落在哪個 bucket、日期加減 | `parseDateText`、`taskBucket`／`taskHome`、`addDays`／`daysBetween`／`addMonths`、`isCalendarDay` | `tasks-time.guard.test.ts` |
 
 ## 測試

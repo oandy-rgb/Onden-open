@@ -35,7 +35,8 @@ import { RECENT_ROWS_IN_WIKILINK, type BlockRefRow } from "./blockRefSearch";
 export type InsertPageKind = "pdf" | "ink";
 
 export type SlashItem =
-  | { kind?: "markdown"; title: string; Icon: LucideIcon; text: string; innerOffset?: number }
+  /** `innerOffset`: where in `text` the caret lands (absent: its end); `selected`: placeholder characters selected there. */
+  | { kind?: "markdown"; title: string; Icon: LucideIcon; text: string; innerOffset?: number; selected?: number }
   | { kind: "attr"; title: string; Icon: LucideIcon; field: SchemaField; tagName: string }
   | { kind: "insert"; title: string; Icon: LucideIcon; insert: "media" | InsertPageKind }
   /** An item an imported module adds (modules/types SlashInsert); `run` does
@@ -92,7 +93,8 @@ const MARKDOWN_SLASH_ITEMS: SlashItem[] = [
   { title: "Code Block",    Icon: CodeXml,       text: "```\n\n```", innerOffset: 4 },
   // The cursor lands at the first step's title; the outer fence is already four backticks.
   { title: "Step-by-step",  Icon: GalleryHorizontal, text: STEPS_TEMPLATE, innerOffset: STEPS_TEMPLATE.indexOf("\n", STEPS_TEMPLATE.indexOf("## ")) },
-  { title: "Table",         Icon: Table2,        text: "| Col 1 | Col 2 | Col 3 |\n|-------|-------|-------|\n|       |       |       |\n" },
+  // The first cell is selected, so typing replaces its placeholder.
+  { title: "Table",         Icon: Table2,        text: "| Col 1 | Col 2 | Col 3 |\n|-------|-------|-------|\n|       |       |       |\n", innerOffset: 2, selected: "Col 1".length },
   { title: "Divider",       Icon: Minus,         text: "---\n" },
 ];
 
@@ -337,9 +339,10 @@ export function applyCompletion(view: EditorView, popup: { type: CompletionType;
         return si.kind === "attr" ? { kind: "attr", field: si.field } : { kind: "insert", insert: si.insert, at: popup.triggerStart };
       }
       // From the `/`, so a quote's `> ` marks stay in front of what it becomes.
+      const anchor = popup.triggerStart + (si.innerOffset ?? si.text.length);
       view.dispatch({
         changes: { from: popup.triggerStart, to: caret, insert: si.text },
-        selection: { anchor: popup.triggerStart + (si.innerOffset ?? si.text.length) },
+        selection: { anchor, head: anchor + (si.selected ?? 0) },
       });
       return null;
     }

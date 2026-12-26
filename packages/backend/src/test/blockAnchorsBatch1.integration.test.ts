@@ -248,7 +248,7 @@ describe.skipIf(!isTestDb)("anchor batch 1 (DB)", () => {
       expect(child).toMatchObject({ parent_id: id, node_type: "content" });
       const { runNodeQuery } = await import("../services/nodeQuery.js");
       const tag = (await q<{ title: string }>(`SELECT t.title FROM node_tags nt JOIN content_nodes t ON t.id = nt.tag_id WHERE nt.node_id = $1 LIMIT 1`, [done.child_id])).rows[0]!.title;
-      const found = await runNodeQuery(actor, workspaceId, { tags: [tag], limit: 200 });
+      const found = await runNodeQuery(actor, workspaceId, { tags: [tag], limit: 200 }, { within: null });
       expect(found.rows.filter((r) => "block" in r && r.id === id)).toEqual([]);
     });
   });

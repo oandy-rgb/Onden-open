@@ -23,7 +23,7 @@ async function deviceCall(c: Ctx, opts: { full: boolean; turn: "current" | "join
   const noteId = uuidParam(c, "nodeId");
   await assertDeviceMayCoedit(peer, { full: opts.full });
   if (opts.turn === "current") await assertCurrentTurn(peer, c.req.header("X-Onden-Peer-Turn") ?? null);
-  const owner = await resolveCurrentActor({ id: (await ownerOf(peer.workspaceId)).id }, peer.workspaceId);
+  const owner = await resolveCurrentActor({ id: (await ownerOf(peer.workspaceId)).id, tokenScope: undefined }, peer.workspaceId);
   const who: Caller = { ...owner, peerNode: peer.peerNode };
   return { peer, noteId, who, workspaceId: peer.workspaceId };
 }

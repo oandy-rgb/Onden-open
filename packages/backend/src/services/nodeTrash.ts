@@ -103,7 +103,7 @@ type TitledNode = { id: string; title: string };
  *  delete took what was under it, so `subtree` also holds what is under it in
  *  the trash now (trashedUnder), even when a later delete above took the note. */
 export async function restorePlan(
-  workspaceId: string, nodeId: string, opts: { ownDelete?: boolean } = {},
+  workspaceId: string, nodeId: string, opts: { ownDelete: boolean },
 ): Promise<{ ancestors: TitledNode[]; subtree: TitledNode[] }> {
   const above = await ancestorIds(workspaceId, nodeId);
   const deletedAbove = above.length === 0 ? [] : (await q<TitledNode>(
@@ -113,7 +113,7 @@ export async function restorePlan(
   )).rows;
   const titleOf = new Map(deletedAbove.map((row) => [row.id, row.title]));
   const ancestors = above.filter((id) => titleOf.has(id)).reverse().map((id) => ({ id, title: titleOf.get(id)! }));
-  const subtree = await deletedTogether(workspaceId, nodeId, opts.ownDelete ?? false);
+  const subtree = await deletedTogether(workspaceId, nodeId, opts.ownDelete);
   return { ancestors, subtree };
 }
 
@@ -273,7 +273,7 @@ export async function trashLive(
  *  is restorePlan's. Returns what came back. */
 export async function restoreLive(
   actor: ActorCtx, workspaceId: string, nodeId: string,
-  opts: { causeEventId: string; uiContext: string; ownDelete?: boolean },
+  opts: { causeEventId: string; uiContext: string; ownDelete: boolean },
 ): Promise<{ ancestors: TitledNode[]; subtree: TitledNode[] }> {
   const plan = await restorePlan(workspaceId, nodeId, opts);
   await runCascade({
@@ -342,6 +342,20 @@ export async function trashNode(
   });
 }
 
+/** Take back a note that was started and never touched: the only event about it is its creation, so no words, drawing, field,
+ *  tag or move of anyone's is on it, and nothing live sits under it. Judged and deleted under one event lock, so a save that
+ *  lands meanwhile, from any device, keeps the note. False, and nothing changes, when it was touched. Refuses like `trashNode`. */
+export async function trashIfUntouched(actor: ActorCtx, workspaceId: string, nodeId: string): Promise<boolean> {
+  return withEventTransaction(workspaceId, async () => {
+    await assertAuthority(actor, { kind: "node", nodeId, op: "delete_node" });
+    const touched = await db.selectFrom("domain_events").select("id")
+      .where("target_type", "=", "node").where("target_id", "=", nodeId).where("event_type", "<>", "NODE_CREATED").limit(1).executeTakeFirst();
+    if (touched || (await subtreeIds(workspaceId, nodeId, { lifecycle: "live" })).some((id) => id !== nodeId)) return false;
+    await trashNode(actor, workspaceId, nodeId);
+    return true;
+  });
+}
+
 /** The `tx_meta` of the delete event that holds `nodeId` in the trash now (what the delete recorded about itself, e.g. the
  *  `ui_context` it came from), or null when the node is not deleted. Ids and the delete's own metadata only; nothing is
  *  served. Undo of a delete that took something else along reads it (modules/tasks/deletion.ts). */
@@ -375,7 +389,7 @@ export async function undeleteNode(
     },
     apply: async ({ eventId }) => {
       await restoreLive(actor, workspaceId, nodeId, {
-        causeEventId: eventId, uiContext: opts.uiContext ?? "node.undelete",
+        causeEventId: eventId, uiContext: opts.uiContext ?? "node.undelete", ownDelete: false,
       });
     },
   }));
@@ -496,7 +510,7 @@ export async function purgePreview(actor: ActorCtx, workspaceId: string, nodeId:
  *  live_descendant, and 409 plan_changed when `expected` (PurgePreview.ids)
  *  is not exactly what would go now. */
 export async function purgeDeleted(
-  actor: ActorCtx, workspaceId: string, nodeId: string, opts: { expected?: readonly string[] } = {},
+  actor: ActorCtx, workspaceId: string, nodeId: string, opts: { expected: readonly string[] | null },
 ): Promise<PurgeResult> {
   assertUndoableBy(actor); // delete for good cannot be undone
   return withEventTransaction(workspaceId, async () => {

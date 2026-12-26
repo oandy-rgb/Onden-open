@@ -68,7 +68,7 @@ export type ExportNode = {
   title: string;
   markdown: string;
   updated_at: string;
-  tags?: string[];
+  tags: string[] | undefined;
   aliases?: string[];
 };
 
@@ -88,7 +88,7 @@ const NODE_URL = new RegExp(`onden://node/(${UUID_SOURCE})`, "gi");
  *  from the root, sans `.md`. A link to a note the archive does not hold (in
  *  the trash, unreadable) would name a file that is not there, so it keeps
  *  its text and loses the link; an address that is no such link stays an address. */
-export function rewriteLinks(markdown: string, baseById: Map<string, string>, up = "./"): string {
+export function rewriteLinks(markdown: string, baseById: Map<string, string>, up: string): string {
   return mapOutsideCode(markdown, (text) => text
     .replace(ESCAPED_OR_LINK_TO_NODE, (m, label?: string, id?: string) => (label === undefined || id === undefined || baseById.has(id) ? m : label))
     .replace(NODE_URL, (m, id: string) => {
@@ -491,7 +491,7 @@ export async function writeVault(
   actor: ActorCtx | null,
   workspaceId: string,
   index: VaultIndexRow[],
-  backup?: { note(data: VaultNoteData): Promise<void> },
+  backup: { note(data: VaultNoteData): Promise<void> } | undefined,
   options: VaultOptions = {},
 ): Promise<VaultStats> {
   const baseById = vaultBases(index, !!backup);
@@ -644,7 +644,7 @@ export async function buildMarkdownExport(actor: ActorCtx | null, workspaceId: s
   // The whole workspace in one file is the person's own to take away, not a temporary session's (it works on a computer that is not theirs).
   if (actor) requirePerson(actor, "export");
   const index = await vaultIndex(actor, workspaceId, "export");
-  const out = pacedArchive();
+  const out = pacedArchive({ sha256: false });
   produceArchive(out, "markdown export", async () => { await writeVault(out, actor, workspaceId, index, undefined, options); });
   return out.archive;
 }
@@ -658,7 +658,7 @@ export async function buildMarkdownExport(actor: ActorCtx | null, workspaceId: s
  *  the client makes them absolute. The caller has checked `canReadNode`. */
 export async function exportedSingleNoteFile(
   actor: ActorCtx | null, workspaceId: string, id: string, snapshot: { title: string; markdown: string },
-  partLinks: PartLinkExportMode = "text",
+  partLinks: PartLinkExportMode,
 ): Promise<string | null> {
   const row = await q<{ slug: string | null; updated_at: string }>(
     `SELECT slug, updated_at::text AS updated_at FROM content_nodes WHERE workspace_id = $1 AND id = $2 AND ${liveNodeSql()}`,
@@ -676,7 +676,7 @@ export async function exportedSingleNoteFile(
   const index = links || stored.some((a) => a.value_type === "node_ref") ? await vaultIndex(actor, workspaceId, "export") : [];
   // `[[筆記/段落開頭]]` means a binding the file cannot carry: written as the person chose (exportPartLinks.ts).
   const withParts = await exportedWithPartLinks(actor, workspaceId, id, snapshot, partLinks);
-  const body = links ? rewriteLinks(withParts, vaultBases(index, false)) : withParts;
+  const body = links ? rewriteLinks(withParts, vaultBases(index, false), "./") : withParts;
   const attributes = relationsAsLinks(stored, new Map(index.map((n) => [n.id, n.title])));
   return exportedNoteFile({ id, ...row.rows[0], ...snapshot, tags }, attributes, body);
 }

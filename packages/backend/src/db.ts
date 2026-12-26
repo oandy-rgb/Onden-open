@@ -445,7 +445,7 @@ export async function withSavepoint<T>(fn: () => Promise<T>): Promise<T> {
       }
       throw translateUnitInConflict(error);
     }
-  });
+  }, { savepoint: true });
 }
 
 /** True when the current async context is already inside a withTransaction.
@@ -961,10 +961,9 @@ export type EventToAppend = {
   actorType: "user" | "ai_agent" | "system"; actorId: string; options?: EventOptions;
 };
 
-/** Append `events` in order, as event() appends each, with the workspace lock taken ONCE for them (event() takes it for every event: three statements
- *  each). Inserted one by one through the same funnel as event() (base_hash, the replayed op, the after-commit tick and position), so the events are
- *  the ones event() writes. The lock is taken here, not assumed from an enclosing withEventTransaction: which workspace's lock a transaction holds is
- *  not recorded (eventLockedClients knows only that one was taken), and taking it once more costs three statements for the batch. Gated like event()
+/** Append `events` in order, as event() appends each, with the workspace lock taken once for them. Inserted one by one through the same funnel as event() (base_hash, the replayed op, the after-commit tick and position), so the events are
+ *  the ones event() writes. The lock is taken here, not assumed from an enclosing withEventTransaction (acquireEventAppendLock sends
+ *  nothing when the transaction already holds this workspace's). Gated like event()
  *  (test/spineEventGate.test.ts). Returns the ids. */
 export async function appendEvents(workspaceId: string, events: readonly EventToAppend[]): Promise<string[]> {
   if (events.length === 0) return [];

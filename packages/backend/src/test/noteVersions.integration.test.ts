@@ -139,7 +139,7 @@ describe.skipIf(!isTestDb)("undoing a drawing's event is a version of the drawin
       const id = (await world.call("POST", "/api/nodes", { title: "Sketch", markdown: "", space_id: world.spaceA })).id as string;
       for (const value of [small, other]) await world.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value });
       const [, second] = await inkEvents(id);
-      applied(await restoreEvent(second!, { actor: world.owner, workspaceId: world.ws }));
+      applied(await restoreEvent(second!, { actor: world.owner, workspaceId: world.ws, cascade: false }));
       expect(await screen(id)).toBe(small);
       let versions = await versionsOf(id, "ink_data");
       expect(versions.map((v) => v.kind)).toEqual(["created", "updated", "restored"]);
@@ -149,7 +149,7 @@ describe.skipIf(!isTestDb)("undoing a drawing's event is a version of the drawin
       expect(await countVersionMisses(world.ws)).toBe(0);
       // undo the undo, in its own transaction: the other drawing is back, naming the version the undo replaced
       const undoEvent = (await inkEvents(id)).at(-1)!;
-      applied(await restoreEvent(undoEvent, { actor: world.owner, workspaceId: world.ws }));
+      applied(await restoreEvent(undoEvent, { actor: world.owner, workspaceId: world.ws, cascade: false }));
       expect(await screen(id)).toBe(other);
       versions = await versionsOf(id, "ink_data");
       expect(versions.map((v) => v.kind)).toEqual(["created", "updated", "restored", "restored"]);
@@ -166,11 +166,11 @@ describe.skipIf(!isTestDb)("undoing a drawing's event is a version of the drawin
     await onNode(n, async () => {
       const id = (await world.call("POST", "/api/nodes", { title: "Sketch", markdown: "", space_id: world.spaceA })).id as string;
       await world.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value: small });
-      applied(await restoreEvent((await inkEvents(id))[0]!, { actor: world.owner, workspaceId: world.ws }));
+      applied(await restoreEvent((await inkEvents(id))[0]!, { actor: world.owner, workspaceId: world.ws, cascade: false }));
       expect(await screen(id)).toBeNull();
       let versions = await versionsOf(id, "ink_data");
       expect(versions.map((v) => [v.kind, v.content_hash, v.restored_from])).toEqual([["created", await sha(small), null], ["removed", null, null]]);
-      applied(await restoreEvent((await inkEvents(id)).at(-1)!, { actor: world.owner, workspaceId: world.ws }));
+      applied(await restoreEvent((await inkEvents(id)).at(-1)!, { actor: world.owner, workspaceId: world.ws, cascade: false }));
       expect(await screen(id)).toBe(small);
       versions = await versionsOf(id, "ink_data");
       expect(versions[2]).toMatchObject({ kind: "restored", content_hash: await sha(small), restored_from: versions[0]!.version_key });
@@ -201,7 +201,7 @@ describe.skipIf(!isTestDb)("undoing a drawing's event is a version of the drawin
         await client.query("COMMIT");
       } finally { client.release(); }
       expect(await count(`SELECT count(*)::text AS n FROM domain_events WHERE id = ANY($1::bigint[]) AND payload ? 'value' AND NOT payload ? 'value_ref'`, [[first, second]])).toBe(2);
-      applied(await restoreEvent(second!, { actor: world.owner, workspaceId: world.ws }));
+      applied(await restoreEvent(second!, { actor: world.owner, workspaceId: world.ws, cascade: false }));
       expect(await screen(id)).toBe(small);
       const versions = await versionsOf(id, "ink_data");
       expect(versions.at(-1)).toMatchObject({ kind: "restored", content_hash: await sha(small) });
@@ -217,9 +217,9 @@ describe.skipIf(!isTestDb)("undoing a drawing's event is a version of the drawin
       for (const value of [small, other]) await world.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value });
       const second = (await inkEvents(id))[1]!;
       await withEventTransaction(world.ws, async () => {
-        applied(await restoreEvent(second, { actor: world.owner, workspaceId: world.ws }));
+        applied(await restoreEvent(second, { actor: world.owner, workspaceId: world.ws, cascade: false }));
         const undoEvent = (await q<{ id: string }>(`SELECT max(id)::text AS id FROM domain_events WHERE target_id = $1 AND payload->>'key' = 'ink_data'`, [id])).rows[0]!.id;
-        applied(await restoreEvent(undoEvent, { actor: world.owner, workspaceId: world.ws }));
+        applied(await restoreEvent(undoEvent, { actor: world.owner, workspaceId: world.ws, cascade: false }));
       });
       expect(await screen(id)).toBe(other);
       const [, , first, again] = await versionsOf(id, "ink_data");
@@ -281,7 +281,7 @@ describe.skipIf(!isTestDb)("two writes of one note in one transaction, restores 
       expect(versions[2]!.restored_from).toBe(versions[0]!.version_key);
       // undo the restore: the note goes back to "second", the version the restore replaced
       const restoreEventId = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_RESTORED'`, [id])).rows[0]!.id;
-      const undone = await restoreEvent(restoreEventId, { actor: world.owner, workspaceId: world.ws });
+      const undone = await restoreEvent(restoreEventId, { actor: world.owner, workspaceId: world.ws, cascade: false });
       expect("code" in undone ? undone : null).toBeNull();
       versions = await versionsOf(id);
       expect(versions.map((v) => v.kind)).toEqual(["created", "updated", "restored", "updated"]);
@@ -444,7 +444,7 @@ describe.skipIf(!isTestDb)("the cleanup and versions (proposal §6)", () => {
       await seedQ(`INSERT INTO note_versions (workspace_id, note_id, unit, version_key, kind, title, content_hash, at, ordinal, recorded_by, author_kind)
                    VALUES ($1, $2, 'body', 'b:gone', 'baseline', 'Gone', $3, '2026-01-01T00:00:00.000000Z', 0, 'elsewhere', 'automatic')`, [world.ws, gone, onlyHash]);
       await trashNode(world.owner, world.ws, gone);
-      await purgeDeleted(world.owner, world.ws, gone);
+      await purgeDeleted(world.owner, world.ws, gone, { expected: null });
       expect(await count(`SELECT count(*)::text AS n FROM note_versions WHERE note_id = $1`, [gone])).toBe(0);
       expect(await count(`SELECT count(*)::text AS n FROM blobs WHERE hash = $1`, [onlyHash])).toBe(0);
       expect(await count(`SELECT count(*)::text AS n FROM blobs WHERE hash = $1`, [await sha("words only this note had")])).toBe(0);

@@ -338,9 +338,21 @@
   "class": "separate",
   "note": "where each version travels from: (origin, seq), a set that only grows (proposal §2.5); this node's record, not part of a version's identity. Carried with note_versions: by a snapshot from batch 3, by a change bundle from batch 4"
  },
- "media_uploads": {
+ "media_files": {
   "class": "separate",
-  "note": "attachments, after launch"
+  "note": "the media catalog (migration 344): one row per stored upload, import or restored file, keyed by (workspace, name); written once by the node that wrote the bytes, never changed (a hash from before 344 is filled in once), so copies cannot conflict (the set is the union). Batch 1 of docs/architecture/proposals/attachment-replication-2026-12-13.md: kept here, not carried yet; batch 2 carries it with the change bundles"
+ },
+ "media_claims": {
+  "class": "separate",
+  "note": "the first note saved with a reference to an upload (migration 344), append-only, keyed by (workspace, name, note); who owns the file now is computed from them (services/mediaOwners.ts). As media_files: batch 2 carries it with the change bundles"
+ },
+ "media_held": {
+  "class": "node-local",
+  "note": "which catalogued files THIS node holds whole, checked against their hash (migration 344)"
+ },
+ "generated_media": {
+  "class": "node-local",
+  "note": "files the server made itself (published handwriting pages, ink-<sha256>.svg) and their note (migration 344); belongs to the node on duty, like publish_snapshots: the node that publishes makes them again"
  },
  "imported_media": {
   "class": "separate",

@@ -8,6 +8,8 @@
 //   npm run bench -- --only=backend | frontend | bundle
 //   npm run bench -- --driver=postgres | pglite   the backend part on one database driver only (default: both;
 //                                                 the frontend part always needs the Postgres one)
+//   npm run bench -- --only=longrun   the long mode alone (packages/backend/src/test/longRun.longrun.test.ts: what piles up in one
+//                                     workspace over thousands of writes; PGlite, no server). Only when asked: it has a weekly job of its own
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -52,6 +54,11 @@ for (const driver of drivers) {
 if (wants("frontend")) {
   run("frontend: real app code in Node", "npx", ["vitest", "run", "--config", "vitest.perf.config.ts"], resolve(root, "packages/frontend"), { BENCH_RUNS: String(runs) });
   parts.frontend = JSON.parse(readFileSync(resolve(benchDir, "frontend.json"), "utf8"));
+}
+if (only === "longrun") {
+  run("long mode: one workspace over thousands of writes (PGlite)", "npx", ["vitest", "run", "--config", "vitest.longrun.config.ts"], resolve(root, "packages/backend"),
+    { DATABASE_URL: "postgres://x@localhost/onden_longrun_test" });
+  parts.longrun = JSON.parse(readFileSync(resolve(benchDir, "longrun.json"), "utf8"));
 }
 if (wants("bundle")) {
   if (!reuseBuild) run("bundle: production build of the frontend", "npm", ["-w", "packages/frontend", "run", "build"], root);

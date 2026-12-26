@@ -74,6 +74,8 @@ export class Tab {
   shown: Record<NoteId, number[]> = { n0: [], n1: [] };
   /** What the first paint of a tab opened by "reload" showed. */
   coldPaint: Record<NoteId, number> | null = null;
+  /** The texts the server had refused for good when that first paint was made: they had left the queue for recovery. */
+  refusedAtColdPaint: ReadonlySet<number> = new Set();
   /** The page's own sessionStorage, as a browser gives each tab one: a page opened again starts without a closed one's. */
   readonly session = new MemoryArea();
   /** What the page reaches as `sessionStorage` and `localStorage` (World.ownStorage); inert once the page is dead. */
@@ -567,7 +569,10 @@ export class World {
           const history = tab.shown[note];
           if (shown >= 0 && history[history.length - 1] !== shown) history.push(shown);
         }
-        if (!tab.coldPaint && NOTES.every((note) => tab.display(note) >= 0)) tab.coldPaint = { n0: tab.display("n0"), n1: tab.display("n1") };
+        if (!tab.coldPaint && NOTES.every((note) => tab.display(note) >= 0)) {
+          tab.coldPaint = { n0: tab.display("n0"), n1: tab.display("n1") };
+          tab.refusedAtColdPaint = new Set(this.server.refusedNs);
+        }
       });
     });
     return tab;

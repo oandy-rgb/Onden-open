@@ -1,4 +1,4 @@
-// 「那天的樣子」, 「回到這之前」 and 「還原到這時」 on the History screen: the preview (narrow: a dialog,
+// 「那天的樣子」 and 「回到這一天」 on the History screen: the preview (narrow: a dialog,
 // wide: the right column), the dimmed rows and cut line, the confirmation and the rewind card with its undo.
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
@@ -101,10 +101,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); setLocalePref("system"); localStorage.clear(); vi.restoreAllMocks(); });
 
 const renderScreen = (online = true) => render(<WorkspaceHistory online={online} onOpenNote={vi.fn()} onOpenNoteHistory={vi.fn()} onOpenInbox={vi.fn()} />);
-/** The past day, picked on the chart. */
+/** A day of the month calendar, pressed to list it. */
+const pickDay = async (date = day) => {
+  await screen.findByRole("heading", { name: /^(今天|昨天)/ });
+  fireEvent.click(document.querySelector<HTMLElement>(`.wh-month [data-day="${date}"]`)!);
+};
+
+/** The past day, picked on the calendar. */
 async function pastDay(online = true) {
   const view = renderScreen(online);
-  fireEvent.click((await screen.findAllByRole("button", { name: /^\d+\/\d+，\d+ 次修改$/ }))[12]!);
+  await pickDay();
   await screen.findByRole("button", { name: "那天的樣子" });
   return view;
 }
@@ -114,7 +120,7 @@ describe("那天的樣子", () => {
     renderScreen();
     await screen.findByRole("heading", { name: /^今天/ });
     expect(screen.queryByRole("button", { name: "那天的樣子" })).toBeNull();
-    fireEvent.click((await screen.findAllByRole("button", { name: /^\d+\/\d+，\d+ 次修改$/ }))[12]!);
+    await pickDay();
     fireEvent.click(await screen.findByRole("button", { name: "那天的樣子" }));
     await screen.findByRole("dialog");
     expect(rw.fetchWorkspaceAt).toHaveBeenCalledWith(END_OF_DAY, null);
@@ -172,49 +178,41 @@ describe("那天的樣子", () => {
   });
 });
 
-describe("回到這之前", () => {
-  const menuOf = (row: HTMLElement) => within(row.closest("li")!).getByRole("button", { name: "更多動作" });
-
-  it("a row's ⋯ menu looks at the moment just before that note's first save of the day", async () => {
+describe("那天的樣子 is the day's one entry", () => {
+  it("sits under the day's list; no row or card has a way back of its own", async () => {
     await pastDay();
-    const row = screen.getAllByRole("button", { name: /作業系統/ }).find((b) => !b.closest("article"))!;
-    fireEvent.click(menuOf(row));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "回到這之前" }));
-    await screen.findByRole("dialog");
-    expect(rw.fetchWorkspaceAt).toHaveBeenCalledWith(new Date(Date.parse(at("13:00")) - 1).toISOString(), null);
+    const entry = screen.getByRole("button", { name: "那天的樣子" });
+    const list = document.querySelector("section[data-day] .wh-notes")!;
+    expect(list.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "那天的樣子" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "更多動作" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "回到這之前" })).toBeNull();
   });
 
-  it("an AI card has a quiet link that looks at the moment before the run started", async () => {
-    await pastDay();
-    const card = screen.getByRole("article", { name: /Claude/ });
-    fireEvent.click(within(card).getByRole("button", { name: "回到這之前" }));
-    await screen.findByRole("dialog");
-    expect(rw.fetchWorkspaceAt).toHaveBeenCalledWith(new Date(Date.parse(at("11:00")) - 1).toISOString(), null);
-  });
-
-  it("newer rows fade and say they will be undone, a line marks the cut, and closing the preview puts it all back", async () => {
+  it("wide: a later day's rows fade while an earlier day is looked at, and closing puts them back", async () => {
     width = 1200;
+    const later = feedDayFixture(today, { agent_runs: [] });
+    later.notes.forEach((n) => { n.last_at = `${today}T12:00:00.000Z`; });
+    api.fetchFeed.mockResolvedValue({ days: [later, FEED_DAY], earlier_day: null });
     await pastDay();
-    const row = screen.getAllByRole("button", { name: /演算法/ }).find((b) => !b.closest("article"))!;   // saved 10:00–10:30
-    fireEvent.click(menuOf(row));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "回到這之前" }));
+    fireEvent.click(screen.getByRole("button", { name: "那天的樣子" }));
     await screen.findByText("跟現在比：之後改了 2 篇、新增 1 篇、刪了 1 篇");
-
-    const faded = [...document.querySelectorAll(".wh-after-cut")];
-    // both note rows (the cut is before 10:00), the AI run (11:00) and the rewind card (12:00) are newer
-    expect(faded).toHaveLength(4);
-    expect(faded.every((el) => within(el as HTMLElement).queryByText("會被復原"))).toBe(true);
     expect(screen.getByRole("separator", { name: "還原到這裡" })).toBeInTheDocument();
-    expect(document.querySelector(".wh-cut-banner")).not.toBeNull();
+    expect(document.querySelectorAll(".wh-after-cut")).toHaveLength(0);
+
+    await pickDay(today);
+    const faded = [...document.querySelectorAll<HTMLElement>(".wh-after-cut")];
+    expect(faded).toHaveLength(2);
+    expect(faded.every((el) => within(el).queryByText("會被復原"))).toBe(true);
+    expect(screen.queryByRole("separator", { name: "還原到這裡" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "關閉" }));
     await waitFor(() => expect(document.querySelectorAll(".wh-after-cut")).toHaveLength(0));
-    expect(screen.queryByRole("separator", { name: "還原到這裡" })).toBeNull();
     expect(document.querySelector(".wh-cut-banner")).toBeNull();
   });
 });
 
-describe("還原到這時", () => {
+describe("回到這一天", () => {
   async function confirm(online = true) {
     await pastDay(online);
     fireEvent.click(screen.getByRole("button", { name: "那天的樣子" }));
@@ -225,14 +223,14 @@ describe("還原到這時", () => {
 
   it("the main button is disabled offline", async () => {
     const preview = await confirm(false);
-    expect(within(preview).getByRole("button", { name: "還原到這時" })).toBeDisabled();
+    expect(within(preview).getByRole("button", { name: "回到這一天" })).toBeDisabled();
     expect(within(preview).getByText("目前離線，還原需要連線。")).toBeInTheDocument();
   });
 
   it("shows three checked lists, the scope in plain words, and sends exactly what stays checked", async () => {
     writer.rewindWorkspace.mockResolvedValue({ rewind_id: "rw-9", restored: ["n1"], undeleted: ["n3"], deleted: ["n4"], stale: [], unwritable: [], skipped: [] });
     const preview = await confirm();
-    fireEvent.click(within(preview).getByRole("button", { name: "還原到這時" }));
+    fireEvent.click(within(preview).getByRole("button", { name: "回到這一天" }));
     const dialogs = await screen.findAllByRole("dialog");
     const sheet = dialogs[dialogs.length - 1]!;
     expect(within(sheet).getByRole("heading", { name: /^還原到 / })).toBeInTheDocument();
@@ -255,7 +253,7 @@ describe("還原到這時", () => {
   it("a refused rewind keeps the dialog and the choices, and says why in plain words", async () => {
     writer.rewindWorkspace.mockRejectedValue(new ApiError(400, JSON.stringify({ error: "rewind_too_many" })));
     const preview = await confirm();
-    fireEvent.click(within(preview).getByRole("button", { name: "還原到這時" }));
+    fireEvent.click(within(preview).getByRole("button", { name: "回到這一天" }));
     const dialogs = await screen.findAllByRole("dialog");
     const sheet = dialogs[dialogs.length - 1]!;
     fireEvent.click(within(sheet).getByRole("checkbox", { name: "演算法" }));

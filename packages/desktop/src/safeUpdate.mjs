@@ -341,7 +341,7 @@ function recordedIn(backupDir) {
 }
 
 /** 完整＝有 meta.json（當時整份複製完並改名），而且它記著有備的項目都還在。 @param {string} backupDir */
-function isComplete(backupDir) {
+export function isCompleteBackup(backupDir) {
   return existsSync(join(backupDir, "meta.json")) && recordedIn(backupDir).items.every((rel) => existsSync(join(backupDir, rel)));
 }
 
@@ -354,7 +354,7 @@ function isComplete(backupDir) {
  * @param {import("./dataLayout.mjs").DataLayout} layout @param {string} backupDir @param {{ step?: StepHook }} [options]
  */
 export function restoreBackup(layout, backupDir, { step } = {}) {
-  if (!isComplete(backupDir)) throw new IncompleteBackupError(backupDir);
+  if (!isCompleteBackup(backupDir)) throw new IncompleteBackupError(backupDir);
   // 還原後的資料要換節點編號（nodeRenewal.mjs）：在動任何東西之前寫，中途被打斷、之後放棄還原也照樣換。
   markRenewalPending(layout, backupDir);
   const { absent } = recordedIn(backupDir);
@@ -424,7 +424,7 @@ export function recoverFromInterruptedUpdate(layout, { to = "?", step } = {}) {
     marker = readUpdateMarker(layout);
     const stamp = readVersionStamp(layout);
     const upgradeAlreadyDone = marker?.kind === "upgrade" && stamp !== null && stampLabel(stamp) === marker.to;
-    if (marker && !upgradeAlreadyDone && !isComplete(join(layout.backups, marker.backup))) {
+    if (marker && !upgradeAlreadyDone && !isCompleteBackup(join(layout.backups, marker.backup))) {
       throw new UpdateFailure("backup_missing", {
         from: "?", to, backupDir: join(layout.backups, marker.backup),
         diagnostics: diagnosticsText({ from: "?", to, reason: `update marker (${marker.kind}) points to a missing or incomplete backup: ${marker.backup}`, tail: [] }),
@@ -466,7 +466,7 @@ export function abandonInterruptedUpdate(layout) {
  * @param {BackupInfo} chosen @param {{ from: string, now?: Date, step?: StepHook }} options
  */
 export function restoreFromBackup(layout, chosen, { from, now, step }) {
-  if (!isComplete(chosen.dir)) throw new IncompleteBackupError(chosen.dir);
+  if (!isCompleteBackup(chosen.dir)) throw new IncompleteBackupError(chosen.dir);
   createBackup(layout, { kind: "restore", from, to: chosen.from, now, step });
   writeUpdateMarker(layout, { kind: "restore", backup: chosen.name, to: chosen.from });
   restoreBackup(layout, chosen.dir, { step });

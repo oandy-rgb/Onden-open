@@ -10,6 +10,7 @@ import { setLocalePref } from "../lib/i18n";
 import { nodeMutations } from "../lib/data";
 import { activityFixture, DELETED, feedDayFixture, feedFixture, RUN } from "./workspaceHistoryFixtures";
 import { addDays, setWorkspaceTimeZoneSource, todayId } from "../lib/localDate";
+import { addMonths } from "@onden/markdown";
 // History rows read the session; the real store keeps a 1 s unmount timer that can outlive the test environment.
 vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 
@@ -33,6 +34,9 @@ const onOpenNoteHistory = vi.fn();
 const onOpenInbox = vi.fn();
 const today = todayId();
 const yesterday = addDays(today, -1);
+
+/** A day of the month calendar, pressed to list it. */
+const dayCell = (date: string) => document.querySelector<HTMLElement>(`.wh-month [data-day="${date}"]`)!;
 
 function renderScreen() {
   return render(<WorkspaceHistory online onOpenNote={vi.fn()} onOpenNoteHistory={onOpenNoteHistory} onOpenInbox={onOpenInbox} />);
@@ -59,11 +63,11 @@ describe("WorkspaceHistory: the list of changes", () => {
     expect(await screen.findByRole("heading", { name: /^今天 \d+\/\d+ · 2 則筆記・6 次修改$/ })).toBeInTheDocument();
     // The count says how many notes the rows below are, next to how many edits they came from.
     const heading = screen.getByRole("heading", { name: /^今天/ });
-    const rows = document.querySelectorAll("[data-day] .wh-notes > li:not(.wh-more-item)").length;
+    const rows = document.querySelectorAll("section[data-day] .wh-notes > li:not(.wh-more-item)").length;
     expect(heading.textContent).toContain(`${rows} 則筆記・6 次修改`);
     expect(screen.queryByRole("heading", { name: /^昨天/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /讀書計畫/ })).toBeNull();
-    const groups = document.querySelectorAll("[data-day]");
+    const groups = document.querySelectorAll("section[data-day]");
     expect([...groups].map((g) => g.getAttribute("data-day"))).toEqual([today]);
     expect(api.fetchFeed).toHaveBeenCalledWith(today, 14, null);
   });
@@ -78,7 +82,7 @@ describe("WorkspaceHistory: the list of changes", () => {
     expect(within(added).getByText("新增 3 段")).toBeInTheDocument();
     // only you → no name; someone else → their name; a removed sample is struck through
     expect(within(row).queryByText(/你/)).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: /^\d+\/\d+，\d+ 次修改$/ })[12]!);
+    fireEvent.click(dayCell(yesterday));
     const other = (await screen.findByRole("button", { name: /讀書計畫/ })).closest("li")!;
     expect(within(other).getByText("刪了 1 段 · Claude")).toBeInTheDocument();
     expect(within(other).getByText("舊的第三章進度")).toHaveClass("removed");
@@ -109,15 +113,9 @@ describe("WorkspaceHistory: the list of changes", () => {
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: /新筆記/ }));
     expect(onOpenNoteHistory).toHaveBeenLastCalledWith("n4", today);
-    fireEvent.click(screen.getAllByRole("button", { name: /^\d+\/\d+，\d+ 次修改$/ })[12]!);
+    fireEvent.click(dayCell(yesterday));
     fireEvent.click(await screen.findByRole("button", { name: /讀書計畫/ }));
     expect(onOpenNoteHistory).toHaveBeenLastCalledWith("n9", yesterday);
-  });
-
-  it("uses the agent's name in the legend when there is one agent", async () => {
-    renderScreen();
-    await screen.findByText("整理了讀書筆記");
-    expect(within(document.querySelector(".wh-legend")!).getByText("Claude")).toBeInTheDocument();
   });
 
   it("says there is nothing yet when history is empty", async () => {
@@ -127,174 +125,129 @@ describe("WorkspaceHistory: the list of changes", () => {
   });
 });
 
-describe("WorkspaceHistory: the chart picks the day", () => {
-  const barName = /^\d+\/\d+，\d+ 次修改$/;
+describe("WorkspaceHistory: the month calendar picks the day", () => {
   const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
-  const quietWindow = (until: string, each = 1) => Array.from({ length: 14 }, (_, i) => ({ date: addDays(until, i - 13), you: each, agents: 0 }));
+  /** Activity for whatever range is asked: edits on the days `edited` says. */
+  const activity = (edited: (date: string) => boolean) => api.fetchActivity.mockImplementation(async (days = 14, until = today) =>
+    Array.from({ length: days }, (_, i) => addDays(until, i - (days - 1))).map((date) => ({ date, you: edited(date) ? 1 : 0, agents: 0 })));
+  const selected = () => [...document.querySelectorAll('.wh-month [aria-selected="true"]')].map((c) => c.getAttribute("data-day"));
+  const previousMonth = () => fireEvent.click(screen.getByRole("button", { name: "上個月" }));
 
-  it("draws 14 day buttons; every day can be pressed; the newest day with edits starts selected", async () => {
-    renderScreen();
-    const bars = await screen.findAllByRole("button", { name: barName });
-    expect(bars).toHaveLength(14);
-    bars.forEach((b) => expect(b).toBeEnabled());
-    expect(bars[13]).toHaveAttribute("aria-pressed", "true");
-    expect(bars.filter((b) => b.getAttribute("aria-pressed") === "true")).toHaveLength(1);
-    expect(bars[13]).toHaveAccessibleName(/，18 次修改/);
-  });
-
-  it("sizes bars by the square root, at least 4px, and a quiet day is only a baseline", async () => {
-    renderScreen();
-    const bars = await screen.findAllByRole("button", { name: barName });
-    const height = (el: HTMLElement) => (el.querySelector(".wh-stack") as HTMLElement | null)?.style.getPropertyValue("--wh-h");
-    expect(height(bars[13]!)).toBe("100%");                                  // the busiest day
-    expect(parseFloat(height(bars[3]!)!)).toBeCloseTo(Math.sqrt(3 / 18) * 100, 1);  // not 3/18 = 17%
-    expect(bars[0]!.querySelector(".wh-stack")).toBeNull();
-    expect(bars[0]!.querySelector(".wh-baseline")).not.toBeNull();
-  });
-
-  it("pressing a day marks it and leaves only that day in the list", async () => {
+  it("dots the days that had edits, asks for a range that covers every day drawn and starts on the newest one with edits", async () => {
+    activity((date) => date === today || date === yesterday);
     renderScreen();
     await screen.findByRole("heading", { name: /^今天/ });
-    const bars = screen.getAllByRole("button", { name: barName });
-    fireEvent.click(bars[12]!);
-    expect(bars[12]).toHaveAttribute("aria-pressed", "true");
-    expect(bars[13]).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(dayCell(yesterday).querySelector(".ui-month-dot.is-written")).not.toBeNull());
+    const cells = document.querySelectorAll(".wh-month [data-day]");
+    expect(document.querySelectorAll(".wh-month .ui-month-dot")).toHaveLength(2);
+    const [days, until] = api.fetchActivity.mock.lastCall as [number, string, null];
+    expect(days).toBeLessThanOrEqual(90);
+    expect(cells[0]!.getAttribute("data-day")! >= addDays(until, -(days - 1))).toBe(true);
+    expect(cells[cells.length - 1]!.getAttribute("data-day")! <= until).toBe(true);
+    expect(selected()).toEqual([today]);
+  });
+
+  it("pressing a day leaves only that day in the list; a day still to come cannot be pressed", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { name: /^今天/ });
+    fireEvent.click(dayCell(yesterday));
     expect(await screen.findByRole("heading", { name: /^昨天 \d+\/\d+ · 1 則筆記・2 次修改$/ })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /^今天/ })).toBeNull();
-    expect([...document.querySelectorAll("[data-day]")].map((g) => g.getAttribute("data-day"))).toEqual([yesterday]);
-    expect(screen.getByRole("button", { name: /讀書計畫/ })).toBeInTheDocument();
-    expect(screen.queryAllByRole("button", { name: /演算法/ }).filter((b) => !b.closest("article"))).toEqual([]);
-    fireEvent.click(bars[13]!);
-    expect(await screen.findByRole("heading", { name: /^今天/ })).toBeInTheDocument();
+    expect(selected()).toEqual([yesterday]);
+    expect([...document.querySelectorAll("section[data-day]")].map((g) => g.getAttribute("data-day"))).toEqual([yesterday]);
     expect(api.fetchFeed).toHaveBeenCalledTimes(1);   // both days were in the first page
+    for (const cell of document.querySelectorAll<HTMLButtonElement>(".wh-month [data-day]")) {
+      expect(cell.disabled).toBe(cell.dataset.day! > today);
+    }
   });
 
   it("a day without edits says so in one quiet line", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: /^今天/ });
-    fireEvent.click(screen.getAllByRole("button", { name: barName })[0]!);
-    const line = await screen.findByText("這天沒有修改");
-    expect(line).toHaveClass("wh-empty");
-    expect(document.querySelector("[data-day]")).toBeNull();
-    expect(screen.queryByText("還沒有任何修改。")).toBeNull();
-    expect(api.fetchFeed).toHaveBeenCalledTimes(1);   // the first page already reaches it
+    fireEvent.click(dayCell(addDays(today, -3)));
+    expect(await screen.findByText("這天沒有修改")).toHaveClass("wh-empty");
+    expect(document.querySelector("section[data-day]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "那天的樣子" })).toBeNull();
   });
 
-  it("no longer has the infinite scroll, the 更早 button or the end line", async () => {
-    api.fetchFeed.mockResolvedValue({ ...feedFixture(), earlier_day: addDays(today, -20) });
+  it("‹ › page through the months without changing the chosen day; never past this month", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: /^今天/ });
-    expect(screen.queryByRole("button", { name: "更早" })).toBeNull();
-    expect(screen.queryByText("沒有更早的修改")).toBeNull();
-    expect(api.fetchFeed).toHaveBeenCalledTimes(1);
+    const title = () => document.querySelector(".wh-month .ui-month-title")!.textContent;
+    const thisMonth = title();
+    expect(screen.getByRole("button", { name: "下個月" })).toBeDisabled();
+    previousMonth();
+    expect(title()).not.toBe(thisMonth);
+    expect(screen.getByRole("heading", { name: /^今天/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "下個月" }));
+    expect(title()).toBe(thisMonth);
+    expect(selected()).toEqual([today]);
   });
 
-  it("moves 14 days back and forth; never past today", async () => {
+  it("PageDown into next month keeps the title and the grid on the same month", async () => {
     renderScreen();
     await screen.findByRole("heading", { name: /^今天/ });
-    const later = screen.getByRole("button", { name: "往後看 14 天" });
-    expect(later).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "往前看 14 天" }));
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, addDays(today, -14), null));
-    expect(later).toBeEnabled();
-    fireEvent.click(later);
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, undefined, null));
-    expect(later).toBeDisabled();
-  });
-
-  it("a day outside the new 14 days is dropped: the newest day with edits there is selected", async () => {
-    const until = addDays(today, -14);
-    const window = quietWindow(until, 0).map((d, i) => (i === 5 || i === 9 ? { ...d, you: 2 } : d));
-    api.fetchActivity.mockImplementation(async (_n, u) => (u ? window : activityFixture()));
-    renderScreen();
-    await screen.findByRole("heading", { name: /^今天/ });
-    fireEvent.click(screen.getByRole("button", { name: "往前看 14 天" }));
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, until, null));
-    const bars = await screen.findAllByRole("button", { name: new RegExp(`^${md(window[9]!.date)}，2 次修改$`) });
-    await waitFor(() => expect(bars[0]).toHaveAttribute("aria-pressed", "true"));
-    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
-  });
-
-  it("with no edits in the new 14 days the last day is selected and says so", async () => {
-    const until = addDays(today, -14);
-    api.fetchActivity.mockImplementation(async (_n, u) => (u ? quietWindow(u, 0) : activityFixture()));
-    renderScreen();
-    await screen.findByRole("heading", { name: /^今天/ });
-    fireEvent.click(screen.getByRole("button", { name: "往前看 14 天" }));
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, until, null));
-    const last = await screen.findByRole("button", { name: `${md(until)}，0 次修改` });
-    await waitFor(() => expect(last).toHaveAttribute("aria-pressed", "true"));
-    expect(await screen.findByText("這天沒有修改")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /^今天/ })).toBeNull();
-  });
-
-  it("going away and back to the first 14 days finds the day picked there still selected", async () => {
-    api.fetchActivity.mockImplementation(async (_n, u) => (u ? quietWindow(u) : activityFixture()));
-    renderScreen();
-    await screen.findByRole("heading", { name: /^今天/ });
-    fireEvent.click(screen.getAllByRole("button", { name: barName })[12]!);   // yesterday
-    await screen.findByRole("heading", { name: /^昨天/ });
-    fireEvent.click(screen.getByRole("button", { name: "往前看 14 天" }));
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, addDays(today, -14), null));
-    fireEvent.click(await screen.findByRole("button", { name: "往後看 14 天" }));
-    await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, undefined, null));
-    expect(await screen.findByRole("heading", { name: /^昨天/ })).toBeInTheDocument();
+    fireEvent.keyDown(dayCell(today), { key: "PageDown" });
+    const next = addMonths(today, 1);
+    expect(dayCell(next)).not.toBeNull();
+    expect(document.querySelector(".wh-month .ui-month-title")!.textContent).toBe(document.querySelector(".wh-month .ui-month-grid")!.getAttribute("aria-label"));
+    expect(screen.getByRole("button", { name: "下個月" })).toBeDisabled();
   });
 
   describe("a day in an older page", () => {
-    const target = addDays(today, -35);
-    const olderWindows = () => api.fetchActivity.mockImplementation(async (_days, until) => until
-      ? Array.from({ length: 14 }, (_, i) => ({ date: addDays(until, i - 13), you: 1, agents: 0 }))
-      : activityFixture());
-    const goBack = async () => {
+    // Two months back is always older than the first 14-day page.
+    const target = addMonths(today, -2);
+    const page = (date: string, earlier: string | null) => ({ days: [feedDayFixture(date, { agent_runs: [] })], earlier_day: earlier });
+    const pick = async () => {
+      activity((date) => date === target);
       renderScreen();
       await screen.findByRole("heading", { name: /^今天/ });
-      fireEvent.click(screen.getByRole("button", { name: "往前看 14 天" }));
-      await waitFor(() => expect(api.fetchActivity).toHaveBeenLastCalledWith(14, addDays(today, -14), null));
-      fireEvent.click(screen.getByRole("button", { name: "往前看 14 天" }));
-      return await screen.findByRole("button", { name: `${md(target)}，1 次修改` });
+      previousMonth();
+      previousMonth();
+      fireEvent.click(dayCell(target));
     };
 
-    const page = (date: string, earlier: string | null) => ({ days: [feedDayFixture(date, { agent_runs: [] })], earlier_day: earlier });
-
     it("loads older pages through that day (showing 載入中…), then shows only that day", async () => {
-      olderWindows();
       let release!: () => void;
-      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: addDays(today, -16) });
-      api.fetchFeed.mockResolvedValueOnce(page(addDays(today, -16), target));   // read when the arrow lands on a day it does not reach
+      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: target });
       api.fetchFeed.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(page(target, null)); }));
-      const bar = await goBack();
-      expect(api.fetchFeed).toHaveBeenCalledTimes(2);
-      fireEvent.click(bar);
+      await pick();
       expect(await screen.findByText("載入中…")).toBeInTheDocument();
       expect(screen.queryByText("這天沒有修改")).toBeNull();
-      await waitFor(() => expect(api.fetchFeed).toHaveBeenCalledTimes(3));
       expect(api.fetchFeed).toHaveBeenLastCalledWith(target, 14, null);
       release();
       expect(await screen.findByRole("heading", { name: new RegExp(`^${md(target)} · 2 則筆記・6 次修改$`) })).toBeInTheDocument();
-      expect([...document.querySelectorAll("[data-day]")].map((g) => g.getAttribute("data-day"))).toEqual([target]);
+      expect([...document.querySelectorAll("section[data-day]")].map((g) => g.getAttribute("data-day"))).toEqual([target]);
       expect(screen.queryByText("載入中…")).toBeNull();
     });
 
+    it("a second, older day picked while the first one's page is loading loads too", async () => {
+      const older = addMonths(today, -4);
+      let release!: () => void;
+      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: target });
+      api.fetchFeed.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(page(target, older)); }));
+      api.fetchFeed.mockResolvedValueOnce(page(older, null));
+      await pick();
+      await screen.findByText("載入中…");
+      previousMonth();
+      previousMonth();
+      fireEvent.click(dayCell(older));
+      release();
+      expect(await screen.findByRole("heading", { name: new RegExp(`^${md(older)} · 2 則筆記・6 次修改$`) })).toBeInTheDocument();
+    });
+
     it("says 這天沒有修改 when the pages through that day do not hold it", async () => {
-      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: addDays(today, -16) });
-      api.fetchFeed.mockResolvedValueOnce(page(addDays(today, -16), addDays(today, -60)));
-      api.fetchFeed.mockResolvedValueOnce(page(addDays(today, -50), null));   // the pages through that day end without it
-      olderWindows();
-      const bar = await goBack();
-      fireEvent.click(bar);
+      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: target });
+      api.fetchFeed.mockResolvedValueOnce(page(addDays(target, -1), null));
+      await pick();
       expect(await screen.findByText("這天沒有修改")).toBeInTheDocument();
-      expect(api.fetchFeed).toHaveBeenCalledTimes(3);
+      expect(api.fetchFeed).toHaveBeenCalledTimes(2);
     });
 
     it("offers a retry when an older page fails, and loads again on it", async () => {
-      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: addDays(today, -16) });
-      api.fetchFeed.mockResolvedValueOnce(page(addDays(today, -16), target));
+      api.fetchFeed.mockResolvedValueOnce({ ...feedFixture(), earlier_day: target });
       api.fetchFeed.mockRejectedValueOnce(new ApiError(500, "x"));
       api.fetchFeed.mockResolvedValueOnce(page(target, null));
-      olderWindows();
-      const bar = await goBack();
-      fireEvent.click(bar);
+      await pick();
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent("暫時無法載入歷史");
       fireEvent.click(within(alert).getByRole("button", { name: "重試" }));
@@ -437,7 +390,7 @@ describe("WorkspaceHistory: errors", () => {
     renderScreen();
     expect(await screen.findByText("還沒有任何修改。")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /次修改$/ })).toHaveLength(14);
+    expect(document.querySelectorAll(".wh-month .ui-month-dot")).toHaveLength(0);
     fireEvent.click(screen.getByRole("tab", { name: "最近刪除" }));
     expect(await screen.findByText("沒有刪掉的筆記。")).toBeInTheDocument();
   });

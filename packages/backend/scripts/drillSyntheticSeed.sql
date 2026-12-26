@@ -69,8 +69,8 @@ SELECT n.id, c.id::text, 10, 20, n.workspace_id
  WHERE c.slug = 'canvas-1';
 UPDATE content_nodes SET deleted_at = now() WHERE slug IN ('note-59', 'note-60', 'tag-os-course');
 
-INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id)
-SELECT lpad(to_hex(1000), 32, '0') || '.jpg', w.id, a.id::text
+INSERT INTO media_files (filename, workspace_id, uploader_actor_id, extension, origin)
+SELECT lpad(to_hex(1000), 32, '0') || '.jpg', w.id, a.id::text, '.jpg', 'upload'
   FROM workspaces w JOIN actors a ON a.external_id = 'drill-owner' WHERE w.slug = 'default';
 
 INSERT INTO domain_events (workspace_id, actor_type, actor_id, event_type, target_type, target_id)

@@ -68,6 +68,9 @@ reports/
 .stryker-tmp/
 stryker-setup-*.js
 
+# Test results, and the traces red random tests write (packages/backend/src/test/helpers/operationTrace.ts)
+/test-results/
+
 # browser app smoke test leftovers
 packages/frontend/e2e/browser-app/failed-*.png
 

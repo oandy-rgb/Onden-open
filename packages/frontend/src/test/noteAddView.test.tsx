@@ -50,8 +50,8 @@ beforeEach(() => {
 afterEach(() => clearPhoneLayout());
 
 const onSelect = vi.fn();
-function Note({ canManage = true, id = NODE }: { canManage?: boolean; id?: string }) {
-  return <ViewTabs owner={{ kind: "node", id, name: "Reading list" }} activeKey="content" earnsWhiteboard={false} canManage={canManage}
+function Note({ canManage = true, id = NODE, tab = "content" }: { canManage?: boolean; id?: string; tab?: string }) {
+  return <ViewTabs owner={{ kind: "node", id, name: "Reading list" }} activeKey={tab} earnsWhiteboard={false} canManage={canManage}
     fields={[{ name: "status", type: "select", options: ["a"] }]} onSelect={onSelect} />;
 }
 /** Holds the answer to the read 「手寫」 waits for; the returned function gives it. */
@@ -149,6 +149,34 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
     await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "handwriting" })));
     await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeEnabled());
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("choosing 手寫 then opening another tab of the same note: the view is added, that tab stays", async () => {
+    reply.views = [view("t1", "Shelf", "table")];
+    const answer = slowRead();
+    const { rerender } = render(<Note />);
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+    openMenu();
+    fireEvent.click((await panel()).getByRole("button", { name: "Handwriting" }));
+    rerender(<Note tab="t1" />);
+    answer();
+    await waitFor(() => expect(writes.create).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeEnabled());
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("one note's slow read does not keep another note's ＋ busy, and is still busy on coming back", async () => {
+    const answer = slowRead();
+    const { rerender } = render(<Note />);
+    openMenu();
+    fireEvent.click((await panel()).getByRole("button", { name: "Handwriting" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeDisabled());
+    rerender(<Note id={OTHER} />);
+    expect(screen.getByRole("button", { name: "Add a view" })).toBeEnabled();
+    rerender(<Note />);
+    expect(screen.getByRole("button", { name: "Add a view" })).toBeDisabled();
+    answer();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeEnabled());
   });
 
   it("someone who may not change the page's views has no ＋", () => {

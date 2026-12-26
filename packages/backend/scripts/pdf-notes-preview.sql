@@ -27,7 +27,7 @@
 --   10.2 / 10.3  "A person wrote in it" is judged by the text, not by whether a save exists: a rename leaves the text as extracted
 --         (10.2); a person's save that changed the text makes it 10.3; a system job's rewrite of the text (the block-id tidy) does not.
 --         The rule is spelled out above the body_saves query below.
---   09.x  Only the database is read. A file that is in media_uploads but gone from the disk is checked by the operator against a
+--   09.x  Only the database is read. A file that is in the media catalog (media_files, migration 344) but gone from the disk is checked by the operator against a
 --         file-name list; this script only says how many notes name an upload row that does not exist.
 -- Strokes (02.3) include strokes that were erased (erasing marks them in `erased`, it does not remove them).
 
@@ -178,7 +178,7 @@ m AS (
       ('08.2',  'also has a handwriting tab (function_refs layout handwriting)',                           CASE WHEN EXISTS (
                   SELECT 1 FROM function_refs r WHERE r.holder_node_id = h.id AND r.function_id = 'handwriting') THEN 1 ELSE 0 END),
       ('08.3',  'has ink_data that is not a PDF envelope (a handwriting page document)',                  CASE WHEN h.ink_obj AND NOT h.is_envelope THEN 1 ELSE 0 END),
-      ('09.1',  'pdf_url names a file that has no media_uploads row',                                      CASE WHEN h.local_url AND NOT EXISTS (SELECT 1 FROM media_uploads mu WHERE mu.filename = h.file_name) THEN 1 ELSE 0 END),
+      ('09.1',  'pdf_url names a file that has no media_files row',                                        CASE WHEN h.local_url AND NOT EXISTS (SELECT 1 FROM media_files mu WHERE mu.filename = h.file_name) THEN 1 ELSE 0 END),
       ('09.2',  'pdf_url is not a /api/media/ path of this site',                                         CASE WHEN NOT h.local_url THEN 1 ELSE 0 END),
       ('10.1',  'body not empty',                                                                         CASE WHEN h.markdown <> '' THEN 1 ELSE 0 END),
       ('10.2',  'body not empty and no person changed the text (still the extracted text)',             CASE WHEN h.markdown <> '' AND NOT h.person_changed_text THEN 1 ELSE 0 END),

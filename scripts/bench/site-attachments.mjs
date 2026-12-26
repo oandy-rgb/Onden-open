@@ -38,8 +38,10 @@ export function attachments(nodes, count) {
       await q(`INSERT INTO content_nodes (workspace_id, space_id, source_type, node_type, id, title, slug, markdown)
         SELECT $1, $2, 'manual', 'content', id, title, slug, markdown
         FROM jsonb_to_recordset($3) AS n(id uuid, title text, slug text, markdown text)`, [ws, space, JSON.stringify(nodes)]);
-      await q(`INSERT INTO media_uploads (workspace_id, uploader_actor_id, filename, node_id)
-        SELECT $1, 'fixture', name, owner_id FROM unnest($2::text[], $3::uuid[]) AS m(name, owner_id)`,
+      await q(`INSERT INTO media_files (workspace_id, uploader_actor_id, filename, extension, origin)
+        SELECT $1, 'fixture', name, substring(name from '\\.[A-Za-z0-9]+$'), 'upload' FROM unnest($2::text[]) AS m(name)`, [ws, names]);
+      await q(`INSERT INTO media_claims (workspace_id, filename, node_id)
+        SELECT $1, name, owner_id FROM unnest($2::text[], $3::uuid[]) AS m(name, owner_id)`,
       [ws, names, nodes.slice(0, count).map(n => n.id)]);
       const snapshot = await q(`INSERT INTO publish_snapshots (workspace_id, title, event_cursor, payload, artifact_ref)
         VALUES ($1, '筆記', 0, $2, '/site/') RETURNING id`, [ws, JSON.stringify({ nodes, edges: [] })]);

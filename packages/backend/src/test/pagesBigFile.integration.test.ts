@@ -17,6 +17,7 @@ import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { startFakeRenderer } from "./helpers/fakeRenderer.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -100,7 +101,7 @@ describe.skipIf(!isTestDb)("a file too big for the static host (DB)", () => {
     const actor = (await seedQ<{ id: string }>(
       `INSERT INTO actors (id, workspace_id, name, type) VALUES (gen_random_uuid(),$1,'o','human') RETURNING id`, [WS])).rows[0]!.id;
     for (const f of [PDF, RECORDING]) {
-      await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1,$2,$3,$4)`, [f, WS, actor, home]);
+      await seedUpload(f, WS, actor, home);
     }
   });
 
@@ -110,7 +111,7 @@ describe.skipIf(!isTestDb)("a file too big for the static host (DB)", () => {
     await renderer?.close();
     for (const f of [PDF, RECORDING]) rmSync(join(MEDIA_DIR, f), { force: true });
     await q(`DELETE FROM publish_snapshots WHERE workspace_id = $1`, [WS]);
-    await q(`DELETE FROM media_uploads WHERE workspace_id = $1`, [WS]);
+    await q(`DELETE FROM media_files WHERE workspace_id = $1`, [WS]);
     await pool.end();
   });
 

@@ -17,8 +17,10 @@ vi.mock("../lib/data/writeQueue", async (original) => ({
 }));
 vi.mock("../lib/localDb", async (original) => ({
   ...await original<typeof import("../lib/localDb")>(),
-  upsertNode: async () => {}, removeNode: async () => {}, upsertAttribute: async () => {},
+  upsertNode: async () => {}, removeNode: async () => {}, upsertAttribute: async () => {}, getPendingWrites: async () => [],
 }));
+const asked = vi.hoisted(() => vi.fn(async (_path: string, _init?: RequestInit) => ({ deleted: true })));
+vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: asked }));
 const editText = vi.hoisted(() => vi.fn(async () => "applied"));
 vi.mock("../lib/data", async (original) => {
   const real = await original<typeof import("../lib/data")>();
@@ -48,17 +50,24 @@ function deviceWith(nodes: ContentNode[]) {
   };
   return { notes: makeDayNotes(ctx), nodes: () => state.nodes };
 }
-const deletes = () => sendOrQueue.mock.calls.filter(([method]) => method === "DELETE");
+const deletes = () => asked.mock.calls.filter(([, init]) => init?.method === "DELETE").map(([path]) => path);
 
-beforeEach(() => { resetAppState(); sendOrQueue.mockReset().mockResolvedValue(undefined); editText.mockClear(); });
+beforeEach(() => { resetAppState(); sendOrQueue.mockReset().mockResolvedValue(undefined); asked.mockClear(); editText.mockClear(); });
 afterEach(() => vi.useRealTimers());
 
 describe("discardIfUntouched", () => {
   it("takes back a day note with no text, no children and its date as title", async () => {
     const d = deviceWith([note()]);
     expect(await d.notes.discardIfUntouched("d1")).toBe(true);
-    expect(deletes()).toHaveLength(1);
+    expect(deletes()).toEqual(["/api/nodes/d1?untouched=1"]);
     expect(d.nodes()).toHaveLength(0);
+  });
+
+  it("the server says it was touched (another device, a live-editing room): it stays here too", async () => {
+    asked.mockResolvedValueOnce({ deleted: false });
+    const d = deviceWith([note()]);
+    expect(await d.notes.discardIfUntouched("d1")).toBe(false);
+    expect(d.nodes().map((n) => n.id)).toEqual(["d1"]);
   });
 
   it.each([

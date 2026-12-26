@@ -26,7 +26,7 @@ describe.skipIf(!isTestDb)("text the database cannot hold (DB)", () => {
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 400, body: { error: "unstorable_text" } });
   });
 
-  // Both are 22P02 in the database: only the half character is the sent data's fault.
+  // `/bad-json` is 22P02 in the database like a half character, and only the half character is the sent data's fault.
   it.each(["/broken", "/bad-json"])("%s stays a 500", async (path) => {
     expect((await app.request(path, { method: "POST" })).status).toBe(500);
   });

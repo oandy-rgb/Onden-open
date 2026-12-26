@@ -4,7 +4,6 @@
 // view's layout_config), so it needs no table of its own and an old board
 // without the key is untouched. Dragged cards are ordinary board cards.
 
-import { DEFAULT_TREE_DEPTH, TREE_DEPTHS, type BranchChoices, type TreeDepth } from "./boardTree";
 import { peekOwnerViews } from "./ownerViews";
 import { whiteboardTabIn } from "./whiteboardNote";
 
@@ -13,6 +12,14 @@ export type TreeMode = "auto" | "manual";
 
 /** As stored: a key is absent until the person changes it. */
 export type BoardTreeSettings = { mode?: TreeMode; depth?: TreeDepth; open?: readonly string[]; closed?: readonly string[] };
+
+/** How many levels below the root show. */
+export const TREE_DEPTHS = [1, 2, 3, "all"] as const;
+export type TreeDepth = (typeof TREE_DEPTHS)[number];
+export const DEFAULT_TREE_DEPTH: TreeDepth = 2;
+
+/** Branches the person opened beyond the level setting, or closed within it. */
+export type BranchChoices = { open: readonly string[]; closed: readonly string[] };
 
 const KEY = "tree";
 

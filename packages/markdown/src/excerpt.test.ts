@@ -300,3 +300,12 @@ describe("a PDF page's excerpt", () => {
   });
 
 });
+
+describe("a PDF page's source line", () => {
+  it("names the page in words no interface language owns, and is read back with it", () => {
+    const block = excerptBlock({ exact: "a passage" }, { title: "Paper", url: "/api/media/p.pdf", feed: "", page: 3 });
+    expect(block.split("\n").at(-1)).toMatch(/\) · p\. 3$/);
+    const [read] = parseExcerpts(block, [{ id: "a", from: 0, to: block.length }]);
+    expect(read).toMatchObject({ page: 3, feed: "p. 3" });
+  });
+});

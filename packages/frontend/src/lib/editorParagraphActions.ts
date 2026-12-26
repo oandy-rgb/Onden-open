@@ -9,6 +9,7 @@
 
 import type { EditorView } from "@codemirror/view";
 import { docString } from "./editorDocText";
+import { changedSpan } from "./changedSpan";
 import { writeClipboard } from "./clipboard";
 import { addBlockTag, blockLinkSource, blockLinkText, blockTagSlot, blockTagSlotsIn, embedLine, listLinkTargets, type LinkTarget } from "@onden/markdown";
 import { anchorStartingAt } from "./editorAnchors";
@@ -53,16 +54,14 @@ export function paragraphTextAt(view: EditorView, pos: number): string | null {
   return text.trim() ? text : null;
 }
 
+const changes = (edit: { from: number; to: number; insert: string }) => edit.from !== edit.to || edit.insert !== "";
+
 /** The edit that adds `name` to the `{…}` of the block at `offset`: null when
  *  there is no block there, an empty change when it already has the tag. */
 function tagEdit(doc: string, offset: number, name: string): { from: number; to: number; insert: string } | null {
   const next = addBlockTag(doc, offset, name);
   if (next === null) return null;
-  let from = 0;
-  while (from < doc.length && doc[from] === next[from]) from++;
-  let end = doc.length, nextEnd = next.length;
-  while (end > from && nextEnd > from && doc[end - 1] === next[nextEnd - 1]) { end--; nextEnd--; }
-  return { from, to: end, insert: next.slice(from, nextEnd) };
+  return changedSpan(doc, next);
 }
 
 /** Write `name` into the `{…}` of the block at `pos` (@onden/markdown
@@ -74,7 +73,7 @@ export function insertBlockTag(view: EditorView, pos: number, name: string): boo
   if (edit === null) return false;
   const refused = taskTagRefusal(view.state, doc, pos, name);
   if (refused) { tellTask(view.state, { refused }); return true; }
-  if (edit.from !== edit.to || edit.insert !== "") view.dispatch({ changes: edit });
+  if (changes(edit)) view.dispatch({ changes: edit });
   return true;
 }
 
@@ -88,14 +87,14 @@ export function insertBlockTags(view: EditorView, from: number, to: number, name
   if (slots.length === 0) return false;
   // The blocks that cannot be tasks are left out, and the person is told once; the rest are written.
   let refused: "heading" | "quote" | null = null;
-  const changes = slots.flatMap((slot) => {
+  const edits = slots.flatMap((slot) => {
     const no = taskTagRefusal(view.state, doc, slot.start, name);
     if (no) { refused = no; return []; }
     const edit = tagEdit(doc, slot.start, name);
-    return edit && (edit.from !== edit.to || edit.insert !== "") ? [edit] : [];
+    return edit && changes(edit) ? [edit] : [];
   }).sort((a, b) => a.from - b.from);
   // Two blocks never share a tag line; a pair that overlapped anyway would make the edit invalid.
-  const apart = changes.filter((edit, i) => i === 0 || edit.from >= changes[i - 1]!.to);
+  const apart = edits.filter((edit, i) => i === 0 || edit.from >= edits[i - 1]!.to);
   if (refused) tellTask(view.state, { refused });
   if (apart.length > 0) view.dispatch({ changes: apart });
   return true;

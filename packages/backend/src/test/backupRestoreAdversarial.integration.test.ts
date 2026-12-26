@@ -34,6 +34,7 @@ import { rawZip } from "./helpers/rawZip.js";
 import { applyAndWait, waitForJob } from "./helpers/restoreJob.js";
 import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { uploadRecorded } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -185,7 +186,7 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(existsSync(join(MEDIA_DIR, pdf))).toBe(false);
     expect((await q(`SELECT 1 FROM content_nodes WHERE space_id = $1`, [target])).rows).toHaveLength(0);
-    expect((await q(`SELECT 1 FROM media_uploads WHERE filename = $1`, [pdf])).rows).toHaveLength(0);
+    expect(await uploadRecorded(pdf)).toBe(false);
   });
 
   it("an attachment is sanitised (SVG) and signature-checked (PDF) like an import", async () => {
@@ -253,7 +254,7 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
   // the backup's created_at only where that does not make the restored note
   // older than a note already referencing such a file (review of #442, D1).
   it("a backdated note does not become the owner of someone else's imported file", async () => {
-    // An imported file (no media_uploads row): its OLDEST referencing note decides who reads it.
+    // An imported file (not an upload): its OLDEST referencing note decides who reads it.
     const png = mediaId(".png");
     writeFileSync(join(MEDIA_DIR, png), Buffer.from("not really a png"));
     await q(`INSERT INTO imported_media (workspace_id, actor_id, content_hash, extension, filename) VALUES ($1, $2, $3, '.png', $4)`,

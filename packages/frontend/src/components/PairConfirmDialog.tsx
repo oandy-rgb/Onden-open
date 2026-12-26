@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiError } from "../lib/api";
+import { peerFailureText } from "../lib/peerStatus";
 import { peerPairing, type PairingRequest } from "../lib/data";
 import { useT } from "../lib/i18n";
 import { forgetPairRequest } from "../lib/pairLink";
@@ -39,7 +40,7 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
     let live = true;
     peerPairing.readRequest(requestId).then(
       (request) => { if (live) setStep(request ? { kind: "asking", request } : { kind: "nothing" }); },
-      (error: unknown) => { if (live) setStep({ kind: "gone", message: error instanceof ApiError ? error.message : tr("This could not be checked right now. Try again in a moment.") }); },
+      (error: unknown) => { if (live) setStep({ kind: "gone", message: peerFailureText(error, tr("This could not be checked right now. Try again in a moment.")) }); },
     );
     return () => { live = false; };
   }, [requestId, tr]);
@@ -65,10 +66,11 @@ export default function PairConfirmDialog({ requestId }: { requestId: string }) 
           } catch (error) {
             // the request is over (three wrong numbers, it ran out, or it is gone): nothing left to answer here
             if (error instanceof ApiError && (error.code === "peer_request_voided" || error.code === "peer_request_expired" || error.code === "peer_request_unknown")) {
-              setStep({ kind: "gone", message: error.message });
+              setStep({ kind: "gone", message: peerFailureText(error, tr("This could not be checked right now. Try again in a moment.")) });
               return;
             }
-            throw error;
+            // ReconfirmDialog shows an ApiError's message: hand it one worded by the code alone
+            throw error instanceof ApiError ? new ApiError(error.status, JSON.stringify({ error: error.code })) : error;
           }
         }}
         explanation={(

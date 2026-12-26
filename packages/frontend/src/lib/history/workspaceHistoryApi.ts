@@ -1,4 +1,4 @@
-// The workspace-history screen's server calls (the 最近 14 天 view). Reads
+// The workspace-history screen's server calls (the 歷史 view). Reads
 // go through reads.history; undo and redo are writes, made by historyWriter
 // (lib/data/noteHistoryWriter.ts). The 404 of an older backend is an answer, not a failure:
 // isHistoryUnavailable lets the screen show its empty state instead.

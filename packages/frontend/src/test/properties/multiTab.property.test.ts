@@ -25,7 +25,8 @@
 //   3 both tabs, a freshly opened tab and the server show the same notes, and
 //     no queued write is left over
 //   4 a reloaded tab's first paint shows every text that was queued (told
-//     "saved offline") and not yet sent, whichever tab queued it
+//     "saved offline") and not yet sent, whichever tab queued it (one refused
+//     for good before that paint is in recovery instead)
 //   5 a reopened tab's local copy holds no text the server never accepted
 //     unless a queued write or recovery holds it (helpers/strandedText.ts),
 //     checked the moment a tab opens, before it sends anything
@@ -77,7 +78,7 @@ const w = theWorld;
 /** A run starts four module registries, a sql.js and a fake disk: about 0.2 s. Capped unless PROPS_RUNS is set on purpose, to keep the file under a minute. */
 const RUNS = process.env.PROPS_RUNS ? PROPS_RUNS : Math.min(PROPS_RUNS, 120);
 type Slot = "A" | "B";
-type Reloaded = { tab: Tab; floor: Record<NoteId, number> };
+type Reloaded = { tab: Tab; unsent: Record<NoteId, number[]> };
 type Run = { slots: Record<Slot, Tab>; ops: Array<{ tab: Tab; done: Promise<unknown> }>; reloads: Reloaded[]; stranded: string[] };
 
 // sql.js reads its wasm from disk once, for real; after that nothing in a tab waits on the outside world.
@@ -110,14 +111,16 @@ async function openTab(run: Run, name: Slot, wait: boolean): Promise<Tab> {
  *  tabs queue in the order their commits happen, not the order they were typed,
  *  so which of them wins the paint is not fixed; showing none of them is the
  *  bug. (The server-derived text the tab showed is only a cache until the next
- *  sync: see the KNOWN case "a reload can paint older".) */
-function queuedFloor(): Record<NoteId, number> {
-  const floor = { n0: 0, n1: 0 } as Record<NoteId, number>;
-  for (const id of NOTES) {
-    const unsent = w.writes.filter((rec) => rec.note === id && rec.status === "queued" && !w.server.appliedNs.has(rec.n) && !w.server.refusedNs.has(rec.n)).map((rec) => rec.n);
-    if (unsent.length) floor[id] = Math.min(...unsent);
-  }
-  return floor;
+ *  sync: see the KNOWN case "a reload can paint older".)
+ *  A write the other tab sent and the server refused for good between the reload
+ *  and the paint is no longer queued: its text is in recovery, and the paint
+ *  shows the server's again. */
+const queuedAtPaint = ({ tab, unsent }: Reloaded, id: NoteId): number =>
+  Math.min(...unsent[id].filter((n) => !tab.refusedAtColdPaint.has(n)));
+
+function unsentWrites(): Record<NoteId, number[]> {
+  const of = (id: NoteId) => w.writes.filter((rec) => rec.note === id && rec.status === "queued" && !w.server.appliedNs.has(rec.n) && !w.server.refusedNs.has(rec.n)).map((rec) => rec.n);
+  return { n0: of("n0"), n1: of("n1") };
 }
 
 /** What data/connectivity does when the browser comes back: reconnect(), and on the online flip refreshIfStale(). */
@@ -213,22 +216,22 @@ const Advance = cmd((ms: number) => `advance(${ms}ms)`, async (_run, ms) => { aw
 const Remote = cmd((id: NoteId) => `otherDevice edits ${id}`, async (_run, id) => { w.server.remoteEdit(id); });
 
 /** pagehide, a moment for the unload flush, then the tab is gone. */
-async function leave(run: Run, tab: Tab, waitSteps: number, sd: number, commitStorage: boolean, deliverKeepalive: boolean): Promise<Record<NoteId, number>> {
-  const floor = queuedFloor();
+async function leave(run: Run, tab: Tab, waitSteps: number, sd: number, commitStorage: boolean, deliverKeepalive: boolean): Promise<Record<NoteId, number[]>> {
+  const unsent = unsentWrites();
   // What is still unanswered when the page hides is protected by writeRecovery (protectPendingWriteOnExit).
   for (const rec of w.writes) if (rec.owner === tab && rec.status === "started") rec.leftUnanswered = true;
   w.start(tab, () => tab.mods.localDb.flushLocalDbSync());
   tab.fire("pagehide");
   await w.pump(waitSteps, sd);
   w.kill(tab, commitStorage, deliverKeepalive);
-  return floor;
+  return unsent;
 }
 const Reload = cmd((s: Slot, steps: number, sd: number, commit: boolean, keepalive: boolean) => `reload(${s}) flushPump(${steps},${sd})${commit ? " commit" : " rollback"}${keepalive ? " keepalive-arrives" : ""}`, async (run, s, steps, sd, commit, keepalive) => {
   const old = alive(run, s);
   if (!old) return;
-  const floor = await leave(run, old, steps, sd, commit, keepalive);
+  const unsent = await leave(run, old, steps, sd, commit, keepalive);
   const tab = await openTab(run, s, false);
-  run.reloads.push({ tab, floor });
+  run.reloads.push({ tab, unsent });
   await w.pump(5, sd);
 });
 const Close = cmd((s: Slot, steps: number, sd: number, commit: boolean, keepalive: boolean) => `close(${s}) flushPump(${steps},${sd})${commit ? " commit" : " rollback"}${keepalive ? " keepalive-arrives" : ""}`, async (run, s, steps, sd, commit, keepalive) => {
@@ -348,10 +351,12 @@ async function check(run: Run): Promise<string[]> {
     if (rows) problems.push(`#3 tab ${tab.name} still has ${rows} queued write(s) after everything was delivered`);
   }
   // 4 a reload does not paint older than the closed tab's acknowledged state
-  for (const { tab, floor } of run.reloads) {
-    if (!tab.coldPaint) continue;
+  for (const reloaded of run.reloads) {
+    const { name, coldPaint } = reloaded.tab;
+    if (!coldPaint) continue;
     for (const id of NOTES) {
-      if (tab.coldPaint[id] < floor[id]) problems.push(`#4 tab ${tab.name} first painted ${id}=v${tab.coldPaint[id]} after a reload, below v${floor[id]} which was queued and not yet sent`);
+      const queued = queuedAtPaint(reloaded, id);
+      if (queued !== Infinity && coldPaint[id] < queued) problems.push(`#4 tab ${name} first painted ${id}=v${coldPaint[id]} after a reload, below v${queued} which was queued and not yet sent`);
     }
   }
   return problems;
@@ -590,4 +595,11 @@ describe("nightly findings 2026-11-16", () => {
     expect(await runCommands([Type("A", "n0", false, 0, 0), GoOffline("B"), Type("B", "n0", false, 3, 0), Respond(0, "lose", 4, 0), Reload("B", 5, 0, false, false), Advance(500)]))
       .toEqual([]);
   });
+});
+
+// The daily run's seed 957288230 (2026-12-26): A types offline and reloads; before the new page's first paint, tab B sends A's queued write
+// and the server refuses it for good. The text is in recovery then, not in the queue, so the paint shows the server's.
+it("a write refused between a reload and its first paint is not asked of that paint", async () => {
+  expect(await runCommands([GoOffline("A"), Type("A", "n1", false, 0, 0), Type("B", "n0", false, 3, 170949), Reload("A", 0, 41434, false, false), Respond(0, "refuse", 0, 0), Respond(0, "deliver", 0, 0)]))
+    .toEqual([]);
 });

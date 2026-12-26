@@ -250,7 +250,7 @@ export async function setChromeBlocks(
   workspaceId: string,
   presentation: unknown,
   actor: ActorCtx,
-  { base }: { base?: string | null } = {},
+  { base }: { base: string | null | undefined },
 ): Promise<void> {
   requireTransaction("setChromeBlocks");
   const nodeId = await ensureConfigNodeId(workspaceId, actor);

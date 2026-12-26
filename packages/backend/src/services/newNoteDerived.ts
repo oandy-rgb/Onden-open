@@ -30,10 +30,10 @@ export async function finishNewNote(note: NewNoteRow, opts: { eventId: string; a
   // Anchors with ids already promised go on their blocks first; the rest of the blocks get their own (a copy: new ids, no data).
   if (opts.adoptAnchors?.length) await adoptAnchorsInto(workspaceId, nodeId, markdown, opts.adoptAnchors, { actor: opts.actor, eventId: opts.eventId });
   await anchorExcerpts(workspaceId, nodeId, markdown, { actor: opts.actor, eventId: opts.eventId });
-  const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor: opts.actor, eventId: opts.eventId });
+  const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor: opts.actor, eventId: opts.eventId, twinAnchors: [] });
   await linkBlockNodeAnchors({ workspaceId, noteId: nodeId });
   // Its own [[links]], paragraph rows' display and anchor index: the derived half, the same function a node that takes it by bundle runs.
-  await deriveFromBody(workspaceId, nodeId, body, retagged);
+  await deriveFromBody(workspaceId, nodeId, body, retagged, undefined);
   // The backup rides the transactional outbox; the reconciler pushes it.
   await enqueueBackup({ workspaceId, nodeId, markdown: body, message: `NODE_CREATED: ${title}`, triggeredByEventId: opts.eventId });
   if (opts.index !== false) {

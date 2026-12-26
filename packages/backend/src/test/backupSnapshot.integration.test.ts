@@ -71,7 +71,7 @@ const enabled = isTestDatabase();
 async function backup(actor: ActorCtx, ws: string): Promise<Map<string, Buffer>> {
   probe.statements = 0; probe.snapshots = 0; probe.afterSnapshot = 0; probe.snapshotEnded = false;
   const chunks: Buffer[] = [];
-  for await (const chunk of await buildFullBackup(actor, ws)) chunks.push(chunk as Buffer);
+  for await (const chunk of await buildFullBackup(actor, ws, undefined, { history: false })) chunks.push(chunk as Buffer);
   return zipEntries(Buffer.concat(chunks));
 }
 

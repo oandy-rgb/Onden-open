@@ -1379,6 +1379,38 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     const peerIdOf = (w: World, d: Device) => onNode(w.centre.node, async () => (await q<{ id: string }>(`SELECT id::text FROM sync_peers WHERE peer_node = $1`, [d.id])).rows[0]!.id);
     const overHttpOf = (w: World, d: Device, credential: string) => exchangeWithHub(d.peer.ws, { hub: overHttp(w, credential), records: d.records, here: stepsOf(d.peer) });
 
+    /** One request of a push that says more are to come: its pages only wait. */
+    const part = (w: World, d: Device, pages: ReturnType<typeof wire<Awaited<ReturnType<ReturnType<typeof stepsOf>["read"]>>>>) =>
+      onNode(w.centre.node, () => codeOf(direct(d, (t) => takePush(d.ctx, w.deps, { ...t, pages, more: true }))));
+    const waitingAt = (w: World) => onNode(w.centre.node, async () => (await q(`SELECT 1 FROM sync_inbox WHERE workspace_id = $1 AND kind <> 'outcome'`, [w.centre.ws])).rows.length);
+    const halfPush = async (w: World, d: Device) => {
+      await added(w, d);
+      await write(d.peer, "Half a push", w.space);
+      return wire(await stepsOf(d.peer).read(await onNode(w.centre.node, () => readHave(d.peer.ws)), []));
+    };
+
+    it("removing a device drops what waits of its push at once: its next request is 401, so never reaches the push", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      expect(await part(w, d!, await halfPush(w, d!))).toBeNull();
+      expect(await waitingAt(w)).toBeGreaterThan(0);
+      const id = await peerIdOf(w, d!);
+      await onNode(w.centre.node, () => removeMyDevice(w.centre.owner, id));
+      expect(await waitingAt(w)).toBe(0);
+      await endExchange([w.centre]);
+      endedByTheTest();
+    }, SLOW);
+
+    it("a page beyond the bundle's last is not kept to wait for more", async () => {
+      const w = await world();
+      const [d] = w.devices;
+      const pages = await halfPush(w, d!);
+      expect(await part(w, d!, [{ ...pages[0]!, page: pages[0]!.pages + 1 }])).toBe("bundle_pages_differ");
+      expect(await waitingAt(w)).toBe(0);
+      await endExchange([w.centre]);
+      endedByTheTest();
+    }, SLOW);
+
     it("removing a device (batch 10, §3.5): every step it sends is refused, its bundle is refused whatever way it comes, the centre's database is unchanged; removing again changes nothing", async () => {
       const w = await world();
       const [d] = w.devices;

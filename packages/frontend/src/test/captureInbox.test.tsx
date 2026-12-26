@@ -107,19 +107,19 @@ describe("the inbox page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Make “call dentist tomorrow” a task" }));
     await waitFor(() => expect(writes()).toContain("POST /api/nodes/new/tasks"));
     const body = JSON.parse(sendOrQueue.mock.calls.find(([, p]) => p === "/api/nodes/new/tasks")![2] as string) as { title: string; when_date?: string };
-    expect(body.title).toBe("call dentist");
+    expect(body.title).toBe("call dentist tomorrow");
     expect(body.when_date).toMatch(/^\d{4}-\d{2}-\d{2}/);
     await waitFor(() => expect(writes()).toContain(`DELETE /api/nodes/new/tags/${INBOX_TAG_ID}`));
   });
 
-  it("keeps the time, repeat, deadline and reminder the words give", async () => {
+  it("keeps the whole line as the title, and the time, repeat, deadline and reminder the words give", async () => {
     const words = "每週五下午3點到4點交週報 下週一前 提醒我";
     await load([captured("new", words, "2026-10-29T09:00:00Z")]);
     render(<InboxScreen {...screenProps} />);
     await userEvent.click(screen.getByRole("button", { name: `Make “${words}” a task` }));
     await waitFor(() => expect(writes()).toContain("POST /api/nodes/new/tasks"));
     const body = JSON.parse(sendOrQueue.mock.calls.find(([, p]) => p === "/api/nodes/new/tasks")![2] as string) as Record<string, unknown>;
-    expect(body).toMatchObject({ title: "交週報", time: "15:00", until: "16:00", recur: "1w" });
+    expect(body).toMatchObject({ title: words, time: "15:00", until: "16:00", recur: "1w" });
     expect(body.deadline).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(body.remind_at).toBe(`${body.when_date as string}T15:00`);
   });

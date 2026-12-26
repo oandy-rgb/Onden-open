@@ -99,7 +99,7 @@ describe.skipIf(!isTestDatabase())("migration 196 — the module tag nodes go (D
     await seedQ(MIGRATION);
     const trashed = await row("restoreTag");
     expect(trashed.live).toBe(false);
-    const done = await restoreEvent(trashed.deletedBy!, { actor, workspaceId: ws });
+    const done = await restoreEvent(trashed.deletedBy!, { actor, workspaceId: ws, cascade: false });
     expect("code" in done ? done : null).toBeNull();
     expect((await row("restoreTag")).live).toBe(true);
     expect((await q(`SELECT 1 FROM node_tags WHERE node_id = $1 AND tag_id = $2`, [id.restoreCard, id.restoreTag])).rowCount).toBe(1);

@@ -67,12 +67,14 @@ export const semanticModule: ModuleDefinition = {
   nodeHooksOnReceive: true,
   nodeHooks: {
     // A PDF's text is part of what the note says (indexing.ts withPdfText): the intent is filed again when it changes.
-    attributeCommitted: async ({ workspaceId, nodeId, key }) => {
-      if (key !== PDF_TEXT_ATTR) return;
-      // the text the note shows (services/shownBody.ts), as a body write's hook gives it
-      const note = await db.selectFrom("content_nodes").select(["title", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_CONTENT_NODES)}`.as("markdown")]).where("workspace_id", "=", workspaceId).where("id", "=", nodeId).executeTakeFirst();
-      if (!note) return;
-      await enqueueEffect({ workspaceId, kind: "embed", dedupKey: `embed:${nodeId}`, payload: { nodeId, workspaceId, text: `${note.title}\n\n${note.markdown ?? ""}` } });
+    attributeCommitted: {
+      keys: [PDF_TEXT_ATTR],
+      run: async ({ workspaceId, nodeId }) => {
+        // the text the note shows (services/shownBody.ts), as a body write's hook gives it
+        const note = await db.selectFrom("content_nodes").select(["title", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_CONTENT_NODES)}`.as("markdown")]).where("workspace_id", "=", workspaceId).where("id", "=", nodeId).executeTakeFirst();
+        if (!note) return;
+        await enqueueEffect({ workspaceId, kind: "embed", dedupKey: `embed:${nodeId}`, payload: { nodeId, workspaceId, text: `${note.title}\n\n${note.markdown ?? ""}` } });
+      },
     },
     // Rides the outbox in the write transaction: one pending intent per node,
     // collapsed by the dedup key, so a burst of edits embeds once.

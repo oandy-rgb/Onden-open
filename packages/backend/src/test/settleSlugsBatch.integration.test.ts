@@ -220,4 +220,34 @@ describe.runIf(isTestDb)("settleSlugs as a set gives every note the slug the one
       expect(JSON.parse(set.state)).toEqual(JSON.parse(one.state));
     });
   }, 120_000);
+
+  // content_nodes_settle_slugs in the database (a bundle's last step): the two cases the random runs only meet by chance
+  it("the database rule: two notes that hold each other's name swap back, and a short name already taken by another note gives the whole id", async () => {
+    const node = await openNode("settle-slugs-db"); open.push(node);
+    const world = await buildSourceWorld(node);
+    await onNode(node, async () => {
+      const rng = makeRng(fixedCase(340, "fixed ids for the slug example"));
+      const space = await makeSpace(world.ws, `C ${idOf(rng)}`, [{ id: world.owner.id, permission: "edit" }]);
+      const [a, b, x, y, outside] = Array.from({ length: 5 }, () => idOf(rng)) as [string, string, string, string, string];
+      // two notes of one write ask for `same`: their claims tie, so the lower id keeps it
+      const [keeps, gives] = [x, y].sort() as [string, string];
+      const short = `same-${gives.split("-")[0]}`;
+      const wanted: Array<[string, string]> = [[a, "left"], [b, "right"], [keeps, "same"], [gives, "same-later"], [outside, short]];
+      const settled = await inRolledBackWrite(world, null, async () => {
+        for (const [id, slug] of wanted) {
+          await q(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id) VALUES ($1, $2, 'manual', 'content', $3, $3, '', $4)`,
+            [id, world.ws, slug, space]);
+        }
+        // as a bundle leaves them: the written names are what each asked for, the slugs held are not yet the rule's
+        await q(`SELECT set_config('onden.slug_settle', 'on', true)`);
+        await q(`UPDATE content_nodes SET slug = '~' || id::text WHERE id = ANY($1::uuid[])`, [[a, b, gives]]);
+        await q(`UPDATE content_nodes SET written_slug = 'same' WHERE id = $1`, [gives]);
+        await q(`UPDATE content_nodes SET slug = 'right' WHERE id = $1`, [a]);
+        await q(`UPDATE content_nodes SET slug = 'left' WHERE id = $1`, [b]);
+        await q(`SELECT content_nodes_settle_slugs($1::uuid, $2::uuid[], '{}')`, [world.ws, [a, b, keeps, gives]]);
+      }, async () => JSON.stringify((await q<{ id: string; slug: string }>(`SELECT id::text, slug FROM content_nodes WHERE id = ANY($1::uuid[])`, [[a, b, keeps, gives, outside]])).rows));
+      expect(Object.fromEntries((JSON.parse(settled.state) as { id: string; slug: string }[]).map((r) => [r.id, r.slug])))
+        .toEqual({ [a]: "left", [b]: "right", [keeps]: "same", [gives]: `same-${gives}`, [outside]: short });
+    });
+  }, 120_000);
 });

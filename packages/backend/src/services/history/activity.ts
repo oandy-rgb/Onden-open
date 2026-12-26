@@ -78,7 +78,7 @@ function shownActors(rows: Array<{ name: string; type: string }>): DayNote["acto
 export async function activityByDay(actor: ActorCtx, workspaceId: string, days: number, until: string = localDayId(), { spaceId }: SpaceFilter = {}): Promise<ActivityDay[]> {
   const first = addDays(until, -(days - 1));
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const rows = await sql<{ day: string; actor_type: string; edits: number }>`${editsSql(workspaceId, numberedSql<boolean>(readable, params), first)}
      SELECT ${sql.raw(sqlLocalDay("last_at"))} AS day, actor_type, count(*)::int AS edits
        FROM edits
@@ -103,7 +103,7 @@ export async function notesEditedOn(actor: ActorCtx, workspaceId: string, date: 
   return (await notesEditedBetween(actor, workspaceId, date, date, space)).get(date)?.notes ?? [];
 }
 
-/** A page of the notes edited on `date`, newest first, with how many there are
+/** A page of the notes edited on `date` (journal note first, then newest), with how many there are
  *  in all and the day's edit count (what 「顯示更多」 reads). */
 export async function notesEditedPage(actor: ActorCtx, workspaceId: string, date: string, page: { offset: number; limit: number }, space: SpaceFilter = {}): Promise<DayNotes> {
   return (await notesEditedBetween(actor, workspaceId, date, date, space, page)).get(date) ?? { notes: [], notes_total: 0, edits_total: 0 };
@@ -113,14 +113,14 @@ export async function notesEditedPage(actor: ActorCtx, workspaceId: string, date
  *  how many edits `edits_total` the whole day has. */
 
 /** The notes edited on each local day of [from, to], by day (a day without
- *  edits is absent), each newest first. One pass for the whole range.
+ *  edits is absent), each with its journal note first, then newest first. One pass for the whole range.
  *  `page`: only that slice of each day's notes (and only their changes are
  *  worked out); the totals still count the whole day. */
 async function notesEditedBetween(actor: ActorCtx, workspaceId: string, from: string, to: string, { spaceId }: SpaceFilter = {}, page?: { offset: number; limit: number }): Promise<Map<string, DayNotes>> {
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const slice = page ? sql`WHERE r.rn > ${page.offset}::int AND r.rn <= ${page.offset + page.limit}::int` : sql``;
-  // by_note: one row per (day, note), ranked newest first; the actors of a
+  // by_note: one row per (day, note), ranked journal first then newest; the actors of a
   // (day, note) are aggregated once in by_actor and joined to the rows kept,
   // not looked up per row.
   const rows = await sql<{
@@ -133,12 +133,14 @@ async function notesEditedBetween(actor: ActorCtx, workspaceId: string, from: st
      ),
      by_note AS (
        SELECT day, n.id, n.title, n.space_id, count(*)::int AS edits,
-              min(ed.first_at) AS first_at, max(ed.last_at) AS last_at, bool_or(ed.created) AS created
+              min(ed.first_at) AS first_at, max(ed.last_at) AS last_at, bool_or(ed.created) AS created,
+              -- the day's journal note (@onden/markdown dayNoteDate): its title or slug is that date
+              bool_or(NOT n.hidden AND (n.title = ed.day OR n.slug = ed.day)) AS journal
          FROM in_range ed JOIN content_nodes n ON n.id::text = ed.target_id
         GROUP BY day, n.id, n.title, n.space_id
      ),
      ranked AS (
-       SELECT *, row_number() OVER (PARTITION BY day ORDER BY last_at DESC, id) AS rn,
+       SELECT *, row_number() OVER (PARTITION BY day ORDER BY journal DESC, last_at DESC, id) AS rn,
               count(*) OVER (PARTITION BY day)::int AS notes_total, sum(edits) OVER (PARTITION BY day)::int AS edits_total
          FROM by_note
      ),
@@ -282,7 +284,7 @@ async function dayEnds(dates: string[]): Promise<Map<string, string>> {
 
 async function latestSaveDayBefore(actor: ActorCtx, workspaceId: string, day: string, { spaceId }: SpaceFilter = {}): Promise<string | null> {
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const r = await sql<{ day: string | null }>`
     SELECT ${sql.raw(sqlLocalDay("e.created_at"))} AS day
        FROM domain_events e

@@ -66,7 +66,9 @@
 //     rollups read numbers and dates only from rows of that type, and a list
 //     is neither.
 
-import { addDays } from "./calendar.js";
+import { addDays, DATE_RE, isCalendarDate, isCalendarDay } from "./calendar.js";
+
+export { isCalendarDate, isCalendarDay } from "./calendar.js";
 
 /** node_attributes.value_type: the values node_attributes_value_type_check
  *  accepts (db/schema.sql). */
@@ -135,29 +137,6 @@ export function storedNumber(value: string | null | undefined, valueType?: strin
   return isStoredNumber(value, valueType) ? Number(value) : null;
 }
 
-const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):?(\d{2}))?)?$/;
-
-/** Whether `s` is a date Onden stores as one: YYYY-MM-DD naming a real
- *  calendar day (2026-02-30 and 2026-13-45 are not), optionally followed by a
- *  valid time of day and zone. Postgres can cast every accepted string to
- *  timestamptz, so a stored date never fails a typed filter. */
-export function isCalendarDate(s: string): boolean {
-  const m = DATE_RE.exec(s);
-  if (!m) return false;
-  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return false;
-  if (m[4] !== undefined && (Number(m[4]) > 23 || Number(m[5]) > 59 || (m[6] !== undefined && Number(m[6]) > 59))) return false;
-  // Postgres refuses a zone displacement past ±15:59 ("out of range").
-  if (m[7] !== undefined && (Number(m[7]) > 15 || Number(m[8]) > 59)) return false;
-  return true;
-}
-
-/** A bare YYYY-MM-DD naming a real day: isCalendarDate without a time of day —
- *  what a day id, a `when_date` or a route's `:date` holds. */
-export function isCalendarDay(s: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && isCalendarDate(s);
-}
 
 const MONTHS: Record<string, number> = {
   jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5, jun: 6, june: 6,

@@ -79,7 +79,7 @@ describe("QuickCapture failure handling", () => {
     renderCapture("Call dentist tomorrow");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(taskPosts()).toHaveLength(1));
-    expect(taskPosts()[0]).toMatchObject({ title: "Call dentist" });
+    expect(taskPosts()[0]).toMatchObject({ title: "Call dentist tomorrow" });
     expect(taskPosts()[0]!.when_date).toMatch(/^\d{4}-\d{2}-\d{2}/);
     // The only note made is today's diary, which the task is written into: no capture note.
     expect(posts()).toHaveLength(1);

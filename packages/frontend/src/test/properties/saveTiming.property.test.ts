@@ -953,6 +953,51 @@ describe("save path under random timing", () => {
     C.failRetry("503", 0), C.longTitle(), C.background(),
   ], /#S3/);
 
+  // Every refused text counts, not only the newest (#3318).
+  regression("a text refused two refusals ago is typed back and not sent again (#6)", [
+    C.type({ kind: "delete", k: 0 }), C.type({ kind: "delete", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.failPermanent(0),
+    C.tick(), C.type({ kind: "delete", k: 0 }), C.refusedThenBackground(0),
+  ], /#6/);
+  // A save the server took ends what the refusals before it say: undoing back to the first of two refused texts after
+  // one was taken sends it again, as before any were kept, so it is not left only in the editor.
+  regression("undone to the first of two refused texts after a taken save, then a reload (#1)", (() => {
+    const add = C.type({ kind: "append", k: 0 }), del = C.type({ kind: "delete", k: 2 });
+    return [
+      add, C.tick(), C.failPermanent(0), add, C.tick(), C.failPermanent(0), add, C.tick(), C.deliver(0),
+      del, del, del, C.tick(), C.deliver(0),
+      C.undo(), C.undo(), C.undo(), C.undo(), C.undo(), C.tick(), C.deliver(0), C.reload(),
+    ];
+  })(), /#1/);
+  // A save the queue sent counts as taken too.
+  regression("undone to the first of two refused texts after saves the queue sent, then a reload (#1)", (() => {
+    const add = C.type({ kind: "append", k: 0 }), del = C.type({ kind: "delete", k: 2 });
+    return [
+    add, C.tick(), C.failPermanent(0), add, C.tick(), C.failPermanent(0),
+    C.offline(), add, C.tick(), C.online(), C.deliver(0),
+    C.offline(), del, del, del, C.tick(), C.online(), C.deliver(0),
+    C.undo(), C.undo(), C.undo(), C.undo(), C.undo(), C.tick(), C.deliver(0), C.reload(),
+    ];
+  })(), /#1/);
+  it("a queued save the server merged leaves the merged text in the local copy, not the text sent", async () => {
+    await editor.setup();
+    try {
+      const steps = [C.offline(), C.type({ kind: "append", k: 0 }), C.tick(), C.remoteBody("a", { kind: "prepend", k: 0 })];
+      for (const step of steps) await step.run({}, editor);
+      world.localText.set("a", "before the save was sent");
+      await C.online().run({}, editor);
+      await C.deliver(0).run({}, editor);
+      expect(world.localText.get("a")).toBe(world.server.get("a")!.markdown);
+    } finally { editor.teardown(); }
+  });
+  // The local copy keeps its stored body for a note whose text left memory, so the reload builds on the server's (#3327).
+  regression("a save refused while the body was out of memory does not make the save after a reload merge (S4)", [
+    C.type({ kind: "append", k: 0 }), C.evict(), C.failPermanent(0), C.reload(), C.type({ kind: "append", k: 0 }),
+  ], /#S4/);
+  // A queued save the server took is in the local copy too: the reload after it shows it before any sync (#3329).
+  regression("a reload after a queued save is accepted does not show the text from before it (S2)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.failPermanent(0), C.type({ kind: "append", k: 0 }), C.reload("at once"), C.deliver(0), C.reload(),
+  ], /#S2/);
+
   // The whole note cleared and refused leaves no words and so no card: what was typed on the blank must still go with
   // the text the server has (#3313).
   regression("a refused clearing of the whole note is not the base of the next save (S4)", [

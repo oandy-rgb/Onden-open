@@ -846,7 +846,7 @@ html[data-typing-short] .workspace-grid { padding-top: var(--onden-safe-top); }
    (ui.css .ui-sheet-dock: --ac-duration-panel, --onden-motion-ease, transform): they slide up and fade out with the leaving curve,
    and slide down and fade in with the entering one. `visibility` rides the same duration, so a bar that is gone cannot be focused
    or read out and one that returns is there from the first frame; `pointer-events` keeps a leaving bar from catching a tap meant
-   for the text. Reduced motion is theme-tokens.css's one rule (0.01 ms for every transition): the bars are simply gone. */
+   for the text. Reduced motion is theme-tokens.css's one rule (0s for every transition): the bars are simply gone. */
 .app-topbar,
 .center-lens-bar {
   transition: transform var(--ac-duration-panel) var(--onden-motion-ease), opacity var(--ac-duration-panel) var(--onden-motion-ease),

@@ -19,14 +19,14 @@ export function useHistoryFeed(today: string, space: HistorySpace = null) {
   // Mirrors cursor.reached for rendering: the oldest day the loaded pages reach.
   const [reached, setReached] = useState(today);
   // Read by loadThrough's loop between renders, so it lives in a ref.
-  const cursor = useRef({ earlier: null as string | null, reached: today, busy: false, generation: 0 });
+  const cursor = useRef({ earlier: null as string | null, reached: today, pending: null as Promise<boolean> | null, generation: 0 });
   const loadedSpace = useRef(space);
   const daysRef = useRef(days);
   daysRef.current = days;
 
   const reload = useCallback(() => {
     const generation = ++cursor.current.generation;
-    cursor.current.busy = false;
+    cursor.current.pending = null;
     setStatus("loading");
     setMoreStatus("idle");
     // Another space: the days on screen belong to the old one, drop them instead of showing them under the new choice.
@@ -57,29 +57,34 @@ export function useHistoryFeed(today: string, space: HistorySpace = null) {
   }, [today, space]);
   useEffect(reload, [reload]);
 
-  /** The next older page. False when there is none or it failed. */
-  const loadNext = useCallback(async (): Promise<boolean> => {
+  /** The next older page. False when there is none or it failed. A second caller shares the page on
+   *  its way, so a day picked while another one is loading is still reached. */
+  const loadNext = useCallback((): Promise<boolean> => {
     const c = cursor.current;
-    if (c.busy || c.earlier === null) return false;
+    if (c.pending) return c.pending;
+    if (c.earlier === null) return Promise.resolve(false);
     const { generation, earlier } = c;
-    c.busy = true;
     setMoreStatus("loading");
-    try {
-      const feed = await fetchFeed(earlier, HISTORY_DAYS, space);
-      if (generation !== cursor.current.generation) return false;
-      c.reached = addDays(earlier, -(HISTORY_DAYS - 1));
-      setReached(c.reached);
-      c.earlier = feed.earlier_day;
-      setDays((prev) => [...prev, ...feed.days]);
-      setHasMore(feed.earlier_day !== null);
-      setMoreStatus("idle");
-      return true;
-    } catch {
-      if (generation === cursor.current.generation) setMoreStatus("error");
-      return false;
-    } finally {
-      if (generation === cursor.current.generation) c.busy = false;
-    }
+    const read = async () => {
+      try {
+        const feed = await fetchFeed(earlier, HISTORY_DAYS, space);
+        if (generation !== cursor.current.generation) return false;
+        c.reached = addDays(earlier, -(HISTORY_DAYS - 1));
+        setReached(c.reached);
+        c.earlier = feed.earlier_day;
+        setDays((prev) => [...prev, ...feed.days]);
+        setHasMore(feed.earlier_day !== null);
+        setMoreStatus("idle");
+        return true;
+      } catch {
+        if (generation === cursor.current.generation) setMoreStatus("error");
+        return false;
+      } finally {
+        if (generation === cursor.current.generation) c.pending = null;
+      }
+    };
+    c.pending = read();
+    return c.pending;
   }, [space]);
 
   /** Load older pages until `date` is covered (or history ends / a page fails). */

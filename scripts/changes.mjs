@@ -3,8 +3,8 @@
 // 非測試檔、卻沒有新增 changes/*.md，就提醒並以 1 結束。判斷在 scripts/changesLib.mjs。
 //   npm run changes:check                       預設比對 origin/main
 //   npm run changes:check -- --base <ref>       換比對的基準
-//   npm run changes:check -- --skip             PR 說明含「不需要更新說明」時略過
-//   CHANGES_SKIP=1 或 PR_BODY="…不需要更新說明…" 也可（不必呼叫 GitHub）
+//   npm run changes:check -- --skip             PR 說明有一行以「不需要更新說明」開頭時略過
+//   CHANGES_SKIP=1 或 PR_BODY="不需要更新說明" 也可（不必呼叫 GitHub）
 import { checkChanges, diffEntries, SKIP_PHRASE, skipRequested } from './changesLib.mjs';
 
 const argv = process.argv.slice(2);
@@ -36,5 +36,5 @@ console.error(`動到了使用者可能看得到的程式（${result.touched.len
 for (const path of result.touched.slice(0, 10)) console.error(`  ${path}`);
 if (result.touched.length > 10) console.error(`  …還有 ${result.touched.length - 10} 個`);
 console.error('\n請在 changes/ 加一個檔案（寫法見 changes/README.md，例如 changes/2026-10-29-短描述.md）。');
-console.error(`確實使用者看不出差別（只改內部、測試）時，在 PR 說明寫「${SKIP_PHRASE}」，再用 --skip 或 CHANGES_SKIP=1 略過。`);
+console.error(`確實使用者看不出差別（只改內部、測試）時，在 PR 說明寫一行以「${SKIP_PHRASE}」開頭的話，再用 --skip 或 CHANGES_SKIP=1 略過。`);
 process.exit(1);

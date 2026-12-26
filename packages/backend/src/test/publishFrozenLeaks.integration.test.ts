@@ -31,6 +31,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { seedView } from "./helpers/seedView.js";
 import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const stamp = randomUUID().replace(/\D/g, "").slice(0, 8);
@@ -54,7 +55,7 @@ async function note(title: string, markdown: string, opts: { published: boolean;
 }
 // 「不發布」: in a space that publishes, a note is taken off the site by its own flag, not by having none.
 const unpublish = async (id: string) => { await seedQ(`DELETE FROM node_attributes WHERE node_id = $1 AND key = '_published'`, [id]); await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,'_published','false','bool')`, [WS, id]); };
-const publish = () => buildAndEnqueueSnapshot(WS, owner, { title: "Site" });
+const publish = () => buildAndEnqueueSnapshot(WS, owner, { title: "Site", expectedHash: undefined });
 const servedJson = async () => JSON.stringify((await loadServedSite(WS)).payload);
 
 describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a takedown (DB)", () => {
@@ -82,7 +83,7 @@ describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a ta
     const filename = `${randomUUID()}.wav`;
     const url = `/api/media/${filename}`;
     const source = await note("Lecture", `![Lecture](${url})`, { published: true });
-    await db.insertInto("media_uploads").values({ filename, workspace_id: WS, node_id: source, uploader_actor_id: owner.id }).execute();
+    await seedUpload(filename, WS, owner.id, source);
     await note("Replay", `Replay\n${url}\n\n![Listen](${url})`, { published: true });
     const first = await publish();
     await seedQ("UPDATE content_nodes SET markdown = 'Notes only' WHERE id = $1", [source]);

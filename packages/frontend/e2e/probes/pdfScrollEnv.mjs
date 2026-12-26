@@ -16,14 +16,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** Galaxy Tab S9, landscape, browser: about 1250 × 780 CSS px, 2.25 device pixels per CSS px, touch. */
 export const TABLET = { viewport: { width: 1250, height: 780 }, deviceScaleFactor: 2.25, hasTouch: true, locale: "zh-TW", timezoneId: "UTC", reducedMotion: "reduce" };
 
+/** A phone: 390 CSS px wide, 2.75 device pixels per CSS px, touch. */
+export const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2.75, hasTouch: true, isMobile: true, locale: "zh-TW", timezoneId: "UTC", reducedMotion: "reduce" };
+
 /** The image-heavy page's picture is this many pixels square (noise, so it does not compress to nothing). */
 const IMAGE_SIDE = 1600;
 
 /** A PDF of `pages` Letter pages (`weight`: how much vector drawing on each, 1 = about 120 shapes): text and vector shapes on each, and a big picture on every `imageEvery`-th page
  *  (page 2, 2 + imageEvery, …). Built by hand: objects, an xref table, one content stream per page.
+ *  `slides`: landscape 4:3 pages, as lecture slides are.
  *  `type3Fonts` > 0: the body text is made-up Chinese in that many small Type 3 fonts, two to four characters to a font, as a
  *  Chrome (Skia) export of a Chinese page comes out. */
-export function makePdf({ pages, imageEvery = 0, weight = 1, type3Fonts = 0 }) {
+export function makePdf({ pages, imageEvery = 0, weight = 1, type3Fonts = 0, slides = false }) {
   const objects = [];
   const add = (body) => { objects.push(body); return objects.length; };
   const stream = (dict, data) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`, "latin1"), data, Buffer.from("\nendstream", "latin1")]);
@@ -48,7 +52,7 @@ export function makePdf({ pages, imageEvery = 0, weight = 1, type3Fonts = 0 }) {
     if (withImage) c += "q 480 0 0 480 66 150 cm /Im1 Do Q\n";
     const content = add(stream("", Buffer.from(c, "latin1")));
     const xobjects = withImage ? `/XObject << /Im1 ${image} 0 R >>` : "";
-    pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 612 792] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R ${chinese?.resources ?? ""} >> ${xobjects} >> >>`));
+    pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 ${slides ? "1024 768" : "612 792"}] /Contents ${content} 0 R /Resources << /Font << /F1 ${font} 0 R ${chinese?.resources ?? ""} >> ${xobjects} >> >>`));
   }
   objects[catalog - 1] = `<< /Type /Catalog /Pages ${pageTree} 0 R >>`;
   objects[pageTree - 1] = `<< /Type /Pages /Kids [${pageIds.map((i) => `${i} 0 R`).join(" ")}] /Count ${pages} >>`;
@@ -170,7 +174,7 @@ export const EYES = `(() => {
 })();`;
 
 /** Open the browser app on a tablet window (`s9`: the owner's tablet as measured on it, 1204 × 714 at 2.125; `engine` "mobile-chrome": Pixel 5's window, touch and pixel ratio instead; `wide`: the note list and the side panel closed, so a page is as wide as the window) with a fresh database, a PDF note of `pdf` in it, and the eyes. */
-export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine = "chromium", wide = false, s9 = false, measureBoot = false, throttleFirst = measureBoot, initScript = "" }) {
+export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine = "chromium", wide = false, s9 = false, measureBoot = false, throttleFirst = measureBoot, initScript = "", phone = false }) {
   const browser = await playwright.chromium.launch({ args: ["--enable-precise-memory-info"] });
   // Historical scroll builds lacked the worker. Boot measurements must use the actual build.
   const site = await serve(resolve(here, "../..", dir), measureBoot ? {} : {
@@ -181,7 +185,7 @@ export async function openPdfNote({ pdf, dir = "dist-browser", cpu = 4, engine =
       return true;
     },
   });
-  const context = await browser.newContext(s9 ? { ...TABLET, viewport: { width: 1204, height: 714 }, deviceScaleFactor: 2.125 } : engine === "mobile-chrome" ? { ...playwright.devices["Pixel 5"], locale: "zh-TW", timezoneId: "UTC", reducedMotion: "reduce" } : TABLET);
+  const context = await browser.newContext(phone ? PHONE : s9 ? { ...TABLET, viewport: { width: 1204, height: 714 }, deviceScaleFactor: 2.125 } : engine === "mobile-chrome" ? { ...playwright.devices["Pixel 5"], locale: "zh-TW", timezoneId: "UTC", reducedMotion: "reduce" } : TABLET);
   await context.addInitScript(EYES);
   if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();

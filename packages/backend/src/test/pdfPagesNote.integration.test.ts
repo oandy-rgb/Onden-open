@@ -9,6 +9,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { q, getWorkspaceId } from "../db.js";
 import { callTool } from "../services/agentTools/index.js";
 import type { ActorCtx } from "../types.js";
+import { seedUpload, uploadOwner } from "./helpers/mediaRecords.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -60,7 +61,7 @@ async function viewsOf(id: string): Promise<{ views: View[]; content_tab_removab
 const exists = async (id: string) => (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [id])).rows.length > 0;
 const newFile = async (name: string) => {
   const file = `${stamp}-${name}.pdf`;
-  await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, (SELECT id FROM actors WHERE workspace_id = $2 LIMIT 1))`, [file, workspaceId]);
+  await seedUpload(file, workspaceId, (await q<{ id: string }>(`SELECT id::text FROM actors WHERE workspace_id = $1 LIMIT 1`, [workspaceId])).rows[0]!.id);
   return file;
 };
 
@@ -86,7 +87,7 @@ describe.skipIf(!isTestDb)("a note made from a PDF is its pages", () => {
     expect(second).toMatchObject({ layout: "content", pin_order: 1, layout_config: { hidden: true } });
     expect(content_tab_removable).toBe(true);
     // The upload is owned by the note through its list of pages (mediaOwners claimUploadedMedia reads every attribute value).
-    expect((await q<{ node_id: string | null }>(`SELECT node_id::text FROM media_uploads WHERE filename = $1`, [file])).rows[0]?.node_id).toBe(node.id);
+    expect(await uploadOwner(file)).toBe(node.id);
   });
 
   it("negative control: a note made without tabs has no tab records (every note made before is unchanged)", async () => {

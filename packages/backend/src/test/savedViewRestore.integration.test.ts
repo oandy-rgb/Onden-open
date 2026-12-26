@@ -29,7 +29,7 @@ async function latest(targetId: string): Promise<EventRow> {
   return (await q<EventRow>(`SELECT id::text,workspace_id,event_type,target_type,target_id,payload,tx_meta,external
     FROM domain_events WHERE target_id=$1 ORDER BY domain_events.id DESC LIMIT 1`, [targetId])).rows[0]!;
 }
-const restore = (id: string) => restoreEvent(id, { actor, workspaceId });
+const restore = (id: string) => restoreEvent(id, { actor, workspaceId, cascade: false });
 
 describe.skipIf(!isTestDb)("saved view events and restore (T13)", () => {
   let tagId = "";

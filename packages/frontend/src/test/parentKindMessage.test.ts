@@ -13,9 +13,8 @@ afterEach(() => setLocalePref("system"));
 
 describe("parent_kind_mismatch", () => {
   it("a write refusal says why, in English and zh-TW", () => {
-    // English shows the server's own sentence, as a read does (serverErrorMessage).
-    expect(writeFailureMessage(refusal("a note's parent cannot be a tag"))).toBe("a note's parent cannot be a tag");
-    expect(writeFailureMessage(new ApiError(409, JSON.stringify({ error: "parent_kind_mismatch" })))).toBe(
+    // The server's own sentence is for developers: the code words it in every language (serverErrorMessage).
+    expect(writeFailureMessage(refusal("a note's parent cannot be a tag"))).toBe(
       "A note can't go under a tag, and a tag only goes under another tag: tags and notes are kept in separate trees.");
     setLocalePref("zh-TW");
     expect(writeFailureMessage(refusal("a tag's parent must be a tag"))).toBe(

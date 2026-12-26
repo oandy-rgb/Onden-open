@@ -19,7 +19,7 @@ import { runBackgroundWrite } from "../lib/data";
 import { isBody } from "../lib/documentAccess";
 import { onDocument, onWindow } from "../lib/globalEvents";
 import { t } from "../lib/i18n";
-import type { InkClip } from "../lib/ink";
+import { withStickersSplit, type InkClip } from "../lib/ink";
 import type { BoardHistory } from "./useBoardHistory";
 import { useStableCallback } from "./useStableCallback";
 
@@ -147,7 +147,9 @@ export function useBoardClipboard(options: Options) {
     return pasteAtAnchor(clip, target);
   };
 
-  const pasteAtAnchor = (clip: BoardClip, at: { x: number; y: number } | null = anchor()): boolean => {
+  const pasteAtAnchor = (held: BoardClip, at: { x: number; y: number } | null = anchor()): boolean => {
+    // A placed sticker is handwriting in a picture's place: it lands as what it holds.
+    const clip = withStickersSplit(held);
     // A handwriting page's text boxes and pictures have no layer on a board: say so instead of dropping them silently.
     if (hasPageLayers(clip)) {
       addToast(isEmptyOnBoard(clip) ? t("A board has no text boxes or pictures, so there is nothing to paste.") : t("Pasted the handwriting only: a board has no text boxes or pictures."), "info");

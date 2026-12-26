@@ -219,7 +219,7 @@ export async function resolveTemporarySessionActor(rawCredential: string, worksp
     return null;
   }
   try {
-    return await resolveCurrentActor({ id: actorId }, workspaceId);
+    return await resolveCurrentActor({ id: actorId, tokenScope: undefined }, workspaceId);
   } catch (error) {
     if (error instanceof UnauthorizedError) return null;
     throw error;

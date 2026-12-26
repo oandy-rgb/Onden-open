@@ -38,20 +38,6 @@ export { mcpSafeError };
 type RequestCtx = { actor: ActorCtx; workspaceId: string; actorGone: boolean };
 const requestCtx = createContextSlot<RequestCtx>();
 
-// Extract the underlying ZodObject's raw shape — registerTool's
-// `inputSchema` field expects ZodRawShape.
-//
-// Zod 4 keeps `.refine()` as ZodObject (no longer wraps in ZodEffects).
-// Refine predicates are NOT visible at the MCP-protocol surface (clients
-// only see the field shape). Final validation still runs inside `callTool`
-// via `tool.inputSchema.parse(rawArgs)` with the full schema; a refine
-// failure surfaces as a Zod error and the JSON-RPC envelope returns a tool error.
-function shapeForRegister(tool: AgentTool): z.ZodRawShape {
-  const schema: unknown = tool.inputSchema;
-  if (schema instanceof z.ZodObject) return schema.shape as z.ZodRawShape;
-  throw new Error(`tool '${tool.name}' has unsupported input schema for MCP registerTool`);
-}
-
 // Skills as MCP prompts: the caller's catalogue (built-in skills and their
 // own skill notes, services/harness) becomes prompts/list; prompts/get renders
 // the skill on a scope with harness.prompt() — the outside AI runs it itself.
@@ -126,7 +112,8 @@ async function buildMcpServer(ctx: { actor: ActorCtx; workspaceId: string }, nam
       tool.name,
       {
         description: tool.description,
-        inputSchema: shapeForRegister(tool),
+        // The whole schema, not its shape: the SDK builds a lenient object from a shape and drops unknown fields.
+        inputSchema: tool.inputSchema,
       },
       guarded(async (args: unknown) => {
         const ctx = requestCtx.getStore();

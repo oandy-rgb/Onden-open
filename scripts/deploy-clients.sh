@@ -50,7 +50,8 @@ browser() {
   # deploy-browser.mjs runs the pre-publish scan (keys, internal addresses, machine paths) and stops on a finding.
   (cd "$WORK" && node scripts/deploy-browser.mjs --to "$out/public") || die "the pre-publish scan stopped the browser version"
   printf 'User-agent: *\nDisallow: /\n' > "$out/public/robots.txt"
-  printf '/*\n  X-Robots-Tag: noindex, nofollow\n/*.wasm\n  Content-Type: application/wasm\n' > "$out/public/_headers"
+  # The security headers are @onden/markdown appCsp.ts SECURITY_HEADERS (browserCacheHeaders.guard.test.ts runs this line).
+  printf '/*\n  X-Robots-Tag: noindex, nofollow\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  Content-Security-Policy: %s\n/*.wasm\n  Content-Type: application/wasm\n' "frame-ancestors 'none'" > "$out/public/_headers"
   (cd "$WORK" && npm ls --omit=dev --all --parseable 2> /dev/null) | node -e '
     const fs = require("fs"), seen = new Set(), rows = [];
     for (const dir of fs.readFileSync(0, "utf8").split("\n").filter(Boolean)) {

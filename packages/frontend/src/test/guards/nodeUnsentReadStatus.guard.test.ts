@@ -18,7 +18,7 @@ import type { HubSync } from "../../lib/data";
 
 const task = (id: string, node_id: string): NodeTask => ({ id, node_id, title: id, status: "todo" });
 let hub: HubSync;
-const sync = (over: Partial<HubSync>): HubSync => ({ standing: "synced", lastSyncAt: new Date().toISOString(), refusal: null, nextTryAt: null, stuckOn: null, unsent: 0, ...over });
+const sync = (over: Partial<HubSync>): HubSync => ({ standing: "synced", lastSyncAt: new Date().toISOString(), refusal: null, nextTryAt: null, stuckOn: null, unsent: 0, waitUntil: null, ...over });
 
 beforeEach(() => {
   apiMock.mockReset();

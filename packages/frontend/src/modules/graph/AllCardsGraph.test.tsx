@@ -1,6 +1,6 @@
 import { PROPS_SEED } from "../../test/helpers/propsConfig";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, cleanup } from "@testing-library/react";
+import { act, render, cleanup, fireEvent, screen } from "@testing-library/react";
 const capture = vi.hoisted(() => ({ props: {} as Record<string, unknown>, ref: { current: null as unknown }, view: { calls: [] as unknown[][] } }));
 vi.mock("react-force-graph-2d", async () => {
   const { forwardRef, useImperativeHandle } = await import("react");
@@ -358,5 +358,35 @@ describe("every note is on the picture, framed, and named without overlap", () =
     (capture.props.onRenderFramePre as (c: unknown, k: number) => void)(ctx, 2);
     for (const n of graph.nodes) (capture.props.nodeCanvasObject as (...a: unknown[]) => void)(n, ctx, 2);
     expect(writes).toHaveLength(1);
+  });
+});
+
+describe("past the point cap, 「顯示」 says when only part of the unlinked notes is drawn", () => {
+  const note = (id: string) => ({ id, title: id }) as ContentNode;
+  const many = (linked: number, loose: number) => ({
+    nodes: [...Array.from({ length: linked }, (_, i) => note(`l${i}`)), ...Array.from({ length: loose }, (_, i) => note(`x${i}`))],
+    edges: Array.from({ length: linked - 1 }, (_, i) => ({ source_node_id: `l${i}`, target_node_id: `l${i + 1}`, edge_type: "knowledge_link", status: "active" })) as never[],
+  });
+  const openMenu = (linked: number, loose: number) => {
+    render(<AllCardsGraph {...many(linked, loose)} tags={[]} selectedNodeId={null} onNodeClick={() => {}} />);
+    setSize(580, 450);
+    fireEvent.click(screen.getByRole("button", { name: /Display|顯示/ }));
+    return screen.getByRole("menuitemradio").textContent;
+  };
+
+  it("part of them drawn: both numbers", () => {
+    expect(openMenu(380, 50)).toMatch(/20.*50/);
+  });
+  it("none of them drawn: says 0", () => {
+    expect(openMenu(450, 50)).toMatch(/0.*50/);
+  });
+  it("an open unlinked note keeps the last place past the cap, and is counted as drawn", () => {
+    render(<AllCardsGraph {...many(450, 50)} tags={[]} selectedNodeId="x5" onNodeClick={() => {}} />);
+    setSize(580, 450);
+    fireEvent.click(screen.getByRole("button", { name: /Display|顯示/ }));
+    expect(screen.getByRole("menuitemradio").textContent).toMatch(/1.*50/);
+  });
+  it("all drawn: the count alone, as before", () => {
+    expect(openMenu(10, 50)).toMatch(/^[^0-9]*50[^0-9]*$/);
   });
 });

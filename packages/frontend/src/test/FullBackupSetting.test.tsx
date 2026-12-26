@@ -31,7 +31,7 @@ const ctx: SettingContext = { online: true, onClose: vi.fn(), onImportDone: vi.f
 
 const counts = { notes_new: 3, notes_new_deleted: 1, notes_unchanged: 5, notes_conflict: 1, notes_updated: 0, notes_in_history: 0, notes_new_id: 0, notes_second_copy: 0,
   tasks: 0, tags_existing: 2, tags_new: 1, attachments_new: 2, attachments_existing: 0 };
-const movable = vi.hoisted(() => ({ on: false, holds: false, history: null as null | { notes: number; versions: number; bytes: number } }));
+const movable = vi.hoisted(() => ({ on: false, holds: false, history: null as null | { notes: number; versions: number; bytes: number }, mine: "personal" }));
 const previewFor = (space: string, mode: "empty" | "merge" | "workspace"): RestorePreview => ({
   mode, target: { id: space, name: space === "s-shared" ? "Team" : "Fresh", kind: "shared", notes: space === "s-shared" ? 9 : 0 },
   manifest: { format: "onden-backup", version: 1, created_at: "2026-10-18T10:00:00Z", workspace_id: "w1", created_by: { id: "u1", name: "你" },
@@ -39,7 +39,7 @@ const previewFor = (space: string, mode: "empty" | "merge" | "workspace"): Resto
   new_parent: null, holds_history: movable.holds,
   refusal: mode === "workspace" ? (movable.on ? null : "workspace_not_new") : mode === "empty" && space === "s-shared" ? "target_not_empty" : null,
   move: mode === "workspace" ? {
-    spaces: [{ name: "Only me", kind: "personal", notes: 4, had_others: false }, { name: "Lab", kind: "shared", notes: 2, had_others: true }],
+    spaces: [{ name: movable.mine, kind: "personal", notes: 4, had_others: false }, { name: "Lab", kind: "shared", notes: 2, had_others: true }],
     carries: [{ kind: "progress", count: 3 }, { kind: "feeds", count: 1 }, { kind: "settings", count: 2 }, { kind: "site", count: 1 }], clears: { notes: 5, tags: 2 }, history: movable.history, not_moved: [],
   } : null,
   counts, conflicts: [{ id: "n1", title: "Weekly plan" }], title_clashes: [{ id: "n2", title: "Reading list" }],
@@ -57,6 +57,7 @@ describe("Settings › Your Data › full backup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     movable.on = false;
+    movable.mine = "personal";
     movable.history = null;
     movable.holds = false;
     api.historySize.mockResolvedValue({ notes: 0, versions: 0, bytes: 0 });
@@ -191,6 +192,7 @@ describe("Settings › Your Data › full backup", () => {
     await user.click(await screen.findByRole("radio", { name: /move the whole workspace/i }));
     // The preview lists the spaces that will be made again and what comes along, in words.
     await screen.findByText(/Lab · 2 notes · had other members/);
+    expect(screen.getByText(/Only me · 4 notes/)).toBeInTheDocument();
     expect(screen.getByText(/Review progress: 3/)).toBeInTheDocument();
     expect(screen.getByText(/sample notes and tags here are removed/)).toBeInTheDocument();
     expect(screen.getByText(/Does not come along/)).toBeInTheDocument();
@@ -203,6 +205,17 @@ describe("Settings › Your Data › full backup", () => {
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith("u-1", "s-personal", "workspace"));
     expect(await screen.findByText(/Invite them again: Lab/)).toBeInTheDocument();
     expect(screen.getByText(/Not moved: version history/)).toBeInTheDocument();
+  });
+
+  it("calls the own space by the name its owner gave it in a move's preview", async () => {
+    const user = userEvent.setup();
+    movable.on = true;
+    movable.mine = "My drawer";
+    render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
+    await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
+    await user.click(await screen.findByRole("radio", { name: /move the whole workspace/i }));
+    expect(await screen.findByText(/My drawer · 4 notes/)).toBeInTheDocument();
   });
 
   it("an empty-space restore into a space with notes is refused in the preview", async () => {
@@ -297,7 +310,9 @@ describe("Settings › Your Data › full backup", () => {
     expect(screen.queryByLabelText(/restore preview/i)).not.toBeInTheDocument();
   });
 
-  it("issue #2028: a restore the browser could not store is not said to be done, and the words say a reload brings back the notes as they were", async () => {
+  // Saving goes on after the refusal, so once there is room the restored notes may be stored after all: the words may not
+  // promise either outcome of a reload, only what to do after looking.
+  it("issue #2028: a restore the browser could not store is not said to be done, and the words promise nothing a later save would undo", async () => {
     confirm.mockResolvedValue(true);
     api.apply.mockResolvedValueOnce(jobOf({ status: "running" }));
     // what the browser worker answers for the poll (backend browser/restoreKept.ts): the restore committed (event_id) but no copy holds it
@@ -309,8 +324,14 @@ describe("Settings › Your Data › full backup", () => {
     await screen.findByText("New notes: 3");
     await user.click(screen.getByRole("button", { name: /^restore$/i }));
     const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
-    expect(alert).toHaveTextContent(/no room here to keep the restored notes/);
-    expect(alert).toHaveTextContent(/reloading.*as they were/i);
+    expect(alert).toHaveTextContent(/could not store the restored notes/);
+    expect(alert).toHaveTextContent(/not saved yet/);
+    expect(alert).toHaveTextContent(/then reload and restore the backup again/);
+    expect(alert).not.toHaveTextContent(/as they were/);
+    // one sentence for every cause (full, refused, nowhere to keep): it names none as the certain one
+    expect(alert).toHaveTextContent(/free some space or allow this site to keep data/i);
+    // an edit to a restored note is replayed after the reload onto a copy that does not have that note
+    expect(alert).toHaveTextContent(/do not edit the restored notes/);
     expect(alert).not.toHaveTextContent(/undo the restore/);
     expect(screen.queryByText("Notes added: 3")).not.toBeInTheDocument();
   });

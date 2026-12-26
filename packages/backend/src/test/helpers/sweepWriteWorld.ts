@@ -273,7 +273,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     // signed in once (an owner transfer needs a person who has)
     await q(`UPDATE actors SET external_id = $2 WHERE id = $1`, [member.id, `sweep-member-${canary}`]);
     o.member = member.id;
-    if (need.has("memberToken")) o.memberToken = (await createToken(member.id, { name: c("Token"), access: "read" })).id;
+    if (need.has("memberToken")) o.memberToken = (await createToken(member.id, { name: c("Token"), access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).id;
   }
   if (need.has("media")) {
     const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: { r: 9, g: 8, b: 7 } } }).png().toBuffer();
@@ -419,7 +419,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     const family = randomBytes(32).toString("base64url");
     o.oauthRefresh = `ondr_${family}.${randomBytes(32).toString("base64url")}`;
     const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-    const token = await createToken(o.agent, { name: c("Sign-in"), access: "read" });
+    const token = await createToken(o.agent, { name: c("Sign-in"), access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     await seedQ(`INSERT INTO agent_token_sign_ins (token_id, client_id, access_expires_at, refresh_family_hash, refresh_hash) VALUES ($1, $2, now(), $3, $4)`,
       [token.id, o.oauthClient, hash(family), hash(o.oauthRefresh)]);
   }
@@ -517,12 +517,12 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
   await awaitAllDispatchers();
   // last: a live-editing room open on `note` reacts to what commits while it is open (a save, a permission change), so nothing above is built with one
   // open, least of all what moves this process to another node's database (rescueFromNode)
-  if (need.has("collabEditor")) o.collabEditor = (await collabRooms.join(actor, ws, o.note, () => {})).client_id;
+  if (need.has("collabEditor")) o.collabEditor = (await collabRooms.join(actor, ws, o.note, () => {}, { admit: null })).client_id;
   if (need.has("deviceEditor")) {
     const node = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE workspace_id = $1 AND credential_hash = $2`,
       [ws, createHash("sha256").update(o.peerJoined).digest("hex")])).rows[0]!.peer_node;
     // in a workspace with more than its owner (the sweep's C by the mixed pass) no device comes in: its requests are refused before an editor is looked at
-    o.deviceEditor = await collabRooms.join({ ...actor, peerNode: node }, ws, o.note, () => {}).then((joined) => joined.client_id, (error: unknown) => {
+    o.deviceEditor = await collabRooms.join({ ...actor, peerNode: node }, ws, o.note, () => {}, { admit: null }).then((joined) => joined.client_id, (error: unknown) => {
       if ((error as { code?: string }).code !== "peer_assumption_members") throw error;
       return "c0-none";
     });

@@ -362,7 +362,7 @@ async function apply(run: Run, op: Op): Promise<string | null> {
   }
 }
 
-/** 調查用：`PROPS_SKIP=blocks,tasks` 讓整條規則不計入失敗。預設是空的，三個已知差異（F1、F2）各有自己的固定案例，隨機跑不略過任何規則。 */
+/** 調查用：`PROPS_SKIP=blocks,tasks` 讓整條規則不計入失敗。預設是空的，已知差異（F2）各有自己的固定案例，隨機跑不略過任何規則。 */
 const KNOWN_FAILING = new Set<string>(process.env.PROPS_SKIP?.split(",").filter(Boolean) ?? []);
 
 async function newRun(): Promise<Run> {
@@ -524,32 +524,22 @@ describe.skipIf(!isTestDb)("正文是唯一來源：衍生資料和「只拿正�
   }, 170_000);
 
   // F1（盤點文件 §6.3）：整篇存檔（只送全文，沒有編輯器的 ChangeSet）把帶 `{標籤}` 的段落改成帶核取方塊與 `{task}` 的清單項目。
-  // 錨點對不上（種類變了）而成為 `maybe`，那一行沒有段落列、沒有任務；同一份正文匯入成新筆記卻有。
-  // 機制是寫明的設計（blockNodes.ts：`maybe`／`lost` 的錨點保留它的列，不另建第二列；block-nodes.md「不會被默默換掉」）；
-  // 這個可見後果算不算缺陷，擁有者還沒決定。下面兩個案例：第一個釘住「現況就是這樣」（連失敗的原因一起釘，免得別的錯也讓它綠），
-  // 第二個是「該一致」的不變條件，目前紅；擁有者決定後，哪一個改掉都會讓另一個提醒。
+  // 段落認自己的字（#3455），所以種類變了錨點仍跟著它，段落列與任務和同一份正文匯入成新筆記的一樣。
   const f1Body = async (run: Run): Promise<void> => { await apply(run, { op: "task", at: 1, on: true, bare: false, upper: false }); await awaitAllDispatchers(); };
   const anchorStates = async (id: string): Promise<string[]> => (await q<{ status: string }>(`SELECT status FROM block_anchors WHERE note_id = $1 ORDER BY from_utf16`, [id])).rows.map((r) => r.status);
 
-  it("F1 現況（整篇存檔）：錨點成為 maybe，任務行沒有段落列也沒有任務，不一致的規則只有 blocks 與 tasks", async () => {
+  it("F1：整篇存檔把有標籤的段落改成任務行，段落列與任務和重新算的一樣", async () => {
     const run = await newRun();
     await f1Body(run);
-    expect(await anchorStates(run.noteId)).toContain("maybe");
-    const bad = await verify(run.noteId, "F1 whole-body save", "compare");
-    expect([...new Set(bad.map((v) => v.rule))].sort()).toEqual(["blocks", "tasks"]);
-  }, 120_000);
-
-  itFailsBecause(/F1 whole-body save/)("F1 該一致（待擁有者決定）：整篇存檔把有標籤的段落改成任務行，段落列與任務和重新算的一樣", async () => {
-    const run = await newRun();
-    await f1Body(run);
+    expect(await anchorStates(run.noteId)).not.toContain("maybe");
     const bad = await verify(run.noteId, "F1 whole-body save", "compare");
     expect(bad, bad[0]?.detail).toEqual([]);
   }, 120_000);
 
   // 同一份最終文字，兩條存檔路徑：整篇存檔（只送全文）與編輯器的存檔（全文加 `body_change`，一個 ChangeSet）。
   // ChangeSet 把第二行改成任務行（行首加 `- [ ] `、`{alpha}` 加 `, task`），並刪掉行與行之間的兩個空行，所以結果和 F1 整篇存檔的文字逐字相同
-  // （`render` 把相鄰的清單項目接在一起）。兩個放在同一個測試裡，才釘得出「差在 ChangeSet」：帶 ChangeSet 時錨點跟著精確的位置走，不會成為 `maybe`。
-  it("F1：同一份最終文字，整篇存檔的錨點成為 maybe，帶編輯器 ChangeSet 的存檔錨點全是 valid、和重新算的一樣", async () => {
+  // （`render` 把相鄰的清單項目接在一起）。兩個放在同一個測試裡：兩條路徑的結果要一樣。
+  it("F1：同一份最終文字，整篇存檔和帶編輯器 ChangeSet 的存檔，錨點全是 valid，都和重新算的一樣", async () => {
     const csRun = await newRun();
     const before = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [csRun.noteId])).rows[0]!.markdown;
     const modelAfter = clone(csRun.model);
@@ -577,9 +567,9 @@ describe.skipIf(!isTestDb)("正文是唯一來源：衍生資料和「只拿正�
     const plainRun = await newRun();
     await must("PATCH", `/api/nodes/${plainRun.noteId}`, { markdown: whole });
     await awaitAllDispatchers();
-    expect(await anchorStates(plainRun.noteId), "the same text saved whole: one anchor waits for a person").toContain("maybe");
+    expect(await anchorStates(plainRun.noteId), "the same text saved whole").toEqual(expect.not.arrayContaining(["maybe", "lost"]));
     const plainBad = await verify(plainRun.noteId, "F1 same text saved whole", "compare");
-    expect([...new Set(plainBad.map((v) => v.rule))].sort()).toEqual(["blocks", "tasks"]);
+    expect(plainBad, plainBad[0]?.detail).toEqual([]);
   }, 120_000);
 
   it("行尾 {…} 的固定案例：存檔後的段落列、標籤、任務、複習卡和表上寫的一樣", async () => {

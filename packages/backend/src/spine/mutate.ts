@@ -144,7 +144,47 @@ const MEMBERSHIP_EVENTS: ReadonlySet<string> = new Set([
   "WORKSPACE_OWNER_TRANSFERRED",
 ]);
 
-export type Mutation<T> = {
+export type Mutation<T> = MutationBase<T> & Judged<T>;
+
+/** How a write is judged and recorded: by the event it writes, or — writing none — by the event type it says it is. */
+type Judged<T> =
+  | {
+    /** What the history records. Omitted = the write is personal data or a personal
+     *  setting (preferences, review progress, read marks, subscription settings):
+     *  everything else a mutation does still happens (the workspace write lock, the
+     *  current actor re-read under it, the authority check, the idempotency claim,
+     *  the transaction, and the write stamp every stamped table records) but no
+     *  domain_event is written. Use mutatePersonal() instead of leaving it out by hand. */
+    event: {
+      type: string;
+      targetType: string;
+      /** The id of the thing changed. A literal string in the default
+       *  "before" timing. With timing:"after" it may be a function that derives
+       *  the id from apply()'s result — for creates where the DB mints the id. */
+      targetId: string | ((result: T) => string);
+      payload?: Record<string, unknown>;
+      txMeta?: Record<string, unknown>;
+      external?: boolean;
+      /** Explicit causation link, overriding the ambient cascade store. Lets a
+       *  dispatcher emit a rooting event (TAG_APPLIED) that points triggered_by at
+       *  the upstream user/agent event it was passed, WITHOUT the caller having to
+       *  open a cascade store first. Inside a cascade store this is normally left
+       *  unset and the store's causeEventId is used. */
+      triggeredBy?: string;
+      /** sha256 hex of the body an editor save was based on (see EventOptions.baseHash). */
+      baseHash?: string;
+    };
+      gateAs?: never;
+    }
+  | {
+      event?: undefined;
+      /** The event type the agent write-mode gate (suggest mode) judges a write that skips the history entry as (a burst of
+       *  one person's moves), so it is refused to exactly the actors the recorded one is refused to. null: personal data, which
+       *  has no gate (mutatePersonal). */
+      gateAs: string | null;
+    };
+
+type MutationBase<T> = {
   actor: ActorCtx;
   workspaceId: string;
   authority: Authority;
@@ -155,34 +195,6 @@ export type Mutation<T> = {
    *  a first attempt that rolls back releases the claim with it. Ignored on
    *  nested/cascade mutations — only the request's root write is guarded. */
   idempotencyKey?: string;
-  /** With no `event`: the event type the agent write-mode gate (suggest mode) judges the write as, so a write that skips the
-   *  history entry (a burst of one person's moves) is refused to exactly the actors the recorded one is refused to. */
-  gateAs?: string;
-  /** What the history records. Omitted = the write is personal data or a personal
-   *  setting (preferences, review progress, read marks, subscription settings):
-   *  everything else a mutation does still happens (the workspace write lock, the
-   *  current actor re-read under it, the authority check, the idempotency claim,
-   *  the transaction, and the write stamp every stamped table records) but no
-   *  domain_event is written. Use mutatePersonal() instead of leaving it out by hand. */
-  event?: {
-    type: string;
-    targetType: string;
-    /** The id of the thing changed. A literal string in the default
-     *  "before" timing. With timing:"after" it may be a function that derives
-     *  the id from apply()'s result — for creates where the DB mints the id. */
-    targetId: string | ((result: T) => string);
-    payload?: Record<string, unknown>;
-    txMeta?: Record<string, unknown>;
-    external?: boolean;
-    /** Explicit causation link, overriding the ambient cascade store. Lets a
-     *  dispatcher emit a rooting event (TAG_APPLIED) that points triggered_by at
-     *  the upstream user/agent event it was passed, WITHOUT the caller having to
-     *  open a cascade store first. Inside a cascade store this is normally left
-     *  unset and the store's causeEventId is used. */
-    triggeredBy?: string;
-    /** sha256 hex of the body an editor save was based on (see EventOptions.baseHash). */
-    baseHash?: string;
-  };
   /** When the event is emitted relative to apply():
    *    "before" (default) — emit, then apply with the event id in hand (apply
    *                         receives it). Required for rooting a behaviour
@@ -362,6 +374,7 @@ export function mutatePersonal<T>(m: {
     actor: m.actor,
     workspaceId: m.workspaceId,
     authority: { kind: "own_personal" },
+    gateAs: null,
     idempotencyKey: m.idempotencyKey,
     apply: () => m.apply({ actor: cascade.getStore()!.rootActor }),
   });

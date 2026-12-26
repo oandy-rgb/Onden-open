@@ -194,7 +194,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | 單一請求內容超過 16 MiB（日誌不收） | 該次修改在下一次存檔之前（**最多約 2 秒**）若行程被殺就會丟；頁面狀態的 `journalSkipped` 會記次數，診斷資訊也列出 | 日誌不存大內容；一般筆記遠小於此 |
 | 瀏覽器沒有 IndexedDB 可用（極少數無痕模式） | 修改後立刻關頁可能丟最後 0.5 秒左右；行程被殺最多約 2 秒＋一次存檔的寫入時間 | 沒有日誌（日誌與 IndexedDB 的存放處都要 IndexedDB），只剩 OPFS 的存檔；診斷資訊的「修改紀錄」寫「關」 |
 | 重放時某個請求被後端拒絕（例如重放時目標已不存在） | 那一項；伺服器回 4xx 的視為原本就被拒絕（不算遺失），只有 5xx 或例外才算「無法套用」，會在開機時回報（`recoveryFailed`） | 重放是依目前狀態再跑一次，沒有保證每一項都能成功 |
-| 還原備份剛結束就關頁 | **0**（盲測修正批起）：還原結束時 worker 在持有佇列的同一個工作內存一份副本（`saveLoop.flushInJob`），頁面的進度查詢排在後面，所以聽到「完成」時結果已在瀏覽器的儲存空間；存不下時（存檔失敗：滿了、被擋；和帶入另一台的檔案同一個判斷 `copyIsStored`。本來就不留副本的——臨時工作階段、沒有可用的儲存空間——不算失敗，照常說完成），查詢聽到的不是完成而是 `restore_not_kept`，畫面說重新載入會回到還原前（`browser/restoreKept.ts`，issue #2028） | 還原的各步驟不進日誌（上傳只存在記憶體，重放時找不到），所以靠這份「結束時存一次」，不靠 0.5 秒的閒置存檔 |
+| 還原備份剛結束就關頁 | **0**（盲測修正批起）：還原結束時 worker 在持有佇列的同一個工作內存一份副本（`saveLoop.flushInJob`），頁面的進度查詢排在後面，所以聽到「完成」時結果已在瀏覽器的儲存空間；存不下時（存檔失敗：滿了、被擋；和帶入另一台的檔案同一個判斷 `mayBeSaidDone`：只有臨時工作階段本來就不留副本，照常說完成；沒有可用儲存空間的瀏覽器不算。中途失敗而留下部分改動的還原也一樣），查詢聽到的不是完成而是 `restore_not_kept`，畫面說還沒存下、請讓瀏覽器能存下資料、重新載入後再還原一次（`browser/restoreKept.ts`，issue #2028）。之後仍照常存檔（停掉會丟掉接著打的字），空間回來後的某次存檔可能把還原一起存下，所以畫面不保證重新載入後是哪一邊 | 還原的各步驟不進日誌（上傳只存在記憶體，重放時找不到），所以靠這份「結束時存一次」，不靠 0.5 秒的閒置存檔 |
 | 清除網站資料、換瀏覽器／裝置、Safari 7 天沒互動的 ITP 清除 | **全部**（沒有伺服器副本；日誌與副本都在同一個瀏覽器的儲存空間裡） | 所以「下載備份」常駐、會提醒（§12.3）；介面不叫它「已同步」 |
 
 第 2 批的寫法（沒有日誌時）留作對照：修改後立刻重新整理，Chromium 實測會丟那次修改；2 秒後重新整理則保住。
@@ -481,7 +481,7 @@ npm run scan:browser        # 只掃描建置結果，不複製
   新增的排除要改 `browserReleaseScan.mjs` 並附理由；沒有「全部放行」的開關。守門測試 `browserRelease.guard.test.ts`（10 個）涵蓋掃描與發布腳本的各個拒絕與成功情況。
 - **子路徑修正（這一批找到的真問題）**：PGlite 的 contrib 擴充（`pgcrypto`、`pg_trgm`）在打包後的 `worker.js` 裡以 `new URL("../pgcrypto.tar.gz", import.meta.url)` 取檔（2026-11-30 起建置時連檔名一起改成 `pgcrypto.bin`、`pg_trgm.bin`、`vector.bin`，並在建置最後檢查沒有會被 fetch 的 `.gz`：`scripts/browserNoGzFetch.mjs`），`../` 在 `/onden/worker.js` 會跳出子路徑，第 2 批只在根目錄測過所以沒發現。建置時把這三處（`pgcrypto`、`pg_trgm`、`vector`）改成 `./`（`build-browser.mjs`，只准剛好三處，數量變了就讓建置失敗而不是讓頁面壞掉）。冒煙 e2e 現在固定在 `/onden-trial/` 子路徑跑一遍。
 - 發布位置要 HTTPS（OPFS、Web Locks 需要安全來源；`localhost` 也算）。從區網位址用 http 開沒有 Web Locks，不打開存的資料，只能「暫時試用」（§3）；那裡的 worker 沒有 `crypto.randomUUID`，所以 worker 的第一個 import（`browser/env.ts`）先裝上 `@onden/markdown` 的 `installUuidPolyfill`，和頁面（`bootApp.ts`）一樣，否則每一筆寫入都會丟錯。純靜態：不需要伺服器程式，只有 `.wasm` 要 `application/wasm`（GitHub Pages 預設就是）。
-- 快取規則（2026-12-11）：建置最後寫出 `_headers`（`scripts/browserCacheHeaders.mjs`；Cloudflare Pages 讀它，其他靜態主機忽略）：`assets/` 底下檔名帶內容雜湊的檔案快取一年；頁面、`worker.js`、`snapshot.bin`、wasm 等檔名不變的檔案逐一列出、每次都要問。逐檔列而不用萬用規則，因為主機會把所有符合的規則合起來。守門：`browserCacheHeaders.guard.test.ts`。
+- 快取規則（2026-12-11）：建置最後寫出 `_headers`（`scripts/browserCacheHeaders.mjs`；Cloudflare Pages 讀它，其他靜態主機忽略）：`assets/` 底下檔名帶內容雜湊的檔案快取一年；頁面、`worker.js`、`snapshot.bin`、wasm 等檔名不變的檔案逐一列出、每次都要問。快取規則逐檔列而不用萬用規則，因為主機會把所有符合的規則合起來。唯一的萬用規則 `/*` 只帶安全標頭（`appCsp.ts` 的 `SECURITY_HEADERS`，沒有別的規則用到這些名稱）。`scripts/deploy-clients.sh` 上傳公開版時用自己寫的 `_headers` 蓋掉這一份（同樣帶安全標頭，沒有快取規則）。守門：`browserCacheHeaders.guard.test.ts`。
 
 ## 14. 圖片與檔案（第 4 批）
 
@@ -624,7 +624,7 @@ interface MediaFiles {
 
 | 時間點 | 保證 |
 | --- | --- |
-| 按鍵的當下 | 在編輯器的記憶體；約 300 毫秒後（大筆記最長約 5 秒）寫進佇列的一列（2026-12-22，[打的字先留在這台裝置](note-writes.md#打的字先留在這台裝置2026-12-22)），之後行程被殺也由下次開啟送出。`--local-node` 的裝置頁沒有佇列，仍靠存檔（停 1.5 秒／最晚 5 秒） |
+| 按鍵的當下 | 在編輯器的記憶體；約 50 毫秒後（大筆記最長約 5 秒）寫進佇列的一列（2026-12-22，[打的字先留在這台裝置](note-writes.md#打的字先留在這台裝置2026-12-22)），之後行程被殺也由下次開啟送出。`--local-node` 的裝置頁沒有佇列，仍靠存檔（停 1.5 秒／最晚 5 秒） |
 | 頁面收到 `pagehide`／`visibilitychange: hidden` 的那一刻 | 同步寫進 localStorage 的待確認紀錄；下次開啟自動補回（本機儲存本身失敗或超過容量時沒有保證，面板會說） |
 | 頁面的請求到達 worker、日誌寫好 | 日誌（IndexedDB）；下次開機重放 |
 | 回應「完成」 | 試用版：日誌或副本有它；還原：副本已寫好（§4） |

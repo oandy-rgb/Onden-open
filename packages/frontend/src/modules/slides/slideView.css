@@ -78,7 +78,8 @@
 /* 封面、章節: the accent behind with its own label colour on it; on a dark deck a deep accent with the deck's light text (--s-cover, from deckVars, contrast held by look.test.ts). */
 .sv-l-cover, .sv-l-section { background: var(--s-cover); color: var(--s-cover-text); }
 .sv-l-cover a, .sv-l-section a { color: inherit; }
-.sv-center { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--s-space-3); }
+/* `safe`: content too tall for a centred area runs out of the bottom only, so its start is never cut off. */
+.sv-center { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: safe center; gap: var(--s-space-3); }
 .sv-l-cover .sv-title { font-size: var(--sv-size-cover); }
 .sv-l-section .sv-title { font-size: var(--s-step3); }
 .sv-sub { font-size: var(--s-step1); opacity: var(--ac-opacity-dim); }
@@ -128,11 +129,11 @@
 .sv-stat-solo { align-self: center; }
 .sv-stat-solo .sv-stat-caption { margin: 0; color: var(--s-text); font-size: 1.4em; }
 
-.sv-canvas .sv-steps { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--s-space-1); justify-content: center; border-left: 4px solid var(--s-border); padding-left: var(--s-space-4); }
+.sv-canvas .sv-steps { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--s-space-1); justify-content: safe center; border-left: 4px solid var(--s-border); padding-left: var(--s-space-4); }
 .sv-canvas .sv-steps li { font-size: 1.25em; margin: 0; display: flex; gap: var(--s-space-4); align-items: baseline; }
 .sv-when { flex: none; min-width: 5.5em; font-weight: var(--s-weight-h); color: var(--s-accent); font-family: var(--s-font-h); }
 
-.sv-code { display: flex; flex-direction: column; justify-content: center; }
+.sv-code { display: flex; flex-direction: column; justify-content: safe center; }
 .sv-canvas .sv-code pre { font-size: var(--sv-size-code); }
 .sv-caption { color: var(--s-muted); flex: none; }
 .sv-caption p { margin: 0; }

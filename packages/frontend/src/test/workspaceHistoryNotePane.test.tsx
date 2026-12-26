@@ -11,7 +11,7 @@ vi.mock("../lib/accountSession", () => ({ useAccountSession: () => null }));
 vi.mock("../lib/data", async (original) => ({
   ...await original<typeof import("../lib/data")>(),
   reads: { notes: { versions: h.versions, inkEdits: async () => [] } },
-  dataSync: { hydrateNode: h.hydrate },
+  dataSync: { hydrateNode: h.hydrate, holdBodies: () => () => {} },
 }));
 
 const note: ContentNode = { id: "n1", title: "Plan", slug: "plan", markdown: "Now text", source_type: "manual", node_type: "content" };
@@ -32,10 +32,10 @@ afterEach(() => { cleanup(); resetAppState(); setLocalePref("system"); });
 const pane = (over: Partial<React.ComponentProps<typeof WorkspaceHistoryNotePane>> = {}) =>
   render(<WorkspaceHistoryNotePane noteId="n1" day="2026-09-01" online onOpenNote={vi.fn()} onChanged={vi.fn()} {...over} />);
 
-it("shows the note's own slider (no dialog), on the end of the row's day", async () => {
+it("shows the note's own history (no dialog), on the end of the row's day", async () => {
   pane();
   expect(await screen.findByText("First text")).toBeVisible();
-  expect(screen.getByRole("slider")).toHaveAttribute("aria-valuenow", "0");
+  expect(screen.getByRole("list", { name: "Days this note changed" }).querySelector('[aria-current="date"]')).toHaveTextContent("9/1");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

@@ -37,6 +37,12 @@ export function bodyVersionOf(noteId: string, markdown: string): string | undefi
   return known.get(noteId)?.find((kept) => kept.markdown === markdown)?.version;
 }
 
+/** Let go of the note's texts: its body left the page's memory (syncEngine's budget), and no save starts from it
+ *  until it is read again, which says its version again. */
+export function forgetBodyVersions(noteId: string): void {
+  known.delete(noteId);
+}
+
 const NOTE_SAVE_PATH = /^\/api\/nodes\/([^/]+)$/;
 
 /** A note save's answer (PATCH /api/nodes/:id): its text and the version that text is. */

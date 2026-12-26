@@ -64,6 +64,15 @@ async function liveNode(workspaceId: string, nodeId: string, lock: boolean): Pro
 
 // ── proposing ───────────────────────────────────────────────────────────────
 
+/** The note `actor` may file a suggestion or comment on. One they cannot read answers as one that is not there
+ *  (404), so filing never tells which notes exist; one they read and may not write is refused (403). */
+export async function noteToSuggestOn(workspaceId: string, actor: ActorCtx, nodeId: string, lock = false): Promise<NodeRow> {
+  const note = await liveNode(workspaceId, nodeId, lock);
+  if (!note || !(await canReadNode(actor, nodeId))) throw refuse(404, "not_found", "note not found");
+  await assertAuthority(actor, { kind: "node", nodeId, op: "write_node" });
+  return note;
+}
+
 export type CreateInput = {
   /** Who files it: the agent (a tool call), or a person filing the agent's reply. */
   actor: ActorCtx;
@@ -86,15 +95,13 @@ export type CreateResult = { suggestionId: string | null; itemCount: number; ded
  *  changes nothing saves nothing (suggestionId null). Sent again unchanged
  *  (a retried tool call) it returns the set already there. A new set from the
  *  same session for the same note replaces that session's still-pending items:
- *  the agent revising itself, not piling up. Refused 404 (no such note),
+ *  the agent revising itself, not piling up. Refused 404 (no such note, or one the caller cannot read),
  *  400 (a proposal too large to review place by place, or too many places). */
 export async function createSuggestions(workspaceId: string, input: CreateInput): Promise<CreateResult> {
   return withIdempotencyClaim(workspaceId, (claim) => withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(input.actor, workspaceId);
-    const note = await liveNode(workspaceId, input.nodeId, true);
-    if (!note) throw refuse(404, "not_found", "note not found");
+    const note = await noteToSuggestOn(workspaceId, actor, input.nodeId, true);
     const authority = { kind: "node", nodeId: input.nodeId, op: "write_node" } as const;
-    await assertAuthority(actor, authority);
 
     const baseMarkdown = input.baseMarkdown ?? note.markdown;
     const baseTitle = input.baseTitle ?? note.title;

@@ -35,7 +35,7 @@ export async function persistActor(workspaceId: string, fixture: ActorCtx): Prom
     const token = await createToken(id, {
       access: fixture.tokenScope.access,
       allowedTools: fixture.tokenScope.allowedTools,
-      expiresAt: fixture.tokenScope.expiresAt,
+      expiresAt: fixture.tokenScope.expiresAt, issuedBy: null, sessionId: null,
     });
     actor.tokenScope = { ...fixture.tokenScope, tokenId: token.id };
   }

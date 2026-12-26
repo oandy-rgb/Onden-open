@@ -16,12 +16,14 @@ import snapshotRouter from "../routes/stampedSnapshot.js";
 import { sha256Hex } from "../utils.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
+import { expectDrawnFromCsprng } from "./helpers/drawnSecret.js";
 
 process.env.ONDEN_SIGNUP = "open"; // the sign-up rule is not what is tested here (auth.ts reads it once, at import)
 const { auth } = await import("../auth.js");
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
+vi.mock("node:crypto", async (original) => (await import("./helpers/drawnSecret.js")).spyRandomBytes(await original<typeof import("node:crypto")>()));
 describe.skipIf(!isTestDb)("a fresh proof: a ticket for a person who has just shown who they are", () => {
   let ws: string;
 
@@ -62,6 +64,12 @@ describe.skipIf(!isTestDb)("a fresh proof: a ticket for a person who has just sh
     const { actor } = await person();
     expect(await codeOf(issueFreshProof(actor, "snapshot_export", { kind: "password", password: "not the password" }))).toBe("fresh_proof_wrong_password");
     expect(await rows(actor.id)).toEqual([]);
+  });
+
+  it("a ticket is at least 128 bits from randomBytes", async () => {
+    const { actor, password } = await person();
+    const { ticket } = await issueFreshProof(actor, "snapshot_export", { kind: "password", password });
+    expectDrawnFromCsprng(ticket, "base64url", "fresh proof ticket");
   });
 
   it("the database keeps only the hash of a ticket", async () => {

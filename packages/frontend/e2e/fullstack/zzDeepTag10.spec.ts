@@ -131,7 +131,7 @@ test("TAG-10: round trip, malformed, versions, multi-file partial, starter, expo
   await expect(results).toHaveCount(3);
   const lines = await results.allInnerTexts();
   expect(lines[0]).toBe(`⚠ dup-${stamp}.tagpack.json — A tag with this name already exists in this parent. Choose another name or parent.`);
-  expect(lines[1]).toBe(`⚠ bad-${stamp}.tagpack.json — malformed JSON body`);
+  expect(lines[1]).toBe(`⚠ bad-${stamp}.tagpack.json — The request couldn't be read.`);
   expect(lines[2]).toBe(`✅ ok-${stamp}.tagpack.json — installed as #T10ui${stamp}`);
   expect((await tagNames()).filter((n) => n === `T10ui${stamp}`)).toHaveLength(1);
   // A file that is not a pack file is not read (importFiles: only .json).

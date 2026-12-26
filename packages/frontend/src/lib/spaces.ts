@@ -14,6 +14,7 @@
 // 任務 note, quick-add — refuse then instead of guessing (lib/data/dayNotes.ts).
 
 import { useEffect, useSyncExternalStore } from "react";
+import { UNNAMED_PERSONAL_SPACE } from "@onden/markdown/contract";
 
 import { t } from "./i18n";
 import { noteMembershipEpoch, refreshSpaces, reads, resetSpacesForTest, spaceWriter } from "./data";
@@ -34,6 +35,8 @@ export type Space = {
   permission: SpacePermission | null;
   /** I may change this space's members and switches (the owner; a person in their own personal space). */
   can_manage: boolean;
+  /** I am in it and nobody else is. Absent from an older server, or a list this device kept before it said so. */
+  only_me?: boolean;
 };
 export type SpaceMember = { id: string; name: string; type: "human" | "agent"; permission: SpacePermission };
 /** MovePreview as the app holds it: the wire sends the epoch as a digit string
@@ -49,10 +52,27 @@ export function useSpaces(online: boolean): SpacesState {
   return snapshot;
 }
 
-/** How a space is named to people: a personal space is "Only me", the
- *  default shared space is "Everyone"; others by their own name. */
-export function spaceLabel(space: Pick<Space, "kind" | "is_default" | "name">): string {
-  if (space.kind === "personal") return t("Only me");
+/** Whether the viewer is the only one in the space: its members, not its kind. Without the server's word
+ *  (`only_me` absent) a personal space is the one that has only its owner. */
+export function isOnlyMe(space: Pick<Space, "kind" | "only_me">): boolean {
+  return space.only_me ?? space.kind === "personal";
+}
+
+/** Nobody but the viewer can see what is in the space: only they are in it, and it is not published to the website.
+ *  What the lock and every 「只有你」 sentence ask; the name (spaceLabel) asks only who is in it. */
+export function isSeenOnlyByMe(space: Pick<Space, "kind" | "only_me" | "capabilities">): boolean {
+  return isOnlyMe(space) && space.capabilities.publish !== true;
+}
+
+/** Whether a personal space still has the name the database made it with, i.e. nobody has named it. */
+export function isUnnamedPersonal(space: Pick<Space, "kind" | "name">): boolean {
+  return space.kind === "personal" && space.name === UNNAMED_PERSONAL_SPACE;
+}
+
+/** How a space is named to people: the default shared space is "Everyone", an unnamed personal space is
+ *  "Only me" while that is true and "My space" once somebody else is in it; others by their own name. */
+export function spaceLabel(space: Pick<Space, "kind" | "is_default" | "name" | "only_me">): string {
+  if (isUnnamedPersonal(space)) return isOnlyMe(space) ? t("Only me") : t("My space");
   if (space.is_default) return t("Everyone");
   return space.name;
 }

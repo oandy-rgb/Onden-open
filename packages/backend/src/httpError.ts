@@ -104,19 +104,20 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof PeerScopeRefused) return c.json({ error: err.code, detail: err.message, spaces: err.spaces }, err.status);
   if (err instanceof BoardCardNoteMissingError) return c.json({ error: err.code, detail: err.message, cards: err.cards }, err.status);
   if (err instanceof ConflictChanged) return c.json({ error: err.code, detail: err.message, versions: err.versions }, err.status);
+  // CodedStatusErrors whose answer carries more (or other) than the message: before the general line.
+  if (err instanceof ViewModuleTagError) return c.json({ error: err.code, detail: err.message, module: err.module }, err.status);
+  if (err instanceof FieldNameClashError) return c.json({ error: err.code, detail: err.message, clashes: err.clashes }, err.status);
+  if (err instanceof ModuleNotImportedError) return c.json({ error: err.code, module: err.module }, err.status);
+  if (err instanceof InvalidFieldError) return c.json({ error: err.code, problems: err.problems }, err.status);
   if (err instanceof CodedStatusError) return c.json({ error: err.code, detail: err.message }, err.status);
   if (err instanceof StatusError) return c.json({ error: err.message }, err.status);
   if (err instanceof ModuleLibraryError) return c.json({ error: err.message }, err.status);
   // A patch whose base this server cannot give back: the writer sends the whole value (lib/data/patchedBody.ts).
   if (err instanceof ChromeStale) return c.json({ error: err.code, detail: err.message }, 409);
   if (err instanceof DerivedEdgeError) return c.json({ error: err.code, detail: err.message }, 409);
-  if (err instanceof ViewModuleTagError) return c.json({ error: err.code, detail: err.message, module: err.module }, 409);
-  if (err instanceof FieldNameClashError) return c.json({ error: err.code, detail: err.message, clashes: err.clashes }, 409);
-  if (err instanceof ModuleNotImportedError) return c.json({ error: err.code, module: err.module }, 409);
   if (err instanceof AttributeWriteError) {
     return c.json(err.detail === undefined ? { error: err.code } : { error: err.code, detail: err.detail }, err.status);
   }
-  if (err instanceof InvalidFieldError) return c.json({ error: "invalid_field", problems: err.problems }, 400);
   if (err instanceof TagMergeError) return c.json(err.body, err.status);
   if (err instanceof ReservedTagError) return c.json(err.body, err.status);
   if (err instanceof TagViewNameConflictError) return c.json({ error: "name_collision", detail: err.message }, 409);

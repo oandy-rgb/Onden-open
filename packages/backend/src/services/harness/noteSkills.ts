@@ -19,10 +19,12 @@
 // Every lookup applies all three; knowing an id is never enough.
 
 import { q } from "../../db.js";
+// read when the query runs, not at load: tests that stand in for stamps.ts load this module
+import { BODY_HELD_WITH_A_TAG_REWRITE_OF_N_SQL } from "../../spine/stamps.js";
 import { readableScopeSql } from "../readPolicy.js";
 import { bodyEventSql } from "../history/index.js";
 import { filterByCapability } from "../../spine/spaceScope.js";
-import { functionIndex } from "../functionRefs.js";
+import { skillHolderTagIds } from "../functionRefs.js";
 import { workspaceHasModule } from "../workspaceModules.js";
 import { fieldList, fieldValue, readFrontmatter, isUuid, type SkillAiMode } from "@onden/markdown";
 import { canSeeTag } from "../readPolicy.js";
@@ -53,7 +55,7 @@ export const isNoteSkillRef = (ref: string) => isUuid(ref);
 /** The tags whose members are skills here (none while the module is not imported). */
 async function skillTagIds(workspaceId: string): Promise<string[]> {
   if (!(await workspaceHasModule(workspaceId, "skills"))) return [];
-  return (await functionIndex(null, workspaceId)).tagsWith("skills");
+  return skillHolderTagIds(workspaceId);
 }
 
 export type SkillRow = { id: string; title: string; markdown: string; description: string | null; output: string | null };
@@ -68,6 +70,31 @@ type LoadedSkills = { skills: NoteSkill[]; ignored: IgnoredNoteSkill[] };
 /** A skill note the actor created whose body someone else changed last. */
 export type IgnoredNoteSkill = { id: string; name: string };
 
+/** Whether the body save `e` only rewrote a tag's name, or undid such a rewrite: nobody wrote or confirmed the words by
+ *  it. Said by the event: the rewrite's own `ui_context` (services/tagNameFollow.ts), or `tx_meta.tag_rewrite` (its undo,
+ *  services/eventRestore/restore.ts; either as received from another node). An undo forced over later edits puts words
+ *  back, so it counts as any save. */
+const TAG_REWRITE_SAVE_SQL = `(NOT COALESCE((e.tx_meta->>'overwrote_later_edits')::boolean, false)
+    AND (COALESCE(e.tx_meta->>'ui_context', '') = 'tag.follow' OR COALESCE(e.tx_meta, '{}'::jsonb) ? 'tag_rewrite'))`;
+
+/** The body saves of note `n`, as `words` reads them. */
+const SAVE_OF_N_SQL = `SELECT e.id, e.actor_id, e.base_hash, COALESCE(e.body_hash, e.payload->>'body_hash') AS hash, ${TAG_REWRITE_SAVE_SQL} AS rewrite
+    FROM domain_events e WHERE e.workspace_id = n.workspace_id AND e.target_id = n.id::text AND ${bodyEventSql("e")}`;
+
+/** Whether the author ($3) saved the words note `n` holds (NULL: no save says, the note was never saved here). From the last
+ *  save, a tag rewrite is followed back to the save of the text it was made from; when this node does not hold that one
+ *  (the note came in a snapshot or for the first time, or the base is a merge of two writes) nobody is known to have saved
+ *  them, and the answer is no. So is it while two writes of the body stand side by side and one is a rewrite: the text
+ *  shown holds both. */
+const SAVED_BY_AUTHOR_SQL = `(WITH RECURSIVE words(id, actor_id, base_hash, rewrite) AS (
+        (SELECT last.id, last.actor_id, last.base_hash, last.rewrite FROM (${SAVE_OF_N_SQL}) last ORDER BY last.id DESC LIMIT 1)
+        UNION ALL
+        SELECT made.id, made.actor_id, made.base_hash, made.rewrite FROM words w CROSS JOIN LATERAL (
+          SELECT before.* FROM (${SAVE_OF_N_SQL}) before WHERE before.id < w.id AND before.hash = w.base_hash ORDER BY before.id DESC LIMIT 1
+        ) made WHERE w.rewrite
+      )
+      SELECT COALESCE(bool_or(actor_id = $3) FILTER (WHERE NOT rewrite), false) FROM words HAVING count(*) > 0)`;
+
 async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: string): Promise<LoadedSkills> {
   const author = actor && skillOwnerId(actor);
   if (!actor || !author) return { skills: [], ignored: [] };
@@ -79,9 +106,7 @@ async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: 
   if (onlyId) { params.push(onlyId); only = ` AND n.id = $${params.length}::uuid`; }
   const rows = (await q<SkillRow & { body_by_author: boolean }>(
     `SELECT n.id::text, n.title, ${SHOWN_MARKDOWN_OF_N} AS markdown,
-            COALESCE((SELECT e.actor_id = $3 FROM domain_events e
-                       WHERE e.workspace_id = n.workspace_id AND e.target_id = n.id::text AND ${bodyEventSql("e")}
-                       ORDER BY e.id DESC LIMIT 1), true) AS body_by_author,
+            COALESCE((CASE WHEN ${BODY_HELD_WITH_A_TAG_REWRITE_OF_N_SQL} THEN false ELSE ${SAVED_BY_AUTHOR_SQL} END), true) AS body_by_author,
             (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'description') AS description,
             (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'output') AS output
        FROM content_nodes n

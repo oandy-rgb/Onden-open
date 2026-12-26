@@ -18,6 +18,7 @@ import { q } from "../db.js";
 import type { StoredFieldDef } from "./schemaValidation.js";
 import { extendsIdsOf } from "./tagExtendsList.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
+import { CodedStatusError } from "../statusError.js";
 
 export type TagFieldRow = { id: string; parent_id?: string | null; extends: unknown; fields: unknown };
 
@@ -93,10 +94,9 @@ export async function effectiveFieldsOf(workspaceId: string, tagId: string): Pro
 
 export { fieldNameClashes, type FieldClash } from "@onden/markdown";
 
-export class FieldNameClashError extends Error {
-  readonly code = "field_name_inherited";
+export class FieldNameClashError extends CodedStatusError {
   constructor(public clashes: Array<FieldClash & { tag_title: string; from_title: string }>) {
-    super(clashes.map((c) => `#${c.from_title} already gives the field "${c.field}" to #${c.tag_title}`).join("; "));
+    super(409, "field_name_inherited", clashes.map((c) => `#${c.from_title} already gives the field "${c.field}" to #${c.tag_title}`).join("; "));
   }
 }
 

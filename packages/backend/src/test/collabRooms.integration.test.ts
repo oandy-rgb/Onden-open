@@ -89,8 +89,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     expect(await accessTo(reader, ws, id)).toBe("view");
     expect(await accessTo(suggester, ws, id)).toBe("view");
     expect(await accessTo(stranger, ws, id)).toBeNull();
-    await expect(joinRoom(stranger, ws, id, () => {})).rejects.toMatchObject({ status: 404 });
-    const joined = await joinRoom(reader, ws, id, () => {});
+    await expect(joinRoom(stranger, ws, id, () => {}, { admit: null })).rejects.toMatchObject({ status: 404 });
+    const joined = await joinRoom(reader, ws, id, () => {}, { admit: null });
     expect(joined.can_edit).toBe(false);
     expect(joined.doc).toBe("hello");
     // A reader's typing is refused, and the note is untouched.
@@ -100,14 +100,14 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
   it("a client id belongs to the person it was issued to", async () => {
     const id = await newNote("hello");
-    const annJoin = await joinRoom(ann, ws, id, () => {});
+    const annJoin = await joinRoom(ann, ws, id, () => {}, { admit: null });
     await expect(submitTyping(bo, ws, id, annJoin.client_id, annJoin.version, [insert(5, 5, "!")], undefined)).rejects.toBeInstanceOf(StatusError);
     expect(roomOf(ws, id)!.text).toBe("hello");
   });
 
   it("each person's typing is stored as their own save of the note, and the note ends with the room's text", async () => {
     const id = await newNote("one two");
-    const a = await joinRoom(ann, ws, id, () => {}), b = await joinRoom(bo, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null }), b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(7, 0, "A: ")], "k1");
     await submitTyping(bo, ws, id, b.client_id, b.version, [insert(7, 7, " (bo)")], "k2");
     await roomOf(ws, id)!.flush();
@@ -123,7 +123,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     const misses = async () => (await q<{ n: string }>(`SELECT version_misses::text AS n FROM sync_clock WHERE workspace_id = $1`, [ws])).rows[0]?.n ?? "0";
     const missesBefore = await misses();
     const before = (await versions()).length;
-    const a = await joinRoom(ann, ws, id, () => {}), b = await joinRoom(bo, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null }), b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     // ann, then bo, then ann again: three runs of typing, three saves.
     let v = (await submitTyping(ann, ws, id, a.client_id, a.version, [insert(7, 0, "A ")], undefined)).version;
     v = (await submitTyping(bo, ws, id, b.client_id, v, [insert(9, 9, " B")], undefined)).version;
@@ -147,7 +147,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
         WHERE e.note_id = $1 ORDER BY v.clock_wall, v.clock_counter`, [id])).rows;
     const missesBefore = await countBodyEditMisses(ws);
     const before = (await edits()).length;
-    const a = await joinRoom(ann, ws, id, () => {}), b = await joinRoom(bo, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null }), b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     let v = (await submitTyping(ann, ws, id, a.client_id, a.version, [insert(7, 0, "A ")], undefined)).version;
     v = (await submitTyping(bo, ws, id, b.client_id, v, [insert(9, 9, " B")], undefined)).version;
     await submitTyping(ann, ws, id, a.client_id, v, [insert(11, 11, " A")], undefined);
@@ -169,19 +169,19 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a note moved to the trash ends its room at once, saying why; what was not stored is not written into the trashed note", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    const a = await joinRoom(ann, ws, id, (f) => frames.push(f));
+    const a = await joinRoom(ann, ws, id, (f) => frames.push(f), { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined);
     await trashNode(owner, ws, id);
     expect(frames.some((f) => f.kind === "closed" && f.reason === "gone")).toBe(true);
     expect(roomOf(ws, id)).toBeNull();
     expect(await bodyOf(id)).toBe("hello");
     // The room cannot be opened again on a note in the trash.
-    await expect(joinRoom(ann, ws, id, () => {})).rejects.toMatchObject({ status: 404 });
+    await expect(joinRoom(ann, ws, id, () => {}, { admit: null })).rejects.toMatchObject({ status: 404 });
   });
 
   it("a batch sent twice (the answer was lost) is applied once", async () => {
     const id = await newNote("abc");
-    const a = await joinRoom(ann, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     const first = await submitTyping(ann, ws, id, a.client_id, a.version, [insert(3, 3, "d")], "same");
     const again = await submitTyping(ann, ws, id, a.client_id, a.version, [insert(3, 3, "d")], "same");
     expect(again).toEqual(first);
@@ -194,8 +194,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a person taken off the note is refused on their next message and leaves the room; what they typed and the room stored stays", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    const b = await joinRoom(leaver1, ws, id, (f) => frames.push(f));
-    const a = await joinRoom(ann, ws, id, () => {});
+    const b = await joinRoom(leaver1, ws, id, (f) => frames.push(f), { admit: null });
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     await submitTyping(leaver1, ws, id, b.client_id, b.version, [insert(5, 5, "!")], undefined);
     await roomOf(ws, id)!.flush(); // stored while they could still write
     await leaveDefaultSpace(leaver1);
@@ -211,8 +211,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("typing a person made and lost the note before it was stored cannot be stored under their name: the room ends, and every editor keeps the text", async () => {
     const id = await newNote("hello");
     const annFrames: CollabFrame[] = [];
-    const b = await joinRoom(leaver3, ws, id, () => {});
-    await joinRoom(ann, ws, id, (f) => annFrames.push(f));
+    const b = await joinRoom(leaver3, ws, id, () => {}, { admit: null });
+    await joinRoom(ann, ws, id, (f) => annFrames.push(f), { admit: null });
     await submitTyping(leaver3, ws, id, b.client_id, b.version, [insert(5, 5, "!")], undefined);
     await leaveDefaultSpace(leaver3);
     await roomOf(ws, id)!.flush();
@@ -224,8 +224,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a person removed from the note is cut off from what is pushed even if they never type again", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    await joinRoom(leaver2, ws, id, (f) => frames.push(f));
-    const a = await joinRoom(ann, ws, id, () => {});
+    await joinRoom(leaver2, ws, id, (f) => frames.push(f), { admit: null });
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     await leaveDefaultSpace(leaver2);
     const saved = collabTiming.recheckMs;
     collabTiming.recheckMs = 0;
@@ -239,10 +239,10 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it.each([["the revoked token joined first", true], ["the revoked token joined second", false]])("two tokens of one actor: revoking one closes only its stream (%s)", async (_label, revokedFirst) => {
     const id = await newNote("hello");
     const actor = await persistActor(ws, { id: "", name: "two tokens", role: "editor", type: "agent" });
-    const [revoked, kept] = [await createToken(actor.id), await createToken(actor.id)];
+    const [revoked, kept] = [await createToken(actor.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null }), await createToken(actor.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })];
     const as = (token: { id: string }): ActorCtx => ({ ...actor, tokenScope: { tokenId: token.id } } as ActorCtx);
     const revokedFrames: CollabFrame[] = [], keptFrames: CollabFrame[] = [];
-    const joins = [() => joinRoom(as(revoked), ws, id, (f) => revokedFrames.push(f)), () => joinRoom(as(kept), ws, id, (f) => keptFrames.push(f))];
+    const joins = [() => joinRoom(as(revoked), ws, id, (f) => revokedFrames.push(f), { admit: null }), () => joinRoom(as(kept), ws, id, (f) => keptFrames.push(f), { admit: null })];
     for (const join of revokedFirst ? joins : [...joins].reverse()) await join();
     await revokeToken(actor.id, revoked.id);
     const saved = collabTiming.recheckMs;
@@ -255,10 +255,10 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a text taken from another node is read with the actor's valid token when the other one is revoked", async () => {
     const id = await newNote("hello");
     const actor = await persistActor(ws, { id: "", name: "two tokens, one gone", role: "editor", type: "agent" });
-    const [revoked, kept] = [await createToken(actor.id), await createToken(actor.id)];
+    const [revoked, kept] = [await createToken(actor.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null }), await createToken(actor.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })];
     const frames: CollabFrame[] = [];
-    await joinRoom({ ...actor, tokenScope: { tokenId: revoked.id } } as ActorCtx, ws, id, () => {});
-    await joinRoom({ ...actor, tokenScope: { tokenId: kept.id } } as ActorCtx, ws, id, (f) => frames.push(f));
+    await joinRoom({ ...actor, tokenScope: { tokenId: revoked.id } } as ActorCtx, ws, id, () => {}, { admit: null });
+    await joinRoom({ ...actor, tokenScope: { tokenId: kept.id } } as ActorCtx, ws, id, (f) => frames.push(f), { admit: null });
     const saved = collabTiming.recheckMs;
     collabTiming.recheckMs = 60_000;
     try {
@@ -274,8 +274,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a permission change is acted on when it commits, not at the next periodic check: the person removed gets no more text", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    await joinRoom(leaver5, ws, id, (f) => frames.push(f));
-    const a = await joinRoom(ann, ws, id, () => {});
+    await joinRoom(leaver5, ws, id, (f) => frames.push(f), { admit: null });
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined); // the periodic check ran just now
     await leaveDefaultSpace(leaver5);
     await bumpMembershipEpoch(ws); // what every permission change does
@@ -287,8 +287,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
   it("a person removed while their stream was down is refused when it reopens, before the room replays what was typed since", async () => {
     const id = await newNote("hello");
-    const w = await joinRoom(leaver4, ws, id, () => {});
-    const a = await joinRoom(ann, ws, id, () => {});
+    const w = await joinRoom(leaver4, ws, id, () => {}, { admit: null });
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     // Ann's first typing runs the room's periodic check while leaver4 may still read; the next one falls inside its interval.
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined);
     await leaveDefaultSpace(leaver4);
@@ -305,9 +305,9 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("text typed right after a permission change committed is not pushed to the person it took off the note (no wait for a tick or the periodic check)", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    const w = await joinRoom(leaver6, ws, id, () => {});
+    const w = await joinRoom(leaver6, ws, id, () => {}, { admit: null });
     attachStream(memberRoom(leaver6, ws, id, w.client_id), w.client_id, 0, (f) => { frames.push(f); });
-    const a = await joinRoom(ann, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined); // the periodic check ran just now
     const before = frames.filter((f) => f.kind === "updates").length;
     // the permission change, as a write of the product commits it: the row and the epoch in one transaction
@@ -323,10 +323,10 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("two people typing at the same moment right after a permission change: neither's text is pushed to the person it took off the note", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    const w = await joinRoom(leaver7, ws, id, () => {});
+    const w = await joinRoom(leaver7, ws, id, () => {}, { admit: null });
     attachStream(memberRoom(leaver7, ws, id, w.client_id), w.client_id, 0, (f) => { frames.push(f); });
-    const a = await joinRoom(ann, ws, id, () => {});
-    const b = await joinRoom(bo, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
+    const b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined); // the periodic check ran just now
     await withTransaction(async () => { await leaveDefaultSpace(leaver7); await bumpMembershipEpoch(ws); });
     // both at once: the second request arrives while the first one's check of the members is still reading the database
@@ -344,10 +344,10 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a save made by another path right after a permission change is not pushed to the person the change took off the note", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    const w = await joinRoom(leaver8, ws, id, () => {});
+    const w = await joinRoom(leaver8, ws, id, () => {}, { admit: null });
     attachStream(memberRoom(leaver8, ws, id, w.client_id), w.client_id, 0, (f) => { frames.push(f); });
     const annFrames: CollabFrame[] = [];
-    const a = await joinRoom(ann, ws, id, (f) => annFrames.push(f));
+    const a = await joinRoom(ann, ws, id, (f) => annFrames.push(f), { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined); // the periodic check ran just now
     await roomOf(ws, id)!.flush();
     await withTransaction(async () => { await leaveDefaultSpace(leaver8); await bumpMembershipEpoch(ws); });
@@ -364,10 +364,10 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a text taken from another node right after a permission change is not pushed to the person the change took off the note", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    const w = await joinRoom(leaver9, ws, id, () => {});
+    const w = await joinRoom(leaver9, ws, id, () => {}, { admit: null });
     attachStream(memberRoom(leaver9, ws, id, w.client_id), w.client_id, 0, (f) => { frames.push(f); });
     const annFrames: CollabFrame[] = [];
-    const a = await joinRoom(ann, ws, id, (f) => annFrames.push(f));
+    const a = await joinRoom(ann, ws, id, (f) => annFrames.push(f), { admit: null });
     await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, "!")], undefined);
     await roomOf(ws, id)!.flush();
     // one bundle takes the person off the note and changes the note's text (the row, the epoch, then the content hooks, in one transaction)
@@ -387,8 +387,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
   it("a database fault while the members are checked puts nobody out of the room: the check fails, and the next one runs", async () => {
     const id = await newNote("hello");
     const frames: CollabFrame[] = [];
-    await joinRoom(reader, ws, id, (f) => frames.push(f));
-    const a = await joinRoom(ann, ws, id, (f) => frames.push(f));
+    await joinRoom(reader, ws, id, (f) => frames.push(f), { admit: null });
+    const a = await joinRoom(ann, ws, id, (f) => frames.push(f), { admit: null });
     const entry = entryOf(ws, id)!;
     entry.recheckedAt = 0; // the periodic check is due
     // the epoch is read, then the first read for a member fails as a lost connection does
@@ -409,7 +409,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
   it("typing that arrives together is counted one batch after another: once the person's share of the server's time is spent the rest is refused, placed nowhere", async () => {
     const id = await newNote("hello");
-    const a = await joinRoom(ann, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     // Twenty batches arrive together. Charge the actor after the first accepted batch to model the
     // per-person share being spent. The rest must be refused without relying on machine speed.
     let placed = 0;
@@ -428,9 +428,9 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     expect(roomOf(ws, id)!.text).toBe("hellox");
     // and they cannot join another room meanwhile
     const other = await newNote("other");
-    await expect(joinRoom(ann, ws, other, () => {})).rejects.toMatchObject({ status: 409 });
+    await expect(joinRoom(ann, ws, other, () => {}, { admit: null })).rejects.toMatchObject({ status: 409 });
     // someone else is not held back
-    const b = await joinRoom(bo, ws, id, () => {});
+    const b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     await submitTyping(bo, ws, id, b.client_id, b.version, [insert(6, 0, ">")], undefined);
     expect(roomOf(ws, id)!.text).toBe(">hellox");
   });
@@ -439,16 +439,16 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     const id = await newNote("hello");
     const leave = collabRooms.leave;
     for (let n = 0; n < ROOM_LIMITS.joinsPerTenSeconds; n++) {
-      const j = await joinRoom(ann, ws, id, () => {});
+      const j = await joinRoom(ann, ws, id, () => {}, { admit: null });
       leave(ws, id, j.client_id);
     }
-    await expect(joinRoom(ann, ws, id, () => {})).rejects.toMatchObject({ status: 409 });
-    expect((await joinRoom(bo, ws, id, () => {})).doc).toBe("hello");
+    await expect(joinRoom(ann, ws, id, () => {}, { admit: null })).rejects.toMatchObject({ status: 409 });
+    expect((await joinRoom(bo, ws, id, () => {}, { admit: null })).doc).toBe("hello");
   });
 
   it("a member sending more typing than a member may in a second is refused before the note's permissions are read for them", async () => {
     const id = await newNote("hello");
-    const a = await joinRoom(ann, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     const sent = await Promise.allSettled(Array.from({ length: 60 }, () => submitTyping(ann, ws, id, a.client_id, 999, [insert(5, 5, "!")], undefined)));
     const behind = sent.filter((r) => r.status === "rejected" && (r.reason as StatusError).message === "collab_behind").length;
     expect(behind).toBe(60); // (a version the room has not reached is refused the same way; none was placed)
@@ -457,7 +457,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
   it("replays the durable version even when the last event id already covers every edit", async () => {
     const id = await newNote("hello");
-    const a = await joinRoom(ann, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
     await submitTyping(ann, ws, id, a.client_id, 0, [insert(5, 5, "!")], undefined);
     await roomOf(ws, id)!.flush();
     const frames: CollabFrame[] = [];
@@ -468,8 +468,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
   it("charges replay to the reconnecting person and checks again after admission", async () => {
     const id = await newNote("hello");
-    const a = await joinRoom(ann, ws, id, () => {});
-    const b = await joinRoom(bo, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
+    const b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     await submitTyping(ann, ws, id, a.client_id, 0, [insert(5, 5, "!")], undefined);
     const held = await admitStream(bo, ws, id, b.client_id);
     collabWork.clear();
@@ -489,9 +489,9 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
   it("counts stream opens across editors without using up another person's share", async () => {
     const id = await newNote("hello");
-    const a = await joinRoom(ann, ws, id, () => {});
-    const other = await joinRoom(ann, ws, id, () => {});
-    const b = await joinRoom(bo, ws, id, () => {});
+    const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
+    const other = await joinRoom(ann, ws, id, () => {}, { admit: null });
+    const b = await joinRoom(bo, ws, id, () => {}, { admit: null });
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     try {
       for (let i = 0; i < ROOM_LIMITS.streamsPerTenSeconds; i++) await admitStream(ann, ws, id, a.client_id);
@@ -507,8 +507,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     const saved = collabTiming.reconnectGraceMs;
     collabTiming.reconnectGraceMs = 60;
     try {
-      const joined = await joinRoom(ann, ws, id, () => {});
-      const other = await joinRoom(bo, ws, id, () => {});
+      const joined = await joinRoom(ann, ws, id, () => {}, { admit: null });
+      const other = await joinRoom(bo, ws, id, () => {}, { admit: null });
       attachStream(memberRoom(bo, ws, id, other.client_id), other.client_id, 0, () => {}); // bo has a stream
       const held = memberRoom(ann, ws, id, joined.client_id);
       const oldFrames: CollabFrame[] = [], newFrames: CollabFrame[] = [];
@@ -530,7 +530,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     const saved = collabTiming.reconnectGraceMs;
     collabTiming.reconnectGraceMs = 60;
     try {
-      await joinRoom(ann, ws, id, () => {});
+      await joinRoom(ann, ws, id, () => {}, { admit: null });
       expect(roomOf(ws, id)!.size).toBe(1);
       await new Promise((r) => setTimeout(r, 150));
       expect(roomOf(ws, id)!.size).toBe(0);
@@ -541,7 +541,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     it("reaches the people in the room, and the room's next store builds on it instead of overwriting it", async () => {
       const id = await newNote("- [ ] buy milk\n\nnotes");
       const frames: CollabFrame[] = [];
-      const a = await joinRoom(ann, ws, id, (f) => frames.push(f));
+      const a = await joinRoom(ann, ws, id, (f) => frames.push(f), { admit: null });
       await submitTyping(ann, ws, id, a.client_id, a.version, [insert(21, 21, " and more")], undefined);
       // The task is ticked from another path (the AI, the tasks module, a device without the room).
       await updateNode(ws, id, { markdown: "- [x] buy milk\n\nnotes" }, { actor: owner });
@@ -557,7 +557,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     it("a text taken from another node (no save of this server announces it) reaches the room once it commits, and what was typed stays", async () => {
       const id = await newNote("line one\n\nline two");
       const frames: CollabFrame[] = [];
-      const a = await joinRoom(ann, ws, id, (f) => frames.push(f));
+      const a = await joinRoom(ann, ws, id, (f) => frames.push(f), { admit: null });
       await submitTyping(ann, ws, id, a.client_id, a.version, [insert(18, 18, " typed")], undefined);
       // what the taking of a change bundle does for a note whose text changed (services/receivedDerivation.ts): the row, then the content hooks of
       // the modules that hear received changes, in one transaction; no applyBodyChange, so services/bodyCommitted.ts says nothing
@@ -577,7 +577,7 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
 
     it("a save from a device that is not in the room, made after the room stored, is also taken", async () => {
       const id = await newNote("alpha");
-      const a = await joinRoom(ann, ws, id, () => {});
+      const a = await joinRoom(ann, ws, id, () => {}, { admit: null });
       await submitTyping(ann, ws, id, a.client_id, a.version, [insert(5, 5, " beta")], undefined);
       await roomOf(ws, id)!.flush();
       await updateNode(ws, id, { markdown: "alpha beta gamma" }, { actor: owner });

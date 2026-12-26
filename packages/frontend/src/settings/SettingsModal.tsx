@@ -2,7 +2,7 @@ import { useDismiss } from "../hooks/useEscapeKey";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SETTINGS, settingsSections, TABS } from "./registry";
-import { settingMatches, TabBody } from "./SettingRenderer";
+import { searchMatches, settingMatches, TabBody } from "./SettingRenderer";
 import { useUnseenChanges } from "../hooks/useUnseenChanges";
 import { Avatar, useAccountName, useAccountStatus } from "./AccountSetting";
 import { useT } from "../lib/i18n";
@@ -10,7 +10,8 @@ import { useIsOwner } from "../lib/capabilities";
 import { useJoinScreenHere, useNoteConflicts } from "../lib/data";
 import type { SettingContext, SettingDef, TabSpec } from "../lib/settingsTypes";
 import { resolveSettingsTab, settingsAnchor, type MovedTabId, type SettingsTab } from "../lib/settingsTab";
-import { MODULE_SETTINGS } from "../modules";
+import { isAlwaysOn, MODULE_SETTINGS, MODULES } from "../modules";
+import { moduleDeclaration } from "../modules/manifests";
 import ModuleSettingsPage, { featureTitleOf, useSettingsModules } from "./ModuleSettingsPage";
 import "./SettingsModal.css";
 import { Button, Chip, DISMISS_PROPS, Modal, Pressable, SearchField } from "../components/ui";
@@ -42,7 +43,9 @@ interface Props {
 // a step under one of those pages (TabSpec.parent), with a way back to it. A
 // feature's own settings are not rows: they are on its page, reached from the
 // Features row (`module:<id>`). A search lists the matching settings from every
-// page. Nothing is folded away: a page's order says what is used often.
+// page, and for an always-on feature (no switch, no page) one plain row saying
+// where to open it; on the desktop the list's rows with no match are faded,
+// still usable. Nothing is folded away: a page's order says what is used often.
 //
 // On the phone (useIsMobile) it is a full-screen, two-level screen: level 1 is
 // the list (and the search results), level 2 is one page with a back button.
@@ -159,25 +162,41 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   const settingsForTab = visible.filter((s) => s.tab === tab);
   // Matches in list order; a feature's own settings are searchable too,
   // listed under its page (right after the Features row).
-  const targets: Array<{ key: SettingsTab; icon: ReactNode; label: string }> = sections.flatMap((section) => section.rows).flatMap((row) => [
+  const targets: Array<{ key: SettingsTab; icon: ReactNode; label: string; openHint?: { id: string; text: string } }> = sections.flatMap((section) => section.rows).flatMap((row) => [
     ...[row, ...listedTabs.filter((step) => step.parent === row.id)].map((page) => ({ key: page.id, icon: page.icon, label: page.label })),
-    ...(row.id === "modules" ? settingsModules.map(({ id, title, Icon }) => ({ key: `module:${id}` as const, icon: <Icon size={16} aria-hidden="true" />, label: title })) : []),
+    ...(row.id !== "modules" ? [] : [
+      ...MODULES.filter(isAlwaysOn).flatMap(({ id, library: { title, Icon } }) => {
+        const text = moduleDeclaration(id)?.whereToOpen;
+        return text ? [{ key: row.id, icon: <Icon size={16} aria-hidden="true" />, label: title, openHint: { id, text } }] : [];
+      }),
+      ...settingsModules.map(({ id, title, Icon }) => ({ key: `module:${id}` as const, icon: <Icon size={16} aria-hidden="true" />, label: title })),
+    ]),
   ]);
   const results = searching
-    ? targets.map(({ key, icon, label }) => {
+    ? targets.map((target) => {
+      const { key, label, openHint } = target;
       const module = key.startsWith("module:") ? key.slice("module:".length) : null;
-      const defs = module
-        ? MODULE_SETTINGS.filter((s) => s.moduleId === module && listed(s) && settingMatches(s, query, label, t))
-        : visible.filter((s) => s.tab === key && settingMatches(s, query, label, t));
-      return { key, icon, label, defs };
-    }).filter((r) => r.defs.length > 0)
+      const defs = openHint ? []
+        : module
+          ? MODULE_SETTINGS.filter((s) => s.moduleId === module && listed(s) && settingMatches(s, query, label, t))
+          : visible.filter((s) => s.tab === key && settingMatches(s, query, label, t));
+      // An always-on feature is found by its name: its sentence names other things (notes, tags) it is not.
+      return { ...target, defs, shown: openHint ? searchMatches([label], query, t) : defs.length > 0 };
+    }).filter((r) => r.shown)
     : [];
+  // The list's rows that have a match, read off the results (a feature's page is under Features, a step under its page).
+  const matchedRows = new Set<string>(results.map(({ key }) =>
+    key.startsWith("module:") ? "modules" : TABS.find((s) => s.id === key)?.parent ?? key));
+  const noResults = <p className="settings-hint">{t("No settings match “{query}”.", { query: query.trim() })}</p>;
 
   const categoryBody = (
     searching ? (
-      results.length === 0 ? (
-        <p className="settings-hint">{t("No settings match “{query}”.", { query: query.trim() })}</p>
-      ) : results.map(({ key, icon, label, defs }) => (
+      results.length === 0 ? noResults : results.map(({ key, icon, label, defs, openHint }) => openHint ? (
+        <div key={openHint.id} className="settings-search-group" data-where-to-open={openHint.id}>
+          <h3 className="settings-search-name">{icon}{t(label)}</h3>
+          <p className="settings-hint">{t(openHint.text)}</p>
+        </div>
+      ) : (
         <div key={key} className="settings-search-group">
           <Pressable className="settings-search-tab" onClick={() => openTab(key)}>
             {icon}{t(label)}
@@ -203,7 +222,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
     const label = isAccount && accountName ? accountName : t(row.label);
     return (
       <Pressable key={row.id} type="button"
-        className={`${phone ? "settings-list-row" : "settings-nav-item"}${isAccount ? " settings-list-row--account" : ""}${active ? " active" : ""}`}
+        className={`${phone ? "settings-list-row" : "settings-nav-item"}${isAccount ? " settings-list-row--account" : ""}${active ? " active" : ""}${!phone && searching && !matchedRows.has(row.id) ? " settings-nav-item--no-match" : ""}`}
         aria-current={active ? "page" : undefined}
         aria-label={isAccount && accountName ? `${t(row.label)}: ${accountName}` : undefined}
         data-tab={row.id}
@@ -236,11 +255,19 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
               <div className="settings-phone-scroll">
                 {searchField}
                 {searching ? (
-                  results.length === 0 ? (
-                    <p className="settings-hint">{t("No settings match “{query}”.", { query: query.trim() })}</p>
-                  ) : (
+                  results.length === 0 ? noResults : (
                     <ul className="settings-list" aria-label={t("Search results")}>
-                      {results.flatMap(({ key, icon, label, defs }) => defs.map((def) => (
+                      {results.flatMap(({ key, icon, label, defs, openHint }) => openHint ? [(
+                        <li key={openHint.id}>
+                          <div className="settings-list-row settings-list-row--note" data-where-to-open={openHint.id}>
+                            <span className="settings-list-icon" aria-hidden="true">{icon}</span>
+                            <span className="settings-list-text">
+                              <span className="settings-list-label phone-list-text">{t(label)}</span>
+                              <span className="settings-list-detail phone-small-label">{t(openHint.text)}</span>
+                            </span>
+                          </div>
+                        </li>
+                      )] : defs.map((def) => (
                         <li key={def.id} data-result={def.id}>
                           <Pressable type="button" className="settings-list-row" onClick={() => openCategory(key, def.id)}>
                             <span className="settings-list-icon" aria-hidden="true">{icon}</span>
@@ -291,7 +318,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
         </div>
 
         <div className="settings-body">
-          <nav className="settings-sidebar" ref={sidebarRef}>
+          <nav className="settings-sidebar" ref={sidebarRef} data-searching={searching || undefined}>
             {searchField}
             {sections.map((section) => (
               <div key={section.id} className="settings-nav-group" data-block={section.id}>

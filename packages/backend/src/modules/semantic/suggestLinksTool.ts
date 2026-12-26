@@ -9,8 +9,8 @@ import type { AgentTool } from "../../services/agentTools/index.js";
 // semanticSearch (a scoped token only proposes within its grant).
 
 const Args = z.object({
-  nodeId: z.string().uuid(),
-  limit: z.number().int().min(1).max(20).default(5),
+  nodeId: z.string().uuid().describe("The note to find related notes for."),
+  limit: z.number().int().min(1).max(20).default(5).describe("The most notes to return."),
 });
 
 type SuggestLinksResult = {

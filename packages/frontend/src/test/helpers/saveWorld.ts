@@ -77,8 +77,13 @@ export class SaveWorld {
   /** Tokens an actor removed on purpose (user or the other device). */
   deleted = new Set<string>();
   userTitles = new Set<string>();
+  /** The tokens the other device removed. */
+  remoteDeleted = new Set<string>();
   private appliedTitles = new Set<string>();
   rejectedBodies = new Set<string>();
+  /** The refused texts a save of the note was taken after: sent again they are a new change, unless recovery still holds them (`heldInRecovery`). */
+  private overtakenRefusals = new Set<string>();
+  heldInRecovery: (nodeId: string, body: PatchBody) => boolean = () => true;
   rejectedNotes = new Set<string>();
 
   // ── local database fake (lib/localDb) ──
@@ -115,8 +120,8 @@ export class SaveWorld {
     this.server.clear(); this.requests = []; this.conflicts = []; this.violations = [];
     this.merges = []; this.remoteWrites = 0; this.retired.clear(); this.lastAcked.clear();
     this.idem.clear(); this.counter = 0; this.requestSeq = 0; this.head = 0;
-    this.typed.clear(); this.deleted.clear(); this.userTitles.clear(); this.appliedTitles.clear();
-    this.rejectedBodies.clear(); this.rejectedNotes.clear();
+    this.typed.clear(); this.deleted.clear(); this.remoteDeleted.clear(); this.userTitles.clear(); this.appliedTitles.clear();
+    this.rejectedBodies.clear(); this.overtakenRefusals.clear(); this.rejectedNotes.clear();
     this.serverClock = 0; this.clockFrozen = false;
     this.pending = []; this.rejected = []; this.rowSeq = 0; this.refuseNextRow = false; this.localText.clear(); this.localTitle.clear(); this.refusedKeys.clear(); this.reads = []; this.copyWatermark = null; this.copyless = false;
     for (const id of ["a", "b"]) {
@@ -182,7 +187,7 @@ export class SaveWorld {
       keepalive: !!init.keepalive, body, state: "inflight" as RequestState,
     };
     const key = bodyKey(request.nodeId, body);
-    if (this.rejectedBodies.has(key)) {
+    if (this.rejectedBodies.has(key) && !(this.overtakenRefusals.has(key) && !this.heldInRecovery(request.nodeId, body))) {
       this.violations.push({ invariant: 6, text: `a save the server refused was sent again (note ${request.nodeId}, request ${request.id})` });
     }
     const base = body.base_markdown;
@@ -261,6 +266,7 @@ export class SaveWorld {
 
   /** This device was told its save is in. Whatever text it held before that is now behind it. */
   private acknowledge(nodeId: string, sent: string | undefined, answered: string): void {
+    for (const key of this.rejectedBodies) if (key.startsWith(JSON.stringify([nodeId]).slice(0, -1))) this.overtakenRefusals.add(key);
     if (sent === undefined) return;
     const retired = this.retired.get(nodeId) ?? new Set<string>();
     for (const behind of [this.lastAcked.get(nodeId), this.requestBase(nodeId, sent)]) if (behind !== undefined) retired.add(behind);
@@ -285,6 +291,7 @@ export class SaveWorld {
     // Only a refusal some live page heard is one this device knows (#6: not sent again; #4: the editor may keep it).
     if (!request.orphan) {
       this.rejectedBodies.add(bodyKey(request.nodeId, request.body));
+      this.overtakenRefusals.delete(bodyKey(request.nodeId, request.body));
       this.rejectedNotes.add(request.nodeId);
     }
     request.reject(this.makeApiError(422));
@@ -327,6 +334,8 @@ export class SaveWorld {
     const note = this.server.get(noteId)!;
     const next = edit(note.markdown);
     this.recordEdit(note.markdown, next);
+    const kept = new Set(tokensIn(next));
+    for (const token of tokensIn(note.markdown)) if (!kept.has(token)) this.remoteDeleted.add(token);
     note.markdown = next; note.at = this.tickClock(); this.head++;
     this.remoteWrites++; this.wrote(noteId, next);
   }

@@ -246,7 +246,7 @@ describe.skipIf(!isTestDb)("slim bootstrap + lazy-body door (P0-3)", () => {
     for (const path of ["/api/bootstrap", "/api/bootstrap?bodies=none"]) {
       const lean = (await (await req(path, { headers: { "x-onden-bootstrap": "lean" } })).json()) as { attrs_omitted?: boolean; deferred_attribute_keys?: string[]; nodes: BootNode[]; attributes: Array<{ node_id: string; key: string }> };
       expect(lean.attrs_omitted, path).toBe(true);
-      expect(lean.deferred_attribute_keys).toEqual(["ink_data", "board_ink", "note_ink", "pdf_annotations", "pdf_text", "pdf_lines"]);
+      expect(lean.deferred_attribute_keys).toEqual(["ink_data", "board_ink", "note_ink", "page_stickers", "pdf_annotations", "pdf_text", "pdf_lines"]);
       expect(lean.nodes.every((n) => n.attrs === undefined), path).toBe(true);
       const own = lean.attributes.filter((a) => a.node_id === nodeId).map((a) => a.key);
       expect(own, path).toContain("score");

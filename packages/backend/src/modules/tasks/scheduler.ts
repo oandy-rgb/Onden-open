@@ -1,5 +1,5 @@
 import { pool, q, withLeaderLock } from "../../db.js";
-import { localDayId } from "../../localDay.js";
+import { addDays, localDayId } from "../../localDay.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { mutate } from "../../spine/mutate.js";
 import { systemActorFor } from "../../spine/systemJobs.js";
@@ -23,10 +23,10 @@ import { namingNotesFollow } from "../../services/spaces.js";
 // 062 — hidden #task child with _task_* attributes; see services/tasksStore).
 //   • make — completing a recurring task mints the next occurrence (handled in
 //     the PATCH route, same transaction as the completion).
-//   • break — this scheduler finds recurring tasks whose due date passed
-//     UNATTENDED, cancels the missed occurrence (TASK_OCCURRENCE_MISSED) and
-//     mints the next one due in the future, so a skipped day never silently
-//     kills the chain. A task in `waiting` (blocked on someone) is not "missed": the agenda lists it
+//   • break — this scheduler finds recurring tasks whose day, and deadline if
+//     they have one, passed UNATTENDED, cancels the missed occurrence
+//     (TASK_OCCURRENCE_MISSED) and mints the next one due today or later, so a
+//     skipped day never silently kills the chain. A task in `waiting` (blocked on someone) is not "missed": the agenda lists it
 //     under Waiting whatever its date, so it is left as it is. Non-recurring overdue tasks are NOT touched — they
 //     simply sit in the Overdue bucket until a human decides.
 //
@@ -72,7 +72,8 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
         AND r.value IS NOT NULL
         AND COALESCE(rm.value, 'fixed') = 'fixed'
         AND COALESCE(sd.value, '') <> 'true'
-        AND w.value < $1`,
+        AND w.value < $1
+        AND COALESCE(dl.value, '') < $1`,
     [today],
   );
 
@@ -114,7 +115,7 @@ export async function drainDueTasks(opts: { today?: string } = {}): Promise<{ ro
         const next = alreadyMinted ? null : nextOccurrence({
           when: t.when_date, evening: t.evening, deadline: t.deadline, remindAt: t.remind_at,
           recur: t.recur, recurMode: "fixed",
-        }, today);
+        }, addDays(today, -1)); // today's is not missed yet: the schedule's first day from today on
 
         let missedId = "";
         await mutate({

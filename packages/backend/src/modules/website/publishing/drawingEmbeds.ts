@@ -45,13 +45,14 @@
 // the snapshot.
 
 import { embedLabel, embedMatches, formatInkRegion, nodeRefId, servedLinkTarget, type EmbedMatch, type ServedPage } from "@onden/markdown";
-import { inkPages, inkToSvg, noteHandwriting, siteRegionPicture } from "@onden/markdown/ink";
+import { inkPages, noteHandwriting, pendingPictureHref, placedStickerMarkup, placedStickersUnder, siteRegionPicture, wholeInkToSvg } from "@onden/markdown/ink";
+import { composeStickerPictures } from "../../../services/stickerPictures.js";
 import { PDF_LINES_ATTR } from "@onden/markdown/contract";
 import { decodePdfLines, pdfAreaText } from "@onden/markdown/note-pages";
 import { REGION_QUOTE_LABEL } from "../../../services/regionQuotes.js";
 import { db } from "../../../dbKysely.js";
 import type { ActorCtx } from "../../../types.js";
-import { handwritingSourcesOf } from "../../../services/noteHandwriting.js";
+import { handwritingSourcesOf, pageStickerRows } from "../../../services/noteHandwriting.js";
 import { embedSearch, pictureSourceIds, publishedNodeIds, readablePictureSources } from "./publishedSet.js";
 
 /** One embedded picture a note carries (publish step), named in its text by `key`. */
@@ -193,6 +194,8 @@ export async function carryEmbeddedPictures(
       .where("workspace_id", "=", workspaceId).where("node_id", "in", [...inkOf.keys()]).where("key", "=", "page_text").execute())
       .map((r) => [String(r.node_id), r.value] as const)
     : []);
+  // Stickers placed on those drawings come along; a picture inside one is named only (fillStickerPictures).
+  const stuckOf = await pageStickerRows(workspaceId, [...inkOf.keys()]);
   const whole = new Map<string, string | null>();
   for (const [n, hits] of named) {
     const pictures: CarriedPicture[] = [];
@@ -206,10 +209,10 @@ export async function carryEmbeddedPictures(
       if (m.inkRegion && !region) continue;
       let svg: string | null;
       if (m.inkRegion) {
-        const picture = siteRegionPicture(raw, m.inkRegion, textOf.get(drawing.id));
+        const picture = siteRegionPicture(raw, m.inkRegion, textOf.get(drawing.id), { images: stuckOf.get(drawing.id), sticker: (s) => placedStickerMarkup(s, pendingPictureHref) });
         svg = picture.kind === "picture" ? picture.svg : null;
       } else {
-        if (!whole.has(drawing.id)) whole.set(drawing.id, inkToSvg(raw));
+        if (!whole.has(drawing.id)) whole.set(drawing.id, wholeInkToSvg(raw, placedStickersUnder(stuckOf.get(drawing.id), pendingPictureHref)));
         svg = whole.get(drawing.id) ?? null;
       }
       if (!svg) continue; // nothing drawn there: left as written
@@ -331,6 +334,14 @@ export function serveDrawingEmbeds(nodes: EmbedNode[], showsPicture: (drawingId:
     if (linked.length > 0) n.embeds = [...new Set(linked)];
   }
   for (const n of nodes) { delete n.pictures; delete n.quotes; delete n.drawing_svg; delete n.drawing_regions; }
+}
+
+/** Before serveDrawingEmbeds: the pictures inside the stickers of the carried drawings, as a reader may see them now
+ *  (`mayShow`: the rule of the picture's own address). Mutates `nodes`. */
+export async function fillStickerPictures(nodes: ReadonlyArray<EmbedNode>, mayShow: (filename: string) => Promise<boolean>): Promise<void> {
+  for (const n of nodes) {
+    for (const picture of Array.isArray(n.pictures) ? n.pictures : []) picture.svg = await composeStickerPictures(picture.svg, mayShow);
+  }
 }
 
 /** The drawings whose pictures `nodes` carry, once each. */

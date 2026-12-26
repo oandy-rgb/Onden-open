@@ -290,6 +290,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/publish/keep-off-subtree": json((g) => ({ noteId: g.note })),
   "POST /api/publish/preview": json(() => ({})),
   "POST /api/snapshots/:snapshotId/remove": none,
+  "POST /api/site/take-down": json(() => ({ edition: "00000000-0000-4000-8000-000000000001" })),
   "POST /api/query": json(() => ({})),
   "POST /api/review/:nodeId/grade": json(() => ({ rating: 3 })),
   "POST /api/review/:nodeId/undo-grade": json(() => ({})),
@@ -358,6 +359,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/peer/collab/notes/:nodeId/cursor": json(() => ({ client_id: "c0-none", version: 0, anchor: 0, head: 0 })),
   "POST /api/peer/collab/notes/:nodeId/leave": json(() => ({ client_id: "c0-none" })),
   "PUT /api/me/prefs/:key": json(() => ({ value: "x" })),
+  "PUT /api/nodes/:id/attributes": json(() => ({ attributes: { page_images: { value: "wpm", value_type: "text", is_inheritable: false, base_value: "" }, page_stickers: { value: "wpm", value_type: "text", is_inheritable: false, base_value: "" } } })),
   "PUT /api/nodes/:id/attributes/:key": json(() => ({ value: "wpm", value_type: "text" })),
   "POST /api/nodes/:id/place-link": json(() => ({ text: "https://www.google.com/maps/@25.0478,121.5170,15z" })),
   "PUT /api/nodes/:id/position": json(() => ({ x: 1, y: 1 })),
@@ -651,7 +653,7 @@ describe.skipIf(!isTestDatabase())("write permission matrix (real app, DB)", () 
     const spaceV = await makeSpace(ws, `wpm V ${STAMP}`, [{ id: owner.id, permission: "edit" }, { id: viewer.id, permission: "view" }]);
     const spaceE = await makeSpace(ws, `wpm E ${STAMP}`, [{ id: owner.id, permission: "edit" }, { id: editor.id, permission: "edit" }]);
     const spaceR = await makeSpace(ws, `wpm R ${STAMP}`, [{ id: owner.id, permission: "edit" }]);
-    const bystanderToken = (await createToken(bystander.id, { name: "wpm-bystander", access: "read" })).id;
+    const bystanderToken = (await createToken(bystander.id, { name: "wpm-bystander", access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).id;
     W = {
       epoch: "0", ws, ownerId: owner.id, bystander: bystander.id, bystanderToken,
       V: await seedGroup(ws, "V", spaceV, owner.id),
@@ -677,7 +679,7 @@ describe.skipIf(!isTestDatabase())("write permission matrix (real app, DB)", () 
     const agent = await q<{ id: string }>(
       `INSERT INTO actors (workspace_id, name, type, external_id) VALUES ($1, 'WPM Agent', 'agent', $2) RETURNING id::text`,
       [ws, `wpm-agent-${STAMP}`]);
-    bearer = (await createToken(agent.rows[0]!.id, { name: "wpm-empty-scope", access: "write" })).plaintext;
+    bearer = (await createToken(agent.rows[0]!.id, { name: "wpm-empty-scope", access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext;
 
     // the own-node transport's routes answer (404 while it is off)
     process.env.ONDEN_PEER_TRANSPORT = "1";

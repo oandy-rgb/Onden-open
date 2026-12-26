@@ -59,7 +59,7 @@ describe("parseBearer", () => {
 describe("createToken", () => {
   it("inserts a row and returns plaintext (no opts = read access, no tool list, no expiry)", async () => {
     poolQuery.mockResolvedValueOnce({ rows: [{ id: "tok-1" }], rowCount: 1 });
-    const r = await createToken("actor-1", { name: "my-key" });
+    const r = await createToken("actor-1", { name: "my-key", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     expect(r.id).toBe("tok-1");
     expect(r.plaintext.startsWith("ondt_")).toBe(true);
     const call = poolQuery.mock.calls[0];
@@ -84,7 +84,7 @@ describe("createToken", () => {
       access: "write",
       allowedTools: ["searchNodes", "getNode"],
       expiresAt: expires,
-      issuedBy: "owner-1",
+      issuedBy: "owner-1", sessionId: null,
     });
     const params = poolQuery.mock.calls[0][1] as unknown[];
     expect(params[3]).toBe("write");

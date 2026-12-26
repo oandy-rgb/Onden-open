@@ -243,6 +243,10 @@
     }
   },
   "guardTests": {
+    "packages/backend/src/test/guards/envSettings.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": ".env.example、compose.yaml 與程式讀的環境變數三邊一致：掃文字，不保護資料或權限"
+    },
     "packages/markdown/src/test/guards/mainsOwn.guard.test.ts": {
       "tier": "block",
       "reason": "合併閘門接受什麼的判斷，合併閘門自己的檢查"
@@ -903,6 +907,10 @@
       "tier": "must-fix",
       "reason": "文字掃描守門的讀檔快取：只服務 MUST-FIX 守門"
     },
+    "packages/frontend/src/test/guards/spaceNames.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "空間名字只經 spaceLabel 顯示：用字規則"
+    },
     "packages/frontend/src/test/guards/springOpen.guard.test.ts": {
       "tier": "must-fix",
       "reason": "spring-open 計時器只一處：重複程式"
@@ -971,6 +979,10 @@
       "tier": "must-fix",
       "reason": "伺服器拒絕句都有白話：拒絕用字（擁有者列為 MUST-FIX）"
     },
+    "packages/markdown/src/test/guards/unsafeCode.guard.test.ts": {
+      "tier": "block",
+      "reason": "安全邊界：字串當程式執行、寬鬆比較、把標記寫進頁面的地方"
+    },
     "packages/markdown/src/test/guards/asvs.guard.test.ts": {
       "tier": "block",
       "reason": "ASVS L2 對照表（安全驗收）"
@@ -990,6 +1002,10 @@
     "packages/markdown/src/test/guards/ciScheduledReport.guard.test.ts": {
       "tier": "must-fix",
       "reason": "排程報告的寫法：回報工具，不保護資料"
+    },
+    "packages/markdown/src/test/guards/crypto.guard.test.ts": {
+      "tier": "block",
+      "reason": "密碼學來源、SHA-1／MD5 與 Math.random 的用途：安全邊界"
     },
     "packages/markdown/src/test/guards/crossPackage.guard.test.ts": {
       "tier": "must-fix",
@@ -1094,6 +1110,10 @@
     "packages/markdown/src/test/guards/reviewHistoryComments.guard.test.ts": {
       "tier": "must-fix",
       "reason": "註解不寫審查歷史（擁有者列為 MUST-FIX）"
+    },
+    "packages/markdown/src/test/guards/tlsVerification.guard.test.ts": {
+      "tier": "block",
+      "reason": "沒有任何產品或部署檔關掉憑證檢查（安全邊界）"
     },
     "packages/markdown/src/test/guards/sharedStringLists.guard.test.ts": {
       "tier": "must-fix",

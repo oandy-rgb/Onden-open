@@ -43,7 +43,7 @@ type CompletionOffers = {
  *  what it lists, and writing the chosen item. Only the person's own typing opens it.
  *
  *  The host puts `extension` in the view, renders `element`, and binds its keys to the four commands: `next`,
- *  `previous` and `dismiss` (each false when the list did not take the key), and `accept` for Enter. `onPicked` gets
+ *  `previous` and `dismiss` (each false when the list did not take the key), and `accept` for Enter and Tab. `onPicked` gets
  *  what the chosen item still asks for (nothing: null) and where the list was. */
 export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked }: {
   viewRef: RefObject<EditorView | null>;
@@ -170,7 +170,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
       next: step(1),
       previous: step(-1),
       dismiss: ((v) => { if (v.composing) return false; if (!popupRef.current) return false; setPopup(null); return true; }) as Command,
-      // Enter and Shift+Enter with the list open apply its item; the core's Enter rules run otherwise (lib/noteEditorCore).
+      // Enter, Shift+Enter and Tab with the list open apply its item; the core's own rules run otherwise (lib/noteEditorCore).
       accept: (): boolean => {
         if (popupRef.current && popupItemsRef.current.length > 0) {
           applyItemRef.current(popupItemsRef.current[selIdxRef.current]);

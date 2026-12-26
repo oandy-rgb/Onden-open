@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { ArrowLeft, ExternalLink, Layers, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Layers, X } from "lucide-react";
 import { clampNoteTitle, NODE_TITLE_MAX } from "@onden/markdown";
 import type { ContentNode } from "../../lib/api";
 import { resolveWikilink, type WikilinkSource } from "../../lib/wikilinks";
@@ -11,13 +11,15 @@ import { useAccountSession } from "../../lib/accountSession";
 import { useT } from "../../lib/i18n";
 import { dateLabel, dayLabel, timeLabel } from "../../lib/timeLabels";
 import {
-  alignParagraphs, pointChangeText, inkChangeText, inkKindHeading, splitParagraphs, planTakeBack, buildTimeline, initialIndex, scrubReducer, shown,
+  alignParagraphs, pointChangeText, inkChangeText, inkKindHeading, splitParagraphs, planTakeBack, buildTimeline, changedDays, initialIndex, scrubReducer, shown,
   type HistoryMarker, type NoteHistoryVersion, type ScrubAction, type ScrubState, type TimelinePoint,
   historyAuthor,
 } from "../../lib/history";
 import { useVersionRestore } from "../../hooks/useVersionRestore";
 import { Button, LoadError, Modal, Pressable } from "../ui";
 import { HistorySlider } from "./HistorySlider";
+import NoteDayStrip from "./NoteDayStrip";
+import { useToday } from "../../hooks/useToday";
 import { displayTitle } from "../../lib/noteLabel";
 import RestoreVersionDialog from "./RestoreVersionDialog";
 import InkChangeDisclosure from "./InkChangeDisclosure";
@@ -241,6 +243,15 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
   };
 
   const lastIndex = points.length - 1;
+  const today = useToday();
+  const days = useMemo(() => changedDays(points, today), [points, today]);
+  // The day of the version on screen; the slider moves only among that day's steps.
+  const day = days.find((d) => d.steps.includes(scrub.index));
+  const steps = day?.steps ?? [];
+  const dayPoints = steps.map((i) => points[i]!);
+  // One day's steps: the clock time says which, the strip above says the day.
+  const stepLabel = (i: number) => i >= lastIndex ? t("Now") : timeLabel(points[i]!.changedAt!);
+  const [stepsOpen, setStepsOpen] = useState(false);
   const close = () => { if (!busy.current) onClose?.(); };
   const summary = view.peeking ? null : pointChangeText(t, point);
   // A title other than the note's now is said out loud wherever a version is shown.
@@ -262,6 +273,11 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
           )}
           <Pressable className="nh-icon nh-all-btn" onClick={() => setPanelOpen((o) => !o)} aria-label={t("All versions")} aria-expanded={panelOpen}><Layers size={20} /></Pressable>
         </header>
+
+        {days.length > 1 && (
+          <NoteDayStrip days={days} current={day?.day} today={today} disabled={working}
+            onPick={(picked) => dispatch({ type: "seek", index: picked.end })} />
+        )}
 
         <section className="nh-status" aria-live="polite">
           <div className="nh-status-main">
@@ -383,21 +399,27 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
             </div>
           )}
 
-          {lastIndex > 0 && (
+          {steps.length > 1 && (
+            <Pressable className="nh-steps-toggle" aria-expanded={stepsOpen} onClick={() => setStepsOpen((o) => !o)}>
+              {stepsOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+              {t("Steps within this day")}
+            </Pressable>
+          )}
+          {steps.length > 1 && stepsOpen && (
             <div className="nh-scrub">
               <div className="nh-markers" aria-hidden="true">
-                {points.flatMap((p, i) => p.markers.map((m) => (
-                  <span key={`${i}-${m}`} className="nh-pill nh-pill--float" style={{ "--at": `${Math.min(88, Math.max(12, lastIndex <= 0 ? 100 : (i / lastIndex) * 100))}%` } as CSSProperties}>{markerLabel(t, m)}</span>
+                {dayPoints.flatMap((p, k) => p.markers.map((m) => (
+                  <span key={`${k}-${m}`} className="nh-pill nh-pill--float" style={{ "--at": `${Math.min(88, Math.max(12, (k / (steps.length - 1)) * 100))}%` } as CSSProperties}>{markerLabel(t, m)}</span>
                 )))}
               </div>
               <HistorySlider
-                points={points} index={scrub.index} disabled={working}
+                points={dayPoints} index={steps.indexOf(scrub.index)} disabled={working}
                 ariaLabel={t("Move through this note's history")}
                 ariaValueText={atNow ? t("Now") : `${shownWhen}${author ? ` · ${author.text}` : ""}`}
-                labelFor={(i) => i >= lastIndex ? t("Now") : whenLabel(points[i]!.changedAt)}
-                onSeek={(index) => dispatch({ type: "seek", index })}
+                labelFor={(k) => stepLabel(steps[k]!)}
+                onSeek={(k) => dispatch({ type: "seek", index: steps[k]! })}
               />
-              <div className="nh-ends"><span>{dateLabel(points[0].changedAt, "short")}</span><span>{t("Now")}</span></div>
+              <div className="nh-ends"><span>{stepLabel(steps[0]!)}</span><span>{stepLabel(steps[steps.length - 1]!)}</span></div>
             </div>
           )}
 

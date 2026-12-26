@@ -1,14 +1,14 @@
 // UI-facing note actions. Ordinary note writes delegate their save lifecycle
 // and error reporting to noteWriter; these adapters supply success messages.
-// History and compound extraction compose domain operations with explicit results.
+// History operations have explicit results.
 
 import type { InkKind } from "@onden/markdown/ink";
 import type { ContentNode } from "../api";
 import { t } from "../i18n";
 import type { DataCtx } from "./types";
 import { makeNoteWriter } from "./noteWriter";
+import type { NoteResult } from "./noteWriter";
 import { makeTaskWriter } from "./taskWriter";
-import { makeTagWriter } from "./tagWriter";
 import { makeWorkspaceWriter } from "./workspaceWriter";
 import { historyWriterFor } from "./onlineWriters";
 import { runBackgroundWrite } from "./backgroundWrite";
@@ -29,9 +29,9 @@ export function makeNodeMutations(ctx: DataCtx) {
 
   const writer = makeNoteWriter(ctx);
   const taskWriter = makeTaskWriter(ctx);
-  const tags = makeTagWriter(ctx);
   const workspace = makeWorkspaceWriter(ctx);
   const history = historyWriterFor(ctx);
+  const copying = new Set<string>();
 
   async function createNode(title: string, _kind: "markdown", _nodeCount: number, parentId?: string | null, spaceId?: string | null): Promise<ContentNode | null> {
     // The writer owns error reporting; creation callers use null to keep their UI open.
@@ -80,8 +80,20 @@ export function makeNodeMutations(ctx: DataCtx) {
     return result?.status === "accepted";
   }
 
+  /** A copy of the note `id` with everything typed into it: the note's own edits go first and are answered, because
+   *  the server copies its stored text and the copy is written in another write order. Null when the note is gone, or
+   *  an edit or the copy was refused (already reported): no copy is made without the words. */
+  async function copyNote(id: string): Promise<NoteResult | null> {
+    // A second press while the first waits for the note's save makes no second copy.
+    if (copying.has(id)) return null;
+    copying.add(id);
+    if (!await drafts.settle(id, { retryRejected: true }).finally(() => copying.delete(id))) return null;
+    const source = nodeOf(ctx.data, id);
+    return source ? writer.duplicate(source).catch(() => null) : null;
+  }
+
   async function duplicateNode(node: ContentNode) {
-    const result = await writer.duplicate(node).catch(() => null);
+    const result = await copyNote(node.id);
     if (result) addToast(writeAckMessage(result, t('"{title}" duplicated', { title: result.node.title }), t('"{title}" saved locally', { title: result.node.title })));
   }
 
@@ -139,22 +151,15 @@ export function makeNodeMutations(ctx: DataCtx) {
 
   const restoreInkVersion = (nodeId: string, kind: InkKind, eventId: string) => history.restoreInkVersion(nodeId, kind, eventId);
 
-  // Creation and tag application are separate accepted changes. Return the
-  // existing note on partial success so retrying extraction cannot duplicate it.
-  async function extractToEntity(title: string, classTagId: string): Promise<ContentNode | null> {
+  /** A plain note for `[[` to link to: the person chose a title, not a tag. Null when refused (already reported). */
+  async function createLinkedNote(title: string): Promise<ContentNode | null> {
     const trimmed = title.trim();
     if (!trimmed) return null;
     const created = await writer.create({ title: trimmed }).catch(() => null);
     if (!created) return null;
-    try {
-      const tagged = await tags.apply(created.node.id, classTagId);
-      // Either step only queued: the extraction as a whole is (its own sentence); otherwise as the note was taken.
-      addToast(writeAckMessage(tagged.status === "queued" ? tagged : created, t('Extracted "{trimmed}"', { trimmed }), t('"{trimmed}" extracted locally', { trimmed })));
-    } catch {
-      addToast(t("The note was created, but its tag could not be applied. Add the tag to this note after retrying sync."), "info");
-    }
+    addToast(writeAckMessage(created, t("Created “{title}” from a link", { title: trimmed }), t('"{title}" saved locally', { title: trimmed })));
     return nodeOf(ctx.data, created.node.id) ?? created.node;
   }
 
-  return { createNode, deleteNode, duplicateNode, renameNode, typedRenameStarts, setHomeNode, assignToGroup, promoteNode, restoreVersion, restoreInkVersion, undeleteNode, extractToEntity };
+  return { createNode, deleteNode, copyNote, duplicateNode, renameNode, typedRenameStarts, setHomeNode, assignToGroup, promoteNode, restoreVersion, restoreInkVersion, undeleteNode, createLinkedNote };
 }

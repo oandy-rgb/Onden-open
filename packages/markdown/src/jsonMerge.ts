@@ -162,6 +162,29 @@ export function mergeItemsById<T extends { id: string }>(
 
 type PagedDoc<T, K extends string> = { v: number; pages: Record<string, { [P in K]: T[] }> };
 
+/** The pages of a stored value: each item read by `read` (null: dropped), a duplicated id keeping its first; null for none or an
+ *  unreadable value. Fields this version does not know are kept. */
+export function decodePagedItems<T extends { id: string }, K extends string>(
+  raw: string | null | undefined, listKey: K, read: (item: unknown) => T | null,
+): PagedDoc<T, K> | null {
+  const value = parseJsonRecord(raw);
+  if (!value || !isJsonRecord(value.pages)) return null;
+  const pages: PagedDoc<T, K>["pages"] = {};
+  for (const [key, page] of Object.entries(value.pages)) {
+    if (!isJsonRecord(page) || !Array.isArray(page[listKey])) continue;
+    const seen = new Set<string>();
+    const items: T[] = [];
+    for (const each of page[listKey]) {
+      const item = read(each);
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      items.push(item);
+    }
+    pages[key] = { ...page, [listKey]: items } as PagedDoc<T, K>["pages"][string];
+  }
+  return { ...value, v: 1, pages };
+}
+
 /** The stored form: pages with no items are left out. */
 export function encodePagedItems<T, K extends string>(doc: PagedDoc<T, K>, listKey: K, version: number): string {
   const pages: Record<string, { [P in K]: T[] }> = {};

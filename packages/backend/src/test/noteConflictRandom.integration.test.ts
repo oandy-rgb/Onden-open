@@ -20,7 +20,7 @@ const LOG = process.env.RLOG;
 const log = (o: unknown) => { if (LOG) appendFileSync(LOG, JSON.stringify(o) + "\n"); };
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 /** The findings that break a rule above. */
-const BROKEN = new Set(["OVER", "UNSAID", "KEEP-CHANGED", "USE-NOT-AS-SHOWN", "NOT-IN-HISTORY", "AFTER-SHAPE", "DIVERGED", "CANNOT", "GLUED"]);
+const BROKEN = new Set(["VIEW-LOST", "PLAIN-LOST", "OVER", "UNSAID", "KEEP-CHANGED", "USE-NOT-AS-SHOWN", "NOT-IN-HISTORY", "AFTER-SHAPE", "DIVERGED", "CANNOT", "GLUED"]);
 /** Paragraphs of `text` standing more often than in the one of `versions` holding it most (once where none holds it). */
 const over = (text: string, versions: readonly string[]) => {
   const count = (t: string) => paras(t).reduce((all, p) => all.set(p, (all.get(p) ?? 0) + 1), new Map<string, number>());

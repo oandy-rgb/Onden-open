@@ -12,6 +12,10 @@ import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprot
 
 import * as db from "../db.js";
 import { createToken } from "../services/agentTokens.js";
+import type { ConnectDetails } from "@onden/contract";
+import { setRunnerEnabled } from "../services/agentSessions.js";
+import { addAi } from "../services/aiSetup.js";
+import { resolveCurrentActor } from "../spine/currentActor.js";
 import { deleteWorkspaceActors, setWorkspaceOwner } from "./helpers/setOwner.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 
@@ -133,6 +137,11 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     "SELECT id, actor_id, access, revoked_at FROM agent_tokens WHERE token_hash = $1", [createHash("sha256").update(token).digest("hex")])).rows[0]!;
   const revoked = async (id: string) => (await db.q<{ r: Date | null }>("SELECT revoked_at AS r FROM agent_tokens WHERE id = $1", [id])).rows[0]!.r !== null;
   const renew = (client_id: string, refresh_token: string) => post("token", { grant_type: "refresh_token", client_id, refresh_token, resource: resource() });
+  /** The owner presses resume (true) or pause (false). */
+  const pause = async (actorId: string, on: boolean) => setRunnerEnabled(ws, actorId, on, { actor: await ownerActor() });
+  const ownerActor = async () => resolveCurrentActor({ id: (await db.q<{ id: string }>("SELECT owner_actor_id::text AS id FROM workspaces WHERE id = $1", [ws])).rows[0]!.id, tokenScope: undefined }, ws);
+  /** An AI that has its @name and was never turned on. */
+  const namedAi = async () => (await addAi(await ownerActor(), ws, `Named ${randomUUID().slice(0, 8)}`)).actorId;
 
   it("says how to sign in: the 401 of the MCP endpoint names the metadata, and both documents are there", async () => {
     const refused = await app.request("/api/mcp/protocol", { method: "POST" });
@@ -216,6 +225,65 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
       .toEqual([{ space_id: openSpace, permission: "edit" }, { space_id: closedSpace, permission: "view" }]);
   });
 
+  it("write allowed for an AI that only read: the named space lets it write; spaces not named, and a read consent, change nothing", async () => {
+    const other = (await db.q<{ id: string }>(
+      "INSERT INTO spaces(workspace_id,name,kind,capabilities) VALUES($1,'Lab','shared',$2) RETURNING id", [ws, JSON.stringify({ external_ai: true })])).rows[0]!.id;
+    const standing = async (actorId: string) => Object.fromEntries((await db.q<{ space_id: string; permission: string }>(
+      "SELECT space_id, permission FROM space_members WHERE actor_id = $1", [actorId])).rows.map((r) => [r.space_id, r.permission]));
+    // The owner writes a note in each space first (they are not yet in either).
+    await db.q(`INSERT INTO space_members (space_id, actor_id, permission)
+      SELECT s, a.id, 'edit' FROM unnest($2::uuid[]) s, actors a WHERE a.workspace_id = $1 AND a.name = 'Owner' ON CONFLICT DO NOTHING`, [ws, [openSpace, other]]);
+    const note = async (spaceId: string) => ((await (await app.request("/api/nodes", {
+      method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ title: "Note", space_id: spaceId }),
+    })).json()) as { id: string }).id;
+    const [inOpen, inOther] = [await note(openSpace), await note(other)];
+    // What a new AI's write is: a change proposed to a note (it saves as suggestions).
+    const write = async (token: string, id: string) => (await app.request("/api/mcp/tools/suggestEdit", {
+      method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ id, title: "Renamed by the AI" }),
+    })).status;
+
+    const first = await allowed({ space_ids: [openSpace, other] });
+    const reader = (await tokensOf(await first.collect())).access_token;
+    const actorId = (await connectionOf(reader)).actor_id;
+    expect(await write(reader, inOpen)).toBe(403);
+
+    // A read consent that names the spaces again upgrades nothing.
+    await allowed({ ai: { actor_id: actorId }, access: "read", space_ids: [openSpace, other], upgrade_space_ids: [openSpace, other] });
+    expect(await standing(actorId)).toEqual({ [openSpace]: "view", [other]: "view" });
+
+    const again = await allowed({ ai: { actor_id: actorId }, access: "write", space_ids: [openSpace], upgrade_space_ids: [openSpace] });
+    const writer = (await tokensOf(await again.collect())).access_token;
+    expect(await write(writer, inOpen)).toBe(200);
+    expect(await standing(actorId)).toEqual({ [openSpace]: "edit", [other]: "view" });
+    expect(await write(writer, inOther)).toBe(403);
+    // The earlier read-only connection stays read-only.
+    expect(await write(reader, inOpen)).toBe(403);
+  });
+
+  it("read and write never gives back a space the owner took the AI out of, and a deleted space neither shows nor breaks the answer", async () => {
+    const space = async (name: string) => (await db.q<{ id: string }>(
+      "INSERT INTO spaces(workspace_id,name,kind,capabilities) VALUES($1,$2,'shared',$3) RETURNING id", [ws, name, JSON.stringify({ external_ai: true })])).rows[0]!.id;
+    const [kept, taken, deleted] = [await space("Kept"), await space("Taken"), await space("Gone")];
+    const first = await allowed({ space_ids: [kept, taken, deleted] });
+    const actorId = (await connectionOf((await tokensOf(await first.collect())).access_token)).actor_id;
+    await db.q("UPDATE spaces SET deleted_at = now() WHERE id = $1", [deleted]);
+
+    const asked = await ask();
+    const details = (await (await owner(asked.id)).json()) as ConnectDetails;
+    expect(details.spaces.map((s) => s.id)).not.toContain(deleted);
+    const seen = details.agents.find((a) => a.id === actorId)!.view_only_space_ids;
+    expect([...seen].sort()).toEqual([kept, taken].sort());
+
+    // While the page is open the owner takes the AI out of one space.
+    await db.q("DELETE FROM space_members WHERE actor_id = $1 AND space_id = $2", [actorId, taken]);
+    const answer = await owner(asked.id, allow({ ai: { actor_id: actorId }, access: "write", upgrade_space_ids: [...seen, deleted] }));
+    expect(answer.status).toBe(200);
+    const standing = (await db.q<{ space_id: string; permission: string }>(
+      "SELECT space_id, permission FROM space_members WHERE actor_id = $1 AND space_id = ANY($2::uuid[])", [actorId, [kept, taken]])).rows;
+    expect(standing).toEqual([{ space_id: kept, permission: "edit" }]);
+  });
+
   it("a refusal tells the program no and makes nothing", async () => {
     const count = async () => (await db.q<{ n: number }>("SELECT count(*)::int AS n FROM actors WHERE workspace_id = $1", [ws])).rows[0]!.n;
     const before = await count();
@@ -243,7 +311,7 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     expect((await as({})).status).toBe(401);
     expect((await as({ cookie: memberCookie })).status).toBe(403);
     const agentId = (await db.q<{ id: string }>("INSERT INTO actors(workspace_id,name,type) VALUES($1,'Writer','agent') RETURNING id", [ws])).rows[0]!.id;
-    const agent = (await createToken(agentId, { access: "write" })).plaintext;
+    const agent = (await createToken(agentId, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext;
     expect((await as({ authorization: `Bearer ${agent}` })).status).toBe(403);
     expect((await as({ cookie, origin: "https://evil.example" })).status).toBe(403);
     const removed = await app.request(`/api/actors/${memberId}`, { method: "DELETE", headers: { cookie } });
@@ -297,6 +365,38 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     const grant = await allowed();
     await db.q("UPDATE oauth_requests SET expires_at = now() - interval '1 second'");
     expect((await tokensOf(await grant.collect())).error).toBe("invalid_grant");
+  });
+
+  it("a paused AI's program keeps its code and refresh secret, and they work after resuming", async () => {
+    const grant = await allowed();
+    const actor = (await db.q<{ id: string }>("SELECT t.actor_id AS id FROM oauth_requests r JOIN agent_tokens t ON t.id = r.token_id ORDER BY r.expires_at DESC LIMIT 1")).rows[0]!.id;
+    await pause(actor, false);
+    expect((await tokensOf(await grant.collect())).error).toBe("temporarily_unavailable");
+    await pause(actor, true);
+    const first = await tokensOf(await grant.collect());
+    await pause(actor, false);
+    expect((await tools(first.access_token)).status).toBe(401);
+    expect((await tokensOf(await renew(grant.client_id, first.refresh_token))).error).toBe("temporarily_unavailable");
+    await pause(actor, true);
+    const second = await tokensOf(await renew(grant.client_id, first.refresh_token));
+    expect((await tools(second.access_token)).status).toBe(200);
+  });
+
+  it("an AI that has a name and was never turned on signs in; only pausing it stops the code and refresh entries", async () => {
+    const actor = await namedAi();
+    const grant = await allowed({ ai: { actor_id: actor } });
+    const first = await tokensOf(await grant.collect());
+    expect((await tools(first.access_token)).status).toBe(200);
+    const second = await tokensOf(await renew(grant.client_id, first.refresh_token));
+    expect((await tools(second.access_token)).status).toBe(200);
+    await pause(actor, false);
+    expect((await tools(second.access_token)).status).toBe(401);
+    expect((await tokensOf(await renew(grant.client_id, second.refresh_token))).error).toBe("temporarily_unavailable");
+    // and the consent page says so instead of handing out a connection that would not work
+    const asked = await ask();
+    expect((await owner(asked.id, allow({ ai: { actor_id: actor } }))).status).toBe(409);
+    await pause(actor, true);
+    expect((await tools((await tokensOf(await renew(grant.client_id, second.refresh_token))).access_token)).status).toBe(200);
   });
 
   it("renewing replaces both secrets; an earlier refresh secret ends the connection", async () => {
@@ -473,6 +573,23 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
       expect(await revoked(id)).toBe(true);
     });
 
+    it("a named AI that was never turned on collects; a paused one waits and collects after resuming", async () => {
+      const actor = await namedAi();
+      const connect = async () => {
+        const device = await start();
+        const { id } = (await (await byCode(device.user_code)).json()) as { id: string };
+        await owner(id, allow({ ai: { actor_id: actor } }));
+        return device;
+      };
+      expect((await tools((await (await connect()).poll()).access_token)).status).toBe(200);
+      const waiting = await connect();
+      await pause(actor, false);
+      expect((await waiting.poll()).error).toBe("temporarily_unavailable");
+      await pause(actor, true);
+      await db.q("UPDATE oauth_requests SET last_polled_at = NULL");
+      expect((await tools((await waiting.poll()).access_token)).status).toBe(200);
+    });
+
     it("a refused or expired one gets nothing; a wrong code finds nothing; only the owner can look", async () => {
       const refused = await start();
       const { id } = (await (await byCode(refused.user_code)).json()) as { id: string };
@@ -616,7 +733,7 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
 
   it("a pasted connection code works as before, and a token from another server is nothing", async () => {
     const agentId = (await db.q<{ id: string }>("INSERT INTO actors(workspace_id,name,type) VALUES($1,'Pasted','agent') RETURNING id", [ws])).rows[0]!.id;
-    const code = (await createToken(agentId, { access: "read" })).plaintext;
+    const code = (await createToken(agentId, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext;
     expect((await tools(code)).status).toBe(200);
     expect((await tools(`ondt_${randomBytes(32).toString("base64url")}`)).status).toBe(401);
   });

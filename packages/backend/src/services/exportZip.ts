@@ -42,13 +42,14 @@ import { taskHostLiveSql } from "../spine/taskIdentity.js";
 import { fullTagPath } from "./tagHierarchy.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { isPersonAuthored } from "../spine/attributeSource.js";
-import { folderDepth, vaultName, vaultPaths } from "./vaultPath.js";
+import { folderDepth, vaultName, vaultPaths, linkableTitle } from "./vaultPath.js";
 import { writeStandaloneTasks } from "./exportTasks.js";
 import { writeLeftOutReport, type NotesLeftOut } from "./exportLeftOut.js";
 import { exportedWithPartLinks } from "./exportPartLinks.js";
 import { anchorRowsForNotes } from "./blockAnchors/index.js";
 import { noteFileLinks, noteHasHighlights, noteInkFiles, withInkEmbeds } from "./exportInk.js";
 import { EXPORT_FATES } from "./exportFates.js";
+import { stickerPictureHref } from "./stickerPictures.js";
 import { readableBy, regionQuotesOf, withRegionQuoteText } from "./regionQuotes.js";
 import { holderViewsSql } from "./functionRefSql.js";
 import type { TaskListLang } from "./taskListFile.js";
@@ -60,7 +61,7 @@ import { isTag, isCanvas } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CN, SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 import { shownBlocksOf, shownBodiesOf } from "./shownBody.js";
 import { taskLinesShown } from "./taskLineDisplay.js";
-import { codeSpans } from "./exportCodeSpans.js";
+import { mapOutsideCode } from "./exportCodeSpans.js";
 
 export type ExportNode = {
   id: string;
@@ -101,18 +102,6 @@ export function rewriteLinks(markdown: string, baseById: Map<string, string>, up
  *  brackets, which would end the link early (`%20`, `%28`…). */
 const linkPath = (path: string) => path.replace(/[\s%()<>#?]/g, (c) => encodeURIComponent(c));
 
-/** `fn` over the text between code, which is quoted as written: a code
- *  sample showing an `onden://node/` link is not a link to rewrite. */
-function mapOutsideCode(markdown: string, fn: (text: string) => string): string {
-  let out = "";
-  let at = 0;
-  for (const [start, end] of codeSpans(markdown)) {
-    out += fn(markdown.slice(at, start)) + markdown.slice(start, end);
-    at = end;
-  }
-  return out + fn(markdown.slice(at));
-}
-
 /** Where an exported file at the archive root finds its copy of a media file. */
 const attachmentPath = (file: string) => `./attachments/${file}`;
 
@@ -147,11 +136,6 @@ function attributeValue(value: string): FrontmatterValue {
 }
 
 const sameValue = (a: FrontmatterValue | undefined, b: FrontmatterValue) => JSON.stringify(a) === JSON.stringify(b);
-
-/** A title a `[[link]]` carries whole: no character that ends or splits a
- *  link body, and nothing the link target would trim away. */
-const linkableTitle = (title: string | undefined): title is string =>
-  !!title && title === title.trim() && !/[[\]|#\r\n]/.test(title);
 
 /** A relation value (value_type node_ref: a note id, or a JSON list of ids)
  *  means nothing outside this workspace, so it is written as `[[Title]]` (a
@@ -202,7 +186,8 @@ export function wikilinkIndex(rows: ReadonlyArray<{ id: string; title: string; s
  *  file in Obsidian and, through the alias, back in Onden. Links that already
  *  match their file, name no exported note or name several (the same title
  *  twice: Onden links both) stay as written; so do anchors (`#heading` is
- *  kept after the file name) and code. */
+ *  kept after the file name) and code. The import reads the added form back
+ *  (vaultPath.ts exportedLinkReader). */
 /** The `ink=…` part of a link body when its alias is a quoted area (splitWikilink hides it from `alias`), else null. */
 function regionParamOf(body: string): string | null {
   const bar = body.indexOf("|");
@@ -598,7 +583,8 @@ export async function writeVault(
         file = `${base}.md`;
         // A drawing travels as pictures in a Markdown export. A backup keeps the
         // note's text as stored and carries the strokes themselves in its sidecar.
-        const drawings = backup ? [] : noteInkFiles(n, attributes, inkNames);
+        const drawings = backup ? [] : noteInkFiles(n, attributes, inkNames, await stickerPictureHref(
+          [attributes.find((a) => a.key === "page_stickers")?.value], (name) => canReadMedia(actor, name, workspaceId)));
         for (const drawing of drawings) await out.addText(`attachments/${drawing.name}`, drawing.svg);
         await out.addText(file, withInkEmbeds(content, drawings, up));
         if (!backup) {

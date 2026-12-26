@@ -8,7 +8,8 @@
 //           → fired = its set, persisted → show                              (every 15 s, on the held agenda)
 // The set is stored as JSON and read back on a reload, as readFired / writeFired do. The agenda is what
 // the server's agenda holds: tasks bucketed by the one rule (@onden/markdown taskBucket) on the workspace
-// clock (zone + hour the day starts at), which the test changes in the middle of a run.
+// clock (zone + hour the day starts at), which the test changes in the middle of a run. A due notice goes by
+// the task's deadline, not by the day to do it (which decides the agenda's bucket).
 //
 // Time moves in three ways: "run" (the tab is alive for minutes: checks every 15 s, or every 60 s while
 // hidden), "sleep" (a locked phone / closed lid: days can pass with no check), then a tick when it shows.
@@ -26,6 +27,12 @@
 //  G2  each (task, reminder moment) is shown once.
 //  G3  a reminder for a task's start time is never shown before that time on the workspace's day.
 //  G4  a reminder whose moment has come (and is under the 12 h catch-up old) is shown by the next check.
+//  G5  a device clock that is wrong by days and is set again (forwards and back), with reloads and finished-then-reopened
+//      tasks in between, shows no (task, moment) a second time. With G1's checks on the same runs, a task with its own
+//      reminder (`remind_at`) is also never shown before the clock the device reads reaches it (start-time reminders
+//      are not held to that here: that is G3, without jumps). KNOWN (#3629): a finished task's key is dropped while the
+//      clock is ahead, so after the clock is set back a reopened task says it again. The random run draws no backward
+//      jump after a finish unless PROPS_INCLUDE_KNOWN=1.
 //
 // Replay a failure:  PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/reminderNotices
 
@@ -35,7 +42,8 @@ import { REMIND_CATCH_UP_MS, dueReminderMoment, reminderKey, taskBucket } from "
 import { reminderAfterMove } from "@onden/markdown/contract";
 import { pendingDueNotices, pendingRemindNotices, type Agenda, type AgendaTask, type DueNotice } from "../../lib/dueSoonNotify";
 import { nowDateTimeId, setWorkspaceDayStartSource, setWorkspaceTimeZoneSource, todayId } from "../../lib/localDate";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { INCLUDE_KNOWN, PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -63,15 +71,16 @@ function instantOfWall(wall: string, zone: string): number | null {
 }
 
 // ── the world ────────────────────────────────────────────────────────────────
-type Task = { id: string; status: "todo" | "doing" | "done" | "cancelled"; due_date: string | null; time: string | null; remind_at: string | null };
+type Task = { id: string; status: "todo" | "doing" | "done" | "cancelled"; due_date: string | null; deadline: string | null; time: string | null; remind_at: string | null };
 type Settings = { zone: string; dayStart: number };
 type Shown = { notice: DueNotice; at: number; kind: "due" | "remind"; task: Task; settings: Settings };
 
 const timeArb = fc.constantFrom("00:30", "01:00", "02:00", "03:59", "04:00", "05:30", "09:00", "12:00", "18:45", "23:30");
-const taskArb = (index: number): fc.Arbitrary<Omit<Task, "due_date" | "remind_at"> & { dueOffset: number | null; remind: { kind: "wall" | "instant" | "start"; dayOffset: number; time: string; shiftMin: number } | null }> => fc.record({
+const taskArb = (index: number): fc.Arbitrary<Omit<Task, "due_date" | "deadline" | "remind_at"> & { dueOffset: number | null; deadlineOffset?: number | null; remind: { kind: "wall" | "instant" | "start"; dayOffset: number; time: string; shiftMin: number } | null }> => fc.record({
   id: fc.constant(`t${index}`),
   status: fc.constantFrom("todo" as const, "doing" as const),
   dueOffset: fc.option(fc.integer({ min: -3, max: 9 }), { nil: null, freq: 5 }),
+  deadlineOffset: fc.option(fc.integer({ min: -3, max: 9 }), { nil: null, freq: 3 }),
   time: fc.option(timeArb, { nil: null }),
   remind: fc.option(fc.record({ kind: fc.constantFrom("wall" as const, "instant" as const, "start" as const), dayOffset: fc.integer({ min: -1, max: 3 }), time: timeArb, shiftMin: fc.integer({ min: -600, max: 600 }) }), { nil: null, freq: 2 }),
 });
@@ -79,11 +88,12 @@ const taskArb = (index: number): fc.Arbitrary<Omit<Task, "due_date" | "remind_at
 type Op =
   | { k: "run"; minutes: number; hidden: boolean }
   | { k: "sleep"; hours: number }
+  | { k: "jump"; hours: number } // the device's own clock is changed (never in opArb: only G5 draws it)
   | { k: "reload" }
   | { k: "show" }
   | { k: "finish"; task: number }
   | { k: "reopen"; task: number }
-  | { k: "retime"; task: number; what: "due" | "time" | "remind"; by: number }
+  | { k: "retime"; task: number; what: "due" | "deadline" | "time" | "remind"; by: number }
   | { k: "clock"; zone?: string; dayStart?: number };
 const opArb: fc.Arbitrary<Op> = fc.oneof(
   { weight: 5, arbitrary: fc.record({ k: fc.constant("run" as const), minutes: fc.integer({ min: 1, max: 12 }), hidden: fc.boolean() }) },
@@ -92,7 +102,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ k: "show" } as Op) },
   { weight: 2, arbitrary: fc.record({ k: fc.constant("finish" as const), task: fc.nat(4) }) },
   { weight: 1, arbitrary: fc.record({ k: fc.constant("reopen" as const), task: fc.nat(4) }) },
-  { weight: 2, arbitrary: fc.record({ k: fc.constant("retime" as const), task: fc.nat(4), what: fc.constantFrom("due", "time", "remind"), by: fc.integer({ min: -2, max: 3 }) }) },
+  { weight: 2, arbitrary: fc.record({ k: fc.constant("retime" as const), task: fc.nat(4), what: fc.constantFrom("due", "deadline", "time", "remind"), by: fc.integer({ min: -2, max: 3 }) }) },
   { weight: 2, arbitrary: fc.oneof(fc.record({ k: fc.constant("clock" as const), zone: fc.constantFrom(...ZONES) }), fc.record({ k: fc.constant("clock" as const), dayStart: fc.integer({ min: 0, max: 6 }) })) },
 );
 
@@ -125,7 +135,8 @@ function build(w: { start: number; settings: Settings; tasks: Array<ReturnType<t
         remind_at = new Date((at ?? Date.parse(`${wall}:00Z`)) + t.remind.shiftMin * MIN).toISOString();
       }
     }
-    return { id: t.id, status: t.status, due_date, time: t.time, remind_at };
+    const deadline = t.deadlineOffset == null ? null : addDay(startDay, t.deadlineOffset);
+    return { id: t.id, status: t.status, due_date, deadline, time: t.time, remind_at };
   });
   return { start: w.start, settings: w.settings, tasks, ops: w.ops, closedInAgenda: w.closedInAgenda };
 }
@@ -175,7 +186,7 @@ function play(w: ReturnType<typeof build>, checks: Checks): void {
       const closed = t.status === "done" || t.status === "cancelled";
       if (closed && !w.closedInAgenda) continue;
       const bucket = taskBucket({ when: t.due_date, status: closed ? "todo" : t.status }, today);
-      (buckets[bucket] ??= []).push({ id: t.id, node_id: null, node_title: "", title: t.id, status: t.status, due_date: t.due_date, recur: null, bucket, remind_at: t.remind_at, time: t.time });
+      (buckets[bucket] ??= []).push({ id: t.id, node_id: null, node_title: "", title: t.id, status: t.status, due_date: t.due_date, deadline: t.deadline, recur: null, bucket, remind_at: t.remind_at, time: t.time });
       snapshot.push({ ...t });
     }
     return { agenda: { buckets, count: snapshot.length }, snapshot };
@@ -206,11 +217,11 @@ function play(w: ReturnType<typeof build>, checks: Checks): void {
     const today = todayId(new Date(now));
     for (const t of tasks) {
       const open = t.status === "todo" || t.status === "doing";
-      const bucket = open ? taskBucket({ when: t.due_date, status: t.status }, today) : null;
+      const bucket = open ? taskBucket({ when: t.deadline, status: t.status }, today) : null;
       const now_ = bucket === "overdue" || bucket === "today" ? bucket : null;
       if (lastBucket.get(t.id) !== now_) { episode.set(t.id, (episode.get(t.id) ?? 0) + 1); lastBucket.set(t.id, now_); }
     }
-    const { notices, firedKeys } = pendingDueNotices(agenda, fired);
+    const { notices, firedKeys } = pendingDueNotices(agenda, fired, today);
     fired = firedKeys; persisted = JSON.stringify([...fired]);
     show(notices);
     for (const n of notices) {
@@ -229,7 +240,7 @@ function play(w: ReturnType<typeof build>, checks: Checks): void {
       for (const [key, n] of dueShown) expect(n, fail(`G1 due notice shown ${n} times in one entry: ${key}`)).toBeLessThanOrEqual(1);
       if (afterFetch) {
         for (const t of tasks) {
-          const bucket = (t.status === "todo" || t.status === "doing") ? taskBucket({ when: t.due_date, status: t.status }, today) : null;
+          const bucket = (t.status === "todo" || t.status === "doing") ? taskBucket({ when: t.deadline, status: t.status }, today) : null;
           if (bucket === "overdue" || bucket === "today") expect(dueShown.get(episodeKey(t.id, bucket)) ?? 0, fail(`G1 ${t.id} is ${bucket} and no notice was shown for it`)).toBe(1);
         }
       }
@@ -292,7 +303,7 @@ function play(w: ReturnType<typeof build>, checks: Checks): void {
         if (poll) tick(); else remind();
         verify(poll);
       }
-    } else if (op.k === "sleep") { advanceTo(now + op.hours * HOUR); tick(); verify(true); }
+    } else if (op.k === "sleep" || op.k === "jump") { advanceTo(now + op.hours * HOUR); tick(); verify(true); }
     else if (op.k === "reload") openApp();
     else if (op.k === "show") { tick(); verify(true); }
     else if (op.k === "clock") { settings = { zone: op.zone ?? settings.zone, dayStart: op.dayStart ?? settings.dayStart }; }
@@ -300,6 +311,7 @@ function play(w: ReturnType<typeof build>, checks: Checks): void {
       const t = tasks[op.task % tasks.length]!;
       if (op.k === "finish") t.status = "done";
       else if (op.k === "reopen") { if (t.status === "done" || t.status === "cancelled") t.status = "todo"; }
+      else if (op.what === "deadline") t.deadline = addDay(todayAt(now, settings), op.by);
       else if (op.what === "due" || op.what === "time") {
         // The server's rule for a moved task (updateTask): a wall-clock reminder goes with it, an instant stays.
         const before = { when: t.due_date, time: t.time };
@@ -374,6 +386,40 @@ describe("in-app reminders over a random life of an agenda", () => {
         tasks: [{ id: "t0", status: "todo", dueOffset: 5, time: null, remind: { kind: "wall", dayOffset: 0, time: "09:00", shiftMin: 0 } }],
         ops: [{ k: "run", minutes: 12, hidden: false }],
       }), { ...NONE, live: true });
+    });
+  });
+
+  describe("G5 a device clock set wrong and right again", () => {
+    const jumpArb: fc.Arbitrary<Op> = fc.record({ k: fc.constant("jump" as const), hours: fc.constantFrom(-240, -73, -25, -13, -3, -1, 1, 3, 13, 25, 73, 240) });
+    const jumpingArb = fc.record({ world: worldArb, ops: fc.array(fc.oneof({ weight: 3, arbitrary: jumpArb }, { weight: 2, arbitrary: opArb }), { minLength: 2, maxLength: 12 }) });
+    it("random agendas", () => {
+      // no clock-zone or retime ops: those make new moments; G5 is about the same moment read again
+      const drawn = (ops: Op[]) => {
+        let finished = false;
+        return ops.filter((op) => {
+          finished ||= op.k === "finish";
+          return op.k !== "clock" && op.k !== "retime" && (INCLUDE_KNOWN || !(finished && op.k === "jump" && op.hours < 0));
+        });
+      };
+      fc.assert(fc.property(jumpingArb, ({ world, ops }) => play(build({ ...world, ops: drawn(ops) }), { ...NONE, once: true, green: true })),
+        { numRuns: PROPS_RUNS, seed: PROPS_SEED });
+    }, 600_000);
+    it("named case: shown, the clock set back three days and forward again, not shown again", () => {
+      play(build({
+        start: Date.UTC(2026, 5, 10, 9, 1, 0), settings: { zone: "UTC", dayStart: 0 }, closedInAgenda: false,
+        tasks: [{ id: "t0", status: "todo", dueOffset: 0, time: null, remind: { kind: "wall", dayOffset: 0, time: "09:00", shiftMin: 0 } }],
+        // finished while the clock is wrong (so it leaves the agenda), reopened once the clock is right again
+        ops: [{ k: "finish", task: 0 }, { k: "jump", hours: -72 }, { k: "reload" }, { k: "jump", hours: 72 }, { k: "reopen", task: 0 }, { k: "show" }],
+      }), { ...NONE, once: true });
+    });
+
+    // Fixed: change `itFailsBecause` to `it` and drop the filter above.
+    itFailsBecause(/G2 reminder remind:t0:2026-06-10T09:00 shown 2 times/)("KNOWN: finished while the clock ran ahead, reopened after it is set back, not shown again (#3629)", () => {
+      play(build({
+        start: Date.UTC(2026, 5, 10, 9, 1, 0), settings: { zone: "UTC", dayStart: 0 }, closedInAgenda: false,
+        tasks: [{ id: "t0", status: "todo", dueOffset: 0, time: null, remind: { kind: "wall", dayOffset: 0, time: "09:00", shiftMin: 0 } }],
+        ops: [{ k: "finish", task: 0 }, { k: "jump", hours: 72 }, { k: "jump", hours: -72 }, { k: "reopen", task: 0 }, { k: "show" }],
+      }), { ...NONE, once: true });
     });
   });
 

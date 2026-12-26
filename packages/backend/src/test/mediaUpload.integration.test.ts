@@ -190,6 +190,38 @@ describe.skipIf(!isTestDatabase())("POST /api/media — storeMedia validation", 
     rmSync(join(MEDIA_DIR, ".store-d23-probe.tmp"), { force: true });
   });
 
+  it("sends every file but a PDF sandboxed, so opened on its own it cannot act as the app", async () => {
+    const policy = async (name: string, bytes: Buffer | string) => (await app.request((await upload(name, bytes)).url!)).headers.get("content-security-policy");
+    // No allow-scripts: scripts and forms stay off. allow-same-origin only lets a player load its own file.
+    const SANDBOX = "sandbox allow-same-origin allow-downloads";
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#0f0" } }).png().toBuffer();
+    expect(await policy("dot.png", png)).toBe(SANDBOX);
+    expect(await policy("page.txt", "<script>alert(1)</script>")).toBe(SANDBOX);
+    expect(await policy("mail.eml", "Subject: x")).toBe(SANDBOX);
+    expect(await policy("clip.mp3", "ID3 audio")).toBe(SANDBOX);
+    expect(await policy("sheet.xlsx", "PK\x03\x04")).toBe(SANDBOX);
+    expect(await policy("x.svg", `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`))
+      .toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    // The browser's PDF viewer refuses a sandboxed document, and the file has to stay readable.
+    expect(await policy("paper.pdf", "%PDF-1.4")).toBeNull();
+  });
+
+  it("names a served file in Content-Disposition by its media id, never by the uploaded name", async () => {
+    const { url } = await upload("my secret plan.docx", "PK\x03\x04");
+    const id = url!.split("/").pop();
+    const etag = (await app.request(url!)).headers.get("etag")!;
+    // Every answer of the address: whole, HEAD, a range, an impossible range and "not modified".
+    const asks: Array<[number, RequestInit]> = [[200, {}], [200, { method: "HEAD" }], [206, { headers: { range: "bytes=0-1" } }],
+      [416, { headers: { range: "bytes=99-" } }], [304, { headers: { "if-none-match": etag } }]];
+    for (const [status, init] of asks) {
+      const res = await app.request(url!, init);
+      expect(res.status).toBe(status);
+      expect(res.headers.get("content-disposition"), `${status}`).toBe(`inline; filename="${id}"; filename*=UTF-8''${id}`);
+      expect(res.headers.get("content-security-policy"), `${status}`).toBe("sandbox allow-same-origin allow-downloads");
+      expect(res.headers.get("x-content-type-options"), `${status}`).toBe("nosniff");
+    }
+  });
+
   it("leaves no temporary file behind", async () => {
     // Its own uploads, one stored and one refused, compared with the
     // temporaries already there (the media directory is shared with every

@@ -8,6 +8,7 @@ import { countVersionMisses } from "./spine/noteVersions.js";
 import { countBodyEditMisses } from "./services/bodyEdits.js";
 import { runBodyShadow } from "./services/bodyShadow/index.js";
 import { config, isTest } from "./config.js";
+import { plainHttpWarning } from "./plainHttp.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
 import { hubScheduleDeps, isDesktopBackend } from "./services/peerJoin.js";
 import { startPeerSchedule } from "./services/peerSchedule.js";
@@ -49,6 +50,8 @@ if (!isTest()) {
       config.is(UNFINISHED_TRANSPORT_TEST.name, UNFINISHED_TRANSPORT_TEST.value));
     if (problem) { log.error("boot", problem); process.exit(1); }
   }
+  const plainHttp = plainHttpWarning(config.str("BETTER_AUTH_URL"));
+  if (plainHttp) log.warn("boot", plainHttp);
   try {
     await migrate();
   } catch (e) {

@@ -16,9 +16,9 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState, setOnline } from "../lib/appStore";
 import { declareHost } from "../lib/hostCapabilities";
 import { setLocalePref } from "../lib/i18n";
-import { submitWrite, forgetAbandonedAttempts } from "../lib/data/writeQueue";
+import { submitWrite, forgetAbandonedAttempts, takeInLeftWrites } from "../lib/data/writeQueue";
 import { getRecoveryWrites } from "../lib/data/writeRecovery";
-import { PREFS, getPref } from "../lib/prefs";
+import { PREFS, getPref, setPref } from "../lib/prefs";
 
 const started: string[] = [];
 const note = { method: "PATCH" as const, path: "/api/nodes/n1", body: '{"markdown":"typed on the phone"}' };
@@ -65,6 +65,25 @@ describe("a write on a localNode page", () => {
     expect(outcome).toBe("WriteStorageError");
     expect(getRecoveryWrites().find((write) => write.path === note.path)).toMatchObject({ body: note.body });
     expect(started).toEqual([]);
+  });
+});
+
+describe("saves the page before left, sent by this one", () => {
+  // Typed (A), undone (B), redone under a title too long to save (C, refused): A and B were on their way when the page
+  // went. A holds C's words, and B takes them out again: C's card is then the only copy.
+  it("a save handed over before a refused one does not clear the refused one's card", async () => {
+    const base = "first line", words = "first line\nredone words";
+    const left = (id: string, handed_at: number, body: object, more: object = {}) =>
+      ({ method: "PATCH", path: note.path, body: JSON.stringify(body), id, idemKey: `key-${id}`, text: "", at: 1, handed_at, life: "the page before", ...more });
+    setPref(PREFS.lostWrites, JSON.stringify([
+      left("A", 1000, { markdown: words, base_markdown: base }, { exited: true }),
+      left("B", 2000, { markdown: base, base_markdown: words }, { exited: true }),
+      left("C", 3000, { title: "x".repeat(501), markdown: words, base_markdown: base }, { rejection: "The title is too long" }),
+    ]));
+    mocks.api.mockImplementation(async (_path: string, init: { body: string }) => ({ id: "n1", ...JSON.parse(init.body) as object }));
+    await takeInLeftWrites();
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+    expect(getRecoveryWrites().map((write) => write.id)).toEqual(["C"]);
   });
 });
 

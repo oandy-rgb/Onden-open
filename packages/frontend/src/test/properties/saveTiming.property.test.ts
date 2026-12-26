@@ -41,11 +41,14 @@ import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // memory, and seed 11 (S3) failed only there.
 // SAVE_TIMING_FLIP=1 runs the expected failures as ordinary tests to read their output.
 //
+// SWARM. Each run of the general mix has only some commands on. A table of the commands and states the random runs
+// reached is printed; with the fixed lists added (coverageRuns, which alone reach all of them), one never reached fails.
+//
 // Replay:  PROPS_SEED=<seed> PROPS_RUNS=<n> npm run test:props
 //          (fast-check prints seed, path and the shrunk command list.)
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROPS_SEED, seedFrom } from "../helpers/propsConfig";
+import { PROPS_SEED, createTally, seedFrom, swarmArbitrary } from "../helpers/propsConfig";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -125,6 +128,11 @@ async function loadPage() {
   void localDb;
   accountStorage.bindAccountStorage("u", "");
   world.onResponse = (path, init, response) => responses.listener?.(path, init, response as unknown as Response);
+  world.heldInRecovery = (nodeId, body) => writeRecovery.getRecoveryWrites().some((write) => {
+    const kept = parseBody(write.body);
+    return write.rejection !== undefined && write.path.endsWith(`/${nodeId}`) && kept.markdown === body.markdown
+      && (kept.title === undefined || body.title === undefined || kept.title === body.title);
+  });
   world.makeApiError = (status) => new api.ApiError(status, JSON.stringify({ error: "x" }));
   return { api, appStore, draftActions, optimisticFields, storeOps, writeQueue, writeRecovery, syncStatus, writePositions };
 }
@@ -242,6 +250,8 @@ class Editor {
   exitProblems: string[] = [];
   /** Answers the device asked the server for (`syncStarts`) and has not been given yet, as the server held them then. */
   asked: Array<{ rows: ContentNode[]; head: number; request: ReturnType<typeof askedNow>; delivered: boolean }> = [];
+  /** Sync answers delivered when the server's head had passed the one they were read at (the coverage tally). */
+  lateAnswers = 0;
   /** Step-back problems (S2) seen after a command; they are gone from the state by the end of the run. */
   stepProblems = new Set<string>();
   /** Per note: the text the person last typed (the editor showing it is typing, not a step back). */
@@ -273,7 +283,7 @@ class Editor {
     localStorage.clear();
     await refreshRecoveryWrites();
     setPending(0);
-    this.userTokens.clear(); this.vanished.clear(); this.exitProblems = []; this.titleSeq = 0; this.asked = []; this.stepProblems = new Set(); this.lastTyped.clear(); this.undone = []; this.redoable = [];
+    this.lateAnswers = 0; this.userTokens.clear(); this.vanished.clear(); this.exitProblems = []; this.titleSeq = 0; this.asked = []; this.stepProblems = new Set(); this.lastTyped.clear(); this.undone = []; this.redoable = [];
     this.resetKey = ""; this.remoteKey = ""; effectsDue = null;
     resetAppState({ data: { ...ownerData, nodes: world.rows() }, online: true, selectedId: "a" });
     this.unsubscribe = subscribeApp(() => { effectsDue = () => this.effects(); });
@@ -321,9 +331,12 @@ class Editor {
 
   private write(before: string, markdown: string): void {
     world.recordEdit(before, markdown);
-    // What the edit puts back (an undo) is wanted again; what it leaves as it was keeps what another writer did.
+    // What the edit puts back (an undo) is wanted again; what it leaves as it was keeps what another writer did. A line
+    // the other device deleted and this device has not seen go (its row still has it) is left as it was too: putting
+    // back one's own replacement of it changes nothing that will be sent.
     const had = new Set(tokensIn(before));
-    for (const token of tokensIn(markdown)) if (!had.has(token)) world.deleted.delete(token);
+    const row = new Set(tokensIn(getAppState().data.nodes.find((n) => n.id === this.open)?.markdown ?? ""));
+    for (const token of tokensIn(markdown)) if (!had.has(token) && !(world.remoteDeleted.has(token) && row.has(token))) world.deleted.delete(token);
     world.wrote(this.open, markdown);
     this.lastTyped.set(this.open, markdown);
     typeIntoDraft(this.open, { markdown });
@@ -331,23 +344,14 @@ class Editor {
 
   /** Undo or redo the last typing of the open note, while the note still reads as that typing left it (the editor's
    *  undo never takes back another writer's lines). */
-  undo(redo = false, mix = false): void {
+  undo(redo = false): void {
     const current = readOverviewDraft(this.open);
     const [from, to] = redo ? [this.redoable, this.undone] : [this.undone, this.redoable];
     const step = from.at(-1);
     if (!current || !step || step.note !== this.open || current.markdown !== (redo ? step.before : step.after)) return;
     const target = redo ? step.after : step.before;
-    if (mix && (world.rejectedNotes.has(this.open) || this.wasRefused(target))) return;
     to.push(from.pop()!);
     this.write(current.markdown, target);
-  }
-
-  /** Whether a save holding exactly this text of the open note was refused. */
-  private wasRefused(markdown: string): boolean {
-    const open = this.open;
-    return [...world.requests.filter((r) => r.state === "rejected" && r.nodeId === open).map((r) => r.body),
-      ...world.rejected.map((row) => parseBody(row.body)), ...getRecoveryWrites().filter((w) => w.rejection).map((w) => parseBody(w.body))]
-      .some((body) => body.markdown === markdown);
   }
 
   rename(): void {
@@ -461,6 +465,7 @@ class Editor {
     const answer = open.length ? open[index % open.length] : undefined;
     if (!answer) return;
     answer.delivered = true;
+    if (answer.head < world.head) this.lateAnswers++;
     const wire = {
       last_event_id: 0, head_event_id: String(answer.head), server_id: SERVER_ID, nodes: { upsert: answer.rows, delete: [] }, edges: { upsert: [], delete: [] },
       tasks: { upsert: [], delete: [] }, attributes: { upsert: [], delete: [] }, workspace: null,
@@ -624,10 +629,6 @@ const C = {
   rename: () => cmd("rename", (e) => e.rename()),
   undo: () => cmd("undo", (e) => e.undo()),
   redo: () => cmd("redo", (e) => e.undo(true)),
-  /** The random mixes' undo and redo. Not back onto a refused text, nor while the app itself refuses the note's saves:
-   *  what is undone then is not sent again, on main too (#3434). */
-  mixUndo: () => cmd("undo", (e) => e.undo(false, true)),
-  mixRedo: () => cmd("redo", (e) => e.undo(true, true)),
   typeRefused: (op: LineOp, unsendable: "\u0000" | "\ud83d") => cmd(`type ${fmt(op)} with ${unsendable === "\u0000" ? "a NUL" : "half a surrogate pair"}`, (e) => e.type(op, unsendable)),
   /** A body over the 2,000,000-character cap: the app refuses the save itself, like the long title. */
   typeTooLong: (op: LineOp) => cmd(`type ${fmt(op)} into a body over the length cap`, (e) => e.type(op, "y".repeat(2_000_001))),
@@ -681,8 +682,8 @@ const index = fc.nat(2);
 const commandKinds: Array<[kind: string, weight: number, arb: fc.Arbitrary<Cmd>]> = [
   ["type", 4, lineOp.map(C.type)],
   ["rename", 2, fc.constant(C.rename())],
-  ["undo", 1, fc.constant(C.mixUndo())],
-  ["redo", 1, fc.constant(C.mixRedo())],
+  ["undo", 1, fc.constant(C.undo())],
+  ["redo", 1, fc.constant(C.redo())],
   ["typeRefused", 1, fc.tuple(lineOp, fc.constantFrom<"\u0000" | "\ud83d">("\u0000", "\ud83d")).map(([op, bad]) => C.typeRefused(op, bad))],
   ["typeTooLong", 1, lineOp.map((op) => C.typeTooLong(op))],
   ["longTitle", 1, fc.constant(C.longTitle())],
@@ -715,23 +716,91 @@ const commandKinds: Array<[kind: string, weight: number, arb: fc.Arbitrary<Cmd>]
 /** PROPS_WITHOUT=rename,evict leaves those commands out (kinds are the names
  *  above), to look past a known bug the same way PROPS_SKIP does. */
 const WITHOUT = (process.env.PROPS_WITHOUT ?? "").split(",").filter(Boolean);
-const commandArbs = commandKinds
-  .filter(([kind]) => !WITHOUT.includes(kind))
-  .flatMap(([, weight, arb]) => Array.from({ length: weight }, () => arb));
+const KINDS = commandKinds.map(([kind]) => kind).filter((kind) => !WITHOUT.includes(kind));
+/** The general mix swarmed (scripts/lib/swarm.mjs): typing is always on (most invariants are about typed text), and a
+ *  command that does nothing without another brings it along. */
+const SWARM = { always: ["type"], needs: { redo: ["undo"], syncAnswer: ["syncStarts"], online: ["offline"], serverClockRuns: ["serverClockFreezes"] } };
+/** What the general mix must have reached by the end: every command run, and these states of the save path. */
+const STATES = [
+  ...KINDS.map((kind) => `command ${kind}`),
+  "request applied", "request failed, not applied", "request refused", "answer lost", "answer for a page that had died",
+  "the server merged a save", "a merge left a conflict", "a save waited in the queue", "a refused save kept",
+  "something in the recovery panel", "a sync answer delivered after the server had moved on", "the page reloaded", "a note deleted elsewhere",
+];
+const tally = createTally("saveTiming");
+/** `command`, counted in the tally when it runs. */
+const counted = (kind: string, command: Cmd): Cmd => ({ check: command.check, run: (m, e) => { tally.hit(`command ${kind}`); return command.run(m, e); }, toString: () => String(command) });
+/** The commands of `kinds`, weighted. */
+const countedArbs = (kinds: string[]) => commandKinds
+  .filter(([kind]) => kinds.includes(kind))
+  .flatMap(([kind, weight, arb]) => Array.from({ length: weight }, () => arb.map((c) => counted(kind, c))));
+/** The general mix's runs are short, and several states need commands in one order (a save on its way, then its failure;
+ *  an answer held across a save): the property's runs reach a command or a state only by chance. These fixed lists run
+ *  every command of the general mix and reach every state, so the check below does not depend on the seed. A command
+ *  added to commandKinds and not here fails it now and then: add it here. */
+const coverageRuns = (): Cmd[][] => {
+  const k = counted, typed = () => k("type", C.type({ kind: "append", k: 0 })), tick = () => k("tick", C.tick());
+  const send = () => [typed(), tick()];
+  return [
+    [...send(), k("failRetry", C.failRetry("503", 0)), k("drain", C.drain()), k("deliver", C.deliver())],
+    [...send(), k("lose", C.lose(0))],
+    [...send(), k("failPermanent", C.failPermanent(0))],
+    [...send(), k("refusedThenBackground", C.refusedThenBackground(0))],
+    [...send(), k("syncStarts", C.syncStarts()), k("deliver", C.deliver()), k("syncAnswer", C.syncAnswer(0))],
+    [k("remoteBody", C.remoteBody("a", { kind: "replace", k: 1 })), k("type", C.type({ kind: "replace", k: 1 })), tick(), k("deliver", C.deliver())],
+    [...send(), k("reload", C.reload()), k("deliver", C.deliver())],
+    [k("serverClockFreezes", C.serverClockFreezes()), k("serverClockRuns", C.serverClockRuns())],
+    [typed(), k("undo", C.undo()), k("redo", C.redo()), tick(), k("deliver", C.deliver())],
+    [k("rename", C.rename()), tick(), k("deliver", C.deliver()), k("remoteRename", C.remoteRename("a")), k("sync", C.sync())],
+    [k("offline", C.offline()), ...send(), k("online", C.online()), k("deliver", C.deliver())],
+    [typed(), k("pagehide", C.pagehide()), k("deliver", C.deliver())],
+    [typed(), k("background", C.background()), k("deliver", C.deliver())],
+    [...send(), k("timeout", C.timeout()), k("deliver", C.deliver())],
+    [k("serverClockStepsBack", C.serverClockStepsBack(1000)), k("deviceClockSteps", C.deviceClockSteps(-1000)), k("evict", C.evict()), k("sync", C.sync())],
+    [k("typeRefused", C.typeRefused({ kind: "append", k: 0 }, "\u0000")), tick()],
+    [k("typeTooLong", C.typeTooLong({ kind: "append", k: 0 })), tick()],
+    [k("longTitle", C.longTitle()), tick()],
+    [typed(), k("switch", C.switchNote()), k("vanish", C.vanish()), tick()],
+  ];
+};
+
+/** One finished run of the general mix, read before its world is torn down. `reached`: states seen after a command. */
+function countSaveRun(editor: Editor, reached: { queued: boolean; lifeAtStart: number }): void {
+  const asked: Array<[string, boolean]> = [
+    ["request applied", world.requests.some((r) => r.state === "applied")],
+    ["request failed, not applied", world.requests.some((r) => r.state === "failed")],
+    ["request refused", world.requests.some((r) => r.state === "rejected")],
+    ["answer lost", world.requests.some((r) => r.state === "lost")],
+    ["answer for a page that had died", world.requests.some((r) => r.orphan)],
+    ["the server merged a save", world.merges.length > 0],
+    ["a merge left a conflict", world.conflicts.length > 0],
+    ["a save waited in the queue", reached.queued],
+    ["a refused save kept", world.rejected.length > 0],
+    ["something in the recovery panel", getRecoveryWrites().length > 0],
+    ["a sync answer delivered after the server had moved on", editor.lateAnswers > 0],
+    ["the page reloaded", world.life > reached.lifeAtStart],
+    ["a note deleted elsewhere", editor.vanished.size > 0],
+  ];
+  for (const [state, is] of asked) if (is) tally.hit(state);
+}
 
 const editor = new Editor();
 
-async function runSequence(commands: Iterable<Cmd>): Promise<string[]> {
+async function runSequence(commands: Iterable<Cmd>, count = false): Promise<string[]> {
   await editor.setup();
+  const reached = { queued: false, lifeAtStart: world.life };
   try {
     for (const command of commands) {
       if (command.check({})) await command.run({}, editor);
       if (process.env.DBG) console.log("[dbg]", command.toString(), JSON.stringify({ rec: getRecoveryWrites().map((w) => [w.rejection ? "R" : "U", w.body]), rej: world.rejected.map((w) => w.body), pend: world.pending.map((w) => w.body), req: world.requests.map((r) => [r.id, r.state, r.orphan ? "orphan" : "", JSON.stringify(r.body)]), srv: world.server.get("a")!.markdown }));
       editor.checkStepBack();
+      reached.queued ||= world.pending.length > 0;
     }
     const settled = await editor.settle();
     if (process.env.DBG) console.log("[dbg] settled", JSON.stringify({ rec: getRecoveryWrites().map((w) => [w.rejection ? "R" : "U", w.body]), rej: world.rejected.map((w) => w.body), pend: world.pending.map((w) => w.body), req: world.requests.map((r) => [r.id, r.state, r.orphan ? "orphan" : "", JSON.stringify(r.body)]), srv: world.server.get("a")!.markdown }));
-    return invariants(editor, settled).filter((p) => !SKIP.some((prefix) => p.startsWith(prefix)));
+    const problems = invariants(editor, settled).filter((p) => !SKIP.some((prefix) => p.startsWith(prefix)));
+    if (count) countSaveRun(editor, reached);
+    return problems;
   } finally { editor.teardown(); }
 }
 
@@ -936,10 +1005,10 @@ describe("save path under random timing", () => {
     C.type({ kind: "append", k: 0 }), C.tick(), C.failRetry("network", 0), C.type({ kind: "delete", k: 2 }), C.longTitle(), C.background(), C.drain(),
   ], /#/);
 
-  // Still open, on main too (#3434): undone back onto the refused text, nothing is sent and the line it puts back is lost.
+  // Undone back onto the refused text, nothing was sent and the line it puts back was lost (#3434).
   regression("an undo back onto a refused text is sent again (#1)", [
     C.type({ kind: "append", k: 0 }), C.tick(), C.failPermanent(0), C.type({ kind: "replace", k: 0 }), C.tick(), C.undo(), C.tick(),
-  ], /#1/, true);
+  ], /#1/);
 
   // The older build takes back a line between two saves of this one, both refused (#3402).
   regression("a line an older build deleted between two deploys does not leave the next save on the refused text (#3402)", [
@@ -1012,6 +1081,20 @@ describe("save path under random timing", () => {
     C.switchNote(), C.switchNote(), C.deliver(), C.deliver(),
     C.type({ kind: "append", k: 0 }), C.tick(),
   ], /#4|#1|#2/);
+
+  // Found by the swarmed mix (seed 34433972). The oracle wanted the line back that the other device had deleted, although
+  // this device only replaced it and undid that before anything was sent: nothing of its own says the line should stay.
+  regression("an undone replacement does not bring back a line the other device deleted", [
+    C.remoteBody("a", { kind: "delete", k: 3 }), C.type({ kind: "replace", k: 3 }), C.undo(), C.evict(),
+  ], /#/);
+
+  // Found by the refusal mix below (REFUSAL_SEED=2037730334), on main too (#3434): the undo goes back onto the text of the
+  // first save while the server's refusal of it (422) is still on its way. Once it arrives nothing is sent again, and the
+  // line the undo put back is lost.
+  regression("an undo back onto a text refused after it is sent again (#1, #3434)", [
+    C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "delete", k: 0 }), C.background(), C.undo(),
+    C.refusedThenBackground(0), C.deliver(0),
+  ], /#1 T0x .* is gone/);
 
   // Review #2: pagehide while the previous save is still in flight.
   regression("review #2: pagehide with a save in flight protects nothing", [
@@ -1318,6 +1401,14 @@ describe("save path under random timing", () => {
 
   // Red on main 48f861028 and after, every time (the task of fix/save-in-flight-across-reload): one person typing, and the
   // next save was sent on top of the text the server had refused, so the server merged it "with another writer". Real.
+  // Issue #3559 (seed 27, and PROPS_SEED=113503285 PROPS_RUNS=1500): the save that took a line out was built on one the server then refused.
+  regression("type, tick, delete a line, background, undo, the first save refused: the line is gone", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.type({ kind: "delete", k: 0 }), C.background(), C.undo(), C.failPermanent(0),
+  ], /gone from note/);
+  // Public run of train 116, PROPS_SEED=113503285 PROPS_RUNS=1500 (red on main too). The words came back by a redo, in a draft whose title is refused.
+  regression("type, tick, 503, undo, tick, redo, a title too long, background: typed text gone", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.failRetry("503"), C.undo(), C.tick(), C.redo(), C.longTitle(), C.background(),
+  ], /gone from note/);
   regression("type, reload, type, request #0 refused (422): #S4", [C.type({ kind: "append", k: 0 }), C.reload(), C.type({ kind: "append", k: 0 }), C.failPermanent(0)], /#S4/);
 
   // Found by fresh seeds once reload() was a real reload (PROPS_RUNS=2000, seeds 630136798 and 86745993; 1835455566).
@@ -1540,11 +1631,12 @@ describe("save path under random timing", () => {
     } finally { editor.teardown(); }
   }, 20_000);
 
-  it("random interleavings keep every invariant", async () => {
+  it("random interleavings, each with some commands left out, keep every invariant and reach every state", async () => {
+    const swarmed = swarmArbitrary(fc, KINDS, SWARM).chain((on) => fc.commands(countedArbs(on), { maxCommands: 20 }));
     try {
       await fc.assert(
-        fc.asyncProperty(fc.commands(commandArbs, { maxCommands: 20 }), async (commands) => {
-          const problems = await runSequence(commands);
+        fc.asyncProperty(swarmed, async (commands) => {
+          const problems = await runSequence(commands, true);
           if (problems.length) throw new Error(problems.join("\n"));
         }),
         { seed: SEED, numRuns: RUNS, endOnFailure: false },
@@ -1553,6 +1645,11 @@ describe("save path under random timing", () => {
       console.error(`saveTiming failed — replay with PROPS_SEED=${SEED} PROPS_RUNS=${RUNS}`);
       throw error;
     }
+    console.log(tally.table(STATES)); // what the random runs alone reached
+    // Fewer rounds than the default cannot be held to reaching everything; nor can commands or invariants left out by hand.
+    if (RUNS < 100 || WITHOUT.length || SKIP.length) return;
+    for (const commands of coverageRuns()) expect(await runSequence(commands, true)).toEqual([]);
+    tally.assertTouched(STATES, `PROPS_SEED=${SEED} PROPS_RUNS=${RUNS}`);
   }, 120_000);
 
   // The same invariants over mostly the steps that refuse a save while others are on their way: the general mix above

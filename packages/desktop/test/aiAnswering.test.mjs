@@ -2,11 +2,12 @@
 // 不需要 Electron。`npm test`（node --test）。
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import * as answerer from "../../ai-answerer/src/index.mjs";
+import { answerOverAcp, createWarmAcpRunner } from "../../ai-answerer/src/adapters/acp.mjs";
 import { writeFakeTool } from "../../ai-answerer/src/testing/fakeTool.mjs";
 import { AI_CHANNELS, createAiHandlers, isTrustedSender } from "../src/aiAnswering/bridge.mjs";
 import { createAiAnsweringController, unavailableAiAnswering } from "../src/aiAnswering/controller.mjs";
@@ -256,5 +257,78 @@ describe("開、關、還原（假的 AI 工具、假的伺服器）", () => {
     await waitFor(() => phases.includes("refused"));
     await controller.stopAll();
     await refusing.close();
+  });
+});
+
+describe("兩條迴圈同時回答（常駐的 ACP 工具）", () => {
+  /** 假的 ACP 工具：收到問題後，等另一題也送到（最多 10 秒），才用這個 session 拿到的 MCP 網址把問題送出去。 */
+  const acpTool = (meet) => `#!/usr/bin/env node
+const fs = require("node:fs");
+const send = (msg) => console.log(JSON.stringify({ jsonrpc: "2.0", ...msg }));
+const urls = new Map();
+let sessions = 0;
+require("node:readline").createInterface({ input: process.stdin }).on("line", async (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "initialize") return send({ id, result: {} });
+  if (method === "session/new") { const sessionId = "acp-" + (++sessions); urls.set(sessionId, params.mcpServers[0].url); return send({ id, result: { sessionId } }); }
+  if (method !== "session/prompt") return;
+  const text = params.prompt[0].text, name = text.includes("QUESTION-OWN") ? "own" : "remote";
+  fs.writeFileSync(${JSON.stringify(meet)} + "/" + name, "");
+  for (let i = 0; i < 200 && fs.readdirSync(${JSON.stringify(meet)}).length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 100));
+  await fetch(urls.get(params.sessionId), { method: "POST", body: "QUESTION-" + name.toUpperCase() }).catch(() => {});
+  send({ id, result: { text: "answered " + name } });
+});
+`;
+
+  /** 一台假的 Onden：一個問題、自己的 session 金鑰；記下 MCP 收到的每個呼叫與交回的答案。 */
+  async function server(name, ready = async () => {}) {
+    const state = { queue: ["s1"], mcp: [], finished: null };
+    const http = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => { body += d; });
+      req.on("end", async () => {
+        const send = (json) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(json)); };
+        if (req.url.startsWith("/api/mcp/sessions/pending")) await ready();
+        if (req.url.startsWith("/api/mcp/sessions/pending")) return send({ sessions: state.queue.map((id) => ({ id })) });
+        if (req.url.startsWith("/api/mcp/protocol")) { state.mcp.push({ auth: req.headers.authorization, body }); return send({}); }
+        if (new URL(req.url, "http://localhost").pathname.endsWith("/claim")) { state.queue = []; return send({ session: { id: "s1", deadline_at: new Date(Date.now() + 60_000).toISOString() }, note: { id: "n", space_id: "sp" }, rendered: { system: "S", messages: [{ role: "user", content: `QUESTION-${name.toUpperCase()}` }] }, mcp: { path: "/api/mcp/protocol", token: `ondt_${name}_session` } }); }
+        if (req.url.endsWith("/finish")) { state.finished = JSON.parse(body); return send({ status: "completed" }); }
+        return send({ id: "s1", status: "running" });
+      });
+    });
+    await new Promise((r) => http.listen(0, "127.0.0.1", r));
+    return { state, address: `http://127.0.0.1:${http.address().port}`, close: () => new Promise((r) => { http.closeAllConnections(); http.close(r); }) };
+  }
+
+  it("每條迴圈只用自己的金鑰、打自己的伺服器、拿到自己的答案", async () => {
+    const dir = tmp();
+    const exe = join(dir, "fake-acp");
+    const meet = mkdtempSync(join(dir, "meet-"));
+    writeFileSync(exe, acpTool(meet), { mode: 0o755 });
+    // 跟 adapters 一樣：每做一個轉接層就有它自己的常駐執行器。
+    const adapter = () => {
+      const warm = createWarmAcpRunner();
+      return { id: "copilot", label: "假的", run: (input) => answerOverAcp(warm, { exe, argsFor: () => [], env: process.env }, input), dispose: () => warm.dispose() };
+    };
+    const stand = { ...answerer, detectAdapter: async () => ({ ok: true, adapter: adapter(), command: exe }) };
+    // 第二台的問題在第一題回答到一半時才到
+    const own = await server("own"), remote = await server("remote", () => waitFor(() => existsSync(join(meet, "own"))));
+    const store = createAiAnsweringStore({ file: join(dir, "ai.json"), cipher: fakeCipher() });
+    store.saveEnabled("own", { code: CODE, actorId: ACTOR });
+    store.saveEnabled("remote", { code: CODE, address: remote.address });
+    const controller = createAiAnsweringController({ store, answerer: stand, ownBaseUrl: () => own.address });
+    // 設定頁先問過工具能不能用，App 才把兩個對象接回來
+    await controller.detect();
+    controller.restore();
+    try {
+      await waitFor(() => own.state.finished && remote.state.finished);
+      const calls = (name) => [{ auth: `Bearer ondt_${name}_session`, body: `QUESTION-${name.toUpperCase()}` }];
+      assert.deepEqual({ own: own.state.mcp, remote: remote.state.mcp }, { own: calls("own"), remote: calls("remote") });
+      assert.deepEqual([own.state.finished.result_markdown, remote.state.finished.result_markdown], ["answered own", "answered remote"]);
+    } finally {
+      await controller.stopAll();
+      await own.close(); await remote.close();
+    }
   });
 });

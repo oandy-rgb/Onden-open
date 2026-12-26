@@ -5,7 +5,7 @@
 import { sql } from "kysely";
 import type { BodyMerge } from "./eventLog/index.js";
 import { db } from "../dbKysely.js";
-import { PARENT_KEYS_SQL, parentsOfRow } from "../spine/bodyParents.js";
+import { PARENT_KEYS_SQL, parentsOfRow, type Holds } from "../spine/bodyParents.js";
 import { versionsBeside } from "../spine/noteConflicts.js";
 import { compareStamps, readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
 import { sha256Hex } from "../utils.js";
@@ -91,21 +91,21 @@ type BodyWrite = {
 const linesOf = (texts: readonly string[]): Set<string> => new Set(texts.flatMap((t) => t.split("\n")).map((l) => l.trimEnd()).filter((l) => l !== ""));
 
 /**
- * THE answer to which versions a write of the note's body holds in full, for its change record (spine/bodyParents.ts). Call before the write, while the
- * heads it ends still stand; call what it returns once the body is written. That answers:
- *   undefined  an ordinary write (on the text the note held): nothing to add to its record.
- *   []         a write over a view that cannot say what it holds: no parent of it is to be believed.
- *   keys       the versions of the heads the write ended. The database decides which end (spine/noteConflicts.ts versionsBeside says which were left).
- * Empty also when one that ended is no version here, or when the write may hold part of a version left standing, which parents cannot say (a merge over the
- * others would then show that part twice, or drop it):
- *   - a version is left standing and the screen (`replaced`) is not the whole text of one that ended: it mixes in the other's words, among them what has no
- *     line of its own to look for (a paragraph the other removed, a line it added that reads like one already there);
- *   - what the writer saw or what was stored carries a line that only a version left standing has (pasted in by hand).
+ * THE answer to which versions a write of the note's body ended, for its change record (spine/bodyParents.ts). Call before the write, while the heads it
+ * ends still stand; call what it returns once the body is written. That answers:
+ *   undefined                  an ordinary write (on the text the note held): nothing to add to its record.
+ *   no versions                a write over a view that cannot say what it ended, or one of them is no version here: no parent of it is to be believed.
+ *   versions                   those of the heads the write ended. The database decides which end (spine/noteConflicts.ts versionsBeside says which were left).
+ *   versions, `incomplete`     and the write may hold part of a version left standing, which parents cannot say: for a person choosing only, never for an
+ *                              automatic merge (it would show that part twice, or drop it). So when a version is left standing and
+ *                                - the screen (`replaced`) is not the whole text of one that ended: it mixes in the other's words, among them what has no
+ *                                  line of its own to look for (a paragraph the other removed, a line it added that reads like one already there); or
+ *                                - what the writer saw or what was stored carries a line that only a version left standing has (pasted in by hand).
  */
-export async function watchHeldVersions(workspaceId: string, noteId: string, write: BodyWrite): Promise<() => Promise<string[] | undefined>> {
+export async function watchHeldVersions(workspaceId: string, noteId: string, write: BodyWrite): Promise<() => Promise<Holds | undefined>> {
   const { base, replaced, stored, overView, conflicted } = write;
   if (!overView && (base === undefined || base === replaced)) return async () => undefined;
-  const cannotSay = async () => (overView ? [] : undefined);
+  const cannotSay = async () => (overView ? { versions: [], incomplete: false } : undefined);
   // the writer saw what they replaced (a save over a view), or the server merged it in whole (a clean merge)
   if (base === undefined || conflicted) return cannotSay;
   const unit = await readUnit(workspaceId, { table: "content_nodes", row: noteId, field: "body" });
@@ -121,11 +121,11 @@ export async function watchHeldVersions(workspaceId: string, noteId: string, wri
     const ended = before.filter((head) => !isStanding(head));
     const keys = ended.flatMap((head) => head.key ?? []);
     if (keys.length === 0 || keys.length !== ended.length) return cannotSay();
-    if (standing.size > 0 && !ended.some((head) => head.text === replaced)) return cannotSay();
     const whole = linesOf(ended.map((head) => head.text));
     const carried = linesOf([replaced, stored]);
-    if ([...linesOf(before.filter(isStanding).map((head) => head.text))].some((line) => carried.has(line) && !whole.has(line))) return cannotSay();
-    return [...new Set(keys)].sort();
+    const incomplete = (standing.size > 0 && !ended.some((head) => head.text === replaced))
+      || [...linesOf(before.filter(isStanding).map((head) => head.text))].some((line) => carried.has(line) && !whole.has(line));
+    return { versions: [...new Set(keys)].sort(), incomplete };
   };
 }
 
@@ -134,7 +134,7 @@ export async function watchHeldVersions(workspaceId: string, noteId: string, wri
 /** `doubted`: why the versions it names cannot be believed (null: they can). `line`: it names one parent, the one its edit is made on. */
 type Node = { keys: string[]; doubted: Unreplayable | null; line: boolean };
 
-async function graphOf(noteId: string, tips: readonly string[], limit: number): Promise<Map<string, Node>> {
+async function graphOf(noteId: string, tips: readonly string[], limit: number, partialHolds: boolean): Promise<Map<string, Node>> {
   const rows = (await sql<{ key: string; parent_keys: string[] | null; parent_by: string; lands: string }>`
     WITH RECURSIVE reach(key) AS (
       SELECT t.key FROM unnest(${[...tips]}::text[]) AS t(key)
@@ -146,8 +146,9 @@ async function graphOf(noteId: string, tips: readonly string[], limit: number): 
       LEFT JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = r.key`.execute(db)).rows;
   return new Map(rows.map((r): [string, Node] => {
     if (r.parent_keys === null) return [r.key, { keys: [], doubted: "chain_broken", line: false }];
-    const { keys, certain } = parentsOfRow({ parent_keys: r.parent_keys, parent_by: r.parent_by, lands: r.lands, guessed: false });
-    return [r.key, { keys, doubted: certain ? null : r.lands === "merged" ? "merged_on_path" : "parent_latest", line: r.parent_keys.length === 1 }];
+    const { keys, certain, partial } = parentsOfRow({ parent_keys: r.parent_keys, parent_by: r.parent_by, lands: r.lands, guessed: false });
+    const believed = certain && (partialHolds || !partial);
+    return [r.key, { keys, doubted: believed ? null : r.lands === "merged" ? "merged_on_path" : "parent_latest", line: r.parent_keys.length === 1 }];
   }));
 }
 
@@ -290,7 +291,10 @@ async function mergeKeys(noteId: string, graph: ReadonlyMap<string, Node>, sides
 
 /** `heads` merged by walking back through the history of each, merges included, or why this node cannot: a history it does not hold whole, a version the
  *  server merged without saying with what, a guessed parent, more versions than the replay's budget, or a text `combine` cannot merge. */
-export async function mergeByHistory(noteId: string, heads: ReadonlyArray<HeadWrite>, combine: Combine): Promise<ByHistory> {
+export async function mergeByHistory(noteId: string, heads: ReadonlyArray<HeadWrite>, combine: Combine,
+  /** Follow a partial hold (spine/bodyParents.ts). For a person choosing between versions: an older common version repeats words at worst. Not for a view,
+   *  which must not show a paragraph twice. */
+  { partialHolds = false }: { partialHolds?: boolean } = {}): Promise<ByHistory> {
   const tips: string[] = [];
   for (const head of heads) {
     const key = await versionOfWrite(noteId, head);
@@ -299,5 +303,5 @@ export async function mergeByHistory(noteId: string, heads: ReadonlyArray<HeadWr
   }
   const sides = await sidesOf(noteId, [...new Set(tips)]);
   if (!sides || sides.length !== tips.length) return { reason: "chain_broken" };
-  return mergeKeys(noteId, await graphOf(noteId, tips, 2 * REPLAY_BUDGET.steps), sides, combine);
+  return mergeKeys(noteId, await graphOf(noteId, tips, 2 * REPLAY_BUDGET.steps, partialHolds), sides, combine);
 }

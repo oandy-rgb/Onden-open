@@ -358,6 +358,16 @@ jobs:
         working-directory: docs/research/eg-walker-bench/bench
         run: npm run test:conflict
 
+      # Quick mode: the two-step exhaustive spaces, not the three- and four-step ones (those are run by hand, BLOCK_FULL=1
+      # for the largest). One test reads product code that needs no build.
+      - name: The bench's block-model rules, controls and storage round trip
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
+        working-directory: docs/research/eg-walker-bench/bench
+        env:
+          BLOCK_QUICK: '1'
+          BLOCK_N: '500'
+        run: npm run test:block
+
   pairing-relay:
     name: Pairing and relay — typecheck · unit
     runs-on: ubuntu-24.04

@@ -11,7 +11,10 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it } from "vitest";
 import { getWorkspaceId } from "../db.js";
 import { apiOnError } from "../httpError.js";
+import { createHash } from "node:crypto";
 import { withCallerId } from "../browser/journal.js";
+import { withIdSeed } from "../services/madeIds.js";
+import { q } from "../db.js";
 import nodeRouter from "../routes/nodes.js";
 import edgeRouter from "../routes/edges.js";
 import canvasRouter from "../routes/canvases.js";
@@ -115,6 +118,53 @@ describe.skipIf(!isTestDb)("a logged create replayed after a reload (browser/jou
     expect(replayed.json[key]).toBe(answered.json[key]);
     expect((await onNode(saved, () => call(...create.next(answered.json[key])))).status).toBe(200);
     if (key === "child_id") expect(replayed.json.note.markdown).toBe(answered.json.note.markdown);
+  }, 120_000);
+
+  // Ids the request cannot name (a paragraph's anchor, the notes a split makes) come from the seed the journal logs with the entry
+  // (worker.ts answer and boot run a request inside withIdSeed): both runs draw the same ones.
+  async function both(live: RealNode, saved: RealNode, run: () => Promise<{ status: number; json: any }>) {
+    const seed = randomUUID();
+    const answered = await onNode(live, () => withIdSeed(seed, run));
+    const replayed = await onNode(saved, () => withIdSeed(seed, run));
+    expect([replayed.status, answered.status], JSON.stringify([answered.json, replayed.json]).slice(0, 300)).toEqual([200, 200]);
+    return [answered.json, replayed.json] as const;
+  }
+
+  it("an anchor made by a save is the same after the replay: the paragraph made a child note by it is made again", async () => {
+    const { live, saved, call, notes } = await liveAndSaved();
+    const note = notes[0];
+    await both(live, saved, () => call("PATCH", `/api/nodes/${note}`, { markdown: "## 標題 {考點}\n\n內文", base_markdown: "x" }));
+    const anchors = () => q<{ anchor_id: string }>("SELECT anchor_id FROM block_anchors WHERE note_id = $1", [note]).then((r) => r.rows.map((a) => a.anchor_id));
+    const [ref] = await onNode(live, anchors);
+    expect(ref).toBeDefined();
+    expect(await onNode(saved, anchors)).toEqual([ref]);
+    const child = randomUUID();
+    await both(live, saved, () => call("POST", `/api/nodes/${note}/block-to-child`, { block_ref: ref, child_id: child }));
+  }, 120_000);
+
+  it("a split note's children keep their ids after the replay", async () => {
+    const markdown = "## one\n\nfirst\n\n## two\n\nsecond";
+    const { live, saved, call, notes } = await liveAndSaved(async (c, n) => {
+      expect((await c("PATCH", `/api/nodes/${n[0]}`, { markdown, base_markdown: "x" })).status).toBe(200);
+    });
+    const body = { by: { kind: "heading", level: 2 }, keep: "toc", body_hash: createHash("sha256").update(markdown).digest("hex") };
+    const [answered, replayed] = await both(live, saved, () => call("POST", `/api/nodes/${notes[0]}/split`, body));
+    expect(answered.child_ids).toHaveLength(2);
+    expect(replayed.child_ids).toEqual(answered.child_ids);
+    expect(replayed.note.markdown).toBe(answered.note.markdown);
+  }, 120_000);
+
+  it("a view id is one view's in the whole workspace, whatever the letter case", async () => {
+    const { live, call, notes } = await liveAndSaved();
+    await onNode(live, async () => {
+      const id = randomUUID();
+      const tag = await tagId(call);
+      expect((await call("POST", `/api/tags/${tag}/views`, { name: "v", id })).status).toBe(201);
+      for (const [path, taken] of [[`/api/nodes/${notes[0]}/views`, id], [`/api/nodes/${notes[0]}/views`, id.toUpperCase()], [`/api/tags/${tag}/views`, id.toUpperCase()]] as const) {
+        const refused = await call("POST", path, { name: "w", layout: "table", id: taken });
+        expect([refused.status, refused.json.error], `${path} ${taken}`).toEqual([409, "already_exists"]);
+      }
+    });
   }, 120_000);
 
   it.each<[string, "id" | "child_id", string, (call: Call, n: Notes) => Promise<{ path: string; body: Record<string, unknown> }>]>([

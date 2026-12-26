@@ -31,6 +31,7 @@ import OptionalPartBoundary from "./OptionalPartBoundary";
 import MarkdownEditor, { type InsertPageKind, type MarkdownEditorHandle } from "./MarkdownEditor";
 import FeaturedFields from "./FeaturedFields";
 import NoteDecisions from "./NoteDecisions";
+import { NoteTwoVersions } from "./noteConflicts";
 import InlineProps from "./InlineProps";
 import type { Tag } from "../lib/api";
 import "./OverviewEditor.css";
@@ -658,6 +659,21 @@ export default function OverviewEditor({
     ...(zen ? [] : [{ id: "zen", label: "Writing mode", run: toggleZen }]),
   ] : [];
 
+  // Autosave is silent. Only a problem is shown (see useSaveNotice), so
+  // the row does not change width while typing. aria-live: screen
+  // readers hear problems, not every save.
+  const notice = (
+    <span className="obsidian-save-notice" aria-live="polite">
+      {saveNotice === "rejected" && canEdit ? (
+        <Pressable className="obsidian-save-button rejected tap-target" onClick={onSave}>{t("Retry saving")}</Pressable>
+      ) : saveNotice === "queued" ? (
+        <span className="obsidian-save-state"><span>{t("Waiting to sync")}</span></span>
+      ) : saveNotice === "slow" ? (
+        <span className="obsidian-save-state"><span>{t("Saving…")}</span></span>
+      ) : null}
+    </span>
+  );
+
   return (
     <section ref={mainRef} className="obsidian-main note-document" data-wide={wide}
       data-media={!!pdfUrl || inkActive} data-scroll-memory={scrollMemory}>
@@ -674,25 +690,15 @@ export default function OverviewEditor({
               </Pressable>}
               {/* 編輯｜並排｜預覽 and the ⋯ sit at the right of the page's title strip (docs/agents/decisions-ui.md);
                   where there is none, here. A phone flips edit ⇄ preview in ⋯. */}
-              <ViewStripEnd slot="more">
+              <ViewStripEnd slot="more" here={phone && zen}>
+                {phone && notice}
                 {!phone && !zen && canPreview && (
                   <Segmented className="note-mode-switch" label={t("Display")} value={view} onChange={setMode}
                     options={NOTE_MODES.filter(item => canSplit || item.mode !== "split").map(({ mode: each, label }) => ({ value: each, label: t(label), Icon: MODE_ICONS[each] }))} />
                 )}
                 {typeof noteActions === "function" ? noteActions({ previewAvailable: canPreview, displayRows }) : noteActions}
               </ViewStripEnd>
-              {/* Autosave is silent. Only a problem is shown (see useSaveNotice), so
-                  the row does not change width while typing. aria-live: screen
-                  readers hear problems, not every save. */}
-              <span className="obsidian-save-notice" aria-live="polite">
-                {saveNotice === "rejected" && canEdit ? (
-                  <Pressable className="obsidian-save-button rejected tap-target" onClick={onSave}>{t("Retry saving")}</Pressable>
-                ) : saveNotice === "queued" ? (
-                  <span className="obsidian-save-state">{t("Waiting to sync")}</span>
-                ) : saveNotice === "slow" ? (
-                  <span className="obsidian-save-state">{t("Saving…")}</span>
-                ) : null}
-              </span>
+              {!phone && notice}
             </div>
           </div>
 
@@ -720,6 +726,7 @@ export default function OverviewEditor({
           </div>
 
           <NoteDecisions nodeId={node.id} onOpenNode={onSelectNode} />
+          <NoteTwoVersions nodeId={node.id} />
           {showsText && canEdit && draft.length >= NOTE_SPLIT_SUGGEST_CHARS && <Suspense fallback={null}><NoteSplitHint node={node} size={draft.length} /></Suspense>}
           {showsText && <Suspense fallback={null}><NoteEdgeOutline nodeId={node.id} markdown={settledDraft} /></Suspense>}
 

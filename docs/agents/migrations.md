@@ -28,7 +28,7 @@ migration 只能往前：回退映像不會讓資料庫退回去。所以安全�
    例外：新的 migration 修不了的錯（例如只有測試重跑舊 migration 時才出現），可以改舊 migration 的內文，條件是三個都成立：
    已跑過的資料庫不會再跑它（`migrate()` 只看名稱）、全新的資料庫在那個位置上結果逐位元相同、有測試證明這兩點。
    改動與理由寫在 PR 說明裡。先例：201 的外鍵鏈查找（#2009）。
-3. **新增 migration 就要更新 `db/schema.sql` 的 `schema_migrations` 種子**（`schemaDrift.test.ts` 守門）。
+3. **新增 migration 就要更新 `db/schema.sql` 的 `schema_migrations` 種子**（`schemaDrift.test.ts` 守門）。改到函式時，定義逐字照 migration 抄進 `schema.sql`；整份檔是一個交易（開頭 `BEGIN`、最後 `COMMIT`，重新產生時保留），中途失敗不留半套（`schemaFunctions.guard.test.ts`）。
 4. **破壞性資料變更**（刪表／刪欄／改寫或搬移使用者內容、DROP、不可逆的 UPDATE）：
    - 先有使用者（repo 擁有者）明確同意；
    - 在 SQL 檔頭註解寫清楚刪什麼、為什麼安全，並在 release notes 的「需注意」標出；

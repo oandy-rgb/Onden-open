@@ -97,10 +97,12 @@ export class SaveWorld {
    *  the request, and the backend's claim is rolled back with it, so a resend is judged the same way). */
   private refusedKeys = new Set<string>();
   private rowSeq = 0;
-  /** As the worker's queuedAt: a new row's place in the queue is after every row this copy holds, so a row written late
-   *  (a save queued only after its send failed) is numbered past saves handed over after it. */
+  /** As the worker's queuedAt (queueRowOrder.test.ts holds the worker to it): after every row this copy holds, except a
+   *  row written late, which goes before the rows of saves handed over after it. */
   private queuedAt(handed?: number): number {
-    return Math.max(...[...this.pending, ...this.rejected].map((row) => (row.made_at ?? 0) + 1), handed ?? 1);
+    const rows = [...this.pending, ...this.rejected];
+    const later = handed === undefined ? [] : rows.filter((row) => (row.handed_at ?? 0) > handed).map((row) => row.made_at ?? 0);
+    return later.length ? Math.min(...later) - 1 : Math.max(...rows.map((row) => (row.made_at ?? 0) + 1), handed ?? 1);
   }
   /** The device's storage does not take the next save's row before it is sent (full, then freed): that save goes
    *  without one. A row for a save already sent (queued after a failed send) is taken. */
@@ -346,6 +348,7 @@ export class SaveWorld {
     },
     getPendingWrites: async () => this.pending.map((w) => ({ ...w })).sort((a, b) => (a.made_at ?? 0) - (b.made_at ?? 0) || a.id - b.id),
     clearPendingWrite: async (id: number, idemKey?: string | null) => { this.pending = this.pending.filter((w) => idemKey ? w.idem_key !== idemKey : w.id !== id); },
+    takeBackPendingWrite: async (idemKey: string) => { this.pending = this.pending.filter((w) => w.idem_key !== idemKey); },
     bumpPendingWriteAttempt: async (id: number, idemKey?: string | null) => {
       const row = this.pending.find((w) => idemKey ? w.idem_key === idemKey : w.id === id);
       return row ? ++row.attempts : 0;
@@ -409,6 +412,7 @@ export class SaveWorld {
     removeAttribute: async () => {},
     // One tab, and no tasks: nothing of another tab to take in, no refused task edit to remember.
     catchUpWithOtherTabs: async () => {},
+    reopenStalledLocalCopy: async () => true,
     holdRejectedTask: async () => {},
     holdPlaceRead: async () => {},
     getPlaceReads: async () => [],

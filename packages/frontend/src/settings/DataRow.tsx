@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
-import { Pressable } from "../components/ui";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Pressable, Select } from "../components/ui";
 import { useT } from "../lib/i18n";
 import "./DataRow.css";
 
@@ -39,7 +39,7 @@ export function DataRow({ title, hint, note, action, onOpen, opens, alert, icon,
     <>
       {icon && <span className="settings-data-row-icon" aria-hidden="true">{icon}</span>}
       <span className="settings-data-row-text">
-        <span id={titleId} className="settings-data-row-title">{title}</span>
+        <span id={titleId} className="settings-data-row-title phone-list-text">{title}</span>
         {!opens && hint && <span className="settings-data-row-hint">{hint}</span>}
         {!opens && note && <span className="settings-data-row-hint">{note}</span>}
       </span>
@@ -80,7 +80,21 @@ export function DataRow({ title, hint, note, action, onOpen, opens, alert, icon,
   );
 }
 
-/** The options of a settings row's list (`<Select>`). For a setting kept on this device the list
+/** A settings row's native list. A phone's input text is 16px or iOS zooms on focus (styles/input-font.css), larger
+ *  than the row's name, so there the choice is drawn over the list at the row's size (styles/global.css). */
+export function RowSelect(props: SelectHTMLAttributes<HTMLSelectElement>) {
+  const list = useRef<HTMLSelectElement>(null);
+  const [shown, setShown] = useState("");
+  useLayoutEffect(() => setShown(list.current?.selectedOptions[0]?.text ?? ""), [props.value, props.children]);
+  return (
+    <span className="settings-row-select">
+      <Select {...props} ref={list} />
+      <span className="settings-row-select-shown phone-list-text" aria-hidden="true">{shown}</span>
+    </span>
+  );
+}
+
+/** The options of a settings row's list (`<RowSelect>`). For a setting kept on this device the list
  *  that opens is headed by its name and 「this device only」: said where the person chooses, and
  *  read by a screen reader as the group's name. */
 export function ChoiceOptions({ title, onThisDevice, options }: {

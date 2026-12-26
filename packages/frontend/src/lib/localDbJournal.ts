@@ -33,6 +33,8 @@ export type JournalRow = {
   made_at?: number | null;
   /** When the page handed the save over (lib/saveOrder.ts); absent in records of older builds. */
   handed_at?: number | null;
+  /** Which queuing of its key the row is (localDbWorker.newQueuing); absent in records of older builds. */
+  queued_at?: number | null;
 };
 
 export type JournalOp =
@@ -191,18 +193,32 @@ function one(d: JournalDb, sql: string, params: BindParams): unknown[] | undefin
   return d.exec(sql, params)[0]?.values[0];
 }
 
+/** The statement that marks a queued write ended (localDbSchema ended_writes). `dismissed`: a refused card the person
+ *  threw away. */
+export function endedWrite(idemKey: string, queuing: number, dismissed = false): [string, unknown[]] {
+  return ["INSERT OR IGNORE INTO ended_writes (idem_key, queued_at, dismissed) VALUES (?, ?, ?)", [idemKey, queuing, dismissed ? 1 : 0]];
+}
+
+/** Which queuing a row is; a row of an older build has only its place in the queue. */
+export const queuingOf = (row: Pick<JournalRow, "made_at" | "queued_at">): number => row.queued_at ?? row.made_at ?? 0;
+
 /** Bring a pending_writes row to the recorded state. A row is matched by its
  *  id and idempotency key, then by the key alone: another tab may have queued
  *  a different request under the same id, and that one must survive too. */
 function replayPut(d: JournalDb, row: JournalRow): void {
   // The row's times go with it: in this copy it is ordered among the rows by them, not by the number it gets here (a
   // record of an older build has neither).
-  const times = (["made_at", "handed_at"] as const).filter((name) => row[name] !== undefined);
+  const times = (["made_at", "handed_at", "queued_at"] as const).filter((name) => row[name] !== undefined);
   const cols = [row.method, row.path, row.body, row.idem_key, row.attempts, row.rejection, row.created_at, row.targets, ...times.map((name) => row[name])];
-  const update = (id: unknown) => d.run(
-    `UPDATE pending_writes SET method=?, path=?, body=?, idem_key=?, attempts=?, rejection=?, created_at=?, targets=?${times.map((name) => `, ${name}=?`).join("")} WHERE id=?`,
-    [...cols, id] as BindParams,
-  );
+  const update = (id: unknown) => {
+    // The key queued again after this record's write (a retry): the record is of the earlier one and changes nothing.
+    const queuing = queuingOf(row);
+    if (queuing && one(d, "SELECT 1 FROM pending_writes WHERE id=? AND COALESCE(queued_at, made_at, 0)>?", [id as number, queuing])) return;
+    d.run(
+      `UPDATE pending_writes SET method=?, path=?, body=?, idem_key=?, attempts=?, rejection=?, created_at=?, targets=?${times.map((name) => `, ${name}=?`).join("")} WHERE id=?`,
+      [...cols, id] as BindParams,
+    );
+  };
   const atId = one(d, "SELECT id, idem_key FROM pending_writes WHERE id=?", [row.id]);
   if (atId && atId[1] === row.idem_key) { update(row.id); return; }
   if (row.idem_key !== null) {

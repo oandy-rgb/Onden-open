@@ -91,11 +91,13 @@ export default function PhoneNoteLocation({ node, nodes, canEdit, onOpenNote, on
             <span className="pnl-title">{titleOf(node)}</span>
           </>
         ) : (
-          <>
+          <span className="pnl-line">
             {farPath.length > 0 && <span className="pnl-far">{farPath.join(" › ")} ›</span>}
-            <span className="pnl-parent">{titleOf(parent)}</span>
-            <ChevronDown size={16} aria-hidden="true" className="pnl-caret" />
-          </>
+            <span className="pnl-near">
+              <span className="pnl-parent">{titleOf(parent)}</span>
+              <ChevronDown size={16} aria-hidden="true" className="pnl-caret" />
+            </span>
+          </span>
         )}
       </Pressable>
       {sheetOpen && (

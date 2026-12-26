@@ -123,6 +123,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/sync": (_o, r) => ({ json: { since: 0, known: [r.note] } }),
   // keeping the shown version of a note with nothing to choose answers {kept: 0}; another workspace's note is refused as any note
   "POST /api/sync/conflicts/:id/keep-shown": (o) => ({ params: { id: o.note }, json: {} }),
+  "POST /api/sync/conflicts/:id/resolve": (o) => ({ params: { id: o.note }, json: { token: "0", choice: "keep" } }),
   "POST /api/sync/bodies": (_o, r) => ({ json: { ids: [r.note] } }),
   "POST /api/sync/drawings": (_o, r) => ({ json: { ids: [r.note] } }),
   "POST /api/sync/nodes": (_o, r) => ({ json: { ids: [r.note, r.child] } }),

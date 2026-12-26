@@ -24,11 +24,11 @@
   `lib/taskRefs.app.ts` 由工作區殼登記讀者目前持有的任務列（含「這位讀者能否在該空間寫入」）。發布站不登記，所以那裡什麼都解析不到。
 - `resolveEmbed` 多一種 `task`：`task` 為 `null` 代表「用 id 指到，但讀者沒有這個任務」（沒權限或已不存在），
   只顯示「無法存取的內容」，不顯示標題；連結同理（`wikilink-token--unavailable`）。
-- `lib/embedDom.ts` 的 `renderTask`：勾選框走既有 `taskWriter.patch(id, { status })`，任務頁與所在筆記那一行跟著同步（伺服器端 `taskLines`）。
+- `lib/embedDom.ts` 的 `renderTask`：勾選框走既有 `taskWriter.patch(id, { status })`，日程頁與所在筆記那一行跟著同步（伺服器端 `taskLines`）。
   只有讀權限（`writable` 為 false）的人看得到狀態、勾不了。編輯器（`editorEmbeds`）與預覽（`MarkdownRenderer`）共用同一個渲染器。
 - `[[` 選單：輸入文字後在筆記列之後最多列 4 個任務，勾選框圖示，小字 `何時做／隨時／已完成 · 在「筆記」裡`（`lib/taskChips.ts`）。
 - 點連結：筆記裡的任務開所在筆記並用 `cursorHandoff` 選到那一行；沒有所在筆記的任務用 `openTaskSheet`（任務模組的 `TaskSheetHost`，殼層掛載）
-  開任務頁同一張設定面；找不到該任務才提示「找不到這個任務」（任何空間的任務都開得了），不會誤建筆記。
+  開日程頁同一張設定面；找不到該任務才提示「找不到這個任務」（任何空間的任務都開得了），不會誤建筆記。
 
 ## 後端
 

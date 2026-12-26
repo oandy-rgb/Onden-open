@@ -50,6 +50,9 @@ const site = (extra: Record<string, Reply> = {}, pages = ["/site/", "/site/文�
     body: "@font-face{src:url(/_astro/f.BBB.woff2) format('woff2'),url(/_astro/f.CCC.woff) format('woff')}body{color:red}",
   },
   "/_astro/f.BBB.woff2": { type: "font/woff2", body: Buffer.from([1, 2, 3]) },
+  "/fonts/licences.json": { type: "application/json", body: JSON.stringify([{ prefix: "f.", notice: "fonts/F-OFL.txt" }, { prefix: "plex-", notice: "fonts/OFL.txt" }]) },
+  "/fonts/F-OFL.txt": { type: "text/plain", body: "Copyright F. SIL Open Font License" },
+  "/fonts/OFL.txt": { type: "text/plain", body: "Copyright IBM. SIL Open Font License" },
   ...extra,
 });
 
@@ -65,7 +68,7 @@ describe("the page set", () => {
   it("holds every page the renderer lists, its 404, the feed and the sitemap — and nothing else", async () => {
     const files = await run(site());
     expect(files.map((f) => f.path).sort()).toEqual([
-      ".nojekyll", "404.html", "_astro/f.BBB.woff2", "_astro/site.AAA.css", "index.html", "robots.txt",
+      ".nojekyll", "404.html", "_astro/f.BBB.woff2", "_astro/site.AAA.css", "fonts/F-OFL.txt", "index.html", "robots.txt",
       "site/feed.xml", "site/index.html", "site/sitemap.xml", "site/tag/花/index.html", "site/文章-一/index.html",
     ]);
   });
@@ -103,6 +106,31 @@ describe("the page set", () => {
 
   it("refuses to save a 404 page that answers 200", async () => {
     await expect(run(site({ "/site/_not-found_/": { body: page("A real note") } }))).rejects.toThrow(/answered 200/);
+  });
+});
+
+// OFL fonts travel with their licence (#3143): the renderer's build says which notice covers which font file.
+describe("font licences", () => {
+  const css = { type: "text/css", body: "@font-face{src:url(/_astro/f.BBB.woff2)}@font-face{src:url(/fonts/plex-sans-400.woff2)}" };
+  const withPlex = { "/_astro/site.AAA.css": css, "/fonts/plex-sans-400.woff2": { type: "font/woff2", body: Buffer.from([4]) } };
+
+  it("every font file in the copy has its licence file beside it, each notice once", async () => {
+    const files = await run(site(withPlex));
+    const paths = files.map((f) => f.path);
+    expect(paths.filter((p) => p.endsWith(".woff2")).sort()).toEqual(["_astro/f.BBB.woff2", "fonts/plex-sans-400.woff2"]);
+    expect(paths.filter((p) => p.endsWith(".txt") && p.startsWith("fonts/")).sort()).toEqual(["fonts/F-OFL.txt", "fonts/OFL.txt"]);
+    expect(text(files, "fonts/OFL.txt")).toContain("Open Font License");
+  });
+
+  it("a font nobody named a licence for is not shipped: the copy fails", async () => {
+    const unknown = { "/fonts/licences.json": { type: "application/json", body: "[]" } };
+    await expect(run(site({ ...withPlex, ...unknown }))).rejects.toThrow(/no licence/);
+  });
+
+  it("a copy without fonts asks for no licence list", async () => {
+    const r = site({ "/_astro/site.AAA.css": { type: "text/css", body: "body{color:red}" } });
+    await run(r);
+    expect(r.asked).not.toContain("/fonts/licences.json");
   });
 });
 

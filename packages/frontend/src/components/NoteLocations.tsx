@@ -76,13 +76,13 @@ export default function NoteLocations({ node, onOpen }: Props) {
 
   return (
     <section className="info-relations-section note-locations" aria-labelledby="note-locations-heading">
-      <h3 id="note-locations-heading" className="info-relations-heading">{t("Where this note is")}</h3>
+      <h3 id="note-locations-heading" className="info-relations-heading phone-small-label">{t("Where this note is")}</h3>
       <ul className="links-relation-list">
         <li className="note-location">
           {home ? (
             <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(home.id)}>
               <CornerLeftUp size={16} aria-hidden="true" />
-              <span className="links-relation-title">{displayTitle(home.title)}</span>
+              <span className="links-relation-title phone-list-text">{displayTitle(home.title)}</span>
               <Chip>{t("Main")}</Chip>
             </Button>
           ) : (
@@ -97,7 +97,7 @@ export default function NoteLocations({ node, onOpen }: Props) {
             <li key={place.pointer.id} className="note-location">
               <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(place.parent.id)}>
                 <Layers size={16} aria-hidden="true" />
-                <span className="links-relation-title">{displayTitle(place.parent.title)}</span>
+                <span className="links-relation-title phone-list-text">{displayTitle(place.parent.title)}</span>
               </Button>
               <div className="note-location-actions">
                 <Button size="sm" disabled={!!removeWhy || busy !== null}

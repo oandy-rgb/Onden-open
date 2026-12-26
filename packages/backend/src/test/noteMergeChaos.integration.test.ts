@@ -49,7 +49,7 @@ class Killed extends Error {}
 async function send(from: Peer, to: Peer, how: "once" | "twice" | "killed"): Promise<void> {
   if (how === "once") return void await exchange(from, to);
   const have = await on(to, () => readHave(to.ws));
-  const pages = JSON.parse(JSON.stringify(await on(from, () => readChangeBundle(from.owner, from.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
+  const pages = JSON.parse(JSON.stringify(await on(from, () => readChangeBundle(from.owner, from.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
   if (how === "twice") {
     for (let i = 0; i < 2; i++) await on(to, () => receiveChangeBundle(to.ws, structuredClone(pages)));
     return;

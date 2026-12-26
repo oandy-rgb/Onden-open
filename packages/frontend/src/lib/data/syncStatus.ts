@@ -180,6 +180,12 @@ export function useNoteWaiting(noteId: string | undefined): boolean {
   return useSyncExternalStore(subscribe, () => noteId !== undefined && waitingRows.some((write) => targetsEntity(write, "node", noteId)), () => false);
 }
 
+/** A write to `path` is recorded here and the server has not confirmed it. An autosave's "queued" says how its own save
+ *  ended; this says when that stopped being true. */
+export function useStillWaiting(path: string): boolean {
+  return useSyncExternalStore(subscribe, () => unconfirmed.some((write) => write.path === path), () => false);
+}
+
 /** The writes recorded here and not yet confirmed by the server (see `UnconfirmedWrite`). */
 export function usePendingWriteList(): readonly UnconfirmedWrite[] {
   return useSyncExternalStore(subscribe, () => unconfirmed, () => unconfirmed);

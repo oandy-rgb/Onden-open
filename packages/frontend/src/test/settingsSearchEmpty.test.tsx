@@ -50,14 +50,12 @@ describe.each([["desktop", false], ["phone", true]])("%s", (_, phone) => {
   });
 });
 
-it("the row for a note with two versions stays to say it was kept, after the last one is", async () => {
-  let notes = [{ note_id: "n1", title: "Plan", parts: ["text"] }];
-  server({ "keep-shown": () => { notes = []; return { kept: 1 }; }, "sync/conflicts": () => ({ notes }) });
+it("lists the row for a note with two versions, with its compare button", async () => {
+  server({ "sync/conflicts": () => ({ notes: [{ note_id: "n1", title: "Plan", parts: ["text"] }] }) });
   const user = open(false);
   await user.type(field(), "two versions");
   const row = await screen.findByRole("group", { name: "Plan" });
-  await user.click(within(row).getByRole("button", { name: "Keep this version" }));
-  await screen.findByText("Kept the version shown here of “Plan”.");
+  expect(within(row).getByRole("button", { name: "Compare" })).toBeTruthy();
 });
 
 it("a search that finds a drawn row lists its page", async () => {

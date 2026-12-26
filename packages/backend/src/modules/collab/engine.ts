@@ -10,7 +10,7 @@
 import { ROOM_LIMITS } from "./limits.js";
 import type { CollabEngineKind } from "../../services/collabFlag.js";
 import { ChangeSet, Text } from "@codemirror/state";
-import { editsOfChanges, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
+import { liveEditOf, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
 import { bodyEditOpsAreWellFormed } from "../../spine/bodyEditOps.js";
 
 /** `clientID` of an update nobody in the room typed: a save from another path (an AI edit, a ticked task). */
@@ -38,7 +38,8 @@ export interface RoomEngine {
   /** What a client sent, in the order it made it, having taken in the room up to `baseVersion`. Accepted ones come back in the order the room
    *  now has them, as they changed the room's text; an update the room already holds (a resend) is not in `accepted`. A list may be sent
    *  again (the hand-back of an editor that left): engine A knows a held entry by its place among this client's updates since `baseVersion`
-   *  AND by being that very change (another one at that place is `bad_changes`); engine B by its id, which only the page that made it uses. */
+   *  AND by being that very change; engine B by its id AND by being sent as it was the first time. Another change or edit under a held place
+   *  or id is `bad_changes`, so a sender is never told the room has words it does not have. */
   receive(baseVersion: number, clientID: string, sent: readonly unknown[]): ReceiveResult;
   /** A change that applies to the room's current text and was not typed in the room. */
   external(changes: ChangeSet): RoomUpdate;
@@ -222,6 +223,11 @@ function liveEdits(clientID: string, sent: readonly unknown[]): (LiveEdit & { n:
   return out;
 }
 
+/** Whether a resent edit reads as the page sent it the first time (their ids already match). */
+const sameEdit = (a: LiveEdit, b: LiveEdit): boolean =>
+  a.parents.length === b.parents.length && a.parents.every((p, i) => p === b.parents[i])
+  && a.ops.length === b.ops.length && a.ops.every((op, i) => op.every((value, k) => value === b.ops[i]![k]));
+
 /** Engine B: Eg-walker. The room does not move anyone's edit: it keeps the edits (a Replica), checks each against what it says it was made on, and
  *  works out what it did to the room's own text, for saving and carets. */
 function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: number }): RoomEngine {
@@ -230,6 +236,8 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
   const log = updateLog();
   /** How many edits of each editor the room holds: theirs are numbered from 1, without gaps. */
   const taken = new Map<string, number>();
+  /** Each kept update's edit as its page sent it: the replica keeps only the parents it holds. */
+  const firstSent = new WeakMap<RoomUpdate, LiveEdit>();
   let outside = 0;
 
   return {
@@ -251,11 +259,18 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
       const edits = liveEdits(clientID, sent);
       if (!edits) return { ok: false, reason: "bad_changes" };
       let have = taken.get(clientID) ?? 0;
+      // What the page can be sending again: its edits taken since the version it had taken in, and those earlier in this batch.
+      const held = new Map(log.after(baseVersion).filter((u) => u.clientID === clientID).map((u) => [(u.wire as LiveEdit).id, firstSent.get(u)]));
       const fresh: LiveEdit[] = [];
       for (const { n, ...edit } of edits) {
-        if (n <= have) continue; // a resend, or a batch that repeats what an earlier one carried
+        if (n <= have) { // a resend, or a batch that repeats what an earlier one carried: dropped only if it is that very edit
+          const first = held.get(edit.id);
+          if (!first || !sameEdit(first, edit)) return { ok: false, reason: "bad_changes" };
+          continue;
+        }
         if (n !== have + 1) return { ok: false, reason: "bad_changes" };
         have = n;
+        held.set(edit.id, edit);
         fresh.push(edit);
       }
       const accepted: RoomUpdate[] = [];
@@ -267,7 +282,9 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
           cost += costOfApplying(changes, text);
           if (changes.newLength > maxLength || cost > ROOM_LIMITS.batchLineChars) { tooLarge = true; return false; }
           text = changes.apply(text);
-          accepted.push({ clientID, changes, wire: kept });
+          const update = { clientID, changes, wire: kept };
+          firstSent.set(update, held.get(kept.id)!);
+          accepted.push(update);
           return true;
         },
       });
@@ -282,9 +299,7 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
     },
     external(changes) {
       if (changes.length !== doc.length) throw new RangeError("an outside change must start from the room's current text");
-      const ranges: { from: number; to: number; insert: string }[] = [];
-      changes.iterChanges((from, to, _fromB, _toB, inserted) => { ranges.push({ from, to, insert: inserted.toString() }); });
-      const edit: LiveEdit = { id: `${EXTERNAL_CLIENT}:${++outside}`, parents: replica.heads, ops: editsOfChanges(ranges, doc) };
+      const edit = liveEditOf(EXTERNAL_CLIENT, ++outside, replica.heads, changes, doc);
       doc = changes.apply(doc);
       // An outside save cannot be refused. A full window starts anew after it: it was made on every head, so it is a fair new base.
       if (!replica.add([edit]).ok) replica = new Replica({ base: doc.toString(), heads: [edit.id], edits: [] });

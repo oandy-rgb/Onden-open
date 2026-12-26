@@ -1,4 +1,5 @@
 import type { EditOp } from "./walker.js";
+import type { LiveEdit } from "./replica.js";
 
 const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
@@ -19,4 +20,14 @@ export function editsOfChanges(ranges: readonly { from: number; to: number; inse
     } else out.push({ from, to, insert });
   }
   return out.map((r) => [r.from, r.to - r.from, r.insert]);
+}
+
+/** What an edit is read off: a ChangeSet of the editor's (CodeMirror), of which only this is used. */
+type Changes = { iterChanges(each: (fromA: number, toA: number, fromB: number, toB: number, inserted: { toString(): string }) => void): void };
+
+/** `writer`'s `n`-th edit, made on the edits `parents`: `changes` to the text `before`. Its `ops` are empty where nothing changes. */
+export function liveEditOf(writer: string, n: number, parents: readonly string[], changes: Changes, before: Parameters<typeof editsOfChanges>[1]): LiveEdit {
+  const ranges: { from: number; to: number; insert: string }[] = [];
+  changes.iterChanges((from, to, _fromB, _toB, inserted) => { ranges.push({ from, to, insert: inserted.toString() }); });
+  return { id: `${writer}:${n}`, parents: [...parents], ops: editsOfChanges(ranges, before) };
 }

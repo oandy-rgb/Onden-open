@@ -1,6 +1,9 @@
-// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneTypeSizes.mjs [--shots <dir> --prefix <name>]
+// ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneTypeSizes.mjs [--shots <dir> --prefix <name> --dir <dist>]
 // A phone's text sizes (styles/global.css `.phone-*`, docs/agents/appearance-rules.md §4.2), measured in real Chromium (Pixel 5 at 390×844):
-//   title    every page in PAGES names itself at one size (16, semibold)
+//   title    every page in phoneScreens.json names itself at one size (16, semibold)
+//   screens  its list rows are 15 regular, dates／sources／group headings 13, tabs and secondary buttons 14; the same
+//            for search, the command palette, backlinks, the info panel, a tag page, 更多 and the settings list
+//   search   a long title among the results ends in 「…」
 //   list     note and tag rows are 15 and regular weight, with or without rows under them, and keep their 44px height
 //   arrow    ▸ and ▾ are drawn at the 16px icon size in the text colour, and keep their 44px reach
 //   selected the selected row still stands out
@@ -9,22 +12,19 @@
 //   large    at the largest 介面字級 all of the above scales with the setting
 //   widths   360, 390 and 768 (a tablet held upright, where a title is 17), light and dark
 //   wide     a computer's sidebar is as before (1280, and 1204 by touch)
-// Not measured: the Settings page and the Tasks / day pages. Exit code 1 when a check fails.
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+// Not measured: the Tasks / day pages, a review card, cards, tables and note text. Exit code 1 when a check fails.
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
 import { IDS } from "../layout-audit/seed.mjs";
 
-/** The pages that must name themselves alike. `heading`: a title the page also draws itself. A new page is one more row. */
-const PAGES = [
-  { view: "capture" },
-  { view: "graph", heading: ".node-lens-title" },
-  { view: "timeline" },
-  { view: "review", heading: ".panel-header-title" },
-  { view: "rss" },
-  { view: "website" },
-  { view: "map" },
-];
+/** Every page of the app, with what it lists (test/guards/phoneScreens.guard.test.ts: none is left out). */
+const SCREENS = JSON.parse(readFileSync(new URL("./phoneScreens.json", import.meta.url), "utf8"));
+const FEED = { title: "範例來源", etag: null, lastModified: null, notModified: false, items: [
+  { guid: "1", title: "作業系統的排程器是怎麼決定下一個行程的", url: "https://feed.example.test/1", publishedAt: "2026-12-24T01:00:00Z", contentHtml: "<p>固定的摘要。</p>", author: null },
+] };
 const TITLES = ".app-page-name, .phone-page-title, .panel-header-title, .node-lens-title";
 const LONG_SPACE = "資工系專題研究與期末報告共用的空間 Final Project";
 
@@ -36,7 +36,16 @@ const failures = [];
 const check = (ok, what, detail = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${what}${detail ? ` — ${detail}` : ""}`); if (!ok) failures.push(what); };
 
 const browser = await launch();
-const site = await startSite();
+const dir = arg("--dir") ?? "dist-browser";
+// The browser edition reads no feed (no parser in its build), so a copy of the build answers for one host where the
+// feed is read: the reader then has a row to measure.
+const copy = mkdtempSync(join(tmpdir(), "onden-phone-type-"));
+cpSync(resolve(fileURLToPath(new URL("../..", import.meta.url)), dir), copy, { recursive: true });
+const worker = readFileSync(join(copy, "worker.js"), "utf8");
+const readFeed = /async function [\w$]+\(([\w$]+),([\w$]+)=\{\}\)\{(?=if\([\w$]+\)return [\w$]+\(\1,\2\);let [\w$]+=\{"User-Agent":"Onden\/1\.0 \(rss reader\)")/;
+if (!readFeed.test(worker)) throw new Error("worker.js: where a feed is read was not found");
+writeFileSync(join(copy, "worker.js"), worker.replace(readFeed, (head, url) => `${head}if(String(${url}).includes("feed.example.test"))return ${JSON.stringify(FEED)};`));
+const site = await startSite(copy);
 const phone = { ...VIEWPORTS.find((v) => v.id === "pixel5"), width: 390, height: 844 };
 
 const addData = async (page) => {
@@ -50,7 +59,14 @@ const addData = async (page) => {
   await post("/api/nodes", { title: "另一個空間裡標題很長的筆記：期末報告的分工與時程表草稿", markdown: "內文。", space_id: space.id });
   const course = await post("/api/tags", { name: "課程" });
   await post("/api/tags", { name: "作業系統", parent_id: course.id });
+  const inbox = await post("/api/capture/inbox", {});
+  await post("/api/nodes", { title: "收件匣裡標題很長很長很長很長的一則捕捉內容，手機上一定放不下一行", markdown: "內文。", tag_ids: [inbox.tag_id] });
+  const gone = await post("/api/nodes", { title: "被刪掉的筆記：標題很長很長很長很長很長很長很長很長，一定放不下", markdown: "內文。" });
+  await post(`/api/nodes/${gone.id ?? gone.node.id}`, {}, "DELETE");
+  await post("/api/pointers", { target_id: IDS.childA, parent_id: IDS.long, order_key: "a0" });
+  await post("/api/rss/subscribe", { url: "https://feed.example.test/rss.xml", title: "範例來源" });
 };
+
 
 /** Text of every element the selector finds on screen, with what it is drawn at. */
 const styles = (page, selector) => page.evaluate((selector) => [...document.querySelectorAll(selector)]
@@ -67,7 +83,12 @@ const openList = async (page) => {
   await page.getByRole("button", { name: "筆記列表" }).tap();
   await page.locator(".obsidian-sidebar .obsidian-page-button").first().waitFor();
   const closed = page.locator(".obsidian-sidebar .obsidian-group-toggle", { hasText: "▸" });
-  for (let i = 0; i < 10 && await closed.count(); i++) await closed.first().tap();
+  // A note that only has a pointer under it gets its arrow when the pointers arrive, after the others.
+  const pointer = page.locator(".obsidian-sidebar .obsidian-page-row--pointer").first();
+  for (let i = 0; i < 30 && (await closed.count() || !await pointer.isVisible()); i++) {
+    if (await closed.count()) await closed.first().tap();
+    else await page.waitForTimeout(200);
+  }
   await page.locator(".obsidian-sidebar .sb-item-title", { hasText: "孫筆記" }).waitFor();
   await page.locator(".obsidian-sidebar .sb-item-title", { hasText: "另一個空間裡" }).waitFor();
   await settle(page);
@@ -142,25 +163,14 @@ function checkArrows(found, what) {
   check(found.every((a) => a.width >= 43.9 && a.height >= 43.9), `${what}: ▸／▾ keep a 44px reach`, JSON.stringify([...new Set(found.map((a) => `${a.width}×${a.height}`))]));
 }
 
-/** Titles, list, labels and members on a phone at one 介面字級; `scale` is that setting's base over the default 14.
- *  `pages`: also walk PAGES. `title`: what a page's name is drawn at, at the default size. */
-async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 16, pages = false } = {}) {
+/** The note and tag lists on a phone at one 介面字級; `scale` is that setting's base over the default 14.
+ *  `title`: what a page's name is drawn at, at the default size. */
+async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 16 } = {}) {
   const vp = { ...phone, width, dark, ...(uiSize ? { storage: { "theme.ui_size": uiSize } } : {}) };
   const { page, context } = await openApp(browser, site, vp, { extraSeed: addData });
   const want = (px) => Math.round(px * scale * 100) / 100;
   const isRow = (r) => same(r.size, want(15)) && r.weight === "400";
   const drawn = (found) => JSON.stringify([...new Set(found.map((r) => `${r.size} ${r.weight}`))]);
-
-  for (const { view, heading } of pages ? PAGES : []) {
-    await page.goto(`${site.base}?view=${view}`);
-    await page.locator(".app-topbar .app-page-name").waitFor();
-    if (heading) await page.locator(heading).first().waitFor();
-    await settle(page);
-    const titles = await styles(page, TITLES);
-    check(titles.length >= (heading ? 2 : 1) && titles.every((t) => same(t.size, want(16)) && t.weight === "600"),
-      `${tag}title: ${view} is ${want(16)}px semibold`, JSON.stringify(titles));
-    await shot(page, `${tag}page-${view}`);
-  }
 
   await openList(page);
   const names = await styles(page, ".app-topbar .app-page-name");
@@ -224,8 +234,8 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 
   await context.close();
 }
 
-await onPhone(null, 1, "", { pages: true });
-await onPhone("large", 16 / 14, "large-", { pages: true });
+await onPhone(null, 1, "");
+await onPhone("large", 16 / 14, "large-");
 await onPhone(null, 1, "dark-", { dark: true });
 await onPhone("large", 16 / 14, "large-dark-", { dark: true });
 for (const [width, title] of [[360, 16], [768, 17]]) {
@@ -235,6 +245,175 @@ for (const [width, title] of [[360, 16], [768, 17]]) {
     await onPhone("large", 16 / 14, `large-${tag}`, { width, dark, title });
   }
 }
+
+// ── every screen's list
+const ROLES = {
+  title: { px: 16, weight: "600" },
+  rows: { px: 15, weight: "400" },
+  labels: { px: 13 },
+  controls: { px: 14 },
+};
+
+async function inventory(uiSize, scale, tag, { width = 390, dark = false, title = 16 } = {}) {
+  const vp = { ...phone, width, dark, ...(uiSize ? { storage: { "theme.ui_size": uiSize } } : {}) };
+  const { page, context } = await openApp(browser, site, vp, { extraSeed: addData });
+  const tap = async (locator) => { await locator.first().tap({ timeout: 10_000 }); await settle(page); };
+  const button = (name) => page.getByRole("button", { name });
+  const measure = async (name, roles) => {
+    for (const [role, selectors] of Object.entries(roles)) {
+      const want = ROLES[role];
+      if (!want) continue;
+      const px = Math.round((role === "title" ? title : want.px) * scale * 100) / 100;
+      for (const selector of selectors) {
+        await page.locator(selector).first().waitFor({ timeout: 10_000 }).catch(() => {});
+        const found = await styles(page, selector);
+        check(found.length > 0 && found.every((f) => same(f.size, px) && (!want.weight || f.weight === want.weight)),
+          `${tag}${name}: ${role} ${selector} is ${px}px${want.weight ? ` ${want.weight}` : ""}`,
+          found.length ? JSON.stringify([...new Set(found.map((f) => `${f.size} ${f.weight}`))]) : "nothing on screen");
+      }
+    }
+    await shot(page, `${tag}${name}`);
+  };
+  /** The current choice at the right of a settings row reads at the row's size; a native list stays at 16px or more
+   *  (below that iOS zooms the page on focus). */
+  const values = async (name, some) => {
+    const found = await page.evaluate(() => [...document.querySelectorAll(".settings-data-row-action :is(select, .settings-row-select-shown, .settings-choice)")]
+      .filter((e) => e.getClientRects().length)
+      .map((e) => { const s = getComputedStyle(e); return { list: e.tagName === "SELECT", size: Math.round(parseFloat(s.fontSize) * 100) / 100, seen: s.color !== "rgba(0, 0, 0, 0)" }; }));
+    if (!found.length && !some) return;
+    const px = Math.round(ROLES.rows.px * scale * 100) / 100;
+    const seen = found.filter((f) => f.seen);
+    check(seen.length > 0 && seen.every((f) => same(f.size, px)), `${tag}${name}: a row's value is ${px}px`, JSON.stringify([...new Set(seen.map((f) => f.size))]));
+    check(found.every((f) => !f.list || f.size >= 16), `${tag}${name}: native lists keep 16px or more`, JSON.stringify([...new Set(found.filter((f) => f.list).map((f) => f.size))]));
+  };
+  /** A screen whose steps fail is one failure, not the end of the run. */
+  const screen = async (name, steps) => {
+    try { await steps(); } catch (error) { check(false, `${tag}${name}: the screen could not be opened`, String(error).split("\n")[0]); }
+  };
+  const open = async (query) => { await page.goto(`${site.base}?${query}`); await page.locator(".app-topbar").waitFor({ state: "attached" }); await settle(page); await page.waitForTimeout(800); };
+  const note = `view=notes&node=${IDS.long}`;
+  const toList = async () => { await open(note); await tap(button("筆記列表")); };
+
+  for (const [view, roles] of Object.entries(SCREENS.views)) {
+    if (roles.exempt) continue;
+    await screen(view, async () => {
+      if (view === "notes") await openList(page);
+      else await open(`view=${view}`);
+      await measure(view, roles);
+    });
+  }
+  await screen("trash", async () => {
+    await open("view=timeline");
+    await tap(page.locator(".wh-tab").nth(1));
+    await measure("trash", { rows: [".wh-note-title"], labels: [".wh-note-meta"], controls: [".wh-deleted-actions .ui-btn"] });
+  });
+  await screen("search", async () => {
+    await toList();
+    await tap(button("搜尋筆記"));
+    await page.keyboard.type("標題");
+    await page.locator(".obsidian-search-row").first().waitFor();
+    await measure("search", { rows: [".obsidian-search-row .sb-item-title"], labels: [".search-result-path", ".obsidian-search-snippet"] });
+    const cut = await page.locator(".obsidian-search-row .sb-item-title", { hasText: "非常非常長的筆記" }).evaluate((e) => {
+      const row = e.closest(".obsidian-page-button").getBoundingClientRect();
+      return { ellipsis: getComputedStyle(e).textOverflow, over: e.scrollWidth > e.clientWidth, inside: e.getBoundingClientRect().right <= row.right + 0.5 };
+    });
+    check(cut.ellipsis === "ellipsis" && cut.over && cut.inside, `${tag}search: a long title ends in 「…」`, JSON.stringify(cut));
+  });
+  await screen("palette", async () => {
+    await toList();
+    await tap(button("搜尋").and(page.locator(".app-topbar button")));
+    await page.keyboard.type("標題");
+    await page.locator(".palette-item-label").first().waitFor();
+    await measure("palette", { rows: [".palette-item-label"], labels: [".palette-group-header", ".palette-item-hint"] });
+    // Words only in a note's text, so its result carries a line of it.
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("中括號");
+    await measure("palette-snippet", { labels: [".palette-item-snippet"] });
+  });
+  await screen("relations", async () => {
+    await open(note);
+    await page.locator(".note-relations").scrollIntoViewIfNeeded();
+    await measure("relations", { rows: [".backlink-card-title"] });
+  });
+  await screen("sub-notes", async () => {
+    await open(`view=notes&node=${IDS.parent}`);
+    await page.locator(".note-relations").scrollIntoViewIfNeeded();
+    await measure("sub-notes", { rows: [".note-relations-children .tag-member-title"] });
+  });
+  await screen("info", async () => {
+    await open(note);
+    await tap(button("資訊"));
+    await tap(page.getByRole("tab", { name: "關係" }));
+    await measure("info", { rows: [".links-relation-title"], labels: [".info-relations-heading"], controls: [".info-panel-tab"] });
+  });
+  await screen("tag-page", async () => {
+    await toList();
+    await tap(page.getByRole("button", { name: "標籤", exact: true }));
+    await tap(button(/打開 #專案/));
+    await measure("tag-page", { rows: [".tag-members-section .tag-member-title"] });
+  });
+  await screen("more", async () => {
+    await toList();
+    await tap(page.locator(".mobile-bottom-nav").getByRole("button", { name: "更多" }));
+    await measure("more", { title: [".mobile-more-header .phone-page-title"], rows: [".mobile-more-item"], labels: [".mobile-more-group-title"], controls: [".mobile-more-header .ui-btn"] });
+  });
+
+  // Settings: the list, its search, then every page from it.
+  await screen("settings", async () => {
+    await toList();
+    await tap(button(/^我/).or(button("帳號")));
+    await tap(page.getByRole("button", { name: "設定", exact: true }));
+    await measure("settings", { title: [".settings-title"], rows: [".settings-list-row:not(.settings-list-row--account) .settings-list-label"] });
+    await page.locator(".settings-search input").fill("字");
+    await measure("settings-search", { rows: [".settings-list-label"], labels: [".settings-list-detail"] });
+    await page.locator(".settings-search input").fill("");
+  });
+  for (const [id, roles] of Object.entries(SCREENS.settings)) {
+    if (roles.exempt) continue;
+    await screen(`settings-${id}`, async () => {
+      await tap(page.locator(`.settings-list-row[data-tab="${roles.via ?? id}"]`));
+      if (roles.via) await tap(page.locator(".settings-content").getByRole("button", { name: roles.open }));
+      await measure(`settings-${id}`, { title: [".settings-title"], ...roles });
+      await values(`settings-${id}`, ["notes", "language"].includes(id));
+      for (let i = 0; i < (roles.via ? 2 : 1); i++) await tap(page.locator(".settings-back"));
+    });
+  }
+  await screen("settings-module", async () => {
+    await tap(page.locator('.settings-list-row[data-tab="modules"]'));
+    await tap(page.locator(".module-row-open", { hasText: "閱讀" }));
+    await measure("settings-module", { title: [".settings-title", ".settings-module-title"], rows: [".settings-data-row-title", ".settings-row-title"] });
+  });
+  await context.close();
+}
+
+/** History rows with a long title: a short space name is whole, a long one ends in 「…」, the title gives way. */
+async function spaceNames(uiSize, width) {
+  const tag = `history-${width}${uiSize ? `-${uiSize}` : ""}`;
+  const { page, context } = await openApp(browser, site, { ...phone, width, ...(uiSize ? { storage: { "theme.ui_size": uiSize } } : {}) }, { extraSeed: addData });
+  await page.goto(`${site.base}?view=timeline`);
+  for (const [name, tabAt] of [["changes", 0], ["deleted", 1]]) {
+    await page.locator(".wh-tab").nth(tabAt).tap();
+    await page.locator(".wh-note-space").first().waitFor();
+    await settle(page);
+    const rows = await page.evaluate(() => [...document.querySelectorAll(".wh-note-space")].filter((e) => e.getClientRects().length).map((e) => {
+      const title = e.parentElement.querySelector(".wh-note-title");
+      return { space: e.textContent, cut: e.scrollWidth > e.clientWidth, ellipsis: getComputedStyle(e).textOverflow, title: title.clientWidth, titleCut: title.scrollWidth > title.clientWidth, font: parseFloat(getComputedStyle(title).fontSize) };
+    }));
+    const short = rows.filter((r) => r.space !== LONG_SPACE);
+    check(short.length > 0 && short.every((r) => !r.cut), `${tag} ${name}: a short space name is whole`, JSON.stringify(short.filter((r) => r.cut)));
+    check(rows.every((r) => !r.cut || r.ellipsis === "ellipsis"), `${tag} ${name}: a long space name ends in 「…」`, JSON.stringify(rows.filter((r) => r.cut)));
+    check(rows.every((r) => !r.titleCut || r.title >= 3 * r.font), `${tag} ${name}: a squeezed title keeps at least three characters' room`, JSON.stringify(rows.filter((r) => r.titleCut).map((r) => r.title)));
+    await shot(page, `${tag}-${name}`);
+  }
+  await context.close();
+}
+
+for (const width of [340, 360, 390, 430]) for (const uiSize of [null, "large"]) await spaceNames(uiSize, width);
+
+await inventory(null, 1, "");
+await inventory("large", 16 / 14, "large-");
+await inventory(null, 1, "360-dark-", { width: 360, dark: true });
+await inventory(null, 1, "768-", { width: 768, title: 17 });
 
 // ── a computer: the sidebar as before
 for (const [id, arrowSize] of [["1280", 11], ["1204", 12.5]]) {
@@ -256,5 +435,6 @@ for (const [id, arrowSize] of [["1280", 11], ["1204", 12.5]]) {
 
 await browser.close();
 site.close?.();
+rmSync(copy, { recursive: true, force: true });
 if (failures.length) { console.log(`\n${failures.length} failed:\n- ${failures.join("\n- ")}`); process.exit(1); }
 console.log("\nall passed");

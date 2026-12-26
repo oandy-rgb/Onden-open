@@ -105,12 +105,6 @@
     padding: var(--ac-space-4) var(--ac-space-2) var(--ac-space-5);
     background: var(--ac-elevated);
   }
-  .mobile-more-header .ui-sheet-header__title {
-    font-family: var(--ac-font-display);
-    font-size: var(--ac-fs-lg);
-    font-weight: var(--ac-fw-regular);
-  }
-
   .mobile-more-grid {
     padding: 0; margin: 0; border: 0; min-width: 0;
     display: grid;
@@ -123,7 +117,6 @@
     margin: 0 0 var(--ac-space-2);
     padding: 0 var(--ac-space-4);
     color: var(--ac-muted);
-    font-size: var(--ac-fs-caption);
     font-weight: var(--ac-fw-semibold);
   }
 
@@ -149,7 +142,6 @@
     border-radius: var(--ac-radius-md);
     background: transparent;
     color: var(--ac-ink);
-    font-size: var(--ac-fs-ui-touch);
     text-align: left;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;

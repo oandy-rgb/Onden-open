@@ -99,7 +99,7 @@ async function setAside(actor: ActorCtx, workspaceId: string, r: NoteRescue & { 
     actor, workspaceId, authority: setAsideAuthority(r.space),
     event: { type: "RESCUE_SET_ASIDE", targetType: "node", targetId: r.note, payload: { how, ...extra } },
     apply: async () => {
-      const n = await setAsideRescue(actor, workspaceId, r.note, only);
+      const n = await setAsideRescue(actor, workspaceId, r.note, only ?? null);
       if (n === 0) throw rescueNotFound();
       return n;
     },

@@ -13,12 +13,13 @@
 
 ## 介面零件（69）
 
-### 手機版面的頁面標題、清單列名、分組小標要用的字級
+### 手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級
 
 - 入口：`frontend/src/styles/global.css`　項目 `phone-text-roles`
 - 寫法：`const pageTitle = "phone-page-title"; // 頁面標題
 const rowName = "phone-list-text"; // 清單列名
-const groupLabel = "phone-group-label"; // 空間名與分組小標`
+const smallLabel = "phone-small-label"; // 日期、來源、空間名與分組小標
+const controlText = "phone-control-text"; // 分頁與次要按鈕`
 - 取代：各頁在手機版面自己挑字級
 - 為什麼：同一種文字在每一頁要一樣大；寬版面各元素照舊。
 
@@ -560,7 +561,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（159）
+## 共用邏輯（160）
 
 ### 瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）
 
@@ -1506,6 +1507,14 @@ const zip: Blob | null = due ? await makeBackupBlob() : null; // 就是設定裡
 - 守門：`guard:tag-function-catalog`
 - 為什麼：標籤樹、「#」補全、段落標籤選擇器共用這一個分類；功能的標籤用功能名稱顯示、系統的標籤不出現在任何加標籤清單。
 
+### 要知道一則筆記有沒有兩個版本、讀出各版本、或依人的選擇解決
+
+- 入口：`frontend/src/lib/data/index.ts`（`noteConflicts`、`useHasTwoVersions`）　項目 `note-two-versions`
+- 寫法：`import { noteConflicts } from "./lib/data";
+export const keep = async (id: string) => noteConflicts.resolve(await noteConflicts.read(id), "keep");`
+- 取代：在畫面自己讀版本頭、標記或合併規則，或另打 /api/sync/conflicts
+- 為什麼：版本怎麼算、怎麼合併、哪些會消失都在伺服器一處決定；畫面只拿檢視、交回選擇。之後段落合併把範圍縮到段落時，介面不用改。
+
 ### 要檢查畫面版面有沒有壞（被蓋住、重疊、截斷、捲不到底、hover 位移、橫向捲軸、手機點擊目標、對齊）
 
 - 入口：`frontend/e2e/layout-audit/run.mjs`；`frontend/e2e/layout-audit/baseline.json`　項目 `layout-audit`
@@ -1582,7 +1591,8 @@ const svg = check.ok ? diagramSvgTree(check.layout) : null;`
 ### 要讀、寫或播放筆記裡的逐步圖（```steps 區塊）：分步、行對應、播放器與程式碼過場、匯出展開
 
 - 入口：`markdown/src/stepsBlocks.ts`（`parseSteps`、`usesSteps`、`expandSteps`、`STEPS_TEMPLATE`）；`markdown/src/lineAlign.ts`（`alignLines`）；`markdown/src/stepsNav.ts`（`stepForKey`、`swipeStep`）；`markdown/src/stepsEnhance.ts`（`installStepsPlayer`、`installStepsPlayers`、`flipCode`、`splitCodeLines`）　項目 `steps-block`
-- 寫法：`import { parseSteps, alignLines } from "@onden/markdown";
+- 寫法：`import { parseSteps } from "@onden/markdown";
+import { alignLines } from "@onden/markdown/line-align";
 const { steps } = parseSteps("## A\nx\n\n## B\ny");
 const { from } = alignLines(["a"], ["a", "b"]);`
 - 取代：在別處另寫分步的語法解析、行差異比對、或另一套逐步播放
@@ -2624,7 +2634,7 @@ import { startJoin, applyJoinPage, finishJoin } from "./services/stampedJoin.js"
 import type { ActorCtx } from "./types.js";
 // 來源：整份在同一個唯讀快照裡分頁讀；接收端（另一個資料庫）：空工作區、加入中、頁到齊且摘要吻合才完成
 export async function copyWorkspace(owner: ActorCtx, workspaceId: string, pages: Parameters<typeof applyJoinPage>[0][]) {
-  const summary = await readStampedPages(owner, workspaceId, { since: null, layer: "rows" }, async (page) => { pages.push(page); });
+  const summary = await readStampedPages(owner, workspaceId, { since: null, layer: "rows", before: null }, async (page) => { pages.push(page); });
   await startJoin({ workspaceId, sourceNode: summary.source, cutSeq: summary.cut, personActorId: owner.id, shellPersonId: null });
   for (const page of pages) await applyJoinPage(page);
   await finishJoin({ workspaceId, pages: summary.pages, digest: summary.digest, localLogin: null });

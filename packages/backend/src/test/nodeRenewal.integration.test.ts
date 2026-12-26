@@ -264,7 +264,7 @@ describe.skipIf(!isTestDb)("a restored and renewed node seen by others (the chan
     const ar = peerAt(a, restored, "A restored");
     await writeFor(ar, makeRng(fixedCase(8, HAND)), 6);
 
-    const pages = await onNode(restored, () => readChangeBundle(a.owner, a.ws, {}));
+    const pages = await onNode(restored, () => readChangeBundle(a.owner, a.ws, {}, { realign: [], to: null, before: null }));
     const bundle = bundleOf(JSON.parse(JSON.stringify(pages)));
     expect(bundle.sender).toBe(newId);
     // what the sender holds (`holds`; `upTo`, what the receiver will hold, stops below a write this bundle withholds from its reader: the friend's secret space)

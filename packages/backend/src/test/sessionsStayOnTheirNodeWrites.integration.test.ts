@@ -654,8 +654,8 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
 
   it("a snapshot (pages and digest) and a change bundle hold the session's ids only as the author of a stamp, and never its credential or its hash", async () => {
     let pages = "", pagesWithAuthors = "";
-    const summary = await readStampedPages(D.owner, D.ws, { since: null, layer: "rows" }, async (page) => { pages += withoutStampAuthors(page); pagesWithAuthors += JSON.stringify(page); });
-    const bundle = await readChangeBundle(D.owner, D.ws, {});
+    const summary = await readStampedPages(D.owner, D.ws, { since: null, layer: "rows", before: null }, async (page) => { pages += withoutStampAuthors(page); pagesWithAuthors += JSON.stringify(page); });
+    const bundle = await readChangeBundle(D.owner, D.ws, {}, { realign: [], to: null, before: null });
     const wire = { snapshot: pages, digest: JSON.stringify(summary), bundle: withoutStampAuthors(bundle) };
     const needles = { "session actor id": sessionActorId, "session id": sessionId, credential, "credential hash": credentialHash, "credential's sha256": sha256Hex(credential), "the session's device": ANOTHER_DEVICE };
     const found = Object.entries(wire).flatMap(([where, text]) => Object.entries(needles).filter(([, needle]) => text.includes(needle)).map(([what]) => `${what} in the ${where}`));

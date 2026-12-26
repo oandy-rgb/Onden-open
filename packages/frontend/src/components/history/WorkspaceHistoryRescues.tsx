@@ -47,12 +47,12 @@ export default function WorkspaceHistoryRescues({ online, onNotice, onChanged }:
         {rows.value.map((row) => (
           <li key={row.id} className="wh-deleted-row wh-rescue-row">
             <span className="wh-note-text">
-              <span className="wh-note-title">{displayTitle(row.title)}</span>
-              {row.items.map((x, k) => <span key={k} className="wh-note-meta wh-rescue-line">{item(x)}</span>)}
-              {row.with.length > 0 && <span className="wh-note-meta">{t("With {list}", { list: row.with.map(withPart).join(t(", ")) })}</span>}
+              <span className="wh-note-title phone-list-text">{displayTitle(row.title)}</span>
+              {row.items.map((x, k) => <span key={k} className="wh-note-meta wh-rescue-line phone-small-label">{item(x)}</span>)}
+              {row.with.length > 0 && <span className="wh-note-meta phone-small-label">{t("With {list}", { list: row.with.map(withPart).join(t(", ")) })}</span>}
               {error?.row === row.id && <span className="wh-rescue-error" role="alert">{error.message}</span>}
             </span>
-            <span className="wh-deleted-actions">
+            <span className="wh-deleted-actions phone-control-text">
               {rescueActionsFor(row).map((action) => (
                 <Button key={action.id} variant={action.quiet ? "ghost" : "secondary"} size="sm" className={"wh-touch" + (action.quiet ? " wh-purge" : "")}
                   disabled={!online || busy !== null} onClick={() => void act(row, action)}>

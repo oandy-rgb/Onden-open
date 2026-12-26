@@ -151,21 +151,21 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
         {visibleNotes.map((n) => {
           const titleLine = (
             <span className="wh-note-titleline">
-              <span className="wh-note-title">{displayTitle(n.title)}</span>
-              {spaceTag(n) && <span className="wh-note-space">{spaceTag(n)}</span>}
+              <span className="wh-note-title phone-list-text">{displayTitle(n.title)}</span>
+              {spaceTag(n) && <span className="wh-note-space phone-small-label">{spaceTag(n)}</span>}
             </span>
           );
           return onOpenNote ? (
             <li key={n.id}>
               <Pressable type="button" className={"wh-note-link wh-touch" + (n.id === selectedNoteId ? " selected" : "")} aria-current={n.id === selectedNoteId || undefined} onClick={() => onOpenNote(n.id)}>
                 {titleLine}
-                <span className="wh-note-meta">{n.meta}</span>
+                <span className="wh-note-meta phone-small-label">{n.meta}</span>
               </Pressable>
             </li>
           ) : (
             <li key={n.id} className="wh-rewind-card-note">
               {titleLine}
-              <span className="wh-note-meta">{n.meta}</span>
+              <span className="wh-note-meta phone-small-label">{n.meta}</span>
             </li>
           );
         })}
@@ -212,13 +212,13 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
                 {n.created ? (
                   <span className="wh-check wh-touch">
                     <span>{displayTitle(n.title)}</span>
-                    <span className="wh-note-space">{t("New in this run — not removed by an undo")}</span>
+                    <span className="wh-note-space phone-small-label">{t("New in this run — not removed by an undo")}</span>
                   </span>
                 ) : (
                 <label className="wh-check wh-touch">
                   <Checkbox checked={picked.has(n.id)} onChange={() => toggle(n.id)} />
                   <span>{displayTitle(n.title)}</span>
-                  {(n.sheetTag ?? spaceTag(n)) && <span className="wh-note-space">{n.sheetTag ?? spaceTag(n)}</span>}
+                  {(n.sheetTag ?? spaceTag(n)) && <span className="wh-note-space phone-small-label">{n.sheetTag ?? spaceTag(n)}</span>}
                 </label>
                 )}
               </li>

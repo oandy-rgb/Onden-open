@@ -1,7 +1,7 @@
-// The Tasks calendar's left column under the month (業主 2026-12-13, Google Calendar's 「我的日曆／其他日曆」): what is
-// drawn, ticked on and off. 我的 — tasks, classes (a course note's weekly slots), focus records, the 到期 row; 空間 —
+// The 日程 calendar's left column under the month (業主 2026-12-13, Google Calendar's 「我的日曆／其他日曆」): what is
+// drawn, ticked on and off. 我的 — tasks, classes (a course note's weekly slots), focus records, the tasks due; 空間 —
 // each space the reader is in (two or more); 訂閱的行事曆 — each subscribed calendar in its colour, with ＋ to
-// Settings where they are added. Only what is drawn changes (lib/tasks/calendarFilter); nothing is written.
+// Settings where they are added. A phone shows the same ticks in a bottom sheet (DayPane). Only what is drawn changes (lib/tasks/calendarFilter); nothing is written.
 
 import type { CSSProperties } from "react";
 import { Plus } from "lucide-react";
@@ -21,9 +21,11 @@ type Props = {
   spaces: readonly { id: string; name: string }[];
   /** Subscribed calendars; null: the feature is off (no group at all). */
   calendars: readonly { id: string; name: string; color: string }[] | null;
+  /** Called before going to Settings, so whatever floats over the page can close. */
+  onLeave?: () => void;
 };
 
-export default function CalendarSources({ kinds, spaces, calendars }: Props) {
+export default function CalendarSources({ kinds, spaces, calendars, onLeave }: Props) {
   const t = useT();
   const filter = useCalendarFilter();
   return (
@@ -33,7 +35,7 @@ export default function CalendarSources({ kinds, spaces, calendars }: Props) {
       {calendars && (
         <CheckGroup title={t("Subscribed calendars")} list="calendars" filter={filter}
           rows={calendars.map((cal) => ({ id: cal.id, label: cal.name, color: cal.color }))}
-          add={<Button variant="icon" size="sm" className="cal-sources-add" onClick={() => openSettings("modules")} aria-label={t("Add a calendar")} title={t("Add a calendar")}><Plus size={16} aria-hidden="true" /></Button>} />
+          add={<Button variant="icon" size="sm" className="cal-sources-add" onClick={() => { onLeave?.(); openSettings("modules"); }} aria-label={t("Add a calendar")} title={t("Add a calendar")}><Plus size={16} aria-hidden="true" /></Button>} />
       )}
     </div>
   );

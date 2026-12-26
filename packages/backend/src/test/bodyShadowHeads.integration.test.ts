@@ -140,7 +140,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is set beside what the
     await save(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
     await exchange(b, a);
     const have = await on(b, () => readHave(b.ws));
-    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
     class Killed extends Error {}
     let cut = false;
     await on(b, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 }, afterSegment: async () => {

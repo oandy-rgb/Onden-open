@@ -7,7 +7,7 @@
 // (servedSite.ts: the latest snapshot minus takedowns) itself, so the copy can
 // never show more than the site does. What this module adds is the part a
 // server does for a live page and a folder cannot:
-//   - the CSS and fonts the pages link (/_astro/*), fetched from the same server;
+//   - the CSS and fonts the pages link (/_astro/*), fetched from the same server, each font with its licence;
 //   - every /site/… and /_astro/… address rewritten to a path relative to the
 //     page, so the folder works from a zip, any static host and a Pages subpath;
 //   - images and files (/api/media/…) bundled by bundleSiteFiles, as before.
@@ -259,6 +259,14 @@ export async function buildStaticSite(opts: StaticSiteOptions): Promise<StaticSi
     });
   }
 
+  const fonts = [...assets.values()].map((f) => f.path).filter((path) => path.endsWith(".woff2"));
+  const licences: BundleFile[] = [];
+  if (fonts.length > 0) {
+    for (const path of await fontNoticesFor(fonts, get)) {
+      licences.push({ path, content: Buffer.from(await (await get(`/${path}`)).arrayBuffer()) });
+    }
+  }
+
   // Only content goes through the media pass (its references are data).
   const withMedia = await bundleSiteFiles(html, opts.workspaceId);
 
@@ -271,6 +279,7 @@ export async function buildStaticSite(opts: StaticSiteOptions): Promise<StaticSi
       ...tagFeeds,
       { path: "site/sitemap.xml", content: sitemap },
       ...[...assets.values()].filter((f) => f.path !== ""),
+      ...licences,
       // The address of a bare host or Pages root opens the home page. Relative,
       // so it works under a Pages project subpath.
       { path: "index.html", content: redirectToSite() },
@@ -279,6 +288,17 @@ export async function buildStaticSite(opts: StaticSiteOptions): Promise<StaticSi
       { path: ".nojekyll", content: "" },
     ],
   };
+}
+
+/** The licence files (served paths) that cover `fonts`, from the list the frontend build serves
+ *  (frontend scripts/fontNotices.mjs). A font the list does not cover is never handed on: the copy fails. */
+async function fontNoticesFor(fonts: string[], get: (path: string) => Promise<Response>): Promise<Set<string>> {
+  const list = (await (await get("/fonts/licences.json")).json()) as Array<{ prefix: string; notice: string }>;
+  return new Set(fonts.map((font) => {
+    const entry = list.find(({ prefix }) => posix.basename(font).startsWith(prefix));
+    if (!entry) throw new StaticSiteUnavailable(`no licence is named for the font ${font}`);
+    return entry.notice;
+  }));
 }
 
 // A shared-link picture that lives on the site: bundleSiteFiles already made it

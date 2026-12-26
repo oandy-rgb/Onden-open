@@ -52,3 +52,18 @@ export async function acquireEventAppendLock(
   // Back to the connection's own limit (not a remembered value): nothing else sets lock_timeout.
   await run("SET LOCAL lock_timeout TO DEFAULT", []);
 }
+
+/** How often whenWorkspaceIsFree tries: each try waits the whole lock-wait limit, so about five minutes. */
+const PATIENT_TRIES = 60;
+
+/** `work`, done again for as long as another write keeps the workspace busy (WorkspaceBusyError: nothing of `work` was
+ *  written). For background work that nobody sends again, such as the steps of a restore; a request handler lets the
+ *  refusal through, so that its caller is told to retry. `work` is one transaction that takes the lock before it changes
+ *  anything, in the database or in memory.
+ *  @example await whenWorkspaceIsFree(() => withEventTransaction(workspaceId, purgeOne)); */
+export async function whenWorkspaceIsFree<T>(work: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try { return await work(); }
+    catch (error) { if (!(error instanceof WorkspaceBusyError) || tries >= PATIENT_TRIES) throw error; }
+  }
+}

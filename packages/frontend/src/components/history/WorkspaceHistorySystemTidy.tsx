@@ -29,7 +29,7 @@ export default function WorkspaceHistorySystemTidy({ tidy, onOpenNote, selectedN
         <span className="wh-run-when">{timeLabel(tidy.at)}</span>
       </header>
       <p className="wh-run-summary">{summary}</p>
-      <p className="wh-note-meta">{t("Nothing you wrote changed: only how the paragraphs are kept behind the scenes.")}</p>
+      <p className="wh-note-meta phone-small-label">{t("Nothing you wrote changed: only how the paragraphs are kept behind the scenes.")}</p>
       <Pressable type="button" className="wh-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {open ? t("Hide the notes") : t("Show which notes")}
       </Pressable>
@@ -38,7 +38,7 @@ export default function WorkspaceHistorySystemTidy({ tidy, onOpenNote, selectedN
           {tidy.notes.map((note) => (
             <li key={note.id}>
               <Pressable type="button" className={"wh-note-link wh-touch" + (note.id === selectedNoteId ? " selected" : "")} aria-current={note.id === selectedNoteId || undefined} onClick={() => onOpenNote(note.id)}>
-                <span className="wh-note-titleline"><span className="wh-note-title">{displayTitle(note.title)}</span></span>
+                <span className="wh-note-titleline"><span className="wh-note-title phone-list-text">{displayTitle(note.title)}</span></span>
               </Pressable>
             </li>
           ))}

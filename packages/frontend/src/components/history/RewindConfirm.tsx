@@ -100,8 +100,8 @@ export default function RewindConfirm({ cut, notes, online, onClose, onDone }: P
                 <li key={n.id}>
                   <label className="wh-check wh-touch">
                     <Checkbox checked={picked.has(n.id)} onChange={() => toggle(n.id)} />
-                    <span className="wh-rewind-title">{displayTitle(status === "created_since" ? n.title_now : n.title_then)}</span>
-                    {labelFor(n.space_id) && <span className="wh-note-space">{labelFor(n.space_id)}</span>}
+                    <span className="wh-rewind-title phone-list-text">{displayTitle(status === "created_since" ? n.title_now : n.title_then)}</span>
+                    {labelFor(n.space_id) && <span className="wh-note-space phone-small-label">{labelFor(n.space_id)}</span>}
                   </label>
                 </li>
               ))}

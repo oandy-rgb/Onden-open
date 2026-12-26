@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { snippetsOf } from "../lib/localSearchSnippets";
 import initSqlJs from "sql.js";
 import { prepareLocalDatabase } from "../lib/localDbSchema";
 
@@ -74,7 +75,7 @@ describe("local backup import commit", () => {
   it("keeps both the active database and disk when the replacement cannot be saved", async () => {
     disk.save.mockRejectedValueOnce(new DOMException("Full", "QuotaExceededError"));
     expect((await rpc("importDatabase", await snapshot("Restored"))).ok).toBe(false);
-    expect((await rpc("searchNodes", "Original")).result).toEqual([{ id: "n", snippet: { text: "Original", ranges: [[0, 8]] } }]);
+    expect(await snippetsOf((await rpc("searchNodes", "Original")).result as Parameters<typeof snippetsOf>[0])).toEqual([{ id: "n", snippet: { text: "Original", ranges: [[0, 8]] } }]);
     expect(await diskTitle()).toBe("Original");
   });
 
@@ -83,7 +84,7 @@ describe("local backup import commit", () => {
     unrelated.run("CREATE TABLE something_else (value TEXT)");
     const bytes = unrelated.export().buffer as ArrayBuffer; unrelated.close();
     expect((await rpc("importDatabase", bytes)).ok).toBe(false);
-    expect((await rpc("searchNodes", "Original")).result).toEqual([{ id: "n", snippet: { text: "Original", ranges: [[0, 8]] } }]);
+    expect(await snippetsOf((await rpc("searchNodes", "Original")).result as Parameters<typeof snippetsOf>[0])).toEqual([{ id: "n", snippet: { text: "Original", ranges: [[0, 8]] } }]);
   });
 
   it("rejects a different workspace before installing or persisting its queued changes", async () => {
@@ -103,7 +104,7 @@ describe("local backup import commit", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(readDone).toBe(false);
     commit(); await imported;
-    expect((await reading).result).toEqual([{ id: "n", snippet: { text: "Restored", ranges: [[0, 8]] } }]);
+    expect(await snippetsOf((await reading).result as Parameters<typeof snippetsOf>[0])).toEqual([{ id: "n", snippet: { text: "Restored", ranges: [[0, 8]] } }]);
   });
 
   it("keeps later edits when an old background snapshot was pending at replacement", async () => {

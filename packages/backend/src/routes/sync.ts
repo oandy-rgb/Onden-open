@@ -7,7 +7,7 @@ import { parsePage } from "../services/paging.js";
 import { StatusError } from "../statusError.js";
 import { readJsonBody, uuidParam, parseBody } from "./params.js";
 import { requireActor } from "../spine/mutate.js";
-import { keepShownVersion, listNoteConflicts } from "../services/noteConflicts.js";
+import { keepShownVersion, listNoteConflicts, readNoteConflict, resolveNoteConflict } from "../services/noteConflicts.js";
 import { buildSyncDelta, MEMBERSHIP_PAGE_SIZE, MEMBERSHIP_PAGE_MAX, membershipPage, membershipDigest, parseBucketPrefixes, nodesFor, bodiesFor, drawingIndex, drawingsFor, isDrawingsHeld, SyncRequestTooLarge } from "../services/sync/index.js";
 
 // The sync protocol's HTTP surface. Each handler parses its request, calls
@@ -142,6 +142,12 @@ router.get("/conflicts", async (c) => c.json({ notes: await listNoteConflicts(re
 router.post("/conflicts/:id/keep-shown", async (c) => {
   const { shown } = await parseBody(c, z.object({ shown: z.string().max(100).optional() }), { optional: true });
   return c.json(await keepShownVersion(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"), shown));
+});
+router.get("/conflicts/:id", async (c) => c.json(await readNoteConflict(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"))));
+const resolveBody = z.object({ token: z.string().max(100), choice: z.union([z.literal("keep"), z.literal("both"), z.object({ use: z.string().max(100) })]) });
+router.post("/conflicts/:id/resolve", async (c) => {
+  const body = await parseBody(c, resolveBody);
+  return c.json(await resolveNoteConflict(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id"), body));
 });
 
 export default router;

@@ -45,7 +45,7 @@ describe.skipIf(!isTestDb)("an anchor is written with the hash of its note's bod
   it("ensureBlockAnchor measures on the stored body only: a body read before a save is refused with a plain reason, not OD215", () => onNode(node, async () => {
     const note = await newNote();
     const write = (markdown: string) => withTransaction(() => withEventTransaction(context.workspaceId, async () => {
-      await stampTransaction(context.workspaceId, owner.id);
+      await stampTransaction(context.workspaceId, owner.id, { system: false, notAPerson: false });
       return ensureBlockAnchor(context.workspaceId, note, markdown, 3, { actor: owner });
     }));
     const stale = BODY;

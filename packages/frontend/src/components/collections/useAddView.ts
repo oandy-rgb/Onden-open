@@ -72,7 +72,7 @@ export function useAddView(args: {
     ...NOTE_VIEW_MODULES.filter((mod) => ownerKind === "node" && !hidden.has(mod.id))
       .map((mod) => ({ layout: mod.id, title: mod.library.title, Icon: mod.library.Icon, ...(firstTabOf(mod.id) ? { present: true } : {}) })),
   ], [offerContent, offerWhiteboard, firstTabOf, hidden, ownerKind]);
-  const { create, addWhiteboard, addContent } = actions;
+  const { create, addWhiteboard, addContent, whileBusy } = actions;
 
   const add = useCallback(async (picked: LayoutChoice, chosen: string) => {
     // Shown only once the write was accepted: a refused one was reported by the writer, and nothing opens.
@@ -81,14 +81,14 @@ export function useAddView(args: {
     if (isWhiteboardLayout(picked)) { await addWhiteboard(); onSelect(CANVAS_TAB); return; }
     const existing = firstTabOf(picked.layout);
     if (existing) { onSelect(existing); return; }
-    if (picked.layout === HANDWRITING_LAYOUT && ownerId && await contentIsPages(ownerId)) { await openContent(); return; }
+    if (picked.layout === HANDWRITING_LAYOUT && ownerId && await whileBusy(() => contentIsPages(ownerId))) { await openContent(); return; }
     const visible = ["title", ...fields.map((f) => f.name ?? f.key ?? "").filter(Boolean), "updated_at"];
     const input: Parameters<typeof create>[0] = { name: "", layout: picked.layout, visible_fields: visible };
     if (picked.param && chosen) Object.assign(input, placementChanges(picked.param, chosen, { visible_fields: visible }));
     input.name = freeViewName(autoViewName(viewNameParts({ ...input, layout: picked.layout }, fields)), actions.takenNames);
     const id = await create(input);
     if (id) onSelect(id);
-  }, [addContent, addWhiteboard, create, fields, firstTabOf, offerContent, onSelect, ownerId, actions.takenNames]);
+  }, [addContent, addWhiteboard, create, fields, firstTabOf, offerContent, onSelect, ownerId, actions.takenNames, whileBusy]);
 
   const tags = useTagRows();
   const addStatusField = useMemo(() => {

@@ -244,3 +244,34 @@ describe("engine B: inserting in front of much text the writer had not seen", ()
     }
   }, 120_000);
 });
+
+// A batch may repeat edits the room holds (a resend). Holding the number is not holding the edit: other words under it would be answered "taken".
+describe("engine B: a number the room holds", () => {
+  const room = () => {
+    const e = createRoomEngine("eg-walker", "ab", { maxLength: 100_000 });
+    expect(e.receive(0, "c1", [edit("c1:1", [], [0, 0, "x"])]).ok).toBe(true);
+    return e;
+  };
+
+  it("is taken once when the same edit comes again, alone or before new ones", () => {
+    const e = room();
+    expect(e.receive(0, "c1", [edit("c1:1", [], [0, 0, "x"])])).toMatchObject({ ok: true, accepted: [] });
+    // the room keeps only the parents it holds: the resend still names the ones the page named
+    expect(e.receive(1, "c1", [edit("c1:2", ["c9:1", "c1:1", "c1:1"], [0, 0, "y"])]).ok).toBe(true);
+    expect(e.receive(0, "c1", [edit("c1:1", [], [0, 0, "x"]), edit("c1:2", ["c9:1", "c1:1", "c1:1"], [0, 0, "y"]), edit("c1:3", ["c1:2"], [0, 0, "z"])]))
+      .toMatchObject({ ok: true });
+    expect(e.doc.toString()).toBe("zyxab");
+  });
+
+  it.each([
+    ["other words", [edit("c1:1", [], [0, 0, "OTHER"])]],
+    ["another place", [edit("c1:1", [], [1, 0, "x"])]],
+    ["made on something else", [edit("c1:1", ["c9:1"], [0, 0, "x"])]],
+    ["twice in one batch, not the same", [edit("c1:2", ["c1:1"], [0, 0, "y"]), edit("c1:2", ["c1:1"], [0, 0, "z"])]],
+  ])("is refused with nothing placed when it comes back as another edit: %s", (_name, sent) => {
+    const e = room();
+    expect(e.receive(0, "c1", sent)).toMatchObject({ ok: false, reason: "bad_changes" });
+    expect(e.version).toBe(1);
+    expect(e.doc.toString()).toBe("xab");
+  });
+});

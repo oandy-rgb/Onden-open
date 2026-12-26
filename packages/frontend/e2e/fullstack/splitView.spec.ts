@@ -128,14 +128,14 @@ test("a function dragged from the top bar opens on the right; a click still load
 
 async function dragTasksBesideNote(page: Page, id: string) {
   await ready(page, `/?view=notes&node=${id}`);
-  const tasks = page.locator(".app-primary-nav").getByRole("button", { name: "Tasks", exact: true });
+  const tasks = page.locator(".app-primary-nav").getByRole("button", { name: "Schedule", exact: true });
   const first = await dragToRight(page, tasks);
   await page.keyboard.press("Escape");
   await first.drop();
   await expect(page.locator(".split-pane")).toHaveCount(0);
   const second = await dragToRight(page, tasks);
   await second.drop();
-  await expect(page.locator(".split-pane .split-pane-name")).toContainText(/Tasks/);
+  await expect(page.locator(".split-pane .split-pane-name")).toContainText(/Schedule/);
   await expect(page.locator(".editor-wrap, .md-editor-wrap").first()).toBeVisible(); // the note is still being written on the left
   const calendar = page.locator(".split-pane .cal-wide");
   await expect(calendar.locator(".cal-head")).toBeVisible();
@@ -448,14 +448,14 @@ for (const touch of [false, true]) {
   test.describe(touch ? "tablet" : "desktop", () => {
     const viewport = touch ? { width: 1204, height: 714 } : { width: 1280, height: 800 };
     test.use({ viewport, hasTouch: touch });
-    test("both Tasks headers line up and travel with the page", async ({ page }) => {
+    test("both Schedule headers line up and travel with the page", async ({ page }) => {
       await ready(page, "/?view=tasks&right=page:tasks");
       const tasks = page.locator(".tasks-page");
       await expect(tasks).toHaveCount(2);
       const a = page.locator("[data-pane-id=A] .split-pane-name");
       const b = page.locator("[data-pane-id=B] .split-pane-name");
-      await expect(a).toHaveText("Tasks");
-      await expect(b).toHaveText("Tasks");
+      await expect(a).toHaveText("Schedule");
+      await expect(b).toHaveText("Schedule");
       await page.evaluate(() => document.fonts.ready);
       const check = async (swapped: boolean) => {
         await expect.poll(async () => (await a.boundingBox())!.x > (await b.boundingBox())!.x).toBe(swapped);

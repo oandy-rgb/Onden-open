@@ -340,3 +340,119 @@ describe.skipIf(!isTestDb)("a loop of parents made by two moves apart", () => {
     expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
   }, 300_000);
 });
+
+// Seed 1583733017 of base 1583733016 (issue #3454), written out. A removes a note's attribute, B (not having seen that) sets it again, and A deletes the note for
+// good before B's write reaches it. A, holding nothing of the row but its own removal, dropped that too; B's write then brought A the creation the removal had
+// replaced, which A took, while B and C kept the removal for good: A's own write, which nothing sends it again. The removal was the last word where the note was deleted, so it stays on every node.
+describe.skipIf(!isTestDb)("an attribute removed on one node and set on another, the note deleted for good in between", () => {
+  it("B sets colour, A removes it, B sets it again apart, A deletes the note for good, then they exchange: all three hold the same stamps and heads", async () => {
+    const [a, b, c] = await threePeers(open);
+    const peers = [a!, b!, c!];
+    const note = randomUUID();
+    const colour = `/api/nodes/${note}/attributes/colour`;
+    await onNode(b!.node, async () => {
+      await b!.call("POST", "/api/nodes", { id: note, title: "coloured", markdown: "a note", space_id: b!.space });
+      await b!.call("PUT", colour, { value: "red" });
+    });
+    await exchange(b!, c!); await exchange(c!, a!);
+    await onNode(a!.node, () => a!.call("DELETE", colour));
+    await exchange(a!, c!);
+    await onNode(b!.node, () => b!.call("PUT", colour, { value: "blue" }));
+    await onNode(a!.node, async () => {
+      await a!.call("DELETE", `/api/nodes/${note}`);
+      const plan = (await a!.call("GET", `/api/nodes/${note}/purge-preview`)) as { ids: string[] };
+      await a!.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
+    });
+    await exchange(b!, a!);
+    await exchange(c!, b!);
+    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) expect((await exchange(x, y)).rejected).toEqual([]);
+    const saws = await Promise.all(peers.map(sawsOf));
+    expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
+    for (const x of peers) for (const y of peers) if (x !== y) {
+      const all = await resendAll(x, y);
+      expect({ stored: all.stored, created: all.created, removed: all.removed }, `${x.name} to ${y.name}, everything again`).toEqual({ stored: 0, created: 0, removed: 0 });
+    }
+  }, 600_000);
+});
+
+// Reviews of PR #3468: whether a removal stays is said by the note's delete, on the node that made it (dbRows.ts holdWhatHangsOnOwnPurge): it holds a row that was
+// there (made again over the removal: all of it goes, on every node) and not one that was gone (the removal stays, on every node).
+describe.skipIf(!isTestDb)("a tag or attribute removed, then the note deleted for good", () => {
+  const CASES = [
+    { what: "made again on the same node, not sent", remover: 0, again: true, sent: [], rebuilt: false },
+    { what: "removed on another node, made again where the note is deleted", remover: 1, again: true, sent: [], rebuilt: false },
+    { what: "made again, sent to one node only", remover: 0, again: true, sent: [1], rebuilt: false },
+    { what: "made again, the note rebuilt under its id after the delete", remover: 0, again: true, sent: [], rebuilt: true },
+    { what: "not made again", remover: 0, again: false, sent: [], rebuilt: false },
+  ] as const;
+  /** Deletes the note for good as a person does (what goes with it, too). */
+  const purge = async (p: Peer, note: string) => {
+    await p.call("DELETE", `/api/nodes/${note}`);
+    const plan = (await p.call("GET", `/api/nodes/${note}/purge-preview`)) as { ids: string[] };
+    await p.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
+  };
+  const allTheSame = async (peers: Peer[]) => {
+    for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+    const saws = (await Promise.all(peers.map(sawsOf))) as [string, string][];
+    expect(whatDiffers(saws[1]!, saws[0]!), "B against A").toBe("");
+    expect(whatDiffers(saws[2]!, saws[0]!), "C against A").toBe("");
+  };
+  it.each(CASES.flatMap((c) => (["attributes", "tags"] as const).map((kind) => ({ ...c, kind }))))("$kind: $what: all three hold the same stamps and heads", async ({ remover, again, sent, rebuilt, kind }) => {
+    const peers = await threePeers(open);
+    const a = peers[0]!;
+    const note = randomUUID(), tag = randomUUID(), create = { id: note, title: "coloured", markdown: "a note", space_id: a.space };
+    const at = `/api/nodes/${note}/${kind}/${kind === "tags" ? tag : "colour"}`;
+    const set = (value: string) => a.call("PUT", at, kind === "tags" ? {} : { value });
+    const everyone = async () => { for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y); };
+    await onNode(a.node, async () => { await a.call("POST", "/api/tags", { id: tag, name: "colour" }); await a.call("POST", "/api/nodes", create); await set("red"); });
+    await everyone();
+    await onNode(peers[remover]!.node, () => peers[remover]!.call("DELETE", at));
+    await everyone();
+    if (again) await onNode(a.node, () => set("blue"));
+    for (const to of sent) await exchange(a, peers[to]!);
+    await onNode(a.node, async () => {
+      await purge(a, note);
+      if (rebuilt) await a.call("POST", "/api/nodes", create);
+    });
+    await allTheSame(peers);
+  }, 300_000);
+
+  // Read back from the removals a node happens to hold, the answer differed: C's removal is gone where C's later write covered it.
+  it.each(["attributes", "tags"] as const)("%s: removed on B and on C, made again on C, the note deleted for good on B and on A: all three hold the same stamps and heads", async (kind) => {
+    const [a, b, c] = await threePeers(open);
+    const peers = [a!, b!, c!];
+    const note = randomUUID(), tag = randomUUID();
+    const at = `/api/nodes/${note}/${kind}/${kind === "tags" ? tag : "colour"}`;
+    const set = (p: Peer) => onNode(p.node, () => p.call("PUT", at, kind === "tags" ? {} : { value: "red" }));
+    const remove = (p: Peer) => onNode(p.node, () => p.call("DELETE", at));
+    await onNode(a!.node, async () => { await a!.call("POST", "/api/tags", { id: tag, name: "colour" }); await a!.call("POST", "/api/nodes", { id: note, title: "coloured", markdown: "a note", space_id: a!.space }); });
+    await set(a!);
+    await exchange(a!, b!); await exchange(a!, c!);
+    await remove(b!); await remove(c!);
+    await exchange(c!, b!);
+    await set(c!);
+    await exchange(c!, a!);
+    await onNode(b!.node, () => purge(b!, note)); await onNode(a!.node, () => purge(a!, note));
+    await allTheSame(peers);
+  }, 300_000);
+
+  // The purge takes the board's placements itself before it asks what its delete held (services/nodeTrash.ts purgeRows): they were there when it began.
+  it.each([{ moved: false }, { moved: true }])("a board and its card note deleted for good together (the card moved elsewhere meanwhile: $moved): no empty rescue is left, all three hold the same", async ({ moved }) => {
+    const [a, b, c] = await threePeers(open);
+    const board = randomUUID(), card = randomUUID();
+    const place = (p: Peer, x: number) => p.call("PATCH", `/api/boards/${board}`, { cards: { upsert: [{ nodeId: card, x, y: 2 }] } });
+    await onNode(a!.node, async () => {
+      await a!.call("POST", "/api/nodes", { id: board, title: "board", markdown: "", space_id: a!.space });
+      await a!.call("POST", "/api/nodes", { id: card, title: "card", markdown: "x", space_id: a!.space, parent_id: board });
+      await place(a!, 1);
+    });
+    await exchange(a!, b!); await exchange(a!, c!);
+    if (moved) await onNode(b!.node, () => place(b!, 50));
+    await onNode(a!.node, async () => {
+      await purge(a!, board);
+      expect(((await a!.call("GET", "/api/history/rescues")) as { rows: unknown[] }).rows).toEqual([]);
+    });
+    await allTheSame([a!, b!, c!]);
+  }, 300_000);
+});

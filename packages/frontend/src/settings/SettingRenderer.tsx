@@ -3,9 +3,9 @@ import { useOption } from "./useOption";
 import { Suspense, useState } from "react";
 import { useT } from "../lib/i18n";
 import { isEnterKey } from "../lib/keys";
-import { Button, ChoiceCards, FieldError, RangeInput, Segmented, Select, Switch, TextField } from "../components/ui";
+import { Button, ChoiceCards, FieldError, RangeInput, Segmented, Switch, TextField } from "../components/ui";
 import type { LucideIcon } from "lucide-react";
-import { ChoiceOptions, DataRow } from "./DataRow";
+import { ChoiceOptions, DataRow, RowSelect } from "./DataRow";
 
 // Registry defs keep canonical ENGLISH strings; every row translates at
 // render time via useT() (gettext-style, lib/i18n.ts) — so the whole
@@ -195,9 +195,9 @@ function EnumRow({ def }: { def: Extract<SettingDef, { type: "enum" }> }) {
   }
   return (
     <DataRow {...names} action={(
-      <Select className="settings-input" aria-label={names.title} value={value} onChange={(e) => setValue(e.target.value)}>
+      <RowSelect className="settings-input" aria-label={names.title} value={value} onChange={(e) => setValue(e.target.value)}>
         <ChoiceOptions title={names.title} onThisDevice={isOnThisDevice(def)} options={options} />
-      </Select>
+      </RowSelect>
     )} />
   );
 }
@@ -236,7 +236,7 @@ function CustomRow({ def, ctx, titled }: { def: Extract<SettingDef, { type: "cus
   // A module loads its settings widgets on demand (modules/README, boot budget).
   return (
     <>
-      {titled && def.label && <h5 className="settings-row-title">{t(def.label)}</h5>}
+      {titled && def.label && <h5 className="settings-row-title phone-list-text">{t(def.label)}</h5>}
       {def.description && <p className="settings-hint">{t(def.description)}</p>}
       <Suspense fallback={<p className="setting-note">{t("Loading…")}</p>}><Component ctx={ctx} /></Suspense>
       {def.hint && <p className="settings-hint">{t(def.hint)}</p>}
@@ -298,7 +298,7 @@ export function TabBody({ settings, ctx }: { settings: SettingDef[]; ctx: Settin
   }
   const headingOf = (section: string | undefined, device: boolean) => {
     const parts = [section, device ? DEVICE_SECTION : undefined].filter((x): x is string => !!x);
-    return parts.length > 0 && <h4 className="settings-section-title">{parts.map((part) => t(part)).join(" · ")}</h4>;
+    return parts.length > 0 && <h4 className="settings-section-title phone-small-label">{parts.map((part) => t(part)).join(" · ")}</h4>;
   };
   const rowsOf = (defs: SettingDef[]) => defs.map((def) => <SettingRow key={def.id} def={def} ctx={ctx} titled={def.label !== def.section} />);
   return (

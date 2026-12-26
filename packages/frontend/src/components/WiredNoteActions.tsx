@@ -2,7 +2,6 @@
 // place that decides what this person is offered for this note. The editor's
 // header (OverviewEditorHost) and the phone's top bar over the other tabs
 // (NoteTabActions) both render it, so the two never offer different lists.
-import { layerClass } from "./ui";
 import { drafts, nodeActions, noteActionsFor } from "../lib/data";
 import { FIND_IN_NOTE_EVENT } from "../lib/findInNote";
 import { setOverviewView, setSelectedId, useOnline, useTagRows, useOverviewView } from "../lib/appStore";
@@ -75,7 +74,9 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
 
 /** The note's ⋯ over a tab that has no editor header (whiteboard, table, calendar…), in the same place as on the
  *  content tab: the right end of the page's title strip, or on a phone the top bar's right corner. */
-export function NoteTabActions({ node, wiring, nodeVersions, onSelectNode = setSelectedId }: {
+export function NoteTabActions({ node, wiring, nodeVersions, onSelectNode = setSelectedId, here }: {
+  /** Draw where written (the board's title sheet), not in the page's strip or top bar. */
+  here?: boolean;
   onSelectNode?: (id: string) => void;
   node: ContentNode;
   wiring: NoteActionsWiring;
@@ -89,9 +90,11 @@ export function NoteTabActions({ node, wiring, nodeVersions, onSelectNode = setS
   );
   if (!phone) return <ViewStripEnd slot="more">{actions}{history.dialog}</ViewStripEnd>;
   return (
-    <div className={`${layerClass.narrow} note-tab-actions obsidian-actions`}>
-      {actions}
-      {history.dialog}
-    </div>
+    <ViewStripEnd slot="more" here={here}>
+      <div className="note-tab-actions obsidian-actions">
+        {actions}
+        {history.dialog}
+      </div>
+    </ViewStripEnd>
   );
 }

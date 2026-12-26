@@ -58,7 +58,7 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
   return (
     <div className="review-panel review-status-panel">
       <PanelHeader icon={<GraduationCap size={16} />} title={t("Review status")}>
-        <Button type="button" variant="ghost" size="sm" className="review-status-link" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {t("Back to review")}</Button>
+        <Button type="button" variant="ghost" size="sm" className="review-status-link phone-control-text" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {t("Back to review")}</Button>
       </PanelHeader>
       {!status ? (
         <EmptyState size="inline" title={online ? t("Loading…") : t("Review status needs a connection.")} />
@@ -92,7 +92,7 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
               <ul className="review-status-cards">
                 {status.forgotten.map((card) => (
                   <li key={cardKey(card)} className="review-status-card">
-                    <span className="review-status-card-title">{displayTitle(card.title)}</span>
+                    <span className="review-status-card-title phone-list-text">{displayTitle(card.title)}</span>
                     <span className="review-status-card-meta">{tn("Forgotten 1 time", "Forgotten {n} times", card.lapses)}</span>
                     <span className="review-status-card-actions">
                       <Button type="button" variant="ghost" disabled={!online} onClick={() => setEditing(card)}>{t(card.block ? "Edit this paragraph" : "Edit this note")}</Button>

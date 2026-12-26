@@ -18,7 +18,7 @@ test("swapping Tasks with a note keeps the phone Tasks destination", async ({ pa
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".mobile-bottom-nav").getByRole("button", { name: "Notes", exact: true }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("view") === "notes");
-    await page.locator(".mobile-bottom-nav").getByRole("button", { name: /Tasks/ }).click();
+    await page.locator(".mobile-bottom-nav").getByRole("button", { name: /Schedule/ }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("view") === "tasks");
     await expect(page.locator(".tasks-page")).toBeVisible();
     await page.screenshot({ path: info.outputPath("phone-tasks.png") });

@@ -144,7 +144,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot copied to an empty database", () 
     expect(later({ wall: Number(receiver.edited.hlc_wall), counter: receiver.edited.hlc_counter }, { wall: Number(receiver.received.w), counter: receiver.received.c })).toBe(true);
     expect(receiver.after).toBe(receiver.before); // every write came through the write entry: none made its own stamp
     // a copy that holds the source's stamps and its own is a source in turn (own-node-transport batch 2): its snapshot brings the node it joined from, at the cut it took, in every label
-    const relayed = await onNode(own, () => readStampedPages(world.owner, world.ws, { since: null, layer: "rows" }, async () => undefined));
+    const relayed = await onNode(own, () => readStampedPages(world.owner, world.ws, { since: null, layer: "rows", before: null }, async () => undefined));
     expect(relayed.source).toBe(receiver.node);
     expect(Object.keys(relayed.brought).sort()).toEqual([...CARRIED_LABELS].sort());
     for (const of of Object.values(relayed.brought)) expect(of).toEqual({ [cap.summary.source]: cap.summary.cut });
@@ -178,10 +178,10 @@ describe.skipIf(!isTestDb)("a stamped snapshot copied to an empty database", () 
 
   it("refuses what is not done, and a token", async () => {
     const run = (options: Parameters<typeof readStampedPages>[2], who = world.owner) => onNode(src, () => readStampedPages(who, world.ws, options, async () => undefined));
-    await expect(run({ since: { origin: 1 } as never, layer: "rows" })).rejects.toMatchObject({ code: "snapshot_since_not_done" });
-    await expect(run({ since: null, layer: "history" })).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
-    await expect(run({ since: null, layer: "blobs" })).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
-    await expect(run({ since: null, layer: "rows" }, { ...world.owner, tokenScope: { access: "read", allowedTools: [], tokenId: "t" } as never })).rejects.toThrow(/reserved to a person/);
+    await expect(run({ since: { origin: 1 } as never, layer: "rows", before: null })).rejects.toMatchObject({ code: "snapshot_since_not_done" });
+    await expect(run({ since: null, layer: "history", before: null })).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
+    await expect(run({ since: null, layer: "blobs", before: null })).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
+    await expect(run({ since: null, layer: "rows", before: null }, { ...world.owner, tokenScope: { access: "read", allowedTools: [], tokenId: "t" } as never })).rejects.toThrow(/reserved to a person/);
   });
 
   it("a limited reader's snapshot is what that reader can read, and a receiver of it digests the same", async () => {
@@ -500,7 +500,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot import refuses what is wrong and 
     await onNode(node, async () => { await expect(getWorkspaceId()).rejects.toMatchObject({ code: "workspace_joining", status: 409 }); });
     await apply(node, cap.pages[0]!);
     await onNode(node, async () => {
-      await expect(withEventTransaction(world.ws, () => stampTransaction(world.ws, world.owner.id))).rejects.toMatchObject({ code: "workspace_joining", status: 409 });
+      await expect(withEventTransaction(world.ws, () => stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false }))).rejects.toMatchObject({ code: "workspace_joining", status: 409 });
     });
     await abandon(node);
   }, 60_000);

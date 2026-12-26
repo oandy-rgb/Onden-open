@@ -25,7 +25,7 @@ test("INK-01: quick leave, refusal, offline, tool settings, redo", async ({ page
   await stroke(page); await page.waitForTimeout(2000);
   out.baseline = await count(id);
   await stroke(page, 80); await page.waitForTimeout(200);
-  await page.locator(".app-primary-nav").getByRole("button", { name: "Tasks", exact: true }).click();
+  await page.locator(".app-primary-nav").getByRole("button", { name: "Schedule", exact: true }).click();
   await page.waitForTimeout(2500);
   out.leaveQuick = { stored: await count(id), expected: 2 };
   id = await newInk();

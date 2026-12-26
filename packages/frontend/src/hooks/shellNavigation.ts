@@ -10,7 +10,7 @@ import {
 import type { ComponentType } from "react";
 import type { AppMode, CoreMode } from "./useUiMode";
 import type { ImportedFeature } from "./useImportedFeatures";
-import { MODULE_SCREENS, MODULES, READING_SECTIONS, moduleEntry, type NavGroupPlacement, type NavIndicatorProps } from "../modules";
+import { MODULE_SCREENS, MODULES, READING_SECTIONS, holdShortcutOf, moduleEntry, type NavGroupPlacement, type NavIndicatorProps } from "../modules";
 import { readingEntrySection } from "../lib/readingHub";
 import { reopenDestination, type TabTop } from "./useUrlLocation";
 import { resolveNavLayout, type NavLayout } from "../lib/navLayout";
@@ -18,7 +18,7 @@ import type { ShellFeature } from "../lib/shellFeatures";
 
 // The one navigation model, shared by the desktop top bar (AppNavigation)
 // and the phone (MobileNav):
-//   • core pages, always shown, in this order: 筆記 任務 關係圖 歷史;
+//   • core pages, always shown, in this order: 筆記 日程 關係圖 歷史;
 //   • then one destination per feature that is on and has a page of its own
 //     (hooks/useImportedFeatures). A module with only a tag (技能)
 //     技能) has no destination: it opens from Settings › 功能 › its page, and
@@ -28,7 +28,7 @@ import type { ShellFeature } from "../lib/shellFeatures";
 // Which of them sit directly in the nav, and in what order, is the person's
 // choice (「釘到導覽列」, lib/navLayout; arrangeNavigation below). Never edited,
 // it is the layout from before pins: the desktop bar shows the core pages and
-// the features in use (lib/moduleUse), the phone's bottom bar 任務
+// the features in use (lib/moduleUse), the phone's bottom bar 日程
 // (DEFAULT_PHONE_PINS) plus 捕捉 and 更多. The desktop bar folds trailing module
 // destinations into 「更多 ▾」 when they do not fit. 「更多」 lists every other
 // destination that is on, used or not: the same list as the nav editor's
@@ -62,6 +62,8 @@ export type NavDestination = {
   indicators: ComponentType<NavIndicatorProps>[];
   /** A core page: the desktop bar never folds it into 「更多 ▾」. */
   core?: boolean;
+  /** A long press on it in the phone's bar, in place of the pin menu (modules/index holdShortcutOf). */
+  hold?: () => void;
   /** The group it sits in under 「更多」 (groupDestinations). */
   group?: NavGroupPlacement;
   /** The view (AppMode) it opens — what a side-by-side pane shows (lib/splitView);
@@ -90,11 +92,11 @@ const ALL_FEATURES: FeatureOn = () => true;
  *  bars; which others sit in a bar is the nav layout's (lib/navLayout). */
 export const CORE_PAGES: readonly CorePage[] = [
   { id: "notes", label: "Notes", Icon: LayoutDashboard, layout: "sidebar", top: (loc) => loc.nodeId === null }, // the list
-  // Tasks is a list of its own (今天／即將到來／隨時／某天), so a note list
+  // 日程 (id "tasks") is a calendar with its own list of tasks, so a note list
   // beside it would be a second, unrelated list. A task's note opens in 筆記
   // (clicking the note name on the row). The graph shows the whole workspace and
   // opens a note on click, so it has no note list beside it either.
-  { id: "tasks", label: "Tasks", Icon: ListChecks, layout: "full", feature: "tasks", group: { id: "time", order: 2 } },
+  { id: "tasks", label: "Schedule", Icon: ListChecks, layout: "full", feature: "tasks", group: { id: "time", order: 2 } },
   { id: "graph", label: "Graph", Icon: Network, layout: "full", top: (_loc, focus) => focus === null }, // centred on no note
   // History (the workspace's changes, deleted notes). It has its own list and
   // detail columns, so a note list beside it would be a third list. Not in the
@@ -188,8 +190,10 @@ export function getNavDestinations(at: NavLocation, actions: NavActions, feature
   const moduleCurrent = modules.some((d) => d.current);
   const core = CORE_PAGES.filter((page) => (!page.feature || featureOn(page.feature))).map(({ id, label, Icon, group, top }) => {
     const current = at.mode === id && !at.activePanel && !moduleCurrent;
+    const shortcut = holdShortcutOf(id);
     return {
       id, label, Icon, group,
+      hold: shortcut && (() => shortcut(actions.onOpenModule)),
       open: tapped(id, current, () => actions.setMode(id), top),
       current,
       indicators: [],
@@ -276,7 +280,7 @@ export type MoreNavigationGroup = {
 };
 
 /** 「更多」 and the nav editor's 「在「更多」裡」 name and order their destinations
- *  the same way: 「時間」 (a destination's `group`, by its `order`: 日子, 任務, 歷史),
+ *  the same way: 「時間」 (a destination's `group`, by its `order`: 日子, 日程, 歷史),
  *  then 「整理」 (the other core pages), then 「功能」 (the other feature pages).
  *  Empty groups are left out. `label` is an i18n key. */
 export type DestinationGroup = { id: "time" | "organize" | "features"; label: string; destinations: NavDestination[] };

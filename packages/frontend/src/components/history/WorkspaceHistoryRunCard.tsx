@@ -44,6 +44,7 @@ export default function WorkspaceHistoryRunCard({ run, online, onOpenNoteHistory
     sheetExplain: t("Checked notes go back to how they were before {time}. Paragraphs you changed afterwards are kept; ones both of you changed wait in your inbox under “Waiting for your decision”.", { time: when }),
     confirm: (n) => t("Undo changes to {n} notes", { n }),
     undoneLine: (_undone, outcome) => outcome ? t("Undone · {n} notes are back to how they were before {time}", { n: outcome.undone, time: when }) : t("Undone"),
+    keptLine: (n) => t("In {n} notes, lines changed by someone else while {agent} was working were left as they are", { n, agent }),
     undoneNotice: (n) => t("Undid {agent}'s changes to {n} notes", { agent, n }),
     redoButton: t("Bring back {agent}'s changes", { agent }),
     redoneNotice: (n) => t("Brought back {agent}'s changes to {n} notes", { agent, n }),

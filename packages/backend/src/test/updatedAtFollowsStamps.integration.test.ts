@@ -42,7 +42,7 @@ async function twoNodes(): Promise<{ a: Peer; b: Peer }> {
 }
 /** One local transaction on `p`, by its owner, of these statements in order. */
 const inOneTransaction = (p: Peer, statements: readonly [string, unknown[]][]) => onNode(p.node, () => withEventTransaction(p.ws, async () => {
-  await stampTransaction(p.ws, p.owner.id);
+  await stampTransaction(p.ws, p.owner.id, { system: false, notAPerson: false });
   for (const [sql, params] of statements) await q(sql, params);
 }));
 const valueOf = <T,>(p: Peer, sql: string, params: unknown[]) => onNode(p.node, async () => (await q<{ v: T }>(sql, params)).rows[0]?.v);
@@ -128,7 +128,7 @@ describe.skipIf(!isTestDatabase())("updated_at follows the stamps (migration 232
     const ref = await onNode(b.node, async () => {
       let id = "";
       await withEventTransaction(b.ws, async () => {
-        await stampTransaction(b.ws, b.owner.id);
+        await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
         id = (await q<{ id: string }>(`INSERT INTO function_refs (workspace_id, function_id, holder_node_id, config) VALUES ($1, 'review', $2, '{}'::jsonb) RETURNING id::text`, [b.ws, note])).rows[0]!.id;
       });
       return id;

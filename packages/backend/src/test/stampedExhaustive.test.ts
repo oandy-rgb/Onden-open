@@ -206,7 +206,7 @@ describe("the tree after the 4.10 cut is the one the 4.9 view reads (issue #2287
   it("control: a 4.9 view that walks the merged parents leaves c live under a in the shown tree, and the check says so", () => {
     const s = treeRun(ISSUE_2287).nodes[0]!.store;
     const merged = new Map(treeNotes(s).map((id) => [id, parentOf(s, id)] as const)) as unknown as ShownParents;
-    const fixed = new Set(trashOrphanedChildren(treeForTrash(s), merged).fixes.map((f) => f.note));
+    const fixed = new Set(trashOrphanedChildren(treeForTrash(s), merged, new Map()).fixes.map((f) => f.note));
     const trashed = new Set(treeNotes(s).filter((id) => isTrashed(s, id) || fixed.has(id)));
     expect(trashAcrossCut(s, trashed)).toEqual(["b under a", "c under a"]);
   });

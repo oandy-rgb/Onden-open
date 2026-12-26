@@ -1,4 +1,4 @@
-// 月: the Tasks page's month. ui/MonthGrid's days (keys, the one tab stop) with, in each cell, what
+// 月: the 日程 page's month. ui/MonthGrid's days (keys, the one tab stop) with, in each cell, what
 // is due that day — two lines at most, the rest 「+N」. A day is chosen to see it alone (一天); a
 // task carried onto a cell is planned for that day (no hour: a cell is a day). The page's own
 // ‹ month › row is the only one: the grid follows `date`, and PageUp / PageDown into another month

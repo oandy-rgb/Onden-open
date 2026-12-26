@@ -88,11 +88,11 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
             return (
               <li key={node.id} className="capture-inbox-item">
                 <Pressable type="button" className="capture-inbox-text" onClick={() => onOpenNode(node.id)}>
-                  <span className="capture-inbox-item-title">{title}</span>
+                  <span className="capture-inbox-item-title phone-list-text">{title}</span>
                   {excerpt(node) && <span className="capture-inbox-excerpt">{excerpt(node)}</span>}
-                  <span className="capture-inbox-when">{agoLabel(node.created_at)}</span>
+                  <span className="capture-inbox-when phone-small-label">{agoLabel(node.created_at)}</span>
                 </Pressable>
-                <div className="capture-inbox-actions">
+                <div className="capture-inbox-actions phone-control-text">
                   <Button size="sm" disabled={rowBusy} onClick={() => setMoving(node)} aria-label={t("Move “{title}” to…", { title })}>
                     <FolderInput size={16} aria-hidden="true" /> {t("Move to…")}
                   </Button>

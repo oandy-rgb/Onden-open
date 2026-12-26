@@ -31,6 +31,7 @@ import type { AttributeDelta, NodeEdge, SyncDelta, Workspace } from "@onden/cont
 import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
 import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { serverIdentityField } from "../../spine/stamps.js";
+import { noteConflictIds } from "../noteConflictMarks.js";
 import type { RespacedGroup } from "../orderKeys.js";
 
 // Bound the POST payload so a client can't ask the server to diff an unbounded
@@ -500,6 +501,7 @@ export async function buildSyncDelta(
       // Read in this snapshot, like head_event_id: which log the head (and every write's position) counts in.
       ...(await serverIdentityField()),
       membership_epoch: membershipEpoch,
+      note_conflicts: await noteConflictIds(workspaceId, readableSet),
       nodes: { upsert: nodesUpsert, delete: [...nodeDelete].filter(couldHold) },
       edges: { upsert: edgesUpsert, delete: [...edgeDelete], replace_for: edgeReplaceFor },
       pointers: { upsert: pointersUpsert, delete: [], replace_for: edgeReplaceFor },

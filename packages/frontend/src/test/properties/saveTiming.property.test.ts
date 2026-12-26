@@ -827,6 +827,10 @@ describe("save path under random timing", () => {
     C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
     C.type({ kind: "append", k: 0 }), C.background(), C.failRetry("503", 0), C.failPermanent(0), C.failPermanent(0), C.deliver(), C.deliver(),
   ], /#/);
+  // Its row goes back to its place among the saves, so it is sent before what was typed on it (#3317).
+  regression("a save queued late is sent before the save typed on it (S4)", [
+    C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.tick(), C.failRetry("503", 0),
+  ], /#S4/);
   // The same after a reload: what was handed over when is stored with the rows, not only remembered by the page.
   regression("a save queued late is still ordered by its hand-over after a reload", [
     C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
@@ -928,12 +932,11 @@ describe("save path under random timing", () => {
     C.type({ kind: "append", k: 0 }), C.tick(), C.online(), C.failPermanent(0), C.failPermanent(0), C.deliver(0),
   ], /#(?!6 )/);
 
-  // Still open, on main too (#3354): the queue's drain sends a row it listed before the row was taken off the queue, so
-  // the save behind it goes with an older base. The refusal mix finds it (REFUSAL_SEED=6 PROPS_RUNS=300).
-  regression("a row taken off the queue while a drain is under way is still sent (S3)", [
+  // A row taken off the queue while a drain is under way is not sent: the save behind it would go with an older base (#3354).
+  regression("a row taken off the queue while a drain is under way is not sent (S3)", [
     C.type({ kind: "append", k: 0 }), C.tick(), C.type({ kind: "append", k: 0 }), C.drain(), C.background(), C.type({ kind: "append", k: 0 }), C.tick(),
     C.failRetry("503", 0), C.longTitle(), C.background(),
-  ], /#S3/, true);
+  ], /#S3/);
 
   // The whole note cleared and refused leaves no words and so no card: what was typed on the blank must still go with
   // the text the server has (#3313).

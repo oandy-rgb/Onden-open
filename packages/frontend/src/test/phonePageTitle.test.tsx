@@ -59,7 +59,7 @@ describe("the phone top bar names the page", () => {
   it("shows that name in place of the wordmark", () => {
     setPhoneLayout(true);
     const { container, rerender } = render(topbar("tasks"));
-    expect(container.querySelector(".app-logo")).toHaveTextContent("Tasks");
+    expect(container.querySelector(".app-logo")).toHaveTextContent("Schedule");
     rerender(topbar("notes"));
     expect(container.querySelector(".app-logo")).toHaveTextContent("Notes");
     rerender(topbar("capture"));
@@ -80,7 +80,7 @@ describe("Tasks page", () => {
     setAppState({ data: { ...noWorkspaceData } });
     const { container } = render(<>{topbar("tasks")}{tasksPage()}</>);
     expect(container.querySelector(".tasks-mode-header")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Tasks" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Schedule" })).toBeNull();
     const add = screen.getByRole("button", { name: "Add task" });
     expect(container.querySelector(".app-topbar")).toContainElement(add);
     fireEvent.click(add);

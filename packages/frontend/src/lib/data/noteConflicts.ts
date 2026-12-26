@@ -1,16 +1,24 @@
-// The notes two devices changed without seeing each other (backend services/noteConflicts.ts), and keeping the version this device shows. Settings › 資料與備份 lists
-// them only while there is one (settings/NoteConflictsSetting.tsx reads the list when it is drawn, and draws nothing while it is empty).
+// THE entry for "which versions does this note have, and how is it settled" (backend services/noteConflicts.ts). A screen reads a view and hands back the
+// view it showed with a choice; which writes the versions are, how they merge and what ends the mark are the server's. The mark itself is
+// noteConflictMarks.ts. Settings › 資料與備份 also lists the notes (settings/NoteConflictsSetting.tsx).
 //
-// Keeping is online only and never queued: it is a person's choice about what the server shows now, and a queued one could run after the conflict changed. A retry
-// after a lost response sends the same key (the server answers it once). The list is read again after every keep, whatever the answer.
+// Choosing is online only and never queued: it is a choice about what the server holds now. Text not saved yet is saved first, before a view is read and
+// before a choice is sent, so a view includes it; a choice over a view that is no longer true writes nothing and answers "changed".
 //
-// Example: const { notes } = useNoteConflicts(); await noteConflicts.keepShown(notes[0].note_id);
+// Example: const view = await noteConflicts.read(id); const done = await noteConflicts.resolve(view, "keep");
 import { useEffect, useSyncExternalStore } from "react";
 import { randomUUID } from "../uuid";
 import { sendWrite } from "./onlineWrite";
 import { reads } from "./reads";
+import { drafts } from "./drafts";
+import { syncForChange } from "./syncEngine";
+import { hasPendingWrite } from "./writeQueue";
+import { ApiError } from "../api";
+import { targetIds, type TargetedWrite } from "../pendingWriteTargets";
+import { t } from "../i18n";
+import { WriteActionError } from "./writeErrors";
 import { registerModuleState } from "../moduleState";
-import type { NoteConflict } from "@onden/contract";
+import type { NoteConflict, NoteConflictChoice, NoteConflictResolved, NoteConflictView } from "@onden/contract";
 
 type State = { notes: readonly NoteConflict[]; loaded: boolean };
 let state: State = { notes: [], loaded: false };
@@ -38,20 +46,46 @@ registerModuleState({
   clear: () => { inFlight = null; keys.clear(); set({ notes: [], loaded: false }); },
 });
 
+/** Save what is typed and not sent yet; refuses when the server does not have it (a choice made then could not include it). */
+async function saveTyped(noteId: string): Promise<void> {
+  if (!(await drafts.flush()) || (await hasPendingWrite((write: TargetedWrite) => targetIds(write, "node").includes(noteId)))) throw new WriteActionError(t("Your latest text has not reached the server yet. Try again in a moment."));
+}
+
+/** What the server holds after a write of ours: pulled now (its own echo is not announced), and the Settings list read again if it is on screen. */
+function afterWrite(): void {
+  syncForChange();
+  if (state.loaded) void refresh();
+}
+
 export const noteConflicts = {
   refresh,
-  /** Keep the version of `noteId` this device shows (a person's write; the server records it in the note's history). Resolves with how many parts were kept
-   *  (0: nothing left to choose); rejects as any online write does (writeErrors). */
-  async keepShown(noteId: string): Promise<number> {
-    const key = keys.get(noteId) ?? randomUUID();
-    keys.set(noteId, key);
+  /** The versions of `noteId` now, what is typed included. */
+  async read(noteId: string): Promise<NoteConflictView> {
+    await saveTyped(noteId);
+    return reads.workspace.noteConflict(noteId);
+  },
+  /** Settle `view` (the one the person was shown). "changed": the note or its versions are no longer what it showed, so nothing was written. */
+  async resolve(view: NoteConflictView, choice: NoteConflictChoice): Promise<NoteConflictResolved | "changed"> {
+    await saveTyped(view.note_id);
+    // the same choice over the same view is one operation: a retry after a lost answer is answered once
+    const operation = `${view.note_id}:${view.token}:${JSON.stringify(choice)}`;
+    const key = keys.get(operation) ?? randomUUID();
+    keys.set(operation, key);
     try {
-      const result = await sendWrite<{ kept: number } | { deduped: true }>("POST", `/api/sync/conflicts/${encodeURIComponent(noteId)}/keep-shown`, { shown: state.notes.find((n) => n.note_id === noteId)?.shown }, key);
-      keys.delete(noteId);
-      return "kept" in result ? result.kept : 0;
-    } finally {
-      await refresh();
+      const result = await sendWrite<NoteConflictResolved | { deduped: true }>("POST", `/api/sync/conflicts/${encodeURIComponent(view.note_id)}/resolve`, { token: view.token, choice }, key);
+      keys.delete(operation);
+      afterWrite();
+      return "resolved" in result ? result : { resolved: true, undo_event_id: null };
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "conflict_changed") { keys.delete(operation); return "changed"; }
+      throw error;
     }
+  },
+  /** Take back the text and title a choice wrote (an ordinary undo: what was written since stays, or it is refused). */
+  async undo(noteId: string, eventId: string): Promise<void> {
+    await saveTyped(noteId);
+    await sendWrite("POST", `/api/events/${encodeURIComponent(eventId)}/restore`, {});
+    afterWrite();
   },
 };
 

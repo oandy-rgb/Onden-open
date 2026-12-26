@@ -111,7 +111,7 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
       expect(await bodyOf(n.id)).toBe(reversed);
       return n;
     }
-    itFailsBecause(/expected \[ false, false, false, false, …\(\d+(?:\.\d+)?\) \] to deeply equal \[ false, f/)("anchor path: in one PATCH some anchors stay maybe+pending (over FIND_BUDGET), moved a step at a time none do — before the pass", async () => {
+    it("anchor path: in one PATCH no anchor waits for the pass, as moved a step at a time — an intact quote takes no lookup", async () => {
       const one = await note(P);
       // An untrusted body (positions not measured on it), as a body that arrived by another route would be.
       await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [one.id, reversed]);

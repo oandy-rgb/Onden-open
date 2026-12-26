@@ -77,7 +77,7 @@ describe.skipIf(!isTestDb)("write stamps on JSON keys, spaces, space members and
     `SELECT field, old_value, new_value, seq::int, author FROM structure_log
       WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field LIKE $4 ORDER BY id`, [ws, table, key, fieldLike])).rows;
   /** A write that carries a stamp, as a root write through mutate() does, for the columns no route reaches. */
-  const stamped = (write: () => Promise<unknown>) => withEventTransaction(ws, async () => { await stampTransaction(ws, owner.id); await write(); });
+  const stamped = (write: () => Promise<unknown>) => withEventTransaction(ws, async () => { await stampTransaction(ws, owner.id, { system: false, notAPerson: false }); await write(); });
   const setJson = (column: string, id: string, value: string | null) =>
     stamped(() => q(`UPDATE content_nodes SET ${column} = $2::jsonb WHERE id = $1`, [id, value]));
   const seqs = (m: Map<string, Stamp>) => Object.fromEntries([...m].map(([k, v]) => [k, v.seq]));

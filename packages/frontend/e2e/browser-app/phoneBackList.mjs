@@ -108,7 +108,7 @@ try {
   await page.touchscreen.tap(link.x + link.width / 2, link.y + link.height / 2);
   await page.waitForTimeout(800);
   check("the link opens 乙", (await urlNode()) === B.id);
-  await page.getByText("任務", { exact: true }).last().click();
+  await page.getByText("日程", { exact: true }).last().click();
   await page.waitForTimeout(800);
   await page.goBack();
   await page.waitForTimeout(1000);

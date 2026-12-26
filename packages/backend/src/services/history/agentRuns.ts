@@ -39,6 +39,8 @@ type RunNote = {
   preHash: string | null;
   /** Body hash after the run's last write. */
   endHash: string;
+  /** Each of the run's writes to the note, oldest first (others may have written between two of them). */
+  writes: Array<{ eventId: string; hash: string }>;
   title: string;
   spaceId: string | null;
 };
@@ -98,6 +100,15 @@ async function runEvents(workspaceId: string, only?: { sessionId: string } | { a
   return r.rows;
 }
 
+/** The body each note had just before each of these events, keyed `node:event` (null: none). */
+export async function bodyHashesBefore(workspaceId: string, pairs: ReadonlyArray<{ node: string; before: string }>): Promise<Map<string, string | null>> {
+  const r = await sql<{ node_id: string; before_id: string; hash: string | null }>`
+    SELECT x.node_id, x.before_id::text AS before_id,
+            ${numberedSql(lastBodyHashBeforeSql("$1", "x.node_id", { eventId: "x.before_id" }), [workspaceId])} AS hash
+       FROM unnest(${pairs.map((p) => p.node)}::text[], ${pairs.map((p) => p.before)}::bigint[]) AS x(node_id, before_id)`.execute(db);
+  return new Map(r.rows.map((x) => [`${x.node_id}:${x.before_id}`, x.hash]));
+}
+
 /** Group events into runs and keep the notes `actor` can read (only those in
  *  `spaceId` when given: a run with none there is dropped). `keep` picks
  *  which runs are wanted (by run id and start time). */
@@ -138,11 +149,7 @@ async function buildRuns(
 
   // The body each note had before the run's first write to it.
   const pairs = drafts.flatMap((d) => [...d.first.values()].map((e) => ({ node: e.target_id, before: e.id })));
-  const pre = await sql<{ node_id: string; before_id: string; hash: string | null }>`
-    SELECT x.node_id, x.before_id::text AS before_id,
-            ${numberedSql(lastBodyHashBeforeSql("$1", "x.node_id", { eventId: "x.before_id" }), [workspaceId])} AS hash
-       FROM unnest(${pairs.map((p) => p.node)}::text[], ${pairs.map((p) => p.before)}::bigint[]) AS x(node_id, before_id)`.execute(db);
-  const preHash = new Map(pre.rows.map((r) => [`${r.node_id}:${r.before_id}`, r.hash]));
+  const preHash = await bodyHashesBefore(workspaceId, pairs);
 
   const names = await db.selectFrom("actors").select([sql<string>`id::text`.as("id"), "name"])
     .where("workspace_id", "=", workspaceId).where(sql<boolean>`id::text = ANY(${[...new Set(drafts.map((d) => d.rows[0]!.actor_id))]}::text[])`).execute();
@@ -164,6 +171,7 @@ async function buildRuns(
         created: first.event_type === "NODE_CREATED",
         preHash: preHash.get(`${first.target_id}:${first.id}`) ?? null,
         endHash: last.body_hash,
+        writes: d.rows.filter((e) => e.target_id === first.target_id).map((e) => ({ eventId: e.id, hash: e.body_hash })),
         title: titles.get(first.target_id)!,
         spaceId: spaces.get(first.target_id) ?? null,
       };

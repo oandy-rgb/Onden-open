@@ -98,11 +98,13 @@ describe("anchor path (c): more anchors needing a lookup than FIND_BUDGET", () =
     expect(prev).toBe(reversed);
     return anchors;
   }
+  // reversed and each line given a space at its end: the same words, but no quote is intact, so each needs a lookup
+  const retouched = doc([...P].reverse().map((p) => `${p} `));
   it("anchor path: the fixture really needs more than FIND_BUDGET lookups in one save", () => {
     expect(P.length).toBeGreaterThan(FIND_BUDGET + 1);
-    expect(save(start, d0, reversed).filter((a) => a.recoveryPending).length).toBeGreaterThan(0);
+    expect(save(start, d0, retouched).filter((a) => a.recoveryPending).length).toBeGreaterThan(0);
   });
-  itFailsBecause(/expected \[ …\(\d+(?:\.\d+)?\) \] to deeply equal \[\]/)("anchor path: reversing eight paragraphs in one save leaves some maybe+pending until the pass; moved one step at a time every one is valid at once — mapping.ts FIND_BUDGET", () => {
+  it("anchor path: reversing eight intact paragraphs in one save leaves every one valid at once, as moving them one step at a time does — an intact quote takes no lookup", () => {
     same(save(start, d0, reversed), bubble());
   });
   it("anchor path: after the recovery pass the one-save result agrees with the many-save result", () => {
@@ -110,9 +112,11 @@ describe("anchor path (c): more anchors needing a lookup than FIND_BUDGET", () =
   });
   // Flipped by 1a although the proposal §5.1 names two pins: the one thing that differed was the stale span of the lost anchor (proposal §1 row #12, listed there as a cause of this case).
   it("anchor path: a pending anchor whose paragraph is then rewritten ends in the same state whether the recovery pass ran in between or not (the lost anchor has no position, mapping.ts NO_POSITION)", () => {
-    const rewritten = reversed.replace(P[7]!, "AVL 樹與紅黑樹都靠旋轉；查詢最壞也是對數時間。");
-    const s1 = save(start, d0, reversed);
-    same(save(s1, reversed, rewritten), save(recoveryPass(s1, reversed), reversed, rewritten));
+    const rewritten = retouched.replace(P[7]!, "AVL 樹與紅黑樹都靠旋轉；查詢最壞也是對數時間。");
+    const s1 = save(start, d0, retouched);
+    // Where it stands, not the quote it keeps: the pass found the retouched line and took its text as the quote.
+    const stands = (rows: ReturnType<typeof save>) => rows.map((a) => [a.anchorId, a.status, a.span, a.recoveryPending]);
+    expect(stands(save(s1, retouched, rewritten))).toEqual(stands(save(recoveryPass(s1, retouched), retouched, rewritten)));
   });
 });
 

@@ -115,7 +115,7 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
     await ready(page, `/?view=notes&node=${note.id}`);
     await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
     const primary = page.locator(".app-primary-nav");
-    for (const name of ["筆記", "任務", "關係圖"]) {
+    for (const name of ["筆記", "日程", "關係圖"]) {
       await expect(primary.getByRole("button", { name, exact: true })).toHaveCount(1);
     }
     // Tags is no longer a page of its own (useUiMode: the tags drawer retired):
@@ -144,7 +144,7 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
     // ?view=daily link opens 任務 on it. 白板 used to be checked here; it is a view of a note now (a note's
     // 「白板」 tab, #812 #823), with no destination or board list of its own.
     await expect(primary.getByRole("button", { name: "日記", exact: true })).toHaveCount(0);
-    await openJournalPanel(page, "任務");
+    await openJournalPanel(page, "日程");
     await expect(page).toHaveURL((url) => url.searchParams.get("view") === "tasks");
 
     await primary.getByRole("button", { name: "關係圖", exact: true }).click();
@@ -157,7 +157,7 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
       // Never edited, the bar is 筆記 · ＋ · 任務 · 更多 (lib/navLayout
       // DEFAULT_PHONE_PINS, the ＋ split in by splitAroundCapture): no module
       // (閱讀…) takes a slot, and 標籤 is the Notes home's first tab now.
-      await expect(mobileNav.getByRole("button")).toHaveText(["筆記", "", "任務", "更多"]);
+      await expect(mobileNav.getByRole("button")).toHaveText(["筆記", "", "日程", "更多"]);
       await expect(mobileNav.getByRole("button", { name: "閱讀", exact: true })).toHaveCount(0);
       await expect(page.locator(".app-topbar .palette-trigger")).toBeHidden();
       await expect(page.locator(".app-topbar").getByRole("button", { name: /^(捕捉|Capture)$/ })).toHaveCount(0);
@@ -204,7 +204,7 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
       await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
 
       // The same 日記 as the desktop's: the 任務 page's 日記 tab.
-      await mobileNav.getByRole("button", { name: "任務", exact: true }).click();
+      await mobileNav.getByRole("button", { name: "日程", exact: true }).click();
       await page.getByRole("tab", { name: "日記", exact: true }).click();
       await expect(page.locator(".cal-journal")).toBeVisible();
       await expect(page).toHaveURL((url) => url.searchParams.get("view") === "tasks");

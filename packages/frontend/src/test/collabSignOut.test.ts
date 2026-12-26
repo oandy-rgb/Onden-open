@@ -3,7 +3,7 @@
 // (test/helpers/collabPages.ts).
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { PROPS_RUNS } from "../../../../scripts/lib/testSeed.mjs";
-import { checkLines, conflicted, eachTestStartsClean, keptVersions, pages as openPages, peopleOnNote, records, seeded, setTabs, settle, tabs, times, NoteServer, Page, rooms } from "./helpers/collabPages";
+import { checkLines, closeTabs, conflicted, eachTestStartsClean, keptVersions, peopleOnNote, records, seeded, setTabs, settle, tabs, times, NoteServer, Page, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
@@ -217,8 +217,7 @@ describe("typing, leaving, cuts, restarts and signing out, in any order", () => 
       const count = { asked: 0, granted: 0 };
       for (let run = 0; run < RUNS; run++) {
         await randomRun(seed * 1000 + run, count);
-        for (const page of openPages) await page.close();
-        setTabs();
+        await closeTabs();
         localStorage.clear();
         keptVersions.length = conflicted.length = 0;
       }

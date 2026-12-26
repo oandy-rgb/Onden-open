@@ -176,12 +176,13 @@ describe("domain writer offline coverage", () => {
     // …and the Tag row.
     const tg = (store.get().tags ?? []).find((x) => x.id === r.id);
     expect(tg?.name).toBe("physics");
-    // Queued with the client id in the body AND reused as the idempotency key.
+    // Queued with the client id in the body; the request's key is new for each creation (tagCreate.ts).
     const call = vi.mocked(addPendingWrite).mock.calls.find((c) => c[1] === "/api/tags");
     expect(call, "the offline tag create was queued").toBeTruthy();
     expect(call![0]).toBe("POST");
     expect(JSON.parse(call![2] as string)).toEqual({ id: r.id, name: "physics" });
-    expect(call![3]).toBe(r.id);
+    expect(call![3]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(call![3]).not.toBe(r.id);
     expect(upsertNode).toHaveBeenCalled();
     expect(apiMock).not.toHaveBeenCalled();
   });

@@ -2,6 +2,7 @@
 // one whose title starts with it, come before the FTS rank (perf report
 // 2026-10-21, minor findings: "筆記 42" was not among the first 50 of 20k).
 
+import { snippetsOf } from "../lib/localSearchSnippets";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import initSqlJs from "sql.js";
 import { prepareLocalDatabase } from "../lib/localDbSchema";
@@ -108,7 +109,7 @@ describe("local search ranking (on-device index)", () => {
   it("finds a word that is only in a text box on a page, with a snippet, and not the format's own key names", async () => {
     expect(await ids("mitochondria")).toEqual(["typed"]);
     expect(await ids("粒線體")).toEqual(["typed"]);
-    const [hit] = await rpc<Array<{ id: string; snippet: { text: string } | null }>>("searchNodes", "powerhouse");
+    const [hit] = await snippetsOf(await rpc("searchNodes", "powerhouse"));
     expect(hit!.snippet!.text).toContain("powerhouse");
     expect(await ids("boxes")).toEqual([]);
     expect(await ids("updated_at")).toEqual([]);

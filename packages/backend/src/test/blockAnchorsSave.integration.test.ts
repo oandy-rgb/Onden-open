@@ -91,7 +91,8 @@ describe.skipIf(!isTestDb)("block anchors: the save path (DB)", () => {
     const { id, ids } = await noteWith(paragraphs);
     // The body changes behind the anchors' back (a path not on applyBodyChange): every anchor now has a stale hash
     // and must be found again by its quote.
-    const shifted = ["新加的一段在最前面", ...paragraphs].join("\n\n");
+    // a space at each line's end: no quote is intact, so each anchor takes a lookup
+    const shifted = ["新加的一段在最前面", ...paragraphs.map((p) => `${p} `)].join("\n\n");
     await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [id, shifted]);
 
     expect((await send(`/nodes/${id}`, "PATCH", { markdown: shifted + "\n\n結尾" })).status).toBe(200);
@@ -108,7 +109,7 @@ describe.skipIf(!isTestDb)("block anchors: the save path (DB)", () => {
     const body = await bodyOf(id);
     for (const [i, p] of paragraphs.entries()) {
       const a = anchors.find((x) => x.anchorId === ids[i])!;
-      expect(body.slice(a.span.from, a.span.to)).toBe(p);
+      expect(body.slice(a.span.from, a.span.to)).toBe(`${p} `);
     }
   });
 });

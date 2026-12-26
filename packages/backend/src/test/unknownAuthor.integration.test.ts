@@ -72,7 +72,7 @@ describe.skipIf(!isTestDatabase())("an operator this node does not know", () => 
   it("a stamp whose author is unknown is read by a snapshot without throwing", async () => {
     await q(`UPDATE sync_stamps SET author = $2 WHERE workspace_id = $1 AND row_key = $3 AND table_name = 'content_nodes'`, [w.ws, stranger, note]);
     let carried = "";
-    await readStampedPages(w.owner.ctx, w.ws, { since: null, layer: "rows" }, async (page) => { carried += JSON.stringify(page); });
+    await readStampedPages(w.owner.ctx, w.ws, { since: null, layer: "rows", before: null }, async (page) => { carried += JSON.stringify(page); });
     expect(carried).toContain(stranger);
   });
 

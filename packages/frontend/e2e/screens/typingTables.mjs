@@ -9,7 +9,7 @@ export default {
       await page.keyboard.type("\n| 甲 | 乙 |\n| --- | --- |\n| 1 | 2 |\n後面", { delay: 70 });
     }],
     ["打開新增任務，看提示文字", async (page, { phone }) => {
-      await (phone ? page.goto(new URL("?view=tasks", page.url()).href) : page.getByRole("button", { name: "任務", exact: true }).first().click());
+      await (phone ? page.goto(new URL("?view=tasks", page.url()).href) : page.getByRole("button", { name: /^(任務|日程)$/ }).first().click());
       await page.getByRole("button", { name: "新增任務" }).first().click();
     }],
   ],

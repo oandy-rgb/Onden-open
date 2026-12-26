@@ -1,4 +1,4 @@
-// The time grid's arithmetic (timeGridLayout), the 「到期」 row (dueItemsOn) and where a carried task
+// The time grid's arithmetic (timeGridLayout), the tasks due (dueItemsOn) and where a carried task
 // lands (lib/taskDrag drop zones). Each rule has its control: the case just on the other side of it.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -53,7 +53,7 @@ describe("landingText (the card beside a carried task)", () => {
   });
 });
 
-describe("dueItemsOn (the 到期 row)", () => {
+describe("dueItemsOn (the 到期 tasks)", () => {
   const task = (id: string, extra: Partial<NodeTask>): NodeTask => ({ id, node_id: null, title: id, status: "todo", when_date: null, due_date: null, ...extra });
   it("lists the tasks whose deadline is that day, done ones marked; a cancelled one or another day's is not there", () => {
     const tasks = [

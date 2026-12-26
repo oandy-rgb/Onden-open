@@ -29,7 +29,7 @@ describe.skipIf(!isTestDb)("the export half of a stamped snapshot, on one databa
   let root = "";
   const read = (actor: ActorCtx, pageBytes?: number) => {
     const pages: StampedPage[] = [];
-    return readStampedPages(actor, ws, { since: null, layer: "rows", pageBytes }, async (page) => { pages.push(JSON.parse(JSON.stringify(page))); }).then((summary) => ({ pages, summary }));
+    return readStampedPages(actor, ws, { since: null, layer: "rows", pageBytes, before: null }, async (page) => { pages.push(JSON.parse(JSON.stringify(page))); }).then((summary) => ({ pages, summary }));
   };
 
   beforeAll(async () => {
@@ -119,13 +119,13 @@ describe.skipIf(!isTestDb)("the export half of a stamped snapshot, on one databa
 
   it("refuses what is not done, a token, and a workspace that holds the stamps of another node", async () => {
     const none = async () => undefined;
-    await expect(readStampedPages(owner, ws, { since: { somewhere: 1 } as never, layer: "rows" }, none)).rejects.toMatchObject({ code: "snapshot_since_not_done" });
-    await expect(readStampedPages(owner, ws, { since: null, layer: "history" }, none)).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
-    await expect(readStampedPages(owner, ws, { since: null, layer: "blobs" }, none)).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
-    await expect(readStampedPages({ ...owner, tokenScope: { access: "read", allowedTools: [], tokenId: "t" } as never }, ws, { since: null, layer: "rows" }, none)).rejects.toThrow(/reserved to a person/);
+    await expect(readStampedPages(owner, ws, { since: { somewhere: 1 } as never, layer: "rows", before: null }, none)).rejects.toMatchObject({ code: "snapshot_since_not_done" });
+    await expect(readStampedPages(owner, ws, { since: null, layer: "history", before: null }, none)).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
+    await expect(readStampedPages(owner, ws, { since: null, layer: "blobs", before: null }, none)).rejects.toMatchObject({ code: "snapshot_layer_not_done" });
+    await expect(readStampedPages({ ...owner, tokenScope: { access: "read", allowedTools: [], tokenId: "t" } as never }, ws, { since: null, layer: "rows", before: null }, none)).rejects.toThrow(/reserved to a person/);
     await seedQ(`INSERT INTO sync_stamps (workspace_id, table_name, row_key, field, origin, seq, hlc_wall, hlc_counter, deleted, parts) VALUES ($1, 'content_nodes', $2, '*', 'another-node', 9, 1, 0, false, 1)`, [ws, randomUUID()]);
     try {
-      await expect(readStampedPages(owner, ws, { since: null, layer: "rows" }, none)).rejects.toMatchObject({ code: "snapshot_foreign_origin", status: 409 });
+      await expect(readStampedPages(owner, ws, { since: null, layer: "rows", before: null }, none)).rejects.toMatchObject({ code: "snapshot_foreign_origin", status: 409 });
     } finally {
       await seedQ(`DELETE FROM sync_stamps WHERE workspace_id = $1 AND origin = 'another-node'`, [ws]); // the other tests of this file run in any order
     }

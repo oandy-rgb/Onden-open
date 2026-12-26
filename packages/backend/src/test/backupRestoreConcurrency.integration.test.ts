@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { q, getWorkspaceId } from "../db.js";
+import { pool, q, getWorkspaceId } from "../db.js";
 
 // A workspace of its own: a backup or export reads the whole workspace, so in
 // the shared default workspace its cost would grow with every other test's
@@ -18,6 +18,8 @@ import { apiOnError } from "../httpError.js";
 import backupRouter from "../routes/backup.js";
 import { NODE_TITLE_MAX } from "@onden/markdown";
 import { restoreEvent } from "../services/eventRestore/index.js";
+import { undoInSteps } from "../services/backupRestore.js";
+import { EVENT_APPEND_LOCK_SQL, eventAppendLockKey } from "../spine/eventLock.js";
 import { withIdempotencyKey } from "../spine/mutate.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import { canReadMedia } from "../services/mediaAccess.js";
@@ -156,6 +158,48 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(maxBatchWait).toBeLessThan(5000);
     expect(maxUndoWait).toBeLessThan(5000);
   }, 300_000);
+
+  /** Another write holds the workspace for `ms`, five times longer than a writer waits here. */
+  async function busyFor(ms: number, meanwhile: () => Promise<unknown>): Promise<unknown> {
+    const saved = process.env.ONDEN_WRITE_LOCK_WAIT_MS;
+    process.env.ONDEN_WRITE_LOCK_WAIT_MS = String(ms / 5);
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(EVENT_APPEND_LOCK_SQL, [eventAppendLockKey(ws)]);
+      const result = meanwhile();
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await holder.query("COMMIT");
+      return await result;
+    } finally {
+      holder.release();
+      if (saved === undefined) delete process.env.ONDEN_WRITE_LOCK_WAIT_MS; else process.env.ONDEN_WRITE_LOCK_WAIT_MS = saved;
+    }
+  }
+  const liveIn = async (space: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM content_nodes WHERE space_id = $1 AND deleted_at IS NULL`, [space])).rows[0]!.n;
+
+  it("undoing a failed restore waits for a busy workspace instead of leaving half of it", async () => {
+    const target = await sharedTarget(`Busy undo ${stamp}`);
+    const id = await uploaded(owner, craft(Array.from({ length: 5 }, (_, i) => sidecar({ title: `U${i} ${stamp}` }))));
+    const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
+    expect(await liveIn(target)).toBe(5);
+    expect(await busyFor(1_000, () => undoInSteps(owner, ws, eventId))).toBe(true);
+    expect(await liveIn(target)).toBe(0);
+  }, 60_000);
+
+  it("a running restore waits for a busy workspace instead of giving up", async () => {
+    const target = await sharedTarget(`Busy restore ${stamp}`);
+    const id = await uploaded(owner, craft(Array.from({ length: 300 }, (_, i) => sidecar({ title: `B${i} ${stamp}` }))));
+    const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
+    let job = ((await r.json()) as { job: RestoreJob }).job;
+    while (job.phase !== "notes") {
+      await new Promise((res) => setTimeout(res, 20));
+      job = ((await (await app(owner).request(`/api/backup/restore/jobs/${job.id}`)).json()) as { job: RestoreJob }).job;
+    }
+    await busyFor(1_000, async () => undefined);
+    expect(await waitForJob(app(owner), job)).toEqual(expect.objectContaining({ status: "done" }));
+    expect(await liveIn(target)).toBe(300);
+  }, 120_000);
 
   it("History refuses to undo a restore that is still running", async () => {
     const target = await sharedTarget(`Mid ${stamp}`);

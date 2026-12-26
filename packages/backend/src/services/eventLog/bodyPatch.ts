@@ -31,14 +31,71 @@
 //   - patch_apply is fuzzy: on a body other writers changed, a hunk whose
 //     context still matches reports "applied" and lands over their edit.
 //     So it runs only on the event's own post body (rebuildPreEventBody).
-//   - diff-match-patch is char-based, not line-based. For very large
-//     bodies (>1 MB) the algorithm slows; not a concern for note-app
-//     markdown.
+//   - diff-match-patch is char-based, not line-based. Its cost grows with the
+//     square of how much differs, so an exact diff has a limit (MAX_WORK).
 
 import DMP from "diff-match-patch";
 import { NO_INVERSE_PATCH } from "../../spine/inversePatch.js";
 
+/** How much work one diff may do, for all of its stretches together: a position looked at is 1, and a piece the texts may be
+ *  cut into is EDIT_WORK (the library then joins and tidies the pieces, which takes the longer the more there are). Each
+ *  line or letter that comes or goes may be a piece of its own, but there are no more of them than the shorter text has
+ *  places for: a long paste is one piece. Within the limit the diff is exact. A stretch that needs more than half of what
+ *  is left is one deletion and one insertion, which a three-way merge reads as a rewrite (a conflict if the other side
+ *  changed it too, so both texts are kept); half, so that one rewritten stretch does not take their exactness from the
+ *  small edits after it.
+ *  Counted from the input and never by the clock: every node has to cut the same texts the same way, or they merge them
+ *  into different bodies, so changing either number is a new data shape (test/guards/bodyMergeRuleGate.guard.test.ts pins
+ *  them). */
+const MAX_WORK = 20_000_000;
+const EDIT_WORK = 1_000;
+
 const dmp = new DMP();
+// The library's clock (1 s by default) is off. A positive value, not 0: 0 also turns off its half-match split, which
+// cuts ordinary texts differently.
+dmp.Diff_Timeout = Infinity;
+let workLeft = 0;
+let exact = false; // inside a stretch that was let through: its parts are not counted again
+// diff_bisect_ is the step whose cost grows with the difference, and the only one that read the clock; past the limit
+// it gives what the library itself gave when out of time.
+const bisect = dmp.diff_bisect_;
+dmp.diff_bisect_ = (a, b, deadline) => {
+  if (exact) return bisect.call(dmp, a, b, deadline);
+  const work = diffWork(a, b, workLeft / 2);
+  workLeft -= work ?? workLeft / 2;
+  if (work === null) return [[DMP.DIFF_DELETE, a], [DMP.DIFF_INSERT, b]];
+  exact = true;
+  try { return bisect.call(dmp, a, b, deadline); } finally { exact = false; }
+};
+
+/** One diff, or one patch applied (which may diff), with a limit of its own. Every one of this file goes through here. */
+function limited<T>(diff: () => T): T {
+  workLeft = MAX_WORK;
+  return diff();
+}
+
+/** The work of the shortest edit from `a` to `b` (MAX_WORK's units; Myers' greedy search); null past `max`. */
+function diffWork(a: string, b: string, max: number): number | null {
+  const reach = new Int32Array(2 * (Math.min(a.length + b.length, max) + 2) + 1); // furthest position in `a` per diagonal
+  const mid = reach.length >> 1;
+  const pieces = 2 * Math.min(a.length, b.length) + 1; // at most: two between any two kept places of the shorter text
+  let work = 0;
+  for (let d = 0; ; d++) {
+    // diagonals that lie on the grid only: a long paste into a short stretch is cheap however long it is
+    const from = d <= b.length ? -d : d - 2 * b.length;
+    const to = d <= a.length ? d : 2 * a.length - d;
+    work += (to - from) / 2 + 1 + (d <= pieces ? EDIT_WORK : 0);
+    if (work > max) return null;
+    for (let k = from; k <= to; k += 2) {
+      let x = k === -d || (k !== d && reach[mid + k - 1]! < reach[mid + k + 1]!) ? reach[mid + k + 1]! : reach[mid + k - 1]! + 1;
+      const start = x;
+      while (x < a.length && x - k < b.length && a.charCodeAt(x) === b.charCodeAt(x - k)) x++;
+      work += x - start;
+      if (x >= a.length && x - k >= b.length) return work > max ? null : work;
+      reach[mid + k] = x;
+    }
+  }
+}
 
 /**
  * Make an inverse patch: applying it to `newBody` reconstructs `oldBody`.
@@ -58,7 +115,7 @@ export function makeInversePatch(oldBody: string, newBody: string): string {
   // patch_make(a, b) builds a patch that turns `a` into `b`. For an INVERSE
   // we want a patch that turns the new body BACK into the old, so we pass
   // newBody as the source and oldBody as the destination.
-  const patches = dmp.patch_make(newBody, oldBody);
+  const patches = limited(() => dmp.patch_make(newBody, oldBody));
   try {
     return dmp.patch_toText(patches);
   } catch {
@@ -101,7 +158,7 @@ export function makeInversePatch(oldBody: string, newBody: string): string {
  */
 export function rebuildPreEventBody(postBody: string, inversePatch: string): string | null {
   if (!inversePatch) return postBody;
-  const [result, applied] = dmp.patch_apply(dmp.patch_fromText(inversePatch), postBody);
+  const [result, applied] = limited(() => dmp.patch_apply(dmp.patch_fromText(inversePatch), postBody));
   return applied.every((ok) => ok === true) ? result : null;
 }
 
@@ -122,5 +179,5 @@ export function rebuildFromUnchangedBody(body: string, inversePatch: string): st
  *  For bodyMerge.ts (the line-based three-way merge), which diffs one character
  *  per line, so diff-match-patch is still imported only here. */
 export function diffRuns(a: string, b: string): Array<[-1 | 0 | 1, string]> {
-  return dmp.diff_main(a, b, false) as Array<[-1 | 0 | 1, string]>;
+  return limited(() => dmp.diff_main(a, b, false)) as Array<[-1 | 0 | 1, string]>;
 }

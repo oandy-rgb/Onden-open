@@ -311,7 +311,7 @@ describe("the Journal page: what is under the words", () => {
     setAppState({ cachedRelationsPending: true });
     setData((s) => ({ ...s, tasks: [taskRow("local", today)] }));
     render(<JournalScreen {...props} />);
-    expect(screen.getByRole("button", { name: "Go to Tasks ›" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Go to Schedule ›" })).toBeVisible();
     expect(screen.queryByText(/thing left to do/)).toBeNull();
     expect(screen.queryByText(empty)).toBeNull();
   });
@@ -372,21 +372,21 @@ describe("the Journal page: what is under the words", () => {
   it("today: one whole row 「還有 N 件要做　去任務 ›」 counting what is not done yet, to the Tasks page; none left, no link", async () => {
     setData((s) => ({ ...s, nodes: [note(today)], tasks: [taskRow("a", today), taskRow("b", today, { time: "09:00" }), taskRow("c", today, { status: "done" }), taskRow("later", addDays(today, 1))] }));
     const { unmount } = render(<JournalScreen {...props} />);
-    const row = screen.getByRole("button", { name: /^2 things left to do\s*Go to Tasks ›$/ });
+    const row = screen.getByRole("button", { name: /^2 things left to do\s*Go to Schedule ›$/ });
     // One whole row: the words on the left and the way to Tasks on the right are inside the same button.
     expect(row.classList.contains("day-todo-row")).toBe(true);
     expect(row.querySelector(".day-todo-text")?.textContent).toBe("2 things left to do");
-    expect(row.querySelector(".day-todo-go")?.textContent).toBe("Go to Tasks ›");
+    expect(row.querySelector(".day-todo-go")?.textContent).toBe("Go to Schedule ›");
     await userEvent.click(row.querySelector(".day-todo-go")!);
     expect(props.onOpenView).toHaveBeenCalledWith("tasks");
     unmount();
     setData((s) => ({ ...s, tasks: [taskRow("one", today), taskRow("c", today, { status: "done" })] }));
     const second = render(<JournalScreen {...props} />);
-    expect(screen.getByRole("button", { name: /^1 thing left to do\s*Go to Tasks ›$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^1 thing left to do\s*Go to Schedule ›$/ })).toBeTruthy();
     second.unmount();
     setData((s) => ({ ...s, tasks: [taskRow("c", today, { status: "done" })] }));
     render(<JournalScreen {...props} />);
-    expect(screen.queryByRole("button", { name: /Go to Tasks/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Go to Schedule/ })).toBeNull();
   });
 
   it("a later day says 「排了 N 件」; a past day says nothing about tasks", async () => {
@@ -395,10 +395,10 @@ describe("the Journal page: what is under the words", () => {
     setData((s) => ({ ...s, nodes: [note(today)], tasks: [taskRow("x", tomorrow), taskRow("y", tomorrow, { time: "10:00" }), taskRow("old", yesterday)] }));
     render(<JournalScreen {...props} />);
     await pickDate(tomorrow);
-    await userEvent.click(screen.getByRole("button", { name: /^2 things scheduled\s*Go to Tasks ›$/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^2 things scheduled\s*Go to Schedule ›$/ }));
     expect(props.onOpenView).toHaveBeenCalledWith("tasks");
     await pickDate(yesterday);
-    expect(screen.queryByRole("button", { name: /Go to Tasks/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Go to Schedule/ })).toBeNull();
     expect(screen.queryByText("old")).toBeNull();
   });
 
@@ -406,7 +406,7 @@ describe("the Journal page: what is under the words", () => {
     setData((s) => ({ ...s, workspace: { ...s.workspace, modules: ["daily"] }, nodes: [note(today)],
       tasks: [taskRow("walk", today), taskRow("done", today, { status: "done", done_at: new Date(`${today}T09:00:00`).toISOString() })] }));
     render(<JournalScreen {...props} />);
-    expect(screen.queryByRole("button", { name: /Go to Tasks/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Go to Schedule/ })).toBeNull();
     expect(section("Happened this day")).toBeNull();
   });
 
@@ -439,7 +439,7 @@ describe("the Journal page: what is under the words", () => {
     // A past day still shows what was done on it, and no to-do line.
     await pickDate(yesterday);
     expect(within(section("Happened this day")!).getByText("Finished yesterdays")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Go to Tasks/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Go to Schedule/ })).toBeNull();
   });
 
   it("「這天發生的」: the day's quick captures, and the notes created or saved that day, five first, the rest on request; never the day note", async () => {

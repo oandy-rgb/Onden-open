@@ -643,3 +643,66 @@ describe("a write queued while the queue is being sent", () => {
     } finally { stopWriteRetry(); }
   });
 });
+
+describe("a drain reads the queue again for each row", () => {
+  beforeEach(() => {
+    mocks.online = true;
+    // As the worker: a row is found by its key; its number is this copy's own and can change.
+    vi.mocked(clearPendingWrite).mockImplementation(async (id, key, replaced: string[] = []) => {
+      writes = writes.filter((write) => (key ? write.idem_key !== key : write.id !== id) && !replaced.includes(write.idem_key!));
+    });
+  });
+  /** As when this tab takes in another tab's snapshot: the same row under another number. */
+  const renumber = (key: string) => { writes = writes.map((row) => row.idem_key === key ? { ...row, id: row.id + 100 } : row); };
+  const put = (value: string, key: string) => ({ method: "PUT" as const, path: "/api/nodes/n1/attributes/author", body: JSON.stringify({ value }), idem_key: key, attempts: 0 });
+  const bodies = () => mocks.api.mock.calls.map((call) => (call[1] as RequestInit).body);
+  /** A row of another note ahead, whose answer waits: the rows behind it are listed, not sent yet. */
+  async function drainingBehind(...rows: Array<Omit<PendingWrite, "id">>) {
+    writes = [{ id: 1, method: "PATCH", path: "/api/nodes/other", body: '{"markdown":"a"}', idem_key: "other", attempts: 0 }, ...rows.map((row, i) => ({ ...row, id: i + 2 }))];
+    const first = deferred<unknown>();
+    mocks.api.mockReturnValueOnce(first.promise).mockResolvedValue({});
+    const drain = flushPendingWrites();
+    await vi.waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
+    return { answer: async () => { first.resolve({}); await drain; } };
+  }
+
+  it("does not send a row that has left the queue (#3354)", async () => {
+    const under = await drainingBehind(put("one", "one"));
+    writes = writes.filter((row) => row.idem_key !== "one");
+    await under.answer();
+    expect(mocks.api).toHaveBeenCalledOnce();
+  });
+
+  it("sends a row rewritten in place as it now reads", async () => {
+    const under = await drainingBehind(put("one", "one"));
+    writes[1] = { ...writes[1]!, body: JSON.stringify({ value: "one and more" }) };
+    await under.answer();
+    expect(bodies()[1]).toContain("one and more");
+    expect(writes).toEqual([]);
+  });
+
+  it("sends the replaced row after all when the row replacing it has left the queue", async () => {
+    const under = await drainingBehind(put("older", "older"), put("newer", "newer"));
+    writes = writes.filter((row) => row.idem_key !== "newer");
+    await under.answer();
+    expect(bodies().slice(1)).toEqual([JSON.stringify({ value: "older" })]);
+    expect(writes).toEqual([]);
+  });
+
+  it("sends a row whose number changed under it, in its turn", async () => {
+    const note = (title: string) => ({ method: "PATCH" as const, path: "/api/nodes/n0", body: JSON.stringify({ title }), idem_key: title, attempts: 0 });
+    const under = await drainingBehind(note("a1"), note("a2"), note("a3"));
+    renumber("a1");
+    await under.answer();
+    expect(bodies().slice(1)).toEqual(["a1", "a2", "a3"].map((title) => JSON.stringify({ title })));
+    expect(writes).toEqual([]);
+  });
+
+  it("takes the replaced row along when its number changed under it", async () => {
+    const under = await drainingBehind(put("older", "older"), put("newer", "newer"));
+    renumber("older");
+    await under.answer();
+    expect(bodies().slice(1)).toEqual([JSON.stringify({ value: "newer" })]);
+    expect(writes).toEqual([]);
+  });
+});

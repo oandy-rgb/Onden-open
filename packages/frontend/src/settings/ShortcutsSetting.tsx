@@ -76,7 +76,7 @@ export default function ShortcutsSetting(_: { ctx: SettingContext }) {
       <p className="settings-hint">{t("Shortcuts without ⌘/Ctrl work only when you are not typing in a text field.")}</p>
       {grouped(list).map(({ group, rows }) => (
         <section key={group} className="settings-shortcuts-group" aria-label={t(group)}>
-          <h5 className="settings-row-title">{t(group)}</h5>
+          <h5 className="settings-row-title phone-small-label">{t(group)}</h5>
           {rows.map((s) => {
             const isRecording = recording === s.id;
             const isChanged = s.chord !== defaultChord(s.id);

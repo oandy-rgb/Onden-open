@@ -15,6 +15,7 @@ import { usePaletteState } from "../hooks/usePaletteState";
 import { capabilitiesFor } from "../lib/capabilities";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
+import { setLocalePref } from "../lib/i18n";
 import type { Space } from "../lib/spaces";
 const options = () => ({ setMode: vi.fn(), showTags: vi.fn(), setNotesView: vi.fn(), setSelectedId: vi.fn(), setCreateOpen: vi.fn(),
   refresh: vi.fn(async () => {}), nodes: [], canvases: [], activeCanvasId: null as string | null,
@@ -170,6 +171,16 @@ it("opens the quick-add task sheet from 新增任務, and finds it by 任務 or 
   } finally { window.removeEventListener("onden-open-quick-add-task", open); }
 });
 
+it.each([["en", "calendar"], ["en", "schedule"], ["zh-TW", "行事曆"], ["zh-TW", "任務"], ["zh-TW", "日程"]] as const)(
+  "finds the 日程 page in the %s interface by %s", (locale, query) => {
+    setLocalePref(locale);
+    try {
+      const { result } = renderHook(() => useCommandPalette(options(), usePaletteState()));
+      act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery(`>${query}`); });
+      expect(result.current.paletteItems.map(x => x.id)).toContain("a-tasks");
+    } finally { setLocalePref("en"); }
+  });
+
 // D112: the palette's note commands are the selected note's action list
 // (lib/data noteActionList), the same as the header ⋯ menu.
 describe("note commands follow the selected note", () => {
@@ -268,4 +279,15 @@ describe("「打開 AI」 in the palette", () => {
       window.removeEventListener("onden:open-settings", heard);
     }
   });
+});
+
+it.each(["任務", "tasks", "日程", "schedule"])("finds the 日程 page by 「%s」", async (query) => {
+  const { setLocalePref } = await import("../lib/i18n");
+  setLocalePref("zh-TW");
+  try {
+    const { result } = renderHook(() => useCommandPalette(options(), usePaletteState()));
+    act(() => { result.current.setPaletteOpen(true); result.current.setPaletteQuery(`>${query}`); });
+    const page = result.current.paletteItems.find(x => x.id === "a-tasks");
+    expect(page).toMatchObject({ label: "前往日程" });
+  } finally { act(() => setLocalePref("en")); }
 });

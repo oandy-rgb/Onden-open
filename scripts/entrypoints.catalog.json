@@ -59,10 +59,10 @@
     },
     {
       "id": "phone-text-roles",
-      "need": "手機版面的頁面標題、清單列名、分組小標要用的字級",
+      "need": "手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級",
       "area": "介面零件",
       "entry": [{ "file": "packages/frontend/src/styles/global.css", "exports": [] }],
-      "use": "const pageTitle = \"phone-page-title\"; // 頁面標題\nconst rowName = \"phone-list-text\"; // 清單列名\nconst groupLabel = \"phone-group-label\"; // 空間名與分組小標",
+      "use": "const pageTitle = \"phone-page-title\"; // 頁面標題\nconst rowName = \"phone-list-text\"; // 清單列名\nconst smallLabel = \"phone-small-label\"; // 日期、來源、空間名與分組小標\nconst controlText = \"phone-control-text\"; // 分頁與次要按鈕",
       "replaces": "各頁在手機版面自己挑字級",
       "rules": [],
       "why": "同一種文字在每一頁要一樣大；寬版面各元素照舊。"
@@ -5200,6 +5200,24 @@
       "why": "標籤樹、「#」補全、段落標籤選擇器共用這一個分類；功能的標籤用功能名稱顯示、系統的標籤不出現在任何加標籤清單。"
     },
     {
+      "id": "note-two-versions",
+      "need": "要知道一則筆記有沒有兩個版本、讀出各版本、或依人的選擇解決",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/data/index.ts",
+          "exports": [
+            "noteConflicts",
+            "useHasTwoVersions"
+          ]
+        }
+      ],
+      "use": "import { noteConflicts } from \"./lib/data\";\nexport const keep = async (id: string) => noteConflicts.resolve(await noteConflicts.read(id), \"keep\");",
+      "replaces": "在畫面自己讀版本頭、標記或合併規則，或另打 /api/sync/conflicts",
+      "rules": [],
+      "why": "版本怎麼算、怎麼合併、哪些會消失都在伺服器一處決定；畫面只拿檢視、交回選擇。之後段落合併把範圍縮到段落時，介面不用改。"
+    },
+    {
       "id": "text-compare",
       "need": "要並排或單欄比較兩個版本的文字（歷史、待審修改、AI 建議、之後的衝突）",
       "area": "介面零件",
@@ -5517,7 +5535,7 @@
           ]
         }
       ],
-      "use": "import { parseSteps, alignLines } from \"@onden/markdown\";\nconst { steps } = parseSteps(\"## A\\nx\\n\\n## B\\ny\");\nconst { from } = alignLines([\"a\"], [\"a\", \"b\"]);",
+      "use": "import { parseSteps } from \"@onden/markdown\";\nimport { alignLines } from \"@onden/markdown/line-align\";\nconst { steps } = parseSteps(\"## A\\nx\\n\\n## B\\ny\");\nconst { from } = alignLines([\"a\"], [\"a\", \"b\"]);",
       "replaces": "在別處另寫分步的語法解析、行差異比對、或另一套逐步播放",
       "rules": [],
       "why": "App、發布網站與匯出讀同一份語法與同一份行對應；播放器只有一份（stepsEnhance.ts），App 的 StepsFigure 與網站的 SiteSteps.astro 都是把它接上。"
@@ -6289,7 +6307,7 @@
           ]
         }
       ],
-      "use": "import { readStampedPages } from \"./services/stampedSnapshot.js\";\nimport { startJoin, applyJoinPage, finishJoin } from \"./services/stampedJoin.js\";\nimport type { ActorCtx } from \"./types.js\";\n// 來源：整份在同一個唯讀快照裡分頁讀；接收端（另一個資料庫）：空工作區、加入中、頁到齊且摘要吻合才完成\nexport async function copyWorkspace(owner: ActorCtx, workspaceId: string, pages: Parameters<typeof applyJoinPage>[0][]) {\n  const summary = await readStampedPages(owner, workspaceId, { since: null, layer: \"rows\" }, async (page) => { pages.push(page); });\n  await startJoin({ workspaceId, sourceNode: summary.source, cutSeq: summary.cut, personActorId: owner.id, shellPersonId: null });\n  for (const page of pages) await applyJoinPage(page);\n  await finishJoin({ workspaceId, pages: summary.pages, digest: summary.digest, localLogin: null });\n}",
+      "use": "import { readStampedPages } from \"./services/stampedSnapshot.js\";\nimport { startJoin, applyJoinPage, finishJoin } from \"./services/stampedJoin.js\";\nimport type { ActorCtx } from \"./types.js\";\n// 來源：整份在同一個唯讀快照裡分頁讀；接收端（另一個資料庫）：空工作區、加入中、頁到齊且摘要吻合才完成\nexport async function copyWorkspace(owner: ActorCtx, workspaceId: string, pages: Parameters<typeof applyJoinPage>[0][]) {\n  const summary = await readStampedPages(owner, workspaceId, { since: null, layer: \"rows\", before: null }, async (page) => { pages.push(page); });\n  await startJoin({ workspaceId, sourceNode: summary.source, cutSeq: summary.cut, personActorId: owner.id, shellPersonId: null });\n  for (const page of pages) await applyJoinPage(page);\n  await finishJoin({ workspaceId, pages: summary.pages, digest: summary.digest, localLogin: null });\n}",
       "replaces": "用備份（不帶標記、每列重新蓋章）複製工作區，或在別處另寫一套逐表匯出匯入與比對",
       "rules": [
         "guard:stampedImport",

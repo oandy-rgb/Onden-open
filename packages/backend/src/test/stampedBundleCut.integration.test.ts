@@ -31,7 +31,7 @@ describe.skipIf(!isTestDb)("a bundle read never skips a stamp that commits later
   const note = async (title: string) => (await makeCaller(owner)("POST", "/api/nodes", { id: randomUUID(), title, markdown: "", space_id: space })).id as string;
   /** The stamps of the workspace's notes as a bundle carries them: [origin, seq] of every row stamp, and the cut. */
   const read = async (have: Have = {}) => {
-    const pages = await readChangeBundle(owner, WS, have);
+    const pages = await readChangeBundle(owner, WS, have, { realign: [], to: null, before: null });
     const stamps = pages.flatMap((p) => p.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp]).flatMap((s) => [s, ...s.heads]))).filter((s) => s.origin !== "genesis");
     return { cut: pages[0]!.cut, node: pages[0]!.sender, seqs: stamps.map((s) => s.seq), upTo: pages[0]!.upTo };
   };
@@ -61,7 +61,7 @@ describe.skipIf(!isTestDb)("a bundle read never skips a stamp that commits later
     let taken!: (seq: number) => void;
     const firstSeq = new Promise<number>((r) => { taken = r; });
     const writer1 = withTransaction(async () => withEventTransaction(WS, async () => {
-      await stampTransaction(WS, owner.id);
+      await stampTransaction(WS, owner.id, { system: false, notAPerson: false });
       await q(`UPDATE content_nodes SET title = 'writer one' WHERE id = $1`, [notes[0]]);
       taken(Number((await q<{ next_seq: string }>(`SELECT next_seq FROM sync_clock WHERE workspace_id = $1`, [WS])).rows[0]!.next_seq) - 1);
       await gate;
@@ -70,7 +70,7 @@ describe.skipIf(!isTestDb)("a bundle read never skips a stamp that commits later
     // writer 2 wants the next number: it must wait for writer 1
     let writer2Done = false;
     const writer2 = withTransaction(async () => withEventTransaction(WS, async () => {
-      await stampTransaction(WS, owner.id);
+      await stampTransaction(WS, owner.id, { system: false, notAPerson: false });
       await q(`UPDATE content_nodes SET title = 'writer two' WHERE id = $1`, [notes[1]]);
     })).then(() => { writer2Done = true; });
     await sleep(500);
@@ -94,7 +94,7 @@ describe.skipIf(!isTestDb)("a bundle read never skips a stamp that commits later
   it("a write that commits BETWEEN the read of the cut and the read of the stamps is in neither (one snapshot)", async () => {
     const before = await read();
     if (onPglite) { // one connection: a write cannot commit while the read snapshot is open; only the plain facts are checked here, the interleaving ran on a real Postgres
-      const pages = await readChangeBundle(owner, WS, {}, { afterCut: async () => undefined });
+      const pages = await readChangeBundle(owner, WS, {}, { afterCut: async () => undefined, realign: [], to: null, before: null });
       expect(pages[0]!.cut).toBe(before.cut);
       return;
     }
@@ -103,7 +103,7 @@ describe.skipIf(!isTestDb)("a bundle read never skips a stamp that commits later
       afterCut: async () => { // on another connection, committed before the reader goes on
         const client = await pool.connect();
         try { await client.query(`UPDATE content_nodes SET title = 'between the two reads' WHERE id = $1`, [notes[2]]); inBetween = 1; } finally { client.release(); }
-      },
+      }, realign: [], to: null, before: null,
     });
     expect(inBetween).toBe(1);
     const stamps = pages.flatMap((p) => p.items.flatMap((i) => (i.kind === "row" ? i.stamps : [i.stamp]).flatMap((s) => [s, ...s.heads]))).filter((s) => s.origin !== "genesis");

@@ -1,17 +1,26 @@
 /* The middle of the phone note top bar (PhoneNoteLocation.tsx): it fills the
-   space between ‹ and the right-hand buttons and never widens the bar. */
-.pnl { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+   space between ‹ and the right-hand buttons and never widens the bar. Its
+   basis is 0, so a long path or title gives way before a save notice does. */
+.pnl { flex: 1 1 0; min-width: var(--ac-tap); display: flex; align-items: center; }
 .pnl-trail, .pnl-put {
-  min-width: 0; max-width: 100%; display: flex; align-items: center; gap: var(--ac-space-2);
-  border: 0; background: transparent; font: inherit; cursor: pointer; text-align: left;
-  min-height: 44px; padding: 0 var(--ac-space-4);
+  flex: 1; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: var(--ac-space-2);
+  border: 0; background: transparent; font: inherit; cursor: pointer; text-align: left; white-space: nowrap;
+  min-height: 44px; padding: 0 var(--ac-space-2);
+  font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold);
 }
-.pnl-trail { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
-/* The grey far part gives way first; the parent stays as whole as it can. */
-.pnl-far { min-width: 0; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pnl-trail { color: var(--ac-muted); }
+/* The grey far part gives way first; the parent stays as whole as it can. It is either at least 2.5em (a letter
+   and …) or gone: when that does not fit beside the whole parent it wraps to a second line, which is clipped.
+   The line runs right to left so that the parent (order -1) is the one that never wraps. */
+.pnl-line {
+  flex: 1; min-width: 0; display: flex; flex-flow: row-reverse wrap; justify-content: flex-end;
+  align-content: flex-start; column-gap: var(--ac-space-2); line-height: var(--ac-lh-title); height: calc(1em * var(--ac-lh-title)); overflow: hidden;
+}
+.pnl-far { flex: 1 0 2.5em; max-width: max-content; height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pnl-near { order: -1; flex: 0 1 auto; min-width: 0; max-width: 100%; height: 100%; display: flex; align-items: center; gap: var(--ac-space-2); }
 .pnl-parent { min-width: 3ch; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .pnl-caret { flex: none; color: var(--ac-muted); }
-.pnl-put { color: var(--ac-muted); font-size: var(--ac-fs-caption); opacity: var(--ac-opacity-dim); }
+.pnl-put { color: var(--ac-muted); opacity: var(--ac-opacity-dim); }
 .pnl-trail[data-scrolled] { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; width: 100%; }
 .pnl-small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ac-fs-xs); line-height: var(--ac-lh-title); }
 .pnl-title {

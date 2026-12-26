@@ -257,24 +257,17 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
     await checkAsync(fc.asyncProperty(opsArb, (ops) => play(ops, { checkEscape: false })), RUN_CAP);
   }, 900_000);
 
-  // Nightly 2026-12-20, PROPS_SEED=808500678 PROPS_RUNS=2000 (found at run 453; PGlite). Invariant F6: GET /focus shows the record that is running.
-  // Shortest sequence: start, end and start again within the same millisecond (the clock does not move). The second record is running, but GET /focus says nothing runs.
-  // Likely cause: two records with the same start time are ordered by id (spine/stampedMerge/rules/focus.ts byStart), so the newer one can sort first and
-  // read as ended by the older one (modules/tasks/focus.ts ownRow).
-  // Pinned to this defect's own message (F6 for my running record): any other error (F1 on a 5xx, a timeout) fails the case instead of passing it.
-  // When the defect is fixed the rejection stops and this case fails: then turn it back into a plain run of `play`.
-  it("nightly 2026-12-20: a record started in the same millisecond as the one just ended is shown as running (seed 808500678, known failure)", async () => {
-    // The ids are random, so one run fails only when the newer id sorts first (half of the runs); 24 runs miss it once in 16 million.
-    const sameMillisecond = async () => {
-      for (let i = 0; i < 24; i++) {
-        await play([
-          { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
-          { k: "end", dev: "A", offline: false, delay: 0, note: false, diary: false, task: false, again: false },
-          { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
-        ], { checkEscape: false });
-      }
-    };
-    await expect(sameMillisecond()).rejects.toThrow(/^F6 GET \/focus running of me\n/);
+  // Start, end and start again within one millisecond (PROPS_SEED=808500678; the daily run's offline press that travels with the
+  // same clock reading, PROPS_SEED=467109016): the second record is the running one whatever the ids are.
+  it("a record started in the same millisecond as the one just ended is shown as running", async () => {
+    // The ids are random: 24 runs, so an order that goes by id cannot slip through (once in 16 million).
+    for (let i = 0; i < 24; i++) {
+      await play([
+        { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
+        { k: "end", dev: "A", offline: false, delay: 0, note: false, diary: false, task: false, again: false },
+        { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
+      ], { checkEscape: false });
+    }
   }, 180_000);
 
   // KNOWN (F4). A record is refused an end more than 24 h after its start (focus_too_long, MAX_FOCUS_MS), and

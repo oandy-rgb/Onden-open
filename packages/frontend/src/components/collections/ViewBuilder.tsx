@@ -21,7 +21,7 @@ import { SAVE_DEBOUNCE_MS } from "../../lib/persistScheduler";
 import { onPageHide } from "../../lib/pageHide";
 import { fieldDisplayName } from "../viewLayoutKit";
 import { Plus, Trash2, Filter, ArrowUpDown, Rows3 } from "lucide-react";
-import { createAutosave, viewWriter, writeErrors, type ViewOwner } from "../../lib/data";
+import { createAutosave, useStillWaiting, viewSavePath, viewWriter, writeErrors, type ViewOwner } from "../../lib/data";
 import type { SavedView } from "./CollectionView";
 import { useT } from "../../lib/i18n";
 import EmptyState from "../EmptyState";
@@ -79,6 +79,7 @@ export default function ViewBuilder({ owner, view, fieldKeys, onSaved, nameAfter
   const [reports, setReports] = useState(0);
   const [autosave] = useState(() => createAutosave(() => setReports((n) => n + 1)));
   const status = autosave.statusOf(view.id);
+  const waiting = useStillWaiting(viewSavePath(owner, view.id));
   // Everything edited in each view since it was last quiet, sent or not: what the controls show over its stored row.
   const edits = useRef(new Map<string, ViewChanges>());
   // Every value each view's saves sent since it was last quiet, per field (canonicalJson: jsonb gives the keys back in its own order): a row that comes back holding one
@@ -209,7 +210,7 @@ export default function ViewBuilder({ owner, view, fieldKeys, onSaved, nameAfter
   return (
     <div className="cv-builder">
       <div className="cv-builder-status" aria-live="polite">
-        {status === "saving" || status === "unsaved" ? t("Saving…") : status === "queued" ? writeErrors.queuedMessage() : status === "error" ? t("Save failed") : ""}
+        {status === "saving" || status === "unsaved" ? t("Saving…") : status === "queued" && waiting ? writeErrors.queuedMessage() : status === "error" ? t("Save failed") : ""}
       </div>
 
       {/* Filters */}

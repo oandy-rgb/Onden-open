@@ -427,7 +427,7 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
            *  (services/bodySideEffects.ts), with what it records and moves the anchors from. */
           async settle({ body, derive, retireAnchors }: {
             body: string; retireAnchors?: readonly string[];
-            derive: ((made: Pick<BodyChange, "previousMarkdown" | "anchorsOnPrevious" | "baseMarkdown" | "holdsVersions">) => Promise<void>) | null;
+            derive: ((made: Pick<BodyChange, "previousMarkdown" | "anchorsOnPrevious" | "baseMarkdown" | "holds">) => Promise<void>) | null;
           }): Promise<void> {
             // A write over a merged view whose text is exactly the stored body (the winning head's: the person took out what only the other head had) writes a value
             // already stored, so no stamp: the body unit is written again by this write, so its heads end as any write over the view ends them (before the body's
@@ -438,14 +438,14 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
             const retired = new Set(retireAnchors ?? []);
             for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
             // asked here: the heads this write ends are ended, and the change record is not written yet
-            const holdsVersions = await holding?.();
+            const holds = await holding?.();
             // over a merged view the anchors are first placed on the shown text (the merge core's mergeAnchors), then moved with the edit made on it
             await derive?.({
               ...(onShown !== null && "placed" in onShown
                 ? { previousMarkdown: shown, anchorsOnPrevious: onShown.placed.filter((a) => !retired.has(a.anchorId)) }
                 : { previousMarkdown: stored }),
               ...(madeFrom !== undefined ? { baseMarkdown: madeFrom } : {}),
-              ...(holdsVersions ? { holdsVersions } : {}),
+              ...(holds ? { holds } : {}),
             });
             for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
             // Over a merged view the anchors move from the shown text onto the written one; when that lands on exactly the places already stored, the move writes

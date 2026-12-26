@@ -140,7 +140,25 @@
 //   - a snapshot and a change bundle carry a note_pointers row with no parent, by the target alone. A node of version 41 leaves it out of what it sends while its
 //     numbers go past it, and refuses a snapshot that has one (`join_digest_mismatch`): the two would differ for ever with nothing refused. What was left out
 //     before the update travels because every change bundle carries the shortcuts at the top (snapshotTables.ts everyBundle).
-export const SYNC_DATA_SHAPE_VERSION = 42;
+// 43 (migration 335, a stamp write keeps the stamp row of a write it has not seen; and stampedMerge/rows.ts): a row made again over its removal and a note moved
+//   to another space keep an earlier generation's write that sat on the stamp row, where a node of version 42 drops it; a removal drops a write its record says
+//   was seen also where the removal itself was ended by the note's delete or is not the standing row, and a `*` creation that stands beside does not hide it;
+//   a copy of a creation's value ends with its creation (rows.ts copyEnded: a `*` of its generation replaced the creation, or the note's delete held it). A node
+//   of version 42 keeps different writes of the same history, with nothing refused. The same holds of a removal of an earlier generation (its note deleted for
+//   good and made again since): what it had seen is no rescue of that generation. A node of version 42 lists it, and can refuse a bundle that carries it.
+//   Also 43: a unit keeps its shown generation's heads in the order its caller gives, so a note's `sort` stamp row and `order_key` are the key of the parent
+//   shown (rules/place.ts placedSort; migration 349 for rows stored before). A node of version 42 stores a later key of the old parent first, and a node that
+//   joins from its snapshot would keep that order for good.
+//   Also 43: how much work a text difference may take before the merge calls it a conflict is a count (services/eventLog/bodyPatch.ts MAX_WORK), no longer a
+//   second of the clock. A node of version 42 can merge a long note's two versions another way than this one, and a slow one of them than a fast one, with
+//   nothing refused. CURRENT_BODY_MERGE_RULE stays: every rule has the count from this version on.
+//   Also 43: a note's permanent delete does not name (`meta.seen`) the `*` of a hanging row that was already gone where the note was deleted, so its removal stays
+//   on every node (issue #3454; stampedMerge/dbRows.ts holdWhatHangsOnOwnPurge). A delete of version 42 names it: the others drop the removal, take the
+//   creation it had replaced from a write made beside it, and hold different stamps from the deleting node for good, with nothing refused.
+//   Also 43: an anchor whose quote stands in the merged text as whole lines exactly once is placed there before any look-alike is searched for
+//   (services/blockAnchors/mapping.ts moveAnchorFacts). A node of version 42 can place the anchors of the same heads on other paragraphs, so a task or a
+//   paragraph's tags would sit on different lines, with nothing refused.
+export const SYNC_DATA_SHAPE_VERSION = 43;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

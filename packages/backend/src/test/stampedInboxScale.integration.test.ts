@@ -33,7 +33,7 @@ afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(()
 // migrate() does; taking the bundles, which is what this file is about, keeps that limit.
 const stamped = (p: Peer, fn: () => Promise<void>) => onNode(p.node, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(p.ws, async () => {
   await q(`SET LOCAL statement_timeout = 0`);
-  await stampTransaction(p.ws, p.owner.id);
+  await stampTransaction(p.ws, p.owner.id, { system: false, notAPerson: false });
   await fn();
 }))));
 
@@ -58,7 +58,7 @@ type Measure = { items: number; whole: Tx; segments: number; largest: Tx; slowes
 /** `to` takes what `from` has: a copy of it in one piece, itself in segments; both measured, then compared. */
 async function takeBoth(from: Peer, to: Peer, label: string): Promise<Measure> {
   const have = await onNode(to.node, () => readHave(to.ws));
-  const pages = JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have)))) as ChangeBundlePage[];
+  const pages = JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, { realign: [], to: null, before: null })))) as ChangeBundlePage[];
   const items = pages.reduce((n, p) => n + p.items.length, 0);
   const copy = await RealNode.open(`${to.name}-whole`, to.node!);
   open.push(copy);

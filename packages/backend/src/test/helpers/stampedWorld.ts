@@ -190,7 +190,7 @@ export type Capture = { pages: StampedPage[]; summary: Awaited<ReturnType<typeof
 export async function capture(node: RealNode | null, world: Pick<SourceWorld, "ws" | "owner">, pageBytes?: number): Promise<Capture> {
   const rows = await onNode(node, async () => {
     const pages: StampedPage[] = [];
-    const summary = await readStampedPages(world.owner, world.ws, { since: null, layer: "rows", pageBytes }, async (page) => { pages.push(JSON.parse(JSON.stringify(page))); });
+    const summary = await readStampedPages(world.owner, world.ws, { since: null, layer: "rows", pageBytes, before: null }, async (page) => { pages.push(JSON.parse(JSON.stringify(page))); });
     return { pages, summary };
   });
   return { ...rows, history: await captureHistory(node, world, rows.summary, pageBytes) };

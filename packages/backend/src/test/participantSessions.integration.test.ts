@@ -409,7 +409,7 @@ describe.skipIf(!isTestDatabase())("temporary sessions", () => {
       const actorId = (await q<{ actor_id: string }>(`SELECT actor_id::text FROM participant_sessions WHERE id = $1`, [s.sessionId])).rows[0]!.actor_id;
       expect((await q(`SELECT 1 FROM space_members WHERE actor_id = $1::uuid`, [actorId])).rows.length).toBe(1); // it IS a member here
       let carried = "";
-      await readStampedPages(w.owner.ctx, w.ws, { since: null, layer: "rows" }, async (page) => { carried += JSON.stringify(page); });
+      await readStampedPages(w.owner.ctx, w.ws, { since: null, layer: "rows", before: null }, async (page) => { carried += JSON.stringify(page); });
       expect(carried.length).toBeGreaterThan(1000);
       expect(carried.includes(actorId)).toBe(false);
       expect(carried.includes("participant_sessions")).toBe(false);

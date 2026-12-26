@@ -64,9 +64,9 @@ const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More"
 const sheet = () => screen.getByRole("dialog", { name: "More" });
 
 describe("pinning on the phone", () => {
-  it("never edited, the bar is Notes · Capture · Tasks · More: Graph is not pinned but can be", () => {
+  it("never edited, the bar is Notes · Capture · Schedule · More: Graph is not pinned but can be", () => {
     renderPhone();
-    expect(bar()).toEqual(["Notes", "Capture", "Tasks", "More"]);
+    expect(bar()).toEqual(["Notes", "Capture", "Schedule", "More"]);
   });
 
   it("a long press on a 更多 row pins it; it leaves 更多 and takes a slot", async () => {
@@ -75,7 +75,7 @@ describe("pinning on the phone", () => {
     // Android's long press (and a right click) arrive as contextmenu.
     fireEvent.contextMenu(within(sheet()).getByRole("button", { name: "Reading" }));
     fireEvent.click(within(sheet()).getByRole("menuitem", { name: "Pin to navigation bar" }));
-    expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Reading", "More"]);
+    expect(bar()).toEqual(["Notes", "Schedule", "Capture", "Reading", "More"]);
     expect(within(sheet()).queryByRole("button", { name: "Reading" })).toBeNull();
     // The slot opens the reading hub on its section.
     fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Reading" }));
@@ -103,11 +103,11 @@ describe("pinning on the phone", () => {
     renderPhone();
     render(<NavigationSetting />);
     fireEvent.click(screen.getByRole("button", { name: "Pin “Graph” to the navigation bar" }));
-    expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Workspace changes", "Graph", "More"]);
+    expect(bar()).toEqual(["Notes", "Schedule", "Capture", "Workspace changes", "Graph", "More"]);
     // Full (3 of 3): ⊕ asks what to swap out, as the pin menus do.
     fireEvent.click(screen.getByRole("button", { name: "Pin “Website” to the navigation bar" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Graph" }));
-    expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Workspace changes", "Website", "More"]);
+    expect(bar()).toEqual(["Notes", "Schedule", "Capture", "Workspace changes", "Website", "More"]);
   });
 
   it("arrows appear on the selected row only; ⊖ removes; a long press on a slot removes too", async () => {
@@ -118,10 +118,10 @@ describe("pinning on the phone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reorder “Graph”" }));
     expect(screen.getAllByRole("button", { name: /^Move “/ })).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Move “Graph” up" }));
-    expect(bar()).toEqual(["Notes", "Tasks", "Capture", "Graph", "Workspace changes", "More"]);
-    fireEvent.click(screen.getByRole("button", { name: "Reorder “Tasks”" }));
-    expect(screen.getByRole("button", { name: "Move “Tasks” up" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Remove “Tasks” from the navigation bar" }));
+    expect(bar()).toEqual(["Notes", "Schedule", "Capture", "Graph", "Workspace changes", "More"]);
+    fireEvent.click(screen.getByRole("button", { name: "Reorder “Schedule”" }));
+    expect(screen.getByRole("button", { name: "Move “Schedule” up" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove “Schedule” from the navigation bar" }));
     expect(bar()).toEqual(["Notes", "Graph", "Capture", "Workspace changes", "More"]);
     fireEvent.contextMenu(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Workspace changes" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from navigation bar" }));
@@ -141,7 +141,7 @@ describe("the desktop bar and a removed module", () => {
   it("shows the pinned list; the rest are in 「更多 ▾」", async () => {
     await storeLayout({ order: ["reading", "tasks"], phone: 1 });
     renderDesktop();
-    expect(labels()).toEqual(["Notes", "Reading", "Tasks", "More"]);
+    expect(labels()).toEqual(["Notes", "Reading", "Schedule", "More"]);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").map((i) => i.textContent))
       .toEqual(["Graph", "Workspace changes", "Review", "Website", "Customize navigation bar…"]);
@@ -150,21 +150,21 @@ describe("the desktop bar and a removed module", () => {
   it("a removed module leaves the bar without a gap, and importing it again does not restore the pin", async () => {
     await storeLayout({ order: ["tasks", "reading", "website"], phone: 2 });
     const { props, view } = renderDesktop();
-    expect(labels()).toEqual(["Notes", "Tasks", "Reading", "Website", "More"]);
+    expect(labels()).toEqual(["Notes", "Schedule", "Reading", "Website", "More"]);
     act(() => withModules(["website", "review"]));
     view.rerender(<AppNavigation {...props} />);
-    expect(labels()).toEqual(["Notes", "Tasks", "Website", "More"]);
+    expect(labels()).toEqual(["Notes", "Schedule", "Website", "More"]);
     await waitFor(() => expect(serverValue).toEqual({ order: ["tasks", "website"], phone: 1 }));
     act(() => withModules(["rss", "website", "review"]));
     view.rerender(<AppNavigation {...props} />);
-    expect(labels()).toEqual(["Notes", "Tasks", "Website", "More"]);
+    expect(labels()).toEqual(["Notes", "Schedule", "Website", "More"]);
   });
 
   it("a right click offers 「從導覽列移除」", () => {
     renderDesktop();
     fireEvent.contextMenu(screen.getByRole("button", { name: "Graph" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Remove from navigation bar" }));
-    expect(labels()).toEqual(["Notes", "Tasks", "Review", "Reading", "Website", "More"]);
+    expect(labels()).toEqual(["Notes", "Schedule", "Review", "Reading", "Website", "More"]);
   });
 });
 
@@ -226,7 +226,7 @@ describe("Settings › 導覽列", () => {
   it("reorders inside the phone's bar by keyboard and arrows, moves with ⊖ / ⊕, and resets", async () => {
     await storeLayout({ order: ["tasks", "graph", "review"], phone: 3 });
     render(<NavigationSetting />);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder “Tasks”" }), { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Reorder “Schedule”" }), { key: "ArrowDown" });
     expect(rows()).toEqual(["notes", "graph", "tasks", "review", "more"]);
     // Tapping a handle shows the buttons for that row alone; the last row of the phone's bar cannot go down.
     expect(screen.queryByRole("button", { name: /^Move /})).toBeNull();

@@ -278,7 +278,7 @@ async function halfHalf(from: string, out: string): Promise<void> {
   let write: { status?: number; code?: string } = {};
   try {
     await withTransaction(async () => {
-      try { await withEventTransaction(source.world.ws, () => stampTransaction(source.world.ws, source.world.owner.id)); write = { status: 200 }; }
+      try { await withEventTransaction(source.world.ws, () => stampTransaction(source.world.ws, source.world.owner.id, { system: false, notAPerson: false })); write = { status: 200 }; }
       catch (e) { write = { status: (e as { status?: number }).status, code: (e as { code?: string }).code }; }
       throw new RollBack();
     });

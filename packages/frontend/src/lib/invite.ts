@@ -1,4 +1,5 @@
-// The owner's one-time invite link (audit D110): `/?invite=<token>`.
+// The owner's one-time invite link (audit D110): `/?join#invite=<token>`. A link
+// made before the token moved behind "#" is `/?invite=<token>`, still read.
 //
 // The token is read ONCE at boot (before the URL canonicaliser rewrites the
 // search string), kept in sessionStorage for this tab (and in memory), and:
@@ -14,8 +15,8 @@
 //     workspace mounts (InviteClaimGate) — so no other request can make the
 //     login an ordinary viewer first.
 // The server decides everything; the token here proves nothing by itself.
-import { readUrlParams, stripUrlParams } from "./pageUrl";
-import { getApiBase, pageOrigin } from "./api";
+import { pageOrigin, readUrlParams, stripUrlParams, takeFragmentParam } from "./pageUrl";
+import { getApiBase } from "./api";
 import { SESSION_KEYS, readSession, removeSession, writeSession } from "./sessionPrefs";
 
 const COOKIE = "onden_invite";
@@ -24,10 +25,13 @@ let memo: string | null = null;
 
 function setCookie(value: string | null): void {
   if (typeof document === "undefined") return;
+  // Secure wherever the page is https: the cookie is then never sent over plain http. Not on an http server, where
+  // the browser would refuse to store it.
+  const flags = `path=/; SameSite=Lax${pageOrigin().startsWith("https:") ? "; Secure" : ""}`;
   try {
     document.cookie = value
-      ? `${COOKIE}=${encodeURIComponent(value)}; path=/; max-age=3600; SameSite=Lax`
-      : `${COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+      ? `${COOKIE}=${encodeURIComponent(value)}; max-age=3600; ${flags}`
+      : `${COOKIE}=; max-age=0; ${flags}`;
   } catch { /* cookies blocked: the header path still works for email sign-up */ }
 }
 
@@ -39,17 +43,17 @@ function cookieToken(): string | null {
   } catch { return null; }
 }
 
-/** Read `?invite=` from the address bar once, keep it for this tab, and strip
+/** Read the invite from the address bar once, keep it for this tab, and strip
  *  it from the URL (a reload or a shared screenshot does not carry it on).
  *  Returns the token now pending, from the URL or an earlier capture. */
 export function captureInviteFromUrl(): string | null {
   if (typeof window === "undefined") return null;
-  const params = readUrlParams();
-  const fromUrl = params.get("invite")?.trim();
+  const fragment = takeFragmentParam("invite");
+  const fromUrl = (fragment ?? readUrlParams().get("invite"))?.trim();
   if (fromUrl) {
     writeSession(SESSION_KEYS.inviteToken, fromUrl); // not kept when storage is blocked: `memo` covers it
     setCookie(fromUrl);
-    stripUrlParams(["invite"]);
+    stripUrlParams(["invite", "join"]);
     memo = fromUrl;
   }
   return pendingInviteToken();
@@ -74,7 +78,7 @@ export function inviteRequestHeaders(): Record<string, string> {
 }
 
 /** The full link the owner copies: the app's own address + the server's
- *  invite path (`/?invite=…`). With a configured server address (native app)
+ *  invite path (`/?join#invite=…`). With a configured server address (native app)
  *  that server's origin, which also serves the web app. */
 export function inviteLinkFor(invitePath: string): string {
   const base = getApiBase();

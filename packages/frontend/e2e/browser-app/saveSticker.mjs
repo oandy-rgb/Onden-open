@@ -1,5 +1,5 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/saveSticker.mjs [--shots <dir>]
-// 「存成貼紙」：手寫頁畫一筆 → 選取框 → 框下的「存成貼紙」→ 取名、填貼紙集 → 存好；重新整理後還在；桌面在設定 › 書寫 › 我的貼紙看得到它，
+// 「存成貼紙」：手寫頁畫一筆 → 選取框 → 框下的「存成貼紙」→ 一按就存好（自動取名、不跳對話框）→ 通知上的「重新命名」改名；重新整理後還在；桌面在設定 › 書寫 › 我的貼紙看得到它，
 // 改名、刪掉（進最近刪除）、放回都對。真實 Chromium，桌面與手機尺寸（手機只是 viewport 模擬，不是真機）。Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -55,17 +55,18 @@ for (const { name, vp } of RUNS) {
   const button = page.locator(".ink-region-bar [data-save-sticker]");
   check(await button.isVisible().catch(() => false), "the frame's bar has 「存成貼紙」 beside 「複製」");
   await button.click();
-  const dialog = page.getByTestId("save-sticker-dialog");
-  const opened = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
-  if (!opened) await shot("1-no-dialog");
-  check(opened, "a dialog asks for a name and a set");
-  await page.locator("[data-sticker-name]").fill("小貓（測試）");
-  await page.locator("[data-sticker-set]").fill("動物");
-  await shot("1-dialog");
+  check(await until(async () => (await stickers()).length === 1), "one tap: the server has the sticker");
+  check((await page.getByRole("dialog").count()) === 0, "no dialog is in the way");
+  check(/^貼紙 /.test((await stickers())[0].name), "it has an automatic name", (await stickers())[0].name);
+  await shot("1-saved");
+  await page.locator(".toast-action", { hasText: "改名" }).click();
+  const dialog = page.getByTestId("sticker-edit-dialog");
+  await dialog.waitFor({ timeout: 10_000 });
+  await page.locator("[data-sticker-edit-field]").fill("小貓（測試）");
   const text = await dialog.innerText();
   check(!/[0-9a-f]{8}-[0-9a-f]{4}|json|sticker_/i.test(text), "the dialog shows no id or technical words", text);
   await dialog.getByRole("button", { name: "儲存" }).click();
-  check(await until(async () => (await stickers()).some((s) => s.name === "小貓（測試）" && s.set_name === "動物")), "the server has the sticker with its name and set");
+  check(await until(async () => (await stickers()).some((s) => s.name === "小貓（測試）")), "renaming from the notice renames it");
   check(await until(async () => dialog.isHidden().catch(() => true), 10_000), "the dialog closed after the save was confirmed");
   const saved = (await stickers()).find((s) => s.name === "小貓（測試）");
   check((saved?.content.ink.strokes.length ?? 0) >= 1, "the sticker holds the stroke");
@@ -79,7 +80,7 @@ for (const { name, vp } of RUNS) {
     await page.locator('[data-setting-id="handwriting.stickers"]').getByRole("button", { name: /我的貼紙/ }).click();
     const list = page.getByTestId("stickers-setting");
     check(await list.waitFor({ timeout: 15_000 }).then(() => true, () => false), "Settings › 書寫 opens 「我的貼紙」 as a page of its own");
-    check(/小貓（測試）/.test(await list.innerText()) && /動物/.test(await list.innerText()), "the grid shows the name and the set");
+    check(/小貓（測試）/.test(await list.innerText()), "the grid shows the name");
     check(await list.locator("[data-sticker-row] img").count() === 1, "and the sticker's picture");
     await shot("3-settings");
     // Pressing a sticker opens its menu.

@@ -10,9 +10,8 @@ import { fontsPref } from "../lib/fontPrefs";
 // the workspace; waiting for the lazy preview leaves the initial editor unstyled.
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
-import { nodeNeedsBody } from "../lib/api";
 import { focusSidebarTags, setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated, addToast } from "../lib/appStore";
-import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter, writeErrors } from "../lib/data";
+import { canvasWriter, dayNoteParentPref, nodeActions, registerDeleteQuestion, taskWriter, writeErrors } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
 import { useRegisterTaskRefs } from "../lib/taskRefs.app";
@@ -66,6 +65,10 @@ import BootScreen, { BootCover } from "./BootScreen";
 // BuilderApp calls this before the workspace mounts (workspace/bootHooks).
 export { confirmBuildRuns } from "./workspace";
 import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, PaneView, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
+import { useShownBodies } from "../hooks/useShownBodies";
+
+// A delete that must ask first (lib/data/nodeActions) asks with the app's own dialog.
+registerDeleteQuestion((message, confirmLabel) => confirmDialog(message, { confirmLabel, danger: true }));
 
 const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"));
 // Only after the server said this account was removed: the server is there, so the screen loads on use.
@@ -115,7 +118,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const { createOpen, setCreateOpen, eventsOpen, setEventsOpen, draftTitle, taskTitle, setTaskTitle } = useCreateDialog();
 
   const {
-    data, online, bootstrapped, firstRead, refresh, sync, recheckWorkspace, hydrateNode,
+    data, online, bootstrapped, firstRead, refresh, sync, recheckWorkspace,
     activeCanvas,
     createNode: _createNode,
   } = useAppData();
@@ -236,13 +239,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     refresh,
   });
 
-  // Lazy-body hydration (P0-3 stage 2): a node selected while the store still
-  // holds its slim-bootstrap row (markdown stripped) fetches its full row on
-  // demand. The editor pane stays on a loading placeholder until the swap
-  // lands (see the nodeNeedsBody guard at the OverviewEditor render).
-  useEffect(() => {
-    if (nodeNeedsBody(overviewSelectedNode)) void hydrateNode(overviewSelectedNode!.id);
-  }, [overviewSelectedNode?.id, overviewSelectedNode?.body_len, overviewSelectedNode?.markdown, hydrateNode, online]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the fields nodeNeedsBody reads (+ reconnect retries a body that was not here offline)
+  // The selected note's body, when the store holds only its slim row. The editor pane stays on a loading
+  // placeholder until it lands (see the nodeNeedsBody guard at the OverviewEditor render).
+  useShownBodies([overviewSelectedNode?.id]);
 
   const createTagFromSidebar = useCreateTag(openNewTag);
 

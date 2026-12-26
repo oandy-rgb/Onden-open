@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EditOrder, redoNext, undoNewest } from "../lib/editOrder";
 import { pageEngine } from "./helpers/pageEngine";
 import { act, renderHook } from "@testing-library/react";
 import { PAGE_TEXT_SIZES } from "@onden/markdown/page-text";
@@ -121,35 +122,37 @@ describe("InkModel.reshapeItems", () => {
 describe("usePageClipboard.carry: one undo step for the whole frame", () => {
   const from = { page: "page", x: 90, y: 90, w: 200, h: 200 };
   function setup() {
+    const order = new EditOrder();
     const engine = pageEngine({ strokes: [stroke("a", [[100, 100, 0.5], [200, 200, 0.5]])] });
+    engine.numberStepsIn(order);
     const model = { get strokes() { return engine.serialize().strokes; } };
     let seq = 0;
-    const texts = new PageTextController({ initial: null, save: () => {}, newId: () => `tb-${++seq}` });
-    const pics = new PageImagesController({ initial: null, save: () => {}, newId: () => `pic-${++seq}` });
+    const texts = new PageTextController({ initial: null, save: () => {}, layer: { order }, newId: () => `tb-${++seq}` });
+    const pics = new PageImagesController({ initial: null, save: () => {}, layer: { order }, newId: () => `pic-${++seq}` });
     texts.addBox("page", { x: 120, y: 120, w: 100, text: "hello", size: 22 });
     pics.addImage("page", { x: 140, y: 140, w: 40, h: 40, src: "/api/media/m1", alt: "a" });
     texts.addBox("page", { x: 700, y: 700, w: 100, text: "outside" });
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine }, texts, pics, panel: { current: null }, readOnly: false,
+      session: { engineOf: () => engine }, texts, pics, order, panel: { current: null }, readOnly: false,
       mainVisiblePage: () => null, pageSize: () => PAGE, onPasted: () => {},
     }));
     act(() => hook.result.current.setFrame(from));
-    return { hook, model, texts, pics };
+    return { hook, model, texts, pics, stacks: [engine, texts, pics] };
   }
 
   it("moves ink, text and picture together; nothing outside the frame moves; undo is one step each way", () => {
-    const { hook, model, texts, pics } = setup();
+    const { hook, model, texts, pics, stacks } = setup();
     act(() => { expect(hook.result.current.carry(from, { ...from, x: 190, y: 90 })).toBe(true); });
     expect(model.strokes[0]!.points[0]).toEqual([200, 100, 0.5]);
     expect(texts.boxes("page")[0]!.x).toBe(220);
     expect(pics.images("page")[0]!.x).toBe(240);
     expect(texts.boxes("page")[1]!.x).toBe(700);
 
-    act(() => { expect(hook.result.current.undoPaste()).toBe(true); });
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
     expect(model.strokes[0]!.points[0]).toEqual([100, 100, 0.5]);
     expect(texts.boxes("page")[0]!.x).toBe(120);
     expect(pics.images("page")[0]!.x).toBe(140);
-    act(() => { expect(hook.result.current.redoPaste()).toBe(true); });
+    act(() => { expect(redoNext(stacks)).toBe(true); });
     expect(texts.boxes("page")[0]!.x).toBe(220);
   });
 
@@ -161,11 +164,16 @@ describe("usePageClipboard.carry: one undo step for the whole frame", () => {
     expect(pics.images("page")[0]).toMatchObject({ x: 190, y: 190, w: 80, h: 80 });
   });
 
-  it("an edit after the move makes undo go back to each part's own history", () => {
-    const { hook, texts } = setup();
+  it("an edit after the move is undone first, then the whole move", () => {
+    const { hook, model, texts, stacks } = setup();
     act(() => { hook.result.current.carry(from, { ...from, x: 190 }); });
     texts.addBox("page", { x: 5, y: 5, text: "later" });
-    act(() => { expect(hook.result.current.undoPaste()).toBe(false); });
+    act(() => { undoNewest(stacks); });
+    expect(texts.boxes("page")).toHaveLength(2);
+    expect(model.strokes[0]!.points[0]).toEqual([200, 100, 0.5]);
+    act(() => { undoNewest(stacks); });
+    expect(model.strokes[0]!.points[0]).toEqual([100, 100, 0.5]);
+    expect(texts.boxes("page")[0]!.x).toBe(120);
   });
 
   it("does nothing for an empty frame", () => {

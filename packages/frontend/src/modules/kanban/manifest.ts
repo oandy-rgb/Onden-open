@@ -2,6 +2,7 @@ import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
   description: "Show a tag's notes, or a note's sub-notes, as cards in columns, one per value of a field, and drag them between columns.",
+  whereToOpen: "On a note or a tag page, press ＋ (Add a view) in the row of tabs and choose Board.",
   manifest: {
     adds: [
       { kind: "view", text: "A Board layout for the views of a tag, and of a note with sub-notes, one column per value of a field." },

@@ -8,7 +8,8 @@ import type { MapPlacesResponse } from "@onden/contract";
 let response: MapPlacesResponse;
 const places = vi.fn(() => Promise.resolve(response));
 vi.mock("../../lib/data", () => ({ reads: { modules: { map: { places: () => places() } } } }));
-vi.mock("../../lib/spaces", () => ({ useSpaces: () => ({ spaces: [] }) }));
+let spaces: unknown[] = [];
+vi.mock("../../lib/spaces", async (original) => ({ ...await original<typeof import("../../lib/spaces")>(), useSpaces: () => ({ spaces }) }));
 vi.mock("../../hooks/useToday", () => ({ useToday: () => "2026-12-08" }));
 vi.mock("./MapCanvas", () => ({
   default: ({ places, card, selectedId }: { places: unknown[]; card: unknown; selectedId: string | null }) => (
@@ -28,10 +29,19 @@ const show = async () => {
   await screen.findByLabelText("Notes with a place");
 };
 
-beforeEach(() => { response = base(); });
+beforeEach(() => { response = base(); spaces = []; });
 afterEach(cleanup);
 
 describe("MapScreen", () => {
+  it("names the spaces in its filter as everywhere else does, not by what is stored", async () => {
+    spaces = [{ id: "mine", name: "personal", kind: "personal", is_default: false, only_me: true },
+      { id: "all", name: "共用", kind: "shared", is_default: true, only_me: false }];
+    response = base({ places: [{ ...place("a", "2026-12-05"), spaceId: "mine" as never }, { ...place("b", "2026-12-04"), spaceId: "all" as never }] });
+    await show();
+    expect([...screen.getByRole("combobox", { name: "Which space" }).querySelectorAll("option")].map((o) => o.textContent))
+      .toEqual(["Every space", "Only me", "Everyone"]);
+  });
+
   it("clears the error while retrying and shows the returned places", async () => {
     places.mockRejectedValueOnce(new Error("unavailable"));
     mount();

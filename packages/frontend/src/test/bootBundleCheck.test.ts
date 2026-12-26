@@ -1,7 +1,12 @@
 // scripts/check-boot-bundle.mjs fails the build when the JS loaded after sign-in
 // grows past its budget, or one module brings more than its cap into it.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { bootDeltaLine, checkBootReport, BOOT_BUDGET_GZIP, DEFAULT_MODULE_CAP_GZIP } from "../../scripts/check-boot-bundle.mjs";
+import { pickBase } from "../../scripts/boot-delta.mjs";
+import { bootGrowthLine, bootRoomLine, checkBootReport, BOOT_BUDGET_GZIP, DEFAULT_MODULE_CAP_GZIP } from "../../scripts/check-boot-bundle.mjs";
 import { lateKeysInBoot, ownerOf as pluginOwnerOf, packageOf as pluginPackageOf, staticClosure as pluginClosure } from "../../scripts/bootReportPlugin.mjs";
 
 const report = (modules: Record<string, number>, gzipTotal = BOOT_BUDGET_GZIP - 5_000) => ({
@@ -87,15 +92,65 @@ describe("late zh-TW dictionary", () => {
   });
 });
 
-describe("bootDeltaLine", () => {
-  it("says how far a build is from main and from the budget", () => {
-    expect(bootDeltaLine(100_000, { measured: 100_000, budget: 105_120 })).toBe("boot JS vs main (97.7 KiB): ±0.0 KiB; room left 5.0 KiB");
-    expect(bootDeltaLine(99_000, { measured: 100_000, budget: 105_120 })).toMatch(/: -1\.0 KiB; room left 6\.0 KiB$/);
+describe("the boot size lines", () => {
+  it("a build says only its own size's room under the budget", () => {
+    expect(bootRoomLine(100_000, { budget: 105_120 })).toBe("boot JS room left 5.0 KiB; this change's own growth: npm run boot:delta (on another PR's branch: -- <that branch>)");
   });
-  it("asks for a reason over +1 KiB and for a slimming round under 1.5 KiB of room", () => {
-    const line = bootDeltaLine(104_000, { measured: 100_000, budget: 105_120 });
-    expect(line).toContain("+3.9 KiB");
-    expect(line).toContain("say why in the PR description");
-    expect(line).toContain("the next slimming round is due");
+  it("asks for a slimming round under 1.5 KiB of room", () => {
+    expect(bootRoomLine(104_000, { budget: 105_120 })).toContain("the next slimming round is due");
   });
+  it("counts growth from the merge base it was given, not from a number written down earlier", () => {
+    expect(bootGrowthLine(100_000, 100_000)).toBe("boot JS vs merge base (97.7 KiB): ±0.0 KiB");
+    expect(bootGrowthLine(100_000, 99_000)).toBe("boot JS vs merge base (97.7 KiB): -1.0 KiB");
+    expect(bootGrowthLine(100_000, 104_000)).toBe("boot JS vs merge base (97.7 KiB): +3.9 KiB — over +1.0 KiB: say why in the PR description");
+  });
+});
+
+describe("the base boot:delta compares with when none is named", () => {
+  const withRepo = (run: (git: (...args: string[]) => string, commit: (name: string) => string) => void) => {
+    const repo = mkdtempSync(join(tmpdir(), "onden-pick-base-"));
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" }).trim();
+    const commit = (name: string) => { git("commit", "-q", "--allow-empty", "-m", name); return git("rev-parse", "HEAD"); };
+    const publish = (branch: string) => git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+    try {
+      git("init", "-q", "-b", "work");
+      commit("start");
+      publish("main");
+      run(git, commit);
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  };
+
+  it("takes the batch branch a change is stacked on, not main", () => withRepo((git, commit) => {
+    const batch = commit("someone else's change in the batch");
+    git("update-ref", "refs/remotes/origin/base/7", batch);
+    commit("mine");
+    expect(pickBase(git)).toEqual({ ref: "origin/base/7", commit: batch, ahead: 1 });
+  }));
+
+  it("takes main for a change cut from main", () => withRepo((git, commit) => {
+    const main = git("rev-parse", "HEAD");
+    commit("mine");
+    expect(pickBase(git)).toEqual({ ref: "origin/main", commit: main, ahead: 1 });
+  }));
+
+  it("passes over a batch with no history in common", () => withRepo((git, commit) => {
+    const main = git("rev-parse", "HEAD");
+    git("checkout", "-q", "--orphan", "apart");
+    commit("unrelated");
+    git("update-ref", "refs/remotes/origin/base/apart", "HEAD");
+    git("checkout", "-q", "work");
+    commit("mine");
+    expect(pickBase(git)).toEqual({ ref: "origin/main", commit: main, ahead: 1 });
+  }));
+
+  it("does not take a later batch that merged this branch in as its base", () => withRepo((git, commit) => {
+    const main = git("rev-parse", "HEAD");
+    const mine = commit("mine");
+    git("checkout", "-q", "-b", "batch", main);
+    commit("another change");
+    git("merge", "-q", "--no-ff", "-m", "batch takes mine", mine);
+    git("update-ref", "refs/remotes/origin/base/8", "HEAD");
+    git("checkout", "-q", "work");
+    expect(pickBase(git)).toEqual({ ref: "origin/main", commit: main, ahead: 1 });
+  }));
 });

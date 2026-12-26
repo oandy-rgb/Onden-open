@@ -76,7 +76,7 @@ export async function run(argv: string[], out: (line: string) => void = console.
     out(`已重設 ${email} 的密碼，並讓 ${sessionsEnded} 個登入狀態失效。`);
     if (!fromStdin) {
       out(`暫時密碼（只顯示這一次）：${password}`);
-      out("請用它登入後立刻改成自己的密碼。");
+      out("這組密碼不會過期。要換成自己的密碼，用 reset-password <email> --password-stdin 再重設一次。");
     }
     return 0;
   }

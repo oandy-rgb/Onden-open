@@ -168,24 +168,19 @@ describe("reading", () => {
     expect(fittedBox(box, { w: 200, h: 100 }, "cover")).toBe(box);
   });
 
-  it("reads every layout into text, with the title first, in the page's own words", () => {
+  const deck = pagesOf("# T\nsub\n\n---\n\n## S\n\n---\n\n## B\n- one\n- two\n  - nested\n\n---\n\n## P\n\nsentence one.\n\nsentence two.\n\n---\n\n## M\n![pic](a.png)\n- word\n\n---\n\n## Q\n> quote\n\n---\n\n## C\n### Left\n- a\n### Right\n- b\n- c\n\n---\n\n## Th\n- a\n- b\n- c\n\n---\n\n## St\n- 90% stay\n- 3x faster\n\n---\n\n## Ti\n- 2024 start\n- 2025 grow\n- 2026 ship\n\n---\n\n## Code\n```ts\nconst x = 1;\n```");
+  // One test a layout: all of them in one are some 150 pages drawn, more than a busy machine does within one test's time.
+  it.each(LAYOUT_IDS)("reads the %s layout into text, with the title first, in the page's own words", (layout) => {
     placeElements();
-    const pages = pagesOf(SAMPLE);
-    const deck = pagesOf("# T\nsub\n\n---\n\n## S\n\n---\n\n## B\n- one\n- two\n  - nested\n\n---\n\n## P\n\nsentence one.\n\nsentence two.\n\n---\n\n## M\n![pic](a.png)\n- word\n\n---\n\n## Q\n> quote\n\n---\n\n## C\n### Left\n- a\n### Right\n- b\n- c\n\n---\n\n## Th\n- a\n- b\n- c\n\n---\n\n## St\n- 90% stay\n- 3x faster\n\n---\n\n## Ti\n- 2024 start\n- 2025 grow\n- 2026 ship\n\n---\n\n## Code\n```ts\nconst x = 1;\n```");
-    const seen = new Set<string>();
-    for (const layout of LAYOUT_IDS) {
-      for (const page of [...pages, ...deck]) {
-        const { container, unmount } = render(<SlideView page={page} layout={layout} vars={deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null })} render={slideRenderer([], null)} />);
-        const measured = readSlideCanvas(container.querySelector<HTMLElement>(".sv-canvas")!);
-        const spec = buildDeckSpec({ look: look(), font: "common", slides: [{ measured, notes: "" }] });
-        // A layout may have nothing to show of a page (a cover has no place for a quote): then there is nothing to read.
-        if (container.textContent?.trim()) expect(spec.slides[0]!.elements.length, `${layout} / ${page.key}`).toBeGreaterThan(0);
-        for (const item of measured.items) for (const n of [item.box.x, item.box.y, item.box.w, item.box.h]) expect(Number.isFinite(n)).toBe(true);
-        seen.add(layout);
-        unmount();
-      }
+    for (const page of [...pagesOf(SAMPLE), ...deck]) {
+      const { container, unmount } = render(<SlideView page={page} layout={layout} vars={deckVars({ preset: "quiet", accent: "#3f7d6e", scheme: "light", paper: "#f8f4ec", font: null })} render={slideRenderer([], null)} />);
+      const measured = readSlideCanvas(container.querySelector<HTMLElement>(".sv-canvas")!);
+      const spec = buildDeckSpec({ look: look(), font: "common", slides: [{ measured, notes: "" }] });
+      // A layout may have nothing to show of a page (a cover has no place for a quote): then there is nothing to read.
+      if (container.textContent?.trim()) expect(spec.slides[0]!.elements.length, `${layout} / ${page.key}`).toBeGreaterThan(0);
+      for (const item of measured.items) for (const n of [item.box.x, item.box.y, item.box.w, item.box.h]) expect(Number.isFinite(n)).toBe(true);
+      unmount();
     }
-    expect([...seen].sort()).toEqual([...LAYOUT_IDS].sort());
   });
 
   it("leaves a code block's copy button off the slide, and keeps a paragraph with a wikilink in one piece", () => {
@@ -325,5 +320,52 @@ describe("the file", () => {
     const presentation = await zip.file("ppt/presentation.xml")!.async("string");
     expect(second).not.toMatch(/<\/a:r><a:pPr/); // a paragraph's properties once, first
     expect(presentation).toMatch(/sldSz cx="12191695"|sldSz cx="12192000"/);
+  });
+});
+
+describe("what runs past the slide", () => {
+  const bottom = (e: ElementSpec) => e.frame.y + e.frame.h;
+  it("leaves no box past the slide's edge; words wholly past it go to the notes, said so", () => {
+    const spec = buildDeckSpec({
+      look: look(), font: "common", offSlideHeading: "Past the slide:",
+      slides: [{ notes: "spoken", measured: slideOf([
+        textItem({ box: { x: 96, y: 900, w: 960, h: 600 } }),
+        textItem({ box: { x: 96, y: 1200, w: 960, h: 60 }, paragraphs: [{ runs: [{ text: "far below" }], spaceBeforePx: 0, spaceAfterPx: 0 }] }),
+        textItem({ box: { x: 2000, y: 100, w: 500, h: 60 }, paragraphs: [{ runs: [{ text: "far right" }], spaceBeforePx: 0, spaceAfterPx: 0 }] }),
+      ]) }],
+    });
+    const elements = spec.slides[0]!.elements;
+    expect(elements).toHaveLength(1);
+    expect(bottom(elements[0]!)).toBeLessThanOrEqual(7.5);
+    expect(spec.slides[0]!.notes).toBe("spoken\n\nPast the slide:\nfar below\nfar right");
+  });
+
+  it("shrinks a picture that runs past the edge without stretching it", () => {
+    const spec = buildDeckSpec({
+      look: look(), font: "common",
+      slides: [{ notes: "", measured: slideOf([{ kind: "picture", why: "image", box: { x: 0, y: 780, w: 400, h: 600 }, alt: "", data: "data:image/png;base64,AAAA" }]) }],
+    });
+    const { frame } = spec.slides[0]!.elements[0]!;
+    expect(frame.y + frame.h).toBeLessThanOrEqual(7.5);
+    expect(frame.w / frame.h).toBeCloseTo(400 / 600, 2);
+  });
+
+  it("never drops a picture that lies wholly or almost wholly past the edge: it is moved inside, not squashed", () => {
+    const picture = (box: { x: number; y: number; w: number; h: number }) =>
+      ({ kind: "picture" as const, why: "diagram" as const, box, alt: "", data: "data:image/png;base64,AAAA" });
+    const spec = buildDeckSpec({
+      look: look(), font: "common",
+      slides: [{ notes: "", measured: slideOf([picture({ x: 96, y: 1500, w: 400, h: 600 }), picture({ x: 2400, y: 100, w: 400, h: 200 }), picture({ x: 96, y: 1079, w: 400, h: 200 }), picture({ x: 0, y: 1200, w: 400, h: 3000 })]) }],
+    });
+    const frames = spec.slides[0]!.elements.map((e) => e.frame);
+    expect(frames).toHaveLength(4);
+    for (const f of frames) {
+      expect(f.x).toBeGreaterThanOrEqual(0);
+      expect(f.x + f.w).toBeLessThanOrEqual(13.334);
+      expect(f.y + f.h).toBeLessThanOrEqual(7.501);
+      expect(f.h).toBeGreaterThan(1);
+    }
+    expect(frames[0]!.w / frames[0]!.h).toBeCloseTo(400 / 600, 2);
+    expect(frames[3]!.w / frames[3]!.h).toBeCloseTo(400 / 3000, 2);
   });
 });

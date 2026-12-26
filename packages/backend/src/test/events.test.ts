@@ -117,7 +117,7 @@ describe("buildEventQuery — read policy folded into SQL (finding 4)", () => {
   });
 
   it("a member sees tag-definition events, their spaces' events and their own events, not everyone's", () => {
-    const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), self: "a1", others: { actorId: "a1", spaceIds: ["s1"], unreadableNoteIds: new Set(["n9"]) } });
+    const r = buildEventQuery(WS, {}, { readable: new Set(["n1"]), self: "a1", others: { actorId: "a1", spaceIds: ["s1"], unreadableNoteIds: new Set(["n9"]), hiddenTagIds: new Set() } });
     expect(r.kind).toBe("ok");
     if (r.kind !== "ok") return;
     // The unreadable notes ($3) are bound once: a pointer event's parent and the member's own events both read them.

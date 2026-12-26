@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
-import { assertAuthority, AuthorityError, isWorkspaceOwner, reviewAuthority, type Authority } from "../spine/authority.js";
+import { assertAuthority, AuthorityError, isWorkspaceOwner, requireOwnerPerson, reviewAuthority, type Authority } from "../spine/authority.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
@@ -103,6 +103,12 @@ describe.skipIf(!isTestDb)("assertAuthority decisions", () => {
       expect((await refusal(readAgent, { kind: "any_space_write" })).message).toBe("no space this actor may write");
     });
 
+    it("requireOwnerPerson: only the owner, in person", async () => {
+      await expect(requireOwnerPerson(owner, "snapshot", "owner only")).resolves.toBeUndefined();
+      await expect(requireOwnerPerson(editor, "snapshot", "owner only")).rejects.toThrow("owner only");
+      await expect(requireOwnerPerson(writeAgent, "snapshot", "owner only")).rejects.toThrow(AuthorityError);
+    });
+
     it("review: only the owner; an editor and a token get reason 'role'", async () => {
       expect(await outcome(owner, { kind: "review" })).toBe("ok");
       expect(await outcome(editor, { kind: "review" })).toBe("role");
@@ -172,6 +178,11 @@ describe.skipIf(!isTestDb)("assertAuthority decisions", () => {
         expect(e.reason).toBe("space");
         expect(e.message).toBe("a delegated token cannot act on spaces directly; propose the change instead");
       }
+    });
+
+    it("a space the asker cannot read answers like one that does not exist, so its id tells nothing", async () => {
+      const ask = async (spaceId: string) => (await refusal(outsider, { kind: "space", spaceId, need: "read" })).message;
+      expect(await ask(privateSpace)).toBe(await ask(randomUUID()));
     });
 
     it("space_write: the edit permission there; a token needs write access", async () => {

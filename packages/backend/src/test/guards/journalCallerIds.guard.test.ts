@@ -67,7 +67,8 @@ function sourceFiles(dir: string, skip: ReadonlySet<string>): string[] {
   });
 }
 
-const OPTIONAL_UUID = /^z\.string\(\)\.uuid\(\)\.(optional\(\)|nullish\(\)|nullable\(\)\.optional\(\))$/;
+// A field's `.describe("…")` after it says what it is and changes nothing about what it takes.
+const OPTIONAL_UUID = /^z\.string\(\)\.uuid\(\)\.(optional\(\)|nullish\(\)|nullable\(\)\.optional\(\))(\.describe\(("(?:[^"\\]|\\.)*")\))?$/;
 const RANDOM_CALL = /^(crypto\.)?randomUUID\(\)$/;
 const SQL_FALLBACK = /COALESCE\(\$\d+(::uuid)?,\s*gen_random_uuid\(\)\)/;
 const ROUTE_VERBS = new Set(["get", "post", "put", "patch", "delete", "all", "on"]);

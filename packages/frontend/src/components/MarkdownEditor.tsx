@@ -93,14 +93,8 @@ type Props = {
   // preventDefault so the browser doesn't navigate to the dropped file.
   onUnsupportedDrop?: (files: File[]) => void;
   placeholder?: string;
-  // Inline highlight → entity. When `extractTags` has at least one class tag
-  // (one whose schema_id is non-null) AND `onExtract` is provided, the bubble
-  // toolbar shows a "Sparkles" button. Clicking it opens a small popover
-  // (title input + tag picker); confirm creates the entity (offline-aware)
-  // and replaces the selection in markdown with [[wikilink]] back to the
-  // new node.
-  extractTags?: Tag[];
-  onExtract?: (title: string, classTagId: string) => Promise<ContentNode | null>;
+  /** Make a note titled `title` for `[[` to link to (no tag is applied). Without it the menu offers no new note. */
+  onCreateNote?: (title: string) => Promise<ContentNode | null>;
   // Slash → set attribute. When `attrClassTags` carries any class tag with
   // schema_fields and `onAttrSet` is provided, the slash menu surfaces a
   // row per schema field labelled "Set <field>". Selecting one removes the
@@ -294,7 +288,7 @@ function useAttributeValueInput(viewRef: RefObject<EditorView | null>, onAttrSet
 
 function MarkdownEditor({
   value, onChange, onComposingChange, nodes, nodeKey, noteTitle, workspaceTags = [], onMediaInsert, onUnsupportedDrop, placeholder,
-  extractTags = [], onExtract, attrClassTags = [], onAttrSet, onCreateTask, onInsertPage, moduleInserts, editLeftNote, zen = false, readOnly = false, blockFunctions = NO_FUNCTIONS, taskWords = NO_WORDS,
+  onCreateNote, attrClassTags = [], onAttrSet, onCreateTask, onInsertPage, moduleInserts, editLeftNote, zen = false, readOnly = false, blockFunctions = NO_FUNCTIONS, taskWords = NO_WORDS,
   onOpenWikilink, onImportModuleTag, canEditEmbedSource, blockCitations, onOpenBlockCitations, onOpenNoteHistory, mentions, suggestions, handToAi,
 }: Props, ref: React.Ref<MarkdownEditorHandle>) {
   const t = useT();
@@ -313,7 +307,7 @@ function MarkdownEditor({
   // What waits on the network (media, a new page, note or task) and lands in the note it was started in.
   const inserts = useEditorLateInserts({
     viewRef, nodeKeyRef, taskWord,
-    host: { onMediaInsert, onUnsupportedDrop, editLeftNote, extractTags, onExtract, onCreateTask, onInsertPage, onImportModuleTag },
+    host: { onMediaInsert, onUnsupportedDrop, editLeftNote, onCreateNote, onCreateTask, onInsertPage, onImportModuleTag },
   });
   const { insertMedia: insertMediaAtCaret, completeItem } = inserts;
   // The tasks of this note's task lines, by their line's anchor: a task line's box shows (and writes) its task (lib/editorCheckboxes.ts);
@@ -454,6 +448,8 @@ function MarkdownEditor({
               { key: "ArrowDown", run: completion.next },
               { key: "ArrowUp", run: completion.previous },
               { key: "Escape", run: completion.dismiss },
+              // Tab takes the highlighted row, as Enter does; with no list it is the core's indent.
+              { key: "Tab", run: (v) => !v.composing && completion.accept() },
               { key: "Mod-Shift-Enter", run: toolbars.promoteTaskAtCaret },
             ]),
             text.extension,

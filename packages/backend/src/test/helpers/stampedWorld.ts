@@ -107,7 +107,7 @@ export function buildSourceWorld(node: RealNode | null): Promise<SourceWorld> {
     const root = await note("Root");
     const [childId, grandchildId] = [randomUUID(), randomUUID()];
     const child = await note("Child", { id: childId, parent_id: root });
-    const grandchild = await note("Grandchild", { id: grandchildId, parent_id: child, space_id: spaceB });
+    const grandchild = await note("Grandchild", { id: grandchildId, parent_id: child });
     await call("PATCH", `/api/nodes/${child}`, { title: "Child (renamed)" });
     await call("PATCH", `/api/nodes/${child}`, { markdown: `[[Root]] and a second line\n\n- [ ] one` });
     const tag = (await call("POST", "/api/tags", { name: WORLD_TAG })).id as string;

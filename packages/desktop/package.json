@@ -61,9 +61,11 @@
       "synopsis": "Onden 桌面版",
       "executableName": "onden"
     },
+    "appImage": {
+      "compression": "gzip"
+    },
     "publish": null,
-    "afterPack": "scripts/afterPack.cjs",
-    "compression": "maximum"
+    "afterPack": "scripts/afterPack.cjs"
   },
   "desktopName": "onden.desktop"
 }

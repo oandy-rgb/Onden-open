@@ -1,4 +1,3 @@
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // Round trip 1: Markdown export → import into an empty workspace, then export
 // again (docs/architecture/… none; contract: services/exportZip.ts and
 // modules/importers/markdown/note.ts).
@@ -25,6 +24,7 @@ import { zipEntries } from "../helpers/zipEntries.js";
 import { MEDIA_DIR } from "../../services/mediaStore.js";
 import { LEFT_OUT_FILE } from "../../services/exportLeftOut.js";
 import { rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import exportRouter from "../../routes/export.js";
 import { workspaceSwitch } from "../helpers/workspaceSwitch.js";
@@ -82,20 +82,17 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
       expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
 
       expectNotesSurvive(before, after, zip);
-    }), roundTripRuns({ knownClass: "exportImportRoundTrip: keeps titles, bodies, links" }));
+    }), roundTripRuns());
   }, 300_000);
 
-  // FINDING (nightly 2026-12-16, PROPS_SEED=519089): when a title holds a character no file name may hold (vaultPath.ts
-  // UNSAFE_NAME_CHARS, e.g. `"`, `:`, `?`), the file name differs from the title, so the export writes an unlabelled
-  // `[[t]]` or `![[t]]` as `[[file|t]]` / `![[file|t]]` (exportZip.ts wikilinksByFileName). The import keeps the `|t`
-  // label, so the body comes back as `![[file|t]]`; roundTripCompare.ts importedBody turns the file back into the title but
-  // keeps the label, and reads `![[t|t]]` where `![[t]]` was. The quote is only one such character. Open choice: the
-  // import drops a label that equals the linked note's title, or the comparison accepts the label the export adds.
-  itFailsBecause(/body of embeds it: expected .*a"b c\|a"b c/)("FINDING nightly-20261216: an unlabelled link or embed to a note whose title has a character no file name may hold comes back without an added label", async () => {
+  // Issue #2143: a title holding a character no file name may hold (vaultPath.ts UNSAFE_NAME_CHARS: `:`, `"`, `\`…) has
+  // another file name, so the export writes `[[file|title]]`; the import reads that back as the link it was.
+  it.each(["xJ案:x", 'a"b c', "WN得é試E\\wE作 ñgZ"])("a link and an embed to a note titled %j come back as written", async (title) => {
     const spec: WorldSpec = {
       tags: [],
       notes: [
-        { title: 'a"b c', parent: null, blocks: [], tags: [], attrs: [], trashed: false, media: false },
+        { title, parent: null, blocks: [{ kind: "paragraph", text: "target", ref: null, tag: null }], tags: [], attrs: [], trashed: false, media: false },
+        { title: "from", parent: null, blocks: [{ kind: "link", target: 0, alias: null, via: "wikilink" }], tags: [], attrs: [], trashed: false, media: false },
         { title: "embeds it", parent: null, blocks: [{ kind: "embed", target: 0 }], tags: [], attrs: [], trashed: false, media: false },
       ],
       canvas: null,
@@ -103,24 +100,31 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
     const { before, zip, report, after } = await trip(spec);
     expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
     expectNotesSurvive(before, after, zip);
+    const body = (of: string) => after.notes.find((n) => n.title === of)!.body;
+    expect(body("from")).toContain(`[[${title}]]`);
+    expect(body("embeds it")).toContain(`![[${title}]]`);
   }, 300_000);
 
-  // FINDING (issue #2143), found by a fresh seed (PROPS_SEED=3187341, at 3 runs; the shrinker ran out of time, this is the case written
-  // by hand from its message): a note titled with a colon, linked by a wikilink. Expected: the link comes back as `[[xJ案:x]]`.
-  // Actual: `[[xJ案:x|xJ案:x]]` (the file name differs from the title, and the import writes the title as an alias). Turns red when fixed.
-  itFailsBecause(/body of from: expected 'See \[\[xJ案:x\|xJ案:x\]\]\\n' to be 'See \[\[xJ案:x\]\]\\n'/)("FINDING colon-title-wikilink-gains-alias: a wikilink to a title with a colon comes back with an alias", async () => {
-    const spec: WorldSpec = {
-      tags: [],
-      notes: [
-        { title: "xJ案:x", parent: null, blocks: [{ kind: "paragraph", text: "target", ref: null, tag: null }], tags: [], attrs: [], trashed: false, media: false },
-        { title: "from", parent: null, blocks: [{ kind: "link", target: 0, alias: null, via: "wikilink" }], tags: [], attrs: [], trashed: false, media: false },
-      ],
-      canvas: null,
-    };
-    const { before, zip, report, after } = await trip(spec);
+  // A label of the writer's own that only looks like a title (`[[What|What?]]`): without a file of this import saying
+  // that the linked file IS the note so titled, the link stays as written. Rewritten, it would name no note.
+  it("a person's own label is kept unless the import itself shows the file is the note so titled", async () => {
+    const note = (name: string, title: string, body: string) => ({
+      path: `${name}.md`,
+      content: `---\ntitle: ${JSON.stringify(title)}\nid: ${randomUUID()}\nupdated_at: "2026-01-02 03:04:05+00"\n---\n\n${body}\n`,
+    });
+    const own = "[[What|What?]] [[Mr|Mr.]] [[TODO|TODO:]] [[Chapter 2|Chapter?]] [[Gone|Gone?]] [[L 2|L]] [[a b|a:b]]";
+    const added = "[[Q A|Q: A]] ![[Q A#Part|q: a]] `[[Q A|Q: A]]`";
+    const b = await freshWorkspace("rt-b");
+    const report = await importFiles(b.ws, b.actor, [
+      note("What", "What", "x"), note("Mr", "Mr", "x"), note("TODO", "TODO", "x"), note("Chapter 2", "Chapter 2", "x"),
+      note("L", "L", "x"), note("L 2", "L", "x"), note("a b", "a b", "x"), note("a b 2", "a:b", "x"), note("Q A", "Q: A", "x"),
+      note("from", "from", `${own}\n\n${added}`),
+    ]);
     expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
-    expectNotesSurvive(before, after, zip);
-  }, 300_000);
+    const from = (await snapshotWorkspace(b.ws)).notes.find((n) => n.title === "from")!;
+    expect(from.body).toContain(own);
+    expect(from.body).toContain("[[Q: A]] ![[q: a#Part]] `[[Q A|Q: A]]`");
+  }, 120_000);
 
   it("a second export equals the first, apart from the id and updated_at lines", async () => {
     await fc.assert(fc.asyncProperty(worldSpec({ trashed: true, media: true }), async (spec) => {

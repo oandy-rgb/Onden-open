@@ -80,7 +80,7 @@ describe.skipIf(!enabled)("suggestions: who may settle them", () => {
   it("a person whose only token for the agent has expired can no longer direct it", async () => {
     const w = await agentWorld("expiredowner");
     const member = await persistActor(w.ws, { id: "", name: `Member ${w.stamp}`, role: "editor", type: "human" });
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: member.id, expiresAt: new Date(Date.now() - 3600_000).toISOString() });
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: member.id, expiresAt: new Date(Date.now() - 3600_000).toISOString(), allowedTools: null, sessionId: null });
     expect(token.id).toBeTruthy();
     expect(await mayDirect(member, w.agent.id)).toBe(false);
   });

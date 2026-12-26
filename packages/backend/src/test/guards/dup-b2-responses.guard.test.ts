@@ -119,7 +119,6 @@ const R10_BASELINE: Record<string, { count: number; reason: string }> = Object.f
   "services/blockChildNote.ts": 1,
   "services/eventRestore/restore.ts": 1,
   "services/eventReview.ts": 2,
-  "services/fieldSchema.ts": 1,
   "services/harness/index.ts": 1,
   "services/harness/scope.ts": 1,
   "services/history/rewind.ts": 1,
@@ -133,14 +132,10 @@ const R10_BASELINE: Record<string, { count: number; reason: string }> = Object.f
   "services/reservedTags.ts": 1,
   "services/safeFetch.ts": 1,
   "services/sync/membership.ts": 1,
-  "services/tagFields.ts": 1,
-  "services/tagHierarchy.ts": 1,
   "services/tagMerge.ts": 1,
   "services/tagPacks.ts": 1,
   "services/tagViews.ts": 1,
   "services/taskSeam.ts": 1,
-  "services/viewModules.ts": 1,
-  "services/workspaceModules.ts": 1,
   "services/workspaceTime.ts": 1,
 }).map(([file, count]) => [file, { count, reason: R10_REASON }]));
 describe("R10 refusal classes extend StatusError", () => {

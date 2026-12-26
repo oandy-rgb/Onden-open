@@ -9,12 +9,17 @@
 //  M4  moving a task to where it already is changes nothing;
 //  M6  with a day that starts at hour H (0–6), a wall-clock reminder at the start's own moment (a quick-add reminder) follows
 //      the start to any new day and time, the start of an early-morning time (before H, on the next calendar day) included;
-//  M5  the result is always a well-formed reminder of the same kind.
+//  M5  the result is always a well-formed reminder of the same kind;
+//  M7  "k minutes before" survives any run of moves of the day and the start time (moving back and forth included): the
+//      reminder is still k minutes before the start. KNOWN to be lost once the reminder has read 09:00 or fallen on the
+//      day before the start (#3562): the random run stops the chain there unless PROPS_INCLUDE_KNOWN=1. Both cases are
+//      pinned through the real routes in the backend's test/properties/recurringTimeZone (this function is not told the
+//      lead, so a fix cannot show here).
 // Reference: plain epoch-minute arithmetic, written here (not the helper's own steps).
 
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
+import { INCLUDE_KNOWN, PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 import { reminderAfterMove } from "../../sharedContract.js";
 
 const fcOpts = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
@@ -67,6 +72,29 @@ describe("reminderAfterMove (property)", () => {
       fc.pre(time !== "09:00");
       const moved = reminderAfterMove(startMoment(when, time, h), { when, time }, { when: newWhen, time: newTime }, h);
       expect(moved).toBe(startMoment(newWhen, newTime, h));
+    }), fcOpts);
+  });
+
+  /** A task reminded `back` minutes before it starts, moved again and again: the distance after each move. */
+  function moveAbout(when: string, time: string, back: number, moves: ReadonlyArray<readonly [number, string]>): void {
+    let at = { when, time };
+    let remind = spell(epochMin(when, time) - back);
+    for (const [days, newTime] of moves) {
+      // what the two known losses need: the reminder reads as the 9:00 preset, or is not on the start's own day
+      if (!INCLUDE_KNOWN && (remind.slice(11) === "09:00" || remind.slice(0, 10) !== at.when)) return;
+      const to = { when: day(days, at.when), time: newTime };
+      const moved = reminderAfterMove(remind, at, to)!;
+      expect(epochMin(to.when, to.time) - epochMin(moved.slice(0, 10), moved.slice(11)), `M7 ${remind} moved ${at.when} ${at.time} → ${to.when} ${to.time} gave ${moved}`).toBe(back);
+      [at, remind] = [to, moved];
+    }
+  }
+
+  it("M7 a reminder keeps its distance to the start over a run of moves", () => {
+    // times near midnight and 9:00 are where the rule has its edges
+    const near = fc.oneof(timeArb, fc.constantFrom("00:00", "00:10", "08:59", "09:00", "09:15", "15:00", "23:59"));
+    fc.assert(fc.property(dayArb, near, fc.constantFrom(0, 5, 15, 30, 60, 120), fc.array(fc.tuple(fc.integer({ min: -40, max: 40 }), near), { minLength: 1, maxLength: 5 }), (when, time, back, moves) => {
+      fc.pre(spell(epochMin(when, time) - back).slice(0, 10) === when);
+      moveAbout(when, time, back, moves);
     }), fcOpts);
   });
 

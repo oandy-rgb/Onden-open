@@ -69,7 +69,7 @@ describe("phone note top bar: location", () => {
   });
 
   it("starts at the note's space once notes live in more than one space, as the sidebar groups them", () => {
-    spacesNow.spaces = [{ id: "me", name: "", kind: "personal", is_default: false }, { id: "all", name: "", kind: "shared", is_default: true }];
+    spacesNow.spaces = [{ id: "me", name: "personal", kind: "personal", is_default: false }, { id: "all", name: "", kind: "shared", is_default: true }];
     const inMe = (n: ContentNode) => ({ ...n, space_id: "me" });
     const nodes = [inMe(top), inMe(meetings), inMe(weekly), { ...lone, space_id: "all" }];
     const { container, unmount } = renderBar(inMe(meetings), { onAssignGroup: vi.fn(), nodes });

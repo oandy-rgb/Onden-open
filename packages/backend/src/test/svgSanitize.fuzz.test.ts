@@ -6,7 +6,6 @@
 // idempotent, linear time. Replay: FUZZ_SEED=<seed> npm run test:fuzz.
 
 import { describe, expect, it } from "vitest";
-import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
 import { sanitizeSvg } from "../services/svgSanitize.js";
 import { expectLinearGrowth, expectWithinBudget, fuzzParams, hostileInput, loadCorpus, mutated } from "./fuzzSupport.js";
@@ -91,20 +90,15 @@ describe("svg sanitizer fuzz", () => {
     }), fuzzParams(1500));
   });
 
-  // FINDING 2026-11-08 (nightly, FUZZ_LONG=1 FUZZ_SEED=412736143): an `xlinkhref` attribute (no colon) holding an
-  // external address survives sanitizeSvg, which only knows `href` / `xlink:href`. The shared hazard check
-  // (`svgHazards`) counts it as an external reference. Flip to `it` when the sanitizer drops it (or the check
-  // is judged too strict for an attribute browsers do not treat as a link).
-  itFailsBecause(/expected \[ Array\(\d+(?:\.\d+)?\) \] to deeply equal \[\]/)("FINDING xlinkhref external reference survives the sanitizer", () => {
+  // Found by the nightly run, FUZZ_LONG=1 FUZZ_SEED=412736143 (2026-11-08): an attribute named `xlinkhref` (no colon).
+  it("an attribute whose name ends in href or src holds no external address (`xlinkhref`)", () => {
     const out = sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg"><use xlinkhref="//tracker.invalid/x.svg#a"/></svg>');
     expect(svgHazards(out)).toEqual([]);
   });
 
-  // FINDING 2026-11-21 (nightly, FUZZ_LONG=1 FUZZ_SEED=239673075): an unterminated `<style` followed by `\r` and more
-  // markup comes out as `<style/>` with `url(//tracker.invalid/...)` text right after it. The shared hazard check
-  // (`svgHazards`) reports "<style> with an external reference". Flip to `it` when the sanitizer drops the text (or
-  // the check is judged too strict for text that follows a self-closed, empty <style/>).
-  itFailsBecause(/expected \[ Array\(\d+(?:\.\d+)?\) \] to deeply equal \[\]/)("FINDING unterminated <style with CR leaves an external url() after <style/>", () => {
+  // Found by the nightly run, FUZZ_LONG=1 FUZZ_SEED=239673075 (2026-11-21): kept as `<style/>`, which an HTML parser
+  // does not close outside SVG content, so the text after it was read as CSS.
+  it("a self-closed <style/> is dropped, so the text after it is never read as CSS", () => {
     const svg = ' <style\rhref=<img &NewLine;[!note]ter="url(//tracker.invalid/f.svg#f)"/></svg>url(//tracker.invalid/f.svg#f)"/></svg>';
     expect(svgHazards(sanitizeSvg(svg))).toEqual([]);
   });

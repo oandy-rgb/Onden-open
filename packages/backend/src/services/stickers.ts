@@ -28,13 +28,14 @@
 //
 // Pictures: a sticker names a picture by the sha-256 of its stored bytes and its type (§2.6). Saving reads the file the page shows (it must be one the person
 // may read) and stores it through the import path (storeMedia origin "import"), which keeps one file per (person, hash): ten stickers of one picture are one
-// file. The picture's file is found again by that hash (stickerImageFile).
+// file. The picture's file is found again by that hash (stickerImageFile), and the list names it (`src` on each picture whose file is here), which is
+// what a panel shows and what placing copies into the note; a picture without `src` has not reached this device.
 
 import { sql } from "kysely";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { z } from "zod";
-import { derivedIdName, isMediaId, mediaRefs } from "@onden/markdown";
+import { derivedIdName, isMediaId, mediaRefs, mediaUrl } from "@onden/markdown";
 import { storableText } from "@onden/markdown/contract";
 import {
   STICKER_IMPORT_LIMITS, STICKER_LIMITS, decodeSticker, encodeSticker, stickerImageExts, stickerImageTypeOf, stickerNameLength, stickerReceiveProblem, stickerWriteProblem,
@@ -110,7 +111,19 @@ export async function listStickers(authenticated: ActorCtx | null, options: { de
     .where("workspace_id", "=", workspaceId).where("actor_id", "=", personalDataOwnerId(actor))
     .where("deleted_at", options.deleted ? "is not" : "is", null)
     .orderBy("created_at", "desc").orderBy("id").execute();
-  return rows.map((r) => toSticker(r as Row));
+  const owner = personalDataOwnerId(actor);
+  return Promise.all(rows.map((r) => withPictureAddresses(workspaceId, owner, toSticker(r as Row))));
+}
+
+/** The sticker with `src` on each picture this person's file of is here. Added to the answer only, never stored. */
+async function withPictureAddresses(workspaceId: string, actorId: string, sticker: Sticker): Promise<Sticker> {
+  const content = decodeSticker(sticker.content);
+  if (!content || content.images.length === 0) return sticker;
+  const images = await Promise.all(content.images.map(async (image) => {
+    const file = await stickerImageFile(workspaceId, actorId, image.hash, image.type);
+    return file ? { ...image, src: mediaUrl(file) } : image;
+  }));
+  return { ...sticker, content: { ...content, images } };
 }
 
 /** The stored file of a sticker's picture (hash and type), when this person's import of it is here. */
@@ -198,7 +211,7 @@ type StickerEvent = { type: string; targetType: "sticker"; targetId: string; pay
  *  column finds it (carriedColumns.integration.test.ts). */
 async function writeField(actor: ActorCtx, workspaceId: string, id: string, field: Field, value: string | boolean, event: StickerEvent | null): Promise<Row> {
   return mutate({
-    actor, workspaceId, authority: OWN, event: event ?? undefined,
+    actor, workspaceId, authority: OWN, ...(event ? { event } : { gateAs: null }),
     apply: async () => {
       const table = db.updateTable("stickers");
       const set = field === "name" ? table.set({ name: String(value) })
@@ -402,7 +415,7 @@ export async function restoreBackupStickers(
     const taken = await db.selectFrom("stickers").select("id").where("id", "=", r.id).executeTakeFirst();
     // nested in the restore's cascade: BACKUP_RESTORED is the event, and the root already holds the lock, the stamps and the authority
     await mutate({
-      actor: by, workspaceId, authority: { kind: "cascade" },
+      actor: by, workspaceId, authority: { kind: "cascade" }, gateAs: null,
       apply: async () => {
         await db.insertInto("stickers").values({
           id: taken ? randomUUID() : r.id, workspace_id: workspaceId, actor_id: by.id, name: r.name, set_name: r.set_name, content: encodeSticker(content),

@@ -28,44 +28,44 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { ATTRIBUTE_FIELD_TYPES, fieldViolation, isAttributeKey } from "@onden/markdown";
 import { ROLLUP_OPS } from "@onden/markdown/contract";
+import { CodedStatusError } from "../statusError.js";
 
 export const attributeFieldSchema = z.looseObject({
   /** The attribute key the field's values are stored under (its grammar is
    *  newOffGrammarFieldNames). */
-  name: z.string().min(1),
-  label: z.string().optional(),
-  type: z.enum(ATTRIBUTE_FIELD_TYPES),
-  required: z.boolean().optional(),
+  name: z.string().min(1).describe("The property's name."),
+  label: z.string().optional().describe("The name shown to people."),
+  type: z.enum(ATTRIBUTE_FIELD_TYPES).describe("The kind of value."),
+  required: z.boolean().optional().describe("Whether a value is expected."),
   // P2: declared default — seeded as a 'derived' attribute when the tag is
   // applied (services/fieldDefaults.ts); stored as text like every attr value.
-  default: z.string().optional(),
+  default: z.string().optional().describe("The value given when the tag is applied, as text."),
   // select: the choices.
-  options: z.array(z.string()).optional(),
+  options: z.array(z.string()).optional().describe("The choices of a select field."),
   // rating: the top of the scale (default 5).
-  max: z.number().int().positive().optional(),
+  max: z.number().int().positive().optional().describe("The top of a rating scale."),
   // Datomic-style single vs many. Storage stays one row per (node, key) —
   // for 'many' fields the value is a JSON array string the panel widget
   // parses / serialises. Absent is 'one'.
-  cardinality: z.enum(["one", "many"]).optional(),
+  cardinality: z.enum(["one", "many"]).optional().describe("Whether it holds one value or many."),
   // Synthesized attribute (Knuth bottom-up): computed from descendants rather
   // than stored (routes/nodes.ts /:id/rollup-attributes).
   rollup: z.object({
-    op: z.enum(ROLLUP_OPS),
-    tag: z.string().optional(),
-    attr: z.string().optional(),
-  }).optional(),
+    op: z.enum(ROLLUP_OPS).describe("How the values are combined."),
+    tag: z.string().optional().describe("Only descendants with this tag."),
+    attr: z.string().optional().describe("The property to combine."),
+  }).optional().describe("Compute the value from the notes under this one."),
   // relation: optionally constrain targets to nodes carrying this class-tag
   // (by tag name). Legacy JSON key name kept to avoid a jsonb migration.
-  relation_supertag: z.string().optional(),
+  relation_supertag: z.string().optional().describe("For a relation: only notes with the tag of this name."),
 });
 
 export type AttributeFieldShape = z.infer<typeof attributeFieldSchema>;
 
 /** A schema write whose fields do not have the field shape (400). */
-export class InvalidFieldError extends Error {
+export class InvalidFieldError extends CodedStatusError {
   constructor(readonly problems: string[]) {
-    super(`invalid schema fields: ${problems.join("; ")}`);
-    this.name = "InvalidFieldError";
+    super(400, "invalid_field", `invalid schema fields: ${problems.join("; ")}`);
   }
 }
 

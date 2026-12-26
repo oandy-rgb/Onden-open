@@ -25,6 +25,7 @@ import { StatusError } from "../statusError.js";
 import { db } from "../dbKysely.js";
 import { assertUndoableBy } from "../spine/authority.js";
 import { mutate } from "../spine/mutate.js";
+import { isAiPaused } from "../spine/aiPause.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { UnauthorizedError } from "../spine/actor.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -33,6 +34,7 @@ import { sha256Hex } from "../utils.js";
 import { generateRawToken, revokeToken } from "./agentTokens.js";
 import { safeFetch, v6Groups } from "./safeFetch.js";
 import { getWorkspaceId } from "./workspaceId.js";
+import { isLoopbackHost } from "../plainHttp.js";
 
 const ACCESS_SECONDS = 3600;
 /** The refresh secret just replaced, presented again this soon, is refused without ending the connection: two processes
@@ -54,8 +56,6 @@ export class OAuthRefusal extends StatusError {
     super(status, message);
   }
 }
-
-const isLoopbackHost = (host: string) => host === "localhost" || host === "127.0.0.1" || host === "[::1]";
 
 /** The address programs sign in at (BETTER_AUTH_URL, never the request's Host header), or null when sign-in is off:
  *  plain http anywhere but this computer would send the secrets in the clear. Such a server keeps the pasted code. */
@@ -354,6 +354,13 @@ const familyOf = (presented: string) => /^ondr_([A-Za-z0-9_-]{43})\.[A-Za-z0-9_-
  *  write of the workspace waits for it, so anyone's call to /token takes it only to hand a secret over or renew one. */
 const underEventLock = async (run: () => Promise<Verdict>): Promise<Verdict> => withEventTransaction(await getWorkspaceId(), run);
 
+/** A paused AI's connection is not over (spine/currentActor.ts refuses its use, which `issue` would read as ended):
+ *  the program keeps the code or refresh secret it holds and tries again. Asked before either is spent. */
+async function waitsForResume(tokenId: string): Promise<Verdict | null> {
+  const live = await db.selectFrom("agent_tokens").select("actor_id").where("id", "=", tokenId).where("revoked_at", "is", null).executeTakeFirst();
+  return live && await isAiPaused(live.actor_id) ? { ok: false, refusal: new OAuthRefusal("temporarily_unavailable", "this AI is paused", 503) } : null;
+}
+
 /** Give a connection a fresh access and refresh secret. The connection itself is asked first, by the same check every
  *  write makes: revoked, expired, or its AI gone answers no. `family` continues an existing refresh family. */
 async function issue(tokenId: string, family: string | null): Promise<Verdict> {
@@ -394,6 +401,8 @@ async function exchangeCode(form: Record<string, string | undefined>): Promise<V
   if (request.status === "used") return no("invalid_grant", "this code was already used", request.token_id);
   if (request.client_id !== form.client_id || request.redirect_uri !== form.redirect_uri) return no("invalid_grant", "this code is for another request");
   if (!verifierMatches(form.code_verifier ?? "", request.code_challenge!)) return no("invalid_grant", "code_verifier does not match");
+  const paused = await waitsForResume(request.token_id);
+  if (paused) return paused;
   await db.updateTable("oauth_requests").set({ status: "used" }).where("id", "=", request.id).execute();
   return issue(request.token_id, null);
 }
@@ -420,6 +429,8 @@ async function pollDevice(form: Record<string, string | undefined>, request: Dev
     await db.updateTable("oauth_requests").set({ last_polled_at: sql<Date>`now()` }).where("id", "=", request.id).execute();
     return request.too_soon ? no("slow_down", "polling too fast") : no("authorization_pending", "waiting for the owner");
   }
+  const paused = await waitsForResume(request.token_id);
+  if (paused) return paused;
   await db.updateTable("oauth_requests").set({ status: "used" }).where("id", "=", request.id).execute();
   return issue(request.token_id, null);
 }
@@ -436,7 +447,7 @@ async function renew(form: Record<string, string | undefined>): Promise<Verdict>
     const racing = signIn.just_renewed && signIn.previous_refresh_hash === sha256Hex(presented);
     return no("invalid_grant", "this refresh token was already used", racing ? undefined : signIn.token_id);
   }
-  return issue(signIn.token_id, family);
+  return await waitsForResume(signIn.token_id) ?? issue(signIn.token_id, family);
 }
 
 /** End a connection whose secret was used twice: the ordinary revocation, recorded as the AI's own event. */

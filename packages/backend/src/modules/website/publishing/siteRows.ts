@@ -114,7 +114,7 @@ export function scrubNavLinks<S extends { nav?: unknown }>(site: S, publishedIds
 /** The pages the site serves now, as takedown reads them: each page's title and
  *  its markdown as served (already redacted against the pages still on the
  *  site), and the rule that makes a [[link]] in typed text inert against them
- *  (redaction.ts inertUnpublishedWikilinks). */
+ *  (redaction.ts typedTextForReaders). */
 export type ServedPages = {
   pages: ReadonlyMap<string, { title: string; markdown: string }>;
   redact: (text: string) => string;

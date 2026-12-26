@@ -5,7 +5,7 @@
 //
 // SAFETY: skips entirely unless DATABASE_URL points at a *_test database.
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
 import type { ActorCtx } from "../types.js";
@@ -488,6 +488,25 @@ describe.skipIf(!isTestDb)("an @ai session of an agent set to suggest", () => {
     expect(after).toContain("> Four.");
     expect(after.indexOf("> Four.")).toBeGreaterThan(after.indexOf("what is two plus two"));
     expect(after.indexOf("> Four.")).toBeLessThan(after.indexOf("later"));
+  });
+
+  // The reply block names a time to the minute. It is the session's, so the two clicks propose the same words whenever they come.
+  it("a second click in the next minute is still the same suggestion, stamped with when the agent answered", async () => {
+    const w = await suggestWorld("reply-minute");
+    const { nodeId, session, runner } = await runningSession(w, `@${w.handle} what is two plus two?\n\nlater`);
+    const { session: done } = await finish(session.id, { actor: runner, status: "completed", markdown: "Four." });
+
+    const minute = Math.ceil(Date.now() / 60_000) * 60_000 + 3_600_000; // an hour on: not the minute the agent answered in
+    vi.useFakeTimers({ toFake: ["Date"], now: minute - 1 });
+    try {
+      const first = await insertReplyAsSuggestion(session.id, { actor: w.owner });
+      vi.setSystemTime(minute);
+      expect(await insertReplyAsSuggestion(session.id, { actor: w.owner })).toEqual(first);
+    } finally {
+      vi.useRealTimers();
+    }
+    const item = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!.suggestions[0]!.items[0]!;
+    expect(item.new_text).toContain(`· ${new Date(done.finished_at!).toISOString().slice(0, 16).replace("T", " ")} UTC`);
   });
 
   // 回覆是否「已在筆記裡」看回覆區塊的錨點：經建議接受寫進筆記的回覆，接受時就替它建了同一個錨點。

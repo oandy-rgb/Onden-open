@@ -13,10 +13,9 @@ import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
 // changed one of them.
 
 const Args = z.object({
-  viewId: z.string().uuid(),
-  limit: z.number().int().min(1).max(200).optional(),
-  /** Row to start at (0-based): pass the previous answer's `next` for the following page. */
-  offset: z.number().int().min(0).max(MAX_OFFSET).optional(),
+  viewId: z.string().uuid().describe("The saved view's id."),
+  limit: z.number().int().min(1).max(200).optional().describe("The most rows to return."),
+  offset: z.number().int().min(0).max(MAX_OFFSET).optional().describe("Row to start at (0-based): pass the previous answer's `next` for the following page."),
 });
 
 type QueryViewResult = {
@@ -63,7 +62,7 @@ export const queryView: AgentTool<z.infer<typeof Args>, QueryViewResult> = {
     const tagId = holder.rows[0]?.tag_id;
     // A view that does not exist and one the view function withholds answer alike.
     const result = tagId
-      ? await executeTagView(actor, workspaceId, tagId, args.viewId, { limit: args.limit ?? VIEW_PAGE.default, offset: args.offset ?? 0 })
+      ? await executeTagView(actor, workspaceId, tagId, args.viewId, { limit: args.limit ?? VIEW_PAGE.default, offset: args.offset ?? 0 }, null)
       : null;
     if (!tagId || !result) throw new CodedStatusError(404, "view_not_found", `view not found: ${args.viewId}`);
     return {

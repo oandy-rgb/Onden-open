@@ -452,7 +452,7 @@ export function keepRefusedBase(request: SaveRecord & { method: string; path: st
 }
 
 /** The server took a save: the unlisted refusals handed over before it lead nowhere any more. */
-function dropRefusedBases(request: SaveRecord & { method: string; path: string; idemKey?: string | null; idem_key?: string | null }): void {
+function dropRefusedBases(request: SentSave): void {
   const own = handOf(request) ?? saveStampOf(request.idemKey ?? request.idem_key);
   const kept = getUnconfirmedWrites();
   const left = kept.filter((write) => !write.wordless || write.method !== request.method || write.path !== request.path || own === undefined || (handOf(write) ?? 0) >= own);
@@ -526,6 +526,9 @@ function cardFate(write: LostWrite, sent: Words): Fate {
   return fates.some((fate) => fate !== "not") ? "partly" : "not";
 }
 
+/** A save as it was sent: from the page (`idemKey`) or from its queue row (`idem_key`). */
+type SentSave = SaveRecord & { method: string; path: string; body: string | null; idemKey?: string | null; idem_key?: string | null };
+
 /** Cards removed because an accepted save carried their words (not ones the person removed). */
 const carried = new Set<string>();
 
@@ -550,13 +553,21 @@ export function partlyInNote(write: LostWrite): boolean {
 /** How many partly-held cards are remembered; the oldest are forgotten (the card stays, without the sentence). */
 const PARTLY_KEPT = 50;
 
+/** Whether a card holds a save handed over after `request`. An earlier save says nothing about it, even with the same
+ *  words: one handed over between the two can still take them out again (typed, undone, redone while the first save was
+ *  on its way). A record that does not say when it was handed over (an older build's) counts as earlier. */
+function keptAfter(card: LostWrite, request: SentSave): boolean {
+  const own = handOf(request) ?? saveStampOf(request.idemKey ?? request.idem_key);
+  return own !== undefined && (rejectedGroups.get(card.id) ?? [card]).some((kept) => (handOf(kept) ?? 0) > own);
+}
+
 /** The server accepted a save of a note (`answer`: what it answered): every card whose words it carried goes. A failed removal leaves the card (a
  *  copy too many beats one too few) and never changes the save's outcome. */
-async function settleNoteCards(request: { method: string; path: string; body: string | null }, answer: unknown): Promise<void> {
+async function settleNoteCards(request: SentSave, answer: unknown): Promise<void> {
   const sent = wordsOf(request), path = request.path;
   if (sent.markdown === undefined && sent.title === undefined) return;
   // All judged before any is removed: a card's base is traced through the other cards.
-  const judged = getRecoveryWrites().filter((write) => write.path === path).map((write) => ({ write, fate: cardFate(write, sent) }));
+  const judged = getRecoveryWrites().filter((write) => write.path === path && !keptAfter(write, request)).map((write) => ({ write, fate: cardFate(write, sent) }));
   // After judging: the cards were judged on the bases they had when this save was made.
   const answered = (answer as { markdown?: unknown } | null)?.markdown;
   // The server holds what it answered with, and what a save that changed its base sent: it took that change, also
@@ -730,7 +741,7 @@ function keepCopyText(id: string, body: string | null, answer: unknown): void {
  *  (as a note's card is by settleNoteCards): it leaves recovery, so after a reload it is not read as
  *  "a value the server never had" either. A failed removal leaves the entry (a copy too many beats one too few).
  *  Never throws: the save stays accepted whatever happens here. */
-export async function settleAcceptedSave(request: { method: string; path: string; body: string | null; idemKey?: string | null; idem_key?: string | null }, answer: unknown): Promise<void> {
+export async function settleAcceptedSave(request: SentSave, answer: unknown): Promise<void> {
   dropRefusedBases(request);
   // A queued save has no other writer of the local copy: without this, a reload would show the text from before, and type
   // on it, until a sync brought the server's. A direct save (noteWriter, through writeLifecycle) writes the copy again

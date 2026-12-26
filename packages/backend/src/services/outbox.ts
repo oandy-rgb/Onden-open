@@ -853,9 +853,12 @@ export async function withdrawHeldEffect(workspaceId: string, id: string): Promi
 }
 
 /** Withdraw every held intent `requesterId` asked for, each recorded as its
- *  own EFFECT_REJECTED. Called inside the removal's mutate() (services/actors.ts
- *  removeActor), so the withdrawals commit or roll back with the removal and
- *  each record points at it (triggered_by). Returns how many were withdrawn. */
+ *  own EFFECT_REJECTED, inside the caller's transaction, so the withdrawals
+ *  commit or roll back with the removal. Where the removal is made
+ *  (services/actors.ts removeActor, inside its mutate()) each record points at
+ *  it (triggered_by); where it arrives by change bundle
+ *  (services/receivedDerivation.ts) there is no local removal event to point
+ *  at. Returns how many were withdrawn. */
 export async function withdrawHeldEffectsOf(actor: ActorCtx, workspaceId: string, requesterId: string): Promise<number> {
   const held = await db.selectFrom("outbox").select(["id", "effect_kind"])
     .where("workspace_id", "=", workspaceId).where("status", "=", "pending_approval")

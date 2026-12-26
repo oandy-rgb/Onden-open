@@ -84,8 +84,8 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
       `SELECT count(*) AS n FROM node_edges e JOIN content_nodes t ON t.id = e.target_node_id WHERE t.title = 'Linked' AND e.source_node_id = ANY($1::uuid[])`, [ids])).rows[0]!.n);
     expect(Number(links)).toBe(3);
 
-    // the way back: a rule above the paragraph one that merges by lines
-    build.rule = 6;
+    // the way back: a rule above the paragraph ones that merges by lines
+    build.rule = 7;
     expect(await recompute(a)).toEqual({ notes: 3, changed: 3, failed: 0 });
     expect((await rows(a)).map((r) => [r.kind, r.markdown])).toEqual(before.map((r) => [r.kind, r.markdown]));
     expect(await history(a)).toEqual(written);
@@ -112,7 +112,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     await start();
     expect((await rows(a))[0]).toMatchObject({ markdown: "left alone" });
     // another rule is another pass
-    build.rule = 6;
+    build.rule = 7;
     await start();
     expect((await rows(a))[0]).toMatchObject({ kind: "needs-decision" });
   }, 900_000);

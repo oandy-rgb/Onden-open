@@ -10,6 +10,7 @@
 
 import { sha256Hex } from "../../../utils.js";
 import { aliasLinksBySlug, diagramsBySource, mediaUrl, sitePathFor, type ServedPage } from "@onden/markdown";
+import { readerMarkdown } from "@onden/markdown/reader";
 import { pool, q } from "../../../db.js";
 import { dayClock } from "../../../localDay.js";
 import { overlaySiteConfig, publishedNodeIds } from "./publishedSet.js";
@@ -22,10 +23,10 @@ import { nodesOf } from "./siteDiff.js";
 import { staticSiteUrl } from "./cname.js";
 import { findConfigNodeId } from "../../../services/siteConfig.js";
 import { anonymousMediaOwners, presentationText } from "../../../services/mediaOwners.js";
-import { keepServedQueryRows, keepShownTags, publishedAliases, publishedNames, inertUnpublishedWikilinks, siteShowsTagSql, redactPayloadNodes, scrubUnpublishedParents } from "./redaction.js";
+import { keepServedQueryRows, keepShownTags, publishedAliases, publishedNames, typedTextForReaders, siteShowsTagSql, redactPayloadNodes, scrubUnpublishedParents } from "./redaction.js";
 import { buildSingleNoteHtml } from "./singleNoteHtml.js";
 import type { Manifest } from "./types.js";
-import { pictureSourcesOf, serveDrawingEmbeds } from "./drawingEmbeds.js";
+import { fillStickerPictures, pictureSourcesOf, serveDrawingEmbeds } from "./drawingEmbeds.js";
 import { serveHandwritingPages } from "./handwritingPages.js";
 import { siteHomeFor } from "./siteHome.js";
 import { freezeQueryBlocks } from "./queryBlocks.js";
@@ -68,6 +69,7 @@ async function applyTakedown<T extends { id: string; home_node_id?: string | nul
   redactPayloadNodes(nodes, words.privateText, undefined, aliases);
   // ![[drawing]] → the picture its note carries, while the drawing may still lend it (「不發布」 takes it down now)
   const pictures = await servedPictureSources(workspaceId, pictureSourcesOf(nodes), picturesTakenDown);
+  await fillStickerPictures(nodes, (filename) => siteShowsMedia(workspaceId, filename));
   serveDrawingEmbeds(nodes, (id) => pictures.has(id), words);
   serveHandwritingPages(nodes); // a handwriting note's own pages, after its text
   await keepShownTags(nodes); // a tag hidden or removed since leaves its chips
@@ -90,7 +92,7 @@ async function applyTakedown<T extends { id: string; home_node_id?: string | nul
       const names = publishedNames(nodes, aliases);
       const pages = new Map(nodes.map((n) => [n.id as string, { title: String(n.title ?? ""), markdown: String(n.markdown ?? "") }]));
       presentation.design = takeDownDesign(presentation.design, servedIds, shownTags, {
-        pages, redact: (text) => inertUnpublishedWikilinks(text, names, words.privateText),
+        pages, redact: (text) => typedTextForReaders(text, names, words.privateText),
       });
     }
   }
@@ -136,8 +138,8 @@ async function withoutBlockedMedia(workspaceId: string, latestId: string, payloa
 }
 
 /** The served site: the latest snapshot minus takedowns. A workspace never
- *  published serves an empty site — nothing is public before the first
- *  Publish. */
+ *  published, or whose site was taken down (takenDown.takeSiteDown), serves an
+ *  empty site. */
 export async function loadServedSite(workspaceId: string, edition?: string): Promise<ServedSite> {
   // The snapshot is read already cut down to the notes (and edges between
   // them) still on the site: the payload of a large site is tens of MB, and
@@ -158,7 +160,7 @@ export async function loadServedSite(workspaceId: string, edition?: string): Pro
        FROM publish_snapshots WHERE workspace_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
     [workspaceId, [...allowed]],
   );
-  if (snapshot.rows[0]) {
+  if (snapshot.rows[0] && !snapshot.rows[0].payload.site_down) {
     // The address is what the static host serves at NOW (custom domain included), not what it was when the snapshot was made.
     const row = { ...snapshot.rows[0], artifact_ref: (await staticSiteUrl(workspaceId)) ?? "/site/" };
     if (edition) {
@@ -247,7 +249,9 @@ export async function singleNoteExport(
   const manifest = { ...overlaid, site: scrubNavLinks(overlaid.site ?? {}, new Set(pages.map((p) => p.id))) } as Manifest;
   const aliases = await publishedAliases(pages.map((p) => p.id));
   // A task line shows its task's status (services/taskLineDisplay.ts), as the published page does.
-  const markdown = aliasLinksBySlug(pages.map((p) => ({ ...p, aliases: aliases.get(p.id) })))(await taskLinesShown(workspaceId, note.id, note.markdown), note.id);
+  // Hidden text goes first, as in a publish: a commented-out link or query block is not read at all.
+  const shown = readerMarkdown(await taskLinesShown(workspaceId, note.id, note.markdown));
+  const markdown = aliasLinksBySlug(pages.map((p) => ({ ...p, aliases: aliases.get(p.id) })))(shown, note.id);
   const queryBlocks = (await freezeQueryBlocks(workspaceId, [{ ...note, markdown }], {
     actor: exporter, listed: pages, privateText: presentationWords(overlaid).privateText,
   })).get(note.id) ?? [];

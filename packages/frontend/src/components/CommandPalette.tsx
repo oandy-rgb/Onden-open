@@ -2,7 +2,7 @@ import type { PaletteItem } from "../lib/paletteItem";
 import { SnippetText } from "./SnippetText";
 import "./CommandPalette.css";
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
-import { FileText, Hash, LayoutDashboard, Plus, Sparkles, Zap } from "lucide-react";
+import { ChevronDown, FileText, Hash, LayoutDashboard, Plus, Sparkles, Zap } from "lucide-react";
 import { classNames } from "../lib/utils";
 import { t } from "../lib/i18n";
 import { formatChord, kbdHint, matchShortcut, shortcutById } from "../lib/shortcuts";
@@ -111,12 +111,13 @@ export default function CommandPalette({
   // A disabled action row is non-selectable: arrow navigation steps over it and
   // Enter won't fire it. Mirrors the render-time disabled check.
   const isDisabled = (item: PaletteItem) =>
-    item.kind === "action" && item.when ? !item.when() : false;
+    item.kind === "action" ? !!item.when && !item.when() : item.kind === "more" && !!item.disabled;
 
   const visualOrder = grouped.flatMap(group => group.items);
 
   const itemIcon = (item: PaletteItem) => {
     if (item.kind === "create") return <Plus size={16} />;
+    if (item.kind === "more") return <ChevronDown size={16} />;
     if (item.kind === "node") return item.hint === "tag" ? <Hash size={16} /> : <FileText size={16} />;
     if (item.kind === "canvas") return <LayoutDashboard size={16} />;
     if (item.hint === "ai") return <Sparkles size={16} />;
@@ -184,7 +185,7 @@ export default function CommandPalette({
                 // render disabled (greyed, non-actionable) with a reason tooltip,
                 // rather than disappearing — the user still learns the command
                 // exists and why it can't run right now.
-                const disabled = busy || (item.kind === "action" && item.when ? !item.when() : false);
+                const disabled = busy || isDisabled(item);
                 const chord = item.kind === "action" ? actionChord(item) : null;
                 return (
                 <Pressable

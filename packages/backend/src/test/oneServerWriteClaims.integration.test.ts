@@ -128,7 +128,7 @@ describe.skipIf(!isTestDb)("two writers on one server: what reaches the body, th
   describe("claim 2: a body save with no base_markdown", () => {
     const base = "第一行 one\n第二行 two\n第三行 three\n";
 
-    it("current behaviour: it replaces the body whole — the other writer's newer line leaves the body, no BODY_CONFLICT is recorded, and the replaced body is only in the unmerged list", async () => {
+    it("current behaviour: it replaces the body whole — the other writer's newer line leaves the body, no BODY_CONFLICT is recorded, and History lists the replaced body", async () => {
       const replaced = "第一行 one\n第二行 two\n第三行 乙新加的\n";
       const id = await createNote(base);
       await save(id, { markdown: replaced, base_markdown: base });
@@ -136,10 +136,9 @@ describe.skipIf(!isTestDb)("two writers on one server: what reaches the body, th
 
       expect(await bodyOf(id)).toBe("第一行 甲改的\n第二行 two\n第三行 three\n");
       expect(await bodyConflictEvents(id)).toHaveLength(0);
-      // Stored: the unmerged list (the block history sheet reads it) has it.
+      // The unmerged list has it, and so does the list a person opens: a save that threw away another save's words does not fold it into its own row.
       expect(await versionBodies(id, true)).toContain(replaced);
-      // The history list folds one account's burst of saves into its last body; nothing (no conflict) starts a new row here.
-      expect(await versionBodies(id)).not.toContain(replaced);
+      expect(await versionBodies(id)).toContain(replaced);
     });
 
     it("control: the same save WITH its base keeps the other writer's line", async () => {

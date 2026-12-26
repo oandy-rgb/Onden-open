@@ -29,6 +29,7 @@ import { targetIds, targetsEntity, withoutPendingCreates, type TargetedWrite } f
 import { noteMembershipEpoch, restoreSpaces } from "./spaceList";
 import { bindDomainLifecycle, canvasWriter } from "./domainWriters";
 import { isBodyInUse } from "./draftActions";
+import { forgetBodyVersions } from "./bodyVersions";
 import { sendWrite } from "./onlineWrite";
 import { flushPendingWrites, getReplayRejectionRevision, hasPendingWrite, takeInLeftWrites } from "./writeQueue";
 import { withoutTypedRows } from "../typingMarks";
@@ -101,6 +102,14 @@ function pruneCanvasMirror({ queued }: { queued: readonly TargetedWrite[] | null
   void canvasWriter.pruneMirror(canvasList(getAppState().data.nodes), listedAt, queued).catch(() => null);
 }
 
+/** What the server's `features` turn on. Every read that carries them comes through here: the whole bootstrap, and the
+ *  `?nodes=none` one, which is all a reopen with a local copy asks for. */
+function applyFeatures(features: Bootstrap["features"]): void {
+  applyServerFeatures(features);
+  // Live editing: the server offers it, and this page can reach a room (not the trial, not a localNode page).
+  setAppState({ liveEditingOffered: features?.realtime_collab === true && hostCan("liveEditing") });
+}
+
 /** A bootstrap the boot waits on (the slim first paint, or the full one when nothing painted): it gets the read
  *  deadline (readWithDeadline), and running out of it is the offline start, never an endless spinner. The background
  *  full download after a slim paint has none: nothing waits on it. */
@@ -118,9 +127,7 @@ async function fetchBootstrap(path: string, signal?: AbortSignal): Promise<Boots
   const asked = askedNow();
   const data = decodeBootstrapWire(await api<Bootstrap>(path, { headers: { "X-Onden-Bootstrap": BOOTSTRAP_HEADER_VALUE }, signal }));
   assertBootstrapShape(data); // before anything below touches memory or the local copy
-  applyServerFeatures(data.features);
-  // Live editing: the server offers it, and this page can reach a room (not the trial, not a localNode page).
-  setAppState({ liveEditingOffered: data.features?.realtime_collab === true && hostCan("liveEditing") });
+  applyFeatures(data.features);
   // New notes may have come with it, without their drawings.
   invalidateDrawingCoverage();
   const bootstrap = data.attrs_omitted === true ? withAttrsFromRows(data) : data;
@@ -434,7 +441,7 @@ export async function refreshMeta(): Promise<void> {
   const meta = await readWithDeadline((signal) => api<Bootstrap>("/api/bootstrap?nodes=none", { signal }));
   assertBootstrapShape(meta);
   if (meta.nodes_omitted !== true) return;
-  applyServerFeatures(meta.features);
+  applyFeatures(meta.features);
   // Read before a write this device knows: takeBootstrap refuses it (RefusedAnswer, which the callers drop); the next one.
   await takeBootstrap(meta, () => showServerCopy((prev) => mergeBootstrapMeta(prev, meta)));
   pruneCanvasMirror(mark, meta.server_time);
@@ -472,8 +479,11 @@ export async function hydrateFullBootstrap(fetchFull: (path: string) => Promise<
   return next.server_time;
 }
 
-/** Max full bodies kept in memory during a slim session (④ LRU). */
-export const HYDRATED_BODY_CAP = 150;
+/** How much note text a slim session keeps in memory (④ LRU), in characters (`markdown.length`, UTF-16 units, so
+ *  about 8 MB at two bytes each). By size, not by count: a pasted paper is worth a thousand short notes. The figure
+ *  holds a few dozen very long notes (100,000 characters each) or thousands of ordinary ones, so what a phone's tab
+ *  spends on opened notes stays small beside the rows of a workspace large enough to be slim. */
+export const HYDRATED_BODY_BUDGET = 4_000_000;
 
 // Lazy-body door: swap ONE node's full row (markdown + enriched fields)
 // into the store. Used when a slim-bootstrap row is opened in the editor
@@ -481,13 +491,31 @@ export const HYDRATED_BODY_CAP = 150;
 // stored stays on the loading guard while offline.
 //
 // LRU (④): in a slim session every opened note accumulates its full body
-// in memory forever — cap it. Eviction returns a row to its slim shape
+// in memory forever — keep it within HYDRATED_BODY_BUDGET. Eviction returns a row to its slim shape
 // (markdown "" + body_len kept) so nodeNeedsBody stays TRUE and a re-open
 // re-hydrates; it NEVER runs once the full bootstrap landed
 // (bodies !== "none"), because a full-mode row carries no body_len and an
 // emptied body would read as the real one — the wipe hazard.
-const hydratedLru = new Map<string, number>();
-let hydrateSeq = 0;
+/** Notes whose body was put into the store, the one used (read in, or on screen) longest ago first. */
+const hydratedLru = new Set<string>();
+function touch(id: string): void {
+  if (hydratedLru.delete(id)) hydratedLru.add(id);
+}
+
+/** How many views show each note's body now (hooks/useShownBodies.ts). */
+const shownBodies = new Map<string, number>();
+/** Keep these notes' bodies in memory until the returned release is called: they are on screen. */
+export function holdBodies(ids: readonly string[]): () => void {
+  for (const id of ids) { shownBodies.set(id, (shownBodies.get(id) ?? 0) + 1); touch(id); }
+  return () => {
+    for (const id of ids) {
+      const left = (shownBodies.get(id) ?? 0) - 1;
+      if (left > 0) shownBodies.set(id, left);
+      else shownBodies.delete(id);
+      touch(id);
+    }
+  };
+}
 // Notes to read from the server again: serverTruthLoad.ts readAgain.
 
 later.sync = () => void sync();
@@ -545,34 +573,40 @@ export async function hydrateNode(id: string): Promise<void> {
 export type AdoptBody = (id: string, when: (row: ContentNode) => boolean, fields: Partial<ContentNode>, slimLength?: number) => void;
 
 function adoptBody(id: string, when: (row: ContentNode) => boolean, fields: Partial<ContentNode>, slimLength?: number): void {
-  hydratedLru.set(id, ++hydrateSeq);
-  // Eviction set computed OUTSIDE the updater — state updaters must stay
-  // pure (React may re-invoke them), and the LRU map mutation is a side
-  // effect.
-  let evict: Set<string> | null = null;
-  if (hydratedLru.size > HYDRATED_BODY_CAP) {
-    const oldest = [...hydratedLru.entries()]
-      .sort((a, b) => a[1] - b[1])
-      .filter(([nid]) => nid !== id && !isBodyInUse(nid))
-      .slice(0, hydratedLru.size - HYDRATED_BODY_CAP)
-      .map(([nid]) => nid);
-    for (const nid of oldest) hydratedLru.delete(nid);
-    if (oldest.length > 0) evict = new Set(oldest);
-  }
-  setData((prev) => {
-    let nodes = prev.nodes.map((n) => {
+  hydratedLru.delete(id);
+  hydratedLru.add(id);
+  setData((prev) => ({
+    ...prev,
+    nodes: prev.nodes.map((n) => {
       if (n.id !== id || !when(n)) return n;
       return slimLength !== undefined
         ? { ...n, ...fields, body_len: slimLength }
         : { ...n, ...fields, body_len: fields.markdown?.length ?? 0 };
-    });
-    if (evict && prev.bodies === "none") {
-      nodes = nodes.map((n) =>
-        evict.has(n.id) && (n.body_len ?? 0) > 0 ? { ...n, markdown: "" } : n,
-      );
-    }
-    return { ...prev, nodes };
-  });
+    }),
+  }));
+  keepBodiesWithinBudget(id);
+}
+
+/** Return the bodies used longest ago to their slim shape until the rest fit HYDRATED_BODY_BUDGET. Sizes are read
+ *  from the rows as they are now (a note grows while it is edited). The one rule of what stays whatever the size:
+ *  the body just put in, a body on screen (holdBodies), a note with work on it (isBodyInUse), and every row of a
+ *  full-mode session (above). */
+function keepBodiesWithinBudget(justPut: string): void {
+  if (getAppState().data.bodies !== "none") return;
+  const sizeOf = (nid: string) => getNode(nid)?.markdown?.length ?? 0;
+  let total = 0;
+  for (const nid of hydratedLru) total += sizeOf(nid);
+  const evict = new Set<string>();
+  for (const nid of hydratedLru) {
+    if (total <= HYDRATED_BODY_BUDGET) break;
+    if (nid === justPut || shownBodies.has(nid) || isBodyInUse(nid) || !sizeOf(nid)) continue;
+    total -= sizeOf(nid);
+    evict.add(nid);
+  }
+  if (evict.size === 0) return;
+  for (const nid of evict) { hydratedLru.delete(nid); forgetBodyVersions(nid); }
+  // body_len is what says "there is a body, not here" (nodeNeedsBody): the length of the one taken out.
+  setData((prev) => ({ ...prev, nodes: prev.nodes.map((n) => evict.has(n.id) ? { ...n, markdown: "", body_len: n.markdown?.length } : n) }));
 }
 
 // Init, online transitions and SSE share a sync pass. The write queue owns
@@ -1429,7 +1463,6 @@ export async function __resetSyncEngineForTests(): Promise<void> {
   digestPrefetch = null;
   restWaiting.clear();
   hydratedLru.clear();
-  hydrateSeq = 0;
   releaseBootCursor();
   bootCursorReady = Promise.resolve();
   readAgain.clear();

@@ -5,16 +5,19 @@ import { blankPageRecord, emptyInkPages, encodeInk, inkPageOrder, withPageDoc, t
 import { INK_PAGE_KEY } from "@onden/markdown/page-text";
 import { notebookWithOnly, onlyAddsStrokes } from "./additions";
 import { InkPageSession } from "./pageSession";
+import { EditOrder } from "../editOrder";
 
 /** An open book owns the latest page envelope and a single dirty check, including
  *  edits made between a pen lift and React's next render. Each viewport supplies
  *  its own paint surfaces, and any editable one can flush the book. */
 export class InkNotebook {
-  readonly textLayer: PageLayer<PageTextDoc> = {};
-  readonly imageLayer: PageLayer<PageImagesDoc> = {};
-  readonly session = new InkPageSession<InkPages>(withPageDoc);
+  /** Strokes, text boxes and pictures undo and redo in the one order they were done in (lib/editOrder). */
+  readonly order = new EditOrder();
+  readonly textLayer: PageLayer<PageTextDoc> = { order: this.order };
+  readonly imageLayer: PageLayer<PageImagesDoc> = { order: this.order };
+  readonly session = new InkPageSession<InkPages>(withPageDoc, this.order);
   private readonly readers = new Set<() => void>();
-  private readonly views = new Set<{ flush: (() => void) | null; history: (undo: boolean, redo: boolean) => void; keep?: (only: InkPages) => void }>();
+  private readonly views = new Set<{ flush: (() => void) | null; history: (undo: boolean, redo: boolean) => void; keep?: (only: InkPages) => void; step?: (direction: "undo" | "redo") => void }>();
   private pages: InkPages;
 
   constructor(initial?: InkPages | null) {
@@ -29,6 +32,9 @@ export class InkNotebook {
       if (!only) return;
       for (const view of this.views) if (view.keep) return view.keep(only);
     };
+    this.session.onStep = (direction) => {
+      for (const view of this.views) if (view.step) return view.step(direction);
+    };
     this.session.onHistoryChange = (undo, redo) => { for (const view of this.views) view.history(undo, redo); };
   }
 
@@ -38,8 +44,8 @@ export class InkNotebook {
     return () => { this.readers.delete(read); };
   };
 
-  listen(flush: (() => void) | null, history: (undo: boolean, redo: boolean) => void, keep?: (only: InkPages) => void) {
-    const view = { flush, history, keep };
+  listen(flush: (() => void) | null, history: (undo: boolean, redo: boolean) => void, keep?: (only: InkPages) => void, step?: (direction: "undo" | "redo") => void) {
+    const view = { flush, history, keep, step };
     this.views.add(view);
     this.session.historyChanged();
     return () => { this.views.delete(view); };

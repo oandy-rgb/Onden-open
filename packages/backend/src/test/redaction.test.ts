@@ -6,59 +6,59 @@
 // functions touch no DB.
 import { describe, it, expect } from "vitest";
 import {
-  inertUnpublishedWikilinks,
+  typedTextForReaders,
   redactPayloadNodes,
 } from "../modules/website/publishing/redaction.js";
 
-describe("inertUnpublishedWikilinks — no private title leaks via wikilinks", () => {
+describe("typedTextForReaders — no private title leaks via wikilinks", () => {
   const published = [
     { title: "Public Page", slug: "public-page" },
     { title: "About", slug: "about" },
   ];
 
   it("keeps wikilinks whose target IS published", () => {
-    expect(inertUnpublishedWikilinks("see [[Public Page]] here", published, "(private)")).toBe(
+    expect(typedTextForReaders("see [[Public Page]] here", published, "(private)")).toBe(
       "see [[Public Page]] here",
     );
   });
 
   it("redacts a wikilink to an UNPUBLISHED node — title must not appear", () => {
-    const out = inertUnpublishedWikilinks("ref [[Secret Private Title]] end", published, "(private)");
+    const out = typedTextForReaders("ref [[Secret Private Title]] end", published, "(private)");
     expect(out).not.toContain("Secret Private Title");
     expect(out).toBe("ref (private) end");
   });
 
   it("uses the author's explicit alias instead of leaking, but never the title", () => {
-    const out = inertUnpublishedWikilinks("[[Secret Private Title|see notes]]", published, "(private)");
+    const out = typedTextForReaders("[[Secret Private Title|see notes]]", published, "(private)");
     expect(out).not.toContain("Secret Private Title");
     expect(out).toBe("see notes");
   });
 
   it("a link to a heading or block of a published note is kept; of an unpublished one, redacted with its heading", () => {
-    expect(inertUnpublishedWikilinks("[[About#Team]] [[About#^b1]]", published, "(private)")).toBe("[[About#Team]] [[About#^b1]]");
-    const out = inertUnpublishedWikilinks("[[Secret#Plans]]", published, "(private)");
+    expect(typedTextForReaders("[[About#Team]] [[About#^b1]]", published, "(private)")).toBe("[[About#Team]] [[About#^b1]]");
+    const out = typedTextForReaders("[[Secret#Plans]]", published, "(private)");
     expect(out).toBe("(private)");
   });
 
   it("a link inside the same note is kept", () => {
-    expect(inertUnpublishedWikilinks("[[#Team]] [[#^b1|up]]", published, "(private)")).toBe("[[#Team]] [[#^b1|up]]");
+    expect(typedTextForReaders("[[#Team]] [[#^b1|up]]", published, "(private)")).toBe("[[#Team]] [[#^b1|up]]");
   });
 
   it("resolves a published target by slug-like normalization", () => {
     // "About" published by title → "[[about]]" / "[[About]]" both keep.
-    expect(inertUnpublishedWikilinks("[[about]]", published, "(private)")).toBe("[[about]]");
+    expect(typedTextForReaders("[[about]]", published, "(private)")).toBe("[[about]]");
   });
 });
 
-describe("inertUnpublishedWikilinks — a link by alias (the app's one link rule)", () => {
+describe("typedTextForReaders — a link by alias (the app's one link rule)", () => {
   const published = [{ title: "Onden Handbook", slug: "onden-handbook", aliases: ["Handbook", "手冊"] }];
 
   it("keeps a link that names a published note by one of its aliases", () => {
-    expect(inertUnpublishedWikilinks("see [[handbook]] and [[手冊#安裝]]", published, "(private)")).toBe("see [[handbook]] and [[手冊#安裝]]");
+    expect(typedTextForReaders("see [[handbook]] and [[手冊#安裝]]", published, "(private)")).toBe("see [[handbook]] and [[手冊#安裝]]");
   });
 
   it("still redacts a link whose name is no published note's title, slug or alias", () => {
-    expect(inertUnpublishedWikilinks("[[Handbook draft]]", published, "(private)")).toBe("(private)");
+    expect(typedTextForReaders("[[Handbook draft]]", published, "(private)")).toBe("(private)");
   });
 });
 

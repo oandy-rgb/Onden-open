@@ -103,7 +103,8 @@ export function makeTaskWriter(ctx: DataCtx) {
     return createTask(null, title, opts);
   }
 
-  async function patch(id: string, changes: TaskPatch, snapshot?: NodeTask) {
+  /** `lineBox`: pressed on the box of the task's note line (lib/embedTasks.ts). */
+  async function patch(id: string, changes: TaskPatch, snapshot?: NodeTask, { lineBox = false }: { lineBox?: boolean } = {}) {
     if (snapshot && !ctx.data.tasks.some((task) => task.id === id)) ctx.setData((state) => ({ ...state, tasks: [...state.tasks, snapshot] }));
     const previous = ctx.data.tasks.find((task) => task.id === id);
     const local = rowChanges(changes, previous);
@@ -117,7 +118,7 @@ export function makeTaskWriter(ctx: DataCtx) {
     const touched = new Date().toISOString();
     ctx.setData((state) => ({ ...state, tasks: state.tasks.map((task) => task.id === id ? { ...task, ...local, updated_at: touched } : task) }));
     return commit<NodeTask>(`task:${id}`, {
-      method: "PATCH", path: `/api/tasks/${id}`, body: JSON.stringify(changes),
+      method: "PATCH", path: `/api/tasks/${id}`, body: JSON.stringify(lineBox ? { ...changes, line_box: true } : changes),
     }, {
       mirror: async () => {
         const current = ctx.data.tasks.find((task) => task.id === id);

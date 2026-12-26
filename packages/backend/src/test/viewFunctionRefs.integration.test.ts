@@ -151,7 +151,7 @@ describe.skipIf(!isTestDatabase())("saved views as function references (DB)", ()
     const views = (await listTagViews(admin, ws, user)) as Array<{ id: string; name: string; layout: string }>;
     expect(views.map((v) => [v.id, v.name, v.layout]).sort()).toEqual(old.map((v) => [v.id, v.name, v.layout === "list" ? "table" : v.layout]).sort());
     for (const v of old) {
-      const run = await executeTagView(admin, ws, user, v.id, { limit: 500, offset: 0 });
+      const run = await executeTagView(admin, ws, user, v.id, { limit: 500, offset: 0 }, null);
       expect(run!.rows.map((r) => r.title).sort(), v.name).toEqual(["Note 0", "Note 1", "Note 2", "Note 3"]);
     }
     expect(await extendsOf(user)).toEqual([moduleTag]);

@@ -2,10 +2,9 @@
 // leaves bodies to the server, so the ones on show are fetched. The Journal page (DayPage) reads a day
 // through this.
 
-import { useEffect, useMemo } from "react";
-import { nodeNeedsBody } from "../../../lib/api";
+import { useMemo } from "react";
+import { useShownBodies } from "../../../hooks/useShownBodies";
 import { useAllNodes } from "../../../lib/appStore";
-import { dataSync } from "../../../lib/data";
 import { personalSpaceId } from "../../../lib/spaces";
 import { dayChildren, dayNotesByDate } from "../journal";
 
@@ -15,8 +14,6 @@ export function useDayNote(date: string) {
   const byDate = useMemo(() => dayNotesByDate(nodes, spaceId), [nodes, spaceId]);
   const day = byDate.get(date);
   const captures = useMemo(() => (day ? dayChildren(nodes, day.id) : []), [nodes, day]);
-  useEffect(() => {
-    for (const n of day ? [day, ...captures] : []) if (nodeNeedsBody(n)) void dataSync.hydrateNode(n.id);
-  }, [day, captures]);
+  useShownBodies(day ? [day.id, ...captures.map((n) => n.id)] : []);
   return { nodes, day, captures, byDate };
 }

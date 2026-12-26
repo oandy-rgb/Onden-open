@@ -266,7 +266,7 @@ describe.skipIf(!isTestDb)("workspace time (DB)", () => {
       expect(rows).toHaveLength(2);
       expect(open(rows)).toHaveLength(1);
       const first = open(rows)[0]!.when_date!;
-      expect(first).toBe(addDays(localDayId(), 1));
+      expect(first).toBe(localDayId()); // today has its own
 
       await drainDueTasks(); // same day again: nothing to do
       expect(await occurrences(title)).toHaveLength(2);

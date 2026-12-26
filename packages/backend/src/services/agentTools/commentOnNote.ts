@@ -1,13 +1,12 @@
 import { z } from "zod";
-import { assertAuthority } from "../../spine/authority.js";
-import { COMMENT_MAX, createSuggestions } from "../aiSuggestions.js";
+import { COMMENT_MAX, createSuggestions, noteToSuggestOn } from "../aiSuggestions.js";
 import type { AgentTool } from "./types.js";
 
 const Args = z.object({
-  id: z.string().uuid(),
-  text: z.string().min(1).max(COMMENT_MAX),
-  /** The paragraph the comment is about, exactly as in the note (optional). */
-  quote: z.string().max(10_000).optional(),
+  id: z.string().uuid().describe("The note's id."),
+  // Words to read: blank text would save nothing and still answer "commented".
+  text: z.string().max(COMMENT_MAX).regex(/\S/, "the comment has no words").describe("The comment."),
+  quote: z.string().max(10_000).optional().describe("The paragraph the comment is about, exactly as it is in the note."),
 });
 
 type CommentResult = { status: "commented"; note: string };
@@ -25,7 +24,7 @@ export const commentOnNote: AgentTool<z.infer<typeof Args>, CommentResult> = {
   inputSchema: Args,
   async handler(args, { actor, workspaceId, dryRun }) {
     if (dryRun) {
-      await assertAuthority(actor, { kind: "node", nodeId: args.id, op: "write_node" });
+      await noteToSuggestOn(workspaceId, actor, args.id);
       return { status: "commented", note: "[dry-run] nothing was saved" };
     }
     await createSuggestions(workspaceId, {

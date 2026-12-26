@@ -20,7 +20,7 @@ import { mkdtempSync, rmSync, existsSync, writeFileSync, createWriteStream, read
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appCspApplies, appCspHeader } from "../../../markdown/src/appCsp.ts";
+import { appCspApplies, appCspHeader, SECURITY_HEADERS } from "../../../markdown/src/appCsp.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
@@ -82,8 +82,10 @@ function startProxy() {
       }
       out["x-frame-options"] = (req.url ?? "").startsWith("/site/") ? undefined : "DENY";
       if (out["x-frame-options"] === undefined) delete out["x-frame-options"];
-      out["x-content-type-options"] = "nosniff";
-      out["referrer-policy"] = "strict-origin-when-cross-origin";
+      out["x-content-type-options"] = SECURITY_HEADERS["X-Content-Type-Options"];
+      out["referrer-policy"] = SECURITY_HEADERS["Referrer-Policy"];
+      // nginx $frame_csp：上游沒送政策的回應才加。
+      if (!out["content-security-policy"]) out["content-security-policy"] = SECURITY_HEADERS["Content-Security-Policy"];
       if (appCspApplies(new URL(req.url ?? "/", BASE).pathname, up.headers["content-type"])) out[APP_CSP.name.toLowerCase()] = APP_CSP.value;
       res.writeHead(up.statusCode ?? 502, up.statusMessage, out);
       up.pipe(res);

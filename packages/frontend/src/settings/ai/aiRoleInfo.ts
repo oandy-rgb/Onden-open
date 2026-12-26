@@ -14,6 +14,8 @@ export type ApiSettings = AiRoleApiSettings;
 export type AiRoleInfo = {
   actor_id: string; handle: string; name: string; enabled: boolean; default_runtime: RuntimeKind;
   runtimes: RuntimeEntry[];
+  /** A person paused it, so its connection codes are refused (absent from an older server, which refused none). */
+  paused?: boolean;
   /** When an AI program last used Onden with one of its connection codes (absent from an older server). */
   program_used_at?: string | null;
   review_rule: ReviewRule; review_rule_locked: boolean;

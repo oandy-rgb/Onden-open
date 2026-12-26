@@ -1,4 +1,4 @@
-// Where code is in a note, for the export's link rewrites (exportZip.ts): the spans of
+// Where code is in a note, for the export's link rewrites (exportZip.ts) and their reading back (vaultPath.ts): the spans of
 //   /^(```|~~~)[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))|(`+)(?!`)[\s\S]*?(?<!`)\2(?!`)/gm
 // found in time in line with the length. As a regex, a run of n backticks that nothing closes was
 // tried at every length from every position (80,000 backticks: seconds, with the server blocked).
@@ -49,4 +49,16 @@ export function codeSpans(markdown: string): Array<[number, number]> {
     }
   }
   return spans;
+}
+
+/** `fn` over the text between code, which is quoted as written: a code
+ *  sample showing a link is not a link to rewrite. */
+export function mapOutsideCode(markdown: string, fn: (text: string) => string): string {
+  let out = "";
+  let at = 0;
+  for (const [start, end] of codeSpans(markdown)) {
+    out += fn(markdown.slice(at, start)) + markdown.slice(start, end);
+    at = end;
+  }
+  return out + fn(markdown.slice(at));
 }

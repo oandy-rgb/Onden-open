@@ -340,6 +340,14 @@ export type TagPageSectionProps = { tag: Tag; online: boolean; canManage: boolea
  *  by `order` (lower first). Left out, it is under 整理 (core) or 功能. */
 export type NavGroupPlacement = { id: "time"; order: number };
 
+/** What a module leaves public when turned off, and how to take it down (`FrontendModule.leftPublic`). */
+export type LeftPublic = {
+  /** i18n keys: the question, and the two ways to turn the module off. */
+  question: string; takeDownLabel: string; keepLabel: string;
+  /** Rejects (the writer having said why) when it was not taken down: the module then stays on. */
+  takeDown: () => Promise<void>;
+};
+
 /** Where a feature sits in Settings › Features (lib/libraryLayout): the group
  *  (what it is for) and its place in it (lower first). */
 export type LibraryGroupPlacement = { id: "search" | "time" | "reading" | "ai" | "publish"; order: number };
@@ -400,6 +408,9 @@ export type FrontendModule = {
    *  works offline; notes the person cannot read are not in that copy. */
   dayItems?: (context: DayItemsContext) => DayItem[];
   noteCommands?: NoteCommand[];
+  /** Asked when the module is turned off: what of it stays public, so the switch asks whether to take that down
+   *  too; null = nothing does. Loaded at that click. */
+  leftPublic?: () => Promise<LeftPublic | null>;
   /** Shown under 「設定」 on the module's card in the module library. */
   settings?: SettingDef[];
   /** A small picture of the feature at the top of its settings page (Settings
@@ -461,6 +472,10 @@ export type ModuleDeclaration = {
   blurb?: string;
   /** What the blurb says while the owner has it turned off (an i18n key). Left out, the blurb stays. */
   blurbOff?: string;
+  /** For an always-on module: one sentence (an i18n key) saying where to open it, naming the buttons as the screen
+   *  draws them, true on a phone and a computer. Settings search lists it for the module's name (it has no switch and
+   *  no page to list). test/settingsSearchAlwaysOn fails for an always-on module without one. */
+  whereToOpen?: string;
   /** What using it brings and what it can reach. Required: a module that adds fields, a schedule or network access
    *  must say so up front. */
   manifest: ModuleManifest;

@@ -18,6 +18,7 @@ import { capabilitiesFor } from "../lib/capabilities";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { loadFuse } from "../lib/lazyFuse";
+import { loadTypoRows } from "../lib/data";
 
 const nodes = [
   { id: "k", title: "Kafka streams", node_type: "content", markdown: "log processing", class_tag_ids: [], label_tag_ids: [] },
@@ -28,9 +29,9 @@ const paletteOptions = () => ({ setMode: vi.fn(), showTags: vi.fn(), setNotesVie
   refresh: vi.fn(async () => {}), nodes, canvases: [], activeCanvasId: null as string | null,
   selectedNode: null as ContentNode | null, capabilities: capabilitiesFor(true, [], false) });
 
-// Typo matching needs Fuse, which loads on first use (lib/lazyFuse). Under load that import can
-// outlast the fake-timer windows below, and the search falls back to a plain match.
-beforeAll(async () => { await loadFuse(); });
+// Typo matching and Fuse load on first use (lib/data/typoRows, lib/lazyFuse). Under load those imports can
+// outlast the fake-timer windows below, and no typo match would be there yet.
+beforeAll(async () => { await Promise.all([loadFuse(), loadTypoRows()]); });
 beforeEach(() => {
   vi.useFakeTimers(); apiMock.mockReset(); localMock.mockReset(); localStorage.clear(); vi.restoreAllMocks();
   resetAppState({ data: { ...noWorkspaceData, nodes } });

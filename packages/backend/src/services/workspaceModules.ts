@@ -11,6 +11,7 @@ import { normalizeFieldIdentifiers } from "./tagPacks.js";
 
 import { cutToUnits, derivedIdName } from "@onden/markdown";
 import { newIdFor } from "./derivedIds.js";
+import { CodedStatusError } from "../statusError.js";
 import { isShippedModule } from "./moduleCatalog.js";
 import { StatusError } from "../statusError.js";
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
@@ -160,9 +161,8 @@ async function readModuleState(workspaceId: string, { lock = false } = {}): Prom
 }
 
 /** A library module's tool was called in a workspace where it is off. */
-export class ModuleNotImportedError extends Error {
-  readonly code = "module_not_imported";
-  constructor(public module: string) { super(`module_not_imported: ${module}`); }
+export class ModuleNotImportedError extends CodedStatusError {
+  constructor(public module: string) { super(409, "module_not_imported", `module_not_imported: ${module}`); }
 }
 
 export class ModuleLibraryError extends StatusError {

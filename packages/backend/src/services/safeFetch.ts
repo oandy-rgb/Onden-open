@@ -21,6 +21,7 @@ import { lookup as dnsLookup } from "node:dns";
 import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 import { config, isProduction } from "../config.js";
+import { declaredText } from "./declaredText.js";
 
 /** True when the ip must never be dialled from a server-side fetch. */
 export function isForbiddenAddress(ip: string): boolean {
@@ -125,6 +126,7 @@ export type SafeFetchOptions = {
 export type SafeResponse = {
   status: number;
   headers: Record<string, string | string[] | undefined>;
+  /** The body in the encoding it declares (declaredText.ts). */
   text: string;
 };
 
@@ -218,7 +220,7 @@ function requestOnce(url: URL, opts: SafeFetchOptions, timeoutMs: number, maxByt
           resolve({
             status: res.statusCode ?? 0,
             headers: res.headers,
-            text: Buffer.concat(chunks).toString("utf8"),
+            text: declaredText(Buffer.concat(chunks), res.headers["content-type"]),
           });
         });
         res.on("error", (e) => reject(deadline.aborted ? new SafeFetchError("timeout", "timeout") : new SafeFetchError(e.message, "network")));

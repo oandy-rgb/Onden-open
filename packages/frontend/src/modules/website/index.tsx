@@ -34,6 +34,7 @@ export const websiteModule: FrontendModule = {
     Icon: Globe,
     group: { id: "publish", order: 2 },
   },
+  leftPublic: () => import("./leftPublic").then((m) => m.leftPublic()),
   screen: {
     label: "Site", Icon: Globe, Component: lazyWithReload(() => import("./WebsiteScreen")),
   },

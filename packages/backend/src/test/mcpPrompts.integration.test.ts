@@ -48,7 +48,7 @@ describe.skipIf(!isTestDb)("MCP prompts share the tools' gate", () => {
     const w = await agentWorld("promptlock");
     const secret = `祕密內文-${w.stamp}`;
     const nodeId = await w.note(secret);
-    const locked = (await createToken(w.agent.id, { name: "locked", access: "read", allowedTools: [], issuedBy: w.owner.id })).plaintext;
+    const locked = (await createToken(w.agent.id, { name: "locked", access: "read", allowedTools: [], issuedBy: w.owner.id, expiresAt: null, sessionId: null })).plaintext;
 
     const listed = await rpc(locked, "prompts/list");
     expect(listed.error?.code ?? null).not.toBeNull(); // refused, not an empty-success that hides the attempt
@@ -65,7 +65,7 @@ describe.skipIf(!isTestDb)("MCP prompts share the tools' gate", () => {
     const w = await agentWorld("promptok");
     const marker = `可讀內文-${w.stamp}`;
     const nodeId = await w.note(marker);
-    const token = (await createToken(w.agent.id, { name: "reader", access: "read", issuedBy: w.owner.id })).plaintext;
+    const token = (await createToken(w.agent.id, { name: "reader", access: "read", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
 
     const listed = await rpc(token, "prompts/list");
     expect(listed.result.prompts.map((p: { name: string }) => p.name)).toContain("outline");
@@ -77,7 +77,7 @@ describe.skipIf(!isTestDb)("MCP prompts share the tools' gate", () => {
   it("prompt calls spend the same per-agent rate budget as tool calls", async () => {
     const w = await agentWorld("promptrate");
     const nodeId = await w.note(`限速-${w.stamp}`);
-    const token = (await createToken(w.agent.id, { name: "reader", access: "read", issuedBy: w.owner.id })).plaintext;
+    const token = (await createToken(w.agent.id, { name: "reader", access: "read", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
 
     const outcomes: boolean[] = [];
     for (let i = 0; i < 65; i++) outcomes.push(Boolean((await rpc(token, "prompts/get", outline(nodeId))).error));

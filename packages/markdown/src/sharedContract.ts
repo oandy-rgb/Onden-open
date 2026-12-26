@@ -176,6 +176,10 @@ export const TAG_PAGE_ROWS_MAX = 100;
 /** The longest search text the server answers (UTF-16 units; the AI tool's `searchNodes` has the same bound). The client cuts what a person pastes
  *  to this before asking, so the search still works on its first words; the server refuses longer with `search_query_too_long`. */
 export const SEARCH_QUERY_MAX_CHARS = 200;
+/** How many notes one search answers, and how many when the person asked to see all of them (`?all=1`). A list that
+ *  reaches its limit may be cut off, and says so. */
+export const SEARCH_RESULT_LIMIT = 30;
+export const SEARCH_ALL_LIMIT = 500;
 
 /** The MEANING (embedding) search is asked for text of at least this many graphemes: one character is not a meaning, and every
  *  key typed would cost a model call. Only the meaning search: the exact search answers any text of one grapheme or more
@@ -193,6 +197,14 @@ export const PASSWORD_MAX_LENGTH = 128;
 export const TAG_NAME_MAX = 200;
 export const VIEW_NAME_MAX = 80;
 export const SPACE_NAME_MAX = 80;
+/** The name the database gives a personal space when it makes one (the `actors_sync_spaces` trigger): not a name
+ *  somebody chose, so the app words such a space itself (frontend lib/spaces.ts `spaceLabel`). */
+export const UNNAMED_PERSONAL_SPACE = "personal";
+/** The words the app calls an unnamed personal space, in both its languages (and the stored one). Typed as its name they
+ *  take the name back: stored as written they would stay after the space stopped being what they say. */
+const UNNAMED_PERSONAL_SPACE_WORDS = new Set([UNNAMED_PERSONAL_SPACE, "only me", "my space", "只有我", "我的空間"]);
+export const personalSpaceNameToStore = (typed: string): string =>
+  UNNAMED_PERSONAL_SPACE_WORDS.has(typed.trim().toLowerCase()) ? UNNAMED_PERSONAL_SPACE : typed;
 export const TASK_TITLE_MAX = NODE_TITLE_MAX;
 /** A followed calendar's name (external_calendars; the table's CHECK in migration 160 says the same). */
 export const EXTERNAL_CALENDAR_NAME_MAX = 60;
@@ -213,6 +225,9 @@ export type PeerHubSync = {
   /** The titles of the notes the server's last bundle got stuck on here (backend services/stuckBundle.ts; "" for a note without one), while the last refusal is
    *  `bundle_derivation_failed` and it was this computer that could not take it; null otherwise (the server could not take this computer's: `refusal` alone). */
   stuckOn: string[] | null;
+  /** From when the server takes this device's changes, while it refused them as ahead of its clock and they are this device's own (its clock ran ahead, then was
+   *  set right: backend services/peerJoin.ts); null otherwise. ISO, a time on the server's clock, which may differ a few minutes from this device's. */
+  waitUntil: string | null;
   /** How many things this device changed that its server does not hold yet (backend services/peerSchedule.ts unsentOf): each note, tag, space, setting… whose
    *  latest write here the server has not taken, counted once however often it changed (a note edited ten times is one; a note and its tag are two). Counted
    *  against what the server said it took in the last exchange that went through; before the first, every change made here counts. 0: everything is sent. */
@@ -311,7 +326,11 @@ export function isSystemAttr(key: string): boolean {
 /** Attributes the editors store for their own content (handwriting strokes,
  *  PDF marks, sketches): drawn on the page, never listed as a field to edit.
  *  They are not `_`-prefixed, so a property list asks for both. */
-export const EDITOR_STORAGE_ATTR_KEYS: ReadonlySet<string> = new Set(["ink_data", "page_text", "page_images", "board_ink", "note_ink", "note_pages", "pdf_text", "pdf_lines", "pdf_annotations", "pdf_page", "pdf_url", "sketch_data", "slides_data"]);
+/** What lies on a note's pages beside the strokes, one attribute each: pictures, placed stickers, text boxes. Whoever carries,
+ *  copies, counts or merges a page layer asks these lists, so a new layer is added in one place. */
+export const PAGE_PICTURE_ATTRS = ["page_images", "page_stickers"] as const;
+export const PAGE_LAYER_ATTRS = ["page_text", ...PAGE_PICTURE_ATTRS] as const;
+export const EDITOR_STORAGE_ATTR_KEYS: ReadonlySet<string> = new Set(["ink_data", "page_text", ...PAGE_PICTURE_ATTRS, "board_ink", "note_ink", "note_pages", "pdf_text", "pdf_lines", "pdf_annotations", "pdf_page", "pdf_url", "sketch_data", "slides_data"]);
 /** Where a note keeps a drawing page. `ink_data` is the note's own content: a handwriting page, or a PDF's
  *  envelope. `board_ink` is the pen layer of its whiteboard view (the same single-page format, the same codec,
  *  the same merging write): a separate attribute so that drawing on the board never turns the note's content
@@ -352,6 +371,9 @@ export const INK_PAGE_ATTRS = [INK_DATA_ATTR, BOARD_INK_ATTR, NOTE_INK_ATTR] as 
 export function isInkPageAttr(key: string): boolean {
   return (INK_PAGE_ATTRS as readonly string[]).includes(key);
 }
+/** Whether `key` holds strokes: a drawing, or the stickers placed on its pages (`page_stickers`, whose strokes come with them).
+ *  Such a value is large and no person or agent reads it as text, so history names it by its hash and a tool is not shown it. */
+export const isStrokeDataAttr = (key: string): boolean => isInkPageAttr(key) || key === PAGE_PICTURE_ATTRS[1];
 /** Which drawing a History row is about: the note's own handwriting page (`ink_data`) or its whiteboard's pen
  *  layer (`board_ink`) or its 「手寫」 tab (`note_ink`). The history API takes it as `?kind=`; restoring a version writes only that kind's attribute. */
 export const INK_KINDS = ["handwriting", "board", "note"] as const;
@@ -420,7 +442,7 @@ export const EVENT_POSITION_HEADER = "X-Onden-Event-Position";
 export { READ_HEAD_HEADER, READ_SERVER_HEADER, EXPECTED_SERVER_HEADER, SERVER_RESTORED_HEADER } from "./readHeaders.js";
 
 // The app page's Content-Security-Policy lives in its own import-free module: the desktop app and Node scripts load that file alone.
-export { APP_CSP_MODE, APP_CSP_REPORT_PATH, appCspApplies, appCspHeader, type AppCspMode } from "./appCsp.js";
+export { APP_CSP_MODE, APP_CSP_REPORT_PATH, appCspApplies, appCspHeader, SECURITY_HEADERS, type AppCspMode } from "./appCsp.js";
 
 /** Names the browser or install a write came from: one UUID per device, made once and never synced between devices
  *  or changed by signing in as someone else. The server records it on the write's event (`domain_events.device_id`)
@@ -661,4 +683,10 @@ export function parseTextQuery(text: string): TextQuery {
     joinNext = false;
   }
   return { groups, excluded };
+}
+
+/** `xml` without the characters XML 1.0 does not allow at all (most C0 controls, a lone surrogate, U+FFFE/U+FFFF).
+ *  No escape can carry them, and one in a title makes a strict reader refuse the whole file. */
+export function stripXmlForbidden(xml: string): string {
+  return xml.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "");
 }

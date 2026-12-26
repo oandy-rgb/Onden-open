@@ -2,6 +2,7 @@ import type { ModuleDeclaration } from "../types";
 
 const declaration: ModuleDeclaration = {
   description: "Play any note as slides, or have your AI outline a board or a tag's notes through MCP.",
+  whereToOpen: "On a note, press ＋ (Add a view) in the row of tabs and choose Slides.",
   manifest: {
     adds: [
       { kind: "command", text: "「Slides」 in the note menu plays a note full screen." },

@@ -84,6 +84,14 @@ describe("applyCompletion", () => {
     expect(v.state.selection.main.head).toBe(4);
   });
 
+  it("a table from the slash menu leaves the caret on its first cell, the placeholder selected", () => {
+    const v = editor("/table");
+    applyCompletion(v, { type: "slash", triggerStart: 0 }, getCompletions({ type: "slash", query: "table" }, ctx())[0]!);
+    const { from, to } = v.state.selection.main;
+    expect(v.state.sliceDoc(0, from)).toBe("| ");
+    expect(v.state.sliceDoc(from, to)).toBe("Col 1");
+  });
+
   it("[[ and { rows write the link or tag over the trigger", () => {
     const v = editor("see [[caf");
     applyCompletion(v, { type: "wikilink", triggerStart: 4 }, { id: "n1", title: "Café notes" });

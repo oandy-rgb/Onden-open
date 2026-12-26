@@ -7,7 +7,8 @@
 //     cascade-preview shows the whole blast radius;
 //   • the source tag is then soft-DELETED, NOT stripped: its junction rows
 //     survive invisibly, so undeleting #source from the Trash dissolves the
-//     merge (both tags coexist again).
+//     merge (both tags coexist again; paragraph text rewritten to #target stays so, only
+//     the cascade restore of TAG_MERGED puts it back).
 // Schema posture: target's schema WINS; source-only fields' values stay as
 // plain properties (fields assist, they don't imprison). Owner-only, and never
 // with a reserved tag on either end (services/reservedTags.ts).
@@ -38,6 +39,7 @@ import { liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { db } from "../dbKysely.js";
 import { sql } from "kysely";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { followTagTitle, planParagraphTagRename } from "./tagNameFollow.js";
 
 /** A merge the request asked for but can't happen; `body` is the response. */
 export class TagMergeError extends Error {
@@ -226,6 +228,8 @@ export async function mergeTags(actor: ActorCtx, workspaceId: string, sourceId: 
     const liveCount = members.rows.filter((m) => !m.trashed).length;
     // Judged before anything is written, so a cycle refuses the merge cleanly.
     const repoints = await planExtendsRepoints(workspaceId, sourceId, target, true);
+    // Which paragraphs name #source or a sub-tag, read while those names still mean them.
+    const followParagraphs = await planParagraphTagRename(current, workspaceId, sourceId);
     return mutate<{ applied: number }>({
       actor,
       workspaceId,
@@ -339,6 +343,8 @@ export async function mergeTags(actor: ActorCtx, workspaceId: string, sourceId: 
         await markTrashed(workspaceId, sourceId, eventId);
         await keepParagraphs();
         await nodeLifecycleCommitted({ workspaceId, actor, nodeIds: [sourceId], change: "trashed" });
+        await followParagraphs(target.id);
+        await followTagTitle(current, workspaceId, source.title, target.title);
         return { applied };
       },
     });

@@ -239,7 +239,7 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
     );
     const agentActor = a.rows[0]!;
     await joinDefaultSpace(WS, agentActor.id, "editor");
-    const tok = await createToken(agentActor.id, { name: "dc", access: "write" });
+    const tok = await createToken(agentActor.id, { name: "dc", access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const scoped: ActorCtx = {
       ...agentActor,
       tokenScope: { tokenId: tok.id, allowedTools: null, access: "write", writeMode: "apply", expiresAt: null },
@@ -299,7 +299,7 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
   it("catch-up refuses a token owned by a different actor before any derived write", async () => {
     const actor = await mkActor("token-original");
     const other = await mkActor("token-other");
-    const token = await createToken(actor.id, { name: "dc-owner", access: "write" });
+    const token = await createToken(actor.id, { name: "dc-owner", access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const scoped: ActorCtx = {
       ...actor,
       tokenScope: { tokenId: token.id, allowedTools: null, access: "write", writeMode: "apply", expiresAt: null },
@@ -321,7 +321,7 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
 
   it.each(["live", "catch-up"] as const)("%s derivation refuses a tool grant narrowed after its trigger committed", async mode => {
     const actor = await mkActor(`tool-narrowed-${mode}`);
-    const token = await createToken(actor.id, { allowedTools: ["updateNode"], access: "write" });
+    const token = await createToken(actor.id, { allowedTools: ["updateNode"], access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     const scoped: ActorCtx = { ...actor, tokenScope: {
       tokenId: token.id, allowedTools: ["updateNode"], access: "write", writeMode: "apply", expiresAt: null,
     } };
@@ -347,7 +347,7 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
   it.each(["explicit", "unlimited"] as const)("catch-up retains an allowed %s token tool grant", async grant => {
     const actor = await mkActor(`tool-allowed-${grant}`);
     const allowedTools = grant === "explicit" ? ["updateNode"] : null;
-    const token = await createToken(actor.id, { allowedTools, access: "write" });
+    const token = await createToken(actor.id, { allowedTools, access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     const scoped: ActorCtx = { ...actor, tokenScope: {
       tokenId: token.id, allowedTools, access: "write", writeMode: "apply", expiresAt: null,
     } };
@@ -362,7 +362,7 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
 
   it.each(["missing-tool", "wrong-token"] as const)("catch-up refuses unverifiable token invocation metadata: %s", async invalid => {
     const actor = await mkActor(`tool-unverifiable-${invalid}`);
-    const token = await createToken(actor.id, { allowedTools: null, access: "write" });
+    const token = await createToken(actor.id, { allowedTools: null, access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     const scoped: ActorCtx = { ...actor, tokenScope: {
       tokenId: token.id, allowedTools: null, access: "write", writeMode: "apply", expiresAt: null,
     } };

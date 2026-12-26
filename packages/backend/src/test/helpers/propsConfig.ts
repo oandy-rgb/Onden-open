@@ -8,6 +8,8 @@ import fc from "fast-check";
 import { PROPS_RUNS, PROPS_SEED } from "../../../../../scripts/lib/testSeed.mjs";
 
 export { INCLUDE_KNOWN, PROPS_RUNS, PROPS_SEED, fixedCase, knownClassSeed, seedFrom } from "../../../../../scripts/lib/testSeed.mjs";
+// Swarm testing and its tally (which operations a run has on, and what the runs reached): scripts/lib/swarm.mjs.
+export { createTally, swarmArbitrary, swarmOn, type Tally } from "../../../../../scripts/lib/swarm.mjs";
 
 /** A listed known-class seed is not PROPS_SEED: PROPS_ALL_FRESH=1 makes the listed test take PROPS_SEED, so the replay works for both. */
 function withReplay(error: unknown, runs: number, seed: number): Error {

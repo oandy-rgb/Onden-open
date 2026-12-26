@@ -21,17 +21,14 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
   /** @type {Record<TargetKey, Phase>} */
   const phase = { own: "stopped", remote: "stopped" };
   const listeners = new Set(/** @type {Array<(s: ReturnType<typeof status>) => void>} */ ([]));
-  /** @type {import("../../../ai-answerer/src/adapters/index.mjs").Adapter | null} */
-  let activeAdapter = null;
   const detectTool = () => answerer.detectAdapter({ command: toolCommand });
   /** 網頁認得的原因。工具裝了、登入了，卻沒通過安全自我檢查（not_verified）時，網頁還沒有它自己的說法，先說「現在不能用」。
    *  @param {{ reason: string }} result */
   const refusalOf = (result) => (result.reason === "not_verified" ? "unavailable" : result.reason);
-  const resolveAdapter = async () => {
-    if (activeAdapter) return activeAdapter;
+  /** 每條迴圈一個自己的轉接層，不快取：常駐的 AI 工具與它手上的 session 金鑰屬於轉接層，兩條迴圈共用就會互換。 */
+  const newAdapter = async () => {
     const found = await detectTool();
-    if (found.ok) { activeAdapter = found.adapter; return found.adapter; }
-    return answerer.createAdapters({ command: toolCommand })[0];
+    return found.ok ? found.adapter : answerer.createAdapters({ command: toolCommand })[0];
   };
 
   function status() {
@@ -49,7 +46,7 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
   /** @param {TargetKey} key @param {string} baseUrl @param {string} code @param {import("../../../ai-answerer/src/adapters/index.mjs").Adapter} [chosen] */
   function start(key, baseUrl, code, chosen) {
     const abort = new AbortController();
-    const done = Promise.resolve(chosen ?? resolveAdapter()).then((adapter) => {
+    const done = Promise.resolve(chosen ?? newAdapter()).then((adapter) => {
       if (abort.signal.aborted) return;
       return answerer.runLoop({
         client: answerer.createClient({ baseUrl, connectionCode: code, report: answerer.managedReport(adapter) }), adapter, baseUrl, signal: abort.signal,
@@ -79,7 +76,6 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
     if (!store.available()) return { ok: false, reason: "no_secure_storage" };
     const tool = await detectTool();
     if (!tool.ok) return { ok: false, reason: refusalOf(tool) };
-    activeAdapter = tool.adapter;
     let baseUrl;
     if (key === "own") {
       baseUrl = ownBaseUrl();
@@ -118,7 +114,7 @@ export function createAiAnsweringController({ store, answerer, ownBaseUrl, toolC
     /** 這台電腦上的 AI 工具能不能用。 */
     async detect() {
       const result = await detectTool();
-      if (result.ok) { activeAdapter = result.adapter; return { ok: true }; }
+      if (result.ok) return { ok: true };
       return { ok: false, reason: refusalOf(result) };
     },
 

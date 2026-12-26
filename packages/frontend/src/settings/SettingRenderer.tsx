@@ -38,12 +38,17 @@ const DEVICE_SECTION = "This device";
  *  description, section, options, keywords or tab name, in English or as
  *  shown (`tr`). */
 export function settingMatches(def: SettingDef, query: string, tabLabel: string, tr: (s: string) => string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return false;
   const texts = [def.label, def.description, def.hint, def.section, ...(def.says ?? []), isOnThisDevice(def) ? DEVICE_SECTION : undefined, tabLabel,
     ...(def.type === "enum" ? def.options.map((o) => o.label) : [])]
     .filter((x): x is string => !!x);
-  const haystack = [...texts, ...texts.map(tr), ...(def.keywords ?? [])].join("\n").toLowerCase();
+  return searchMatches(texts, query, tr, def.keywords);
+}
+
+/** Settings search: every word of the query is in one of `texts` (as written or as shown) or `keywords`. */
+export function searchMatches(texts: readonly string[], query: string, tr: (s: string) => string, keywords: readonly string[] = []): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return false;
+  const haystack = [...texts, ...texts.map(tr), ...keywords].join("\n").toLowerCase();
   return words.every((w) => haystack.includes(w));
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { EditOrder, redoNext, undoNewest } from "../lib/editOrder";
 import { pageEngine } from "./helpers/pageEngine";
+import { stackedEngine } from "./helpers/pageStacks";
 import { createElement, type ReactNode } from "react";
 import { PaneCommandsActive } from "../lib/paneCommands";
 import { act, renderHook } from "@testing-library/react";
@@ -81,28 +83,21 @@ describe("page clip: pure parts", () => {
 describe("usePageClipboard", () => {
   /** A page engine stand-in: records what the paste asked of it. */
   function setup(active = true) {
-    const added: string[][] = [];
-    const undone: number[] = [];
     const source = { strokes: [stroke("a", 100, 100)], erased: {}, shapes: [] };
-    const engine = pageEngine(source);
-    const paste = engine.pasteClip.bind(engine), undo = engine.undo.bind(engine);
-    vi.spyOn(engine, "pasteClip").mockImplementation((clip: InkClip, dx: number, dy: number) => {
-      const placed = paste(clip, dx, dy)!;
-      added.push(placed.strokeIds);
-      return placed;
-    });
-    vi.spyOn(engine, "undo").mockImplementation(() => { undone.push(1); return undo(); });
+    const order = new EditOrder();
+    const engine = stackedEngine(order, fresh, source);
+    const added = () => engine.pasted.map((p) => p.ink.strokes.map((s) => s.id));
     let seq = 0;
-    const texts = new PageTextController({ initial: null, save: () => {}, newId: () => `tb-${++seq}` });
-    const pics = new PageImagesController({ initial: null, save: () => {}, newId: () => `pic-${++seq}` });
+    const texts = new PageTextController({ initial: null, save: () => {}, layer: { order }, newId: () => `tb-${++seq}` });
+    const pics = new PageImagesController({ initial: null, save: () => {}, layer: { order }, newId: () => `pic-${++seq}` });
     texts.addBox("page", { x: 100, y: 100, text: "hello" });
     pics.addImage("page", { x: 120, y: 120, w: 100, h: 80, src: "/api/media/m1", alt: "a" });
     const book = { current: { mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800, left: 0, right: 1000 }, page: { top: 0, bottom: 1400, left: 0, width: 1000 } }) } };
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine }, texts, pics, mainVisiblePage: book.current.mainVisiblePage, panel: { current: null },
+      session: { engineOf: () => engine }, texts, pics, order, mainVisiblePage: book.current.mainVisiblePage, panel: { current: null },
       pageSize: () => ({ width: 1000, height: 1400 }), readOnly: false, onPasted: () => {},
     }), { wrapper: ({ children }: { children: ReactNode }) => createElement(PaneCommandsActive.Provider, { value: active }, children) });
-    return { hook, added, undone, texts, pics };
+    return { hook, added, texts, pics, stacks: [engine, texts, pics], strokes: () => engine.serialize().strokes.length };
   }
 
   it("pastes a document-level clipboard event only on the active paper", () => {
@@ -112,84 +107,50 @@ describe("usePageClipboard", () => {
     Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
     act(() => { document.body.dispatchEvent(event); });
     expect(event.defaultPrevented).toBe(true);
-    expect(left.added).toHaveLength(0);
-    expect(right.added).toHaveLength(1);
+    expect(left.added()).toHaveLength(0);
+    expect(right.added()).toHaveLength(1);
   });
 
-  it("copies what the frame holds, pastes it as new items, and one undo takes the whole paste away", () => {
-    const { hook, added, undone, texts, pics } = setup();
+  const pasteOwn = (hook: ReturnType<typeof setup>["hook"]) => {
     act(() => hook.result.current.setFrame({ page: "page", x: 0, y: 0, w: 500, h: 500 }));
     act(() => { expect(hook.result.current.copy()).toBe(true); });
+    act(() => { hook.result.current.paste(); });
+  };
+
+  it("copies what the frame holds, pastes it as new items, and one undo takes the whole paste away", () => {
+    const { hook, added, texts, pics, stacks, strokes } = setup();
+    pasteOwn(hook);
     const held = peekBoardClip()!;
     expect(held.ink?.strokes).toHaveLength(1);
     expect(held.layers?.texts).toHaveLength(1);
     expect(held.layers?.images).toHaveLength(1);
 
     act(() => { hook.result.current.paste(); });
-    act(() => { hook.result.current.paste(); });
-    expect(added).toHaveLength(2);
-    expect(added[0]![0]).not.toBe(added[1]![0]);
+    expect(added()).toHaveLength(2);
+    expect(added()[0]![0]).not.toBe(added()[1]![0]);
     const boxes = texts.boxes("page"), images = pics.images("page");
     expect(boxes).toHaveLength(3);
     expect(new Set(boxes.map((b) => b.id)).size).toBe(3);
     expect(new Set(images.map((i) => i.id)).size).toBe(3);
     expect(hook.result.current.frame).not.toBeNull(); // the pasted area stays selected
 
-    act(() => { expect(hook.result.current.undoPaste()).toBe(true); });
-    expect(undone).toHaveLength(1);
-    expect(texts.boxes("page")).toHaveLength(2);
-    expect(pics.images("page")).toHaveLength(2);
-    act(() => { hook.result.current.forget(); });
-    expect(hook.result.current.undoPaste()).toBe(false); // another edit came in between
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
+    expect([strokes(), texts.boxes("page").length, pics.images("page").length]).toEqual([2, 2, 2]);
   });
 
-  // An edit made without touching the page (the toolbar's insert, Delete on the selected picture, …) also ends the paste step: undo then belongs
-  // to each part's own history, not to the counts the paste recorded.
-  it("an edit made after the paste, wherever it came from, ends the one-step undo", () => {
-    const { hook, undone, texts, pics } = setup();
-    act(() => hook.result.current.setFrame({ page: "page", x: 0, y: 0, w: 500, h: 500 }));
-    act(() => { hook.result.current.copy(); });
-    act(() => { hook.result.current.paste(); });
+  it("an edit made after the paste is undone first, then the whole paste, and both redo in order", () => {
+    const { hook, texts, pics, stacks, strokes } = setup();
+    pasteOwn(hook);
     const inserted = pics.addImage("page", { x: 600, y: 600, w: 100, h: 80, src: "/api/media/m2", alt: "b" })!;
-    act(() => { expect(hook.result.current.undoPaste()).toBe(false); });
-    expect(undone).toHaveLength(0);
-    expect(texts.boxes("page")).toHaveLength(2);
+    act(() => { undoNewest(stacks); });
+    expect(pics.images("page").map((i) => i.id)).not.toContain(inserted.id);
+    expect([strokes(), texts.boxes("page").length, pics.images("page").length]).toEqual([2, 2, 2]);
+    act(() => { undoNewest(stacks); });
+    expect([strokes(), texts.boxes("page").length, pics.images("page").length]).toEqual([1, 1, 1]);
+    act(() => { redoNext(stacks); });
+    expect([strokes(), texts.boxes("page").length, pics.images("page").length]).toEqual([2, 2, 2]);
+    act(() => { redoNext(stacks); });
     expect(pics.images("page").map((i) => i.id)).toContain(inserted.id);
-    expect(pics.images("page")).toHaveLength(3);
-
-    act(() => { hook.result.current.paste(); });
-    pics.removeImage("page", pics.images("page").at(-1)!.id);
-    act(() => { expect(hook.result.current.undoPaste()).toBe(false); });
-    expect(undone).toHaveLength(0);
-    expect(texts.boxes("page")).toHaveLength(3);
-  });
-
-  it("with nothing done in between, the paste undoes, redoes and undoes again as one step", () => {
-    const { hook, texts, pics } = setup();
-    act(() => hook.result.current.setFrame({ page: "page", x: 0, y: 0, w: 500, h: 500 }));
-    act(() => { hook.result.current.copy(); });
-    act(() => { hook.result.current.paste(); });
-    act(() => { expect(hook.result.current.undoPaste()).toBe(true); });
-    act(() => { expect(hook.result.current.redoPaste()).toBe(true); });
-    expect(texts.boxes("page")).toHaveLength(2);
-    expect(pics.images("page")).toHaveLength(2);
-    act(() => { expect(hook.result.current.undoPaste()).toBe(true); });
-    expect(texts.boxes("page")).toHaveLength(1);
-    expect(pics.images("page")).toHaveLength(1);
-  });
-
-  // The toolbar's undo / redo light for the paste (InkNodeView toolbarHistory): a clip of only text boxes leaves the strokes' history empty.
-  it("a paste of only text boxes can be undone and redone from the toolbar; a step no longer last does not light it", () => {
-    const { hook, texts } = setup();
-    holdBoardClip({ cards: [], links: [], ink: null, layers: { texts: [{ x: 1, y: 1, w: 100, text: "x", size: 20, color: "#000", align: "left" }], images: [] } });
-    expect([hook.result.current.canUndoPaste(), hook.result.current.canRedoPaste()]).toEqual([false, false]);
-    act(() => { expect(hook.result.current.paste()).toBe(true); });
-    expect([hook.result.current.canUndoPaste(), hook.result.current.canRedoPaste()]).toEqual([true, false]);
-    act(() => { expect(hook.result.current.undoPaste()).toBe(true); });
-    expect([hook.result.current.canUndoPaste(), hook.result.current.canRedoPaste()]).toEqual([false, true]);
-    texts.addBox("page", { x: 400, y: 400, text: "typed after" }); // another edit: the undone paste is not last any more
-    expect([hook.result.current.canUndoPaste(), hook.result.current.canRedoPaste()]).toEqual([false, false]);
-    act(() => { expect(hook.result.current.redoPaste()).toBe(false); });
   });
 
   it("copy says nothing to copy for an empty frame", () => {
@@ -210,7 +171,7 @@ describe("board ↔ page", () => {
     const paste = engine.pasteClip.bind(engine);
     vi.spyOn(engine, "pasteClip").mockImplementation((clip: InkClip, dx: number, dy: number) => { added.push(clip.strokes.length); return paste(clip, dx, dy); });
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine }, texts: null, pics: null,
+      session: { engineOf: () => engine }, texts: null, pics: null, order: new EditOrder(),
       mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800, left: 0, right: 1000 }, page: { top: 0, bottom: 1400, left: 0, width: 1000 } }),
       panel: { current: null }, pageSize: () => ({ width: 1000, height: 1400 }), readOnly: false, onPasted: () => {},
     }));
@@ -223,7 +184,7 @@ describe("board ↔ page", () => {
     holdBoardClip({ cards: [], links: [], ink: { strokes: [stroke("b1", 0, 0)], shapes: [] } });
     const engine = { pasteClip: () => { throw new Error("must not paste"); } } as never;
     const hook = renderHook(() => usePageClipboard({
-      session: { engineOf: () => engine }, texts: null, pics: null, mainVisiblePage: () => null, panel: { current: null },
+      session: { engineOf: () => engine }, texts: null, pics: null, order: new EditOrder(), mainVisiblePage: () => null, panel: { current: null },
       pageSize: () => ({ width: 1000, height: 1400 }), readOnly: true, onPasted: () => {},
     }));
     expect(hook.result.current.paste()).toBe(false);

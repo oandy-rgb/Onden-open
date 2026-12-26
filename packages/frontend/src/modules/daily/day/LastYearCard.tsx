@@ -3,20 +3,21 @@
 // or nothing written in it, and there is no card.
 
 import { Pressable } from "../../../components/ui";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { addMonths, plainExcerpt, plainText, splitParagraphs } from "@onden/markdown";
+import { readerMarkdown } from "@onden/markdown/reader";
 import { useAllNodes } from "../../../lib/appStore";
 import { nodeNeedsBody } from "../../../lib/api";
-import { dataSync } from "../../../lib/data";
 import { useT } from "../../../lib/i18n";
 import { personalSpaceId } from "../../../lib/spaces";
 import { dayNotesByDate } from "../journal";
+import { useShownBodies } from "../../../hooks/useShownBodies";
 
 const EXCERPT_CHARS = 140;
 
 /** The first paragraph of a note as plain words, or "" when it has none. */
 export function firstParagraphText(markdown: string): string {
-  const first = splitParagraphs(markdown).find((p) => p.kind === "text" || p.kind === "listItem" || p.kind === "quote");
+  const first = splitParagraphs(readerMarkdown(markdown)).find((p) => p.kind === "text" || p.kind === "listItem" || p.kind === "quote");
   return first ? plainExcerpt(plainText(first.body), EXCERPT_CHARS) : "";
 }
 
@@ -26,7 +27,7 @@ export default function LastYearCard({ date, onOpenNode }: { date: string; onOpe
   const spaceId = personalSpaceId();
   const lastYear = addMonths(date, -12);
   const note = useMemo(() => dayNotesByDate(nodes, spaceId).get(lastYear), [nodes, spaceId, lastYear]);
-  useEffect(() => { if (note && nodeNeedsBody(note)) void dataSync.hydrateNode(note.id); }, [note]);
+  useShownBodies([note?.id]);
   const text = note && !nodeNeedsBody(note) ? firstParagraphText(note.markdown ?? "") : "";
   if (!note || !text) return null;
   return (

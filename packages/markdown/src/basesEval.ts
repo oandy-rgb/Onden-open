@@ -26,7 +26,7 @@
 //   file.hasLink("X")       — BaseEvalContext.linksTo decides (the app: one of
 //                             the node's wikilinks reaches a note named X, or
 //                             names X while X is no note it reaches)
-//   file.inFolder("X")      — always false (no folder model in Onden)
+//   file.inFolder("X")      — unsupported (no folder model in Onden)
 //   note.KEY == "V"         — frontmatter KEY equals V
 //   KEY == "V"              — shorthand for note.KEY == V
 //   KEY != "V"              — negation
@@ -117,9 +117,10 @@ function hasTagName(expr: string): string | null {
 }
 
 /** One leaf expression, read: the ONE grammar, evaluated here (matchesLeaf) and turned into the server's query
- *  (baseQuery). Anything unsupported is `false`, so it never lets everything through. */
+ *  (baseQuery). Anything unsupported matches no note, and is named where the block is drawn (baseUnsupported). */
 type Leaf =
   | { is: "always"; value: boolean }
+  | { is: "unsupported" }
   | { is: "tag"; name: string }
   | { is: "link"; name: string }
   | { is: "modifiedBy"; name: string }
@@ -135,21 +136,18 @@ const call = (name: string, t: string): string | null => {
 
 function readLeaf(expr: string, thisTitle: string | undefined): Leaf {
   const t = substituteThis(expr, thisTitle).trim();
-  const never: Leaf = { is: "always", value: false };
   if (t === "true") return { is: "always", value: true };
-  if (t === "false") return never;
+  if (t === "false") return { is: "always", value: false };
 
   const tag = hasTagName(t);
   if (tag !== null) return { is: "tag", name: tag };
   const link = call("hasLink", t);
   if (link !== null) return { is: "link", name: link };
-  if (/^file\.inFolder\(/.test(t)) return never;
-
   // F3.5 — Onden-extension predicates.
   const modifiedBy = call("modifiedBy", t);
   if (modifiedBy !== null) return { is: "modifiedBy", name: modifiedBy };
   const since = call("eventsSince", t);
-  if (since !== null) return { is: "since", date: since };
+  if (since !== null && Number.isFinite(Date.parse(since))) return { is: "since", date: since };
   // file.lastActor == "X" (string equality on a built-in property)
   const lastActorEq = /^file\.lastActor\s*(==|!=)\s*("[^"]*"|'[^']*')$/.exec(t);
   if (lastActorEq) return { is: "lastActor", name: lastActorEq[2]!.slice(1, -1), negated: lastActorEq[1] === "!=" };
@@ -162,13 +160,14 @@ function readLeaf(expr: string, thisTitle: string | undefined): Leaf {
     const rhs = rhsRaw.startsWith('"') || rhsRaw.startsWith("'") ? rhsRaw.slice(1, -1) : Number(rhsRaw);
     return { is: "compare", key: cmpMatch[1]!, op: cmpMatch[2] as AttributeComparison, rhs };
   }
-  return never;
+  return { is: "unsupported" };
 }
 
 function matchesLeaf(node: BaseEvalNode, expr: string, ctx?: BaseEvalContext): boolean {
   const leaf = readLeaf(expr, ctx?.thisTitle);
   switch (leaf.is) {
     case "always": return leaf.value;
+    case "unsupported": return false;
     case "tag": {
       if (ctx?.tagMembers && node.tag_ids) {
         const members = ctx.tagMembers(leaf.name);
@@ -203,6 +202,7 @@ function leafMatch(expr: string, thisTitle: string | undefined): QueryMatch {
   const leaf = readLeaf(expr, thisTitle);
   switch (leaf.is) {
     case "always": return { always: leaf.value };
+    case "unsupported": return { always: false };
     case "tag": return { tagNamed: [leaf.name] };
     case "link": return { linksTo: leaf.name };
     case "modifiedBy": return { changedBy: leaf.name, when: "recent" };
@@ -217,6 +217,7 @@ function leafMatch(expr: string, thisTitle: string | undefined): QueryMatch {
 
 function treeMatch(f: FilterNode, thisTitle: string | undefined): QueryMatch {
   switch (f.kind) {
+    case "unsupported": return { always: false };
     case "leaf": return leafMatch(f.expr, thisTitle);
     case "and": return { all: f.items.map((i) => treeMatch(i, thisTitle)) };
     case "or": return { any: f.items.map((i) => treeMatch(i, thisTitle)) };
@@ -270,28 +271,31 @@ export function evalFilter(node: BaseEvalNode, filter: FilterNode | undefined, c
   if (!filter) return true;
   switch (filter.kind) {
     case "leaf": return matchesLeaf(node, filter.expr, ctx);
+    case "unsupported": return false;
     case "and":  return filter.items.every((f) => evalFilter(node, f, ctx));
     case "or":   return filter.items.some((f) => evalFilter(node, f, ctx));
     case "not":  return !filter.items.some((f) => evalFilter(node, f, ctx));
   }
 }
 
+/** Every end of the spec's filter tree and `view`'s: an expression, or what couldn't be read as one. */
+function conditions(spec: BaseSpec, view: ViewDef): Extract<FilterNode, { kind: "leaf" | "unsupported" }>[] {
+  const walk = (f: FilterNode | undefined): ReturnType<typeof conditions> =>
+    !f ? [] : f.kind === "leaf" || f.kind === "unsupported" ? [f] : f.items.flatMap(walk);
+  return [...walk(spec.filters), ...walk(view.filters)];
+}
+
 /** The tag names `file.hasTag(…)` asks about in the spec and `view` (with
  *  `this` substituted), for a host that resolves tag members ahead of time. */
 export function baseTagNames(spec: BaseSpec, view: ViewDef, thisTitle?: string): string[] {
-  const names = new Set<string>();
-  const walk = (f: FilterNode | undefined): void => {
-    if (!f) return;
-    if (f.kind === "leaf") {
-      const name = hasTagName(substituteThis(f.expr, thisTitle).trim());
-      if (name !== null) names.add(name);
-      return;
-    }
-    f.items.forEach(walk);
-  };
-  walk(spec.filters);
-  walk(view.filters);
-  return [...names];
+  const names = conditions(spec, view).map((c) => c.kind === "leaf" ? hasTagName(substituteThis(c.expr, thisTitle).trim()) : null);
+  return [...new Set(names.filter((name): name is string => name !== null))];
+}
+
+/** The conditions, as written, that can't be run here: each matches no note. */
+export function baseUnsupported(spec: BaseSpec, view: ViewDef, thisTitle?: string): string[] {
+  return [...new Set(conditions(spec, view).flatMap((c) =>
+    c.kind === "unsupported" ? [c.text] : readLeaf(c.expr, thisTitle).is === "unsupported" ? [c.expr] : []))];
 }
 
 export function applyView<T extends BaseEvalNode>(nodes: T[], spec: BaseSpec, view: ViewDef, ctx?: BaseEvalContext): T[] {

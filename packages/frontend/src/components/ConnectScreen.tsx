@@ -1,6 +1,7 @@
 // The consent page: an AI program wants to connect, and the owner says which AI it is, what it may do, where and for how
 // long (backend services/aiSignInConsent.ts decides and checks all of it). Its own page in place of the workspace, one
-// column on every screen. Nothing is chosen for the owner that widens access: read only, and no space.
+// column on every screen. Nothing is chosen for the owner that widens access: read only, and no space. Choosing read and
+// write for an AI already in a space says on that space's row that it will be able to change it.
 //
 // What the program says about itself is shown as that: a name anyone can claim. A website the answer goes to, and the
 // host that published the program's description (the only thing the server checked), are always shown: they are what
@@ -12,6 +13,7 @@ import { AI_NAME_MAX } from "@onden/markdown/contract";
 import { ApiError } from "../lib/api";
 import { aiSignIn, writeErrors } from "../lib/data";
 import { tn, useT } from "../lib/i18n";
+import { nameToldApart } from "../lib/sameName";
 import { forgetConnectRequest } from "../lib/connectLink";
 import { leaveFor } from "../lib/pageUrl";
 import { Button, FieldError, Img, Select, Switch, TextField } from "./ui";
@@ -152,6 +154,10 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
   const existing = details.agents.find((a) => a.id === ai);
   const readsSomething = details.spaces.some((s) => s.ai_reading_on && (spaces.includes(s.id) || existing?.space_ids.includes(s.id)));
   const website = details.returns_to && !details.returns_to.this_computer ? details.returns_to.host : null;
+  // Spaces the chosen AI only reads that "read and write" would let it change: each says so, and is named in the answer.
+  const upgrades = access === "write" && existing
+    ? details.spaces.filter((s) => s.ai_reading_on && existing.view_only_space_ids.includes(s.id)).map((s) => s.id)
+    : [];
   const duration = (d: number) => tn("1 day", "{n} days", d);
 
   useEffect(() => { if (warned) warning.current?.scrollIntoView?.({ block: "nearest" }); }, [warned]);
@@ -163,7 +169,10 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
     setError("");
     try {
       const { redirect_to } = await aiSignIn.answer(details.id, allow
-        ? { allow: true, ai: existing ? { actor_id: existing.id } : { new_name: newName }, access, space_ids: [...spaces], days }
+        ? {
+          allow: true, ai: existing ? { actor_id: existing.id } : { new_name: newName }, access, days,
+          space_ids: spaces.filter((id) => !existing?.space_ids.includes(id)), upgrade_space_ids: upgrades,
+        }
         : { allow: false });
       forgetConnectRequest();
       if (redirect_to) leaveFor(redirect_to);
@@ -186,15 +195,14 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
             ? <p className="connect-website"><TriangleAlert size={20} aria-hidden="true" /><span>{t("The answer goes to {site}.", { site: website })}</span></p>
             : <p className="connect-sub">{t("Allow only if you have just opened it.")}</p>}
           {!website && <p className="connect-sub">{details.returns_to ? t("The answer goes to a program on this device.") : t("The answer goes to the program that showed the code.")}</p>}
-          {details.client_site
-            ? <p className="connect-sub">{t("Its description is published by {site}.", { site: details.client_site })}</p>
-            : <p className="connect-sub">{t("The program chose this name itself.")}</p>}
+          <p className="connect-sub">{t("The program chose this name itself.")}</p>
+          {details.client_site && <p className="connect-sub">{t("Its description is published by {site}.", { site: details.client_site })}</p>}
         </div>
 
         <div className="connect-card" role="group" aria-labelledby={titleId}>
-          <PickRow icon={<Bot size={20} />} title={t("Identity")} value={ai} shown={existing?.name ?? t("A new AI")} onChange={setAi}>
+          <PickRow icon={<Bot size={20} />} title={t("Identity")} value={ai} shown={existing ? nameToldApart(existing, details.agents, existing.created_at) : t("A new AI")} onChange={setAi}>
             <option value={NEW_AI}>{t("A new AI")}</option>
-            {details.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {details.agents.map((a) => <option key={a.id} value={a.id}>{nameToldApart(a, details.agents, a.created_at)}</option>)}
           </PickRow>
           {!existing && (
             <label className="connect-row">
@@ -217,7 +225,7 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
         </div>
 
         <section className="connect-spaces" aria-labelledby={spacesId}>
-          <h2 className="connect-section" id={spacesId}>{t("Spaces it can read")}</h2>
+          <h2 className="connect-section" id={spacesId}>{access === "write" ? t("Spaces it can read and change") : t("Spaces it can read")}</h2>
           {details.spaces.length > 0 && (
             <div className="connect-card">
               {details.spaces.map((space) => {
@@ -227,6 +235,11 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
                     <span className="connect-row-text">{space.name}</span>
                     <Switch on={already || spaces.includes(space.id)} disabled={already} label={space.name}
                       onChange={(on) => setSpaces(on ? [...spaces, space.id] : spaces.filter((id) => id !== space.id))} />
+                    {upgrades.includes(space.id) && (
+                      <span className="connect-row-hint connect-row-hint--plain">
+                        {t("It only reads here now. Allowing lets it change notes, through its other read and write connections too. That stays after this connection ends; change it back in Settings › AI.")}
+                      </span>
+                    )}
                   </label>
                 ) : (
                   <div key={space.id} className="connect-row connect-row--closed">

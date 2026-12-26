@@ -10,7 +10,7 @@ import {
   type Agenda,
   type DueNotice,
 } from "./dueSoonNotify";
-import { nowDateTimeId, workspaceDayStartHour } from "./localDate";
+import { nowDateTimeId, todayId, workspaceDayStartHour } from "./localDate";
 // Direct import: the data layer is in the boot JS either way.
 import { reads } from "./data";
 import { PREFS, getPrefJson, setPrefJson } from "./prefs";
@@ -95,7 +95,7 @@ export function startDueSoon(isOnline: () => boolean): { refresh: () => Promise<
       return; // offline / not permitted — try again next interval
     }
     await dictionariesReady();
-    const { notices, firedKeys } = pendingDueNotices(agenda, fired);
+    const { notices, firedKeys } = pendingDueNotices(agenda, fired, todayId());
     fired = firedKeys;
     writeFired(firedKeys);
     for (const notice of notices) await show(notice);

@@ -82,15 +82,31 @@ describe("calibrating the backend budgets from two CI runs", () => {
     expect(changes.find((c) => c.name === "backend.tag_catalog")).toMatchObject({ median: 65, mainMedian: 50, rises: false });
   });
 
-  it("takes the larger median of the two runs x 1.3, keeps a product limit, leaves frontend alone and clears uncalibrated", () => {
+  it("takes the larger median of the two runs x 1.3, keeps a product limit, clears uncalibrated", () => {
     const first = run({ "backend.tag_catalog": 40, "backend.commit_5000_notes": 2000, "backend.pglite.tag_catalog": 300, "frontend.decode_bootstrap_wire": 1 });
     const second = run({ "backend.tag_catalog": 50, "backend.commit_5000_notes": 2100, "backend.pglite.tag_catalog": 280, "frontend.decode_bootstrap_wire": 1 });
     const { next } = calibrate(file, first, second);
     expect(next.budgets["backend.tag_catalog"]).toEqual({ unit: "ms", median: 65, mainMedian: 50 });
     expect(next.budgets["backend.commit_5000_notes"]).toEqual({ unit: "ms", median: 15000, mainMedian: 2100 });
     expect(next.pgliteBudgets["backend.pglite.tag_catalog"]).toEqual({ unit: "ms", median: 390, mainMedian: 300 });
-    expect(next.budgets["frontend.decode_bootstrap_wire"]).toEqual(file.budgets["frontend.decode_bootstrap_wire"]);
     expect(next.uncalibrated).toBeUndefined();
+  });
+
+  it("sets the frontend budgets from the same CI runs and drops their notTightened note", () => {
+    const noted = { ...file, notTightened: { "frontend.decode_bootstrap_wire": "…", "frontend.not_measured": "…" } };
+    const meta = { parts: ["backend:postgres", "backend:pglite", "frontend", "bundle"] };
+    const first = run({ "frontend.decode_bootstrap_wire": 40, "bundle.login_path_gzip": 1 }, meta);
+    const second = run({ "frontend.decode_bootstrap_wire": 50, "bundle.login_path_gzip": 1 }, meta);
+    const { next } = calibrate(noted, first, second);
+    expect(next.budgets["frontend.decode_bootstrap_wire"]).toEqual({ unit: "ms", median: 65, mainMedian: 50 });
+    expect(next.notTightened).toEqual({ "frontend.not_measured": "…" });
+    expect(next.budgets["bundle.login_path_gzip"]).toBeUndefined();
+  });
+
+  it("leaves the frontend budgets alone when a run did not measure the frontend", () => {
+    const first = run({ "backend.tag_catalog": 40, "frontend.decode_bootstrap_wire": 1 });
+    const second = run({ "backend.tag_catalog": 40, "frontend.decode_bootstrap_wire": 1 });
+    expect(calibrate(file, first, second).next.budgets["frontend.decode_bootstrap_wire"]).toEqual(file.budgets["frontend.decode_bootstrap_wire"]);
   });
 
   it("refuses numbers from a machine that is not the CI runner, or a run without both drivers", () => {

@@ -60,6 +60,7 @@ test("history screen supports arrow-key navigation and Esc", async ({ page }) =>
   await page.locator(".note-history-link").click();
   await expect(page.locator(".nh")).toBeVisible();
 
+  await page.locator(".nh-steps-toggle").click();
   const before = await page.locator(".nh-paper").innerText();
   await page.locator(".nh").getByRole("slider").focus();
   await page.keyboard.press("ArrowLeft");
@@ -132,6 +133,7 @@ test("landing on Now shows no restore action", async ({ page }) => {
   await editorReady(page, node.id);
   await openNoteHistory(page);
   await page.locator(".note-history-link").click();
+  await page.locator(".nh-steps-toggle").click();
   await page.locator(".nh").getByRole("slider").press("End");
   await expect(page.locator(".nh-now-note")).toBeVisible();
   await expect(page.locator(".nh-actions .ui-btn--primary")).toHaveCount(0);

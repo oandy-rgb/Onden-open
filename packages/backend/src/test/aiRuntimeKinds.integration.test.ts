@@ -32,7 +32,7 @@ describe.skipIf(!isTestDatabase())("migration 157 — subscription folds into mc
     const w = await agentWorld("kinds");
     const nodeId = await w.note(`@${w.handle} hi`);
     const { session } = await startSession(w.ws, { actor: w.owner, nodeId, target: { blockText: `@${w.handle} hi` } });
-    const token = await createToken(w.agent.id, { access: "write" });
+    const token = await createToken(w.agent.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     await touchRunnerSeen(w.agent.id);
     const seenBefore = (await loadRunner(w.ws, { actorId: w.agent.id }))!.runner_seen_at;
     expect(seenBefore).not.toBeNull();

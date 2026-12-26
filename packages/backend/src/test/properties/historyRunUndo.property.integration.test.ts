@@ -526,7 +526,7 @@ describe.skipIf(!isTestDb)("history run undo mixed with paragraph moves, tasks a
     const rows = (await q<{ t: string }>(`SELECT text_cache AS t FROM block_nodes WHERE note_id = $1 AND hidden_at IS NULL`, [note.noteId])).rows;
     expect(rows.map((r) => r.t), "the paragraph has its row").toEqual(["【段d4735e3a265e16ee】 {household-errands}"]);
   }, 60_000);
-  itFailsBecause(/the moved line keeps its task: expected null/)("a task line moved and edited by one save keeps its task", async () => {
+  it("a task line moved and edited by one save keeps its task", async () => {
     const note = await taskAfterSaves(["- [ ] 買牛奶 和蛋 {task}\n\n這週的事\n", "這週的事\n\n- [ ] 買牛奶 {task}\n"]);
     expect(await note.task("買牛奶"), "the moved line keeps its task").not.toBeNull();
   }, 60_000);
@@ -539,11 +539,11 @@ describe.skipIf(!isTestDb)("history run undo mixed with paragraph moves, tasks a
     await updateNode(WS, note.noteId, { markdown: after }, { actor: w.owner });
     expect(await note.task(mark), "the line is still its task").toBe(id);
   }
-  itFailsBecause(/the line is still its task/)("#3455: two paragraphs with one long tag swapped past a third keep their tasks", async () => {
+  it("#3455: two paragraphs with one long tag swapped past a third keep their tasks", async () => {
     const [task, between, other] = ["- [ ] 寫第三章作業 {task, operating-systems}", "晚點再說", "讀完第五章 {operating-systems}"];
     await keepsItsTask(`${task}\n\n${between}\n\n${other}\n`, `${other}\n\n${between}\n\n${task}\n`, "寫第三章作業");
   }, 60_000);
-  itFailsBecause(/the line is still its task/)("#3455: a task line tagged in the same save as a new paragraph keeps its task", async () => {
+  it("#3455: a task line tagged in the same save as a new paragraph keeps its task", async () => {
     await keepsItsTask("- [ ] 買牛奶和蛋 {task}\n", "- [ ] 買牛奶和蛋 {task, 家務}\n\n會議記錄今天沒有結論\n", "買牛奶和蛋");
   }, 60_000);
 

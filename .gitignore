@@ -63,6 +63,9 @@ skills-lock.json
 /.bench/
 /bench-results.json
 
+# What a test run leaves for CI to upload (ONDEN_TEST_RESULTS, the traces of a red random run)
+/test-results/
+
 # Mutation testing output (npm run test:mutation)
 reports/
 .stryker-tmp/

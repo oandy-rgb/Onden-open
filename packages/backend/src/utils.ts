@@ -58,17 +58,17 @@ export const containsPattern = (text: string | number): string => `%${escapeLike
  *  /api/nodes and the agent createNode tool (services/noteCreate.ts applies
  *  them in the creating transaction). */
 export const newNoteExtrasSchema = z.object({
-  tag_ids: z.array(z.string().uuid()).max(20).optional(),
+  tag_ids: z.array(z.string().uuid()).max(20).optional().describe("Ids of the tags to put on the note."),
   // A top-level note's space; without it the note goes to the creator's
   // personal space (docs/architecture/spaces.md). Ignored under a parent,
   // whose space the child shares.
-  space_id: z.string().uuid().optional(),
+  space_id: z.string().uuid().optional().describe("The space of a top-level note (ids: listSpaces). Ignored under a parent_id."),
   attributes: z.array(z.object({
-    key: noNul(z.string().min(1).max(200)),
-    value: z.union([noNul(z.string()), z.number(), z.boolean(), z.null()]),
-    value_type: z.enum(["text", "number", "date", "bool", "node_ref"]).optional(),
-    is_inheritable: z.boolean().optional(),
-  })).max(50).optional(),
+    key: noNul(z.string().min(1).max(200)).describe("The property's name."),
+    value: z.union([noNul(z.string()), z.number(), z.boolean(), z.null()]).describe("The property's value."),
+    value_type: z.enum(["text", "number", "date", "bool", "node_ref"]).optional().describe("What the value is; node_ref is a note id."),
+    is_inheritable: z.boolean().optional().describe("Whether notes under this one take the value too."),
+  })).max(50).optional().describe("Properties to set on the note."),
 });
 
 

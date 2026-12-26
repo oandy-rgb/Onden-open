@@ -55,7 +55,7 @@ const toolEnv = (extra: Record<string, string> = {}) => ({ ...process.env, HOME:
 const realAdapter = (extra: Record<string, string> = {}) => createAdapters({ command: tool, env: toolEnv(extra) })[0]!;
 
 async function codeFor(w: World) {
-  return (await createToken(w.agent.id, { name: "connection code", access: "write", issuedBy: w.owner.id })).plaintext;
+  return (await createToken(w.agent.id, { name: "connection code", access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
 }
 async function ask(w: World, text: string) {
   const md = `@${w.handle} ${text}`;

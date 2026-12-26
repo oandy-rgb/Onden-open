@@ -138,7 +138,7 @@ async function main() {
     console.log("[bench] search skipped: pgroonga is not installed in this Postgres");
   }
 
-  await bench("node_query_sort_attribute", () => runNodeQuery(actor, workspaceId, { sort: "-status", limit: 50 }));
+  await bench("node_query_sort_attribute", () => runNodeQuery(actor, workspaceId, { sort: "-status", limit: 50 }, { within: null }));
   await bench("tag_catalog", () => readTagCatalog(actor, workspaceId));
   await bench("served_site_load", () => loadServedSite(workspaceId), { runs: Math.min(RUNS, 5), warmup: 1 });
   await bench("media_visibility_check", () => servedSiteShowsMedia(workspaceId, MEDIA_FILENAME, [seeded.media_owner_id]));

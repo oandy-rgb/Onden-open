@@ -98,8 +98,8 @@ describe("anchor path (c): more anchors needing a lookup than FIND_BUDGET", () =
     expect(prev).toBe(reversed);
     return anchors;
   }
-  // reversed and each line given a space at its end: the same words, but no quote is intact, so each needs a lookup
-  const retouched = doc([...P].reverse().map((p) => `${p} `));
+  // reversed and each line's full stop changed: no quote and no words are intact, so each needs a lookup
+  const retouched = doc([...P].reverse().map((p) => p.replace(/。$/, "！")));
   it("anchor path: the fixture really needs more than FIND_BUDGET lookups in one save", () => {
     expect(P.length).toBeGreaterThan(FIND_BUDGET + 1);
     expect(save(start, d0, retouched).filter((a) => a.recoveryPending).length).toBeGreaterThan(0);

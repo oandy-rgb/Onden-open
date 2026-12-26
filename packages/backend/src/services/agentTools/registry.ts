@@ -1,4 +1,6 @@
+import { z } from "zod";
 import type { ActorCtx } from "../../types.js";
+import { strictArgs } from "./strictArgs.js";
 import { actorGoneDuring, appendEventAsCurrentActor } from "../../spine/currentActor.js";
 import { log } from "../../logger.js";
 import type { AgentTool, ToolCtx } from "./types.js";
@@ -32,6 +34,8 @@ import { withoutAiWithheld } from "../harness/index.js";
 // (project_feature_plugin_api).
 
 const TOOLS = new Map<string, AgentTool>();
+/** Each tool as its module gave it (TOOLS holds it with strict arguments), to tell a re-registration from a clash. */
+const GIVEN = new Map<string, AgentTool>();
 // The tools registered below by this file (not by a module): offered only where
 // the ai module is on, once the module installs its gate (gateCoreAgentTools).
 const CORE_TOOLS = new Set<string>();
@@ -48,7 +52,7 @@ async function assertCoreToolsOn(workspaceId: string, toolName: string): Promise
 }
 
 function register(tool: AgentTool): void {
-  const existing = TOOLS.get(tool.name);
+  const existing = GIVEN.get(tool.name);
   // Re-registering the EXACT same tool object is a no-op — mountModules() may
   // run more than once in a process (every module-seam test re-mounts the live
   // MODULES). A different tool claiming a taken name is still a hard error: the
@@ -57,7 +61,9 @@ function register(tool: AgentTool): void {
     if (existing === tool) return;
     throw new Error(`Tool '${tool.name}' already registered`);
   }
-  TOOLS.set(tool.name, tool);
+  if (!(tool.inputSchema instanceof z.ZodObject)) throw new Error(`Tool '${tool.name}' needs a z.object input schema`);
+  GIVEN.set(tool.name, tool);
+  TOOLS.set(tool.name, { ...tool, inputSchema: strictArgs(tool.inputSchema) });
 }
 
 function registerCore(tool: AgentTool): void {

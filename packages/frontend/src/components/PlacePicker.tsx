@@ -1,10 +1,11 @@
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Lock, Users } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 import { useT } from "../lib/i18n";
 import type { PlaceChoice, PlaceEntry, PlaceGroup } from "../lib/placeGroups";
 import { recentPlaces, rememberPlace } from "../lib/recentPlaces";
 import { spaceLabel } from "../lib/spaces";
+import { spaceIcon } from "./spaceIcon";
 import { rankByTitle } from "../lib/noteSearch";
 import { isImeComposing } from "../lib/keys";
 import { Button, Chip, SearchField, keepFocus } from "./ui";
@@ -46,7 +47,7 @@ type Row = {
   siblings?: Row[];
   position?: number;
 };
-type Section = { key: string; label: string; icon?: typeof Lock; rows: Row[] };
+type Section = { key: string; label: string; icon?: LucideIcon; rows: Row[] };
 
 type Props = {
   groups: PlaceGroup[];
@@ -185,7 +186,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
     }
     if (rows.length === 0) continue;
     const label = space ? spaceLabel(space) : sections.length > 0 && !searching ? t("All places") : "";
-    sections.push({ key, label: groups.length > 1 || sections.length > 0 ? label : "", icon: space ? (space.kind === "personal" ? Lock : Users) : undefined, rows });
+    sections.push({ key, label: groups.length > 1 || sections.length > 0 ? label : "", icon: space ? spaceIcon(space) : undefined, rows });
   }
   const options = sections.flatMap((s) => s.rows);
   const first = !searching && recent.length > 0 && options.length > recent.length ? recent.length : 0;

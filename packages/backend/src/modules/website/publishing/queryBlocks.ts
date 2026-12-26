@@ -26,7 +26,7 @@ import {
 import type { ActorCtx } from "../../../types.js";
 import { nodeQuerySchema, runNodeQuery } from "../../../services/nodeQuery.js";
 import { baseView, runBaseBlock } from "../../../services/baseBlockQuery.js";
-import { inertUnpublishedWikilinks, publishedAliases, publishedNames } from "./redaction.js";
+import { typedTextForReaders, publishedAliases, publishedNames } from "./redaction.js";
 
 /** A page a frozen list may name and link: its id, title and slug as the
  *  site serves them. */
@@ -50,7 +50,7 @@ export async function freezeQueryBlocks(
   const listedNames = async (): Promise<Inert> => {
     if (inert) return inert;
     const names = publishedNames(scope.listed, await publishedAliases(ids));
-    return inert = (text) => inertUnpublishedWikilinks(text, names, scope.privateText);
+    return inert = (text) => typedTextForReaders(text, names, scope.privateText);
   };
   for (const note of notes) {
     const blocks = queryBlocksIn(note.markdown);

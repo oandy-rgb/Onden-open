@@ -4,8 +4,9 @@
 // what an unreadable picture becomes) is tested without opening a file.
 // Coordinates: logical px → inches, 144 px to the inch (1920 px = 13.333 in).
 
+import { DECK_CANVAS } from "@onden/site/look";
 import { CODE_FONT, fontFile, type FontChoice } from "./fonts";
-import type { Box, CodeItem, FontKind, MeasuredSlide, PictureItem, Run, ShapeItem, TextItem } from "./measured";
+import type { Box, CodeItem, FontKind, MeasuredItem, MeasuredSlide, PictureItem, Run, ShapeItem, TextItem } from "./measured";
 
 export const SLIDE_INCHES = { w: 13.333, h: 7.5 } as const;
 const PX_PER_INCH = 144;
@@ -66,6 +67,8 @@ export type DeckInput = {
   look: MasterLook;
   slides: { measured: MeasuredSlide; notes: string }[];
   font: FontChoice;
+  /** The line in a page's notes above the words that lie wholly past its edge. */
+  offSlideHeading?: string;
 };
 
 /** The notes Markdown as plain text; paragraphs stay apart. `plain` cuts one paragraph's marks. */
@@ -150,7 +153,32 @@ function pictureElements(item: PictureItem): ElementSpec[] {
   return [{ type: "shape", shape: "rect", frame: frameOf(item.box), options: { fill: { color: MISSING_PICTURE_FILL } } }];
 }
 
-export function buildDeckSpec({ look, slides, font }: DeckInput): DeckSpec {
+/** The item with its box held inside the slide; null when none of it is on the slide and it can go (its words go to the
+ *  notes; a coloured box says nothing). A picture is never dropped or stretched: it is moved inside, made smaller only
+ *  when it is larger than the slide. */
+function onSlide(item: MeasuredItem): MeasuredItem | null {
+  const { x, y, w, h } = item.box;
+  if (item.kind === "picture") {
+    const scale = Math.min(1, DECK_CANVAS.width / w, DECK_CANVAS.height / h);
+    const size = { w: w * scale, h: h * scale };
+    const inside = (at: number, room: number) => Math.min(Math.max(0, at), room);
+    return { ...item, box: { x: inside(x, DECK_CANVAS.width - size.w), y: inside(y, DECK_CANVAS.height - size.h), ...size } };
+  }
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  const width = Math.min(DECK_CANVAS.width, x + w) - left;
+  const height = Math.min(DECK_CANVAS.height, y + h) - top;
+  if (width < 1 || height < 1) return null;
+  return { ...item, box: { x: left, y: top, w: width, h: height } };
+}
+
+/** The words of an item, one line per paragraph or code line. */
+function wordsOf(item: MeasuredItem): string {
+  const lines = item.kind === "text" ? item.paragraphs.map((p) => p.runs) : item.kind === "code" ? item.lines : [];
+  return lines.map((runs) => runs.map((run) => run.text).join("")).filter(Boolean).join("\n");
+}
+
+export function buildDeckSpec({ look, slides, font, offSlideHeading }: DeckInput): DeckSpec {
   const master: MasterSpec = {
     background: hex(look.background),
     title: { fontFace: fontFile(look.headingFont, font), fontSize: pt(look.titleSizePx), color: hex(look.text), bold: look.titleBold },
@@ -167,18 +195,25 @@ export function buildDeckSpec({ look, slides, font }: DeckInput): DeckSpec {
     return name;
   };
   const specs = slides.map(({ measured, notes }, index): SlideSpec => {
-    const firstOf = (role: TextItem["role"]) => measured.items.find((i): i is TextItem => i.kind === "text" && i.role === role);
+    const items: MeasuredItem[] = [];
+    const past: string[] = [];
+    for (const item of measured.items) {
+      const held = onSlide(item);
+      if (held) items.push(held);
+      else if (wordsOf(item)) past.push(wordsOf(item));
+    }
+    const firstOf = (role: TextItem["role"]) => items.find((i): i is TextItem => i.kind === "text" && i.role === role);
     const titleItem = firstOf("title");
     const bodyItem = firstOf("body");
     // The body's box runs to the bottom of the page's content area (its text starts at the top): one place for every list or text of a layout, whatever its length.
     const titleFrame = titleItem ? frameOf(titleItem.box) : null;
-    const bodyFrame = bodyItem ? frameOf({ ...bodyItem.box, h: Math.max(bodyItem.box.h, measured.contentBottom - bodyItem.box.y) }) : null;
+    const bodyFrame = bodyItem ? frameOf({ ...bodyItem.box, h: Math.min(DECK_CANVAS.height - bodyItem.box.y, Math.max(bodyItem.box.h, measured.contentBottom - bodyItem.box.y)) }) : null;
     const layout = layoutFor(titleFrame, bodyFrame);
     let titleTaken = false;
     let bodyTaken = false;
     const elements: ElementSpec[] = [];
     let missing = 0;
-    for (const item of measured.items) {
+    for (const item of items) {
       switch (item.kind) {
         case "text": {
           // The first title and the first main body sit in the layout's placeholders (change the master, the deck follows).
@@ -200,7 +235,8 @@ export function buildDeckSpec({ look, slides, font }: DeckInput): DeckSpec {
     }
     if (missing > 0) missingPictures.push({ slide: index, count: missing });
     const background = hex(measured.background);
-    return { layout, background: background === master.background ? null : background, elements, notes };
+    const beyond = past.length > 0 ? [offSlideHeading, ...past].filter(Boolean).join("\n") : "";
+    return { layout, background: background === master.background ? null : background, elements, notes: [notes, beyond].filter(Boolean).join("\n\n") };
   });
   return { master, layouts, slides: specs, missingPictures };
 }

@@ -305,7 +305,8 @@ const isMeta = (m: unknown): boolean => m === undefined || m === null || (isObje
   && (!Object.hasOwn(m, "quiet") || typeof m.quiet === "boolean")
   && (!Object.hasOwn(m, "parent_gen") || (Number.isSafeInteger(m.parent_gen) && (m.parent_gen as number) > 1))
   && !Object.hasOwn(m, "resent")
-  && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base)));
+  && (!Object.hasOwn(m, "base") || m.base === null || isSha256Hex(m.base))
+  && (!Object.hasOwn(m, "tag_rewrite") || m.tag_rewrite === true));
 const isWireHead = (h: unknown): boolean => isObject(h) && (h.value === undefined || isText(h.value))
   && (h.valueless === undefined || h.valueless === false || (h.valueless === true && (h.value ?? null) === null)) && isSaw(h.saw) && isMeta(h.meta);
 const isKept = (k: unknown): boolean => k === undefined || k === null || (isObject(k) && Object.keys(k).length === 1 && ((Object.hasOwn(k, "text") && isText(k.text)) || k.none === true));

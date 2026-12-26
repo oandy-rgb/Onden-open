@@ -4,7 +4,7 @@ import { syntaxTree } from "@codemirror/language";
 import { composingSafeDecorations } from "./editorComposing";
 import { editorAnchorsField, editorAnchorsOf } from "./editorAnchors";
 import { taskToggleEdit } from "./taskCheckbox";
-import { setEmbeddedTaskDone } from "./embedTasks";
+import { setLineTaskDone } from "./embedTasks";
 import { NO_LINE_TASKS, taskOfLine, type LineTasks } from "./taskLineBoxes";
 import { t } from "./i18n";
 
@@ -62,7 +62,7 @@ class CheckboxWidget extends WidgetType {
 function toggleBox(view: EditorView, el: HTMLElement, box: CheckboxWidget): void {
   if (view.state.readOnly || view.composing) return;
   // The task's box: the task is written (queued offline like any task write), not the text.
-  if (box.taskId) { setEmbeddedTaskDone(box.taskId, !box.checked); return; }
+  if (box.taskId) { setLineTaskDone(box.taskId, !box.checked); return; }
   let pos: number;
   try { pos = view.posAtDOM(el); } catch { return; }
   const edit = taskToggleEdit(view.state.doc.toString(), view.state.doc.lineAt(pos).number - 1);

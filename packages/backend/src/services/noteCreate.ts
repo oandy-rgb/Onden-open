@@ -181,7 +181,7 @@ export async function createNote(input: NewNote): Promise<CreatedNote | DryRunNo
     if (parentId && !(await canPlaceUnder(current, workspaceId, parentId))) throw new NoteCreateError();
     // A note or board is never placed under a tag (services/parentKind.ts).
     await assertParentKind(workspaceId, input.nodeType ?? "content", parentId);
-    const spaceId = await newNoteSpace(current, workspaceId, { parentId, spaceId: input.spaceId });
+    const spaceId = await newNoteSpace(current, workspaceId, { parentId, spaceId: input.spaceId ?? null });
     const slug = input.slug ?? await uniqueSlug(
       workspaceId, input.preferredSlug || slugify(title),
       spaceId ? { spaceId } : { parentId },

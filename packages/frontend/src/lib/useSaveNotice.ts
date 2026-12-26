@@ -15,15 +15,21 @@ export type SaveNotice = "none" | "queued" | "rejected" | "slow";
  *  or at the latest SAVE_MAX_WAIT_MS after the first unsent edit, so the stall
  *  clock counts from the last edit (`edit` changes on every keystroke): a save
  *  that is simply the next one due is not a stall. The timer also restarts
- *  when the note or the busy state changes, and is cleared on unmount. */
+ *  when the note or the busy state changes, and is cleared on unmount.
+ *  State is set only for a stall (and to take it back), never per keystroke: an
+ *  update from an effect after every key stays pending while keys keep coming,
+ *  and React ends a long run of those as "Maximum update depth exceeded". */
 export function useSaveNotice(saveStatus: SaveStatus, online: boolean, noteId: string, edit: unknown): SaveNotice {
   const busy = (saveStatus === "unsaved" || saveStatus === "saving") && online;
   const [slowFor, setSlowFor] = useState<string | null>(null);
   useEffect(() => {
-    setSlowFor(null);
     if (!busy) return;
-    const timer = setTimeout(() => setSlowFor(noteId), SLOW_SAVE_MS);
-    return () => clearTimeout(timer);
+    let stalled = false;
+    const timer = setTimeout(() => { stalled = true; setSlowFor(noteId); }, SLOW_SAVE_MS);
+    return () => {
+      clearTimeout(timer);
+      if (stalled) setSlowFor(null);
+    };
   }, [busy, noteId, edit]);
   if (saveStatus === "queued") return "queued";
   if (saveStatus === "rejected") return "rejected";

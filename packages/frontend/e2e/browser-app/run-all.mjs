@@ -149,7 +149,7 @@ const FEATURES = [
   // The notes stay where they are when a start cannot see them (no OPFS, a failed probe write, killed before the first save; storeStays.mjs).
   ["storeStays.mjs"],
   ["boardMotion.mjs"], ["boardCardUrl.mjs"], ["boardPhoneFull.mjs"], ["caretClearOfBar.mjs"], ["deleteLineTask.mjs"], ["multilineTask.mjs"], ["multilineTask.mjs", "mobile-chrome"], ["caretClearOfBar.mjs", "tablet"], ["caretKeyboardMatrix.mjs"], ["caretClearOfBar.mjs", "ios"], ["caretClearOfBar.mjs", "tablet-desktop-site"], ["typeAtTheEnd.mjs"], ["tapBelowLastLine.mjs"], ["tapBelowLastBlock.mjs"], ["shortTypingLayout.mjs", "tablet"], ["shortTypingLayout.mjs", "mobile-chrome"], ["keyboardBarTabletLandscape.mjs"], ["typingShortMotion.mjs"], ["typingShortAnticipate.mjs"], ["endRoomNoJump.mjs"], ["imageTap.mjs"], ["imageTap.mjs", "mobile-chrome"], ["expandedPaneFillsWindow.mjs"], ["expandedPaneFillsWindow.mjs", "mobile-chrome"],
-  ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["keyboardScrollNoJitter.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["pageSelection.mjs"], ["penControls.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"],
+  ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["keyboardScrollNoJitter.mjs"], ["noteScrollSteady.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["pageSelection.mjs"], ["penControls.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"],
   ["listBackNoJump.mjs", "mobile-chrome"], ["partLinks.mjs"], ["linkHoverPreview.mjs"], ["pdfNoteText.mjs"], ["phoneBackList.mjs"], ["scrollJitter.mjs"],
   ["sidebarSpringOpen.mjs"], ["textStylePopover.mjs"], ["touchFocusCaret.mjs"], ["journalWrite.mjs", "tablet"], ["journalWrite.mjs", "phone"], ["touchSelection.mjs"],
   // A block moved within a note: drag, undo, a linked paragraph still linked after a reload; a tapped picture's arrows.
@@ -168,6 +168,8 @@ const FEATURES = [
   ["sameTabReopen.mjs"], ["sameTabReopen.mjs", "mobile-chrome"],
   // The worker killed at random moments while edits keep coming: every edit answered "saved" is there after a reopen (2026-11-30, saving only what changed).
   ["crashReopen.mjs"], ["crashReopen.mjs", "mobile-chrome"],
+  // The worker killed before a copy is saved: the log's replay makes the ids the page was answered with ({task} line, split).
+  ["replayIds.mjs"], ["replayIds.mjs", "mobile-chrome"],
   // Text typed without a pause, then the tab, the browser or the browser process goes away: it is there on the next open.
   ["typingSurvivesClose.mjs"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.

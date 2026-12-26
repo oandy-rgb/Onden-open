@@ -26,7 +26,7 @@ import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { bindAccountStorage } from "../lib/accountStorage";
 import type { ContentNode, Tag } from "../lib/api";
 import { reads } from "../lib/data";
-import { resetAppState } from "../lib/appStore";
+import { getAppState, resetAppState } from "../lib/appStore";
 import { PREFS, removePref } from "../lib/prefs";
 import { INBOX_TAG_ID, captureProps, type CaptureProps } from "./helpers/captureProps";
 import { knowPersonalSpace } from "./helpers/knownSpaces";
@@ -168,10 +168,38 @@ describe("what the words say", () => {
     expect(posts()[0]).toMatchObject({ markdown: "see [[Nothing like it]] later", parent_id: null, tag_ids: [INBOX_TAG_ID] });
   });
 
+  it("a [[name no title matches goes to the inbox, not to a similar note nor the usual place, with the words kept", async () => {
+    vi.spyOn(reads.notes, "search").mockResolvedValue({
+      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false,
+    });
+    captureDestinationPref.store.save("n-reading");
+    renderClosed();
+    await typeAndSend("AVL trees [[Data]]");
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatchObject({ markdown: "AVL trees [[Data]]", parent_id: null, tag_ids: [INBOX_TAG_ID] });
+    expect(screen.getByRole("status")).toHaveTextContent("Saved to Inbox");
+  });
+
+  it("offline, a [[name with no match and no inbox made yet keeps the text and says why", async () => {
+    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    captureDestinationPref.store.save("n-reading");
+    renderClosed({ online: false, tags: [] });
+    await typeAndSend("idea [[Nowhere]]");
+    await waitFor(() => expect(getAppState().toasts.map((toast) => toast.message)).toContain("Connect once to set up the inbox. Your text is kept."));
+    expect(posts()).toHaveLength(0);
+    expect(screen.getByRole("textbox")).toHaveValue("idea [[Nowhere]]");
+  });
+
+  it("offline with no inbox made yet, a dated line is still saved as a task", async () => {
+    renderClosed({ online: false, tags: [] });
+    await typeAndSend("call dentist tomorrow");
+    await waitFor(() => expect(sendOrQueue.mock.calls.some(([m, p]) => m === "POST" && p === "/api/tasks")).toBe(true));
+  });
+
   it("a day word makes a task and says so before it is sent", async () => {
     renderClosed();
     await userEvent.type(await screen.findByRole("textbox"), "call dentist tomorrow");
-    expect(screen.getByText("Will be saved as a task: call dentist")).toBeInTheDocument();
+    expect(screen.getByText("Will be saved as a task: call dentist tomorrow")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sendOrQueue.mock.calls.some(([m, p]) => m === "POST" && p === "/api/tasks")).toBe(true));
     expect(posts()).toHaveLength(1); // today's diary, which the task is written into

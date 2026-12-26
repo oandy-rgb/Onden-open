@@ -22,7 +22,7 @@ const settledOn = (anchors: Stored[], body: string) => { const done = new Set(an
 
 /** One save: the store's trusted rule (all anchors were measured on the previous body) applied by hand. */
 export function save(anchors: Stored[], before: string, after: string, editorChanges?: ChangeSet | null, findBudget?: number): Stored[] {
-  return moveAnchors(anchors as AnchorState[], { before, after, editorChanges: editorChanges ?? null, trusted: () => true, findBudget, settled: settledOn(anchors, after) }).map(keep(after));
+  return moveAnchors(anchors as AnchorState[], { before, after, editorChanges: editorChanges ?? null, carried: undefined, trusted: () => true, findBudget, settled: settledOn(anchors, after) }).map(keep(after));
 }
 
 /** A walk along `versions` (versions[0] is where the anchors were measured), one save per step. */
@@ -36,7 +36,7 @@ export function walk(anchors: Stored[], versions: string[]): Stored[] {
 export function recoveryPass(anchors: Stored[], body: string, findBudget?: number): Stored[] {
   let cur = anchors;
   for (let pass = 0; pass < 40 && cur.some((a) => a.recoveryPending); pass++) {
-    cur = moveAnchors(cur as AnchorState[], { before: null, after: body, trusted: () => false, findBudget, settled: settledOn(cur, body) }).map(keep(body));
+    cur = moveAnchors(cur as AnchorState[], { before: null, after: body, editorChanges: null, carried: undefined, trusted: () => false, findBudget, settled: settledOn(cur, body) }).map(keep(body));
   }
   return cur;
 }

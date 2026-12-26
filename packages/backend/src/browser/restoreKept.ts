@@ -44,7 +44,7 @@ export function createRestoreRelay(deps: {
   saveLoop: Pick<SaveLoop, "state" | "afterJob" | "flushInJob">;
   waitForRestore: (jobId: string) => Promise<void>;
   /** Start the work the answered request left (hostQueue.ts), the restore's job among it. */
-  startHeld?: () => void;
+  startHeld: () => void;
   /** A "started" answer that named no job (its end is then not waited for). */
   onNoJob?: () => void;
 }): RestoreRelay {
@@ -88,7 +88,7 @@ export function createRestoreRelay(deps: {
       return { status: response.status, headers, body };
     },
     async afterRestore(jobId) {
-      deps.startHeld?.();
+      deps.startHeld();
       await deps.waitForRestore(jobId);
       await deps.saveLoop.afterJob();
       // The restore's steps are not in the journal: until a copy holds the result, closing the page right now would lose it.

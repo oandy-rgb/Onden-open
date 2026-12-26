@@ -2,18 +2,17 @@
 // their own copy (backend services/myDevices.ts answers the whole list; this file only draws it). The owner renames and removes a computer on the server's
 // page (services/peerAdmission.ts renameMyDevice, removeMyDevice; docs/architecture/proposals/own-node-transport-2026-11-22.md §3.5, §5.2).
 // When a computer holds the jobs with outside effects, 「改回這台伺服器跑」 takes them back there (services/dutyNode.ts takeDutyBack).
-// Removing waits for the server's answer before the row goes; a refusal keeps the row and says why in plain words (lib/serverErrors.ts through ApiError.message).
+// Removing waits for the server's answer before the row goes; a refusal keeps the row and says why in plain words (lib/peerStatus.ts peerFailureText).
 // On a device's own copy the computers are the server's, asked through this device, and removing one there asks for the owner's password of the server.
 
 import { useEffect, useState } from "react";
 import { Ellipsis, Globe, Laptop, Plus, Server, Smartphone } from "lucide-react";
-import { ApiError } from "../lib/api";
 import { loadPeerWaysBack, peerPairing, type Duty, type MyDeviceRow, type MyDevices } from "../lib/data";
 import { DEVICE_NAME_MAX } from "@onden/markdown/contract";
 import { useT } from "../lib/i18n";
 import { onAppResume } from "../lib/appResume";
 import { ensureWordingFor, serverErrorMessage } from "../lib/serverErrors";
-import { deviceSentence } from "../lib/peerStatus";
+import { deviceSentence, peerFailureText } from "../lib/peerStatus";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { Button, FieldError, Modal, Pressable, TextField } from "../components/ui";
 import { DataRow } from "./DataRow";
@@ -46,7 +45,7 @@ function DeviceList({ inline }: { inline: boolean }) {
   const [password, setPassword] = useState("");
   const onDevice = list?.page === "copy";
   const kindLabel = (kind: Computer["kind"]) => (kind === "desktop" ? tr("Desktop app") : kind === "browser" ? tr("Browser version") : tr("Server"));
-  const plain = (error: unknown) => (error instanceof ApiError ? error.message : tr("Your server could not be reached. Try again."));
+  const plain = (error: unknown) => peerFailureText(error, tr("Your server could not be reached. Try again."));
   const mark = (row: MyDeviceRow) => {
     const words = row.role === "server" ? tr("Server") : row.thisDevice ? tr("This device") : null;
     return words && <span className="my-devices-kind">{words}</span>;

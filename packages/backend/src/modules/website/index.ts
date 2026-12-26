@@ -71,9 +71,7 @@ export const websiteModule: ModuleDefinition = {
       if (actor && markdown !== undefined && await emptiedOnSite(workspaceId, nodeId, markdown)) await requestSiteRebuild(workspaceId, actor);
     },
     // A note opted in or out changes what the site serves.
-    attributeCommitted: async ({ workspaceId, key, actor }) => {
-      if (key === PUBLISHED_KEY) await requestSiteRebuild(workspaceId, actor);
-    },
+    attributeCommitted: { keys: [PUBLISHED_KEY], run: async ({ workspaceId, actor }) => { await requestSiteRebuild(workspaceId, actor); } },
     // A served note hidden or shown, a tag shown or hidden.
     visibilityCommitted: async ({ workspaceId, actor, nodeIds }) => {
       if (await touchesSite(workspaceId, nodeIds)) await requestSiteRebuild(workspaceId, actor);

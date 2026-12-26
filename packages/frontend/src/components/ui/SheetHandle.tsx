@@ -1,4 +1,5 @@
 import { useRef, type PointerEvent } from "react";
+import { reducedMotion } from "../../lib/mediaQuery";
 import { capturePointer } from "../../lib/pointerDrag";
 
 // The bottom sheet's grab handle, for every sheet (ui/Sheet, <Menu sheet>,
@@ -56,10 +57,12 @@ export function SheetHandle({ onClose }: { onClose: () => void }) {
     // Pulled up far enough (or flicked): stay at the full height; else back to where it was.
     const stay = done && d.room > 0 && ((d.grown > 24 && speed > 0.5) || d.grown > Math.min(80, d.room / 3));
     card.style.height = stay ? `${d.startH + d.room}px` : d.grown ? `${d.startH}px` : "";
-    card.addEventListener("transitionend", () => {
+    const settled = () => {
       card.style.transition = "";
       if (!stay) card.style.height = "";
-    }, { once: true });
+    };
+    if (reducedMotion()) settled();
+    else card.addEventListener("transitionend", settled, { once: true });
   };
 
   return <div className="ui-sheet-handle" aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />;

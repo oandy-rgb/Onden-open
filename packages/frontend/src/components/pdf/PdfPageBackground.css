@@ -15,7 +15,7 @@
   --total-scale-factor: var(--pdf-scale);
 }
 
-.pdf-page-canvas { position: absolute; inset: 0; }
+.pdf-page-preview, .pdf-page-canvas { position: absolute; inset: 0; }
 .pdf-page-canvas:empty {
   background: var(--ac-bg);
   color: var(--ac-muted);
@@ -31,8 +31,11 @@
   font-size: var(--ac-fs-caption);
   padding: var(--ac-space-5);
 }
+/* A preview stands in for the sharp picture: no "loading" over it. */
+.pdf-page-preview:not(:empty) + .pdf-page-canvas:empty { background: none; }
+.pdf-page-preview:not(:empty) + .pdf-page-canvas:empty::before { content: none; }
 .pdf-page-bg:has(.pdf-page-canvas:empty) { overflow: clip; }
-.pdf-page-canvas > canvas {
+.pdf-page-preview > canvas, .pdf-page-canvas > canvas {
   position: absolute;
   inset: 0;
   display: block;

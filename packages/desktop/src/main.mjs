@@ -16,7 +16,7 @@ import { shellLocale, shellMessages } from "./messages.mjs";
 import { settleRejoin } from "./rejoin.mjs";
 import { freePort, LOOPBACK } from "./ports.mjs";
 import { pickFromPages } from "./restorePick.mjs";
-import { IncompleteBackupError, InsufficientSpaceError, listBackups, readBuildInfo, restoreFromBackup, stampLabel, startWithSafeUpdate, readVersionStamp } from "./safeUpdate.mjs";
+import { IncompleteBackupError, InsufficientSpaceError, isCompleteBackup, listBackups, readBuildInfo, restoreFromBackup, stampLabel, startWithSafeUpdate, readVersionStamp } from "./safeUpdate.mjs";
 import { failureDialog, prepareUserDataAt, runStartup } from "./startup.mjs";
 import { loadAppCsp, startWebServer } from "./webServer.mjs";
 
@@ -222,10 +222,15 @@ async function restoreFromMenu() {
   const when = (/** @type {string} */ iso) => new Date(iso).toLocaleString(locale);
   const label = (/** @type {typeof backups[number]} */ b) => (b.kind === "restore" ? `${when(b.createdAt)}　${t.restoreRestoreLabel}`
     : b.kind === "rejoin" ? `${when(b.createdAt)}　${t.rejoinLabel}` : t.backupLabel(b.from, b.to, when(b.createdAt)));
-  const chosen = await pickFromPages(backups, async (page, hasOlder) => {
-    const buttons = [...page.map(label), ...(hasOlder ? [t.restoreOlder] : []), t.cancel];
+  const turnLabel = { newer: t.restoreNewer, older: t.restoreOlder };
+  const chosen = await pickFromPages(backups, async (page, turns) => {
+    const buttons = [...page.map(label), ...turns.map((turn) => turnLabel[turn]), t.cancel];
     const { response } = await dialog.showMessageBox({ type: "question", message: t.restorePick, detail: t.restorePickDetail, buttons, cancelId: buttons.length - 1 });
-    return response < page.length ? response : hasOlder && response === page.length ? "older" : "cancel";
+    return response < page.length ? response : turns[response - page.length] ?? "cancel";
+  }, async (backup) => {
+    if (isCompleteBackup(backup.dir)) return false;
+    await dialog.showMessageBox({ type: "warning", message: t.restoreIncomplete[0], detail: t.restoreIncomplete[1], buttons: [t.ok] });
+    return true;
   });
   if (!chosen) return;
   const [confirmMessage, confirmDetail] = t.restoreConfirm(when(chosen.createdAt));

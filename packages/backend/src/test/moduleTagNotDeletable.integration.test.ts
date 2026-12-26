@@ -148,7 +148,7 @@ describe.skipIf(!isTestDb)("a module's own tag survives while the module is on",
     // And it is protected again — from History too: undoing the bring-back would trash it.
     expect((await call(owner, "DELETE", `/api/nodes/${id}`)).status).toBe(409);
     const revived = (await q<{ id: string }>(`SELECT e.id::text AS id FROM domain_events e WHERE e.workspace_id = $1 AND e.target_id = $2 AND e.event_type = 'NODE_UNDELETED' ORDER BY e.id DESC`, [ws, id])).rows[0]!.id;
-    expect(await restoreEvent(revived, { actor: owner, workspaceId: ws })).toMatchObject({ code: "module_tag", status: 409 });
+    expect(await restoreEvent(revived, { actor: owner, workspaceId: ws, cascade: false })).toMatchObject({ code: "module_tag", status: 409 });
     expect(await liveModuleTags("capture")).toEqual([id]);
   });
 

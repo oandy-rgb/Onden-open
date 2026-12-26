@@ -7,18 +7,20 @@ import { addNode, addNodeTag, dropNode, patchNode, setNodeAttr } from "./storeOp
 import { type WriteRequest, type WriteResult } from "./writeQueue";
 import type { KeptWrite } from "./keptWrites";
 import { preserveDirectRejection } from "./writeRecovery";
-import { optimisticFields } from "./optimisticFields";
+import { optimisticFields, pendingFields } from "./optimisticFields";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import type { DataCtx } from "./types";
 import { clampNoteTitle, NODE_TITLE_MAX, newNoteSiteDefault, noteSizeProblem, slugify } from "@onden/markdown";
 import { SERVER_ERROR_MESSAGES } from "../serverErrors";
 import { nodeOf } from "../nodeIndex";
+import { subtreeIdsOf } from "../treeWalk";
 import { isNote } from "@onden/markdown/contract";
 import type { SavedTasks } from "@onden/contract";
 import { serverTruth } from "./serverTruthLoad";
 import { nodeIndexOf } from "../nodeIndex";
 import { settleSiteMarks } from "./siteMarks";
 import { historyWriterFor } from "./onlineWriters";
+import { makeOnlineOperation } from "./onlineWrite";
 
 export type NotePatch = Partial<Pick<ContentNode, "title" | "markdown" | "parent_id" | "hidden" | "slug" | "presentation" | "order_key">>;
 type CursorState = { anchor: number; head: number };
@@ -65,6 +67,7 @@ type NoteResult = { status: WriteResult<ContentNode>["status"]; node: ContentNod
 export function makeNoteWriter(ctx: DataCtx) {
   const submit = makeWriteLifecycle(ctx);
   const history = historyWriterFor(ctx);
+  const onlineOperation = makeOnlineOperation(ctx);
 
   /** The size caps the server holds every note to (@onden/markdown
    *  noteLimits.ts), checked before anything is shown or queued: a queued
@@ -104,13 +107,14 @@ export function makeNoteWriter(ctx: DataCtx) {
     });
   }
 
-  async function commit(id: string, optimistic: ContentNode, request: WriteRequest, rollback: () => void, options: { deleted?: boolean; created?: boolean; settle?: ReturnType<typeof optimisticFields<ContentNode>>; changedFields?: string[]; mirrorAttributes?: InitialAttribute[] } = {}): Promise<NoteResult> {
-    const { deleted = false, created = false, settle, changedFields = [], mirrorAttributes = [] } = options;
+  async function commit(id: string, optimistic: ContentNode, request: WriteRequest, rollback: () => void, options: { deleted?: boolean; /** A delete: the resources it takes with it (writeLifecycle). */ takesWith?: string[]; created?: boolean; settle?: ReturnType<typeof optimisticFields<ContentNode>>; changedFields?: string[]; mirrorAttributes?: InitialAttribute[] } = {}): Promise<NoteResult> {
+    const { deleted = false, takesWith, created = false, settle, changedFields = [], mirrorAttributes = [] } = options;
     let serverNode: ContentNode | null = null;
     let deduped = false;
     const before = ctx.data;
     const result = await submit<ContentNode & { saved_tasks?: SavedTasks }>(`node:${id}`, request, {
       destructive: deleted,
+      takesWith,
       mirror: async () => {
         const current = nodeOf(ctx.data, id);
         if (current && !deleted) {
@@ -289,6 +293,21 @@ export function makeNoteWriter(ctx: DataCtx) {
     return write;
   }
 
+  /** Takes back a note that was started and left untouched. The server judges that, under its lock (nodeTrash.ts
+   *  trashIfUntouched): this device can be behind what another device or a live-editing room has just stored. Online only and never
+   *  queued: sent later, it would be asked of a note that has moved on. False, with nothing shown, when the note stays. */
+  async function removeIfUntouched(id: string): Promise<boolean> {
+    try {
+      return await onlineOperation(`node:${id}`, "", async (submit) => {
+        const answer = await submit<{ deleted: boolean }>(`/api/nodes/${id}?untouched=1`, undefined, "DELETE");
+        if (!("deleted" in answer) || !answer.deleted) return false;
+        ctx.setData((state) => dropNode(state, id));
+        await removeNode(id).catch(() => null);
+        return true;
+      }, undefined, () => true);
+    } catch { return false; }
+  }
+
   async function remove(id: string): Promise<NoteResult | null> {
     const previous = nodeOf(ctx.data, id);
     if (!previous) return null;
@@ -297,6 +316,13 @@ export function makeNoteWriter(ctx: DataCtx) {
     // dropNode also drops the node's tag row and pointers: a refused delete restores them too.
     const tags = ctx.data.tags?.filter((tag) => tag.id === id) ?? [];
     const pointers = ctx.data.pointers?.filter((p) => p.parent_id === id || p.target_id === id) ?? [];
+    // The server trashes the subtree, so the delete must not overtake a write of anything in it (a note under it, a task
+    // written in one), nor a move still on its way, which may be taking a note out from under it.
+    const below = subtreeIdsOf(ctx.data.nodes, id);
+    const takesWith = [
+      ...ctx.data.nodes.filter((node) => below.has(node.id) || pendingFields(`node:${node.id}`).has("parent_id")).map((node) => `node:${node.id}`),
+      ...ctx.data.tasks.filter((task) => task.node_id && below.has(task.node_id)).map((task) => `task:${task.id}`),
+    ];
     ctx.setData((state) => dropNode(state, id));
     return commit(id, previous, { method: "DELETE", path: `/api/nodes/${id}`, body: null }, () => {
       ctx.setData((state) => ({
@@ -307,12 +333,12 @@ export function makeNoteWriter(ctx: DataCtx) {
         ...(state.tags && tags.length ? { tags: [...state.tags, ...tags.filter((tag) => !state.tags!.some((current) => current.id === tag.id))] } : {}),
         ...(state.pointers && pointers.length ? { pointers: [...state.pointers, ...pointers.filter((p) => !state.pointers!.some((current) => current.id === p.id))] } : {}),
       }));
-    }, { deleted: true });
+    }, { deleted: true, takesWith });
   }
 
   return {
     create: (input: CreateNote) => create(input),
-    ensureDerived, duplicate, remove, patchRequest,
+    ensureDerived, duplicate, remove, removeIfUntouched, patchRequest,
     patch: (id: string, changes: NotePatch, options?: NoteWriteOptions) => change(id, changes, options),
     promote: (id: string) => change(id, { hidden: false }, undefined, true),
   };

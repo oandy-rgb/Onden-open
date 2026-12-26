@@ -24,6 +24,7 @@ describe("portable query reading", () => {
     expect(parseTextQuery('"memory leak" -java')).toEqual({ groups: [["memory leak"]], excluded: ["java"] });
     expect(parseTextQuery("-java")).toEqual({ groups: [], excluded: ["java"] });
     expect(parseTextQuery("OR a")).toEqual({ groups: [["a"]], excluded: [] });
+    expect(parseTextQuery(" or ")).toEqual({ groups: [["or"]], excluded: [] });
     expect(parseTextQuery("a -")).toEqual({ groups: [["a"], ["-"]], excluded: [] });
   });
 
@@ -84,6 +85,22 @@ describe.skipIf(!isTestDb)("text engines on one corpus (DB)", () => {
       process.env.ONDEN_SEARCH_ENGINE = name;
     });
     const run = (fn: () => Promise<void>) => async () => { if (available) await fn(); };
+    /** The titles of this run's notes the query matches, with the named plans turned off. */
+    const answers = async (query: string, off: string[]) => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        for (const plan of off) await client.query(`SET LOCAL ${plan} = off`);
+        const params: unknown[] = [WS, `%${stamp}`];
+        const { match, keywords, order } = engine.build("n", query, params);
+        const { rows } = await client.query<{ title: string }>(
+          `SELECT n.title, ${keywords} AS terms FROM content_nodes n WHERE n.workspace_id = $1 AND n.title LIKE $2 AND ${match} ORDER BY ${order}`, params);
+        return new Set(rows.map((row) => row.title));
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    };
 
     it("finds a two-character Chinese word in title or body", run(async () => {
       expect(await titles(`死結${stamp}`)).toEqual([title.deadlock]);
@@ -131,21 +148,6 @@ describe.skipIf(!isTestDb)("text engines on one corpus (DB)", () => {
     }));
 
     it("answers the same through the index and row by row", run(async () => {
-      const answers = async (query: string, off: string[]) => {
-        const client = await pool.connect();
-        try {
-          await client.query("BEGIN");
-          for (const plan of off) await client.query(`SET LOCAL ${plan} = off`);
-          const params: unknown[] = [WS, `%${stamp}`];
-          const { match, keywords, order } = engine.build("n", query, params);
-          const { rows } = await client.query<{ title: string }>(
-            `SELECT n.title, ${keywords} AS terms FROM content_nodes n WHERE n.workspace_id = $1 AND n.title LIKE $2 AND ${match} ORDER BY ${order}`, params);
-          return new Set(rows.map((row) => row.title));
-        } finally {
-          await client.query("ROLLBACK");
-          client.release();
-        }
-      };
       const { deadlock, mem, sched, deadlockGuide, cpp, java, symbols } = title as Record<string, string>;
       const cases: [string, (string | undefined)[]][] = [
         [`${deadlock} OR ${mem}`, [deadlock, mem]],
@@ -176,12 +178,31 @@ describe.skipIf(!isTestDb)("text engines on one corpus (DB)", () => {
       for (const query of ["-Java", "-Java -段", '-"memory leak"']) expect(await searchNodes(WS, query, admin, 50), query).toEqual([]);
     }));
 
+    it("finds the word `or` when it is all that was typed", run(async () => {
+      const t = `or但${name}${stamp}`;
+      await seedQ(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content',$2,$3,'')`, [WS, t, `eng-or-${name}-${stamp}`]);
+      expect(await titles("or")).toContain(t);
+    }));
+
     it("finds a one- or two-letter word that touches the Bopomofo neutral tone ˙", run(async () => {
       // `a` has a precomposed dotted form (ȧ) that the pgroonga normalizer makes of `a˙`; `q` has none.
       for (const letter of ["a", "q"]) {
         const t = `${letter}˙${letter}筆${name}${stamp}`;
         await seedQ(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content',$2,$3,'')`, [WS, t, `eng-tone-${letter}-${name}-${stamp}`]);
         for (const query of [letter, `˙${letter}`]) expect(await titles(query), query).toContain(t);
+      }
+    }));
+
+    it("finds a longer Latin word the Bopomofo neutral tone ˙ is typed right after", run(async () => {
+      // The pgroonga normalizer composes `c˙` into `ċ`, so its index holds `abċ`; `q` and digits have no dotted form.
+      for (const word of ["abc", "lead", "xq7"]) {
+        const t = `${word}˙ 筆${name}${stamp}`;
+        await seedQ(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1,'manual','content',$2,$3,'')`, [WS, t, `eng-tone-long-${word}-${name}-${stamp}`]);
+        for (const query of [word, word.toUpperCase(), `"${word}" 筆${name}`]) {
+          expect(await titles(query), query).toContain(t);
+          expect(await answers(query, ["enable_indexscan", "enable_indexonlyscan", "enable_bitmapscan"]), `${query} row by row`).toContain(t);
+        }
+        expect(await titles(`筆${name} -${word}`), `-${word}`).not.toContain(t);
       }
     }));
 

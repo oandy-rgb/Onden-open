@@ -123,7 +123,7 @@ async function buildRuns(
 
   const nodeIds = [...new Set(wanted.flatMap(([, rows]) => rows.map((e) => e.target_id)))];
   const params: unknown[] = [workspaceId, nodeIds];
-  const readableSql = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readableSql = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const readable = await db.selectFrom("content_nodes as n")
     .select([sql<string>`n.id::text`.as("id"), "n.title", sql<string | null>`n.space_id::text`.as("space_id")])
     .where("n.workspace_id", "=", workspaceId).where(sql<boolean>`n.id::text = ANY(${nodeIds}::text[])`)

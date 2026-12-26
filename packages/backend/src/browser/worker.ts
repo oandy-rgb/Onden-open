@@ -41,6 +41,7 @@ import { startTemporarySession } from "./temporarySession.js";
 import { ensureOwnNodeId, ownNodeFingerprint } from "./nodeIdentity.js";
 import { answerOutsideQueue, settlePeerSwitch, startPeerNode } from "./peerNode.js";
 import { clearSampleNotes, hideRetiredSeedTags, personalNoteCount, sampleNoteCount, sampleNotesState, seedSampleNotes, welcomeNoteId } from "./sampleNotes.js";
+import { backfillMediaHashes } from "../services/mediaHashBackfill.js";
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
 
@@ -145,6 +146,8 @@ async function boot() {
   useMediaFiles(media.files);
   useImageCodec(canvasImageCodec);
   await media.files.sweepIncomplete();
+  // Not awaited: catalog rows from before migration 344 get their hash from the stored file (services/mediaHashBackfill.ts).
+  void backfillMediaHashes().catch(() => { /* tried again at the next start */ });
 
   post({ t: "boot-phase", phase: "finishing" });
   const session = createLocalSession(app, auth.api as never);

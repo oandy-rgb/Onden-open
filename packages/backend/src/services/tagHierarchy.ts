@@ -119,10 +119,11 @@ export async function assertTagNameAvailable(
 ): Promise<void> {
   if (await tagNameTaken(workspaceId, parentId, title, { exceptId: tagId })) throw new TagNameConflictError();
   // a name a sibling is SHOWN under (「旅行 (2)」 while a merge left two 「旅行」 there, tagShownNames.ts) is taken too: a person who names a tag so would
-  // have two tags shown alike until the view renumbers. Only a name of that shape can be one; the database trigger compares titles only.
+  // have two tags shown alike until the view renumbers. The question is what the OTHERS are shown as once this tag has left its own name, so a number only
+  // this tag's name causes is free for it. Only a name of that shape can be one; the database trigger compares titles only.
   if (CLASH_SHAPED.test(title)) {
     const name = normalizeText(title);
-    if ((await shownSiblings(workspaceId, parentId)).some((t) => t.id !== tagId && t.shown !== t.title && normalizeText(t.shown) === name)) throw new TagNameConflictError();
+    if ((await shownSiblings(workspaceId, parentId, tagId)).some((t) => t.shown !== t.title && normalizeText(t.shown) === name)) throw new TagNameConflictError();
   }
 }
 /** A name of the shape the shown-name view numbers with (rules/names.ts, @onden/markdown tagClashName). */

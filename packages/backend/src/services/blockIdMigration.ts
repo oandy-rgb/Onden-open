@@ -112,7 +112,7 @@ async function convertNote(
 }
 
 /** Every note still holding `^id` marks, converted. Call from the system job only. */
-export async function convertBlockIds(actor: ActorCtx, scope: JobScope = {}): Promise<ConversionReport> {
+export async function convertBlockIds(actor: ActorCtx, scope: JobScope): Promise<ConversionReport> {
   const report: ConversionReport = { notesConverted: 0, anchorsMade: 0, idsChanged: 0, left: [] };
   // A note without a `^` anywhere has nothing to convert; so are the rows that are not notes. Marked per workspace, in
   // that workspace's event transaction (a flag, not a change: no event, no new version, `updated_at` untouched).
@@ -145,7 +145,7 @@ export type RevertReport = { notesReverted: number; left: Array<{ workspaceId: s
 
 /** The way back: the valid anchors' `^id`s written into converted notes, which then count as unconverted again, and
  *  every bound part link `[[筆記/段落開頭]]` written as `[[筆記#^id]]` (the older app reads only that). */
-export async function revertBlockIds(actor: ActorCtx, scope: JobScope = {}): Promise<RevertReport> {
+export async function revertBlockIds(actor: ActorCtx, scope: JobScope): Promise<RevertReport> {
   const report: RevertReport = { notesReverted: 0, left: [] };
   const todo = await db.selectFrom("content_nodes as n").select(["n.workspace_id", "n.id"])
     .where("n.node_type", "=", "content").where("n.deleted_at", "is", null)

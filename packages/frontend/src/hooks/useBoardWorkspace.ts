@@ -92,7 +92,12 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
   const placeBoardNode = useStableCallback((boardId: string, nodeId: string, position?: { x: number; y: number }) => {
     if (tree.recentered) return refuseWhileRecentered();
     tagNewMembers(boardId, [nodeId]);
-    tree.keepAuto();
+    // Read before writing: a card can arrive after the person has left the board (boardController.perform).
+    if (boardId === activeCanvas?.id) tree.keepAuto(activeCanvas);
+    else return canvasWriter.layoutOf(boardId).then((data) => {
+      tree.keepAuto({ id: boardId, data });
+      return canvasWriter.place(boardId, nodeId, position);
+    });
     return canvasWriter.place(boardId, nodeId, position);
   });
   // The ONE way an existing note (picker, drop) joins a board: first the reminder when some of the
@@ -115,7 +120,7 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     const before = new Set((board?.id === boardId ? board.data.nodes : []).map((card) => card.nodeId));
     const stored = tree.auto ? { ...layout, nodes: layout.nodes.filter((card) => before.has(card.nodeId) || !tree.untouched(card)) } : layout;
     tagNewMembers(boardId, stored.nodes.map((card) => card.nodeId).filter((id) => !before.has(id)));
-    if (stored.nodes.length > 0) tree.keepAuto();
+    if (stored.nodes.length > 0) tree.keepAuto(board?.id === boardId ? board : null);
     return canvasWriter.save(boardId, stored);
   });
 

@@ -5,6 +5,7 @@
 // Tiny external store (same pattern as lib/i18n) — no framework.
 
 import { useSyncExternalStore } from "react";
+import type { AutosaveStatus } from "./autosave";
 import { getOldestPendingWriteAt, getPendingWrites, type PendingWrite } from "../localDb";
 import { targetIds, targetsEntity, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { isSendingHere } from "./sendingHere";
@@ -180,10 +181,11 @@ export function useNoteWaiting(noteId: string | undefined): boolean {
   return useSyncExternalStore(subscribe, () => noteId !== undefined && waitingRows.some((write) => targetsEntity(write, "node", noteId)), () => false);
 }
 
-/** A write to `path` is recorded here and the server has not confirmed it. An autosave's "queued" says how its own save
- *  ended; this says when that stopped being true. */
-export function useStillWaiting(path: string): boolean {
-  return useSyncExternalStore(subscribe, () => unconfirmed.some((write) => write.path === path), () => false);
+/** The status of an autosave to show, `path` being where its writer sends: "queued" says how the save ended, so it
+ *  holds only while a write to `path` is still unconfirmed, and then there is nothing to say. */
+export function useShownSaveStatus(status: AutosaveStatus, path: string): AutosaveStatus {
+  const waiting = useSyncExternalStore(subscribe, () => unconfirmed.some((write) => write.path === path), () => false);
+  return status === "queued" && !waiting ? "idle" : status;
 }
 
 /** The writes recorded here and not yet confirmed by the server (see `UnconfirmedWrite`). */

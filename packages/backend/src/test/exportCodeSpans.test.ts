@@ -42,7 +42,7 @@ describe("finding code in an export stays linear", () => {
     "long tilde run": (n) => "~".repeat(n),
   };
   const passes: Record<string, (text: string) => unknown> = {
-    rewriteLinks: (text) => rewriteLinks(text, new Map()),
+    rewriteLinks: (text) => rewriteLinks(text, new Map(), "./"),
     wikilinksByFileName: (text) => wikilinksByFileName(text, wikilinkIndex([]), new Map(), new Map()),
   };
   for (const [name, run] of Object.entries(passes)) {

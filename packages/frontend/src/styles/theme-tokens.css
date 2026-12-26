@@ -110,12 +110,17 @@ html[data-density="spacious"] { --onden-ui-density-scale: 1.15; --onden-ui-densi
 /* The phone layout starts from the floor, not from the window's width; the 「文字大小」 ratio still applies. */
 @media (max-width: 900px) { :root { --onden-note-font: calc(var(--onden-note-font-min) * var(--onden-note-text-scale, 1)); } }
 
-/* Reduced motion: the OS setting, or ours when it is switched on explicitly. */
+/* Reduced motion: the OS setting, or ours when it is switched on explicitly. Transitions take exactly 0s, never
+   "almost none": the default transition-property is `all`, so any other duration here makes every element of the app
+   paint its old size for one frame after each change (a note being scrolled jumped by hundreds of px and back).
+   With 0s no transition runs and no `transitionend` comes. An animation keeps a duration: it only starts where one is
+   declared, and its end event still arrives. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 }
 html[data-reduce-motion="true"] *,
@@ -123,7 +128,8 @@ html[data-reduce-motion="true"] *::before,
 html[data-reduce-motion="true"] *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
   scroll-behavior: auto !important;
 }
 

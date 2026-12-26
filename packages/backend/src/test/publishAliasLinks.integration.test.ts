@@ -70,7 +70,7 @@ describe.skipIf(!isTestDb)("publish redaction resolves aliases (DB)", () => {
   });
 
   it("keeps links to published notes by alias, by the served slug; an unpublished note's alias is still redacted", async () => {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const nodes = c.payload.nodes as Array<{ id: string; title: string; slug: string; markdown: string; aliases?: unknown }>;
     const slug = (id: string) => nodes.find((n) => n.id === id)!.slug;
     expect(nodes.find((n) => n.id === home)!.markdown).toBe(
@@ -81,7 +81,7 @@ describe.skipIf(!isTestDb)("publish redaction resolves aliases (DB)", () => {
   });
 
   it("keeps a label and a fragment, leaves a link by title and an alias in code as written", async () => {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const nodes = c.payload.nodes as Array<{ id: string; title: string; slug: string; markdown: string }>;
     const slug = (id: string) => nodes.find((n) => n.id === id)!.slug;
     expect(nodes.find((n) => n.id === code)!.markdown).toBe([
@@ -98,7 +98,7 @@ describe.skipIf(!isTestDb)("publish redaction resolves aliases (DB)", () => {
   });
 
   it("an alias nothing links to appears nowhere in the payload", async () => {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const json = JSON.stringify(c.payload);
     expect(json).not.toContain(nickname);
     // Nor do the aliases the links used, other than as the text readers see.

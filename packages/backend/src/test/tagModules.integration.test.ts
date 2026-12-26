@@ -151,13 +151,13 @@ describe.skipIf(!/^\/[^/]*_test$/.test(dbName))("explicit tag module configurati
     const eventId = (await events(tagId)).at(-1)!.id;
     expect((await db.q("SELECT 1 FROM node_tags WHERE node_id=$1 AND tag_id=$2", [nodeId,tagId])).rows).toHaveLength(1);
     expect((await db.q<{ value: string }>("SELECT value FROM node_attributes WHERE node_id=$1 AND key='_review_state'", [nodeId])).rows[0].value).toBe(JSON.stringify({ reps: 3 }));
-    expect(await restoreEvent(eventId, { actor: owner, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(eventId, { actor: owner, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await refIds(tagId)).toEqual(["review"]);
     await patch(tagId, { review: false });
     const conflictId = (await events(tagId)).at(-1)!.id;
     // The switch was turned back on by hand since: undoing the earlier removal is a no-op the contract names, not a second row.
     await patch(tagId, { review: true });
-    expect(await restoreEvent(conflictId, { actor: owner, workspaceId })).toMatchObject({ code: expect.stringMatching(/state_conflict|already_in_state/) });
+    expect(await restoreEvent(conflictId, { actor: owner, workspaceId, cascade: false })).toMatchObject({ code: expect.stringMatching(/state_conflict|already_in_state/) });
     expect(await refIds(tagId)).toEqual(["review"]);
   });
 

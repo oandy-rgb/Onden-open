@@ -48,6 +48,7 @@ const zh = {
   restorePick: "要還原到哪一份？",
   restorePickDetail: "還原後，備份之後新增或修改的內容會消失（系統會先另存目前的資料，還是能再還原回來）。",
   restoreOlder: "更舊的…",
+    restoreNewer: "較新的…",
   /** @param {string} from @param {string} to @param {string} when */
   backupLabel: (from, to, when) => `${when}　${from} → ${to}`,
   restoreRestoreLabel: "還原前的資料",
@@ -91,6 +92,7 @@ const en = {
   restorePick: "Which backup do you want to restore?",
   restorePickDetail: "Anything added or changed after that backup will be gone (your current data is saved first, so you can still switch back).",
   restoreOlder: "Older…",
+    restoreNewer: "Newer…",
   backupLabel: (from, to, when) => `${when}  ${from} → ${to}`,
   restoreRestoreLabel: "Data before a restore",
   rejoinLabel: "Everything kept before joining again",

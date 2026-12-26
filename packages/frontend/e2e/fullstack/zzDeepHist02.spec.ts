@@ -33,7 +33,7 @@ test("HIST-02: phone shows who changed a note; a failed load can be retried", as
   failFeed = false;
   await page.getByRole("button", { name: "Try again" }).click();
   // The day shows the note once as a note row; the agent's run is its own card above it.
-  const noteRow = page.locator(".wh-note-item .wh-note-link", { hasText: title });
+  const noteRow = page.locator(".wh-notes .wh-note-link", { hasText: title });
   await expect(noteRow).toHaveCount(1, { timeout: 15_000 });
   await expect(page.getByText("Couldn't load the history.")).toHaveCount(0);
   // The person's edits and the agent's edit are one note row for the day that names both writers.

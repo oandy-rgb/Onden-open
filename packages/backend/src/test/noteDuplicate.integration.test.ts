@@ -207,7 +207,7 @@ describe.skipIf(!/^\/[^/]*_test$/.test(dbName))("NOTE-11/PER-02 atomic note copy
     await seedQ("UPDATE content_nodes SET parent_id=$2 WHERE id=$1", [source,currentParent]);
     const tag = await seedClassTag(workspaceId, { name: `Current ${randomUUID()}`, nodeSlug: randomUUID() });
     await seedQ("INSERT INTO node_tags(node_id,tag_id) VALUES($1,$2)", [source,tag.tagId]);
-    const result = await restoreEvent(changed, { actor, workspaceId, as_new_node: true });
+    const result = await restoreEvent(changed, { actor, workspaceId, as_new_node: true, cascade: false });
     expect(result).toMatchObject({ restored: true, new_node_id: expect.any(String) });
     if (!("restored" in result)) throw new Error("expected restore copy");
     const actual = await state(result.new_node_id!);

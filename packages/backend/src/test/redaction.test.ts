@@ -68,7 +68,7 @@ describe("redactPayloadNodes — scrubs every node's markdown in place", () => {
       { id: "n1", title: "Home", slug: "home", markdown: "link to [[Home]] and [[Private Draft]]" },
       { id: "n2", title: "Home2", slug: "home2", markdown: "another [[Home]]" },
     ];
-    redactPayloadNodes(nodes, "(private)");
+    redactPayloadNodes(nodes, "(private)", undefined, undefined);
     // [[Home]] is in the set → kept; [[Private Draft]] is not → no title leak.
     expect(nodes[0].markdown).toContain("[[Home]]");
     expect(nodes[0].markdown).not.toContain("Private Draft");

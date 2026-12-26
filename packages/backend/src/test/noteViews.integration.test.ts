@@ -239,8 +239,8 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
       const a = await note("Restored alone", null);
       const b = await note("Restored with a table", null);
       const stored = (layout: string, name: string, config: Record<string, unknown>) => ({ layout, name, filters: [], sorts: [], visible_fields: [], layout_config: config, pin_order: 0 });
-      await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, a, [stored("content", "Content", { hidden: true })]));
-      await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, b, [stored("table", "Shelf", {}), stored("content", "Content", { hidden: true })]));
+      await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, a, [stored("content", "Content", { hidden: true })], null));
+      await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, b, [stored("table", "Shelf", {}), stored("content", "Content", { hidden: true })], null));
       as(owner);
       expect(await hiddenFlag(a)).toBeNull();
       expect(await hiddenFlag(b)).toBe(true);

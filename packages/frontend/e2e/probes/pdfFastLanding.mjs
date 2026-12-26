@@ -1,8 +1,11 @@
 // After build:browser: node e2e/probes/pdfFastLanding.mjs [pages] [weight] [--images]. PDF_BUILD selects a control build.
+// `--phone [pages] [--wait=ms]`: a phone window (390 px, DPR 2.75, CPU 6x), landscape slides with pictures and many small fonts,
+// flicked through without stopping: the share of the screen that is blank meanwhile, and what follows the stop.
 // Force large scroll offsets over consecutive frames; measure from the last write until
 // the target has a picture and until it is sharp. Not a physical gesture or GPU timing.
 import { makePdf, openPdfNote } from './pdfScrollEnv.mjs';
 
+if (process.argv.includes('--phone')) { await (await import('./pdfPhoneFlick.mjs')).run(); process.exit(0); }
 const pages = Number(process.argv[2] ?? 300);
 const weight = Number(process.argv[3] ?? 1);
 const env = await openPdfNote({ pdf: makePdf({ pages, imageEvery: 3, weight }), s9: true, cpu: 4, dir: process.env.PDF_BUILD });

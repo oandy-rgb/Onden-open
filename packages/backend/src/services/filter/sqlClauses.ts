@@ -174,7 +174,7 @@ function matchNodeSql(match: ResolvedMatch, params: unknown[], alias: string): s
       ? `EXISTS (SELECT 1 FROM node_event_meta m WHERE m.node_id = ${alias}.id::text
            AND m.last_event_at > now() - interval '30 days' AND lower(m.actor_id) = lower(${who}))`
       : `COALESCE((SELECT m.actor_id FROM node_event_meta m WHERE m.node_id = ${alias}.id::text
-           ORDER BY m.last_event_at DESC LIMIT 1), '') = ${who}`;
+           ORDER BY m.last_event_at DESC, m.actor_id LIMIT 1), '') = ${who}`;
   }
   params.push(match.changedSince);
   return `COALESCE(${match.published ? PUBLISHED_CHANGED_AT_SQL : CHANGED_AT_SQL} >= $${params.length}::timestamptz, FALSE)`;

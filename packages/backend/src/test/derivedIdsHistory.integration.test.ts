@@ -91,7 +91,7 @@ describe.skipIf(!isTestDatabase())("undoing history that was written before migr
   it("undoing an earlier space move puts the note back in the space as it is now (under its new id)", async () => {
     const before = (await q<{ space_id: string }>(`SELECT space_id::text FROM content_nodes WHERE id = $1`, [note])).rows[0]!.space_id;
     expect(before).toBe(other);
-    const result = await restoreEvent(moveEvent, { actor: owner, workspaceId: ws });
+    const result = await restoreEvent(moveEvent, { actor: owner, workspaceId: ws, cascade: false });
     expect(result, JSON.stringify(result)).toMatchObject({ restored: true });
     expect((await q<{ space_id: string }>(`SELECT space_id::text FROM content_nodes WHERE id = $1`, [note])).rows[0]!.space_id).toBe(derivedId(derivedIdName.defaultSpace(ws)));
   });
@@ -99,17 +99,17 @@ describe.skipIf(!isTestDatabase())("undoing history that was written before migr
   it("undoing an earlier tag change works on the tag under its new id", async () => {
     const newTag = derivedId(derivedIdName.moduleTag(ws, "capture"));
     expect((await q(`SELECT 1 FROM node_tags WHERE node_id = $1 AND tag_id = $2`, [note, newTag])).rows).toHaveLength(1);
-    const result = await restoreEvent(tagEvent, { actor: owner, workspaceId: ws });
+    const result = await restoreEvent(tagEvent, { actor: owner, workspaceId: ws, cascade: false });
     expect(result, JSON.stringify(result)).toMatchObject({ restored: true });
     expect((await q(`SELECT 1 FROM node_tags WHERE node_id = $1`, [note])).rows).toHaveLength(0);
   });
 
   it("undoing a tag removal and then the deletion of a note that sat in the old default space: both are correct restores", async () => {
     // (one test, in this order: the note is deleted last, and a tag cannot be put back on a deleted note)
-    const untagged = await restoreEvent(untagEvent, { actor: owner, workspaceId: ws });
+    const untagged = await restoreEvent(untagEvent, { actor: owner, workspaceId: ws, cascade: false });
     expect(untagged, JSON.stringify(untagged)).toMatchObject({ restored: true });
     expect((await q(`SELECT 1 FROM node_tags WHERE node_id = $1 AND tag_id = $2`, [second, derivedId(derivedIdName.moduleTag(ws, "capture"))])).rows).toHaveLength(1);
-    const undeleted = await restoreEvent(deleteEvent, { actor: owner, workspaceId: ws });
+    const undeleted = await restoreEvent(deleteEvent, { actor: owner, workspaceId: ws, cascade: false });
     expect(undeleted, JSON.stringify(undeleted)).toMatchObject({ restored: true });
     expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [second])).rows[0]!.deleted_at).toBeNull();
   });

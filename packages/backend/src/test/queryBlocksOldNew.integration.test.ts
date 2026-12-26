@@ -18,6 +18,7 @@ import { pool, q } from "../db.js";
 import { dayClock, resetDayClock, setDayClock } from "../localDay.js";
 import { baseView, runBaseBlock } from "../services/baseBlockQuery.js";
 import { runNodeQuery, type NodeQuery } from "../services/nodeQuery.js";
+import { NODE_EVENT_META_COLUMNS_SQL } from "../services/nodeRowProjection.js";
 import { readableScopeSql } from "../services/readPolicy.js";
 import { memberTagIdsNamed } from "../services/tagHierarchy.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
@@ -175,7 +176,7 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
               COALESCE((SELECT jsonb_object_agg(na.key, na.value_type) FROM node_attributes na WHERE na.node_id = cn.id), '{}'::jsonb) AS value_types
          FROM content_nodes cn
          LEFT JOIN LATERAL (
-           SELECT (array_agg(m.actor_id ORDER BY m.last_event_at DESC))[1] AS last_actor,
+           SELECT (array_agg(m.actor_id ORDER BY m.last_event_at DESC, m.actor_id))[1] AS last_actor,
                   to_char(max(m.last_event_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_modified_at,
                   array_agg(DISTINCT m.actor_id) FILTER (WHERE m.last_event_at > now() - interval '30 days') AS recent_actors
              FROM node_event_meta m WHERE m.node_id = cn.id::text) em ON true
@@ -335,6 +336,31 @@ describe.skipIf(!isTestDatabase())("query blocks: the old road and runWorkspaceQ
       expect(old.map((n) => n.id)).not.toContain(note);
     } finally {
       await seedQ(`DELETE FROM content_nodes WHERE id = $1`, [note]);
+    }
+  });
+
+  it("two people whose last changes share one moment: the note row and the block name the same one, whichever was stored first", async () => {
+    const [first, second] = [w.owner.id, w.member.id].sort((a, b) => (a < b ? -1 : 1)) as [string, string];
+    const made: string[] = [];
+    try {
+      for (const stored of [[first, second], [second, first]]) {
+        const note = (await seedQ<{ id: string }>(
+          `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
+           VALUES ($1,'manual','content','together',$2,'',$3) RETURNING id::text`, [w.ws, randomUUID(), w.spaceA])).rows[0]!.id;
+        made.push(note);
+        for (const actor of stored)
+          await q(`INSERT INTO node_event_meta (node_id, actor_id, last_event_at) VALUES ($1,$2,'2026-11-13T20:30:00Z')`, [note, actor]);
+      }
+      const named = await q<{ last_actor: string }>(
+        `SELECT ${NODE_EVENT_META_COLUMNS_SQL} FROM node_event_meta m WHERE m.node_id = ANY($1::text[]) GROUP BY m.node_id`, [made]);
+      expect(named.rows.map((r) => r.last_actor)).toEqual([first, first]);
+      for (const [who, notes] of [[first, made], [second, []]] as const) {
+        const spec = parseBaseSpec(`filters:\n  and:\n    - file.lastActor == "${who}"\nviews:\n  - type: list`);
+        const now = await runBaseBlock(w.owner.ctx, w.ws, { spec, view: spec.views[0]! }, { limit: 500, offset: 0 });
+        expect(now.rows.map((n) => n.id).filter((id) => made.includes(id)).sort()).toEqual([...notes].sort());
+      }
+    } finally {
+      await seedQ(`DELETE FROM content_nodes WHERE id = ANY($1::uuid[])`, [made]);
     }
   });
 

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import fc from "fast-check";
 import { WorkspaceHistory } from "../../components/history";
-import { monthDay } from "../../components/history/WorkspaceHistoryChart";
+import { monthDayOf } from "../../components/history/rewindCut";
 import * as historyApi from "../../lib/history/workspaceHistoryApi";
 import { setWorkspaceTimeZoneSource } from "../../lib/localDate";
 import { setLocalePref } from "../../lib/i18n";
@@ -50,7 +50,7 @@ async function labelFor(zone: string, hoursAgo: number, now = new Date()) {
   const row = document.querySelector(".wh-deleted-row")!.textContent ?? "";
   const today = dayIn(now, zone);
   const day = dayIn(deleted, zone);
-  const expected = day === today ? "今天" : day === dayBefore(today) ? "昨天" : monthDay(day);
+  const expected = day === today ? "今天" : day === dayBefore(today) ? "昨天" : monthDayOf(day);
   return { row, expected };
 }
 

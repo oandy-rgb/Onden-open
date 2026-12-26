@@ -32,10 +32,10 @@ docker compose exec backend node dist/admin.js users
    ```
 
 2. 畫面會印出一組隨機的暫時密碼，**只顯示這一次**，請馬上抄下來。
-3. 用暫時密碼登入，立刻到設定改成自己的密碼。
+3. 用暫時密碼登入。App 目前**沒有**改密碼的畫面；要用自己選的密碼，照下面的 `--password-stdin` 再設一次。
 4. 該帳號在所有裝置上的登入狀態都會失效，需要重新登入。舊密碼不能再用。
 
-想自己決定新密碼，從標準輸入讀入（密碼不會出現在畫面或指令歷史；長度 8 到 128 個字元，和註冊時相同）：
+想自己決定新密碼，從標準輸入讀入（密碼不會出現在畫面或指令歷史；長度限制和註冊時相同，見[密碼規則](../security/sign-in-and-sessions.md)）：
 
 ```bash
 printf '%s' 'my-new-password' | docker compose exec -T backend node dist/admin.js reset-password you@example.com --password-stdin
@@ -59,8 +59,11 @@ printf '%s' 'my-new-password' | docker compose exec -T backend node dist/admin.j
    docker compose exec backend node dist/admin.js reset-password you@example.com
    ```
 
-3. 登入後到「使用者與 AI」檢查有沒有不認得的 AI 金鑰，有就撤銷。金鑰不是登入狀態，這兩個指令不會動它們。
-4. 若連主機或 `.env` 也可能外洩，另外換掉 `BETTER_AUTH_SECRET`（換了之後所有人都要重新登入）。
+3. 登入後到「使用者與 AI」檢查每個 AI 名下不認得的金鑰與用登入接上的連線（列在同一處），有就撤銷。它們不是登入狀態，這兩個指令不會動。
+4. 到「我的裝置」移除不認得的裝置：裝置憑證不會到期，讀得到也寫得進整個工作區。
+5. 臨時工作階段也不受這兩個指令影響，最長 24 小時後自己失效。App 目前沒有結束它的畫面；要立刻結束，擁有者登入後呼叫
+   `GET /api/spaces/sessions` 列出、`DELETE /api/spaces/sessions/<id>` 結束。
+6. 若連主機或 `.env` 也可能外洩，另外換掉 `BETTER_AUTH_SECRET`（換了之後所有人都要重新登入）。
 
 ## 留下什麼紀錄
 

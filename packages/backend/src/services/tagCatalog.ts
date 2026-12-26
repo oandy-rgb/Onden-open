@@ -78,7 +78,7 @@ export async function readTagCatalog(actor: ActorCtx | null, workspaceId: string
   const countScope = spaceScopeSql(actor, "m", params);
   const tagScope = spaceScopeSql(actor, "n", params); // for a tag definition (no space) this is the tag branch alone: a temporary session is not told the names of tags used only in spaces it does not reach
   // The paragraphs carrying a tag count with its notes, by the same scope the tag page lists them by (blockNodes.blockQuerySql).
-  const blockHits = blockQuerySql(params, { actor });
+  const blockHits = blockQuerySql(params, { actor, within: null });
   const result = await q(
     `SELECT n.id, n.title AS name, n.reserved_key, n.tag_color AS color,
             -- Hidden by the owner (「隱藏標籤」, D104): still applied and working,

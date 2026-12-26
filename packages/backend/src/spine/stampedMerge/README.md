@@ -272,7 +272,7 @@ const r = mergeUnit(local, incoming, { nowWall: Date.now(), maxSkewMs: DEFAULT_M
 - 跟著筆記走的列（段落列、錨點：`sync_rows_go_with_note`）照它們自己的規則（下面「跟著筆記走的列」），這批沒動。
 - **掛在筆記上、列鍵說不出筆記的列，建立時說出它掛在哪**（issue #2550，migration 296，資料形狀 35）：列鍵是列自己 id 的表（指標、段落的標籤、引用、複習卡、建議；SQL `sync_notes_said_by_creation`），本機寫 `*` 的建立時，觸發器 `sync_stamp_gen_fill` 在 `meta.on` 寫上它掛的筆記（`hangsOn` 的位置順序：指標是父層、目標），隨標記傳出去，門口查形式（`stampedImport.ts` `lifeMetaProblem`）。只存標記的列（收到時它的筆記在這台已死，或從只存標記的那台轉手來的，包不帶值）由 `sync_held_notes` 讀出它的筆記（先 `sync_hung_notes`，讀不到才讀建立上的 `meta.on`），所以之後握有它的刪除照樣找到它、結束它，每一台一樣（`dbRows.ts` `rowsHangingOn`、`hungGensOf`、`readWhatHangsOnOwnPurge`；`stampedPointerEndedOnKeptRow.integration`）。和重建一起到的握有它的刪除也一樣（`notesGoingHere` 的 `alive`，見「本機清理只清被結束的」；逐步種子 73070，`stampedPointerEndedOnKeptRow.integration`「arrives with its note made again」）。`sync_write_gen` 不讀它。296 之前就只剩標記的列沒有 `meta.on`，照舊說不出（正式站沒有交換過，沒有這種列）。
 - 產品表沒有骨架（XS11）：`expectSame` 結尾檢查每一台的產品表沒有代數是偶數的列（測試輔助 `skeletonsInProductTables`）。
-- 清掉筆記之外的東西（`nodeTrash.ts` `forgetPurgedNotes`：事件、blob、上傳檔、網站副本）照舊，但救回的文字還指著的上傳檔留著（`purgedContent.ts` `mediaStillReferenced` 讀標記上留的值，`stampedRescueKeepsItsMedia.integration`）。
+- 清掉筆記之外的東西（`nodeTrash.ts` `forgetPurgedNotes`：事件、blob、上傳檔、網站副本）照舊，但救回的文字還指著的上傳檔留著（`services/contentReferences.ts` `mediaStillNamed` 讀標記上留的值，`stampedRescueKeepsItsMedia.integration`）。
 
 還和模型不同的（開關關著、開機防呆擋著，碰不到）：收件匣裡還沒收的段落若有被本機永久刪除結束的格子，要等那一段收進來時才清。
 

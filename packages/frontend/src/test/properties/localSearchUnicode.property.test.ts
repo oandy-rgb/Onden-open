@@ -6,6 +6,7 @@
 // Generators: markdown/src/test/helpers/unicodeText.ts. Seed and run count from
 // PROPS_SEED / PROPS_RUNS.
 
+import { snippetsOf } from "../../lib/localSearchSnippets";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
@@ -33,7 +34,7 @@ function rpc<T>(op: string, ...args: unknown[]): Promise<T> {
 }
 
 type Hit = { id: string; snippet: { text: string; ranges: [number, number][] } | null };
-const search = (query: string) => rpc<Hit[]>("searchNodes", query);
+const search = async (query: string): Promise<Hit[]> => snippetsOf(await rpc("searchNodes", query));
 
 // One corpus per file: a note is (title, body); the properties pick a piece of
 // one of them and look for it. Built from the shared generators, fixed by the seed.

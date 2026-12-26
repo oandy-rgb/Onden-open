@@ -24,27 +24,41 @@ vi.mock("../lib/data/domainWriters", async (load) => {
 // Vitest shuffles the tests. Snapshot the initial import before any test opens the menu.
 const loadedAtBoot = loadChoices.mock.calls.length;
 const NODE = "00000000-0000-4000-8000-00000000a001";
-const reply = vi.hoisted(() => ({ views: [] as unknown[] }));
+const reply = vi.hoisted(() => ({ views: [] as unknown[], stored: null as Promise<void> | null }));
+const OTHER = "00000000-0000-4000-8000-00000000a002";
 vi.mock("../lib/api", async (original) => {
   const actual = await original<typeof import("../lib/api")>();
-  return { ...actual, api: vi.fn(async (path: string) => {
+  // Whether the note's content is already a page surface (useAddView), answered when the test says.
+  const apiFetch: typeof actual.apiFetch = async (path, init) => {
+    if (!reply.stored || !path.includes("/attributes?keys=")) return actual.apiFetch(path, init);
+    await reply.stored;
+    return new Response("[]", { headers: { "content-type": "application/json" } });
+  };
+  return { ...actual, apiFetch, api: vi.fn(async (path: string) => {
     if (path === `/api/nodes/${NODE}/views`) return { views: reply.views };
+    if (path === `/api/nodes/${OTHER}/views`) return { views: [] };
     throw new Error(`unexpected ${path}`);
   }) };
 });
 
 beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
-  resetAppState(); resetOwnerViews(); reply.views = [];
+  resetAppState(); resetOwnerViews(); reply.views = []; reply.stored = null;
   setAppState((s) => ({ data: { ...s.data, workspace: { ...s.data.workspace, modules: null } } }));
   for (const fn of [writes.create, writes.update, writes.remove]) fn.mockClear();
 });
 afterEach(() => clearPhoneLayout());
 
 const onSelect = vi.fn();
-function Note({ canManage = true }: { canManage?: boolean }) {
-  return <ViewTabs owner={{ kind: "node", id: NODE, name: "Reading list" }} activeKey="content" earnsWhiteboard={false} canManage={canManage}
+function Note({ canManage = true, id = NODE }: { canManage?: boolean; id?: string }) {
+  return <ViewTabs owner={{ kind: "node", id, name: "Reading list" }} activeKey="content" earnsWhiteboard={false} canManage={canManage}
     fields={[{ name: "status", type: "select", options: ["a"] }]} onSelect={onSelect} />;
+}
+/** Holds the answer to the read 「手寫」 waits for; the returned function gives it. */
+function slowRead() {
+  let answer!: () => void;
+  reply.stored = new Promise<void>((resolve) => { answer = resolve; });
+  return answer;
 }
 const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Add a view" }));
 
@@ -112,6 +126,29 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
     render(<Note />);
     openMenu();
     expect((await panel()).getByRole("button", { name: /Slides/ })).toBeTruthy();
+  });
+
+  it("choosing 手寫 over a slow network: ＋ is busy until it is answered", async () => {
+    const answer = slowRead();
+    render(<Note />);
+    openMenu();
+    fireEvent.click((await panel()).getByRole("button", { name: "Handwriting" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeDisabled());
+    answer();
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeEnabled());
+  });
+
+  it("choosing 手寫 then going to another note: the view is added, the other note's tab stays", async () => {
+    const answer = slowRead();
+    const { rerender } = render(<Note />);
+    openMenu();
+    fireEvent.click((await panel()).getByRole("button", { name: "Handwriting" }));
+    rerender(<Note id={OTHER} />);
+    answer();
+    await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "handwriting" })));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add a view" })).toBeEnabled());
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("someone who may not change the page's views has no ＋", () => {

@@ -267,7 +267,7 @@ describe("the top bar's 「接下來」 tag", () => {
     const { container, rerender } = render(<NextUpTag onOpen={open} />);
     expect(container.textContent).toMatch(/^23:00 call · in (\d+ h|\d+ min)$/);
     const tag = container.querySelector("button")!;
-    expect(tag.title).toBe("Go to Tasks");
+    expect(tag.title).toBe("Go to Schedule");
     tag.click();
     expect(open).toHaveBeenCalledTimes(1);
     setData((s) => ({ ...s, tasks: [task("untimed", day)] }));
@@ -281,11 +281,11 @@ describe("the top bar's 「接下來」 tag", () => {
     const bar = { setMode: vi.fn(), onOpenModule: vi.fn(), onOpenFeature: vi.fn(),
       onOpenPalette: vi.fn(), onOpenSettings: vi.fn(), onOpenMembers: vi.fn() };
     const { rerender } = render(<AppTopbar mode="notes" {...bar} />);
-    fireEvent.click(await screen.findByTitle("Go to Tasks"));
+    fireEvent.click(await screen.findByTitle("Go to Schedule"));
     expect(bar.setMode).toHaveBeenCalledWith("tasks");
     expect(bar.onOpenFeature).not.toHaveBeenCalled();
     rerender(<AppTopbar mode="tasks" {...bar} />);
-    expect(screen.queryByTitle("Go to Tasks")).toBeNull();
+    expect(screen.queryByTitle("Go to Schedule")).toBeNull();
   });
 
   it("is not shown when the tasks module is off: it opens the Tasks page", () => {

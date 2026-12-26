@@ -43,7 +43,7 @@ export type TrashFix = { note: string; trashedWith: string };
  * a trashed note in the shown tree (XT4b). `gone`: the parent, gone for good, of a note the shown tree puts at the top because that parent is not held (the
  * database's purged notes, dbRows.ts `goneParents`); a deleted note given in `notes` with no row in `parents`.
  */
-export function trashOrphanedChildren(notes: readonly TreeNote[], parents: ShownParents, gone: ReadonlyMap<string, string> = new Map()): { fixes: TrashFix[]; notices: Notice[] } {
+export function trashOrphanedChildren(notes: readonly TreeNote[], parents: ShownParents, gone: ReadonlyMap<string, string>): { fixes: TrashFix[]; notices: Notice[] } {
   const byId = new Map(notes.map((n) => [n.id, n]));
   const up = (id: string): TreeNote | undefined => { const p = parents.get(id) ?? gone.get(id) ?? null; return p === null ? undefined : byId.get(p); };
   const fixes: TrashFix[] = [], notices: Notice[] = [];

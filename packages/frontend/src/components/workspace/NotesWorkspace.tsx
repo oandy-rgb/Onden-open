@@ -106,7 +106,9 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
   const stripShown = !phone && (!!viewOwner || nav.openBoardId !== null || notesView === "canvas");
   const phoneBoard = nav.openBoardId !== null || notesView === "canvas";
   const phoneTabsShown = phone && !!viewOwner && mobileTab === "edit" && !phoneBoard;
-  const strip = useViewStripHost(stripShown);
+  // A phone's note page has no strip: its top bar takes the "more" buttons (not on the Info screen, which has none).
+  const barHostsActions = phone && mobileTab === "edit";
+  const strip = useViewStripHost(stripShown, barHostsActions);
   const back = usePhoneBack({ mobileTab, ui, nav, onCloseInfo });
   // The full-screen board hides the bars above; it carries ‹ and the page's title sheet itself, so the sheet also
   // holds the note's ⊟ ⋯ (the top bar that has them is hidden there). A tag's whiteboard gets the same sheet with
@@ -124,7 +126,7 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
         </div>
         {boardNote && (
           <div className="board-note-sheet__actions">
-            <NoteTabActions node={boardNote} wiring={noteActions} nodeVersions={nodeVersions} />
+            <NoteTabActions here node={boardNote} wiring={noteActions} nodeVersions={nodeVersions} />
           </div>
         )}
       </div>
@@ -134,7 +136,8 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
     <BoardPhoneNavProvider value={boardNav}>
     <ViewStripProvider value={strip.slots}>
     <section ref={pane.ref} data-pane-size={pane.size} className={classNames("overview-workspace", "obsidian-workspace", (splitPage || !panes.inspectorOpen) && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
-      <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo} />
+      <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo}
+        actionsRef={barHostsActions ? strip.moreRef : undefined} />
       {/* The editor's header carries ⊟ ⋯ on the content tab; every other tab of a
           note gets the same two buttons in the same place. The Info screen has none. */}
       {mobileTab === "edit" && nav.pageNode && !nav.pageTag && (notesView !== "editor" || viewTab || nav.openBoardId !== null) && (
@@ -197,7 +200,10 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
  * note drills in and the strip becomes a back-affordance (the note's ⊟ ⋯ sit
  * at its right end, the same on every tab).
  */
-function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo }: Pick<Props, "mobileTab" | "ui" | "nav" | "onAssignGroup" | "onCloseInfo">) {
+function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo, actionsRef }: Pick<Props, "mobileTab" | "ui" | "nav" | "onAssignGroup" | "onCloseInfo"> & {
+  /** Where the open tab puts the note's buttons (`ViewStripEnd slot="more"`). */
+  actionsRef?: (el: HTMLElement | null) => void;
+}) {
   const { notesView, viewTab, setOverviewMobileTab } = ui;
   const back = usePhoneBack({ mobileTab, ui, nav, onCloseInfo });
   const online = useOnline();
@@ -231,6 +237,7 @@ function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo }: Pic
           onOpenNote={setSelectedId} onAssignGroup={onAssignGroup} titleScrolledPast={titleScrolledPast}
           onOpenNotesList={() => showNotesList(setOverviewMobileTab, "push")} />
       )}
+      {actionsRef && <div className="omt-actions" ref={actionsRef} />}
     </div>
   );
 }

@@ -6,6 +6,7 @@
 // fallback (short or CJK queries) gave no snippet at all. The server is held
 // to the same fixture (backend searchSnippets.integration.test.ts).
 
+import { snippetsOf } from "../lib/localSearchSnippets";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import initSqlJs from "sql.js";
@@ -55,6 +56,8 @@ async function snapshot(): Promise<ArrayBuffer> {
 }
 
 type Row = { id: string; snippet: Snippet | null };
+/** As the app asks: the worker's hits, cut into snippets on the page. */
+const search = async (query: string): Promise<Row[]> => snippetsOf(await rpc("searchNodes", query));
 
 beforeAll(async () => { disk.bytes = await snapshot(); });
 
@@ -74,26 +77,26 @@ afterEach(() => { vi.unstubAllGlobals(); vi.clearAllTimers(); });
 describe("local search snippets (on-device index)", () => {
   fixture.cases.forEach((c, i) => {
     it(`agrees with the shared fixture: ${c.name}`, async () => {
-      const rows = await rpc<Row[]>("searchNodes", c.query);
+      const rows = await search(c.query);
       expect(rows.find((r) => r.id === noteId(i))?.snippet).toEqual(c.expected);
     });
   });
 
   it("gives a snippet on the LIKE fallback too (a one-character query)", async () => {
-    const rows = await rpc<Row[]>("searchNodes", "識");
+    const rows = await search("識");
     const cjk = fixture.cases.findIndex((c) => c.name === "cjk");
     const snippet = rows.find((r) => r.id === noteId(cjk))?.snippet;
     expect(snippet?.ranges.map(([a, b]) => snippet.text.slice(a, b))).toEqual(["識", "識"]);
   });
 
   it("has no snippet for a title-only match", async () => {
-    const rows = await rpc<Row[]>("searchNodes", "Kafka title");
+    const rows = await search("Kafka title");
     expect(rows).toEqual([{ id: "t", snippet: null }]);
   });
 
   it("does not read a note's own <mark> text as a highlight", async () => {
     const escaped = fixture.cases.findIndex((c) => c.name.startsWith("escapes"));
-    const rows = await rpc<Row[]>("searchNodes", "tricks");
+    const rows = await search("tricks");
     const snippet = rows.find((r) => r.id === noteId(escaped))!.snippet!;
     expect(snippet.text).toBe("Q&A: <tips> & <mark>tricks</mark> on kafka");
     expect(snippet.ranges).toEqual([[20, 26]]);

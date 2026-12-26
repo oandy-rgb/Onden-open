@@ -38,7 +38,7 @@ function Card({ row, open, onToggle }: { row: NoteFunctionRow; open: boolean; on
       <Pressable type="button" className="info-fn-head tap-target" aria-expanded={open} onClick={onToggle}>
         <span className="info-fn-icon" aria-hidden="true"><Icon size={16} /></span>
         <span className="info-fn-text">
-          <span className="info-fn-name">{row.name}</span>
+          <span className="info-fn-name phone-list-text">{row.name}</span>
           <span className="info-fn-status">{row.status}</span>
         </span>
         {row.badge && <Chip tone={row.badge.alert ? "accent" : "neutral"} className="info-fn-count" aria-label={t("{n} waiting", { n: row.badge.n })}>{row.badge.n}</Chip>}
@@ -70,7 +70,7 @@ export default function InfoFunctions({ node, rows, tasksStatus = "current" }: P
     <section className="info-fn" aria-label={t("Functions")}>
       {related.length > 0 && (
         <>
-          <h3 className="info-fn-title">{t("Features tied to this note")}</h3>
+          <h3 className="info-fn-title phone-small-label">{t("Features tied to this note")}</h3>
           <ul className="info-fn-list">
             {related.map((row) => (
               <li key={row.id}>

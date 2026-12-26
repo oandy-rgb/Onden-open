@@ -1,0 +1,30 @@
+{
+  "views": {
+    "notes": { "title": [".app-topbar .app-page-name"], "rows": [".obsidian-sidebar .sb-item-title", ".obsidian-page-row--pointer .obsidian-page-button"], "labels": [".sb-space-heading__label"], "controls": [".obsidian-sidebar .sidebar-tab"] },
+    "tasks": { "exempt": "日程頁：另一個改版在做，這份清單不含" },
+    "daily": { "exempt": "任務頁裡的日記分頁（日程頁）" },
+    "timeline": { "title": [".app-topbar .app-page-name"], "rows": [".wh-note-title"], "labels": [".wh-day-title", ".wh-note-space", ".wh-note-time", ".wh-note-meta", ".wh-note-sample"], "controls": [".wh-tab"] },
+    "capture": { "title": [".app-topbar .app-page-name"], "rows": [".capture-inbox-item-title"], "labels": [".capture-inbox-when"], "controls": [".capture-inbox-actions .ui-btn"] },
+    "rss": { "title": [".app-topbar .app-page-name"], "rows": [".rss-item-title"], "labels": [".rss-item-meta", ".rss-item-excerpt"] },
+    "review": { "title": [".app-topbar .app-page-name", ".panel-header-title"], "controls": [".review-status-link"] },
+    "graph": { "title": [".app-topbar .app-page-name", ".node-lens-title"] },
+    "website": { "title": [".app-topbar .app-page-name"] },
+    "map": { "title": [".app-topbar .app-page-name"] }
+  },
+  "settings": {
+    "account": { "rows": [".settings-data-row-title"] },
+    "appearance": { "rows": [".settings-data-row-title", ".settings-row-title"], "labels": [".settings-content .settings-section-title"] },
+    "notes": { "rows": [".settings-data-row-title"], "labels": [".settings-content .settings-section-title"] },
+    "language": { "rows": [".settings-data-row-title"], "labels": [".settings-content .settings-section-title"] },
+    "spaces": { "rows": [".sm-row-name"], "labels": [".settings-content .settings-section-title"] },
+    "ai": { "exempt_rows": "兩張選擇卡片，不是清單" },
+    "modules": { "rows": [".module-row-name"], "labels": [".module-group-title"] },
+    "data": { "rows": [".settings-data-row-title"], "labels": [".settings-content .settings-section-title"] },
+    "about": { "rows": [".settings-data-row-title"] },
+    "navigation": { "via": "appearance", "open": "導覽列", "rows": [".nav-reorder-label"], "labels": [".bar-lists-title"], "controls": [".nav-editor-actions .ui-btn"] },
+    "toolbar": { "via": "notes", "open": "工具列", "rows": [".nav-reorder-label"], "labels": [".bar-lists-title"], "controls": [".nav-editor-actions .ui-btn"] },
+    "stickers": { "via": "notes", "open": "貼紙" },
+    "whatsnew": { "via": "about", "open": "更新紀錄" },
+    "shortcuts": { "exempt": "手機不列快捷鍵頁" }
+  }
+}

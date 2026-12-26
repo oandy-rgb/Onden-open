@@ -205,7 +205,7 @@ describe.skipIf(!isTestDb)("a note's anchors unit is its anchor rows", () => {
       if (write === "a save of the body") {
         const after = BODY + "\nA third paragraph\n";
         await withEventTransaction(context.workspaceId, async () => {
-          await stampTransaction(context.workspaceId, owner);
+          await stampTransaction(context.workspaceId, owner, { system: false, notAPerson: false });
           await q(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [note, after]);
           await moveAnchorsForBodyChange({ workspaceId: context.workspaceId, noteId: note, before: BODY, after });
         });

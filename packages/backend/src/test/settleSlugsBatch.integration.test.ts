@@ -45,7 +45,7 @@ async function inRolledBackWrite(world: SourceWorld, stamp: string | null, fn: (
   let used = "";
   for (;;) try {
     await withRequestDevice(DEVICE, () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       if (stamp) await q(`SELECT set_config(sync_stamp_setting($1::uuid), $2, true)`, [world.ws, stamp]);
       used = (await q<{ s: string }>(`SELECT sync_stamp_current($1::uuid)::text AS s`, [world.ws])).rows[0]!.s;
       if (!stamp && (await q<{ same: boolean }>(`SELECT to_timestamp(($1::jsonb->>'wall')::bigint / 1000.0) = now() AS same`, [used])).rows[0]!.same) throw new SameMoment();
@@ -86,7 +86,7 @@ async function seedWorld(world: SourceWorld, rng: Rng): Promise<{ subtree: strin
   // in a few writes, so the claims of the notes differ
   for (let w = 0; w < 3; w++) {
     await withRequestDevice(DEVICE, () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       for (let i = 0; i < 2 + rng.int(3); i++) {
         const id = idOf(rng), slug = nameIn("B", inB.length);
         await q(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id) VALUES ($1, $2, 'manual', 'content', $3, $3, '', $4)`,

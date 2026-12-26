@@ -153,7 +153,7 @@ export function BarLists({ title, label, shown, endDropRow, beyond, more, canMov
         <GripVertical size={16} aria-hidden="true" />
       </Pressable>
       <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
-      <span className="nav-reorder-label">{name}</span>
+      <span className="nav-reorder-label phone-list-text">{name}</span>
       {note && <span className="nav-reorder-note">{note}</span>}
       <span className="nav-reorder-actions">
         {selected === id && <>
@@ -170,43 +170,43 @@ export function BarLists({ title, label, shown, endDropRow, beyond, more, canMov
   );
   return (
     <section ref={section} className="settings-section bar-lists" data-testid={testId}>
-      {title && <h4 className="settings-section-title">{title}</h4>}
+      {title && <h4 className="settings-section-title phone-small-label">{title}</h4>}
       <div className="settings-card">
         <div>
-          <h5 className="bar-lists-title">{t("On the bar")}</h5>
+          <h5 className="bar-lists-title phone-small-label">{t("On the bar")}</h5>
           <ul className="nav-reorder-list" data-list="bar" aria-label={label}>
             {shown.map((row) => row.fixed ? (
               <li key={row.id} data-destination={row.id} data-reorder-index={row.dropRow}
                 className={classNames("nav-reorder-row nav-reorder-row--fixed", target(row.dropRow) && "is-drop-target")}>
                 <span className="nav-reorder-handle" aria-hidden="true"><Lock size={16} /></span>
                 <row.Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
-                <span className="nav-reorder-label">{row.name}</span>
+                <span className="nav-reorder-label phone-list-text">{row.name}</span>
               </li>
             ) : placed(row, "bar"))}
             {drag && endDropRow !== undefined && <li className={classNames("nav-reorder-end", target(endDropRow) && "is-drop-target")} data-reorder-index={endDropRow} aria-hidden="true" />}
           </ul>
         </div>
         {beyond && beyond.rows.length > 0 && <div>
-          <h5 className="bar-lists-title">{beyond.title}</h5>
+          <h5 className="bar-lists-title phone-small-label">{beyond.title}</h5>
           <ul className="nav-reorder-list" data-list="beyond" aria-label={beyond.title}>
             {beyond.rows.map((row) => placed(row, "beyond"))}
             {drag && <li className={classNames("nav-reorder-end", target(beyond.endDropRow) && "is-drop-target")} data-reorder-index={beyond.endDropRow} aria-hidden="true" />}
           </ul>
         </div>}
         {more.length > 0 && <div>
-          <h5 className="bar-lists-title">{t("In More")}</h5>
+          <h5 className="bar-lists-title phone-small-label">{t("In More")}</h5>
           <ul className="nav-reorder-list" data-list="more" aria-label={t("In More")}>
             {more.map(({ id, name, Icon }) => (
               <li key={id} className="nav-reorder-row" data-destination={id}>
                 <span className="nav-reorder-handle" aria-hidden="true" />
                 <Icon size={20} aria-hidden="true" className="nav-reorder-icon" />
-                <span className="nav-reorder-label">{name}</span>
+                <span className="nav-reorder-label phone-list-text">{name}</span>
                 <span className="nav-reorder-actions">{addButton(id, name, "more")}</span>
               </li>
             ))}
           </ul>
         </div>}
-        <div className="nav-editor-actions">
+        <div className="nav-editor-actions phone-control-text">
           <Button disabled={isDefault} onClick={onReset}>{t("Reset")}</Button>
         </div>
         <p ref={status} role="status" className="u-sr-only" />

@@ -163,8 +163,8 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     // a negative control of the comparison itself: one version less on D is seen
     await onNode(d!.node, () => q(`DELETE FROM note_versions WHERE workspace_id = $1 AND version_key = (SELECT max(version_key) FROM note_versions WHERE workspace_id = $1 AND version_key LIKE 's:%')`, [d!.ws]));
     expect((await identitiesOf(d!)).sort()).not.toEqual(union);
-    await take(d!, through(await onNode(c!.node, () => readChangeBundle(c!.owner, c!.ws, {})).then(bundleOf))); // a full resend brings it back
-    await take(d!, through(await onNode(b!.node, () => readChangeBundle(b!.owner, b!.ws, {})).then(bundleOf)));
+    await take(d!, through(await onNode(c!.node, () => readChangeBundle(c!.owner, c!.ws, {}, { realign: [], to: null, before: null })).then(bundleOf))); // a full resend brings it back
+    await take(d!, through(await onNode(b!.node, () => readChangeBundle(b!.owner, b!.ws, {}, { realign: [], to: null, before: null })).then(bundleOf)));
     expect((await identitiesOf(d!)).sort()).toEqual(union);
   }, 240_000);
 
@@ -209,7 +209,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     // the negative control: had C's history number been its rows' number (one number for both), D would never ask for A's late versions again
     const rowsNumber = (await onNode(d!.node, () => readHave(d!.ws))).content_nodes![aId]!;
     expect(rowsNumber).toBeGreaterThan(afterD);
-    const oneNumber = await onNode(c.node, () => readChangeBundle(c.owner, c.ws, { [HISTORY_LABEL]: { [aId]: rowsNumber } }));
+    const oneNumber = await onNode(c.node, () => readChangeBundle(c.owner, c.ws, { [HISTORY_LABEL]: { [aId]: rowsNumber } }, { realign: [], to: null, before: null }));
     expect(oneNumber.flatMap((p) => p.history).filter((i) => i.kind === "version" && i.version.noteId === late)).toEqual([]);
     // A is gone from here on. C's history part arrives (the same file), C now holds A's versions up to its cut, and the next relay brings them to D
     await fillHistoryFrom(c.node, world, cap.history!);
@@ -330,7 +330,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     // B asks A for the chunks it lacks, by hash; a fetch cut off half way and asked again asks only for the rest
     const wanted = await onNode(b!.node, () => wantedHistoryChunks(b!.ws));
     expect(wanted.length).toBe(Number(sizes.chunks));
-    const chunks = await onNode(a.node, () => readHistoryChunks(a.owner, a.ws, wanted));
+    const chunks = await onNode(a.node, () => readHistoryChunks(a.owner, a.ws, wanted, { before: null }));
     const half = await onNode(b!.node, () => applyHistoryChunks(b!.ws, through(chunks.slice(0, 1))));
     expect(half).toEqual({ stored: 1, unwanted: 0, promoted: 0, broken: 0 });
     expect(await historyHeld(b!, aId)).toBe(seq - 1);
@@ -343,7 +343,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     expect(await onNode(b!.node, () => applyHistoryChunks(b!.ws, through(chunks)))).toEqual({ stored: 0, unwanted: wanted.length, promoted: 0, broken: 0 });
     // C now gets it from B (manifest, then the chunks from B)
     await take(c!, await bundleFor(b!, c!));
-    const fromB = await onNode(b!.node, () => readHistoryChunks(b!.owner, b!.ws, wanted));
+    const fromB = await onNode(b!.node, () => readHistoryChunks(b!.owner, b!.ws, wanted, { before: null }));
     await onNode(c!.node, async () => applyHistoryChunks(c!.ws, through(await onNode(c!.node, () => wantedHistoryChunks(c!.ws)).then(() => fromB))));
     expect((await keysOf(c!)).some((k) => k.endsWith(inkVersion.version_key))).toBe(true);
     expect(await historyHeld(c!, aId)).toBeGreaterThanOrEqual(seq);
@@ -379,13 +379,13 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     // every row label as R holds them (none of the rows is new to it: a note new to a receiver brings all its versions), the history label as the case says
     const rowsHave = await onNode(a.node, () => readHave(a.ws));
     const onlyRange = (origin: string, other: string): Have => ({ ...rowsHave, [HISTORY_LABEL]: { ...rowsHave[HISTORY_LABEL], [other]: 1e9, [origin]: 0 } });
-    const fromA = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, onlyRange(atC.origin, atB.origin)));
-    const fromD = await onNode(d!.node, () => readChangeBundle(d!.owner, d!.ws, onlyRange(atB.origin, atC.origin)));
+    const fromA = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, onlyRange(atC.origin, atB.origin), { realign: [], to: null, before: null }));
+    const fromD = await onNode(d!.node, () => readChangeBundle(d!.owner, d!.ws, onlyRange(atB.origin, atC.origin), { realign: [], to: null, before: null }));
     expect(fromA.flatMap((p) => p.history).some((i) => i.kind === "version" && i.version.key === key)).toBe(true);
     expect(fromD.flatMap((p) => p.history).some((i) => i.kind === "version" && i.version.key === key)).toBe(true);
     // the negative control: had A kept only the first position it received (C), asking A for B's range would not bring g, though A's number of B is past it
     await onNode(a.node, () => q(`DELETE FROM note_version_positions WHERE note_id = $1 AND version_key = $2 AND origin = $3`, [note, key, atB.origin]));
-    const firstOnly = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, onlyRange(atB.origin, atC.origin)));
+    const firstOnly = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, onlyRange(atB.origin, atC.origin), { realign: [], to: null, before: null }));
     expect(firstOnly.flatMap((p) => p.history).some((i) => i.kind === "version" && i.version.key === key)).toBe(false);
     expect(await historyHeld(a, atB.origin)).toBeGreaterThanOrEqual(atB.seq);
     // put it back as it was (the ending compares every node)
@@ -408,7 +408,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
     expect(have[HISTORY_LABEL]![aId]).toBe(0);
     expect(have.content_nodes![aId]).toBeGreaterThan(0);
     // the negative control: a number copied from the rows' would never ask for them
-    const copied = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, { ...have, [HISTORY_LABEL]: { ...have[HISTORY_LABEL], [aId]: have.content_nodes![aId]! } }));
+    const copied = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, { ...have, [HISTORY_LABEL]: { ...have[HISTORY_LABEL], [aId]: have.content_nodes![aId]! } }, { realign: [], to: null, before: null }));
     expect(copied.flatMap((p) => p.history).filter((i) => i.kind === "version" && i.version.noteId === since)).toEqual([]);
     await take(b!, await bundleFor(a, b!));
     expect((await keysOf(b!)).filter((k) => k.startsWith(since)).sort()).toEqual(sinceKeys);
@@ -508,8 +508,8 @@ describe.skipIf(!isTestDb)("a text version carries how it was made (THE EDITS; E
     // a negative control of the comparison: one edit less on D is seen, and a full resend brings it back (a version held without its edit gains it)
     await onNode(d!.node, () => q(`DELETE FROM note_body_edits WHERE workspace_id = $1 AND version_key = (SELECT max(version_key) FROM note_body_edits WHERE workspace_id = $1)`, [d!.ws]));
     expect(await editsOf(d!)).not.toEqual(minted);
-    await take(d!, through(await onNode(b!.node, () => readChangeBundle(b!.owner, b!.ws, {})).then(bundleOf)));
-    await take(d!, through(await onNode(c!.node, () => readChangeBundle(c!.owner, c!.ws, {})).then(bundleOf)));
+    await take(d!, through(await onNode(b!.node, () => readChangeBundle(b!.owner, b!.ws, {}, { realign: [], to: null, before: null })).then(bundleOf)));
+    await take(d!, through(await onNode(c!.node, () => readChangeBundle(c!.owner, c!.ws, {}, { realign: [], to: null, before: null })).then(bundleOf)));
     expect(await editsOf(d!)).toEqual(minted);
   }, 300_000);
 
@@ -718,7 +718,7 @@ describe.skipIf(!isTestDb)("what a receiver checks of a bundle's versions: each 
     await take(b!, await bundleFor(a, b!));
     expect(chunksWanted(await onNode(b!.node, () => wantedHistoryChunks(b!.ws)))).toBeGreaterThan(1);
     const wanted = await onNode(b!.node, () => wantedHistoryChunks(b!.ws));
-    const chunks = await onNode(a.node, () => readHistoryChunks(a.owner, a.ws, wanted)) as Extract<HistoryItem, { kind: "ink_chunk" }>[];
+    const chunks = await onNode(a.node, () => readHistoryChunks(a.owner, a.ws, wanted, { before: null })) as Extract<HistoryItem, { kind: "ink_chunk" }>[];
     const waitingBefore = await everything(b!);
     expect(await codeOf(onNode(b!.node, () => applyHistoryChunks(b!.ws, [{ ...chunks[0]!, content: `${chunks[0]!.content}!` }])))).toBe("bundle_history_hash");
     expect(await everything(b!)).toEqual(waitingBefore);
@@ -772,7 +772,7 @@ describe.skipIf(!isTestDb)("what a receiver checks of a bundle's versions: each 
     const elsewhereHash = createHash("sha256").update(elsewhere).digest("hex");
     await onNode(b!.node, () => q(`INSERT INTO blobs (hash, content, size_bytes) VALUES ($1, $2, $3) ON CONFLICT (hash) DO NOTHING`, [elsewhereHash, elsewhere, Buffer.byteLength(elsewhere)]));
     const have = await onNode(b!.node, () => readHave(b!.ws));
-    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })));
+    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000, realign: [], to: null, before: null })));
     expect(pages.filter((p) => p.history.length > 0).length).toBeGreaterThan(1);
     const target = versionItems(bundleOf(pages)).find((v) => v.noteId === note && v.kind === "updated")!;
     const forged = pages.map((p) => ({ ...p, history: p.history.map((i) => (i.kind === "version" && i.version.key === target.key && i.version.noteId === note ? { kind: "version" as const, version: { ...i.version, contentHash: elsewhereHash } } : i)) }));
@@ -847,7 +847,7 @@ describe.skipIf(!isTestDb)("a bundle taken in segments carries its versions, and
     const aId = await nodeIdOf(a);
     for (let i = 0; i < 6; i++) await noteWithSaves(a, `paged ${i}`, 2);
     const have = await onNode(b!.node, () => readHave(b!.ws));
-    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })));
+    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000, realign: [], to: null, before: null })));
     expect(pages.filter((p) => p.history.length > 0).length).toBeGreaterThan(1); // the versions are on several pages, each with its own header list
     const bundle = bundleOf(pages);
     const expected = versionItems(bundle).map((v) => `${v.noteId}/${v.unit}/${v.key}`).sort();
@@ -870,7 +870,7 @@ describe.skipIf(!isTestDb)("a bundle taken in segments carries its versions, and
     for (let i = 0; i < 4; i++) await noteWithSaves(a, `either ${i}`, 2);
     await take(b!, await bundleFor(a, b!));
     const have = await onNode(c!.node, () => readHave(c!.ws));
-    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })));
+    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000, realign: [], to: null, before: null })));
     await onNode(c!.node, () => receiveChangeBundle(c!.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 } }));
     expect(await versionsOf(c!)).toEqual(await versionsOf(b!));
     expect(await historyHeld(c!, await nodeIdOf(a))).toBe(await historyHeld(b!, await nodeIdOf(a)));
@@ -962,7 +962,7 @@ describe.skipIf(!isTestDb)("a device that keeps the text history only is not sen
     const { receiveChangeBundle, resumeChangeBundles } = await import("../spine/stampedImport.js");
     const { a, b, aId } = await textOnlyWorld();
     const have = await onNode(b.node, () => readHave(b.ws));
-    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })));
+    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000, realign: [], to: null, before: null })));
     await onNode(b.node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterHistory: async () => { throw new Killed("killed"); } }))
       .then(() => { throw new Error("the receive was not killed"); }, (e) => { if (!(e instanceof Killed)) throw e; });
     expect(await historyHeld(b, aId)).toBe(0);
@@ -1004,7 +1004,7 @@ describe.skipIf(!isTestDb)("the versions a restored node minted under its former
     expect((await keysOf(b!)).filter((k) => k.startsWith(note)).sort()).toEqual(minted);
     // the negative control: a former id without its history number (what the renewal wrote before migration 313) is held at 0 and sends none of them
     await onNode(a.node, () => q(`UPDATE sync_origins SET have = have - $3 WHERE workspace_id = $1 AND origin = $2`, [a.ws, former, HISTORY_LABEL]));
-    const without = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, { [HISTORY_LABEL]: { [former]: 0 } }));
+    const without = await onNode(a.node, () => readChangeBundle(a.owner, a.ws, { [HISTORY_LABEL]: { [former]: 0 } }, { realign: [], to: null, before: null }));
     expect(without.flatMap((p) => p.history).some((i) => i.kind === "version" && i.version.noteId === note)).toBe(false);
     await onNode(a.node, () => q(`UPDATE sync_origins SET have = have || jsonb_build_object($3::text, $4::bigint) WHERE workspace_id = $1 AND origin = $2`, [a.ws, former, HISTORY_LABEL, cut]));
   }, 180_000);

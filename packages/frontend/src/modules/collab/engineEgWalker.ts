@@ -3,7 +3,7 @@
 // Loaded only for a room that runs it.
 
 import { ChangeSet, StateEffect, StateField, Text, Transaction, type EditorState } from "@codemirror/state";
-import { editsOfChanges, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
+import { liveEditOf, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
 import { composed, positions, type CollabClientEngine } from "./engine.js";
 
 type Walked = {
@@ -31,10 +31,8 @@ const walked = StateField.define<Walked | null>({
   update(value, tr) {
     for (const effect of tr.effects) if (effect.is(taken)) return effect.value;
     if (!value || !tr.docChanged) return value;
-    const ranges: { from: number; to: number; insert: string }[] = [];
-    tr.changes.iterChanges((from, to, _fromB, _toB, inserted) => { ranges.push({ from, to, insert: inserted.toString() }); });
     const made = value.made + 1;
-    const edit: LiveEdit = { id: `${value.clientID}:${made}`, parents: [...value.heads], ops: editsOfChanges(ranges, tr.startState.doc) };
+    const edit = liveEditOf(value.clientID, made, value.heads, tr.changes, tr.startState.doc);
     return { ...value, made, heads: [edit.id], pending: [...value.pending, edit] };
   },
 });

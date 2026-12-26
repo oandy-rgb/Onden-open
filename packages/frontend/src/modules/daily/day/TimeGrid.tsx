@@ -141,19 +141,29 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
     onKeyStep: (slot, mode) => setSaid(t(mode === "move" ? "Moved to {time}" : "Length is now {time}", { time: formatLineTime(slot.time, slot.until) })),
   });
 
-  // The grid opens at now (or at the first thing of a day that is not today), once per set of days.
+  // The grid opens at now (or at the first thing of a day that is not today).
   const firstTop = columns.flatMap((c) => c.placed.map((p) => p.topMinutes)).sort((a, b) => a - b)[0];
   const showsToday = days.some((d) => d.date === today);
   const nowMinutes = (nowMs - windowOf(today).startMs) / 60_000;
   // Now's time sits in the hours' gutter, level with the red line (Google Calendar's way), where it covers no block.
   const nowInGutter = showsToday && (days.length === 1 || !narrow) && nowMinutes >= 0 && nowMinutes <= lengthMinutes;
   const dayKey = days.map((d) => d.date).join(",");
+  // 120px under what sticks. Once per set of days, and once more if what a day holds above its hours is read later
+  // and nobody has scrolled since: on a phone turned sideways that row does not stick (day.css), so it is scrolled past.
+  const opened = useRef<{ key: string; past: number; top: number } | null>(null);
+  // What changes the height of that row: the week turned upright or sideways, and what each day holds.
+  const holdsKey = narrow ? "" : columns.map((c) => `${c.due.length}.${c.allDay.length}.${c.untimed.length > 0 ? 1 : 0}`).join();
   useEffect(() => {
     const el = scroller.current;
     if (!autoScroll || !el || typeof el.scrollTo !== "function") return;
+    const head = el.querySelector(".tg-head");
+    const past = head && getComputedStyle(head).display === "contents" ? head.querySelector<HTMLElement>(".tg-head-holds")?.offsetHeight ?? 0 : 0;
+    const last = opened.current;
+    if (last?.key === dayKey && (last.past === past || el.scrollTop !== last.top)) return;
     const target = showsToday ? nowMinutes : firstTop ?? 8 * 60;
-    el.scrollTo({ top: Math.max(0, px(target) - 120) });
-  }, [dayKey]); // eslint-disable-line react-hooks/exhaustive-deps -- once per set of days, not per tick
+    el.scrollTo({ top: Math.max(0, px(target) - 120) + past });
+    opened.current = { key: dayKey, past, top: el.scrollTop };
+  }, [dayKey, holdsKey, autoScroll]); // eslint-disable-line react-hooks/exhaustive-deps -- not per tick: now is read when it scrolls
 
   // A slot opened elsewhere may be off screen: bring it in.
   const draftTop = draft ? px(draft.slot.startMinutes) : null;
@@ -240,7 +250,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
   // The bar is two rows: the dates (and a narrow week's counts), then what a day holds above its hours.
   // They stick together, except on a phone turned sideways, where only the dates do (day.css).
   const holdsAbove = !narrow && columns.some((c) => c.untimed.length + c.allDay.length + c.due.length > 0);
-  const showsDates = days.length > 1 || (narrow && columns.some((c) => c.untimed.length + c.due.length > 0));
+  const showsDates = days.length > 1;
 
   return (
     <div ref={(el) => { scroller.current = el; holdSurface(el); }} className={classNames("tg", narrow && "is-narrow", days.length === 1 && "is-one")}

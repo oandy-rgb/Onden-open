@@ -7,17 +7,28 @@ import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { q, getWorkspaceId } from "../db.js";
+import { pool, q, getWorkspaceId } from "../db.js";
 
 // A workspace of its own: a backup or export reads the whole workspace, so in
 // the shared default workspace its cost would grow with every other test's
 // notes (on a reused DB the export query alone took 1–2 s).
 let ownWorkspace = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ownWorkspace }));
+/** While set, making a note whose title starts with it takes 150 ms more: a slow machine. */
+let slowTitles: string | null = null;
+vi.mock("../services/noteCreate.js", async (original) => {
+  const real = await original<typeof import("../services/noteCreate.js")>();
+  return { ...real, createNote: async (input: Parameters<typeof real.createNote>[0]) => {
+    if (slowTitles && input.title?.startsWith(slowTitles)) await new Promise((resolve) => setTimeout(resolve, 150));
+    return real.createNote(input);
+  } };
+});
 import { apiOnError } from "../httpError.js";
 import backupRouter from "../routes/backup.js";
 import { NODE_TITLE_MAX } from "@onden/markdown";
 import { restoreEvent } from "../services/eventRestore/index.js";
+import { undoInSteps } from "../services/backupRestore.js";
+import { EVENT_APPEND_LOCK_SQL, eventAppendLockKey } from "../spine/eventLock.js";
 import { withIdempotencyKey } from "../spine/mutate.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import { canReadMedia } from "../services/mediaAccess.js";
@@ -80,6 +91,18 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     await q(`DELETE FROM space_members m USING spaces s WHERE m.space_id = s.id AND m.actor_id = $1 AND s.kind <> 'personal'`, [actor.id]);
     return actor;
   }
+  /** Another workspace, with a person and a space to write in: its writes never wait for the restore's lock. */
+  async function quietWorkspace(): Promise<{ id: string; actor: ActorCtx; space: string }> {
+    const id = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Quiet', $1) RETURNING id::text`, [`backup-quiet-${randomUUID()}`])).rows[0]!.id;
+    const actor = await persistActor(id, { id: "", name: `Quiet ${stamp}`, type: "human", role: "admin" });
+    return { id, actor, space: await makeSpace(id, `Q ${stamp}`, [{ id: actor.id, permission: "edit" }]) };
+  }
+  /** How many milliseconds saving one new note takes, waiting included. */
+  async function timeToWrite(actor: ActorCtx, workspaceId: string, spaceId: string): Promise<number> {
+    const start = Date.now();
+    await createNote({ actor, workspaceId, title: `probe ${randomUUID()}`, markdown: "p\n", spaceId, event: { uiContext: "test" } });
+    return Date.now() - start;
+  }
   beforeAll(async () => {
     ownWorkspace = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Test', $1) RETURNING id::text`, [`backup-conc-${randomUUID()}`])).rows[0]!.id;
     ws = await getWorkspaceId();
@@ -141,21 +164,79 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     const id = await uploaded(owner, craft([...fine, sidecar({ title: "x".repeat(NODE_TITLE_MAX + 1) })]));
     const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
     let job = ((await r.json()) as { job: RestoreJob }).job;
-    let maxBatchWait = 0; let maxUndoWait = 0; let sawUndo = false;
+    let maxWait = 0; // over the batches and over the undo that follows the last one
+    // The same write at the same moment in a workspace nobody restores into: what it takes is the machine's own pause
+    // (a shared CI runner stood still for seconds), not the restore's lock.
+    const quiet = await quietWorkspace();
     while (job.status === "running") {
-      const s = Date.now();
-      await createNote({ actor: victim, workspaceId: ws, title: `probe ${randomUUID()}`, markdown: "p\n", spaceId: victimSpace, event: { uiContext: "test" } });
-      const w = Date.now() - s;
+      const [here, elsewhere] = await Promise.all([
+        timeToWrite(victim, ws, victimSpace), timeToWrite(quiet.actor, quiet.id, quiet.space)]);
+      maxWait = Math.max(maxWait, here - elsewhere);
       const res = await app(owner).request(`/api/backup/restore/jobs/${job.id}`);
       job = ((await res.json()) as { job: RestoreJob }).job;
-      // The last batch fails: from then on the restore is undoing.
-      if (job.phase === "notes" && job.done >= 400) sawUndo = true;
-      if (sawUndo) maxUndoWait = Math.max(maxUndoWait, w); else maxBatchWait = Math.max(maxBatchWait, w);
     }
     expect(job).toEqual(expect.objectContaining({ status: "failed", rolled_back: true }));
-    expect(maxBatchWait).toBeLessThan(5000);
-    expect(maxUndoWait).toBeLessThan(5000);
+    expect(maxWait).toBeLessThan(5000);
   }, 300_000);
+
+  it("on a slow machine a restore lets other writes in as often: a batch ends by time, not only by its number of notes", async () => {
+    const target = await sharedTarget(`Slow ${stamp}`);
+    // 40 notes of 150 ms or more: in one batch, a writer would wait longer than it may (5 s) and be refused.
+    slowTitles = "S~";
+    try {
+      const id = await uploaded(owner, craft(Array.from({ length: 40 }, (_, i) => sidecar({ title: `S~${i} ${stamp}` }))));
+      const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
+      let job = ((await r.json()) as { job: RestoreJob }).job;
+      while (job.status === "running") {
+        await createNote({ actor: victim, workspaceId: ws, title: `probe ${randomUUID()}`, markdown: "p\n", spaceId: victimSpace, event: { uiContext: "test" } });
+        job = ((await (await app(owner).request(`/api/backup/restore/jobs/${job.id}`)).json()) as { job: RestoreJob }).job;
+      }
+      expect(job).toEqual(expect.objectContaining({ status: "done" }));
+      expect(await liveIn(target)).toBe(40);
+    } finally { slowTitles = null; }
+  }, 120_000);
+
+  /** Another write holds the workspace for `ms`, five times longer than a writer waits here. */
+  async function busyFor(ms: number, meanwhile: () => Promise<unknown>): Promise<unknown> {
+    const saved = process.env.ONDEN_WRITE_LOCK_WAIT_MS;
+    process.env.ONDEN_WRITE_LOCK_WAIT_MS = String(ms / 5);
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(EVENT_APPEND_LOCK_SQL, [eventAppendLockKey(ws)]);
+      const result = meanwhile();
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await holder.query("COMMIT");
+      return await result;
+    } finally {
+      holder.release();
+      if (saved === undefined) delete process.env.ONDEN_WRITE_LOCK_WAIT_MS; else process.env.ONDEN_WRITE_LOCK_WAIT_MS = saved;
+    }
+  }
+  const liveIn = async (space: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM content_nodes WHERE space_id = $1 AND deleted_at IS NULL`, [space])).rows[0]!.n;
+
+  it("undoing a failed restore waits for a busy workspace instead of leaving half of it", async () => {
+    const target = await sharedTarget(`Busy undo ${stamp}`);
+    const id = await uploaded(owner, craft(Array.from({ length: 5 }, (_, i) => sidecar({ title: `U${i} ${stamp}` }))));
+    const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
+    expect(await liveIn(target)).toBe(5);
+    expect(await busyFor(1_000, () => undoInSteps(owner, ws, eventId))).toBe(true);
+    expect(await liveIn(target)).toBe(0);
+  }, 60_000);
+
+  it("a running restore waits for a busy workspace instead of giving up", async () => {
+    const target = await sharedTarget(`Busy restore ${stamp}`);
+    const id = await uploaded(owner, craft(Array.from({ length: 300 }, (_, i) => sidecar({ title: `B${i} ${stamp}` }))));
+    const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
+    let job = ((await r.json()) as { job: RestoreJob }).job;
+    while (job.phase !== "notes") {
+      await new Promise((res) => setTimeout(res, 20));
+      job = ((await (await app(owner).request(`/api/backup/restore/jobs/${job.id}`)).json()) as { job: RestoreJob }).job;
+    }
+    await busyFor(1_000, async () => undefined);
+    expect(await waitForJob(app(owner), job)).toEqual(expect.objectContaining({ status: "done" }));
+    expect(await liveIn(target)).toBe(300);
+  }, 120_000);
 
   it("History refuses to undo a restore that is still running", async () => {
     const target = await sharedTarget(`Mid ${stamp}`);

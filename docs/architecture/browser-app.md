@@ -424,6 +424,7 @@ npm run build:browser -- --tag=<版本標籤> --report-url=<回報位址>   # �
 - 開機時（副本載入、遷移之後）依序重放編號大於副本 `journalSeq` 的紀錄；重放的請求帶著原本的標頭（包含既有的冪等鍵），所以即使界線有誤，後端自己的冪等機制也是第二道保護。重放用的是目前的狀態再跑一遍：伺服器 4xx 視為原本就被拒絕，只有 5xx／例外算「無法套用」並回報。編號在副本的 `journalSeq` 之上繼續累加（日誌被裁空後也不會與舊編號衝突）。
 - 重放完（或升級完）立刻存一份副本，再讓頁面開始；頁面顯示「找回了頁面關閉前最後的 N 項修改」。
 - **重放用同一個 ID**：重放是把請求再跑一次，後端當場產生的東西（新列的 ID）也會再產生一次，但頁面已經拿到第一次回答的 ID 在用（打開 `?node=<id>`、接著存檔）。所以「呼叫者可以指定新列 ID、不指定就亂數產生」的建立請求（`POST /api/nodes`、`/api/nodes/:id/duplicate`、`/api/edges`、`/api/canvases`、`/api/tasks`、`/api/nodes/:id/tasks`、`/api/tasks/focus`、`/api/nodes/:id/views`、`/api/tags/:tagId/views`、`/api/spaces`、`/api/nodes/:id/block-to-child`〔子筆記的 `child_id`〕），沒帶 `id` 時 worker 在記進日誌、執行**之前**先補一個（`journal.ts` 的 `withCallerId`），第一次執行與重放做出同一列。App 建筆記、任務這幾種時本來就帶 ID；檢視、空間、段落獨立成子筆記這三種 App 不帶，靠 worker 補。直接呼叫 API 的也可能缺（2026-12-13 手機節點的端對端測試這樣建筆記、馬上重新載入，打開原本的 ID 是 404，`browserJournalReplayIds.integration.test.ts`）。標籤不補：沒帶 ID 時每次都得到同一個 ID（`tagWrites.ts`），補亂數反而會變。
+- **請求指定不了的 ID 由日誌帶的種子推出**（`services/madeIds.ts`）：段落錨點（一次存檔可能做很多個）與拆分筆記做出的子筆記。worker 給每筆紀錄一個隨機 `seed`，第一次執行與重放都在 `withIdSeed(seed, …)` 裡跑，做出同一批 ID；一次只跑一個請求（`browser/queue.ts`）所以一個模組變數就夠。請求之後才跑的背景工作不在裡面。
 - **限制**：重放不保證每一項都能套用（§4 的表）。隨著別的建立一起做出來的列沒有客戶端指定的 ID，重放時是新的：建筆記時一起帶的分頁（`POST /api/nodes` 的 `views`）與複製筆記時抄過去的分頁。在「已回答、還沒存成副本」的那一段重新載入，頁面手上若還留著那些分頁 ID 會找不到。
 - 冒煙必過項（`smoke.mjs` §2）：頁面的「立刻存檔」訊息被丟掉（模擬行程被殺前沒機會存檔）、寫入收到回覆後**立刻**重新整理，筆記仍在；連續兩次寫入也都各剩一則（不重複）。
 
@@ -519,7 +520,7 @@ interface MediaFiles {
 }
 ```
 
-- 伺服器：`diskMediaFiles()`（預設，行為與原本一樣：`.store-*.tmp` 寫完 sync 再 rename；`writeIfAbsent` 改用 `link`，名字已被占就失敗，所以共用同一個資料夾的兩個程序也只有一個寫得進去；不支援硬連結的檔案系統退回「先看再 rename」，那種掛載上兩個程序同時寫仍可能互蓋）。瀏覽器版：`worker.ts` 開機時 `useMediaFiles(...)`（和 `useDatabaseSnapshot`、`useJobRunner` 同一種注入方式）。
+- 伺服器：`diskMediaFiles()`（預設，行為與原本一樣：`.store-*.tmp` 寫完 sync 再 rename；`writeIfAbsent` 改用 `link`，名字已被占就失敗，所以共用同一個資料夾的兩個程序也只有一個寫得進去；`link` 因「名字已被占」以外的任何原因失敗（例如不支援硬連結的掛載）就退回「先看再 rename」，真的寫不進去由 rename 報錯，那種掛載上兩個程序同時寫仍可能互蓋）。瀏覽器版：`worker.ts` 開機時 `useMediaFiles(...)`（和 `useDatabaseSnapshot`、`useJobRunner` 同一種注入方式）。
 - 已遷移到接口的呼叫者：上傳（`storeMedia`）、備份還原（`restoreMediaFile`）、匯入器圖片（同走 `storeMedia`）、`GET /api/media`、完整備份與 Markdown 匯出的 `attachments/`（`archiveStream.addMedia`）、永久刪除（`removeMediaFiles`）、開機清掃、網站發布的媒體檢查與打包、AI 工具的附件讀取。守門：`be-media-files` 登記在 `entrypoints.catalog.json`。
 - **瀏覽器的實作**（`browser/mediaStorage.ts`）：與資料庫副本同一種家——副本在 OPFS 就用 OPFS 目錄 `onden-browser-app/media/`（一個媒體 id 一個檔案，sync access handle 寫入並 `flush()` 後才 resolve），副本在 IndexedDB（或 `?store=indexeddb`）就用 IndexedDB（一個檔案一筆，`durability: "strict"` 的交易 commit 後才 resolve）；`writeIfAbsent` 在 IndexedDB 用 `add`，在 OPFS 是同名依序先看再寫（檔案只由持有資料庫的那一個 worker 寫）；OPFS 開不起來退 IndexedDB；都沒有則 `noMediaFiles()`（寫入回「空間不夠」，讀取找不到）。
 - **名字**：沿用後端的媒體 id（`<32 位亂數>.<副檔名>`），**不是內容雜湊**。原因：筆記裡存的就是這個 id，且正式版刻意用不可猜的亂數當 key（`mediaStore.opaqueMediaName`，公開讀取不靠登入）；改成內容雜湊會讓兩邊 id 文法不同，備份在兩個版本之間搬不動。代價：同一張圖貼兩次存兩份；朋友規模不處理。

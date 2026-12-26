@@ -306,7 +306,7 @@ export default function SidebarTagTree({ activeId, nav, rename, onCreateTag, onC
         </div>
       ) : !tools && (
         <div className="sb-tagtree-heading">
-          <span className="sb-space-heading phone-group-label">{t("Your tags")}</span>
+          <span className="sb-space-heading phone-small-label">{t("Your tags")}</span>
           {newTagButton}
         </div>
       )}

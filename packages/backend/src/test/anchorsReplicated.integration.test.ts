@@ -129,8 +129,10 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const ps = Array.from({ length: FIND_BUDGET + 4 }, (_, i) => `Paragraph number ${i} talks about its own topic ${"abcdefghijklmnop"[i]} at some length {plan}`);
     await write(a, note, doc(ps));
     // a body whose anchors were not measured on it (as anchorPath.integration.test.ts makes one), then a save: every anchor is looked up, more than one save may, so some are left pending
-    await onNode(a.node, () => seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [note, doc([...ps].reverse())]));
-    await write(a, note, doc([...ps].reverse()) + "\n");
+    // (a space after each line's `{plan}`, so no quote is intact and each anchor takes a lookup)
+    const moved = doc([...ps].reverse().map((p) => `${p} `));
+    await onNode(a.node, () => seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [note, moved]));
+    await write(a, note, moved + "\n");
     await exchange(a, b);
     const pending = (p: Peer) => onNode(p.node, async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM block_anchors WHERE note_id = $1 AND recovery_pending`, [note])).rows[0]!.n));
     expect(await pending(b)).toBeGreaterThan(0);

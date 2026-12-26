@@ -79,7 +79,7 @@ function ScopeSheet({ online, scope, onChoose, onClose }: Props & { onClose: () 
       <Button type="button" variant="ghost" className="review-scope-row-button" aria-pressed={formatPlace(place) === current}
         disabled={!online && place.kind !== "all"} onClick={() => onChoose(place)}>
         <span className="review-scope-row-text">
-          <span className="review-scope-row-title">{title}</span>
+          <span className="review-scope-row-title phone-list-text">{title}</span>
           {hint && <span className="review-scope-row-hint">{hint}</span>}
         </span>
         <span className="review-scope-row-counts">{counts}</span>
@@ -104,7 +104,7 @@ function ScopeSheet({ online, scope, onChoose, onClose }: Props & { onClose: () 
           <>
             {noteList.length > 0 && (
               <section aria-label={t("Notes")}>
-                <h3 className="review-scope-heading">{t("Notes")}</h3>
+                <h3 className="review-scope-heading phone-small-label">{t("Notes")}</h3>
                 <ul className="review-scope-options">
                   {limited(noteList).map(({ group, path, title }) => row(`root.${group.id}`, placeOfGroup("note", group.id) as ReviewScope, title, counts(group), path || undefined))}
                 </ul>
@@ -112,7 +112,7 @@ function ScopeSheet({ online, scope, onChoose, onClose }: Props & { onClose: () 
             )}
             {tagList.length > 0 && (
               <section aria-label={t("Tags")}>
-                <h3 className="review-scope-heading">{t("Tags")}</h3>
+                <h3 className="review-scope-heading phone-small-label">{t("Tags")}</h3>
                 <ul className="review-scope-options">
                   {limited(tagList).map(({ group, title }) => row(`tag.${group.id}`, placeOfGroup("tag", group.id) as ReviewScope, `#${title}`, counts(group)))}
                 </ul>

@@ -207,6 +207,24 @@ async function setDeciding(to: "on" | "off"): Promise<void> {
   await sql`SELECT set_config('onden.stamp_resolve', ${to}, true)`.execute(db);
 }
 
+/** The writes held beside what a note's title and body units show, each named by the write it is (one save of the title and the text is one write), with
+ *  what it holds of each (absent: the same there as what is shown). A merged body has none. */
+export async function versionsWaiting(workspaceId: string, noteId: string, opts: MergedBodies = {}): Promise<{ title?: string; body?: string }[]> {
+  const out = new Map<string, { title?: string; body?: string }>();
+  for (const a of (await conflictedUnits(workspaceId, [noteId], opts)).get(noteId)?.units ?? []) {
+    if (a.table !== "content_nodes" || (a.field !== "title" && a.field !== "body")) continue;
+    const unit = (await readUnit(workspaceId, a))!;
+    for (const h of conflictsOf(shownHeads(a, unit))) {
+      if (typeof h.value !== "string") continue;
+      const key = `${h.stamp.origin}:${h.stamp.seq}`;
+      const version = out.get(key) ?? {};
+      version[a.field] = h.value;
+      out.set(key, version);
+    }
+  }
+  return [...out].sort(([x], [y]) => (x < y ? -1 : 1)).map(([, v]) => v);
+}
+
 /**
  * The versions of the note's body held beside the one it stores, as the SHA-256 of each text. THE answer to what a save left standing, so to what it ended: the
  * database decides it (sync_stamp_put_over, spine/stampedMerge/README 「一次存檔結束哪些版本」), and a caller asks here after the write and does not work it

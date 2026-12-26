@@ -23,7 +23,7 @@ import { PREFS, getPref, getPrefJson, removePref, setPrefJson } from "../prefs";
 import { keyedPref, keyedPrefIds } from "../keyedPrefs";
 import { changedSpan } from "../changedSpan";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
-import { editsOfChanges, type ListGraph, type LiveEdit } from "@onden/markdown/replay";
+import { liveEditOf, type ListGraph } from "@onden/markdown/replay";
 
 export type RoomLeft = {
   noteId: string;
@@ -90,12 +90,10 @@ export function addToList(left: RoomLeft): RoomLeft {
   if (!left.since) return left;
   const next = { ...left, end: left.text, since: null };
   if (!left.graph) return { ...next, pending: [...left.pending, left.since] };
-  const ranges: { from: number; to: number; insert: string }[] = [];
-  ChangeSet.fromJSON(left.since).iterChanges((from, to, _fromB, _toB, inserted) => { ranges.push({ from, to, insert: inserted.toString() }); });
-  // (typed and taken back: an edit of nothing is one the room does not take)
-  if (ranges.length === 0) return next;
   const made = left.graph.made + 1;
-  const edit: LiveEdit = { id: `${left.clientId}:${made}`, parents: left.graph.heads, ops: editsOfChanges(ranges, Text.of(left.end.split("\n"))) };
+  const edit = liveEditOf(left.clientId, made, left.graph.heads, ChangeSet.fromJSON(left.since), Text.of(left.end.split("\n")));
+  // (typed and taken back: an edit of nothing is one the room does not take)
+  if (edit.ops.length === 0) return next;
   return { ...next, pending: [...left.pending, edit], graph: { shown: [...left.graph.shown, left.since], made, heads: [edit.id] } };
 }
 

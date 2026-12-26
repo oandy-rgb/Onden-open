@@ -246,6 +246,9 @@
  },
  "block_nodes": {
   "derived": { "updated_at": "left out", "hidden_at": "set or not" },
+  "exclude": [
+   "tags_matched"
+  ],
   "pk": [
    "id"
   ],

@@ -27,8 +27,8 @@ export default function taskNoteFunctionRows({ node, tasks, tasksLoading, tasksU
     ...(tasksUnreadable ? { status: t("Couldn't read the tasks kept on this device") } : tasksLoading ? { status: t("Loading…") } : taskSummary(mine)),
     details: mine.map((task) => task.title),
     action: add,
-    // The Tasks page has no filter for one note yet: it opens the page.
-    jump: { label: t("Open the Tasks page"), run: () => nav.setMode("tasks") },
+    // The 日程 page has no filter for one note yet: it opens the page.
+    jump: { label: t("Open the Schedule page"), run: () => nav.setMode("tasks") },
   }];
 }
 

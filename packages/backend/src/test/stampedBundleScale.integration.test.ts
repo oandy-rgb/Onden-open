@@ -47,12 +47,12 @@ async function cost(stamps: number, senderAnalyzed: boolean | "never" = true, wi
   const tag = randomUUID();
   await onNode(na, async () => {
     await withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown) VALUES ($1, $2, 'manual', 'class_tag', 'scale tag', 'scale-tag', '')`, [tag, world.ws]);
     })));
     for (let done = 0; done < notes; done += 200) {
       await withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-        await stampTransaction(world.ws, world.owner.id);
+        await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
         const ids = (await q<{ id: string }>(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id)
                  SELECT gen_random_uuid(), $1, 'manual', 'content', 'scale ' || g, 'scale-' || $3::int || '-' || g, 'body ' || g, $2 FROM generate_series(1, $4::int) g RETURNING id::text`,
         [world.ws, world.spaceA, done, Math.min(200, notes - done)])).rows.map((r) => r.id);
@@ -180,7 +180,7 @@ describe.skipIf(!isTestDb)("the cost of reading and taking a bundle grows in pro
     await onNode(na, () => awaitCountsOfEveryConnection());
     await onNode(na, () => q(`ANALYZE`));
     await onNode(na, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       const ids = (await q<{ id: string }>(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
                SELECT $1, 'manual', 'content', 'stale ' || g, 'stale-' || g, 'body ' || g, $2 FROM generate_series(1, 3000) g RETURNING id::text`, [world.ws, world.spaceA])).rows.map((r) => r.id);
       await q(`INSERT INTO node_attributes (workspace_id, node_id, key, value, source) SELECT $1, x::uuid, 'stale', 'v', 'ui' FROM unnest($2::text[]) x`, [world.ws, ids]);
@@ -207,7 +207,7 @@ describe.skipIf(!isTestDb)("the cost of reading and taking a bundle grows in pro
     const world = await buildSourceWorld(na);
     await onNode(na, () => q(`ANALYZE`));
     await onNode(na, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
                SELECT $1, 'manual', 'content', 'grown ' || g, 'grown-' || g, 'a body long enough to fill pages ' || repeat('x', 200) || g, $2 FROM generate_series(1, 3000) g`, [world.ws, world.spaceA]);
     }))));
@@ -226,7 +226,7 @@ describe.skipIf(!isTestDb)("the cost of reading and taking a bundle grows in pro
     const a = peerOf("A", na, world), b = peerOf("B", nb, world);
     await admit(a, b);
     await onNode(na, () => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-      await stampTransaction(world.ws, world.owner.id);
+      await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown, space_id)
                SELECT $1, 'manual', 'content', 'imported ' || g, 'imported-' || g, CASE WHEN g <= 20 THEN repeat('a long imported body ', 19048) ELSE 'an imported body ' || repeat('words ', 300) || g END, $2
                  FROM generate_series(1, 5000) g`, [world.ws, world.spaceA]);

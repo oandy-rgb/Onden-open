@@ -25,19 +25,27 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
   const takenNames = views.filter((view) => !view.inherited_from).map((view) => view.name);
   const whiteboard = whiteboardTabIn(views);
 
+  /** Wait for something a change needs, as the busy state: nothing else is started meanwhile. */
+  const whileBusy = useCallback(async <T,>(work: () => Promise<T>): Promise<T> => {
+    setBusy(true);
+    try {
+      return await work();
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   /** Run one change as the busy state, then re-read the tabs. A refusal was
    *  reported by the writer; the tabs stay as they were. */
-  const run = useCallback(async <T,>(change: () => Promise<T>): Promise<T | null> => {
-    setBusy(true);
+  const run = useCallback(<T,>(change: () => Promise<T>): Promise<T | null> => whileBusy(async () => {
     try {
       return await change();
     } catch {
       return null;
     } finally {
       await reloadOwnerViews(owner);
-      setBusy(false);
     }
-  }, [owner]);
+  }), [owner, whileBusy]);
 
   /** What to ask before this change to a note's tabs puts its handwritten pages on the public site (lib/handwritingPublic),
    *  or null. `after`: the tab records as the change leaves them. */
@@ -166,5 +174,5 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
     });
   }, [create, takenNames]);
 
-  return { busy, takenNames, create, addWhiteboard, addContent, rename, remove, move, duplicate };
+  return { busy, whileBusy, takenNames, create, addWhiteboard, addContent, rename, remove, move, duplicate };
 }

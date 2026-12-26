@@ -107,8 +107,8 @@
 html[data-density="compact"]  { --onden-ui-density-scale: 0.85; --onden-ui-density-row-pad: 5px; }
 html[data-density="spacious"] { --onden-ui-density-scale: 1.15; --onden-ui-density-row-pad: 12px; }
 
-/* The phone layout keeps today's prose size, whatever the ratio setting. */
-@media (max-width: 900px) { :root { --onden-note-font: var(--onden-note-font-min); } }
+/* The phone layout starts from the floor, not from the window's width; the 「文字大小」 ratio still applies. */
+@media (max-width: 900px) { :root { --onden-note-font: calc(var(--onden-note-font-min) * var(--onden-note-text-scale, 1)); } }
 
 /* Reduced motion: the OS setting, or ours when it is switched on explicitly. */
 @media (prefers-reduced-motion: reduce) {

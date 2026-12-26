@@ -27,6 +27,7 @@ import { moveAnchorsForBodyChange, linkBlockNodeAnchors, adoptAnchorsInto, ancho
 import type { AnchorFact } from "../spine/stampedMerge/index.js";
 import { refreshShownBodies, shownBlocksOf } from "./shownBody.js";
 import { versionsBeside } from "../spine/noteConflicts.js";
+import type { Holds } from "../spine/bodyParents.js";
 import { recordBodyEdits } from "./bodyEdits.js";
 import { attributesFollowText } from "./bodyAttributeHeads.js";
 
@@ -52,8 +53,8 @@ export type BodyChange = {
   /** The text the writer sent, when the server merged it with newer text and stored `markdown` (services/nodeUpdate.ts): the edit log keeps the
    *  writer's edit as it was made. */
   intendedMarkdown?: string;
-  /** The versions whose content `markdown` holds in full, when the save is known to (services/bodyLineage.ts watchHeldVersions). */
-  holdsVersions?: readonly string[];
+  /** The versions this write ended, when it is known (services/bodyLineage.ts watchHeldVersions). */
+  holds?: Holds;
   /** The server held another text than `baseMarkdown` when it stored this write (services/bodyEdits.ts `overNewer`). */
   overNewer?: boolean;
   /** Anchors that move INTO this note with this change (a child note taken back as a paragraph): each goes on the
@@ -98,7 +99,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // How the text of this write's version came to be (services/bodyEdits.ts): never fails the save.
   await recordBodyEdits({
     workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown, overNewer: change.overNewer,
-    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null, holds: change.holdsVersions,
+    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null, holds: change.holds,
   });
   if (change.renamed) await relinkTarget(workspaceId, [nodeId]);
   // What the note shows now, through the one answer (services/shownBody.ts). A write of the body ends every other head of it, so after one the note shows

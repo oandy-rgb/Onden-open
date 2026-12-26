@@ -146,7 +146,7 @@ function NodeInspector({
             id={`info-tab-${id}`}
             selected={tab === id}
             controls="info-panel-body"
-            className={classNames("info-panel-tab", tab === id && "is-active")}
+            className={classNames("info-panel-tab phone-control-text", tab === id && "is-active")}
             data-label={labels[id]}
             onClick={() => pick(id)}
           >{labels[id]}</Tab>

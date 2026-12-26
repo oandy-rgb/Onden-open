@@ -250,7 +250,7 @@ export function makeCanvasWriter(ctx: CanvasCtx) {
     // A plain note that opens on its whiteboard tab, as POST /api/canvases makes it.
     const node: ContentNode = {
       id, title, slug: slugify(title), markdown: "", source_type: "manual", node_type: "content", created_at: now, updated_at: now,
-      collection_views: [{ id: randomUUID(), layout: "canvas", layout_config: { opens_first: true } }],
+      collection_views: [{ id: randomUUID(), name: "Canvas", layout: "canvas", layout_config: { opens_first: true } }],
       ...(options.spaceId ? { space_id: options.spaceId } : {}),
     };
     const previousSelection = ctx.activeCanvas;

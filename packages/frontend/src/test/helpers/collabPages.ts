@@ -19,14 +19,16 @@ export const keptVersions: { markdown: string }[] = [];
 export const conflicted: { markdown: string }[] = [];
 /** Every notice any page showed. */
 export const told: string[] = [];
+// (plain functions, not vi.fn: the runner keeps every mock with the promises it returned, and each of those holds the tab
+// that asked, with its whole module registry)
 vi.mock("../../lib/localDb", () => ({
-  getPendingWrites: vi.fn(async () => []),
-  addPendingWrite: vi.fn(async () => null),
-  upsertNode: vi.fn(async () => null),
-  flushLocalDbSync: vi.fn(async () => {}),
-  getRejectedWrites: vi.fn(async () => []),
-  dismissRejectedWrite: vi.fn(async () => {}),
-  storeRejectedWrite: vi.fn(async (write: { body: string }) => { keptVersions.push(JSON.parse(write.body) as { markdown: string }); return { id: keptVersions.length, ...write, rejection: "kept" }; }),
+  getPendingWrites: async () => [],
+  addPendingWrite: async () => null,
+  upsertNode: async () => null,
+  flushLocalDbSync: async () => {},
+  getRejectedWrites: async () => [],
+  dismissRejectedWrite: async () => {},
+  storeRejectedWrite: async (write: { body: string }) => { keptVersions.push(JSON.parse(write.body) as { markdown: string }); return { id: keptVersions.length, ...write, rejection: "kept" }; },
 }));
 
 const NOTE = "n";
@@ -129,6 +131,13 @@ type Cut = "none" | "before" | "after";
 /** Every tab of the running test: closed when it ends. */
 export const pages: Page[] = [];
 export const setTabs = (...list: Page[]) => { pages.splice(0, pages.length, ...list); };
+/** The run is over: every tab goes, and then the room its server still has open. An open room is listed with its module
+ *  (what a server drains before it stops) and holds its members' tabs, each with a whole module registry. */
+export async function closeTabs(): Promise<void> {
+  for (const page of pages) await page.close();
+  for (const server of new Set(pages.map((page) => page.server))) await server.restart(false);
+  setTabs();
+}
 /** One tab. `reload` gives it a fresh module registry over the same account storage, as a reload does. */
 export class Page {
   dead = false;
@@ -190,7 +199,7 @@ export class Page {
   }
 
   /** `user`: whose account the tab is signed in to (a second tab of one person shares the first one's storage). */
-  constructor(readonly name: string, private readonly server: NoteServer, readonly user = name) {}
+  constructor(readonly name: string, readonly server: NoteServer, readonly user = name) {}
 
   async load(): Promise<void> { await running.run(this, () => this.boot()); }
 
@@ -396,6 +405,8 @@ export class Page {
     this.dead = true; this.frames = null; this.frozen = false; this.parked = [];
     (this.session as unknown as { quiet(): void } | null)?.quiet();
     this.session = null;
+    // (an editor left alive stays observed by the window's document)
+    this.view?.destroy();
     await this.m.moduleState.clearModuleState("all");
     for (const listener of this.listeners.splice(0)) listener.remove();
     // (the test runner keeps every mock: emptied, it lets this tab's modules go)
@@ -466,7 +477,7 @@ async function load() {
 /** The clock, the storage and what was kept, fresh for each test; every tab closed after it. */
 export function eachTestStartsClean(): void {
 beforeEach(() => { vi.useFakeTimers(); timersPerPage(); localStorage.clear(); keptVersions.length = conflicted.length = told.length = 0; collabWork.clear(); });
-afterEach(async () => { for (const p of pages) await p.close(); setTabs(); for (const back of restore.splice(0)) back(); vi.useRealTimers(); });
+afterEach(async () => { await closeTabs(); for (const back of restore.splice(0)) back(); vi.useRealTimers(); });
 }
 
 export async function peopleOnNote(...names: string[]) {

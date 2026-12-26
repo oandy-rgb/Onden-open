@@ -76,6 +76,23 @@ export type Found =
   | { outcome: "maybe"; span: Span; score: number }
   | { outcome: "lost"; span: Span | null; score: number };
 
+/** Where `quote` stands as whole lines of `text` exactly once, not counting places other anchors stand on; null when nowhere or twice.
+ *  findQuote's "the quoted text itself, once, is the block", without scanning the note for look-alikes. */
+export function onlyExactLines(quote: string, text: string, claimed: readonly Span[] = []): Span | null {
+  if (!quote.trim()) return null;
+  let only: Span | null = null;
+  for (let from = text.indexOf(quote); from !== -1; from = text.indexOf(quote, from + 1)) {
+    const to = from + quote.length;
+    // A quote starts after its line's indent (an indented list item), so blank space before it on that line is still a whole line.
+    const lineStart = from === 0 ? 0 : text.lastIndexOf("\n", from - 1) + 1;
+    if (!/^[ \t]*$/.test(text.slice(lineStart, from)) || (to < text.length && text[to] !== "\n")) continue;
+    if (claimed.some((c) => from < c.to && c.from < to)) continue;
+    if (only) return null;
+    only = { from, to };
+  }
+  return only;
+}
+
 /**
  * Looks for the quote among whole-line windows of `text`.
  *  - valid: best ≥ FIND_VALID and no rival (a rival is a non-overlapping window scoring within 0.01, unless the

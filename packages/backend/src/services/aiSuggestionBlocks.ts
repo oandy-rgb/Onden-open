@@ -33,9 +33,8 @@
 // blank lines at its start and end are not a place.
 
 import { CodedStatusError } from "../statusError.js";
-import {
-  alignLines, alignParagraphs, findParagraph, paragraphOccurrence, splitParagraphs, type Alignment, type Paragraph,
-} from "@onden/markdown";
+import { alignParagraphs, findParagraph, paragraphOccurrence, splitParagraphs, type Alignment, type Paragraph } from "@onden/markdown";
+import { alignLines } from "@onden/markdown/line-align";
 
 export type ItemDraft =
   | { kind: "replace"; baseText: string; baseOccurrence: number; newText: string }

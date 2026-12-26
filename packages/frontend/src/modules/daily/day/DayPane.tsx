@@ -1,19 +1,20 @@
-// The Tasks page as a calendar (業主 2026-12-08, issue #2513). The tasks module hands in 「待辦」 (what has
+// The 日程 page's calendar (業主 2026-12-08, issue #2513). The tasks module hands in 「待辦」 (what has
 // no day, or could go on today: its rows keep their 排到今天／某天 buttons); this pane is the rest.
 //
-// The day being looked at is one for the grid, the month and the 日記 panel, and is kept while a note is open (pickedDay).
+// The day being looked at is one for the grid, the month and 日記, and is kept while a note is open (pickedDay).
 //
-// A phone: tabs 「一天」, 「行事曆」 and 「日記」 (the old 今天／接下來／隨時／某天 are gone).
-//   一天: 「‹ 12/8（週二）· 今天 ›」 (the date opens ui/DatePicker: today or another day), that day's time grid
-//     (one column), and 「待辦」 in a bottom panel over it (PhoneTodoDock): one line, half the screen or all of
-//     it. A row of 待辦 is held and carried onto an hour. A swipe goes to the next or the previous day, week
-//     or month (hooks/useSwipe).
-//   行事曆: 週｜月, in the same row as the date. The week is the same time grid with 7 columns. Held upright it is narrow: each column
-//     only says how many, overlapping things are one block with 「+N」, and a task carried onto a
-//     column is planned for that day (no hour). Turned sideways it is the wide grid, hours and all.
-//     The month (MonthBoard) says what is due; a task carried onto a day is planned for it. A day's
-//     heading or cell opens that day in 一天. The 「待辦」 panel is over both, to carry from.
-//   日記: the day's ‹ › and its journal (DayJournal): the Journal page lives here now (業主 2026-12-13).
+// A phone: tabs 「行事曆」 and 「日記」 (with 日記 off there is only the calendar, and no tab row).
+//   行事曆: one row, 「‹ date › 天｜週｜月 ▽」 (the date opens ui/DatePicker; ▽ opens what is drawn, the wide screen's
+//     CalendarSources, in a bottom sheet; a 「回到今天」 icon stands with them, off while what is shown holds today).
+//     天｜週｜月 is remembered on the device. 天 is one column of the time grid; the week is the same grid with
+//     7 columns, held upright narrow: each column only says how many, overlapping things are one block with
+//     「+N」, and a task carried onto a column is planned for that day (no hour). Turned sideways it is the wide
+//     grid, hours and all. The month (MonthBoard) says what is due; a task carried onto a day is planned for it.
+//     A day's heading or cell shows that day as 天. 「待辦」 is in a bottom panel over all three (PhoneTodoDock):
+//     one line, half the screen or all of it; a row is held and carried onto the calendar. A swipe goes to
+//     the next or the previous day, week or month (hooks/useSwipe).
+//   日記: the same row without 天｜週｜月, and that day's journal (DayJournal): the Journal page lives here
+//     (業主 2026-12-13).
 // A wide screen (a computer, a tablet), laid out like Google Calendar (業主 2026-12-13): one bar across the
 //   top (今天, ‹ ›, what is shown, the page's own buttons, 一天｜3 天｜週｜月, 待辦 on or off); on the left
 //   「新增任務」, the month to jump to a day (dots: written, planned) and what is drawn, ticked on and off
@@ -26,10 +27,11 @@
 // Only tasks and focus are on the grid (onTimeline, 業主 2026-10-31); subscribed calendars are shown,
 // never moved. The data and the writes are the timeline's (useGridDays, dayTaskWrites, moveTaskToDay).
 
-import { useState, type ReactNode } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, ListTodo, Plus, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ListFilter, ListTodo, Plus, X } from "lucide-react";
 import { addMonths } from "@onden/markdown";
-import { Button, DatePicker, DragTag, MonthGrid, Popover, usePopover, Pressable, Segmented, Tab, TabList, TabPanel } from "../../../components/ui";
+import { Button, DatePicker, DragTag, MonthGrid, Popover, usePopover, Pressable, Segmented, SheetHeader, Tab, TabList, TabPanel } from "../../../components/ui";
+import ShellDialog from "../../../components/ShellDialog";
 import { MOBILE_QUERY, useMediaQuery } from "../../../hooks/useIsMobile";
 import { useTasksEnabled } from "../../../hooks/useShellFeature";
 import { usePaneSize } from "../../../hooks/usePaneSize";
@@ -41,7 +43,7 @@ import { addDays } from "../../../lib/localDate";
 import { PORTRAIT_PHONE_QUERY } from "../../../lib/mediaQuery";
 import { holdSurface } from "../../../lib/touchHold";
 import { classNames } from "../../../lib/utils";
-import { PREFS, getPref, usePersistedChoice, usePersistedFlag } from "../../../lib/prefs";
+import { PREFS, usePersistedChoice, usePersistedFlag } from "../../../lib/prefs";
 import { weekDays, weekdayText, weekRangeLabel } from "./DayStrip";
 import MonthBoard from "./MonthBoard";
 import PhoneTodoDock from "./PhoneTodoDock";
@@ -51,7 +53,8 @@ import { putTaskOnDay } from "./moveTaskToDay";
 import { landingText } from "./timeGridLayout";
 import { useGridDays } from "./useGridDays";
 import DayJournal from "./DayJournal";
-import { pickedDay, rememberPickedDay } from "../pickedDay";
+import { leaveOpenedDay, onJournalAsked, onPickedDayForgotten, openedAlone, pickedDay, rememberPickedDay } from "../pickedDay";
+import { useShownDay } from "../useShownDay";
 import { useDailyNotesEnabled } from "../../../hooks/useModuleFilter";
 import CalendarSources from "./CalendarSources";
 import { useCourseBlocks } from "./CourseBlocks";
@@ -60,7 +63,7 @@ import { useDayMarks } from "../useDayMarks";
 import { CALENDAR_KINDS, useCalendarFilter } from "../../../lib/tasks";
 import type { ExternalEvent } from "../../../lib/externalCalendars";
 import ExternalEventSheet from "./external/ExternalEventSheet";
-import { monthLabel } from "../../../lib/timeLabels";
+import { dayIdLabel, monthLabel } from "../../../lib/timeLabels";
 import "./strings";
 import "./day.css";
 
@@ -68,11 +71,12 @@ import "./day.css";
 type CalendarView = "day" | "3days" | "week" | "month";
 const CALENDAR_VIEWS: readonly CalendarView[] = ["day", "3days", "week", "month"];
 const WIDE_VIEWS: readonly (readonly [CalendarView, string])[] = [["day", "One day"], ["3days", "3 days"], ["week", "Week"], ["month", "Month"]];
-type PhoneTab = "day" | "calendar" | "journal";
+type PhoneTab = "calendar" | "journal";
 /** The right panel's pages on a wide screen. */
 type PanelTab = "todo" | "journal";
 const PANEL_TABS: readonly PanelTab[] = ["todo", "journal"];
-type PhoneSpan = "week" | "month";
+type PhoneSpan = "day" | "week" | "month";
+const PHONE_SPANS: readonly PhoneSpan[] = ["day", "week", "month"];
 
 type Props = {
   onOpenNode: (id: string) => void;
@@ -98,18 +102,28 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const today = useToday();
   const tasksOn = useTasksEnabled();
   const journalOn = useDailyNotesEnabled();
-  const [own, setOwn] = useState<string | null>(() => { const kept = pickedDay(today); return kept === today ? null : kept; });
-  const date = own ?? today;
-  const pick = (next: string) => { setOwn(next === today ? null : next); rememberPickedDay(next, today); };
+  // On today it moves on at midnight; a chosen day stays.
+  const [date, showDate] = useShownDay(today, pickedDay, rememberPickedDay);
+  // A day a phone opened from its week or month is shown as 天 without rewriting the chosen span, and is still that
+  // after a note was opened from it (pickedDay).
+  const [openedDay, setOpenedDay] = useState(() => openedAlone(today));
+  useEffect(() => onPickedDayForgotten(() => { showDate(today); setOpenedDay(false); }), [showDate, today]);
+  const pick = (next: string) => { showDate(next); if (openedDay) rememberPickedDay(next, today, true); };
   const backToToday = () => pick(today);
   const [view, setView] = usePersistedChoice<CalendarView>(PREFS.tasksCalendarView, CALENDAR_VIEWS, "week");
-  const [tab, setPhoneTab] = useState<PhoneTab>(() => (getPref(PREFS.tasksPanelTab) === "journal" ? "journal" : "day"));
-  const [span, setSpan] = useState<PhoneSpan>("week");
+  const [chosenSpan, chooseSpan] = usePersistedChoice<PhoneSpan>(PREFS.tasksPhoneSpan, PHONE_SPANS, "day");
+  const span: PhoneSpan = openedDay ? "day" : chosenSpan;
+  const setSpan = (next: PhoneSpan) => { setOpenedDay(false); leaveOpenedDay(); chooseSpan(next); };
   const pane = usePaneSize(phone);
   const compact = pane.size === "narrow";
+  const [storedPanelTab, setPanelTab] = usePersistedChoice<PanelTab>(PREFS.tasksPanelTab, PANEL_TABS, "todo");
+  const panelTab: PanelTab = journalOn ? storedPanelTab : "todo";
+  // A phone's 日記 tab and a wide screen's 日記 panel are one remembered choice (a link to 日記 opens either).
+  const tab: PhoneTab = panelTab === "journal" ? "journal" : "calendar";
+  const setTab = (next: PhoneTab) => setPanelTab(next === "journal" ? "journal" : "todo");
   // The narrow pane owns its temporary drawer. Resizing never writes the desktop preference.
   const widePanel = usePersistedFlag(PREFS.tasksTodoShown, true);
-  const drawer = useState(journalOn && tab === "journal" && widePanel[0]);
+  const drawer = useState(panelTab === "journal" && widePanel[0]);
   const [todoShown, showTodo] = compact ? drawer : widePanel;
   const [sideShown, showSide] = usePersistedFlag(PREFS.tasksSideShown, true);
   usePageColumns(phone || compact ? null : {
@@ -119,14 +133,12 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const side = !compact && sideShown;
   const [picking, setPicking] = useState(false);
   const picker = usePopover<HTMLButtonElement>({ open: compact && picking, onClose: () => setPicking(false) });
-  const [storedPanelTab, setPanelTab] = usePersistedChoice<PanelTab>(PREFS.tasksPanelTab, PANEL_TABS, "todo");
-  const panelTab: PanelTab = journalOn ? storedPanelTab : "todo";
-  // A phone's 日記 tab and a wide screen's 日記 panel are one remembered choice (a link to 日記 opens either).
-  const setTab = (next: PhoneTab) => { setPhoneTab(next); setPanelTab(next === "journal" ? "journal" : "todo"); };
+  useEffect(() => onJournalAsked(() => { setPanelTab("journal"); showTodo(true); }), [setPanelTab, showTodo]);
+  const [filtering, setFiltering] = useState(false);
   const [openEvent, setOpenEvent] = useState<ExternalEvent | null>(null);
   const { open, toggle } = useDayItemActions(onOpenNode);
 
-  // What is on show: a phone's 一天 (and 日記) is one day, its 行事曆 a week or a month; a wide screen's is its view.
+  // What is on show: a phone's 日記 is one day, its 行事曆 a day, a week or a month; a wide screen's is its view.
   const shown: CalendarView = phone ? (tab === "calendar" ? span : "day") : view;
   const month = shown === "month";
   const dates = daysOf(month ? "day" : shown, date);
@@ -137,7 +149,10 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const { written, planned } = useDayMarks(tasksOn);
   const kinds = CALENDAR_KINDS.filter((kind) => (kind === "course" ? courses.any : tasksOn));
   // A day chosen on the week or the month: that day alone.
-  const openDay = (next: string) => { pick(next); if (phone) setTab("day"); else setView("day"); };
+  const openDay = (next: string) => {
+    showDate(next);
+    if (phone) { rememberPickedDay(next, today, true); setOpenedDay(true); } else setView("day");
+  };
   const step = (direction: -1 | 1) => pick(shown === "week" ? addDays(date, 7 * direction) : shown === "3days" ? addDays(date, 3 * direction) : month ? addMonths(date, direction) : addDays(date, direction));
   const dayText = `${landingText(date, today, null)}（${weekdayText(date)}）`;
   const swipe = useSwipe(step);
@@ -145,16 +160,33 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   const rangeText = month ? monthLabel(year, monthNumber - 1)
     : shown === "week" ? weekRangeLabel(date) : shown === "3days" ? `${landingText(dates[0]!, today, null)} – ${landingText(dates[2]!, today, null)}` : dayText;
 
-  // A phone's one row: ‹ date › (the date opens today or another day) and, on 行事曆, 週｜月.
+  // A phone's one row. Its date is two short lines, so five controls and 天｜週｜月 fit 360px.
+  const [thisYear, thisMonth] = today.split("-").map(Number) as [number, number];
+  const showsToday = month ? year === thisYear && monthNumber === thisMonth : dates.includes(today);
+  const [dateTop, dateSub] = month ? [dayIdLabel(date, "month"), String(year)]
+    : shown === "week" ? [dayIdLabel(dates[0]!, "monthDay"), `– ${dayIdLabel(dates[6]!, "monthDay")}`]
+      : [dayIdLabel(date, "monthDay"), date === today ? t("Today") : year === thisYear ? weekdayText(date) : String(year)];
+  // What the ticks leave out of what there is to draw here.
+  const narrowed = filter.kinds.some((kind) => kinds.includes(kind)) || spaces.some((sp) => filter.spaces.includes(sp.id))
+    || !!calendars?.some((cal) => filter.calendars.includes(cal.id));
+  const filterName = narrowed ? t("Filter (filtered)") : t("Filter");
   const nav = (
     <div className="cal-nav">
       <Button variant="icon" size="sm" onClick={() => step(-1)} aria-label={month ? t("Previous month") : shown === "day" ? t("Previous day") : t("Previous week")}><ChevronLeft size={20} aria-hidden="true" /></Button>
       <DatePicker className="cal-date" label={t("Which day")} value={date} today={today} onChange={(next) => { if (next) pick(next); }}
-        text={<span className="cal-nav-label" aria-live="polite">{rangeText}{shown === "day" && date === today && <span className="cal-nav-today"> · {t("Today")}</span>}</span>} />
+        text={<span className="cal-nav-label" aria-live="polite">
+          <span>{dateTop}</span><span className={classNames("cal-nav-sub", shown === "day" && date === today && "cal-nav-today")}>{dateSub}</span>
+        </span>} />
       <Button variant="icon" size="sm" onClick={() => step(1)} aria-label={month ? t("Next month") : shown === "day" ? t("Next day") : t("Next week")}><ChevronRight size={20} aria-hidden="true" /></Button>
+      {/* Always in its place, so nothing slides under a finger. Off by aria-disabled: a disabled button would drop the focus. */}
+      <Button variant="icon" size="sm" aria-disabled={showsToday} onClick={() => { if (!showsToday) backToToday(); }} aria-label={t("Back to today")} title={t("Back to today")}><CalendarCheck size={20} aria-hidden="true" /></Button>
       {tab === "calendar" && (
-        <Segmented className="cal-spans" label={t("Week or month")} value={span}
-          options={[{ value: "week", label: t("Week") }, { value: "month", label: t("Month") }]} onChange={setSpan} />
+        <Segmented className="cal-spans" label={t("Day, week or month")} value={span}
+          options={[{ value: "day", label: t("Day") }, { value: "week", label: t("Week") }, { value: "month", label: t("Month") }]} onChange={setSpan} />
+      )}
+      {tab === "calendar" && (
+        <Button variant="icon" size="sm" className={classNames("cal-filter", narrowed && "is-on")} aria-haspopup="dialog" aria-expanded={filtering}
+          onClick={() => setFiltering(true)} aria-label={filterName} title={filterName}><ListFilter size={20} aria-hidden="true" /></Button>
       )}
     </div>
   );
@@ -198,13 +230,20 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
     <MonthGrid className="cal-mini" value={date} today={today} show={date} marked={written} planned={planned} onPick={(day) => { setPicking(false); pick(day); if (view === "month") setView("day"); }} />
     <CalendarSources kinds={kinds} spaces={spaces} calendars={calendars} />
   </>;
-  const phoneTabs: readonly (readonly [PhoneTab, string])[] = journalOn
-    ? [["day", "One day"], ["calendar", "Calendar view"], ["journal", "Journal"]]
-    : [["day", "One day"], ["calendar", "Calendar view"]];
+  const phoneTabs: readonly (readonly [PhoneTab, string])[] = [["calendar", "Calendar view"], ["journal", "Journal"]];
+  const phonePage = <>
+    {nav}
+    {tab === "journal" ? <div className="cal-journal-scroll"><DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} dateHeading={false} /></div> : (
+      <>
+        <div className="cal-main" {...swipe}>{body}</div>
+        {tasksOn && <PhoneTodoDock todo={todo} count={countBadge} />}
+      </>
+    )}
+  </>;
 
   return (
     <section ref={pane.ref} className={classNames("day-pane", "cal", phone ? "is-phone" : "is-wide")} aria-label={t("Task calendar")}>
-      {phone ? (
+      {phone ? (journalOn ? (
         <>
           <TabList label={t("Task calendar")} className="tasks-tabs cal-tabs">
             {phoneTabs.map(([id, label]) => (
@@ -213,16 +252,9 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
               </Tab>
             ))}
           </TabList>
-          <TabPanel className="cal-panel" id="cal-panel" labelledBy={`cal-tab-${tab}`}>
-            {nav}
-            {tab === "journal" && journalOn ? <div className="cal-journal-scroll"><DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} dateHeading={false} /></div> : (
-              <>
-                <div className="cal-main" {...swipe}>{body}</div>
-                {tasksOn && <PhoneTodoDock todo={todo} count={countBadge} />}
-              </>
-            )}
-          </TabPanel>
+          <TabPanel className="cal-panel" id="cal-panel" labelledBy={`cal-tab-${tab}`}>{phonePage}</TabPanel>
         </>
+      ) : <div className="cal-panel">{phonePage}</div>
       ) : (
         <div className={classNames("cal-wide", compact && "cal-compact", side && "has-side", tasksOn && todoShown && "has-todo")}>
           <header className="cal-head">
@@ -260,6 +292,12 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
           <div className="cal-main">{body}</div>
           {tasksOn && todoShown && sidePanel}
         </div>
+      )}
+      {phone && filtering && (
+        <ShellDialog sheet="bottom" className="cal-filter-sheet" label={t("Filter")} onClose={() => setFiltering(false)}>
+          <SheetHeader title={t("Filter")} onClose={() => setFiltering(false)} />
+          <CalendarSources kinds={kinds} spaces={spaces} calendars={calendars} onLeave={() => setFiltering(false)} />
+        </ShellDialog>
       )}
       <DragTag />
       {openEvent && <ExternalEventSheet event={openEvent} onClose={() => setOpenEvent(null)} onOpenNode={onOpenNode} />}

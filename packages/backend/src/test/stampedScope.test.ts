@@ -18,18 +18,22 @@ const three = (rules: Rules = RULES) => {
 };
 const value = (w: ScopeWorld, row: string, field: "title" | "body" | "space") => effectiveUnit(w.centre.store, { table: "note", row, field })?.[0]?.value;
 
+/** The gaps kept as they are, each asserted on its own below: a refused permanent delete, and a private space's id carried by a note that is readable. */
+const KNOWN = /ended by their own refused permanent delete|got space [PE]$/;
+const fresh = (failures: string[]) => failures.filter((f) => !KNOWN.test(f));
+
 /** A scenario and the one rule whose absence it catches: with all rules nothing fails; with that rule off, `red` does. */
 function control(name: string, off: Partial<Rules>, red: RegExp, run: (w: ScopeWorld) => void): void {
   describe(name, () => {
     it("holds with every rule", () => {
       const w = three();
       run(w);
-      expect(w.failures()).toEqual([]);
+      expect(fresh(w.failures())).toEqual([]);
     });
     it(`goes red without the rule (${Object.keys(off)[0]})`, () => {
       const w = three({ ...RULES, ...off });
       run(w);
-      expect(w.failures().join("\n")).toMatch(red);
+      expect(fresh(w.failures()).join("\n")).toMatch(red);
     });
   });
 }
@@ -78,6 +82,28 @@ control("I4: a viewer changes nothing", { judge: "none" }, /I4 viewer changed k1
   w.write("viewer", "k1", "title");
   w.sync("viewer");
 });
+control("I4: moving a note needs edit where it was, not only where it goes", { judgeSource: false }, /I4 editor changed k1/, (w) => {
+  w.move("owner", "k1", "P");
+  w.write("owner", "k1", "body"); // written in the private space
+  w.sync("owner");
+  w.move("editor", "k1", "E"); // the editor has not exchanged since: takes the note into their own space
+  w.sync("editor");
+});
+control("I3: what the centre sent counts as given only once the device has it", { confirmGiven: false }, /I3 editor differs on k2/, (w) => {
+  w.move("owner", "k2", "S");
+  w.sync("owner");
+  w.unanswered("editor");
+  w.sync("editor");
+});
+// found by the walk: the centre's progress had passed the refused write, so accepting it on a second try reaches no other device
+control("I3: a refused write sent again after a lost answer stays refused", { answerOnce: false }, /I3 owner differs on k1/, (w) => {
+  w.write("editor", "k1", "title");
+  w.setPermission("editor", "S", "view");
+  w.unanswered("editor");
+  w.sync("owner");
+  w.setPermission("editor", "S", "edit");
+  w.sync("editor");
+});
 control("I5: dropping what left the scope is not a write", { unstampedDrop: false }, /I5 dropping k1 stamped something/, (w) => {
   w.move("owner", "k1", "P");
   w.sync("owner");
@@ -85,6 +111,38 @@ control("I5: dropping what left the scope is not a write", { unstampedDrop: fals
 });
 
 describe("what the plan inferred, run", () => {
+  // Both are what sending a readable note's fields whole gives: the plan has no rule for an id or a space inside them. The product
+  // sends the written space of a note under a parent as it is (spine/stampedMerge/README.md, `written_space_id`), and keeps it only
+  // out of what the client reads (services/nodeRowProjection.ts).
+  it("KNOWN GAP: a readable note's field that names a private note sends its id", () => {
+    const w = three();
+    w.link("owner", "k1", "k2");
+    w.settle();
+    expect(w.failures()).toEqual(["I1 editor got k2", "I1 viewer got k2"]);
+  });
+  it("KNOWN GAP: a note moved out of a private space sends that space's id", () => {
+    const w = three();
+    w.move("owner", "k2", "S");
+    w.settle();
+    expect(w.failures()).toEqual(["I1 editor got space P", "I1 viewer got space P"]);
+  });
+  // found by the walk: a move written while the note was being deleted for good travels with the delete's record
+  it("KNOWN GAP: a shared note's permanent delete carries the space another person moved it to meanwhile", () => {
+    const w = three();
+    w.purge("owner", "k1");
+    w.move("editor", "k1", "E");
+    w.settle();
+    expect(w.failures()).toContain("I1 owner got space E");
+  });
+  it("a refused write whose answer was lost is kept as one suggestion", () => {
+    const w = three();
+    w.write("editor", "k1", "title");
+    w.setPermission("editor", "S", "view");
+    w.unanswered("editor");
+    w.sync("editor");
+    expect(w.suggestions.map((s) => s.row)).toEqual(["k1"]);
+    expect(w.failures()).toEqual([]);
+  });
   // §3: the centre's progress passes refused writes, so no one holds them; a later write's `saw` names them.
   const writeBeforeTheAnswer = (w: ScopeWorld) => {
     w.write("editor", "k1", "title");
@@ -168,6 +226,8 @@ const OPS: Op[] = [
   ["e.purge", (w) => w.purge("editor", "k1")],
   ["e.push", (w) => w.push("editor")],
   ["e.pull", (w) => w.pull("editor")],
+  ["e.lost", (w) => w.unanswered("editor")],
+  ["e.mine", (w) => w.move("editor", "k1", "E")],
   ["o.out", (w) => w.move("owner", "k1", "P")],
   ["o.in", (w) => w.move("owner", "k2", "S")],
   ["o.purge", (w) => w.purge("owner", "k1")],
@@ -177,8 +237,7 @@ const OPS: Op[] = [
   ["grant", (w) => w.setPermission("editor", "S", "edit")],
 ];
 const stateOf = (w: ScopeWorld): string => JSON.stringify([w.w.nodes.map((n) => [...n.store].map(([k, u]) => [k, u.map((c) => [c.stamp.origin, c.stamp.seq, c.deleted])]).sort()), w.acl, w.devices.map((d) => [d.sent, d.have, [...d.given].sort(), [...d.rejected].sort()]),
-  [...w.purged].sort(), w.suggestions.map((s) => [s.node, s.row, s.cells.map(([, c]) => c.stamp.seq)]), w.accepted.map(([, c]) => `${c.stamp.origin}:${c.stamp.seq}`).sort(), [...w.allowed].map(([k, v]) => [k, v.size])]);
-const KNOWN = /ended by their own refused permanent delete/;
+  [...w.purged].sort(), [...w.refused].sort(), w.suggestions.map((s) => [s.node, s.row, s.cells.map(([, c]) => c.stamp.seq)]), w.accepted.map(([, c]) => `${c.stamp.origin}:${c.stamp.seq}`).sort(), [...w.allowed].map(([k, v]) => [k, v.size])]);
 
 /** Depth-first over every sequence up to `depth`, checking after every step; a step that changes nothing, or reaches a state already walked at least as deep, is not extended. */
 function walk(depth: number, rules: Rules, stopAtFirst: boolean) {
@@ -214,7 +273,7 @@ function walk(depth: number, rules: Rules, stopAtFirst: boolean) {
 
 /** 5 in every run; the daily run can ask for one more (STAMPED_SCOPE_DEPTH). */
 const DEPTH = Number(process.env.STAMPED_SCOPE_DEPTH ?? 5);
-const CHECKED_AT_5 = 14997;
+const CHECKED_AT_5 = 25193;
 
 describe(`every interleaving up to ${DEPTH} steps`, () => {
   it("holds I1–I5 (apart from the known gap)", () => {
@@ -224,7 +283,7 @@ describe(`every interleaving up to ${DEPTH} steps`, () => {
     if (DEPTH === 5) expect(r.checked).toBe(CHECKED_AT_5);
   }, 600_000);
   it.each([
-    ["scopedPull"], ["scopedTombstones"], ["keepSuggestion"], ["keepUnsent"], ["dropRejectedCells"], ["resendEntering"], ["unstampedDrop"],
+    ["scopedPull"], ["judgeSource"], ["confirmGiven"], ["answerOnce"], ["scopedTombstones"], ["keepSuggestion"], ["keepUnsent"], ["dropRejectedCells"], ["resendEntering"], ["unstampedDrop"],
   ] as const)("finds a failure without %s", (rule) => {
     expect(walk(DEPTH, { ...RULES, [rule]: false }, true).failing.length).toBe(1);
   }, 600_000);

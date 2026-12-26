@@ -164,7 +164,7 @@ describe.skipIf(!isTestDb)("what a bundle refuses, whole, with nothing written",
     const ahead = withOriginAt(have, await nodeIdOf(b), 5);
     const { readChangeBundle } = await import("../services/stampedBundle.js");
     const { bundleOf } = await import("../spine/stampedBundle.js");
-    const gapBundle: ChangeBundle = bundleOf(JSON.parse(JSON.stringify(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, ahead)))));
+    const gapBundle: ChangeBundle = bundleOf(JSON.parse(JSON.stringify(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, ahead, { realign: [], to: null, before: null })))));
     const before = await snapshot(a);
     expect(await refusal(take(a, gapBundle))).toMatchObject({ code: "bundle_gap", status: 409 });
     expect(await snapshot(a)).toBe(before);
@@ -254,7 +254,7 @@ describe.skipIf(!isTestDb)("what a bundle refuses, whole, with nothing written",
     expect(heldAt(lacking, aId)!).toBeGreaterThan(heldAt(have, aId) ?? 0);
     const { readChangeBundle } = await import("../services/stampedBundle.js");
     const { bundleOf } = await import("../spine/stampedBundle.js");
-    const bundle: ChangeBundle = bundleOf(JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, lacking)))));
+    const bundle: ChangeBundle = bundleOf(JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, lacking, { realign: [], to: null, before: null })))));
     const before = JSON.stringify(await peerStateOf(b));
     const refused = await onNode(b.node, () => applyChangeBundle(b.ws, bundle).then(() => null, (e: { code?: string; status?: number; message?: string }) => e));
     expect(refused).toMatchObject({ code: "bundle_gap", status: 409 });
@@ -391,7 +391,7 @@ describe.skipIf(!isTestDb)("what one local transaction stamped travels together"
     const { stampTransaction } = await import("../spine/stamps.js");
     const ids: string[] = [];
     const twoRowsInOneTransaction = (label: string) => onNode(a.node, () => withTransaction(() => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id);
+      await stampTransaction(a.ws, a.owner.id, { system: false, notAPerson: false });
       for (const n of [0, 1]) {
         const id = randomUUID(); ids.push(id);
         await q(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id) VALUES ($1, $2, 'manual', 'content', $3, $4, '', $5)`, [id, a.ws, `${label} ${n}`, `${label}-${n}-${id}`, a.space]);
@@ -404,7 +404,7 @@ describe.skipIf(!isTestDb)("what one local transaction stamped travels together"
       for (let at = top; at <= cutOfA; at++) { // `have` of A at every number: before, inside and after each pair's transaction
         const { bundleOf } = await import("../spine/stampedBundle.js");
         const { readChangeBundle } = await import("../services/stampedBundle.js");
-        const bundle = bundleOf(JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, withOriginAt(have, origin, at), { pageBytes })))));
+        const bundle = bundleOf(JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, withOriginAt(have, origin, at), { pageBytes, realign: [], to: null, before: null })))));
         const inBundle = new Set(bundle.items.flatMap((i) => (i.kind === "row" ? [String(i.values.id)] : [])));
         for (let p = 0; p < ids.length; p += 2) expect(inBundle.has(ids[p]!), `pair ${p / 2}, have ${at}, page ${pageBytes}`).toBe(inBundle.has(ids[p + 1]!));
       }
@@ -893,7 +893,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     const have = await onNode(b.node, () => readHave(b.ws));
     for (const base of [seq - 2, seq - 1, seq]) { // a base past the sender's cut is refused (bundle_sender_restored)
       for (const pageBytes of [1, 400, 1_000_000]) {
-        const pages = await onNode(a.node, async () => (await import("../services/stampedBundle.js")).readChangeBundle(a.owner, a.ws, withOriginAt(have, origin, Math.max(0, base)), { pageBytes }));
+        const pages = await onNode(a.node, async () => (await import("../services/stampedBundle.js")).readChangeBundle(a.owner, a.ws, withOriginAt(have, origin, Math.max(0, base)), { pageBytes, realign: [], to: null, before: null }));
         const bundle = (await import("../spine/stampedBundle.js")).bundleOf(JSON.parse(JSON.stringify(pages)));
         const got = labelsOfSeq(bundle);
         expect(got.length === 0 || JSON.stringify(got) === JSON.stringify(["content_nodes", "node_attributes", "node_tags"]), `base ${base}, page ${pageBytes}: ${got.join(",")}`).toBe(true);

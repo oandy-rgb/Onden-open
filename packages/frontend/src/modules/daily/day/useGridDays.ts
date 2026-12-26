@@ -18,7 +18,7 @@ import { collectDayItems } from "../../index";
 import type { GridDay } from "./TimeGrid";
 import { useDayItems } from "./useDayItems";
 
-/** The open and done tasks whose deadline is `date`, as items of its 「到期」 row (a cancelled one is not). */
+/** The open and done tasks whose deadline is `date`, as items marked 「到期」 above its hours (a cancelled one is not). */
 export function dueItemsOn(tasks: readonly NodeTask[], date: string): DayItem[] {
   return tasks
     .filter((task) => task.status !== "cancelled" && !!task.deadline && taskDay(task.deadline) === date)

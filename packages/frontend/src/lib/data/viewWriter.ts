@@ -27,6 +27,9 @@ export type ViewChanges = Partial<{
 
 export type ViewInput = { name: string; layout: string; visible_fields?: string[] } & ViewChanges;
 
+/** Where a change to a saved view is written. */
+export const viewSavePath = (owner: ViewOwner, viewId: string): string => `${viewOwnerPath(owner)}/views/${viewId}`;
+
 /** Saved views of a tag (its members) or a note (its children). Views live
  *  on the owner's row on the server; screens keep their own copy and re-read
  *  after a change.
@@ -44,7 +47,7 @@ export function makeViewWriter(ctx: DataCtx) {
 
   function update(owner: ViewOwner, viewId: string, changes: ViewChanges): Promise<WriteResult<unknown>> {
     return commit(`view:${owner.id}:${viewId}`, {
-      method: "PATCH", path: `${viewOwnerPath(owner)}/views/${viewId}`, body: JSON.stringify(changes),
+      method: "PATCH", path: viewSavePath(owner, viewId), body: JSON.stringify(changes),
     });
   }
 

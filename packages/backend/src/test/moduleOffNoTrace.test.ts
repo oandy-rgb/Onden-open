@@ -100,7 +100,7 @@ describe.each(LIBRARY.map((m) => [m.id, m] as const))("%s (library module), swit
     }
     if (mod.retrievalSource) {
       registerModuleEffects(mod);
-      expect(await moduleRetrievalHits(WS, "anything", { limit: 5 })).toEqual([]);
+      expect(await moduleRetrievalHits(WS, "anything", { actor: null, limit: 5 })).toEqual([]);
     }
   });
 });

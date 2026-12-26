@@ -1,5 +1,6 @@
 import { ApiError } from "../api";
 import { makePatch, MAX_REQUEST_BYTES, UUID_SOURCE, INK_PAGE_ATTRS } from "@onden/markdown";
+import { PAGE_LAYER_ATTRS } from "@onden/markdown/contract";
 import { registerModuleState } from "../moduleState";
 
 // The one place a write that carries a whole value plus the value it was made
@@ -25,7 +26,7 @@ type PatchRoute = {
 
 // A drawing's or a page layer's value: the key names are the ones the server
 // merges (services/attributeWrites.ts MERGED_KEYS).
-const MERGED_ATTRIBUTE = new RegExp(`^/api/nodes/${UUID_SOURCE}/attributes/(?:${INK_PAGE_ATTRS.join("|")}|page_text|page_images)$`, "i");
+const MERGED_ATTRIBUTE = new RegExp(`^/api/nodes/${UUID_SOURCE}/attributes/(?:${[...INK_PAGE_ATTRS, ...PAGE_LAYER_ATTRS].join("|")})$`, "i");
 
 const ROUTES: PatchRoute[] = [
   { method: "PATCH", path: new RegExp(`^/api/nodes/${UUID_SOURCE}$`, "i"), value: "markdown", base: "base_markdown", patch: "markdown_patch" },

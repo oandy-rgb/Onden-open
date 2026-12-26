@@ -546,6 +546,16 @@ describe("WorkspaceHistory: recently deleted", () => {
     expect(await screen.findByText("兩個月前刪的")).toBeInTheDocument();
   });
 
+  it("「顯示更早」 pressed the moment the row appears still reports its failure", async () => {
+    api.fetchDeleted
+      .mockResolvedValueOnce({ notes: [note("d1", "上週刪的")], older_cursor: "c1" })
+      .mockRejectedValueOnce(new Error("offline"));
+    await openDeleted();
+    // waitFor runs this from a DOM observer: after the rows are committed, before React has run that commit's effects.
+    await waitFor(() => screen.getByRole("button", { name: "顯示更早" }).click());
+    expect(await screen.findByText("暫時無法載入歷史，請再試一次。")).toBeInTheDocument();
+  });
+
   it("folds the blank notes into one row on top; the others keep their own rows", async () => {
     api.fetchDeleted.mockResolvedValue({ notes: [note("b1", "", true), note("d2", "舊計畫"), note("b2", "", true), note("b3", "", true)], older_cursor: null });
     await openDeleted();

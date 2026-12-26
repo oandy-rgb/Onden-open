@@ -57,7 +57,7 @@ describe.skipIf(!isTestDb)("getAttachment via callTool (DB)", () => {
     await turnModuleOn(WS, "ai"); // the agent tools belong to the AI module
     await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [WS]);
     agent = await persistActor(WS, agent);
-    tokenId = (await createToken(agent.id, { access: "read", allowedTools: null })).id;
+    tokenId = (await createToken(agent.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).id;
     allowedSpace = await makeSpace(WS, `ga-allowed-${Date.now()}`, [{ id: agent.id, permission: "edit" }]);
     otherSpace = await makeSpace(WS, `ga-other-${Date.now()}`, []);
     mkdirSync(MEDIA_DIR, { recursive: true });

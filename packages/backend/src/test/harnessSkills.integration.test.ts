@@ -162,7 +162,7 @@ describe.skipIf(!isTestDb)("#技能 notes through the harness (DB)", () => {
     const agent = await persistActor(WS, { id: "skill-agent", name: "Desktop", role: "editor", type: "agent" });
     await joinDefaultSpace(WS, agent.id);
     const tokenActor = async (issuedBy: string | null) => {
-      const token = await createToken(agent.id, { issuedBy });
+      const token = await createToken(agent.id, { issuedBy, allowedTools: null, expiresAt: null, sessionId: null });
       return resolveCurrentActor({ id: agent.id, tokenScope: { tokenId: token.id } }, WS);
     };
     const noteSkillIds = async (actor: ActorCtx) => (await skills(actor, WS)).filter((s) => s.kind === "note").map((s) => s.id);
@@ -177,7 +177,7 @@ describe.skipIf(!isTestDb)("#技能 notes through the harness (DB)", () => {
     await joinDefaultSpace(WS, leaver.id);
     const agent = await persistActor(WS, { id: `skill-agent2-${stamp}`, name: "Desktop 2", role: "editor", type: "agent" });
     await joinDefaultSpace(WS, agent.id);
-    const token = await createToken(agent.id, { issuedBy: leaver.id });
+    const token = await createToken(agent.id, { issuedBy: leaver.id, allowedTools: null, expiresAt: null, sessionId: null });
     // Deleted directly (not through DELETE /api/actors, which also revokes):
     // the BEFORE DELETE trigger marks the token, and issued_by becomes NULL.
     await q(`DELETE FROM space_members WHERE actor_id = $1::uuid`, [leaver.id]);

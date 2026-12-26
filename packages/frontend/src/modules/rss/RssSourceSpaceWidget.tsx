@@ -2,7 +2,7 @@ import { useState } from "react";
 import { canWriteSpace, useIsOwner } from "../../lib/capabilities";
 import { reads, workspaceWriter, writeErrors, useSiteConfigText } from "../../lib/data";
 import { useT } from "../../lib/i18n";
-import { spaceLabel, useSpaces, type Space } from "../../lib/spaces";
+import { personalSpaceId, spaceLabel, useSpaces, type Space } from "../../lib/spaces";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import type { SettingContext } from "../../lib/settingsTypes";
 import { Select } from "../../components/ui";
@@ -28,6 +28,9 @@ export default function RssSourceSpaceWidget({ ctx }: { ctx: SettingContext }) {
   // Shared spaces the owner can write in: the owner manages every shared space.
   const choices = spaces.filter((space) => space.kind === "shared" && canWriteSpace(space));
   const current = spaces.find((space) => space.id === stored);
+  // 「each person's own space」, called what the viewer's own is called.
+  const mine = spaces.find((space) => space.id === personalSpaceId());
+  const own = mine ? spaceLabel(mine) : t("Only me");
 
   async function choose(next: string) {
     if (next === stored) return;
@@ -38,7 +41,7 @@ export default function RssSourceSpaceWidget({ ctx }: { ctx: SettingContext }) {
       if (!next) {
         // Nothing moves back: the setting only decides where new ones go.
         const ok = await confirmDialog(
-          t("Switch back to Only me? Subscriptions already in the shared space stay there, and everyone in that space can still see them. Only new subscriptions will be kept private."),
+          t("Switch back to {own}? Subscriptions already in the shared space stay there, and everyone in that space can still see them. Only new subscriptions will be kept private.", { own }),
           { confirmLabel: t("Switch back") });
         if (!ok) return;
       } else {
@@ -50,7 +53,7 @@ export default function RssSourceSpaceWidget({ ctx }: { ctx: SettingContext }) {
             : "";
           const ok = await confirmDialog(
             movable > 0
-              ? t("Move {count} of your subscriptions to “{space}”? Articles you already saved stay where they are. Other people's subscriptions stay where they are. People in this space will see all of it, and switching back to Only me later will not move it back.", { count: movable, space: spaceLabel(target) }) + skipNote
+              ? t("Move {count} of your subscriptions to “{space}”? Articles you already saved stay where they are. Other people's subscriptions stay where they are. People in this space will see all of it, and switching back to {own} later will not move it back.", { count: movable, space: spaceLabel(target), own }) + skipNote
               : t("No subscription of yours needs to move to “{space}”.", { space: spaceLabel(target) }) + skipNote,
             { confirmLabel: t("Move") });
           if (!ok) return;
@@ -74,7 +77,7 @@ export default function RssSourceSpaceWidget({ ctx }: { ctx: SettingContext }) {
       <label className="settings-row-title phone-list-text" htmlFor="rss-source-space">{t("Keep subscriptions in")}</label>
       <Select id="rss-source-space" value={stored} disabled={busy || !isOwner || !ctx.online}
         onChange={(e) => void choose(e.target.value)}>
-        <option value="">{t("Only me")}</option>
+        <option value="">{own}</option>
         {choices.map((space) => <option key={space.id} value={space.id}>{label(space)}</option>)}
         {stored && !choices.some((space) => space.id === stored) && (
           <option value={stored}>{current ? label(current) : t("A shared space")}</option>

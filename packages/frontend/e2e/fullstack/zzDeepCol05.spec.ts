@@ -117,13 +117,13 @@ test.describe("COL-05: saved-view board", () => {
     await expect.poll(() => board(page)).toMatchObject({ done: ["Alpha", "Nobody"], legacy: ["Legacy"], "No value": ["Beta"] });
 
     // Move Alpha INTO the stale 「legacy」 column (no longer a declared option): the server refuses (422), the reason is said, the card stays
-    // where it was and the refused move is kept in a recovery card (COL-05: 「拖入時伺服器 422 並顯示『must be one of…』、卡片留原位」).
+    // where it was and the refused move is kept in a recovery card (COL-05: 「拖入時伺服器 422 並說這個值不合這一欄、卡片留原位」).
     const toLegacy = page.waitForResponse((r) => r.url().includes(`/api/nodes/${idA}/attributes/stage`));
     await colOf(page, "legacy").scrollIntoViewIfNeeded();
     await card(page, "Alpha").dragTo(colOf(page, "legacy"));
     const r1 = await toLegacy;
     expect(r1.status()).toBe(422);
-    await expect(page.locator(".cv-error")).toHaveText('"stage" must be one of: todo, doing, review, done');
+    await expect(page.locator(".cv-error")).toHaveText("This value doesn't fit the field.");
     expect((await attrs(idA)).stage).toBe("done");
     await expect.poll(() => board(page)).toMatchObject({ done: ["Alpha", "Nobody"], legacy: ["Legacy"], "No value": ["Beta"] });
     expect(await clearRecoveryCopies(page)).toBe(1); // the move carried a value ("legacy"), so it is kept for recovery; the card would cover the view chips below

@@ -431,12 +431,10 @@ describe("5. titles and bodies round-trip without mojibake", () => {
     })), expectRoundTrip));
   }, 120_000);
 
-  // KNOWN: services/safeFetch.ts:218 always runs `Buffer.concat(chunks).toString("utf8")` and
-  // fetch.ts:116 parses that string; neither the Content-Type charset nor the prolog's encoding is
-  // read. A Big5, GBK or Shift_JIS feed (still common among Taiwanese, Chinese and Japanese
-  // sites) reaches the reader as U+FFFD, titles and bodies both.
+  // Big5, GBK and Shift_JIS feeds are still common among Taiwanese, Chinese and Japanese sites:
+  // services/declaredText.ts reads the Content-Type charset and the prolog's encoding.
   for (const charset of LEGACY_CHARSETS) {
-    itFailsBecause(/title of item \d+ \([^)]*\): expected/)(`KNOWN: ${charset} bytes, declared in the prolog and / or the Content-Type header`, async () => {
+    it(`${charset} bytes, declared in the prolog and / or the Content-Type header`, async () => {
       await checkAsync(fc.asyncProperty(feedSpec({ collisions: false, charset: fc.constant(charset), wide: true, bodies: ["none", "second", "both"] }), expectRoundTrip));
     }, 120_000);
   }
@@ -447,13 +445,13 @@ describe("5. titles and bodies round-trip without mojibake", () => {
     ["shift_jis", "日本語のタイトル", "application/rss+xml; charset=Shift_JIS"],
   ];
   for (const [charset, title, contentType] of minimal) {
-    itFailsBecause(/expected '\\ufffd\\ufffd\\ufffd/)(`KNOWN (minimal): ${charset} title ${title} declared by Content-Type only`, async () => {
+    it(`(minimal) ${charset} title ${title} declared by Content-Type only`, async () => {
       const xml = `<?xml version="1.0"?><rss version="2.0"><channel><title>F</title><item><title>${title}</title><description>${title}</description></item></channel></rss>`;
       const [item] = await fetchServed(encodeLegacy(xml, charset), contentType);
       expect(item!.title).toBe(title);
       expect(item!.contentHtml).toBe(title);
     });
-    itFailsBecause(/expected '\\ufffd\\ufffd\\ufffd/)(`KNOWN (minimal): ${charset} title ${title} declared by the prolog only`, async () => {
+    it(`(minimal) ${charset} title ${title} declared by the prolog only`, async () => {
       const xml = `<?xml version="1.0" encoding="${CHARSET_LABELS[charset][0]}"?><rss version="2.0"><channel><title>F</title><item><title>${title}</title><description>${title}</description></item></channel></rss>`;
       const [item] = await fetchServed(encodeLegacy(xml, charset), null);
       expect(item!.title).toBe(title);

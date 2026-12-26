@@ -3,10 +3,11 @@ import { keepFocus as keepFocusOnPress } from "./keepFocus";
 import { isEscapeKey } from "../../lib/keys";
 import { useDismiss } from "../../hooks/useEscapeKey";
 import { observeSize } from "../../lib/observeSize";
+import { TOP_BAR_ATTR } from "../../lib/topBar";
 import { visibleContentBottom, visibleViewportTop } from "../../hooks/useVirtualKeyboard";
 
 /** Marks the bar pinned to the top of the window (the app's top bar): a floating surface stays below it. */
-export const TOP_BAR_ATTR = "data-top-bar";
+export { TOP_BAR_ATTR };
 
 /** visibleViewportTop, less any bar pinned at the top (TOP_BAR_ATTR): how far up a floating surface may reach
  *  without covering the navigation or the title under it. */
@@ -151,6 +152,8 @@ export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClo
       pending = null;
       const target = event.target;
       if (!(target instanceof Node) || anchor.current?.contains(target) || popup.current?.contains(target)) return;
+      // Reading or putting away a notice is not leaving the surface.
+      if (target instanceof Element && target.closest(".toast-stack")) return;
       if (target instanceof Element && target.closest(".ui-popover")) {
         pending = event;
         return;

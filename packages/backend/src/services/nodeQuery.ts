@@ -72,14 +72,14 @@ type QueryBlockNote = { id: string; title: string; slug: string; updated_at: str
 
 /** One page of the notes `body` asks for, bounded by `actor`'s read set:
  *  the block as a query (queryFromQueryBlock) through runWorkspaceQuery, with
- *  the block nodes that carry its tags unless it has a `where`. `published`:
- *  a published page's frozen result, listing only the notes in `within`
+ *  the block nodes that carry its tags unless it has a `where`. `within`: a
+ *  published page's frozen result lists only these notes; null otherwise
  *  (D113, publishing/queryBlocks.ts). */
 export async function runNodeQuery(
-  actor: ActorCtx | null, workspaceId: string, body: NodeQuery, { within }: { within?: readonly string[] } = {},
+  actor: ActorCtx | null, workspaceId: string, body: NodeQuery, { within }: { within: readonly string[] | null },
 ): Promise<{ rows: QueryBlockNote[]; total: number; next: number | null }> {
   const { rows, total, next } = await runWorkspaceQuery(actor, workspaceId, queryFromQueryBlock(body), {
-    within, blocks: !body.where,
+    within, blocks: !body.where, published: false,
   });
   return {
     rows: rows.map(({ id, title, slug, updated_at, block }) => ({ id, title, slug, updated_at, ...(block ? { block } : {}) })),

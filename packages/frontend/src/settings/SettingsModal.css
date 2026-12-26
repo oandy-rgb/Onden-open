@@ -40,6 +40,12 @@
   border: 0; background: none; cursor: pointer; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink);
 }
 .settings-search-tab:hover { color: var(--ac-accent); text-decoration: underline; }
+/* A result that only says something (where to open an always-on feature): the group's name, not a button. */
+.settings-search-name { display: flex; align-items: center; gap: var(--ac-space-4); margin: 0; font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); }
+/* While searching, the list's rows with a match are drawn in ink; the others stay in the muted text colour (the
+   faintest that keeps 4.5:1 at this size) with fainter icons. They work as before. */
+.settings-sidebar[data-searching] .settings-nav-item:not(.settings-nav-item--no-match) { color: var(--ac-ink); }
+.settings-nav-item--no-match .settings-list-icon { color: var(--ac-faint); }
 .settings-inline-link { display: inline; font-weight: var(--ac-fw-regular); color: var(--ac-accent); }
 
 /* A module's own page (listed under 「功能」). */
@@ -115,6 +121,7 @@
   content: ""; position: absolute; top: 0; right: 0; left: 52px; border-top: var(--ac-border-thin) solid var(--ac-line);
 }
 .settings-list-row:active { background: var(--ac-raised); }
+.settings-list-row--note, .settings-list-row--note:active { background: none; cursor: default; }
 .settings-list-row:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 .settings-list-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; color: var(--ac-muted); }
 .settings-list-icon svg { width: 20px; height: 20px; }

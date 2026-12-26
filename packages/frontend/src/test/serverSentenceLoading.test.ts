@@ -27,6 +27,12 @@ describe("sentence wording loads on demand", () => {
     setLocalePref("en");
   });
 
+  it("a detail with wording of its own is right at once, even under a code the boot screens word", async () => {
+    const { ApiError, readErrorBody } = await import("../lib/api");
+    const response = new Response(JSON.stringify({ error: "parent_not_found", detail: "The parent tag does not exist." }), { status: 404 });
+    expect(new ApiError(404, await readErrorBody(response)).message).toBe("The parent tag does not exist.");
+  });
+
   it("a coded refusal needs no load", async () => {
     const { ensureSentenceWording } = await import("../lib/serverErrors");
     const spy = vi.fn();

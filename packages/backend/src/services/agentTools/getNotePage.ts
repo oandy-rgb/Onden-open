@@ -9,7 +9,7 @@ import type { AgentTool } from "./types.js";
 // getAttachment), both applied by notePagePicture: an unreadable note is null, indistinguishable from not-found.
 
 const Args = z.object({
-  nodeId: z.string().uuid(),
+  nodeId: z.string().uuid().describe("The id of the note that holds the pages."),
   page: z.number().int().min(1).max(20_000).describe("The page to look at, counting the note's pages from 1 in the order the note shows them (getNode's note_pages attribute lists them)."),
 });
 

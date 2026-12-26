@@ -1,5 +1,7 @@
 # 提案：同步「哪些空間」（範圍是一組空間的部分副本）
 
+> 2026-12-24：現況與開工順序看[幾個人各用自己的裝置](several-people-devices-2026-12-24.md)（本文第 3、5 節的部分做法那裡有更新）。
+
 > 狀態：提案（最後確認 2026-11-16）。**只寫文件與兩個釘住的測試，不含產品程式、沒有 migration。** 沒有在業主的真實工作區量任何數字（第 7 節列出）。
 > 上層文件：[對照論文](../../research/sync-design-vs-literature-2026-11-16.md)（「做『同步哪些空間』之前」一節、第 2 項）、[角色、空間、工作階段](https://github.com/oandy-rgb/Onden/pull/1714)（PR #1714，未合併；範圍＝一組空間、設計 B）、
 > [加入裝置的快照](add-device-snapshot-2026-11-15.md)、[節點同步](node-sync-channels-2026-11-14.md)、[來源標記](causal-stamps-2026-11-12.md)、[合併核心](../../../packages/backend/src/spine/stampedMerge/README.md)、[空間](../spaces.md)。

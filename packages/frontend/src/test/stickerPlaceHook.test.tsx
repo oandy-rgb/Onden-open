@@ -1,13 +1,16 @@
 // Placing a sticker on a handwriting page (usePageClipboard.placeClip): it is the page's own paste of a copy — the middle of what is on screen (or where a
 // drag was let go), at most 80% of the page's width, the placed items selected, one undo step, and nothing on the page that points back at the sticker.
+import { EditOrder, undoNewest } from "../lib/editOrder";
+import { stackedEngine } from "./helpers/pageStacks";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PageImagesController } from "../lib/pageImages";
+import { PAGE_IMAGES_MAX_PER_PAGE, PAGE_STICKERS_MAX_PER_PAGE } from "@onden/markdown/page-images";
 import { PageTextController } from "../lib/pageText";
-import { placeInkClip, stickerPlacement, type InkClip } from "../lib/ink";
+import { stickerPlacement } from "../lib/ink";
 import type { BoardClip } from "../lib/boardClipboard";
 import { usePageClipboard } from "../hooks/usePageClipboard";
-import { pageEngine } from "./helpers/pageEngine";
+import { addToast } from "../lib/appStore";
 
 vi.mock("../lib/appStore", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/appStore")>()), addToast: vi.fn() }));
 
@@ -27,27 +30,36 @@ const sticker = (width: number) => ({
 });
 
 function setup() {
-  const placed: Array<{ ink: InkClip; dx: number; dy: number }> = [];
-  const engine = pageEngine();
-  const paste = engine.pasteClip.bind(engine);
-  vi.spyOn(engine, "pasteClip").mockImplementation((clip: InkClip, dx: number, dy: number) => {
-    placed.push({ ink: placeInkClip(clip, dx, dy, fresh), dx, dy });
-    return paste(clip, dx, dy);
-  });
+  const order = new EditOrder();
+  const engine = stackedEngine(order, fresh);
+  const placed = engine.pasted;
   let seq = 0;
-  const texts = new PageTextController({ initial: null, save: () => {}, newId: () => `tb-${++seq}` });
-  const pics = new PageImagesController({ initial: null, save: () => {}, newId: () => `pic-${++seq}` });
+  const texts = new PageTextController({ initial: null, save: () => {}, layer: { order }, newId: () => `tb-${++seq}` });
+  const pics = new PageImagesController({ initial: null, save: () => {}, layer: { order }, newId: () => `pic-${++seq}` });
   const onPasted = vi.fn();
   const hook = renderHook(() => usePageClipboard({
-    session: { engineOf: () => engine }, texts, pics, panel: { current: null }, readOnly: false, onPasted,
+    session: { engineOf: () => engine }, texts, pics, order, panel: { current: null }, readOnly: false, onPasted,
     mainVisiblePage: () => ({ key: "page", view: { top: 0, bottom: 800, left: 0, right: 1000 }, page: { top: 0, bottom: 1400, left: 0, width: 1000 } }),
     pageSize: () => ({ width: 1000, height: 1400 }),
     pageAtPoint: (x, y) => (x >= 0 && x <= 1000 ? { key: "page", x, y } : null),
   }));
-  return { hook, placed, texts, onPasted };
+  return { hook, placed, texts, pics, onPasted, stacks: [engine, texts, pics] };
 }
 
 describe("placing a sticker on a page", () => {
+  it("says so when the page is full and a pasted picture or sticker is left out", () => {
+    const { hook, pics } = setup();
+    const art = { v: 1, box: { w: 10, h: 10 } };
+    for (const [held, limit] of [[{ src: "", art }, PAGE_STICKERS_MAX_PER_PAGE], [{ src: "/api/media/a.png" }, PAGE_IMAGES_MAX_PER_PAGE]] as const) {
+      const item = { x: 0, y: 0, w: 20, h: 20, alt: "", ...held };
+      for (let i = 0; i < limit; i++) pics.addImage("page", item);
+      vi.mocked(addToast).mockClear();
+      act(() => { hook.result.current.placeClip(() => ({ cards: [], links: [], ink: null, layers: { texts: [], images: [item] } })); });
+      expect(pics.images("page").filter((image) => !!image.art === !!("art" in held))).toHaveLength(limit);
+      expect(addToast).toHaveBeenCalledWith("This page cannot take more pictures or stickers, so some were not pasted.", "info");
+    }
+  });
+
   it("puts it in the middle of the visible part and leaves the placed items selected", () => {
     const { hook, placed, texts, onPasted } = setup();
     act(() => { expect(hook.result.current.placeClip(asClip(sticker(200)))).toBe(true); });
@@ -60,13 +72,13 @@ describe("placing a sticker on a page", () => {
   });
 
   it("a second tap places a second copy with other ids; one undo takes only the last", () => {
-    const { hook, placed, texts } = setup();
+    const { hook, placed, texts, stacks } = setup();
     act(() => { hook.result.current.placeClip(asClip(sticker(200))); });
     act(() => { hook.result.current.placeClip(asClip(sticker(200))); });
     expect(placed).toHaveLength(2);
     expect(new Set(placed.flatMap((p) => p.ink.strokes.map((s) => s.id))).size).toBe(4);
     expect(new Set(texts.boxes("page").map((b) => b.id)).size).toBe(2);
-    act(() => { expect(hook.result.current.undoPaste()).toBe(true); });
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
     expect(texts.boxes("page")).toHaveLength(1);
   });
 

@@ -45,7 +45,8 @@ import { deleteEventMeta, trashNode } from "../services/nodeTrash.js";
 import { revertAttributeConflict } from "../services/attributeWrites.js";
 import { taskMintedNextOccurrence } from "../services/tasksStore.js";
 import { sessionRootForCall } from "../services/agentSessionGuard.js";
-import { revertSession } from "../services/agentSessions.js";
+import { configureRunner, revertSession, setRunnerEnabled } from "../services/agentSessions.js";
+import { isAiPaused } from "../spine/aiPause.js";
 import { pendingCascadeIntents, runDispatcherCatchup } from "../services/dispatcherQueue.js";
 import { discardAbandonedRestore } from "../services/backupRestoreUndo.js";
 import { previewBackupRestore } from "../services/backupRestore.js";
@@ -130,6 +131,8 @@ const RECEIVED_EVENT_READERS: Readonly<Record<string, ReaderAnswer>> = {
     why: "its steps come from pointInTime.ts (a received change at the time it was written); its own cards are tx_meta.rewind_id, never carried; a received save after a rewind is new work its undo keeps" },
   "services/attributeWrites.ts": { answer: "忽略", test: T.byKind,
     why: "it reads ATTRIBUTE_CONFLICT by id, a kind no received change records (services/receivedEvents.ts RECEIVED_EVENTS): the conflict is this node's own" },
+  "spine/aiPause.ts": { answer: "忽略", test: T.byKind,
+    why: "it reads AGENT_RUNNER_TOGGLED, a kind no received change records: each device keeps its own switch for the AIs it runs, so a pause elsewhere is not one here" },
   "services/agentSessionGuard.ts": { answer: "忽略", test: T.chain,
     why: "it counts the writes of a local session's chain (triggered_by from the session's root). Unreachable by a received event: appendReceivedEvents records no cause even inside a cascade, so it is in no chain (asserted)" },
   "services/agentSessions.ts": { answer: "忽略", test: T.chain,
@@ -250,12 +253,12 @@ async function makeAgent(a: Peer): Promise<ActorCtx> {
   const id = randomUUID();
   await writeAsOwner(a, `INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Helper AI', 'agent')`, [id, a.ws]);
   await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT (space_id, actor_id) DO NOTHING`, [a.space, id]);
-  const token = await createToken(id, { access: "write", allowedTools: null, expiresAt: null });
+  const token = await createToken(id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
   return { id, name: "Helper AI", role: "editor", type: "agent", tokenScope: { tokenId: token.id, allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } };
 }
 /** The same AI with a token of `p`'s (tokens never leave their node). */
 const agentOn = (p: Peer, agent: ActorCtx): Promise<ActorCtx> => onNode(p.node, async () =>
-  ({ ...agent, tokenScope: { ...agent.tokenScope!, tokenId: (await createToken(agent.id, { access: "write", allowedTools: null, expiresAt: null })).id } }));
+  ({ ...agent, tokenScope: { ...agent.tokenScope!, tokenId: (await createToken(agent.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).id } }));
 const aiSaves = (a: Peer, agent: ActorCtx, id: string, markdown: string) => onNode(a.node, async () => {
   await updateNode(a.ws, id, { markdown }, { actor: agent });
   await awaitAllDispatchers();
@@ -338,6 +341,12 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
       await exchange(a, b);
       await aiSaves(a, agent, edited, "after the AI\n");
       await aiSaves(a, agent, skillByAi, "Answer at length.\n");
+      // A gives the AI an @name, turns it on and pauses it: a switch of A's own
+      await onNode(a.node, async () => {
+        await configureRunner(a.ws, agent.id, { handle: "helper" }, { actor: a.owner });
+        for (const enabled of [true, false]) await setRunnerEnabled(a.ws, agent.id, enabled, { actor: a.owner });
+        expect(await isAiPaused(agent.id), "paused on A").toBe(true);
+      });
       await write(a, "PATCH", `/api/nodes/${renamed}`, { title: "Renamed on A, again" });
       created = await note(a, "Made on A", "made on A\n");
       // a system note has no versions: its saves are its history (a save written on A an hour before B takes it)
@@ -433,11 +442,11 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         expect(boot.events.map((e) => String(e.id)), "its recent events").toContain(head);
         expect((await membershipDigest(b.owner, b.ws, { expectedEpoch: undefined, expectedEventCursor: undefined })).event_cursor).toBe(head);
         expect(String((await buildCandidate(b.ws, { title: "the site", actor: null })).eventCursor), "a publish's cursor").toBe(head);
-        const extras: BackupExtras = { version: 1, review: [], focus: [], rss: [], prefs: [], moduleSettings: [], stickers: [], functionRefs: [], modules: null,
+        const extras: BackupExtras = { version: 1, review: [], blockReview: [], focus: [], rss: [], prefs: [], moduleSettings: [], stickers: [], functionRefs: [], modules: null,
           site: { title: "restored site", home_node_id: null, payload: {}, artifact_ref: null, created_at: new Date().toISOString() } };
         await withTransaction(() => withEventTransaction(b.ws, async () => {
           await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
-          expect((await importExtras(b.ws, b.owner, extras, new Map(), new Map(), true, new Map())).site).toBe(true);
+          expect((await importExtras(b.ws, b.owner, extras, new Map(), new Map(), true, new Map(), new Map())).site).toBe(true);
         }));
         expect((await q<{ c: string }>(`SELECT event_cursor::text AS c FROM publish_snapshots WHERE workspace_id = $1 AND title = 'restored site'`, [b.ws])).rows[0]?.c,
           "a restored site snapshot's cursor").toBe(head);
@@ -586,6 +595,8 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         await expect(revertAttributeConflict({ workspaceId: b.ws, actor: b.owner, eventId: aiSave.id })).rejects.toMatchObject({ status: 404 });
         const tidies = await systemTidiesBetween(b.owner, b.ws, { from: new Date(0), to: new Date(Date.now() + 3_600_000) });
         expect(tidies).toEqual([]);
+        expect((await q(`SELECT 1 FROM domain_events WHERE event_type = 'AGENT_RUNNER_TOGGLED'`)).rows, "A's pause came as no event").toEqual([]);
+        expect(await isAiPaused(agent.id), "paused on A, not here").toBe(false);
       });
     }, 120_000);
 

@@ -16,6 +16,7 @@ afterEach(() => { views.splice(0).forEach((v) => v.destroy()); document.body.inn
 /** Types one key the way the browser does: the character lands at the caret
  *  (replacing the selection), then `input` fires. */
 function typeKey(input: HTMLInputElement, ch: string) {
+  input.focus(); // the person is typing in it; CodeMirror treats a focused search box differently
   const { selectionStart: s, selectionEnd: e } = input;
   const from = s ?? input.value.length, to = e ?? from;
   input.value = input.value.slice(0, from) + ch + input.value.slice(to);
@@ -51,6 +52,63 @@ describe("找字框逐鍵輸入", () => {
     for (const ch of "k7m2") typeKey(input, ch);
     expect(input.value).toBe("k7m2");
     expect(view.dom.querySelector(".note-find-input")).toBe(input);
+  });
+
+  it("Enter 跳下一個命中後接著打字，不會蓋掉已打的字", () => {
+    const view = new EditorView({ state: EditorState.create({ doc: "ab abc ab", extensions: [editorFind] }), parent: document.body });
+    views.push(view);
+    openFind(view);
+    const input = view.dom.querySelector<HTMLInputElement>(".note-find-input")!;
+    for (const ch of "ab") typeKey(input, ch);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    typeKey(input, "c");
+    expect(input.value).toBe("abc");
+  });
+
+  it("關掉找字列後游標停在命中字尾，不留選取（也就沒有「相同的字」標示，接著打字不蓋掉字）", () => {
+    const view = new EditorView({ state: EditorState.create({ doc: "abc abc", extensions: [editorFind] }), parent: document.body });
+    views.push(view);
+    openFind(view);
+    const input = view.dom.querySelector<HTMLInputElement>(".note-find-input")!;
+    for (const ch of "abc") typeKey(input, ch);
+    view.dom.querySelector<HTMLButtonElement>("button[aria-label='Close find']")!.click();
+    const { from, to } = view.state.selection.main;
+    expect([from, to]).toEqual([3, 3]);
+  });
+
+  it("逐字打與 Backspace 時停在游標後的第一個命中，不會一個鍵往下跳一個", () => {
+    const view = new EditorView({ state: EditorState.create({ doc: "清單項目 table\n".repeat(5), extensions: [editorFind] }), parent: document.body });
+    views.push(view);
+    openFind(view);
+    const input = view.dom.querySelector<HTMLInputElement>(".note-find-input")!;
+    const status = () => view.dom.querySelector(".note-find-status")!.textContent;
+    const backspace = () => { input.value = input.value.slice(0, -1); input.dispatchEvent(new Event("input", { bubbles: true })); };
+    for (const word of ["清單項目", "table"]) {
+      for (const ch of word) { typeKey(input, ch); expect(status()).toBe("Match 1 of 5"); }
+      backspace();
+      expect(status()).toBe("Match 1 of 5");
+      while (input.value) backspace();
+    }
+  });
+
+  it("自己選好字再開找字列、直接按 Esc，選取留著", () => {
+    const view = new EditorView({ state: EditorState.create({ doc: "abc abc", extensions: [editorFind] }), parent: document.body });
+    views.push(view);
+    view.dispatch({ selection: { anchor: 4, head: 7 } });
+    openFind(view);
+    view.dom.querySelector<HTMLInputElement>(".note-find-input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect([view.state.selection.main.from, view.state.selection.main.to]).toEqual([4, 7]);
+  });
+
+  it("關掉找字列時，跟找的字無關的選取留著", () => {
+    const view = new EditorView({ state: EditorState.create({ doc: "abc defg", extensions: [editorFind] }), parent: document.body });
+    views.push(view);
+    openFind(view);
+    const input = view.dom.querySelector<HTMLInputElement>(".note-find-input")!;
+    for (const ch of "abc") typeKey(input, ch);
+    view.dispatch({ selection: { anchor: 4, head: 8 } }); // the person selected other words with the box open
+    view.dom.querySelector<HTMLButtonElement>("button[aria-label='Close find']")!.click();
+    expect([view.state.selection.main.from, view.state.selection.main.to]).toEqual([4, 8]);
   });
 
   it("關掉找字列後，命中標示與剛跳到的閃爍標示都清掉", () => {

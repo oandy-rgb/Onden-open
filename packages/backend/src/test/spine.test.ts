@@ -37,6 +37,7 @@ import {
   AuthorityError,
   spineErrorStatus,
 } from "../spine/mutate.js";
+import { assertKeepsReaders, assertMayReachOut, personalDataOwnerId, recordedDeviceId } from "../spine/authority.js";
 import { ScopeError } from "../spine/toolScope.js";
 
 const human: ActorCtx = { id: "u1", name: "Ann", role: "admin", type: "human" };
@@ -241,5 +242,27 @@ describe("spine — error mapping", () => {
     expect(spineErrorStatus(new AuthorityError("role", "x"))).toBe(403);
     expect(spineErrorStatus(new ScopeError("tag_not_allowed", "x"))).toBe(403);
     expect(spineErrorStatus(new Error("other"))).toBeNull();
+  });
+});
+
+describe("spine — what a temporary session is refused", () => {
+  const temporary: ActorCtx = { id: "s1", name: "", type: "session", sessionScope: { sessionId: "p1", openedBy: human.id, expiresAt: new Date(0) } };
+
+  it("the device a session names is not recorded; everyone else's is", () => {
+    expect([recordedDeviceId(temporary, "d"), recordedDeviceId(human, "d"), recordedDeviceId(human, undefined), recordedDeviceId(null, "d"), recordedDeviceId(undefined, null)])
+      .toEqual([null, "d", null, "d", null]);
+  });
+
+  it("a session does not make the server fetch, and does not change who can read a note", () => {
+    expect(() => assertMayReachOut(temporary)).toThrow(AuthorityError);
+    expect(() => assertKeepsReaders(temporary)).toThrow(AuthorityError);
+    for (const who of [human, agent, null]) expect(() => assertMayReachOut(who)).not.toThrow();
+    for (const who of [human, agent]) expect(() => assertKeepsReaders(who)).not.toThrow();
+  });
+
+  it("a session reads its opener's personal rows, and one that has lost its scope reads nothing", () => {
+    expect(personalDataOwnerId(temporary)).toBe(human.id);
+    expect(personalDataOwnerId(human)).toBe(human.id);
+    expect(() => personalDataOwnerId({ ...temporary, sessionScope: undefined })).toThrow(AuthorityError);
   });
 });

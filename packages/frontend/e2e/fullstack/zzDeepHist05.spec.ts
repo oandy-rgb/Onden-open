@@ -21,6 +21,7 @@ test("HIST-05: preview target stable across merged saves and offline", async ({ 
 
   await page.locator(".note-history-link").first().click();
   await expect(page.locator(".nh")).toBeVisible();
+  await page.locator(".nh-steps-toggle").click();
   const slider = page.locator(".nh").getByRole("slider");
   await slider.press("Home");
   const pane = page.locator(".nh-paper");

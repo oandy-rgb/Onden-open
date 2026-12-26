@@ -33,7 +33,7 @@ import { taskSeam } from "./taskSeam.js";
 import { CodedStatusError } from "../statusError.js";
 import type { DeletedNotesChoice, MovePreview, SpaceDeletePreview, SpaceKind, SpacePermission } from "@onden/contract";
 import { liveNodeSql, notTagNodeSql } from "../spine/nodeSql.js";
-import { isTag } from "@onden/markdown/contract";
+import { isTag, personalSpaceNameToStore } from "@onden/markdown/contract";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
 export type SpaceRow = {
@@ -47,6 +47,8 @@ export type SpaceRow = {
   permission: SpacePermission | null;
   /** The caller may change this space's members and switches. */
   can_manage: boolean;
+  /** The caller is in it and nobody else is (the System account and temporary sessions are nobody), whatever its kind. */
+  only_me: boolean;
 };
 
 /** Where a top-level note lands when nothing names a space: the actor's
@@ -76,7 +78,8 @@ export async function newNoteSlugScope(
 /** Which space a new note goes to — the one rule (docs/architecture/spaces.md,
  *  "新內容落在哪個空間"):
  *    * under a note: that note's space (returns null; the database keeps a
- *      child in its parent's space);
+ *      child in its parent's space). Naming another space is refused (400
+ *      parent_in_other_space), never dropped;
  *    * under a tag, or at the top level: the named space, else the creator's
  *      personal space (the native app's System actor: the default space); an
  *      agent token must name a space unless it may write exactly one — it
@@ -84,14 +87,20 @@ export async function newNoteSlugScope(
  *  The caller must be able to write there (AuthorityError otherwise). Call
  *  inside the event lock with the current actor. */
 export async function newNoteSpace(
-  actor: ActorCtx, workspaceId: string, opts: { parentId?: string | null; spaceId?: string | null } = {},
+  actor: ActorCtx, workspaceId: string, opts: { parentId: string | null; spaceId: string | null },
 ): Promise<string | null> {
   if (opts.parentId) {
-    const parent = (await q<{ node_type: string }>(
-      `SELECT node_type FROM content_nodes WHERE id = $1 AND workspace_id = $2`, [opts.parentId, workspaceId])).rows[0];
-    if (parent && !isTag(parent)) return null;
+    const parent = (await q<{ node_type: string; space_id: string | null }>(
+      `SELECT node_type, space_id::text FROM content_nodes WHERE id = $1 AND workspace_id = $2`, [opts.parentId, workspaceId])).rows[0];
+    if (parent && !isTag(parent)) {
+      if (opts.spaceId && opts.spaceId.toLowerCase() !== parent.space_id) {
+        throw new CodedStatusError(400, "parent_in_other_space",
+          "a child note is in its parent's space, and space_id names another one: leave space_id out, or choose a parent in that space");
+      }
+      return null;
+    }
   }
-  let spaceId = opts.spaceId ?? null;
+  let spaceId = opts.spaceId;
   // A token and a temporary session have no personal space of their own and never fall back to the shared one: they name a space, or write in the one they may.
   if (!spaceId && !actor.tokenScope && !isTemporarySessionActor(actor)) {
     spaceId = await personalOrDefaultSpaceId(actor, workspaceId);
@@ -124,7 +133,12 @@ export async function whereNewNoteLands(actor: ActorCtx, workspaceId: string, pa
 export async function spacesForActor(actor: ActorCtx, workspaceId: string): Promise<SpaceRow[]> {
   const r = await q<SpaceRow>(
     `SELECT s.id, s.name, s.kind, s.is_default, s.owner_actor_id::text, s.capabilities, m.permission,
-            (s.kind = 'personal') AS can_manage
+            (s.kind = 'personal' AND s.owner_actor_id IS NOT DISTINCT FROM m.actor_id) AS can_manage,
+            NOT EXISTS (SELECT 1 FROM space_members om JOIN actors oa ON oa.id = om.actor_id
+              WHERE om.space_id = s.id AND om.actor_id <> m.actor_id
+                -- the person a temporary session acts for is not somebody else to it
+                AND NOT EXISTS (SELECT 1 FROM participant_sessions ps WHERE ps.actor_id = m.actor_id AND ps.opened_by = om.actor_id)
+                AND oa.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL} AND oa.type <> 'session') AS only_me
        FROM spaces s JOIN space_members m ON m.space_id = s.id
       WHERE s.workspace_id = $1 AND s.deleted_at IS NULL AND m.actor_id::text = $2
       ORDER BY (s.kind = 'personal') DESC, s.is_default DESC, s.name, s.id`,
@@ -137,7 +151,7 @@ export async function spacesForActor(actor: ActorCtx, workspaceId: string): Prom
   if (await isWorkspaceOwner(actor)) {
     for (const row of r.rows) if (row.kind === "shared") row.can_manage = true;
     const orphans = await q<SpaceRow>(
-      `SELECT s.id, s.name, s.kind, s.is_default, s.owner_actor_id::text, s.capabilities, NULL AS permission, true AS can_manage
+      `SELECT s.id, s.name, s.kind, s.is_default, s.owner_actor_id::text, s.capabilities, NULL AS permission, true AS can_manage, false AS only_me
          FROM spaces s
         WHERE s.workspace_id = $1 AND s.deleted_at IS NULL AND s.kind = 'shared'
           AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id)
@@ -503,6 +517,7 @@ export async function updateSpace(
     if (space.kind === "personal" && changes.capabilities?.publish === true && space.capabilities.publish !== true && !(await isWorkspaceOwner(actor))) {
       throw new SpaceMoveError(403, "owner_only", "only the workspace owner can put a space on the site");
     }
+    const name = changes.name === undefined || space.kind !== "personal" ? changes.name : personalSpaceNameToStore(changes.name);
     const caps = { ...space.capabilities, ...(changes.capabilities ?? {}) };
     const switched = (key: CapabilityKey) =>
       changes.capabilities?.[key] !== undefined && (caps[key] === true) !== (space.capabilities[key] === true);
@@ -515,11 +530,11 @@ export async function updateSpace(
       authority: { kind: "space", spaceId, need: "manage" },
       affectsMembership: audienceChanged,
       event: { type: "SPACE_UPDATED", targetType: "space", targetId: spaceId,
-        payload: { ...(changes.name ? { name: changes.name } : {}), ...(changes.capabilities ? { capabilities: changes.capabilities } : {}) },
+        payload: { ...(name ? { name } : {}), ...(changes.capabilities ? { capabilities: changes.capabilities } : {}) },
         txMeta: { prev_field_values: { name: space.name, capabilities: space.capabilities } } },
       apply: async () => {
         await q(`UPDATE spaces SET name = COALESCE($2, name), capabilities = $3 WHERE id = $1`,
-          [spaceId, changes.name ?? null, JSON.stringify(caps)]);
+          [spaceId, name ?? null, JSON.stringify(caps)]);
       },
     });
     if (egressSwitched) await spaceAudienceCommitted({ workspaceId, actor: authenticated });

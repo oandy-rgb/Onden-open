@@ -22,7 +22,7 @@ import { blockCardSides, blockNeighbours, type BlockNeighbours } from "@onden/ma
 import type { ReviewCard, ReviewContext, ReviewGradeResult, ReviewGroup, ReviewGroupBy, ReviewGroups, ReviewHold, ReviewQueue, ReviewRating, ReviewState, ReviewStatus, ReviewStatusCard } from "@onden/contract";
 import { gradeIdOf, lockReviewState, saveGradedState, lockForUndo, readReviewState, stepBackReviewState, undoTargetState, saveHold, holdOf, scheduleWithoutHold, type CardTarget } from "./state.js";
 import { replacePersonalSettings, mergePersonalSettings, clearPersonalSettings } from "./settings.js";
-import { DEFAULT_PARAMS, isDue, parseReviewState, previewIntervals, schedule, type SchedulerParams } from "./fsrs.js";
+import { DEFAULT_PARAMS, dueDay, isDue, parseReviewState, previewIntervals, schedule, type SchedulerParams } from "./fsrs.js";
 import { liveNodeSql, liveTagNodeSql } from "../../spine/nodeSql.js";
 import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { TAG_NODE_TYPE, isNote } from "@onden/markdown/contract";
@@ -692,7 +692,13 @@ export async function status(authenticated: ActorCtx | null, { now = new Date(),
     const today = localDayId(now);
     const live = all.filter(card => !card.hold?.suspended);
     const scheduled = live.filter((card): card is EnrolledCard & { state: ReviewState } => card.state !== null);
-    const dayOf = (card: EnrolledCard & { state: ReviewState }) => localDayId(new Date(dueAt(card)));
+    // "Tomorrow" pushes the day back; its `until` is a day's start, not a whole number of days after the grade.
+    const dayOf = (card: EnrolledCard & { state: ReviewState }) => {
+      const scheduled = dueDay(card.state);
+      const until = card.hold?.until;
+      const held = until ? localDayId(new Date(until)) : "";
+      return held > scheduled ? held : scheduled;
+    };
     const dueByToday = scheduled.filter(card => dayOf(card) <= today).sort((a, b) => dueAt(a).localeCompare(dueAt(b)));
     const limit = await loadDailyLimit(personalDataOwnerId(actor));
     const left = reviewsLeftToday(everyCard, limit, now);

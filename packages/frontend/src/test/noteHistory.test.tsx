@@ -20,16 +20,23 @@ vi.mock("../lib/data", async (original) => ({
 
 const node: ContentNode = { id: "n1", title: "Plan", slug: "plan", markdown: "", source_type: "manual", node_type: "content", parent_id: "p1" };
 const NOW_BODY = "# Todo\n\nBuy milk\n\nAdded later";
-// newest first, as the server sends it
+// newest first, as the server sends it; all on one day (the clock below), so the day's slider holds them all
 const versions: NoteHistoryVersion[] = [
-  { id: "v3", title: "Plan", markdown: "# Todo\n\nBuy oat milk\n\nAdded later", changed_at: "2026-09-03T08:00:00Z", actor_name: "Helper", actor_type: "ai_agent" },
-  { id: "v2", title: "Plan", markdown: "# Todo\n\nBuy milk", changed_at: "2026-09-02T08:00:00Z", actor_name: "Me", actor_type: "user" },
-  { id: "v1", title: "Plan", markdown: "# Todo", changed_at: "2026-09-01T08:00:00Z", actor_name: "Me", actor_type: "user" },
+  { id: "v3", title: "Plan", markdown: "# Todo\n\nBuy oat milk\n\nAdded later", changed_at: "2026-09-03T10:00:00Z", actor_name: "Helper", actor_type: "ai_agent" },
+  { id: "v2", title: "Plan", markdown: "# Todo\n\nBuy milk", changed_at: "2026-09-03T09:00:00Z", actor_name: "Me", actor_type: "user" },
+  { id: "v1", title: "Plan", markdown: "# Todo", changed_at: "2026-09-03T08:00:00Z", actor_name: "Me", actor_type: "user" },
 ];
 
 function show(over: Partial<React.ComponentProps<typeof NoteHistory>> = {}) {
   const props = { node, versions, currentMarkdown: NOW_BODY, nodes: [node], online: true, onOpenNote: vi.fn(), onClose: vi.fn(), ...over };
-  return { ...render(<NoteHistory {...props} />), props };
+  const view = { ...render(<NoteHistory {...props} />), props };
+  openSteps();
+  return view;
+}
+/** The slider is folded away until the day's steps are asked for. */
+function openSteps() {
+  const toggle = screen.queryByRole("button", { name: "Steps within this day", expanded: false });
+  if (toggle) fireEvent.click(toggle);
 }
 const slider = () => screen.getByRole("slider");
 const at = () => slider().getAttribute("aria-valuenow");
@@ -44,6 +51,8 @@ const label = () => document.querySelector(".nh-label")!.textContent;
 
 beforeAll(async () => { await import("../components/OverviewPreview"); });
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-03T12:00:00Z"));
   for (const fn of Object.values(h)) fn.mockReset();
   h.versions.mockResolvedValue(versions);
   h.inkEdits.mockResolvedValue([]);
@@ -52,7 +61,7 @@ beforeEach(() => {
   setLocalePref("en");
   resetAppState({ data: { ...noWorkspaceData, nodes: [node] }, selectedId: node.id, online: true });
 });
-afterEach(() => { cleanup(); resetAppState(); setLocalePref("system"); });
+afterEach(() => { cleanup(); resetAppState(); setLocalePref("system"); vi.useRealTimers(); });
 
 describe("note history slider", () => {
   it("opens on the newest stored version with its author and a plain summary", async () => {
@@ -224,9 +233,9 @@ describe("smooth dragging and time marks", () => {
 
   it("writes the shown version's time over the thumb, and 'Now' at the right end", () => {
     show({ initialVersionId: "v3" });
-    expect(label()).toMatch(/Sep 3/);
+    expect(label()).toMatch(/10:00/);
     dragTo([100]);
-    expect(label()).toMatch(/Sep 2/);
+    expect(label()).toMatch(/09:00|9:00/);
     fireEvent.keyDown(slider(), { key: "End" });
     expect(label()).toBe("Now");
   });
@@ -243,7 +252,7 @@ describe("smooth dragging and time marks", () => {
 
   it("draws only a sample of the dots when there are very many versions", () => {
     const many: NoteHistoryVersion[] = Array.from({ length: 300 }, (_, i) => ({
-      id: `m${300 - i}`, title: "Plan", markdown: `# ${300 - i}`, changed_at: new Date(Date.UTC(2026, 0, 1) + (299 - i) * 3600_000).toISOString(), actor_name: "Me", actor_type: "user",
+      id: `m${300 - i}`, title: "Plan", markdown: `# ${300 - i}`, changed_at: new Date(Date.UTC(2026, 8, 3) + (299 - i) * 60_000).toISOString(), actor_name: "Me", actor_type: "user",
     }));
     show({ versions: many, initialVersionId: "m150" });
     const ticks = document.querySelectorAll(".nh-tick");
@@ -291,8 +300,8 @@ describe("restore, undo and save as new note", () => {
   it("restores through the shared restore, jumps to now, and undo restores the version before", async () => {
     h.restore.mockResolvedValue({ status: "applied", message: "ok" });
     const afterRestore: NoteHistoryVersion[] = [
-      { id: "v4", title: "Plan", markdown: "# Todo", changed_at: "2026-09-04T08:00:00Z", actor_name: "Me", actor_type: "user", markers: ["restored"], restored_from: "v1" },
-      { id: "v3b", title: "Plan", markdown: NOW_BODY, changed_at: "2026-09-03T09:00:00Z", actor_name: "Me", actor_type: "user" },
+      { id: "v4", title: "Plan", markdown: "# Todo", changed_at: "2026-09-03T11:30:00Z", actor_name: "Me", actor_type: "user", markers: ["restored"], restored_from: "v1" },
+      { id: "v3b", title: "Plan", markdown: NOW_BODY, changed_at: "2026-09-03T11:00:00Z", actor_name: "Me", actor_type: "user" },
       ...versions,
     ];
     h.versions.mockResolvedValueOnce(versions).mockResolvedValue(afterRestore);
@@ -427,9 +436,10 @@ describe("note history inline (the History page's right column)", () => {
     expect(props.onOpenNote).toHaveBeenCalledExactlyOnceWith("n1");
   });
 
-  it("is the same slider: it reads the versions and opens on the end of the asked day", async () => {
-    showInline({ initialDay: "2026-09-02" });
+  it("is the same slider: it reads the versions and opens on the asked version", async () => {
+    showInline({ initialVersionId: "v2" });
     expect(await screen.findByText("Buy milk")).toBeVisible();
+    openSteps();
     expect(at()).toBe("1");
     expect(slider()).toHaveAttribute("aria-valuemax", "3");
     fireEvent.keyDown(slider(), { key: "ArrowRight" });
@@ -495,5 +505,78 @@ describe("note history inline (the History page's right column)", () => {
     await screen.findByText("Buy milk");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save as new note" })); });
     expect(props.onChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the days a note changed", () => {
+  // newest first: two saves on Sep 2, one on Sep 1 and one on Aug 30
+  const days: NoteHistoryVersion[] = [
+    { id: "d4", title: "Plan", markdown: "# Todo\n\nSecond of Sep 2", changed_at: "2026-09-02T10:00:00Z", actor_name: "Me", actor_type: "user" },
+    { id: "d3", title: "Plan", markdown: "# Todo\n\nFirst of Sep 2", changed_at: "2026-09-02T09:00:00Z", actor_name: "Me", actor_type: "user" },
+    { id: "d2", title: "Plan", markdown: "# Todo\n\nOnly of Sep 1", changed_at: "2026-09-01T09:00:00Z", actor_name: "Me", actor_type: "user" },
+    { id: "d1", title: "Plan", markdown: "# Todo", changed_at: "2026-08-30T09:00:00Z", actor_name: "Me", actor_type: "user" },
+  ];
+  const open = (over: Partial<React.ComponentProps<typeof NoteHistory>> = {}) => {
+    h.versions.mockResolvedValue(over.versions ?? days);
+    return render(<NoteHistory node={node} versions={days} currentMarkdown={days[0]!.markdown} nodes={[node]} online onOpenNote={vi.fn()} onClose={vi.fn()} {...over} />);
+  };
+  const strip = () => within(screen.getByRole("list", { name: "Days this note changed" }));
+  const shownDay = () => strip().getAllByRole("button").filter((b) => b.getAttribute("aria-current") === "date").map((b) => b.textContent);
+
+  it("lists each day once, oldest first, and opens on how the note looked at the end of the asked day", async () => {
+    open({ initialDay: "2026-09-01" });
+    expect(strip().getAllByRole("button").map((b) => b.textContent)).toEqual(["8/30", "9/1", "9/2"]);
+    expect(shownDay()).toEqual(["9/1"]);
+    expect(await screen.findByText("Only of Sep 1")).toBeVisible();
+    // a day with one save has nothing to slide through
+    expect(screen.queryByRole("button", { name: "Steps within this day" })).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("shows the end of the day that is picked, and keeps the slider folded until asked", async () => {
+    open({ initialDay: "2026-09-01" });
+    fireEvent.click(strip().getByRole("button", { name: "9/2" }));
+    expect(await screen.findByText("Second of Sep 2")).toBeVisible();
+    expect(shownDay()).toEqual(["9/2"]);
+    expect(screen.queryByRole("slider")).toBeNull();
+    openSteps();
+    // only that day's two saves
+    expect(slider()).toHaveAttribute("aria-valuemax", "1");
+    expect(at()).toBe("1");
+    fireEvent.keyDown(slider(), { key: "Home" });
+    expect(await screen.findByText("First of Sep 2")).toBeVisible();
+    fireEvent.keyDown(slider(), { key: "ArrowLeft" });
+    expect(shownDay()).toEqual(["9/2"]);
+  });
+
+  it("does not paint an earlier day's last dot as the note's now", () => {
+    open({ initialDay: "2026-09-02", currentMarkdown: "# Todo\n\nTyped on Sep 3" });
+    openSteps();
+    expect(document.querySelector(".nh-tick--now")).toBeNull();
+    // the unsaved text is today's own day
+    expect(strip().getAllByRole("button").map((b) => b.textContent)).toEqual(["8/30", "9/1", "9/2", "Today"]);
+    fireEvent.click(strip().getByRole("button", { name: "Today" }));
+    expect(screen.getByRole("heading", { name: "How it looks now" })).toBeVisible();
+  });
+
+  it("opens a day older than every listed version on the oldest one, not on the newest", async () => {
+    open({ initialDay: "2026-08-01" });
+    expect(shownDay()).toEqual(["8/30"]);
+    expect(screen.getByRole("heading", { name: /How it looked at/ })).toBeVisible();
+  });
+
+  it("a picked day and an opened day end on the same saved version, with text still unsaved", async () => {
+    const typed = "# Todo\n\nStill typing";
+    const today: NoteHistoryVersion[] = [{ ...days[0]!, id: "t1", markdown: "# Todo\n\nSaved today", changed_at: "2026-09-03T09:00:00Z" }, ...days];
+    open({ versions: today, currentMarkdown: typed, initialDay: "2026-09-03" });
+    expect(await screen.findByText("Saved today")).toBeVisible();
+    fireEvent.click(strip().getByRole("button", { name: "9/1" }));
+    fireEvent.click(strip().getByRole("button", { name: "Today" }));
+    expect(await screen.findByText("Saved today")).toBeVisible();
+  });
+
+  it("has no strip for a note that changed on one day only", () => {
+    show();
+    expect(screen.queryByRole("list", { name: "Days this note changed" })).toBeNull();
   });
 });

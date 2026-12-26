@@ -31,7 +31,7 @@ import "./exportPptx.css";
 type Phase =
   | { kind: "idle" }
   | { kind: "running"; done: number; total: number }
-  | { kind: "done"; missing: { slide: number; count: number }[]; inlineFormulas: number[]; texFormulas: number[] }
+  | { kind: "done"; missing: { slide: number; count: number }[]; inlineFormulas: number[]; texFormulas: number[]; overflow: number[]; leftOff: number[] }
   | { kind: "failed" };
 
 export default function ExportPptxDialog({ node, onOpenNode, onClose }: { node: ContentNode; onOpenNode?: (id: string) => void; onClose: () => void }) {
@@ -74,13 +74,14 @@ export default function ExportPptxDialog({ node, onOpenNode, onClose }: { node: 
     setPhase({ kind: "running", done: 0, total: pages.length });
     try {
       const result = await exportDeck({
-        pages, stage, look, font, title: displayTitle(node.title), signal: controller.signal,
+        pages, stage, look, font, title: displayTitle(node.title), signal: controller.signal, t,
         onProgress: (done, total) => { if (!controller.signal.aborted) setPhase({ kind: "running", done, total }); },
       });
       if (controller.signal.aborted) { setPhase({ kind: "idle" }); return; }
       downloadBlob(result.blob, noteExportFilename(displayTitle(node.title), "pptx"));
-      if (result.missingPictures.length === 0 && result.inlineFormulaSlides.length === 0 && result.texFormulaSlides.length === 0) onClose();
-      else setPhase({ kind: "done", missing: result.missingPictures, inlineFormulas: result.inlineFormulaSlides, texFormulas: result.texFormulaSlides });
+      const { missingPictures, inlineFormulaSlides, texFormulaSlides, overflowSlides, leftOffSlides } = result;
+      if ([missingPictures, inlineFormulaSlides, texFormulaSlides, overflowSlides, leftOffSlides].every((list) => list.length === 0)) onClose();
+      else setPhase({ kind: "done", missing: missingPictures, inlineFormulas: inlineFormulaSlides, texFormulas: texFormulaSlides, overflow: overflowSlides, leftOff: leftOffSlides });
     } catch (error) {
       setPhase(error instanceof ExportCancelled || controller.signal.aborted ? { kind: "idle" } : { kind: "failed" });
     } finally {
@@ -125,6 +126,12 @@ export default function ExportPptxDialog({ node, onOpenNode, onClose }: { node: 
         {phase.kind === "done" && (
           <>
             <p className="pe-note" role="status">{t("Exported.")}</p>
+            {phase.overflow.length > 0 && (
+              <p className="pe-warn">{t("Slide {pages} is too full: check it in PowerPoint. Words wholly past the edge are in the speaker notes; pictures there were moved inside.", { pages: pageList(phase.overflow) })}</p>
+            )}
+            {phase.leftOff.length > 0 && (
+              <p className="pe-warn">{t("Slide {pages}: what the layout has no place for is in the speaker notes.", { pages: pageList(phase.leftOff) })}</p>
+            )}
             {phase.missing.length > 0 && (
               <p className="pe-warn">{t("Some pictures could not be read and are grey boxes: slide {pages}.", { pages: pageList(phase.missing.map((m) => m.slide)) })}</p>
             )}

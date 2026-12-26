@@ -153,7 +153,7 @@ describe.skipIf(!isTestDatabase())("migration 188 — saved views into function_
   it("every view runs to the same rows as before: the filters, sorts and fields of the old element give the page", async () => {
     const readable = [...await readableNodeIdSet(admin, WS)];
     for (const original of tagViews) {
-      const run = await executeTagView(admin, WS, tag, original.id, { limit: 500, offset: 0 }).catch((e) => { throw new Error(`${original.name}: ${e}`); });
+      const run = await executeTagView(admin, WS, tag, original.id, { limit: 500, offset: 0 }, null).catch((e) => { throw new Error(`${original.name}: ${e}`); });
       const direct = await executeView({
         workspaceId: WS, tagId: tag, filters: original.filters as never, sorts: original.sorts as never,
         visibleFields: original.visible_fields as string[], limit: 500, offset: 0, actor: await nativeOwnerActor(WS), within: readable,

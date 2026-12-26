@@ -374,7 +374,7 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       expect((await row(fixed.id)).status).toBe("cancelled");
       const minted = (await q<{ id: string }>(
         `SELECT id FROM content_nodes WHERE workspace_id = $1 AND title = 'Sched fixed' AND id <> $2`, [WS, fixed.id])).rows[0]!.id;
-      expect(await row(minted)).toMatchObject({ status: "todo", node_id: null, space_id: aliceSpace, when_date: day(1), deadline: day(2), recur: "1d" });
+      expect(await row(minted)).toMatchObject({ status: "todo", node_id: null, space_id: aliceSpace, when_date: day(0), deadline: day(1), recur: "1d" });
       for (const t of [after, parked, once]) expect((await row(t.id)).status).toBe("todo");
       expect((await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND title IN ('Sched after', 'Sched parked', 'Sched once')`, [WS])).rows).toHaveLength(3);
     });

@@ -386,6 +386,33 @@ describe.skipIf(!isTestDb)("a tag or attribute removed, then the note deleted fo
     await allTheSame(peers);
   }, 300_000);
 
+  // Issue #3471: two nodes set it apart (two creations), a third changes the value it got with one or both, and the note is deleted for good where both are held.
+  // Which creation stays to carry that change is said by the change itself (what it was written over), not by which creations a node happens to hold.
+  it.each([
+    { what: "C had B's creation only", both: false, first: ["c>a", "a>b"] },
+    { what: "C had B's creation only, B takes the delete before C's write", both: false, first: ["a>b", "c>b"] },
+    { what: "C had both creations", both: true, first: ["c>a", "a>b"] },
+  ])("set apart on A and on B, set again on C ($what), deleted for good on A: all three hold the same stamps and heads", async ({ both, first }) => {
+    const [a, b, c] = await threePeers(open);
+    const peers = [a!, b!, c!];
+    const on = { a: a!, b: b!, c: c! } as Record<string, Peer>;
+    const note = randomUUID();
+    const set = (p: Peer, value: string) => onNode(p.node, () => p.call("PUT", `/api/nodes/${note}/attributes/colour`, { value }));
+    await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: note, title: "coloured", markdown: "a note", space_id: a!.space }));
+    await exchange(a!, b!); await exchange(a!, c!);
+    await set(a!, "red"); await set(b!, "blue");
+    await exchange(b!, c!); await exchange(b!, a!); await exchange(a!, b!);
+    if (both) await exchange(b!, c!);
+    await set(c!, "green");
+    await onNode(a!.node, () => purge(a!, note));
+    for (const step of first) await exchange(on[step[0]!]!, on[step[2]!]!);
+    await allTheSame(peers);
+    for (const x of peers) for (const y of peers) if (x !== y) {
+      const all = await resendAll(x, y);
+      expect({ stored: all.stored, created: all.created, removed: all.removed }, `${x.name} to ${y.name}, everything again`).toEqual({ stored: 0, created: 0, removed: 0 });
+    }
+  }, 600_000);
+
   // The purge takes the board's placements itself before it asks what its delete held (services/nodeTrash.ts purgeRows): they were there when it began.
   it.each([{ moved: false }, { moved: true }])("a board and its card note deleted for good together (the card moved elsewhere meanwhile: $moved): no empty rescue is left, all three hold the same", async ({ moved }) => {
     const [a, b, c] = await threePeers(open);

@@ -9,6 +9,7 @@ export default function AbilityLines({ name, abilities: { tools, answering } }: 
   const t = useT();
   const when = (iso: string) => `${dayLabel(iso)} ${timeLabel(iso)}`;
   const toolsText = !tools ? null
+    : tools.paused ? t("paused")
     : tools.hasCode ? (tools.usedAt ? t("yes, last connected {when}", { when: when(tools.usedAt) }) : t("yes, not used yet"))
     : tools.usedAt ? t("not yet, it needs a new connection code. Last used {when}", { when: when(tools.usedAt) })
     : t("not yet, it needs a connection code");

@@ -80,11 +80,11 @@ describe.skipIf(!isTestDb)("the built-in System actor (DB)", () => {
     system = await nativeOwnerActor(WS);
     bot = await persistActor(WS, { id: "", name: "Bot", role: "editor", type: "agent" });
     // A token held by System, minted before the rule (straight to the table).
-    const held = await createToken(system.id, { allowedTools: null, issuedBy: system.id });
+    const held = await createToken(system.id, { allowedTools: null, issuedBy: system.id, expiresAt: null, sessionId: null });
     systemHeldToken = held.plaintext;
     systemTokenId = held.id;
     // A token System issued to another agent (the native app minted it).
-    botTokenId = (await createToken(bot.id, { allowedTools: null, issuedBy: system.id })).id;
+    botTokenId = (await createToken(bot.id, { allowedTools: null, issuedBy: system.id, expiresAt: null, sessionId: null })).id;
     // Something System did, so the event feed has a row attributed to it.
     await q(
       `INSERT INTO domain_events (workspace_id, event_type, target_type, target_id, actor_type, actor_id, payload)
@@ -131,7 +131,7 @@ describe.skipIf(!isTestDb)("the built-in System actor (DB)", () => {
     const tokenId = systemTokenId;
     await expect(resolveCurrentActor({ id: system.id, tokenScope: { tokenId } }, WS)).rejects.toMatchObject({ name: "UnauthorizedError" });
     // System without a token (the native bypass) still resolves.
-    expect((await resolveCurrentActor({ id: system.id }, WS)).id).toBe(system.id);
+    expect((await resolveCurrentActor({ id: system.id, tokenScope: undefined }, WS)).id).toBe(system.id);
   });
 
   it("while the bypass is on, removal is refused with 409 system_actor_in_use", async () => {

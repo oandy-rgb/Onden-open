@@ -150,7 +150,7 @@ describe("what the words say", () => {
 
   it("[[note files the capture under that note, without the token", async () => {
     vi.spyOn(reads.notes, "search").mockResolvedValue({
-      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false,
+      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false,
     });
     renderClosed();
     await typeAndSend("AVL trees rotate [[Data structures");
@@ -161,7 +161,7 @@ describe("what the words say", () => {
   });
 
   it("a [[note that is not found stays text and the capture goes where it would", async () => {
-    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false });
     renderClosed();
     await typeAndSend("see [[Nothing like it]] later");
     await waitFor(() => expect(posts()).toHaveLength(1));
@@ -170,7 +170,7 @@ describe("what the words say", () => {
 
   it("a [[name no title matches goes to the inbox, not to a similar note nor the usual place, with the words kept", async () => {
     vi.spyOn(reads.notes, "search").mockResolvedValue({
-      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false,
+      rows: [{ id: "n-ds", title: "Data structures", node_type: "content", snippet: null }], offline: false, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false,
     });
     captureDestinationPref.store.save("n-reading");
     renderClosed();
@@ -181,7 +181,7 @@ describe("what the words say", () => {
   });
 
   it("offline, a [[name with no match and no inbox made yet keeps the text and says why", async () => {
-    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: false });
+    vi.spyOn(reads.notes, "search").mockResolvedValue({ rows: [], offline: true, fieldFilterSkipped: false, bodiesMayBeMissing: false, capped: false });
     captureDestinationPref.store.save("n-reading");
     renderClosed({ online: false, tags: [] });
     await typeAndSend("idea [[Nowhere]]");

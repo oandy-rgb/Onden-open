@@ -135,6 +135,21 @@ export function startsNewEditSql(w: string): string {
           OR event_type NOT IN ('NODE_UPDATED','ATTRIBUTE_SET') OR lag(event_type) OVER ${w} NOT IN ('NODE_UPDATED','ATTRIBUTE_SET'))`;
 }
 
+/** SQL (text, for two text expressions): the save that turned the text `before` into `after` replaced it, i.e. less than half of `before` is still
+ *  there. Judged by up to about 32 pieces of `before` (8 characters, shorter for a text under 16) looked up anywhere in `after`, so moved text counts
+ *  as kept. A text under 8 characters is never "replaced": that is a word still being typed. The first conditions only spare the lookup where half is
+ *  plainly still there (typing at an end, one edit in place). */
+export function replacesSql(before: string, after: string): string {
+  const length = `length(${before})`;
+  const piece = `least(8, ${length} / 2)`;
+  const same = (end: "left" | "right", part: number) => `${end}(${before}, ${length} / ${part}) = ${end}(${after}, ${length} / ${part})`;
+  return `CASE
+    WHEN ${before} IS NULL OR ${after} IS NULL OR ${length} < 8 OR ${same("left", 2)} OR ${same("right", 2)} OR (${same("left", 4)} AND ${same("right", 4)}) THEN false
+    ELSE (SELECT count(*) FILTER (WHERE strpos(${after}, substr(${before}, piece_at, ${piece})) > 0) * 2 < count(*)
+            FROM generate_series(1, ${length} - ${piece} + 1, greatest(${piece}, ${length} / 32)) AS piece_at)
+  END`;
+}
+
 /** A scalar subquery: what `pick` (an expression over the event `p`) is for `node`'s last event of a kind
  *  before a cut, or NULL when there is none. `workspace` and `node` are SQL expressions (`$1`, `x.node_id`);
  *  the cut is an instant (`time`: events strictly before it) or an event id (`eventId`: a smaller id). */

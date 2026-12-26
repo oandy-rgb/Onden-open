@@ -31,6 +31,8 @@ case "$1 $2" in
   "rmi "*) for ref in "${@:2}"; do rm "$(img "$ref")"; done ;;
   "tag "*) mkdir -p "$(dirname "$(img "$3")")"; cp "$(img "$2")" "$(img "$3")" ;;
   "images onden-vps-backend"|"images onden-vps-frontend") ls "$FAKE/images/$2" ;;
+  "images onden-vps-*") [[ ${FAKE_TAGS_FAIL:-0} == 0 ]] || exit 1; ls "$FAKE/images/onden-vps-backend" "$FAKE/images/onden-vps-frontend" | grep -v -e : -e '^$' ;;
+  "ps -aq") [[ ${FAKE_PS_FAIL:-0} == 0 ]] || exit 1; [[ ${FAKE_NO_CONTAINERS:-0} != 0 ]] || echo c1 ;;
   "compose "*)
     if [[ " $* " == *" build "* ]]; then # both images are named before the disk runs out, as on 2026-12-25
       cat "$SRV/deploy.lock/owner" > "$FAKE/lock-while-building" 2> /dev/null || true
@@ -59,6 +61,7 @@ case "$1 $2" in
       '{{.Image}}') cat "$FAKE/running" ;;
       *State.Running*) echo true ;;
       *Destination*) echo "$SRV/releases/$(cat "$SRV/current/REVISION")/docker/nginx/nginx.conf" ;;
+      *.Source*) [[ ${FAKE_MOUNTS_FAIL:-0} == 0 ]] || exit 1; cat "$FAKE/mounts" 2> /dev/null ;;
     esac ;;
 esac
 exit 0
@@ -71,10 +74,25 @@ known=$FAKE/known/$(cat "$FAKE/running")
 STUB
 cat > "$T/bin/curl" <<'STUB'
 #!/usr/bin/env bash
-if "$(dirname "$0")/healthy"; then printf 'HTTP/1.1 200 OK\r\nX-Onden-Build: %s\r\n\r\n' "${FAKE_SERVED:-$(cat "$FAKE/build")}"
-else printf 'HTTP/1.1 502 Bad Gateway\r\n\r\n'; fi
+# /api/site carries the build id; the app page (/) the policy nginx adds, which nginx also puts on its own 502 page.
+csp='Content-Security-Policy-Report-Only: default-src self\r\n'
+[[ ${FAKE_NO_CSP:-0} == 0 ]] || csp=
+up=0; "$(dirname "$0")/healthy" || up=1
+case "${!#}" in
+  http://127.0.0.1:5180/)
+    if [[ $up == 0 && ${FAKE_PAGE_DOWN:-0} == 0 ]]; then printf "HTTP/1.1 200 OK\r\n${csp}\r\n"
+    else printf "HTTP/1.1 502 Bad Gateway\r\n${csp}\r\n"; fi ;;
+  http://127.0.0.1:5180/api/site)
+    if [[ $up == 0 ]]; then printf 'HTTP/1.1 200 OK\r\nX-Onden-Build: %s\r\n\r\n' "${FAKE_SERVED:-$(cat "$FAKE/build")}"
+    else printf 'HTTP/1.1 502 Bad Gateway\r\n\r\n'; fi ;;
+  *) printf 'HTTP/1.1 404 Not Found\r\n\r\n' ;;
+esac
 STUB
 printf '#!/usr/bin/env bash\nexit 0\n' > "$T/bin/sleep"
+# three of the lookups of keep_releases are not docker's. The ls one still prints: a list that came back short, or whole, with a failure.
+printf '#!/usr/bin/env bash\n[[ ${FAKE_READLINK_FAIL:-0} == 0 ]] || exit 1; [[ -z ${FAKE_READLINK_SAYS:-} ]] || { echo "$FAKE_READLINK_SAYS"; exit 0; }; exec %s "$@"\n' "$(command -v readlink)" > "$T/bin/readlink"
+printf '#!/usr/bin/env bash\n[[ ${FAKE_SORT_FAIL:-0} == 0 || $* != -u ]] || exit 2; exec %s "$@"\n' "$(command -v sort)" > "$T/bin/sort"
+printf '#!/usr/bin/env bash\n[[ ${FAKE_LS_FAIL:-0} != 0 && ${!#} == */REVISION ]] || exec %s "$@"; %s "$@"; exit 2\n' "$(command -v ls)" "$(command -v ls)" > "$T/bin/ls"
 printf '#!/usr/bin/env bash\n[[ "$*" == *" --output=avail "* ]] || exit 1; echo Avail; echo "  ${FAKE_FREE_MB:-20480}M"\n' > "$T/bin/df"
 chmod +x "$T/bin/"*
 
@@ -87,11 +105,12 @@ NEXT=$(git rev-parse HEAD); TREE=$(git rev-parse 'HEAD^{tree}' | cut -c1-12)
 OLD=$(printf 'a%.0s' {1..40}) NEW=$(printf 'b%.0s' {1..40}) BEFORE=before-aaaaaaa
 export PATH="$T/bin:$PATH" SRV FAKE CALLS RESTORED=$T/restored ONDEN_VPS_HOST=testhost
 
+arrived() { touch -d "$1" "$SRV/releases/$2/REVISION" "$SRV/releases/$2"; } # <date> <sha>: when that release was uploaded
 release() { # <sha> <migration>…
   local d=$SRV/releases/$1 m; shift
   mkdir -p "$d/packages/backend/db/migrations" "$d/docker/nginx" "$d/scripts"
   for m in "$@"; do : > "$d/packages/backend/db/migrations/$m.sql"; done
-  echo "${d##*/}" > "$d/REVISION"; echo "${d##*/}" > "$d/BUILD_ID"; echo conf > "$d/docker/nginx/nginx.conf"
+  echo "${d##*/}" > "$d/REVISION"; echo "${d##*/}" > "$d/BUILD_ID"; printf '    add_header Content-Security-Policy-Report-Only $app_csp always;\n' > "$d/docker/nginx/nginx.conf"
 }
 backup() { # <stamp> <migration>…
   local d=$SRV/backups/manual-$1; shift
@@ -276,6 +295,36 @@ check "exit 0" test "$rc" -eq 0
 check "says it rolled back" says "rolled back"
 check "says nothing about a restore" test -z "$(grep -i restore <<< "$out")"
 
+echo "switch, the app page comes without its Content-Security-Policy"
+fresh
+ln -sfn "$SRV/releases/$OLD" "$SRV/current"
+release "$NEXT" 001_a 002_b 003_c
+for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$TREE-$NEXT"; echo old > "$FAKE/images/onden-vps-$svc/latest"; done
+echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+FAKE_NO_CSP=1 run switch "$NEXT" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says which header is missing" says "NO CSP HEADER"
+check "tells to roll back" says "scripts/deploy-vps.sh rollback $BEFORE --backend"
+
+echo "the app page is down although the backend answers: nginx's 502 page carries the policy too"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; FAKE_PAGE_DOWN=1 run rollback "$BEFORE" --backend
+check "exit non-zero" test "$rc" -ne 0
+check "says the page is down" says "APP PAGE DOWN"
+check "does not say it rolled back" silent "rolled back backend"
+
+echo "rollback and check ask for the policy too"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; FAKE_NO_CSP=1 run rollback "$BEFORE" --backend
+check "rollback: exit non-zero" test "$rc" -ne 0
+check "rollback: says which header is missing" says "NO CSP HEADER"
+FAKE_NO_CSP=1 run check "$BEFORE"
+check "check: exit non-zero" test "$rc" -ne 0
+
+echo "rollback to a release from before the policy: none is asked for"
+fresh; cp "$FAKE/known/old" "$FAKE/db"; echo conf > "$SRV/releases/$OLD/docker/nginx/nginx.conf"
+FAKE_NO_CSP=1 run rollback "$BEFORE" --backend
+check "exit 0" test "$rc" -eq 0
+check "says it rolled back" says "rolled back backend frontend to $BEFORE"
+
 echo "frontend only: the newer backend stays on its database"
 fresh; run rollback "$BEFORE"
 check "exit 0" test "$rc" -eq 0
@@ -388,6 +437,114 @@ check "gives the lock back" test ! -e "$SRV/deploy.lock"
 check "its images are removed" not_built
 check "and the build cache, after the one before the build" test "$(grep -c "docker builder prune" "$CALLS")" -eq 2
 check "the running and the rollback images stay" test "$(image backend) $(cat "$FAKE/images/onden-vps-backend/$BEFORE")" = "new old"
+
+# Old releases, removed after a switch. Here NEXT is switched to from OLD; the 3 newest folders are NEXT, NEW and RECENT.
+MOUNTED=$(printf 'c%.0s' {1..40}) KEPT=$(printf 'd%.0s' {1..40}) GONE1=$(printf 'e%.0s' {1..40}) GONE2=$(printf 'f%.0s' {1..40}) RECENT=$(printf '9%.0s' {1..40})
+many() {
+  fresh
+  ln -sfn "$SRV/releases/$OLD" "$SRV/current"
+  local r day=1
+  for r in "$MOUNTED" "$KEPT" "$GONE1" "$GONE2" "$RECENT" "$NEXT"; do release "$r" 001_a 002_b 003_c; done
+  : > "$SRV/releases/$KEPT/KEEP.txt"
+  mkdir "$SRV/releases/$GONE1.part"
+  echo "$SRV/releases/$MOUNTED/docker/nginx/nginx.conf" > "$FAKE/mounts"
+  for r in "$MOUNTED" "$KEPT" "$GONE1" "$GONE2" "$OLD" "$RECENT" "$NEW" "$NEXT"; do arrived "2026-01-0$day" "$r"; day=$((day + 1)); done
+  for r in backend frontend; do echo new > "$FAKE/images/onden-vps-$r/pre-$TREE-$NEXT"; echo old > "$FAKE/images/onden-vps-$r/latest"; rm "$FAKE/images/onden-vps-$r/$BEFORE"; done
+  echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+}
+there() { local r; for r in "$@"; do [[ -d $SRV/releases/$r ]] || return 1; done; }
+
+echo "switch removes the old releases, and says which before it does"
+many; run switch "$NEXT" --backend
+check "the old ones are gone" test ! -e "$SRV/releases/$GONE1" -a ! -e "$SRV/releases/$GONE2"
+check "the current one, and the one rolled back to (before-), stay" there "$NEXT" "$OLD"
+check "the 3 newest stay" there "$NEXT" "$NEW" "$RECENT"
+check "the one a container mounts from stays" there "$MOUNTED"
+check "the one with KEEP.txt stays" there "$KEPT"
+check "an unfinished upload is left alone" there "$GONE1.part"
+listed_first() { local last first; last=$(grep -nE 'release [0-9a-f]{8} to be removed' <<< "$out" | tail -1 | cut -d: -f1); first=$(grep -nE 'release [0-9a-f]{8} removed' <<< "$out" | head -1 | cut -d: -f1); [[ -n $last && -n $first && $last -lt $first ]]; }
+check "all are listed before the first is removed" listed_first
+check "only those two are listed" test "$(grep -c "to be removed" <<< "$out")" -eq 2
+
+echo "KEEP.txt put into old releases today (which makes their folders the newest) takes no place among the 3"
+many; for r in "$KEPT" "$MOUNTED" "$GONE1"; do : > "$SRV/releases/$r/KEEP.txt"; touch "$SRV/releases/$r"; done
+run switch "$NEXT" --backend
+check "the 3 newest of the others stay" there "$NEXT" "$NEW" "$RECENT"
+check "the marked ones stay" there "$KEPT" "$MOUNTED" "$GONE1"
+check "the other old one is gone" test ! -e "$SRV/releases/$GONE2"
+
+echo "the current release stays though it is the oldest folder"
+many; arrived 2025-12-01 "$NEXT"; run switch "$NEXT" --backend
+check "current stays" there "$NEXT"
+check "and the cleaning did run" test ! -e "$SRV/releases/$GONE1"
+
+echo "thousands of releases: the list of the newest is still read"
+many; (cd "$SRV/releases" && seq 2000 | xargs printf '%040x\n' | xargs mkdir && seq 2000 | xargs printf '%040x/REVISION\n' | xargs touch -d 2025-01-01)
+run switch "$NEXT" --backend
+check "cleans" silent "RELEASES NOT CLEANED"
+check "they are gone" test "$(command ls "$SRV/releases" | grep -c '^000')" -eq 0
+
+# Anything that cannot be looked up, or does not read as it should, removes nothing.
+for broken in FAKE_PS_FAIL=1 FAKE_NO_CONTAINERS=1 FAKE_MOUNTS_FAIL=1 FAKE_TAGS_FAIL=1 FAKE_READLINK_FAIL=1 FAKE_SORT_FAIL=1 FAKE_LS_FAIL=1 "FAKE_READLINK_SAYS=$SRV/current"; do
+  echo "no release removed when a lookup fails: ${broken%%=*}"
+  many; export "${broken?}"; run switch "$NEXT" --backend; unset "${broken%%=*}"
+  check "says so" says "RELEASES NOT CLEANED"
+  check "removes nothing" there "$MOUNTED" "$KEPT" "$GONE1" "$GONE2" "$OLD" "$RECENT" "$NEW" "$NEXT"
+done
+
+echo "KEEP.txt taken out again (which makes the folder look newest) pushes nothing out"
+many; for r in "$MOUNTED" "$GONE1" "$GONE2"; do : > "$SRV/releases/$r/KEEP.txt"; rm "$SRV/releases/$r/KEEP.txt"; done
+run switch "$NEXT" --backend
+check "the 3 newest stay" there "$NEXT" "$NEW" "$RECENT"
+check "the unmarked old ones are gone" test ! -e "$SRV/releases/$GONE1" -a ! -e "$SRV/releases/$GONE2"
+
+echo "a release folder with no REVISION: its age cannot be told, so it stays"
+many; rm "$SRV/releases/$GONE1/REVISION"; run switch "$NEXT" --backend
+check "it stays" there "$GONE1"
+check "the other old one is gone" test ! -e "$SRV/releases/$GONE2"
+
+# The rollback images are ranked by the same upload time. A build keeps one set besides what runs.
+tags() { # KEPT is the older release and GONE1 the newer, each with its own rollback image
+  uploaded; release "$KEPT" 001_a; release "$GONE1" 001_a; arrived 2026-01-01 "$KEPT"; arrived 2026-01-02 "$GONE1"
+  local svc; for svc in backend frontend; do
+    rm "$FAKE/images/onden-vps-$svc/$BEFORE"
+    echo kept > "$FAKE/images/onden-vps-$svc/before-ddddddd"; echo newer > "$FAKE/images/onden-vps-$svc/before-eeeeeee"
+  done
+}
+tagged() { [[ -f $FAKE/images/onden-vps-backend/$1 && -f $FAKE/images/onden-vps-frontend/$1 ]]; }
+untagged() { [[ ! -e $FAKE/images/onden-vps-backend/$1 && ! -e $FAKE/images/onden-vps-frontend/$1 ]]; }
+
+echo "KEEP.txt in an older release does not cost a newer one its rollback tag"
+tags; : > "$SRV/releases/$KEPT/KEEP.txt"; DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit 0" test "$rc" -eq 0
+check "the newer tag stays" tagged before-eeeeeee
+check "the older one goes" untagged before-ddddddd
+
+echo "a rollback tag whose upload time cannot be read is left, and takes no place"
+tags; release "$GONE2" 001_a; rm "$SRV/releases/$GONE2/REVISION"
+for svc in backend frontend; do echo undated > "$FAKE/images/onden-vps-$svc/before-fffffff"; echo gone > "$FAKE/images/onden-vps-$svc/before-1234567"; done
+DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "exit 0" test "$rc" -eq 0
+check "both are left" eval 'tagged before-fffffff && tagged before-1234567'
+check "the newest dated one stays" tagged before-eeeeeee
+check "the older dated one goes" untagged before-ddddddd
+
+# way_back takes the restore scripts of the newest upload that has them.
+echo "a marked older release does not give its restore scripts to a rollback"
+fresh; arrived 2026-01-01 "$OLD"; arrived 2026-01-02 "$NEW"
+cp "$SRV/releases/$NEW/scripts/"restore*.sh "$SRV/releases/$OLD/scripts/"; : > "$SRV/releases/$OLD/KEEP.txt"
+run rollback "$BEFORE" --backend
+check "offers the newest upload's" says "$RESTORE_LINE"
+
+# A cleaning that could not run is not a failed deploy. With the two later steps of the laptop stood in for, the switch ends.
+echo "releases not cleaned: the deploy still succeeds and prints its row"
+many; : > "$T/repo/scripts/deployBootProbe.mjs"; printf '#!/usr/bin/env bash\n' > "$T/repo/scripts/deploy-clients.sh"; chmod +x "$T/repo/scripts/deploy-clients.sh"
+ln -sfn "$SRV/releases/$NEXT" "$SRV/current"
+FAKE_PS_FAIL=1 run switch "$NEXT" --backend
+rm "$T/repo/scripts/deployBootProbe.mjs" "$T/repo/scripts/deploy-clients.sh"
+check "says so" says "RELEASES NOT CLEANED"
+check "exit 0" test "$rc" -eq 0
+check "prints the row" says "deploy-log row"
 
 if [[ $fail != 0 ]]; then echo "失敗"; exit 1; fi
 echo "通過"

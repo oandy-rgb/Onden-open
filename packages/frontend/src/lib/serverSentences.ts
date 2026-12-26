@@ -31,6 +31,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   invalid_spaces: "The request wasn't valid.",
   access_denied: "You don't have permission to do that.",
   connect_request_gone: "It no longer exists, or you can't see it.",
+  ai_paused: "This AI is paused. Resume it in Settings › AI first.",
   agent_not_found: "It no longer exists, or you can't see it.",
   search_query_too_long: "Search for a shorter text: 200 characters at most.",
   // Live editing (experiment, modules/collab): the editor branches on these codes and shows its own sentences; if one is ever shown,
@@ -52,7 +53,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   join_not_kept: "Onden was not allowed to store the notes here, so nothing was kept. Free some space or allow data to be kept, then try again.",
   browser_copy_damaged: "The notes stored on this device may be damaged, so nothing more can be kept here. Download a backup, then choose Start over (in the local edition's window), and try again.",
   browser_copy_damaged_reload: "The notes this page is using may be damaged, so nothing more can be kept here. Reload to go back to the copy kept earlier on this device, then try again.",
-  restore_not_kept: "There was no room here to keep the restored notes, so the restore is not saved: reloading brings back your notes as they were. Free some space, reload, and restore again.",
+  restore_not_kept: "Onden could not store the restored notes here, so the restore is not saved yet. Free some space or allow this site to keep data (a private window does not), then reload and restore the backup again. Until then, do not edit the restored notes: what you type there may be lost.",
   snapshot_failed: "The file could not be made. Nothing usable was saved.",
   task_line_not_found: "This task's line is no longer in its note, so nothing was deleted. Reopen the note and try again.",
   browser_app_unavailable: "The local edition doesn't have this feature.",
@@ -78,6 +79,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   focus_in_future: "A focus session can't be in the future.",
   focus_ends_before_it_starts: "A focus session can't end before it starts.",
   task_is_a_line: "This task is a line in its note: change its text there.",
+  task_not_due_yet: "This repeat's day has not come yet. To finish it early, tick it on the Tasks page.",
   already_placed: "This task is already in a note.",
   already_exists: "This already exists.",
   not_placed: "This task isn't in a note.",
@@ -107,7 +109,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   child_tag_not_writable: "This child note has a tag whose name can't be written on a paragraph. Rename the tag or take it off the child note first.",
   module_tag_parent: "A built-in function can't go into the tag tree.",
   tag_name_invalid: "A tag name can't contain / # , : { } or program symbols such as ; ( ) [ ] = < > * | $ and quotes, or a line break, or start or end with a space.",
-  sub_tag_name_conflict: "A tag with that name already exists here.",
+  sub_tag_name_conflict: "Both tags have a sub-tag with the same name. Rename one of them first.",
   reserved_name: "This name belongs to a system tag. Ask the workspace owner to create it.",
   id_conflict: "This id already belongs to something else. Try again with a new id.",
   sticker_empty: "There is nothing in the frame to save as a sticker.",
@@ -187,7 +189,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   same_space: "The note is already in that space.",
   task_line_note_not_writable: "This task is a line in a note you can't edit, so it wasn't moved. Ask someone who can edit that note to take it out first.",
   not_movable: "Tags belong to every space and cannot be moved.",
-  board_space_mismatch: "A note in “Only me” goes on a board in another space only after it is moved to the board's space. It was not placed.",
+  board_space_mismatch: "A note in your own space goes on a board in another space only after it is moved to the board's space. It was not placed.",
   board_card_note_missing: "A card whose note is no longer there was not saved on this whiteboard.",
   last_manager: "A shared space needs at least one manager.",
   not_empty: "Move or delete the notes in this space first. Deleted notes don't block it.",
@@ -207,7 +209,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   no_day_note: "There's no journal note for that day, and the journal is turned off, so the lines weren't put back.",
   parent_not_a_note: "The parent must be a note, not a tag.",
   only_tags_can_be_hidden: "Only a tag can be hidden.",
-  extends_cycle: "These tags would end up extending each other. Change one of them first.",
+  extends_cycle: "These tags would end up extending each other. First change what one of them extends.",
   merge_into_sub_tag: "A tag can't be merged into one of its own sub-tags.",
   merge_into_module_tag: "A tag can't be merged into a function's tag.",
   unknown_tag: "One of the tags no longer exists.",
@@ -585,6 +587,79 @@ const SERVER_SENTENCE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^(?:bad (?:cursor|keyword)|reserved key|no file|at most \d+ )/, INVALID],
 ];
 
+
+/** The one place a server `detail` is registered to be read by a person: the
+ *  sentences that say more than their code's message does (which way back there
+ *  is, which field is wrong), each with its plain wording, which is also the
+ *  dictionaries' key. A detail that is not here reads as its code's message. */
+const SERVER_DETAIL_MESSAGES: Record<string, string> = {
+  "purge events are irreversible from PG; check external backups": "Deleting for good can't be undone here. Restore it from an outside backup.",
+  "event has external side effects (git/github backup); restore from backup target instead": "This change already reached your git/GitHub backup, so it can't be undone here. Restore it from the backup.",
+  "node is currently soft-deleted; restore the node first": "This note is deleted. Restore it first, then undo.",
+  "node is currently soft-deleted": "This note is deleted now.",
+  "node gone": "The note no longer exists.",
+  "node row no longer exists": "The note no longer exists.",
+  "node row no longer exists (possibly purged)": "The note no longer exists. It may have been deleted for good.",
+  "source node no longer exists": "The source note no longer exists.",
+  "tag no longer exists": "The tag no longer exists.",
+  "tag schema no longer exists": "The tag's settings no longer exist.",
+  "the previous parent no longer exists": "The note it was under before no longer exists.",
+  "historical body cannot be reconstructed": "The earlier text can't be rebuilt.",
+  "historical body snapshot is unavailable": "The earlier text is missing from history.",
+  "historical title is unavailable": "The earlier title is missing from history.",
+  "tag membership event is missing a valid tag id": "This tag record doesn't say which tag it was.",
+  "tag membership history cannot identify the state this event changed": "The tag history is too incomplete to tell what was there before.",
+  "this event was already restored": "This change was already undone.",
+  "this attribute change is already restored or changed no state": "This field change is already undone, or changed nothing.",
+  "these tag fields are already restored": "These tag fields are already restored.",
+  "tag membership already matches the inverse": "The tags are already back the way they were.",
+  "restore-as-new is only available for node updates": "Only a change to a note's content can be restored as a new note.",
+  "a note's source is set when the note is made": "A note's source can only be chosen when the note is made.",
+  "initial tag schema creation cannot be reversed": "The first set-up of a tag's fields can't be undone.",
+  "tag membership changed after this event; restore the later change first": "The tags changed again afterwards. Undo the later change first.",
+  "another tag now has this name; rename one of them first": "Another tag has this name now. Rename one of them first, then undo.",
+  "restoring the previous parent would create a cycle": "Undoing this would put the note under one of its own sub-notes. Move that sub-note out first, then undo.",
+  "the previous parent is now in another space; move the note to that space first": "The note it was under before is in another space now. Move this note to that space first.",
+  "the previous parent cannot hold it now": "The place it was in before can't hold it any more. Move it where you want it by hand.",
+  "a tag with this name is now under the previous parent; rename one first": "A tag with this name is now where it was before. Rename one of them first, then undo.",
+  "a tag already gives this field": "A tag above now has a field with the same name. Rename one of the fields first, then undo.",
+  "restoring this would make tags extend each other": "Undoing this would make tags extend each other. Change what the other tag extends first.",
+  "tag functions are managed as function references now; add or remove the function instead of undoing this change": "This change can't be undone. Add or remove the function on the tag instead.",
+  "restoring this would bring back a field that is not valid": "Undoing this would bring back a field setting that isn't valid. Edit the tag's fields by hand instead.",
+  "the previous tag name is not a valid tag name any more; rename the tag instead": "The old name isn't allowed for a tag any more. Rename the tag instead.",
+  "the previous tag name or slug is now used by another live node": "Something else uses the old name now. Rename one of them first, then undo.",
+  "the restore is still running: undo it once it has finished": "The restore is still running. Undo it after it has finished.",
+  "restored notes are still here: undo the restore together with the changes it caused": "The restored notes are still here. Undo the restore together with the changes it caused.",
+  "no effect awaiting approval with that id": "That action is no longer waiting for approval.",
+  "no unreviewed agent events in that chain": "There are no AI changes left to review in this group.",
+  "no reviewable agent event with that id": "There is no AI change here to review.",
+  "effect already approved or rejected": "This action was already approved or rejected.",
+  "event already approved or rejected": "This change was already approved or rejected.",
+  "permission administration is reserved to the workspace owner": "Only the workspace owner can manage permissions.",
+  "the actor roster is reserved to the workspace owner": "Only the workspace owner can see the member list.",
+  "a delegated token cannot approve or reject agent changes": "A delegated access key can't approve or reject AI changes.",
+  "malformed JSON body": "The request couldn't be read.",
+  "The parent tag does not exist.": "The parent tag does not exist.",
+  "handle: lower case letters, digits, _ or -, 1–32 characters, not a reserved word": "An @name can use only lowercase letters, digits, _ and -, up to 32 characters, and can't be a reserved word.",
+  "the name must be 1–80 characters": "The name must be 1 to 80 characters long.",
+  "the label must be 1–80 characters": "The name must be 1 to 80 characters long.",
+  "limits must be positive integers": "Limits must be whole numbers above 0.",
+};
+
+/** A sent `detail` as it is registered above: without a cascade's wrapper
+ *  ("cascade event 41: …") or the part of a sentence that changes each time. */
+function registeredDetail(detail: string): string {
+  const said = detail.replace(/^cascade event \d+: /, "");
+  if (/^#.+ already gives the field ".*" to #/.test(said)) return "a tag already gives this field";
+  return said.replace(/^\d+ (?=restored notes are still here:)/, "")
+    .replace(/^(the previous parent cannot hold it now|restoring this would bring back a field that is not valid): [\s\S]*$/, "$1");
+}
+
+/** The sentence for a `detail` that has one of its own, or null. */
+export function detailMessage(detail: string): string | null {
+  const key = registeredDetail(detail);
+  return Object.hasOwn(SERVER_DETAIL_MESSAGES, key) ? SERVER_DETAIL_MESSAGES[key]! : null;
+}
 
 /** The sentence for a refusal the backend sent as an English sentence, or null. */
 export function sentenceRefusalMessage(code: string): string | null {

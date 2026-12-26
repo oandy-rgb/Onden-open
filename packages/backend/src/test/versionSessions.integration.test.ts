@@ -90,6 +90,21 @@ describe.skipIf(!isTestDb)("version sessions (coalesced history)", () => {
     expect(raw[0]!.markdown).toBe("v4-agent");
   });
 
+  it("a save that replaces the whole text leaves the text it replaced on the list", async () => {
+    const save = async (markdown: string) => expect((await req(`/api/nodes/${nodeId}`, { method: "PATCH", json: { markdown } })).status).toBeLessThan(300);
+    const old = "# 期末考重點\n\n第一章：行程排程與同步。\n第二章：虛擬記憶體與分頁置換。\n";
+    await save(old);
+    await save(`${old}第三章：檔案系統。\n`);      // adding keeps the session going
+    await save(`${old}第三章：檔案系統與日誌。\n`);  // so does an edit in place
+    await save("買牛奶、雞蛋和一袋米。\n");            // everything replaced
+    await save("");                                   // and then cleared
+    const texts = (await (await req(`/api/nodes/${nodeId}/versions`)).json() as V[]).map((v) => v.markdown);
+    expect(texts.slice(0, 3)).toEqual(["", "買牛奶、雞蛋和一袋米。\n", `${old}第三章：檔案系統與日誌。\n`]);
+    // older history has no edit log: the texts' sizes say where to look
+    await q(`DELETE FROM note_body_edits WHERE note_id = $1`, [nodeId]);
+    expect((await (await req(`/api/nodes/${nodeId}/versions`)).json() as V[]).map((v) => v.markdown).slice(0, 3)).toEqual(texts.slice(0, 3));
+  });
+
   it("a session row's id is the key of its last version — restore works and starts its own session", async () => {
     const versions = (await (await req(`/api/nodes/${nodeId}/versions`)).json()) as V[];
     const mine = versions[1]!; // v3

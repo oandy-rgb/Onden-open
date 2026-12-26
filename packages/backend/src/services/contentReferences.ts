@@ -4,7 +4,7 @@
 //   - a big drawing's earlier value (ink_manifests, and through them ink_chunks), by (note, sha-256);
 //   - an uploaded, imported or generated media file, by its name.
 // A permanent delete (purgedContent.ts), the operator's orphan sweep (maintenance/prune.ts) and the orphan report ask here; a new
-// place that can name content is added here, or test/guards/contentReferences.guard.test.ts fails.
+// place that can name content is added here, or test/guards/mediaCatalog.guard.test.ts fails.
 //
 // The answer is a VIEW of this node now, not a licence to delete: a note that names a file may still be on its way from another
 // device (proposal §6.3, §6.4). What deletes is the privacy delete (a purge, which erases what the deleted notes alone named) and the
@@ -16,6 +16,7 @@ import { db } from "../dbKysely.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { SHOWN_BODY_HASHES_SQL } from "./shownBodySql.js";
 import { BODY_BASES_SQL } from "../spine/stampedMerge/index.js";
+import { filesNamedInChunks } from "./inkChunks.js";
 import { fieldContainsSql, noteTextContainsSql } from "./mediaOwners.js";
 
 /* Every place that keeps a blob (test/guards/mediaCatalog.guard.test.ts finds a clause for each):
@@ -26,7 +27,7 @@ import { fieldContainsSql, noteTextContainsSql } from "./mediaOwners.js";
 
 /* Every place that keeps a media file:
   note body, shown body, note title, page design, field value,
-  kept value or other head, saved version (blob content), publish snapshot,
+  kept value or other head, saved version (blob content), piece of a large kept value (ink_chunks), publish snapshot, sticker library,
  */
 
 /** The event paths that can name a stored value (a blob, or a big drawing's manifest), over events aliased `e`. Body hashes are
@@ -75,6 +76,10 @@ function mediaReferencedSql(file: RawBuilder<string>, workspaceId: string, excep
     OR EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.workspace_id = ${workspaceId} AND h.value IS NOT NULL AND strpos(lower(h.value), ${url}) > 0)
     -- a saved version that stays: the file name alone (random hex, so unambiguous) keeps this a plain scan over large drawing blobs
     OR EXISTS (SELECT 1 FROM blobs b WHERE b.hash <> ALL(${except.blobs}::text[]) AND strpos(b.content, ${file}) > 0)
+    -- the sticker library (services/stickers.ts): a sticker names its pictures by hash alone, and the file is its person's import of those
+    -- bytes (imported_media), which a note of theirs that imports the same picture shares. A sticker in "recently deleted" counts.
+    OR EXISTS (SELECT 1 FROM imported_media im JOIN stickers st ON st.workspace_id = im.workspace_id AND st.actor_id::text = im.actor_id
+                WHERE im.workspace_id = ${workspaceId} AND im.filename = ${file} AND strpos(st.content::text, im.content_hash) > 0)
     -- a stored publish snapshot of this workspace, unless only a leaving note's page names it (its copy is taken out of the
     -- snapshot in the same delete: purgedContent.ts forgetNodesInSnapshots)
     OR EXISTS (SELECT 1 FROM snapshot_media sm JOIN publish_snapshots ps ON ps.id = sm.snapshot_id
@@ -89,7 +94,8 @@ export async function referencedBlobs(hashes: readonly string[]): Promise<Set<st
   return new Set(r.rows.map((row) => row.hash));
 }
 
-/** Of `files`, those still referenced in `workspaceId` once the notes `except.notes` and the blobs `except.blobs` are gone. */
+/** Of `files`, those still referenced in `workspaceId` once the notes `except.notes` and the blobs `except.blobs` are gone. The
+ *  chunks of large kept values are asked last, only about the files nothing else names, and once for all of them (inkChunks.ts). */
 export async function mediaStillNamed(
   workspaceId: string, files: readonly string[], except: { notes?: readonly string[]; blobs?: readonly string[] } = {},
 ): Promise<Set<string>> {
@@ -97,7 +103,9 @@ export async function mediaStillNamed(
   const r = await sql<{ file: string }>`
     SELECT f.file FROM unnest(${[...files]}::text[]) AS f(file)
      WHERE ${mediaReferencedSql(sql.ref("f.file"), workspaceId, { notes: [...(except.notes ?? [])], blobs: [...(except.blobs ?? [])] })}`.execute(db);
-  return new Set(r.rows.map((row) => row.file));
+  const named = new Set(r.rows.map((row) => row.file));
+  for (const file of await filesNamedInChunks(workspaceId, files.filter((f) => !named.has(f)), except.notes ?? [])) named.add(file);
+  return named;
 }
 
 export type OrphanMediaReport = {

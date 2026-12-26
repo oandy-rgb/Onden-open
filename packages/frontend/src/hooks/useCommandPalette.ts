@@ -10,7 +10,7 @@ import type { Capabilities } from "../lib/capabilities";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { OPEN_NOTE_HISTORY_EVENT, type PaletteState } from "./usePaletteState";
 import { loadFuse, loadedFuse } from "../lib/lazyFuse";
-import { t, useT, getLocale } from "../lib/i18n";
+import { t, tn, useT, getLocale } from "../lib/i18n";
 import { getFrecency, rankByFrecency } from "../lib/frecency";
 import { PREFS, getPrefJson, setPrefJson } from "../lib/prefs";
 import type { CanvasMeta, ContentNode } from "../lib/api";
@@ -102,6 +102,8 @@ export interface UseCommandPaletteOptions {
 
 type SearchRow = NoteSearchRow;
 const NO_RESULTS: SearchRow[] = [];
+/** How many notes a search lists before the person asks for the rest. */
+const FIRST_NOTES = 8;
 
 export function useCommandPalette({
   setMode, showTags, setNotesView, setSelectedId, openSearchResult, setCreateOpen,
@@ -129,18 +131,33 @@ export function useCommandPalette({
   const running = useRef(false);
   const paletteInputRef = useRef<HTMLInputElement>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
+  // 「看全部」 pressed for this query. `held`: the listed rows of a cut-off answer, kept on screen while all of it is
+  // asked for, and whatever that answers.
+  const [expanded, setExpanded] = useState<{ query: string; held: SearchRow[] | null } | null>(null);
+  const showAll = expanded?.query === paletteQuery;
+  const held = showAll ? expanded.held : null;
+  const fetchAll = held !== null;
   // One identity per opening/query/retry. The response cannot become current
   // again after A → B → A, nor during the render before effect cleanup.
   const searchRequest = useMemo(() => {
     const raw = paletteQuery.trim();
     const query = raw.startsWith("?") ? raw.slice(1).trimStart() : raw;
-    return { query, attempt: searchAttempt, enabled: paletteOpen && !raw.startsWith(">") && !raw.startsWith("#") && query.length > 0 };
-  }, [paletteQuery, paletteOpen, searchAttempt]);
+    return { query, all: fetchAll, attempt: searchAttempt, enabled: paletteOpen && !raw.startsWith(">") && !raw.startsWith("#") && query.length > 0 };
+  }, [paletteQuery, paletteOpen, searchAttempt, fetchAll]);
   const [searchState, setSearchState] = useState<{ request: typeof searchRequest; rows: SearchRow[]; failed: boolean; outcome: NoteSearchOutcome | null } | null>(null);
   const currentSearch = searchState?.request === searchRequest ? searchState : null;
-  const searchResults = currentSearch?.rows ?? NO_RESULTS;
+  const answered = currentSearch?.rows ?? NO_RESULTS;
+  // What is listed never moves or goes away: the fuller answer only adds to it.
+  const searchResults = useMemo(() => {
+    if (!held) return answered;
+    const listed = new Set(held.map((row) => row.id));
+    return [...held, ...answered.filter((row) => !listed.has(row.id))];
+  }, [held, answered]);
   const searchOutcome = currentSearch?.outcome ?? null;
-  const searchLoading = searchRequest.enabled && !currentSearch;
+  const searchLoading = searchRequest.enabled && !currentSearch && !held;
+  const lookingForAll = searchRequest.enabled && !currentSearch && !!held;
+  // Cut off until an answer says otherwise; this device's copy cannot finish a list the server cut off.
+  const capped = held ? !searchOutcome || searchOutcome.capped || searchOutcome.offline : !!searchOutcome?.capped;
   const searchError = searchRequest.enabled && !!currentSearch?.failed;
   const retrySearch = () => { setPaletteIndex(0); setSearchAttempt(attempt => attempt + 1); };
 
@@ -374,18 +391,27 @@ export function useCommandPalette({
         .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: "tag", group: "Tags" }));
     }
 
+    // The notes a search found: the first few, then how many more (until asked for all of them).
+    const found = (group: string): PaletteItem[] => {
+      const shown = showAll ? searchResults : searchResults.slice(0, FIRST_NOTES);
+      const rows: PaletteItem[] = shown.map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group, snippet: n.snippet, pdfHit: n.pdf_hit }));
+      const rest = searchResults.length - shown.length;
+      const more = (label: string, disabled?: boolean) => rows.push({ kind: "more", id: "more-results", group, label, disabled });
+      if (lookingForAll) more(t("Searching…"), true);
+      else if (showAll) { if (capped) more(t("There may be more notes not listed"), true); }
+      else if (rest > 0) more(capped ? t("At least {n} more. Show all", { n: rest }) : tn("1 more. Show all", "{n} more. Show all", rest));
+      else if (capped) more(t("There may be more. Show all"));
+      return rows;
+    };
+
     // '?' full-content search — same backend search results, but no actions mixed
     // in (an explicit "search my notes" gesture). Empty query: prompt via empty.
     if (searchMode) {
-      return searchResults
-        .slice(0, 12)
-        .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Search", snippet: n.snippet, pdfHit: n.pdf_hit }));
+      return found("Search");
     }
 
     if (q.length > 0) {
-      const nodeItems: PaletteItem[] = searchResults
-        .slice(0, 8)
-        .map((n) => ({ kind: "node" as const, id: n.id, title: n.title, hint: n.node_type, group: "Notes", snippet: n.snippet, pdfHit: n.pdf_hit }));
+      const nodeItems = found("Notes");
       const filteredActions = filterActionsFuzzy(allActions, q);
       // Create-on-miss: append a create row unless a result already titles
       // exactly the query (case-insensitive) — search and capture in one gesture.
@@ -418,11 +444,12 @@ export function useCommandPalette({
     return [...recentNodes, ...recentActions, ...visibleStaticActions, ...paletteCanvasActions];
     // paletteOpen is a dep so the recency lists are recomputed fresh each time
     // the palette opens (they read the localStorage open/run-history stores).
-  }, [paletteQuery, nodes, tagIndex, searchResults, searchLoading, searchError, visibleStaticActions, paletteCanvasActions, paletteOpen, fuseReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [paletteQuery, nodes, tagIndex, searchResults, capped, lookingForAll, showAll, searchLoading, searchError, visibleStaticActions, paletteCanvasActions, paletteOpen, fuseReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setPaletteIndex(0);
     setActionFailed(false);
+    setExpanded(null);
   }, [paletteQuery, setPaletteIndex]);
 
   useEffect(() => {
@@ -431,7 +458,7 @@ export function useCommandPalette({
     let active = true;
     const timer = setTimeout(async () => {
       try {
-        const outcome = await reads.notes.search(searchRequest.query, { signal: controller.signal });
+        const outcome = await reads.notes.search(searchRequest.query, { signal: controller.signal, all: searchRequest.all });
         if (active) setSearchState({ request: searchRequest, rows: outcome.rows, failed: false, outcome });
       } catch {
         if (active) setSearchState({ request: searchRequest, rows: NO_RESULTS, failed: true, outcome: null });
@@ -443,6 +470,12 @@ export function useCommandPalette({
   async function runPaletteItem(item: PaletteItem) {
     if (running.current || !paletteOpen || searchLoading || !paletteItems.includes(item)) return;
     if (item.kind === "action" && item.when && !item.when()) return;
+    if (item.kind === "more") {
+      if (item.disabled) return;
+      setExpanded({ query: paletteQuery, held: capped ? searchResults : null });
+      paletteInputRef.current?.focus(); // the pressed row goes away; the arrows stay with the search box
+      return;
+    }
     running.current = true; setActionBusy(true); setActionFailed(false);
     try {
       if (item.kind === "node") {

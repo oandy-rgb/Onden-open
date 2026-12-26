@@ -80,7 +80,7 @@ const stubEmbedder: Embedder = {
 };
 
 // The runtime is an OPT-IN manual install (not a declared dependency), so the base install and CI do not pull a
-// native ONNX runtime:  npm install @huggingface/transformers@4
+// native ONNX runtime:  npm install @huggingface/transformers@4.3.2
 // The server image and the desktop app install it. Without it there is no search by meaning, and nothing else changes.
 const TRANSFORMERS_PKG: string = "@huggingface/transformers"; // widened → not statically resolved
 
@@ -125,7 +125,7 @@ function localEmbedder(model: LocalModel, present: (root: string) => Promise<boo
   const cannotLoad = () => unloadable !== null && Date.now() < unloadable.until;
   const load = async (): Promise<Transformers> => {
     const rt = await runtime();
-    if (!rt) throw new Error("Search by meaning needs the @huggingface/transformers package (npm install @huggingface/transformers@4).");
+    if (!rt) throw new Error("Search by meaning needs the @huggingface/transformers package (npm install @huggingface/transformers@4.3.2).");
     // Model files reach this server only through modelFiles.ts, checked: the runtime never fetches one itself.
     rt.mod.env.allowRemoteModels = false;
     rt.mod.env.localModelPath = rt.root;

@@ -382,7 +382,7 @@ describe.skipIf(!isTestDb)("the tool loop", () => {
   it("an api session is not offered to the pull runner and cannot be claimed by it", async () => {
     const { w } = await apiWorld("nopull");
     const { session } = await mention(w);
-    const runnerToken = await createToken(w.agent.id, { access: "write" });
+    const runnerToken = await createToken(w.agent.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const runner = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: runnerToken.id } }, w.ws);
     expect((await pendingSessions(runner)).map((s) => s.id)).not.toContain(session.id);
     expect(await claimSession(session.id, { actor: runner }).then(() => "claimed", (e) => e.code)).toBe("not_claimable");

@@ -85,6 +85,21 @@ describe("searchNotes", () => {
     expect(await searchNotes("#book")).toMatchObject({ offline: true, bodiesMayBeMissing: false });
   });
 
+  it("says a list may be cut off when this device's index stopped at its own limit, even with few rows left", async () => {
+    setOnline(false);
+    // 50 hits is where the index stops; only one of them is a loaded note.
+    localMock.mockResolvedValue([{ id: "a", snippet: null }, ...Array.from({ length: 49 }, (_, i) => ({ id: `gone${i}`, snippet: null }))]);
+    expect(await searchNotes("al", { all: true })).toMatchObject({ capped: true, rows: [{ id: "a" }] });
+    localMock.mockResolvedValue([{ id: "a", snippet: null }]);
+    expect(await searchNotes("al", { all: true })).toMatchObject({ capped: false });
+  });
+
+  it("the typo-tolerant match after a cut-off index keeps saying the list may be cut off", async () => {
+    setOnline(false);
+    localMock.mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({ id: `gone${i}`, snippet: null })));
+    expect(await searchNotes("Alphq")).toMatchObject({ capped: true, rows: [{ id: "a" }] });
+  });
+
   it("does not turn a permanent refusal into a local answer", async () => {
     apiMock.mockRejectedValue(new ApiError(403, "{}"));
     await expect(searchNotes("al")).rejects.toThrow();

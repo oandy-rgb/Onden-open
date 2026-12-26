@@ -7,13 +7,12 @@
 import { q } from "../db.js";
 import { isViewLayout } from "./viewLayouts.js";
 import { tagNodeSql } from "../spine/nodeSql.js";
+import { CodedStatusError } from "../statusError.js";
 
 /** A view module tag was to be applied to a note (rule 6). */
-export class ViewModuleTagError extends Error {
-  readonly code = "view_module_tag";
+export class ViewModuleTagError extends CodedStatusError {
   constructor(readonly module: string, readonly tagTitle: string) {
-    super(`#${tagTitle} is a view: add it as a tab on a tag's page, not to a note`);
-    this.name = "ViewModuleTagError";
+    super(409, "view_module_tag", `#${tagTitle} is a view: add it as a tab on a tag's page, not to a note`);
   }
 }
 

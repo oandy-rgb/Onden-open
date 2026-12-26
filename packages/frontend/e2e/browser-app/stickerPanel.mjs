@@ -1,5 +1,6 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/stickerPanel.mjs [--shots <dir>]
-// 貼紙面板：手寫頁工具列的「貼紙」按鈕 → 面板打開 → 點一下放三個（面板不關、放下的保持選取）→ 桌面把貼紙拖到頁面 → 右鍵改名 → 刪掉再放回。
+// 貼紙面板：手寫頁工具列的「貼紙」按鈕 → 面板打開 → 點一下放三個（各是一張圖片、不重疊、放下的保持選取；桌面面板不關、手機抽屜收起來）→
+// 不換工具就拖得動、轉得動 → 桌面把貼紙拖到頁面 → 右鍵改名 → 刪掉再放回。
 // 放下＝複製的證明：放下之後把那張貼紙永久刪除，這則筆記的內容（整份回應）逐字不變。真實 Chromium，桌面與手機尺寸（手機只是 viewport 模擬，不是真機；
 // 手機的長按用右鍵代替）。Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";
@@ -35,6 +36,12 @@ for (const { name, vp } of RUNS) {
   await waitSaved(page);
   const stickers = async (deleted = false) => (await call("GET", `/api/stickers${deleted ? "?deleted=1" : ""}`)).stickers;
   const strokes = async () => JSON.parse((await call("GET", `/api/nodes/${A}/attributes?keys=ink_data`)).find((a) => a.key === "ink_data").value).strokes.length;
+  const placed = async () => { try { const a = (await call("GET", `/api/nodes/${A}/attributes?keys=page_stickers`)).find((x) => x.key === "page_stickers"); return JSON.parse(a.value).pages.page?.images ?? []; } catch { return []; } };
+  const reopen = async () => {
+    if (await panel.isVisible().catch(() => false)) return;
+    await button.click();
+    await panel.waitFor({ timeout: 15_000 });
+  };
   const until = async (probe, ms = 20_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await probe()) return true; await page.waitForTimeout(400); } return false; };
   const shot = (label) => shots ? page.screenshot({ path: join(shots, `${name}-${label}.png`) }) : Promise.resolve();
   check(!!made.sticker, "two stickers were made on the server");
@@ -59,14 +66,47 @@ for (const { name, vp } of RUNS) {
 
   const before = await strokes();
   for (let i = 1; i <= 3; i++) {
+    await reopen();
     await page.getByRole("button", { name: "小貓（測試）" }).click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
+    if (name === "phone") check(await panel.isHidden(), `the sheet got out of the way after tap ${i}`);
+    else check(await panel.isVisible(), `the panel stays open after tap ${i}`);
   }
-  check(await until(async () => (await strokes()) === before + 3), "three taps placed three copies", `${before} → ${await strokes()}`);
-  check(await panel.isVisible(), "the panel stays open after placing");
+  check(await until(async () => (await placed()).length === 3), "three taps placed three stickers", `${(await placed()).length}`);
+  check((await strokes()) === before, "no stroke was added: each is one picture", `${before} → ${await strokes()}`);
+  check(new Set((await placed()).map((s) => `${s.x},${s.y}`)).size === 3, "they do not lie exactly on each other");
   await shot("2-placed");
 
+  // The last one is selected: drag it at once, then turn it, without choosing a tool.
+  const last = async () => (await placed())[2];
+  const selected = page.locator(".page-image-box--selected");
+  check(await selected.isVisible(), "the sticker just placed is selected");
+  // The pointer over the selected sticker (on a phone, the hover a tap leaves behind) must not fade its outline.
+  const outline = async (x, y) => { await page.mouse.move(x, y); await page.waitForTimeout(400); return selected.evaluate((el) => getComputedStyle(el).borderTopColor); };
+  const away = await outline(1, 1);
+  const on = await selected.boundingBox();
+  const over = await outline(on.x + on.width / 2, on.y + on.height / 2);
+  check(over === away, "the selected outline keeps its colour under the pointer", `${away} → ${over}`);
+  const b0 = await last();
+  const bb = await selected.boundingBox();
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bb.x + bb.width / 2 - 40, bb.y + bb.height / 2 - 20, { steps: 6 });
+  await page.mouse.up();
+  check(await until(async () => (await last()).x !== b0.x), "it can be dragged at once");
+  const turn = await page.locator("[data-page-image-turn]").boundingBox();
+  const now = await selected.boundingBox();
+  await page.mouse.move(turn.x + turn.width / 2, turn.y + turn.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(now.x - 60, now.y + now.height / 2, { steps: 8 });
+  await page.mouse.up();
+  check(await until(async () => (await last()).rot === 90), "the handle turns it", `${(await last()).rot}`);
+  check((await page.locator(".ink-note--pen").count()) === 1, "the pen is still the tool");
+  check(name === "phone" || await panel.isVisible(), "moving a sticker does not close the panel");
+  await shot("2b-turned");
+
   if (name === "desktop") {
+    await reopen();
     const surface = page.locator(".page-ink-surface").first().locator("canvas").first();
     const sb = await surface.boundingBox();
     const from = await page.getByRole("button", { name: "小狗（測試）" }).boundingBox();
@@ -75,8 +115,9 @@ for (const { name, vp } of RUNS) {
     // The panel sits over the right of the page: let go on the left part of the page.
     await page.mouse.move(sb.x + 150, sb.y + 200, { steps: 10 });
     await page.mouse.up();
-    check(await until(async () => (await strokes()) === before + 4), "dragging a sticker onto the page placed it", `${await strokes()}`);
+    check(await until(async () => (await placed()).length === 4), "dragging a sticker onto the page placed it", `${(await placed()).length}`);
   }
+  await reopen();
 
   // Rename (right click → 重新命名).
   await page.getByRole("button", { name: "小狗（測試）" }).click({ button: "right" });
@@ -99,7 +140,7 @@ for (const { name, vp } of RUNS) {
   // Placing is a copy: the sticker deleted for good changes nothing on the page.
   await waitSaved(page);
   const node = async () => JSON.stringify(await call("GET", `/api/nodes/${A}`));
-  const attrs = async () => JSON.stringify(await call("GET", `/api/nodes/${A}/attributes?keys=ink_data`));
+  const attrs = async () => JSON.stringify(await call("GET", `/api/nodes/${A}/attributes?keys=ink_data,page_stickers`));
   const pageBefore = { node: await node(), attrs: await attrs() };
   for (const s of await stickers()) await call("POST", `/api/stickers/${s.id}/delete`);
   for (const s of await stickers(true)) await call("DELETE", `/api/stickers/${s.id}`);

@@ -18,7 +18,7 @@ import { freePort, LOOPBACK } from "./ports.mjs";
 import { pickFromPages } from "./restorePick.mjs";
 import { IncompleteBackupError, InsufficientSpaceError, isCompleteBackup, listBackups, readBuildInfo, restoreFromBackup, stampLabel, startWithSafeUpdate, readVersionStamp } from "./safeUpdate.mjs";
 import { failureDialog, prepareUserDataAt, runStartup } from "./startup.mjs";
-import { loadAppCsp, startWebServer } from "./webServer.mjs";
+import { loadAppHeaders, startWebServer } from "./webServer.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const startedAt = Date.now();
@@ -148,7 +148,7 @@ async function boot() {
   if (started.backup) log(`換版前已備份：${started.backup.name}`);
   log(`backend ready in ${Date.now() - t0} ms`);
 
-  web = await startWebServer({ webRoot, webPort, backendPort, csp: await loadAppCsp(serverRoot) });
+  web = await startWebServer({ webRoot, webPort, backendPort, headers: await loadAppHeaders(serverRoot) });
   registerAppBridge(webPort);
   const url = `http://${LOOPBACK}:${webPort}/`;
   guardNavigation(url);

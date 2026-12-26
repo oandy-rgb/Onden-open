@@ -29,10 +29,10 @@ const clip = (text: string): { text: string; truncated: boolean } =>
   text.length > MAX_FIELD_CHARS ? { text: cutToUnits(text, MAX_FIELD_CHARS), truncated: true } : { text, truncated: false };
 
 const GetSlidesArgs = z.object({
-  id: z.string().uuid().optional(),
-  slug: z.string().min(1).max(200).optional(),
-  offset: z.number().int().min(0).default(0),
-  limit: z.number().int().min(1).max(MAX_PAGES_PER_CALL).default(40),
+  id: z.string().uuid().optional().describe("The note's id. Give id or slug."),
+  slug: z.string().min(1).max(200).optional().describe("The note's slug, instead of id."),
+  offset: z.number().int().min(0).default(0).describe("How many pages to skip."),
+  limit: z.number().int().min(1).max(MAX_PAGES_PER_CALL).default(40).describe("The most pages to return."),
 }).refine((v) => v.id !== undefined || v.slug !== undefined, { message: "must provide id or slug" });
 
 async function slidesDataOf(nodeId: string): Promise<SlidesData> {
@@ -126,12 +126,10 @@ export const getSlides: AgentTool<z.infer<typeof GetSlidesArgs>, GetSlidesResult
 };
 
 const SetSlideLayoutArgs = z.object({
-  id: z.string().uuid(),
-  /** A page's key, from getSlides. */
-  key: z.string().min(1).max(120).optional(),
-  /** A layout id, or null to hand the page back to the automatic layout. Needs `key`. */
-  layout: z.enum(LAYOUT_IDS).nullable().optional(),
-  theme: z.enum(SLIDES_THEMES).optional(),
+  id: z.string().uuid().describe("The note's id."),
+  key: z.string().min(1).max(120).optional().describe("A page's key, from getSlides. Goes with layout."),
+  layout: z.enum(LAYOUT_IDS).nullable().optional().describe("A layout id, or null to hand the page back to the automatic layout. Needs key."),
+  theme: z.enum(SLIDES_THEMES).optional().describe("The theme of the whole deck."),
 }).refine((v) => (v.key === undefined) === (v.layout === undefined), { message: "key and layout go together: send both, or neither" })
   .refine((v) => v.key !== undefined || v.theme !== undefined, { message: "send key and layout, theme, or both" });
 

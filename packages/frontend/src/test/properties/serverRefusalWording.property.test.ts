@@ -103,6 +103,6 @@ describe("refusals sent as an English sentence", () => {
   it("a move refused as a cycle is worded by its code (parent_cycle), which the server now keeps", () => {
     setLocalePref("zh-TW");
     const body = JSON.stringify({ error: "parent_cycle", detail: "cannot move a node under its own descendant" });
-    expect(new ApiError(400, body).message).toBe("不能把筆記移到自己的子筆記底下");
+    expect(new ApiError(400, body).message).toBe("筆記不能移到自己的子筆記底下。");
   });
 });

@@ -56,9 +56,10 @@ describe("which surface takes a sticker", () => {
     expect(stickerPlaceability(read({ ink: { strokes: [], shapes: [] }, texts: [text] }), "page")).toBe("ok");
     expect(stickerPlaceability(read({ ink: { strokes: [], shapes: [] }, texts: [text] }), "board")).toBe("needs-handwriting");
   });
-  it("a sticker of only pictures is grey on both", () => {
+  it("a sticker of only pictures is grey on a board, and on a page until a picture is on this device", () => {
     const only = read({ ink: { strokes: [], shapes: [] }, images: [picture] });
-    expect(stickerPlaceability(only, "page")).toBe("only-pictures");
+    expect(stickerPlaceability(only, "page")).toBe("picture-not-here");
+    expect(stickerPlaceability({ ...only, images: only.images.map((image) => ({ ...image, src: "/api/media/a.png" })) }, "page")).toBe("ok");
     expect(stickerPlaceability(only, "board")).toBe("only-pictures");
   });
   it("a sticker that needs a newer version cannot be placed", () => {

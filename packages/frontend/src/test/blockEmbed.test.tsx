@@ -189,6 +189,62 @@ describe("editor", () => {
     expect(view.dom.querySelector(".cm-embed")).not.toBeNull();
   });
 
+  /** A press as the browser sends it (jsdom has no PointerEvent): true when the editor kept the browser's default. */
+  function press(el: Element, pointerType = "mouse", init: MouseEventInit = {}): boolean {
+    fireEvent(el, Object.assign(new MouseEvent("pointerdown", { bubbles: true, ...init }), { pointerType }));
+    return fireEvent.mouseDown(el, init);
+  }
+
+  /** The editor as the app mounts it (it passes `onEdit`), with the block drawn; resolves its excerpt's first line. */
+  async function editable(onEdit = vi.fn()) {
+    nodes = [source];
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ parent, state: EditorState.create({ doc: `top\n\n${BLOCK}\n\nbottom`, extensions: [editorEmbeds(() => ({ ...context(), onEdit }))] }) });
+    views.push(view);
+    const text = await waitFor(() => {
+      const el = view.dom.querySelector(".cm-embed .md-transclusion-body p");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    return { view, text, onEdit };
+  }
+
+  it("keeps the browser's default only for a mouse press on the excerpt's text while nobody is typing", async () => {
+    const { view, text } = await editable();
+    expect(view.dom.querySelector(".md-transclusion-body")!.getAttribute("tabindex")).toBe("-1");
+    expect(press(text)).toBe(true);
+    // A tap (it would open the keyboard), a shift or right press, and everything that is not the text.
+    expect(press(text, "touch")).toBe(false);
+    expect(press(text, "pen")).toBe(false);
+    expect(press(text, "mouse", { shiftKey: true })).toBe(false);
+    expect(press(text, "mouse", { button: 2 })).toBe(false);
+    for (const selector of [".md-embed-source", ".md-transclusion-footer", ".cm-embed-end", ".cm-embed"]) {
+      expect(press(view.dom.querySelector(selector)!), selector).toBe(false);
+    }
+    // The note's editor, or any field, has the focus: it keeps it.
+    view.contentDOM.focus();
+    expect(document.activeElement).toBe(view.contentDOM);
+    expect(press(view.dom.querySelector(".cm-embed .md-transclusion-body p")!)).toBe(false);
+  });
+
+  it("a mouse drag that selects the excerpt's text does not open the editor; a click does", async () => {
+    const { text, onEdit } = await editable();
+    // A drag: press, the browser selects, release (a click on the same element).
+    fireEvent.mouseDown(text);
+    document.getSelection()!.selectAllChildren(text);
+    fireEvent.click(text);
+    expect(onEdit).not.toHaveBeenCalled();
+    // The next press is on the words still selected: it starts over, so its click opens the editor.
+    fireEvent.mouseDown(text);
+    fireEvent.click(text);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    // A shift click with words selected still edits (its press is cancelled, the selection stays).
+    document.getSelection()!.selectAllChildren(text);
+    fireEvent.click(text, { shiftKey: true });
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+
   it("an embed naming no note stays text", () => {
     nodes = [source];
     const view = open("![[Nowhere#^x]]");

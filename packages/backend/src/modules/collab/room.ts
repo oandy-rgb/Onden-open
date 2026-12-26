@@ -53,7 +53,7 @@ export const collabWork = {
   },
 };
 
-export type Person = { actorId: string; name: string; /** Set when the member is a delegated token's actor: its access is looked up as that token's, never as a person's. */ tokenId?: string;
+export type Person = { actorId: string; name: string; /** Set when the member is a delegated token's actor: its access is looked up as that token's, never as a person's; undefined for a person. */ tokenId: string | undefined;
   /** Set when the member is one of the owner's devices typing with its credential (its node id): its saves are recorded as that device's. */
   peerNode?: string };
 

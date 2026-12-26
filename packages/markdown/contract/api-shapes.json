@@ -2780,6 +2780,12 @@
         "state": "string"
       }
     },
+    "GET /api/site/up": {
+      "status": 200,
+      "shape": {
+        "edition": "null"
+      }
+    },
     "GET /api/site/url/:nodeId": {
       "status": 200,
       "shape": {
@@ -2849,6 +2855,7 @@
             "is_default": "boolean",
             "kind": "string",
             "name": "string",
+            "only_me": "boolean",
             "owner_actor_id": "null|string",
             "permission": "string"
           }

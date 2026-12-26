@@ -34,7 +34,8 @@ describe("api runtime guards", () => {
 
   it("session tokens are minted only by the pull runner's claim and the api actor", () => {
     const mints = matching(/\bcreateToken\(/).filter((f) => !f.startsWith("test/") && f !== "services/agentTokens.ts");
-    expect(mints.filter((f) => /sessionId/.test(readFileSync(join(SRC, f), "utf8")))).toEqual([
+    // `sessionId: null` is every other mint saying its token is no session's (the option is required).
+    expect(mints.filter((f) => /sessionId(?!: null\b)/.test(readFileSync(join(SRC, f), "utf8")))).toEqual([
       "services/agentRuntime/api/actor.ts",
       "services/agentSessions.ts",
     ]);

@@ -22,6 +22,21 @@
 }
 .nh-icon:hover:not(:disabled) { background: var(--ac-overlay-hover); }
 
+/* The days this note changed: one row that scrolls sideways, oldest to newest. */
+.nh-days { display: flex; gap: var(--ac-space-2); overflow-x: auto; flex: none; margin: 0; padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-2); list-style: none; }
+.nh-days li { flex: none; }
+.nh-day {
+  min-height: var(--ac-tap); padding: 0 var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-full);
+  background: var(--ac-surface); color: inherit; font-size: var(--ac-fs-small); white-space: nowrap; cursor: pointer;
+}
+.nh-day:hover:not(:disabled, [aria-current]) { background: var(--ac-overlay-hover); }
+.nh-day[aria-current="date"] { border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
+.nh-day:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
+.nh-steps-toggle {
+  justify-self: start; min-height: var(--ac-tap); display: inline-flex; align-items: center; gap: var(--ac-space-2);
+  padding: 0 var(--ac-space-2); border: 0; background: transparent; color: var(--ac-muted); font-size: var(--ac-fs-small); cursor: pointer;
+}
+
 .nh-status { padding: var(--ac-space-5) var(--ac-space-6) var(--ac-space-4); }
 .nh-status-main { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ac-space-4); }
 .nh-status h2 { margin: 0; font-size: var(--ac-fs-h3); font-weight: var(--ac-fw-semibold); }

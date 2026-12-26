@@ -1,10 +1,9 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import type { ContentNode, Tag } from "../lib/api";
+import type { ContentNode } from "../lib/api";
 import { addToast } from "../lib/appStore";
 import { useT } from "../lib/i18n";
-import { isAppliedByAppTag, isTagShown, tagKind } from "../lib/nodeTags";
 import { blockTagText, type CompletionFollowUp, type InsertPageKind } from "../lib/editorCompletion";
 import { hasUntickedBoxOnLine } from "../lib/editorCheckboxes";
 import { insertBlockTag } from "../lib/editorParagraphActions";
@@ -35,8 +34,7 @@ type LateInsertHost = {
   onMediaInsert: (file: File) => Promise<string | null>;
   onUnsupportedDrop?: (files: File[]) => void;
   editLeftNote?: (nodeKey: string, edit: (body: string) => string) => void;
-  extractTags: Tag[];
-  onExtract?: (title: string, classTagId: string) => Promise<ContentNode | null>;
+  onCreateNote?: (title: string) => Promise<ContentNode | null>;
   onCreateTask?: (title: string) => Promise<boolean>;
   onInsertPage?: (kind: InsertPageKind, file?: File) => Promise<string | null>;
   onImportModuleTag?: (moduleId: string, name: string) => Promise<string | null>;
@@ -57,7 +55,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
   host: LateInsertHost;
 }) {
   const t = useT();
-  const { onExtract, extractTags } = host;
+  const { onCreateNote } = host;
   const onMediaInsertRef = useAfterRenderRef(host.onMediaInsert);
   const onUnsupportedDropRef = useAfterRenderRef(host.onUnsupportedDrop);
   const onCreateTaskRef = useAfterRenderRef(host.onCreateTask);
@@ -68,11 +66,6 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
   const taskWordRef = useRef(taskWord);
   taskWordRef.current = taskWord;
   const [spots] = useState(() => createLateSpots(viewRef, nodeKeyRef));
-  // Filter to actual class tags (those carrying schema_id / Behaviour / Policy);
-  // plain label tags don't make sense as entity types.
-  // A picker: a hidden tag (D104) is not offered (lib/nodeTags isTagShown).
-  const classTagOptions = extractTags.filter((t) => t.schema_id !== null && isTagShown(t) && !isAppliedByAppTag(t) && tagKind(t) !== "system");
-
   /** After an await: the live view when the editor still shows the note the
    *  insert started in (`startedOn`) and is still there. Otherwise hand `edit` to that note and
    *  return null — the result belongs there, not in the note now open. */
@@ -163,7 +156,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
   /** What a chosen suggestion still has to do once its text is written (lib/editorCompletion applyCompletion). */
   const completeItem = useCallback((view: EditorView, next: Exclude<CompletionFollowUp, { kind: "attr" }> | null) => {
     if (next?.kind === "create-note") {
-      if (!next.title || !onExtract || classTagOptions.length === 0) return;
+      if (!next.title || !onCreateNote) return;
       // Reuse the extract/create path: mint the node, then replace the `[[query`
       // trigger with a resolved [[title]] wikilink (the server may disambiguate).
       // The link only goes in while this is still the note it was started in and the typed trigger text
@@ -171,7 +164,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
       const spot = spots.hold(next.triggerStart, Math.max(next.triggerStart, view.state.selection.main.head));
       void (async () => {
         try {
-          const created = await onExtract(next.title, classTagOptions[0].id);
+          const created = await onCreateNote(next.title);
           const sameNote = nodeKeyRef.current === spot.note;
           if (created && spot.write(`[[${created.title}]]`) !== "written") {
             addToast(sameNote
@@ -236,7 +229,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
       })();
     }
     view.focus();
-  }, [onExtract, classTagOptions, spots, land, stillOn, t, viewRef, nodeKeyRef, onMediaInsertRef, onInsertPageRef]);
+  }, [onCreateNote, spots, land, stillOn, t, viewRef, nodeKeyRef, onMediaInsertRef, onInsertPageRef]);
 
   const [extension] = useState<Extension>(() => [
     spots.extension,
@@ -272,7 +265,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
     /** A checkbox line can be made a task here. */
     canPromoteTask: !!(host.onCreateTask || taskWord),
     extension, insertMedia, pasteMedia, pickAndInsertMedia, promoteTask, promoteTaskAtCaret, completeItem,
-    /** A new note can be made from a `[[` query: the host can, and has a tag to make it with. */
-    canCreateNote: !!onExtract && classTagOptions.length > 0,
+    /** A new note can be made from a `[[` query. */
+    canCreateNote: !!onCreateNote,
   };
 }

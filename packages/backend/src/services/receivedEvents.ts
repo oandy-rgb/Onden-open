@@ -136,7 +136,9 @@ const later = (a: Stamp | undefined, b: Stamp): Stamp => (!a || b.wall > a.wall 
 /** The winning writes the merge stored, by label and row: their fields and the latest stamp. A write that lost, and a copy without its value, are not here. */
 type Written = { fields: Set<string>; stamp: Stamp; removed: boolean;
   /** A note's `body` write: the text it wrote and the base it says it was made from (its stamp's `meta.base`, migration 250), when it says one. */
-  body?: { text: string; base: string | null } };
+  body?: { text: string; base: string | null };
+  /** A note's `body` write whose stamp says it only rewrote a tag's name (`meta.tag_rewrite`). */
+  tagRewrite?: boolean };
 /** The base a `body` write says it was made from (migration 250 sync_body_base_meta): a SHA-256 hex; null, none (the note's first version); undefined, it does not
  *  say (a write made before the base travelled). */
 const bodyBaseOf = (meta: unknown): string | null | undefined => {
@@ -157,6 +159,7 @@ function written(units: Units): Map<string, Map<string, Written>> {
     if (address.field === "*") at.removed = win.deleted;
     const base = address.table === "content_nodes" && address.field === "body" && typeof win.value === "string" ? bodyBaseOf(win.meta) : undefined;
     if (base !== undefined) at.body = { text: win.value as string, base };
+    if (address.table === "content_nodes" && address.field === "body" && (win.meta as { tag_rewrite?: unknown } | null | undefined)?.tag_rewrite === true) at.tagRewrite = true;
     at.stamp = later(at.stamp, win.stamp);
     rows.set(address.row, at);
   }
@@ -215,9 +218,9 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
   for (const r of w.values()) for (const x of r.values()) latest = later(latest, x.stamp);
   if (!latest) return [];
   const out: ReceivedEvent[] = [];
-  const add = (type: string, targetType: string, targetId: string, payload: Record<string, unknown>, stamp: Stamp | undefined, writerBase?: { base: string | null }) => {
+  const add = (type: string, targetType: string, targetId: string, payload: Record<string, unknown>, stamp: Stamp | undefined, writerBase?: { base: string | null }, tagRewrite?: boolean) => {
     if (!DECLARED_KINDS.has(type)) throw new Error(`a received change records ${type}, which RECEIVED_EVENTS does not name`);
-    out.push({ type, targetType, targetId, payload, stamp: stamp ?? latest!, ...(writerBase ? { writerBase } : {}) });
+    out.push({ type, targetType, targetId, payload, stamp: stamp ?? latest!, ...(writerBase ? { writerBase } : {}), ...(tagRewrite ? { tagRewrite } : {}) });
   };
   // A note put in the trash is written LAST, after every other event of the bundle: the delta re-ships a note for a later node event (an update, an
   // anchor's), and a trashed note re-shipped is no row and no delete, so the tab would keep it (review of PR #1997, round 1, point 4). A local write
@@ -269,7 +272,7 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
     // the text is stored already (services/receivedDerivation.ts storeReceivedTexts, before the purge's sweep): the event names its hash
     const bodyHash = x?.fields.has("body") || made.has(id) ? sha256Hex(now.markdown) : null;
     if (made.has(id)) {
-      add("NODE_CREATED", "node", id, { title: now.title, body_hash: bodyHash }, x?.stamp);
+      add("NODE_CREATED", "node", id, { title: now.title, body_hash: bodyHash }, x?.stamp, undefined, x?.tagRewrite);
       // made and put in the trash before this node heard of it: a client that saw the creation is told it is gone, as the two local writes tell it
       if (!now.live) trash(id, x?.stamp);
       continue;
@@ -293,7 +296,7 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
     // A changed title or text says the title, as a local save does (services/nodeUpdate.ts): a reader of the note at a moment reads it from here, since a
     // received change mints no version (services/history/pointInTime.ts)
     const said = bodyHash || x?.fields.has("title") ? { title: now.title } : {};
-    if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...said, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp, baseHash);
+    if (fields.length) add("NODE_UPDATED", "node", id, { fields, ...said, ...(bodyHash ? { body_hash: bodyHash } : {}) }, x?.stamp, baseHash, bodyHash ? x?.tagRewrite : undefined);
   }
   for (const { id, parent } of await respacedGroups(workspaceId, ids.filter((id) => !made.has(id) && noteRows.get(id)?.fields.has("sort")), notes)) {
     add("NODE_UPDATED", "node", id, { order_respaced: { table: "content_nodes", parent_id: parent } satisfies RespacedGroup }, noteRows.get(id)?.stamp);

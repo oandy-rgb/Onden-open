@@ -37,6 +37,9 @@
 .sp-bar .ui-btn:last-child { margin-left: auto; }
 .sp-rule { margin: 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .sp-hint { margin: 0; font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.sp-hint p { margin: 0; overflow-wrap: anywhere; }
+.sp-left { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp-thumb-short { display: block; font-weight: var(--ac-fw-bold); color: var(--ac-danger); }
 .sp-notes { font-size: var(--ac-fs-small); color: var(--ac-ink-2); }
 .sp-notes summary { cursor: pointer; color: var(--ac-muted); }
 .sp-check-gap { display: inline-block; width: 14px; }

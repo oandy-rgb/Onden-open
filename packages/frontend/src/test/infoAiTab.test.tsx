@@ -221,6 +221,29 @@ describe("the AI's reach: chips", () => {
     expect(box).toHaveValue(""); // asked: the box is empty again
   });
 
+  it("Tab takes the row of an open `@` or `/` list; Shift+Tab, and Tab with no list, still move the focus", async () => {
+    mount();
+    const box = await screen.findByLabelText("Ask the AI");
+    await waitFor(() => expect(box).toBeEnabled());
+    const tab = (shiftKey = false) => !fireEvent.keyDown(box, { key: "Tab", shiftKey }); // true: the box took the key
+    expect(tab()).toBe(false);
+    fireEvent.change(box, { target: { value: "比較一下 @專案" } });
+    expect(tab(true)).toBe(false);
+    expect(tab()).toBe(true);
+    expect(box).toHaveValue("比較一下");
+    expect(screen.getByRole("button", { name: "Remove 專案計畫 from the AI's reach" })).toBeInTheDocument();
+    // A typed `/` with no row highlighted: the first that fits, as the `@` list does.
+    fireEvent.change(box, { target: { value: "/not" } });
+    expect(screen.getByRole("option", { name: "Note" })).toBeInTheDocument();
+    expect(tab(true)).toBe(false);
+    expect(tab()).toBe(true);
+    expect(box).toHaveValue("@");
+    // The `+` list opened with nothing highlighted is a menu, not a completion: Tab passes.
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sources and commands" }));
+    expect(tab()).toBe(false);
+  });
+
   it("a question that could not be sent stays in the box", async () => {
     vi.mocked(drafts.flush).mockResolvedValue(false);
     mount();

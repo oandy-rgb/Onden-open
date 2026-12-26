@@ -36,7 +36,7 @@ const SHAPES = [JSON.stringify({ a: `x${NUL}` }), JSON.stringify({ [`k${NUL}`]: 
 describe.skipIf(!isTestDb)("an unstorable character inside a JSON attribute value (DB)", () => {
   let parent = "", child = "";
   const make = async (body: Record<string, unknown>) => ((await (await send("/nodes", "POST", body)).json()) as { id: string }).id;
-  const filtered = async () => (await executeView({ workspaceId, parentId: parent, filters: [{ field: "authors", op: "eq", value: "Bob" }], sorts: [], visibleFields: ["authors"], actor })).rows.map((row) => row.id);
+  const filtered = async () => (await executeView({ workspaceId, parentId: parent, filters: [{ field: "authors", op: "eq", value: "Bob" }], sorts: [], visibleFields: ["authors"], actor, within: null })).rows.map((row) => row.id);
 
   beforeAll(async () => {
     registerShippedModules();

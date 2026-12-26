@@ -13,7 +13,7 @@ vi.mock("@xyflow/react", () => ({
   Position: { Top: "top", Right: "right", Bottom: "bottom", Left: "left" },
 }));
 const taskDone = vi.fn<(taskId: string, done: boolean) => void>();
-vi.mock("../lib/embedTasks", () => ({ setEmbeddedTaskDone: (taskId: string, done: boolean) => taskDone(taskId, done) }));
+vi.mock("../lib/embedTasks", () => ({ setLineTaskDone: (taskId: string, done: boolean) => taskDone(taskId, done) }));
 
 const { registerTaskRefs, taskRefsFrom } = await import("../lib/taskRefs");
 const { replaceAllAnchors } = await import("../lib/blockAnchorStore");

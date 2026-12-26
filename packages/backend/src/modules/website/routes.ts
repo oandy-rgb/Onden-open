@@ -20,6 +20,8 @@ import {
   warmHandwritingPages,
   listSnapshots,
   removeEdition,
+  takeSiteDown,
+  publicEdition,
   buildPublishPreview,
   leftOutNotes,
   blockedFromSite,
@@ -188,6 +190,18 @@ router.get("/git/diff/:hash", async (c) => {
   const hash = c.req.param("hash");
   const diff = await getDiff(hash).catch(() => "");
   return c.text(diff);
+});
+
+// The public site there is now (null = none), asked before the website is turned off. Signed-in only, like /site/url.
+router.get("/site/up", async (c) => c.json({ edition: await publicEdition(await getWorkspaceId()) }));
+
+// Not under /api/publish: taking content down never depends on the module's switch.
+router.post("/site/take-down", async (c) => {
+  const workspaceId = await getWorkspaceId();
+  const actor = await siteAdmin(c.get("actor"), workspaceId);
+  const { edition } = await parseBody(c, z.object({ edition: z.string().uuid() }), { optional: true });
+  await takeSiteDown(actor, workspaceId, edition);
+  return c.json({ down: true });
 });
 
 router.post("/snapshots/:snapshotId/remove", async (c) => {

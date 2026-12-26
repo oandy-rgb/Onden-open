@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PAGE_PICTURE_ATTRS } from "@onden/markdown/contract";
 import { isInkPageAttr } from "@onden/markdown/ink";
 import { isSystemAttr } from "@onden/markdown";
 import { SCHEDULE_ATTR } from "@onden/markdown/note-schedule";
@@ -88,7 +89,7 @@ export default function ConflictList({ conflicts, nodes, onOpenNode, onRevert, o
         const node = nodeIndexOf(nodes).get(e.target_id);
         const drawing = isInkPageAttr(p.key);
         const pageText = p.key === "page_text";
-        const pageImages = p.key === "page_images";
+        const pageImages = (PAGE_PICTURE_ATTRS as readonly string[]).includes(p.key);
         const schedule = p.key === SCHEDULE_ATTR.schedule;
         return (
           <div key={e.id} className="conflict-item">

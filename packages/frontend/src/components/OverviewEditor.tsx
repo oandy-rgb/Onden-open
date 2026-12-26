@@ -23,7 +23,9 @@ import { getApiBase } from "../lib/api";
 import { type InkSaveOptions, noteWriter, relationWriter, uploadMedia, drafts, writeErrors } from "../lib/data";
 import { changeModuleImport, hashtagSuggestionTags } from "../lib/moduleLibrary";
 import { useModuleImportConfirm } from "./ModuleImportConfirm";
-import { t, useT } from "../lib/i18n";
+import { t, tn, useT } from "../lib/i18n";
+import { spaceLabel } from "../lib/spaces";
+import { loadedSpaces } from "../lib/spacesState";
 import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo } from "react";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { lazyWithReload } from "../lib/lazyWithReload";
@@ -94,6 +96,15 @@ const NewNoteChoices = lazyWithReload(() => import("./NewNoteChoices"));
 // 編輯｜並排｜預覽 (NOTE_MODES): the pen, two columns, the eye.
 const MODE_ICONS: Record<NoteMode, LucideIcon> = { edit: PenLine, split: Columns2, preview: Eye };
 
+/** What is said once dropped files have become notes: how many, in which space, and how many did not make it. */
+function droppedNotesSentence(made: number, failed: number, spaceId: string | null | undefined): string {
+  const space = loadedSpaces().find((s) => s.id === spaceId);
+  const said = space
+    ? tn("Made {n} note from the dropped files, in “{space}”", "Made {n} notes from the dropped files, in “{space}”", made, { space: spaceLabel(space) })
+    : tn("Made {n} note from the dropped files", "Made {n} notes from the dropped files", made);
+  return failed ? `${said}${tn("; {n} file could not be added", "; {n} files could not be added", failed)}` : said;
+}
+
 /** A note's PDF / handwriting surface, as loaded for that note. */
 type LoadedSurface = {
   nodeId: string;
@@ -109,6 +120,8 @@ type LoadedSurface = {
   pageText: string | null;
   /** The pictures on its pages as stored (`page_images`), null when none yet. */
   pageImages: string | null;
+  /** The stickers placed on its pages as stored (`page_stickers`). */
+  pageStickers: string | null;
 };
 
 
@@ -130,11 +143,10 @@ type Props = {
   /** Nothing open: start a note (components/NewNoteChoices — a kind of lib/createKinds and, for a note, how it starts). */
   onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   onSelectNode: (id: string) => void;
-  // Inline text-to-entity highlighting. When provided alongside extractTags,
-  // the bubble toolbar exposes a "Sparkles" action for selecting text →
-  // creating a typed entity → replacing with a wikilink.
-  extractTags?: Tag[];
-  onExtract?: (title: string, classTagId: string) => Promise<ContentNode | null>;
+  /** The workspace's tags, for the line under the title. */
+  allTags?: Tag[];
+  /** Make a note for `[[` to link to (MarkdownEditor onCreateNote). */
+  onCreateNote?: (title: string) => Promise<ContentNode | null>;
   /** Class tags applied to the active node — passed through to MarkdownEditor
    *  so the slash command can surface "Set <field>" rows from each tag's
    *  schema. Empty array (default) means no attribute slash items appear. */
@@ -174,7 +186,7 @@ export default function OverviewEditor({
   view, setView, saveStatus, onSave, online, secondary,
   nodes,
   onOpenWikilink, onCreateFirst, onSelectNode,
-  extractTags, onExtract, onRefresh,
+  allTags, onCreateNote, onRefresh,
   attrClassTags, onAttrSet, onCreateTask,
   noteActions, relations, onOpenHistory, aiEdits, onOpenVersion, onAssignGroup,
 }: Props) {
@@ -462,7 +474,7 @@ export default function OverviewEditor({
       const values = await loadInkAttributes(nodeId, ["pdf_url", "pdf_annotations", "ink_data", ...PAGE_LAYER_ATTRS] as const);
       try {
         if (cancelled) return;
-        const next: LoadedSurface = { nodeId, pdfUrl: values.pdf_url, pdfInk: null, ink: null, inkReadOnly: false, pageText: values.page_text, pageImages: values.page_images };
+        const next: LoadedSurface = { nodeId, pdfUrl: values.pdf_url, pdfInk: null, ink: null, inkReadOnly: false, pageText: values.page_text, pageImages: values.page_images, pageStickers: values.page_stickers };
         if (values.pdf_url) {
           next.pdfInk = readPdfInk(values.ink_data, values.pdf_annotations);
         } else if (values.ink_data != null) {
@@ -581,7 +593,8 @@ export default function OverviewEditor({
 
   // A file dropped into the text, or the `/` menu's PDF page, that becomes a new note (a PDF or a document): uploaded,
   // then made into the note lib/fileIntake says for a file put into text. A PDF's note shows the PDF view on its next render.
-  const uploadFileAsNode = useCallback(async (file: File, parentId: string | null = null): Promise<{ id: string; title: string } | null> => {
+  // `place` is where it goes: under a note, or in a space; neither leaves it to the server's default.
+  const uploadFileAsNode = useCallback(async (file: File, place: { parentId?: string; spaceId?: string | null } = {}): Promise<{ id: string; title: string; space_id?: string | null } | null> => {
     if (!online) {
       setUploadError(t("Can't upload files while offline. Connect to the internet and try again."));
       setTimeout(() => setUploadError(null), 4000);
@@ -592,10 +605,10 @@ export default function OverviewEditor({
     try {
       // lib/fileIntake: what this kind of file becomes (a PDF: its text is read first, one request).
       const made = await makeNoteFromFile(file, {
-        upload: () => uploadMedia(file), parentId, inText: true, notify: (message) => addToast(message, "info"),
-        create: async (input) => (await noteWriter.create({ id: randomUUID(), ...input })).node,
+        upload: () => uploadMedia(file), parentId: place.parentId, inText: true, notify: (message) => addToast(message, "info"),
+        create: async (input) => (await noteWriter.create({ id: randomUUID(), ...(place.spaceId ? { space_id: place.spaceId } : {}), ...input })).node,
       });
-      return { id: made.id, title: made.title };
+      return { id: made.id, title: made.title, space_id: made.space_id };
     } catch (err) {
       setUploadError(writeErrors.message(err));
       setTimeout(() => setUploadError(null), 4000);
@@ -610,11 +623,13 @@ export default function OverviewEditor({
     const pdfs = files.filter((f) => newNoteResult(f) !== null && !goesIntoNote(f));
     const others = files.filter((f) => !pdfs.includes(f));
 
-    let lastNewNodeId: string | null = null;
+    // They go to the space of the note they were dropped into (a tag page has none: the server's default).
+    const made: Array<{ id: string; space_id?: string | null }> = [];
     for (const pdf of pdfs) {
-      const created = await uploadFileAsNode(pdf);
-      if (created) lastNewNodeId = created.id;
+      const created = await uploadFileAsNode(pdf, { spaceId: node?.space_id });
+      if (created) made.push(created);
     }
+    const lastNewNodeId = made.at(-1)?.id;
 
     if (others.length > 0) {
       const name = others[0]?.name ?? "";
@@ -627,15 +642,18 @@ export default function OverviewEditor({
     if (lastNewNodeId) {
       // The note writer already put the new note in the store; jump to it.
       onSelectNode(lastNewNodeId);
+      // Last, so it is what stays in front of the person: how many, and where.
+      const failed = pdfs.length - made.length;
+      addToast(droppedNotesSentence(made.length, failed, made[0]?.space_id), failed ? "warning" : "success");
     }
-  }, [uploadFileAsNode, onSelectNode]);
+  }, [node?.space_id, uploadFileAsNode, onSelectNode]);
 
   // Slash → PDF / handwriting page: a page under this note, linked
   // where `/` was typed. A handwriting page opens right after, once
   // the editor has inserted the link (switching notes saves the draft).
   const insertPage = useCallback(async (kind: InsertPageKind, file?: File): Promise<string | null> => {
     if (!node) return null;
-    if (kind === "pdf") return file ? (await uploadFileAsNode(file, node.id))?.title ?? null : null;
+    if (kind === "pdf") return file ? (await uploadFileAsNode(file, { parentId: node.id }))?.title ?? null : null;
     const stamp = dateTimeId();
     const title = `${t("Handwriting page")} ${stamp}`;
     try {
@@ -723,7 +741,7 @@ export default function OverviewEditor({
             {/* One grey line: space, edited, tags and ＋. A #word in the body is
                 not a tag (T10) and is not listed there. Word count and reading
                 time are in the info panel. */}
-            <NoteMetaLine node={node} tags={extractTags ?? []} canEdit={canEdit} online={online}
+            <NoteMetaLine node={node} tags={allTags ?? []} canEdit={canEdit} online={online}
               onOpenTag={(id) => onSelectNode(id)} onOpenNote={onSelectNode} onMoved={() => void onRefresh?.()} onOpenHistory={onOpenHistory} aiEdits={aiEdits} />
             <NoteRecoveryMark nodeId={node.id} />
           </div>
@@ -820,8 +838,7 @@ export default function OverviewEditor({
                 moduleInserts={moduleInserts}
                 onUnsupportedDrop={handleUnsupportedDrop}
                 placeholder={t("Start writing… (/ for commands, [[ to link notes)")}
-                extractTags={extractTags}
-                onExtract={onExtract}
+                onCreateNote={onCreateNote}
                 attrClassTags={attrClassTags}
                 onAttrSet={onAttrSet}
                 // Words not known yet (a local copy from before the server sent them, opened offline): no second, line-less

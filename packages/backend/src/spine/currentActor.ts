@@ -4,13 +4,18 @@ import { db } from "../dbKysely.js";
 import { ActorGoneError, UnauthorizedError } from "./actor.js";
 import { eventActorType, type ActorCtx, type ActorType, type TokenAccess, type WriteMode } from "../types.js";
 import { withEventTransaction } from "./eventTransaction.js";
+import { AI_PAUSED_SQL } from "./aiPause.js";
 import { assertCurrentToolAllowed } from "./toolScope.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./systemActor.js";
 
 /** One credential: an actor, plus the token it came in on (none for a person's own session). Two credentials of one actor are two
  *  keys, so a revoked token is judged on its own and never by what its sibling's check said. The one key everything that groups
  *  streams by credential uses (services/heldActor.ts, modules/collab/rooms.ts). */
-export const credentialKey = (actorId: string, tokenId?: string | null): string => `${actorId}\n${tokenId ?? ""}`;
+export const credentialKey = (actorId: string, tokenId: string | null | undefined): string => `${actorId}\n${tokenId ?? ""}`;
+
+/** Who to re-read: a signed-in actor, or bare ids that SAY which token they came in on (`undefined` for a person's own
+ *  session), so a hand-built identity cannot leave the token out and be answered with the person's whole reach. */
+export type ActorIdentity = ActorCtx | { id: string; tokenScope: { tokenId: string } | undefined };
 
 /** Reload authority using IDs from trusted authentication or a durable intent.
  * Earlier role/scopes are never grants. Call inside the read snapshot, or AFTER
@@ -20,11 +25,12 @@ export const credentialKey = (actorId: string, tokenId?: string | null): string 
  * workspace mismatch and invalid/mismatched tokens are 401; DB errors propagate.
  * A token held by the built-in System actor is never valid: System cannot be
  * given tokens (services/actors.ts), and one minted before that rule is
- * refused here rather than deleted.
+ * refused here rather than deleted. So is every token of an AI a person paused
+ * (aiPause.ts) until it is resumed.
  * Does not authenticate client-supplied IDs or revalidate session cookies.
  * Example: resolveCurrentActor(authenticatedActor, workspaceId). */
 export async function resolveCurrentActor(
-  identity: { id: string; tokenScope?: { tokenId: string } },
+  identity: ActorIdentity,
   workspaceId: string,
 ): Promise<ActorCtx> {
   const tokenId = identity.tokenScope?.tokenId ?? null;
@@ -50,7 +56,9 @@ export async function resolveCurrentActor(
         AND (a.type <> 'session' OR (ps.id IS NOT NULL AND ps.ended_at IS NULL AND ps.expires_at > statement_timestamp() AND $3::text IS NULL))
         AND ($3::text IS NULL OR (t.id IS NOT NULL AND t.revoked_at IS NULL
           AND (t.expires_at IS NULL OR t.expires_at > statement_timestamp())
-          AND a.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL}))`,
+          AND a.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL}
+          -- An AI a person paused opens nothing with any of its codes.
+          AND NOT ${AI_PAUSED_SQL}))`,
     [identity.id, workspaceId, tokenId],
   );
   const row = result.rows[0];

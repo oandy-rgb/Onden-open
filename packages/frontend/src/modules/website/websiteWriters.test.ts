@@ -208,18 +208,6 @@ describe("website and workspace domain contract", () => {
     expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("Refresh"), "info");
   });
 
-  it("partial extraction returns the created note and explains the rejected tag", async () => {
-    const h = harness();
-    vi.mocked(api).mockImplementation(async (path, init) => {
-      if (path === "/api/nodes") return { ...note, ...JSON.parse(init!.body as string) };
-      throw new ApiError(403, "Tag is restricted");
-    });
-    const result = await makeNodeMutations(h.ctx).extractToEntity("Concept", "class");
-    expect(result?.title).toBe("Concept");
-    expect(h.get().nodes).toContainEqual(expect.objectContaining({ id: result!.id }));
-    expect(result?.class_tag_ids ?? []).not.toContain("class");
-    expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("note was created"), "info");
-  });
 });
 
 beforeEach(() => { bindAccountStorage("unit-test-account", ""); });

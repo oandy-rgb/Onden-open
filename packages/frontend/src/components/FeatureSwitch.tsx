@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useIsOwner } from "../lib/capabilities";
 import { useT } from "../lib/i18n";
 import { useModuleImport } from "../lib/moduleLibrary";
 import { useModuleStatus } from "../hooks/useModuleFilter";
-import { MODULES } from "../modules";
+import { MODULES, type LeftPublic } from "../modules";
 import { shownStatus, waitingFor, waitingText } from "../lib/libraryLayout";
 import OwnerLock from "./OwnerLock";
 import { Button, Pressable, Switch } from "./ui";
@@ -21,20 +21,33 @@ export function useFeatureSwitch(online: boolean, onChanged?: () => void | Promi
   const isOwner = useIsOwner();
   const confirmer = useModuleImportConfirm();
   const { busy, setImported } = useModuleImport(online, onChanged);
-  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  /** The feature whose "turn off?" is open, and what it would leave public. */
+  const [confirmRemove, setConfirmRemove] = useState<{ id: string; left: LeftPublic | null } | null>(null);
+  const [takingDown, setTakingDown] = useState(false);
   const [toldWaiting, setToldWaiting] = useState<string | null>(null);
 
   async function setOn(id: string, on: boolean) {
     if (await setImported(id, on)) setConfirmRemove(null);
   }
+  async function takeDownAndTurnOff(id: string, left: LeftPublic) {
+    setTakingDown(true);
+    // A refusal is already reported by the writer; the question stays and the feature stays on.
+    const down = await left.takeDown().then(() => true, () => false);
+    setTakingDown(false);
+    if (down) await setOn(id, false);
+  }
   async function flip(id: string, on: boolean) {
-    if (!on) { setConfirmRemove(id); return; }
     const mod = MODULES.find((m) => m.id === id);
+    if (!on) {
+      // The ordinary question when the module leaves nothing public (or its code could not be loaded: offline).
+      setConfirmRemove({ id, left: mod?.leftPublic ? await mod.leftPublic().catch(() => null) : null });
+      return;
+    }
     if (mod && waitingFor(mod, status)) { setToldWaiting(id); return; }
     if (status(id) === "ask") await confirmer.confirm(id, { run: () => setImported(id, true) });
     else await setOn(id, true);
   }
-  return { online, status, isOwner, busy, confirmRemove, setConfirmRemove, toldWaiting, setOn, flip, element: confirmer.element };
+  return { online, status, isOwner, busy, takingDown, confirmRemove, setConfirmRemove, toldWaiting, setOn, takeDownAndTurnOff, flip, element: confirmer.element };
 }
 export type FeatureSwitchState = ReturnType<typeof useFeatureSwitch>;
 
@@ -56,15 +69,22 @@ export function FeatureSwitch({ id, name, state }: { id: string; name: string; s
 export function FeatureSwitchNotes({ id, name, state }: { id: string; name: string; state: FeatureSwitchState }) {
   const t = useT();
   const mod = MODULES.find((m) => m.id === id);
+  // The last row of the list can sit at the bottom of a phone screen: the question must not open out of sight.
+  const intoView = useCallback((el: HTMLDivElement | null) => { el?.scrollIntoView?.({ block: "nearest" }); }, []);
   const waiting = state.toldWaiting === id && mod ? waitingFor(mod, state.status) : null;
   if (waiting) return <p className="module-card-hint" role="status">{waitingText(waiting, t)}</p>;
-  if (!state.isOwner || state.confirmRemove !== id) return null;
+  if (!state.isOwner || state.confirmRemove?.id !== id) return null;
+  const { left } = state.confirmRemove;
+  const blocked = !state.online || state.busy !== null || state.takingDown;
   return (
-    <div className="module-card-confirm" role="group" aria-label={t("Turn off “{name}”", { name })}>
-      <span>{t("Hide “{name}” everywhere? Its data is kept and comes back when you turn it on again.", { name })}</span>
+    <div ref={intoView} className="module-card-confirm" role="group" aria-label={t("Turn off “{name}”", { name })}>
+      <span>{left ? t(left.question) : t("Hide “{name}” everywhere? Its data is kept and comes back when you turn it on again.", { name })}</span>
       <div className="module-card-actions">
-        <Pressable type="button" className="module-card-remove" disabled={!state.online || state.busy !== null}
-          onClick={() => void state.setOn(id, false)}>{t("Turn off")}</Pressable>
+        <Pressable type="button" className="module-card-remove" disabled={blocked}
+          onClick={() => void (left ? state.takeDownAndTurnOff(id, left) : state.setOn(id, false))}>
+          {left ? t(left.takeDownLabel) : t("Turn off")}
+        </Pressable>
+        {left && <Button type="button" disabled={blocked} onClick={() => void state.setOn(id, false)}>{t(left.keepLabel)}</Button>}
         <Button type="button" onClick={() => state.setConfirmRemove(null)}>{t("Cancel")}</Button>
       </div>
     </div>

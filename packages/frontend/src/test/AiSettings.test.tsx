@@ -218,6 +218,15 @@ describe("設定 › AI: one card per AI", () => {
     expect(screen.queryByRole("button", { name: "New connection" })).toBeNull();
   });
 
+  it("an AI that was only named does not say its own app is paused; a paused one does", async () => {
+    roles = [ownAi("muse", { enabled: false, paused: false }), ownAi("claude", { enabled: false, paused: true })];
+    codes = { muse: [code("muse")], claude: [code("claude")] };
+    await openPage();
+    const of = (handle: string) => cards().find((c) => c.textContent!.includes(handle))!;
+    expect(line(of("@muse"), "tools")).toBe("Asking in MUSE’s own app: yes, not used yet");
+    expect(line(of("@claude"), "tools")).toBe("Asking in CLAUDE’s own app: paused");
+  });
+
   it("「How to let it answer」 gives the steps on the screen, and the other way is an API key", async () => {
     roles = [ownAi("claude")]; codes = { claude: [code("claude")] };
     const user = await openPage();
@@ -247,6 +256,22 @@ describe("設定 › AI: one card per AI", () => {
     await user.click(within(list).getByRole("button", { name: "Disconnect the connection code “server”" }));
     await waitFor(() => expect(writes().map((c) => c.path)).toEqual(["/api/actors/claude/tokens/server/revoke"]));
     expect(confirmMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("two connections of one name say the day each was made, in the list and in the question", async () => {
+    roles = [ownAi("claude")];
+    codes = { claude: [code("one", { name: "My program", created_at: "2026-11-01T08:00:00Z" }), code("two", { name: "My program", created_at: "2026-11-20T08:00:00Z" }), code("server", { created_at: "2026-11-20T08:00:00Z" })] };
+    const user = await openPage();
+    const list = screen.getByRole("list", { name: "Connection codes of CLAUDE" });
+    const buttons = within(list).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(buttons[0]).toMatch(/“My program \(added .+\)”/);
+    expect(buttons[1]).toMatch(/“My program \(added .+\)”/);
+    expect(buttons[0]).not.toBe(buttons[1]);
+    expect(buttons[0]).toContain("2026"); // the year, so two Novembers are not one
+    expect(buttons[2]).toBe("Disconnect the connection code “server”");
+    await user.click(within(list).getAllByRole("button")[1]!);
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith(expect.stringMatching(/My program \(added /), expect.anything()));
+    await waitFor(() => expect(writes().map((c) => c.path)).toEqual(["/api/actors/claude/tokens/two/revoke"]));
   });
 
   it("a revoked or expired code is not a code: the card says a new one is needed and offers to make it, without changing what the AI runs on", async () => {

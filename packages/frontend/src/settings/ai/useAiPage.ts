@@ -10,7 +10,7 @@ import type { AiPageData, CodeConnection, KeyConnection } from "./model";
 export const REFRESH_MS = 30_000;
 
 type CredentialRow = { id: string; label: string; last4: string; created_at: string; revoked_at: string | null; base_url: string };
-type TokenRow = { id: string; name: string; access: "read" | "write"; last_used_at: string | null; revoked_at: string | null; expires_at?: string | null };
+type TokenRow = { id: string; name: string; access: "read" | "write"; created_at: string; last_used_at: string | null; revoked_at: string | null; expires_at?: string | null };
 const isLive = (k: TokenRow): boolean => !k.revoked_at && !(k.expires_at && Date.parse(k.expires_at) <= Date.now());
 
 /** Everything 設定 › AI draws, read together: the keys, the AIs, and each AI's connection codes.
@@ -31,7 +31,7 @@ export function useAiPage(online: boolean): { data: AiPageData | null; failed: b
       const tokens = await Promise.all(roles.map(async (role) =>
         (await reads.people.actorTokens<TokenRow>(role.actor_id).catch(() => [] as TokenRow[]))
           .filter(isLive)
-          .map((k): CodeConnection => ({ kind: "code", id: k.id, actorId: role.actor_id, name: k.name, lastUsedAt: k.last_used_at, access: k.access }))));
+          .map((k): CodeConnection => ({ kind: "code", id: k.id, actorId: role.actor_id, name: k.name, createdAt: k.created_at, lastUsedAt: k.last_used_at, access: k.access }))));
       if (mine !== latest.current) return;
       const keys = credentials.filter((c) => !c.revoked_at).map((c): KeyConnection => ({
         kind: "key", id: c.id, label: c.label, last4: c.last4, baseUrl: c.base_url, createdAt: c.created_at,

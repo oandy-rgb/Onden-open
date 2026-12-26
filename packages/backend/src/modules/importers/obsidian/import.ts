@@ -10,7 +10,7 @@ import { getWorkspaceId, withBulkWrites } from "../../../db.js";
 import { requireActor } from "../../../spine/mutate.js";
 import { assertAuthority } from "../../../spine/authority.js";
 import type { ActorCtx } from "../../../types.js";
-import { importMarkdownNote, type ImportConflictReason, type ImportedDrawing } from "../markdown/note.js";
+import { exportedLinks, importMarkdownNote, type ImportConflictReason, type ImportedDrawing } from "../markdown/note.js";
 import { decodePageImages, encodePageImages } from "@onden/markdown/page-images";
 import { importPath } from "../shared/imageLinks.js";
 import { importObsidianFolders } from "./folders.js";
@@ -212,9 +212,10 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   for (const conflict of taskLists.conflicts) { skipped++; conflicts.push(conflict); }
   titlesTruncated.push(...taskLists.titlesTruncated);
   const written: Array<{ path: string; nodeId: string; content: string; unchanged?: boolean }> = [];
+  const readLinks = exportedLinks(mdFiles);
   const importFile = async (file: (typeof looseMarkdown)[number], parentId: string | null) => {
     const content = media.rewrite(file.content,file.path);
-    const result = await importMarkdownNote({ actor,workspaceId,source,reuse:upsert,parentId,
+    const result = await importMarkdownNote({ actor,workspaceId,source,reuse:upsert,parentId,readLinks,
       file: { path:file.path,content,bom:file.bom,drawing:importedDrawing(file, media.urlFor) } });
     if (result.status === "refused") { skipped++; conflicts.push({ path:file.path,reason:result.reason }); }
     else {

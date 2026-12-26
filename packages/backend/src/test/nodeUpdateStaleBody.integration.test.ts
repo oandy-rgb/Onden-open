@@ -19,7 +19,7 @@ import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
 import { getWorkspaceId, pool, q } from "../db.js";
 import nodeRouter from "../routes/nodes.js";
-import { updateNode } from "../services/nodeUpdate.js";
+import { BodyConflictError, updateNode } from "../services/nodeUpdate.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { checkAsync } from "./helpers/propsConfig.js";
@@ -97,4 +97,25 @@ describe.skipIf(!isTestDb)("a save that did not change the body vs a newer serve
       expect(await bodyOf(id), "the rename wrote the body it loaded over the newer one").toBe(newer);
     }), MAX_DB_RUNS);
   }, 30_000);
+
+  // A writer that may not choose between two versions of a line (accepting an AI suggestion, the system's rewrites) asks to be refused.
+  it("a save asked to refuse a conflict writes nothing when both changed the same line, and merges when they did not", async () => {
+    const id = await noteWithNewerServerBody("one\ntwo\n", "PERSON\ntwo\n");
+    const eventsBefore = async () => (await q<{ n: string }>(`SELECT count(*)::text AS n FROM domain_events WHERE target_id = $1`, [id])).rows[0]!.n;
+    const before = await eventsBefore();
+    await expect(updateNode(ws, id, { markdown: "OTHER\ntwo\n" }, { actor: owner, baseMarkdown: "one\ntwo\n", onConflict: "refuse" }))
+      .rejects.toBeInstanceOf(BodyConflictError);
+    expect(await bodyOf(id)).toBe("PERSON\ntwo\n");
+    expect(await eventsBefore()).toBe(before);
+    await updateNode(ws, id, { markdown: "one\ntwo by the other\n" }, { actor: owner, baseMarkdown: "one\ntwo\n", onConflict: "refuse" });
+    expect(await bodyOf(id)).toBe("PERSON\ntwo by the other\n");
+  });
+
+  it("the text a writer sent is kept as a version when the merge stores another one", async () => {
+    const id = await noteWithNewerServerBody("one\ntwo\n", "PERSON\ntwo\n");
+    const sent = "one\ntwo by the other\n";
+    await updateNode(ws, id, { markdown: sent }, { actor: owner, baseMarkdown: "one\ntwo\n" });
+    const kept = await q(`SELECT 1 FROM note_versions v JOIN blobs b ON b.hash = v.content_hash WHERE v.note_id = $1::uuid AND v.unit = 'body' AND b.content = $2`, [id, sent]);
+    expect(kept.rowCount).toBeGreaterThan(0);
+  });
 });

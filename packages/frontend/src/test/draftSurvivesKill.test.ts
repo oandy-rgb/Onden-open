@@ -112,6 +112,17 @@ describe("typed text of a page killed before its save", () => {
     expect(await killAndReopen(page)).toBe(1);
   }, 60_000);
 
+  // A browser closed as a whole sends no page event, so only the row written by then is left. 100 ms is under the gap
+  // between two keys of ordinary typing: the newest key is at risk, not the last word.
+  it("is on this device 100 ms after the key", async () => {
+    const page = await editing();
+    page.type(1);
+    await pass(100);
+    page.type(2);
+    await pass(100);
+    expect(await killAndReopen(page)).toBe(2);
+  }, 60_000);
+
   it("is the newest text the row was rewritten with", async () => {
     const page = await editing();
     page.type(1);
@@ -183,7 +194,7 @@ describe("typed text of a page killed before its save", () => {
     page.type(1);
     await pass(500);
     page.type(2);
-    await w.advance(300); // the row write of v2 has started
+    await w.advance(50); // the row write of v2 has started
     page.type(0);
     await pass(0);
     expect(await killAndReopen(page)).toBe(0);

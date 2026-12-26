@@ -74,7 +74,7 @@ export function HistorySlider({ points, index, disabled = false, ariaLabel, aria
           <div className="nh-ticks" aria-hidden="true">
             {ticks.map((i) => {
               const p = points[i]!;
-              const cls = ["nh-tick", p.authorKind === "agent" && "nh-tick--agent", i === last && "nh-tick--now", i <= shownIndex && "nh-tick--passed", i === shownIndex && "nh-tick--current", thin && "nh-tick--thin"];
+              const cls = ["nh-tick", p.authorKind === "agent" && "nh-tick--agent", p.isNow && "nh-tick--now", i <= shownIndex && "nh-tick--passed", i === shownIndex && "nh-tick--current", thin && "nh-tick--thin"];
               return <span key={p.versionId ?? "now"} className={cls.filter(Boolean).join(" ")} style={{ "--at": `${(last <= 0 ? 1 : i / last) * 100}%` } as CSSProperties} />;
             })}
           </div>

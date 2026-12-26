@@ -37,9 +37,9 @@ export {
   type FrameCorner, type FrameMap,
 } from "./frameTransform";
 export { extractInkClip, inkClipBounds, isEmptyInkClip, placeInkClip, type InkClip } from "./clip";
-export { stickerContentOf, type StickerClipContent } from "./stickerClip";
-export { stickerFitScale, stickerPlaceability, stickerPlacement, STICKER_FIT_RATIO, type Placeability, type PlaceSurface, type StickerPlacement } from "./stickerPlace";
+export { stickerContentOf, withStickersSplit, type StickerClipContent } from "./stickerClip";
 export { stickerThumbUrl } from "./stickerThumb";
+export { stickerFitScale, stickerPictureSrc, stickerPlaceability, stickerPlacement, STICKER_FIT_RATIO, type Placeability, type PlaceSurface, type StickerPlacement } from "./stickerPlace";
 export {
   InkInputPolicy,
   fingerDraws,

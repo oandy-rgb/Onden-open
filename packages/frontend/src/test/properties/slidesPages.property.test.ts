@@ -19,6 +19,7 @@
 import { describe, it, expect } from "vitest";
 import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import fc from "fast-check";
+import { DECK_CANVAS } from "@onden/site/look";
 import { parseDeck } from "../../modules/slides/slides";
 import { withPageLayout } from "@onden/markdown";
 import { autoLayoutOf, LAYOUT_IDS, layoutOfPage, layoutSource, layoutsByPageKey, pagesOf, partsOf, type Page } from "../../modules/slides/pages";
@@ -370,6 +371,10 @@ describe("8 PPTX export without a DOM", { timeout: 120_000 }, () => {
     return [];
   };
 
+  /** At least one px of the box is on the page, both ways. */
+  const onPage = ({ x, y, w, h }: MeasuredItem["box"]) =>
+    Math.min(DECK_CANVAS.width, x + w) - Math.max(0, x) >= 1 && Math.min(DECK_CANVAS.height, y + h) - Math.max(0, y) >= 1;
+
   it("buildDeckSpec: frames, sizes and spacing are finite and non-negative; one spec per slide; layout names are unique", () => {
     fc.assert(
       fc.property(
@@ -383,7 +388,15 @@ describe("8 PPTX export without a DOM", { timeout: 120_000 }, () => {
           const names = spec.layouts.map((l) => l.name);
           expect(new Set(names).size).toBe(names.length);
           for (const s of spec.slides) expect(names).toContain(s.layout);
-          for (const [i, s] of slides.entries()) expect(spec.slides[i]!.elements).toHaveLength(s.measured.items.length);
+          // An item wholly past the page makes no element (a picture is moved inside instead): its words go to the notes.
+          for (const [i, s] of slides.entries()) {
+            const past = s.measured.items.filter((item) => item.kind !== "picture" && !onPage(item.box));
+            expect(spec.slides[i]!.elements).toHaveLength(s.measured.items.length - past.length);
+            for (const item of past) {
+              const lines = item.kind === "text" ? item.paragraphs.map((p) => p.runs) : item.kind === "code" ? item.lines : [];
+              for (const runs of lines) expect(spec.slides[i]!.notes).toContain(runs.map((r) => r.text).join(""));
+            }
+          }
         },
       ),
       cfg,

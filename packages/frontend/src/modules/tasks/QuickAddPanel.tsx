@@ -13,12 +13,13 @@
 // the task is stored: createQuickTask does (and scheduleTaskAt, via `onSchedule`, for an existing one).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Lock, Users, X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { parseTaskInput, type TaskSpanKind } from "@onden/markdown/task-parse";
 import { addToast, useNode, useOnline, useSelectedId, useAllNodes } from "../../lib/appStore";
 import { useCapabilities } from "../../lib/capabilities";
 import { newNotePlaceGroups, type PlaceChoice } from "../../lib/placeGroups";
 import { spaceLabel, useSpaces } from "../../lib/spaces";
+import { spaceIcon } from "../../components/spaceIcon";
 import { PlacePicker } from "../../components/PlacePicker";
 import { defaultTaskSpace, lastTaskSpaceId, rememberTaskSpace } from "./quickAddPlace";
 import { writeErrors, useWorkspaceTasksRead } from "../../lib/data";
@@ -78,6 +79,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
   const groups = useMemo(() => newNotePlaceGroups(nodes, spaces, caps), [nodes, spaces, caps]);
   const space = startSpace && (spaces.find((s) => s.id === picked?.spaceId) ?? startSpace);
   const pickedNote = space && picked?.spaceId === space.id ? picked.note : null;
+  const PlaceIcon = space && spaceIcon(space);
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [composing, setComposing] = useState(false);
@@ -268,7 +270,7 @@ export default function QuickAddPanel({ into = null, slot, onSchedule, onDone, o
           title={mention ? t("The note after @ decides where it goes") : undefined}>
           <span className="quick-add-place-label">{t("Put it in")}</span>
           <span className="quick-add-place-name">
-            {space.kind === "personal" ? <Lock size={16} aria-hidden="true" /> : <Users size={16} aria-hidden="true" />}
+            {PlaceIcon && <PlaceIcon size={16} aria-hidden="true" />}
             {spaceLabel(space)}{pickedNote ? <> › <span className="quick-add-place-note">{displayTitle(pickedNote.title)}</span></> : null}
           </span>
           <ChevronRight size={16} aria-hidden="true" />

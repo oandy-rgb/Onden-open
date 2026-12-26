@@ -7,6 +7,16 @@
   ],
   "entries": [
     {
+      "id": "reader-markdown",
+      "need": "筆記的字要離開 app 給別人看（發布網站、摘要、RSS、匯出網頁）：去掉 HTML 註解和隱藏的 key:: 行",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/markdown/src/readerMarkdown.ts", "exports": ["readerMarkdown", "readerView", "withoutHtmlComments"] }],
+      "use": "import { readerMarkdown } from \"@onden/markdown/reader\";\nconst shown = readerMarkdown(\"a <!-- b -->\\nk:: v\");",
+      "replaces": "各個出口自己用正則刪註解或屬性行",
+      "rules": [],
+      "why": "註解與程式碼的分界照解析器讀的來算，只有一份；存著的筆記不改。"
+    },
+    {
       "id": "kept-program",
       "need": "瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）",
       "area": "共用邏輯",
@@ -15,6 +25,16 @@
       "replaces": "各處自己找 Service Worker、自己判斷能不能離線打開",
       "rules": [],
       "why": "版本不混用與「筆記優先」的規則只有一份；伺服器版的 public/sw.js 是另一回事。"
+    },
+    {
+      "id": "shown-bodies",
+      "need": "畫面要顯示筆記本文（大工作區先只載入標題）：讀進來，顯示期間不被記憶體預算淘汰",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/hooks/useShownBodies.ts", "exports": ["useShownBodies"] }],
+      "use": "import { useShownBodies } from \"./hooks/useShownBodies\";\nconst noteId = \"n1\";\nuseShownBodies([noteId]); // 本文到了之後，那一列不再是 nodeNeedsBody",
+      "replaces": "各畫面自己在 effect 裡判斷 nodeNeedsBody 再呼叫 hydrateNode",
+      "rules": [],
+      "why": "自己抓的畫面超過記憶體預算時，會互相淘汰、不停重抓；「畫面上的不淘汰」只有這一個入口。"
     },
     {
       "id": "movable-blocks",
@@ -1857,6 +1877,23 @@
       "why": "「已複製」之類幾秒後自己消失的狀態用它；自己 setTimeout 在元件關掉後還會觸發，React 會報錯。"
     },
     {
+      "id": "scroller-at",
+      "need": "要知道某個畫面元素實際上是哪一層在上下捲（內層捲軸或整頁）",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/scrollerAt.ts",
+          "exports": [
+            "scrollerAt"
+          ]
+        }
+      ],
+      "use": "import { scrollerAt } from \"./lib/scrollerAt\";\ndeclare const list: HTMLElement;\nscrollerAt(list).scrollTop += 10;",
+      "replaces": "自己沿著父層找 overflow-y、寫死「手機就捲 window」",
+      "rules": [],
+      "why": "手機與電腦版面捲的層不同，而且會改；問一次實際是哪一層，版面變了呼叫端不用改。"
+    },
+    {
       "id": "long-press",
       "need": "要支援長按（含觸覺回饋與移動門檻）",
       "area": "共用邏輯",
@@ -2518,6 +2555,19 @@
       "why": "讓使用者選位置（移到…、新筆記放哪）用它，選單內容和誰看得到的提示才一致。"
     },
     {
+      "id": "space-naming",
+      "need": "空間在畫面上叫什麼、是不是只有自己看得到（名稱、鎖頭圖示）",
+      "area": "共用邏輯",
+      "entry": [
+        { "file": "packages/frontend/src/lib/spaces.ts", "exports": ["spaceLabel", "isOnlyMe", "isSeenOnlyByMe", "isUnnamedPersonal"] },
+        { "file": "packages/frontend/src/components/spaceIcon.ts", "exports": ["spaceIcon"] }
+      ],
+      "use": "import { spaceLabel } from \"./lib/spaces\";\nimport { spaceIcon } from \"./components/spaceIcon\";\nconst space = { kind: \"personal\", name: \"personal\", is_default: false, only_me: true, capabilities: {} } as const;\nconst Icon = spaceIcon(space); // 鎖頭看成員，不看種類\nconst name = spaceLabel(space);",
+      "replaces": "各處自己判斷 kind === \"personal\" 來決定名字與鎖頭",
+      "rules": [],
+      "why": "改過名、有別人進來時，名字和鎖頭在每一處都一起變。"
+    },
+    {
       "id": "account-pref",
       "need": "要存一個跟著帳號走的偏好（換裝置也在）",
       "area": "共用邏輯",
@@ -2631,6 +2681,28 @@
       "replaces": "各畫面自己排頁、自己做捲動與縮放，或在每頁自己建 InkEngine 與畫布",
       "rules": [],
       "why": "頁面本子只認得頁面信封（InkPages），背景（PDF 頁的畫面、空白紙）、文字框與圖片層、存檔、翻譯、裝置設定都由外殼用 props／插槽傳入，所以手寫筆記、PDF 與之後的簡報用同一份：原生捲動、縮放（0.5×–4×）、兩指縮放、只有畫面附近的頁才建引擎，頁的大小改變時畫面上那一點不動。頁框（[data-page-key]）沒有邊框與內距，就是頁面框。PDF 與手寫的縮放、捲動、兩指、甩動只能有這一份。邊界守門：eslint.boundaries.config.js 的 pagebook。"
+    },
+    {
+      "id": "placed-sticker",
+      "use": "import { readStickerArt, placedStickersUnder } from \"@onden/markdown/ink\";",
+      "useLang": "ts",
+      "need": "要知道手寫頁上放的貼紙是什麼：讀它、畫它（畫面、匯出、發布）、算放在哪、拆回筆跡",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/markdown/src/placedSticker.ts",
+          "exports": [
+            "readStickerArt",
+            "stickerArtSvg",
+            "placedStickersUnder",
+            "stickerPlaceRect",
+            "splitSticker"
+          ]
+        }
+      ],
+      "replaces": "每個畫圖的地方各自解讀貼紙內容，或把貼紙攤成筆跡存進頁面",
+      "rules": [],
+      "why": "放上去的貼紙是 page_images 裡自帶內容的一個物件；格式、大小上限、旋轉與拆解只有這裡知道，畫面、匯出、發布網站、引用區域和 AI 看頁面畫出來才會一樣。"
     },
     {
       "id": "pdf-page-background",
@@ -3617,6 +3689,24 @@
       "why": "對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「功能」顯示，有 inNoteMenu 時也在筆記選單。"
     },
     {
+      "id": "module-slot:leftPublic",
+      "need": "關閉一個功能後還有東西公開著，要在關的那一下問要不要下架",
+      "area": "功能模組接口",
+      "entry": [
+        {
+          "file": "packages/frontend/src/modules/types.ts",
+          "exports": [
+            "FrontendModule",
+            "LeftPublic"
+          ]
+        }
+      ],
+      "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"leftPublic\"];",
+      "replaces": "在功能開關裡指名某個模組、或在開關旁加說明文字",
+      "rules": [],
+      "why": "功能開關（FeatureSwitch）只照這個欄位問；下架怎麼做留在模組裡，按下去才載入。"
+    },
+    {
       "id": "module-slot:settings",
       "need": "要加模組的設定項",
       "area": "功能模組接口",
@@ -3972,6 +4062,24 @@
       "why": "和 mutate 同一個入口：工作區寫入鎖、鎖後重讀操作者、交易、冪等、來源標記一次到位，只是不寫 domain_event（個人資料高頻、沒有可復原的歷史）。測試中 q() 在這個入口之外寫入已標記的個人資料表會直接丟錯；例外要寫 allowUnstampedWrite 並計入守門清單。 用法：mutatePersonal({ actor, workspaceId, apply: async ({ actor }) => { …用 q() 寫… } })，apply 拿到的是鎖後重讀的操作者。"
     },
     {
+      "id": "be:ai-paused",
+      "need": "要知道一個 AI 是不是被人暫停了（agent_runners.enabled 關著不等於暫停）",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/spine/aiPause.ts",
+          "exports": [
+            "isAiPaused",
+            "AI_PAUSED_SQL"
+          ]
+        }
+      ],
+      "use": "import { isAiPaused } from \"./spine/aiPause.js\";",
+      "replaces": "自己讀 agent_runners.enabled 當成暫停",
+      "rules": [],
+      "why": "從沒開啟過的 AI 也是 enabled=false，只有最後一筆開關紀錄分得出；連線碼、登入程式與同意頁都問這裡。"
+    },
+    {
       "id": "be-current-actor",
       "need": "要在鎖內取得目前的操作者",
       "area": "後端",
@@ -4161,6 +4269,24 @@
       "replaces": "",
       "rules": [],
       "why": "檢查標籤名稱、建立標籤用它，避免同名標籤與不合法的名稱。"
+    },
+    {
+      "id": "be-tag-follow",
+      "need": "標籤改名或合併後，讓用名字指它的地方跟著（段落的 {標籤}、計算欄位；技能筆記不改）",
+      "area": "後端",
+      "entry": [
+        {
+          "file": "packages/backend/src/services/tagNameFollow.ts",
+          "exports": [
+            "planParagraphTagRename",
+            "followTagTitle"
+          ]
+        }
+      ],
+      "use": "import { followTagTitle, planParagraphTagRename } from \"./services/tagNameFollow.js\";",
+      "replaces": "",
+      "rules": [],
+      "why": "段落的標籤以文字為準，留著舊名字的話下次存檔會重建舊標籤。"
     },
     {
       "id": "be-restore",
@@ -7019,6 +7145,23 @@
       "replaces": "用拖出來的矩形每次重新撈內容，或呼叫端自己分筆跡、文字框、圖片三份寫",
       "rules": [],
       "why": "選取是一組東西不是矩形；之後移到框底下的東西不會被帶走。"
+    },
+    {
+      "id": "name-told-apart",
+      "need": "清單裡兩個東西同名，要讓使用者分得出哪一個",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/sameName.ts",
+          "exports": [
+            "nameToldApart"
+          ]
+        }
+      ],
+      "use": "import { nameToldApart } from \"./lib/sameName\";\nexport const label = (all: { id: string; name: string; at: string }[]) => all.map((one) => nameToldApart(one, all, one.at));",
+      "replaces": "各畫面自己比對同名、各自加日期",
+      "rules": [],
+      "why": "只有同名時才加上加入時間（含年份到秒），沒有同名的名稱不變。"
     }
   ]
 }

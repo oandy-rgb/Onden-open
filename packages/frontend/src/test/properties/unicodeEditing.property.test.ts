@@ -9,17 +9,17 @@
 
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { countColumn, EditorState } from "@codemirror/state";
+import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { deleteCharBackward } from "@codemirror/commands";
 import { cursorClusterLeft as cursorCharLeft, cursorClusterRight as cursorCharRight, deleteClusterForward as deleteCharForward } from "../../lib/editorCharKeys";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { cjkEmphasis } from "../../lib/editorCjkEmphasis";
+import { noteEditorCore } from "../../lib/noteEditorCore";
 import { countWords } from "@onden/markdown";
 import { detectPopupTrigger } from "../../lib/editorCompletion";
-import { PROPS_RUNS, PROPS_SEED, knownClassSeed } from "../../../../markdown/src/test/helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED } from "../../../../markdown/src/test/helpers/propsConfig";
 import { unicodeText, unicodeMultiline, markdownText, graphemesOf, plainWord } from "../../../../markdown/src/test/helpers/unicodeText";
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 const fcOpts = { seed: PROPS_SEED, numRuns: PROPS_RUNS };
 // A long run (PROPS_RUNS=5000) takes longer than the default 5 s a test gets.
@@ -29,6 +29,10 @@ const TIMEOUT = 15 * 60_000;
 const emptyRects = () => Object.assign([], { item: () => null }) as unknown as DOMRectList;
 Range.prototype.getClientRects ??= emptyRects;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+/** How many characters one Backspace takes from a line's indentation: a tab, or the spaces back to the previous even column. */
+const indentStep = (before: string) => before.endsWith("\t") ? 1
+  : Math.min(before.length - before.replace(/ +$/, "").length, countColumn(before, 4) % 2 || 2);
 
 const boundaries = (text: string) => graphemesOf(text).reduce<number[]>((ends, g) => [...ends, ends[ends.length - 1]! + g.length], [0]);
 
@@ -93,7 +97,7 @@ describe("cursor movement and deletion step by grapheme cluster", () => {
     }), fcOpts);
   }, TIMEOUT);
 
-  it("deleteCharBackward removes a whole cluster, or only the accent / mark that ends it (never half a pair, never into the cluster before)", () => {
+  it("deleteCharBackward removes a whole cluster, or only the accent / mark that ends it (never half a pair, never into the cluster before); in the line's indentation, back to the previous indent stop", () => {
     fc.assert(fc.property(oneLine, fc.nat(60), (doc, k) => {
       const ends = boundaries(doc);
       fc.pre(ends.length > 1);
@@ -102,23 +106,29 @@ describe("cursor movement and deletion step by grapheme cluster", () => {
       deleteCharBackward(v);
       const after = v.state.doc.toString();
       v.destroy();
-      const removed = doc.slice(0, ends[i]).length - after.slice(0, after.length - (doc.length - ends[i]!)).length;
+      // Only blanks before the cursor: that is indentation, and one press takes it back one level (the fixed case below).
+      const before = doc.slice(0, ends[i]);
+      if (/^[ \t]+$/.test(before)) {
+        expect(after, `indentation backward at ${ends[i]} in ${JSON.stringify(doc)}`).toBe(before.slice(0, -indentStep(before)) + doc.slice(ends[i]));
+        return;
+      }
+      const removed = before.length - after.slice(0, after.length - (doc.length - ends[i]!)).length;
       expect(removed, `backward at ${ends[i]} in ${JSON.stringify(doc)}`).toBeGreaterThan(0);
       expect(doc.slice(0, ends[i - 1]) + doc.slice(ends[i - 1], ends[i]! - removed) + doc.slice(ends[i])).toBe(after);
       expect(removed).toBeLessThanOrEqual(ends[i]! - ends[i - 1]!);
       expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(after), `lone surrogate in ${JSON.stringify(after)}`).toBe(false);
-    }), { ...fcOpts, seed: knownClassSeed("unicodeEditing: deleteCharBackward") });
+    }), fcOpts);
   }, TIMEOUT);
 
-  // FINDING (issue #2144), found by a fresh seed (PROPS_SEED=152575854): in a line of two spaces with the cursor after them, Backspace
-  // removes both (a whole indent unit), where the property above wants one cluster at most. Whether that is the editor's indent rule
-  // working as meant (then the property's model is wrong) is not decided here. Turns red when the two agree: then make it an `it`.
-  itFailsBecause(/expected '' to be ' '/)("FINDING backspace-after-two-spaces: Backspace after two spaces removes only one", () => {
-    const v = view("  ", 2);
-    deleteCharBackward(v);
-    expect(v.state.doc.toString()).toBe(" ");
-    v.destroy();
-  });
+  // Issue #2144: the editor's indent unit is two spaces (what Tab inserts), and in the indentation at the start of a
+  // line one Backspace takes one unit back, not one space. Pressed through the note editor's own keys.
+  it.each([["  ", 2, ""], ["    ", 4, "  "], ["   ", 3, "  "], ["  x", 2, "x"], ["a  ", 3, "a "]])(
+    "Backspace in %j at %i leaves %j: a whole indent level in indentation, one space after text", (doc, at, left) => {
+      const v = new EditorView({ parent: document.body, state: EditorState.create({ doc, selection: { anchor: at }, extensions: [noteEditorCore({ embeds: () => ({ nodes: [], from: null }) })] }) });
+      runScopeHandlers(v, new KeyboardEvent("keydown", { key: "Backspace" }), "editor");
+      expect(v.state.doc.toString()).toBe(left);
+      v.destroy();
+    });
 
   // Found at PROPS_SEED=20261023: "가" typed as two jamo moves one jamo at a time.
   it("cursorCharRight steps over a decomposed Hangul syllable whole", () => {

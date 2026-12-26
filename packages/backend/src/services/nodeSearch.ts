@@ -15,7 +15,7 @@ import { db, numberedSql } from "../dbKysely.js";
 import { escapeLike } from "../utils.js";
 import { sql as kysql } from "kysely";
 import { liveNodeSql } from "../spine/nodeSql.js";
-import { PLACE_ATTR, parseTextQuery } from "@onden/markdown/contract";
+import { PLACE_ATTR, SEARCH_RESULT_LIMIT, parseTextQuery } from "@onden/markdown/contract";
 import { sqlLocalDay } from "../localDay.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
 // Node search extracted from routes/nodes.ts. Parses the query DSL
@@ -63,7 +63,7 @@ export type NodeSearchOptions = {
   signal?: AbortSignal;
 };
 
-export async function searchNodes(workspaceId: string, raw: string, actor: ActorCtx | null, limit = 30, options: NodeSearchOptions = {}): Promise<NodeSearchResult[]> {
+export async function searchNodes(workspaceId: string, raw: string, actor: ActorCtx | null, limit = SEARCH_RESULT_LIMIT, options: NodeSearchOptions = {}): Promise<NodeSearchResult[]> {
   const parsed = parseSearchQuery(raw);
 
   // Reject empty queries: text plus filters must add up to something.

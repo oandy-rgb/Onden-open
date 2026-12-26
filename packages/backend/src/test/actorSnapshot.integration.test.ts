@@ -170,7 +170,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("actor authorit
   });
 
   it.each(["revoked", "expired", "deleted", "different owner"] as const)("a previously resolved token that is %s is rejected", async kind => {
-    const token = await createToken(captured.id);
+    const token = await createToken(captured.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const resolved = await resolveBearerActor(token.plaintext);
     expect(resolved).not.toBeNull();
     if (kind === "revoked") await revokeToken(captured.id, token.id);
@@ -187,7 +187,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("actor authorit
     // there is no per-token space list. Use a separate agent: a token held by the
     // human `captured` would reach that human's memberships.
     const agent = (await db.q<ActorCtx>(`INSERT INTO actors(workspace_id,name,type) VALUES($1,'Snapshot agent','agent') RETURNING id,name,type`, [ws])).rows[0];
-    const token = await createToken(agent.id);
+    const token = await createToken(agent.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const resolved = await resolveBearerActor(token.plaintext);
     expect(await ids(await request("nodes", resolved), "nodes")).toEqual([]);
     await setMember(owner, ws, defaultSpace, agent.id, "view");
@@ -246,7 +246,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("actor authorit
   });
 
   it("assembled app keeps bearer credentials confined to MCP", async () => {
-    const token = await createToken(captured.id);
+    const token = await createToken(captured.id, { allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const response = await assembledApp.request("/api/sync?since=0", { headers: { authorization: `Bearer ${token.plaintext}` } });
     expect(response.status).toBe(403);
     expect((await response.json()).error).toBe("token_scope");

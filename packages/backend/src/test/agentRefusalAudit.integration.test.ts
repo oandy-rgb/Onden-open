@@ -44,14 +44,14 @@ describe("auditRefusalOnce", () => {
 describe.skipIf(!isTestDb)("refused agent calls", () => {
   it("a locked token is refused every time but audited once", async () => {
     const w = await agentWorld("refuseonce");
-    const token = (await createToken(w.agent.id, { name: "locked", access: "read", allowedTools: [], issuedBy: w.owner.id })).plaintext;
+    const token = (await createToken(w.agent.id, { name: "locked", access: "read", allowedTools: [], issuedBy: w.owner.id, expiresAt: null, sessionId: null })).plaintext;
     for (let i = 0; i < 6; i++) expect((await call(token)).status).toBe(403);
     expect(await failures(w.agent.id)).toHaveLength(1);
   });
 
   it("a rate-limited token adds one more row for that reason, not one per refusal", async () => {
     const w = await agentWorld("refuserate");
-    const token = (await createToken(w.agent.id, { name: "reader", access: "read", issuedBy: w.owner.id })).plaintext;
+    const token = (await createToken(w.agent.id, { name: "reader", access: "read", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
     const statuses: number[] = [];
     for (let i = 0; i < 75; i++) statuses.push((await call(token)).status);
     expect(statuses.filter((s) => s === 429).length).toBeGreaterThanOrEqual(10);

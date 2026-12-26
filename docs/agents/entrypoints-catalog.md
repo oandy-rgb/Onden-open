@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（69）
+## 介面零件（70）
 
 ### 手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級
 
@@ -446,6 +446,13 @@ outline-offset: var(--ac-focus-offset);`
 - 寫法：`import { PlacePicker } from "./components/PlacePicker";`
 - 為什麼：讓使用者選位置（移到…、新筆記放哪）用它，選單內容和誰看得到的提示才一致。
 
+### 要知道手寫頁上放的貼紙是什麼：讀它、畫它（畫面、匯出、發布）、算放在哪、拆回筆跡
+
+- 入口：`markdown/src/placedSticker.ts`（`readStickerArt`、`stickerArtSvg`、`placedStickersUnder`、`stickerPlaceRect`、`splitSticker`）　項目 `placed-sticker`
+- 寫法：`import { readStickerArt, placedStickersUnder } from "@onden/markdown/ink";`
+- 取代：每個畫圖的地方各自解讀貼紙內容，或把貼紙攤成筆跡存進頁面
+- 為什麼：放上去的貼紙是 page_images 裡自帶內容的一個物件；格式、大小上限、旋轉與拆解只有這裡知道，畫面、匯出、發布網站、引用區域和 AI 看頁面畫出來才會一樣。
+
 ### 要把一頁 PDF 畫在頁面本子的一頁上（畫面、可選取的文字、連結），只畫畫面附近的頁
 
 - 入口：`frontend/src/components/pdf/index.ts`（`PdfPageBackground`）　項目 `pdf-page-background`
@@ -561,7 +568,15 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（161）
+## 共用邏輯（166）
+
+### 筆記的字要離開 app 給別人看（發布網站、摘要、RSS、匯出網頁）：去掉 HTML 註解和隱藏的 key:: 行
+
+- 入口：`markdown/src/readerMarkdown.ts`（`readerMarkdown`、`readerView`、`withoutHtmlComments`）　項目 `reader-markdown`
+- 寫法：`import { readerMarkdown } from "@onden/markdown/reader";
+const shown = readerMarkdown("a <!-- b -->\nk:: v");`
+- 取代：各個出口自己用正則刪註解或屬性行
+- 為什麼：註解與程式碼的分界照解析器讀的來算，只有一份；存著的筆記不改。
 
 ### 瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）
 
@@ -571,6 +586,15 @@ const stop = keepProgram(); // app 能用之後
 const { copy } = useKeptProgram(); // 只有 "ready" 才能說離線打得開`
 - 取代：各處自己找 Service Worker、自己判斷能不能離線打開
 - 為什麼：版本不混用與「筆記優先」的規則只有一份；伺服器版的 public/sw.js 是另一回事。
+
+### 畫面要顯示筆記本文（大工作區先只載入標題）：讀進來，顯示期間不被記憶體預算淘汰
+
+- 入口：`frontend/src/hooks/useShownBodies.ts`（`useShownBodies`）　項目 `shown-bodies`
+- 寫法：`import { useShownBodies } from "./hooks/useShownBodies";
+const noteId = "n1";
+useShownBodies([noteId]); // 本文到了之後，那一列不再是 nodeNeedsBody`
+- 取代：各畫面自己在 effect 裡判斷 nodeNeedsBody 再呼叫 hydrateNode
+- 為什麼：自己抓的畫面超過記憶體預算時，會互相淘汰、不停重抓；「畫面上的不淘汰」只有這一個入口。
 
 ### 認出 Markdown 裡可以搬的區塊（段落、圖片、表格、標題小節、清單項目…），把它搬到同一篇的別處
 
@@ -895,6 +919,15 @@ if (isTemporarySession()) { /* 不寫任何持久儲存 */ }`
 - 守門：`guard:interactionOwners`
 - 為什麼：「已複製」之類幾秒後自己消失的狀態用它；自己 setTimeout 在元件關掉後還會觸發，React 會報錯。
 
+### 要知道某個畫面元素實際上是哪一層在上下捲（內層捲軸或整頁）
+
+- 入口：`frontend/src/lib/scrollerAt.ts`（`scrollerAt`）　項目 `scroller-at`
+- 寫法：`import { scrollerAt } from "./lib/scrollerAt";
+declare const list: HTMLElement;
+scrollerAt(list).scrollTop += 10;`
+- 取代：自己沿著父層找 overflow-y、寫死「手機就捲 window」
+- 為什麼：手機與電腦版面捲的層不同，而且會改；問一次實際是哪一層，版面變了呼叫端不用改。
+
 ### 要支援長按（含觸覺回饋與移動門檻）
 
 - 入口：`frontend/src/hooks/useLongPress.ts`（`useLongPress`）；`frontend/src/lib/touchHold.ts`（`LONG_PRESS_MS`、`createLongPress`）；`frontend/src/lib/haptics.ts`（`vibrate`）　項目 `long-press`
@@ -1110,6 +1143,17 @@ const words = activeWords(useLineWords()?.tasks ?? null); // 空陣列＝模組�
 - 寫法：`import { noteHandwriting, pageHandwriting } from "@onden/markdown/ink";`
 - 取代：讀者自己判斷 ink_data 或 note_pages＋note_ink
 - 為什麼：手寫存在哪裡、哪些頁算這則筆記的內容，只有這裡知道；各讀者拿到的是同一種繪圖值。
+
+### 空間在畫面上叫什麼、是不是只有自己看得到（名稱、鎖頭圖示）
+
+- 入口：`frontend/src/lib/spaces.ts`（`spaceLabel`、`isOnlyMe`、`isSeenOnlyByMe`、`isUnnamedPersonal`）；`frontend/src/components/spaceIcon.ts`（`spaceIcon`）　項目 `space-naming`
+- 寫法：`import { spaceLabel } from "./lib/spaces";
+import { spaceIcon } from "./components/spaceIcon";
+const space = { kind: "personal", name: "personal", is_default: false, only_me: true, capabilities: {} } as const;
+const Icon = spaceIcon(space); // 鎖頭看成員，不看種類
+const name = spaceLabel(space);`
+- 取代：各處自己判斷 kind === "personal" 來決定名字與鎖頭
+- 為什麼：改過名、有別人進來時，名字和鎖頭在每一處都一起變。
 
 ### 要存一個跟著帳號走的偏好（換裝置也在）
 
@@ -1912,7 +1956,15 @@ export function removeIn(stores: SelectionStores) {
 - 取代：用拖出來的矩形每次重新撈內容，或呼叫端自己分筆跡、文字框、圖片三份寫
 - 為什麼：選取是一組東西不是矩形；之後移到框底下的東西不會被帶走。
 
-## 功能模組接口（27）
+### 清單裡兩個東西同名，要讓使用者分得出哪一個
+
+- 入口：`frontend/src/lib/sameName.ts`（`nameToldApart`）　項目 `name-told-apart`
+- 寫法：`import { nameToldApart } from "./lib/sameName";
+export const label = (all: { id: string; name: string; at: string }[]) => all.map((one) => nameToldApart(one, all, one.at));`
+- 取代：各畫面自己比對同名、各自加日期
+- 為什麼：只有同名時才加上加入時間（含年份到秒），沒有同名的名稱不變。
+
+## 功能模組接口（28）
 
 ### 要在筆記的分頁列加一個「只畫這篇筆記本身」的視角（簡報）
 
@@ -2063,6 +2115,13 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
 - 為什麼：對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「功能」顯示，有 inNoteMenu 時也在筆記選單。
 
+### 關閉一個功能後還有東西公開著，要在關的那一下問要不要下架
+
+- 入口：`frontend/src/modules/types.ts`（`FrontendModule`、`LeftPublic`）　項目 `module-slot:leftPublic`
+- 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["leftPublic"];`
+- 取代：在功能開關裡指名某個模組、或在開關旁加說明文字
+- 為什麼：功能開關（FeatureSwitch）只照這個欄位問；下架怎麼做留在模組裡，按下去才載入。
+
 ### 要加模組的設定項
 
 - 入口：`frontend/src/modules/types.ts`（`FrontendModule`）　項目 `module-slot:settings`
@@ -2106,7 +2165,7 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 取代：另寫一套地圖元件、圖釘合併或縮放計算
 - 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
-## 後端（73）
+## 後端（75）
 
 ### 要寫日誌
 
@@ -2188,6 +2247,13 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 守門：`guard:stampedWrites`
 - 為什麼：和 mutate 同一個入口：工作區寫入鎖、鎖後重讀操作者、交易、冪等、來源標記一次到位，只是不寫 domain_event（個人資料高頻、沒有可復原的歷史）。測試中 q() 在這個入口之外寫入已標記的個人資料表會直接丟錯；例外要寫 allowUnstampedWrite 並計入守門清單。 用法：mutatePersonal({ actor, workspaceId, apply: async ({ actor }) => { …用 q() 寫… } })，apply 拿到的是鎖後重讀的操作者。
 
+### 要知道一個 AI 是不是被人暫停了（agent_runners.enabled 關著不等於暫停）
+
+- 入口：`backend/src/spine/aiPause.ts`（`isAiPaused`、`AI_PAUSED_SQL`）　項目 `be:ai-paused`
+- 寫法：`import { isAiPaused } from "./spine/aiPause.js";`
+- 取代：自己讀 agent_runners.enabled 當成暫停
+- 為什麼：從沒開啟過的 AI 也是 enabled=false，只有最後一筆開關紀錄分得出；連線碼、登入程式與同意頁都問這裡。
+
 ### 要在鎖內取得目前的操作者
 
 - 入口：`backend/src/spine/currentActor.ts`（`resolveCurrentActor`）　項目 `be-current-actor`
@@ -2257,6 +2323,12 @@ const sql = `SELECT n.id, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes 
 - 入口：`backend/src/services/tagHierarchy.ts`（`assertTagNameAvailable`、`createTag`、`resolveOrCreateTagPath`）　項目 `be-tag-name`
 - 寫法：`import { assertTagNameAvailable } from "./services/tagHierarchy.js";`
 - 為什麼：檢查標籤名稱、建立標籤用它，避免同名標籤與不合法的名稱。
+
+### 標籤改名或合併後，讓用名字指它的地方跟著（段落的 {標籤}、計算欄位；技能筆記不改）
+
+- 入口：`backend/src/services/tagNameFollow.ts`（`planParagraphTagRename`、`followTagTitle`）　項目 `be-tag-follow`
+- 寫法：`import { followTagTitle, planParagraphTagRename } from "./services/tagNameFollow.js";`
+- 為什麼：段落的標籤以文字為準，留著舊名字的話下次存檔會重建舊標籤。
 
 ### 要復原一個事件
 

@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 42 個：對應到定理 26 個、模型沒有 16 個。
+統計（守門核對）：定理 65 條：實作端有測試 32 條、未涵蓋 33 條。性質測試 45 個：對應到定理 26 個、模型沒有 19 個。
 
 ## 定理 → 實作端的測試
 
@@ -99,6 +99,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `stampedPartialTheorems.test.ts` | Partial.lean 定理 1–6 的結論直接在實作上（每一步、每組結尾），含負向對照 | `Onden.partial_merge_assoc`、`Onden.partial_merge_idem`、`Onden.partial_step_inflates`、`Onden.partial_convergence`、`Onden.partial_inv_reachable`、`Onden.partial_seen_stays_gone`、`Onden.partial_received_unseen_is_rescued`、`Onden.partial_received_newer_is_pending`、`Onden.partial_no_resurrection`、`Onden.no_resurrection_here_fails`、`Onden.old_gen_not_head`、`Onden.merge_comm` |
 | `stampedSawExactness.test.ts` | 實作「每個來源一個最大序號」的 `saw`、刪除的 `seen`、按掉的 `items` 展開後＝模型的點集合；每一步檢視相同；收到同一組元素的兩台，存的一列逐字相同 | `Onden.partial_convergence`、`Onden.convergence`、`Onden.partial_received_newer_is_pending`、`Onden.pending_reachable`、`Onden.partial_received_unseen_is_rescued`；模型沒有：`saw` 的存法（模型用集合，等價靠這個測試） |
 | `stampedLifeAlgebra.test.ts` | 窮舉走到的每個狀態上：冪等、交換、結合、本機操作只長不縮 | `Onden.merge_idem_reachable`、`Onden.merge_comm`、`Onden.merge_assoc_reachable`、`Onden.step_inflates` |
+| `stampedMerge.test.ts` | 合併之後的跨列規則（同名、專注紀錄、搬成圈、空間、垃圾桶、任務雙胞）在隨機的列上：讀入順序不影響結果，且各自的保證成立 | 模型沒有：跨列的規則（模型只合併一列的格子） |
 | `stampedMergeAlgebra.test.ts` | 一個 unit 的寫入任何順序、重複、分組都一樣；資料庫的列合併（`rows.ts`）也一樣 | `Onden.merge_comm`、`Onden.merge_assoc`、`Onden.merge_idem` |
 | `stampedMergeFindings.test.ts` | 重建之後沒建立的欄位的寫入進救回；三份狀態的結合律 | `Onden.merge_assoc_reachable`、`Onden.received_unseen_is_rescued` |
 | `stampedExhaustive.test.ts` | 窮舉一則筆記的每一種交錯（含每一格各自送）：沒有默默不見、不復活、收斂；另一半是樹 | `Onden.received_unseen_is_rescued`、`Onden.partial_received_unseen_is_rescued`、`Onden.convergence`、`Onden.partial_convergence`、`Onden.no_resurrection`；模型沒有：樹（父子、空間、垃圾桶、迴圈）與跨列的關係 |
@@ -106,6 +107,8 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `stampedLife.test.ts` | 提案第 6.4、6.6 節的固定情境，每一種到達順序與分組；`parts` 與收齊 | `Onden.Counterexample.original_dismiss_not_assoc`、`Onden.Counterexample.DotSeen.dot_seen_loses_unseen`、`Onden.complete_iff`、`Onden.complete_example`、`Onden.pending_reachable`、`Onden.unseen_is_rescued`、`Onden.alive_after_dead` |
 | `stampedRowsVsStore.test.ts` | 資料庫的列合併列出的舊一代寫入＝純函式的救回；含只送一部分 | `Onden.old_gen_not_head`、`Onden.seen_is_gone`、`Onden.unseen_is_rescued`、`Onden.partial_received_unseen_is_rescued` |
 | `stampedRows.test.ts` | 資料庫的列合併（`rows.ts`）和純函式的合併顯示一樣 | 模型沒有：資料庫的存法（建立的值放在列上、`valueless`、NULL） |
+| `stampedCoreAnchors.test.ts` | 一列刪掉後又建立時，只有刪除沒看過的寫入留下（`remadeOverDelete.ts`） | 模型沒有：段落標記與換了筆記的同一個鍵 |
+| `stampedCoreBody.test.ts` | 另一台送來的段落標記，任何寫法正確的都收、讀回來一樣（`anchorUnit.ts`） | 模型沒有：段落標記單位的文字格式 |
 | `stampedMergeSim.test.ts` | 會丟包、重送、重排的網路上隨機改動，送完之後每台相同；時鐘偏差 | `Onden.convergence`；模型沒有：時鐘與延後收件（模型沒有時鐘） |
 | `stampedMergePlanted.test.ts` | 植入已知 bug，模擬器的檢查要抓得到 | 模型沒有：這是模擬器檢查本身的負向對照（植入在純函式），不是合併的性質 |
 | `mergeCrossFieldSim.test.ts` | 一列的幾個欄位之間、列與列之間的關係（父子與空間、垃圾桶、迴圈） | 模型沒有：跨欄位、跨列的關係（模型只有一列，欄位彼此獨立） |

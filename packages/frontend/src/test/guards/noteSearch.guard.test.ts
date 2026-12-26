@@ -32,7 +32,7 @@ describe("one note search", () => {
   // ratchet:list one-grapheme-floors
   const FLOOR_EXCEPTIONS: Array<{ file: string; line: RegExp; why: string }> = [
     { file: "lib/data/noteSearch.ts", line: /minMatchCharLength: 2/, why: "Fuse's typo-tolerant match runs only AFTER the exact answer found nothing (after the one exact answer, never instead of it); a one-character typo match is noise" },
-    { file: "lib/data/noteSearch.ts", line: /\.length\s*>\s*0|\.length\s*<\s*RESULT_LIMIT|RESULT_LIMIT\s*-\s*\w+\.length/, why: "emptiness and the result limit, not a query length" },
+    { file: "lib/data/noteSearch.ts", line: /\.length\s*>\s*0|\b(?:rows|hits|candidates)\.length\s*>=?\s*(?:limit\b|LOCAL_INDEX_LIMIT\b)|\bextra\.length\s*>\s*room\b|\blimit\s*-\s*found\.rows\.length/, why: "emptiness and how many rows a source returned against its limit, not a query length" },
   ];
   it("no file that asks the note search (or is the on-device index) has a length floor", () => {
     const asks = files.filter((file) => file.endsWith("lib/localDbWorker.ts") || codeLines(file).some((line) => /\breads\.notes\.search\(|\bsearchNotes\(|\/api\/nodes\/search|\blocalCopy\.search\(/.test(line)));

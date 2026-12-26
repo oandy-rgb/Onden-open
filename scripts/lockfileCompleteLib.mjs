@@ -34,3 +34,18 @@ export function unresolvedDependencies(lock) {
   }
   return out;
 }
+
+const REGISTRY = "https://registry.npmjs.org/";
+
+/** "<package path> <why>" for every locked download that is not from the registry with a checksum: a git or plain-URL
+ *  dependency, another registry, or no integrity for `npm ci` to check. Workspaces, their links, and files shipped
+ *  inside another package (bundled, with no address of their own) have no download. It does not judge which package
+ *  was asked for. Throws on a lockfile without `packages` (lockfileVersion 1), which it cannot read. */
+export function untrustedSources(lock) {
+  if (!lock.packages) throw new Error("this lockfile has no packages list, so its sources cannot be checked");
+  return Object.entries(lock.packages).flatMap(([path, entry]) => {
+    if (!path.includes("node_modules/") || entry.link || (entry.inBundle && !entry.resolved)) return [];
+    if (!entry.resolved?.startsWith(REGISTRY)) return [`${path} comes from ${entry.resolved ?? "nowhere"}`];
+    return entry.integrity ? [] : [`${path} has no checksum`];
+  });
+}

@@ -200,7 +200,7 @@ export async function failInterruptedRestoreJobs(): Promise<void> {
 /** Undo the committed part of an interrupted restore, as a failed batch does. */
 async function rollBackInterrupted(job: { id: string; workspace_id: string; actor_id: string; event_id: string }): Promise<void> {
   try {
-    const actor = await resolveCurrentActor({ id: job.actor_id }, job.workspace_id);
+    const actor = await resolveCurrentActor({ id: job.actor_id, tokenScope: undefined }, job.workspace_id);
     if (!await undoInSteps(actor, job.workspace_id, job.event_id)) return;
     await db.updateTable("backup_restore_jobs").set({ rolled_back: true, updated_at: sql`now()` }).where("id", "=", job.id).execute();
   } catch (error) {

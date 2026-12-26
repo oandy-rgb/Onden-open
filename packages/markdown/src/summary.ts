@@ -7,6 +7,7 @@
 // published article repeated its own title.
 //
 // The rule:
+//   0. what the writer hides from readers is never in it (readerMarkdown.ts);
 //   1. a frontmatter `description:` is the summary (the author wrote one);
 //   2. otherwise the body: frontmatter removed, the first line dropped when it
 //      repeats the title (`# Title` or a bare `Title`), fenced code, heading,
@@ -23,6 +24,7 @@ import { withoutFences } from "./fences.js";
 import { plainInline, stripLineMarker } from "./plainText.js";
 import { withoutLineTrailers } from "./blockId.js";
 import { cutToUnits } from "./graphemes.js";
+import { readerMarkdown } from "./readerMarkdown.js";
 
 export type NoteSummaryOptions = {
   /** The note's title: a first line repeating it is not part of the summary. */
@@ -48,9 +50,10 @@ export function bodyAfterTitle(markdown: string, title: string): string {
 /** One-line plain-text summary of a note (see the rule above). "" when the
  *  note has no prose. */
 export function noteSummary(markdown: string, { title, maxLen }: NoteSummaryOptions): string {
-  const description = parseFrontmatter(markdown).description?.trim();
+  const shown = readerMarkdown(markdown);
+  const description = parseFrontmatter(shown).description?.trim();
   if (description) return cut(plainInline(description).replace(/\s+/g, " ").trim(), maxLen);
-  const body = title === undefined ? stripFrontmatter(markdown) : bodyAfterTitle(markdown, title);
+  const body = title === undefined ? stripFrontmatter(shown) : bodyAfterTitle(shown, title);
   const prose = withoutFences(body, " ")                // fenced code
     .split("\n")
     .filter((line) => !isFurnitureLine(line))

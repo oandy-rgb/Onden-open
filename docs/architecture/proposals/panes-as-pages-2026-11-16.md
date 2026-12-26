@@ -478,7 +478,7 @@ RSS 閱讀器在並排時量各自可用的寬度。900px 以下（含）在列�
 - **沒有並排時，窗格機制不進開機路徑之外**：單窗格就是「只有一個窗格的視窗」，只付 `Location` ＋ store ＋ context 的核心成本（這些**取代**今天的 `selectedId`／`mode` 散在各處的管線，不是額外加）。
 - **第二個窗格的東西全部延後載入**（`lazyWithReload`）：第二個 `PaneView`、`SplitDivider`、`SplitDropHint`、`QuoteToOther`、第二個編輯器實例、⇆。只有在 `panes.length === 2` 或拖曳開始時才載入，與今天的 `SplitPane` 一樣。
 - `modules/<id>/index` 只放登記資料；沒有模組因為這個提案多帶東西進開機（`scripts/check-boot-bundle.mjs` 的每模組上限擋）。
-- 每個 PR 在說明寫量到的 `BOOT_MEASURED_GZIP` 變化；單一 PR 增加超過 1 KiB 要寫原因（現有規則）。
+- 每個 PR 在說明寫 `npm run boot:delta` 量到的開機 JS 增量（疊在別張 PR 上要帶那個分支）；單一 PR 增加超過 1 KiB 要寫原因（現有規則）。
 
 ## 9. 不做的事
 

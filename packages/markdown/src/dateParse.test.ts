@@ -62,6 +62,16 @@ describe("parseDateText", () => {
     expect(day("2026-02-30")).toBeNull();
   });
 
+  it("is a date only when the text names a day: a bare clock or part of the day is not one", () => {
+    for (const phrase of ["15:00", "下午3點", "晚上", "30分鐘 15:00"]) expect(day(phrase), phrase).toBeNull();
+  });
+
+  it("reads this evening, a deadline and a repeat as the day they name", () => {
+    expect(day("今晚")).toBe("2026-10-29");
+    expect(day("11/3前")).toBe("2026-11-03");
+    expect(day("每天")).toBe("2026-10-29");
+  });
+
   it("agrees with the quick-add grammar on every phrase it reads (one core)", () => {
     for (const phrase of ["明天", "後天", "下週三", "週五", "11/3", "3天後", "下個月15日", "next monday", "in 3 days"]) {
       expect(day(phrase, { locale: "en" }), phrase).toBe(parseTaskInput(phrase, { today, locale: "en" }).when_date);

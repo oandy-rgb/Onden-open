@@ -592,14 +592,14 @@ async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof 
  *  on. The nodes are pushed onto `open` for the caller to close. `secretNote`: a note of a space the owner is not a member of (what a bundle withholds). */
 export async function manyPeers(open: RealNode[], count: number): Promise<Peers> {
   const nodes: RealNode[] = [];
-  for (const name of ["a", "b", "c", "d"].slice(0, count)) nodes.push(await openNode(name));
+  for (const name of ["a", "b", "c", "d", "e", "f"].slice(0, count)) nodes.push(await openNode(name));
   open.push(...nodes);
   const world = await buildSourceWorld(nodes[0]!);
   const first = peerOf("A", nodes[0]!, world);
   await markWorld(first);
   const cap = await capture(nodes[0]!, world, 12_000);
   for (const node of nodes.slice(1)) await fillFrom(node, world, cap);
-  const peers = [first, ...nodes.slice(1).map((node, i) => peerOf("BCD"[i]!, node, world))];
+  const peers = [first, ...nodes.slice(1).map((node, i) => peerOf("BCDEF"[i]!, node, world))];
   for (const x of peers) for (const y of peers) if (x !== y) await admit(x, y);
   for (const p of peers) await onNode(p.node, () => setModulesOn(p.ws, null));
   const roles = { ws: world.ws, owner: world.owner.id, friend: world.friend.id, spaceA: world.spaceA, spaceB: world.spaceB, secretSpace: world.secretSpace, secretNote: world.secretNote };

@@ -147,6 +147,8 @@ export function PageInkSurface({
       onPenSeen: () => live.current.onPenSeen(),
       onPenShortcut: () => live.current.onPenShortcut(),
       onHistoryChange: () => session.historyChanged(),
+      onUndoRequest: () => session.step("undo", engine),
+      onRedoRequest: () => session.step("redo", engine),
       // Strokes are saved while drawing mode stays on, about a second after
       // the pen lifts (the session commits them).
       onChange: () => session.strokesChanged(),

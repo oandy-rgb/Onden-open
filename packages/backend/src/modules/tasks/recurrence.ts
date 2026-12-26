@@ -5,8 +5,8 @@
 // Two ways to repeat (`_task_recur_mode`):
 //   fixed  照時間表 — every <n> days/weeks/months on the schedule that was
 //          set, whenever it is done. Finishing early or late does not move it;
-//          a missed occurrence is cancelled by the scheduler and the next one
-//          made (break-or-make, scheduler.ts).
+//          a missed occurrence (its day and deadline past) is cancelled by the
+//          scheduler and the next one made (break-or-make, scheduler.ts).
 //   after  完成後起算 — the next one is <n> days/weeks/months after the day it
 //          was DONE. Nothing happens until it is done, so the scheduler never
 //          touches it.

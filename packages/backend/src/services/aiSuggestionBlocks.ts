@@ -330,11 +330,11 @@ function itemsOnNote(
   const atOf = (item: ItemChange) => found.get(item)
     ?? found.set(item, item.kind === "insert" && item.baseText === "" ? -1 : findParagraph(older, item.baseText, item.baseOccurrence)).get(item)!;
   /** The document order every place has: what is inserted at the start, then each paragraph and what is inserted after it. */
-  type Slot = { at: number; seq: number; text: string | null; chosen?: number };
+  type Slot = { at: number; seq: number; text: string | null; chosen?: number; /** accepting wrote this text */ written?: true };
   const changed = new Map(done.flatMap((d) => (d.kind === "insert" ? [] : [[atOf(d), d] as const])));
   const slots: Slot[] = older.map((p, i) => {
     const own = changed.get(i);
-    return { at: i, seq: -1, text: !own ? p.text : own.kind === "replace" ? decodeUnit(own.newText).text : null };
+    return { at: i, seq: -1, text: !own ? p.text : own.kind === "replace" ? decodeUnit(own.newText).text : null, ...(own ? { written: true as const } : {}) };
   });
   // A moved paragraph whose old place is not taken yet is in the note without its `^id` (applyItems), unless the
   // person had already removed the old one.
@@ -346,7 +346,7 @@ function itemsOnNote(
     const id = moved > 0 ? splitParagraphs(text)[0]?.blockId : undefined;
     const old = id ? oldPlaceOf(id, moved) : undefined;
     const body = old !== undefined && changed.get(old)?.kind !== "delete" ? splitParagraphs(text)[0]!.body : undefined;
-    slots.push({ at: atOf(d), seq: d.seq, text: body !== undefined && inNote.has(body) ? body : text });
+    slots.push({ at: atOf(d), seq: d.seq, text: body !== undefined && inNote.has(body) ? body : text, written: true });
   }
   chosen.forEach((c, index) => { if (c.kind === "insert") slots.push({ at: atOf(c), seq: c.seq, text: null, chosen: index }); });
   /** Each paragraph of `base`, and each accepted insert, by where it stands. */
@@ -369,6 +369,24 @@ function itemsOnNote(
     noteAt.set(left[k]!.slot, free[j]!.m);
     taken.add(free[j]!.m);
   });
+  // What accepting wrote can read the same as a paragraph of `base` it left alone (a moved paragraph before its old
+  // place is taken). With fewer copies in the note than claim one, the copy counts as the written one, so the other is
+  // not deleted or replaced through it. Only that: inserts are still placed by `noteAt`, in the order of the slots.
+  // Not so for a copy that still stands between the paragraph's own two neighbours: that is the paragraph itself (the
+  // person rewrote the written one), and it can be taken out.
+  const inPlace = (holder: (typeof present)[number]) => {
+    const i = present.indexOf(holder), m = noteAt.get(holder.slot)!;
+    const before = present[i - 1], after = present[i + 1];
+    return (before ? noteAt.get(before.slot) === m - 1 : m === 0) && (after ? noteAt.get(after.slot) === m + 1 : m === now.length - 1);
+  };
+  const claimed = new Set<Slot>();
+  for (const slot of slots) {
+    if (!slot.written || slot.text === null || noteAt.has(slot)) continue;
+    const near = present
+      .filter((s) => !s.slot.written && !claimed.has(s.slot) && s.text === slot.text && noteAt.has(s.slot) && !inPlace(s))
+      .sort((a, b) => Math.abs(a.slot.at - slot.at) - Math.abs(b.slot.at - slot.at))[0];
+    if (near) claimed.add(near.slot);
+  }
   /** `stored` as written over the note's paragraph `m`, where `was` stood: an `^id` the person gave or took stays so. */
   const keepingId = (stored: string, was: string, m: number): string => {
     const unit = decodeUnit(stored).text;
@@ -385,7 +403,7 @@ function itemsOnNote(
     if (item.kind === "insert") return;
     const slot = paragraphSlot[atOf(item)];
     const m = slot && noteAt.get(slot);
-    if (!slot || m === undefined) { missing.push(index); return; }
+    if (!slot || m === undefined || claimed.has(slot)) { missing.push(index); return; }
     at[index] = m;
     items.push(item.kind === "replace" ? { ...item, ...placeOf(m), newText: keepingId(item.newText, slot.text!, m) } : { ...item, ...placeOf(m) });
   });
@@ -403,7 +421,7 @@ function itemsOnNote(
   }
   // What was accepted before is written again where the note still has it, so it takes the proposal's separator now
   // that its neighbours changed, and a moved paragraph its `^id` once the old place is gone.
-  const gone = new Set(chosen.flatMap((c) => (c.kind === "delete" ? [noteAt.get(paragraphSlot[atOf(c)]!)] : [])));
+  const gone = new Set(chosen.flatMap((c, i) => (c.kind === "delete" && !missing.includes(i) ? [noteAt.get(paragraphSlot[atOf(c)]!)] : [])));
   /** The paragraphs of `base` that are taken out, earlier or now, and the ids still in the note after this. */
   const deleted = new Set([...done, ...chosen.filter((_, i) => !missing.includes(i))].flatMap((d) => (d.kind === "delete" ? [atOf(d)] : [])));
   const ids = new Set(now.flatMap((p, m) => (p.blockId && !gone.has(m) ? [p.blockId] : [])));

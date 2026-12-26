@@ -84,7 +84,7 @@ describe.skipIf(!isTestDatabase())("TASK-07 task access follows the host's space
         }
         await db.bumpMembershipEpoch(ws);
       }
-      const issued = await createToken(holder, { access: "write" });
+      const issued = await createToken(holder, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
       bearer = issued.plaintext;
       sessionExternalId = null;
       actor = (await resolveBearerActor(bearer))!;

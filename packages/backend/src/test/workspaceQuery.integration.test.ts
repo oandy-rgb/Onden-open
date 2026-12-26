@@ -82,7 +82,7 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
     // AI: a read token of the owner; space A lets external AI in, B does not.
     await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": true}'::jsonb WHERE id = $1`, [w.spaceA]);
     await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": false}'::jsonb WHERE id = $1`, [w.spaceB]);
-    const token = await createToken(w.owner.id, { access: "read" });
+    const token = await createToken(w.owner.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     aiOn = (await resolveBearerActor(token.plaintext, w.ws))!;
     expect(aiOn.tokenScope).toBeTruthy();
     // A temporary session the owner opened on space A only.
@@ -128,7 +128,7 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
     beforeAll(() => setDayClock({ timeZone: "Asia/Taipei", dayStartHour: 4 }));
     afterAll(() => resetDayClock());
     const run = async (field: string, op: "eq" | "ne" | "lt" | "lte" | "gt" | "gte", value: string) =>
-      new Set(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "tag", tagId: dateTag }, filters: [{ field, op, value }], sorts: [], page })));
+      new Set(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "tag", tagId: dateTag }, filters: [{ field, op, value }], sorts: [], page }, { within: null, published: false })));
     const only = (...names: string[]) => new Set(names.map((n) => at[n]!));
     const props = (...names: string[]) => new Set(names.map((n) => prop[n]!));
     const timeNotes = (s: Set<string>) => new Set([...s].filter((id) => Object.values(at).includes(id)));
@@ -233,8 +233,8 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
         const readable = [...await readableNodeIdSet(reader, w.ws)];
         for (const query of queries()) {
           for (const p of [{ limit: 1, offset: 0 }, { limit: 1, offset: 1 }, { limit: 2, offset: 2 }, page]) {
-            const now = await runWorkspaceQuery(reader, w.ws, { ...query, page: p });
-            const old = await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: p }, { within: readable });
+            const now = await runWorkspaceQuery(reader, w.ws, { ...query, page: p }, { within: null, published: false });
+            const old = await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: p }, { within: readable, published: false });
             const label = `${name} ${JSON.stringify(query.source)} ${JSON.stringify(query.filters)} ${JSON.stringify(p)}`;
             expect({ rows: ids(now), total: now.total, next: now.next }, label).toEqual({ rows: ids(old), total: old.total, next: old.next });
           }
@@ -243,43 +243,43 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
     });
 
     it("the owner sees both spaces (the positive control)", async () => {
-      const r = await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page });
+      const r = await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page }, { within: null, published: false });
       expect(new Set(ids(r))).toEqual(new Set([a1, a2, bSecret, bChild]));
       expect(r.total).toBe(4);
-      expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "subtree", rootId: root, depth: "all" }, filters: [], sorts: [], page })).sort())
+      expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "subtree", rootId: root, depth: "all" }, filters: [], sorts: [], page }, { within: null, published: false })).sort())
         .toEqual([child, grandchild].sort());
-      expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "subtree", rootId: bSecret, depth: "children" }, filters: [], sorts: [], page }))).toEqual([bChild]);
+      expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, { source: { kind: "subtree", rootId: bSecret, depth: "children" }, filters: [], sorts: [], page }, { within: null, published: false }))).toEqual([bChild]);
     });
 
     it("member, session, AI, stranger, nobody: a note of space B never shows — as a row, in total, or named by a filter", async () => {
       const { owner: _owner, ...others } = readers();
       for (const [name, reader] of Object.entries(others)) {
         for (const query of queries()) {
-          const r = await runWorkspaceQuery(reader, w.ws, query);
+          const r = await runWorkspaceQuery(reader, w.ws, query, { within: null, published: false });
           expect(ids(r), `${name} ${JSON.stringify(query.source)}`).not.toContain(bSecret);
           expect(ids(r), `${name} ${JSON.stringify(query.source)}`).not.toContain(bChild);
           expect(r.total, name).toBe(r.rows.length); // one page of 500 holds all: total counts only what is shown
         }
-        const named = await runWorkspaceQuery(reader, w.ws, { source: { kind: "workspace" }, filters: [{ field: "title", op: "eq", value: "secret plan" }], sorts: [], page });
+        const named = await runWorkspaceQuery(reader, w.ws, { source: { kind: "workspace" }, filters: [{ field: "title", op: "eq", value: "secret plan" }], sorts: [], page }, { within: null, published: false });
         expect({ rows: named.rows, total: named.total }, name).toEqual({ rows: [], total: 0 });
         // The trash is never read, by anyone.
-        expect(ids(await runWorkspaceQuery(reader, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page }))).not.toContain(aTrashed);
+        expect(ids(await runWorkspaceQuery(reader, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page }, { within: null, published: false }))).not.toContain(aTrashed);
       }
     });
 
     it("what each reader does see: member, session and AI read space A; stranger and nobody read nothing", async () => {
       const tagQuery: WorkspaceQuery = { source: { kind: "tag", tagId }, filters: [], sorts: [], page };
-      for (const reader of [w.member.ctx, session, aiOn]) expect(ids(await runWorkspaceQuery(reader, w.ws, tagQuery)).sort(), reader.name).toEqual([a1, a2].sort());
-      for (const reader of [stranger, null]) expect(ids(await runWorkspaceQuery(reader, w.ws, tagQuery))).toEqual([]);
+      for (const reader of [w.member.ctx, session, aiOn]) expect(ids(await runWorkspaceQuery(reader, w.ws, tagQuery, { within: null, published: false })).sort(), reader.name).toEqual([a1, a2].sort());
+      for (const reader of [stranger, null]) expect(ids(await runWorkspaceQuery(reader, w.ws, tagQuery, { within: null, published: false }))).toEqual([]);
       // The owner's own trash stays out too.
-      expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, tagQuery))).not.toContain(aTrashed);
+      expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, tagQuery, { within: null, published: false }))).not.toContain(aTrashed);
     });
 
     it("AI: a space that does not let external AI in is not read, though the token's person is in it", async () => {
       await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": false}'::jsonb WHERE id = $1`, [w.spaceA]);
       try {
-        const ai = (await resolveBearerActor((await createToken(w.owner.id, { access: "read" })).plaintext, w.ws))!;
-        expect(ids(await runWorkspaceQuery(ai, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page }))).toEqual([]);
+        const ai = (await resolveBearerActor((await createToken(w.owner.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext, w.ws))!;
+        expect(ids(await runWorkspaceQuery(ai, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page }, { within: null, published: false }))).toEqual([]);
       } finally {
         await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": true}'::jsonb WHERE id = $1`, [w.spaceA]);
       }
@@ -289,13 +289,13 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       const tagQuery: WorkspaceQuery = { source: { kind: "tag", tagId }, filters: [], sorts: [], page };
       const gone = await newPerson(w.ws, "Leaver");
       await seedQ(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1,$2,'view')`, [w.spaceA, gone.id]);
-      expect(ids(await runWorkspaceQuery(gone.ctx, w.ws, tagQuery)).sort()).toEqual([a1, a2].sort());
+      expect(ids(await runWorkspaceQuery(gone.ctx, w.ws, tagQuery, { within: null, published: false })).sort()).toEqual([a1, a2].sort());
       await seedQ(`DELETE FROM space_members WHERE space_id = $1 AND actor_id = $2`, [w.spaceA, gone.id]);
-      expect(await runWorkspaceQuery(gone.ctx, w.ws, tagQuery)).toMatchObject({ rows: [], total: 0, next: null });
+      expect(await runWorkspaceQuery(gone.ctx, w.ws, tagQuery, { within: null, published: false })).toMatchObject({ rows: [], total: 0, next: null });
     });
 
     it("`within` only narrows: it never lets in what the reader may not read", async () => {
-      const r = await runWorkspaceQuery(w.member.ctx, w.ws, { source: { kind: "workspace" }, filters: [], sorts: [], page }, { within: [bSecret, a1] });
+      const r = await runWorkspaceQuery(w.member.ctx, w.ws, { source: { kind: "workspace" }, filters: [], sorts: [], page }, { within: [bSecret, a1], published: false });
       expect(ids(r)).toEqual([a1]);
     });
   });
@@ -305,7 +305,7 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       const query: WorkspaceQuery = { source: { kind: "tag", tagId }, filters: [], sorts: [{ field: "status", dir: "asc" }], page: { limit: 1, offset: 0 } };
       const seen: string[] = [];
       for (let offset: number | null = 0; offset !== null;) {
-        const r = await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: { limit: 1, offset } });
+        const r = await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: { limit: 1, offset } }, { within: null, published: false });
         expect(r.total).toBe(4);
         seen.push(...ids(r));
         offset = r.next;
@@ -313,7 +313,7 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       expect(new Set(seen).size).toBe(4);
       expect(seen).toHaveLength(4);
       // Past the end: no rows, the total still told.
-      expect(await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: { limit: 1, offset: 10 } })).toMatchObject({ rows: [], total: 4, next: null });
+      expect(await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: { limit: 1, offset: 10 } }, { within: null, published: false })).toMatchObject({ rows: [], total: 4, next: null });
     });
 
     it("the AI's queryView pages: offset in, total and next out, count still the page's rows", async () => {
@@ -325,7 +325,7 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       expect(last).toMatchObject({ count: 3, total: 4, next: null });
       expect(new Set([...first.rows, ...last.rows].map((r) => r.id))).toEqual(new Set([a1, a2, bSecret, bChild]));
       // A member's AI pages over what the member reads, and its total says so.
-      const memberToken = (await resolveBearerActor((await createToken(w.member.id, { access: "read" })).plaintext, w.ws))!;
+      const memberToken = (await resolveBearerActor((await createToken(w.member.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext, w.ws))!;
       expect(await queryView.handler({ viewId: view!.id }, { actor: memberToken, workspaceId: w.ws })).toMatchObject({ count: 2, total: 2, next: null });
     });
   });
@@ -341,8 +341,8 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
     ];
     it.each(bodies.map((b, i) => [i, b] as const))("block %i", async (_i, body) => {
       for (const reader of [w.owner.ctx, w.member.ctx, session, aiOn]) {
-        const old = await runNodeQuery(reader, w.ws, body);
-        const now = await runWorkspaceQuery(reader, w.ws, queryFromQueryBlock(body));
+        const old = await runNodeQuery(reader, w.ws, body, { within: null });
+        const now = await runWorkspaceQuery(reader, w.ws, queryFromQueryBlock(body), { within: null, published: false });
         expect({ rows: ids(now), total: now.total, next: now.next }, reader.name).toEqual({ rows: old.rows.map((r) => r.id), total: old.total, next: old.next });
       }
     });

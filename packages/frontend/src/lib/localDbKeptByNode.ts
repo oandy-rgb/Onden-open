@@ -12,7 +12,7 @@ const KEPT_BY_NODE_ANSWERS: Readonly<Record<string, unknown>> = {
   removeAttribute: undefined, setLastEventId: undefined, setMembershipEpoch: undefined, storeSpaces: undefined, storeKeptList: undefined, replaceStaleAttributeRows: 0,
   upsertNode: undefined, keepSentText: undefined, readNoteAgain: undefined, removeNode: undefined, upsertEdge: undefined, removeEdge: undefined, upsertWorkspace: undefined, upsertTask: undefined,
   removeTask: undefined, upsertCanvas: undefined, removeCanvas: undefined, putCanvasMemberships: undefined, putGraphPosition: undefined,
-  flushLocalDbSync: undefined, retrySnapshotSave: undefined, dismissRejectedWrite: undefined,
+  flushLocalDbSync: undefined, saveLocalCopyNow: undefined, retrySnapshotSave: undefined, dismissRejectedWrite: undefined,
   // lists only the copy holds: nothing was ever put in one
   getRejectedWrites: [], heldNotesNowSent: [],
 };

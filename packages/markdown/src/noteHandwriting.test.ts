@@ -74,14 +74,14 @@ describe("what the published site can draw of it", () => {
   const words = (text: string, page = KEY) => encodePageText({ v: 1, pages: { [page]: { boxes: [{ id: "t", x: 10, y: 10, w: 200, text, size: 22, color: "#000000", align: "left", updated_at: "" }] } } });
 
   it("strokes, or words in a text box on one of its pages", () => {
-    expect(siteShowsHandwriting(drawingWith(true), null)).toBe(true);
-    expect(siteShowsHandwriting(drawingWith(false), words("secret"))).toBe(true);
+    expect(siteShowsHandwriting(drawingWith(true), null, null)).toBe(true);
+    expect(siteShowsHandwriting(drawingWith(false), words("secret"), null)).toBe(true);
     expect(siteRegionPicture(drawingWith(false), { page: KEY, x: 0, y: 0, w: 500, h: 500 }, words("secret")).kind).toBe("picture");
   });
 
   it("nothing for a blank page, an empty box, or a box of a page that is not there", () => {
-    expect(siteShowsHandwriting(drawingWith(false), null)).toBe(false);
-    expect(siteShowsHandwriting(drawingWith(false), words("  "))).toBe(false);
-    expect(siteShowsHandwriting(drawingWith(false), words("secret", "gone"))).toBe(false);
+    expect(siteShowsHandwriting(drawingWith(false), null, null)).toBe(false);
+    expect(siteShowsHandwriting(drawingWith(false), words("  "), null)).toBe(false);
+    expect(siteShowsHandwriting(drawingWith(false), words("secret", "gone"), null)).toBe(false);
   });
 });

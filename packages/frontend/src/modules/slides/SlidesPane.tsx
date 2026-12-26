@@ -4,7 +4,7 @@
 // layout or theme is the note's `slides_data` attribute. 「播放」 plays the same
 // slides full screen (PresentationPlayer draws this view's SlideView).
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../../lib/blockAnchorStore";
-import { Fragment, memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, Download, GripVertical, Palette, Play, Plus, Trash2 } from "lucide-react";
 import { withPageLayout, withSlidesTheme, SLIDES_THEMES } from "@onden/markdown";
 import { Button, Menu, MenuItem, Switch, usePopover } from "../../components/ui";
@@ -22,6 +22,8 @@ import { displayTitle, untitledTitle } from "../../lib/noteLabel";
 import { useT } from "../../lib/i18n";
 import type { NoteViewPaneProps } from "../types";
 import { LAYOUTS, TABLE_TOO_MUCH_HINT, TOO_MUCH_HINT, alternativeLayout, hasTable, layoutSpec } from "./layouts";
+import { layoutForAll } from "./arrange";
+import { leftOffNames, leftOffNotes } from "./leftOffWords";
 import { chosenLayout, isLayoutId, layoutOfPage, layoutsByPageKey, pagesOf, type LayoutId, type Page } from "./pages";
 import { carryLayouts, deletePage, duplicatePage, insertPage, movePage, pageIndexAt, pageTextAt, undoLayouts, type DeckEdit } from "./deckEdit";
 import SlideView, { type SlideFit } from "./SlideView";
@@ -40,8 +42,8 @@ const AUTO = "auto";
 const lf = (text: string) => text.replace(/\r\n/g, "\n");
 
 /** A thumbnail's picture: drawn again only when its page, layout or look changes, not at every caret move of the pane. */
-const ThumbPic = memo(function ThumbPic({ page, layout, vars, render }: { page: Page; layout: LayoutId; vars: React.ComponentProps<typeof SlideView>["vars"]; render: React.ComponentProps<typeof SlideView>["render"] }) {
-  return <SlideView page={page} layout={layout} vars={vars} render={render} />;
+const ThumbPic = memo(function ThumbPic({ page, layout, vars, render, onShort }: { page: Page; layout: LayoutId; vars: React.ComponentProps<typeof SlideView>["vars"]; render: React.ComponentProps<typeof SlideView>["render"]; onShort: (key: string, short: boolean) => void }) {
+  return <SlideView page={page} layout={layout} vars={vars} render={render} onFit={(fit) => onShort(page.key, fit.overflow || fit.left.length > 0)} />;
 });
 
 /** slidesPane.css `@container sp (max-width: 719px)`: below this pane width the thumbnails are a row. */
@@ -113,7 +115,10 @@ export default function SlidesPane({ node, canEdit, onOpenNode }: NoteViewPanePr
   // 「換成…」: the layout being previewed on this page's own words (null: none), drawn in place of the saved one.
   const [preview, setPreview] = useState<string | null>(null);
   const layout: LayoutId = preview !== null ? (preview === AUTO ? page.autoLayout : (preview as LayoutId)) : savedLayout;
-  const [fit, setFit] = useState<SlideFit>({ shrunk: false, overflow: false });
+  const [fit, setFit] = useState<SlideFit>({ shrunk: false, overflow: false, left: [] });
+  // Which pages do not show everything, as each thumbnail measured itself.
+  const [short, setShort] = useState<Record<string, boolean>>({});
+  const noteShort = useCallback((key: string, value: boolean) => setShort((was) => (!!was[key] === value ? was : { ...was, [key]: value })), []);
   const listRef = useRef<HTMLOListElement>(null);
 
   const [layoutOpen, setLayoutOpen] = useState(false);
@@ -123,7 +128,9 @@ export default function SlidesPane({ node, canEdit, onOpenNode }: NoteViewPanePr
 
   useEffect(() => { listRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [index]);
 
-  const alternative = fit.overflow ? alternativeLayout(layout, page.parts) : null;
+  const alternative = fit.left.length > 0 ? layoutForAll(layout, page) : fit.overflow ? alternativeLayout(layout, page.parts) : null;
+  const leftNames = leftOffNames(fit.left, t).join(t(", "));
+  const useAlternative = alternative && <Button variant="ghost" size="sm" onClick={() => pick(alternative)}>{t("Use “{name}” instead", { name: t(layoutSpec(alternative).label) })}</Button>;
   // Closing the player leaves the view on the page last seen there.
   const play = () => presentNote(node, onOpenNode, index, (key, i) => { rememberSlide(node.id, key, i); setChosenAt((n) => n + 1); });
   const pick = (next: LayoutId | null) => { closeLayouts(); change(withPageLayout({ ...data, layouts: layoutsByPageKey(pages, data.layouts) }, page.key, next)); };
@@ -271,8 +278,8 @@ export default function SlidesPane({ node, canEdit, onOpenNode }: NoteViewPanePr
                     <li className="sp-gap"><Button variant="icon" size="sm" className="sp-add" tabIndex={-1} title={t("Add a slide here")} aria-label={t("Add a slide here")} onClick={() => addPage(i)}><Plus size={16} aria-hidden="true" /></Button></li>
                   )}
                   <li data-reorder-index={i} className={`sp-thumb${i === index ? " is-on" : ""}${drag?.id === p.key ? " is-dragging" : ""}${drag && drag.over === i && drag.id !== p.key ? " is-over" : ""}`}>
-                    <span className="sp-thumb-n">{i + 1}{own ? <i className="sp-thumb-dot" aria-hidden="true" /> : null}</span>
-                    <span className="sp-thumb-pic" aria-hidden="true" inert><ThumbPic page={p} layout={thumbLayout} vars={vars} render={render} /></span>
+                    <span className="sp-thumb-n">{i + 1}{own ? <i className="sp-thumb-dot" aria-hidden="true" /> : null}{short[p.key] ? <span className="sp-thumb-short" role="img" aria-label={t("Not everything on this page is shown")} title={t("Not everything on this page is shown")}>!</span> : null}</span>
+                    <span className="sp-thumb-pic" aria-hidden="true" inert><ThumbPic page={p} layout={thumbLayout} vars={vars} render={render} onShort={noteShort} /></span>
                     {/* The button sits over the picture, not around it: a slide can hold links and buttons of its own. */}
                     <Button variant="ghost" className="sp-hit" aria-current={i === index ? "true" : undefined} aria-label={t("Slide {n}", { n: i + 1 })} onClick={() => select(i)} />
                     {canEdit && !mobile && (
@@ -311,18 +318,18 @@ export default function SlidesPane({ node, canEdit, onOpenNode }: NoteViewPanePr
             <Button size="sm" onClick={() => openPptxExport(node, onOpenNode)}><Download size={16} aria-hidden="true" /> {t("Export PPTX")}</Button>
             <Button size="sm" variant="primary" onClick={play}><Play size={16} aria-hidden="true" /> {t("Play")}</Button>
           </div>
-          {fit.overflow && (
-            <p className="sp-hint" role="status">
-              {alternative
-                ? <>{t("This slide has a lot on it.")} <Button variant="ghost" size="sm" onClick={() => pick(alternative)}>{t("Use “{name}” instead", { name: t(layoutSpec(alternative).label) })}</Button></>
-                : t(hasTable(page.parts) ? TABLE_TOO_MUCH_HINT : TOO_MUCH_HINT)}
-            </p>
+          {(fit.overflow || fit.left.length > 0) && (
+            <div className="sp-hint" role="status">
+              {fit.left.length > 0 && <p>{t("Not on this slide: {list}", { list: leftNames })}</p>}
+              {fit.overflow && <p>{t(hasTable(page.parts) ? TABLE_TOO_MUCH_HINT : TOO_MUCH_HINT)}</p>}
+              {useAlternative}
+            </div>
           )}
           <p className="sp-rule">{t("Paragraphs stay as speaker notes. To put words on the slide, write them as a list or a quotation.")}</p>
-          {page.notes && (
+          {(page.notes || fit.left.length > 0) && (
             <details className="sp-notes">
               <summary>{t("Speaker notes")}</summary>
-              <div>{render(page.notes)}</div>
+              <div>{page.notes && render(page.notes)}{fit.left.length > 0 && <p className="sp-left">{leftOffNotes(fit.left, t)}</p>}</div>
             </details>
           )}
         </div>

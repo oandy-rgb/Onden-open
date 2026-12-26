@@ -11,10 +11,10 @@ import { NODE_MARKDOWN_MAX, NODE_TITLE_MAX } from "../../utils.js";
 // body with a copy that may be minutes old and silently drop those edits, so
 // a body without a base is refused (invalid_args) instead of guessed at.
 export const EditArgs = z.object({
-  id: z.string().uuid(),
-  title: z.string().min(1).max(NODE_TITLE_MAX).optional(),
-  markdown: z.string().max(NODE_MARKDOWN_MAX).optional(),
-  base_markdown: z.string().max(NODE_MARKDOWN_MAX).optional(),
+  id: z.string().uuid().describe("The note's id."),
+  title: z.string().min(1).max(NODE_TITLE_MAX).optional().describe("The new title. Send title, markdown, or both."),
+  markdown: z.string().max(NODE_MARKDOWN_MAX).optional().describe("The whole new body, in Markdown. Needs base_markdown."),
+  base_markdown: z.string().max(NODE_MARKDOWN_MAX).optional().describe("The markdown exactly as getNode returned it, so later edits by others are kept."),
 }).refine(
   (v) => v.title !== undefined || v.markdown !== undefined,
   { message: "must provide title or markdown" },

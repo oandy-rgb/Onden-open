@@ -52,7 +52,7 @@ export default function BuilderApp() {
   // Lazy initializer: read-and-strip exactly once, surviving the setup/login
   // gates below (the URL is already clean by the time the workspace mounts).
   const [{ share: sharedDraft, open: openCapture }] = useState(consumeCaptureArrival);
-  // An invite link (`?invite=…`, D110) is read the same way, before the URL
+  // An invite link (`#invite=…`, D110) is read the same way, before the URL
   // canonicaliser runs: LoginGate carries it through sign-up and claims it.
   useState(captureInviteFromUrl);
   // A scanned QR code of a computer asking to be added (`?pair=…`): answered once the workspace is open.

@@ -13,7 +13,7 @@ import type { HubSync } from "./data";
 import type { PeerDevice } from "@onden/markdown/contract";
 import { t } from "./i18n";
 import { displayTitle } from "./noteLabel";
-import { agoLabel, compactWhenLabel } from "./timeLabels";
+import { agoLabel, compactWhenLabel, fromNowLabel } from "./timeLabels";
 import { isRemovalRefusal } from "./peerRemoval";
 import { serverErrorMessage } from "./serverErrors";
 
@@ -42,11 +42,19 @@ function refusalSentence(code: string | null): string {
   if (code === "peer_hub_id_kept") return t("Your server was put back from a backup in a way that stops syncing. Restore it again the usual way to go on.");
   if (code && TWO_COPIES.includes(code)) return t("There may be two copies of this computer, or its data was put back to an earlier time. Syncing stopped.");
   if (code === "bundle_data_shape") return t("Your server and this computer are on different versions. Update the older one first.");
-  if (code === "peer_clock_apart" || code === "stamp_clock_ahead") return t("This computer's clock and your server's are too far apart, so syncing is paused. Set this computer's time to automatic.");
+  if (code === "peer_clock_apart") return t("This computer's clock and your server's are too far apart, so syncing is paused. Set this computer's time to automatic.");
   if (code === "peer_assumption_members") return t("Someone else is in this workspace now, so syncing between your devices is paused. It goes on by itself once they leave.");
   if (code === "peer_assumption_scope" || code === "peer_assumption_tables") return t("Syncing between your devices is paused for now. It goes on by itself once this is sorted out.");
   if (code === "peer_busy" || code === "merge_not_open" || code === "bundle_sender_joining" || code === "join_in_progress" || code === "workspace_busy" || code === "rate_limited") return t("Your server is busy taking in other changes. Syncing goes on in a minute.");
   return t("What came from your server could not be taken, so syncing stopped. Your data did not change.");
+}
+
+/** Writes whose time is still in the future: why they wait. `waitUntil` is known only when they are this device's own and the server refused them (backend
+ *  services/peerJoin.ts): then from when, roughly, as the two clocks need not agree. Without it no time is promised and no clock is blamed.
+ *    clockAheadSentence("2026-12-20T10:50:00Z", Date.parse("2026-12-20T10:00:00Z"))   // "… goes on by itself in 50 minutes …" */
+function clockAheadSentence(waitUntil: string | null, now: number): string {
+  if (!waitUntil) return t("Some changes have a time that is still in the future (a clock was set ahead), so syncing is paused. It goes on by itself once that time has passed. Check that this computer and your server set their time automatically.");
+  return t("This computer's clock was ahead, so changes made then, and any made since, have a time that is still in the future and your server does not take them yet. Nothing is lost: syncing goes on by itself {when} (give or take a few minutes).", { when: fromNowLabel(waitUntil, now) });
 }
 
 /** What stopped the desktop's syncing for good, by the way back it has (§3.5, §3.6): `restored` (the server was restored from a backup: join again, the default,
@@ -98,7 +106,7 @@ export function hubSyncSentence(sync: HubSync, now: number = Date.now()): string
       ? t("Cannot reach your server (last synced {when}). It tries again by itself.", { when: compactWhenLabel(sync.lastSyncAt, new Date(now)) })
       : t("Cannot reach your server. It tries again by itself.");
     case "waiting":
-    case "stopped": return refusalSentence(sync.refusal);
+    case "stopped": return sync.refusal === "stamp_clock_ahead" || sync.refusal === "stamp_clock_ahead_own" ? clockAheadSentence(sync.waitUntil, now) : refusalSentence(sync.refusal);
   }
 }
 

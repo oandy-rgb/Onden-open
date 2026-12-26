@@ -56,7 +56,7 @@ router.post("/", async (c) => {
   const { url, space_id } = await parseBody(c, z.object({ url: z.string().url(), space_id: z.string().uuid().optional() }));
   // Authority before the page is fetched (createNote asks it again, under its lock): who may not write there makes no request leave.
   assertMayReachOut(actor);
-  await newNoteSpace(actor, workspaceId, { spaceId: space_id ?? null });
+  await newNoteSpace(actor, workspaceId, { parentId: null, spaceId: space_id ?? null });
 
   const meta = await fetchPageMeta(url, new URL(url).hostname);
   const title = oneLine(meta?.title ?? "") || new URL(url).hostname;

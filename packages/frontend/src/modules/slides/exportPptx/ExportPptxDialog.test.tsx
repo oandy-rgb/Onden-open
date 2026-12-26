@@ -11,7 +11,7 @@ import ExportPptxDialog from "./ExportPptxDialog";
 import { ExportCancelled } from "./writePptx";
 
 const node = { id: "n1", title: "期末專題", markdown: "# 標題\n\n---\n\n## 第二頁\n- 一\n- 二\n\n---\n\n## 公式\n$$\nE=mc^2\n$$", node_type: "content", attrs: {}, deleted_at: null } as unknown as ContentNode;
-const ok = (extra: object = {}) => ({ blob: new Blob(["x"]), missingPictures: [], inlineFormulaSlides: [], texFormulaSlides: [], ...extra });
+const ok = (extra: object = {}) => ({ blob: new Blob(["x"]), missingPictures: [], inlineFormulaSlides: [], texFormulaSlides: [], overflowSlides: [], leftOffSlides: [], ...extra });
 const button = (name: RegExp) => screen.getByRole("button", { name });
 
 beforeEach(() => { exportDeck.mockReset(); downloadBlob.mockReset(); });
@@ -48,6 +48,14 @@ describe("the export panel", () => {
     expect(screen.getByText(/could not draw the formulas on slide 5 as pictures; they are written as plain TeX/)).toBeTruthy();
     expect(downloadBlob).toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("stays open to say which slides are too full and which left content off", async () => {
+    exportDeck.mockResolvedValue(ok({ overflowSlides: [2], leftOffSlides: [3, 4] }));
+    render(<ExportPptxDialog node={node} onClose={() => {}} />);
+    fireEvent.click(button(/^Export$/));
+    expect(await screen.findByText(/Slide 2 is too full.*speaker notes/)).toBeTruthy();
+    expect(screen.getByText(/Slide 3, 4: what the layout has no place for is in the speaker notes/)).toBeTruthy();
   });
 
   it("goes back to the start when cancelled, with no file", async () => {

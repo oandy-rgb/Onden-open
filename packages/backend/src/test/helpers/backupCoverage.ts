@@ -66,7 +66,7 @@ export const BACKUP_COVERAGE: Record<string, BackupCoverage> = {
   generated_media: left("published handwriting pages; publishing again makes them"),
   note_body_edits: left("the edit log of a note's text (migration 307, Eg-walker step 1): not in a backup yet; a restored note's versions are each a starting point a replay can take up (services/bodyEdits.ts), the log carries on from them. To be carried with the versions when bundles carry it (docs/architecture/proposals/eg-walker-step1-2026-12-13.md §2.6)"),
   // ── The person's own state (a workspace move) ──
-  review_states: extras("review", "paragraph-level review progress"),
+  review_states: extras("review"),
   focus_sessions: extras("focus"),
   actor_prefs: extras("prefs"),
   stickers: extras("stickers"),

@@ -60,7 +60,8 @@ import { stuckTitles, type StuckBundle } from "./stuckBundle.js";
 const CREDENTIAL_PREFIX = "ondp_";
 const REQUEST_TTL_SECONDS = 10 * 60;
 /** Open requests (not expired, not confirmed) the centre holds at once, and requests one address may make in REQUEST_TTL_SECONDS. The address is the one
- *  the proxy puts in X-Real-IP (authClientIp.ts clientAddress): behind `tailscale serve` it may be the same for every device, and then the 5 are shared. */
+ *  the proxy puts in X-Real-IP (authClientIp.ts clientAddress): behind `tailscale serve` it may be the same for every device, and then the 5 are shared. For
+ *  the same reason there is no open limit per address (docs/architecture/proposals/own-node-transport-2026-11-22.md §3.1 「已知限制」). */
 const MAX_OPEN_REQUESTS = 3;
 const MAX_REQUESTS_PER_ADDRESS = 5;
 /** How many wrong six digits a request takes; the last of them voids it. */
@@ -161,10 +162,15 @@ async function builtFrom(workspaceId: string): Promise<string | null> {
 
 type PairingRequestInput = { node: string; kind: PeerKind; name: string; secretHash: string };
 
-/** How many requests are open now, and how many `fromAddress` made in the last REQUEST_TTL_SECONDS; refuses at either limit. Reads only. */
-async function assertRoomForRequest(workspaceId: string, fromAddress: string | null): Promise<void> {
+/** The waiting request `node` itself made from `fromAddress`: a new one from it takes that one's place (the device shows only the newest). */
+const sameAsker = (node: string, fromAddress: string | null) => sql<boolean>`(node = ${node} AND from_address IS NOT DISTINCT FROM ${fromAddress})`;
+const isOpen = sql<boolean>`(confirmed_at IS NULL AND expires_at > now() AND wrong_codes < ${MAX_WRONG_CODES})`;
+
+/** How many requests are open now (the one `node` is about to replace is not counted), and how many `fromAddress` made in the last REQUEST_TTL_SECONDS;
+ *  refuses at either limit. Reads only. */
+async function assertRoomForRequest(workspaceId: string, fromAddress: string | null, node: string): Promise<void> {
   const counts = (await sql<{ open: string; mine: string }>`
-    SELECT count(*) FILTER (WHERE confirmed_at IS NULL AND expires_at > now() AND wrong_codes < ${MAX_WRONG_CODES})::text AS open,
+    SELECT count(*) FILTER (WHERE ${isOpen} AND NOT ${sameAsker(node, fromAddress)})::text AS open,
            count(*) FILTER (WHERE from_address IS NOT DISTINCT FROM ${fromAddress} AND created_at > now() - make_interval(secs => ${REQUEST_TTL_SECONDS}))::text AS mine
       FROM sync_peer_requests WHERE workspace_id = ${workspaceId}::uuid`.execute(db)).rows[0]!;
   if (Number(counts.open) >= MAX_OPEN_REQUESTS || Number(counts.mine) >= MAX_REQUESTS_PER_ADDRESS) {
@@ -175,7 +181,7 @@ async function assertRoomForRequest(workspaceId: string, fromAddress: string | n
 /** Step 2 of §3.1, anonymous: a device asks to be admitted. Writes one request good for 10 minutes (by the database's clock) and answers its id, which the
  *  device puts in its QR code. Refused, with nothing written, when the input is not what a device sends (400), when this centre kept its node id at a restore (409
  *  `peer_hub_id_kept`, assertIdRenewed), when the node is this centre itself (409
- *  `peer_node_is_self`), when this centre knows the node already (409 `peer_node_known`, `pairingKindOf`; the node this centre was built from passes), or when this centre holds 3 open requests or the request's address (authClientIp.ts clientAddress of `headers`) made 5 in the last 10 minutes (409 `peer_requests_full`). Those checks run
+ *  `peer_node_is_self`), when this centre knows the node already (409 `peer_node_known`, `pairingKindOf`; the node this centre was built from passes), or when this centre holds 3 open requests or the request's address (authClientIp.ts clientAddress of `headers`) made 5 in the last 10 minutes (409 `peer_requests_full`). A node asking again from the same address replaces its own open request, which then reads as run out. Those checks run
  *  once before the workspace's event lock is taken (a flood of requests does not queue behind it) and the limits again under it (two at once do not both pass).
  *    const { requestId, expiresInSeconds } = await requestPairing({ node, kind: "desktop", name: "辦公室的筆電", secretHash }, c.req.raw.headers) */
 export async function requestPairing(input: PairingRequestInput, headers: Headers): Promise<{ requestId: string; expiresInSeconds: number }> {
@@ -188,9 +194,10 @@ export async function requestPairing(input: PairingRequestInput, headers: Header
   await assertIdRenewed("peer_hub_id_kept");
   const workspaceId = await getWorkspaceId();
   await pairingKindOf(workspaceId, input.node);
-  await assertRoomForRequest(workspaceId, fromAddress);
+  await assertRoomForRequest(workspaceId, fromAddress, input.node);
   return withEventTransaction(workspaceId, async () => {
-    await assertRoomForRequest(workspaceId, fromAddress);
+    await assertRoomForRequest(workspaceId, fromAddress, input.node);
+    await sql`UPDATE sync_peer_requests SET expires_at = now() WHERE workspace_id = ${workspaceId}::uuid AND ${sameAsker(input.node, fromAddress)} AND ${isOpen}`.execute(db);
     const row = await db.insertInto("sync_peer_requests")
       .values({ workspace_id: workspaceId, node: input.node, kind: input.kind, name, secret_hash: input.secretHash, from_address: fromAddress,
         expires_at: sql<Date>`now() + make_interval(secs => ${REQUEST_TTL_SECONDS})` })

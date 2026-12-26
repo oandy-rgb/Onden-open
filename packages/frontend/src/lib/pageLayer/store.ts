@@ -8,6 +8,8 @@
 // A value a newer version wrote (readOnly) is shown and refuses every edit, so
 // nothing the layer does not understand is rewritten.
 
+import { EditOrder } from "../editOrder";
+
 const HISTORY_LIMIT = 100;
 
 /** The item being worked on. One per view. */
@@ -15,11 +17,12 @@ export type LayerSelection = { pageKey: string; id: string };
 
 /** Owned by the open notebook. A second surface joins its live document,
  *  even if its attribute read finished after the first edit. */
-export type PageLayer<Doc> = { current?: LayerData<Doc> };
+export type PageLayer<Doc> = { current?: LayerData<Doc>; order?: EditOrder };
 type LayerData<Doc> = {
   doc: Doc;
-  past: Doc[];
-  future: Doc[];
+  past: Array<{ doc: Doc; seq: number }>;
+  future: Array<{ doc: Doc; seq: number; takenBack: number }>;
+  order: EditOrder;
   base: string | null;
   saved: string;
   newer: boolean;
@@ -30,6 +33,7 @@ type LayerData<Doc> = {
 export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
   private readonly data: LayerData<Doc>;
   private lastStep = -1;
+  private calledOff: { seq: number; mark: number; future: LayerData<Doc>["future"] } | null = null;
   protected get doc(): Doc { return this.data.doc; }
   protected set doc(next: Doc) { this.data.doc = next; }
   /** A preview or typing burst ends when another view starts an edit. */
@@ -39,7 +43,11 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
     const before = this.data.past.pop();
     if (!before) return;
     this.data.historySteps++;
-    this.doc = before;
+    this.doc = before.doc;
+    if (this.calledOff?.seq === before.seq) {
+      this.data.future = this.calledOff.future;
+      this.data.order.unrecord(before.seq, this.calledOff.mark);
+    }
     this.emit();
   }
   protected selection: Sel | null = null;
@@ -57,7 +65,7 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
     layer: PageLayer<Doc> = {},
   ) {
     this.data = layer.current ??= {
-      doc, newer, base: initial, saved: encode(doc), past: [], future: [], historySteps: 0, listeners: new Set(),
+      doc, newer, base: initial, saved: encode(doc), past: [], future: [], order: layer.order ?? new EditOrder(), historySteps: 0, listeners: new Set(),
     };
     if (newer) this.data.newer = true;
   }
@@ -84,8 +92,21 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
    *  since (a stack's length cannot tell: it stays the same at the history limit, and after an undo then an edit). */
   get historyVersion(): number { return this.data.historySteps; }
 
-  undo(): boolean { return this.travel(this.data.past, this.data.future); }
-  redo(): boolean { return this.travel(this.data.future, this.data.past); }
+  undoSeq(): number | null {
+    const next = this.readOnlyValue ? undefined : this.data.past.at(-1);
+    return next && this.data.order.undoable(next.seq) ? next.seq : null;
+  }
+  redoSeq(): number | null {
+    const next = this.readOnlyValue ? undefined : this.data.future.at(-1);
+    return next && this.data.order.redoable(next.seq, next.takenBack) ? next.seq : null;
+  }
+
+  undo(): boolean {
+    return this.travel(this.data.past, ({ seq }) => { this.data.future.push({ doc: this.doc, seq, takenBack: this.data.order.takenBack() }); });
+  }
+  redo(): boolean {
+    return this.travel(this.data.future, ({ seq }) => { this.data.past.push({ doc: this.doc, seq }); });
+  }
 
   // ── For the layer ──────────────────────────────────────────────────────────
 
@@ -97,17 +118,20 @@ export abstract class PageLayerStore<Doc, Sel extends LayerSelection> {
   /** Put the current document on the undo stack, ahead of an edit; the redo stack is dropped. */
   protected stack(): void {
     this.lastStep = ++this.data.historySteps;
-    this.data.past.push(this.doc);
-    if (this.data.past.length > HISTORY_LIMIT) this.data.past.shift();
+    const mark = this.data.order.mark;
+    const seq = this.data.order.record();
+    this.calledOff = { seq, mark, future: this.data.future };
+    this.data.past.push({ doc: this.doc, seq });
+    if (this.data.past.length > HISTORY_LIMIT) this.data.order.forget(this.data.past.shift()!.seq);
     this.data.future = [];
   }
 
-  private travel(from: Doc[], to: Doc[]): boolean {
+  private travel<Step extends { doc: Doc; seq: number }>(from: Step[], keep: (target: Step) => void): boolean {
     const target = this.readOnlyValue ? undefined : from.pop();
     if (!target) return false;
     this.data.historySteps += 1;
-    to.push(this.doc);
-    this.doc = target;
+    keep(target);
+    this.doc = target.doc;
     this.travelled();
     this.emit();
     this.persist();

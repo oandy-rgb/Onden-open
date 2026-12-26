@@ -3,6 +3,7 @@
 
 import { NOTE_HANDWRITING_ATTRS } from "@onden/markdown/contract";
 import { noteHandwriting, type NoteHandwritingSource } from "@onden/markdown/ink";
+import { PAGE_STICKERS_ATTRIBUTE } from "@onden/markdown/page-images";
 import { db } from "../dbKysely.js";
 import { viewRecordsOfMany } from "./functionRefs.js";
 
@@ -37,4 +38,12 @@ export async function noteHandwritingOf(workspaceId: string, ids: readonly strin
     if (drawing !== null) out.set(id, drawing);
   }
   return out;
+}
+
+/** The stored placed stickers (`page_stickers`) of those notes. */
+export async function pageStickerRows(workspaceId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.selectFrom("node_attributes").select(["node_id", "value"])
+    .where("workspace_id", "=", workspaceId).where("node_id", "in", [...ids]).where("key", "=", PAGE_STICKERS_ATTRIBUTE).execute();
+  return new Map(rows.map((r) => [String(r.node_id), r.value ?? ""]));
 }

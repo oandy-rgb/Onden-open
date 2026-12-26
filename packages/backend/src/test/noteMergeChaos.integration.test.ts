@@ -7,8 +7,6 @@
 // Each node is a database of its own. Replay a red run: NOTE_CHAOS_SEED=<n>.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { q } from "../db.js";
-import { sha256Hex } from "../utils.js";
-import { applyBodyEditOps, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { readHave } from "../spine/stampedBundle.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
 import { readUnit } from "../spine/stampedMerge/index.js";
@@ -17,6 +15,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedFrom } from "./helpers/propsConfig.js";
+import { asks, textsKept } from "./helpers/noteMergeWorld.js";
 import { exchange, manyPeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
@@ -39,7 +38,6 @@ const on = <T>(p: Peer, fn: () => Promise<T>) => onNode(p.node, fn);
 const loaded = async (p: Peer, id: string): Promise<string> => (await on(p, () => p.call("GET", `/api/nodes/${id}`)) as { markdown: string }).markdown;
 const kindOn = (p: Peer, id: string) => on(p, async () => (await q<{ kind: string }>(`SELECT kind FROM note_shown_bodies WHERE node_id = $1`, [id])).rows[0]?.kind ?? "single");
 
-const asks = (kind: string) => kind === "conflict" || kind === "needs-decision";
 /** The texts of the note's heads on this node: what a view that asks for a decision offers. */
 const headsOn = (p: Peer, id: string) => on(p, async () =>
   (await readUnit(p.ws, { table: "content_nodes", row: id, field: "body" }))!.map((c) => c.value as string));
@@ -57,22 +55,6 @@ async function send(from: Peer, to: Peer, how: "once" | "twice" | "killed"): Pro
   await on(to, () => receiveChangeBundle(to.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 }, afterSegment: async () => { throw new Killed("cut"); } }))
     .catch((e) => { if (!(e instanceof Killed)) throw e; });
   await on(to, () => resumeChangeBundles({ startup: true }));
-}
-
-/** Every text this node can give back for the note: each version, and each edit of the log applied to the version it was made on. */
-async function textsKept(p: Peer, id: string): Promise<Set<string>> {
-  return on(p, async () => {
-    const versions = (await q<{ key: string; text: string }>(
-      `SELECT v.version_key AS key, b.content AS text FROM note_versions v JOIN blobs b ON b.hash = v.content_hash WHERE v.note_id = $1 AND v.unit = 'body'`, [id])).rows;
-    const byKey = new Map(versions.map((v) => [v.key, v.text]));
-    const kept = new Set(byKey.values());
-    for (const e of (await q<{ parent: string; ops: BodyEditOp[] }>(`SELECT parent_keys[1] AS parent, ops FROM note_body_edits WHERE note_id = $1`, [id])).rows) {
-      const parent = byKey.get(e.parent);
-      const text = parent === undefined ? null : applyBodyEditOps(parent, e.ops);
-      if (text !== null) kept.add(text);
-    }
-    return kept;
-  });
 }
 
 describe.skipIf(!isTestDatabase())("the paragraph merge switched on, under stale saves, deletes, resends and kills", () => {

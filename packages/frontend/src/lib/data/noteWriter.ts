@@ -58,7 +58,7 @@ export type CreateNote = {
  *  (an earlier attempt, or another device creating the same deterministic id)
  *  and answered without a row — `node` is then this device's optimistic copy,
  *  not the server's; re-read it before trusting its fields. */
-type NoteResult = { status: WriteResult<ContentNode>["status"]; node: ContentNode; deduped?: true };
+export type NoteResult = { status: WriteResult<ContentNode>["status"]; node: ContentNode; deduped?: true };
 
 /** Owns the note-write lifecycle: optimistic state, local mirror, durable
  * submission, server reconciliation and rollback. Callers express note intent

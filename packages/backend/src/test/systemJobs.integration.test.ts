@@ -86,12 +86,12 @@ describe.skipIf(!isTestDb)("system actor through mutate (DB)", () => {
     expect(created[0]).toMatchObject({ actor_type: "system", actor_id: "system-task-scheduler", triggered_by: missed!.id });
     expect(created[0]!.tx_meta).toEqual({ inverse_op: "node.deleted", ui_context: "task.scheduler" });
     expect(created[0]!.payload).toEqual({
-      node_id: null, title: "Roll me", due_date: day(1), when_date: day(1), recur: "1d", task: true, rolled_from: task.id,
+      node_id: null, title: "Roll me", due_date: day(0), when_date: day(0), recur: "1d", task: true, rolled_from: task.id,
     });
 
     const delta = await buildSyncDelta(alice, WS, { since, known: [] });
     expect(delta.tasks.upsert.find((t) => t.id === task.id)).toMatchObject({ status: "cancelled" });
-    expect(delta.tasks.upsert.find((t) => t.id === created[0]!.target_id)).toMatchObject({ status: "todo", when_date: day(1), recur: "1d" });
+    expect(delta.tasks.upsert.find((t) => t.id === created[0]!.target_id)).toMatchObject({ status: "todo", when_date: day(0), recur: "1d" });
   });
 
   it("a workspace with the tasks module off is not touched, and the declaration refuses the write itself", async () => {

@@ -5,7 +5,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 import { randomUUID, createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 const context = vi.hoisted(() => ({ workspaceId: "" }));
 vi.mock("../db.js", async original => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => context.workspaceId }));
@@ -384,6 +384,76 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("review screen 
     await putInSpace(secret, await adminOnlySpace(context.workspaceId, "only-ann-3", [ann.id]));
     as(bob);
     try { expect((await req(`/api/review/${secret}/stopped`)).status).toBe(404); } finally { as(ann); }
+  });
+
+  // A card is due on a workspace day, not at the hour it was last graded: every place that asks must say the same.
+  describe("a card is due for the whole of its workspace day", () => {
+    beforeEach(() => { setDayClock({ timeZone: "Asia/Taipei", dayStartHour: 0 }); });
+    afterAll(() => { setDayClock({ timeZone: "Asia/Taipei", dayStartHour: 0 }); });
+    // Graded at 21:00 last night in Taipei with a one-day interval: the stored instant is 21:00 tonight.
+    const lastNight = () => stateOf("2026-11-13T13:00:00.000Z", { last_review: "2026-11-12T13:00:00.000Z", reps: 1 });
+    const MORNING = "2026-11-13T00:30:00.000Z"; // 08:30 in Taipei
+    const dueInStats = async (now: string) => (await (await req(`/api/review/stats?now=${encodeURIComponent(now)}`)).json() as { due: number }).due;
+
+    it("is offered from the morning by the queue, the counts, the groups, the decks and the status page alike", async () => {
+      await clearCards();
+      const id = await noteCard("昨晚評過", { ann: lastNight() }, parentId);
+      expect(ids((await queue(MORNING)).cards)).toEqual([id]);
+      expect(await dueInStats(MORNING)).toBe(1);
+      const groups = await (await req(`/api/review/groups?by=tag&now=${encodeURIComponent(MORNING)}`)).json() as { groups: Array<{ due: number }> };
+      expect(groups.groups.map(group => group.due)).toEqual([1]);
+      const decks = await (await req(`/api/review/decks?now=${encodeURIComponent(MORNING)}`)).json() as { decks: Array<{ node_id: string; due: number }> };
+      expect(decks.decks).toMatchObject([{ node_id: parentId, due: 1 }]);
+      expect(await status(MORNING)).toMatchObject({ today: 1, overdue: 0 });
+      // An older client that names no reps may grade what the queue showed it.
+      expect((await req(`/api/review/${id}/grade`, "POST", { rating: 3, now: MORNING })).status).toBe(200);
+      expect(ids((await queue(MORNING)).cards)).toEqual([]);
+    });
+
+    it("begins at the workspace's day-start hour, not at midnight", async () => {
+      setDayClock({ timeZone: "Asia/Taipei", dayStartHour: 4 });
+      await clearCards();
+      const id = await noteCard("四點換日", { ann: lastNight() });
+      expect(ids((await queue("2026-11-12T19:59:00.000Z")).cards)).toEqual([]); // 03:59 on the 13th: still the 12th
+      expect(await dueInStats("2026-11-12T19:59:00.000Z")).toBe(0);
+      expect(ids((await queue("2026-11-12T20:00:00.000Z")).cards)).toEqual([id]); // 04:00
+      expect(await dueInStats("2026-11-12T20:00:00.000Z")).toBe(1);
+    });
+
+    it("never comes back on the day it was graded, even when that day is 25 hours long", async () => {
+      setDayClock({ timeZone: "America/New_York", dayStartHour: 0 });
+      await clearCards();
+      // Graded at 00:30 (EDT) on the fall-back day; 24 hours later is 23:30 (EST) on the same day.
+      const graded = "2026-11-01T04:30:00.000Z";
+      await noteCard("夏令結束", { ann: stateOf("2026-11-02T04:30:00.000Z", { last_review: graded, reps: 1 }) });
+      expect(ids((await queue("2026-11-01T04:31:00.000Z")).cards)).toEqual([]);
+      expect(await status("2026-11-01T04:31:00.000Z")).toMatchObject({ today: 0, overdue: 0 });
+      expect(ids((await queue("2026-11-02T05:00:00.000Z")).cards)).toHaveLength(1);
+    });
+
+    it("comes back the number of days the button said, across a clock change", async () => {
+      setDayClock({ timeZone: "America/New_York", dayStartHour: 0 });
+      const cases = [
+        // 00:30 on 10-31, four days: 96 hours later is 23:30 on 11-03, but the card is for the 4th.
+        { graded: "2026-10-31T04:30:00.000Z", days: 4, before: "2026-11-04T04:59:00.000Z", on: "2026-11-04T05:00:00.000Z" },
+        // 23:30 on 3-07, one day: 24 hours later is 00:30 on 3-09, but the card is for the 8th.
+        { graded: "2026-03-08T04:30:00.000Z", days: 1, before: "2026-03-08T04:59:00.000Z", on: "2026-03-08T05:00:00.000Z" },
+      ];
+      for (const { graded, days, before, on } of cases) {
+        await clearCards();
+        const due = new Date(Date.parse(graded) + days * DAY).toISOString();
+        const id = await noteCard(`跨時制-${days}`, { ann: stateOf(due, { last_review: graded }) });
+        expect(ids((await queue(before)).cards), `before ${on}`).toEqual([]);
+        expect(ids((await queue(on)).cards), `on ${on}`).toEqual([id]);
+      }
+    });
+
+    it("leaves a card whose stored due does not parse out, without failing the page", async () => {
+      await clearCards();
+      await noteCard("壞掉的時間", { ann: stateOf("abc") });
+      expect((await queue()).cards).toEqual([]);
+      expect(await status()).toMatchObject({ today: 0, overdue: 0 });
+    });
   });
 
   describe("a workspace whose time zone changes its clock", () => {

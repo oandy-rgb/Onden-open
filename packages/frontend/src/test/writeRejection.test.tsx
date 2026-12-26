@@ -116,7 +116,7 @@ describe("write rejection posture", () => {
     });
     await expect(m.properties.remove("n1", "status")).rejects.toMatchObject({ status: 422 });
     expect(state.nodes[0]!.attrs?.status).toBe("todo"); // restored
-    expect(addToast).toHaveBeenCalledWith('"status" is required by an applied tag', "error");
+    expect(addToast).toHaveBeenCalledWith("A required field can't be removed while its tag is applied.", "error");
   });
 
   // Finding #1: online mutations must go through sendOrQueue — idempotency key on
@@ -184,10 +184,11 @@ describe("write rejection posture", () => {
     expect(h.ctx.addToast).toHaveBeenCalledWith(expect.stringContaining("System tag"), "error");
   });
 
-  it("ApiError extracts the readable detail from the {error, detail} convention", () => {
-    const e = new ApiError(422, JSON.stringify({ error: "field_invalid", detail: "nope" }));
-    expect(e.message).toBe("nope");
-    expect(e.code).toBe("field_invalid");
+  it("ApiError words the {error, detail} convention by its code and keeps both for callers", () => {
+    const e = new ApiError(422, JSON.stringify({ error: "invalid_value", detail: "nope" }));
+    expect(e.message).toBe("This value isn't valid for this field.");
+    expect(e.code).toBe("invalid_value");
+    expect(e.body).toEqual({ error: "invalid_value", detail: "nope" });
     // A body that is not the {error, detail} convention is never shown as sent.
     expect(new ApiError(500, "plain text").message).toBe("Something went wrong on the server.");
   });

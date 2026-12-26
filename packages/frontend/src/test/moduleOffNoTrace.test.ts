@@ -186,6 +186,7 @@ describe("a switched-off module leaves no trace on any entry", () => {
       "sitePublisher", // the first-run offer: hooks/useWelcomeBanner checks isModuleImported
       "suggestsLinks", // linkSuggestionsShown(isImported)
       "generatedSourceTypes", // sidebar tidy (known: not filtered by import, see docs/architecture/core-vs-modules.md)
+      "leftPublic", // asked only while the module is being turned off (components/FeatureSwitch.tsx)
       "view", // view layouts are always on (isAlwaysOn)
       "settings", "SettingsPreview", // only on Settings › 功能 › the module (below)
       "NavIndicator", // follows the nav destination

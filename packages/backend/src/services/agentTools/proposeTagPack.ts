@@ -1,5 +1,6 @@
 import { TAG_NAME_MAX, isHexColor } from "@onden/markdown";
 import { z } from "zod";
+import { StatusError } from "../../statusError.js";
 import { enqueueTagPackProposal } from "../tagPacks.js";
 import { validateTagPack } from "../tagPacks.js";
 import { assertTagNameAvailable } from "../tagHierarchy.js";
@@ -21,22 +22,21 @@ import { resolveCurrentActor } from "../../spine/currentActor.js";
 // property a field can have (a rating's max, a select's options, …). The tool
 // only shortens the name and lets the type default to text.
 const Field = attributeFieldSchema.extend({
-  name: z.string().min(1).max(80),
-  type: attributeFieldSchema.shape.type.default("text"),
+  name: z.string().min(1).max(80).describe("The property's name."),
+  type: attributeFieldSchema.shape.type.default("text").describe("The kind of value."),
 });
 
 const Args = z.object({
-  name: z.string().min(1).max(TAG_NAME_MAX),
-  description: z.string().max(2000).optional(),
-  color: z.string().refine(isHexColor, "must be #rrggbb").optional(),
-  fields: z.array(Field).max(40).default([]),
-  /** Settings the backing module reads (e.g. #review's scheduling). Stored on
-   *  the schema; inert without a module. The retired automation keys
-   *  (on_apply, on_remove, on_attribute_change) are dropped. */
-  behaviour: z.record(z.string(), z.unknown()).optional(),
-  template_children: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
-  modules: z.array(z.string()).max(10).optional(),
-  publish_collection: z.boolean().optional(),
+  name: z.string().min(1).max(TAG_NAME_MAX).describe("The tag's name."),
+  description: z.string().max(2000).optional().describe("What the tag is for."),
+  color: z.string().refine(isHexColor, "must be #rrggbb").optional().describe("The tag's colour, #rrggbb."),
+  fields: z.array(Field).max(40).default([]).describe("The properties notes with this tag have."),
+  // Stored on the schema; inert without a module. The retired automation keys (on_apply, on_remove, on_attribute_change)
+  // are dropped.
+  behaviour: z.record(z.string(), z.unknown()).optional().describe("Settings a module reads, such as review scheduling."),
+  template_children: z.array(z.record(z.string(), z.unknown())).max(20).optional().describe("Notes to create under a note when the tag is put on it."),
+  modules: z.array(z.string()).max(10).optional().describe("Ids of the modules the tag needs."),
+  publish_collection: z.boolean().optional().describe("Whether the tag's notes form a collection on the published site."),
 });
 
 type ProposeTagPackResult = {
@@ -68,7 +68,7 @@ export const proposeTagPack: AgentTool<z.infer<typeof Args>, ProposeTagPackResul
     // Same format gate the owner's import runs — reject malformed packs at
     // the tool boundary instead of at approval time.
     const v = validateTagPack(pack);
-    if (!v.ok) throw new Error(v.error);
+    if (!v.ok) throw new StatusError(422, v.error);
     // The pack would install at the root: same rule and 409 as a direct import.
     await assertTagNameAvailable(workspaceId, null, { title: args.name, parentId: null });
     // Field names follow the attribute key grammar, as the install will

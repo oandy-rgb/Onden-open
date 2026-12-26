@@ -109,7 +109,9 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("member invites
     const bob = await invite("Bob", `  ${mail("bob").toUpperCase()} `);
     expect(bob).toMatchObject({ invite_email: mail("bob"), invite_pending: true, external_id: null });
     expect(bob.invite_token).toMatch(/^ondi_/);
-    expect(bob.invite_path).toBe(`/?invite=${encodeURIComponent(bob.invite_token)}`);
+    // The token sits after "#": a browser does not send that part to the server, so no access log holds it.
+    expect(bob.invite_path).toBe(`/?join#invite=${encodeURIComponent(bob.invite_token)}`);
+    expect(new URL(bob.invite_path, "https://onden.example").search).not.toContain(bob.invite_token);
     await setMember(owner, ws, teamSpace, bob.id, "edit");
     const [row] = (await db.q<{ invite_token_hash: string }>("SELECT invite_token_hash FROM actors WHERE id=$1", [bob.id])).rows;
     expect(row!.invite_token_hash).not.toContain(bob.invite_token);

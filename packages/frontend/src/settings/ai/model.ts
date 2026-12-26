@@ -7,7 +7,7 @@ export { AI_NAME_MAX } from "@onden/markdown";
 
 export type KeyConnection = { kind: "key"; id: string; label: string; last4: string; baseUrl: string; createdAt: string };
 /** A connection code belongs to one AI: it reaches the spaces that AI stands in. */
-export type CodeConnection = { kind: "code"; id: string; actorId: string; name: string; lastUsedAt: string | null; access: "read" | "write" };
+export type CodeConnection = { kind: "code"; id: string; actorId: string; name: string; createdAt: string; lastUsedAt: string | null; access: "read" | "write" };
 export type Connection = KeyConnection | CodeConnection;
 
 export type AiPageData = { offered: boolean; keys: KeyConnection[]; codes: CodeConnection[]; roles: AiRoleInfo[] };
@@ -52,7 +52,7 @@ export function roleState(role: AiRoleInfo, connection: RoleConnection): RoleSta
  *  `tools`: its own program uses the notes with a connection code (`usedAt`: when it last did); null for an AI that
  *  runs on a key and has no code. `answering`: what is asked inside Onden gets answered. */
 export type Abilities = {
-  tools: { hasCode: boolean; usedAt: string | null } | null;
+  tools: { hasCode: boolean; usedAt: string | null; paused: boolean } | null;
   answering:
     | { state: "yes"; keyName: string | null } | { state: "paused" } | { state: "off" }
     /** It runs on the owner's own AI and no answering program is there; `seenAt`: when one last was. */
@@ -62,7 +62,7 @@ export type Abilities = {
 export function abilitiesOf(role: AiRoleInfo, data: AiPageData): Abilities {
   const connection = connectionOf(role, data);
   const hasCode = codesOf(role, data).length > 0;
-  const tools = hasCode || role.default_runtime === "mcp" ? { hasCode, usedAt: role.program_used_at ?? null } : null;
+  const tools = hasCode || role.default_runtime === "mcp" ? { hasCode, usedAt: role.program_used_at ?? null, paused: role.paused === true } : null;
   const way = role.runtimes.find((r) => r.kind === role.default_runtime);
   const state = roleState(role, connection);
   const answering: Abilities["answering"] = state.state !== "ready" ? { state: state.state }

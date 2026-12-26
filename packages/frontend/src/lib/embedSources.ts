@@ -2,7 +2,10 @@
 // one read for a slim note, the local mirror while a save is queued). Split
 // from lib/embeds.ts, which is pure resolution and also loaded by the
 // published site; only embedDom (the app) imports this file.
-import { formatInkRegion, inkRegionToSvg, inkToSvg, noteHandwriting, pageHandwriting, type InkRegion, type InkRegionPicture, type NoteHandwritingSource } from "@onden/markdown/ink";
+import { formatInkRegion, inkRegionToSvg, noteHandwriting, pageHandwriting, placedStickerMarkup, placedStickersUnder, wholeInkToSvg, type InkRegion, type InkRegionPicture, type NoteHandwritingSource } from "@onden/markdown/ink";
+import { INK_DATA_ATTR, NOTE_INK_ATTR, NOTE_PAGES_ATTR, PAGE_LAYER_ATTRS } from "@onden/markdown/contract";
+import { joinPagePictures } from "@onden/markdown/page-images";
+import type { PageImage } from "@onden/markdown/page-images";
 import type { WikilinkNode } from "./wikilinks";
 import { reads } from "./data";
 import { drawingChangeSerial } from "./drawingChanges";
@@ -65,10 +68,10 @@ function drawingValues(nodeId: string): Promise<DrawingValues> {
   // Shared by every picture of this note while it is fresh and no change was announced since it was read: N
   // quoted areas of one drawing cost one read per change, not N.
   if (recent && now - recent.at < RELOAD_MS && recent.serial === serial) return recent.done;
-  const done = reads.notes.attributeValues(nodeId, ["ink_data", "pdf_url", "page_text", "page_images", "note_pages", "note_ink"] as const)
-    .then(({ ink_data, pdf_url, page_text, page_images, note_pages, note_ink }): DrawingValues => ({
+  const done = reads.notes.attributeValues(nodeId, [INK_DATA_ATTR, "pdf_url", ...PAGE_LAYER_ATTRS, NOTE_PAGES_ATTR, NOTE_INK_ATTR] as const)
+    .then(({ ink_data, pdf_url, page_text, page_images, page_stickers, note_pages, note_ink }): DrawingValues => ({
       stored: { ink_data, pdf_url, note_pages, note_ink, views: getNode(nodeId)?.collection_views, board: holdsCards(getNode(nodeId), getBoardMembershipRows(), nodeId) },
-      text: page_text, images: page_images, pages: note_pages, pagesInk: note_ink,
+      text: page_text, images: joinPagePictures(page_images, page_stickers), pages: note_pages, pagesInk: note_ink,
     }));
   pending.set(nodeId, { at: now, serial, done });
   done.catch(() => pending.delete(nodeId));
@@ -78,11 +81,12 @@ function drawingValues(nodeId: string): Promise<DrawingValues> {
 /** The note's handwriting as an SVG string; null when the note has none
  *  (@onden/markdown noteHandwriting), or nothing is drawn on it. */
 export function drawingSvg(nodeId: string): Promise<string | null> {
-  return drawingValues(nodeId).then(({ stored }) => {
-    const raw = noteHandwriting(stored);
+  return drawingValues(nodeId).then(({ stored, images }) => {
+    const ink = noteHandwriting(stored);
+    const raw = ink === null ? null : `${ink}\u0000${images}`;
     const cached = drawn.get(nodeId);
     if (cached && cached.raw === raw) return cached.svg;
-    const svg = raw ? inkToSvg(raw) : null;
+    const svg = ink ? wholeInkToSvg(ink, placedStickersUnder(images)) : null;
     drawn.set(nodeId, { raw, svg });
     return svg;
   });
@@ -98,7 +102,8 @@ export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkReg
     const version = `${ink}\u0000${text}\u0000${images}\u0000${pdf ? `${pages}\u0000${pagesInk}` : ""}`;
     const cached = regions.get(key);
     if (cached && cached.version === version) return cached.picture;
-    const layers = { text, images, withImages: true, imageSrc: (src: string) => mediaSrc(src, { apiBase: getApiBase() }) };
+    const imageSrc = (src: string) => mediaSrc(src, { apiBase: getApiBase() });
+    const layers = { text, images, withImages: true, imageSrc, sticker: (s: PageImage) => placedStickerMarkup(s, imageSrc) };
     let picture: InkRegionPicture;
     if (pdf) {
       // A PDF page of the note: the page's own picture of the area, its strokes (note_ink) over it.

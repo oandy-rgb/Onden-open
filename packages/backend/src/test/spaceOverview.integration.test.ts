@@ -50,7 +50,7 @@ describe.skipIf(!isTestDatabase())("space overview: effective access with reason
   const memberIn = (o: Overview, spaceId: string, actorId: string) =>
     o.spaces.find((s) => s.id === spaceId)!.members.find((m) => m.actor_id === actorId)!;
   const mint = (agent: ActorCtx, access: "read" | "write", extra: { revoked?: boolean; expired?: boolean } = {}) =>
-    createToken(agent.id, { access, allowedTools: toolsForAccess(access), expiresAt: extra.expired ? new Date(Date.now() - 60_000) : null })
+    createToken(agent.id, { access, allowedTools: toolsForAccess(access), expiresAt: extra.expired ? new Date(Date.now() - 60_000) : null, issuedBy: null, sessionId: null })
       .then(async (t) => { if (extra.revoked) await q(`UPDATE agent_tokens SET revoked_at = now() WHERE id = $1`, [t.id]); return t.id; });
   const botNamed = (n: string) => persistActor(WS, { id: "", name: `so-${n}-${stamp}`, role: "editor", type: "agent" })
     .then(async (a) => { await q(`DELETE FROM space_members WHERE actor_id = $1`, [a.id]); bots[n] = a; return a; });
@@ -149,7 +149,7 @@ describe.skipIf(!isTestDatabase())("space overview: effective access with reason
   it("is the owner's: a member and a token get 403", async () => {
     currentActor = human;
     expect((await app.request("/api/spaces/overview")).status).toBe(403);
-    const t = await createToken(bots.writer!.id, { access: "write", allowedTools: toolsForAccess("write") });
+    const t = await createToken(bots.writer!.id, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
     currentActor = await resolveCurrentActor({ id: bots.writer!.id, tokenScope: { tokenId: t.id } }, WS);
     expect((await app.request("/api/spaces/overview")).status).toBe(403);
   });

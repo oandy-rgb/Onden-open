@@ -65,8 +65,9 @@ npm run bench:check    # 和 bench-budgets.json 比，超過預算就失敗，�
   Postgres 的放 `budgets`，PGlite 的放 `pgliteBudgets`（兩組分開，因為它們是兩種引擎，各自校準）。
   在其他機器（筆電、雲端容器）量到的數字只當參考，不寫進預算。
   例外：`backend.commit_5000_notes` 的預算是伺服器的語句逾時 15,000 ms（產品的界線，不是 main 的倍數；它取代了整合測試裡會被 CI 負載拉長的同一條斷言，#1996），校準只更新它的 `mainMedian`。
-- 前端（`frontend.*`）與建置大小（`bundle.*`）還是寫下它們的那台機器量的（時間×1.3；建置大小是確定的，×1.1）；
-  前端要不要改到 CI runner 量見 issue #2329。
+- 前端（`frontend.*`）的預算也由同一台 CI runner 的數字校準（下一節，擁有者 2026-12-04 確認）；`notTightened` 裡還列著的三項
+  與 `frontend.decode_bootstrap_wire` 在第一次校準前仍是寫下它們的那台機器的數字。
+- 建置大小（`bundle.*`）是確定的，在哪台機器量都一樣：實測×1.1。
 - `uncalibrated` 列出還沒有 CI runner 數字的後端預算：裡面有項目時 `bench:check` 失敗（結果欄印 `UNCALIBRATED`）。
   量到了卻沒有預算、也不在 `pending` 的指標同樣失敗（`NO BUDGET`）。
 - `pending`：量不到、還沒有預算的指標與原因（例如 Postgres 上要 pgroonga 的搜尋）。`notTightened`：已知太鬆、追蹤在別處的預算（只印出）。
@@ -81,15 +82,16 @@ npm run bench:check    # 和 bench-budgets.json 比，超過預算就失敗，�
 預算在 `longrunBudgets`。同一顆種子每次仍有約三分之一的上下（節點 id 每次不同，合併結果跟著不同），所以上限是三次實測最大值乘 1.5（斜率與 `seen_entries` 乘 2，時間乘 3）：
 抓得到的是成倍的累積，抓不到每次刪除多留一列這種小漏。報告另寫三台收斂後是否一致；不一致是發現（開 issue），不讓這一輪失敗。
 
-### 從 CI 校準後端預算
+### 從 CI 校準時間預算
 
 1. Actions → CI → Run workflow，分支選 main（或要校準的分支），`extended` 選 `bench`：只跑「Scheduled weekly — bench」這一個工作，
-   內容是 `npm run bench -- --only=backend`（Postgres 與 PGlite）再 `npm run bench:check`。跑兩次（不要同時）。
+   內容是 `npm run bench`（全部項目）再 `npm run bench:check`。跑兩次（不要同時）。
 2. 兩次各下載 artifact `bench-results`（裡面是 `bench-results.json`），存成兩個檔。
 3. `node scripts/bench/calibrate.mjs <第一次的 bench-results.json> <第二次的 bench-results.json>`（先加 `--dry-run` 看會怎麼改）：
-   對每個 `backend.*`、`backend.pglite.*` 取兩次中較大的 `median` 當 `mainMedian`，上限取「×1.3」與「＋10 ms」較大者再往上取整寫回，並從 `uncalibrated` 刪掉。
+   對每個 `backend.*`、`backend.pglite.*`、`frontend.*` 取兩次中較大的 `median` 當 `mainMedian`，上限取「×1.3」與「＋10 ms」較大者再往上取整寫回，
+   並從 `uncalibrated` 與 `notTightened` 刪掉。
    ＋10 ms 是給幾毫秒的小指標留的雜訊空間（`MIN_HEADROOM_MS`）：1.4 ms×1.3 只有 2 ms，換一台 runner 或碰到一次 GC 就超過。
-   只收 `meta.imageOS` 是 `ubuntu24`、兩種 driver 都量了的檔；`frontend.*`、`bundle.*` 不動。
+   只收 `meta.imageOS` 是 `ubuntu24`、兩種 driver 都量了的檔；`frontend.*` 要兩個檔都量了前端才寫；`bundle.*` 不動。
 4. 校準把某項上限或 `mainMedian` 調高時它會列出「RISES」（ratchet 兩個數字都比）：`npm run ratchet:check` 只准預算變小，調高要擁有者在 PR 寫原因並同意（`ratchet-override:`）。
 5. 提交 `bench-budgets.json`，PR 說明寫出兩次執行的連結與舊值→新值。
 
@@ -101,4 +103,4 @@ npm run bench:check    # 和 bench-budgets.json 比，超過預算就失敗，�
    就失敗，列出要收緊的項目；沒有 `due`、日期寫錯或沒有指標的條目立刻失敗。判斷只看日期（`scripts/bench/tightenAfter.mjs`），
    不看 git：合併當下不擋人（校準要在公開 CI 跑兩次，要好幾個小時），而公開庫的 main 是單一 parent 的同步 commit，
    用 git 判斷「已合併」在那裡永遠不成立。還沒合併就到期，把 `due` 往後延並在 PR 寫原因。
-3. 照上一節在 CI 上量兩次、校準（前端與建置大小在寫下它們的機器上量），刪掉那個 `tightenAfter` 條目，同一個 PR 寫出舊值與新值。
+3. 照上一節在 CI 上量兩次、校準（建置大小隨手量，×1.1 手動寫），刪掉那個 `tightenAfter` 條目，同一個 PR 寫出舊值與新值。

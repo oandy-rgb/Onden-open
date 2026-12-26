@@ -267,3 +267,52 @@ describe.skipIf(!isTestDb)("paragraphs two blank lines apart, set one apart on o
     }, 600_000);
   }
 });
+
+describe.skipIf(!isTestDb)("a second save from a window still on the first view of both", () => {
+  it.each([
+    ["use", note("P1 two.", "B2.", "P3.", "Milk.", "P4.", "P5 one.")],
+    ["both", note("P1 two.", "A2.", "B2.", "P3.", "Milk.", "P4.", "P5 one.")],
+  ] as const)("%s keeps what both windows typed, once", async (choice, want) => {
+    const { a, b, id } = await made(note(...P));
+    await type(b, id, "P2.\n\nP3.\n\nP4.", "B2.\n\nP3.\n\nMilk.\n\nP4.");
+    await type(a, id, "P2.", "A2.");
+    await meet(a, b);
+    const seen = await loaded(a, id);
+    await save(a, id, seen.replace("P5.", "P5 one."), seen);
+    await save(a, id, seen.replace("P1.", "P1 two."), seen);
+    expect(await choose(a, id, choice)).toBe(want);
+  }, 600_000);
+});
+
+describe.skipIf(!isTestDb)("a window left open on an older text, among three devices (#3538)", () => {
+  const swap = (text: string, from: string, to: string) => text.replace(from, to);
+  it("both: a window still on this device's own first text brings no old paragraph back", async () => {
+    const { a, b, c, id } = await made(note(...P));
+    const start = note(...P), mine = swap(start, "P2.", "P2. a1");
+    await save(a, id, mine, start);
+    await save(b, id, swap(swap(start, "P2.", "P2. b1"), "P4.", "Milk.\n\nP4."), start);
+    await meet(a, b);
+    const seenA = await loaded(a, id), seenB = await loaded(b, id);
+    await save(c, id, swap(start, "P5.", "P5.\n\nthree"), start);
+    await save(a, id, swap(seenA, "P1.", "P1.\n\none"), seenA);
+    await save(b, id, swap(seenB, "P4.", "P4. two"), seenB);
+    await exchange(c, a);
+    await save(a, id, swap(mine, "P5.", "P5. old"), mine);
+    for (let i = 0; i < 2; i++) for (const from of [a, b, c]) for (const to of [a, b, c]) if (from !== to) await exchange(from, to);
+    expect(await choose(a, id, "both")).toBe(note("P1.", "one", "P2. a1 b1", "P3.", "Milk.", "P4. two", "P5. old", "three"));
+  }, 600_000);
+  it("two devices save from one view of both after the screen has left it: A2 stays on offer", async () => {
+    const { a, b, c, id } = await made(note(...P));
+    await type(b, id, "P2.\n\nP3.\n\nP4.", "B2.\n\nP3.\n\nMilk.\n\nP4.");
+    await type(a, id, "P2.", "A2.");
+    await exchange(b, a); await exchange(a, c); await exchange(b, c); // B has not heard A
+    const seen = await loaded(a, id);
+    await type(b, id, "B2.", "B2. more"); await type(b, id, "P5.", "P5. b5");
+    await exchange(b, a);
+    await save(a, id, swap(seen, "P1.", "P1. one"), seen);
+    await save(c, id, swap(seen, "P4.", "P4. two"), seen);
+    for (let i = 0; i < 2; i++) for (const from of [a, b, c]) for (const to of [a, b, c]) if (from !== to) await exchange(from, to);
+    const v = await view(a, id);
+    expect([await loaded(a, id), ...v.versions.map((x) => x.text)].join("\n")).toContain("A2.");
+  }, 600_000);
+});

@@ -26,13 +26,13 @@ describe("MobileNav (wave-2 mobile shell)", () => {
   // used (or pinned).
   beforeEach(() => resetAppState({ data: { ...noWorkspaceData, ...usedFixture(["review", "rss", "website", "canvas", "daily"]), actor_is_owner: false } }));
 
-  it("the default bar is core-only: Notes, Capture, Tasks, More (Tags is not pinned)", () => {
+  it("the default bar is core-only: Notes, Capture, Schedule, More (Tags is not pinned)", () => {
     renderNav();
     const nav = screen.getByRole("navigation");
     // Four labelled tabs + one central capture button = 5 buttons in the bar.
     const buttons = within(nav).getAllByRole("button");
     expect(buttons.map((button) => button.textContent || button.getAttribute("aria-label")))
-      .toEqual(["Notes", "Capture", "Tasks", "More"]);
+      .toEqual(["Notes", "Capture", "Schedule", "More"]);
     // Imported modules never take a bar slot (they are in More › 功能).
     for (const name of ["Reading", "Review", "Website", "Canvas"]) expect(within(nav).queryByText(name)).toBeNull();
     // No Today slot: daily notes are a module (日記), listed in More › 功能.
@@ -46,7 +46,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
       const { unmount } = render(<MobileNav mode="notes" setMode={vi.fn()} onCapture={vi.fn()}
         onOpenFeature={vi.fn()} />);
       expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label")))
-        .toEqual(["Notes", "Capture", "Tasks", "More"]);
+        .toEqual(["Notes", "Capture", "Schedule", "More"]);
       unmount();
     }
   });
@@ -66,7 +66,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
 
   it("Notes/Tasks switch mode; History is opened from More until pinned", () => {
     const props = renderNav();
-    fireEvent.click(screen.getByText("Tasks"));
+    fireEvent.click(screen.getByText("Schedule"));
     expect(props.setMode).toHaveBeenCalledWith("tasks");
     fireEvent.click(screen.getByText("More"));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Workspace changes" }));
@@ -100,7 +100,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
     expect(groups.map(group => within(group).getAllByRole("button").map(button => button.textContent)))
       .toEqual([["Workspace changes"], ["Graph"], ["Review", "Reading", "Website", ...(map === "off" ? [] : ["Map"])]]);
     // Tasks is in the bar, not repeated here; Tags is Notes home's 標籤 tab on the phone.
-    expect(within(menu).queryByRole("button", { name: "Tasks" })).toBeNull();
+    expect(within(menu).queryByRole("button", { name: "Schedule" })).toBeNull();
   });
 
   it("More has no account block, connection row, Settings or Refresh (they are behind the avatar)", () => {

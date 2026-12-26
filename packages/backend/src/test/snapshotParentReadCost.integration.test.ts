@@ -59,7 +59,7 @@ async function nestedSnapshot(count: number): Promise<{ read: number; join: numb
   await onNode(source, async () => {
     await q(`ANALYZE`);
     read = await contentRowsRead(async () => {
-      await readStampedPages(world.owner, world.ws, { since: null, layer: "rows", pageBytes: PAGE_BYTES }, async (p) => { pages.push(p); });
+      await readStampedPages(world.owner, world.ws, { since: null, before: null, layer: "rows", pageBytes: PAGE_BYTES }, async (p) => { pages.push(p); });
     });
   });
   const joining = await measuredNode(`nested-join-${count}`);

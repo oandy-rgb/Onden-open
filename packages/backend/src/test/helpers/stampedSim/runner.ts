@@ -386,10 +386,10 @@ export function checkRules(w: StampedWorld, rng: Rng): string[] {
     for (const f of resolveRunningFocus(focus)) if (f.endedAt < focus.find((x) => x.id === f.id)!.startedAt) out.push("(6) 4.4: a session ends before it began"); }
   // 4.9
   const tree = treeOf(s), shown = shownParentsOf(s);
-  same("(6) 4.9b", ((xs: typeof tree) => trashOrphanedChildren(xs, shown)) as never, tree);
-  { const r = trashOrphanedChildren(tree, shown); const fixed = new Set(r.fixes.map((f) => f.note));
+  same("(6) 4.9b", ((xs: typeof tree) => trashOrphanedChildren(xs, shown, new Map())) as never, tree);
+  { const r = trashOrphanedChildren(tree, shown, new Map()); const fixed = new Set(r.fixes.map((f) => f.note));
     const after = tree.map((n) => (fixed.has(n.id) ? { ...n, deleted: tree.find((t) => t.id === r.fixes.find((f) => f.note === n.id)!.trashedWith)!.deleted } : n));
-    if (trashOrphanedChildren(after, shown).fixes.length) out.push("(6) 4.9b: a child is still outside the trash after the fix");
+    if (trashOrphanedChildren(after, shown, new Map()).fixes.length) out.push("(6) 4.9b: a child is still outside the trash after the fix");
     for (const n of r.notices) if (n.to === tree.find((t) => t.id === n.note)!.created.author && tree.some((t) => t.deleted?.stamp.author === n.to && r.fixes.some((f) => f.note === n.note && f.trashedWith === t.id))) out.push("(6) 4.9b: a person was told about their own deletion"); }
   same("(6) 4.9a", noticesForEditedDeletes as never, editsOf(s));
   // 4.10
@@ -422,7 +422,7 @@ export function ruleActivity(w: StampedWorld): Record<string, number> {
   const s = w.honest[0]!.store;
   const heads = (field: string) => rowKeys(s, NOTE).filter(({ row }) => (effectiveUnit(s, { table: NOTE, row, field })?.length ?? 0) > 1).length;
   const tree = treeOf(s);
-  const orphan = trashOrphanedChildren(tree, shownParentsOf(s));
+  const orphan = trashOrphanedChildren(tree, shownParentsOf(s), new Map());
   return {
     "4.2 same-name tags": resolveTagNames(tagsOf(s)).clashes.length,
     "4.8 same-name views": resolveViewNames(viewsOf(s)).clashes.length,

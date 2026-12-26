@@ -58,8 +58,8 @@ export default function MemberList({ nodes, fields, onOpenNode, flat }: Props) {
           return (
             <li key={node.id}>
               <Pressable type="button" onClick={() => onOpenNode?.(node.id)}>
-                <span className="tag-member-title">{displayTitle(node.title)}</span>
-                {(values.length > 0 || meta) && <span className="tag-member-values">{meta || values.join(" · ")}</span>}
+                <span className="tag-member-title phone-list-text">{displayTitle(node.title)}</span>
+                {(values.length > 0 || meta) && <span className="tag-member-values phone-small-label">{meta || values.join(" · ")}</span>}
               </Pressable>
             </li>
           );

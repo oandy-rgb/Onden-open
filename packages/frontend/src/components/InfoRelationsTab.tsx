@@ -33,7 +33,7 @@ function RelationList({ relations, icon: Icon, className = "", onOpen }: {
         <li key={r.node.id}>
           <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(r.node.id)}>
             <Icon size={16} aria-hidden="true" />
-            <span className="links-relation-title">{displayTitle(r.node.title)}</span>
+            <span className="links-relation-title phone-list-text">{displayTitle(r.node.title)}</span>
           </Button>
         </li>
       ))}
@@ -72,18 +72,18 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
     <div className="info-relations">
       {hasShortcuts ? <NoteLocations node={node} onOpen={onOpen} /> : (
       <section className="info-relations-section" aria-labelledby="info-relations-parent">
-        <h3 id="info-relations-parent" className="info-relations-heading">{t("Parent")}</h3>
+        <h3 id="info-relations-parent" className="info-relations-heading phone-small-label">{t("Parent")}</h3>
         {parent ? (
           <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(parent.node.id)}>
             <CornerLeftUp size={16} aria-hidden="true" />
-            <span className="links-relation-title">{title(parent.node)}</span>
+            <span className="links-relation-title phone-list-text">{title(parent.node)}</span>
           </Button>
         ) : <p className="info-panel-quiet">{t("Top level")}</p>}
       </section>
       )}
 
       <section className="info-relations-section" aria-labelledby="info-relations-children">
-        <h3 id="info-relations-children" className="info-relations-heading">
+        <h3 id="info-relations-children" className="info-relations-heading phone-small-label">
           <Button variant="ghost" size="sm" className="info-relations-fold" aria-expanded={childrenOpen} onClick={() => setChildrenOpen((v) => !v)}>
             {childrenOpen ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
             {isTag ? t("Notes with this tag") : t("Sub-notes")} <span className="info-relations-count">{children.length}</span>
@@ -103,13 +103,13 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
 
       {noteTags.length > 0 && (
         <section className="info-relations-section" aria-labelledby="info-relations-tags">
-          <h3 id="info-relations-tags" className="info-relations-heading">{t("Tags")}</h3>
+          <h3 id="info-relations-tags" className="info-relations-heading phone-small-label">{t("Tags")}</h3>
           <RelationList relations={noteTags} icon={Tag} onOpen={onOpen} />
         </section>
       )}
 
       <section className="info-relations-section" aria-labelledby="info-relations-links">
-        <h3 id="info-relations-links" className="info-relations-heading">{t("Links")}</h3>
+        <h3 id="info-relations-links" className="info-relations-heading phone-small-label">{t("Links")}</h3>
         {links.length === 0 ? <p className="info-panel-quiet">{t("No links yet")}</p> : (
           <ul className="links-relation-list">
             {links.map((r) => {
@@ -121,8 +121,8 @@ export default function InfoRelationsTab({ node, relations, onOpen, onOpenFullRe
                 <li key={`${r.direction}-${r.edgeType ?? ""}-${r.node.id}`}>
                   <Button variant="ghost" size="sm" className="links-relation-row" onClick={() => onOpen(r.node.id)}>
                     <Icon size={16} aria-hidden="true" />
-                    <span className="links-relation-title">{title(r.node)}</span>
-                    <span className="links-relation-kind">{kind}</span>
+                    <span className="links-relation-title phone-list-text">{title(r.node)}</span>
+                    <span className="links-relation-kind phone-small-label">{kind}</span>
                   </Button>
                 </li>
               );

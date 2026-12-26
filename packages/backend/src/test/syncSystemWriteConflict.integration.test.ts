@@ -64,7 +64,7 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
 
     // an AI agent or a delegated token is not a person either: its write, stamped as such, is refused the same way (what a person accepted of its suggestion is the person's write)
     const asAi = () => withTransaction(() => withEventTransaction(WS, async () => {
-      await stampTransaction(WS, owner.id, { notAPerson: true });
+      await stampTransaction(WS, owner.id, { notAPerson: true, system: false });
       await q(`UPDATE content_nodes SET title = 'proposed by an agent' WHERE id = $1`, [note]);
     }));
     await expect(asAi()).rejects.toMatchObject({ status: 409, code: "sync_unit_in_conflict" });
@@ -85,6 +85,12 @@ describe.skipIf(!isTestDb)("a system write beside a conflict", () => {
     await withTransaction(() => withEventTransaction(WS, async () => { await q(`UPDATE content_nodes SET title = 'Another, outside the roots' WHERE id = $1`, [other]); }));
     expect(await count()).toBe(n0 + 1);
     expect((await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1`, [other])).rows[0]!.title).toBe("Another, outside the roots");
+    // a root that says it is the system's ends no version either, whether or not it also says it is no person
+    await expect(withTransaction(() => withEventTransaction(WS, async () => {
+      await stampTransaction(WS, owner.id, { system: true, notAPerson: false });
+      await q(`UPDATE content_nodes SET title = 'Written by a job' WHERE id = $1`, [note]);
+    }))).rejects.toMatchObject({ code: "sync_unit_in_conflict" });
+    expect(await heads()).toBe(1);
     // a person's root later in the transaction of such a write is the person's: from then the stamp is no system's, and the person's write settles the conflict
     await withTransaction(() => withEventTransaction(WS, async () => {
       await q(`UPDATE content_nodes SET title = 'Another, again' WHERE id = $1`, [other]);

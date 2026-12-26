@@ -1675,21 +1675,12 @@ pre {
   body.onden-note-detail .app-topbar { display: none; }
   body.onden-note-detail .workspace-grid { padding-top: 0; }
   /* The strip is the top of the screen here, so it grows by the status bar's strip itself (its own background fills it). */
-  body.onden-note-detail .overview-mobile-tabs { top: 0; padding-top: var(--onden-safe-top); min-height: calc(var(--ac-mobile-note-topbar-height) + var(--onden-safe-top)); box-sizing: border-box; }
+  /* One row: back, the note's place and the buttons are its items, centred on one line. Its height is the one token in
+     both states (path, or path + title); only a text size too large for it makes the row, and so all of them, grow. */
+  body.onden-note-detail .overview-mobile-tabs { top: 0; align-items: center; padding-top: var(--onden-safe-top); min-height: calc(var(--ac-mobile-note-topbar-height) + var(--onden-safe-top)); box-sizing: border-box; }
 
-  .overview-mobile-tabs button {
-    flex: 1;
-    padding: var(--ac-space-5) var(--ac-space-2);
-    font-size: var(--ac-fs-small);
-    font-weight: var(--ac-fw-semibold);
-    color: var(--ac-muted);
-    border: none;
-    background: transparent;
-    border-bottom: var(--ac-border-medium) solid transparent;
-    cursor: pointer;
-  }
   /* Two-axis nav (mobile-nav-two-axis): the list level has no strip;
-     note level = a compact back affordance + the note's lenses sharing the rest. */
+     note level = back, then the note's place, then its buttons. */
   .overview-mobile-tabs .omt-back {
     flex: 0 0 auto;
     min-width: 44px;
@@ -1702,10 +1693,27 @@ pre {
     gap: var(--ac-space-1);
     line-height: var(--ac-lh-tight);
     padding: 0 var(--ac-space-5);
+    border: 0;
+    background: transparent;
     color: var(--ac-accent);
+    font-size: var(--ac-fs-small);
     font-weight: var(--ac-fw-semibold);
-    border-bottom-color: transparent;
+    white-space: nowrap;
+    cursor: pointer;
   }
+  /* The right-most drawn stroke (the ⋯ of a --omt-icon icon, 3/24 inside its box) ends on the line the brand bar's
+     avatar ends on: the bar's --ac-space-6 gutter. The shell already pads a right inset, and the button's box, wider than
+     the icon, never reaches into it. */
+  .omt-actions {
+    --omt-button: 32px;
+    --omt-icon: 20px;
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    margin-left: auto;
+    margin-right: max(0px, var(--ac-space-6) - var(--onden-safe-right) - (var(--omt-button) - var(--omt-icon)) / 2 - var(--omt-icon) / 8);
+  }
+  @media (pointer: coarse) { .omt-actions { --omt-button: var(--ac-tap); } }
 
   /* Show only active tab panel.
    * .notes-center-wrap is the flex shell that contains both the
@@ -1736,15 +1744,6 @@ pre {
      History side-by-side into 390px. */
   .overview-workspace[data-mobile-tab="info"] .overview-activity,
   .overview-workspace.inspector-hidden[data-mobile-tab="info"] .overview-activity { display: grid; }
-
-  /* Mobile tab strip — make sure all 3 buttons fit even on the
-   * narrowest phone. With flex:1 each they share the row evenly. */
-  .overview-mobile-tabs button {
-    min-width: 0;       /* allow flex shrink below content min */
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 
   .obsidian-page-list {
     grid-template-columns: minmax(0, 1fr);
@@ -2402,8 +2401,28 @@ pre {
   :root .phone-page-title { font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); }
   /* A row's name in a list or tree: regular weight also where the row has notes under it. */
   :root .phone-list-text { font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-regular); }
-  /* A group's small heading (a space's name), in the person's own capitals. */
-  :root .phone-group-label { font-size: var(--ac-fs-small); text-transform: none; letter-spacing: normal; }
+  /* A search result's title is as wide as its row, not as its words, so a long one ends in 「…」. */
+  .obsidian-search-row .sb-item-title { align-self: stretch; }
+  /* A settings row's current choice reads at the row's size. The native list keeps its 16px (no iOS zoom), its touch
+     area, focus ring and accessible value; only its own letters are not painted. */
+  :root .settings-row-select { display: grid; min-width: 0; max-width: 100%; }
+  .settings-row-select > * { grid-area: 1 / 1; min-width: 0; }
+  .settings-data-row-action .settings-row-select > select { color: transparent; }
+  :root .settings-row-select-shown {
+    display: block; align-self: center; overflow: hidden; padding: 0 var(--ac-space-8) 0 var(--ac-space-4);
+    color: var(--ac-muted); text-align: end; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  }
+  .settings-row-select > select:disabled + .settings-row-select-shown { opacity: var(--ac-opacity-disabled); }
+  /* High contrast paints the native letters again, so the drawn ones go. */
+  @media (forced-colors: active) { :root .settings-row-select-shown { display: none; } }
+  :root .settings-data-row-action .settings-choice { font-size: var(--ac-fs-ui-touch); }
+  /* A history row too narrow for both: the title gives way first; only a very long space name is cut. */
+  :root .wh-note-titleline > .wh-note-space { flex-shrink: 0; max-width: max(40%, calc(var(--ac-fs-small) * 6)); }
+  /* A small label: a group's heading (a space's name, a day), a date, where a row comes from, a row's one-line summary.
+     In the person's own capitals. */
+  :root .phone-small-label { font-size: var(--ac-fs-small); text-transform: none; letter-spacing: normal; }
+  /* A tab or a secondary button; on a container, the buttons in it. */
+  :root :is(.phone-control-text, .phone-control-text .ui-btn) { font-size: var(--ac-fs-ui); }
   /* The tree's ▸／▾ at the icon size in the text colour, so it can be read; its box and reach: OverviewSidebar.css. */
   :root .obsidian-sidebar .obsidian-group-toggle { font-size: var(--ac-icon-sm); color: var(--ac-ink); }
   .sb-space-members { flex: none; justify-content: center; min-width: var(--ac-tap); min-height: var(--ac-tap); color: var(--ac-muted); }

@@ -45,10 +45,14 @@ export function isTransientDbError(err: unknown): boolean {
 }
 
 /** The data itself can never be stored, however often it is sent: untranslatable_character (a \u0000 in JSON) and
- *  character_not_in_repertoire (a NUL in a text). The one list: the HTTP boundary answers 400 (httpError.ts), so an
- *  offline queue sets the write aside, and a received bundle holding one is malformed (spine/stampedMerge/dbRows.ts). */
+ *  character_not_in_repertoire (a NUL in a text). Shared by the HTTP boundary and the bundle merge, which refuses the
+ *  whole 22P02 class as malformed (spine/stampedMerge/dbRows.ts). */
 export const UNSTORABLE_TEXT_SQLSTATES: readonly string[] = ["22P05", "22021"];
 
+/** Whether the HTTP boundary answers 400 (httpError.ts), so an offline queue sets the write aside. Half of a surrogate
+ *  pair inside JSON (a title in an event's payload) is one too, but shares 22P02 with any malformed value, the server's
+ *  own included: only the database's detail tells them apart. */
 export function isUnstorableText(err: unknown): boolean {
-  return UNSTORABLE_TEXT_SQLSTATES.includes(String((err as { code?: unknown } | null)?.code));
+  const { code, detail } = (err ?? {}) as { code?: unknown; detail?: unknown };
+  return UNSTORABLE_TEXT_SQLSTATES.includes(String(code)) || (code === "22P02" && /surrogate/i.test(String(detail)));
 }

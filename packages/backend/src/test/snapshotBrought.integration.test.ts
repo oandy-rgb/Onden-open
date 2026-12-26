@@ -314,7 +314,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     refused += (await exchange(b, a)).rejected.length;
     const changed = await both();
     // a statement that changes a unit (the type) and leaves updated_at as it is, as a retype does (services/attributeChange.ts retypeGoverned)
-    await onNode(b.node, () => withEventTransaction(b.ws, async () => { await stampTransaction(b.ws, b.owner.id); await q(`UPDATE node_attributes SET value_type = 'number' WHERE node_id = $1 AND key = 'status'`, [note]); }));
+    await onNode(b.node, () => withEventTransaction(b.ws, async () => { await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false }); await q(`UPDATE node_attributes SET value_type = 'number' WHERE node_id = $1 AND key = 'status'`, [note]); }));
     const retypedOnB = (await row(b))?.t;
     refused += (await exchange(b, a)).rejected.length;
     const retyped = await both();
@@ -541,7 +541,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     const have = await onNode(b.node, () => readHave(b.ws));
     for (const l of CARRIED_LABELS) expect(have[l]![aId], l).toBe(stored[l] ?? 0);
     // the old form of a request's `have` and of a bundle's header
-    expect(await codeOf(onNode(a.node, () => readChangeBundle(a.owner, a.ws, { [aId]: 3 } as never)))).toBe("bundle_have_per_origin");
+    expect(await codeOf(onNode(a.node, () => readChangeBundle(a.owner, a.ws, { [aId]: 3 } as never, { realign: [], to: null, before: null })))).toBe("bundle_have_per_origin");
     const bundle = await bundleFor(a, b);
     const flat = (h: Record<string, Record<string, number>>) => Object.fromEntries([...new Set(Object.values(h).flatMap((of) => Object.keys(of)))].map((o) => [o, Math.min(...Object.values(h).map((of) => of[o] ?? 0))]));
     const before = JSON.stringify(await everyStamp(b)) + JSON.stringify(await originsOfNode(b));

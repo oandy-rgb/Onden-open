@@ -8,117 +8,18 @@ import { withQueuedTaskEdits } from "../lib/pendingTaskProjection";
 import { taskRefsFrom } from "../lib/taskRefs";
 import { lineTasksOf, taskBoxesShown } from "../lib/taskLineBoxes";
 import type { Bootstrap } from "../lib/api";
-import type { JournalApplied, JournalEntry } from "../lib/localDbJournal";
+import { emptyStorage, events, idb, installSharedStorage, journal, openTab, queued, settleSaves, type Tab } from "./helpers/sharedStorageTabs";
 
-const journal = vi.hoisted(() => ({ rows: new Map<string, unknown>() }));
-vi.mock("../lib/localDbJournal", async original => {
-  const real = await original<typeof import("../lib/localDbJournal")>();
-  const key = (scope: string, e: { session: string; seq: number }) => `${scope}|${e.session}|${String(e.seq).padStart(9, "0")}`;
-  return {
-    ...real,
-    journalAvailable: () => true,
-    journalAppend: async (scope: string, e: JournalEntry) => { journal.rows.set(key(scope, e), structuredClone(e)); },
-    journalRead: async (scope: string) =>
-      [...journal.rows.entries()].filter(([k]) => k.startsWith(`${scope}|`)).sort(([a], [b]) => a < b ? -1 : 1).map(([, e]) => structuredClone(e)),
-    journalDrop: async (scope: string, applied: JournalApplied) => {
-      for (const [k, e] of [...journal.rows.entries()]) {
-        const entry = e as JournalEntry;
-        if (k.startsWith(`${scope}|`) && entry.seq <= (applied[entry.session] ?? 0)) journal.rows.delete(k);
-      }
-    },
-    journalClear: async (scope: string) => { for (const k of [...journal.rows.keys()]) if (k.startsWith(`${scope}|`)) journal.rows.delete(k); },
-  };
-});
+vi.mock("../lib/localDbJournal", async original =>
+  (await import("./helpers/sharedStorageTabs")).fakeJournalModule(await original<typeof import("../lib/localDbJournal")>()));
 vi.mock("sql.js", async original => {
   const real = await original<typeof import("sql.js")>();
   return { default: () => real.default() };
 });
 
-// A fake IndexedDB for the snapshot database: one store, requests that answer
-// in a later microtask, a transaction that completes when its requests are
-// done. Writes apply at call time, so a get-then-put inside one callback is
-// atomic like a real readwrite transaction.
-const idb = { data: new Map<string, unknown>(), holdWrites: null as null | Promise<void>, failWrites: false };
-function installFakeIndexedDb() {
-  idb.data = new Map(); idb.holdWrites = null; idb.failWrites = false;
-  const db = {
-    close() {},
-    createObjectStore() {},
-    transaction() {
-      let pending = 0, settled = false;
-      const tx = {
-        error: null as unknown, oncomplete: null as null | (() => void), onabort: null as null | (() => void), onerror: null as null | (() => void),
-        abort() { settled = true; queueMicrotask(() => tx.onabort?.()); },
-        objectStore: () => ({
-          get(key: string) {
-            const req = { result: undefined as unknown, onsuccess: null as null | (() => void), onerror: null as null | (() => void) };
-            pending++;
-            queueMicrotask(() => { req.result = idb.data.get(key); req.onsuccess?.(); finish(); });
-            return req;
-          },
-          put(value: unknown, key: string) {
-            pending++;
-            const apply = () => {
-              if (settled) return;
-              if (idb.failWrites) { settled = true; tx.error = new DOMException("quota", "QuotaExceededError"); tx.onabort?.(); return; }
-              idb.data.set(key, value); finish();
-            };
-            if (idb.holdWrites) void idb.holdWrites.then(apply); else queueMicrotask(apply);
-          },
-        }),
-      };
-      function finish() {
-        if (--pending > 0 || settled) return;
-        queueMicrotask(() => { if (pending === 0 && !settled) { settled = true; tx.oncomplete?.(); } });
-      }
-      return tx;
-    },
-  };
-  vi.stubGlobal("indexedDB", { open: () => {
-    const req = { result: db, onsuccess: null as null | (() => void), onupgradeneeded: null as null | (() => void), onerror: null as null | (() => void) };
-    queueMicrotask(() => { req.onupgradeneeded?.(); req.onsuccess?.(); });
-    return req;
-  } });
-}
-
-type Reply = { id: number; ok: boolean; result?: unknown; error?: string };
-type Tab = { send: (op: string, ...args: unknown[]) => Promise<unknown>; attempt: (op: string, ...args: unknown[]) => Promise<Reply & { code?: string }> };
-let sequence = 0;
-const replies = new Map<number, (reply: Reply) => void>();
-let events: Array<{ event: string; ok: boolean }> = [];
-
-/** A new worker on whatever is on disk: another tab, or a restart. */
-async function openTab({ expectOpen = true, account = "acct" } = {}): Promise<Tab> {
-  vi.resetModules();
-  const worker = { onmessage: null as null | ((event: { data: unknown }) => void), postMessage: (message: Reply & { event?: string; ok: boolean }) => {
-    if (message.event) { events.push(message as { event: string; ok: boolean }); return; }
-    replies.get(message.id)?.(message); replies.delete(message.id);
-  } };
-  vi.stubGlobal("self", worker);
-  await import("../lib/localDbWorker");
-  const receive = worker.onmessage!;
-  const attempt: Tab["attempt"] = async (op, ...args) => {
-    const id = ++sequence;
-    return new Promise<Reply & { code?: string }>(resolve => { replies.set(id, resolve); receive({ data: { id, op, args, storageScope: account } }); });
-  };
-  const tab: Tab = {
-    attempt,
-    send: async (op, ...args) => {
-      const reply = await attempt(op, ...args);
-      expect(reply.ok, reply.error).toBe(true);
-      return reply.result;
-    },
-  };
-  if (expectOpen) await tab.send("initLocalDb");
-  return tab;
-}
-const queued = async (tab: Tab) => ((await tab.send("getPendingWrites")) as Array<{ idem_key: string }>).map(w => w.idem_key);
-const settle = () => vi.advanceTimersByTimeAsync(20_000);
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  journal.rows.clear(); events = [];
-  installFakeIndexedDb();
+  installSharedStorage();
 });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -157,7 +58,7 @@ describe("one snapshot key shared by several tabs", () => {
     const b = await openTab();
     await a.send("addPendingWrite", "PATCH", "/api/nodes/n", '{"markdown":"offline in a"}', "a-offline");
     await b.send("setLastEventId", 6); // B's live update: its mirror changed, a save is scheduled
-    await settle(); // B's snapshot lands (and A's 15 s compaction, which this order makes stale too)
+    await settleSaves(); // B's snapshot lands (and A's 15 s compaction, which this order makes stale too)
     expect(await queued(await openTab())).toEqual(["a-offline"]);
   });
 
@@ -438,7 +339,7 @@ describe("saving the snapshot", () => {
     await vi.advanceTimersByTimeAsync(3_000); // the debounced save starts and waits on storage
     await a.send("addPendingWrite", "POST", "/api/nodes", "{}", "while-saving"); // would queue behind the save
     release();
-    await settle();
+    await settleSaves();
     expect(await queued(await openTab())).toEqual(["while-saving"]);
   });
 
@@ -456,7 +357,7 @@ describe("saving the snapshot", () => {
     expect(events).toEqual([{ event: "snapshot-save", ok: false }]);
     idb.failWrites = false;
     await vi.advanceTimersByTimeAsync(2_000);
-    await settle();
+    await settleSaves();
     expect(events).toEqual([{ event: "snapshot-save", ok: false }, { event: "snapshot-save", ok: true }]);
     expect(saved()).toBeGreaterThan(0);
   });
@@ -526,7 +427,7 @@ describe("a copy written by a newer protocol", () => {
     expect(refused.ok).toBe(false);
     expect(refused.code).toBe("local_copy_too_new");
     for (const [op, ...args] of everyOp) expect((await older.attempt(op, ...args)).ok, op).toBe(false);
-    await settle();
+    await settleSaves();
     expect(stored()).toBe(before);
   });
 
@@ -536,9 +437,9 @@ describe("a copy written by a newer protocol", () => {
     await older.send("setLastEventId", 1);
     await older.send("flushLocalDbSync");
     await newerBuildStoresACopy(); // another tab, newer build, stores over it
-    await settle(); // its own pending saves land: what is stored now is what the older tab must leave alone
+    await settleSaves(); // its own pending saves land: what is stored now is what the older tab must leave alone
     const before = stored();
-    for (const [op, ...args] of everyOp) { await older.attempt(op, ...args); await settle(); expect(stored(), op).toBe(before); }
+    for (const [op, ...args] of everyOp) { await older.attempt(op, ...args); await settleSaves(); expect(stored(), op).toBe(before); }
   });
 
   it("is still there, with its queued change, for the newer build to open afterwards", async () => {
@@ -546,12 +447,489 @@ describe("a copy written by a newer protocol", () => {
     await newerBuildStoresACopy();
     const older = await openTab({ expectOpen: false });
     for (const [op, ...args] of [["initLocalDb"], ...everyOp] as Array<[string, ...unknown[]]>) await older.attempt(op, ...args);
-    await settle();
+    await settleSaves();
     vi.doMock("@onden/markdown/contract", async (original) => {
       const real = await original<typeof import("@onden/markdown/contract")>();
       return { ...real, CLIENT_PROTOCOL: real.CLIENT_PROTOCOL + 1 };
     });
     try { expect(await queued(await openTab())).toEqual(["unsent-key"]); }
     finally { vi.doUnmock("@onden/markdown/contract"); }
+  });
+});
+
+const add = (tab: Tab, key: string) => tab.send("addPendingWrite", "PATCH", `/api/nodes/${key}`, JSON.stringify({ markdown: key }), key);
+
+describe("the browser empties the storage under an open tab", () => {
+  async function tabWithQueuedWrite() {
+    const tab = await openTab();
+    await add(tab, "k1");
+    await tab.send("setLastEventId", 5);
+    await tab.send("flushLocalDbSync");
+    return tab;
+  }
+
+  it("keeps the queued write, stores the copy again and opens it afterwards", async () => {
+    const tab = await tabWithQueuedWrite();
+    emptyStorage();
+    await tab.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await queued(tab)).toEqual(["k1"]);
+    expect(await queued(await openTab())).toEqual(["k1"]);
+  });
+
+  it("does the same when a snapshot save is what finds it gone", async () => {
+    const tab = await tabWithQueuedWrite();
+    emptyStorage();
+    await tab.send("setLastEventId", 6);
+    await tab.send("flushLocalDbSync");
+    await settleSaves();
+    expect(await queued(await openTab())).toEqual(["k1"]);
+  });
+
+  it("keeps the writes of two open tabs, whichever stores the copy again first", async () => {
+    const a = await openTab();
+    const b = await openTab();
+    await add(a, "key-a");
+    await a.send("flushLocalDbSync");
+    await add(b, "key-b"); // only b holds it once the journal is gone
+    emptyStorage();
+    await a.send("catchUpWithOtherTabs");
+    await settleSaves();
+    await b.send("catchUpWithOtherTabs");
+    await b.send("setLastEventId", 7);
+    await b.send("flushLocalDbSync");
+    await settleSaves();
+    expect((await queued(await openTab())).sort()).toEqual(["key-a", "key-b"]);
+  });
+
+  it("a tab opened after the emptying may store its empty copy first: the older tab still keeps its write", async () => {
+    const a = await tabWithQueuedWrite();
+    emptyStorage();
+    const c = await openTab();
+    await c.send("setLastEventId", 1);
+    await c.send("flushLocalDbSync");
+    await a.send("catchUpWithOtherTabs");
+    await a.send("setLastEventId", 8);
+    await a.send("flushLocalDbSync");
+    await settleSaves();
+    expect(await queued(await openTab())).toEqual(["k1"]);
+  });
+
+  const bodies = async (tab: Tab) => ((await tab.send("getPendingWrites")) as Array<{ body: string }>).map(w => w.body);
+  const rewrite = (tab: Tab, body: string) => tab.send("replacePendingWrite", "PATCH", "/api/nodes/k", body, "k");
+  const save = async (tab: Tab, cursor: number) => { await tab.send("setLastEventId", cursor); await tab.send("flushLocalDbSync"); };
+
+  it("a tab holding an older version of a queued write does not put it back over the newer one", async () => {
+    const a = await openTab();
+    const b = await openTab(); // neither found a copy: two copy ids
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/k", "old", "k");
+    await b.send("catchUpWithOtherTabs");
+    await rewrite(a, "old and new words");
+    await save(a, 5);
+    await b.send("catchUpWithOtherTabs");
+    await save(b, 6);
+    await a.send("catchUpWithOtherTabs");
+    expect(await bodies(a)).toEqual(["old and new words"]);
+    expect(await bodies(b)).toEqual(["old and new words"]);
+    expect(await bodies(await openTab())).toEqual(["old and new words"]);
+  });
+
+  it("nor after the storage was emptied and the write was rewritten since", async () => {
+    const a = await openTab();
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/k", "old", "k");
+    await save(a, 5);
+    const b = await openTab();
+    emptyStorage();
+    await rewrite(a, "old and new words");
+    await a.send("catchUpWithOtherTabs");
+    await settleSaves();
+    await b.send("catchUpWithOtherTabs");
+    await save(b, 6);
+    expect(await bodies(a)).toEqual(["old and new words"]);
+    expect(await bodies(b)).toEqual(["old and new words"]);
+    expect(await bodies(await openTab())).toEqual(["old and new words"]);
+  });
+
+  // The other tab took the write in before its author rewrote it, and stores the copy first.
+  it("the tab that rewrote a queued write keeps its text when another tab stored the copy first", async () => {
+    const a = await openTab();
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/k", "old", "k");
+    await save(a, 5);
+    const b = await openTab();
+    await rewrite(a, "old and new words");
+    emptyStorage();
+    await b.send("catchUpWithOtherTabs");
+    await settleSaves();
+    await a.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await bodies(a)).toEqual(["old and new words"]);
+    expect(await bodies(await openTab())).toEqual(["old and new words"]);
+  });
+
+  // Two tabs opened before any copy was stored have two copy ids, so the one that adopts hands over what it holds.
+  // What the other tab already sent, or replaced with a newer value, is not handed over again.
+  it.each([["sent", []], ["replaced", ["k2"]]] as const)("a write another tab has %s is not queued again by a tab that still holds it", async (_how, replaced) => {
+    const a = await openTab();
+    const b = await openTab();
+    await add(a, "k1");
+    await b.send("catchUpWithOtherTabs");
+    for (const key of replaced) await add(a, key);
+    const [first] = (await a.send("getPendingWrites")) as Array<{ id: number }>;
+    if (replaced.length) await a.send("clearPendingWrite", 0, "k2", ["k1"]);
+    else await a.send("clearPendingWrite", first!.id, "k1");
+    await a.send("setLastEventId", 5);
+    await a.send("flushLocalDbSync");
+    await b.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await queued(b)).toEqual([]);
+    expect(await queued(await openTab())).toEqual([]);
+  });
+
+  it("a write this tab sent does not come back from a copy another tab stored", async () => {
+    const a = await openTab();
+    await add(a, "k");
+    await a.send("setLastEventId", 1);
+    await a.send("flushLocalDbSync");
+    const b = await openTab(); // holds "k"
+    await a.send("clearPendingWrite", 0, "k");
+    emptyStorage();
+    await b.send("catchUpWithOtherTabs");
+    await settleSaves();
+    await a.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await queued(a)).toEqual([]);
+    expect(await queued(await openTab())).toEqual([]);
+  });
+
+  /** The disk is full: neither the journal record nor the snapshot can be written, so the queue takes no row. */
+  async function refusedByFullDisk(tab: Tab) {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    journal.failAppend = idb.failWrites = true;
+    expect((await tab.attempt("addPendingWrite", "PATCH", "/api/nodes/k", '{"markdown":"k"}', "k")).ok).toBe(false);
+    journal.failAppend = idb.failWrites = false;
+  }
+  async function savedThenSecondTab() {
+    const a = await openTab();
+    await save(a, 1);
+    return [a, await openTab()] as const;
+  }
+  const expectAllHoldK = async (a: Tab, b: Tab) => {
+    expect(await queued(a)).toEqual(["k"]);
+    expect(await queued(b)).toEqual(["k"]);
+    expect(await queued(await openTab())).toEqual(["k"]);
+  };
+
+  it("a write storage once refused, queued again in another tab, is not removed by the tab it failed in", async () => {
+    const [a, b] = await savedThenSecondTab();
+    await refusedByFullDisk(a);
+    await add(b, "k"); // the person retries it there, under the same key
+    await save(b, 2);
+    await a.send("catchUpWithOtherTabs");
+    await save(a, 3);
+    await b.send("catchUpWithOtherTabs");
+    await expectAllHoldK(a, b);
+  });
+
+  it("nor when it is retried in the tab it failed in, by a tab that took the copy in between", async () => {
+    const [a, b] = await savedThenSecondTab();
+    await refusedByFullDisk(a);
+    await save(a, 2);
+    await b.send("catchUpWithOtherTabs");
+    await add(a, "k");
+    await save(a, 3);
+    await b.send("catchUpWithOtherTabs");
+    await save(b, 4);
+    await a.send("catchUpWithOtherTabs");
+    await expectAllHoldK(a, b);
+  });
+
+  it("a key that ended and is queued again is not removed by a tab that saw it end", async () => {
+    const [a, b] = await savedThenSecondTab();
+    await add(a, "k");
+    await a.send("clearPendingWrite", 0, "k");
+    await save(a, 2);
+    await b.send("catchUpWithOtherTabs");
+    await add(b, "k");
+    await save(b, 3);
+    await a.send("catchUpWithOtherTabs");
+    await save(a, 4);
+    await b.send("catchUpWithOtherTabs");
+    await expectAllHoldK(a, b);
+  });
+
+  // The order lib/data/keptWrites.ts takes when the rewrite for a note's own save fails: the draft row is cleared and the
+  // save queued under the same key. None of it can be recorded on a full disk; the retry can.
+  it("a removal the journal could not record does not take the same key's later retry with it", async () => {
+    const [a, b] = await savedThenSecondTab();
+    await add(a, "k");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    journal.failAppend = idb.failWrites = true;
+    expect((await a.attempt("replacePendingWrite", "PATCH", "/api/nodes/k", "newer", "k")).ok).toBe(false);
+    await a.attempt("clearPendingWrite", 0, "k");
+    expect((await a.attempt("addPendingWrite", "PATCH", "/api/nodes/k", "newer", "k")).ok).toBe(false);
+    journal.failAppend = idb.failWrites = false;
+    await add(a, "k");
+    await save(b, 2);
+    await a.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await queued(a)).toEqual(["k"]);
+    expect(await queued(await openTab())).toEqual(["k"]);
+  });
+
+  // The save inside the refused add finds another tab's newer copy and takes it in, where the numbers are its own.
+  it("a write refused by a full disk takes its own row back, not the one that now has its number", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = await openTab();
+    const b = await openTab();
+    await add(b, "k1");
+    await save(b, 1);
+    journal.failAppend = idb.failWrites = true;
+    expect((await a.attempt("addPendingWrite", "PATCH", "/api/nodes/k2", "{}", "k2")).ok).toBe(false);
+    journal.failAppend = idb.failWrites = false;
+    expect(await queued(a)).toEqual(["k1"]);
+    await save(a, 2);
+    expect(await queued(await openTab())).toEqual(["k1"]);
+  });
+
+  /** The note's own save replacing its draft on a full disk (lib/data/keptWrites): neither step is recorded. */
+  async function saveRefusedInPlaceOfDraft(tab: Tab) {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    journal.failAppend = idb.failWrites = true;
+    await tab.attempt("clearPendingWrite", 0, "k", [], true);
+    expect((await tab.attempt("addPendingWrite", "PATCH", "/api/nodes/k", "save", "k")).ok).toBe(false);
+    journal.failAppend = idb.failWrites = false;
+  }
+
+  it("another tab's older record of a key does not overwrite the key queued again since", async () => {
+    const a = await openTab();
+    const b = await openTab();
+    await b.send("addPendingWrite", "PATCH", "/api/nodes/k", "draft", "k");
+    await saveRefusedInPlaceOfDraft(b);
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/k", "retried", "k");
+    await a.send("catchUpWithOtherTabs");
+    expect(await bodies(a)).toEqual(["retried"]);
+    expect(await bodies(await openTab())).toEqual(["retried"]);
+  });
+
+  it.each(["the same tab", "another tab"])("a retry that succeeded in %s is not removed by the unjournaled take-back of its draft", async who => {
+    const a = await openTab();
+    await save(a, 1);
+    const b = await openTab();
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/k", "draft", "k");
+    await saveRefusedInPlaceOfDraft(a);
+    const retrying = who === "the same tab" ? a : b;
+    await retrying.send("addPendingWrite", "PATCH", "/api/nodes/k", "retried", "k");
+    await (retrying === a ? b : a).send("catchUpWithOtherTabs");
+    await save(retrying === a ? b : a, 2);
+    await a.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await bodies(a)).toEqual(["retried"]);
+    expect(await bodies(b)).toEqual(["retried"]);
+    expect(await bodies(await openTab())).toEqual(["retried"]);
+  });
+
+  it("a draft taken out to make room for a save that was then refused has not ended", async () => {
+    const a = await openTab();
+    const b = await openTab();
+    await add(a, "k");
+    await b.send("catchUpWithOtherTabs");
+    await saveRefusedInPlaceOfDraft(a);
+    await save(a, 2);
+    await b.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await queued(b)).toEqual(["k"]);
+    expect(await queued(await openTab())).toEqual(["k"]);
+  });
+
+  it.each(["stays open", "takes in another save"])("a write handed to the copy stored after an emptying is saved, and the tab %s", async then => {
+    const [a, b] = await savedThenSecondTab();
+    await add(b, "k");
+    await settleSaves(); // b has nothing left waiting to save
+    emptyStorage();
+    await a.send("catchUpWithOtherTabs"); // stores a copy without it
+    await b.send("catchUpWithOtherTabs");
+    if (then === "takes in another save") {
+      await save(a, 9);
+      await b.send("catchUpWithOtherTabs");
+    }
+    await settleSaves();
+    expect(await queued(b)).toEqual(["k"]);
+    expect(await queued(await openTab())).toEqual(["k"]);
+  });
+
+  it("an imported backup keeps a refused write another tab had seen dismissed", async () => {
+    const workspace = { id: "w", name: "W", slug: "w", home_node_id: null };
+    const a = await openTab();
+    await a.send("persistBootstrap", { workspace, actor_role: "editor", nodes: [], edges: [], tasks: [], suggestions: [], events: [], pointers: [], server_id: "s1", last_event_id: "1" });
+    await add(a, "k");
+    const [row] = (await a.send("getPendingWrites")) as unknown[];
+    await a.send("rejectPendingWrite", row, "refused");
+    await save(a, 1);
+    const b = await openTab();
+    const backup = await a.send("exportDatabase") as ArrayBuffer;
+    const [refused] = (await a.send("getRejectedWrites")) as unknown[];
+    await a.send("dismissRejectedWrite", refused);
+    await save(a, 2);
+    await b.send("catchUpWithOtherTabs");
+    await a.send("importDatabase", backup);
+    await b.send("catchUpWithOtherTabs");
+    await save(b, 3);
+    await a.send("catchUpWithOtherTabs");
+    for (const tab of [a, b, await openTab()]) {
+      expect(await tab.send("getRejectedWrites")).toEqual([expect.objectContaining({ idem_key: "k" })]);
+    }
+  });
+
+  it("a temporary session, which keeps nothing, holds on to no record of its writes", async () => {
+    const add = vi.spyOn(Set.prototype, "add");
+    const tab = await openTab({ temporary: true });
+    await tab.send("addPendingWrite", "PATCH", "/api/nodes/k", "old", "k");
+    await rewrite(tab, "new");
+    expect(add.mock.calls.filter(([value]) => (value as { t?: string } | null)?.t === "pw.put")).toEqual([]);
+    expect(await bodies(tab)).toEqual(["new"]);
+    add.mockRestore();
+  });
+
+  it("a workspace wiped on purpose stays wiped in another open tab", async () => {
+    const a = await tabWithQueuedWrite();
+    const b = await openTab();
+    await a.send("wipeWorkspaceMirror");
+    await b.send("catchUpWithOtherTabs");
+    await settleSaves();
+    expect(await queued(b)).toEqual([]);
+    expect(await queued(await openTab())).toEqual([]);
+  });
+});
+
+describe("a stored copy without the account mark", () => {
+  async function storeWithOwners(owners: string[] | null) {
+    const S = await (await import("sql.js")).default();
+    const database = new S.Database();
+    if (owners) {
+      database.run("CREATE TABLE local_account (scope TEXT NOT NULL)");
+      for (const owner of owners) database.run("INSERT INTO local_account VALUES (?)", [owner]);
+    }
+    idb.data.set("db:account-v1:acct", database.export().buffer);
+  }
+
+  it("is this account's (its key says so): it opens and is marked", async () => {
+    await storeWithOwners(null);
+    const tab = await openTab();
+    await add(tab, "k1");
+    await tab.send("flushLocalDbSync");
+    expect(await queued(await openTab())).toEqual(["k1"]);
+  });
+
+  it("one marked for another account is still refused", async () => {
+    await storeWithOwners(["someone-else"]);
+    const tab = await openTab({ expectOpen: false });
+    expect((await tab.attempt("initLocalDb")).code).toBe("backup_foreign_account");
+  });
+});
+
+describe("what a tab has taken in or queued survives its own saves", () => {
+  it("a write whose journal record failed is kept when another tab had stored a newer snapshot", async () => {
+    const a = await openTab();
+    const b = await openTab();
+    await a.send("setLastEventId", 5);
+    await a.send("flushLocalDbSync");
+    journal.failAppend = true;
+    await add(b, "key-b");
+    expect(await queued(b)).toEqual(["key-b"]);
+    expect(await queued(await openTab())).toEqual(["key-b"]);
+  });
+
+  it("records taken in while a snapshot is being written are not applied a second time", async () => {
+    const a = await openTab();
+    await a.send("setLastEventId", 4);
+    await a.send("flushLocalDbSync");
+    const b = await openTab();
+    let release!: () => void;
+    idb.holdWrites = new Promise<void>(resolve => { release = resolve; });
+    await a.send("setLastEventId", 5);
+    await vi.advanceTimersByTimeAsync(3_000); // the debounced save: its storage write is held, other requests go on
+    await add(b, "key-b");
+    await a.send("catchUpWithOtherTabs");
+    const [row] = await a.send("getPendingWrites") as Array<{ id: number; idem_key: string }>;
+    await a.send("clearPendingWrite", row.id, row.idem_key); // sent
+    idb.holdWrites = null; release();
+    await settleSaves();
+    await a.send("catchUpWithOtherTabs");
+    expect(await queued(a)).toEqual([]);
+  });
+});
+
+describe("what a later rule ends is that write and nothing else", () => {
+  const bodies = async (tab: Tab, op = "getPendingWrites") => ((await tab.send(op)) as Array<{ body: string }>).map(w => w.body);
+  const save = async (tab: Tab, cursor: number) => { await tab.send("setLastEventId", cursor); await tab.send("flushLocalDbSync"); };
+  const sendAll = async (tab: Tab, from: number, count: number) => {
+    for (let i = from; i < from + count; i++) {
+      await tab.send("addPendingWrite", "PATCH", "/api/nodes/n", "{}", `sent-${i}`);
+      const rows = await tab.send("getPendingWrites") as Array<{ id: number; idem_key: string }>;
+      await tab.send("clearPendingWrite", rows.at(-1)!.id, rows.at(-1)!.idem_key);
+    }
+  };
+
+  it.each([0, 1])("throwing away one of two refused texts of a key keeps the other (card %i)", async pick => {
+    const a = await openTab();
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/n", "first text", "k");
+    await a.send("storeRejectedWrite", { method: "PATCH", path: "/api/nodes/n", body: "second text", idem_key: "k" }, "refused");
+    await save(a, 1);
+    const b = await openTab();
+    const cards = await a.send("getRejectedWrites") as Array<{ body: string }>;
+    expect(cards.map(c => c.body)).toEqual(["first text", "second text"]);
+    await a.send("dismissRejectedWrite", cards[pick]);
+    const left = [cards[1 - pick]!.body];
+    expect(await bodies(a, "getRejectedWrites")).toEqual(left);
+    await save(a, 2);
+    await b.send("catchUpWithOtherTabs");
+    expect(await bodies(b, "getRejectedWrites")).toEqual(left);
+    expect(await bodies(await openTab(), "getRejectedWrites")).toEqual(left);
+  });
+
+  it("past the number of ends kept, two tabs stop re-saving and the newest end still holds", async () => {
+    const a = await openTab();
+    await sendAll(a, 0, 1005);
+    await save(a, 1);
+    const b = await openTab();
+    await sendAll(a, 1005, 1);
+    for (let i = 0; i < 3; i++) { await a.send("catchUpWithOtherTabs"); await settleSaves(); await b.send("catchUpWithOtherTabs"); await settleSaves(); }
+    const stored = vi.spyOn(idb.data, "set");
+    for (let i = 0; i < 10; i++) { await a.send("catchUpWithOtherTabs"); await b.send("catchUpWithOtherTabs"); await settleSaves(); }
+    expect(stored.mock.calls.length).toBe(0);
+    // The newest end is still known: a value replaced after the storage was emptied is not handed back.
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/n", "old", "older");
+    await b.send("catchUpWithOtherTabs");
+    emptyStorage();
+    await a.send("addPendingWrite", "PATCH", "/api/nodes/n", "new", "newer");
+    const rows = await a.send("getPendingWrites") as Array<{ id: number; idem_key: string }>;
+    const newer = rows.find(row => row.idem_key === "newer")!;
+    await a.send("clearPendingWrite", newer.id, newer.idem_key, ["older"]);
+    await save(a, 3);
+    await b.send("catchUpWithOtherTabs");
+    expect(await queued(b)).toEqual([]);
+  }, 60_000);
+
+  it("a write the disk refused is not taken for this tab's newest text of its key", async () => {
+    const a = await openTab();
+    await save(a, 1);
+    const b = await openTab();
+    journal.failAppend = true; idb.failWrites = true;
+    await a.attempt("addPendingWrite", "PATCH", "/api/nodes/k", "refused", "k");
+    journal.failAppend = false; idb.failWrites = false;
+    await settleSaves();
+    await b.send("addPendingWrite", "PATCH", "/api/nodes/k", "old", "k");
+    await save(b, 2);
+    await a.send("catchUpWithOtherTabs");
+    expect(await bodies(a)).toEqual(["old"]);
+    emptyStorage();
+    await b.send("replacePendingWrite", "PATCH", "/api/nodes/k", "newer", "k");
+    await save(b, 3);
+    await a.send("catchUpWithOtherTabs");
+    expect(await bodies(a)).toEqual(["newer"]);
   });
 });

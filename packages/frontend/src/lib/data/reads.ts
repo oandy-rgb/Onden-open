@@ -24,6 +24,7 @@ import { localCopy } from "./sync";
 import type { InkKind } from "@onden/markdown/ink";
 import type { PartLinkExportMode } from "@onden/markdown";
 import type { PlaceLinkResult } from "@onden/markdown/place";
+import type { NoteConflictView } from "@onden/contract";
 import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
@@ -230,6 +231,8 @@ const workspace = {
     (error: unknown) => error instanceof ApiError && error.code === "workspace_joining"),
   /** The notes two devices changed without seeing each other (backend services/noteConflicts.ts): readable live notes only, by title. */
   noteConflicts: <T>() => api<{ notes: T[] }>("/api/sync/conflicts").then((r) => r.notes),
+  /** One note's versions (lib/data/noteConflicts.ts is the entry; nothing else reads this). */
+  noteConflict: (noteId: string) => api<NoteConflictView>(`/api/sync/conflicts/${encodeURIComponent(noteId)}`),
   /** A structured query block's rows; the raw response, so the caller can
    *  show the server's error text. */
   query: (spec: unknown, signal?: AbortSignal) => postReadResponse("/api/query", spec, { signal }),

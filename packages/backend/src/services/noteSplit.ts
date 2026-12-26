@@ -17,6 +17,7 @@ import {
 } from "@onden/markdown/note-split";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
+import { madeUuid } from "./madeIds.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { updateNode, writtenSave } from "./nodeUpdate.js";
 import { createNote } from "./noteCreate.js";
@@ -78,7 +79,7 @@ export function splitNote(input: SplitInput): Promise<SplitResult> {
         // A child of a note kept off the site starts kept off too (createNote: siteDefault.ts).
         for (const child of text.children) {
           const created = await createNote({
-            actor, workspaceId: input.workspaceId, title: child.title, markdown: child.body, parentId: input.noteId,
+            id: madeUuid(), actor, workspaceId: input.workspaceId, title: child.title, markdown: child.body, parentId: input.noteId,
             event: { uiContext: "note.split.child", txMeta },
           });
           childIds.push(String(created.node.id));

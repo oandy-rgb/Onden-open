@@ -71,7 +71,7 @@ async function twoPeers(): Promise<{ a: Peer; b: Peer; world: Awaited<ReturnType
 /** The pages of A's bundle for B, through JSON as on the wire. */
 async function pagesFor(from: Peer, to: Peer, pageBytes?: number): Promise<ChangeBundlePage[]> {
   const have = await onNode(to.node, () => readHave(to.ws));
-  return JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, pageBytes ? { pageBytes } : {})))) as ChangeBundlePage[];
+  return JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, { to: null, realign: [], before: null, ...(pageBytes ? { pageBytes } : {}) })))) as ChangeBundlePage[];
 }
 
 /** A copy of `p`'s database right now (the same node: what it would be had it taken the bundle the other way). */
@@ -186,7 +186,7 @@ describe.runIf(isTestDb)("a change bundle taken in segments ends as taking it in
     const pages = await pagesFor(a, b, 3_000);
     expect(pages.length).toBeGreaterThan(1);
     const before = await copyOf(b, "b-before");
-    await onNode(b.node, async () => { for (const page of pages.slice(0, -1)) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page)); });
+    await onNode(b.node, async () => { for (const page of pages.slice(0, -1)) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page, false)); });
     await b.node!.restart();
     expect((await onNode(b.node, () => resumeChangeBundles({ startup: true }))).map((r) => [r.outcome, r.code])).toEqual([["given up", "bundle_page_missing"]]);
     expect(await outcomeOf(b)).toMatchObject({ code: "bundle_page_missing", part: false, again: true });
@@ -242,11 +242,11 @@ describe.runIf(isTestDb)("while the inbox is not empty", () => {
     const code = (p: Promise<unknown>) => p.then(() => "taken", (e: unknown) => (e as { code?: string }).code);
     expect(await code(onNode(b.node, () => applyChangeBundle(b.ws, later)))).toBe("peer_busy");
     expect(await code(onNode(b.node, () => receiveChangeBundle(b.ws, [{ ...later, page: 1, pages: 1 }])))).toBe("peer_busy");
-    expect(await code(onNode(b.node, () => readChangeBundle(b.owner, b.ws, {})))).toBe("peer_busy");
+    expect(await code(onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}, { realign: [], to: null, before: null })))).toBe("peer_busy");
     await expectBitIdentical(b, held, "refused while busy");
     // once taken (as a start would), both go on
     expect((await onNode(b.node, () => resumeChangeBundles({ startup: true }))).map((r) => r.outcome)).toEqual(["taken"]);
-    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}))).not.toHaveLength(0);
+    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}, { realign: [], to: null, before: null }))).not.toHaveLength(0);
     const after = await pagesFor(a, b);
     await onNode(b.node, () => receiveChangeBundle(b.ws, after));
     expect((await nodeLocalOf(b)).inbox).toEqual([]);
@@ -577,7 +577,7 @@ describe.runIf(isTestDb)("an inbox that does not get through, and what it takes"
     await onNode(small.node, () => applyChangeBundle(small.ws, smallerBundle(pages, firstSegment)));
     await expectSameAsSmaller(b, small, "(i) the segment kept");
     // not busy any more: it reads a bundle for another node, and takes the next one
-    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}))).not.toHaveLength(0);
+    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}, { realign: [], to: null, before: null }))).not.toHaveLength(0);
     const again = await pagesFor(a, b);
     await onNode(b.node, () => receiveChangeBundle(b.ws, again));
     expect((await nodeLocalOf(b)).inbox).toEqual([]);
@@ -601,12 +601,12 @@ describe.runIf(isTestDb)("an inbox that does not get through, and what it takes"
     } finally { setReceivedDerivation(real); inboxLeftBehind(null); }
     expect(told, "the runner is told at once").toEqual([b.ws]);
     // meanwhile every exchange is refused as busy: what a device saw for up to five minutes after a database blip
-    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {})).then(() => "read", (e: unknown) => (e as { code?: string }).code)).toBe("peer_busy");
+    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}, { realign: [], to: null, before: null })).then(() => "read", (e: unknown) => (e as { code?: string }).code)).toBe("peer_busy");
     expect(await goneOnWithin(b, 10_000), "taken within seconds, not at the next five-minute pass").toBe(true);
     expect((await nodeLocalOf(b)).inbox).toEqual([]);
     const held = await onNode(b.node, async () => (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE workspace_id = $1 AND title LIKE 'left behind %' ORDER BY title`, [b.ws])).rows.map((r) => r.title));
     expect(held).toEqual(titles);
-    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {})), "not busy any more").not.toHaveLength(0);
+    expect(await onNode(b.node, () => readChangeBundle(b.owner, b.ws, {}, { realign: [], to: null, before: null })), "not busy any more").not.toHaveLength(0);
   }, 300_000);
 
   it("a request that stopped while its pages went in: the runner gives the bundle up at once (its pages will not come), where the timer would wait ten minutes", async () => {
@@ -614,7 +614,7 @@ describe.runIf(isTestDb)("an inbox that does not get through, and what it takes"
     await onNode(a.node, async () => { for (let i = 0; i < 8; i++) await a.call("POST", "/api/nodes", { id: randomUUID(), title: `cut ${i}`, markdown: "x".repeat(400), space_id: a.space }); });
     const pages = await pagesFor(a, b, 2_000);
     expect(pages.length, "more than one page").toBeGreaterThan(1);
-    await onNode(b.node, () => withEventTransaction(b.ws, () => putInboxPage(b.ws, pages[0]!)));
+    await onNode(b.node, () => withEventTransaction(b.ws, () => putInboxPage(b.ws, pages[0]!, false)));
     expect(await onNode(b.node, () => resumeChangeBundles()), "the timer waits for the sender").toEqual([]);
     expect(await goneOnWithin(b, 10_000), "given up within seconds, not after ten minutes").toBe(true);
     expect(await outcomeOf(b)).toMatchObject({ code: "bundle_page_missing", part: false, again: true });
@@ -659,7 +659,7 @@ describe.runIf(isTestDb)("each segment rehearsed before the first one writes", (
     await onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(first)));
     await onNode(b.node, () => q(`CREATE UNIQUE INDEX test_inbox_label_uq ON block_nodes (note_id, label)`));
     const row = (p: Peer, ref: string) => onNode(p.node, () => withTransaction(() => withEventTransaction(p.ws, async () => {
-      await stampTransaction(p.ws, p.owner.id);
+      await stampTransaction(p.ws, p.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO block_nodes (id, workspace_id, note_id, block_ref, anchor_id, kind, label, text_cache) VALUES ($1, $2, $3, $4, NULL, 'paragraph', 'p', 'p')`, [randomUUID(), p.ws, note, ref]);
     })));
     await row(b, "u-b");
@@ -957,7 +957,7 @@ describe.runIf(isTestDb)("the timer and a bundle being taken", () => {
     const pages = await pagesFor(a, b, 2_000);
     expect(pages.length, "more than one page").toBeGreaterThan(1);
     const now = Date.now();
-    await withNowAt(now, () => onNode(b.node, () => withEventTransaction(b.ws, () => putInboxPage(b.ws, pages[0]!))));
+    await withNowAt(now, () => onNode(b.node, () => withEventTransaction(b.ws, () => putInboxPage(b.ws, pages[0]!, false))));
     expect(await withNowAt(now + 60_000, () => onNode(b.node, () => resumeChangeBundles())), "a minute later: waits").toEqual([]);
     expect((await nodeLocalOf(b)).inbox.length, "the page is kept").toBeGreaterThan(0);
     expect((await withNowAt(now + 11 * 60_000, () => onNode(b.node, () => resumeChangeBundles()))).map((r) => [r.outcome, r.code]), "quiet for eleven minutes: given up")
@@ -1055,7 +1055,7 @@ describe.runIf(isTestDb)("a request while the timer goes on with an inbox", () =
     const whole = await copyOf(b, "b-whole");
     await withNowAt(now, () => onNode(whole.node, () => applyChangeBundle(whole.ws, bundleOf(pages))));
     // the pages are in (the request that brought them ended without planning: the process died), the timer goes on with them
-    await onNode(b.node, async () => { for (const page of pages) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page)); });
+    await onNode(b.node, async () => { for (const page of pages) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page, false)); });
     const second: string[] = [];
     let once = false;
     const timer = await withNowAt(now, () => onNode(b.node, () => resumeChangeBundles({ startup: true, afterPlanStep: async () => {
@@ -1078,7 +1078,7 @@ describe.runIf(isTestDb)("a failure without a refusal while planning, and other 
     const pages = await pagesFor(a, b);
     const before = await nodeLocalOf(b);
     await onNode(b.node, async () => {
-      for (const page of pages) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page));
+      for (const page of pages) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page, false));
     });
     // a second workspace on the same node with an inbox of its own (a header whose pages never came)
     const other = await onNode(b.node, async () => {
@@ -1108,7 +1108,7 @@ describe.runIf(isTestDb)("a failure without a refusal while planning, and other 
     const now = Date.now();
     const whole = await copyOf(b, "b-whole");
     await withNowAt(now, () => onNode(whole.node, () => applyChangeBundle(whole.ws, bundleOf(pages))));
-    await onNode(b.node, async () => { for (const page of pages) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page)); });
+    await onNode(b.node, async () => { for (const page of pages) await withEventTransaction(b.ws, () => putInboxPage(b.ws, page, false)); });
     // a second workspace with an inbox of its own, every write of which fails in the database (as a full disk or a broken row would): no refusal
     const other = await onNode(b.node, async () => {
       const ws = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('second', $1) RETURNING id::text`, [`second-${randomUUID()}`])).rows[0]!.id;
@@ -1210,7 +1210,7 @@ describe.runIf(isTestDb)("people and AI operators in a bundle taken in segments 
     await admit(a, b);
     const ai = randomUUID();
     await onNode(a.node, () => withTransaction(() => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id);
+      await stampTransaction(a.ws, a.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Made on the centre', 'agent')`, [ai, a.ws]);
     })));
     const made = await pagesFor(a, b);

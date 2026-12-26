@@ -132,7 +132,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
     await savedFrom(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
     const have = await on(b, () => readHave(b.ws));
-    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
     class Killed extends Error {}
     await on(b, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 }, afterSegment: async () => { throw new Killed("cut"); } }))
       .catch((e) => { if (!(e instanceof Killed)) throw e; });

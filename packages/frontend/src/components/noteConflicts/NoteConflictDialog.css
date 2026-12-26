@@ -1,0 +1,9 @@
+/* The compare of a note's two versions (NoteConflictDialog.tsx): the text scrolls, the choices stay below it. */
+.shell-dialog.note-conflict-dialog { width: min(56rem, 100%); }
+.note-conflict-dialog .shell-dialog-content { display: flex; flex-direction: column; gap: var(--ac-space-4); min-height: 0; font-size: var(--ac-fs-ui); }
+.note-conflict-dialog p { margin: 0; overflow-wrap: anywhere; }
+.note-conflict-compare { flex: 1 1 auto; min-height: 6rem; overflow: auto; }
+.note-conflict-drops { max-height: 8rem; overflow: auto; }
+.note-conflict-drops li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-conflict-choices { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+.note-conflict-choices .ui-btn { min-height: var(--ac-tap); }

@@ -209,7 +209,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
         data-tab={row.id}
         onClick={onOpen}>
         <span className="settings-list-icon" aria-hidden="true">{isAccount ? <Avatar name={accountName} /> : row.icon}</span>
-        <span className="settings-list-label">{label}</span>
+        <span className="settings-list-label phone-list-text">{label}</span>
         {/* A dot appears only when something needs attention; its name says what. */}
         {isAccount && !accountStatus.ok && <span className="settings-status-dot offline" role="img" aria-label={accountStatus.label} />}
         {row.id === "about" && aboutIsNew && <Chip tone="accent" className="settings-new">{t("New")}</Chip>}
@@ -230,7 +230,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
           {level === 1 ? (
             <>
               <div className="settings-header">
-                <h2 className="settings-title">{t("Settings")}</h2>
+                <h2 className="settings-title phone-page-title">{t("Settings")}</h2>
                 {closeButton}
               </div>
               <div className="settings-phone-scroll">
@@ -245,8 +245,8 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
                           <Pressable type="button" className="settings-list-row" onClick={() => openCategory(key, def.id)}>
                             <span className="settings-list-icon" aria-hidden="true">{icon}</span>
                             <span className="settings-list-text">
-                              <span className="settings-list-label">{def.label ? t(def.label) : t(label)}</span>
-                              {def.label && <span className="settings-list-detail">{t(label)}</span>}
+                              <span className="settings-list-label phone-list-text">{def.label ? t(def.label) : t(label)}</span>
+                              {def.label && <span className="settings-list-detail phone-small-label">{t(label)}</span>}
                             </span>
                             <ChevronRight size={20} className="settings-list-chevron" aria-hidden="true" />
                           </Pressable>
@@ -269,7 +269,7 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
                 <Pressable type="button" className="settings-back" aria-label={returnSpec ? t("Back to {title}", { title: t(returnSpec.label) }) : t("Back to Settings")} onClick={backToList}>
                   <ChevronLeft size={20} aria-hidden="true" /><span>{returnSpec ? t(returnSpec.label) : t("Settings")}</span>
                 </Pressable>
-                <h2 className="settings-title">{moduleTitle ? t(moduleTitle) : t(spec.label)}</h2>
+                <h2 className="settings-title phone-page-title">{moduleTitle ? t(moduleTitle) : t(spec.label)}</h2>
                 {closeButton}
               </div>
               <div className="settings-content" ref={contentRef}>

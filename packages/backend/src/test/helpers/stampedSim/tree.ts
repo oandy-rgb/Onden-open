@@ -199,7 +199,7 @@ function hasLoop(parents: ReadonlyMap<string, string | null>): boolean {
 /** The notes as the 4.9 view reads them (where they are is the shown tree, `cutTree`). */
 export const treeForTrash = (s: Store): TreeNote[] => treeNotes(s).map((id) => ({ id, created: createdOf(s, NOTE, id), placed: linkOf(s, id).stamp, deleted: deletionOf(effectiveUnit(s, { table: NOTE, row: id, field: "trashed" })) }));
 /** What the 4.9 view puts in the trash, on the shown tree (rules/trash.ts, the parents after the 4.10 cut: the same tree a note's space follows). */
-export const trashView = (s: Store) => trashOrphanedChildren(treeForTrash(s), cutTree(s));
+export const trashView = (s: Store) => trashOrphanedChildren(treeForTrash(s), cutTree(s), new Map());
 /** The notes shown in the trash: written there, or put there by the 4.9 view. */
 export const shownTrashed = (s: Store): Set<string> => {
   const fixed = new Set(trashView(s).fixes.map((f) => f.note));

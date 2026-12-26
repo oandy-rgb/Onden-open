@@ -131,6 +131,7 @@ function transportTo(centre: Peer, deps: Centre, peer: ExchangePeer, faults: Fau
   };
   return {
     calls,
+    node: async () => null,
     have: (ask) => at("have", () => answerHave(peer, deps, wire(ask))),
     pull: (ask) => at("pull", () => answerPull(peer, deps, wire(ask))).then((pages) => (faults.pulled ? faults.pulled(pages) : pages)),
     push: (ask) => at("push", () => takePush(peer, deps, wire({ ...ask, pages: faults.pushed ? faults.pushed(ask.pages) : ask.pages }))),
@@ -147,7 +148,7 @@ function stepsOf(device: Peer, options: { clockMs?: number; pageBytes?: number; 
     nodeId: () => at(own.nodeId),
     refuseIfIdKept: () => at(own.refuseIfIdKept),
     have: () => at(own.have).then((h) => (options.have ? options.have(h) : h)),
-    read: (have, realign) => (options.pageBytes ? at(() => readChangeBundle(device.owner, device.ws, have, { pageBytes: options.pageBytes, realign })) : at(() => own.read(have, realign))),
+    read: (have, realign) => (options.pageBytes ? at(() => readChangeBundle(device.owner, device.ws, have, { pageBytes: options.pageBytes, realign, to: null, before: null })) : at(() => own.read(have, realign))),
     take: (bundle) => at(() => own.take(bundle)),
     chunksWanted: () => at(own.chunksWanted),
     readChunks: (want) => at(() => own.readChunks(want)),
@@ -192,7 +193,7 @@ async function world(count = 1, pageBytes?: number): Promise<World> {
     const id = await onNode(nd, () => localNodeId());
     await onNode(nc, () => admitSyncNode(made.ws, id));
     rows.set(id, { peerNode: id, ownNodeAtPairing: centreId, scope: "all", joinedCut: cap.summary.cut, joinedLabels: CARRIED_LABELS, revoked: false, turn: null, cloneSuspected: false });
-    const { box, records: hubRecords } = deviceRecords({ hubNode: centreId, ownNodeAtPairing: id, turn: null, offered: null });
+    const { box, records: hubRecords } = deviceRecords({ hubNode: centreId, ownNodeAtPairing: id, turn: null, offered: null, duty: false, centreExchange: null });
     devices.push({ peer, id, ctx: { workspaceId: made.ws, peerNode: id }, box, records: hubRecords });
   }
   return { centre, centreId, deps, rows, devices, space: made.spaceA, stuck, duties };
@@ -230,7 +231,7 @@ async function refusedUnchanged(w: World, d: Device, expected: string, run: () =
 /** A push of `d`'s bundle called on the centre directly (after a have, as the device would): its refusal code, or null when it was taken. */
 async function pushedDirectly(w: World, d: Device): Promise<string | null> {
   const { have } = await onNode(w.centre.node, () => direct(d, (t) => answerHave(d.ctx, w.deps, t)));
-  const pages = await stepsOf(d.peer).read(have);
+  const pages = await stepsOf(d.peer).read(have, []);
   return onNode(w.centre.node, () => codeOf(direct(d, (t) => takePush(d.ctx, w.deps, { ...t, pages: wire(pages) }))));
 }
 
@@ -443,8 +444,8 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
           copyHave === null ? "D1 copy:taken" : `D1 copy:${copyHave}`,
           await centreOnly(d!.peer, async () => direct(d!, (t) => answerPull(d!.ctx, w.deps, { ...t, have: deviceHave.have }))),
           await centreOnly(copy.peer, async () => direct(copy, (t) => answerPull(d!.ctx, w.deps, { ...t, have: deviceHave.have }))),
-          await stepsOf(d!.peer).read(deviceHave.have).then((pages) => centreOnly(d!.peer, async () => direct(d!, (t) => takePush(d!.ctx, w.deps, { ...t, pages: wire(pages) })))),
-          await stepsOf(copy.peer).read(deviceHave.have).then((pages) => centreOnly(copy.peer, async () => direct(copy, (t) => takePush(d!.ctx, w.deps, { ...t, pages: wire(pages) })))),
+          await stepsOf(d!.peer).read(deviceHave.have, []).then((pages) => centreOnly(d!.peer, async () => direct(d!, (t) => takePush(d!.ctx, w.deps, { ...t, pages: wire(pages) })))),
+          await stepsOf(copy.peer).read(deviceHave.have, []).then((pages) => centreOnly(copy.peer, async () => direct(copy, (t) => takePush(d!.ctx, w.deps, { ...t, pages: wire(pages) })))),
         ];
         expect(steps).toEqual(["D1 copy:peer_clone_suspected", "D1:peer_clone_suspected", "D1 copy:peer_clone_suspected", "D1:peer_clone_suspected", "D1 copy:peer_clone_suspected"]);
         expect(w.rows.get(d!.id)!.cloneSuspected).toBe(true);
@@ -548,7 +549,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const w = await world(2);
       const [d1, d2] = w.devices;
       await write(d1!.peer, "Only D1's", w.space);
-      const pages = await stepsOf(d1!.peer).read(await onNode(w.centre.node, () => direct(d1!, (t) => answerHave(d1!.ctx, w.deps, t))).then((a) => a.have));
+      const pages = await stepsOf(d1!.peer).read(await onNode(w.centre.node, () => direct(d1!, (t) => answerHave(d1!.ctx, w.deps, t))).then((a) => a.have), []);
       const c0 = await stateOf(w.centre);
       const code = await onNode(w.centre.node, async () => {
         await direct(d2!, (t) => answerHave(d2!.ctx, w.deps, t));
@@ -579,7 +580,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     async function halfTaken(from: Peer, to: Peer): Promise<void> {
       for (let i = 0; i < 6; i++) await write(from, `Half from ${from.name} ${i}`, from.space);
       const have = await onNode(to.node, () => readHave(to.ws));
-      const pages = await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have));
+      const pages = await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, { realign: [], to: null, before: null }));
       await onNode(to.node, () => receiveChangeBundle(to.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterSegment: async (n) => { if (n === 1) throw new Killed("stopped"); } }))
         .catch((e: unknown) => { if (!(e instanceof Killed)) throw e; });
       expect((await onNode(to.node, () => q(`SELECT count(*)::int AS n FROM sync_inbox WHERE workspace_id = $1`, [to.ws]))).rows[0]).not.toEqual({ n: 0 });
@@ -689,7 +690,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const [d] = w.devices;
       await write(d!.peer, "Sent before the removal", w.space);
       const { have } = await onNode(w.centre.node, () => direct(d!, (t) => answerHave(d!.ctx, w.deps, t)));
-      const pages = await stepsOf(d!.peer).read(have);
+      const pages = await stepsOf(d!.peer).read(have, []);
       // the reads of the record during the push: the step's own, the one before a page is kept, and the one in the transaction that accepts the bundle; the
       // owner removes the device between the second and the third
       const read = w.deps.records.read;
@@ -713,7 +714,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const [d] = w.devices;
       await write(d!.peer, "Kept before a restart", w.space);
       const { have } = await onNode(w.centre.node, () => direct(d!, (t) => answerHave(d!.ctx, w.deps, t)));
-      const pages = await stepsOf(d!.peer).read(have);
+      const pages = await stepsOf(d!.peer).read(have, []);
       const c0 = await stateOf(w.centre);
       // what takePush leaves when the process stops after the pages and before the plan: the pages, marked as needing the device's check
       await onNode(w.centre.node, async () => { for (const page of wire(pages)) await withEventTransaction(w.centre.ws, () => putInboxPage(w.centre.ws, page, true)); });
@@ -731,7 +732,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const transport = transportTo(w.centre, w.deps, d!.ctx);
       const own = stepsOf(d!.peer);
       // the device's own bundle, made larger than the bound by a field of its first page (the centre would never see it: the push is not sent)
-      const big: DeviceSteps = { ...own, read: async (have) => { const pages = await own.read(have); return [{ ...pages[0]!, pad: "x".repeat(PEER_PUSH_MAX_BYTES) } as ChangeBundlePage, ...pages.slice(1)]; } };
+      const big: DeviceSteps = { ...own, read: async (have) => { const pages = await own.read(have, []); return [{ ...pages[0]!, pad: "x".repeat(PEER_PUSH_MAX_BYTES) } as ChangeBundlePage, ...pages.slice(1)]; } };
       await refusedUnchanged(w, d!, "push:peer_push_too_large", () => exchangeWithHub(d!.peer.ws, { hub: transport, records: d!.records, here: big }));
       expect(transport.calls.push).toBe(0);
       expectDone(await exchangeOf(w, d!));
@@ -863,7 +864,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       w.rows.delete(d!.id);
       await refusedUnchanged(w, d!, "have:peer_unknown", () => exchangeOf(w, d!));
       w.rows.set(d!.id, { peerNode: d!.id, ownNodeAtPairing: w.centreId, scope: "all", joinedCut: 0, joinedLabels: CARRIED_LABELS, revoked: false, turn: null, cloneSuspected: false });
-      d!.box.record = { ...d!.box.record, turn: null, offered: null };
+      d!.box.record = { ...d!.box.record, turn: null, offered: null, duty: false, centreExchange: null };
       const code = await onNode(w.centre.node, () => codeOf(answerPull(d!.ctx, w.deps, { have: {}, turn: null, next: newCode(), layer: "history" })));
       expect(code).toBe("peer_layer_not_done");
       // a turn code not of the form the device makes is refused before anything is judged
@@ -887,7 +888,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       };
       for (const [what, code] of [[{ revoked: true }, "peer_revoked"], [{ cloneSuspected: true }, "peer_clone_suspected"]] as const) {
         const { have: centreHas } = await onNode(w.centre.node, () => direct(d!, (t) => answerHave(d!.ctx, w.deps, t)));
-        const [deviceHas, pages] = [await stepsOf(d!.peer).have(), await stepsOf(d!.peer).read(centreHas)];
+        const [deviceHas, pages] = [await stepsOf(d!.peer).have(), await stepsOf(d!.peer).read(centreHas, [])];
         const c0 = await stateOf(w.centre);
         meanwhile(what);
         expect(await onNode(w.centre.node, () => codeOf(direct(d!, (t) => answerPull(d!.ctx, w.deps, { ...t, have: deviceHas }))))).toBe(code);
@@ -960,7 +961,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       let pages: WirePage[] = [];
       expect(refused(await exchangeOf(w, d!, { pulled: (p) => { pages = p; return p.slice(0, 2); } }))).toBe("take:bundle_page_missing");
       await onNode(d!.peer.node, async () => {
-        for (const page of pages.slice(0, 2)) await withEventTransaction(d!.peer.ws, () => putInboxPage(d!.peer.ws, page));
+        for (const page of pages.slice(0, 2)) await withEventTransaction(d!.peer.ws, () => putInboxPage(d!.peer.ws, page, false));
         expect((await resumeChangeBundles({ startup: true })).map((r) => `${r.outcome}:${r.code}`)).toEqual(["given up:bundle_page_missing"]);
         expect((await q(`SELECT 1 FROM sync_inbox WHERE workspace_id = $1 AND kind <> 'outcome'`, [d!.peer.ws])).rows).toEqual([]);
       });
@@ -1135,6 +1136,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       };
       return {
         asked,
+        node: async () => null,
         have: async (ask) => { asked.push(ask); strict(ask); const { exchange: _e, ...answer } = await now.have(ask); return answer; },
         pull: async (ask) => { strict(ask); return now.pull(ask); },
         push: async (ask) => { strict(ask); return now.push(ask); },
@@ -1313,7 +1315,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
         if (res.status !== 200) throw Object.assign(new Error(json.detail ?? json.error ?? String(res.status)), { code: json.error, status: res.status });
         return json as never;
       });
-      return { have: (a) => post("have", a), pull: (a) => post("pull", a), push: (a) => post("push", a), chunks: (a) => post("chunks", a), giveChunks: (a) => post("chunks/give", a) };
+      return { node: async () => null, have: (a) => post("have", a), pull: (a) => post("pull", a), push: (a) => post("push", a), chunks: (a) => post("chunks", a), giveChunks: (a) => post("chunks/give", a) };
     };
     const rowOf = (w: World, d: Device) => onNode(w.centre.node, async () => (await q<{ turn: string | null; clone: boolean; success: boolean; refusal: string | null }>(
       `SELECT turn, clone_suspected_at IS NOT NULL AS clone, last_success_at IS NOT NULL AS success, last_refusal_code AS refusal FROM sync_peers WHERE peer_node = $1`, [d.id])).rows[0]!);
@@ -1395,7 +1397,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const outcome = await overHttpOf(w, d!, credential);
       expect(refused(outcome)).toBe("have:unauthorized");
       // its bundle handed to the one way a bundle is taken: refused as an unknown sender (sync_origins says 'revoked')
-      const pages = await stepsOf(d!.peer).read(await onNode(w.centre.node, () => readHave(d!.peer.ws)));
+      const pages = await stepsOf(d!.peer).read(await onNode(w.centre.node, () => readHave(d!.peer.ws)), []);
       expect(await onNode(w.centre.node, () => codeOf(applyChangeBundle(d!.peer.ws, bundleOf(wire(pages)))))).toBe("bundle_unknown_sender");
       expect(await stateOf(w.centre)).toBe(c0);
       expect(await titlesOf(w.centre)).not.toContain("Written on the lost laptop");
@@ -1430,7 +1432,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const newId = await onNode(fresh, () => localNodeId());
       expect(newId).not.toBe(d!.id);
       await onNode(w.centre.node, () => admitSyncNode(made.ws, newId));
-      const { box, records } = deviceRecords({ hubNode: w.centreId, ownNodeAtPairing: newId, turn: null, offered: null });
+      const { box, records } = deviceRecords({ hubNode: w.centreId, ownNodeAtPairing: newId, turn: null, offered: null, duty: false, centreExchange: null });
       w.rows.set(newId, { ...w.rows.get(d!.id)!, peerNode: newId, revoked: false, turn: null });
       const rejoined: Device = { peer: again, id: newId, ctx: { workspaceId: made.ws, peerNode: newId }, box, records };
       const newCredential = await added(w, rejoined);
@@ -1503,7 +1505,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const c0 = await stateOf(w.centre);
       // a push straight after, with the device's own bundle: the not-joined record is read in the taking transaction too
       const { have } = await direct(d!, (t) => hub.have(t));
-      const pages = await stepsOf(d!.peer).read(have);
+      const pages = await stepsOf(d!.peer).read(have, []);
       expect(await codeOf(direct(d!, (t) => hub.push({ ...t, pages })))).toBe("peer_assumption_not_joined");
       // what the device reads of such a refusal (hubCall.ts unknownWordsOf): the unknown words of a body refused for them alone, nothing for any other refusal
       const answerTo = (body: unknown) => onNode(w.centre.node, async () => {

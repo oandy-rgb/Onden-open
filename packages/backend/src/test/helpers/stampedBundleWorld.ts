@@ -231,7 +231,7 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
               line = `schemaKey "${tag.title}" ${key} = ${JSON.stringify(next[key] ?? null)}`;
               // a local write of the column (the json trigger stamps it key by key); the schema route takes only its own top-level keys, which is not what is driven here.
               // A person's write, as the route's mutate stamps it: a write outside every root has no author and may not settle a conflict (migration 221)
-              await withTransaction(() => withEventTransaction(peer.ws, async () => { await stampTransaction(peer.ws, peer.owner.id); await q(`UPDATE content_nodes SET tag_schema = $2::jsonb WHERE id = $1`, [tag.id, JSON.stringify(next)]); }));
+              await withTransaction(() => withEventTransaction(peer.ws, async () => { await stampTransaction(peer.ws, peer.owner.id, { system: false, notAPerson: false }); await q(`UPDATE content_nodes SET tag_schema = $2::jsonb WHERE id = $1`, [tag.id, JSON.stringify(next)]); }));
               done.schemaKey++;
             }
           }
@@ -382,14 +382,14 @@ export function resetRowTurns(): void { ROW_TURNS.clear(); }
 /** A local write as the owner, in one stamped transaction (what mutate gives a root write; a stamped table refuses a write without one), on the database this
  *  process is on (wrap it in `onNode`). Returns the rows the statement touched. */
 export const writeAsOwner = (peer: Peer, sql: string, params: unknown[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
-  await stampTransaction(peer.ws, peer.owner.id);
+  await stampTransaction(peer.ws, peer.owner.id, { system: false, notAPerson: false });
   return (await q(sql, params)).rowCount ?? 0;
 }));
 /** A permanent delete of notes as this node's own purge makes it (services/nodeTrash.ts purgeRows), in one stamped transaction: it hands the delete what it holds of
  *  the rows that hang on them (stampedMerge/dbRows.ts holdWhatHangsOnOwnPurge: the delete's `seen` names them, migration 275), then deletes the rows. Returns how
  *  many notes went. */
 export const purgeAsOwner = (peer: Peer, ids: readonly string[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
-  await stampTransaction(peer.ws, peer.owner.id);
+  await stampTransaction(peer.ws, peer.owner.id, { system: false, notAPerson: false });
   await holdWhatHangsOnOwnPurge(peer.ws, ids, await readWhatHangsOnOwnPurge(peer.ws, ids));
   return (await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [peer.ws, [...ids]])).rowCount ?? 0;
 }));
@@ -554,17 +554,17 @@ export async function manyPeers(open: RealNode[], count: number): Promise<Peer[]
 export const threePeers = (open: RealNode[]): Promise<Peer[] & { secretNote?: string }> => manyPeers(open, 3);
 
 /** A bundle from `from` for `to`: what `to` holds is asked of `to`, the bundle is read on `from`, and goes through JSON as it would on the wire. */
-export async function bundleFor(from: Peer, to: Peer, options: { pageBytes?: number } = {}): Promise<ChangeBundle> {
+export async function bundleFor(from: Peer, to: Peer, options: { pageBytes?: number; to?: string } = {}): Promise<ChangeBundle> {
   await exchanged(from, to);
   const have = await onNode(to.node, () => readHave(to.ws));
-  const pages = await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, options));
+  const pages = await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, { to: null, realign: [], before: null, ...options }));
   return bundleOf(JSON.parse(JSON.stringify(pages)));
 }
 
 /** Everything `from` holds, sent again as if `to` held nothing (`have` empty), through JSON: what a node that exchanged to the end must take without a change or a refusal. */
 export async function resendAll(from: Peer, to: Peer) {
   await exchanged(from, to);
-  return take(to, bundleOf(JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, {}))))));
+  return take(to, bundleOf(JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, {}, { realign: [], to: null, before: null }))))));
 }
 
 /** Take a bundle at `to`. */

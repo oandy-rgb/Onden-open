@@ -34,7 +34,7 @@ export default function SpaceList({ spaces, selectedId, person, onSelect, onCrea
             <Pressable className="sm-row-main" aria-current={space.id === selectedId ? "true" : undefined} onClick={() => onSelect(space)}>
               <Icon size={16} aria-hidden="true" className="sm-row-icon" />
               <span className="sm-row-text">
-                <span className="sm-row-name">{spaceLabel(space)}</span>
+                <span className="sm-row-name phone-list-text">{spaceLabel(space)}</span>
                 <span className="sm-row-sub">{audience(ctx.roster, space)}</span>
               </span>
               {space.capabilities.publish === true && <span className="sm-tag">{t("Publishing")}</span>}

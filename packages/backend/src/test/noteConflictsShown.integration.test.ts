@@ -106,7 +106,7 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
     await exchange(b, a);
     const want = "# Plan\n\nFirst by A.\n\nSee [[Budget]].\n\nThird draft.\n";
     expect(await loaded(a, id)).toBe(want);
-    const pages = await on(a, () => readChangeBundle(a.owner, a.ws, {}, { pageBytes: 2_000 }));
+    const pages = await on(a, () => readChangeBundle(a.owner, a.ws, {}, { pageBytes: 2_000, realign: [], to: null, before: null }));
     const full = bundleOf(pages);
     const history = full.history.filter(item => !(item.kind === "blob" && item.base && item.hash === sha256Hex(base)));
     expect(full.history.length - history.length).toBe(1);

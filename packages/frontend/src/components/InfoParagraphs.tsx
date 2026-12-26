@@ -92,7 +92,7 @@ export default function InfoParagraphs({ node, canEdit = false, onOpen }: Props)
 
   return (
     <div className="info-relations info-paragraphs"><section className="info-relations-section" aria-labelledby="info-paragraphs">
-      <h3 id="info-paragraphs" className="info-relations-heading">{t("Paragraphs in this note")}</h3>
+      <h3 id="info-paragraphs" className="info-relations-heading phone-small-label">{t("Paragraphs in this note")}</h3>
       {groups.map((group) => (
         <div key={group.topic ?? ""}>
           <p className="info-panel-quiet">{group.topic ?? t("No topic")}</p>
@@ -106,7 +106,7 @@ export default function InfoParagraphs({ node, canEdit = false, onOpen }: Props)
               disabled={row.where === "standing" && !row.noteId}
               onClick={() => open(row)}
             >
-              <span className="links-relation-title">{displayTitle(row.label)}</span>
+              <span className="links-relation-title phone-list-text">{displayTitle(row.label)}</span>
               {row.where === "standing" ? <Chip className="info-paragraph-note">{t("Its own note")}</Chip> : null}
             </Button>
           ))}
@@ -146,7 +146,7 @@ function LostRow({ row, node, canEdit, onDone }: { row: Row; node: ContentNode; 
   };
   return (
     <div className="info-paragraph-lost">
-      <span className="links-relation-title">{displayTitle(row.label)}</span>
+      <span className="links-relation-title phone-list-text">{displayTitle(row.label)}</span>
       {canEdit ? (
         <div className="info-paragraph-reassign">
           <Select aria-label={t("Point it at")} value={at} onChange={(e) => setAt(e.target.value)}>

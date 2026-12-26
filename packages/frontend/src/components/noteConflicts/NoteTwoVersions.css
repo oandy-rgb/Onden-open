@@ -1,0 +1,10 @@
+/* The line above a note with two versions (NoteTwoVersions.tsx): quiet, one row, wraps on a narrow note. */
+.note-two-versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ac-space-2) var(--ac-space-4);
+  margin: 0 0 var(--ac-space-4);
+  font-size: var(--ac-fs-caption);
+  color: var(--ac-muted);
+}

@@ -39,7 +39,7 @@ export type Doc = { lead: string; units: Unit[] };
 type UnitMode = "block" | "line";
 
 /** Bigram Dice like blockAnchors/similarity.ts, with each unit's bigrams counted once (thousands of pairs are compared). */
-function dice(a: Unit, b: Unit): number {
+export function unitDice(a: Unit, b: Unit): number {
   const g = (u: Unit) => (u.grams ??= (() => { const sq = u.key.replace(/\s+/g, ""); return { sq, n: Math.max(0, sq.length - 1), map: bigrams(sq) }; })());
   const x = g(a), y = g(b);
   if (x.sq === y.sq) return 1;
@@ -160,7 +160,7 @@ export function matchUnits(base: Unit[], side: Unit[], exactOnly = false): Side 
       for (let q = last + 1; q < bs.length; q++) {
         const x = bs[q]!;
         if (fromBase[x]! >= 0) continue;
-        const score = dice(base[x]!, side[y]!);
+        const score = unitDice(base[x]!, side[y]!);
         if (score >= bestScore) { bestScore = score; best = q; }
       }
       if (best >= 0) { link(y, bs[best]!); last = best; }
@@ -178,7 +178,7 @@ export function matchUnits(base: Unit[], side: Unit[], exactOnly = false): Side 
       let best = -1, bestScore = 0, second = 0;
       for (const x of freeB) {
         if (fromBase[x]! >= 0) continue;
-        const score = dice(base[x]!, side[y]!);
+        const score = unitDice(base[x]!, side[y]!);
         if (score > bestScore) { second = bestScore; bestScore = score; best = x; } else if (score > second) second = score;
       }
       if (best >= 0 && bestScore >= FIND_VALID && second < FIND_VALID) { link(y, best); moved.add(y); }

@@ -29,7 +29,7 @@ test.describe("user interactions", () => {
     await expect(tab("Canvas")).toHaveAttribute("aria-selected", "true");
     await tab("Content").click();
     await expect(page).toHaveURL(/lens=editor/);
-    const tasks = page.locator(".app-topbar").getByRole("button", { name: "Tasks", exact: true });
+    const tasks = page.locator(".app-topbar").getByRole("button", { name: "Schedule", exact: true });
     await tasks.click();
     await expect(page).toHaveURL(/view=tasks/);
     await expect(tasks).toHaveAttribute("aria-current", "page");

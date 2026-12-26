@@ -74,6 +74,8 @@ export const dataSync = {
 };
 
 export const localCopy = {
+  /** Call before the page's databases are deleted on purpose (localDb.ts). */
+  get endBeforeErase() { return local.endLocalDbBeforeErase; },
   /** Load the local database worker without opening the copy. */
   get loadWorker() { return local.startLocalDbWorker; },
   /** A note's body as this device last stored it (null: never stored). */

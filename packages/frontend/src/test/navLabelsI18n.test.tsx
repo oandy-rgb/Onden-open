@@ -44,7 +44,7 @@ describe("nav labels are i18n-wired (ViewTabs + HomeStart)", () => {
       <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} fields={[]} onSelect={() => {}} />
         <AppNavigation mode="notes" setMode={() => {}} onOpenModule={() => {}} onOpenFeature={() => {}} /></>,
     );
-    expect(screen.getByText("任務")).toBeTruthy();   // Tasks
+    expect(screen.getByText("日程")).toBeTruthy();   // Schedule
     expect(screen.getByText("關係圖")).toBeTruthy(); // Graph
     expect(screen.queryByText("標籤")).toBeNull();   // Tags is no destination
     expect(screen.getByText("更多")).toBeTruthy();   // 更多 ▾ holds the workspace changes page

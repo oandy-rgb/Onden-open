@@ -22,7 +22,7 @@ class BundleOwnerOnly extends CodedStatusError {
 /** The pages of the bundle of what `have` lacks, as `authenticated` may read it. See spine/stampedBundle.ts for what a bundle says. `realign`: labels read whole,
  *  genesis rows included (spine/stampedBundle.ts realignedLabels). `before`: a check that must see the
  *  same moment as the bundle (services/peerExchange.ts, the assumptions of the own-node transport), run in the read snapshot with the actor as read there; it throws to refuse. */
-export async function readChangeBundle(authenticated: ActorCtx, workspaceId: string, have: Have, options: { pageBytes?: number; to?: string; realign?: readonly string[] | ((actor: ActorCtx) => Promise<readonly string[]>); afterCut?: () => Promise<void>; before?: (actor: ActorCtx) => Promise<void> } = {}): Promise<ChangeBundlePage[]> {
+export async function readChangeBundle(authenticated: ActorCtx, workspaceId: string, have: Have, options: { pageBytes?: number; to: string | null; realign: readonly string[] | ((actor: ActorCtx) => Promise<readonly string[]>); afterCut?: () => Promise<void>; before: ((actor: ActorCtx) => Promise<void>) | null }): Promise<ChangeBundlePage[]> {
   requirePerson(authenticated, "read a change bundle");
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     if (!(await isWorkspaceOwner(actor))) throw new BundleOwnerOnly();
@@ -36,7 +36,7 @@ export async function readChangeBundle(authenticated: ActorCtx, workspaceId: str
 /** The chunks of drawing versions a receiver asks for by (note, hash) (historyChunksWanted there; the own-node exchange's chunk steps, services/peerExchange.ts; history-replication proposal §3.4: a drawing's
  *  earlier value travels in a bundle as its manifest, its chunks afterwards), those this node holds of notes `authenticated` may read, in one read snapshot. The same
  *  operator rule as a bundle: a person, the owner of the workspace. */
-export async function readHistoryChunks(authenticated: ActorCtx, workspaceId: string, wanted: readonly { noteId: string; hash: string }[], options: { before?: (actor: ActorCtx) => Promise<void> } = {}): Promise<HistoryItem[]> {
+export async function readHistoryChunks(authenticated: ActorCtx, workspaceId: string, wanted: readonly { noteId: string; hash: string }[], options: { before: ((actor: ActorCtx) => Promise<void>) | null }): Promise<HistoryItem[]> {
   requirePerson(authenticated, "read the chunks of earlier drawings");
   return withActorReadSnapshot(authenticated, workspaceId, async (actor) => {
     if (!(await isWorkspaceOwner(actor))) throw new BundleOwnerOnly();

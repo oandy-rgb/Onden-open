@@ -69,7 +69,7 @@ describe.skipIf(!isTestDatabase())("stamps S3: random operations (DB)", { timeou
     expect(res.status, `${method} ${path}: ${text}`).toBeLessThan(300);
     return text ? JSON.parse(text) : null;
   };
-  const stamped = (write: () => Promise<unknown>) => withEventTransaction(ws, async () => { await stampTransaction(ws, owner.id); await write(); });
+  const stamped = (write: () => Promise<unknown>) => withEventTransaction(ws, async () => { await stampTransaction(ws, owner.id, { system: false, notAPerson: false }); await write(); });
   const stampMap = async (table: string, key: string) => new Map((await q<{ field: string; seq: string; deleted: boolean }>(
     `SELECT field, seq::text, deleted FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3`, [ws, table, key])).rows.map((r) => [r.field, `${r.seq}/${r.deleted}`]));
 

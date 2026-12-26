@@ -91,7 +91,7 @@ async function joinTableThere(): Promise<boolean> {
 
 /** Give the open transaction its stamp for this workspace (once: a second root in the same transaction keeps the first).
  *  `authorId` is the actor of the root write; the device comes from the request. Call inside the transaction. */
-export async function stampTransaction(workspaceId: string, authorId: string, options: { system?: boolean; notAPerson?: boolean } = {}): Promise<void> {
+export async function stampTransaction(workspaceId: string, authorId: string, options: { system: boolean; notAPerson: boolean }): Promise<void> {
   const device = options.system ? null : currentDeviceId() ?? null; // background work has no device (same as domain_events.device_id)
   const node = await lockClock(workspaceId);
   // A workspace that is being filled from a snapshot is not written by anyone else meanwhile: a write here would carry this node's own

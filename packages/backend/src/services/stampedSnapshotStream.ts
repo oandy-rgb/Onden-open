@@ -98,13 +98,14 @@ const line = ({ kind, ...rest }: Message) => encoder.encode(`${JSON.stringify({ 
  *    served   called with the snapshot's cut when every rows page was written, before the `rows-done` line: a reader that finished its join finds the cut recorded
  *    reader   who the server's log names as the one who read it
  *    await exportSnapshotStream(owner, workspaceId, freshProofGate(owner, c.req.header(FRESH_PROOF_HEADER))) */
-type SnapshotGate = { spend(): Promise<void>; check?(reader: ActorCtx): Promise<void>; served?(cut: number): Promise<void>; readonly reader: string };
+type SnapshotGate = { spend(): Promise<void>; check: ((reader: ActorCtx) => Promise<void>) | null; served?(cut: number): Promise<void>; readonly reader: string };
 
 /** The owner's gate: the owner's own session is not enough for the whole workspace, it must carry a ticket from a fresh confirmation (services/freshProof.ts),
  *  spent after the owner check (a non-owner burns nobody's ticket) and before anything is read. A ticket spent here is NOT given back if the stream then fails:
  *  the person confirms again. That is deliberate (a refund would make a failing request a way to keep a ticket alive); do not change it to refund on failure. */
 export const freshProofGate = (actor: ActorCtx, ticket: string | null | undefined): SnapshotGate => ({
   spend: () => consumeFreshProof(actor, "snapshot_export", ticket),
+  check: null,
   reader: "the owner",
 });
 

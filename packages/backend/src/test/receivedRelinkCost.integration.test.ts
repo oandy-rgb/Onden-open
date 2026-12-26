@@ -28,7 +28,7 @@ const rowsOn = (node: RealNode): Promise<Rows> => onNode(node, async () => { awa
 
 /** One stamped transaction on the sender, as its owner. */
 const onSender = (world: SourceWorld, write: () => Promise<void>) =>
-  withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => { await stampTransaction(world.ws, world.owner.id); await write(); })));
+  withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => { await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false }); await write(); })));
 
 /** Raw notes in the sender's first space, in one stamped transaction. */
 async function insertNotes(world: SourceWorld, notes: ReadonlyArray<{ title: string; slug: string; markdown: string }>): Promise<void> {

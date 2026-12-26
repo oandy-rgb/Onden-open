@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// The Tasks page as a calendar, in the browser app (a real engine): the time grid, 待辦, the week and the month.
+// The 日程 page's calendar, in the browser app (a real engine): the time grid, 待辦, the week and the month.
 //   node e2e/browser-app/tasksCalendar.mjs [desktop|tablet|phone] [--dir dist-browser] [--shots <dir>]
 // desktop: Chromium 1440×900 with a mouse — carry a 待辦 row onto tomorrow 14:00 of the week (the task is drawn
 //   where it would land, no card beside the pointer), move a planned block to another day and hour, drop a row on a day of the month.
 // tablet: Chromium emulating a Galaxy Tab S4 held sideways (touch) — hold a 待辦 row, then carry it onto an hour.
-// phone: Chromium emulating a Pixel 5 at 390×844 (touch) — 一天｜行事曆, the 待辦 panel (one line, half, full; Esc down
+// phone: Chromium emulating a Pixel 5 at 390×844 (touch) — 行事曆｜日記 and 天｜週｜月, the filter, the 待辦 panel (one line, half, full; Esc down
 //   a height at a time; a row dropped onto 18:00; picking one up at full), a swipe to the next week, the narrow week
 //   (counts, a drop plans the day only), turned sideways (wide week). Emulation, not a device: real fingers, inertia and Samsung Internet are not covered.
 import { createRequire } from "node:module";
@@ -66,7 +66,7 @@ try {
   }
   await page.goto(site.base);
   await welcome();
-  const tasksEntry = page.getByRole("button", { name: "任務", exact: true }).or(page.getByRole("link", { name: "任務", exact: true }));
+  const tasksEntry = page.getByRole("button", { name: "日程", exact: true }).or(page.getByRole("link", { name: "日程", exact: true }));
   await (mode === "desktop" ? tasksEntry.first() : tasksEntry.last()).click({ timeout: 20_000 });
   const grid = page.getByTestId("day-timeline");
   await grid.waitFor({ timeout: 30_000 });
@@ -75,14 +75,15 @@ try {
   const column = (date) => page.locator(`[data-grid-day="${date}"]`);
   const hourPx = 48;
   // The trial space has more 隨時 tasks than a group shows at first: open them all.
-  const seeAll = async () => { for (const more of await page.locator(".cal-todo .tk-group-all[aria-expanded=false]").all()) await more.click(); };
+  const seeAll = async () => { const folded = page.locator(".cal-todo .tk-group-all[aria-expanded=false]"); while (await folded.count()) await folded.first().click(); };
   // The y of a clock time in a column (the column's top is 00:00).
   const yAt = async (date, hour) => (await column(date).boundingBox()).y + hour * hourPx;
 
   // Tasks whose deadline is today, for the checks of the list above the hours.
-  const addDue = (titles) => page.evaluate(async ({ titles, date }) => {
+  const addDue = (titles) => page.evaluate(async (titles) => {
+    const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date()); // the page's day now: a run may cross midnight
     for (const title of titles) await fetch("/api/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title, deadline: date }) });
-  }, { titles, date: today });
+  }, titles);
 
   // Common: the grid opens on now, with no folded stretch, and the red line.
   // The grid is drawn before the tasks are read: wait for the planned one.
@@ -282,7 +283,88 @@ try {
       check("「這天要做」: each box is 44px to a finger and leaves the title alone", reach.length === 2 && reach.every((row) => row.missed.length === 0 && !row.onTitle), JSON.stringify(reach));
       await shot("2-list-and-grid");
     } else {
-      check("a phone has the tabs 一天 and 行事曆", (await page.getByRole("tab", { name: "一天" }).count()) === 1 && (await page.getByRole("tab", { name: "行事曆" }).count()) === 1);
+      check("a phone has the tabs 行事曆 and 日記", (await page.getByRole("tab").allInnerTexts()).join("｜") === "行事曆｜日記");
+      check("it starts on 天", (await page.getByRole("radio", { name: "天", exact: true, checked: true }).count()) === 1);
+      // The row's controls: one line, none over another, each a full target.
+      await page.getByRole("button", { name: "後一天" }).click();
+      for (const width of [360, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.waitForTimeout(300);
+        const boxes = await page.locator(".cal-nav button").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, right: r.right, y: r.y, w: r.width, h: r.height }; }));
+        check(`at ${width} the row is one line of eight full targets`, boxes.length === 8 && boxes.every((r, i) => r.w >= 43.5 && r.h >= 43.5 && Math.abs(r.y + r.h / 2 - (boxes[0].y + boxes[0].h / 2)) < 2 && r.x >= -0.5 && r.right <= width + 0.5 && (i === 0 || r.x >= boxes[i - 1].right - 0.5)), JSON.stringify(boxes.map((r) => [Math.round(r.x), Math.round(r.w), Math.round(r.h)])));
+      }
+      // 「回到今天」 going on and off must not move what a finger aims at.
+      const aimed = () => Promise.all([...["前一天", "後一天", "回到今天", "篩選"].map((name) => page.getByRole("button", { name })), ...["天", "週", "月"].map((name) => page.getByRole("radio", { name, exact: true }))]
+        .map(async (control) => Math.round((await control.boundingBox()).x)));
+      for (const width of [360, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.waitForTimeout(300);
+        const away = await aimed();
+        await page.getByRole("button", { name: "回到今天" }).click();
+        const home = await aimed();
+        check(`at ${width} ‹、›、回到今天、天、週、月、篩選 stand still, on today and away`, away.join() === home.join(), `another day ${away} / today ${home}`);
+        await page.getByRole("button", { name: "後一天" }).click();
+      }
+      await page.getByRole("button", { name: "回到今天" }).click();
+      const home = page.getByRole("button", { name: "回到今天" });
+      const off = async () => (await home.getAttribute("aria-disabled")) === "true";
+      const look = await home.evaluate((el) => Number(getComputedStyle(el).opacity));
+      check("on today, 「回到今天」 stays, faded and announced as off", (await off()) && look < 1, `opacity ${look}`);
+      // A tap on it does nothing.
+      const shownToday = await page.locator(".cal-nav-label").innerText();
+      const homeAt = await home.boundingBox();
+      await page.touchscreen.tap(homeAt.x + homeAt.width / 2, homeAt.y + homeAt.height / 2);
+      await page.waitForTimeout(300);
+      check("tapped while off, nothing changes", (await page.locator(".cal-nav-label").innerText()) === shownToday);
+      // Pressed with the keyboard it turns off under the focus, which stays where it is.
+      await page.getByRole("button", { name: "後一天" }).click();
+      await home.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+      check("pressed by keyboard it turns off and keeps the focus", (await off()) && (await home.evaluate((el) => el === document.activeElement)));
+      // › tapped twice on the very spot it had on today goes two on: nothing slides under the finger.
+      // And the date is never cut, on today or away, however many digits it has.
+      const label = () => page.locator(".cal-nav-label").innerText();
+      const cut = () => page.locator(".cal-date").evaluate((button) => {
+        const room = button.getBoundingClientRect();
+        return [...button.querySelectorAll(".cal-nav-label > span")].filter((span) => {
+          const range = document.createRange(); range.selectNodeContents(span);
+          const text = range.getBoundingClientRect();
+          return span.scrollWidth > span.clientWidth || text.left < room.left - 0.5 || text.right > room.right + 0.5;
+        }).map((span) => `${span.textContent} in ${Math.round(room.width)}`);
+      });
+      const goHome = async () => { if (!(await off())) await home.click(); };
+      for (const width of [360, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const [span, next] of [["天", "後一天"], ["週", "下一週"], ["月", "下個月"]]) {
+          await page.getByRole("radio", { name: span, exact: true }).click();
+          await goHome();
+          const cuts = await cut();
+          const forward = page.getByRole("button", { name: next });
+          await forward.click(); await forward.click();
+          const twoOn = await label();
+          await goHome();
+          await page.waitForTimeout(300);
+          const spot = await forward.boundingBox();
+          for (let tap = 0; tap < 2; tap++) { await page.touchscreen.tap(spot.x + spot.width / 2, spot.y + spot.height / 2); await page.waitForTimeout(400); }
+          const got = await label();
+          check(`at ${width} ${span}: two taps on › where it stood on today go two on`, got === twoOn, `${got.replace("\n", " ")}, want ${twoOn.replace("\n", " ")}`);
+          // A year of weeks, or of months, covers every length a date can have.
+          for (let i = 0; i < (span === "天" ? 10 : span === "週" ? 52 : 12); i++) { await forward.click(); cuts.push(...await cut()); }
+          check(`at ${width} ${span}: the date is never cut`, cuts.length === 0, [...new Set(cuts)].slice(0, 6).join("; "));
+          await goHome();
+        }
+      }
+      await page.getByRole("radio", { name: "天", exact: true }).click();
+      await page.getByRole("button", { name: "篩選" }).click();
+      const sheet = page.getByRole("dialog", { name: "篩選" });
+      await sheet.getByRole("checkbox", { name: "任務" }).click();
+      await sheet.getByRole("button", { name: "關閉" }).click();
+      check("the filter takes tasks off the grid", (await page.locator(".day-block", { hasText: "讀第 8 章" }).count()) === 0);
+      await page.getByRole("button", { name: "篩選" }).click();
+      await sheet.getByRole("checkbox", { name: "任務" }).click();
+      await sheet.getByRole("button", { name: "關閉" }).click();
+      check("ticked again, they are back", (await page.locator(".day-block", { hasText: "讀第 8 章" }).count()) === 1);
       check("the old tabs are gone", (await page.getByRole("tab", { name: /接下來|隨時|某天/ }).count()) === 0);
       const dock = page.locator(".cal-todo-dock");
       const height = () => dock.getAttribute("data-height");
@@ -315,10 +397,11 @@ try {
       const drillRow = page.locator(".cal-todo .tk-row", { hasText: "練習題" });
       await drillRow.scrollIntoViewIfNeeded();
       await grid.evaluate((el) => el.scrollTo({ top: 16.5 * 48 }));
-      const col = await box(column(today));
-      await holdCarry(drillRow, col.x + col.width / 2, await yAt(today, 18) + 6);
+      const shown = await grid.locator("[data-grid-day]").first().getAttribute("data-grid-day"); // today, even past midnight
+      const col = await box(column(shown));
+      await holdCarry(drillRow, col.x + col.width / 2, await yAt(shown, 18) + 6);
       const planned = await becomes(ids.drill, (t) => t.time === "18:00");
-      check("at half, a row carried onto 18:00 is planned there", planned.when_date?.slice(0, 10) === today && planned.time === "18:00", `${planned.when_date} ${planned.time}`);
+      check("at half, a row carried onto 18:00 is planned there", planned.when_date?.slice(0, 10) === shown && planned.time === "18:00", `${planned.when_date} ${planned.time}`);
       await page.waitForTimeout(700);
       await dock.getByRole("button", { name: "全螢幕" }).click();
       await settle();
@@ -347,7 +430,7 @@ try {
       check("a row picked up at full lowers it to half", (await height()) === "half", await height());
       await touch("touchEnd", pb.x + 100, pb.y + 16);
       await page.waitForTimeout(700);
-      await page.getByRole("tab", { name: "行事曆" }).click();
+      await page.getByRole("radio", { name: "週", exact: true }).click();
       await page.waitForTimeout(300);
       // A flick across the week: the next one, and back.
       const title = () => page.locator(".cal-nav-label").innerText();
@@ -383,8 +466,7 @@ try {
       await page.waitForTimeout(300);
       await shot("2-month");
       await page.locator(`.month-board [data-day="${tomorrow}"]`).click();
-      check("a day of the month opens it in 一天", (await page.getByRole("tab", { name: "一天", selected: true }).count()) === 1);
-      await page.getByRole("tab", { name: "行事曆" }).click();
+      check("a day of the month is shown as 天, still under 行事曆", (await page.getByRole("radio", { name: "天", exact: true, checked: true }).count()) === 1 && (await page.getByRole("tab", { name: "行事曆", selected: true }).count()) === 1);
       await page.getByRole("radio", { name: "週", exact: true }).click();
       await page.setViewportSize({ width: 851, height: 393 });
       await page.waitForTimeout(400);
@@ -403,6 +485,19 @@ try {
         return { hoursSeen: out, holds: !!box.querySelector(".tg-due-list") };
       });
       check("turned sideways and scrolled, only the dates stick: the hours keep the box", sideways.holds && sideways.hoursSeen[0] > 0 && sideways.hoursSeen.slice(1).every((px) => px > 100), JSON.stringify(sideways));
+      // Opened sideways, the week shows as much above now as where the whole bar sticks (120px, less just after
+      // midnight): what a day holds above its hours is scrolled past, not counted as part of the 120.
+      await page.getByRole("button", { name: "下一週" }).click();
+      await page.getByRole("button", { name: "上一週" }).click();
+      await page.waitForTimeout(800);
+      const opened = await grid.evaluate((box) => {
+        const dates = box.querySelector(".tg-head-dates").getBoundingClientRect(), body = box.querySelector(".tg-body");
+        const now = box.querySelector('[role="separator"]').getBoundingClientRect(), top = body.getBoundingClientRect().top;
+        return { above: Math.round(now.top - dates.bottom), want: Math.round(Math.min(now.top - top, 120) + parseFloat(getComputedStyle(body).marginTop)), atEnd: box.scrollTop + box.clientHeight >= box.scrollHeight - 1 };
+      });
+      check("turned sideways, the week opens with now where it would be under a bar that sticks", opened.atEnd ? opened.above >= opened.want - 8 : Math.abs(opened.above - opened.want) <= 8, JSON.stringify(opened));
+      const edge = await page.locator(".cal-nav").evaluate((nav) => Math.round(nav.querySelector("button").getBoundingClientRect().left - nav.parentElement.getBoundingClientRect().left));
+      check("turned sideways, ‹ is not pushed into the screen's edge", edge >= 0, `${edge}px inside the panel`);
       await shot("3-week-sideways");
     }
   }

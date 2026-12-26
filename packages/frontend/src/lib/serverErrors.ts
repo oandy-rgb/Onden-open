@@ -36,7 +36,6 @@ export const SERVER_ERROR_MESSAGES: Record<string, string> = {
   server_restored: "The server was restored from a backup. Your change is kept on this device and will be sent in a moment.",
   still_opening: "Onden is still opening. Try again in a moment; nothing was lost.",
   internal: "Something went wrong on the server.",
-  conflict_changed: "Another version of this note arrived. Look at it again before you choose.",
   selection_changed: "The text changed since you selected it. Select it again.",
   selection_not_unique: "This text appears more than once in the note. Select a little more so it is clear which one you mean.",
   references_unwritable: "Some notes that link here can't be edited by you.",

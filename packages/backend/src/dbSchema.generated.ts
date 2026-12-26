@@ -290,6 +290,7 @@ export interface BlockNodes {
   label: Generated<string>;
   note_id: string;
   parent_block_id: string | null;
+  tags_matched: Json | null;
   task_id: string | null;
   text_cache: Generated<string>;
   updated_at: Generated<Timestamp>;

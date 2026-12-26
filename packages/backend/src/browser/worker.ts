@@ -27,6 +27,7 @@ import { unavailableInBrowserApp } from "./unavailable.js";
 import { openNotesHome, type NotesHome } from "./notesHome.js";
 import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
 import { isJournaled, MAX_BODY_BYTES, withCallerId } from "./journal.js";
+import { withIdSeed } from "../services/madeIds.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { createSaveLoop, memoryIsStored, savingJobRunner, type SaveLoop } from "./saveLoop.js";
 import { createRestoreRelay, isRestoreApply, type RestoreRelay } from "./restoreKept.js";
@@ -227,7 +228,7 @@ async function boot() {
   for (const entry of logged) {
     await queue.run(async () => {
       try {
-        const response = await session.fetchAsLocalUser(toRequest(entry, session.origin), entry.body?.byteLength);
+        const response = await withIdSeed(entry.seed, () => session.fetchAsLocalUser(toRequest(entry, session.origin), entry.body?.byteLength));
         await response.arrayBuffer();
         // A 4xx now is what it was then (a refused edit); only a server-side failure means a change was lost.
         if (response.ok) report.recovered++; else if (response.status >= 500) report.recoveryFailed++;
@@ -365,19 +366,22 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
   await queue.run(async () => {
     // Write ahead: the change is in the journal before the backend runs it, and so before the page is told it is saved.
     let logged = 0;
+    let seed: string | undefined; // the ids the request cannot name, the same on a replay (services/madeIds.ts)
     if (running.home.journal && isJournaled(message.method, path)) {
       // a create the page named no id for gets one now, so a replay makes the row the page was answered with (journal.ts)
       message = withCallerId(message);
+      seed = crypto.randomUUID();
       if (message.body && message.body.byteLength > MAX_BODY_BYTES) running.progress.skipped++;
-      else logged = await running.home.journal.append({ method: message.method, path: message.path, headers: message.headers, body: message.body }).catch(() => { running.progress.skipped++; return 0; });
+      else logged = await running.home.journal.append({ method: message.method, path: message.path, headers: message.headers, body: message.body, seed }).catch(() => { running.progress.skipped++; return 0; });
       running.saveLoop.setJournal({ journalSkipped: running.progress.skipped });
     }
     try {
-    let response = await running.session.fetchAsLocalUser(toRequest(message, running.session.origin), message.body?.byteLength);
+    const run = () => withIdSeed(seed, () => running.session.fetchAsLocalUser(toRequest(message, running.session.origin), message.body?.byteLength));
+    let response = await run();
     if (response.status === 401 && !path.startsWith("/api/auth/")) {
       // The session expired while the tab stayed open: sign in again and repeat the request once.
       await running.session.signIn();
-      response = await running.session.fetchAsLocalUser(toRequest(message, running.session.origin), message.body?.byteLength);
+      response = await run();
     }
     const headers = [...response.headers.entries()];
     if (response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {

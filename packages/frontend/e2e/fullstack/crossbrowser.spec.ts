@@ -33,10 +33,10 @@ test.describe("cross-browser + responsive UI", () => {
   test("primary navigation responds", async ({ page }) => {
     await ready(page);
     if (isMobile()) {
-      await page.locator('.mobile-bottom-nav .mobile-nav-btn:has-text("Tasks")').click();
+      await page.locator('.mobile-bottom-nav .mobile-nav-btn:has-text("Schedule")').click();
       await expect(page).toHaveURL(/view=tasks/);
     } else {
-      await page.locator('.app-primary-nav').getByRole("button", { name: "Tasks", exact: true }).click();
+      await page.locator('.app-primary-nav').getByRole("button", { name: "Schedule", exact: true }).click();
       await expect(page).toHaveURL(/view=tasks/);
     }
   });

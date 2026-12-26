@@ -76,7 +76,7 @@ describe.skipIf(!isTestDb)("a seed-era tag deleted for good: its genesis schema 
     expect(genesis, "a genesis key stamp of the tag").toBeDefined();
     await purgeOnB(a, b, tag);
     // A's full resend (what resendAll sends), with the cell added as A kept it before
-    const bundle = bundleOf(JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, {})))));
+    const bundle = bundleOf(JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, {}, { realign: [], to: null, before: null })))));
     const kept: BundleItem = { kind: "life", table: "content_nodes.tag_schema", stamp: { ...genesis!, kept: null, heads: [] }, shredded_key: null };
     await expect(take(b, { ...bundle, items: [...bundle.items, kept] })).rejects.toMatchObject({ code: "bundle_malformed" });
     endedByTheTest();

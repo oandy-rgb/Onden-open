@@ -18,8 +18,10 @@ import { setLocalCopyUnavailable } from "./localCopyStatus";
 import type { LocalDbRequest, LocalDbResponse } from "./localDbWorker";
 import { LocalDbError, localDbErrorCode } from "./localDbErrors";
 import { noteClientTooOld } from "./buildVersion";
+import { PREFS, removePref, setPref } from "./prefs";
 import { getLocalCopyState, runsWithoutLocalCopy, setLocalCopy } from "./localCopyState";
 import type { Snippet } from "@onden/markdown/snippet";
+import { snippetsOf, type LocalSearchHit } from "./localSearchSnippets";
 import type { WriteTarget } from "./pendingWriteTargets";
 import { withQueuedTaskEdits, type QueuedTaskEdits } from "./pendingTaskProjection";
 import { onPageHide } from "./pageHide";
@@ -236,6 +238,12 @@ function stopUsingWorker(state: "none" | "unresponsive"): void {
  *  queue to be behind), and nothing is kept for offline. */
 function useMemoryOnlyLocalCopy(): void {
   stopUsingWorker("none");
+}
+
+/** The page's databases are about to be deleted on purpose (lib/browserAppBridge): the worker goes first. Left running,
+ *  it would find its stored copy gone and store what it holds again. */
+export function endLocalDbBeforeErase(): void {
+  if (worker) resetWorker(new LocalDbError("local_copy_unavailable", "The local copy is being erased"));
 }
 
 /** Tests: drop the worker and what waits on it (localCopyState has its own reset). */
@@ -568,17 +576,27 @@ export async function storeRejectedWrite(request: RejectedRequest, reason: strin
 
 export async function addPendingWrite(method: string, path: string, body: string | null, idemKey?: string | null): Promise<void> {
   // The row carries when the page handed the save over (saveOrder.ts), not when the worker got to it.
-  await call<void>("addPendingWrite", [method, path, body, idemKey, handedAt(idemKey)]);
+  await queueing(() => call<void>("addPendingWrite", [method, path, body, idemKey, handedAt(idemKey)]));
+}
+
+/** Marked before (a page killed while the row is being stored) and after (a read asked before it answers first). */
+async function queueing(store: () => Promise<void>): Promise<void> {
+  if (!runsWithoutLocalCopy()) setPref(PREFS.queueWaiting, "1");
+  await store();
+  setPref(PREFS.queueWaiting, "1");
 }
 
 /** Replace the request of the queued, unsent write `idemKey` (or queue it): see the worker's replacePendingWrite. */
 export async function replacePendingWrite(method: string, path: string, body: string | null, idemKey: string): Promise<void> {
-  await call<void>("replacePendingWrite", [method, path, body, idemKey, handedAt(idemKey)]);
+  await queueing(() => call<void>("replacePendingWrite", [method, path, body, idemKey, handedAt(idemKey)]));
 }
 
 export async function getPendingWrites(): Promise<PendingWrite[]> {
   if (runsWithoutLocalCopy()) return [];
-  return seenSaves(await call<PendingWrite[]>("getPendingWrites"));
+  const queue = seenSaves(await call<PendingWrite[]>("getPendingWrites"));
+  if (queue?.length) setPref(PREFS.queueWaiting, "1");
+  else removePref(PREFS.queueWaiting);
+  return queue;
 }
 
 export async function getOldestPendingWriteAt(): Promise<string | null> {
@@ -594,6 +612,11 @@ export async function heldNotesNowSent(): Promise<string[]> {
 /** `idemKey` (the row's own) finds the row when its id has moved (the worker's rowOf). */
 export async function clearPendingWrite(id: number, idemKey?: string | null, replaced: string[] = []): Promise<void> {
   await call<void>("clearPendingWrite", [id, idemKey ?? null, replaced]);
+}
+/** Take the queued write of a key out so another can be queued under it (lib/data/keptWrites): unlike a sent, replaced or
+ *  discarded one it did not end, so another tab's copy of it stands. */
+export async function takeBackPendingWrite(idemKey: string): Promise<void> {
+  await call<void>("clearPendingWrite", [0, idemKey, [], true]);
 }
 
 /** Retain the exact request outside automatic replay. Resolves after the
@@ -619,7 +642,7 @@ export async function bumpPendingWriteAttempt(id: number, idemKey?: string | nul
 
 /** `within`: only these notes are searched (narrowed before the row limit, so none of them is crowded out). */
 export async function searchNodes(query: string, within?: readonly string[]): Promise<Array<{ id: string; snippet: Snippet | null }>> {
-  return call<Array<{ id: string; snippet: Snippet | null }>>("searchNodes", within ? [query, within] : [query]);
+  return snippetsOf(await call<LocalSearchHit[]>("searchNodes", within ? [query, within] : [query]));
 }
 
 export async function exportDatabase(): Promise<File> {

@@ -65,7 +65,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
       const release = holdQueue(b, note);
       try {
         await updateNode(b.ws, note, { markdown: "First paragraph.\n\nSecond paragraph.\n\nThird paragraph. [status:: from-b] [extra:: only-b]\n" }, { actor: b.owner });
-        return bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(b.owner, b.ws, have))));
+        return bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(b.owner, b.ws, have, { realign: [], to: null, before: null }))));
       } finally { release(); }
     });
 
@@ -114,7 +114,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
       const release = holdQueue(b, note);
       try {
         await updateNode(b.ws, note, { markdown: `@${handle} 整理進度\n\nSecond paragraph.\n\nThird paragraph. [owner:: ann]\n` }, { actor: b.owner });
-        return bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(b.owner, b.ws, have))));
+        return bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(b.owner, b.ws, have, { realign: [], to: null, before: null }))));
       } finally { release(); }
     });
 

@@ -121,7 +121,7 @@ describe.skipIf(!isTestDatabase())("a note's touch is a unit (migration 295, iss
     // made and touched in one transaction: the creation carries the column, no stamp of a touch
     const made = "0193a0b0-0000-7000-8000-00000000e280";
     await onNode(b.node, () => withTransaction(() => withEventTransaction(b.ws, async () => {
-      await stampTransaction(b.ws, b.owner.id);
+      await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
       await q(`INSERT INTO content_nodes (id, workspace_id, title, markdown, space_id, source_type, node_type, slug) VALUES ($1, $2, 'Made', '', $3, 'manual', 'content', 'made-e280')`, [made, b.ws, b.space]);
       await q(`UPDATE content_nodes SET updated_at = now() WHERE id = $1`, [made]);
     })));

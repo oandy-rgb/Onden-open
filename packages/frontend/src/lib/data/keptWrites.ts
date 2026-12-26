@@ -2,7 +2,7 @@
 // earlier page left of one. The handwriting surfaces make one, and so does a note's draft while it is typed
 // (draftJournal.ts); a boot takes in the copies left (writeQueue's adoption, only where one was made), so this is not in
 // the boot JS.
-import { replacePendingWrite, clearPendingWrite, getPendingWrites, getRejectedWrites } from "../localDb";
+import { replacePendingWrite, clearPendingWrite, takeBackPendingWrite, getPendingWrites, getRejectedWrites } from "../localDb";
 import { setLocalCopyUnavailable } from "../localCopyStatus";
 import { keyedPref, keyedPrefIds } from "../keyedPrefs";
 import { PREFS, getPrefJson, removePref, setPrefJson } from "../prefs";
@@ -147,7 +147,7 @@ export function keepUnsentWrite(request: WriteRequest, { copy = true, typing = f
       catch (error) {
         // A row with a whole earlier form (a typed note) must not stay under the key of the save: the queue takes one
         // row per key, so the save's own row would be dropped for it. Strokes (`copy`) stay: they are only additions.
-        if (asSave && !copy) await clearPendingWrite(0, idemKey);
+        if (asSave && !copy) await takeBackPendingWrite(idemKey);
         throw error;
       }
       return true;

@@ -393,16 +393,23 @@ test("a refused stroke on reconnect survives the other pane's next save beside a
     const remoteId = (await fetchInkDoc(remote, id, "note_ink"))!.strokes[0]!.id;
     // Inject just the first replay response. The local queue, recovery, next
     // save, server merge and reload all run as in the app.
-    let rejected = 0;
-    await page.route(`**${path}/attributes/note_ink`, route => {
-      if (route.request().method() !== "PUT" || rejected) return route.continue();
-      rejected++;
-      return route.fulfill({ status: 403, json: { error: "forbidden" } });
-    });
+    // In the page, not page.route: WebKit does not hand a request of a service-worker-controlled page to a route, so
+    // the replay would reach the server and the refusal would never happen.
+    await page.evaluate((target) => {
+      const real = window.fetch.bind(window);
+      const state = window as unknown as { refused: number };
+      state.refused = 0;
+      window.fetch = (input, init) => {
+        const request = new Request(input, init);
+        if (request.method !== "PUT" || new URL(request.url).pathname !== target || state.refused) return real(input, init);
+        state.refused++;
+        return Promise.resolve(new Response(JSON.stringify({ error: "forbidden" }), { status: 403, headers: { "content-type": "application/json" } }));
+      };
+    }, `${path}/attributes/note_ink`);
     await goOnline(page, context);
     // First that the replay met the injected refusal, then what the app did with it: a red on the second line is
     // a refused stroke with no recovery copy, a red on the first only says the refusal never happened.
-    await expect.poll(() => rejected, "the replay reached the injected refusal").toBe(1);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { refused: number }).refused), "the replay reached the injected refusal").toBe(1);
     await expect(page.locator(".failed-write-recovery .fwr-card")).toHaveCount(1);
     for (const side of ["A", "B"]) expect(await local.painted(side, 0.2)).toBe(true);
     expect(await clearRecoveryCopies(page)).toBe(1);

@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import bootReportPlugin from "./scripts/bootReportPlugin.mjs";
 import { codeNotices } from "./scripts/codeNotices.mjs";
+import { fontNotices } from "./scripts/fontNotices.mjs";
 import hoverWithPointer from "./scripts/hoverWithPointer.mjs";
 import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
 import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
@@ -16,7 +17,7 @@ const BUILD_ID = process.env.ONDEN_BUILD_ID || Date.now().toString(36);
 export default defineConfig({
   integrations: [react()],
   vite: {
-    plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin(), codeNotices()],
+    plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin(), fontNotices(), codeNotices()],
     // A worker is one file: the explainer's (lib/explainer/worker.ts) has a library that loads itself with import().
     worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     // A hover tint only with a pointer that hovers; on a touch screen it would stick to the last tap.

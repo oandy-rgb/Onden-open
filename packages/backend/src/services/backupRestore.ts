@@ -99,6 +99,7 @@ import { mutate, runCascade, withIdempotencyKey, withOperationKey } from "../spi
 import { assertAuthority, AuthorityError, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { localDayId } from "../localDay.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
+import { whenWorkspaceIsFree } from "../spine/eventLock.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
 import { createNote } from "./noteCreate.js";
 import { canPlaceUnder } from "./nodePlacement.js";
@@ -780,7 +781,8 @@ export async function undoInSteps(authenticated: ActorCtx, workspaceId: string, 
     const chain = await eventChain(workspaceId, eventId);
     const newestFirst = chain.map((e) => e.id).sort((a, b) => (BigInt(b) > BigInt(a) ? 1 : BigInt(b) < BigInt(a) ? -1 : 0));
     // Each with its own claim: never the request's key, which the restore used.
-    const undo = (id: string) => withIdempotencyKey(randomUUID(), () => restoreEvent(id, { actor: authenticated, workspaceId, cascade: false }));
+    const undo = (id: string) => whenWorkspaceIsFree(() =>
+      withIdempotencyKey(randomUUID(), () => restoreEvent(id, { actor: authenticated, workspaceId, cascade: false })));
     for (const id of newestFirst) {
       const result = await undo(id);
       if ("code" in result && result.code !== "already_in_state" && result.code !== "unsupported" && !await tagDefinitionStays(id, result.code)) return false;
@@ -997,12 +999,13 @@ async function ownerlessReferences(workspaceId: string, mediaIds: string[]): Pro
 
 /** Run `body` as one committed batch of `run`: its own transaction under the
  *  event lock, its writes caused by the restore's event. The actor is read
- *  again under the lock, so someone who lost the right to manage stops the restore. */
+ *  again under the lock, so someone who lost the right to manage stops the restore. A workspace busy with another
+ *  write is waited for: giving up would undo everything restored so far. */
 function batch(run: RestoreRun, body: (actor: ActorCtx) => Promise<void>): Promise<void> {
-  return runCascade(
+  return whenWorkspaceIsFree(() => runCascade(
     { actor: run.authenticated, workspaceId: run.workspaceId, authority: { kind: "space", spaceId: run.spaceId, need: "manage" }, causeEventId: run.eventId },
     async () => body(await resolveCurrentActor(run.authenticated, run.workspaceId)),
-  );
+  ));
 }
 
 async function continueRestore(run: RestoreRun, onProgress: (progress: RestoreProgress) => Promise<void>): Promise<void> {

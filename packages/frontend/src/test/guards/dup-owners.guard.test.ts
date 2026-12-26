@@ -9,6 +9,7 @@
 //   filter by title   → lib/noteSearch.ts           matchTitle / rankByTitle
 //   "carries tag X"   → lib/nodeTags.ts             nodeHasTag / nodeTagIds
 //   tag name, no "#"  → lib/hashtags.ts             tagName / tagQuery
+//   text → edit       → lib/changedSpan.ts          changedSpan
 import { describe, expect, it } from "vitest";
 import { SRC, codeLines, findUses, sourceFiles } from "./sources";
 import { join } from "node:path";
@@ -145,3 +146,18 @@ describe("a tag name loses its leading # in one place", () => {
   });
 });
 
+
+describe("the edit between two texts is found in one place", () => {
+  // Skipping a common start by hand: `while (… a[i] === b[i]) i++`. A copy of it has cut emoji in half.
+  const PATTERN = /while \(.*\b\w+\[(\w+)\] === \w+\[\1\]\) \1\+\+/;
+  // The editor's own files: elsewhere the same loop compares texts for something other than an edit.
+  const editor = files.filter((file) => /(?:^|\/)(?:Markdown)?[Ee]ditor[^/]*$/.test(file));
+  it("an editor edit comes from lib/changedSpan.ts", () => {
+    expect(editor.length).toBeGreaterThan(10);
+    expect(findUses(editor, PATTERN, [])).toEqual([]);
+  });
+  it("catches a hand-written prefix walk", () => {
+    expect(PATTERN.test("while (from < doc.length && doc[from] === next[from]) from++;")).toBe(true);
+    expect(PATTERN.test("changedSpan(doc, next)")).toBe(false);
+  });
+});

@@ -625,16 +625,6 @@ export const BODY_BASES_SQL = `(
    WHERE h.meta->>'base' ~ '^[0-9a-f]{64}$'
      AND sync_row_life(h.workspace_id, 'content_nodes', h.row_key) = 2 * h.gen - 1
 )`;
-
-/**
- * SQL that is true when a value a stamp keeps names the uploaded file `f.file` as a note writes it (`$5 || f.file`, $5 the media URL prefix), in workspace $1: a
- * value kept on a stamp row (`kept_value`: a write a permanent delete had not held, its rescue, or an emptied id) or the value of any other head (a rescue's, and
- * also a conflict's on a row that is here: it is a value someone wrote, so its file stays too). What the local clean-up of a permanent delete must leave in place:
- * services/purgedContent.ts mediaStillReferenced, whose query binds those names.
- */
-export const KEPT_VALUE_NAMES_FILE_SQL = `(EXISTS (SELECT 1 FROM sync_stamps s WHERE s.workspace_id = $1 AND s.kept_value ? 'text'
-      AND strpos(lower(coalesce(s.kept_value ->> 'text', '')), lower($5 || f.file)) > 0)
-    OR EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.workspace_id = $1 AND h.value IS NOT NULL AND strpos(lower(h.value), lower($5 || f.file)) > 0))`;
 export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export const STAR_PRESENT: Json = {};
 

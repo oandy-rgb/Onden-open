@@ -2,7 +2,7 @@
 // wrong cannot also pass here.
 import { bigrams, stripLineMarker } from "@onden/markdown";
 import type { Unit } from "../eventLog/index.js";
-import { editedFrom } from "./same.js";
+import { editedFrom, framesAmong, sameFrame } from "./same.js";
 
 export const tally = <T>(xs: Iterable<T>): Map<T, number> => {
   const counts = new Map<T, number>();
@@ -171,6 +171,19 @@ export function removedYetShown(base: readonly Unit[], sides: ReadonlyArray<read
       const was = originsOf(mover).get(unit);
       if (was === undefined || done.has(was)) continue;
       const remover = sides.findIndex((_, k) => k !== mover && !held[k]!.has(base[was]!.key) && !grown[k]!.has(base[was]!) && ![...originsOf(k).values()].includes(was));
+      if (remover < 0) continue;
+      done.add(was);
+      out.push({ was, key: unit.key, remover, mover });
+    }
+  });
+  // a short line of one pattern with its words swapped is under both measures (sameFrame)
+  made.forEach((units, mover) => {
+    const framed = framesAmong(base, lacked.filter((i) => !done.has(i) && !held[mover]!.has(base[i]!.key) && !grown[mover]!.has(base[i]!)));
+    for (const unit of units) {
+      if (originsOf(mover).has(unit)) continue;
+      const was = framed(unit);
+      if (was === undefined) continue;
+      const remover = sides.findIndex((_, k) => k !== mover && !held[k]!.has(base[was]!.key) && !grown[k]!.has(base[was]!) && !made[k]!.some((u) => sameFrame(base[was]!, u)));
       if (remover < 0) continue;
       done.add(was);
       out.push({ was, key: unit.key, remover, mover });

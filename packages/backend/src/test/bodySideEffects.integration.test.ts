@@ -55,7 +55,7 @@ describe.skipIf(!isTestDb)("body rewrites keep derived state in step (DB)", () =
     await edit(source, `see [[Target ${stamp}]]\n\na paragraph ^blk-${stamp}`);
     expect(await links(source, target)).toBe(1);
 
-    expect(await restoreEvent(await latestEvent(source, "NODE_UPDATED"), { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(await latestEvent(source, "NODE_UPDATED"), { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await body(source)).toBe("plain text");
     expect(await links(source, target)).toBe(0);
   });
@@ -73,7 +73,7 @@ describe.skipIf(!isTestDb)("body rewrites keep derived state in step (DB)", () =
     expect(await body(id)).toBe(`v1 links [[Linked ${stamp}]]`);
     expect(await links(id, target)).toBe(1);
 
-    expect(await restoreEvent(await latestEvent(id, "NODE_RESTORED"), { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(await latestEvent(id, "NODE_RESTORED"), { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await body(id)).toBe("v2 has no link");
     expect(await links(id, target)).toBe(0);
   });
@@ -85,6 +85,6 @@ describe.skipIf(!isTestDb)("body rewrites keep derived state in step (DB)", () =
        VALUES (nextval(pg_get_serial_sequence('domain_events','id')), $1, 'user', $2, 'NODE_RESTORED', 'node', $3,
                '{"title":"x"}'::jsonb, '{"ui_context":"node.version.restore"}'::jsonb) RETURNING id::text`,
       [workspaceId, actor.id, id])).rows[0]!.id;
-    expect(await restoreEvent(legacy, { actor, workspaceId })).toMatchObject({ code: "history_incomplete", status: 409 });
+    expect(await restoreEvent(legacy, { actor, workspaceId, cascade: false })).toMatchObject({ code: "history_incomplete", status: 409 });
   });
 });

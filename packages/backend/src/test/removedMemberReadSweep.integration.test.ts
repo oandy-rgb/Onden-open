@@ -90,7 +90,8 @@ describe.skipIf(!isTestDatabase())("a member removed from a space (read sweep)",
       `INSERT INTO content_nodes(workspace_id, source_type, node_type, title, slug, markdown, tag_schema)
        VALUES($1,'manual','class_tag','zzplaintag',$2,'','{}'::jsonb) RETURNING id::text`, [ownWorkspace, randomUUID()])).rows[0]!.id;
     await seedQ(`INSERT INTO node_tags(node_id, tag_id) VALUES($1,$2)`, [h1, plainTag]);
-    await seedQ(`INSERT INTO media_uploads(workspace_id, filename, node_id, uploader_actor_id) VALUES($1,'zzh1-picture.png',$2,$3)`, [ownWorkspace, h1, memberId]);
+    await seedQ(`INSERT INTO media_files(workspace_id, filename, uploader_actor_id, extension, origin) VALUES($1,'zzh1-picture.png',$2,'.png','upload')`, [ownWorkspace, memberId]);
+    await seedQ(`INSERT INTO media_claims(workspace_id, filename, node_id) VALUES($1,'zzh1-picture.png',$2)`, [ownWorkspace, h1]);
     await event(ownWorkspace, "AGENT_TOOL_CALLED", "tool", "getNode", { ok: true }, "user", memberId,
       { txMeta: { tool_name: "getNode", args: { keys: ["id", "tag_id", "ids"], ids: { id: h1, tag_id: plainTag, ids: [h2] } } } });
     await event(ownWorkspace, "AGENT_TOOL_CALLED", "tool", "zzharmless", { ok: true }, "user", memberId,

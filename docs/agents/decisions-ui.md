@@ -72,7 +72,7 @@
 - **排版是後端的唯讀轉換**：`POST /nodes/:id/export-preview` 沿用既有 renderer／主題／安全過濾，沒有寫入、發布或離線重播；舊後端不支援就明確失敗，不退回下載舊正文。前後端要一起部署。
 - **單篇 Markdown＝zip 裡那篇**：下載與複製都送 `format: "markdown"`，由後端 `exportedSingleNoteFile` 套 zip 的同一規則；差別只有媒體（單檔改成原伺服器的絕對網址）。
   複製用待定的 ClipboardItem 在手勢內開始寫入（`lib/clipboard`）。
-- **結果如實**：剪貼簿接受後才顯示已複製，失敗保留選單並提供 Markdown 下載；PDF 是瀏覽器「列印／另存」，呼叫 print 不等於已存檔；列印從頁內看不見的框框叫出（`lib/noteExportPrint` 的 `printInPage`），不開新視窗：Samsung Internet 主畫面模式在新視窗列印會整個當掉（2026-12-07 Tab S9 實測），也不必允許彈出視窗；失敗時不留框框。列印的監聽掛在框框重開文件（`doc.open()`）之後，之前掛的會被瀏覽器清掉；`printInPage` 會回報：框框 30 秒載不完、`print()` 丟錯、Android App（WebView 的 `print()` 沒有作用）都說出來。選單裡選列印會收起選單，手機的底部選單才不會蓋住那句話；
+- **結果如實**：剪貼簿接受後才顯示已複製，失敗保留選單並提供 Markdown 下載；PDF 是瀏覽器「列印／另存」，呼叫 print 不等於已存檔；列印從頁內看不見的框框叫出（`lib/noteExportPrint` 的 `printInPage`），上傳的圖片由本頁先取好寫進那份文件（重開文件的框框拿不到瀏覽器版的附件），不開新視窗：Samsung Internet 主畫面模式在新視窗列印會整個當掉（2026-12-07 Tab S9 實測），也不必允許彈出視窗；失敗時不留框框。列印的監聽掛在框框重開文件（`doc.open()`）之後，之前掛的會被瀏覽器清掉；`printInPage` 會回報：框框 30 秒載不完、`print()` 丟錯、Android App（WebView 的 `print()` 沒有作用）都說出來。選單裡選列印會收起選單，手機的底部選單才不會蓋住那句話；
   媒體仍是引用，單篇匯出不能說成完整離線備份。
 - 筆記標題列 ⋯ 只列 `NOTE_HEADER_ACTIONS`（歷史、複製一份、複製 Markdown、匯出、顯示、文字樣式、刪除）；`noteActionList` 是「哪些動作成立」的唯一來源，標題列、側欄選單、⌘K 共用，
   不各自組屬性寫入（釘選、顏色走 `lib/data/noteMarkActions`）。手機 ⋯ 是底部選單（`Menu` 的 `sheet`）。模組的筆記指令不在 ⋯，在資訊欄「功能」。
@@ -270,7 +270,7 @@
   (4) 已認定鍵盤後寬度變了（旋轉、分割畫面）會回到 idle，功能列和短版面一起收掉，編輯器照舊 350 ms 後被 blur（在 main 上同一步驟，主要指標是手指的平板也一樣 blur：功能列 false、焦點 false；主要指標不是手指的平板 main 根本沒有功能列，沒有可比的）；(5) 編輯器掛上時鍵盤已在、又沒有輸入框有焦點，分不出是鍵盤還是小視窗；(6) 鍵盤只蓋在頁面上、兩個高度都不變時沒有訊號。檢查 `e2e/browser-app/keyboardBarTabletLandscape.mjs`、`lib/screenKeyboard.test.ts`、`lib/editorKeyboard.test.ts`。
   **讓開與回來有短動畫（2026-12-21，擁有者：「我的感覺是上面那塊突然消失」）**：版面仍在屬性一設上就切換（頂端列本來就是 `fixed`；分頁列改成不佔位的絕對定位、貼著欄的頂端），
   正文在第一格就拿到最終高度，所以游標那行的補償只做一次、不隨動畫逐格重排；兩條列只做 200 ms（`--ac-duration-panel`）的 `transform`＋`opacity` 滑出淡出與滑入淡入，
-  之後 `visibility: hidden`（看不見的列不能被聚焦或讀出），動畫中 `pointer-events: none`。套用既有的動態系統（§4.16）：時間 `--ac-duration-panel`、回來 `--onden-motion-ease`，寫法同 `.ui-sheet-dock`；離開用 `--onden-ease-leave` 是實作者的選擇，擁有者還沒決定；另兩個選項是離開也用 `--onden-motion-ease`，或另加一個跟著鍵盤的時間 token；「減少動態」不另寫規則，沿用 `theme-tokens.css` 那條統一的 0.01 ms（OS 與 `html[data-reduce-motion]` 都適用）。
+  之後 `visibility: hidden`（看不見的列不能被聚焦或讀出），動畫中 `pointer-events: none`。套用既有的動態系統（§4.16）：時間 `--ac-duration-panel`、回來 `--onden-motion-ease`，寫法同 `.ui-sheet-dock`；離開用 `--onden-ease-leave` 是實作者的選擇，擁有者還沒決定；另兩個選項是離開也用 `--onden-motion-ease`，或另加一個跟著鍵盤的時間 token；「減少動態」不另寫規則，沿用 `theme-tokens.css` 那條統一的規則（過場 0 秒；OS 與 `html[data-reduce-motion]` 都適用）。
   檢查 `e2e/browser-app/typingShortMotion.mjs`（每一格量游標那行、筆記欄高度與兩條列的 opacity）。
   **和鍵盤一起起跑（2026-12-21，擁有者問：「能不能改成跟著鍵盤同步往上」；以下是實作者的作法，擁有者沒有決定這個作法或數值）**：
   能不能逐格同步，目前無法下定論：網頁的標準介面（`visualViewport` 的 `resize`、`navigator.virtualKeyboard` 的 `geometrychange`、`env(keyboard-inset-*)`）都沒有提供逐格進度，但 Chromium 內的兩處說法不一致

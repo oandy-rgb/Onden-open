@@ -94,11 +94,12 @@ const notes = {
   async blockCitations(id: string): Promise<BlockCitationRow[]> {
     try { return (await timely<{ citations: BlockCitationRow[] }>(`/api/nodes/${enc(id)}/block-citations`)).citations; } catch { return []; }
   },
-  /** A stored media file's bytes (Word export embeds pictures); null when the server does not have it or cannot answer. */
-  async mediaBytes(id: string): Promise<Uint8Array | null> {
+  /** A stored media file with its type (Word export and printing put pictures inside the document); null when the
+   *  server does not have it or cannot answer. */
+  async mediaBlob(id: string): Promise<Blob | null> {
     try {
       const response = await apiFetch(`/api/media/${enc(id)}`);
-      return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+      return response.ok ? await response.blob() : null;
     } catch { return null; }
   },
   versions: (id: string) => timely<NoteVersion[]>(`/api/nodes/${id}/versions`),

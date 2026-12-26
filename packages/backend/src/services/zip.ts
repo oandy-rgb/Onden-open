@@ -107,7 +107,7 @@ async function* chunksOf(content: ZipContent): AsyncGenerator<Uint8Array> {
   for await (const chunk of whole) yield chunk;
 }
 
-export function writeZip({ sha256 = false }: { sha256?: boolean } = {}): ZipWriter {
+export function writeZip({ sha256 }: { sha256: boolean }): ZipWriter {
   let room: (() => void) | null = null;
   let closed = false;
   let finished = false;

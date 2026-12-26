@@ -12,6 +12,7 @@ import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { uploadCount } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -33,13 +34,13 @@ describe.skipIf(!isTestDatabase())("POST /api/media when the storage is full", (
 
   it("answers 507 insufficient_storage and keeps neither a file nor an uploader record", async () => {
     useMediaFiles(full);
-    const before = Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM media_uploads`)).rows[0]!.n);
+    const before = await uploadCount();
     const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#369" } }).png().toBuffer();
     const form = new FormData();
     form.append("file", new File([new Uint8Array(png)], "photo.png"));
     const res = await app.request("/api/media", { method: "POST", body: form });
     expect(res.status).toBe(507);
     expect(((await res.json()) as { error: string }).error).toBe("insufficient_storage");
-    expect(Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM media_uploads`)).rows[0]!.n)).toBe(before);
+    expect(await uploadCount()).toBe(before);
   });
 });

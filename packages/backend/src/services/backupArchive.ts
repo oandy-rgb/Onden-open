@@ -162,7 +162,7 @@ export type BackupSelection = {
 };
 
 /** How a backup is made beyond which notes: `history` adds every note's version history (format 3, backupHistory.ts). */
-export type BackupOptions = { history?: boolean };
+export type BackupOptions = { history: boolean };
 
 /** `onden-backup-YYYYMMDD.zip`, the day in the server's time zone. */
 export function backupFileName(at: Date = new Date()): string {
@@ -308,7 +308,7 @@ async function readSidecarRows(workspaceId: string, ids: string[]) {
  *  reading, one entry at a time while writing), which a VPS with little RAM
  *  needs (backupDownload.integration.test.ts). Media bytes are never copied:
  *  only their names are kept. */
-export async function buildFullBackup(actor: ActorCtx, workspaceId: string, selection?: BackupSelection, options: BackupOptions = {}): Promise<Readable> {
+export async function buildFullBackup(actor: ActorCtx, workspaceId: string, selection: BackupSelection | undefined, options: BackupOptions): Promise<Readable> {
   await mkdir(SCRATCH_DIR, { recursive: true });
   await sweepScratch(false);
   const scratch = join(SCRATCH_DIR, randomUUID());
@@ -346,7 +346,7 @@ export async function measureFullBackup(actor: ActorCtx, workspaceId: string): P
   const scratch = join(SCRATCH_DIR, randomUUID());
   await mkdir(scratch);
   try {
-    const { files } = await withActorReadSnapshot(actor, workspaceId, (current) => readBackupFiles(current, workspaceId, scratch));
+    const { files } = await withActorReadSnapshot(actor, workspaceId, (current) => readBackupFiles(current, workspaceId, scratch, undefined, { history: false }));
     let bytes = 0;
     for (const file of files) {
       bytes += file.kind === "media" ? (await mediaFiles().info(file.mediaName))?.size ?? 0 : (await stat(file.path)).size;
@@ -365,7 +365,7 @@ export async function backupHistorySize(actor: ActorCtx, workspaceId: string): P
 /** Every entry of the backup of `actor` but the manifest, in archive order, and the manifest (without its file hashes,
  *  which only the writing knows). Reads the database only, and only inside a read snapshot (buildFullBackup): `q()` is
  *  the snapshot's connection. */
-async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: string, selection?: BackupSelection, options: BackupOptions = {}): Promise<{ files: ArchiveFile[]; manifest: BackupManifest }> {
+async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: string, selection: BackupSelection | undefined, options: BackupOptions): Promise<{ files: ArchiveFile[]; manifest: BackupManifest }> {
   const files: ArchiveFile[] = [];
   const out: ArchiveSink = {
     addText: async (name, text) => {

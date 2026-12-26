@@ -141,9 +141,10 @@ async function dragTasksBesideNote(page: Page, id: string) {
   await expect(calendar.locator(".cal-head")).toBeVisible();
   await expect(page.locator(".split-inspector")).toHaveCount(0);
   await calendar.getByRole("radio", { name: "3 days" }).click();
-  await expect(calendar.locator(".tg-day")).toHaveCount(3);
+  // Count the date row's cells: an untimed task left today adds a second header row with a cell per day.
+  await expect(calendar.locator(".tg-head-dates .tg-day")).toHaveCount(3);
   await calendar.getByRole("radio", { name: "Week" }).click();
-  await expect(calendar.locator(".tg-day")).toHaveCount(7);
+  await expect(calendar.locator(".tg-head-dates .tg-day")).toHaveCount(7);
   await expect(calendar.locator(".day-block-title").filter({ hasText: "Review" }).first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: "/tmp/pw-output/shots/split-note-and-tasks.png" });

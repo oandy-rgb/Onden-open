@@ -54,14 +54,14 @@ describe.skipIf(!isTestDatabase())("the publish mark through the restore of an e
   it("a session restoring the owner's publishing (which would take the page off the site) is refused, and the mark stays", async () => {
     const w = await world("markRestoreSet");
     expect(await mark(w.ws, w.set)).toBe("true");
-    await expect(restoreEvent(w.setEvent, { actor: w.session, workspaceId: w.ws })).rejects.toMatchObject({ name: "AuthorityError", reason: "publish_mark" });
+    await expect(restoreEvent(w.setEvent, { actor: w.session, workspaceId: w.ws, cascade: false })).rejects.toMatchObject({ name: "AuthorityError", reason: "publish_mark" });
     expect(await mark(w.ws, w.set)).toBe("true");
   });
 
   it("a session restoring the owner's taking-off (which would put the note on the site at the next publish) is refused, and the mark stays off", async () => {
     const w = await world("markRestoreClear");
     expect(await mark(w.ws, w.cleared)).toBeNull();
-    await expect(restoreEvent(w.clearEvent, { actor: w.session, workspaceId: w.ws })).rejects.toMatchObject({ name: "AuthorityError", reason: "publish_mark" });
+    await expect(restoreEvent(w.clearEvent, { actor: w.session, workspaceId: w.ws, cascade: false })).rejects.toMatchObject({ name: "AuthorityError", reason: "publish_mark" });
     expect(await mark(w.ws, w.cleared)).toBeNull();
     // and nothing the session did is recorded for the note's mark
     expect(Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND actor_id = $3`,
@@ -71,10 +71,10 @@ describe.skipIf(!isTestDatabase())("the publish mark through the restore of an e
   it("the page on the website stays: the session's refused restore of the publishing records no take-down; the owner's same restore does", async () => {
     const w = await world("markRestoreSite");
     await servedWith(w.ws, w.set);
-    await expect(restoreEvent(w.setEvent, { actor: w.session, workspaceId: w.ws })).rejects.toMatchObject({ reason: "publish_mark" });
+    await expect(restoreEvent(w.setEvent, { actor: w.session, workspaceId: w.ws, cascade: false })).rejects.toMatchObject({ reason: "publish_mark" });
     expect(await takenDown(w.ws)).toEqual([]);
     // control: the same restore by the owner takes the page off at once (so an empty list above is the refusal, not a hook that never runs)
-    const undone = await restoreEvent(w.setEvent, { actor: w.owner.ctx, workspaceId: w.ws });
+    const undone = await restoreEvent(w.setEvent, { actor: w.owner.ctx, workspaceId: w.ws, cascade: false });
     expect("restored" in undone, JSON.stringify(undone)).toBe(true);
     expect(await takenDown(w.ws)).toEqual([w.set]);
   });
@@ -94,7 +94,7 @@ describe.skipIf(!isTestDatabase())("the publish mark through the restore of an e
 
   it("control: the owner's own restore of the same events works as before", async () => {
     const w = await world("markRestoreOwner");
-    const undone = await restoreEvent(w.clearEvent, { actor: w.owner.ctx, workspaceId: w.ws });
+    const undone = await restoreEvent(w.clearEvent, { actor: w.owner.ctx, workspaceId: w.ws, cascade: false });
     expect("restored" in undone, JSON.stringify(undone)).toBe(true);
     expect(await mark(w.ws, w.cleared)).toBe("true");
   });

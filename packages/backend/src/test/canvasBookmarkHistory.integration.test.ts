@@ -35,7 +35,7 @@ const trashed = async (id: string) =>
 const lastEvent = async (target: string) =>
   (await q<{ id: string; event_type: string; ui: string | null }>(
     `SELECT id::text, event_type, tx_meta->>'ui_context' AS ui FROM domain_events WHERE target_id=$1 ORDER BY domain_events.id DESC LIMIT 1`, [target])).rows[0]!;
-const undo = (eventId: string) => restoreEvent(eventId, { actor, workspaceId });
+const undo = (eventId: string) => restoreEvent(eventId, { actor, workspaceId, cascade: false });
 
 describe.skipIf(!isTestDatabase())("bookmark and canvas history undoes like a note's", () => {
   beforeAll(async () => {

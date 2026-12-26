@@ -27,7 +27,7 @@ vi.mock("../lib/data", async (original) => {
     ...real,
     viewWriter: { ...real.viewWriter, create: world.create, update: world.update },
     reads: { ...real.reads, views: { ...real.reads.views, list: vi.fn(async () => ({ views: world.views })) } },
-    canvasWriter: { ...real.canvasWriter, save: world.save, place: world.place, followList: vi.fn(), reconcileTagBoard: vi.fn(), select: vi.fn(async () => {}) },
+    canvasWriter: { ...real.canvasWriter, save: world.save, place: world.place, layoutOf: vi.fn(async () => ({ nodes: [] })), followList: vi.fn(), reconcileTagBoard: vi.fn(), select: vi.fn(async () => {}) },
   };
 });
 import { useBoardWorkspace } from "../hooks/useBoardWorkspace";
@@ -70,6 +70,13 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("an empty note board", () => {
+  it("stays automatic when a card reaches it after the person has left it", async () => {
+    const hook = mount([note("r", null), note("other", null), note("new", null)], board("other"));
+    await act(async () => { await hook.result.current.placeBoardNode("r", "new"); });
+    expect(world.place).toHaveBeenCalledWith("r", "new", undefined);
+    await waitFor(() => expect(world.update).toHaveBeenCalledWith(expect.objectContaining({ id: "r" }), "tab-r", { layout_config_patch: { tree: { mode: "auto" } } }));
+  });
+
   it("opens with the note as the root card and its sub-notes spread out, joined by parent lines, and writes nothing", async () => {
     const hook = mount([note("r", null), ...children("r", 3), note("r.0.a", "r.0")], board("r"));
     await waitFor(() => expect(cardIds(hook)).toEqual(["r", "r.0", "r.0.a", "r.1", "r.2"].sort()));

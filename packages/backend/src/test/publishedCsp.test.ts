@@ -81,7 +81,7 @@ describe("publishedCspContent", () => {
 
 describe("CSP lands in every published artifact", () => {
   it("single-note export embeds the static policy", () => {
-    const html = buildSingleNoteHtml({ title: "N", markdown: "hi" }, {} as never);
+    const html = buildSingleNoteHtml({ title: "N", markdown: "hi", query_blocks: undefined }, {} as never, [], undefined);
     expect(html).toContain(`http-equiv="Content-Security-Policy"`);
     expect(html).toContain("script-src 'none'");
   });

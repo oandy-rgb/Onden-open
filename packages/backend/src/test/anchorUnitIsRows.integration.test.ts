@@ -207,7 +207,7 @@ describe.skipIf(!isTestDb)("a note's anchors unit is its anchor rows", () => {
         await withEventTransaction(context.workspaceId, async () => {
           await stampTransaction(context.workspaceId, owner, { system: false, notAPerson: false });
           await q(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [note, after]);
-          await moveAnchorsForBodyChange({ workspaceId: context.workspaceId, noteId: note, before: BODY, after });
+          await moveAnchorsForBodyChange({ workspaceId: context.workspaceId, noteId: note, before: BODY, after, bodyChange: undefined, cause: undefined, placedOnBefore: undefined });
         });
       } else {
         await seedQ(`UPDATE block_anchors SET quote_suffix = 'a place written alone' WHERE workspace_id = $1 AND anchor_id = $2`, [context.workspaceId, u2]);

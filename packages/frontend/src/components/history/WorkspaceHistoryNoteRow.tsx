@@ -1,6 +1,5 @@
-import { useState } from "react";
-import { ChevronRight, MoreHorizontal } from "lucide-react";
-import { Menu, MenuItem, Pressable, usePopover } from "../ui";
+import { ChevronRight } from "lucide-react";
+import { Pressable } from "../ui";
 import { useHistorySpace } from "./historySpace";
 import { useAccountSession } from "../../lib/accountSession";
 import { useT } from "../../lib/i18n";
@@ -17,8 +16,6 @@ type Props = {
   selected?: boolean;
   /** Identifies the row for the list's arrow keys. */
   rowId?: string;
-  /** 「回到這之前」: look at the workspace just before this note's first save of the day. */
-  onGoBackBefore?: () => void;
   /** Dimmed: it is newer than the point being looked at, so a rewind to there would undo it. */
   afterCut?: boolean;
   /** The server can be reached: a drawing's picture is read when it is opened. */
@@ -26,10 +23,8 @@ type Props = {
 };
 
 /** One edited note: title and time, what changed in words, then the first changed paragraph. */
-export default function WorkspaceHistoryNoteRow({ note, onOpen, selected = false, rowId, onGoBackBefore, afterCut = false, online = true }: Props) {
+export default function WorkspaceHistoryNoteRow({ note, onOpen, selected = false, rowId, afterCut = false, online = true }: Props) {
   const t = useT();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const pop = usePopover<HTMLButtonElement>({ open: menuOpen, onClose: () => setMenuOpen(false), placement: "bottom-end" });
   const spaceName = useHistorySpace().labelFor(note.space_id);
   const selfName = useAccountSession()?.user.name ?? null;
   // Before the account is known, a lone person is taken to be you (as the screen always did).
@@ -48,7 +43,7 @@ export default function WorkspaceHistoryNoteRow({ note, onOpen, selected = false
     : what;
   const sample = note.change?.sample ?? null;
   return (
-    <li className={(onGoBackBefore ? "wh-note-item" : "") + (afterCut ? " wh-after-cut" : "")}>
+    <li className={afterCut ? "wh-after-cut" : undefined}>
       <Pressable type="button" className={"wh-note-link wh-touch" + (selected ? " selected" : "")} aria-current={selected || undefined} data-row={rowId} onClick={onOpen}>
         <span className="wh-note-text">
           <span className="wh-note-head">
@@ -66,19 +61,6 @@ export default function WorkspaceHistoryNoteRow({ note, onOpen, selected = false
         {afterCut && <span className="wh-cut-badge">{t("Will be undone")}</span>}
         <ChevronRight size={16} aria-hidden="true" />
       </Pressable>
-      {onGoBackBefore && (
-        <>
-          <Pressable ref={pop.anchor} type="button" className="wh-note-more wh-touch" aria-label={t("More actions")}
-            aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
-            <MoreHorizontal size={16} aria-hidden="true" />
-          </Pressable>
-          {menuOpen && (
-            <Menu popover={pop} label={t("More actions")}>
-              <MenuItem onSelect={onGoBackBefore}>{t("Go back to before this")}</MenuItem>
-            </Menu>
-          )}
-        </>
-      )}
       {drawings.map((d) => <InkChangeDisclosure key={d.kind} noteId={note.id} kind={d.kind} change={d.change} online={online} />)}
     </li>
   );

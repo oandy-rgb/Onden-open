@@ -13,11 +13,19 @@ type Effects<T> = {
   rejected?: () => void | Promise<void>;
   /** Deletions keep the local cascade intact until submission is accepted. */
   destructive?: boolean;
+  /** A deletion that takes what other resources hold (the notes under a note): their writes made before it, and not
+   *  yet on the send lane, get there first; every write made meanwhile gets there after it. */
+  takesWith?: readonly string[];
   /** Retain an unconfirmed intent for recovery, releasing its in-memory journal. */
   unconfirmed?: () => void;
 };
 
 const pending = new Map<string, Promise<unknown>>();
+/** The writes not yet on the send lane (submitWrite, which sends in the order it is called): when each gets there,
+ *  and its resource. */
+const unsent = new Map<Promise<void>, string>();
+/** A deletion still waiting for writes of what it takes: later writes go to the send lane after it. */
+let ahead: Promise<void> | undefined;
 
 /** A write of this note is being made or is still in its lane, which includes the time before its queue row is durable
  *  (the queue itself says nothing about it yet). */
@@ -25,7 +33,8 @@ export const isWritingNode = (id: string): boolean => pending.has(`node:${id}`);
 
 /** Internal domain infrastructure. UI code uses task/tag/canvas intent APIs.
  * One resource lane also covers local mirror updates and rollback, so domains
- * sharing a node cannot race SQLite snapshots before queue persistence. */
+ * sharing a node cannot race SQLite snapshots before queue persistence.
+ * An operation inside a lane must not wait for a deletion: a deletion may be waiting for that lane. */
 export function inWriteOrder<T>(resource: string, operation: () => Promise<T>): Promise<T> {
   const previous = pending.get(resource);
   const result = previous ? previous.catch(() => {}).then(operation) : operation();
@@ -42,6 +51,16 @@ export function makeWriteLifecycle(ctx: Context) {
     // The queue row first, now, in the order writes are made; the local copy only after it is durable: a page killed
     // at any instant leaves no text in the local copy that the queue does not hold (writeQueue.recordWrite).
     const recorded = recordWrite(prepared);
+    // The resource's own lane orders its writes; only the others need waiting for. With none, nothing is held up.
+    const taken = effects.takesWith
+      ? [...unsent].flatMap(([reached, held]) => held !== resource && effects.takesWith!.includes(held) ? [reached] : [])
+      : [];
+    const first = ahead ? [ahead, ...taken] : taken;
+    let onSendLane!: () => void;
+    const reached = new Promise<void>((resolve) => { onSendLane = resolve; });
+    unsent.set(reached, resource);
+    if (taken.length) ahead = reached;
+    void reached.then(() => { unsent.delete(reached); if (ahead === reached) ahead = undefined; });
     return inWriteOrder(resource, async () => {
       let mirrorFailed = false;
       const mirror = async () => {
@@ -50,9 +69,12 @@ export function makeWriteLifecycle(ctx: Context) {
       };
       await recorded;
       if (!effects.destructive) await mirror();
+      if (first.length) await Promise.all(first);
       let result: WriteResult<T>;
       try {
-        result = await submitWrite<T>({ ...prepared, online: ctx.online }, { recorded });
+        const sending = submitWrite<T>({ ...prepared, online: ctx.online }, { recorded });
+        onSendLane();
+        result = await sending;
       } catch (error) {
         if (classifyWriteFailure(error) === "rejected") {
           try { await effects.rejected?.(); }
@@ -74,7 +96,7 @@ export function makeWriteLifecycle(ctx: Context) {
       try { ctx.scheduleUserFolderSync?.(); }
       catch { ctx.addToast(t("The change is saved, but its local copy could not be updated."), "error"); }
       return result;
-    }).finally(releaseExitProtection);
+    }).finally(() => { onSendLane(); releaseExitProtection(); });
   };
 }
 

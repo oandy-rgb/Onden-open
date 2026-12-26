@@ -109,7 +109,7 @@ describe("a package the app itself wrote always comes back", () => {
   it("the writer's hash of an entry is the SHA-256 of its bytes, for text, bytes and a stream, and it is not made unless asked", async () => {
     const path = join(dir, "digests.zip");
     const zip = writeZip({ sha256: true });
-    const plain = writeZip();
+    const plain = writeZip({ sha256: false });
     const saving = [pipeline(zip.stream, createWriteStream(path)), pipeline(plain.stream, createWriteStream(join(dir, "plain.zip")))];
     const bytes = Buffer.from("bytes ".repeat(50_000));
     await zip.add("a.md", "text 筆記");

@@ -1,8 +1,9 @@
 import { confirmDialog } from "./ConfirmDialog";
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import OptionalPartBoundary from "./OptionalPartBoundary";
+import BoardControllerLoader from "./BoardControllerLoader";
+import BoardScreen from "./BoardScreen";
 import { useCardAudienceReview } from "../lib/cardAudienceGate";
 import { fontsPref } from "../lib/fontPrefs";
 // The notes grid, sidebar and editor share these base styles. Load them with
@@ -10,8 +11,8 @@ import { fontsPref } from "../lib/fontPrefs";
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
 import { nodeNeedsBody } from "../lib/api";
-import { focusSidebarTags, setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated } from "../lib/appStore";
-import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter } from "../lib/data";
+import { focusSidebarTags, setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated, addToast } from "../lib/appStore";
+import { canvasWriter, dayNoteParentPref, nodeActions, taskWriter, writeErrors } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
 import { useRegisterTaskRefs } from "../lib/taskRefs.app";
@@ -20,7 +21,7 @@ import { FocusTopMark, isModuleScreen, openQuickCapture, type ModuleTarget } fro
 import { pageLayout } from "../hooks/shellNavigation";
 import { usePaneWidthVars } from "../lib/paneWidths";
 import { useGraphViewState } from "../hooks/useGraphViewState";
-import { boardController, useBoardControllerReady } from "../hooks/boardController";
+import { boardController } from "../hooks/boardController";
 import { useCreateDialog } from "../hooks/useCreateDialog";
 import { useCreateTag } from "../hooks/useCreateTag";
 import { useDayNoteWrites } from "../hooks/useDayNoteWrites";
@@ -67,21 +68,12 @@ export { confirmBuildRuns } from "./workspace";
 import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, PaneView, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
 
 const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"));
-const KnowledgeWorkspace = lazyWithReload(() => import("./KnowledgeWorkspace"));
 // Only after the server said this account was removed: the server is there, so the screen loads on use.
 const AccessRevokedNotice = lazyWithReload(() => import("./AccessRevokedNotice"));
-// The board's hooks (hooks/boardController): loaded right after the first paint, not in the boot JS.
-const BoardController = lazyWithReload(() => import("./BoardController"));
 const WorkspaceContextMenu = lazyWithReload(() => loadWorkspaceContextMenu());
 
 // The signed-in workspace. BuilderApp (the sign-in gate) loads this module
 // lazily, so the login page does not download any of it.
-/** The board screen: waits (the surrounding Suspense shows its fallback) until the board's hooks have published. */
-function BoardScreen(props: Omit<ComponentProps<typeof KnowledgeWorkspace>, "board" | "actions">) {
-  const { board, actions } = useBoardControllerReady();
-  return <KnowledgeWorkspace board={board} actions={actions} {...props} />;
-}
-
 export default function BuilderWorkspace({ sharedDraft = null, openCapture = false }: { sharedDraft?: RawShare | null; openCapture?: boolean }) {
   // Surface S2a: seed the top-level location ({view, nodeId}) from the URL once,
   // so a reload / deep link / shared URL lands in the right place. client:only,
@@ -287,7 +279,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     activeCanvas: creationBoard,
     // Creation may finish after navigating elsewhere. Capture its starting
     // board here; the writer will append to that board's latest local layout.
-    addToActiveCanvas: (nodeId) => creationBoard ? boardController.whenReady().then((ready) => ready.placeBoardNode(creationBoard.id, nodeId)) : Promise.resolve(),
+    addToActiveCanvas: (nodeId) => creationBoard
+      ? boardController.perform((ready) => ready.placeBoardNode(creationBoard.id, nodeId), (error) => writeErrors.report(error, addToast))
+      : Promise.resolve(),
     setSelectedId: activeRight ? (id) => { if (id) openActiveNote(id); } : setSelectedId,
     setMode: activeRight ? (page) => { if (page !== "notes") openActivePage(page); } : setMode,
     openNote: openActiveNote,
@@ -316,7 +310,6 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     rightActive: !!activeRight, createDialog: { createOpen, setCreateOpen }, creation, board,
     modules, panes,
     toggleSplit: splitView.phone ? undefined : () => { void splitView.toggleCurrent(); },
-    createNodeRaw: _createNode,
     canvasAvailable: canvasImported && (lenses.hasChildren || lenses.hasBoard),
     refresh,
     openSettings: settings.openSettings,
@@ -563,12 +556,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       <SplitDropHint />
       </div>
 
-      {/* Its file may not be on this device (an offline opening right after a deploy): the notes stay. */}
-      <OptionalPartBoundary part="BoardController">
-        <Suspense fallback={null}>
-          <BoardController ui={uiMode} focus={focus} menus={menus} createNodeRaw={_createNode} assignToGroup={nodeActions.assignToGroup} refresh={refresh} graphView={graphView} />
-        </Suspense>
-      </OptionalPartBoundary>
+      <BoardControllerLoader ui={uiMode} focus={focus} menus={menus} createNodeRaw={_createNode} assignToGroup={nodeActions.assignToGroup} refresh={refresh} graphView={graphView} />
       {cardAudienceOpen && <Suspense fallback={null}><BoardCardAudienceConfirm /></Suspense>}
 
       {ctxMenu && (

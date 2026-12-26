@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:fuzz": "vitest run --config vitest.fuzz.config.ts",
     "test:fuzz:long": "FUZZ_LONG=1 vitest run --config vitest.fuzz.config.ts",
+    "test:longrun": "vitest run --config vitest.longrun.config.ts",
     "test:lean": "vitest run --config vitest.lean.config.ts",
     "test:lean:long": "LEAN_DIFF_RUNS=${LEAN_DIFF_RUNS:-10000} LEAN_DIFF_MAX_STEPS=${LEAN_DIFF_MAX_STEPS:-40} vitest run --config vitest.lean.config.ts",
     "test:real-pg": "node scripts/realPostgresTests.mjs",

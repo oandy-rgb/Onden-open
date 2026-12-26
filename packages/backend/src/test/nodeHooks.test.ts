@@ -19,10 +19,13 @@ describe("node commit hooks", () => {
 
   it("a failing attribute hook is contained; later hooks still run", async () => {
     const later = vi.fn(async () => {});
-    registerNodeHooks(`boom-${Math.random()}`, { attributeCommitted: async () => { throw new Error("deploy down"); } });
-    registerNodeHooks(`later-${Math.random()}`, { attributeCommitted: later });
+    registerNodeHooks(`boom-${Math.random()}`, { attributeCommitted: { keys: ["_published"], run: async () => { throw new Error("deploy down"); } } });
+    registerNodeHooks(`later-${Math.random()}`, { attributeCommitted: { keys: ["_published"], run: later } });
+    const elsewhere = vi.fn(async () => {});
+    registerNodeHooks(`elsewhere-${Math.random()}`, { attributeCommitted: { keys: ["status"], run: elsewhere } });
     await expect(nodeAttributeCommitted({ workspaceId: "w", nodeId: "n", key: "_published", value: "true", actor })).resolves.toBeUndefined();
     expect(later).toHaveBeenCalledTimes(1);
+    expect(elsewhere).not.toHaveBeenCalled(); // a key it did not ask about
   });
 
   it("a failing space-audience hook is contained; later hooks still run", async () => {
@@ -45,7 +48,7 @@ describe("node commit hooks", () => {
 
   it("embedding and site re-deploy are modules, not core", () => {
     expect(MODULES.find((m) => m.id === "semantic")?.nodeHooks?.contentCommitted).toBeTypeOf("function");
-    expect(MODULES.find((m) => m.id === "website")?.nodeHooks?.attributeCommitted).toBeTypeOf("function");
+    expect(MODULES.find((m) => m.id === "website")?.nodeHooks?.attributeCommitted?.run).toBeTypeOf("function");
     expect(MODULES.find((m) => m.id === "website")?.nodeHooks?.spaceAudienceCommitted).toBeTypeOf("function");
   });
 });

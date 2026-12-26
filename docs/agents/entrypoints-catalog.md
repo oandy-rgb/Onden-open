@@ -561,7 +561,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（160）
+## 共用邏輯（161）
 
 ### 瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）
 
@@ -933,6 +933,15 @@ if (isTemporarySession()) { /* 不寫任何持久儲存 */ }`
 - 取代：自己寫的存檔 debounce 與延遲數字
 - 守門：`guard:dup-b2-interaction-b`
 - 為什麼：打字停下來後自動存檔用它。存檔間隔只有一個數字，改一處全部跟著改；各寫各的延遲會讓某些地方存太頻繁。
+
+### 公開網站的伺服器端渲染向 API 取資料
+
+- 入口：`frontend/src/lib/siteApi.ts`（`siteApi`、`createSiteApi`）　項目 `site-server-api`
+- 寫法：`import { siteApi } from "./lib/siteApi";
+const res = await siteApi("/api/site"); // 不跟轉址`
+- 取代：自己組 SSR_API_URL 再 fetch
+- 守門：`guard:shared-helpers`
+- 為什麼：SSR 讀 API 用它。基底位址和「不跟轉址」只寫在這裡。
 
 ### 要把內容存成檔案讓使用者下載
 
@@ -2097,7 +2106,7 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 取代：另寫一套地圖元件、圖釘合併或縮放計算
 - 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
-## 後端（71）
+## 後端（73）
 
 ### 要寫日誌
 
@@ -2464,6 +2473,23 @@ const file = await mediaFiles().info(name); // 沒有就是 null`
 - 取代：直接 join(MEDIA_DIR, …) 用 node:fs 讀寫，或在各處判斷是不是瀏覽器版
 - 為什麼：媒體位元組放哪裡只在這個介面決定：伺服器是磁碟上的檔案（預設），瀏覽器版在開機時用 useMediaFiles 換成 OPFS／IndexedDB（browser/mediaStorage.ts）。上傳、備份還原、匯出、清理、網站發布都經它，沒有任何一處問「是不是試用版」。
 
+### 要記下伺服器存了哪個媒體檔（名字、雜湊、大小、誰、哪個空間），或問一個上傳的檔現在屬於哪則筆記
+
+- 入口：`backend/src/services/mediaCatalog.ts`（`recordMediaFile`、`storedBytesOf`、`catalogEntry`）；`backend/src/services/mediaOwners.ts`（`claimUploadedMedia`、`mediaUpload`）　項目 `be-media-catalog`
+- 寫法：`import { recordMediaFile, storedBytesOf } from "./services/mediaCatalog.js";
+const bytes = Buffer.from([1, 2, 3]);
+await recordMediaFile({ workspaceId: "ws", filename: "0123456789abcdef0123456789abcdef.png", bytes: storedBytesOf(bytes), uploader: "actor", origin: "upload" });`
+- 取代：直接寫 media_files／media_claims，或在寫檔的地方各自記上傳紀錄、各自改所屬筆記
+- 為什麼：目錄只由寫位元組的那一台、在記錄它的交易裡寫一次（services/media.ts 是唯一寫媒體位元組的地方，守門 mediaCatalog.guard）；所屬筆記是由只增的認領算出來的，永久刪除不改寫任何一列（附件同步提案第 2.2、2.3 節）。
+
+### 要判斷 blob、大手寫的舊值或媒體檔還有沒有東西指到（清理、永久刪除、孤兒回報）
+
+- 入口：`backend/src/services/contentReferences.ts`（`referencedBlobs`、`mediaStillNamed`、`orphanMediaReport`、`BLOB_REFERENCED_SQL`、`INK_MANIFEST_REFERENCED_SQL`）　項目 `be-content-references`
+- 寫法：`import { mediaStillNamed } from "./services/contentReferences.js";
+const kept = await mediaStillNamed("ws", ["0123456789abcdef0123456789abcdef.png"], { notes: ["note-being-deleted"] });`
+- 取代：在清理或永久刪除的程式裡各自列一遍「事件的哪幾個欄位、哪些筆記欄位會指到內容」
+- 為什麼：「被誰指到」只有一個定義，永久刪除與操作者的清理問同一個答案；新的引用來源加在這裡，守門 mediaCatalog.guard 才會過。答案是這台此刻的檢視，不是刪除的許可（附件同步提案第 6.1 節）。
+
 ### 要知道一個圖檔真正是什麼格式，或把上傳的圖縮小、轉成 WebP（sharp 的工作）
 
 - 入口：`backend/src/services/imageCodec.ts`（`imageCodec`、`useImageCodec`）　項目 `be-image-codec`
@@ -2553,7 +2579,7 @@ export const orderBy = SIBLING_ORDER_N; // n.order_key COLLATE "C", n.order_stam
 
 - 入口：`backend/src/services/zip.ts`（`writeZip`、`openZip`、`ZipReadError`、`isZipClosed`）；`backend/src/services/archiveStream.ts`（`pacedArchive`、`produceArchive`）　項目 `be-zip`
 - 寫法：`import { openZip, writeZip } from "./services/zip.js";
-const out = writeZip(); // out.stream 交給回應（Readable.toWeb），一次寫一個檔
+const out = writeZip({ sha256: false }); // out.stream 交給回應（Readable.toWeb），一次寫一個檔
 await out.add("筆記.md", "# 內容");
 await out.finish();
 const zip = await openZip("/path/upload.zip", { maxEntries: 200_000 }); // 整個目錄先檢查完；不安全的名稱、壞掉的格式丟 ZipReadError

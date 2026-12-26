@@ -30,8 +30,8 @@ describe.each(["-java", "-about -java", '-"about java"'])("only excluded words: 
   });
 });
 
-// `or` alone has no word to look for and no excluded word either: the other sources still answer it.
-describe.each(["or", "OR"])("only the connective: %s", (query) => {
+// `or` alone is a word (parseTextQuery), and no excluded word: every source answers it.
+describe.each(["or", "OR"])("only the word: %s", (query) => {
   beforeEach(() => {
     apiMock.mockReset(); localMock.mockClear(); vi.restoreAllMocks();
     localMock.mockImplementation(async () => [{ id: "oracle", snippet: null }]);

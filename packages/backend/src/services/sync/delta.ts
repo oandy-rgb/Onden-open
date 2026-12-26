@@ -66,7 +66,7 @@ export async function buildSyncDelta(
       );
       const resync: SyncDelta = {
         resync_required: true,
-        last_event_id: maxIdRes.rows[0].max_id as number,
+        last_event_id: String(maxIdRes.rows[0].max_id),
         head_event_id: String(maxIdRes.rows[0].max_id),
         ...(await serverIdentityField()),
         nodes: { upsert: [], delete: [] },
@@ -142,8 +142,8 @@ export async function buildSyncDelta(
     // Acknowledge only events this page actually scanned. A later MAX(id) read
     // could see a concurrent commit absent from an empty page and skip it forever.
     const lastEventId = eventsRes.rows.length > 0
-      ? (eventsRes.rows[eventsRes.rows.length - 1].id as number)
-      : since;
+      ? String(eventsRes.rows[eventsRes.rows.length - 1].id)
+      : String(since);
 
     const nodeUpsert = new Set<string>();
     const nodeDelete = new Set<string>();

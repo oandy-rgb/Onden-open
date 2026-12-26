@@ -27,7 +27,6 @@ function render(rightActive: boolean, openBoardId: string | null = null) {
     board: { tidyActiveCanvas: vi.fn(async () => {}), autoArrangeCanvasAsTree: vi.fn(async () => {}), canvasSearch: "", setCanvasSearch: noop },
     modules: { openModule: noop, runNoteCommand: noop, openDialogEntry: noop },
     panes: { setFocusMode: noop, toggleSidebar: noop, toggleInspector: noop, toggleFocus: noop },
-    createNodeRaw: vi.fn(async () => null),
     canvasAvailable: true, refresh: vi.fn(async () => {}), openSettings: noop, openNoteColor: noop,
   } as unknown as Parameters<typeof useWorkspaceCommands>[0]));
 }

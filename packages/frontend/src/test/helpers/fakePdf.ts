@@ -12,8 +12,10 @@ export interface FakePage { width: number; height: number; rotation?: number }
 export const fakePdf = {
   /** The document's pages (points, before rotation). */
   pages: [{ width: 600, height: 800 }] as FakePage[],
-  /** Every page.render call: page number and the scale it was drawn at. */
+  /** Every page.render call for a sheet's picture: page number and the scale it was drawn at. */
   renders: [] as Array<{ page: number; scale: number; cancelled: boolean }>,
+  /** Page numbers whose preview was rendered (a canvas 200 wide, pagePreviews.ts; never held). */
+  previews: [] as number[],
   /** Page numbers whose text layer was built. */
   textLayers: [] as number[],
   cleaned: [] as number[],
@@ -32,6 +34,7 @@ export const fakePdf = {
     this.pendingRenders = [];
     this.pages = [{ width: 600, height: 800 }];
     this.renders = [];
+    this.previews = [];
     this.textLayers = [];
     this.cleaned = [];
     this.annotations = {};
@@ -55,7 +58,8 @@ function makePage(n: number) {
   const spec = fakePdf.pages[n - 1]!;
   return {
     getViewport: ({ scale }: { scale: number }) => viewportOf(spec, scale),
-    render: ({ viewport }: { viewport: { scale: number } }) => {
+    render: ({ viewport, canvas }: { viewport: { scale: number }; canvas: HTMLCanvasElement }) => {
+      if (canvas.width === 200) { fakePdf.previews.push(n); return { promise: Promise.resolve(), cancel: () => {} }; }
       const record = { page: n, scale: viewport.scale, cancelled: false };
       fakePdf.renders.push(record);
       const promise = fakePdf.holdRenders ? new Promise<void>((resolve) => { fakePdf.pendingRenders.push(resolve); }) : Promise.resolve();

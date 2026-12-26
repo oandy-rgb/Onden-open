@@ -52,13 +52,12 @@ export function makeNodeMutations(ctx: DataCtx) {
     }
     // A task is not in the note list (only in `tasks`): its delete is the task writer's.
     const isTask = !nodeOf(ctx.data, id) && ctx.data.tasks.some((task) => task.id === id);
-    // The note's own edits go first: the delete takes it out of the store, and an edit still waiting for its autosave
-    // would then have no note to go to, so Undo would bring back the text as last saved. They enter the note's write
-    // order now and the delete right behind them, without waiting for their answers (drafts.sendEditsNow).
-    // A refused edit does not stop the delete: its text is in recovery.
-    if (!isTask) drafts.sendEditsNow(id);
-    // Counted before the delete takes them out of the store; hidden rows are not notes to the person.
+    // The unsent edits of the note and of every note under it are handed over first, with no answer awaited
+    // (drafts.sendEditsNow); writeLifecycle keeps the delete behind them. A refused edit does not stop the delete: its
+    // text is in recovery.
     const below = subtreeIdsOf(ctx.data.nodes, id);
+    for (const noteId of below) drafts.sendEditsNow(noteId);
+    // Counted before the delete takes them out of the store; hidden rows are not notes to the person.
     const under = ctx.data.nodes.filter((node) => node.id !== id && !node.hidden && below.has(node.id)).length;
     const named = { title: title ?? t("Node"), n: under };
     const result = await (isTask ? taskWriter.remove(id) : writer.remove(id)).catch(() => null);

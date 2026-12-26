@@ -66,7 +66,9 @@ async function expectDropResult(page: Page, ids: { src: { id: string }; host: { 
 
 test("desktop: stay over a folded note → it opens; drop inside keeps only that path open", async ({ page }) => {
   const ids = await seed(page);
-  await ready(page);
+  // A bare launch resumes a note, or opens the one changed last (the seed's child), which unfolds its parent. Stand on
+  // a top-level note, so every row under test starts folded.
+  await ready(page, `/?view=notes&node=${ids.src.id}`);
   await expect(page.locator(".membership-gate")).toHaveCount(0, { timeout: 45_000 });
   const src = rowOf(page, ids.src.id);
   await revealRow(page, src);

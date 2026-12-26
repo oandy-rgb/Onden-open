@@ -100,7 +100,7 @@ export type NodeHooks = {
   /** Runs INSIDE the transaction of an attribute set or delete, like the
    *  hooks below: record durable work only (an outbox intent); it runs in its
    *  own savepoint, so a failure is logged and the user's write stands. */
-  attributeCommitted?: (change: NodeAttributeCommit) => Promise<void>;
+  attributeCommitted?: AttributeSubscription;
   /** Runs inside the transaction of a site settings change, with the keys that
    *  changed (a value set to what it already was is not listed). */
   siteConfigCommitted?: (change: SiteConfigCommit) => Promise<void>;
@@ -112,6 +112,10 @@ export type NodeHooks = {
    *  hidden or shown, a tag applied to or removed from a note). */
   visibilityCommitted?: (change: NodeVisibilityCommit) => Promise<void>;
 };
+
+/** `run` hears of a set or delete of one of `keys`, and of no other: a note can be written with thousands of attributes,
+ *  and each subscriber told costs a savepoint and a look at whether its module is on. */
+type AttributeSubscription = { keys: readonly string[]; run: (change: NodeAttributeCommit) => Promise<void> };
 
 const hooks = new Map<string, NodeHooks>();
 /** The modules whose hooks also run for a change this node took from another node's change bundle (ModuleDefinition.nodeHooksOnReceive). */
@@ -163,19 +167,22 @@ export async function nodeAttributeWriting(change: NodeAttributeWrite): Promise<
 // therefore cannot lose it, as an after-commit callback could. Each
 // subscriber runs in its own savepoint: one that fails is logged and rolled
 // back alone, never taking the user's write with it.
-async function runEach<K extends "attributeCommitted" | "siteConfigCommitted" | "spaceAudienceCommitted" | "lifecycleCommitted" | "visibilityCommitted">(
+async function runEach<K extends "siteConfigCommitted" | "spaceAudienceCommitted" | "lifecycleCommitted" | "visibilityCommitted">(
   kind: K, change: Parameters<NonNullable<NodeHooks[K]>>[0], detail: Record<string, unknown> = {}, origin: HookOrigin = {},
 ): Promise<void> {
   for (const [moduleId, h] of hooksFor(origin)) {
     const fn = h[kind] as ((c: typeof change) => Promise<void>) | undefined;
-    if (!fn) continue;
-    try {
-      // Its own savepoint inside the writing transaction; with none open there
-      // is no write of the user's to protect.
-      await (inTransaction() ? withSavepoint(() => fn(change)) : fn(change));
-    } catch (error) {
-      log.warn("nodeHooks", `${kind} hook failed`, { moduleId, ...detail, err: error });
-    }
+    if (fn) await runContained(kind, moduleId, () => fn(change), detail);
+  }
+}
+
+/** One subscriber in its own savepoint inside the writing transaction (with none open there is no write of the user's to
+ *  protect): a failure is logged and rolled back alone. */
+async function runContained(kind: keyof NodeHooks, moduleId: string, run: () => Promise<void>, detail: Record<string, unknown>): Promise<void> {
+  try {
+    await (inTransaction() ? withSavepoint(run) : run());
+  } catch (error) {
+    log.warn("nodeHooks", `${kind} hook failed`, { moduleId, ...detail, err: error });
   }
 }
 
@@ -193,7 +200,10 @@ export async function spaceAudienceCommitted(change: SpaceAudienceCommit, origin
 /** The modules' half of an attribute set or delete (services/nodeCommits.ts
  *  nodeAttributeCommitted runs the core half first). Never throws. */
 export async function modulesAttributeCommitted(change: NodeAttributeCommit, origin: HookOrigin = {}): Promise<void> {
-  await runEach("attributeCommitted", change, { key: change.key }, origin);
+  for (const [moduleId, h] of hooksFor(origin)) {
+    const heard = h.attributeCommitted;
+    if (heard?.keys.includes(change.key)) await runContained("attributeCommitted", moduleId, () => heard.run(change), { key: change.key });
+  }
 }
 
 /** Call in the transaction that trashed notes or brought them back

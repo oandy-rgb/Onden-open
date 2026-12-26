@@ -126,4 +126,21 @@ describe.skipIf(!isTestDb)("History day list pages", () => {
       expect((await call(w.owner, `/day/notes?${bad}`)).status, bad).toBe(400);
     }
   });
+
+  // Its own day, so the five notes above keep their order and totals.
+  it("lists the day's journal note first, on the first page too, however early it was written", async () => {
+    const journalDay = daysAgo(5);
+    const written: string[] = [];
+    for (const [i, title] of [journalDay, "other one", "other two"].entries()) {
+      const id = await w.note(`${title} body\n`);
+      await updateNode(w.ws, id, { title }, { actor: w.owner });
+      await stamp(await eventsOf(id), at(`1${i}:00`, journalDay));
+      written.push(id);
+    }
+    const [journal, one, two] = written as [string, string, string];
+    expect((await notesEditedOn(w.owner, w.ws, journalDay)).map((n) => n.id)).toEqual([journal, two, one]);
+    const feed = await feedByDay(w.owner, w.ws, journalDay, 1, {}, 1);
+    expect(feed.days[0]!.notes.map((n) => n.id)).toEqual([journal]);
+    expect((await call(w.owner, `/day/notes?date=${journalDay}&offset=1&limit=2`)).body.notes.map((n: { id: string }) => n.id)).toEqual([two, one]);
+  });
 });

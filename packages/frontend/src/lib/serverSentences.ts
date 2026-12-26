@@ -472,7 +472,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   peer_request_expired: "The 10 minutes ran out, so this request to add a device is over. Start again on the computer being added.",
   peer_not_added: "Confirm on your phone first.",
   peer_device: "Only a device added to your devices can do this.",
-  peer_assumption_members: "Another person (or an invitation to one) is in this workspace, so devices can't sync yet. Once they've left or the invitation is gone, it carries on by itself.",
+  peer_assumption_members: "Another person (or an invitation to one) is in this workspace, so devices can't sync yet. Once they've left or the invitation is gone, a device already joined carries on by itself; if joining hasn't finished, press the button again.",
   peer_unknown: "Your server doesn't know this computer as one of your devices. Add it again from its settings.",
   peer_revoked: "This computer was removed from your devices, so it can't sync any more. Add it again if you want it back.",
   peer_clone_suspected: "Two copies of this computer's Onden were found, so syncing stopped to keep your notes safe. Nothing was lost; the owner has to choose which copy to keep.",

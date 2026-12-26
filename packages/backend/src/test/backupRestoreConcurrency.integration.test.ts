@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { pool, q, getWorkspaceId } from "../db.js";
 
@@ -28,6 +28,7 @@ import backupRouter from "../routes/backup.js";
 import { NODE_TITLE_MAX } from "@onden/markdown";
 import { restoreEvent } from "../services/eventRestore/index.js";
 import { undoInSteps } from "../services/backupRestore.js";
+import { discardAbandonedRestore } from "../services/backupRestoreUndo.js";
 import { EVENT_APPEND_LOCK_SQL, eventAppendLockKey } from "../spine/eventLock.js";
 import { withIdempotencyKey } from "../spine/mutate.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
@@ -91,18 +92,8 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     await q(`DELETE FROM space_members m USING spaces s WHERE m.space_id = s.id AND m.actor_id = $1 AND s.kind <> 'personal'`, [actor.id]);
     return actor;
   }
-  /** Another workspace, with a person and a space to write in: its writes never wait for the restore's lock. */
-  async function quietWorkspace(): Promise<{ id: string; actor: ActorCtx; space: string }> {
-    const id = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Quiet', $1) RETURNING id::text`, [`backup-quiet-${randomUUID()}`])).rows[0]!.id;
-    const actor = await persistActor(id, { id: "", name: `Quiet ${stamp}`, type: "human", role: "admin" });
-    return { id, actor, space: await makeSpace(id, `Q ${stamp}`, [{ id: actor.id, permission: "edit" }]) };
-  }
-  /** How many milliseconds saving one new note takes, waiting included. */
-  async function timeToWrite(actor: ActorCtx, workspaceId: string, spaceId: string): Promise<number> {
-    const start = Date.now();
-    await createNote({ actor, workspaceId, title: `probe ${randomUUID()}`, markdown: "p\n", spaceId, event: { uiContext: "test" } });
-    return Date.now() - start;
-  }
+  /** Someone else saving a new note. Refused (this rejects) when the restore holds the event lock longer than a writer waits: 5 s (spine/eventLock.ts). */
+  const saveMeanwhile = () => createNote({ actor: victim, workspaceId: ws, title: `probe ${randomUUID()}`, markdown: "p\n", spaceId: victimSpace, event: { uiContext: "test" } });
   beforeAll(async () => {
     ownWorkspace = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Test', $1) RETURNING id::text`, [`backup-conc-${randomUUID()}`])).rows[0]!.id;
     ws = await getWorkspaceId();
@@ -164,19 +155,16 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     const id = await uploaded(owner, craft([...fine, sidecar({ title: "x".repeat(NODE_TITLE_MAX + 1) })]));
     const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
     let job = ((await r.json()) as { job: RestoreJob }).job;
-    let maxWait = 0; // over the batches and over the undo that follows the last one
-    // The same write at the same moment in a workspace nobody restores into: what it takes is the machine's own pause
-    // (a shared CI runner stood still for seconds), not the restore's lock.
-    const quiet = await quietWorkspace();
+    // Over the batches and over the undo that follows the last one. The wait is the lock's own, so a machine that stands still is not counted.
+    let saved = 0;
     while (job.status === "running") {
-      const [here, elsewhere] = await Promise.all([
-        timeToWrite(victim, ws, victimSpace), timeToWrite(quiet.actor, quiet.id, quiet.space)]);
-      maxWait = Math.max(maxWait, here - elsewhere);
+      await saveMeanwhile();
+      saved++;
       const res = await app(owner).request(`/api/backup/restore/jobs/${job.id}`);
       job = ((await res.json()) as { job: RestoreJob }).job;
     }
     expect(job).toEqual(expect.objectContaining({ status: "failed", rolled_back: true }));
-    expect(maxWait).toBeLessThan(5000);
+    expect(saved).toBeGreaterThan(5);
   }, 300_000);
 
   it("on a slow machine a restore lets other writes in as often: a batch ends by time, not only by its number of notes", async () => {
@@ -188,7 +176,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
       const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
       let job = ((await r.json()) as { job: RestoreJob }).job;
       while (job.status === "running") {
-        await createNote({ actor: victim, workspaceId: ws, title: `probe ${randomUUID()}`, markdown: "p\n", spaceId: victimSpace, event: { uiContext: "test" } });
+        await saveMeanwhile();
         job = ((await (await app(owner).request(`/api/backup/restore/jobs/${job.id}`)).json()) as { job: RestoreJob }).job;
       }
       expect(job).toEqual(expect.objectContaining({ status: "done" }));
@@ -237,6 +225,47 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(await waitForJob(app(owner), job)).toEqual(expect.objectContaining({ status: "done" }));
     expect(await liveIn(target)).toBe(300);
   }, 120_000);
+
+  it("a restore that starts while the workspace is busy waits, and keeps the attachments it wrote", async () => {
+    const target = await sharedTarget(`Busy start ${stamp}`);
+    const pdf = mediaId(".pdf");
+    const note = sidecar({ title: `S ${stamp}`, markdown: `[f](/api/media/${pdf})\n`, media: [pdf] });
+    const id = await uploaded(owner, rawZip([
+      { name: `.onden/notes/${note.id}.json`, data: JSON.stringify(note), deflate: true },
+      { name: `attachments/${pdf}`, data: "%PDF-1.4 kept" },
+      { name: ".onden/manifest.json", data: manifest },
+    ]));
+    const res = await busyFor(1_000, () => applyAndWait(app(owner), id, target, "empty")) as Response;
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual(expect.objectContaining({ created: 1, attachments_written: 1 }));
+    expect(await liveIn(target)).toBe(1);
+    expect(existsSync(join(MEDIA_DIR, pdf))).toBe(true);
+  }, 60_000);
+
+  it("the clean-up of a failed restore leaves a tag that a note takes up while it waits", async () => {
+    const target = await sharedTarget(`Tag kept ${stamp}`);
+    const name = `Taken ${stamp}`;
+    const tag = sidecar({ node_type: "class_tag", title: name, markdown: "", tag: { path: name, color: null, schema: null, views: null, reserved_key: null } });
+    const id = await uploaded(owner, craft([tag]));
+    const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
+    const tagId = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = $2`, [ws, name])).rows[0]!.id;
+    const mine = await createNote({ actor: victim, workspaceId: ws, title: `Mine ${stamp}`, markdown: "m\n", spaceId: victimSpace, event: { uiContext: "test" } });
+    // Another write puts the tag on a note of its own and commits only while the clean-up is already waiting for it.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(EVENT_APPEND_LOCK_SQL, [eventAppendLockKey(ws)]);
+      await holder.query(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [mine.node.id, tagId]);
+      const cleanUp = discardAbandonedRestore(owner, ws, eventId);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await holder.query("COMMIT");
+      await cleanUp;
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [tagId])).rows[0]!.deleted_at).toBeNull();
+  }, 60_000);
 
   it("History refuses to undo a restore that is still running", async () => {
     const target = await sharedTarget(`Mid ${stamp}`);

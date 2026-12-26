@@ -35,8 +35,9 @@ test("design: schema lens + tags mode", async ({ page }) => {
   }
 
   // 2) The notes sidebar tag panel — where tags now surface (TagsMode retired).
-  await ready(page, "/?view=notes");
-  await expect(page.locator(".cm-content").first()).toBeVisible(); // day note mounted
+  // Opening the app resumes where it was left (here: the tag page), so name the note to stand on.
+  await ready(page, `/?view=notes&node=${node.id}`);
+  await expect(page.locator(".obsidian-sidebar").getByText(`Task${stamp}`)).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/ds-sidebar-tag-panel.png`, fullPage: false });
 
   // 3) The tagged note's inspector — how schema fields surface ON a node.

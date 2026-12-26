@@ -75,7 +75,7 @@ beforeEach(() => {
   vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:fake"; static revokeObjectURL = () => {}; });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("pagebook-scroll") ? 624 : 0; });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
-    return (this.classList.contains("page-ink-canvas") ? null : {}) as unknown as CanvasRenderingContext2D;
+    return (this.classList.contains("page-ink-canvas") ? null : { drawImage: () => {} }) as unknown as CanvasRenderingContext2D;
   });
   addToast.mockReset();
   uploadMedia.mockReset().mockResolvedValue(`/api/media/${FILE}`);

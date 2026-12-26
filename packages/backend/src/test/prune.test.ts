@@ -38,8 +38,8 @@ describe("orphan-blob sweep", () => {
   });
 
   it("knows the same references as a purge", async () => {
-    const { readFileSync } = await import("node:fs");
-    const purge = readFileSync(new URL("../services/purgedContent.ts", import.meta.url), "utf8");
-    for (const ref of REFS) expect(purge).toContain(ref);
+    // Both ask services/contentReferences.ts; test/guards/mediaCatalog.guard.test.ts keeps the event paths written there only.
+    const { EVENT_BLOB_REFS_SQL } = await import("../services/contentReferences.js");
+    for (const ref of REFS) expect(EVENT_BLOB_REFS_SQL).toContain(ref);
   });
 });

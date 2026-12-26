@@ -122,7 +122,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   if (change.previousMarkdown !== markdown || change.anchorsOnPrevious) {
     await moveAnchorsForBodyChange({
       workspaceId, noteId: nodeId, before: change.previousMarkdown, after: markdown, bodyChange: change.bodyChange,
-      cause: { actor, eventId }, ...(change.anchorsOnPrevious ? { placedOnBefore: change.anchorsOnPrevious } : {}),
+      cause: { actor, eventId }, placedOnBefore: change.anchorsOnPrevious,
     });
   }
   if (change.adoptAnchors?.length) await adoptAnchorsInto(workspaceId, nodeId, markdown, change.adoptAnchors, { actor, eventId });
@@ -131,7 +131,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor, eventId, twinAnchors });
   await linkBlockNodeAnchors({ workspaceId, noteId: nodeId });
   // The derived half, after every replicated write above: the one function a node that takes this body by bundle runs too (services/bodyDerivation.ts).
-  await deriveFromBody(workspaceId, nodeId, body, retagged);
+  await deriveFromBody(workspaceId, nodeId, body, retagged, undefined);
   // A write that left a version standing (migration 325): what the note shows is worked out again over it, here for every writer, and where that is not the
   // stored body the links and paragraph rows follow the shown text, as on a node that takes this write by bundle (services/receivedDerivation.ts).
   const shown = await showOverKeptVersions(workspaceId, nodeId);

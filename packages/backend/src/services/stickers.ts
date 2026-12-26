@@ -196,9 +196,9 @@ type StickerEvent = { type: string; targetType: "sticker"; targetId: string; pay
  *  so the row, its event and its stamps commit together. Without: an undo, nested in restoreEvent's restore cascade, whose event restoreStickerEvent
  *  writes with context.record in the same transaction. Each branch names its column in a literal SET, so the guard that reads every write of a carried
  *  column finds it (carriedColumns.integration.test.ts). */
-async function writeField(actor: ActorCtx, workspaceId: string, id: string, field: Field, value: string | boolean, event?: StickerEvent): Promise<Row> {
+async function writeField(actor: ActorCtx, workspaceId: string, id: string, field: Field, value: string | boolean, event: StickerEvent | null): Promise<Row> {
   return mutate({
-    actor, workspaceId, authority: OWN, event,
+    actor, workspaceId, authority: OWN, event: event ?? undefined,
     apply: async () => {
       const table = db.updateTable("stickers");
       const set = field === "name" ? table.set({ name: String(value) })
@@ -372,7 +372,7 @@ export async function importStickers(authenticated: ActorCtx | null, input: z.in
             author: input.author, licence, created_at: new Date(start - i).toISOString(),
           }).onConflict((c) => c.column("id").doNothing()).execute();
         }
-        for (const id of putBack) await writeField(actor, workspaceId, id, "deleted", false);
+        for (const id of putBack) await writeField(actor, workspaceId, id, "deleted", false, null);
         return result(eventId);
       },
     });
@@ -457,7 +457,7 @@ async function restoreStickerEvent(row: EventRow, context: RestoreContext): Prom
   // the same refusals as every inverse (eventRestore/refusals.ts, not imported: that module's entry would load the restore core into this registrant)
   if (value === inverse.back) return { code: "already_in_state", status: 409, detail: "the sticker already holds what it had before" };
   if (value !== inverse.left) return { code: "state_conflict", status: 409, detail: "the sticker was changed again after this", force_available: false };
-  await writeField(actor, row.workspace_id, current.id, inverse.field, inverse.back); // its event is written by context.record, in the same restore transaction
+  await writeField(actor, row.workspace_id, current.id, inverse.field, inverse.back, null); // its event is written by context.record, in the same restore transaction
   const type = inverse.field === "deleted" ? (inverse.back ? "STICKER_DELETED" : "STICKER_RESTORED") : EVENT_OF[inverse.field];
   return context.record({ eventType: type, payload: { field: inverse.field, value: inverse.back }, inverseOp: `sticker.${inverse.field}`, previous: { [inverse.field]: value } });
 }
@@ -486,7 +486,7 @@ async function restoreStickerImport(row: EventRow, context: RestoreContext): Pro
   const ids = await importedStillLeft(actor.id, row);
   if (!ids.length) return { code: "already_in_state", status: 409, detail: "none of these stickers is left as the import made it" };
   const undo = row.event_type === "STICKER_SET_IMPORTED";
-  for (const id of ids) await writeField(actor, row.workspace_id, id, "deleted", undo);
+  for (const id of ids) await writeField(actor, row.workspace_id, id, "deleted", undo, null);
   return context.record({
     eventType: undo ? "STICKER_SET_IMPORT_UNDONE" : "STICKER_SET_IMPORTED",
     payload: { set_name: row.payload.set_name, made: Object.fromEntries(ids.map((id) => [id, madeOf(row)[id]])) }, inverseOp: "sticker.import", previous: null,

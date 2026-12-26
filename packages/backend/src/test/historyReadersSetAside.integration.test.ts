@@ -104,8 +104,8 @@ describe.skipIf(!isTestDatabase())("a text a conflict put aside is in no History
     ["the light list (/:id/history)", () => listBodyHistoryRows(here.owner, here.ws, note)],
     ["the heads of the stored versions", () => listBodyVersionHeads(here.ws, note, 50)],
     ["the version before the newest real one", async () => bodyBefore(here.ws, note, realKeys[realKeys.length - 1]!)],
-    ["the note at a time long after (this note)", async () => (await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 2 * HOUR), {}, note)).filter((s) => s.id === note)],
-    ["the workspace at a time long after", async () => (await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 2 * HOUR), {})).filter((s) => s.id === note)],
+    ["the note at a time long after (this note)", async () => (await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 2 * HOUR), {}, note, { includeTrashedNewborn: false, includeTrashedThen: false })).filter((s) => s.id === note)],
+    ["the workspace at a time long after", async () => (await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 2 * HOUR), {}, undefined, { includeTrashedNewborn: false, includeTrashedThen: false })).filter((s) => s.id === note)],
     ["the recent feed", async () => (await recentVersions(here.owner, here.ws, { limit: 200, offset: 0 }) as unknown as { rows: Array<{ node_id: string }> }).rows.filter((r) => r.node_id === note)],
     ["a day's edits", async () => (await q(`SELECT e.* FROM ${saveOnDaySql("$1", "$2::date")} e WHERE e.target_id = $3`, [here.ws, (await q<{ d: string }>(`SELECT current_date::text AS d`)).rows[0]!.d, note])).rows],
     ["the version restored by its key", () => loadBodyVersion(here.ws, note, asideKey)],
@@ -138,7 +138,7 @@ describe.skipIf(!isTestDatabase())("a text a conflict put aside is in no History
     let onThoseDays = 0;
     for (const day of days) onThoseDays += (await q(`SELECT 1 FROM ${saveOnDaySql("$1", "$2::date")} e WHERE e.target_id = $3`, [here.ws, day, note])).rows.length;
     expect(onThoseDays).toBe(REAL.length);
-    const states = (await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 2 * HOUR), {}, note)).find((s) => s.id === note);
+    const states = (await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 2 * HOUR), {}, note, { includeTrashedNewborn: false, includeTrashedThen: false })).find((s) => s.id === note);
     expect(states?.body_hash_then, "the newest state is the last real save").toBe(sha256Hex(REAL[2]!));
   });
 

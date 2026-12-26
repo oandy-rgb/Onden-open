@@ -12,6 +12,7 @@ import { exportedNoteFile } from "../services/exportZip.js";
 import { pdfTextOf, pdfTextPageCount } from "../services/pdfText.js";
 import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { seedUpload, uploadOwner } from "./helpers/mediaRecords.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -146,10 +147,10 @@ describe.skipIf(!isTestDb)("note_pages and pdf_text on the server", () => {
   it("the PDF a list names is owned by the note that saved it, and is still referenced after the list stops naming other files", async () => {
     const file = `notepages${stamp}.pdf`;
     const actor = (await q<{ id: string }>(`SELECT id::text FROM actors WHERE workspace_id = $1 AND external_id = 'system'`, [workspaceId])).rows[0]!;
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)`, [file, workspaceId, actor.id]);
+    await seedUpload(file, workspaceId, actor.id);
     const id = await newNote("pages media");
     expect((await put(id, "note_pages", JSON.stringify({ version: 1, runs: [{ id: "r1", kind: "pdf", file: `/api/media/${file}`, from: 1, to: null }] }))).status).toBe(200);
-    const owner = (await q<{ node_id: string | null }>(`SELECT node_id::text FROM media_uploads WHERE filename = $1`, [file])).rows[0]?.node_id;
+    const owner = await uploadOwner(file);
     expect(owner).toBe(id);
     const { mediaReferences } = await import("../services/mediaOwners.js");
     expect((await mediaReferences(workspaceId, file)).map((r) => r.id)).toEqual([id]);

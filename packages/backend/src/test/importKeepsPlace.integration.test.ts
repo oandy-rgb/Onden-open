@@ -65,7 +65,7 @@ describe.skipIf(!isTestDatabase())("an imported place stays private", () => {
     const space = await makeSpace(ws, `Site ${randomUUID().slice(0, 6)}`, [{ id: actor.id, role: "manager" }], { publish: true, external_ai: false, backup: true });
     await putInSpace(noteId, space);
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,'_published','true','text') ON CONFLICT DO NOTHING`, [ws, noteId]);
-    await buildAndEnqueueSnapshot(ws, actor, { title: "Site" });
+    await buildAndEnqueueSnapshot(ws, actor, { title: "Site", expectedHash: undefined });
     const served = JSON.stringify((await loadServedSite(ws)).payload);
     expect(served).toContain(title);
     expect(served).not.toMatch(LEAK);

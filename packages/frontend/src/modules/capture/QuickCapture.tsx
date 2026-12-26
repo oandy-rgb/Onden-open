@@ -39,7 +39,7 @@ import { ImageOff, Mic, MicOff, X } from "lucide-react";
 import { getLocale, systemLanguageTag } from "../../lib/i18n";
 import { getApiBase, type ContentNode, type Tag } from "../../lib/api";
 import { addToast } from "../../lib/appStore";
-import { canPlaceUnder, captureWriter, dayNotes, findTagIdByPath, noteWriter, propertyWriter, tagWriter, uploadMedia, usePendingWrites, writeErrors } from "../../lib/data";
+import { canPlaceUnder, captureWriter, dayNotes, findTagIdByPath, noteWriter, propertyWriter, tagWriter, uploadMedia, usePendingWrites, WriteActionError, writeErrors } from "../../lib/data";
 import { bareHttpUrl, type IncomingShare } from "../../lib/share";
 import { useT } from "../../lib/i18n";
 import { useCapabilities } from "../../lib/capabilities";
@@ -367,18 +367,13 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   // create a second note or day note. Once it is accepted the capture is done.
   // The one thing offline cannot do: the first capture to the inbox needs the tag the server makes. Save refuses (text kept),
   // and the hint under the box must say so instead of promising "saved locally".
-  const inboxNeedsConnection = destination.kind === "inbox" && !online && !inboxTagId(tags) && !reading.link;
+  const inboxUnready = (place: CaptureDestination) => place.kind === "inbox" && !online && !inboxTagId(tags);
+  // A `[[` name is only looked up on send, and a task needs no inbox.
+  const inboxNeedsConnection = !reading.link && !becomesTask && inboxUnready(destination);
   const send = async () => {
     if ((!text.trim() && images.length === 0) || busy) return;
     if (images.length > 0 && !online) {
       addToast(t("Images need a connection to upload. Connect, then save — or remove the images."), "error");
-      return;
-    }
-    // The inbox's tag is made by the server the first time; without a
-    // connection there is no tag to put the note in yet. Nothing is lost:
-    // the text stays in the box.
-    if (inboxNeedsConnection) {
-      addToast(t("Connect once to set up the inbox. Your text is kept."), "error");
       return;
     }
     endDictation();
@@ -410,17 +405,23 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
         await createQuickTask(quickTaskFromReading(reading.task));
         madeTask = true;
       } else {
-        // [[note: honoured when the note is found and a capture may go under it.
+        // [[note: honoured when a note of that title is found and a capture may go
+        // under it; otherwise the capture waits in the inbox, words and all.
         let place = destination;
         let words = reading.text;
         if (reading.link) {
-          const target = await noteNamed(reading.link.name, noteCanHold);
+          const target = noteNamed(reading.link.name, nodes, noteCanHold);
           if (target) {
             place = { kind: "note", noteId: target.id };
             savedPlace = displayTitle(target.title);
             words = withoutLink(words, reading.link.token);
+          } else {
+            place = { kind: "inbox" };
+            savedPlace = captureDestinationWords(place, nodes);
           }
         }
+        // The inbox's tag is made by the server the first time; the text stays in the box until then.
+        if (inboxUnready(place)) throw new WriteActionError(t("Connect once to set up the inbox. Your text is kept."));
         const body = [words, embeds.join("\n")].filter(Boolean).join("\n\n");
         // Same input → same ids, so a retry after a refused or lost request is
         // deduplicated by the server (the id doubles as the Idempotency-Key).

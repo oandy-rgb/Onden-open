@@ -193,12 +193,13 @@ function hooksWhenImported(mod: ModuleDefinition): NodeHooks {
   if (cached) return cached;
   // Every key, so a hook kind added later is gated too, never dropped.
   const gated: NodeHooks = {};
-  for (const [kind, fn] of Object.entries(hooks) as [keyof NodeHooks, NodeHooks[keyof NodeHooks]][]) {
-    if (!fn) continue;
-    const run = fn as (change: { workspaceId: string }) => Promise<void>;
-    (gated as Record<string, unknown>)[kind] = async (change: { workspaceId: string }) => {
-      if (await imported(mod, change.workspaceId)) await run(change);
-    };
+  type Run = (change: { workspaceId: string }) => Promise<void>;
+  const gate = (run: Run): Run => async (change) => {
+    if (await imported(mod, change.workspaceId)) await run(change);
+  };
+  for (const [kind, hook] of Object.entries(hooks) as [keyof NodeHooks, Run | { keys: readonly string[]; run: Run } | undefined][]) {
+    if (!hook) continue;
+    (gated as Record<string, unknown>)[kind] = typeof hook === "function" ? gate(hook) : { keys: hook.keys, run: gate(hook.run) };
   }
   gatedHooks.set(mod, gated);
   return gated;

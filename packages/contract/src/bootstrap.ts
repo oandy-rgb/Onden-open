@@ -239,7 +239,9 @@ export type SyncDelta = {
   /** Every note this reader may read that holds two versions nobody has chosen between (GET /api/sync/conflicts/:id). Absent from an older server. */
   note_conflicts?: string[];
   resync_required?: true;
-  last_event_id: number;
+  /** The last event this page scanned, or the request's `since` when it scanned none: a decimal string, like every event id on this wire (the database's
+   *  ids are bigint). An older server answered a number for an empty page, so a client accepts both. */
+  last_event_id: string;
   /** Where the workspace's event log ends (a decimal string). A client whose cursor is beyond it was restored from a
    *  newer database than the server's and must start over from a bootstrap. */
   head_event_id: string;

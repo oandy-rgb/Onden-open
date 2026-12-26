@@ -149,4 +149,27 @@ describe("two saves made from the same value (mergePdfLines, mergePdfTexts)", ()
       expect(JSON.parse(mergePdfTexts(texts(pdfTextsFromLines(base)), texts(pdfTextsFromLines(first)), texts(pdfTextsFromLines(second))))).toEqual(pdfTextsFromLines(merged));
     }), { seed: PROPS_SEED, numRuns: 500 });
   });
+
+  it("near the limit, a page read again never pushes out a page that was stored", () => {
+    // Sizes are tenths of the limit, so the stored pages fill it and a longer reading of one cannot fit.
+    const tenths = (n: number) => "x".repeat((PDF_TEXT_CHAR_LIMIT / 10) * n);
+    const stored = fc.array(fc.integer({ min: 1, max: 5 }), { minLength: 1, maxLength: 5 }).filter((sizes) => sizes.reduce((a, b) => a + b, 0) <= 10);
+    const readings = fc.array(fc.option(fc.integer({ min: 1, max: 10 }), { nil: undefined }), { minLength: 6, maxLength: 6 });
+    fc.assert(fc.property(stored, readings, (sizes, again) => {
+      const held: Record<string, string> = Object.fromEntries(sizes.map((n, i) => [`p${i}`, tenths(n)]));
+      const read: Record<string, string> = Object.fromEntries(again.flatMap((n, i) => (n === undefined ? [] : [[`p${i}`, tenths(n)]])));
+      const map = (all: Record<string, string>) => lines(Object.fromEntries(Object.entries(all).map(([key, text]) => [key, page(text)])));
+      // The other side read the same pages without having seen the stored ones.
+      const merged = decodePdfLines(mergePdfLines("", map(held), map(read)));
+      const textsMerged = JSON.parse(mergePdfTexts("", texts(held), texts(read))) as Record<string, string>;
+      const sizeOf = (all: Record<string, string>) => Object.values(all).join("").length;
+      for (const [key, text] of Object.entries(held)) {
+        expect(pdfTextsFromLines(merged)[key]?.length ?? 0, `lines ${key}`).toBeGreaterThanOrEqual(text.length);
+        expect(textsMerged[key]?.length ?? 0, `text ${key}`).toBeGreaterThanOrEqual(text.length);
+      }
+      expect(sizeOf(textsMerged)).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
+      expect(sizeOf(pdfTextsFromLines(merged))).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
+      expect(textsMerged).toEqual(pdfTextsFromLines(merged));
+    }), { seed: PROPS_SEED, numRuns: 100 });
+  });
 });

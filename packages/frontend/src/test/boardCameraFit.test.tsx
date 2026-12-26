@@ -13,7 +13,7 @@ function setup(boardId: string, nodes: Node[], wrap: HTMLElement | null = null, 
   const rf = { fitView: vi.fn(), setViewport: vi.fn(), setCenter: vi.fn(), getZoom: () => 1, getViewport: () => ({ x: 0, y: 0, zoom: 1 }), getNode: () => undefined } as unknown as ReactFlowInstance;
   const wrapRef = { current: wrap as HTMLDivElement | null };
   const hook = renderHook(
-    (props: { nodes: Node[] }) => useBoardCamera({ rfInstance: rf, boardId, selectedNodeId: null, displayNodes: props.nodes, wrapRef, fitOptions, openPadding, readableOpen }),
+    (props: { nodes: Node[] }) => useBoardCamera({ rfInstance: rf, boardId, boardNoteId: boardId, selectedNodeId: null, displayNodes: props.nodes, wrapRef, fitOptions, openPadding, readableOpen }),
     { initialProps: { nodes } },
   );
   return { rf, hook };
@@ -85,5 +85,32 @@ describe("the board's first fit", () => {
     expect(hook.result.current.fitOnOpen).toBe(false);
     expect(rf.fitView).not.toHaveBeenCalled();
     expect(rf.setViewport).toHaveBeenCalledWith({ x: 5, y: 6, zoom: 0.5 });
+  });
+});
+
+// The board's note can be a card on its own board, and it is the focused note while the board is open.
+describe("the board's own note is not a card picked from elsewhere", () => {
+  function open(boardId: string, selectedNodeId: string) {
+    const rf = { fitView: vi.fn(), setViewport: vi.fn(), setCenter: vi.fn(), getZoom: () => 1, getViewport: () => ({ x: 0, y: 0, zoom: 1 }), getNode: () => undefined } as unknown as ReactFlowInstance;
+    const nodes = [card("note"), card("other")];
+    renderHook(() => useBoardCamera({ rfInstance: rf, boardId, boardNoteId: "note", selectedNodeId, displayNodes: nodes, wrapRef: { current: null }, fitOptions, openPadding, readableOpen: false }));
+    return rf;
+  }
+
+  it("keeps the remembered viewport", () => {
+    writeViewport("note", { x: 5, y: 6, zoom: 0.5 });
+    const rf = open("note", "note");
+    expect(rf.setViewport).toHaveBeenCalledWith({ x: 5, y: 6, zoom: 0.5 });
+    expect(rf.setCenter).not.toHaveBeenCalled();
+  });
+
+  it("opens on all the cards when nothing was remembered, also in a side-by-side pane", () => {
+    const rf = open("B:note", "note");
+    expect(rf.fitView).toHaveBeenCalledTimes(1);
+    expect(rf.setCenter).not.toHaveBeenCalled();
+  });
+
+  it("another card picked from outside is still brought into view", () => {
+    expect(open("note", "other").setCenter).toHaveBeenCalledTimes(1);
   });
 });

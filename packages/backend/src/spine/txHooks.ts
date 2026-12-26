@@ -20,7 +20,8 @@ import { createContextSlot } from "../requestContext.js";
 import { log } from "../logger.js";
 import { appendAll } from "@onden/markdown/contract";
 
-type HookScope = { commit: Array<() => void>; rollback: Array<() => void> };
+/** `held`: what this unit's transaction is known to hold as long as the unit's SQL stands (locks). */
+type HookScope = { commit: Array<() => void>; rollback: Array<() => void>; held: Set<string> };
 const storage = createContextSlot<HookScope>();
 
 function runHooks(callbacks: Array<() => void>, outcome: "commit" | "rollback"): void {
@@ -50,15 +51,28 @@ export function afterRollback(fn: () => void): void {
   storage.getStore()?.rollback.push(fn);
 }
 
+/** Whether the open transaction holds `key`, as noted by `unitNowHolds` in this unit, one around it, or a released unit inside
+ *  it. A rolled-back unit's notes go with it, as PostgreSQL gives back the locks taken after a savepoint. False outside any unit. */
+export function unitHolds(key: string): boolean {
+  return storage.getStore()?.held.has(key) ?? false;
+}
+
+/** Note that the open unit's SQL now holds `key`. Outside any unit nothing is noted. */
+export function unitNowHolds(key: string): void {
+  storage.getStore()?.held.add(key);
+}
+
 /** For transaction owners only: fn must include BEGIN/SAVEPOINT, the work,
  * COMMIT/RELEASE and error cleanup. A successful child transfers BOTH queues to
  * its parent; root success runs commit hooks. Failure invalidates this unit in
  * reverse registration order before propagating, never running success hooks.
+ * `savepoint`: the unit is a savepoint of the parent's transaction, so what the
+ * parent holds it holds too; without it the unit is a transaction of its own.
  * Hook failures are logged and cannot replace the transaction result/error.
  */
-export async function withTxHookScope<T>(fn: () => Promise<T>): Promise<T> {
+export async function withTxHookScope<T>(fn: () => Promise<T>, unit: { savepoint?: true } = {}): Promise<T> {
   const parent = storage.getStore();
-  const scope: HookScope = { commit: [], rollback: [] };
+  const scope: HookScope = { commit: [], rollback: [], held: new Set(unit.savepoint ? parent?.held : []) };
   let result: T;
   try {
     result = await storage.run(scope, fn);
@@ -69,6 +83,7 @@ export async function withTxHookScope<T>(fn: () => Promise<T>): Promise<T> {
   if (parent) {
     appendAll(parent.commit, scope.commit);
     appendAll(parent.rollback, scope.rollback);
+    if (unit.savepoint) for (const key of scope.held) parent.held.add(key);
   } else runHooks(scope.commit, "commit");
   return result;
 }

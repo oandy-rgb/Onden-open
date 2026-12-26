@@ -13,7 +13,7 @@ import { useToday } from "../../hooks/useToday";
 import { timeLabel } from "../../lib/timeLabels";
 import { useHistorySpace } from "./historySpace";
 import { fetchDeleted } from "../../lib/history";
-import { monthDay } from "./WorkspaceHistoryChart";
+import { monthDayOf } from "./rewindCut";
 import PurgeBlankNotesDialog from "./PurgeBlankNotesDialog";
 import WorkspaceHistoryDeletedPane from "./WorkspaceHistoryDeletedPane";
 import WorkspaceHistoryRescues from "./WorkspaceHistoryRescues";
@@ -108,7 +108,7 @@ export default function WorkspaceHistoryDeleted({ online, onNotice, detail = NAR
 
   const deletedWhen = (iso: string) => {
     const day = dateIdAt(new Date(iso));
-    const label = day === today ? t("Today") : day === addDays(today, -1) ? t("Yesterday") : monthDay(day);
+    const label = day === today ? t("Today") : day === addDays(today, -1) ? t("Yesterday") : monthDayOf(day);
     return `${label} ${timeLabel(iso)}`;
   };
 

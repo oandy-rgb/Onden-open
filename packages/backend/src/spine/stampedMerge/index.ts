@@ -3,7 +3,7 @@
 // the rest of unit.ts) has no product caller yet and is registered in scripts/unused-code-baseline.json `intentional`, with a reason and an expiry:
 // do NOT add a name here to make unused:check pass; add the caller.
 export type { IncomingUnit, UnitMergeReport } from "./dbUnits.js";
-export { storeMergedUnits, BODY_BASES_SQL, KEPT_VALUE_NAMES_FILE_SQL, UNIT_SOURCES, CARRIED_LABELS, jsonColumns, jsonSourceOf, notesHungOn, labelsOf, mayKeepValue, readUnit, textMarkedRows, writeSources, rowMatchOf, shownHeads, unitTextsSql, quote } from "./dbUnits.js";
+export { storeMergedUnits, BODY_BASES_SQL, UNIT_SOURCES, CARRIED_LABELS, jsonColumns, jsonSourceOf, notesHungOn, labelsOf, mayKeepValue, readUnit, textMarkedRows, writeSources, rowMatchOf, shownHeads, unitTextsSql, quote } from "./dbUnits.js";
 export type { RowsReport } from "./dbRows.js";
 export type { HangingOnOwnPurge } from "./dbRows.js";
 export { noteUnitTexts, checkMergedRows, holdWhatHangsOnOwnPurge, keepWhatHangsOnOwnPurge, localSlugsOf, notesMovedWith, notesTrashedWith, readWhatHangsOnOwnPurge, showTrashViewUnder, storeMergedRows } from "./dbRows.js";

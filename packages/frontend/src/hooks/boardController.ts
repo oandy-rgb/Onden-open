@@ -11,6 +11,7 @@ import type { BoardWorkspace } from "./useBoardWorkspace";
 
 let current: BoardWorkspace | null = null;
 let waiting: { promise: Promise<BoardWorkspace>; resolve: (board: BoardWorkspace) => void } | null = null;
+let missing = false;
 const listeners = new Set<() => void>();
 
 function notify() { for (const listener of [...listeners]) listener(); }
@@ -36,6 +37,23 @@ export const boardController = {
     }
     return waiting.promise;
   },
+  /** Do `act` on the board for someone who has just asked for something. With the board's code here, the promise
+   *  is the act's. Without it (still loading, or it did not load: that can last until the connection returns), the
+   *  act waits for the code and the promise resolves at once, so the caller finishes answering now: whatever it
+   *  moves or focuses must not move under what the person is doing later. A later failure goes to `failed`. The waiting
+   *  act is kept in memory only: reloading the page before the code arrives drops it. */
+  perform(act: (board: BoardWorkspace) => Promise<unknown>, failed: (error: unknown) => void): Promise<void> {
+    if (current) return act(current).then(() => undefined);
+    void boardController.whenReady().then(act).catch(failed);
+    return Promise.resolve();
+  },
+  /** The controller's file did not load (or is being asked for again). Calls waiting in `whenReady` keep
+   *  waiting; the screens that need the board say so instead (useBoardCodeMissing). */
+  setCodeMissing(value: boolean) {
+    missing = value;
+    notify();
+  },
+  codeMissing: () => missing,
   subscribe(listener: () => void) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
@@ -46,6 +64,11 @@ export const boardController = {
 /** The board's state, or null while the controller's code is still loading. */
 function useBoardController(): BoardWorkspace | null {
   return useSyncExternalStore(boardController.subscribe, boardController.snapshot);
+}
+
+/** True while the board's code is not on this page because its file did not load. */
+export function useBoardCodeMissing(): boolean {
+  return useSyncExternalStore(boardController.subscribe, boardController.codeMissing);
 }
 
 /** Like useBoardController, but suspends (the surrounding Suspense shows its fallback) until the controller is up. */

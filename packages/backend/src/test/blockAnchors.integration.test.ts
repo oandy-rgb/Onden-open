@@ -168,7 +168,7 @@ describe.skipIf(!isTestDb)("block anchors move with the body (DB)", () => {
     const eventId = (await q<{ id: string }>(
       `SELECT id FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY id DESC LIMIT 1`, [id])).rows[0]!.id;
     const { restoreEvent } = await import("../services/eventRestore/restore.js");
-    await restoreEvent(eventId, { actor, workspaceId });
+    await restoreEvent(eventId, { actor, workspaceId, cascade: false });
     const body = await bodyOf(id);
     expect(body).toBe(BODY);
     for (const [i, t] of [A, B, C].entries()) expect(textAt(body, await anchor(id, ids[i]!))).toBe(t);

@@ -24,6 +24,7 @@ import { excerptBlock, excerptBlockSpans } from "@onden/markdown";
 import { usePdfMarks } from "../modules/handwriting/usePdfMarks";
 import { addPendingWrite } from "../lib/localDb";
 import { bindAccountStorage } from "../lib/accountStorage";
+import { setLocalePref } from "../lib/i18n";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { getAppState, resetAppState } from "../lib/appStore";
 
@@ -33,7 +34,7 @@ const FILE = "/api/media/0123456789abcdef0123456789abcdef.pdf";
 const note = (id: string, title: string, markdown: string, parent_id: string | null = null) =>
   ({ id, title, markdown, slug: id, node_type: "content", source_type: "manual", parent_id }) as unknown as ContentNode;
 const QUOTE = { exact: "the quoted sentence", prefix: "before", suffix: "after" };
-const PAPER = { title: "Paper", url: FILE, feed: "Page 3", page: 3 };
+const PAPER = { title: "Paper", url: FILE, feed: "", page: 3 };
 
 let online = true;
 const sent = () => apiMock.mock.calls.filter((c) => c[1]?.method && c[1].method !== "GET")
@@ -73,9 +74,19 @@ describe("「劃線」 on a PDF page of a note", () => {
     const [patch] = sent();
     expect(patch).toMatchObject({ method: "PATCH", path: "/api/nodes/pdf-note" });
     expect(patch!.body.base_markdown).toBe("My own words.\n");
-    expect(patch!.body.markdown).toBe(`My own words.\n\n${excerptBlock(QUOTE, { ...PAPER, feed: "Page 3" })}\n`);
+    expect(patch!.body.markdown).toBe(`My own words.\n\n${excerptBlock(QUOTE, PAPER)}\n`);
     expect(patch!.body.markdown).toContain(`${FILE}#page=3:~:text=before-,the%20quoted%20sentence,-after`);
     await waitFor(() => expect(showContentTab).toHaveBeenCalledWith("pdf-note"));
+  });
+
+  it("stores the page number, not the words of the language the app is in", async () => {
+    setLocalePref("zh-TW");
+    try {
+      const { result } = renderHook(() => usePdfMarks("pdf-note", false));
+      act(() => result.current.highlight(FILE, 3, QUOTE));
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]!.body.markdown).toContain(" · p. 3\n");
+    } finally { setLocalePref("en"); }
   });
 
   it("offline, the highlight is queued with its base and the note shows it at once", async () => {

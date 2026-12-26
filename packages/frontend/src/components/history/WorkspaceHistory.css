@@ -7,7 +7,7 @@
 .wh-list-pane { display: flex; flex-direction: column; gap: var(--ac-space-6); padding: var(--ac-space-6); border-right: var(--ac-border-thin) solid var(--ac-line); }
 .wh-detail-pane { display: flex; flex-direction: column; background: var(--ac-surface); }
 .wh-detail-pane .wh-detail-empty { margin: auto; padding: var(--ac-space-8); text-align: center; }
-/* The picked row: an accent bar and tint, from the same variables as the chart's picked day. */
+/* The picked row: an accent bar and tint. */
 .wh-note-link.selected, .wh-deleted-row.selected, .wh-blank-row.selected { background: var(--ac-selected); }
 .wh-list-pane .wh-note-link, .wh-list-pane .wh-deleted-row, .wh-list-pane .wh-blank-row { padding-left: var(--ac-space-5); }
 .wh-deleted-pick { background: transparent; border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; text-align: left; }
@@ -23,29 +23,7 @@
 .wh-tab.active { color: var(--ac-ink); border-bottom-color: var(--ac-accent); font-weight: var(--ac-fw-semibold); }
 .wh-tab:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); border-radius: var(--ac-radius-md); }
 .wh-panel, .wh-changes, .wh-deleted { display: flex; flex-direction: column; gap: var(--ac-space-6); }
-.wh-chart { display: flex; flex-direction: column; gap: var(--ac-space-4); }
-.wh-chart-head { display: flex; align-items: center; gap: var(--ac-space-2); flex-wrap: wrap; }
-.wh-chart-range { font-size: var(--ac-fs-small); color: var(--ac-muted); min-width: 7em; text-align: center; }
-.wh-chart-nav { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: var(--ac-radius-md); color: var(--ac-ink); cursor: pointer; }
-.wh-chart-nav:disabled { color: var(--ac-muted); opacity: var(--ac-opacity-disabled); cursor: default; }
-.wh-chart-nav:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
-.wh-legend { display: flex; gap: var(--ac-space-6); margin-left: auto; font-size: var(--ac-fs-xs); color: var(--ac-muted); }
-.wh-legend span { display: inline-flex; align-items: center; gap: var(--ac-space-4); }
-.wh-swatch { width: 10px; height: 10px; border-radius: var(--ac-radius-sm); display: inline-block; }
-/* Two series that differ in lightness as well as hue: the person's edits are a
- * mid grey-blue, the AI's the accent. */
-.wh-you { background: color-mix(in srgb, var(--ac-ink) 38%, var(--ac-surface)); }
-.wh-ai { background: var(--ac-accent); }
-.wh-bars { display: grid; grid-template-columns: repeat(14, 1fr); gap: var(--ac-space-2); align-items: end; }
-.wh-col { display: flex; flex-direction: column; align-items: center; gap: var(--ac-space-2); min-width: 0; }
-.wh-bar-btn { width: 100%; min-width: 0; height: 120px; min-height: 44px; display: flex; align-items: flex-end; padding: var(--ac-space-1); background: transparent; border: var(--ac-border-medium) solid transparent; border-radius: var(--ac-radius-md); cursor: pointer; box-sizing: border-box; }
-.wh-bar-btn.selected { background: var(--ac-accent); color: var(--ac-accent-ink); border-color: var(--ac-accent); }
-.wh-col:has(.selected) .wh-day-num { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); }
-.wh-bar-btn:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }
-.wh-stack { height: var(--wh-h); display: flex; flex-direction: column; width: 100%; min-height: 4px; border-radius: var(--ac-radius-sm); overflow: hidden; }
-.wh-baseline { display: block; width: 100%; height: 1px; background: var(--ac-line); opacity: var(--ac-opacity-disabled); }
-.wh-seg { flex-grow: var(--wh-grow); display: block; min-height: 2px; }
-.wh-day-num { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
+.wh-month { display: flex; flex-direction: column; gap: var(--ac-space-4); align-self: center; width: 100%; max-width: var(--ac-width-md); }
 .wh-day-group { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .wh-day-title { margin: 0; display: flex; align-items: baseline; gap: var(--ac-space-4); font-size: var(--ac-fs-ui-touch); }
 .wh-day-count { font-size: var(--ac-fs-small); color: var(--ac-muted); font-weight: var(--ac-fw-regular); }
@@ -95,7 +73,7 @@
 .wh-chevron { transition: transform var(--onden-motion-fast); flex: 0 0 auto; }
 .wh-chevron.open { transform: rotate(90deg); }
 /* A mouse needs no 44px rows. */
-@media (pointer: fine) { .wh-deleted-row .wh-touch, .wh-blank-row .wh-touch, .wh-chart-nav.wh-touch, .wh-tab.wh-touch { min-height: var(--ac-control-md); } }
+@media (pointer: fine) { .wh-deleted-row .wh-touch, .wh-blank-row .wh-touch, .wh-tab.wh-touch { min-height: var(--ac-control-md); } }
 /* ui/Sheet (docked to the bottom edge on desktop too); this is the card's content. */
 .wh-sheet { width: 100%; max-width: var(--ac-width-lg); box-sizing: border-box; padding: var(--ac-space-6); display: flex; flex-direction: column; gap: var(--ac-space-5); }
 @media (width > 600px) { .wh-sheet { max-height: 80vh; overflow-y: auto; background: var(--ac-surface); color: var(--ac-ink); } }
@@ -107,24 +85,14 @@
 /* The note preview brings the page padding; here the text lines up with its title. */
 .wh-deleted-detail-body .obsidian-preview { padding: 0; min-height: 0; overflow: visible; }
 
-/* 「那天的樣子」 / 「回到這之前」 (RewindPreview, the cut marks in the list) */
-.wh-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ac-space-5); flex-wrap: wrap; }
-.wh-day-head .wh-day-title { margin: 0; }
-.wh-day-look { font-size: var(--ac-fs-caption); color: var(--ac-muted); text-decoration: none; }
-.wh-day-look:hover { color: var(--ac-ink); text-decoration: underline; }
-.wh-note-item { display: flex; flex-wrap: wrap; align-items: stretch; }
-/* flex-basis 0: the row gives way before the ⋯ button wraps onto a line of its own. */
-.wh-note-item .wh-note-link { flex: 1 1 0; width: auto; min-width: 0; }
-.wh-note-more { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; border-bottom: var(--ac-border-thin) solid var(--ac-line); color: var(--ac-muted); cursor: pointer; }
-.wh-note-more:hover { color: var(--ac-ink); }
-.wh-note-more:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
+/* 「那天的樣子」 (RewindPreview, the cut marks in the list) */
+.wh-day-look { align-self: center; }
 .wh-after-cut { opacity: var(--ac-opacity-disabled); }
 .wh-after-cut:hover, .wh-after-cut:focus-within { opacity: var(--ac-opacity-dim); }
 .wh-cut-badge { flex: 0 0 auto; font-size: var(--ac-fs-xs); color: var(--ac-ink); background: color-mix(in srgb, var(--ac-warning) 22%, transparent); border-radius: var(--ac-radius-full); padding: var(--ac-space-1) var(--ac-space-4); }
 .wh-cut-banner { margin: 0; padding: var(--ac-space-4) var(--ac-space-5); border-radius: var(--ac-radius-md); font-size: var(--ac-fs-small); background: color-mix(in srgb, var(--ac-accent) 10%, transparent); border: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-accent) 40%, var(--ac-line)); }
 .wh-cut-line { display: flex; align-items: center; gap: var(--ac-space-4); margin: var(--ac-space-4) 0; color: var(--ac-accent); font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); }
 .wh-cut-line::before, .wh-cut-line::after { content: ""; flex: 1; height: 2px; background: var(--ac-accent); border-radius: var(--ac-radius-sm); }
-.wh-cut-item { list-style: none; }
 .wh-rewind { display: flex; flex-direction: column; min-height: 0; background: var(--ac-surface); color: var(--ac-ink); }
 .wh-rewind-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-5); padding: var(--ac-space-5) var(--ac-space-6); border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .wh-rewind-head h2 { margin: 0; font-size: var(--ac-fs-ui-touch); min-width: 0; }
@@ -142,4 +110,3 @@
 .wh-rewind-diff-note, .wh-rewind-diff-label { color: var(--ac-muted); }
 .wh-rewind-diff-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wh-rewind-card-note { display: flex; flex-direction: column; padding: var(--ac-space-4) var(--ac-space-2); border-bottom: var(--ac-border-thin) solid var(--ac-line); list-style: none; }
-.wh-run-actions { align-items: center; gap: var(--ac-space-5); }

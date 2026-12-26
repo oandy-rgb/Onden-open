@@ -113,7 +113,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/touchHold.ts",
   "lib/viewSettingsRequest.ts",
   "lib/webPush.ts",
-  "lib/workspaceTime.ts",
 ];
 
 const rel = (file: string) => relative(SRC, file).split(sep).join("/");

@@ -20,7 +20,7 @@ export const NOT_A_NOTE_CHANGE_SQL = (alias: string) => `${alias}.event_type NOT
  *  Read from node_event_meta (one row per note and actor, kept current by a
  *  trigger on domain_events; migration 130) — never from the event log. */
 export const NODE_EVENT_META_COLUMNS_SQL = `
-  (array_agg(m.actor_id ORDER BY m.last_event_at DESC))[1] AS last_actor,
+  (array_agg(m.actor_id ORDER BY m.last_event_at DESC, m.actor_id))[1] AS last_actor,
   to_char(max(m.last_event_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_modified_at,
   array_agg(DISTINCT m.actor_id)
     FILTER (WHERE m.last_event_at > now() - interval '30 days') AS recent_actors`;

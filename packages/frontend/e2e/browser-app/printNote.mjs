@@ -39,7 +39,14 @@ try {
   await page.goto(site.base);
   await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
   await page.evaluate(async (NOTE) => {
-    const r = await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: NOTE, title: "列印測試", markdown: "要印出來的一行" }) });
+    // An uploaded picture: in the browser app only the page (not the print frame by itself) can fetch it.
+    const canvas = new OffscreenCanvas(120, 80);
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#c33"; pen.fillRect(0, 0, 120, 80);
+    const form = new FormData();
+    form.append("file", new File([await canvas.convertToBlob({ type: "image/png" })], "red.png", { type: "image/png" }));
+    const up = await (await fetch("/api/media", { method: "POST", body: form })).json();
+    const r = await fetch("/api/nodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: NOTE, title: "列印測試", markdown: `要印出來的一行\n\n![紅色](${up.url})` }) });
     if (r.status >= 300) throw new Error(`POST /api/nodes → ${r.status} ${await r.text()}`);
   }, NOTE);
   await page.goto(`${site.base}?view=notes&node=${NOTE}`);
@@ -52,6 +59,7 @@ try {
       if (frame?.contentWindow) frame.contentWindow.print = () => {
         if (window.__refuse) throw new Error("refused");
         window.__printed.push(frame.contentDocument.body.textContent);
+        window.__pictures = [...frame.contentDocument.images].map((img) => img.complete ? img.naturalWidth : 0);
       };
     }).observe(document.body, { childList: true });
   });
@@ -59,6 +67,8 @@ try {
   await page.waitForFunction(() => window.__printed.length === 1, null, { timeout: 20_000 }).catch(() => {});
   const printed = await page.evaluate(() => window.__printed);
   check("print() is called once, on the note", printed.length === 1 && printed[0].includes("要印出來的一行"), `${printed.length} calls`);
+  const pictures = await page.evaluate(() => window.__pictures ?? []);
+  check("the uploaded picture is there when print() is called", pictures.length === 1 && pictures[0] > 0, `widths ${JSON.stringify(pictures)}`);
   await page.evaluate(() => { window.__refuse = true; });
   await print();
   const told = await page.getByText("沒辦法打開列印視窗").first().waitFor({ timeout: 20_000 }).then(() => true, () => false);

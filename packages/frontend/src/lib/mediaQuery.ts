@@ -26,7 +26,7 @@ export function matchesMedia(query: string): boolean {
 }
 
 /** "Reduce motion" is in force right now: the OS asks for it, or the setting pinned it (`html[data-reduce-motion]`, settings/appearance).
- *  Either one ends in styles/theme-tokens.css's one rule (every transition 0.01 ms), so there is nothing to animate. */
+ *  Either one ends in styles/theme-tokens.css's one rule (every transition 0s), so there is nothing to animate and no `transitionend` to wait for. */
 export function reducedMotion(): boolean {
   return matchesMedia("(prefers-reduced-motion: reduce)") || rootAttribute("data-reduce-motion") === "true";
 }

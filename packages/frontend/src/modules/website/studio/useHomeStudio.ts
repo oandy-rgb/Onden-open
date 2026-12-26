@@ -7,7 +7,7 @@ import type { PuckData, SiteDesignV2 } from "@onden/site";
 import type { Bootstrap } from "../../../lib/api";
 import { nodeNeedsBody } from "../../../lib/api";
 import { addToast } from "../../../lib/appStore";
-import { createAutosave, propertyWriter, reads, runBackgroundWrite, WriteActionError, type AutosaveStatus } from "../../../lib/data";
+import { createAutosave, propertyWriter, reads, runBackgroundWrite, useShownSaveStatus, workspaceDesignPath, WriteActionError, type AutosaveStatus } from "../../../lib/data";
 import { t } from "../../../lib/i18n";
 import { useSpaces } from "../../../lib/spaces";
 import { makeWebsiteWriter } from "../websiteWriter";
@@ -32,6 +32,8 @@ export function useSiteWork({ data, online, refresh }: Options) {
   const mounted = useRef(true);
   const [saveStatus, setSaveStatus] = useState<AutosaveStatus>("idle");
   const [autosave] = useState(() => createAutosave((status) => { if (mounted.current) setSaveStatus(status); }));
+  // The settings and the design go to the same place.
+  const shownStatus = useShownSaveStatus(saveStatus, workspaceDesignPath);
   useEffect(() => {
     mounted.current = true;
     const flush = () => { void autosave.flush(true); };
@@ -111,7 +113,7 @@ export function useSiteWork({ data, online, refresh }: Options) {
     online, writer, autosave, notes, tags, blocked,
     settings: { value: siteSettings, set: setSiteSettings },
     bodies, wantBodies,
-    save: { status: saveStatus, retry: () => autosave.flush() },
+    save: { status: shownStatus, retry: () => autosave.flush() },
     publish: {
       start: startPublish, pending: review.pending, loading: review.loading, confirm: confirmPublish,
       cancel: review.cancel, language: review.language, status: publishStatus, url: publishUrl, include: includeNotes, refresh: review.refresh,

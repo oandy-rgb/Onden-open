@@ -41,9 +41,11 @@ const textsOf = (r: NoteRescue, field: string): string[] =>
   r.writes.filter((x) => x.field === field && typeof x.cell.value === "string").map((x) => x.cell.value as string);
 /** The version the row is shown under: the first head. */
 const textOf = (r: NoteRescue, field: string): string | null => textsOf(r, field)[0] ?? null;
-/** The rescued lines of the note's text: every head of it (two devices that each wrote are both rescued), each once, without trailing blank lines. "" when none. */
-const rescuedLines = (r: NoteRescue): string =>
-  [...new Set(textsOf(r, "body").map((x) => x.replace(/\s+$/, "")).filter((x) => x.trim()))].join("\n\n");
+/** The rescued versions of the note's text: every head of it (two devices that each wrote are both rescued), each once, without trailing blank lines. */
+const rescuedTexts = (r: NoteRescue): string[] =>
+  [...new Set(textsOf(r, "body").map((x) => x.replace(/\s+$/, "")).filter((x) => x.trim()))];
+/** The rescued lines of the note's text, every version of it; "" when none. */
+const rescuedLines = (r: NoteRescue): string => rescuedTexts(r).join("\n\n");
 /** The day the row is the reader's own day note of, when it has lines to put back (the row then offers 「放回 <那一天> 的日記」); else null. Which day: the
  *  one whose derived id is the note's (dayNotes.ts dayOfOwnDayNote), the rescued title or slug first (a day note's are its date; when the delete had held
  *  them, as for a day note both devices had, the day is looked for outward from the workspace's day of the delete, localDay.ts; it is only where the
@@ -52,10 +54,10 @@ const dayOfRescue = (r: NoteRescue, dayOf: Awaited<ReturnType<typeof dayOfOwnDay
   rescuedLines(r) ? dayOf(r.note, { space: r.space, hints: [textOf(r, "title"), textOf(r, "slug")], around: localDayId(new Date(r.deletedWall)) }) : null;
 
 function rowOf(r: NoteRescue, day: string | null): RescueRow {
-  const title = textOf(r, "title"), body = textOf(r, "body");
-  const items: RescueItem[] = [];
-  if (title !== null) items.push({ kind: "title", title });
-  if (body !== null && body.trim()) items.push({ kind: "body", preview: cutToGraphemes(body.trim().replace(/\s+/g, " "), PREVIEW_CHARS) });
+  const title = textOf(r, "title");
+  // Every version is named: 「不要了」 lets all of them go.
+  const items: RescueItem[] = [...new Set(textsOf(r, "title"))].map((t) => ({ kind: "title", title: t }));
+  for (const body of rescuedTexts(r)) items.push({ kind: "body", preview: cutToGraphemes(body.trim().replace(/\s+/g, " "), PREVIEW_CHARS) });
   const others = new Set(r.writes.map((w) => w.field).filter((f) => f !== "title" && f !== "body" && f !== "slug"));
   if (others.size) items.push({ kind: "other", count: others.size });
   const counts = new Map<RescueWith["kind"], number>();
@@ -93,13 +95,13 @@ const setAsideAuthority = (space: string): Authority => ({ kind: "irreversible",
 
 /** Sets the row aside inside the action's transaction, as `actor` (mutate re-reads it under the lock): every write of it, or only the note's own writes `only`
  *  says yes to (dbDismiss.ts setAsideRescue). Nothing set aside is a 404 that rolls the action back. */
-async function setAside(actor: ActorCtx, workspaceId: string, r: NoteRescue & { space: string }, how: "dismissed" | "saved" | "put_back", extra: Record<string, unknown> = {},
-  only?: (x: NoteRescue["writes"][number]) => boolean): Promise<number> {
+async function setAside(actor: ActorCtx, workspaceId: string, r: NoteRescue & { space: string }, how: "dismissed" | "saved" | "put_back",
+  only: ((x: NoteRescue["writes"][number]) => boolean) | null, extra: Record<string, unknown> = {}): Promise<number> {
   return mutate({
     actor, workspaceId, authority: setAsideAuthority(r.space),
     event: { type: "RESCUE_SET_ASIDE", targetType: "node", targetId: r.note, payload: { how, ...extra } },
     apply: async () => {
-      const n = await setAsideRescue(actor, workspaceId, r.note, only ?? null);
+      const n = await setAsideRescue(actor, workspaceId, r.note, only);
       if (n === 0) throw rescueNotFound();
       return n;
     },
@@ -111,7 +113,7 @@ export async function dismissNoteRescue(actor: ActorCtx, workspaceId: string, id
   return withEventTransaction(workspaceId, async () => {
     const current = await resolveCurrentActor(actor, workspaceId);
     const r = await rescueFor(current, workspaceId, id);
-    return { set_aside: await setAside(current, workspaceId, r, "dismissed") };
+    return { set_aside: await setAside(current, workspaceId, r, "dismissed", null) };
   });
 }
 
@@ -133,7 +135,7 @@ export async function saveNoteRescueAsNote(actor: ActorCtx, workspaceId: string,
       event: { uiContext: "history.rescue.save" },
     });
     const noteId = created.node.id;
-    await setAside(current, workspaceId, r, "saved", { note_id: noteId });
+    await setAside(current, workspaceId, r, "saved", null, { note_id: noteId });
     return { note_id: noteId };
   });
 }
@@ -161,7 +163,7 @@ export async function putNoteRescueBackIntoDay(actor: ActorCtx, workspaceId: str
       throw new CodedStatusError(409, "no_day_note", "there is no day note to put the lines in, and day notes are off");
     }
     const now = await noteUnitTexts(workspaceId, r.note);
-    await setAside(current, workspaceId, r, "put_back", { day }, (x) => x.field === "body" || (now.has(x.field) && now.get(x.field) === x.cell.value));
+    await setAside(current, workspaceId, r, "put_back", (x) => x.field === "body" || (now.has(x.field) && now.get(x.field) === x.cell.value), { day });
     return { day };
   });
 }

@@ -549,6 +549,14 @@ export interface FunctionRefs {
   workspace_id: string;
 }
 
+export interface GeneratedMedia {
+  created_at: Generated<Timestamp>;
+  filename: string;
+  node_id: string | null;
+  uploader_actor_id: string;
+  workspace_id: string;
+}
+
 export interface IdempotencyKeys {
   created_at: Generated<Timestamp>;
   event_position: Int8 | null;
@@ -590,12 +598,31 @@ export interface InkManifests {
   workspace_id: string;
 }
 
-export interface MediaUploads {
-  created_at: Generated<Timestamp>;
+export interface MediaClaims {
+  claim_order: Generated<Int8>;
+  claimed_at: Generated<Timestamp>;
   filename: string;
-  node_id: string | null;
+  node_id: string;
+  workspace_id: string;
+}
+
+export interface MediaFiles {
+  created_at: Generated<Timestamp>;
+  extension: string;
+  filename: string;
+  origin: string;
   released_at: Timestamp | null;
+  sha256: string | null;
+  size_bytes: Int8 | null;
+  space_id: string | null;
   uploader_actor_id: string;
+  workspace_id: string;
+}
+
+export interface MediaHeld {
+  filename: string;
+  held_at: Generated<Timestamp>;
+  last_read_at: Timestamp | null;
   workspace_id: string;
 }
 
@@ -1289,12 +1316,15 @@ export interface DB {
   fresh_proof_attempts: FreshProofAttempts;
   fresh_proofs: FreshProofs;
   function_refs: FunctionRefs;
+  generated_media: GeneratedMedia;
   id_rewrites: IdRewrites;
   idempotency_keys: IdempotencyKeys;
   imported_media: ImportedMedia;
   ink_chunks: InkChunks;
   ink_manifests: InkManifests;
-  media_uploads: MediaUploads;
+  media_claims: MediaClaims;
+  media_files: MediaFiles;
+  media_held: MediaHeld;
   member_removals: MemberRemovals;
   node_attributes: NodeAttributes;
   node_edges: NodeEdges;

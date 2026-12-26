@@ -66,6 +66,7 @@ import { registerNoteEditor } from "../lib/editorInsert";
 import { anchorSpansOf } from "../lib/blockAnchorStore";
 import { clearReveal, lineOfBlock, pendingReveal, watchReveal } from "../lib/noteReveal";
 import { claimNoteTitleFocus, focusTitleField, onNoteTitleFocusRequest } from "../lib/cardTitleFocus";
+import { useBodyTyping } from "./EditorBodyTyping";
 import { PREFS, usePersistedFlag } from "../lib/prefs";
 import { requestSplitOpen, useSplit } from "../lib/splitViewStore";
 import { CONTENT_TAB } from "../lib/viewTabs";
@@ -384,6 +385,8 @@ export default function OverviewEditor({
     const off = onNoteTitleFocusRequest((id) => { if (id === editorNodeId && claimNoteTitleFocus(id)) focusTitle(); });
     return () => { off(); stop(); };
   }, [editorNodeId, hasNode]);
+  const editBody = useCallback(() => setView("edit"), [setView]);
+  useBodyTyping(editorRef, hasNode ? editorNodeId : null, view === "edit", editBody);
   const onTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || isImeComposing(e)) return;
     e.preventDefault(); // a title is one paragraph: no line break, with or without Shift

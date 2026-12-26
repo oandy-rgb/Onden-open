@@ -325,6 +325,27 @@ describe.skipIf(!isTestDb)("a snapshot carries the earlier versions", () => {
     }
   }, 600_000);
 
+  // Every page of the history part updates the one join row, whose lists grow with the history: a page that brings no content must leave them where they are.
+  // A list large enough to be stored out of line gets new chunk ids when it is written again, whatever its value.
+  it("a page that brings nothing for a list of the join record does not write that list again", async () => {
+    const b = await joiner("untouched");
+    await onNode(b, async () => {
+      const firstVersions = historyAB.pages.findIndex((p) => p.layer === "history");
+      for (const page of historyAB.pages.slice(0, firstVersions)) await applyJoinPage(page);
+      const toast = (await q<{ t: string }>(`SELECT reltoastrelid::regclass::text AS t FROM pg_class WHERE oid = 'sync_join'::regclass`)).rows[0]!.t;
+      const stored = async () => (await q<{ id: string }>(`SELECT DISTINCT chunk_id::text AS id FROM ${toast}`)).rows.map((r) => r.id);
+      const others = new Set(await stored());
+      // as if many content pages had come: hashes enough for the list to be stored out of line
+      await q(`UPDATE sync_join SET history_brought = history_brought || (SELECT jsonb_object_agg(encode(sha256(convert_to(g::text, 'UTF8')), 'hex'), true) FROM generate_series(1, 500) g) WHERE workspace_id = $1`, [world.ws]);
+      const list = (await stored()).filter((id) => !others.has(id));
+      expect(list).toHaveLength(1);
+      for (const page of historyAB.pages.slice(firstVersions)) await applyJoinPage(page);
+      expect(await stored()).toContain(list[0]);
+    });
+    await finish(b);
+    await receivedEqualsSource(b);
+  }, 120_000);
+
   it("a third device joining from the second holds exactly the second's version set, with the content of every version", async () => {
     const b = await joiner("second", false);
     await onNode(b, () => makeCaller(world.owner)("PATCH", `/api/nodes/${shared.two}`, { markdown: "a save of the second device" }));
@@ -344,7 +365,7 @@ describe.skipIf(!isTestDb)("a snapshot carries the earlier versions", () => {
         WHERE m.node_id = $1 GROUP BY m.hash, m.chunks`, [shared.sketch])).rows);
     expect(values).toHaveLength(2);
     expect(values.every((v) => v.ok)).toBe(true);
-  });
+  }, 120_000); // two databases filled: about ten seconds alone, past the 5 s default when run beside others
 
   it("deleting notes for good on a device that joined keeps the content another note's received version still names (text and drawings), and so does the cleanup", async () => {
     const b = await joiner("purge", false);

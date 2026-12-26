@@ -92,7 +92,7 @@ async function run(w: World, c: Command): Promise<void> {
   if (c.kind === "undo" && gone.length) await w.call("POST", `/api/nodes/${gone[c.at % gone.length]!.id}/undelete`, {});
   if (c.kind === "purge") {
     const can = await purgeable(w, gone);
-    if (can.length) await purgeDeleted(w.owner, w.ws, can[c.at % can.length]!.id);
+    if (can.length) await purgeDeleted(w.owner, w.ws, can[c.at % can.length]!.id, { expected: null });
   }
   if (c.kind === "restore") {
     const events = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE workspace_id = $1 AND event_type = $2 AND target_id = ANY($3::text[]) ORDER BY domain_events.id`,
@@ -150,11 +150,11 @@ describe.skipIf(!isTestDb)("deleted together: stamps and groups judge as the eve
   it("restoring the delete of a note deleted for good answers as its preview does (404, like a missing event), not a refusal of access, and writes nothing", async () => {
     const w = await build([null]);
     await w.call("DELETE", `/api/nodes/${w.ids[0]}`);
-    await purgeDeleted(w.owner, w.ws, w.ids[0]!);
+    await purgeDeleted(w.owner, w.ws, w.ids[0]!, { expected: null });
     const deleted = await deleteEventOf(w, w.ids[0]!);
     const preview = await previewEventRestore(deleted, { actor: w.owner, workspaceId: w.ws });
     const before = await eventCount(w);
-    expect(await restoreEvent(deleted, { actor: w.owner, workspaceId: w.ws })).toEqual(preview);
+    expect(await restoreEvent(deleted, { actor: w.owner, workspaceId: w.ws, cascade: false })).toEqual(preview);
     expect(preview).toMatchObject({ code: "not_found", status: 404 });
     expect(await eventCount(w)).toBe(before);
   });
@@ -163,7 +163,7 @@ describe.skipIf(!isTestDb)("deleted together: stamps and groups judge as the eve
   it("restoring a delete with its cascade, one note of which was deleted for good since, is refused as not found and brings nothing back", async () => {
     const w = await build([null, 0]);
     await w.call("DELETE", `/api/nodes/${w.ids[0]}`);
-    await purgeDeleted(w.owner, w.ws, w.ids[1]!);
+    await purgeDeleted(w.owner, w.ws, w.ids[1]!, { expected: null });
     const before = await eventCount(w);
     expect(await restoreEvent(await deleteEventOf(w, w.ids[0]!), { actor: w.owner, workspaceId: w.ws, cascade: true })).toMatchObject({ code: "not_found", status: 404 });
     expect((await stateOf(w)).map((r) => r.deleted)).toEqual([true]);
@@ -176,12 +176,12 @@ describe.skipIf(!isTestDb)("deleted together: stamps and groups judge as the eve
     const outsider = await persistActor(w.ws, { id: "", name: "Outsider", role: "member", type: "human" });
     await w.call("DELETE", `/api/nodes/${w.ids[0]}`);
     await w.call("DELETE", `/api/nodes/${w.ids[1]}`);
-    await purgeDeleted(w.owner, w.ws, w.ids[0]!);
+    await purgeDeleted(w.owner, w.ws, w.ids[0]!, { expected: null });
     const before = await eventCount(w);
     const answers = [];
     for (const id of w.ids) {
       const ev = await deleteEventOf(w, id);
-      const answer = await restoreEvent(ev, { actor: outsider, workspaceId: w.ws });
+      const answer = await restoreEvent(ev, { actor: outsider, workspaceId: w.ws, cascade: false });
       expect(answer).toEqual(await previewEventRestore(ev, { actor: outsider, workspaceId: w.ws }));
       answers.push({ ...answer, detail: undefined });
     }
@@ -198,7 +198,7 @@ describe.skipIf(!isTestDb)("deleted together: stamps and groups judge as the eve
       for (const [step, c] of commands.entries()) {
         await run(w, c);
         for (const r of (await stateOf(w)).filter((row) => row.deleted)) {
-          const plan = (await restorePlan(w.ws, r.id)).subtree.map((row) => row.id);
+          const plan = (await restorePlan(w.ws, r.id, { ownDelete: false })).subtree.map((row) => row.id);
           expect(plan, `after command ${step} (${c.kind}), note ${w.ids.indexOf(r.id)}`).toEqual(await chainedTogether(w.ws, r.id));
         }
       }

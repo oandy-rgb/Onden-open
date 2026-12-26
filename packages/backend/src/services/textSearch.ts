@@ -108,6 +108,9 @@ function shownTextMatchSql(alias: string, title: string, bodyHolds: (text: strin
 const SHORT_WORD = /^[\p{Script=Latin}\p{N}\p{M}\u02D9]{1,2}$/u;
 /** "Any of `terms`" in pgroonga's query syntax, each a quoted phrase: inside the quotes only `"` and `\` are special. */
 const anyPhrase = (terms: string[]): string => terms.map((term) => `"${term.replace(/["\\]/g, "\\$&")}"`).join(" OR ");
+/** What pgroonga is asked for a term. Its normaliser composes the Bopomofo neutral tone ˙ with a Latin letter before it (`abc˙` is indexed as
+ *  `abċ`), so a term that ends in such a letter is asked for with the tone typed after it as well; its index answers both. */
+const withNeutralTone = (term: string): string[] => (/\p{Script=Latin}\p{M}*$/u.test(term) ? [term, `${term}\u02D9`] : [term]);
 /** Nothing can match (no word to look for): no parameter is pushed, so none is left unused (Postgres cannot type an unused one). */
 const NOTHING: TextSearchSql = { match: "false", order: "0::int", keywords: "ARRAY[]::text[]", pdfText: "NULL::text" };
 
@@ -145,7 +148,7 @@ function textSearchSql(name: TextSearchEngine["name"], alias: string, queryText:
     };
     if (name === "portable") return group.flatMap(substring).join(" OR ");
     // `column` bare: pgroonga's index is on the column itself
-    return [...group.filter((term) => SHORT_WORD.test(term)).flatMap(substring), `${column} &@~ ${bind(anyPhrase(group))}`].join(" OR ");
+    return [...group.filter((term) => SHORT_WORD.test(term)).flatMap(substring), `${column} &@~ ${bind(anyPhrase(group.flatMap(withNeutralTone)))}`].join(" OR ");
   };
   // The whole query must hold in the title, in the text the note shows, or in the PDF text.
   const holdsIn = (column: string, nullable = true): string => `(${[

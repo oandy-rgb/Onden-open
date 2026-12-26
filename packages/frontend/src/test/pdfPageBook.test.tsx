@@ -81,7 +81,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) { return this.classList.contains("pagebook-scroll") ? 624 : 0; });
   // pdf.js's canvas has a context; the ink engine's canvases (jsdom has none) stay constructible without one.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
-    return (this.classList.contains("page-ink-canvas") ? null : {}) as unknown as CanvasRenderingContext2D;
+    return (this.classList.contains("page-ink-canvas") ? null : { drawImage: () => {} }) as unknown as CanvasRenderingContext2D;
   });
 });
 afterEach(() => {
@@ -184,36 +184,37 @@ describe("only the pages near the screen draw", () => {
     expect(fakePdf.cleaned).toContain(2);
   });
 
-  it("pages ahead of the view get a cheap picture and no text layer; coming near replaces it with the sharp one", async () => {
+  const previewOf = (n: number) => sheet(n).querySelector(".pdf-page-preview canvas") as HTMLCanvasElement | null;
+
+  it("every sheet keeps a preview of its page, near or not, and it is not drawn again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    // A view 400 px high on a 2-pixels-per-px screen, six pages of about 770 px: the first is in reach, the plan (lib/ink/pageDrawPlan.ts) draws the three after it ahead.
-    vi.stubGlobal("devicePixelRatio", 2);
-    const viewHeight = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400);
     fakePdf.pages = Array.from({ length: 6 }, () => ({ width: 600, height: 800 }));
     const setNear = stubIntersection();
     await mount();
-    setNear(sheet(1), true);
-    await settlePdf();
-    await runTimers();
-    const cheap = fakePdf.renders.find((r) => r.page === 2)!.scale;
-    expect(fakePdf.renders.map((r) => r.page).sort()).toEqual([1, 2, 3, 4]);
-    expect(sheet(1).querySelector('[data-pdf-picture="cheap"]')).not.toBeNull();
-    await runTimers();
-    const sharp = 2;
-    expect(fakePdf.renders.filter((r) => r.page === 1).map((r) => r.scale)).toEqual([cheap, sharp]);
-    expect(sheet(1).querySelector('[data-pdf-picture="sharp"]')).not.toBeNull();
-    expect(cheap).toBeCloseTo(sharp / 4, 5); // half a canvas pixel per CSS pixel instead of two
-    expect(fakePdf.textLayers).toEqual([1]); // the text only where it is near
+    await runTimers(1000);
+    for (let n = 1; n <= 6; n++) expect(previewOf(n)?.width).toBe(200);
+    expect(fakePdf.renders).toEqual([]); // no sharp picture for any of them
+    expect(fakePdf.textLayers).toEqual([]);
+    const first = previewOf(5);
+    for (const near of [true, false, true, false]) { setNear(sheet(5), near); await settlePdf(); await runTimers(); }
+    expect(previewOf(5)).toBe(first);
     expect(sheet(5).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0);
-    expect(sheet(2).querySelector("[data-pdf-tier]")!.getAttribute("data-pdf-tier")).toBe("ahead");
+    expect([...fakePdf.previews].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
 
-    setNear(sheet(2), true); // it came near
+  it("no sharp picture is begun while the view moves; it is once the view is still", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakePdf.pages = [{ width: 600, height: 800 }, { width: 600, height: 800 }];
+    const setNear = stubIntersection();
+    await mount();
+    const move = () => act(() => { scroller().dispatchEvent(new Event("scroll")); });
+    move();
+    setNear(sheet(2), true);
     await settlePdf();
-    await runTimers();
-    expect(fakePdf.renders.filter((r) => r.page === 2).map((r) => r.scale)).toEqual([cheap, sharp]);
-    expect(sheet(2).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(1); // swapped, not stacked
-    expect(fakePdf.textLayers).toEqual([1, 2]);
-    viewHeight.mockRestore();
+    for (let i = 0; i < 5; i++) { await runTimers(100); move(); }
+    expect(fakePdf.renders).toEqual([]);
+    await runTimers(200);
+    expect(fakePdf.renders.map((r) => r.page)).toEqual([2]);
   });
 
   it("a zoom redraws at the new resolution once it settles; the old picture stays up until the new one is done", async () => {
@@ -454,7 +455,7 @@ describe("a page measured late does not move what is on the screen", () => {
   });
 });
 
-describe("the look-ahead follows the reader, and only a few sheets hear of it", () => {
+describe("only the sheets whose place changed hear of a scroll", () => {
   const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
   const pages = (count: number): InkPages => ({
     version: 1,
@@ -481,33 +482,17 @@ describe("the look-ahead follows the reader, and only a few sheets hear of it", 
   });
   const scrollTo = (top: number) => act(() => { scroller().scrollTop = top; scroller().dispatchEvent(new Event("scroll")); });
 
-  it("turning the scroll direction re-renders the few sheets whose tier changed, not the book", () => {
+  it("a scroll re-renders the few sheets whose tier changed, not the book", () => {
     const tiers = new Map<string, string>();
     const renders = new Map<string, number>();
     render(<PageBook {...props(60, (record, { tier }) => { tiers.set(record.key ?? "", tier); renders.set(record.key ?? "", (renders.get(record.key ?? "") ?? 0) + 1); return null; })} />);
-    scrollTo(612 * 20); // reading down the book: page 21 on the screen
-    scrollTo(612 * 20 + 200);
-    const ahead = (from: number) => [...tiers].filter(([, t]) => t === "ahead").map(([k]) => Number(k.slice(1))).sort((a, b) => a - b).every((n) => n >= from);
-    expect(ahead(21)).toBe(true);
-    expect([...tiers.values()].filter((t) => t === "ahead")).toHaveLength(3);
+    scrollTo(612 * 20);
     const before = new Map(renders);
-    scrollTo(612 * 20 - 200); // back up more than a quarter of the view: the direction turns
+    scrollTo(612 * 21);
     const rerendered = [...renders].filter(([k, n]) => n > (before.get(k) ?? 0)).length;
-    expect([...tiers].filter(([, t]) => t === "ahead").every(([k]) => Number(k.slice(1)) < 20)).toBe(true);
-    expect(rerendered).toBeLessThanOrEqual(12); // 60 sheets: the ones that moved tier (and a page or two of slack), not all of them
+    expect(tiers.get("p21")).toBe("onScreen");
+    expect(rerendered).toBeLessThanOrEqual(6); // 60 sheets: the ones that moved tier
     expect(rerendered).toBeGreaterThan(0);
-  });
-
-  it("a jump the book makes by itself does not turn the look-ahead round", () => {
-    const tiers = new Map<string, string>();
-    let api: PageBookApi | null = null;
-    render(<PageBook {...props(60, (record, { tier }) => { tiers.set(record.key ?? "", tier); return null; }, (a) => { api = a; })} />);
-    scrollTo(612 * 30);
-    scrollTo(612 * 30 + 300); // the reader is going down
-    act(() => api!.scrollToPage("p10")); // a followed link takes the view far up
-    scrollTo(scroller().scrollTop); // the scroll event of that jump
-    expect(tiers.get("p11") === "ahead" || tiers.get("p12") === "ahead").toBe(true); // still looking down the book
-    expect(tiers.get("p8")).not.toBe("ahead");
   });
 });
 
@@ -575,7 +560,7 @@ describe("a picture the browser took the pixels of is drawn again", () => {
     await runTimers();
     expect(fakePdf.renders).toHaveLength(1);
     // The event did not reach the page in the background; the context is lost when the app is visible again.
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ isContextLost: () => true }) as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ isContextLost: () => true, drawImage: () => {} }) as unknown as CanvasRenderingContext2D);
     act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     await settlePdf();
     await runTimers();
@@ -612,6 +597,8 @@ describe("a page belongs to the document it was read from", () => {
     doc: docNamed(name, log),
     draws: createDrawQueue(),
     text: { lay: () => () => {} },
+    motion: { moving: () => false },
+    previews: { mount: () => ({ see: () => {}, release: () => {} }), keep: () => {}, destroy: () => {} },
   }) as unknown as React.ComponentProps<typeof PdfPageBackground>["pdf"];
 
   it("when the document is replaced, the old page is not drawn again and the old picture does not stay", async () => {

@@ -2,9 +2,10 @@ import { reloadPage } from "../lib/api";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { t } from "../lib/i18n";
 import { reportRenderError } from "../lib/reportRenderError";
-import { chunkFailureNotice, isChunkLoadError, reloadForNewVersion } from "../lib/lazyWithReload";
+import { chunkFailureNotice, isChunkLoadError } from "../lib/lazyWithReload";
 import "./AppErrorBoundary.css";
 import { Button, layerClass } from "./ui";
+import ReloadPart from "./ReloadPart";
 
 // Last-resort catch for the whole React tree. Before this existed, any render
 // error white-screened the app with nothing but the console to go on. The
@@ -15,7 +16,7 @@ import { Button, layerClass } from "./ui";
 // for getDerivedStateFromError/componentDidCatch.
 
 type Props = { children: ReactNode };
-type State = { error: Error | null; refusal?: string; reloading?: boolean };
+type State = { error: Error | null };
 
 export default class AppErrorBoundary extends Component<Props, State> {
   state: State = { error: null };
@@ -26,15 +27,6 @@ export default class AppErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     reportRenderError("AppErrorBoundary", error, info);
-  }
-
-  private async reloadPart() {
-    if (this.state.reloading) return;
-    this.setState({ reloading: true, refusal: undefined });
-    const verdict = await reloadForNewVersion({}).catch(() => ({ kind: "unknown" } as const));
-    if (verdict.kind !== "safe") this.setState({ reloading: false, refusal: verdict.kind === "offline"
-      ? t("No network right now. Reload once you're back online.")
-      : t("Couldn't confirm your text is saved, so the page can't reload. Try again in a moment.") });
   }
 
   render() {
@@ -48,10 +40,7 @@ export default class AppErrorBoundary extends Component<Props, State> {
       <div className={`${layerClass.fill} app-error-boundary`} role="alert">
         <h1>{title}</h1>
         <p>{body}</p>
-        {this.state.refusal && <p role="status">{this.state.refusal}</p>}
-        <Button type="button" disabled={this.state.reloading} onClick={() => chunk ? void this.reloadPart() : reloadPage()}>
-          {t("Reload")}
-        </Button>
+        {chunk ? <ReloadPart /> : <Button type="button" onClick={() => reloadPage()}>{t("Reload")}</Button>}
       </div>
     );
   }

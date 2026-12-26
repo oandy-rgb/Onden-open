@@ -1,9 +1,8 @@
 import type { DrawTier } from "../../lib/ink";
 
 // One picture is drawn at a time per PDF. pdf.js paints on the main thread, so drawing several pages
-// at once only makes each slower and the one the view is on waits for the rest; with a look-ahead
-// (lib/ink/pageDrawPlan.ts) several pages ask at once. The queue starts the most wanted next — a page
-// on the screen before one near it before one only being drawn ahead — and when a more wanted page
+// at once only makes each slower and the one the view is on waits for the rest, and several pages and
+// their previews ask at once. The queue starts the most wanted next (ranks below) — and when a more wanted page
 // asks while a less wanted one is being drawn, that draw is cancelled and goes back in the queue. A
 // page that is no longer wanted leaves it (queued) or is cancelled (drawing). A draw that never ends is
 // cancelled after STUCK_MS so the next one can start, and asked for once more (`onStuck` says so); time
@@ -13,7 +12,12 @@ import type { DrawTier } from "../../lib/ink";
 interface DrawJob {
   promise: Promise<unknown>;
   cancel(): void;
+  /** The draw was stuck a second time and will not be started again. */
+  givenUp?(): void;
 }
+
+/** The priority of a request that must not start now (it waits for the view to be still); the queue looks again on `reconsider`. */
+export const NOT_NOW = Infinity;
 
 /** A draw that has run this long is taken to be stuck (pdf.js has no limit of its own). */
 const STUCK_MS = 30_000;
@@ -36,7 +40,11 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
 
   const best = () => {
     let at = -1;
-    for (let i = 0; i < waiting.length; i++) if (at < 0 || waiting[i]!.priority() < waiting[at]!.priority()) at = i;
+    let least = NOT_NOW;
+    for (let i = 0; i < waiting.length; i++) {
+      const priority = waiting[i]!.priority();
+      if (priority < least) { least = priority; at = i; }
+    }
     return at;
   };
 
@@ -62,6 +70,7 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
         job.cancel();
         onStuck();
         if (entry.stuck++ < 1) waiting.push(entry); // once more; a second time it is given up
+        else job.givenUp?.();
         next();
       }, STUCK_MS);
       const timer = watch();
@@ -101,10 +110,13 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
   };
 }
 
-/** How much the queue wants a page's picture (lower first). A page that shows nothing goes before the same page already showing a
- *  picture (a cheap one being made sharp, a redraw at a new zoom); within that, on the screen before near it before only ahead.
- *  The page on the screen having its picture made sharp therefore waits for no page that is merely near or ahead: a page
- *  coming into the look-ahead each time the reader scrolls on does not cancel it and start it over. */
+// The ranks of the whole queue, lower first: a preview missing on the screen, then the sharp pictures and text (`drawRank`,
+// 0 to 5), then the previews filled in while nothing moves (pagePreviews.ts).
+export const PREVIEW_ON_SCREEN_RANK = -1;
+export const PREVIEW_FILL_RANK = 10;
+
+/** How much the queue wants a page's sharp picture. A page without one goes before the same page redrawing one (at a new
+ *  zoom); within that, on the screen before near it before out of reach. */
 export function drawRank(tier: DrawTier, near: boolean, hasPicture: boolean): number {
   const place = tier === "onScreen" ? 0 : near || tier === "near" ? 1 : 2;
   return place * 2 + (hasPicture ? 1 : 0);

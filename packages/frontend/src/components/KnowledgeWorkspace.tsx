@@ -344,7 +344,7 @@ function KnowledgeWorkspace({
   const dragRef = useRef<{ canvasId: string | null; origin: { x: number; y: number }; before: CanvasPositions } | null>(null);
 
   const camera = useBoardCamera({
-    rfInstance, boardId: pane && activeCanvasId ? `B:${activeCanvasId}` : activeCanvasId, selectedNodeId,
+    rfInstance, boardId: pane && activeCanvasId ? `B:${activeCanvasId}` : activeCanvasId, boardNoteId: activeCanvasId, selectedNodeId,
     displayNodes: displayGraphNodes, wrapRef: canvasWrapRef,
     fitOptions: { padding: fitPadding(minimapShown) }, openPadding: fitPaddingPx(minimapShown), readableOpen: touchPrimary,
   });

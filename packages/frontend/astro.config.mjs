@@ -12,6 +12,10 @@ import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 // One id per build: lib/lazyWithReload.ts keys its one-reload-per-build guard
 // on it. A deploy may pass ONDEN_BUILD_ID (e.g. the git sha); otherwise the
 // build time is unique enough.
+// Their only import-time effect is registering their own module state (lib/moduleState), which matters only once
+// something uses them. Without this, a barrel (lib/data, lib/tasks) re-exporting one puts it in the boot JS.
+const REGISTERS_OWN_STATE_ONLY = /\/src\/lib\/(data\/(noteConflicts|peerPairing|deviceSendState)|tasks\/calendarFilter|zoneNames)\.ts$/;
+
 const BUILD_ID = process.env.ONDEN_BUILD_ID || Date.now().toString(36);
 
 export default defineConfig({
@@ -19,6 +23,7 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin(), fontNotices(), codeNotices()],
     // A worker is one file: the explainer's (lib/explainer/worker.ts) has a library that loads itself with import().
+    build: { rollupOptions: { treeshake: { moduleSideEffects: (id) => !REGISTERS_OWN_STATE_ONLY.test(id) } } },
     worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     // A hover tint only with a pointer that hovers; on a touch screen it would stick to the last tap.
     css: { postcss: { plugins: [hoverWithPointer()] } },

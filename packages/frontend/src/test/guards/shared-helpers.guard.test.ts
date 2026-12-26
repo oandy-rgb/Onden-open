@@ -57,6 +57,12 @@ describe("saving when the page goes away is lib/pageHide's onPageHide", () => {
   });
 });
 
+describe("the site server's way to the API is lib/siteApi", () => {
+  it("only siteApi reads where the API is (and so refuses a redirect for every caller)", () => {
+    expect(findUses(files, /SSR_API_URL/, ["lib/siteApi.ts"])).toEqual([]);
+  });
+});
+
 describe("turning a value and its merge base into a patch is lib/data/patchedBody's", () => {
   it("only patchedBody calls makePatch (docs/architecture/patch-writes.md)", () => {
     expect(findUses(files, /\bmakePatch\(/, ["lib/data/patchedBody.ts"])).toEqual([]);
@@ -71,5 +77,16 @@ describe("\"this note's edits go first\" is draftActions' settleNoteSaves", () =
     const byHand = own.match(/\?\s*await flushPendingSave\(|:\s*await \(saves\.settled\(/g) ?? [];
     expect(byHand).toEqual([]);
     expect(own.match(/settleNoteSaves\(/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("what an autosave's status says on screen is lib/data's useShownSaveStatus", () => {
+  // "queued" is how a save ended; only the queue knows whether it still waits.
+  it("every file that reads an autosave's status passes it through", () => {
+    const own = files.filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return /createAutosave\(\(status|\.statusOf\(/.test(text) && !/useShownSaveStatus\(/.test(text);
+    }).map((file) => file.slice(SRC.length + 1));
+    expect(own).toEqual([]);
   });
 });

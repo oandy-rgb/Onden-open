@@ -23,7 +23,7 @@ type ZipContent = Parameters<ReturnType<typeof writeZip>["add"]>[1];
 /** Write `entries` with writeZip into a file; its path. */
 async function written(entries: Array<[string, ZipContent]>): Promise<string> {
   const path = join(dir, `${randomUUID()}.zip`);
-  const zip = writeZip();
+  const zip = writeZip({ sha256: false });
   const saving = pipeline(zip.stream, createWriteStream(path));
   for (const [name, content] of entries) await zip.add(name, content);
   await zip.finish();
@@ -98,7 +98,7 @@ describe("writeZip then openZip", () => {
 
   it("past 65,535 entries it writes the ZIP64 records, and every reader sees them all", async () => {
     const count = 70_000;
-    const zip = writeZip();
+    const zip = writeZip({ sha256: false });
     const path = join(dir, "many.zip");
     const saving = pipeline(zip.stream, createWriteStream(path));
     for (let i = 0; i < count; i++) await zip.add(`n/${i}.md`, `${i}`);
@@ -138,7 +138,7 @@ describe("writeZip then openZip", () => {
 
 describe("writeZip waits for its reader", () => {
   it("does not take a large entry faster than the zip is read, and stops when the reader goes away", async () => {
-    const zip = writeZip();
+    const zip = writeZip({ sha256: false });
     let done = false;
     const adding = zip.add("big.bin", chunks(64, MB)).then(() => { done = true; }, (error: unknown) => error);
     await new Promise((resolve) => setTimeout(resolve, 200));

@@ -127,7 +127,7 @@ describe.skipIf(!isTestDb)("hiding is for tags only (D104, DB)", () => {
     expect(hidEvent?.payload).toMatchObject({ hidden: true });
 
     // Undo the hide: the tag is listed again.
-    expect(await restoreEvent(hidEvent!.id, { actor: admin, workspaceId: WS })).toMatchObject({ restored: true });
+    expect(await restoreEvent(hidEvent!.id, { actor: admin, workspaceId: WS, cascade: false })).toMatchObject({ restored: true });
     expect(await hiddenOf(tag)).toBe(false);
 
     // Hide again, then show it with a second update.

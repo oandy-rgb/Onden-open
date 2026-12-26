@@ -133,6 +133,25 @@ describe("ui/Sheet", () => {
     vi.useRealTimers();
   });
 
+  it("with reduced motion no transition runs, so a drag let go early leaves no height behind", () => {
+    document.documentElement.setAttribute("data-reduce-motion", "true");
+    try {
+      render(<Sheet label="Move" onClose={vi.fn()}>x</Sheet>);
+      const el = card();
+      const handle = el.querySelector(".ui-sheet-handle")!;
+      vi.spyOn(el, "offsetHeight", "get").mockReturnValue(300);
+      vi.spyOn(el, "scrollHeight", "get").mockReturnValue(500);
+      const at = (event: Event, time: number) => { Object.defineProperty(event, "timeStamp", { value: time }); return event; };
+      fireEvent(handle, at(createEvent.pointerDown(handle, { clientY: 400, button: 0 }), 1));
+      fireEvent.pointerMove(handle, { clientY: 380 });
+      expect(el.style.height).toBe("320px");
+      fireEvent(handle, at(createEvent.pointerUp(handle, { clientY: 380 }), 1000));
+      expect([el.style.height, el.style.transition]).toEqual(["", ""]);
+    } finally {
+      document.documentElement.removeAttribute("data-reduce-motion");
+    }
+  });
+
   it("Esc asks to close, and busy holds it open", () => {
     const onClose = vi.fn();
     const { rerender } = render(<Sheet label="Move" onClose={onClose}>x</Sheet>);

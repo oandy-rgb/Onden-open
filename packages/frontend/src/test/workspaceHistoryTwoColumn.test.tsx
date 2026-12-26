@@ -97,7 +97,7 @@ describe("WorkspaceHistory: two columns", () => {
     await screen.findByTestId("note-pane");
     fireEvent.click(await rowOf(/新筆記/));                      // a non-first row chosen on today
     expect(screen.getByTestId("note-pane")).toHaveTextContent(`n4@${today}`);
-    fireEvent.click(screen.getAllByRole("button", { name: /^\d+\/\d+，\d+ 次修改$/ })[12]!);   // yesterday's bar
+    fireEvent.click(document.querySelector<HTMLElement>(`.wh-month [data-day="${addDays(todayId(), -1)}"]`)!);
     await waitFor(() => expect(screen.getByTestId("note-pane")).toHaveTextContent(`n1@${yesterday}`));
     expect(screen.queryByRole("button", { name: /新筆記/ })).toBeNull();
     const rows = document.querySelectorAll(".wh-note-link");

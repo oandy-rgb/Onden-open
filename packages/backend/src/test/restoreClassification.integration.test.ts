@@ -105,7 +105,7 @@ describe.skipIf(!isTestDb)("restorable classification matches restore (D33) (DB)
       const label = `${c.type}${c.external ? " (external)" : ""}${c.txMeta ? " (with inverse)" : ""}`;
       let restored: { code?: string; status?: number; detail?: string; restored?: true };
       try {
-        restored = await restoreEvent(id, { actor: admin, workspaceId: WS });
+        restored = await restoreEvent(id, { actor: admin, workspaceId: WS, cascade: false });
       } catch (error) {
         // A state-dependent failure inside an inverse (this fixture's empty
         // payload) still proves the type was dispatched to one.

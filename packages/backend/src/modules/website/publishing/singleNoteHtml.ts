@@ -19,11 +19,11 @@ import type { Manifest } from "./types.js";
  *  (`/site/<served slug>`), any other reads as plain text. The <body> carries
  *  `site-root` so owner CSS written against it applies here too. */
 export function buildSingleNoteHtml(
-  node: { id?: string; title: string; slug?: string; markdown: string; query_blocks?: readonly FrozenQueryBlock[] },
+  node: { id?: string; title: string; slug?: string; markdown: string; query_blocks: readonly FrozenQueryBlock[] | undefined },
   manifest: Manifest,
-  sitePages: readonly ServedPage[] = [],
+  sitePages: readonly ServedPage[],
   /** The site's precompiled diagrams by block text: a block of the note with the same text is drawn, any other stays code. */
-  diagrams?: ReadonlyMap<string, DiagramLayout>,
+  diagrams: ReadonlyMap<string, DiagramLayout> | undefined,
 ): string {
   const css = buildNoteExportCss(manifest);
   const brand = manifest.site?.brand ?? "";

@@ -156,7 +156,7 @@ export async function carryEmbeddedPictures(
   workspaceId: string,
   nodes: EmbedNode[],
   actor: ActorCtx | null,
-  aliases?: ReadonlyMap<string, string[]>,
+  aliases: ReadonlyMap<string, string[]> | undefined,
 ): Promise<void> {
   const hosts = nodes.filter((n) => typeof n.markdown === "string" && n.markdown.includes("![["));
   if (hosts.length === 0) return;

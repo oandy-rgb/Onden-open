@@ -58,10 +58,10 @@ export type MoveContext = {
   before: string | null;
   after: string;
   /** The editor's own ChangeSet, already verified (changes.ts verifiedEditorChanges). */
-  editorChanges?: ChangeSet | null;
+  editorChanges: ChangeSet | null;
   /** The editor's hints for this save. Their positions were measured on the editor's text, so they are read only when
    *  `editorChanges` shows that `after` is that text. Only the node that takes the write has them: others get the rows it stores. */
-  carried?: readonly CarriedAnchor[];
+  carried: readonly CarriedAnchor[] | undefined;
   /** Anchor ids whose stored positions were measured on `before`; others are found by their quote. */
   trusted: (anchorId: string) => boolean;
   /** Lookups allowed in this call. Product code leaves it out (FIND_BUDGET); the tests vary it to show that where the
@@ -244,4 +244,4 @@ export const anchorStateOfFact = (f: AnchorFact): AnchorState => ({
 /** The one mover the merge core is given (spine/stampedMerge/body.ts MoveAnchorsFn): `moveAnchors` over facts, every position trusted and no find budget (the budget
  *  is a cost limit of a save, never part of what a merge answers: every node must place the anchors of the same heads the same). Pure. */
 export const moveAnchorFacts: MoveAnchorsFn = (anchors, from, to) =>
-  moveAnchors(anchors.map(anchorStateOfFact), { before: from, after: to, trusted: () => true, findBudget: Number.MAX_SAFE_INTEGER }).map(factOfAnchor);
+  moveAnchors(anchors.map(anchorStateOfFact), { before: from, after: to, editorChanges: null, carried: undefined, trusted: () => true, findBudget: Number.MAX_SAFE_INTEGER }).map(factOfAnchor);

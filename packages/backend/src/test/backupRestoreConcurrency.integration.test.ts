@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { pool, q, getWorkspaceId } from "../db.js";
 
@@ -28,6 +28,7 @@ import backupRouter from "../routes/backup.js";
 import { NODE_TITLE_MAX } from "@onden/markdown";
 import { restoreEvent } from "../services/eventRestore/index.js";
 import { undoInSteps } from "../services/backupRestore.js";
+import { discardAbandonedRestore } from "../services/backupRestoreUndo.js";
 import { EVENT_APPEND_LOCK_SQL, eventAppendLockKey } from "../spine/eventLock.js";
 import { withIdempotencyKey } from "../spine/mutate.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
@@ -237,6 +238,47 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(await waitForJob(app(owner), job)).toEqual(expect.objectContaining({ status: "done" }));
     expect(await liveIn(target)).toBe(300);
   }, 120_000);
+
+  it("a restore that starts while the workspace is busy waits, and keeps the attachments it wrote", async () => {
+    const target = await sharedTarget(`Busy start ${stamp}`);
+    const pdf = mediaId(".pdf");
+    const note = sidecar({ title: `S ${stamp}`, markdown: `[f](/api/media/${pdf})\n`, media: [pdf] });
+    const id = await uploaded(owner, rawZip([
+      { name: `.onden/notes/${note.id}.json`, data: JSON.stringify(note), deflate: true },
+      { name: `attachments/${pdf}`, data: "%PDF-1.4 kept" },
+      { name: ".onden/manifest.json", data: manifest },
+    ]));
+    const res = await busyFor(1_000, () => applyAndWait(app(owner), id, target, "empty")) as Response;
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual(expect.objectContaining({ created: 1, attachments_written: 1 }));
+    expect(await liveIn(target)).toBe(1);
+    expect(existsSync(join(MEDIA_DIR, pdf))).toBe(true);
+  }, 60_000);
+
+  it("the clean-up of a failed restore leaves a tag that a note takes up while it waits", async () => {
+    const target = await sharedTarget(`Tag kept ${stamp}`);
+    const name = `Taken ${stamp}`;
+    const tag = sidecar({ node_type: "class_tag", title: name, markdown: "", tag: { path: name, color: null, schema: null, views: null, reserved_key: null } });
+    const id = await uploaded(owner, craft([tag]));
+    const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
+    const tagId = (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = $2`, [ws, name])).rows[0]!.id;
+    const mine = await createNote({ actor: victim, workspaceId: ws, title: `Mine ${stamp}`, markdown: "m\n", spaceId: victimSpace, event: { uiContext: "test" } });
+    // Another write puts the tag on a note of its own and commits only while the clean-up is already waiting for it.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query(EVENT_APPEND_LOCK_SQL, [eventAppendLockKey(ws)]);
+      await holder.query(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [mine.node.id, tagId]);
+      const cleanUp = discardAbandonedRestore(owner, ws, eventId);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await holder.query("COMMIT");
+      await cleanUp;
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [tagId])).rows[0]!.deleted_at).toBeNull();
+  }, 60_000);
 
   it("History refuses to undo a restore that is still running", async () => {
     const target = await sharedTarget(`Mid ${stamp}`);

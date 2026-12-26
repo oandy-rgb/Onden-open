@@ -9,7 +9,8 @@
 import { sha256Hex } from "../utils.js";
 import type { Readable } from "node:stream";
 import { mediaUrl } from "@onden/markdown";
-import { q } from "../db.js";
+import { q, withTransaction } from "../db.js";
+import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
 import { afterCommit } from "../spine/txHooks.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -18,6 +19,7 @@ import { canReadMedia } from "./mediaAccess.js";
 import { mediaOwnerSpace } from "./mediaOwners.js";
 import { MIME, capFor, opaqueMediaName } from "./mediaStore.js";
 import { mediaFiles } from "./mediaFiles.js";
+import { hashing, heldByAnotherWorkspace, recordMediaFile, storedBytesOf, type StoredBytes } from "./mediaCatalog.js";
 import { imageCodec } from "./imageCodec.js";
 import { sanitizeSvg, hasXmlDeclarations } from "./svgSanitize.js";
 
@@ -54,13 +56,15 @@ export type StoreMediaResult = ({ ok: true } & StoredMedia) | { ok: false; reaso
  *
  * The bytes go through services/mediaFiles.ts (all-or-nothing and durable
  * before it returns: on disk a temporary sibling is synced and renamed into
- * place, so a reader never sees a partial file). Then the store is recorded:
+ * place, so a reader never sees a partial file). Then the store is recorded
+ * in the media catalog (mediaCatalog.ts recordMediaFile: name, hash and size
+ * of the bytes as stored, who, the target space):
  *  - origin "upload": raster images are re-encoded to WebP (max 2400px wide; the browser app's
  *    codec writes JPEG/PNG where its canvas cannot write WebP, and the id carries the extension written);
- *    media_uploads records the uploader, who alone may preview the file until
- *    a note references it (canReadMedia, mediaOwners.ts). This row is file
- *    bookkeeping, not domain state: no event, outside any transaction.
- *  - origin "import": bytes are kept; imported_media indexes them by
+ *    the uploader alone may preview the file until a note claims it
+ *    (canReadMedia, mediaOwners.ts). The catalog row is file bookkeeping, not
+ *    domain state: no event, in a transaction of its own.
+ *  - origin "import": bytes are kept and catalogued; imported_media indexes them by
  *    workspace, actor, sanitised content and extension. The same bytes again
  *    reuse the earlier file while `actor` can still read it and the note
  *    that owns it (mediaOwners.mediaOwnerSpace) is in `spaceId`, the space
@@ -80,8 +84,10 @@ export async function storeMedia(
   ext: string,
   options: {
     actor: ActorCtx; workspaceId: string; origin: "upload" | "import";
-    /** Import only: the space the importing notes land in (null: unknown, so
-     *  a copy some note already owns is never reused). */
+    /** The space the file is for: an upload's target space (checked by the
+     *  caller), the space an import's notes land in. Recorded in the catalog.
+     *  Import: null is unknown, so a copy some note already owns is never
+     *  reused. */
     spaceId?: string | null;
   },
 ): Promise<StoreMediaResult> {
@@ -92,12 +98,11 @@ export async function storeMedia(
   if (options.origin === "upload") {
     const optimized = OPTIMIZE_EXTS.has(checked.ext) ? await imageCodec().reencode(checked.bytes, UPLOAD_MAX_WIDTH) : null;
     const filename = opaqueMediaName(optimized?.ext ?? checked.ext);
-    await mediaFiles().write(filename, optimized?.bytes ?? checked.bytes);
-    await q(
-      `INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)
-       ON CONFLICT (filename) DO NOTHING`,
-      [filename, workspaceId, actor.id],
-    );
+    const bytes = optimized?.bytes ?? checked.bytes;
+    await mediaFiles().write(filename, bytes);
+    await withTransaction(() => recordMediaFile({
+      workspaceId, filename, bytes: storedBytesOf(bytes), uploader: actor.id, origin: "upload", spaceId: options.spaceId,
+    }));
     return { ok: true, filename, url: mediaUrl(filename), reused: false };
   }
 
@@ -114,10 +119,12 @@ export async function storeMedia(
       // Recover missing/damaged bytes from the exact same sanitized content.
       // No fallback to an arbitrary file with the same original basename.
       if (!previous?.equals(checked.bytes)) await mediaFiles().write(existing.filename, checked.bytes);
+      await recordMediaFile({ workspaceId, filename: existing.filename, bytes: storedBytesOf(checked.bytes), uploader: actor.id, origin: "import", spaceId: options.spaceId });
       return { ok: true as const, filename: existing.filename, url: mediaUrl(existing.filename), reused: true };
     }
     const filename = opaqueMediaName(checked.ext);
     await mediaFiles().write(filename, checked.bytes);
+    await recordMediaFile({ workspaceId, filename, bytes: storedBytesOf(checked.bytes), uploader: actor.id, origin: "import", spaceId: options.spaceId });
     await q(`INSERT INTO imported_media(workspace_id,actor_id,content_hash,extension,filename)
       VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,actor_id,content_hash,extension)
       DO UPDATE SET filename=EXCLUDED.filename`, [...params, filename]);
@@ -128,8 +135,9 @@ export async function storeMedia(
 /**
  * Store a file the server made itself under a name it chose (a published
  * handwriting page, modules/website/publishing/handwritingPages.ts): recorded
- * as an upload claimed by `ownerNodeId`, so the media rule
- * (mediaAccess.canReadMedia) asks that note. The name is the content's, so a
+ * as `ownerNodeId`'s generated file (generated_media: not catalogued, never
+ * carried, attachment-replication proposal §2.2), so the media rule (mediaAccess.canReadMedia)
+ * asks that note. The name is the content's, so a
  * file already there is the same file: `render` (which may be expensive) runs
  * only when it is absent, and the write is atomic. The bytes are trusted — not
  * sniffed or sanitised like an upload's — so only server code may call this,
@@ -140,27 +148,30 @@ export async function storeGeneratedMedia(file: {
   workspaceId: string; filename: string; render: () => string; ownerNodeId: string; uploaderActorId: string;
 }): Promise<void> {
   if (!await mediaFiles().info(file.filename)) await mediaFiles().write(file.filename, Buffer.from(file.render(), "utf8"));
-  await q(
-    `INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (filename) DO NOTHING`,
-    [file.filename, file.workspaceId, file.uploaderActorId, file.ownerNodeId],
-  );
+  await db.insertInto("generated_media")
+    .values({ filename: file.filename, workspace_id: file.workspaceId, node_id: file.ownerNodeId, uploader_actor_id: file.uploaderActorId })
+    .onConflict((c) => c.column("filename").doNothing()).execute();
 }
 
 /**
- * Forget stored files: their upload and import records go in the caller's
+ * Forget stored files: their catalog, import and generated records go in the caller's
  * transaction, the bytes once it commits (a rollback must not lose a file its
- * note still has). A failed unlink leaves an unreferenced file behind, logged.
+ * note still has). Another workspace of this node may hold the same file (a backup restored here): the bytes stay for it. A failed
+ * unlink leaves an unreferenced file behind, logged.
  * The caller has decided nothing references them (purgedContent.ts after a
  * purge; handwritingPages.ts for a page a newer publish replaced). The one
  * removal of media, so no path forgets the record but keeps the bytes.
  */
 export async function removeMediaFiles(workspaceId: string, files: readonly string[]): Promise<void> {
   if (files.length === 0) return;
-  await q(`DELETE FROM media_uploads WHERE workspace_id = $1 AND filename = ANY($2::text[])`, [workspaceId, files]);
-  await q(`DELETE FROM imported_media WHERE workspace_id = $1 AND filename = ANY($2::text[])`, [workspaceId, files]);
+  // the catalog row (its claims and holding go with it), the import index and a generated page's row
+  await db.deleteFrom("media_files").where("workspace_id", "=", workspaceId).where("filename", "in", files).execute();
+  await db.deleteFrom("imported_media").where("workspace_id", "=", workspaceId).where("filename", "in", files).execute();
+  await db.deleteFrom("generated_media").where("workspace_id", "=", workspaceId).where("filename", "in", files).execute();
+  const going: string[] = [];
+  for (const file of files) if (!await heldByAnotherWorkspace(workspaceId, file)) going.push(file);
   afterCommit(() => {
-    for (const file of files) {
+    for (const file of going) {
       mediaFiles().remove(file).catch((error: Error) => log.warn("media", `could not remove media file ${file}: ${error.message}`));
     }
   });
@@ -234,33 +245,36 @@ async function validateMedia(raw: Buffer, ext: string, origin: "upload" | "impor
  * signatures) and written atomically ("written"); a refusal names why.
  * Images (at most 50 MB) are checked in memory; other kinds — up to a 500 MB
  * video — are streamed to the temporary file and only their signature read,
- * so a large attachment never sits in memory. No database row is written:
- * the caller records the upload in its own transaction, and unlinks
- * "written" files if that transaction fails.
+ * so a large attachment never sits in memory; its hash is taken as it streams
+ * past. No database row is written: the caller records a "written" file with
+ * mediaCatalog.recordMediaFile (the returned `bytes`) in its own transaction,
+ * and unlinks "written" files if that transaction fails.
  */
+type RestoredMedia = { kind: "written"; bytes: StoredBytes } | { kind: "exists" } | { kind: "refused"; reason: MediaRefusal };
 export async function restoreMediaFile(
   filename: string, source: { stream: Readable; size: number },
-): Promise<"written" | "exists" | MediaRefusal> {
+): Promise<RestoredMedia> {
   const ext = (/\.[^.]+$/.exec(filename)?.[0] ?? "").toLowerCase();
-  if (!MIME[ext]) { source.stream.destroy(); return "unsupported"; }
-  if (source.size > capFor(ext)) { source.stream.destroy(); return "too_large"; }
+  if (!MIME[ext]) { source.stream.destroy(); return { kind: "refused", reason: "unsupported" }; }
+  if (source.size > capFor(ext)) { source.stream.destroy(); return { kind: "refused", reason: "too_large" }; }
   const files = mediaFiles();
   if (await files.info(filename)) {
     source.stream.destroy();
-    return "exists";
+    return { kind: "exists" };
   }
   if (IMAGE_FORMATS[ext]) {
     const chunks: Buffer[] = [];
     for await (const chunk of source.stream) chunks.push(chunk as Buffer);
     const checked = await validateMedia(Buffer.concat(chunks), ext, "import");
-    if (!checked.ok) return checked.reason;
-    return await files.writeIfAbsent(filename, checked.bytes) ? "written" : "exists";
+    if (!checked.ok) return { kind: "refused", reason: checked.reason };
+    return await files.writeIfAbsent(filename, checked.bytes) ? { kind: "written", bytes: storedBytesOf(checked.bytes) } : { kind: "exists" };
   }
   // Streamed through the check, never held whole: the storage keeps nothing if the stream is refused part-way
   // (too long) or at its end (empty, wrong signature).
   const signature = SIGNATURES[ext];
   const refused = new Error("refused");
   let reason: MediaRefusal = "unreadable";
+  const hash = hashing();
   async function* checkedChunks(): AsyncGenerator<Uint8Array> {
     let head = Buffer.alloc(0);
     let written = 0;
@@ -269,16 +283,17 @@ export async function restoreMediaFile(
       if (signature && head.length < signature.length) head = Buffer.concat([head, bytes.subarray(0, signature.length - head.length)]);
       written += bytes.length;
       if (written > capFor(ext)) { reason = "too_large"; throw refused; }
+      hash.add(bytes);
       yield bytes;
     }
     if (written === 0 || (signature && head.toString("latin1") !== signature)) throw refused;
   }
   try {
-    if (await files.writeIfAbsent(filename, checkedChunks())) return "written";
+    if (await files.writeIfAbsent(filename, checkedChunks())) return { kind: "written", bytes: hash.done() };
     source.stream.destroy();
-    return "exists";
+    return { kind: "exists" };
   } catch (error) {
-    if (error === refused) return reason;
+    if (error === refused) return { kind: "refused", reason };
     throw error;
   }
 }

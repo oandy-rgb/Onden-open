@@ -20,14 +20,15 @@ vi.mock("../../../lib/spaces", async (original) => ({
 import { api, ApiError, noWorkspaceData, type Bootstrap } from "../../../lib/api";
 import { bindAccountStorage } from "../../../lib/accountStorage";
 import { setData } from "../../../lib/appStore";
+import { settleUnconfirmed, usePendingWriteList } from "../../../lib/data/syncStatus";
 import { useSiteSetup } from "../setup/useSiteSetup";
 import { useHomeStudio } from "./useHomeStudio";
 
 const apiMock = vi.mocked(api);
 type Options = Parameters<typeof useHomeStudio>[0];
 const screens = [
-  ["the website screen", (o: Options) => { const s = useSiteSetup(o); return { design: s.design as { css: string }, edit: (css: string) => s.change((d) => ({ ...d, css })) }; }],
-  ["the home studio", (o: Options) => { const s = useHomeStudio(o); return { design: s.design as { css: string }, edit: (css: string) => s.changeDesign((d) => ({ ...d, css })) }; }],
+  ["the website screen", (o: Options) => { const s = useSiteSetup(o); return { save: s.save.status, design: s.design as { css: string }, edit: (css: string) => s.change((d) => ({ ...d, css })) }; }],
+  ["the home studio", (o: Options) => { const s = useHomeStudio(o); return { save: s.save.status, design: s.design as { css: string }, edit: (css: string) => s.changeDesign((d) => ({ ...d, css })) }; }],
 ] as const;
 
 const chrome = (rev: string, css = ""): SiteDesign => ({ ...defaultDesign(), rev, css });
@@ -77,6 +78,16 @@ describe.each(screens)("design drafts of %s", (_name, useScreen) => {
     act(() => view.result.current.edit("next{}"));
     await pass();
     expect(sent().at(-1)!.chrome_base).toBe("other");
+  });
+
+  it("\"saved locally\" goes once the queued save reaches the server", async () => {
+    const view = mount(false);
+    const waiting = renderHook(() => usePendingWriteList());
+    act(() => view.result.current.edit("mine{}"));
+    await pass();
+    expect(view.result.current.save).toBe("queued");
+    act(() => { for (const write of waiting.result.current) settleUnconfirmed(write.idemKey!); });
+    expect(view.result.current.save).toBe("idle");
   });
 
   it("the design a queued save started from coming back does not undo the edit", async () => {

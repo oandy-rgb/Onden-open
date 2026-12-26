@@ -171,7 +171,7 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
     await seedQ(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [id, tagId]);
     await seedQ(await readFile(fileURLToPath(new URL("../../db/migrations/105_attribute_value_type_repair.sql", import.meta.url)), "utf-8"));
     expect(await stored(id, "due")).toEqual({ value: "2026-04-01", value_type: "date" });
-    expect(await restoreEvent(second, { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(second, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await stored(id, "due")).toEqual({ value: "2026-03-01", value_type: "date" });
   });
 

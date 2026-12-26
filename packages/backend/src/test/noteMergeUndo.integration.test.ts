@@ -35,7 +35,7 @@ afterEach(async () => { merge.on = false; for (const n of open.splice(0)) await 
 const lastEdit = (p: Peer, id: string) => on(p, async () => (await q<{ id: string }>(
   `SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id);
 const undo = (p: Peer, event: string) => on(p, async () => {
-  const result = await restoreEvent(event, { actor: p.owner, workspaceId: p.ws });
+  const result = await restoreEvent(event, { actor: p.owner, workspaceId: p.ws, cascade: false });
   expect(result, p.name).toHaveProperty("restored", true);
 });
 const lastRecord = (p: Peer, id: string) => on(p, async () => (await q<{ by: string; n: number }>(

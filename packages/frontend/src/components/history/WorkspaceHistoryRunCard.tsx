@@ -15,8 +15,6 @@ type Props = {
   onNotice: (message: string) => void;
   /** An undo or redo went through: the screen reads again what it shows. */
   onChanged?: () => void;
-  /** 「回到這之前」: look at the workspace just before this run started. */
-  onGoBackBefore?: () => void;
   /** Dimmed: the run is newer than the point being looked at, so a rewind to there would undo it. */
   afterCut?: boolean;
 };
@@ -31,7 +29,7 @@ function changeSummary(note: DayAgentRun["notes"][number], t: ReturnType<typeof 
 }
 
 /** An AI run in the feed, with 「Undo this run」 (the card is WorkspaceHistoryUndoCard). */
-export default function WorkspaceHistoryRunCard({ run, online, onOpenNoteHistory, onOpenInbox, onNotice, onChanged, selectedNoteId = null, onGoBackBefore, afterCut = false }: Props) {
+export default function WorkspaceHistoryRunCard({ run, online, onOpenNoteHistory, onOpenInbox, onNotice, onChanged, selectedNoteId = null, afterCut = false }: Props) {
   const t = useT();
   const when = timeLabel(run.started_at);
   const agent = run.agent_name;
@@ -53,7 +51,7 @@ export default function WorkspaceHistoryRunCard({ run, online, onOpenNoteHistory
     <WorkspaceHistoryUndoCard
       text={text} notes={run.notes.map((n) => ({ id: n.id, title: n.title, spaceId: n.space_id, meta: changeSummary(n, t), created: n.created }))}
       online={online} undone={run.undone} afterCut={afterCut}
-      onOpenNote={onOpenNoteHistory} selectedNoteId={selectedNoteId} onOpenInbox={onOpenInbox} onNotice={onNotice} onGoBackBefore={onGoBackBefore}
+      onOpenNote={onOpenNoteHistory} selectedNoteId={selectedNoteId} onOpenInbox={onOpenInbox} onNotice={onNotice}
       undo={(ids) => historyWriter.undoAgentRun(run.run_id, ids)}
       redo={(ids) => historyWriter.redoAgentRun(run.run_id, ids)}
       onChanged={onChanged}

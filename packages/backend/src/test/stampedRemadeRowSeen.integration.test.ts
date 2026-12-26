@@ -34,7 +34,7 @@ const heldOn = (p: Peer, note: string) => onNode(p.node, async () => {
 /** Undo the latest removal of a value on `p`. */
 const undoRemoval = (p: Peer) => onNode(p.node, async () => {
   const event = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE workspace_id = $1 AND event_type = 'ATTRIBUTE_DELETED' ORDER BY domain_events.id DESC LIMIT 1`, [p.ws])).rows[0]!;
-  await restoreEvent(event.id, { actor: p.owner, workspaceId: p.ws });
+  await restoreEvent(event.id, { actor: p.owner, workspaceId: p.ws, cascade: false });
 });
 
 describe.skipIf(!isTestDb)("a value removed and set again replaces the value the person had seen", () => {

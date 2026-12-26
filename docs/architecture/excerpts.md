@@ -32,7 +32,8 @@
 - 只有**帶連結**的來源行才算摘錄（`parseExcerpts`）。沒有網址的文章仍會寫成引用加 `^id`，可以嵌入，但不會被當成「已知的摘錄」。
 - **PDF 的頁**：來源多一個 `page`，連結寫成 `檔案網址#page=N:~:text=…`（PDF 標準的開頁參數在前，同一段文字片段在後）；
   `parseExcerpts` 讀回 `page`。網頁的摘錄沒有 `page` 這個欄位，讀法與以前完全相同。例：
-  `> — [生物學講義](/api/media/<檔名>#page=3:~:text=前文-,引文,-後文) · 第 3 頁`（「第 3 頁」放在訂閱名稱的位置，給人看）。
+  `> — [生物學講義](/api/media/<檔名>#page=3:~:text=前文-,引文,-後文) · p. 3`（頁碼放在訂閱名稱的位置，給人看）。存進筆記的是不分語言的 `p. N`；畫面要用介面語言講頁碼時從 `page` 翻譯。
+  較早存下的翻譯文字（例如「第 3 頁」）照原樣留著，不轉換。
 
 `parseExcerpts(markdown)` 回傳 `{ id, exact, prefix, suffix, url（去掉 fragment）, title, feed, page? }[]`；
 `sameExcerpt` 以「網址（去掉 fragment）＋原文（空白壓成一格）」判斷是不是同一段。

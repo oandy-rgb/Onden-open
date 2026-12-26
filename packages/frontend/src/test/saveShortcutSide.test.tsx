@@ -35,7 +35,7 @@ function options(rightActive: boolean) {
     board: { tidyActiveCanvas: asyncNoop, autoArrangeCanvasAsTree: asyncNoop, canvasSearch: "", setCanvasSearch: noop },
     modules: { openModule: noop, runNoteCommand: noop, openDialogEntry: noop },
     panes: { setFocusMode: noop, toggleSidebar: noop, toggleInspector: noop, toggleFocus: noop },
-    createNodeRaw: asyncNoop, canvasAvailable: false, refresh: asyncNoop, openSettings: noop, openNoteColor: noop,
+    canvasAvailable: false, refresh: asyncNoop, openSettings: noop, openNoteColor: noop,
   } as unknown as Parameters<typeof useWorkspaceCommands>[0];
 }
 

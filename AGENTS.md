@@ -176,7 +176,7 @@
   改了某份文件的 `> 涵蓋：` 所列程式卻沒動那份文件，`npm run docs:covered` 會擋；確實不需要在 PR 說明寫一行 `文件不需要更新：<原因>`。
 - 改了使用者看得到的東西（`packages/frontend/src`、`packages/site/src` 的非測試檔），就在 `changes/` 加一個檔案（寫法見 [changes/README.md](changes/README.md)：
   日期加一到兩句白話，不寫版本、PR 編號、檔名等技術字）；`npm run changes:check` 會比對 `origin/main...HEAD` 提醒。
-  確實使用者看不出差別時，在 PR 說明寫「不需要更新說明」並以 `--skip` 略過。
+  確實使用者看不出差別時，在 PR 說明寫一行以「不需要更新說明」開頭的話，並以 `--skip` 略過。
 - 新 PR 必須通過 `npm run dup:check` 與 `npm run dup:names`（前端完整 vitest 的 `src/test/guards/dup.guard.test.ts` 會跑；它是 must-fix：紅了照樣合，但 3 天內要修）；
   新增工具函式在 PR 說明寫為什麼不用現成的。
 - 針對改動的不變條件測試：權限涵蓋允許／拒絕、workspace／scope 邊界、撤權；交易涵蓋事件回滾、重試去重；

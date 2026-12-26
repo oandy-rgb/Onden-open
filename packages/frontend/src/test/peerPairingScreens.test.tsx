@@ -29,6 +29,7 @@ import PairConfirmDialog from "../components/PairConfirmDialog";
 import { JoinDevicesSetting } from "../settings/JoinDevicesSetting";
 import { MyDevicesSetting } from "../settings/MyDevicesSetting";
 import { ApiError } from "../lib/api";
+import { peerFailureText } from "../lib/peerStatus";
 import { declareHost } from "../lib/hostCapabilities";
 import { openStep } from "./helpers/openStep";
 
@@ -81,7 +82,7 @@ describe("the owner's answer on the server's page", () => {
   it("a wrong number is said in plain words and can be typed again; the third ends the request", async () => {
     mocks.readRequest.mockResolvedValue({ name: "辦公室的筆電", kind: "desktop", madeSecondsAgo: 20, expiresInSeconds: 580 });
     mocks.issue.mockResolvedValue("ticket-1");
-    mocks.confirm.mockRejectedValueOnce(refusedWith(409, "peer_code_mismatch")).mockRejectedValueOnce(refusedWith(409, "peer_request_voided"));
+    mocks.confirm.mockRejectedValueOnce(new ApiError(409, JSON.stringify({ error: "peer_code_mismatch", detail: "the six digits are not the ones the device shows" }))).mockRejectedValueOnce(refusedWith(409, "peer_request_voided"));
     const user = userEvent.setup();
     render(<PairConfirmDialog requestId="2c7e0f43-6a3e-4c7f-9a51-1f3b2c4d5e6f" />);
     await user.type(await screen.findByLabelText("Your password, to confirm that it is you"), "the password");
@@ -125,6 +126,30 @@ describe("the owner's answer on the server's page", () => {
 });
 
 describe("the desktop app's join screen", () => {
+  // a refusal whose code is a whole sentence (the note routes) keeps its own wording; a bare 403 reads as no permission
+  it("keeps the wording a refusal already has", () => {
+    expect(peerFailureText(new ApiError(422, JSON.stringify({ error: "title is required" })), "-")).toBe("The request wasn't valid.");
+    expect(peerFailureText(new ApiError(403, JSON.stringify({ error: "not yours" })), "-")).toBe("You don't have permission to do that.");
+  });
+
+  // the server's `detail` is a developer's sentence: in an English page it counts as "translated" (serverErrors.ts), so these screens word a refusal by its code
+  it("words a refusal by its code and never shows the server's own sentence", async () => {
+    mocks.hubState.mockResolvedValue({ state: "none" });
+    mocks.startPairing
+      .mockRejectedValueOnce(new ApiError(409, JSON.stringify({ error: "peer_already_joined", detail: "RAW this device has joined" })))
+      .mockRejectedValueOnce(new ApiError(409, JSON.stringify({ error: "peer_something_new", detail: "RAW server words" })));
+    const user = userEvent.setup();
+    render(<JoinDevicesSetting />);
+    await openStep("Join your devices");
+    await user.click(screen.getByRole("button", { name: "Join your devices…" }));
+    await user.type(screen.getByLabelText("Your server's address"), "onden.example.ts.net");
+    for (const sentence of [/This computer has joined already\./, /Something went wrong on the server\./]) {
+      await user.click(screen.getByRole("button", { name: "Next" }));
+      expect(await screen.findByText(sentence)).toBeTruthy();
+      expect(screen.getByRole("dialog").textContent).not.toContain("RAW");
+    }
+  });
+
   it("is not there at all where the server has no join screen", async () => {
     mocks.hubState.mockResolvedValue(null);
     const { container } = render(<JoinDevicesSetting />);

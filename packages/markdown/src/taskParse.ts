@@ -124,6 +124,20 @@ function nextMonthDay(from: Ymd, m: number, d: number): Ymd | null {
   return null;
 }
 
+/** How far back a month/day written without a year still means the day just gone, not next year's. */
+const RECENT_DAYS = 7;
+const YEAR_WORDS: Record<string, number> = { 今年: 0, 明年: 1, 後年: 2, 后年: 2 };
+// 說明年 / 發明年 are not 明年, 大後年 is not 後年.
+const YEAR_WORD = "(?:(今年|(?<![說说發发聲声透證证表聰聪光闡查鮮鲜文])明年|(?<!大)(?:後年|后年))\\s*(?:的\\s*)?)?";
+/** The day "12/23" names: in the named year ("明年"), else the one just gone (`lookBack`), else the next. */
+function monthDay(today: Ymd, yearWord: string | undefined, m: number, d: number, lookBack: boolean): Ymd | null {
+  if (yearWord !== undefined) {
+    const y = today.y + YEAR_WORDS[yearWord]!;
+    return validYmd(y, m, d) ? { y, m, d } : null;
+  }
+  return nextMonthDay(lookBack ? addDays(today, -RECENT_DAYS) : today, m, d);
+}
+
 // ── words ────────────────────────────────────────────────────────────────
 
 const CN_DIGIT: Record<string, number> = { 零: 0, 一: 1, 二: 2, 兩: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
@@ -165,6 +179,12 @@ const enWeekday = (word: string): number => {
 const ZH_WEEK = "(?:週|周|星期|禮拜|礼拜)";
 const ZH_WD = "[一二三四五六日天]";
 
+/** A trailing 「一次」 belongs to the repeat ("每兩週一次"), so its 一 is not the weekday Monday. */
+const ONCE = "一次";
+const REPEAT_WD = `(?!${ONCE})${ZH_WD}`;
+/** 一次性 is a word of its own. */
+const TRAILING_ONCE = new RegExp(`^${ONCE}(?!性)`);
+
 // A deadline is marked after the date ("週五前", "6/30 截止") or before it.
 const DEADLINE_AFTER = new RegExp(
   // tight to the date ("週五前", "6/30截止"): the word after 前 must not make a word of it ("前面", "前端"…)
@@ -177,10 +197,21 @@ const DEADLINE_BEFORE = /(?:截止於?|截止日期?|期限|到期於?|deadline:
 const TAG_CHAR = "[\\p{L}\\p{N}_\\-/]";
 
 const PERIOD = "凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|晚間|晚间|夜裡|夜里|夜晚";
+/** 「下」 before 週 / 月, one per week or month ahead. In 「一下下週一」, 「樓下下週」 the first 下 ends
+ *  the word before it, and what is left is 下週. */
+const NEXT = "((?<![一等停留剩樓楼底私當当地定訂订記记寫写簽签收接脫脱拿放坐按打存])下下|下)";
+
+/** Minutes said in Chinese. 四十五, 二十, 十五, 零五 are minutes wherever 分 follows. One digit or a bare 十
+ *  starts words too (三分球, 五分埔, 十分重要), so it counts only when 分 ends the phrase or opens 開 / 到. */
+const CN_MINUTES = "(?:(?:[二三四五]十[一二三四五六七八九]?|十[一二三四五六七八九]|零[一二三四五六七八九])(?=\\s*分(?![之鐘钟]))"
+  + "|[一二兩两三四五六七八九十](?=\\s*分(?:(?![\\p{L}\\p{N}])|(?=[開开到至]))))";
+
 /** "點" forms of a clock hour: 3點, 3點半, 3點10分, 3點整. 整 belongs to the hour only when no word
  *  follows it: 整理, 整天, 整修… start with it, and no list of them is complete. Two followers are not
  *  such a word: 到／至 opening a range end (a clock), and 提醒. Needs the `u` flag. */
-const HOUR_WORD = `(?:點|点|時|时)(?:(半)|(\\d{1,2})\\s*分|整(?:(?![\\p{L}\\p{N}])|(?=提醒)|(?=[到至]\\s*(?:(?:${PERIOD})\\s*)?(?:\\d{1,2}[:：]\\d\\d|(?:\\d{1,2}|${CN_NUM})\\s*[點点時时]))))?`;
+const HOUR_WORD = `(?:點|点|時|时)(?:(半)|(\\d{1,2}|${CN_MINUTES})\\s*分|整(?:(?![\\p{L}\\p{N}])|(?=提醒)|(?=[到至]\\s*(?:(?:${PERIOD})\\s*)?(?:\\d{1,2}[:：]\\d\\d|(?:\\d{1,2}|${CN_NUM})\\s*[點点時时]))))?`;
+/** The minutes of a HOUR_WORD match, from its two groups. */
+const minutesOf = (half: string | undefined, word: string | undefined): number => (half ? 30 : word ? toNumber(word)! : 0);
 const DAYPART_OF: Array<[RegExp, Daypart]> = [
   [/^(?:凌晨|清晨|早上|早晨|上午)$/, "morning"],
   [/^中午$/, "noon"],
@@ -195,9 +226,20 @@ const DAYPART_END: Record<Daypart, string> = { morning: "12:00", noon: "13:00", 
 function periodHour(period: string, raw: number): { h: number; shift: number } {
   if (/^(凌晨|清晨|早上|早晨|上午)$/.test(period)) return { h: raw === 12 ? 0 : raw, shift: 0 };
   if (period === "中午") return { h: raw >= 1 && raw <= 4 ? raw + 12 : raw, shift: 0 };
+  if (raw <= 4 && /晚上|晚[間间]|夜/.test(period)) return { h: raw, shift: 1 }; // 晚上1點 is after midnight
   if (raw < 12) return { h: raw + 12, shift: 0 }; // 下午 傍晚 晚上 夜
   if (raw === 12 && /晚|夜/.test(period)) return { h: 0, shift: 1 };
   return { h: raw, shift: 0 };
+}
+
+/** A clock hour as said after a period of the day: 「8點半」, 「三點十分」, 「7:30」. Groups: hour, 半, minutes, ":mm". */
+const SPOKEN_CLOCK = `(\\d{1,2}|${CN_NUM})\\s*(?:${HOUR_WORD}|:([0-5]\\d))`;
+/** The clock a match of SPOKEN_CLOCK names, its groups starting at `m[at]`, said in `period`. */
+function readClock(m: RegExpExecArray, at: number, period: string): { h: number; min: number; shift: number } | null {
+  const raw = toNumber(m[at]!);
+  if (raw === null || raw > 24) return null;
+  const min = m[at + 3] ? Number(m[at + 3]) : minutesOf(m[at + 1], m[at + 2]);
+  return { min, ...periodHour(period, raw) };
 }
 
 /** The end of a time range right after a start ("到5點", "-15:30", "至晚上8點"): "到" / "至" / a dash, then a
@@ -289,13 +331,14 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   // recurrence (before weekdays: "每週五" is not the date "週五")
   const setRecur = (m: RegExpExecArray, token: string, weekday: number | null = null): void => {
     if (recur) return;
-    if (take(m.index, m.index + m[0].length, "recur")) { recur = token; recurWeekday = weekday; }
+    const end = m.index + m[0].length;
+    if (take(m.index, end + (TRAILING_ONCE.exec(text.slice(end))?.[0].length ?? 0), "recur")) { recur = token; recurWeekday = weekday; }
   };
-  each(new RegExp(`每個?${ZH_WEEK}(${ZH_WD})`), (m) => setRecur(m, "1w", ZH_WEEKDAY[m[1]!]!));
+  each(new RegExp(`每個?${ZH_WEEK}(${REPEAT_WD})`), (m) => setRecur(m, "1w", ZH_WEEKDAY[m[1]!]!));
   each(new RegExp(`每(${NUM})個?(?:天|日)`), (m) => { const n = toNumber(m[1]!); if (n && n <= 365) setRecur(m, `${n}d`); });
-  each(new RegExp(`每(${NUM})個?(?:${ZH_WEEK})(?!${ZH_WD})`), (m) => { const n = toNumber(m[1]!); if (n && n <= 52) setRecur(m, `${n}w`); });
+  each(new RegExp(`每(${NUM})個?(?:${ZH_WEEK})(?!${REPEAT_WD})`), (m) => { const n = toNumber(m[1]!); if (n && n <= 52) setRecur(m, `${n}w`); });
   each(new RegExp(`每(${NUM})個月`), (m) => { const n = toNumber(m[1]!); if (n && n <= 120) setRecur(m, `${n}m`); });
-  each(new RegExp(`每個?${ZH_WEEK}(?!${ZH_WD})`), (m) => setRecur(m, "1w"));
+  each(new RegExp(`每個?${ZH_WEEK}(?!${REPEAT_WD})`), (m) => setRecur(m, "1w"));
   each(/每(?:天|日)(?![子一])/, (m) => setRecur(m, "1d"));
   each(/每個?月/, (m) => setRecur(m, "1m"));
   each(/每年/, (m) => setRecur(m, "12m"));
@@ -314,8 +357,8 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
     if (validYmd(y, mo, d)) dateSlot(m, { y, m: mo, d });
   });
-  each(new RegExp(`(\\d{1,2})月(\\d{1,2})[日號号]`), (m) => dateSlot(m, nextMonthDay(todayYmd, Number(m[1]), Number(m[2]))));
-  each(/(?<![\d/.-])(\d{1,2})\/(\d{1,2})(?![\d/])/, (m) => dateSlot(m, nextMonthDay(todayYmd, Number(m[1]), Number(m[2]))));
+  each(new RegExp(`${YEAR_WORD}(?<!\\d)(\\d{1,2})月(\\d{1,2})[日號号]`), (m) => dateSlot(m, monthDay(todayYmd, m[1], Number(m[2]), Number(m[3]), !recur)));
+  each(new RegExp(`${YEAR_WORD}(?<![\\d/.-])(\\d{1,2})/(\\d{1,2})(?![\\d/])`), (m) => dateSlot(m, monthDay(todayYmd, m[1], Number(m[2]), Number(m[3]), !recur)));
 
   // relative to today
   each(new RegExp(`(${NUM})\\s*(?:天|日)(?:之?後|以後|后)`), (m) => { const n = toNumber(m[1]!); if (n !== null && n <= 3650) dateSlot(m, addDays(todayYmd, n)); });
@@ -336,25 +379,26 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   each(/\btoday\b/i, (m) => dateSlot(m, todayYmd));
 
   // 月底 / 下個月底: the last day of the month (月底前 is a deadline, like any date + 前)
-  each(/(下個?|這個?|本)?月[底末]/, (m) => {
-    const first = addMonths({ ...todayYmd, d: 1 }, m[1]?.startsWith("下") ? 1 : 0);
+  each(new RegExp(`(?:${NEXT}個?|這個?|本)?月[底末]`), (m) => {
+    const first = addMonths({ ...todayYmd, d: 1 }, m[1]?.length ?? 0);
     dateSlot(m, { ...first, d: daysInMonth(first.y, first.m) });
   });
 
   // weeks and months
-  each(new RegExp(`下個?${ZH_WEEK}(${ZH_WD})`), (m) => dateSlot(m, weekdayOfWeek(todayYmd, ZH_WEEKDAY[m[1]!]!, 1)));
-  each(new RegExp(`下個?${ZH_WEEK}(?!${ZH_WD}|末|年|一)`), (m) => dateSlot(m, weekdayOfWeek(todayYmd, 1, 1)));
-  each(new RegExp(`下個月(?:(\\d{1,2})[日號号])?`), (m) => {
-    const first = addMonths({ ...todayYmd, d: 1 }, 1);
-    if (m[1] === undefined) return dateSlot(m, first);
-    const d = Number(m[1]);
-    if (d >= 1) dateSlot(m, { ...first, d: Math.min(d, daysInMonth(first.y, first.m)) });
+  each(new RegExp(`${NEXT}個?${ZH_WEEK}(${ZH_WD})`), (m) => dateSlot(m, weekdayOfWeek(todayYmd, ZH_WEEKDAY[m[2]!]!, m[1]!.length)));
+  each(new RegExp(`${NEXT}個?${ZH_WEEK}(?!${ZH_WD}|末|年|一)`), (m) => dateSlot(m, weekdayOfWeek(todayYmd, 1, m[1]!.length)));
+  // A Chinese numeral takes 號, or a 日 that ends the phrase: 三日營, 兩日遊 and 一日一善 are not dates.
+  each(new RegExp(`${NEXT}個月(?:(\\d{1,2}(?=[日號号])|${CN_NUM}(?=[號号]|日(?![\\p{L}\\p{N}])))[日號号])?`, "u"), (m) => {
+    const first = addMonths({ ...todayYmd, d: 1 }, m[1]!.length);
+    if (m[2] === undefined) return dateSlot(m, first);
+    const d = toNumber(m[2]);
+    if (d !== null && d >= 1) dateSlot(m, { ...first, d: Math.min(d, daysInMonth(first.y, first.m)) });
   });
   each(new RegExp(`(?<![上前])(?:這個?|本)${ZH_WEEK}(${ZH_WD})`), (m) => {
     const d = weekdayOfWeek(todayYmd, ZH_WEEKDAY[m[1]!]!, 0);
     dateSlot(m, toUtc(d) < toUtc(todayYmd) ? addDays(d, 7) : d);
   });
-  each(new RegExp(`(?<![上前每這这本個])${ZH_WEEK}(${ZH_WD})`), (m) => dateSlot(m, nextWeekday(todayYmd, ZH_WEEKDAY[m[1]!]!, false)));
+  each(new RegExp(`(?<![上前每這这本個])${ZH_WEEK}(${REPEAT_WD})`), (m) => dateSlot(m, nextWeekday(todayYmd, ZH_WEEKDAY[m[1]!]!, false)));
   each(/\bnext\s+week\b/i, (m) => dateSlot(m, weekdayOfWeek(todayYmd, 1, 1)));
   each(/\bnext\s+month\b/i, (m) => dateSlot(m, addMonths({ ...todayYmd, d: 1 }, 1)));
   each(new RegExp(`\\bnext\\s+(${EN_WEEKDAY})\\b`, "i"), (m) => dateSlot(m, weekdayOfWeek(todayYmd, enWeekday(m[1]!), 1)));
@@ -378,7 +422,7 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     } else {
       const rawH = toNumber(r[4]!);
       if (rawH === null || rawH > 24) return null;
-      min = r[5] ? 30 : r[6] ? Number(r[6]) : 0;
+      min = minutesOf(r[5], r[6]);
       // "下午3點到5點": the end follows the start's half of the day unless it names its own
       h = r[1] ? periodHour(r[1], rawH).h : rawH <= startH && rawH < 12 ? rawH + 12 : rawH;
     }
@@ -397,13 +441,10 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     return true;
   };
   // 今晚8點 / 明晚7:30: the day and the clock in one phrase (before the other clocks and 今晚 alone)
-  each(new RegExp(`(今晚|今夜|明晚)\\s*(\\d{1,2}|${CN_NUM})\\s*(?:${HOUR_WORD}|:([0-5]\\d))`, "u"), (m) => {
-    const raw = toNumber(m[2]!);
-    if (raw === null || raw > 24) return;
-    const min = m[3] ? 30 : m[4] ? Number(m[4]) : m[5] ? Number(m[5]) : 0;
-    const h = raw < 12 ? raw + 12 : raw === 12 ? 0 : raw;
-    if (!setTime(m.index, m.index + m[0].length, h, min)) return;
-    const day = addDays(todayYmd, (m[1] === "明晚" ? 1 : 0) + (raw === 12 ? 1 : 0));
+  each(new RegExp(`(今晚|今夜|明晚)\\s*${SPOKEN_CLOCK}`, "u"), (m) => {
+    const clock = readClock(m, 2, "晚上");
+    if (!clock || !setTime(m.index, m.index + m[0].length, clock.h, clock.min, clock.shift)) return;
+    const day = addDays(todayYmd, m[1] === "明晚" ? 1 : 0);
     dateCands.push({ span: spans[spans.length - 1]!, date: fmt(day), evening: false });
   });
   // 今晚/明晚 (a date plus "this evening")
@@ -414,12 +455,9 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   each(/明晚/, (m) => eveningSlot(m, 1));
   each(/\btonight\b|\bthis\s+evening\b/i, (m) => eveningSlot(m, 0));
 
-  each(new RegExp(`(${PERIOD})\\s*(\\d{1,2}|${CN_NUM})\\s*(?:${HOUR_WORD}|:([0-5]\\d))`, "u"), (m) => {
-    const raw = toNumber(m[2]!);
-    if (raw === null || raw > 24) return;
-    const min = m[3] ? 30 : m[4] ? Number(m[4]) : m[5] ? Number(m[5]) : 0;
-    const { h, shift } = periodHour(m[1]!, raw);
-    setTime(m.index, m.index + m[0].length, h, min, shift);
+  each(new RegExp(`(${PERIOD})\\s*${SPOKEN_CLOCK}`, "u"), (m) => {
+    const clock = readClock(m, 2, m[1]!);
+    if (clock) setTime(m.index, m.index + m[0].length, clock.h, clock.min, clock.shift);
   });
   each(/\b(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b\.?/i, (m) => {
     const h12 = Number(m[1]) % 12;
@@ -434,9 +472,9 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
     const end = m.index + m[0].length;
     const raw = Number(m[1]);
     const h = raw >= 1 && raw <= 6 ? raw + 12 : raw;
-    const min = m[2] ? 30 : m[3] ? Number(m[3]) : 0;
+    const min = minutesOf(m[2], m[3]);
     const afterDate = spans.some((s) => (s.kind === "date" || s.kind === "evening") && text.slice(s.end, m.index).trim() === "");
-    const stated = !!(m[2] || m[3] || /整$/.test(m[0]));
+    const stated = !!m[2] || /^\d+$/.test(m[3] ?? "") || /整$/.test(m[0]);
     if (afterDate || stated || rangeEnd(end, h, min)) setTime(m.index, end, h, min);
   });
 
@@ -518,7 +556,7 @@ export function parseTaskInput(raw: string, opts: TaskParseOptions): ParsedTask 
   const deadline = deadlineAt < 0 ? null : deadlineCands[deadlineAt]!.date;
   if (recurWeekday !== null && !whenDate) whenDate = fmt(nextWeekday(todayYmd, recurWeekday, true));
   if (!whenDate && (time || recur || daypart) && !someday) {
-    const timePassed = nowTime !== null && (time !== null ? time <= nowTime : daypart !== null && DAYPART_END[daypart] <= nowTime);
+    const timePassed = nowTime !== null && !timeDayShift && (time !== null ? time <= nowTime : daypart !== null && DAYPART_END[daypart] <= nowTime);
     whenDate = fmt(addDays(todayYmd, timePassed ? 1 : 0));
   }
   if (whenDate && timeDayShift) whenDate = fmt(addDays(parseToday(whenDate), timeDayShift));

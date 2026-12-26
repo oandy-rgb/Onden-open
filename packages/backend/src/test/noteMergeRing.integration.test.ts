@@ -59,4 +59,38 @@ describe.skipIf(!isTestDatabase())("parents that form a ring in the change recor
       expect(await mergeByHistory(id, heads, composeParagraphs)).toEqual({ reason: "chain_broken" });
     });
   }, 600_000);
+
+  it("name no common version when the ring is among the common versions and only an older one is left over", async () => {
+    const { peers, id } = await mergeWorld(open, 2);
+    const [a, b] = peers as [Peer, Peer];
+    const add = (p: Peer, word: string, paragraph: string) => savedFrom(p, id, (t) => t.replace(paragraph, `${paragraph} ${word}`));
+    await add(a, "one", "First paragraph.");
+    await add(a, "two", "one");
+    await add(a, "three", "two");
+    await exchange(a, b);
+    await add(a, "a1x", "Second paragraph.");
+    await add(b, "b1x", "Third paragraph.");
+    await exchange(a, b);
+    await exchange(b, a);
+    await on(a, async () => {
+      const heads = await headsOf(a.ws, id);
+      const keyOf = async (like: string) => (await q<{ key: string }>(
+        `SELECT v.version_key AS key FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
+          WHERE v.note_id = $1 AND v.unit = 'body' AND v.kind <> 'set_aside' AND b.content LIKE $2 ORDER BY v.clock_wall, v.clock_counter LIMIT 1`, [id, like])).rows[0]!.key;
+      const first = await keyOf("First paragraph.\n%");
+      const one = await keyOf("First paragraph. one\n%");
+      const three = await keyOf("First paragraph. one two three\n\nSecond paragraph.\n%");
+      // put back after: the test world's ending exchanges the two nodes, which refuses a record that differs from the other's
+      const whole = (await q<{ key: string; parents: string[] }>(`SELECT version_key AS key, parent_keys AS parents FROM note_body_edits WHERE note_id = $1`, [id])).rows;
+      // "one" now comes from "three" (a ring through every version above the first text), and both sides also name the first text
+      expect((await q(`UPDATE note_body_edits SET parent_keys = ARRAY[$3] WHERE note_id = $1 AND version_key = $2`, [id, one, three])).rowCount).toBe(1);
+      expect((await q(
+        `UPDATE note_body_edits SET parent_keys = ARRAY[parent_keys[1], parent_keys[1], $2] WHERE note_id = $1 AND parent_keys = ARRAY[$3]::text[] AND version_key <> $4`,
+        [id, first, three, one])).rowCount).toBe(2);
+
+      const answer = await mergeByHistory(id, heads, composeParagraphs);
+      for (const row of whole) await q(`UPDATE note_body_edits SET parent_keys = $3 WHERE note_id = $1 AND version_key = $2`, [id, row.key, row.parents]);
+      expect(answer).toEqual({ reason: "chain_broken" });
+    });
+  }, 600_000);
 });

@@ -42,7 +42,7 @@ app.route("/api", publishRouter);
 
 const J = { "content-type": "application/json" };
 // The owner's Publish (POST /api/publish is the owner's; this author is an admin).
-const publish = async () => { await buildAndEnqueueSnapshot(await getWorkspaceId(), { id: currentActor!.id, type: "human" }, { title: "Garden" }); };
+const publish = async () => { await buildAndEnqueueSnapshot(await getWorkspaceId(), { id: currentActor!.id, type: "human" }, { title: "Garden", expectedHash: undefined }); };
 // Spaces (docs/architecture/spaces.md): only notes in a space whose `publish`
 // switch is on can go public — the default shared space (a top-level note
 // would otherwise land in the author's personal space).

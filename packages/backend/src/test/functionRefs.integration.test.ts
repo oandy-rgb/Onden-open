@@ -133,7 +133,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("function refer
     await setFunctionConfig({ actor: admin, workspaceId: ws, refId, config: { new_per_day: 5 } }); // no difference: no event
     expect((await events(t)).map((e) => e.event_type)).toEqual(["FUNCTION_REF_ADDED", "FUNCTION_REF_CONFIG_CHANGED"]);
     const changed = (await events(t))[1]!;
-    const undone = await restoreEvent(changed.id, { actor: admin, workspaceId: ws });
+    const undone = await restoreEvent(changed.id, { actor: admin, workspaceId: ws, cascade: false });
     expect(undone).toMatchObject({ restored: true });
     expect((await functionsOf(admin, holder(t)))![0]!.config).toEqual({});
   });
@@ -145,22 +145,22 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("function refer
     const addEvent = (await events(t))[0]!;
     // A later settings edit stops the add from being undone: the settings were changed after it.
     await setFunctionConfig({ actor: admin, workspaceId: ws, refId, config: { new_per_day: 9 } });
-    const refused = await restoreEvent(addEvent.id, { actor: admin, workspaceId: ws });
+    const refused = await restoreEvent(addEvent.id, { actor: admin, workspaceId: ws, cascade: false });
     expect(refused).toMatchObject({ code: "state_conflict" });
     expect(await ids(t)).toEqual(["review"]);
     await setFunctionConfig({ actor: admin, workspaceId: ws, refId, config: {} });
-    const undone = await restoreEvent(addEvent.id, { actor: admin, workspaceId: ws });
+    const undone = await restoreEvent(addEvent.id, { actor: admin, workspaceId: ws, cascade: false });
     expect(undone).toMatchObject({ restored: true });
     expect(await ids(t)).toEqual([]);
     expect((await q<{ e: string[] }>(`SELECT tag_schema->'extends' AS e FROM content_nodes WHERE id = $1`, [t])).rows[0]!.e).toEqual([]);
     // Undo the undo (a FUNCTION_REF_REMOVED event) brings the reference and the link back.
     const removed = (await events(t)).filter((e) => e.event_type === "FUNCTION_REF_REMOVED").at(-1)!;
-    expect(await restoreEvent(removed.id, { actor: admin, workspaceId: ws })).toMatchObject({ restored: true });
+    expect(await restoreEvent(removed.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ restored: true });
     expect((await functionsOf(admin, holder(t)))![0]).toMatchObject({ functionId: "review", sourceTagId: m });
     // The same event again: the function is there already.
-    expect(await restoreEvent(removed.id, { actor: admin, workspaceId: ws })).toMatchObject({ code: "already_in_state" });
+    expect(await restoreEvent(removed.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ code: "already_in_state" });
     // An editor cannot restore a tag definition change.
-    await expect(restoreEvent((await events(t)).at(-1)!.id, { actor: editor, workspaceId: ws })).rejects.toMatchObject({ name: "AuthorityError" });
+    await expect(restoreEvent((await events(t)).at(-1)!.id, { actor: editor, workspaceId: ws, cascade: false })).rejects.toMatchObject({ name: "AuthorityError" });
   });
 
   it("functionsOf, functionIndex and the catalog agree for every tag", async () => {

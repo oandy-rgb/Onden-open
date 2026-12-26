@@ -92,7 +92,7 @@ describe.skipIf(!isTestDb)("published ![[excerpt]] embeds (DB)", () => {
   });
 
   it("without a publishing actor nothing is expanded", async () => {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const md = nodesOf(c.payload).find((n) => n.id === home)!.markdown;
     expect(md).not.toContain("A quiet sentence");
     expect(md.match(/（未公開）/g)).toHaveLength(2);

@@ -73,6 +73,8 @@ import { expireOverdue } from "../services/agentSessions.js";
 import { noteSaveMerge, runBodyShadow } from "../services/bodyShadow/index.js";
 import { failInterruptedApiSessions } from "../services/agentRuntime/index.js";
 import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
+import { mediaFiles } from "../services/mediaFiles.js";
+import { backfillMediaHashes } from "../services/mediaHashBackfill.js";
 import { enqueueDueRssFetches, sweepRssStaging } from "../modules/rss/fetch.js";
 import { __setCalendarFetchForTests, refreshDueCalendars } from "../modules/external_calendars/refresh.js";
 import { drainDueTasks } from "../modules/tasks/scheduler.js";
@@ -460,6 +462,23 @@ const RUNS: Run[] = [
     verify: async ({ own, ran }) => {
       if ((ran as { looked: number }).looked < 1) return "no note was looked at";
       return (await q<{ stale: boolean }>(`SELECT stale FROM note_link_index WHERE note_id = $1`, [own.note])).rows[0]?.stale === false ? null : "the note's link index is still stale";
+    },
+  },
+  { // a media file catalogued before its hash was kept (migration 344): its row has no hash, its bytes are here
+    keys: ["boot:backfillMediaHashes", "browserBoot:backfillMediaHashes"],
+    prepare: async ({ side }) => {
+      const filename = `${randomUUID()}.pdf`;
+      await mediaFiles().write(filename, Buffer.from("bytes from before the hash"));
+      await seedQ(`INSERT INTO media_files (workspace_id, filename, extension, uploader_actor_id, origin) VALUES ($1, $2, '.pdf', $3, 'upload')`, [side.ws, filename, side.owner.id]);
+      return { filename };
+    },
+    run: async () => { await backfillMediaHashes(); },
+    verify: async ({ side, data }) => {
+      const row = (await q<{ sha256: string | null; held: boolean }>(
+        `SELECT f.sha256, EXISTS (SELECT 1 FROM media_held h WHERE h.workspace_id = f.workspace_id AND h.filename = f.filename) AS held
+           FROM media_files f WHERE f.workspace_id = $1 AND f.filename = $2`, [side.ws, data.filename])).rows[0]!;
+      await mediaFiles().remove(data.filename as string);
+      return row.sha256 && row.held ? null : `hash ${row.sha256}, held ${row.held}`;
     },
   },
   { // a subscription due now: the sweep files the fetch, the effect performs it against a stand-in feed, the retention sweep follows

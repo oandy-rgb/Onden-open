@@ -91,7 +91,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("tag rename and
     expect((await send("PATCH", `/api/nodes/${id}`, { title: name })).status).toBe(200);
     expect(seen.filter((c) => c.nodeId === id).at(-1)?.text).toMatch(new RegExp(`^${name}\\n`));
     const [rename] = await events(id);
-    await restoreEvent(rename!.id, { actor: admin, workspaceId: ws });
+    await restoreEvent(rename!.id, { actor: admin, workspaceId: ws, cascade: false });
     expect(seen.filter((c) => c.nodeId === id).at(-1)?.text).toMatch(new RegExp(`^${original}\\n`));
   });
 
@@ -101,7 +101,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("tag rename and
     const before = await row(id);
     expect((await send("PATCH", `/api/nodes/${id}`, { title: unique("renamed") })).status).toBe(200);
     const [rename] = await events(id);
-    expect(await restoreEvent(rename!.id, { actor: admin, workspaceId: ws })).toMatchObject({ restored: true });
+    expect(await restoreEvent(rename!.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ restored: true });
     const after = await row(id);
     expect({ title: after.title, slug: after.slug }).toEqual({ title: before.title, slug: before.slug });
   });
@@ -180,6 +180,6 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("tag rename and
     expect((await send("PATCH", `/api/nodes/${id}`, { title: legacy, markdown: "kept" })).status).toBe(200);
     expect((await send("PATCH", `/api/nodes/${id}`, { title: unique("legacy-fixed") })).status).toBe(200);
     const rename = (await events(id)).find((e) => e.event_type === "TAG_UPDATED")!;
-    expect(await restoreEvent(rename.id, { actor: admin, workspaceId: ws })).toMatchObject({ code: "state_conflict" });
+    expect(await restoreEvent(rename.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ code: "state_conflict" });
   });
 });

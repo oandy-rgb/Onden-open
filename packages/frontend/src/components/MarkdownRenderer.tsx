@@ -184,7 +184,9 @@ function MermaidBlock({ code, answer }: { code: string; answer: boolean }) {
 // reaching here, but we re-check defensively — never frame an untrusted host.
 function EmbedIframe({ src, title }: { src: string; title?: string }) {
   const t = useT();
-  const [playing, setPlaying] = useState(false);
+  // The video Play was pressed on: the same spot can show another one (the next review card or article).
+  const [pressed, setPressed] = useState<string | null>(null);
+  const playing = pressed === src;
   if (!isAllowedEmbedSrc(src)) return null;
   const label = title ?? t("Embedded media");
   const lite = liteEmbedOf(src);
@@ -206,7 +208,7 @@ function EmbedIframe({ src, title }: { src: string; title?: string }) {
         onClick={(e) => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
-          setPlaying(true);
+          setPressed(src);
         }}
       >
         {lite.thumbUrl
@@ -472,17 +474,20 @@ function MdImage({ src, alt }: ComponentProps<"img">) {
   return <Img src={resolved} alt={alt ?? ""} className="md-image" loading="lazy" />;
 }
 
-/** react-markdown uses each override as the element's component type, so a new `components` object (the note list was
- *  read again) rebuilds everything drawn inside them. A running program must survive that: with `keep`, the types stay
- *  the same and call whatever the override is now. */
-function useKeptOverrides(components: Components, keep: boolean): Components {
+/** react-markdown uses each override as the element's component type, so a new `components` object (new handlers, the
+ *  note list was read again) would rebuild everything drawn inside them: a focused link loses the focus, a running
+ *  program or a playing video starts over. The types stay the same and call whatever the override is now.
+ *  They last as long as the note (`noteId`): the pane's preview is reused from one note to the next, and what a block
+ *  remembers (Run or Play was pressed, which step) belongs to the note it was said about. */
+function useKeptOverrides(components: Components, noteId: string | undefined): Components {
   const latest = useRef(components);
   latest.current = components;
   const names = Object.keys(components ?? {}).join();
-  const kept = useMemo(() => Object.fromEntries(names.split(",").map((name) => [name,
+  return useMemo(() => Object.fromEntries(names.split(",").map((name) => [name,
     (props: object) => (latest.current as Record<string, (p: object) => ReactNode>)[name]!(props),
-  ])) as Components, [names]);
-  return keep ? kept : components;
+  ])) as Components,
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `noteId` is not read: another note starts new types
+  [names, noteId]);
 }
 
 export default function MarkdownRenderer({
@@ -790,20 +795,21 @@ export default function MarkdownRenderer({
       if (programs && lang === EXPLAINER_LANG && isBlock) {
         return (
           <Suspense fallback={<code className={cls}>{ch}</code>}>
-            {/* Keyed by note: the reading view is reused from one note to the next, and Run was pressed on this one only. */}
-            <ExplainerBlock key={fromId} source={String(ch).replace(/\n$/, "")} />
+            <ExplainerBlock source={String(ch).replace(/\n$/, "")} />
           </Suspense>
         );
       }
       if (enableMermaid && lang === "mermaid" && isBlock) {
-        return <MermaidBlock code={String(ch).replace(/\n$/, "")} answer={aiAnswer} />;
+        // Keyed by the source: a diagram that could not be drawn is tried again once it is changed.
+        const code = String(ch).replace(/\n$/, "");
+        return <MermaidBlock key={code} code={code} answer={aiAnswer} />;
       }
       return <code className={cls}>{ch}</code>;
     },
     // `![alt](url)`: stable type, props via ImageEnvContext (see MdVideo).
     img: MdImage,
-  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, programs, aiAnswer, fromId]);
-  const kept = useKeptOverrides(components, programs);
+  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, programs, aiAnswer]);
+  const kept = useKeptOverrides(components, fromId);
 
   const renderWith = (enhancers: MarkdownEnhancers) => {
     const pipeline = ondenMarkdownCore(options, enhancers);

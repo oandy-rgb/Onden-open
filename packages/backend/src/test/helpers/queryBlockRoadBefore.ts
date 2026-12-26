@@ -103,7 +103,7 @@ export async function runNodeQueryBefore(
   // A tag query lists the block nodes carrying the tag in the same list (§9). `where` names a note's fields, which a
   // block has none of, so a query with `where` lists notes only.
   const blocks = body.tags?.length && !body.where
-    ? blockQuerySql(params, { tagIds: tagMembers, actor, within })
+    ? blockQuerySql(params, { tagIds: tagMembers, actor, within: within ?? null })
     : null;
   const hits = `WITH hits AS (
     SELECT cn.id AS note_id, NULL::uuid AS block_id, NULL::text AS block_ref, NULL::text AS label, NULL::timestamptz AS block_at

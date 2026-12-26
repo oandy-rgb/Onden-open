@@ -106,9 +106,28 @@ describe.skipIf(!isTestDb)("query blocks frozen at publish (D113)", () => {
   });
 
   it("without a publishing actor the blocks list nothing (never more than the publisher could read)", async () => {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const blocks = hostOf(c.payload.nodes as PayloadNode[]).query_blocks!;
     expect(blocks.every((b) => b.rows.length === 0)).toBe(true);
+  });
+
+  it("a tagged paragraph of an unpublished note is neither listed nor counted", async () => {
+    const paragraph = (await seedQ<{ id: string }>(
+      `INSERT INTO block_nodes (workspace_id, note_id, block_ref, kind, label, text_cache) VALUES ($1, $2, $3, 'paragraph', 'private paragraph', 'private paragraph') RETURNING id`,
+      [WS, secret, `q${stamp}`.slice(0, 12)],
+    )).rows[0]!.id;
+    await seedQ(`INSERT INTO block_node_tags (block_node_id, tag_id, workspace_id) VALUES ($1, $2, $3)`, [paragraph, tag, WS]);
+    // Two notes fill the block's page: anything more it counts is something the site does not list.
+    const short = await note("Short list", ["```onden-query", `tags: ${TAG}`, "sort: title", "limit: 2", "```"].join("\n"), { published: true });
+    try {
+      const c = await buildCandidate(WS, { title: "Site", actor: owner });
+      const block = (c.payload.nodes as PayloadNode[]).find((n) => n.id === short)!.query_blocks![0]!;
+      expect(block.rows.map((r) => r.id)).toEqual([alpha, beta]);
+      expect(block.more).toBe(0);
+    } finally {
+      await seedQ(`DELETE FROM content_nodes WHERE id = $1`, [short]);
+      await seedQ(`DELETE FROM block_nodes WHERE id = $1`, [paragraph]);
+    }
   });
 
   it("a block that can't be read is frozen as its problem, not widened to every note", async () => {

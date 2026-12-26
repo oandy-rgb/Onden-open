@@ -37,7 +37,7 @@ export type ReviewOutcome =
 /** The one writer of event_reviews. False when the event was already decided. */
 async function recordReview(
   workspaceId: string, eventId: string, decision: "approved" | "rejected",
-  reviewerId: string, restoreEventId: string | null = null,
+  reviewerId: string, restoreEventId: string | null,
 ): Promise<boolean> {
   const ins = await q(
     `INSERT INTO event_reviews (event_id, workspace_id, decision, reviewed_by, restore_event_id)
@@ -81,7 +81,7 @@ async function approveOne(actor: ActorCtx, workspaceId: string, eventId: string)
     authority: { kind: "review" },
     event: { type: "EVENT_APPROVED", targetType: "domain_event", targetId: eventId, payload: { reviewed_event_id: eventId } },
     apply: async () => {
-      if (!(await recordReview(workspaceId, eventId, "approved", actor.id))) throw new AlreadyReviewed();
+      if (!(await recordReview(workspaceId, eventId, "approved", actor.id, null))) throw new AlreadyReviewed();
     },
   });
 }
@@ -96,7 +96,7 @@ async function rejectOne(actor: ActorCtx, workspaceId: string, eventId: string):
     if (existing.rows[0]) throw new AlreadyReviewed();
     const r = await restoreEvent(eventId, { cascade: true, actor, workspaceId });
     if ("code" in r) {
-      if (noInverse(r.code)) { await recordReview(workspaceId, eventId, "rejected", actor.id); return null; }
+      if (noInverse(r.code)) { await recordReview(workspaceId, eventId, "rejected", actor.id, null); return null; }
       // Genuinely can't be inverted (external side effect, purge, diverged
       // patch, target gone): roll back, record nothing; the change stands.
       throw new RestoreFailed(r);
@@ -148,7 +148,7 @@ async function decideGroup(actor: ActorCtx, workspaceId: string, rootEventId: st
       },
       apply: async () => {
         for (const eventId of members) {
-          outcomes.push(await recordReview(workspaceId, eventId, "approved", actor.id)
+          outcomes.push(await recordReview(workspaceId, eventId, "approved", actor.id, null)
             ? { eventId, status: "decided", restore: null }
             : { eventId, status: "already_reviewed", detail: "already reviewed" });
         }

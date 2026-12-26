@@ -113,6 +113,7 @@ export const WRITE_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
 
 /** Reviewed: a typed read of a watched table that is not scoped in its own statement, and why that is fine. The count is exact: one more read in the function fails. */
 export const REVIEWED_UNSCOPED_READS: Readonly<Record<string, { count: number; why: string }>> = {
+  "services/mediaOwners.ts#mediaOwner": { count: 1, why: "whether the note an upload's claim names is still here (live or in the trash): ids only, the read gate is the caller's (mediaAccess.canReadMedia asks canReadRetainedNode of the answer)" },
   "services/tasksStore.ts#occurrenceOf": { count: 1, why: "whether one occurrence of a repeating task is there and its status, inside a write of that task or its line (modules/tasks/currentLine.ts): used to move a line's pointer, nothing served" },
   "services/tasksStore.ts#finishedRepeatingLines": { count: 2, why: "which finished repeating tasks a shown line still points at (the scheduler's pass and a note's save, modules/tasks/currentLine.ts): ids only, nothing served" },
   "services/mediaOwners.ts#scanMediaNames": { count: 1, why: "the attachment rail of a paired device (services/workspaceMedia.ts) lists the media names the whole workspace refers to: a device the owner added is sent the whole workspace by the note exchange too, and only names leave this read, never a note's text" },

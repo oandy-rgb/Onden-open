@@ -1,7 +1,7 @@
 // The local clean-up of a permanent delete erases only what the delete ended (permanent-delete redesign §2.1, §2.8; nodeTrash.ts forgetPurgedNotes, W31): an
 // uploaded file named only by a write the delete had not held (its rescue, kept with its value on its stamp) stays on the node that keeps the rescue. A makes N, B
 // gets it; B, offline, puts an image it uploaded into N's text; A deletes N for good without seeing that. B takes the delete: N goes, B's text is N's rescue, and
-// the file it names is still B's (services/purgedContent.ts mediaStillReferenced). Control: a file N's text named that the delete HAD held goes with N.
+// the file it names is still B's (services/contentReferences.ts mediaStillNamed). Control: a file N's text named that the delete HAD held goes with N.
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), dropped after each test.
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,12 +9,13 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { exchange, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { seedUpload, uploadRecorded } from "./helpers/mediaRecords.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
-const upload = (p: Peer, file: string) => onNode(p.node, () => q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)`, [file, p.ws, p.owner.id]));
-const uploaded = (p: Peer, file: string) => onNode(p.node, async () => (await q(`SELECT 1 FROM media_uploads WHERE filename = $1`, [file])).rows.length);
+const upload = (p: Peer, file: string) => onNode(p.node, () => seedUpload(file, p.ws, p.owner.id));
+const uploaded = (p: Peer, file: string) => onNode(p.node, async () => ((await uploadRecorded(file)) ? 1 : 0));
 
 describe.skipIf(!isTestDatabase())("the clean-up of a permanent delete keeps what its rescue names", () => {
   it("a file only B's offline text names stays on B once it takes the delete; a file the delete had held goes", async () => {

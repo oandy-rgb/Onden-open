@@ -50,7 +50,7 @@ vi.mock("../services/restoreHandlers.js", async () => {
 describe("restore registration", () => {
   it("eventRestore loads the registrant list before its first restore", async () => {
     const { restoreEvent } = await import("../services/eventRestore/index.js");
-    expect(await restoreEvent("1", { actor, workspaceId: "ws-1" })).toMatchObject({ restored: true, restore_event_type: "LAZY_PROBE_UNDONE" });
+    expect(await restoreEvent("1", { actor, workspaceId: "ws-1", cascade: false })).toMatchObject({ restored: true, restore_event_type: "LAZY_PROBE_UNDONE" });
     expect(probeRestore).toHaveBeenCalledOnce();
   });
 

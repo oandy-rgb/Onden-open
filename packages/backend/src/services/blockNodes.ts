@@ -66,9 +66,9 @@ const namesOf = (words: readonly string[]): string[] => [...new Set(words.map(wr
 export async function syncBlockNodes(change: {
   workspaceId: string; noteId: string; markdown: string; actor: ActorCtx; eventId: string;
   /** Pairs of anchors two devices minted for one paragraph apart, read before this save settled the anchors unit (stampedMerge concurrentTwinAnchors; A43). */
-  twinAnchors?: ReadonlyArray<readonly [string, string]>;
+  twinAnchors: ReadonlyArray<readonly [string, string]>;
 }): Promise<{ retagged: ReadonlySet<string>; body: string }> {
-  const { workspaceId, noteId, markdown, actor, eventId, twinAnchors = [] } = change;
+  const { workspaceId, noteId, markdown, actor, eventId, twinAnchors } = change;
   const none = { retagged: new Set<string>(), body: markdown };
   // Too long to read: the block nodes stay as they are (BLOCK_PARSE_MAX) —
   // never silently: logged here; the editor shows the note is too long (B2).
@@ -107,7 +107,7 @@ export async function syncBlockNodes(change: {
   }
   // every block that needs an anchor gets it in one statement (insertAnchors: the note's anchors unit is written once, not once per anchor)
   const unanchored = all.filter((b) => !b.ref && !candidateStarts.has(b.start));
-  const minted = await insertAnchors(workspaceId, noteId, markdown, unanchored.map((b) => ({ from: b.start, to: b.end })), { actor, eventId });
+  const minted = await insertAnchors(workspaceId, noteId, markdown, unanchored.map((b) => ({ from: b.start, to: b.end })), { actor, eventId }, undefined);
   unanchored.forEach((b, i) => { b.ref = minted[i]!; });
   const seen = new Set<string>();
   const parsed = all.map((b, index) => ({ b, index })).filter(({ b }) => {
@@ -272,8 +272,8 @@ async function storedBodyToDerive(workspaceId: string, noteId: string, markdown:
  *   shown: a row whose anchor starts a block of the text; hidden (kept, with its data) otherwise, unless it stands alone as a note (detached).
  *   `touched`: rows whose `updated_at` moves even when no column here changes (syncBlockNodes: their own tags changed). In the caller's transaction.
  */
-export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> = new Set(),
-  anchorsOnText?: ReadonlyArray<{ id: string; from: number }>): Promise<void> {
+export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> | undefined,
+  anchorsOnText: ReadonlyArray<{ id: string; from: number }> | undefined): Promise<void> {
   if (!blocksParsable(markdown)) return; // too long to read: the rows stay as they are (syncBlockNodes says why)
   // a paragraph whose standing note is not here (deleted for good: the column keeps its id, migration 265) reads as not standing
   const rows = (await db.selectFrom("block_nodes").select(["id", "block_ref", "parent_block_id", "kind", "label", "text_cache", "hidden_at",
@@ -304,7 +304,7 @@ export async function deriveBlockRows(workspaceId: string, noteId: string, markd
     const parentId = parentRowId(all, b, idOfIndex);
     const text = cutToUnits(markdown.slice(b.start, b.end), TEXT_CACHE_MAX);
     const same = row.parent_block_id === parentId && row.kind === b.kind && row.label === b.label && row.text_cache === text && !row.hidden;
-    if (same && !touched.has(row.id)) continue;
+    if (same && !touched?.has(row.id)) continue;
     await q(
       `UPDATE block_nodes SET parent_block_id = $2, kind = $3, label = $4, text_cache = $5, hidden_at = NULL, updated_at = now()
         WHERE id = $1`, [row.id, parentId, b.kind, b.label, text],
@@ -445,28 +445,31 @@ export async function matchReceivedTags(workspaceId: string, ids?: readonly stri
   await writeTagMatches(matches);
 }
 
-/** Before tag `tagId` is renamed or merged, while the written names still mean the tags: the paragraphs not matched yet that carry it or a tag under
- *  it, and whose names mean exactly the tags they carry, are matched, so that their next save keeps those tags. In the caller's transaction. */
-export async function matchTagsBeforeNameChange(workspaceId: string, tagId: string): Promise<void> {
-  await (await planTagMatches(workspaceId, [tagId]))(new Set([tagId]));
+/** The one rule for a change that can make a written name stop meaning its tag (a rename, a move, a merge, a change bundle): the paragraphs not matched
+ *  yet that carry one of `tagIds` or a tag under it, and whose names mean exactly the tags they carry, are matched if the change ends that, so that
+ *  their next save keeps those tags. Call before the change (what the names mean is read now); call the returned function after it. Names that still
+ *  mean the same tags write nothing. Both in the caller's transaction. */
+export async function planTagMatches(workspaceId: string, tagIds: readonly string[]): Promise<() => Promise<void>> {
+  const carrying = new Set<string>();
+  for (const root of tagIds) for (const id of [root, ...(await descendantsOf(workspaceId, root))]) carrying.add(id);
+  if (carrying.size === 0) return async () => {};
+  const matches = await meaningTheirTags(workspaceId, await unmatchedParagraphs(workspaceId, { carrying: [...carrying] }));
+  return async () => {
+    const still = new Set(await meaningTheirTags(workspaceId, matches));
+    await writeTagMatches(matches.filter((m) => !still.has(m)));
+  };
 }
 
-/** The same in two steps, for a change that only shows once it is made (a change bundle): worked out now, and the returned function matches those
- *  under the tags of `tagIds` that it is told changed. Both in the caller's transaction. */
-export async function planTagMatches(workspaceId: string, tagIds: readonly string[]): Promise<(changed: ReadonlySet<string>) => Promise<void>> {
-  const under = new Map<string, string[]>(); // a tag, and those of `tagIds` it is or is under
-  for (const root of tagIds) {
-    for (const id of [root, ...(await descendantsOf(workspaceId, root))]) under.set(id, [...(under.get(id) ?? []), root]);
-  }
-  if (under.size === 0) return async () => {};
+/** Those of `rows` whose names mean, now, exactly the tags they carry. */
+async function meaningTheirTags(workspaceId: string, rows: ReadonlyArray<{ id: string; match: TagMatch }>): Promise<{ id: string; match: TagMatch }[]> {
   const idOf = writtenTagIds(workspaceId);
-  const matches: { id: string; match: TagMatch }[] = [];
-  for (const { id, match } of await unmatchedParagraphs(workspaceId, { carrying: [...under.keys()] })) {
+  const out: { id: string; match: TagMatch }[] = [];
+  for (const row of rows) {
     const meant = new Set<string | null>();
-    for (const word of match.words) meant.add(await idOf(word));
-    if (meant.size === match.tags.length && match.tags.every((tag) => meant.has(tag))) matches.push({ id, match });
+    for (const word of row.match.words) meant.add(await idOf(word));
+    if (meant.size === row.match.tags.length && row.match.tags.every((tag) => meant.has(tag))) out.push(row);
   }
-  return (changed) => writeTagMatches(matches.filter((m) => m.match.tags.some((tag) => under.get(tag)?.some((root) => changed.has(root)))));
+  return out;
 }
 
 /** The paragraph rows with tags and no match, each with what a match of it would be: the names its `{…}` says and the tags it carries. */
@@ -556,8 +559,8 @@ export async function notesOfBlockRows(workspaceId: string, ids: readonly string
 
 /** Paragraph rows as a received change names them (services/receivedEvents.ts): the rows `of.ids`, and every row of the notes `of.notes`, each with its
  *  note, its own tags (sorted), its standing-alone child, its anchor and whether it is hidden. Rows not here are absent. */
-export async function paragraphRowsOf(workspaceId: string, of: { ids?: readonly string[]; notes?: readonly string[] }): Promise<Map<string, ParagraphRowState>> {
-  const ids = (of.ids ?? []).filter(isUuid), notes = (of.notes ?? []).filter(isUuid);
+export async function paragraphRowsOf(workspaceId: string, of: { ids: readonly string[]; notes: readonly string[] }): Promise<Map<string, ParagraphRowState>> {
+  const ids = of.ids.filter(isUuid), notes = of.notes.filter(isUuid);
   if (ids.length === 0 && notes.length === 0) return new Map();
   const rows = await db.selectFrom("block_nodes").select(["id", "note_id", "detached_note_id", "anchor_id", "hidden_at"]).where("workspace_id", "=", workspaceId)
     .where((eb) => eb.or([...(ids.length ? [eb("id", "in", ids)] : []), ...(notes.length ? [eb("note_id", "in", notes)] : [])])).execute();
@@ -631,7 +634,7 @@ export type TagBlockRow = { id: string; note_id: string; note_title: string; lab
  *  direct count for every tag, from the same blockQuerySql. */
 export async function tagBlocks(actor: ActorCtx, workspaceId: string, tagId: string, page: PageInput, { direct = false }: { direct?: boolean } = {}): Promise<Page<TagBlockRow>> {
   const params: unknown[] = [workspaceId];
-  const blocks = blockQuerySql(params, { tagIds: direct ? [tagId] : await memberTagIds(workspaceId, tagId), actor });
+  const blocks = blockQuerySql(params, { tagIds: direct ? [tagId] : await memberTagIds(workspaceId, tagId), actor, within: null });
   const rows = (await q<TagBlockRow & { total: string }>(
     `WITH hits AS (${blocks})
      SELECT h.block_id::text AS id, h.note_id::text, n.title AS note_title, h.label, count(*) OVER () AS total
@@ -653,8 +656,8 @@ export function blockQuerySql(params: unknown[], opts: {
   tagIds?: string[];
   /** Whose reading rights apply. */
   actor: ActorCtx | null;
-  /** List only blocks of these notes (a published subset). */
-  within?: readonly string[];
+  /** List only blocks of these notes (a published subset); null: every note the reader reads. */
+  within: readonly string[] | null;
 }): string {
   const tags = opts.tagIds ? params.push(opts.tagIds) : null;
   const scope = `n.hidden = false AND ${liveNodeSql("n")} AND ${LISTED_NODE_SQL("n")} AND ${readableScopeSql(opts.actor, "n", params)}`

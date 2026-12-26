@@ -12,12 +12,12 @@ export type ReadableNotesScope = {
   /** Only notes in this space; a space `actor` cannot read yields nothing, same as an empty one. */
   spaceId?: string;
   /** Also the notes `actor` can read in 最近刪除. */
-  includeTrashed?: boolean;
+  includeTrashed: boolean;
 };
 
 /** A parenthesised condition on content_nodes row `alias`; its values are pushed onto `params`. */
 export async function readableNotesSql(
-  actor: ActorCtx, workspaceId: string, alias: string, params: unknown[], { spaceId, includeTrashed = false }: ReadableNotesScope = {},
+  actor: ActorCtx, workspaceId: string, alias: string, params: unknown[], { spaceId, includeTrashed }: ReadableNotesScope,
 ): Promise<string> {
   let readable = readableScopeSql(actor, alias, params);
   if (includeTrashed) {

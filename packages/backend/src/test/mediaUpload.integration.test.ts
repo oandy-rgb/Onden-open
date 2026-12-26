@@ -17,6 +17,7 @@ import { apiOnError } from "../httpError.js";
 import { getWorkspaceId, q } from "../db.js";
 import mediaRouter from "../routes/media.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
+import { spaceWritable } from "../services/spaces.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -31,9 +32,10 @@ app.use("*", async (c, next) => { c.set("actor", actor); await next(); });
 app.route("/api/media", mediaRouter);
 
 const created: string[] = [];
-async function upload(name: string, bytes: Buffer | string) {
+async function upload(name: string, bytes: Buffer | string, spaceId?: string) {
   const form = new FormData();
   form.append("file", new File([typeof bytes === "string" ? bytes : new Uint8Array(bytes)], name));
+  if (spaceId !== undefined) form.append("space_id", spaceId);
   const res = await app.request("/api/media", { method: "POST", body: form });
   const body = await res.json() as { url?: string; error?: string };
   if (body.url) created.push(join(MEDIA_DIR, body.url.split("/").pop()!));
@@ -55,9 +57,25 @@ describe.skipIf(!isTestDatabase())("POST /api/media — storeMedia validation", 
     expect(res.status).toBe(200);
     expect(res.url).toMatch(/^\/api\/media\/[0-9a-f]{32}\.webp$/);
     expect((await sharp(stored(res.url!)).metadata()).format).toBe("webp");
-    const owner = await q(`SELECT uploader_actor_id FROM media_uploads WHERE filename = $1 AND workspace_id = $2`,
+    const owner = await q(`SELECT uploader_actor_id FROM media_files WHERE filename = $1 AND workspace_id = $2`,
       [res.url!.split("/").pop(), ws]);
     expect(owner.rows).toEqual([{ uploader_actor_id: actor.id }]);
+  });
+
+  it("records the space the file is for, and refuses a space the uploader cannot write in", async () => {
+    const spaces = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND deleted_at IS NULL`, [ws])).rows.map((r) => r.id);
+    let space = "";
+    for (const id of spaces) if (!space && await spaceWritable(actor, id)) space = id;
+    expect(space).not.toBe("");
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#0f0" } }).png().toBuffer();
+    const res = await upload("for-space.png", png, space);
+    expect(res.status).toBe(200);
+    const row = await q(`SELECT space_id::text FROM media_files WHERE filename = $1`, [res.url!.split("/").pop()]);
+    expect(row.rows).toEqual([{ space_id: space }]);
+    const before = (await q<{ n: string }>(`SELECT count(*)::text AS n FROM media_files`)).rows[0]!.n;
+    expect((await upload("elsewhere.png", png, "00000000-0000-4000-8000-000000000000")).status).toBe(403);
+    expect((await upload("not-a-space.png", png, "../x")).status).toBe(403);
+    expect((await q<{ n: string }>(`SELECT count(*)::text AS n FROM media_files`)).rows[0]!.n).toBe(before);
   });
 
   it("accepts a raster image under another raster extension (it is re-encoded anyway)", async () => {

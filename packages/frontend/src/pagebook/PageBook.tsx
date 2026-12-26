@@ -98,8 +98,7 @@ export interface PageContext {
   /** On the screen or within about half a screen of it (an observer reported it; always true
    *  where there is no IntersectionObserver). */
   near: boolean;
-  /** Where the page is in the draw plan (lib/ink/pageDrawPlan.ts): on the screen, near it, ahead of it in the
-   *  direction the reader is going (a cheap picture is worth having before it arrives), or far. A slot that
+  /** Where the page is in the draw plan (lib/ink/pageDrawPlan.ts): on the screen, near it, or far. A slot that
    *  is costly to draw follows this; a cheap one (text, links, ink) follows `near`. */
   tier: DrawTier;
 }
@@ -232,7 +231,6 @@ export function PageBook({
     const r = el.getBoundingClientRect();
     scroller.scrollLeft += r.left + anchor.fx * r.width - x;
     scroller.scrollTop += r.top + anchor.fy * r.height - y;
-    plan.noteOwnMove();
   };
 
   /** The page point at the top of the view, in page units from its page's top. */
@@ -251,7 +249,6 @@ export function PageBook({
     if (!scroller || !el) return;
     const r = el.getBoundingClientRect();
     scroller.scrollTop += r.top + (anchor.y * r.width) / 1000 - scroller.getBoundingClientRect().top;
-    plan.noteOwnMove();
   };
 
   // Pages that changed size (in units): remember the page point at the top of the view NOW, while the
@@ -359,8 +356,7 @@ export function PageBook({
     if (!key || !scroller || !el) return;
     pendingScroll.current = null;
     scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - GUTTER;
-    plan.noteOwnMove();
-  }, [pageElements, plan]);
+  }, [pageElements]);
   const api = useMemo<PageBookApi>(() => ({
     scroller: () => scrollRef.current,
     pageRects: () => pageElements().map((element) => ({ key: element.dataset.pageKey!, rect: element.getBoundingClientRect() })),
@@ -386,7 +382,6 @@ export function PageBook({
       const rect = el.getBoundingClientRect();
       const at = rect.top + (Math.max(0, y) / record.size.height) * rect.height;
       scroller.scrollTop += at - scroller.getBoundingClientRect().top - Math.min(120, scroller.clientHeight * 0.25);
-      plan.noteOwnMove();
     },
     mainVisiblePage: () => {
       const view = scrollRef.current?.getBoundingClientRect();
@@ -402,7 +397,7 @@ export function PageBook({
         page: { top: best.rect.top, bottom: best.rect.bottom, left: best.rect.left, width: best.rect.width },
       } : null;
     },
-  }), [pageElements, flushScroll, plan]);
+  }), [pageElements, flushScroll]);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   useEffect(() => { onReadyRef.current?.(api); }, [api]);

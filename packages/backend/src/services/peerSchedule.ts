@@ -21,8 +21,8 @@
 //
 // WHAT AN OUTCOME MEANS (§2.5; `kindOfOutcome`):
 //   done      the next on the clock; the failures count goes back to 0
-//   retry     no answer (no connection, time out, a fault), or a bundle one end could not take because of a fault in its code (it goes through once that end is
-//             updated): backoff 30 s, 1, 2, 4, 8, 16 minutes, at most 30 minutes, counted in `failures`
+//   retry     no answer (no connection, time out, a fault), a bundle one end could not take because of a fault in its code (it goes through once that end is
+//             updated), or one whose pages did not all arrive: backoff 30 s, 1, 2, 4, 8, 16 minutes, at most 30 minutes, counted in `failures`
 //   soon      the other end is busy taking a bundle or joining: again in a minute, not counted
 //   wait      something that may come right by itself (the clocks apart, another person in the workspace): asked again on the clock, so it goes on by itself once
 //             it holds again (§2.5 "假設恢復成立時自動接著交換")
@@ -78,8 +78,8 @@ const CENTRE_OLDER_CODES = new Set(["peer_centre_older"]);
  *  sent. Space may come free without the owner doing anything here, so it is asked again with the backoff of no answer, never stopped for good. */
 const COPY_NOT_KEPT_CODES = new Set(["peer_copy_not_kept"]);
 
-/** Pages of a bundle did not all arrive: a push in several requests whose first ones the centre dropped (it restarted between two; spine/pushRequests.ts). Nothing was
- *  taken and the next exchange sends the whole again. */
+/** Pages of a bundle did not all arrive, in either direction: a push in several requests whose first ones the centre dropped (it restarted between two;
+ *  spine/pushRequests.ts), or a pulled bundle with a page missing. Nothing was taken and the next exchange sends the whole again. */
 const PAGES_LOST_CODES = new Set(["bundle_page_missing"]);
 
 /** What an exchange's outcome means for the next (see the top). `null`: a fault that is no refusal (thrown), counted like no answer. Pure.

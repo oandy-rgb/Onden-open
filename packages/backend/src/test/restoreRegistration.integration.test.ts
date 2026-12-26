@@ -37,7 +37,7 @@ describe.skipIf(!isTestDb)("restore registration", () => {
     // Restore it from a fresh module graph that imports only the entry.
     vi.resetModules();
     const { restoreEvent } = await import("../services/eventRestore/index.js");
-    expect(await restoreEvent(applied, { actor: admin, workspaceId })).toMatchObject({ restored: true, restore_event_type: "TAG_REMOVED" });
+    expect(await restoreEvent(applied, { actor: admin, workspaceId, cascade: false })).toMatchObject({ restored: true, restore_event_type: "TAG_REMOVED" });
     const fresh = await import("../db.js");
     const state = (await fresh.q<{ is_applied: boolean }>(`SELECT is_applied FROM node_tag_states WHERE node_id=$1 AND tag_id=$2`, [nodeId, tagId])).rows[0];
     expect(state?.is_applied).toBe(false);

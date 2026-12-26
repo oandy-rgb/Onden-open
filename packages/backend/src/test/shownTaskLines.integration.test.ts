@@ -100,7 +100,7 @@ describe.skipIf(!isTestDatabase())("a task line only the losing head has: every 
       const found = (await searchNodes(a.ws, LINE, a.owner)).find((r) => r.id === id);
       return {
         search: found ? (found.snippet?.text ?? "").includes(LINE) ? "found" : "found, no words" : "not found",
-        exportMarkdown: box(await exportedSingleNoteFile(a.owner, a.ws, id, { title: "Plan", markdown: shownText }) ?? ""),
+        exportMarkdown: box(await exportedSingleNoteFile(a.owner, a.ws, id, { title: "Plan", markdown: shownText }, "text") ?? ""),
         exportHtml: htmlBox(await singleNoteExport(a.ws, { id, title: "Plan", markdown: shownText }, a.owner)),
         exportZip: box(await zipText(await buildMarkdownExport(a.owner, a.ws))),
         website: box(String((await candidateNote(a.ws, id, a.owner))?.node.markdown ?? "")),

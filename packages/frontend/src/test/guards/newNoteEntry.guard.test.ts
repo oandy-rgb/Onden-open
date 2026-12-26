@@ -21,7 +21,6 @@ const OWNERS = ["hooks/useNodeCreation.ts", "lib/createKinds.ts"];
 // note), or make a note that is not a 「新增」 at all (a copy, a recovery, a merge, a module's own note).
 // ratchet:list KEPT
 const KEPT: Record<string, string> = {
-  "hooks/useWorkspaceCommands.ts": "the palette's 「建立筆記：標題」 when a search finds nothing: the title is typed, the note is text",
   "hooks/useBoardWorkspace.ts": "a board's double-click 「在這裡建立筆記」 and a pasted card (a card on the board is a text note); hands the board writer's create to useCanvasActions for a JSON Canvas import",
   "hooks/useCanvasActions.ts": "an image dropped on a board becomes a note that shows it; a JSON Canvas import makes its cards",
   "hooks/useOverviewMode.ts": "following a [[link]] to a note that does not exist makes it with the link's name",

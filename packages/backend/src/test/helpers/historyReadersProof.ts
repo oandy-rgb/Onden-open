@@ -178,7 +178,7 @@ async function compareAt(c: Ctx, times: Date[], label: string) {
     `SELECT v.note_id::text AS id, v.version_key AS key FROM note_versions v WHERE v.unit = 'body' AND v.kind <> 'set_aside'
         AND NOT EXISTS (SELECT 1 FROM note_version_events ve WHERE ve.note_id = v.note_id AND ve.unit = v.unit AND ve.version_key = v.version_key)`)).rows) orphanNotes.set(r.id, [...(orphanNotes.get(r.id) ?? []), { key: r.key }]);
   for (const at of times) {
-    for (const options of [{}, { includeTrashedNewborn: true, includeTrashedThen: true }]) {
+    for (const options of [{ includeTrashedNewborn: false, includeTrashedThen: false }, { includeTrashedNewborn: true, includeTrashedThen: true }]) {
       const before = await legacyNoteStatesAt(c.actor, c.ws, at, {}, undefined, options);
       const now = await noteStatesAt(c.actor, c.ws, at, {}, undefined, options);
       const key = (rows: typeof now) => new Map(rows.map((r) => [r.id, r]));

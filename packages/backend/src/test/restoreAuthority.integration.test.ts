@@ -65,7 +65,7 @@ describe.skipIf(!isTestDb)("restore authority + workspace scoping (DB)", () => {
   });
 
   it("a viewer cannot restore an event on an admin-write-gated node", async () => {
-    await expect(restoreEvent(evtId, { workspaceId: WS, actor: viewer })).rejects.toThrow(AuthorityError);
+    await expect(restoreEvent(evtId, { workspaceId: WS, actor: viewer, cascade: false })).rejects.toThrow(AuthorityError);
   });
 
   it("an event id from another workspace resolves to not_found", async () => {
@@ -73,12 +73,12 @@ describe.skipIf(!isTestDb)("restore authority + workspace scoping (DB)", () => {
       `INSERT INTO workspaces(name,slug) VALUES('Other restore authority',$1) RETURNING id`, [randomUUID()],
     )).rows[0]!.id;
     const otherAdmin = await persistActor(other, admin);
-    const r = await restoreEvent(evtId, { workspaceId: other, actor: otherAdmin });
+    const r = await restoreEvent(evtId, { workspaceId: other, actor: otherAdmin, cascade: false });
     expect("code" in r && r.code).toBe("not_found");
   });
 
   it("an admin restores, and a fresh attributed restore event lands", async () => {
-    const r = await restoreEvent(evtId, { workspaceId: WS, actor: admin });
+    const r = await restoreEvent(evtId, { workspaceId: WS, actor: admin, cascade: false });
     expect("restored" in r && r.restored).toBe(true);
     const child = await q<{ actor_type: string }>(
       `SELECT actor_type FROM domain_events

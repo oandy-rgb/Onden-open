@@ -15,7 +15,8 @@
 //    drain and keeps the write for a retry with the SAME key; a 4xx refusal is
 //    set aside (preserveRejectedWrite) and the drain continues.
 //  * A body save sends the editor's whole draft plus `base_markdown`, the
-//    server text the draft derives from (draftActions.baseFor / `bases`).
+//    server text the draft derives from (lib/data/draftActions.ts `flushOne` and `bases`). A merged body the answer
+//    carries becomes the draft and the base (the `saved.markdown !== pending.draft` branch of `flushOne`).
 //  * sync() is POST /api/sync {since} in hops until caught up (syncEngine.sync),
 //    applying `nodes.upsert` / `nodes.delete` and `attributes.upsert` / `attributes.delete`
 //  * Positions are NOT in the delta (the server writes them with no event). A device gets other
@@ -178,11 +179,11 @@ export class SimClient {
       method: "PATCH", path: `/api/nodes/${id}`, idemKey: randomUUID(),
       body: { title: text.title, markdown: draft, base_markdown: text.base },
     };
-    const outcome = await this.submit(write, fate);
-    // The server holds (at least) what we sent, or the write is durably queued: the next save
-    // builds on it (draftActions `bases`). A direct refusal throws before that, so the draft stays
-    // unsaved on the old base.
-    this.texts.set(id, { draft, base: outcome === "rejected" ? text.base : draft, title: text.title });
+    // Later saves build on what was sent: the server holds it, or the write is durably queued (draftActions `bases`). Set
+    // before the request, so a merged body the answer carries (`apply`) replaces it, as the editor's does.
+    this.texts.set(id, { draft, base: draft, title: text.title });
+    // Refused: the draft stays unsaved on the old base.
+    if (await this.submit(write, fate) === "rejected") this.texts.set(id, { draft, base: text.base, title: text.title });
   }
 
   rename(id: string, title: string, fate: Fate): Promise<unknown> {

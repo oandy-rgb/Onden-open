@@ -2,6 +2,8 @@
 // note at all. The empty-page clean-up (useWriteDay → dayNotes.discardIfUntouched) must never take such a note back:
 //  * typed one character and left at once: the note stays and its text is sent, whether the editor lets go of the note
 //    before or after the clean-up looks (the order is React's, not ours);
+//  * typed in a live-editing room, whose text is not a draft of this editor: the same (owner report 2026-12-26: the page was
+//    deleted under the word, which then came back as a refused change);
 //  * the start itself only sits in the offline queue: the day's id is the same on every device, so a delete queued
 //    behind it could remove another device's written page once the queue is sent. Nothing is deleted then;
 //  * the start reached the server but the device is offline when the person leaves: a delete would only be queued, and
@@ -10,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { dayNotes } from "../lib/data";
 import { resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../lib/data/draftActions";
+import { holdNoteForRoom } from "../lib/data/draftRoomHold";
 import { api, noWorkspaceData, type ContentNode } from "../lib/api";
 import { addPendingWrite } from "../lib/localDb";
 import { bindAccountStorage } from "../lib/accountStorage";
@@ -81,6 +84,31 @@ describe("leaving a day note 「寫點什麼…」 just started", () => {
     expect(calls.find((c) => c.method === "PATCH")!.body!.markdown).toBe("今");
     const kept = getAppState().data.nodes.find((n) => n.id === "d1");
     expect(kept?.markdown).toBe("今");
+  });
+
+  it.each([
+    ["the editor lets go of the note at once", 0],
+    ["the editor lets go of it after the clean-up looked", 15],
+  ])("typed one character in a live-editing room and left before the room stored it: %s — nothing is deleted", async (_how, editorAfterMs) => {
+    await startDay("accepted");
+    const room = holdNoteForRoom("d1")!;
+    typeIntoDraft("d1", { markdown: "今" });
+    await act(async () => {
+      setSelectedId("o1");
+      if (editorAfterMs === 0) showInEditor("o1");
+      else setTimeout(() => showInEditor("o1"), editorAfterMs);
+      await settle();
+    });
+    expect(toDayNote()).toEqual([]);
+    room.release({ stored: true });
+  });
+
+  it("left a live-editing room without a word: the empty page is taken back", async () => {
+    await startDay("accepted");
+    const room = holdNoteForRoom("d1")!;
+    await act(async () => { setSelectedId("o1"); showInEditor("o1"); await settle(); });
+    expect(toDayNote()).toEqual(["DELETE"]);
+    room.release({ stored: true });
   });
 
   it("left without a word: the empty page is taken back", async () => {

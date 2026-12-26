@@ -14,22 +14,18 @@ import { layoutTree } from "./treeLayout";
 import { EXPANDED_CARD_MAX_H } from "./cardDisplay";
 import { isTag } from "@onden/markdown/contract";
 import { nodeIndexOf } from "./nodeIndex";
+import type { BranchChoices, TreeDepth } from "./boardTreeSettings";
+
+export { DEFAULT_TREE_DEPTH, TREE_DEPTHS, type BranchChoices, type TreeDepth } from "./boardTreeSettings";
 
 /** Children shown under one note; "+N" opens this many more each time. */
 export const TREE_CHILD_PAGE = 8;
 /** Cards the tree draws in all (the "+N" cards count), so a phone stays smooth. */
 export const TREE_CARD_BUDGET = { phone: 30, desktop: 100 } as const;
-/** How many levels below the root show. */
-export const TREE_DEPTHS = [1, 2, 3, "all"] as const;
-export type TreeDepth = (typeof TREE_DEPTHS)[number];
-export const DEFAULT_TREE_DEPTH: TreeDepth = 2;
 /** Where the root card sits; the same margin as the tidy-up grid. */
 const TREE_ORIGIN = 80;
 /** A board remembers this many branch choices; the oldest go first. */
 const MAX_BRANCH_CHOICES = 300;
-
-/** Branches the person opened beyond the level setting, or closed within it. */
-export type BranchChoices = { open: readonly string[]; closed: readonly string[] };
 
 export type TreeNoteEntry = {
   kind: "note";

@@ -40,6 +40,17 @@
 | [decisions-modules.md](agents/decisions-modules.md) | 模組分三種：功能／內建模組／核心 |
 | [decisions-ai-collaboration.md](agents/decisions-ai-collaboration.md) | AI 的修改先是待審建議；API／MCP 跑法 |
 
+## docs/security：安全
+
+| 文件 | 一句話 |
+| --- | --- |
+| [sign-in-and-sessions.md](security/sign-in-and-sessions.md) | 登入途徑、密碼、限速與時效 |
+| [authorization.md](security/authorization.md) | 誰能對什麼做什麼（功能、空間、欄位） |
+| [inputs-and-limits.md](security/inputs-and-limits.md) | 輸入規則、上傳檔案、用量上限、耗資源的功能 |
+| [data-and-keys.md](security/data-and-keys.md) | 敏感資料分級、密碼學清單 |
+| [logging-and-outbound.md](security/logging-and-outbound.md) | 記錄清單、安全事件、對外連線 |
+| [asvs-l2.json](security/asvs-l2.json) | ASVS 對照表（守門讀它） |
+
 ## docs/architecture：設計與契約
 
 | 文件 | 一句話 |

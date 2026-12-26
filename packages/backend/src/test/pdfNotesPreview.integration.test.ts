@@ -77,7 +77,7 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
 
   const counts = async () => {
     const out: Record<string, number> = {};
-    for (const t of ["content_nodes", "node_attributes", "node_edges", "domain_events", "media_uploads", "blobs", "ink_manifests", "ink_chunks", "function_refs", "node_tags"]) {
+    for (const t of ["content_nodes", "node_attributes", "node_edges", "domain_events", "media_files", "blobs", "ink_manifests", "ink_chunks", "function_refs", "node_tags"]) {
       out[t] = Number((await q<{ n: string }>(`SELECT count(*) AS n FROM ${t}`)).rows[0]!.n);
     }
     return out;
@@ -91,7 +91,7 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
     before = await run();
     const f1 = `shared-${randomUUID()}.pdf`, f3 = `missing-${randomUUID()}.pdf`, f6 = `trashed-${randomUUID()}.pdf`;
     fileNames.push(f1, f3, f6);
-    for (const f of [f1, f6]) await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, 'test')`, [f, WS]);
+    for (const f of [f1, f6]) await seedQ(`INSERT INTO media_files (filename, workspace_id, uploader_actor_id, extension, origin) VALUES ($1, $2, 'test', '.pdf', 'upload')`, [f, WS]);
 
     const note = async (title: string, markdown: string, opts: { trashed?: boolean; parent?: string; type?: string } = {}) => {
       const id = (await seedQ<{ id: string }>(
@@ -191,7 +191,7 @@ describe.skipIf(!isTestDatabase())("pdf-notes-preview.sql — the report before 
       ids.push(id);
       const file = `made-${randomUUID()}.pdf`;
       fileNames.push(file);
-      await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, 'test')`, [file, WS]);
+      await seedQ(`INSERT INTO media_files (filename, workspace_id, uploader_actor_id, extension, origin) VALUES ($1, $2, 'test', '.pdf', 'upload')`, [file, WS]);
       await attr(id, "pdf_url", `/api/media/${file}`);
       return id;
     };

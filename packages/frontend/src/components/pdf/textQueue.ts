@@ -2,8 +2,7 @@
 // pdf.js's TextLayer makes a span per run of text and measures each one on a canvas. A page of many small fonts (a Chrome
 // export of Chinese text: thousands of runs) is seconds of main-thread work, so:
 //
-// - nothing is built while the view moves (a scroll, a wheel, a finger moving: MOVE_EVENTS), only once it has been still
-//   for QUIET_MS;
+// - nothing is built while the view moves, only once it is still (viewMotion.ts);
 // - one page at a time, the most wanted first (`priority`), a slice of runs per task: pdf.js reads the page's text from a
 //   stream, and the slices are fed to it one by one;
 // - the layer is built in a detached element. In the document, every span added made the next `ctx.font` restyle the
@@ -16,13 +15,12 @@
 
 import { createElement, currentSelection, onSelectionChange } from "../../lib/documentAccess";
 import { onDocument, onWindow } from "../../lib/globalEvents";
+import { watchViewMotion, type ViewMotion } from "./viewMotion";
 import type { PdfJsCore } from "../../lib/pdf";
 import type { PdfPage } from "./usePdfDocument";
 
-const QUIET_MS = 150;
 /** Runs of text laid in one task. */
 const SLICE = 60;
-const MOVE_EVENTS = ["scroll", "wheel", "touchmove"] as const;
 
 export type TextContent = Awaited<ReturnType<PdfPage["getTextContent"]>>;
 type TextLayer = InstanceType<PdfJsCore["TextLayer"]>;
@@ -83,39 +81,30 @@ export function createTextQueue(core: Pick<PdfJsCore, "TextLayer">): TextQueue {
   const waiting: Job[] = [];
   /** Given up, but a selection still touches them. */
   const held = new Set<Job>();
-  let moving = false;
-  let still: ReturnType<typeof setTimeout> | undefined;
+  let motion: ViewMotion | null = null;
   let next: ReturnType<typeof setTimeout> | undefined;
-  let stopWatching: (() => void) | null = null;
   let stopSelection: (() => void) | null = null;
 
   const ready = (job: Job) => !job.loading && !(job.build && job.build.laid >= job.content!.items.length && !job.build.done)
     && ![...held].some((other) => other.request.host === job.request.host);
 
-  const moved = () => {
-    moving = true;
-    clearTimeout(still);
-    still = setTimeout(() => { moving = false; pump(); }, QUIET_MS);
-  };
-
   /** The view is watched only while there is text to lay. */
   const watch = () => {
     if (waiting.length === 0) {
-      stopWatching?.();
-      stopWatching = null;
-    } else if (!stopWatching) {
-      const stops = MOVE_EVENTS.map((type) => onDocument(type, moved, { capture: true, passive: true }));
-      stopWatching = () => { for (const stop of stops) stop(); clearTimeout(still); moving = false; };
-      moved(); // a request made in the middle of a scroll waits for it to end
+      motion?.stop();
+      motion = null;
+    } else if (!motion) {
+      motion = watchViewMotion({ assumeMoving: true }); // a request made in the middle of a scroll waits for it to end
+      motion.subscribe(pump);
     }
   };
 
   const pump = () => {
     watch();
-    if (next !== undefined || moving || !waiting.some(ready)) return;
+    if (next !== undefined || motion?.moving() || !waiting.some(ready)) return;
     next = setTimeout(() => {
       next = undefined;
-      if (!moving) step();
+      if (!motion?.moving()) step();
       pump();
     }, 0);
   };

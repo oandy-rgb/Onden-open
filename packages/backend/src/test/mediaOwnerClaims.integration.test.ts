@@ -1,5 +1,6 @@
 // Audit D56: one rule decides who owns an uploaded file — the first note saved
-// with a reference to it, wherever the reference is (services/mediaOwners.ts).
+// with a reference to it, wherever the reference is, until a permanent delete
+// hands it on (services/mediaOwners.ts: the latest claim whose note is here).
 // Before, only a title or body claimed: a cover uploaded into a media field of
 // a note in a private space stayed unclaimed, so the next body save that
 // pasted its URL — in a shared space — claimed it for that space; and an
@@ -10,7 +11,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Hono } from "hono";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,13 +20,18 @@ import { getWorkspaceId, pool, q, withTransaction } from "../db.js";
 import nodeRouter from "../routes/nodes.js";
 import { canReadMedia } from "../services/mediaAccess.js";
 import { anonymousMediaOwners } from "../services/mediaOwners.js";
+import { purgeDeleted, trashNode } from "../services/nodeTrash.js";
+import { moveToSpace } from "../services/spaces.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
+import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
+import { makeRng } from "./helpers/distSim/rng.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { ensureConfigNode, setSiteConfig, setChrome } from "./helpers/siteConfigFixture.js";
+import { seedUpload, uploadOwner, uploadRows } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -50,11 +56,11 @@ describe.skipIf(!isTestDatabase())("D56: every reference claims an upload, first
 
   const uploaded = async (by: ActorCtx, name: string) => {
     const file = `${stamp}${name}.webp`;
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)`, [file, ws, by.id]);
+    await seedUpload(file, ws, by.id);
     return file;
   };
   const owner = async (file: string) =>
-    (await q<{ node_id: string | null }>(`SELECT node_id::text FROM media_uploads WHERE filename = $1`, [file])).rows[0]?.node_id ?? null;
+    (await uploadOwner(file)) ?? null;
   const create = async (by: ActorCtx, title: string, body: Record<string, unknown> = {}) => {
     const res = await appFor(by).request("/api/nodes", json("POST", { title: `MOC ${title} ${stamp}`, markdown: "", ...body }));
     expect(res.status).toBe(201);
@@ -67,6 +73,9 @@ describe.skipIf(!isTestDatabase())("D56: every reference claims an upload, first
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test', 'default') ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name`);
     ws = await getWorkspaceId();
     for (const a of [alice, bob, carol]) Object.assign(a, await persistActor(ws, a));
+    // Alice owns the workspace, as she does on a fresh database (the first person): deleting for good and moving between
+    // spaces are the owner's. On a shared database another test file's person may own it otherwise.
+    await setWorkspaceOwner(ws, alice.id);
     defaultSpace = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [ws])).rows[0]!.id;
     privateSpace = await makeSpace(ws, `moc-private-${stamp}`, [{ id: alice.id, role: "editor" }, { id: bob.id, role: "editor" }]);
   });
@@ -137,7 +146,7 @@ describe.skipIf(!isTestDatabase())("D56: every reference claims an upload, first
     const siteCarol = await persistActor(site, { id: "", name: "Carol", role: "editor", type: "human" });
     const upload = async (name: string) => {
       const file = `${stamp}${name}.webp`;
-      await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)`, [file, site, siteAlice.id]);
+      await seedUpload(file, site, siteAlice.id);
       return file;
     };
     const configId = await ensureConfigNode(site);
@@ -167,6 +176,210 @@ describe.skipIf(!isTestDatabase())("D56: every reference claims an upload, first
     expect(await canReadMedia(alice, file, ws)).toBe(true);
   });
 
+  // A note deleted for good keeps its claim row (claims are append-only). When a note with the same id comes back — a backup
+  // restore into another space, or a create that names the old id — it must not take the file back from the note the purge
+  // handed it to, nor bring a released file an owner again.
+  const deleteForGood = async (nodeId: string) => { await trashNode(alice, ws, nodeId); await purgeDeleted(alice, ws, nodeId, { expected: [nodeId] }); };
+  const recreate = async (by: ActorCtx, id: string, space: string, markdown = "") => {
+    const res = await appFor(by).request("/api/nodes", json("POST", { id, title: `MOC back ${stamp} ${randomUUID()}`, markdown, space_id: space }));
+    expect(res.status, await res.clone().text()).toBe(201);
+  };
+
+  it("a note deleted for good and brought back with its id into a space Carol reads does not take the file from the note it was handed to", async () => {
+    const file = await uploaded(alice, "-handed");
+    const first = await create(alice, "handed first", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    const other = await create(alice, "handed other", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    expect(await owner(file)).toBe(first);
+    await deleteForGood(first);
+    expect(await owner(file)).toBe(other);
+    // as a backup restored into the space everyone shares would bring it back
+    await recreate(alice, first, defaultSpace, `![](/api/media/${file})`);
+    expect(await owner(file)).toBe(other);
+    expect(await canReadMedia(bob, file, ws)).toBe(true);
+    expect(await canReadMedia(carol, file, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, file)).toEqual([other]);
+  });
+
+  it("Carol creating a note with the deleted note's id, without naming the file, gets nothing", async () => {
+    const file = await uploaded(alice, "-taken-id");
+    const first = await create(alice, "taken id first", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    await create(alice, "taken id other", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    await deleteForGood(first);
+    await recreate(carol, first, defaultSpace);
+    expect(await canReadMedia(bob, file, ws)).toBe(true);
+    expect(await canReadMedia(carol, file, ws)).toBe(false);
+  });
+
+  it("a released upload stays nobody's when a note with the old claiming id comes back", async () => {
+    const file = await uploaded(alice, "-released-back");
+    const only = await create(alice, "released only", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    // Carol's paste in another space keeps the bytes, but the purge hands nothing to another space: the file is released
+    await create(carol, "released paste", { space_id: defaultSpace, markdown: `![](/api/media/${file})` });
+    await deleteForGood(only);
+    expect(await uploadRows(file)).toEqual([{ node_id: null, released: true }]);
+    await recreate(carol, only, defaultSpace);
+    expect(await owner(file)).toBeNull();
+    expect(await canReadMedia(carol, file, ws)).toBe(false);
+    expect(await canReadMedia(null, file, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, file)).toEqual([]);
+  });
+
+  it("a note brought back with its id into another space does not get the file when the note it was handed to is deleted for good too", async () => {
+    const file = await uploaded(alice, "-handed-twice");
+    const first = await create(alice, "twice first", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    const other = await create(alice, "twice other", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    await deleteForGood(first);
+    expect(await owner(file)).toBe(other);
+    await recreate(alice, first, defaultSpace, `![](/api/media/${file})`);
+    await deleteForGood(other);
+    // no note of the private space names it any more: released, not given to the note that came back
+    expect(await uploadRows(file)).toEqual([{ node_id: null, released: true }]);
+    expect(await canReadMedia(carol, file, ws)).toBe(false);
+    expect(await canReadMedia(null, file, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, file)).toEqual([]);
+  });
+
+  it("knowing a deleted note's id gets nothing when the note it was handed to goes too: the next note of its space takes it", async () => {
+    const file = await uploaded(alice, "-handed-on");
+    const first = await create(alice, "on first", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    const other = await create(alice, "on other", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    await deleteForGood(first);
+    // pasted while `other` owns it, so this note has no claim of its own
+    const later = await create(bob, "on later", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    await recreate(carol, first, defaultSpace);
+    await deleteForGood(other);
+    expect(await owner(file)).toBe(later);
+    expect(await canReadMedia(bob, file, ws)).toBe(true);
+    expect(await canReadMedia(carol, file, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, file)).toEqual([later]);
+  });
+
+  it("a note brought back with its id into the SAME space gets nothing when the note it was handed to goes: the file is released", async () => {
+    // The hand-over would claim the file for the note that came back, but that note already has a claim (the primary key is
+    // workspace, file, note), so the claim is skipped and the file is released: fewer readers than before, never more.
+    const file = await uploaded(alice, "-same-space");
+    const first = await create(alice, "same first", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    const other = await create(alice, "same other", { space_id: privateSpace, markdown: `![](/api/media/${file})` });
+    await deleteForGood(first);
+    expect(await owner(file)).toBe(other);
+    await recreate(alice, first, privateSpace, `![](/api/media/${file})`);
+    await deleteForGood(other);
+    expect(await uploadRows(file)).toEqual([{ node_id: null, released: true }]);
+    expect(await canReadMedia(bob, file, ws)).toBe(false);
+    expect(await canReadMedia(alice, file, ws)).toBe(true); // its uploader
+    expect(await anonymousMediaOwners(ws, file)).toEqual([]);
+    // and no later save claims it, in whatever space
+    await create(carol, "same paste", { space_id: defaultSpace, markdown: `![](/api/media/${file})` });
+    expect(await owner(file)).toBeNull();
+    expect(await canReadMedia(carol, file, ws)).toBe(false);
+  });
+
+  // Deletes for good, notes coming back with their old id, moves between spaces and pastes, at random. After every step
+  // nobody reads the file who would not read it under the rule before the claims table (one owner column: a save claims it
+  // while nobody owns it and it is not released; a purge of the owner hands it to the oldest note of the same space naming
+  // it, else releases it; a note coming back with its id is a new note). Fewer readers is allowed (the same-space case
+  // above); more is a leak. Visitors: the notes the site asks about (anonymousMediaOwners) are at most the model's owner.
+  // More seeds: ONDEN_MEDIA_OWNER_SEEDS=<first>:<count>.
+  const [firstSeed, seedCount] = (process.env.ONDEN_MEDIA_OWNER_SEEDS ?? "8100:12").split(":").map(Number) as [number, number];
+  for (const seed of Array.from({ length: seedCount }, (_, i) => firstSeed + i)) {
+    it(`random deletes, returns, moves and pastes never let more people read the file than before (seed ${seed})`, async () => {
+      const rng = makeRng(seed);
+      const file = await uploaded(alice, `-random-${seed}`);
+      // Alice's own space: a note there keeps the file on disk whatever is deleted, and is never deleted or moved.
+      const keeper = await makeSpace(ws, `moc-keeper-${stamp}-${seed}`, [{ id: alice.id, role: "editor" }]);
+      type ModelNote = { id: string; space: string; names: boolean; order: number };
+      const live = new Map<string, ModelNote>();
+      const gone: string[] = [];
+      let order = 0;
+      let modelOwner: string | null = null;
+      let released = false;
+      const members = new Map([[privateSpace, [alice, bob]], [defaultSpace, [alice, bob, carol]]]);
+      const spaces = [privateSpace, defaultSpace];
+      const saved = (id: string, space: string, names: boolean) => {
+        live.set(id, { id, space, names, order: order++ });
+        if (names && modelOwner === null && !released) modelOwner = id;
+      };
+      const ref = `![](/api/media/${file})`;
+
+      saved(await create(alice, `r${seed} first`, { space_id: privateSpace, markdown: ref }), privateSpace, true);
+      await create(alice, `r${seed} keeper`, { space_id: keeper, markdown: ref });
+      const log: string[] = [];
+      for (let step = 0; step < 18; step++) {
+        const notes = [...live.values()].sort((a, b) => a.order - b.order);
+        const roll = rng.int(5);
+        if (roll === 0 || notes.length === 0) {
+          const space = rng.pick(spaces);
+          const by = rng.pick(members.get(space)!);
+          const names = rng.chance(0.8);
+          log.push(`paste ${by.name} ${space === privateSpace ? "private" : "shared"} ${names}`);
+          saved(await create(by, `r${seed} s${step}`, { space_id: space, markdown: names ? ref : "" }), space, names);
+        } else if (roll === 1) {
+          const note = rng.pick(notes);
+          log.push(`name in #${note.order}`);
+          expect((await appFor(alice).request(`/api/nodes/${note.id}`, json("PATCH", { markdown: `s${step} ${ref}` }))).status).toBe(200);
+          note.names = true;
+          if (modelOwner === null && !released) modelOwner = note.id;
+        } else if (roll === 2) {
+          const note = rng.pick(notes);
+          const to = note.space === privateSpace ? defaultSpace : privateSpace;
+          log.push(`move #${note.order}`);
+          await moveToSpace(alice, ws, note.id, to, null);
+          note.space = to;
+        } else if (roll === 3) {
+          const note = rng.pick(notes);
+          log.push(`delete #${note.order}`);
+          await deleteForGood(note.id);
+          live.delete(note.id);
+          gone.push(note.id);
+          if (modelOwner === note.id) {
+            const heir = [...live.values()].filter((n) => n.space === note.space && n.names).sort((a, b) => a.order - b.order)[0];
+            modelOwner = heir?.id ?? null;
+            if (!heir) released = true;
+          }
+        } else {
+          const back = gone.filter((id) => !live.has(id));
+          if (back.length === 0) continue;
+          const id = rng.pick(back);
+          const space = rng.pick(spaces);
+          const by = rng.pick(members.get(space)!);
+          const names = rng.chance(0.5);
+          log.push(`back ${by.name} ${space === privateSpace ? "private" : "shared"} ${names}`);
+          await recreate(by, id, space, names ? ref : "");
+          saved(id, space, names);
+        }
+        const modelReads = (actor: ActorCtx) => actor.id === alice.id
+          || (modelOwner !== null && members.get(live.get(modelOwner)!.space)!.some((m) => m.id === actor.id));
+        for (const actor of [bob, carol]) {
+          if (await canReadMedia(actor, file, ws)) expect(modelReads(actor), `${actor.name} reads after ${log.join(", ")}`).toBe(true);
+        }
+        for (const site of await anonymousMediaOwners(ws, file)) expect(site, `site after ${log.join(", ")}`).toBe(modelOwner);
+      }
+    });
+  }
+
+  it("a file only another workspace holds is not readable here through a note that pastes its address, trashed or not", async () => {
+    const elsewhere = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('MOC elsewhere', $1) RETURNING id::text`, [`moc-${randomUUID()}`])).rows[0]!.id;
+    const owner = await persistActor(elsewhere, { id: "", name: "Owner", role: "editor", type: "human" });
+    const theirs = `${stamp}-elsewhere.webp`;
+    await seedUpload(theirs, elsewhere, owner.id);
+    expect(await canReadMedia(carol, theirs, ws)).toBe(false);
+    const paste = await create(carol, "foreign paste", { space_id: defaultSpace, markdown: `![](/api/media/${theirs})` });
+    expect(await canReadMedia(carol, theirs, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, theirs)).toEqual([]);
+    await trashNode(carol, ws, paste);
+    expect(await canReadMedia(carol, theirs, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, theirs)).toEqual([]);
+
+    // a file the other workspace imported (no upload record anywhere): the same
+    const imported = `${randomBytes(16).toString("hex")}.png`;
+    await seedQ(`INSERT INTO imported_media (workspace_id, actor_id, content_hash, extension, filename) VALUES ($1, $2, $3, '.png', $4)`,
+      [elsewhere, owner.id, randomBytes(32).toString("hex"), imported]);
+    expect(await canReadMedia(carol, imported, ws)).toBe(false);
+    await create(carol, "foreign import paste", { space_id: defaultSpace, markdown: `![](/api/media/${imported})` });
+    expect(await canReadMedia(carol, imported, ws)).toBe(false);
+    expect(await anonymousMediaOwners(ws, imported)).toEqual([]);
+  });
+
   it("migration 107 claims an unclaimed upload for the note that decided for it (oldest reference), and only unclaimed ones", async () => {
     const migration = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../db/migrations/107_media_owner_attributes.sql"), "utf8");
     const raw = async (title: string, age: string, markdown = "") => (await seedQ<{ id: string }>(
@@ -185,7 +398,7 @@ describe.skipIf(!isTestDatabase())("D56: every reference claims an upload, first
     const designed = await raw("m107 design", "2 days");
     await seedQ(`UPDATE content_nodes SET presentation = $2 WHERE id = $1`, [designed, JSON.stringify({ image: `/api/media/${viaPresentation}` })]);
     await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [oldest, `![](/api/media/${alreadyClaimed})`]);
-    await q(`UPDATE media_uploads SET node_id = $2 WHERE filename = $1`, [alreadyClaimed, newer]);
+    await q(`INSERT INTO media_claims (workspace_id, filename, node_id) VALUES ($1, $2, $3)`, [ws, alreadyClaimed, newer]);
 
     // The migration is a workspace-wide UPDATE: on the shared test database it
     // would scan (and claim) every other test's uploads too, and slow down as
@@ -198,8 +411,11 @@ describe.skipIf(!isTestDatabase())("D56: every reference claims an upload, first
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      // media_uploads as it was before migration 344 replaced it with the catalog (media_files + media_claims)
       await client.query(`CREATE TEMP TABLE media_uploads ON COMMIT DROP AS
-        SELECT * FROM public.media_uploads WHERE filename = ANY('{${files.join(",")}}'::text[])`);
+        SELECT f.filename, f.workspace_id, f.uploader_actor_id, f.created_at, c.node_id
+          FROM public.media_files f LEFT JOIN public.media_claims c ON c.workspace_id = f.workspace_id AND c.filename = f.filename
+         WHERE f.filename = ANY('{${files.join(",")}}'::text[])`);
       await client.query(`CREATE TEMP TABLE content_nodes ON COMMIT DROP AS
         SELECT * FROM public.content_nodes WHERE id = ANY('{${nodes.join(",")}}'::uuid[])`);
       await client.query(`CREATE TEMP TABLE node_attributes ON COMMIT DROP AS

@@ -49,10 +49,13 @@ export const tasksModule: ModuleDefinition = {
   nodeHooks: {
     // Every status write, the history's undo and redo included (currentLine.ts): a task open again takes its note's line
     // back from a later occurrence; a finished one sends it on.
-    attributeCommitted: async ({ workspaceId, nodeId, key, value }) => {
-      if (key !== K.status || value === null) return;
-      if (value === "waiting" || reminderStatusOpen(value)) await takeLineBack(workspaceId, nodeId);
-      else await moveLineOn(workspaceId, nodeId);
+    attributeCommitted: {
+      keys: [K.status],
+      run: async ({ workspaceId, nodeId, value }) => {
+        if (value === null) return;
+        if (value === "waiting" || reminderStatusOpen(value)) await takeLineBack(workspaceId, nodeId);
+        else await moveLineOn(workspaceId, nodeId);
+      },
     },
   },
   // Focus records (focus.ts) belong to the person who made them.

@@ -1389,6 +1389,33 @@ async function upsertNode(n: ContentNode): Promise<void> {
   scheduleSave();
 }
 
+// Journalled like the queue row's removal that follows it (clearPendingWrite), and before it: a page killed between
+// two saves of the whole copy must not come back with neither the row nor the text.
+async function keepSentText(id: string, { title, markdown }: { title?: string; markdown?: string }): Promise<void> {
+  const db = getDb();
+  const record = recordingRun(db);
+  record.run(
+    "UPDATE nodes SET title = COALESCE(?, title), markdown = COALESCE(?, markdown), body_len = COALESCE(?, body_len) WHERE id = ?",
+    [title ?? null, markdown ?? null, markdown?.length ?? null, id],
+  );
+  if (!db.getRowsModified()) return;
+  const [row] = qry<{ title: string; markdown: string }>("SELECT title, markdown FROM nodes WHERE id = ?", [id] as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (row && (markdown !== undefined || row.markdown)) reindexNodeText(record, id, row.title, row.markdown);
+  await makeDurable({ t: "sql", stmts: record.stmts }, { critical: false });
+}
+
+/** The server answered a save of the note "already done" (a replay of a key it had committed): its text is not
+ *  written, as the copy may already hold newer text from a sync. The note is read again instead, once nothing is
+ *  queued for it (the held_text list: syncEngine.releaseHeldNotes). A note the copy does not hold is left alone. */
+async function readNoteAgain(id: string): Promise<void> {
+  if (!qry<{ id: string }>("SELECT id FROM nodes WHERE id = ?", [id]).length) return;
+  const held = heldNoteIds();
+  if (held.has(id)) return;
+  const record = recordingRun(getDb());
+  putSyncState(record, HELD_TEXT, JSON.stringify([...held.add(id)]));
+  await makeDurable({ t: "sql", stmts: record.stmts }, { critical: false });
+}
+
 /** Offline copy (large workspaces): the next notes whose body this device has
  *  not downloaded, most recently updated first (the likeliest to be opened).
  *  `cursor` is the opaque `next` of the previous page ("" to start); `next` is
@@ -2042,6 +2069,8 @@ const ops = {
   getAllNodeIds,
   getAllMembershipIds,
   upsertNode,
+  keepSentText,
+  readNoteAgain,
   removeNode,
   upsertEdge,
   removeEdge,

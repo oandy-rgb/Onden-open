@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { sitePagePaths } from "../../lib/siteStatic";
 import { createSiteLoader } from "./_siteLoad";
+import { createSiteApi } from "../../lib/siteApi";
 
 const snapshot = (title: string) => ({ title, home_node_id: null, payload: { nodes: [], edges: [], presentation: {} } });
 const ok = (title: string, etag: string | null) =>
   new Response(JSON.stringify(snapshot(title)), { status: 200, headers: etag ? { ETag: etag } : {} });
 
+const loaderOver = (fetchImpl: unknown) => createSiteLoader(createSiteApi(fetchImpl as typeof fetch, "http://api"));
 function loaderWith(...responses: Array<Response | Error>) {
   const queue = [...responses];
   const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => {
@@ -13,7 +15,7 @@ function loaderWith(...responses: Array<Response | Error>) {
     if (next instanceof Error) throw next;
     return next;
   });
-  return { load: createSiteLoader(fetchImpl as unknown as typeof fetch, "http://api"), fetchImpl };
+  return { load: loaderOver(fetchImpl), fetchImpl };
 }
 const titleOf = (r: Awaited<ReturnType<ReturnType<typeof createSiteLoader>>>) => (r.kind === "ok" ? r.data.title : null);
 
@@ -22,8 +24,8 @@ describe("loadSite", () => {
     const { load, fetchImpl } = loaderWith(ok("A", '"v1"'), new Response(null, { status: 304 }));
     const first = await load();
     const second = await load();
-    expect(fetchImpl.mock.calls[0]![1]).toBeUndefined();
-    expect(fetchImpl.mock.calls[1]![1]).toEqual({ headers: { "If-None-Match": '"v1"' } });
+    expect(fetchImpl.mock.calls[0]![1]).toEqual({ redirect: "error" });
+    expect(fetchImpl.mock.calls[1]![1]).toEqual({ redirect: "error", headers: { "If-None-Match": '"v1"' } });
     expect(second.kind === "ok" && first.kind === "ok" && second.data === first.data).toBe(true); // the same shaped copy, not parsed again
   });
 
@@ -32,7 +34,7 @@ describe("loadSite", () => {
     await load();
     expect(titleOf(await load())).toBe("B");
     expect(titleOf(await load())).toBe("B");
-    expect(fetchImpl.mock.calls[2]![1]).toEqual({ headers: { "If-None-Match": '"v2"' } });
+    expect(fetchImpl.mock.calls[2]![1]).toEqual({ redirect: "error", headers: { "If-None-Match": '"v2"' } });
   });
 
   it("reports an error when the API fails, and does not answer from a copy the server did not confirm", async () => {
@@ -47,7 +49,7 @@ describe("loadSite", () => {
     const { load, fetchImpl } = loaderWith(ok("A", null), ok("B", null));
     await load();
     expect(titleOf(await load())).toBe("B");
-    expect(fetchImpl.mock.calls[1]![1]).toBeUndefined();
+    expect(fetchImpl.mock.calls[1]![1]).toEqual({ redirect: "error" });
   });
 });
 
@@ -59,14 +61,14 @@ describe("history rendering", () => {
     }));
     const paths = sitePagePaths({ nodes, tagSlugs: [] }).filter(path => path.startsWith("/site/history/"));
     let requests = 0, downloads = 0;
-    const loadEdition = createSiteLoader(async (url, init) => {
+    const loadEdition = loaderOver(async (url: string, init?: RequestInit) => {
       requests++;
-      const id = new URL(String(url)).searchParams.get("edition")!;
+      const id = new URL(url).searchParams.get("edition")!;
       const tag = '"' + id + '"';
       if (new Headers(init?.headers).get("If-None-Match") === tag) return new Response(null, { status: 304 });
       downloads++;
       return ok(id, tag);
-    }, "http://api");
+    });
     let cursor = 0;
     await Promise.all(Array.from({ length: 6 }, async () => {
       while (cursor < paths.length) {
@@ -82,7 +84,7 @@ describe("history rendering", () => {
     let resolve!: (response: Response) => void;
     const pending = new Promise<Response>(done => { resolve = done; });
     const responses = [ok("A", '"a"'), pending, ok("B", '"b"')];
-    const load = createSiteLoader(async () => responses.shift()!, "http://api");
+    const load = loaderOver(async () => responses.shift()!);
     await load("a");
     const slow = load("a");
     expect(titleOf(await load("b"))).toBe("B");
@@ -94,10 +96,10 @@ describe("history rendering", () => {
     const responses = [ok("public", '"old"'), ok("withdrawn", '"cut"'), new Response(null, { status: 503 }),
       ok("no copy", '"cut"'), ok("other", '"other"'), ok("back", '"cut"')];
     const validators: (string | null)[] = [];
-    const load = createSiteLoader(async (_, init) => {
+    const load = loaderOver(async (_: string, init?: RequestInit) => {
       validators.push(new Headers(init?.headers).get("If-None-Match"));
       return responses.shift()!;
-    }, "http://api");
+    });
     const results = [];
     for (const id of ["a", "a", "a", "a", "b", "a"]) results.push(titleOf(await load(id)));
     expect(results).toEqual(["public", "withdrawn", null, "no copy", "other", "back"]);

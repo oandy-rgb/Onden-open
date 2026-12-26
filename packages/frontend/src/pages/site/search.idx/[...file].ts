@@ -6,8 +6,8 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
+import { siteApi } from "../../../lib/siteApi";
 
-const API_BASE = process.env.SSR_API_URL ?? import.meta.env.PUBLIC_API_BASE_URL ?? "http://localhost:8787";
 const PASSED = ["content-type", "cache-control", "etag", "retry-after"];
 
 export const GET: APIRoute = async ({ params, request }) => {
@@ -15,7 +15,7 @@ export const GET: APIRoute = async ({ params, request }) => {
   const revalidate = request.headers.get("if-none-match");
   if (revalidate) headers["if-none-match"] = revalidate;
   try {
-    const res = await fetch(`${API_BASE}/api/site/search.idx/${(params.file ?? "").split("/").map(encodeURIComponent).join("/")}`, { headers });
+    const res = await siteApi(`/api/site/search.idx/${(params.file ?? "").split("/").map(encodeURIComponent).join("/")}`, { headers });
     const out = new Headers();
     for (const name of PASSED) {
       const value = res.headers.get(name);

@@ -111,9 +111,12 @@ export async function discardAbandonedRestore(actor: ActorCtx, workspaceId: stri
   for (const tag of made.filter((m) => m.kind === "tag")) {
     try { await assertTagDefinitionChange(tag.id, "delete"); }
     catch (error) { if (error instanceof ReservedTagError) continue; throw error; }
-    const carried = await db.selectFrom("node_tags as nt").innerJoin("content_nodes as n", "n.id", "nt.node_id")
-      .select("nt.node_id").where("nt.tag_id", "=", tag.id).where("n.deleted_at", "is", null).limit(1).executeTakeFirst();
-    if (!carried) await whenWorkspaceIsFree(() => trashNode(actor, workspaceId, tag.id, { uiContext: "backup.restore" })).catch((error) => log.warn("backup", "a tag of a failed restore was left in place", { err: error }));
+    // Looked at and thrown away under one lock, again on every try: a note may take the tag up while this waits.
+    await whenWorkspaceIsFree(() => withEventTransaction(workspaceId, async () => {
+      const carried = await db.selectFrom("node_tags as nt").innerJoin("content_nodes as n", "n.id", "nt.node_id")
+        .select("nt.node_id").where("nt.tag_id", "=", tag.id).where("n.deleted_at", "is", null).limit(1).executeTakeFirst();
+      if (!carried) await trashNode(actor, workspaceId, tag.id, { uiContext: "backup.restore" });
+    })).catch((error) => log.warn("backup", "a tag of a failed restore was left in place", { err: error }));
   }
   return outcome;
 }

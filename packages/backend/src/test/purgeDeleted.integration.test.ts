@@ -26,6 +26,7 @@ import type { ActorCtx } from "../types.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
+import { seedUpload, uploadOwner, uploadRecorded } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -174,8 +175,7 @@ describe.skipIf(!isTestDatabase())("deleting a deleted note for good", () => {
     const task = (await (await call("POST", `/api/nodes/${parent}/tasks`, { title: `PG secret task ${stamp}` })).json() as { id: string }).id;
     // The upload of onlyMine belongs to the parent; shared to the parent too
     // (as if it were attached there first).
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1,$2,$3,$4),($5,$2,$3,$4)`,
-      [onlyMine, WS, owner.id, parent, shared]);
+    for (const file of [onlyMine, shared]) await seedUpload(file, WS, owner.id, parent);
     const parentBlobs = (await q<{ h: string }>(
       `SELECT DISTINCT payload->>'body_hash' AS h FROM domain_events WHERE target_id = $1 AND payload ? 'body_hash'`, [parent])).rows.map((r) => r.h);
     const childBlob = (await q<{ h: string }>(
@@ -236,9 +236,11 @@ describe.skipIf(!isTestDatabase())("deleting a deleted note for good", () => {
     expect((await q(`SELECT 1 FROM blobs WHERE hash = $1`, [childBlob])).rows.length).toBe(1);
     // Only the file no one else uses goes; the shared one moves to the live note.
     expect(existsSync(join(MEDIA_DIR, onlyMine))).toBe(false);
-    expect((await q(`SELECT 1 FROM media_uploads WHERE filename = $1`, [onlyMine])).rows).toEqual([]);
+    expect(await uploadRecorded(onlyMine)).toBe(false);
     expect(existsSync(join(MEDIA_DIR, shared))).toBe(true);
-    expect((await q<{ node_id: string }>(`SELECT node_id::text FROM media_uploads WHERE filename = $1`, [shared])).rows[0]!.node_id).toBe(live);
+    expect(await uploadOwner(shared)).toBe(live);
+    // nothing was rewritten: the purged note's claim stays, and the purge appended one for the oldest note still referencing the file
+    expect((await q<{ node_id: string }>(`SELECT node_id::text FROM media_claims WHERE filename = $1 ORDER BY claim_order`, [shared])).rows.map((r) => r.node_id)).toEqual([parent, live]);
 
     expect((await q(`SELECT 1 FROM outbox WHERE dedup_key = ANY($1::text[])`, [[`embed:${parent}`]])).rows).toEqual([]);
     // The event log keeps no title or content of them.

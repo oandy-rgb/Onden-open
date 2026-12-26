@@ -206,7 +206,7 @@ export default function CommandPalette({
                     </span>
                     {item.kind === "node" && item.snippet && (
                       <span className="palette-item-snippet phone-small-label">
-                        <SnippetText snippet={item.snippet} markClassName="palette-hl" />
+                        <SnippetText snippet={item.snippet} markClassName="palette-hl" oneLine />
                       </span>
                     )}
                   </div>

@@ -89,7 +89,7 @@ export function usePdfMarks(nodeId: string, readOnly: boolean) {
 
   const highlight = (file: string, page: number, quote: Required<PageQuote>) => {
     if (readOnly) return;
-    const source: ExcerptSource = { title, url: file, feed: t("Page {n}", { n: page }), page };
+    const source: ExcerptSource = { title, url: file, feed: "", page };
     void noteBodyEdits.appendExcerpt(nodeId, quote, source).then((r) => {
       told(r, t("Marked. It is in this note's 「Content」."), t("Marked on this device. It will sync when the server is reachable."));
       void revealContent(nodeId);

@@ -60,7 +60,8 @@ export function imageInfo(bytes: Uint8Array): Pick<DocxMedia, "kind" | "width" |
 }
 
 async function fetchMedia(id: string): Promise<DocxMedia | null> {
-  const bytes = await reads.notes.mediaBytes(id);
+  const blob = await reads.notes.mediaBlob(id);
+  const bytes = blob && new Uint8Array(await blob.arrayBuffer());
   const info = bytes && imageInfo(bytes);
   return bytes && info && info.width > 0 && info.height > 0 ? { bytes, ...info } : null;
 }

@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import { publishCaret, registerEditorControls } from "../lib/editorCaretStore";
 import { revealFolded } from "../lib/editorFold";
+import { changedSpan } from "../lib/changedSpan";
 
 /** A MarkdownEditor as the panes beside it see it (lib/editorCaretStore): while it shows a note, they can read where
  *  its caret is, scroll it, move the caret, and change its text as one undoable edit. Put the returned extension in
@@ -37,15 +38,9 @@ export function useEditorPaneControls(viewRef: RefObject<EditorView | null>, nod
         const before = v.state.doc.toString();
         const after = change(before);
         // Only the stretch that differs is replaced, so the caret and the folds elsewhere stay and one Ctrl+Z puts it back.
-        let start = 0;
-        while (start < before.length && start < after.length && before[start] === after[start]) start++;
-        let end = 0;
-        while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
-        if (start === before.length && start === after.length) return;
-        // Not between the two halves of a character written as a surrogate pair (an emoji).
-        const high = (c: number) => c >= 0xd800 && c <= 0xdbff;
-        if (start > 0 && high(before.charCodeAt(start - 1))) start--;
-        if (end > 0 && high(before.charCodeAt(before.length - end - 1))) end--;
+        if (after === before) return;
+        const { from: start, to } = changedSpan(before, after);
+        const end = before.length - to;
         v.dispatch({ changes: { from: start, to: before.length - end, insert: after.slice(start, after.length - end) }, userEvent: "input" });
       },
     });

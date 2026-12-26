@@ -249,7 +249,7 @@ async function mergeKeys(noteId: string, graph: ReadonlyMap<string, Node>, sides
     const name = keys.join(" ");
     let found = known.get(name);
     if (!found) {
-      known.set(name, Promise.resolve({ reason: "chain_broken" })); // a ring ends here
+      known.set(name, Promise.resolve({ reason: "chain_broken" })); // newestCommon names no version in a ring; this stops a missed one from recursing
       known.set(name, found = workOut(keys));
     }
     return found;

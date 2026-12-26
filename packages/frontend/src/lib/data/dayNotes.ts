@@ -293,7 +293,7 @@ export function makeDayNotes(ctx: DataCtx, {
     return openDay(todayId(), options);
   }
 
-  /** Take back a day note `openDay` just started when it is still untouched: no text (saved or in the editor's draft),
+  /** Take back a day note `openDay` just started when it is still untouched: no text (saved, in the editor or in a live-editing room),
    *  title still its date, nothing under it, no task or link on it. The one place that decides "untouched" — the
    *  Journal's 「寫點什麼…」 starts a note before the first word exists, and leaving without typing must not leave
    *  an empty page on the server. It goes to the trash like any delete (a restore is still possible). Resolves
@@ -303,7 +303,7 @@ export function makeDayNotes(ctx: DataCtx, {
     if (!node || node.deleted_at || nodeNeedsBody(node)) return false;
     const date = dayNoteDate(node);
     if (!date || node.title !== date || node.markdown?.trim()) return false;
-    if (drafts.read(id)?.markdown.trim()) return false;
+    if (drafts.body(id)?.trim()) return false;
     const used = ctx.data.nodes.some((n) => n.parent_id === id)
       || ctx.data.tasks.some((task) => task.node_id === id)
       || ctx.data.edges.some((edge) => edge.source_node_id === id || edge.target_node_id === id);

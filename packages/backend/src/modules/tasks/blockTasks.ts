@@ -34,7 +34,6 @@
 // The other way — a status changed in Tasks ticks the box — is lines.ts.
 
 import { TWIN_OF_KEY, presentNoteIdSql } from "../../spine/taskIdentity.js";
-import { randomUUID } from "node:crypto";
 import { q } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
 import { createTaskNode, taskRowById } from "../../services/tasksStore.js";
@@ -42,6 +41,7 @@ import { updateTask, type TaskPatch } from "./update.js";
 import { settleLines } from "./currentLine.js";
 import { trashNode, undeleteNode } from "../../services/nodeTrash.js";
 import type { TaskLine } from "../../services/taskSeam.js";
+import { madeUuid } from "../../services/madeIds.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
 
 import { TASK_TITLE_MAX, cutToUnits, parseLineTime } from "@onden/markdown";
@@ -64,9 +64,9 @@ export function adoptTaskForLine(noteId: string, ref: string, taskId: string): (
 /** Bring the note's line-made tasks in step with its task lines. Call in the
  *  note's write transaction, after its block nodes are synced. */
 export async function syncBlockTasks(opts: {
-  workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[]; twins?: ReadonlyMap<string, string>;
+  workspaceId: string; noteId: string; actor: ActorCtx; lines: TaskLine[]; twins: ReadonlyMap<string, string>;
 }): Promise<void> {
-  const { workspaceId, noteId, actor, lines, twins = new Map() } = opts;
+  const { workspaceId, noteId, actor, lines, twins } = opts;
   // A line left on a finished occurrence moves on first, so what this save changes in it reaches the current one.
   await settleLines({ workspaceId, noteId }, actor);
   const linked = new Map((await q<{ id: string; task_id: string; deleted: boolean; detached: boolean }>(
@@ -89,7 +89,7 @@ export async function syncBlockTasks(opts: {
       link = { id: line.blockId, task_id: adopted, deleted: false, detached: false };
     }
     if (!link) {
-      const taskId = randomUUID();
+      const taskId = madeUuid();
       await createTaskNode({ followNamingNotes: namingNotesFollow, workspaceId, actor, hostId: noteId, id: taskId, title, time, until, uiContext: "block.task.create" });
       await q("UPDATE block_nodes SET task_id = $2 WHERE id = $1", [line.blockId, taskId]);
       if (line.checked) await updateTask(actor, taskId, { status: "done" }, { fromLine: true });

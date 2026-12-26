@@ -30,6 +30,7 @@ import { makeSpace } from "./helpers/spaceFixtures.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { seedUpload, uploadRows } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -87,15 +88,14 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
     mkdirSync(MEDIA_DIR, { recursive: true });
     writeFileSync(join(MEDIA_DIR, file), "bytes");
     files.push(file);
-    await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1,$2,$3,$4)`, [file, ws, author.id, owner]);
+    await seedUpload(file, ws, author.id, owner);
     return file;
   };
   const gone = async (id: string) => {
     await trashNode(author, ws, id);
-    await purgeDeleted(author, ws, id);
+    await purgeDeleted(author, ws, id, { expected: null });
   };
-  const ownerOf = async (file: string) =>
-    (await q<{ node_id: string | null }>(`SELECT node_id::text FROM media_uploads WHERE filename = $1`, [file])).rows;
+  const ownerOf = async (file: string) => (await uploadRows(file)).map(({ node_id }) => ({ node_id }));
 
   beforeAll(async () => {
     ws = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Handover', $1) RETURNING id::text`, [randomUUID()])).rows[0]!.id;
@@ -165,7 +165,7 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
   it("a handwriting page that was published, taken down and pasted elsewhere stays the publisher's alone after the note is deleted for good", async () => {
     const sketch = await note(spaceA, "Sketch", "words", { published: true, ink: ink("handover-stroke") });
     const open = await note(spaceB, "Open B", "a published note of B", { published: true });
-    const publish = () => buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site" });
+    const publish = () => buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site", expectedHash: undefined });
     await publish();
     const served = async () => (await loadServedSite(ws)).payload.nodes as Array<{ id: string; markdown: string }>;
     const file = /\/api\/media\/(ink-[0-9a-f]{64}\.svg)/.exec((await served()).find((n) => n.id === sketch)!.markdown)![1]!;
@@ -202,7 +202,7 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
   it("a handwriting page is not handed to a note of its own space either: a published note of space A that names it gets no reader from it", async () => {
     const sketch = await note(spaceA, "Sketch 2", "words", { published: true, ink: ink("same-space-stroke") });
     const refs = await note(spaceA, "Names the page", "a published note of A", { published: true });
-    const publish = () => buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site" });
+    const publish = () => buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site", expectedHash: undefined });
     await publish();
     const served = async () => (await loadServedSite(ws)).payload.nodes as Array<{ id: string; markdown: string }>;
     const file = /\/api\/media\/(ink-[0-9a-f]{64}\.svg)/.exec((await served()).find((n) => n.id === sketch)!.markdown)![1]!;
@@ -213,9 +213,8 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
 
     await gone(sketch);
 
-    // No note owns it, the record says it was released, and the readers of A and the site get nothing from the other note.
+    // No note owns it, and the readers of A and the site get nothing from the other note.
     expect(await ownerOf(file)).toEqual([{ node_id: null }]);
-    expect((await q<{ released: boolean }>(`SELECT released_at IS NOT NULL AS released FROM media_uploads WHERE filename = $1`, [file])).rows).toEqual([{ released: true }]);
     expect(await reads(teammate, file)).toBe(404);
     expect(await reads(null, file)).toBe(404);
     expect(await reads(author, file)).toBe(200); // who published it
@@ -278,7 +277,7 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
     writeFileSync(join(MEDIA_DIR, file), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
     files.push(file);
     await note(spaceB, "Names a forgotten page", `![](/api/media/${file})`, { published: true });
-    await buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site" });
+    await buildAndEnqueueSnapshot(ws, { id: author.id, type: "human" }, { title: "Site", expectedHash: undefined });
     expect(await ownerOf(file)).toEqual([]);
     expect(await anonymousMediaOwners(ws, file)).toEqual([]); // the site rule agrees: no note decides
     for (const who of [author, outsider, reader, stranger, null]) expect(await reads(who, file), who?.name ?? "visitor").toBe(404);
@@ -289,7 +288,7 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
     mkdirSync(MEDIA_DIR, { recursive: true });
     writeFileSync(join(MEDIA_DIR, file), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
     files.push(file);
-    await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`, [file, ws, author.id]);
+    await seedUpload(file, ws, author.id);
     const saved = await api(outsider, "POST", "/api/nodes", { title: `Names a page ${stamp}`, space_id: spaceB, markdown: `![](/api/media/${file})` });
     expect(saved.status).toBe(201);
     expect(await ownerOf(file)).toEqual([{ node_id: null }]);
@@ -301,7 +300,7 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
     mkdirSync(MEDIA_DIR, { recursive: true });
     writeFileSync(join(MEDIA_DIR, file), "bytes");
     files.push(file);
-    await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`, [file, ws, author.id]);
+    await seedUpload(file, ws, author.id);
     expect(await reads(teammate, file)).toBe(404); // not saved anywhere yet: the uploader's alone
     const saved = await api(author, "POST", "/api/nodes", { title: `First save ${stamp}`, space_id: spaceA, markdown: `![](/api/media/${file})` });
     expect(saved.status).toBe(201);

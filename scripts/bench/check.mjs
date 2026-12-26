@@ -5,7 +5,7 @@
 //   - a measured metric has no budget, or is listed in `uncalibrated` (its budget waits for the CI runner's numbers:
 //     scripts/bench/calibrate.mjs);
 //   - a `tightenAfter` entry is past its due date or has none (scripts/bench/tightenAfter.mjs).
-// Budgets live in `budgets` and, for the PGlite driver, `pgliteBudgets` (docs/performance-budgets.md).
+// Budgets live in `budgets`, for the PGlite driver in `pgliteBudgets`, and for the long mode in `longrunBudgets` (docs/performance-budgets.md).
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { repoRoot } from "../lib/paths.mjs";
@@ -15,12 +15,12 @@ import { overdueTightenAfter, utcToday } from "./tightenAfter.mjs";
 const root = repoRoot;
 const read = (file) => JSON.parse(readFileSync(resolve(root, file), "utf8"));
 
-/** Which part of `npm run bench` measures a metric; bench-results.json `meta.parts` lists the parts a run measured. */
+/** Which part of `npm run bench` measures a metric; bench-results.json `meta.parts` lists the parts a run measured (`longrun`: the long mode). */
 const partOf = (metric) => (metric.startsWith("backend.pglite.") ? "backend:pglite" : metric.split(".")[0] === "backend" ? "backend:postgres" : metric.split(".")[0]);
 
 const config = read("bench-budgets.json");
 const { pending = {}, notTightened = {}, uncalibrated = {} } = config;
-const budgets = { ...config.budgets, ...config.pgliteBudgets };
+const budgets = { ...config.budgets, ...config.pgliteBudgets, ...config.longrunBudgets };
 const problems = [];
 
 for (const name of Object.keys(config.pgliteBudgets ?? {})) {
@@ -31,6 +31,9 @@ for (const { branch, problem, metrics } of overdueTightenAfter(config.tightenAft
     + "Once it is merged, measure main twice on the CI runner (docs/performance-budgets.md), set those budgets, and delete the entry.");
 }
 
+for (const name of Object.keys(config.longrunBudgets ?? {})) {
+  if (!name.startsWith("longrun.")) problems.push(`longrunBudgets: ${name} does not start with longrun. (it would replace another part's budget).`);
+}
 if (!existsSync(resolve(root, "bench-results.json"))) {
   for (const p of problems) console.error(p);
   console.error("No bench-results.json; run `npm run bench` first.");

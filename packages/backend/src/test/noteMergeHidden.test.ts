@@ -164,6 +164,42 @@ describe("a join and a paragraph another writer moved in between", () => {
   });
 });
 
+// short lines of one pattern: rewording the middle leaves them under sameParagraph's 0.65
+const SHORT = [
+  (slot: string) => `- [ ] 上台報告：${slot}`,
+  (slot: string) => `記得問老師${slot}要怎麼準備`,
+  (slot: string) => `${slot}的資料交給助教`,
+  (slot: string) => `Meet ${slot} at noon`,
+];
+
+describe("a short line of one pattern, removed by one writer, moved and reworded by another", () => {
+  it.each(SHORT.map((line) => [line("○○"), line] as const))("%s: asked, in either order", (_name, line) => {
+    const [was, now] = [line("預算分配"), line("迎新茶會")];
+    const base = paras(ONE, was, TWO, THREE);
+    for (const order of orders([gone, paras(ONE, TWO, THREE, now)])) {
+      const r = writers(base, order);
+      expect(r.clean, r.merged).toBe(false);
+      expect(r.conflicts.map((c) => c.base.trim())).toEqual([was]);
+      expect([r.conflicts[0]!.incoming, r.conflicts[0]!.current].map((t) => t.trim()).sort()).toEqual(["", now]);
+    }
+  });
+
+  it("the remover also types a line that begins and ends otherwise: still asked", () => {
+    const base = paras(ONE, "- [ ] 上台報告：預算分配", TWO);
+    expect(writers(base, [paras(ONE, TWO, "- [ ] 買兩本新的筆記本"), paras(ONE, TWO, "- [ ] 上台報告：迎新茶會")]).clean).toBe(false);
+  });
+
+  it("both remove a line and one types an unrelated one: merged", () => {
+    const base = paras(ONE, "- [ ] 上台報告：預算分配", TWO);
+    expect(writers(base, [gone, paras(ONE, TWO, THREE, "- [ ] 買兩本新的筆記本")]).clean).toBe(true);
+  });
+
+  it("a line of the pattern added while nobody removed one: merged", () => {
+    const base = paras(ONE, "- [ ] 上台報告：預算分配", TWO);
+    expect(writers(base, [paras(ONE, "- [ ] 上台報告：預算分配", TWO, "- [ ] 上台報告：迎新茶會"), paras(`${ONE}補充`, "- [ ] 上台報告：預算分配", TWO)]).clean).toBe(true);
+  });
+});
+
 describe("the same paragraph, edited", () => {
   const unit = (t: string) => splitUnits(t).units[0]!;
   it("is told by the kind and Dice 0.65", () => {

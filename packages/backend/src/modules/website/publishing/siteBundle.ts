@@ -193,7 +193,7 @@ async function bundleEntries(bundle: StoredBundle): Promise<Array<{ path: string
 /** A stored copy as a zip, every file at its path in the copy, streamed as the reader takes it (the 「下載靜態網站」 zip). */
 export async function bundleZip(bundle: StoredBundle): Promise<Readable> {
   const files = await bundleEntries(bundle);
-  const out = pacedArchive();
+  const out = pacedArchive({ sha256: false });
   produceArchive(out, "static site zip", async () => {
     for (const { path, abs } of files) await out.addFile(path, abs);
   });

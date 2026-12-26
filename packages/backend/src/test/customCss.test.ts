@@ -169,10 +169,10 @@ describe("buildNoteExportCss — settled Onden type system (Fraunces × Plex)", 
 });
 
 describe("buildSingleNoteHtml — ⑩ styled single-note export", () => {
-  const note = { title: "My Note", slug: "my-note", markdown: "# My Note\n\nHello **world**." };
+  const note = { title: "My Note", slug: "my-note", markdown: "# My Note\n\nHello **world**.", query_blocks: undefined };
 
   it("is a self-contained HTML doc: inline theme CSS, the body, no site nav chrome", () => {
-    const html = buildSingleNoteHtml(note, { template: "clean-docs", tokens: { accent: "#abcdef" } });
+    const html = buildSingleNoteHtml(note, { template: "clean-docs", tokens: { accent: "#abcdef" } }, [], undefined);
     expect(html.startsWith("<!doctype html>")).toBe(true);
     expect(html).toContain("<style>");          // CSS is inlined (no external link)
     expect(html).toMatch(/<style>[^<]*html\s*\{\s*touch-action:\s*manipulation;/);
@@ -184,14 +184,14 @@ describe("buildSingleNoteHtml — ⑩ styled single-note export", () => {
   });
 
   it("carries the owner custom CSS (so an export matches the published look)", () => {
-    const html = buildSingleNoteHtml(note, { tokens: {}, custom_css: ".site-root{--site-accent:hotpink}" });
+    const html = buildSingleNoteHtml(note, { tokens: {}, custom_css: ".site-root{--site-accent:hotpink}" }, [], undefined);
     expect(html).toContain(".site-root{--site-accent:hotpink}");
   });
 
   it("escapes the title and survives a </style smuggle in custom CSS", () => {
     const html = buildSingleNoteHtml(
-      { title: "A <b>x</b>", markdown: "body" },
-      { tokens: {}, custom_css: "a{}</style><script>x" },
+      { title: "A <b>x</b>", markdown: "body", query_blocks: undefined },
+      { tokens: {}, custom_css: "a{}</style><script>x" }, [], undefined,
     );
     expect(html).toContain("A &lt;b&gt;x&lt;/b&gt;"); // title escaped in <title> + <h1>
     expect(html).not.toContain("</style><script>x");  // smuggle neutralised
@@ -199,8 +199,8 @@ describe("buildSingleNoteHtml — ⑩ styled single-note export", () => {
 
   it("survives the nested </sty</stylele> smuggle (GAP-244)", () => {
     const html = buildSingleNoteHtml(
-      { title: "t", markdown: "body" },
-      { tokens: {}, custom_css: "a{}</sty</stylele><script>window.__x=1</script>" },
+      { title: "t", markdown: "body", query_blocks: undefined },
+      { tokens: {}, custom_css: "a{}</sty</stylele><script>window.__x=1</script>" }, [], undefined,
     );
     expect(html).not.toContain("<script>window.__x=1");
     // exactly one <style> element, closed exactly once

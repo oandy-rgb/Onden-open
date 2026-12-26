@@ -237,15 +237,15 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("module tags an
     await legacyExtends(a, [b]);
     const [created] = await schemaEvents(a);
     // The first change created the schema: that creation is not reversible.
-    expect(await restoreEvent(created!.id, { actor: admin, workspaceId: ws })).toMatchObject({ code: "unsupported" });
+    expect(await restoreEvent(created!.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ code: "unsupported" });
     await setTagExtends({ actor: admin, workspaceId: ws, tagId: a, extends: [] });
     const dropped = (await schemaEvents(a)).at(-1)!;
-    expect(await restoreEvent(dropped.id, { actor: admin, workspaceId: ws })).not.toHaveProperty("code");
+    expect(await restoreEvent(dropped.id, { actor: admin, workspaceId: ws, cascade: false })).not.toHaveProperty("code");
     expect((await q<{ ext: string[] }>(`SELECT tag_schema->'extends' AS ext FROM content_nodes WHERE id = $1`, [a])).rows[0]!.ext).toEqual([b]);
     // Drop it again, let b extend a, then try to bring a → b back.
     await setTagExtends({ actor: admin, workspaceId: ws, tagId: a, extends: [] });
     const droppedAgain = (await schemaEvents(a)).at(-1)!;
     await legacyExtends(b, [a]);
-    expect(await restoreEvent(droppedAgain.id, { actor: admin, workspaceId: ws })).toMatchObject({ code: "state_conflict" });
+    expect(await restoreEvent(droppedAgain.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ code: "state_conflict" });
   });
 });

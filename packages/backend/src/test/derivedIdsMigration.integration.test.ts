@@ -28,6 +28,9 @@ function previewQuery(): string {
   const from = lines.findIndex((l) => l.includes("`part` = rows | left untouched | references")) + 2;
   const out: string[] = [];
   for (let i = from; i < lines.length && lines[i] !== "--"; i++) out.push(lines[i]!.replace(/^--   ?/, ""));
+  // media_uploads is gone from today's schema (migration 344), so its one count is left out here; a database that has yet to run 201 has it.
+  const gone = out.findIndex((l) => l.includes("FROM media_uploads "));
+  out.splice(gone - 1, 2);
   return out.join("\n");
 }
 
@@ -254,6 +257,7 @@ describe.skipIf(!isTestDb)("migration 201: derived ids for what Onden makes by i
     const notReference = [
       "content_nodes.written_space_id", // migration 218, after 201: it copied space_id once 201 had run; this file's beforeAll does that copy for its fixture
       "sync_node.node_id", "sync_restore_kept_node_id.node_id", // a server's own id, not a note's
+      "media_claims.node_id", "media_files.space_id", // migration 344, after 201: made when every id was already derived
       "owner_member_migration_log.space_id", // records of what was true then (the migration's header)
     ];
     // every unheld column is followed or named; a name here is unheld (no stale entry) and not also followed

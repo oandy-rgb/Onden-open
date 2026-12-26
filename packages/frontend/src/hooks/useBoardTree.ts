@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { isTagBoard } from "../lib/nodeTags";
+import { runBackgroundWrite } from "../lib/data";
 import type { Edge, Node } from "@xyflow/react";
 import type { Canvas, CanvasData, CanvasNodeEntry, ContentNode, Tag } from "../lib/api";
 import { boardTreePositions, computeBoardTree, foldedSubNoteCounts, TREE_ROW_GAP, pathFromRoot, TREE_CARD_BUDGET, toggleBranch, type TreeDepth, type TreeNoteEntry } from "../lib/boardTree";
 import { compareChildren } from "../lib/childOrder";
 import { cardLayoutHeight } from "../lib/cardDisplay";
-import { effectiveTree, treeModeOf, type TreeMode } from "../lib/boardTreeSettings";
+import { effectiveTree, peekTreeSettings, treeModeOf, type TreeMode } from "../lib/boardTreeSettings";
 import { useMediaQuery, MOBILE_QUERY } from "./useIsMobile";
-import { useBoardTreeSettings } from "./useBoardTreeSettings";
+import { useBoardTreeSettings, writeBoardTreeSettings } from "./useBoardTreeSettings";
 import { useBoardDisplaySettings } from "./useBoardDisplaySettings";
 import { nodeIndexOf } from "../lib/nodeIndex";
 
@@ -200,7 +201,16 @@ export function useBoardTree({ activeCanvas, nodes, tags, shown }: Options) {
       setMore({ boardId, pages });
     },
     /** The first write that makes an empty board's tree the person's choice: an
-     *  unset auto mode is stored, so a board with placed cards does not turn manual. */
-    keepAuto: () => { if (mode === "auto" && !settings.mode) save({ ...settings, mode: "auto" }); },
+     *  unset auto mode is stored, so a board with placed cards does not turn manual.
+     *  `target` is the board being written to, as it is before the write, on screen or not. */
+    keepAuto: (target: Pick<Canvas, "id" | "data"> | null | undefined) => {
+      if (!target) return;
+      if (target.id === boardId) { if (mode === "auto" && !settings.mode) save({ ...settings, mode: "auto" }); return; }
+      if (isTagBoard({ tags }, target.id)) return;
+      const kept = peekTreeSettings(target.id);
+      if (!kept.mode && (firstMode.current.get(target.id) ?? treeModeOf(kept, target.data.nodes.length)) === "auto") {
+        runBackgroundWrite(writeBoardTreeSettings(target.id, { ...kept, mode: "auto" }));
+      }
+    },
   };
 }

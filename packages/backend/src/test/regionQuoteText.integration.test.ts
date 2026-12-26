@@ -114,7 +114,7 @@ describe.skipIf(!isTestDb)("the text inside a quoted area of a PDF page", () => 
       { id: pdfId, title: PDF_TITLE, slug: `scanned-${stamp}`, markdown: "" },
       { id: quotingId, title: `Quoting ${stamp}`, slug: `quoting-${stamp}`, markdown: `![[${PDF_TITLE}|${AREA}]]` },
     ];
-    await carryEmbeddedPictures(workspaceId, nodes, null);
+    await carryEmbeddedPictures(workspaceId, nodes, null, undefined);
     // Carried beside the note with the PDF note it is read from (taken down with it: publishQuotedPdfText.integration.test.ts), written
     // at the serve.
     expect((nodes[1] as { quotes?: unknown }).quotes).toEqual([{ key: "q1", source_node_id: pdfId, text: `${WORD} turns light` }]);

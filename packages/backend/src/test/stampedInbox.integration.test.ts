@@ -32,6 +32,7 @@ import { setModulesOn } from "./helpers/setModulesOn.js";
 import { FRESH_PROOF_HEADER } from "../services/freshProof.js";
 import { sha256Hex } from "../utils.js";
 import { ticketWithoutEvidence } from "./helpers/freshProofTicket.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -745,7 +746,7 @@ describe.runIf(isTestDb)("what a rehearsal does and does not do", () => {
     const first = await pagesFor(a, b);
     await onNode(b.node, () => applyChangeBundle(b.ws, bundleOf(first)));
     const blob = await onNode(b.node, async () => {
-      await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)`, [file, b.ws, b.owner.id, gone]);
+      await seedUpload(file, b.ws, b.owner.id, gone);
       await q(`INSERT INTO publish_snapshots (workspace_id, title, event_cursor, payload) VALUES ($1, 'site', 0, $2::jsonb)`, [b.ws, JSON.stringify({ nodes: [{ id: published }] })]);
       const hash = await putBlob(`a version of ${gone} on B`);
       await recordVersion({ workspaceId: b.ws, noteId: gone, unit: "body", contentHash: hash, kind: "created", title: "Goes for good" });

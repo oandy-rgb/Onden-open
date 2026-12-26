@@ -3,7 +3,8 @@
 //   title    every page in phoneScreens.json names itself at one size (16, semibold)
 //   screens  its list rows are 15 regular, dates／sources／group headings 13, tabs and secondary buttons 14; the same
 //            for search, the command palette, backlinks, the info panel, a tag page, 更多 and the settings list
-//   search   a long title among the results ends in 「…」
+//   search   a long title among the results ends in 「…」; the first matched word in every result line, sidebar and
+//            command palette, Chinese and English, is wholly in view
 //   list     note and tag rows are 15 and regular weight, with or without rows under them, and keep their 44px height
 //   arrow    ▸ and ▾ are drawn at the 16px icon size in the text colour, and keep their 44px reach
 //   selected the selected row still stands out
@@ -63,6 +64,7 @@ const addData = async (page) => {
   await post("/api/nodes", { title: "收件匣裡標題很長很長很長很長的一則捕捉內容，手機上一定放不下一行", markdown: "內文。", tag_ids: [inbox.tag_id] });
   const gone = await post("/api/nodes", { title: "被刪掉的筆記：標題很長很長很長很長很長很長很長很長，一定放不下", markdown: "內文。" });
   await post(`/api/nodes/${gone.id ?? gone.node.id}`, {}, "DELETE");
+  await post("/api/nodes", { title: "English note", markdown: "This fairly long English sentence keeps going for a while before the deadline and a few words after it." });
   await post("/api/pointers", { target_id: IDS.childA, parent_id: IDS.long, order_key: "a0" });
   await post("/api/rss/subscribe", { url: "https://feed.example.test/rss.xml", title: "範例來源" });
 };
@@ -141,6 +143,22 @@ const members = (page) => page.evaluate(() => {
 });
 
 const same = (a, b) => Math.abs(a - b) < 0.05;
+
+/** Each one-line snippet on screen: its first marked word, whether all of it is inside the line, and whether a space
+ *  written just before it is drawn just before it. */
+const firstHits = (page, selector) => page.evaluate((selector) => [...document.querySelectorAll(selector)]
+  .filter((e) => e.getClientRects().length && e.querySelector("mark"))
+  .map((e) => {
+    const line = e.getBoundingClientRect();
+    const mark = e.querySelector("mark");
+    const r = mark.getBoundingClientRect();
+    const before = e.querySelector(".snippet-line-lead > span");
+    const last = before?.lastChild;
+    const space = document.createRange();
+    if (last?.textContent.endsWith(" ")) { space.setStart(last, last.textContent.length - 1); space.setEnd(last, last.textContent.length); }
+    const spaced = space.collapsed || Math.abs(space.getBoundingClientRect().right - r.left) < 1;
+    return { word: mark.textContent, seen: r.width > 0 && r.left >= line.left - 0.5 && r.right <= line.right + 0.5, spaced, text: e.textContent.slice(0, 40) };
+  }), selector);
 
 /** The ▸／▾ buttons on screen: glyph, size, whether drawn in the text colour, and the box a finger reaches. */
 const arrows = (page) => page.evaluate(() => {
@@ -274,6 +292,13 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
     }
     await shot(page, `${tag}${name}`);
   };
+  const hitsInView = async (name, selector, word) => {
+    await page.locator(`${selector} mark`, { hasText: word }).first().waitFor({ timeout: 10_000 }).catch(() => {});
+    const hits = await firstHits(page, selector);
+    check(hits.some((h) => h.word === word) && hits.every((h) => h.seen && h.spaced), `${tag}${name}: the first 「${word}」 of every result line is in view, its space before it`,
+      hits.length ? JSON.stringify(hits.filter((h) => !h.seen || !h.spaced)) : "no result line with a mark");
+    await shot(page, `${tag}${name}-${word}`);
+  };
   /** The current choice at the right of a settings row reads at the row's size; a native list stays at 16px or more
    *  (below that iOS zooms the page on focus). */
   const values = async (name, some) => {
@@ -318,6 +343,10 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
       return { ellipsis: getComputedStyle(e).textOverflow, over: e.scrollWidth > e.clientWidth, inside: e.getBoundingClientRect().right <= row.right + 0.5 };
     });
     check(cut.ellipsis === "ellipsis" && cut.over && cut.inside, `${tag}search: a long title ends in 「…」`, JSON.stringify(cut));
+    await hitsInView("search", ".obsidian-search-snippet", "標題");
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("deadline");
+    await hitsInView("search", ".obsidian-search-snippet", "deadline");
   });
   await screen("palette", async () => {
     await toList();
@@ -329,6 +358,11 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("中括號");
     await measure("palette-snippet", { labels: [".palette-item-snippet"] });
+    for (const word of ["標題", "deadline"]) {
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type(word);
+      await hitsInView("palette", ".palette-item-snippet", word);
+    }
   });
   await screen("relations", async () => {
     await open(note);

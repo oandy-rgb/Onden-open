@@ -98,7 +98,7 @@ export async function putInboxPage(workspaceId: string, page: WirePage, admit: b
   if (!held.same) {
     throw bundleRefused("peer_busy", "this node is still taking another bundle; offer this one again once it is done", 409);
   }
-  if (!Number.isInteger(page.page) || page.page < 1) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
+  if (!Number.isInteger(page.page) || page.page < 1 || page.page > header.pages) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
   const items = JSON.stringify(contentOf(page));
   const bytes = Buffer.byteLength(items, "utf8");
   if (bytes > INBOX_LIMITS.pageBytes) throw bundleRefused("bundle_too_large", "a page of the bundle is larger than this node takes", 422);

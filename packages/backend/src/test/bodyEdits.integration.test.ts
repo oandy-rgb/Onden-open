@@ -191,7 +191,7 @@ describe.skipIf(!isTestDatabase())("each write path records the edit of its vers
       await world.call("POST", `/api/nodes/${r}/versions/${created}/restore`, {});
       expect(await lastEdit(r)).toMatchObject({ kind: "restored", source: "derived", lands: "exact", text: "first" });
       const restoreEventId = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_RESTORED'`, [r])).rows[0]!.id;
-      const undone = await restoreEvent(restoreEventId, { actor: world.owner, workspaceId: world.ws });
+      const undone = await restoreEvent(restoreEventId, { actor: world.owner, workspaceId: world.ws, cascade: false });
       expect("code" in undone ? undone : null).toBeNull();
       expect(await lastEdit(r)).toMatchObject({ source: "derived", lands: "exact", text: "second" });
       await expectLogHolds(r);

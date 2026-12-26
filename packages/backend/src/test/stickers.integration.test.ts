@@ -168,21 +168,21 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     await call(w.owner.ctx, "PATCH", `/${id}`, { name: "小貓" });
     const renamed = await lastEvent(id);
     const session = await sessionOf(w);
-    await expect(restoreEvent(renamed.id, { actor: session, workspaceId: w.ws })).rejects.toThrow();
-    expect(await restoreEvent(renamed.id, { actor: w.member.ctx, workspaceId: w.ws })).toMatchObject({ code: "not_found" });
-    expect(await restoreEvent(renamed.id, { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ restored: true, restore_event_type: "STICKER_RENAMED" });
+    await expect(restoreEvent(renamed.id, { actor: session, workspaceId: w.ws, cascade: false })).rejects.toThrow();
+    expect(await restoreEvent(renamed.id, { actor: w.member.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ code: "not_found" });
+    expect(await restoreEvent(renamed.id, { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ restored: true, restore_event_type: "STICKER_RENAMED" });
     expect((await rows())[0]!.name).toBe("貓");
 
     await call(w.owner.ctx, "PATCH", `/${id}`, { name: "一" });
     const toOne = await lastEvent(id);
     await call(w.owner.ctx, "PATCH", `/${id}`, { name: "二" });
-    expect(await restoreEvent(toOne.id, { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ code: "state_conflict" });
+    expect(await restoreEvent(toOne.id, { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ code: "state_conflict" });
     expect((await rows())[0]!.name).toBe("二");
 
     await call(w.owner.ctx, "POST", `/${id}/delete`);
-    expect(await restoreEvent((await lastEvent(id)).id, { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ restored: true, restore_event_type: "STICKER_RESTORED" });
+    expect(await restoreEvent((await lastEvent(id)).id, { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ restored: true, restore_event_type: "STICKER_RESTORED" });
     expect((await rows())[0]!.deleted).toBe(false);
-    expect(await restoreEvent(saved.id, { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ restored: true, restore_event_type: "STICKER_DELETED" });
+    expect(await restoreEvent(saved.id, { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ restored: true, restore_event_type: "STICKER_DELETED" });
     expect((await rows())[0]!.deleted).toBe(true);
   });
 
@@ -337,7 +337,7 @@ describe.skipIf(!isTestDatabase())("importing a sticker library", () => {
       `SELECT id::text, event_type FROM domain_events WHERE workspace_id = $1 AND target_type = 'sticker' ORDER BY domain_events.id`, [ownWorkspace])).rows;
     expect((await events()).map((e) => e.event_type)).toEqual(["STICKER_SET_IMPORTED"]);
 
-    const undone = await restoreEvent(String(first.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws });
+    const undone = await restoreEvent(String(first.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws, cascade: false });
     expect(undone).not.toHaveProperty("code");
     expect((await importRows()).map((r) => r.deleted)).toEqual([true, true]);
     const gone = (await call(w.owner.ctx, "GET", `/import?library=${encodeURIComponent("https://excalidraw.com")}`)).body as { live: string[]; deleted: string[] };
@@ -359,7 +359,7 @@ describe.skipIf(!isTestDatabase())("importing a sticker library", () => {
     expect((await call(w.owner.ctx, "POST", "/import", importBody({ licence: "unknown", author: "" }))).body).toMatchObject({ added: 2 });
     expect((await importRows()).map((r) => [r.id, r.licence, r.author])).toEqual(ids.map((id) => [id, "", ""]));
     // an undo from before the purge is about the rows that are gone, not these
-    expect(await restoreEvent(String(back.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ code: "already_in_state" });
+    expect(await restoreEvent(String(back.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ code: "already_in_state" });
     expect((await importRows()).map((r) => r.deleted)).toEqual([false, false]);
   });
 
@@ -426,7 +426,7 @@ describe.skipIf(!isTestDatabase())("importing a sticker library", () => {
     await call(w.owner.ctx, "POST", `/${id}/delete`);
     await call(w.owner.ctx, "DELETE", `/${id}`);
     await call(w.owner.ctx, "POST", "/import", importBody({ items: [libraryItem("a")] }));
-    expect(await restoreEvent(String(first.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws })).toMatchObject({ code: "already_in_state" });
+    expect(await restoreEvent(String(first.body.event_id), { actor: w.owner.ctx, workspaceId: w.ws, cascade: false })).toMatchObject({ code: "already_in_state" });
     expect((await importRows()).map((r) => r.deleted)).toEqual([false]);
   });
 });

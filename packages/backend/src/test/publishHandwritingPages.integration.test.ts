@@ -30,6 +30,7 @@ import type { ActorCtx } from "../types.js";
 import { joinDefaultSpace, publishDefaultSpace } from "./helpers/spaceFixtures.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { uploadOwner, uploadRecorded } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -102,7 +103,7 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
   });
 
   it("the candidate names the pages and holds the pictures aside; the payload stays small", async () => {
-    const c = await buildCandidate(ws, { title: "Site" });
+    const c = await buildCandidate(ws, { title: "Site", actor: null });
     const nodes = c.payload.nodes as SiteNode[];
     const node = nodes.find((n) => n.id === hand)!;
     expect(node.ink_pages).toHaveLength(1);
@@ -118,7 +119,7 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
   });
 
   it("publish stores each page as the note's media; the page shows it after the text; a takedown stops it", async () => {
-    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
     const page = (await served()).find((n) => n.id === hand)!;
     expect(page.ink_pages).toBeUndefined();
     const [first, ...rest] = page.markdown.split("\n\n");
@@ -132,14 +133,14 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
     // The file is stored once, owned by the note, and an anonymous reader gets it.
     const file = pages[0]!.file;
     expect(readFileSync(join(MEDIA_DIR, file), "utf8")).toContain(INK_PAPER_COLOR);
-    expect((await q(`SELECT 1 FROM media_uploads WHERE filename = $1 AND node_id = $2`, [file, hand])).rowCount).toBe(1);
+    expect(await uploadOwner(file)).toBe(hand);
     const res = await app.request(`/api/media/${file}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/svg+xml");
     expect(await res.text()).toMatch(/^<svg /);
 
     // A second publish of the same drawing keeps the file; an edit gets a new one.
-    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
     expect(mediaOf((await served()).find((n) => n.id === hand)!.markdown)[0]!.file).toBe(file);
 
     // Taken down after the publish: the page and its picture go at once.
@@ -151,7 +152,7 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
   });
 
   it("an edited drawing is a changed note in the preview, and the preview shows the pictures inline", async () => {
-    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
     await seedQ(`UPDATE node_attributes SET value = $2 WHERE node_id = $1 AND key = 'ink_data'`, [hand, ink("hand-stroke", 400)]);
     const preview = await buildPublishPreview(ws, { title: "Site", actor });
     expect(preview.diff.changed.map((n) => n.id)).toContain(hand);
@@ -170,8 +171,8 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
     beforeEach(() => { drawn = 0; });
 
     it("buildCandidate, the Share menu state and a comparison draw nothing", async () => {
-      await buildCandidate(ws, { title: "Site" });
-      await buildCandidate(ws, { title: "Site" });
+      await buildCandidate(ws, { title: "Site", actor: null });
+      await buildCandidate(ws, { title: "Site", actor: null });
       await noteSiteState(ws, hand, actor);
       expect(drawn).toBe(0);
     });
@@ -182,14 +183,14 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
       expect(drawn).toBe(1);
       await buildPublishPreview(ws, { title: "Site", actor });
       await warmHandwritingPages(ws, actor, { title: "Site" });
-      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
       expect(drawn).toBe(1);
     });
 
     it("the same drawing of another note, or a changed one, is another file", async () => {
-      const a = (await buildCandidate(ws, { title: "Site" })).payload.nodes as SiteNode[];
+      const a = (await buildCandidate(ws, { title: "Site", actor: null })).payload.nodes as SiteNode[];
       await seedQ(`UPDATE node_attributes SET value = $2 WHERE node_id = $1 AND key = 'ink_data'`, [hand, ink("hand-stroke", 710)]);
-      const b = (await buildCandidate(ws, { title: "Site" })).payload.nodes as SiteNode[];
+      const b = (await buildCandidate(ws, { title: "Site", actor: null })).payload.nodes as SiteNode[];
       expect(b.find((n) => n.id === hand)!.ink_pages).not.toEqual(a.find((n) => n.id === hand)!.ink_pages);
     });
 
@@ -203,7 +204,7 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
       } satisfies InkDocument);
       const bigNote = await note("Big sketch", "", { published: true, ink: big });
       const named = performance.now();
-      const candidate = await buildCandidate(ws, { title: "Site" });
+      const candidate = await buildCandidate(ws, { title: "Site", actor: null });
       const nameMs = performance.now() - named;
       expect(drawn).toBe(0);
       expect(nameMs).toBeLessThan(1500);
@@ -225,28 +226,28 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
 
   describe("pages a publish replaces, and a purged note's pages, are forgotten", () => {
     it("an edited drawing's old file goes with the publish that replaces it; the current one stays", async () => {
-      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
       const before = mediaOf((await served()).find((n) => n.id === hand)!.markdown)[0]!.file;
       await seedQ(`UPDATE node_attributes SET value = $2 WHERE node_id = $1 AND key = 'ink_data'`, [hand, ink("hand-stroke", 800)]);
-      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
       const after = mediaOf((await served()).find((n) => n.id === hand)!.markdown)[0]!.file;
       expect(after).not.toBe(before);
       await vi.waitFor(() => expect(existsSync(join(MEDIA_DIR, before))).toBe(false));
-      expect((await q(`SELECT 1 FROM media_uploads WHERE filename = $1`, [before])).rowCount).toBe(0);
+      expect(await uploadRecorded(before)).toBe(false);
       expect(existsSync(join(MEDIA_DIR, after))).toBe(true);
       expect((await app.request(`/api/media/${after}`)).status).toBe(200);
     });
 
     it("purging the note removes its page files and their records, and nothing else's", async () => {
       const gone = await note("Gone sketch", "", { published: true, ink: ink("gone-stroke") });
-      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+      await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
       const file = mediaOf((await served()).find((n) => n.id === gone)!.markdown)[0]!.file;
       const keep = mediaOf((await served()).find((n) => n.id === hand)!.markdown)[0]!.file;
       expect(existsSync(join(MEDIA_DIR, file))).toBe(true);
       await trashNode(actor, ws, gone);
-      await purgeDeleted(actor, ws, gone);
+      await purgeDeleted(actor, ws, gone, { expected: null });
       await vi.waitFor(() => expect(existsSync(join(MEDIA_DIR, file))).toBe(false));
-      expect((await q(`SELECT 1 FROM media_uploads WHERE filename = $1`, [file])).rowCount).toBe(0);
+      expect(await uploadRecorded(file)).toBe(false);
       expect(JSON.stringify((await loadServedSite(ws)).payload)).not.toContain(file);
       expect(existsSync(join(MEDIA_DIR, keep))).toBe(true);
     });
@@ -327,7 +328,7 @@ describe.skipIf(!isTestDb)("a note born as handwriting pages is drawn like the o
     const quoting = await note("Quoting", [quote("Typed", scratch.key), quote("Draft", draft.key), "![[Draft]]", quote("Pdf front", front.key), "![[Pdf front]]", quote("Carded", carded.key), "![[Carded]]"].join("\n\n"), { published: true });
     const boxed = await note("Boxed host", quote("Boxed", typed.key), { published: true });
 
-    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site" });
+    await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
     const nodes = await served();
     expect(mediaOf(nodes.find((n) => n.id === born.id)!.markdown)).toHaveLength(1);
     const embeds = nodes.find((n) => n.id === host)!.markdown;

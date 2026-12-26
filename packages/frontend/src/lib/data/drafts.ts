@@ -10,6 +10,8 @@ export const drafts = {
   get join() { return actions.joinDraft; },
   /** The editor's unsaved title and text for `nodeId`, or null when it isn't open. */
   get read() { return actions.readOverviewDraft; },
+  /** The newest body this page has for `nodeId`, an open editor's or a live-editing room's still being left; null for none. */
+  get body() { return actions.bodyOnThisPage; },
   /** Start editing a note: its draft session. */
   get beginSession() { return actions.beginNoteSession; },
   get type() { return actions.typeIntoDraft; },

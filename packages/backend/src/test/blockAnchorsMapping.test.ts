@@ -15,7 +15,7 @@ function anchorOn(doc: string, para: number, id = "a1"): AnchorState {
   return { anchorId: id, span, quote: quoteAt(doc, span), status: "valid", candidate: null, recoveryPending: false };
 }
 const run = (a: AnchorState[], before: string | null, after: string, extra: Partial<Parameters<typeof moveAnchors>[1]> = {}) =>
-  moveAnchors(a, { before, after, trusted: () => true, ...extra });
+  moveAnchors(a, { before, after, editorChanges: null, carried: undefined, trusted: () => true, ...extra });
 const textOf = (doc: string, m: { span: { from: number; to: number } }) => doc.slice(m.span.from, m.span.to);
 
 /** A space at the end of the line: the same words, but not the quote as it was, so finding it takes a lookup (FIND_BUDGET). */

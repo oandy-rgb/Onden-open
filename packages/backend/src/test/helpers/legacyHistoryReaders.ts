@@ -158,7 +158,7 @@ export async function legacyListNoteVersions(workspaceId: string, nodeId: string
 }
 
 /** The state of every readable note at `at`, one query. */
-export async function legacyNoteStatesAt(actor: ActorCtx, workspaceId: string, at: Date, { spaceId }: SpaceScope = {}, onlyId?: string, { includeTrashedNewborn = false, includeTrashedThen = false }: NoteStatesOptions = {}): Promise<NoteAtState[]> {
+export async function legacyNoteStatesAt(actor: ActorCtx, workspaceId: string, at: Date, { spaceId }: SpaceScope = {}, onlyId?: string, { includeTrashedNewborn = false, includeTrashedThen = false }: Partial<NoteStatesOptions> = {}): Promise<NoteAtState[]> {
   const params: unknown[] = [workspaceId, at.toISOString()];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: true });
   const onlyNote = onlyId ? ` AND n.id::text = $${params.push(onlyId)}` : "";

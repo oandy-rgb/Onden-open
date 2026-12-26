@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SAVE_DEBOUNCE_MS } from "../../../lib/persistScheduler";
 import { onPageHide } from "../../../lib/pageHide";
 import type { Tag } from "../../../lib/api";
-import { createAutosave, tagSchemaPath, useStillWaiting, namedFields, tagSchemaWriter } from "../../../lib/data";
+import { createAutosave, tagSchemaPath, useShownSaveStatus, namedFields, tagSchemaWriter } from "../../../lib/data";
 import type { TagModuleBehaviour } from "../../../lib/tagModules";
 import type { Behaviour, FieldDef } from "../../TagsPanel";
 
@@ -25,9 +25,8 @@ export function useSchemaDraft({ tag, onSaved }: { tag: Tag; onSaved?: () => voi
   // per-call payloads would drop the earlier section's change (UI shows it, reload loses it).
   const [, setReports] = useState(0);
   const [autosave] = useState(() => createAutosave(() => setReports((n) => n + 1)));
-  const saving = autosave.statusOf(tag.id);
-  const waiting = useStillWaiting(tagSchemaPath(tag.id));
-  const status = (saving === "queued" && waiting) || saving === "error" ? saving : saving === "saving" || saving === "unsaved" ? "saving" as const : "saved" as const;
+  const saving = useShownSaveStatus(autosave.statusOf(tag.id), tagSchemaPath(tag.id));
+  const status = saving === "queued" || saving === "error" ? saving : saving === "saving" || saving === "unsaved" ? "saving" as const : "saved" as const;
   const statusRef = useRef(status);
   statusRef.current = status;
   const fieldsRef = useRef(fields);

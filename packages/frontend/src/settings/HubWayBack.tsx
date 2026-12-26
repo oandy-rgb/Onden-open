@@ -7,10 +7,11 @@
 //                       backup, clears it as Onden opens again, and the owner then pairs it like a new computer.
 //   RejoinDifferences   after joining again: the notes whose text before the clearing differs from now; each opens both texts and 「放回這一份」.
 //   DutyLine            where reminders, repeating tasks, feeds and outside calendars run: offered here after the server has been out of reach for days.
-// No code, id or time in milliseconds is shown (decisions/ui-no-technical-details.md); refusals are worded by lib/serverErrors.ts through ApiError.message.
+// No code, id or time in milliseconds is shown (decisions/ui-no-technical-details.md); refusals are worded by their code (lib/peerStatus.ts peerFailureText).
 
 import { useEffect, useState } from "react";
 import { ApiError } from "../lib/api";
+import { peerFailureText } from "../lib/peerStatus";
 import { loadPeerWaysBack, peerPairing, type Difference, type Duty, type HubState } from "../lib/data";
 import { desktopRelaunch } from "../lib/desktopBridge";
 import { useT } from "../lib/i18n";
@@ -25,7 +26,7 @@ const ASK_EVERY_MS = 2000;
 
 const useProblem = () => {
   const tr = useT();
-  return (error: unknown) => (error instanceof ApiError ? error.message : tr("Your server could not be reached. Check that this computer is on your own network, then try again."));
+  return (error: unknown) => peerFailureText(error, tr("Your server could not be reached. Check that this computer is on your own network, then try again."));
 };
 
 /** Ask once, keep this computer whole in a backup, and open Onden again to clear it (the backend's entry does that before it opens the database). */

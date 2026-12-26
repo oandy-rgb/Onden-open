@@ -159,10 +159,10 @@ describe.skipIf(!isTestDb)("tag identity + schema mutations via spine (DB)", () 
     const ev = await lastEventId(tag, "TAG_SCHEMA_UPDATED");
 
     // A delegated admin token cannot restore a schema change (principal_admin).
-    await expect(restoreEvent(ev, { workspaceId: WS, actor: adminToken })).rejects.toThrow(AuthorityError);
+    await expect(restoreEvent(ev, { workspaceId: WS, actor: adminToken, cascade: false })).rejects.toThrow(AuthorityError);
 
     // The principal restores → views revert to {v:1} (no longer 422 unsupported).
-    const r = await restoreEvent(ev, { workspaceId: WS, actor: admin });
+    const r = await restoreEvent(ev, { workspaceId: WS, actor: admin, cascade: false });
     expect("restored" in r && r.restored).toBe(true);
     const views = await q<{ views: Record<string, unknown> }>(
       `SELECT n.tag_schema->'views' AS views FROM content_nodes n WHERE n.id = $1`,
@@ -176,7 +176,7 @@ describe.skipIf(!isTestDb)("tag identity + schema mutations via spine (DB)", () 
     const tag = await mkTag(WS, named("FirstName"));
     await patch(`/api/tags/${tag}`, { name: named("SecondName") });
     const ev = await lastEventId(tag, "TAG_UPDATED");
-    const r = await restoreEvent(ev, { workspaceId: WS, actor: admin });
+    const r = await restoreEvent(ev, { workspaceId: WS, actor: admin, cascade: false });
     expect("restored" in r && r.restored).toBe(true);
     const name = (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1`, [tag])).rows[0]?.title;
     expect(name).toBe(named("FirstName"));

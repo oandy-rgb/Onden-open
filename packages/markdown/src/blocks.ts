@@ -258,7 +258,8 @@ export function treeAnchorTargets(
 
 /** One `{…}` tag mark the scan found: the tag names, the mark's span
  *  (braces included), the block node it tags and the container whose text
- *  holds it. The same reading as ParsedBlock's `marks.tags`. */
+ *  holds it. The same reading as ParsedBlock's `marks.tags`, and every other
+ *  `{…}` ending a line inside a quote, which is only hidden (`tags` empty). */
 export type TreeTagMark = { tags: string[]; mark: Span; target: Parent; markIn: Parent };
 
 /** The `^id` anchors and `{…}` tag marks in an already-parsed tree of
@@ -281,6 +282,7 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
   const spans: BlockSpan[] = [];
   const anchors: TreeAnchor[] = [];
   const tagMarks: TreeTagMark[] = [];
+  const quotedLines: Paragraph[] = [];
   // A `{…}` block's node and the container holding its text.
   const keep = (block: ParsedBlock, target: Parent, markIn: Parent) => {
     found.push(block);
@@ -302,15 +304,16 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
   // overflow the call stack inside the save. Children are pushed in reverse,
   // so blocks come out in document order. `skip`: the paragraph that is a list
   // item's or quote's own line, read with the item / quote.
-  type Frame = { node: RootContent; parent: Parent; index: number; skip: Paragraph | null };
+  // `quoted`: inside a quote or callout.
+  type Frame = { node: RootContent; parent: Parent; index: number; skip: Paragraph | null; quoted: boolean };
   const stack: Frame[] = [];
-  const pushChildren = (parent: Parent, skip: Paragraph | null) => {
+  const pushChildren = (parent: Parent, skip: Paragraph | null, quoted: boolean) => {
     const kids = parent.children as RootContent[];
-    for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i]!, parent, index: i, skip });
+    for (let i = kids.length - 1; i >= 0; i--) stack.push({ node: kids[i]!, parent, index: i, skip, quoted });
   };
-  pushChildren(tree, null);
+  pushChildren(tree, null, false);
   while (stack.length) {
-    const { node, parent, index, skip } = stack.pop()!;
+    const { node, parent, index, skip, quoted } = stack.pop()!;
     if (node.type === "heading") {
       const heading = node as Heading;
       const last = heading.children[heading.children.length - 1];
@@ -328,6 +331,7 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
         }
       }
     } else if (node.type === "paragraph") {
+      if (withBlocks && quoted) quotedLines.push(node);
       if (withSpans && node !== skip) spans.push({ kind: "paragraph", start: node.position!.start.offset!, end: node.position!.end.offset!, target: node });
       const alone = standaloneId(source, node);
       if (alone) {
@@ -363,7 +367,7 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
           keep(block, node as Parent, node as Parent);
         }
       }
-      pushChildren(node as Parent, first?.type === "paragraph" ? first : null);
+      pushChildren(node as Parent, first?.type === "paragraph" ? first : null, quoted);
     } else if (node.type === "blockquote") {
       const quote = node as Blockquote;
       const first = quote.children[0];
@@ -389,12 +393,27 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
           keep(tagged, quote, first);
         }
       }
-      pushChildren(quote, first?.type === "paragraph" ? first : null);
+      pushChildren(quote, first?.type === "paragraph" ? first : null, true);
     } else if (withSpans && (node.type === "list" || node.type === "table")) {
       spans.push({ kind: node.type, start: node.position!.start.offset!, end: node.position!.end.offset!, target: node as Parent });
-      if (node.type === "list") pushChildren(node as Parent, null);
+      if (node.type === "list") pushChildren(node as Parent, null, quoted);
     } else if ("children" in node) {
-      pushChildren(node as Parent, null);
+      pushChildren(node as Parent, null, quoted);
+    }
+  }
+  // Shown, not read: in a quote no line's ending `{…}` is drawn, whichever line the block's tags are on (a published
+  // page must not show a tag). After the walk, so a mark that is a tag is not listed twice.
+  const marked = new Set(tagMarks.map((m) => m.mark.from));
+  for (const paragraph of quotedLines) {
+    const end = paragraph.position!.end.offset!;
+    for (let from = paragraph.position!.start.offset!; from < end;) {
+      const lineEnd = endOfLine(source, from, end);
+      const braces = tagBraces(source, paragraph, lineStartAt(source, lineEnd), trimEnd(source, from, lineEnd));
+      // Numbers alone are a set in the text (`A = {1, 2}`), not tags to keep off the page: left as written.
+      if (braces && braces.tags.some((tag) => !/^\d+$/.test(tag)) && !marked.has(braces.open)) {
+        tagMarks.push({ tags: [], mark: { from: braces.open, to: braces.close + 1 }, target: paragraph, markIn: paragraph });
+      }
+      from = lineEnd + 1;
     }
   }
   return { blocks: withParents(found), anchors, tagMarks, spans };
@@ -525,13 +544,25 @@ function trailingBraces(source: string, lineStart: number, end: number): { open:
   return null;
 }
 
+/** The child of `node` holding `offset`. A binary search (children are in document order): it is asked once per line of
+ *  a paragraph, and a long paragraph has a child per line or more. */
+export function childAt(node: Parent | RootContent, offset: number): RootContent | undefined {
+  const kids = "children" in node ? (node as Parent).children as RootContent[] : [];
+  let low = 0, high = kids.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (kids[mid]!.position!.end.offset! <= offset) low = mid + 1; else high = mid;
+  }
+  const hit = kids[low];
+  return hit && hit.position!.start.offset! <= offset ? hit : undefined;
+}
+
 /** True when `offset` falls in a plain text node of `host` (not code, math,
  *  a link URL or HTML). */
 function plainTextAt(host: Parent, offset: number): boolean {
   let node: Parent | RootContent = host;
   for (;;) {
-    const kids: RootContent[] = "children" in node ? (node as Parent).children as RootContent[] : [];
-    const hit: RootContent | undefined = kids.find((k) => k.position!.start.offset! <= offset && offset < k.position!.end.offset!);
+    const hit = childAt(node, offset);
     if (!hit) return false;
     if (hit.type === "text") return true;
     if (!("children" in hit) || hit.type === "link" || hit.type === "linkReference") return false;

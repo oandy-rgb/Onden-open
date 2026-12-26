@@ -30,8 +30,8 @@
 
 import { mediaUrl, handwritingPageMarkdown } from "@onden/markdown";
 import { INK_PAGE_RENDER_VERSION, inkPages } from "@onden/markdown/ink";
-import { q } from "../../../db.js";
 import { removeMediaFiles, storeGeneratedMedia } from "../../../services/media.js";
+import { generatedMediaNames } from "../../../services/mediaCatalog.js";
 import { GENERATED_MEDIA_PREFIX } from "../../../services/mediaStore.js";
 import { sha256Hex } from "../../../utils.js";
 import { noteHandwritingOf } from "../../../services/noteHandwriting.js";
@@ -70,7 +70,7 @@ export async function prepareHandwritingPages(workspaceId: string, nodes: PageNo
 }
 
 /** Make the files exist and be the notes' media: drawn when absent, then
- *  recorded as uploads of their notes. Draws nothing already stored. */
+ *  recorded as their notes' generated files (not catalogued, never carried). Draws nothing already stored. */
 export async function storeHandwritingPages(workspaceId: string, files: PageFiles, actorId: string): Promise<void> {
   for (const [filename, { nodeId, render }] of files) {
     await storeGeneratedMedia({ workspaceId, filename, render, ownerNodeId: nodeId, uploaderActorId: actorId });
@@ -83,10 +83,8 @@ export async function storeHandwritingPages(workspaceId: string, files: PageFile
  *  snapshot is ever served or pushed (servedSite.loadServedSite). Runs in the
  *  publish's transaction; the bytes go once it commits (removeMediaFiles). */
 export async function forgetReplacedPages(workspaceId: string, kept: ReadonlySet<string>): Promise<void> {
-  const rows = await q<{ filename: string }>(
-    `SELECT filename FROM media_uploads WHERE workspace_id = $1 AND starts_with(filename, $2) AND right(filename, 4) = '.svg'`,
-    [workspaceId, FILE_PREFIX]);
-  await removeMediaFiles(workspaceId, rows.rows.map((r) => r.filename).filter((name) => !kept.has(name)));
+  const pages = (await generatedMediaNames(workspaceId)).filter((name) => name.startsWith(FILE_PREFIX) && name.endsWith(".svg"));
+  await removeMediaFiles(workspaceId, pages.filter((name) => !kept.has(name)));
 }
 
 /** Serve step, over the nodes still on the site: `ink_pages` becomes images

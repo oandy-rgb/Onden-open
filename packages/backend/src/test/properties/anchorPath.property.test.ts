@@ -191,7 +191,7 @@ describe("anchor path: properties", () => {
         for (const settled of endStates(s)) {
           expect(settled.filter((a) => a.recoveryPending)).toEqual([]);
           const body = settled[0]!.atBody;
-          const again = moveAnchors(settled as AnchorState[], { before: null, after: body, trusted: () => false, settled: (id) => settled.find((a) => a.anchorId === id)!.atBody === body });
+          const again = moveAnchors(settled as AnchorState[], { before: null, after: body, trusted: () => false, settled: (id) => settled.find((a) => a.anchorId === id)!.atBody === body, editorChanges: null, carried: undefined });
           expect(again.filter((m) => m.changed)).toEqual([]);
         }
       }), 100);

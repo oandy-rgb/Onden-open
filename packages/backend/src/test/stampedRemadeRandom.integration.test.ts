@@ -71,7 +71,7 @@ describe.skipIf(!isTestDb)("a row removed and made again at random on three node
       const event = removals.get(p)!;
       removals.delete(p);
       try {
-        await onNode(p.node, () => restoreEvent(event, { actor: p.owner, workspaceId: p.ws }));
+        await onNode(p.node, () => restoreEvent(event, { actor: p.owner, workspaceId: p.ws, cascade: false }));
       } catch { log.push(`${p.name}~refused`); return; } // a later change stands in the way: the undo says so and changes nothing
       const back = (await look(p, r)).shown;
       if (back !== null) seen.delete(back); // the value is a person's again

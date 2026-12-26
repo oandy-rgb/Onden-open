@@ -74,7 +74,7 @@ Onden 要轉的只有一個地方：**主機上 nginx 發佈的 `APP_PORT`**（�
 代理必須做到：
 - 把 **整個網站**（所有路徑）轉給它，並保留原本的 `Host`（nginx 與登入來源檢查要用）。
 - 支援 **WebSocket／長連線**，且 **關閉 `/api/events/stream` 的緩衝**（同步用 SSE；緩衝會讓它看起來斷線）。大多數代理預設就行；自己的 nginx 要 `proxy_buffering off`。打開即時共編實驗（`ONDEN_REALTIME_COLLAB=1`）時，`/api/collab/notes/<id>/stream`（`ONDEN_PEER_COLLAB=1` 時還有 `/api/peer/collab/notes/<id>/stream`）也是同一種長連線，一樣不能緩衝（附的 `docker/nginx/nginx.conf` 已經有這一段）。
-- 請求 body 上限不要比 Onden 小：上傳影片最大約 500 MB、備份還原約 1 GB。讀取逾時至少 60 秒（SSE 約每 25 秒有心跳）。
+- 請求 body 上限不要比 Onden 小：各上傳路徑的大小見[上限表](../security/inputs-and-limits.md)。讀取逾時至少 60 秒（SSE 約每 25 秒有心跳）。
 - 送 `X-Forwarded-Proto: https`、`X-Forwarded-For`（用戶端位址）。
 - `.env` 的 `APP_URL` 填對外的 `https://你的網域`。
 
@@ -108,10 +108,10 @@ real_ip_header X-Forwarded-For;    # Cloudflare 可改 CF-Connecting-IP
 
 ### 共用同一個位址時：AI 程式登入
 
-AI 程式用登入連進來的公開入口（不用先登入就能呼叫）也是按位址限制（IPv6 算整個 `/64`）：每分鐘註冊 10 次、要求連線 20 次、
-換憑證 60 次，同時最多 10 筆連線在等你按同意。代理或 `tailscale serve` 讓所有人變成同一個位址時，這些是**全部人共用**的。
+AI 程式用登入連進來的公開入口（不用先登入就能呼叫）也是按位址限制（IPv6 算整個 `/64`）：註冊、要求連線、
+換憑證各有每分鐘次數，等你按同意的連線也有筆數上限（數字見[上限表](../security/inputs-and-limits.md)）。代理或 `tailscale serve` 讓所有人變成同一個位址時，這些是**全部人共用**的。
 
-- 等待中的請求滿 10 筆時，新的照收，丟掉這個位址最舊、你還沒打開過同意頁的那一筆。
+- 等待中的請求滿了時，新的照收，丟掉這個位址最舊、你還沒打開過同意頁的那一筆。
 - 程式拿伺服器認得的憑證或代碼來換（已經連上的程式每小時續用、同意後來領、等你按同意時的輪詢），按那一份憑證自己計次，
   別人把「換憑證」用滿了不影響它。
 - **還會互相影響的**是每分鐘的註冊與要求連線次數：有人持續送滿時，其他人（包括你）開始不了新的登入，停了之後一分鐘恢復。

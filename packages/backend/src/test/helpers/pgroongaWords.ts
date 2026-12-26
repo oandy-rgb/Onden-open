@@ -6,8 +6,9 @@ const WORD_CHAR = /^(?!\p{Script=Han})[\p{L}\p{N}\p{M}]$/u;
 export const NOT_WORD = /[^\p{L}\p{N}\p{M}]+/u;
 
 /** `text` with every character pgroonga keeps inside a word as one Unicode calls a letter or mark. That is one so far: the Bopomofo
- *  neutral tone ˙ (U+02D9), a symbol to Unicode where the other tones ˊ ˇ ˋ are letters. A word of three or more letters touching it
- *  is not found by pgroonga (textSearch.ts reads one and two letters as substrings). One character for one: positions stay. */
+ *  neutral tone ˙ (U+02D9), a symbol to Unicode where the other tones ˊ ˇ ˋ are letters. textSearch.ts finds one and two letters as
+ *  substrings, and a word with ˙ typed right after it; a word of three or more letters that ˙ joins to more letters is one longer word
+ *  to pgroonga. One character for one: positions stay. */
 export const asPgroongaReads = (text: string): string => text.replaceAll("\u02D9", "\u0307");
 
 /** Whether `piece`, taken from `source`, is something pgroonga finds: Han only, or a whole Latin word or number. */

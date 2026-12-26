@@ -94,7 +94,7 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
     expect(await attributeEvents()).toBe(before);
 
     // Undoing the schema change types them back.
-    expect(await restoreEvent(await lastEvent("TAG_SCHEMA_UPDATED", book), { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(await lastEvent("TAG_SCHEMA_UPDATED", book), { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     for (const id of readableIds) expect(await typeOf(id, "pages")).toBe("text");
   });
 
@@ -118,7 +118,7 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
     await put(id, "when", "2026-10-20", "text");
     expect(await typeOf(id, "when")).toBe("text");
     // Undoing the untag puts the date field back over the value.
-    expect(await restoreEvent(await lastEvent("TAG_REMOVED", id), { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(await lastEvent("TAG_REMOVED", id), { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await typeOf(id, "when")).toBe("date");
   });
 

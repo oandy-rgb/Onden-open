@@ -305,6 +305,27 @@ describe.skipIf(!enabled)("moving a workspace from host to host", () => {
     }
   }, 120_000);
 
+  // Found by the property below (seed 563276621). The second workspace of one install found the picture already in the
+  // media folder and was given no record of it, so its own backup left the picture out.
+  it("a picture comes along when an install holds it twice, and stays with the second when the first deletes it", async () => {
+    for (const twice of hosts) {
+      const next = hosts.find((h) => h !== twice)!;
+      const first = await twice.newPlace("hop-twice");
+      const spec = minimalWorld({});
+      await twice.build({ ...spec, notes: [{ ...spec.notes[0]!, media: true }] }, first);
+      const before = await twice.read(first);
+      const second = await twice.newPlace("hop-twice");
+      expect((await twice.moveIn(second, await twice.download(first))).status).toBe("done");
+      const note = (await twice.liveNotes(first)).find((n) => n.title === "Note one")!;
+      expect((await twice.send(first, `/api/nodes/${note.id}`, "DELETE")).status).toBeLessThan(300);
+      expect((await twice.send(first, `/api/nodes/${note.id}/purge`, "POST", { expected_ids: [note.id] })).status).toBeLessThan(300);
+      const arrived = await next.newPlace("hop-twice");
+      expect((await next.moveIn(arrived, await twice.download(second))).status).toBe("done");
+      expect(before.world.notes[0]!.body).toMatch(/media:[0-9a-f]{12}/);
+      expect((await next.read(arrived)).world.notes, `${twice.name} twice → ${next.name}`).toEqual(before.world.notes);
+    }
+  }, 240_000);
+
   it("edits and moves in any order keep every note, tag, task, board and file", async () => {
     await fc.assert(fc.asyncProperty(route, async ({ spec, from, hops }) => {
       let n = 0;

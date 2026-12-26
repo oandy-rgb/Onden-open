@@ -24,6 +24,7 @@ const MAY_NAME_THEM = new Set([
   "services/tagShownNames.ts", // reads the creation stamps of live tags that share a name under one parent, so the one that keeps the name is the same on every node; sends the names, never a stamp
   "spine/stampedMerge/dbRows.ts", // creates and removes rows for the merge core and writes the structure_log line of a change that came from another device; never sends them
   "services/stampedSnapshot.ts", // names sync_stamps only to refuse a snapshot of a database that holds stamps of another node; never sends one but through the owner-only snapshot route
+  "services/contentReferences.ts", // whether a value a stamp keeps (a rescue) still names a media file, so a clean-up leaves the file; never sends them
   "dbSchema.generated.ts", // generated column types
 ]);
 

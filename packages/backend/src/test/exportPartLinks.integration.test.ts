@@ -42,7 +42,7 @@ describe.skipIf(!isTestDb)("export: part links (DB)", () => {
 
   it("default: the note link and the paragraph's words", async () => {
     const s = await scene();
-    const file = (await exportedSingleNoteFile(actor, workspaceId, s.source, { title: `日記-${s.tag}`, markdown: s.sourceBody }))!;
+    const file = (await exportedSingleNoteFile(actor, workspaceId, s.source, { title: `日記-${s.tag}`, markdown: s.sourceBody }, "text"))!;
     expect(file).toContain(`今天 見 [[吃飯紀錄-${s.tag}|那一餐]]：17:45–21:15 吃飯 ${s.tag}，聊到很晚。`);
     expect(file).not.toContain("#^");
   });
@@ -76,7 +76,7 @@ describe.skipIf(!isTestDb)("export: part links (DB)", () => {
 
   it("with no reader (nothing may be read) the other note is neither named nor quoted: the link stays as written", async () => {
     const s = await scene();
-    const file = (await exportedSingleNoteFile(null, workspaceId, s.source, { title: `日記-${s.tag}`, markdown: s.sourceBody }))!;
+    const file = (await exportedSingleNoteFile(null, workspaceId, s.source, { title: `日記-${s.tag}`, markdown: s.sourceBody }, "text"))!;
     expect(file).toContain(`[[${s.made.link}|那一餐]]`);
     expect(file).not.toContain("聊到很晚");
   });

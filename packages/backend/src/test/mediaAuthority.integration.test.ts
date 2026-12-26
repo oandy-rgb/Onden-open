@@ -36,6 +36,7 @@ import type { ActorCtx } from "../types.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -52,7 +53,7 @@ const viewer: ActorCtx = { id: "22222222-2222-2222-2222-2222222222aa", name: "Vi
 const admin: ActorCtx = { id: "22222222-2222-2222-2222-2222222222cc", name: "Admin", role: "admin", type: "human" };
 
 const get = (filename: string) => app.request(`/api/media/${filename}`);
-const publish = async () => { await buildAndEnqueueSnapshot(await getWorkspaceId(), { id: admin.id, type: "human" }, { title: "Media site" }); };
+const publish = async () => { await buildAndEnqueueSnapshot(await getWorkspaceId(), { id: admin.id, type: "human" }, { title: "Media site", expectedHash: undefined }); };
 // The admin-only space restricted notes go into (set in beforeAll).
 let secretSpace = "";
 const restrict = (nodeId: string) => putInSpace(nodeId, secretSpace);
@@ -167,8 +168,7 @@ describe.skipIf(!isTestDb)("media authorization — GET /api/media/* obeys node 
     const ws = await getWorkspaceId();
     const filename = `${stamp}-uploaded.webp`;
     writeFileSync(join(MEDIA_DIR, filename), Buffer.from("RIFF")); created.push(join(MEDIA_DIR, filename));
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`,
-      [filename, ws, admin.id]);
+    await seedUpload(filename, ws, admin.id);
     currentActor = viewer;
     expect((await get(filename)).status).toBe(404);
     currentActor = admin;
@@ -305,8 +305,7 @@ describe.skipIf(!isTestDb)("media authorization — GET /api/media/* obeys node 
       [ws, `team-pub-${stamp}`, `![](/api/media/${embedded})\n![](/api/media/${uploaded})`])).rows[0]!;
     await putInSpace(node.id, team);
     // One file by the oldest-reference rule, one by an upload record the note claimed.
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1,$2,$3,$4)`,
-      [uploaded, ws, admin.id, node.id]);
+    await seedUpload(uploaded, ws, admin.id, node.id);
     const status = async (as: ActorCtx | null) => {
       currentActor = as;
       return [(await get(embedded)).status, (await get(uploaded)).status];

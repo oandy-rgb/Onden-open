@@ -1,7 +1,6 @@
 import { openOverviewSearch, setOverviewView, setSelectedId, useOnline, useSelectedId, useAllNodes, useActiveCanvasId, useCanvases } from "../lib/appStore";
 import { drafts } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
-import type { useAppData } from "../lib/useAppData";
 import type { UseCommandPaletteOptions } from "./useCommandPalette";
 import { usePaletteState } from "./usePaletteState";
 import type { useCreateDialog } from "./useCreateDialog";
@@ -22,7 +21,7 @@ type Options = {
   ui: Pick<ReturnType<typeof useUiMode>, "mode" | "setMode" | "showTags" | "notesView" | "setNotesView">;
   focus: Pick<ReturnType<typeof useWorkspaceFocus>, "selectedNode" | "openNote" | "openBoardId" | "goBack" | "canGoBack" | "goForward" | "canGoForward">;
   createDialog: Pick<ReturnType<typeof useCreateDialog>, "createOpen" | "setCreateOpen">;
-  creation: Pick<ReturnType<typeof useNodeCreation>, "create" | "openDailyNote" | "exportMarkdown">;
+  creation: Pick<ReturnType<typeof useNodeCreation>, "create" | "createNamed" | "openDailyNote" | "exportMarkdown">;
   /** Arrangement goes to the mounted board in the pane taking commands (nothing happens while none is mounted); the search box is the shell's. */
   board: {
     tidyActiveCanvas: () => void;
@@ -32,7 +31,6 @@ type Options = {
   };
   modules: Pick<ReturnType<typeof useWorkspaceModules>, "openModule" | "runNoteCommand" | "openDialogEntry">;
   panes: Pick<ReturnType<typeof useWorkspacePanes>, "setFocusMode" | "toggleSidebar" | "toggleInspector" | "toggleFocus">;
-  createNodeRaw: ReturnType<typeof useAppData>["createNode"];
   /** Ctrl+\\: open the current tab beside, or close the right side (hooks/useSplitView). */
   toggleSplit?: () => void;
   /** Whether the focused node earns a Canvas lens (a board or children). */
@@ -49,7 +47,7 @@ type Options = {
  */
 export function useWorkspaceCommands({
   ui, focus, createDialog, creation, board, modules, panes, toggleSplit, rightActive,
-  createNodeRaw, canvasAvailable, refresh, openSettings, openNoteColor,
+  canvasAvailable, refresh, openSettings, openNoteColor,
 }: Options) {
   const { mode, setMode, showTags, notesView, setNotesView } = ui;
   const { selectedNode, openNote } = focus;
@@ -82,9 +80,9 @@ export function useWorkspaceCommands({
     canvasAvailable,
     // Command-palette "Create note '<query>'" — search-and-capture in one gesture.
     createNamedNote: async (title: string) => {
-      const n = await createNodeRaw(title, "markdown", nodes.length);
-      if (n) { openNote(n.id); if (!rightActive) setNotesView("editor"); }
-      return !!n;
+      const id = await creation.createNamed(title);
+      if (id) { openNote(id); if (!rightActive) setNotesView("editor"); }
+      return !!id;
     },
     create: creation.create,
     openDailyNote: async () => !!(await creation.openDailyNote()),

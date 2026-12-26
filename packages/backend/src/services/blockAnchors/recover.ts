@@ -27,7 +27,7 @@ export async function recoverAnchorsOnce(workspaceId: string, noteId: string): P
     const note = await db.selectFrom("content_nodes").select("markdown").where("workspace_id", "=", workspaceId).where("id", "=", noteId).executeTakeFirst();
     if (!note) return 0;
     // before: null — nothing is trusted by position; each pending anchor is found by its quoted text.
-    return (await moveAnchorsForBodyChange({ workspaceId, noteId, before: null, after: note.markdown })).pending;
+    return (await moveAnchorsForBodyChange({ workspaceId, noteId, before: null, after: note.markdown, bodyChange: undefined, cause: undefined, placedOnBefore: undefined })).pending;
   });
 }
 

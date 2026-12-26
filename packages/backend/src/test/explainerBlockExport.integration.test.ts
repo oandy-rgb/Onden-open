@@ -38,7 +38,7 @@ describe.skipIf(!isTestDatabase())("an explainer block through the Markdown expo
     const saved = await bodyOf(id);
     expect(saved).toBe(BODY);
 
-    const file = await exportedSingleNoteFile(actor, workspaceId, id, { title, markdown: saved });
+    const file = await exportedSingleNoteFile(actor, workspaceId, id, { title, markdown: saved }, "text");
     expect(file).toContain(BODY);
 
     const imported = await importMarkdownNote({ actor, workspaceId, source: { id: randomUUID(), name: "explainer" }, file: { path: `${title}.md`, content: file! }, parentId: null, reuse: false });

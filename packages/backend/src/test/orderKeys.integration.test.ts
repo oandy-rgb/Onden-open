@@ -84,14 +84,14 @@ describe.skipIf(!isTestDb)("order keys through the routes (DB)", () => {
     const [a, b, c] = [await make("a", parent), await make("b", parent), await make("c", parent)];
     await send("PATCH", `/api/nodes/${c.id}`, { order_key: keyBetween(null, a.order_key) });
     let event = await lastEvent(c.id);
-    expect(await restoreEvent(event.id, { actor: admin, workspaceId: ws })).toMatchObject({ restored: true });
+    expect(await restoreEvent(event.id, { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ restored: true });
     expect((await keysOf(parent)).find((r) => r.id === c.id)!.order_key).toBe(c.order_key);
     expect((await keysOf(parent)).map((r) => r.id)).toEqual([a.id, b.id, c.id]);
     // c moves to the front; then b is dropped on c's old key; undoing c's move must not give two notes one key.
     await send("PATCH", `/api/nodes/${c.id}`, { order_key: keyBetween(null, a.order_key) });
     event = await lastEvent(c.id);
     await send("PATCH", `/api/nodes/${b.id}`, { order_key: c.order_key });
-    const restored = await restoreEvent(event.id, { actor: admin, workspaceId: ws, force: true });
+    const restored = await restoreEvent(event.id, { actor: admin, workspaceId: ws, force: true, cascade: false });
     expect(restored).toMatchObject({ restored: true });
     const rows = await keysOf(parent);
     expect(new Set(rows.map((r) => r.order_key)).size).toBe(3);
@@ -220,7 +220,7 @@ describe.skipIf(!isTestDb)("order keys through the routes (DB)", () => {
     }
     expect(respaced).toBe(true);
     const before = await keysOf(parent);
-    const result = await restoreEvent(earlyEvent.id, { actor: admin, workspaceId: ws, force: true });
+    const result = await restoreEvent(earlyEvent.id, { actor: admin, workspaceId: ws, force: true, cascade: false });
     expect(result).toMatchObject({ code: "already_in_state", status: 409 });
     expect(await keysOf(parent)).toEqual(before);
   });

@@ -154,6 +154,16 @@ describe.skipIf(!isTestDb)("a logged create replayed after a reload (browser/jou
     expect(replayed.note.markdown).toBe(answered.note.markdown);
   }, 120_000);
 
+  it("a task line's task keeps its id after the replay: ticking it by that id reaches it", async () => {
+    const { live, saved, call, notes } = await liveAndSaved();
+    await both(live, saved, () => call("PATCH", `/api/nodes/${notes[0]}`, { markdown: "- [ ] buy milk {task}", base_markdown: "x" }));
+    const tasks = () => q<{ task_id: string }>("SELECT task_id::text FROM block_nodes WHERE note_id = $1 AND task_id IS NOT NULL", [notes[0]]).then((r) => r.rows.map((row) => row.task_id));
+    const [id] = await onNode(live, tasks);
+    expect(id).toBeDefined();
+    expect(await onNode(saved, tasks)).toEqual([id]);
+    await both(live, saved, () => call("PATCH", `/api/tasks/${id}`, { status: "done" }));
+  }, 120_000);
+
   it("a view id is one view's in the whole workspace, whatever the letter case", async () => {
     const { live, call, notes } = await liveAndSaved();
     await onNode(live, async () => {

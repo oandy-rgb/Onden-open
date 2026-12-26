@@ -152,9 +152,8 @@ test("canvas ink: pen mode, viewport-synced strokes, persistence, eraser", async
   }).toMatch(/^canvas2d$/);
 
   // ── P → eraser (toolbar) → drag across stroke 1's path ───────────────────
-  // Where stroke 1 is on screen is read from the board's current viewport, not assumed to be the pane centre: since
-  // #2365 the reloaded board does not always come back at the viewport it saved (issue #2573: the saved and the shown
-  // viewport differed by the earlier pan in some runs), and this test is about the strokes and the eraser, not the camera.
+  // Where stroke 1 is on screen is read from the board's current viewport, not assumed to be the pane centre: this
+  // test is about the strokes and the eraser, not the camera.
   await pressPen(page);
   await page.locator(".canvas-ink-toolbar .ink-tool-btn[title='Eraser']").click();
   const stroke1 = reloaded!.strokes[0].points;
@@ -181,24 +180,17 @@ test("canvas ink: pen mode, viewport-synced strokes, persistence, eraser", async
   expect(final?.strokes.length).toBe(2);
 });
 
-// FINDING (issue #2586): a reloaded board comes back at the viewport it showed before the reload
-// (useBoardCamera: the board's last viewport is restored, fitView only on a cold start). Since #2365 (perf/big-board-smooth,
-// 2026-12-06) the first reload after a zoom and a Space pan does not (measured 2026-12-10: before
-// translate(492.75px, 337.438px) scale(0.125), after translate(332.75px, 224.5px) scale(0.125)). Without test.fail this
-// check is red 4 of 4 on main 88d2943e (12 of 12 boards) and green 3 of 3 on 95811bbb, the merge before #2365.
-// Remove test.fail with the fix.
-test("FINDING: a reloaded board shows the viewport it showed before the reload", async ({ page, browserName }) => {
+// A reloaded board comes back at the viewport it showed before the reload (useBoardCamera restores the last viewport;
+// the board's own note, focused while its board is open and a card on it, does not pull the camera onto itself).
+test("a reloaded board shows the viewport it showed before the reload", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "chromium-scoped, like the test above");
   test.setTimeout(150_000);
-  test.fail();
   const shown = () => page.evaluate(() => {
     const m = (document.querySelector(".react-flow__viewport") as HTMLElement | null)?.style.transform
       .match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([\d.]+)\)/);
     return m ? { x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) } : null;
   });
-  // The first reload of a new board after a zoom and a Space pan is the one that misses (17 of 18 on 2026-12-10; later
-  // reloads of the same board come back right), so three new boards keep a test.fail red while the defect is there.
-  // Same zoom, same place within 10px: before #2365 a reload drifted 3px vertically (337.4 → 334.5), which this does not pin.
+  // Three new boards: the first reload of a new board is where a camera move after the restore shows.
   const misses: string[] = [];
   for (let board = 1; board <= 3; board++) {
     const canvas = (await (await page.request.post("/api/canvases", { ...H, data: { title: `Ink view ${board} ${Date.now()}` } })).json()) as { id: string };

@@ -140,7 +140,7 @@ psql "$DATABASE_URL" -1 -f packages/backend/scripts/restoreFoldedBoards.sql
 
 - 「跟著子筆記」（auto）：畫出樹。**空白板與新白板預設 auto**。
 - 手動（manual）：只畫使用者自己放的卡片，畫面與以前完全相同。**已經有卡片的舊白板預設 manual**（例如「1.Project」）；白板右上的「跟著子筆記」開關可切換，切換後原有的手動卡片仍在。
-- 預設是「第一次看到這張白板時」決定的，之後在同一次開啟中不變：空白板放了一張卡片不會突然變手動，手動白板刪光卡片也不會突然長出樹。第一次寫入 auto 白板時才把 `mode: "auto"` 存起來（`useBoardTree.keepAuto`），跨次開啟也不翻轉。
+- 預設是「第一次看到這張白板時」決定的，之後在同一次開啟中不變：空白板放了一張卡片不會突然變手動，手動白板刪光卡片也不會突然長出樹。第一次寫入 auto 白板時才把 `mode: "auto"` 存起來（`useBoardTree.keepAuto`），跨次開啟也不翻轉。卡片晚到、人已離開那塊白板時（`boardController.perform`：建立筆記時白板程式還沒載到），放卡前照那塊白板當下的版面存下同一個決定。
 
 **資料存在哪裡**：白板分頁（`collection_views` 裡 `layout: "canvas"` 那筆）的 `layout_config.tree`：
 

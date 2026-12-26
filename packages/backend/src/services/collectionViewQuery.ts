@@ -218,7 +218,7 @@ export async function runWorkspaceQuery(
     ? `WITH hits AS (
          SELECT n.id AS note_id, NULL::uuid AS block_id, NULL::text AS block_ref, NULL::text AS label, NULL::timestamptz AS block_at
            FROM content_nodes n WHERE ${whereSql}
-         UNION ALL ${blockQuerySql(params, { tagIds: memberTags, actor, within })})`
+         UNION ALL ${blockQuerySql(params, { tagIds: memberTags, actor, within: within ?? null })})`
     : "";
   const from = unioned ? "FROM hits h JOIN content_nodes n ON n.id = h.note_id" : `FROM content_nodes n WHERE ${whereSql}`;
   // A block sorts with its note (the note's sort value), right after the note itself.

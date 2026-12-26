@@ -140,13 +140,13 @@ describe.skipIf(!isTestDb)("text boxes on a page (page_text)", () => {
     await save(id, first, "");
     await save(id, second, first);
     const [, latest] = await events(id, "ATTRIBUTE_SET");
-    expect(await restoreEvent(latest!.id, { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(latest!.id, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await stored(id)).toBe(first);
     expect((await events(id, "ATTRIBUTE_SET")).length).toBe(3); // the undo is its own event
     // The text changes again: undoing the first save now would drop that edit, so it is refused.
     await save(id, doc(box("a"), box("c")), first);
     const [firstEvent] = await events(id, "ATTRIBUTE_SET");
-    const refused = await restoreEvent(firstEvent!.id, { actor, workspaceId });
+    const refused = await restoreEvent(firstEvent!.id, { actor, workspaceId, cascade: false });
     expect(refused).toMatchObject({ code: "state_conflict" });
     expect(boxesOf((await stored(id))!).map((b) => b.id)).toEqual(["a", "c"]);
   });

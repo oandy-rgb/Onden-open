@@ -119,11 +119,13 @@ async function applyTakedown<T extends { id: string; home_node_id?: string | nul
 async function withoutBlockedMedia(workspaceId: string, latestId: string, payload: Record<string, unknown>, allowed: ReadonlySet<string>) {
   const files = mediaRefs(presentationText(payload));
   if (!files.length) return payload;
-  const owned = await db.selectFrom("snapshot_media as m")
-    .innerJoin("media_uploads as u", "u.filename", "m.filename")
-    .select(["u.filename", "u.node_id", "m.owner_id"])
-    .where("m.snapshot_id", "=", latestId).where("m.kind", "=", "node")
-    .where("u.workspace_id", "=", workspaceId).execute();
+  // (the claim of a note that is on the site is the file's current owner: a claim is only added to a file no note owns)
+  const carried = db.selectFrom("snapshot_media as m").where("m.snapshot_id", "=", latestId).where("m.kind", "=", "node");
+  const columns = ["u.filename", "u.node_id", "m.owner_id"] as const;
+  const owned = [
+    ...await carried.innerJoin("media_claims as u", "u.filename", "m.filename").select(columns).where("u.workspace_id", "=", workspaceId).execute(),
+    ...await carried.innerJoin("generated_media as u", "u.filename", "m.filename").select(columns).where("u.workspace_id", "=", workspaceId).execute(),
+  ];
   const visible = new Set(owned.filter(r => r.node_id === r.owner_id && allowed.has(r.owner_id)).map(r => r.filename));
   const blocked = new Set<string>();
   for (const file of files) if (!visible.has(file) && !await siteShowsMedia(workspaceId, file)) blocked.add(file);

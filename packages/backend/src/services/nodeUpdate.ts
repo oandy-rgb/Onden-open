@@ -1,5 +1,6 @@
 import { withQuietStamps } from "../spine/stamps.js";
 import { savedTasksForNote } from "./savedTasks.js";
+import { planTagMatches } from "./blockNodes.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
 import { anchorsForSaveOver, shownBodiesOf } from "./shownBody.js";
@@ -377,8 +378,12 @@ export async function applyNodeColumns(
      RETURNING *`,
     vals,
   );
+  // A moved tag is no longer found by the path its paragraphs wrote (a save, or the undo of a move).
+  const moved = before.isTag && "parent_id" in columns && (columns.parent_id ?? null) !== before.parentId;
+  const keepParagraphs = moved ? await planTagMatches(workspaceId, [id]) : null;
   const r = touchUpdatedAt ? await write() : await withQuietStamps(write);
-  if (before.isTag && "parent_id" in columns && (columns.parent_id ?? null) !== before.parentId) {
+  await keepParagraphs?.();
+  if (moved) {
     await retypeGoverned(workspaceId, { tagIds: [id] });
   }
   if ("presentation" in columns) await claimUploadedMedia(workspaceId, id, presentationText(columns.presentation));

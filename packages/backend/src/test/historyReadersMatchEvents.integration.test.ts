@@ -93,11 +93,11 @@ async function newSaves(c: Ctx, existing: string[]) {
   await c.call("POST", `/api/nodes/${byNumber}/versions/${await firstEvent(byNumber)}/restore`, {});
   // an undo of the restore, an undo of an ordinary save
   const undoRestore = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_RESTORED'`, [byNumber])).rows[0]!.id;
-  expect("code" in (await restoreEvent(undoRestore, { actor: c.actor, workspaceId: c.ws }))).toBe(false);
+  expect("code" in (await restoreEvent(undoRestore, { actor: c.actor, workspaceId: c.ws, cascade: false }))).toBe(false);
   const undone = await note("Undo", "before");
   await patch(undone, { markdown: "before and after" });
   const lastSave = (await q<{ id: string }>(`SELECT max(id)::text AS id FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED'`, [undone])).rows[0]!.id;
-  expect("code" in (await restoreEvent(lastSave, { actor: c.actor, workspaceId: c.ws }))).toBe(false);
+  expect("code" in (await restoreEvent(lastSave, { actor: c.actor, workspaceId: c.ws, cascade: false }))).toBe(false);
   // two saves in one transaction
   const twice = await note("Twice", "a");
   await withEventTransaction(c.ws, async () => {

@@ -12,6 +12,8 @@
 //   SYNC_SIM_SEED=<seed> SYNC_SIM_RUNS=<n> npx vitest run src/test/syncSimulator.integration.test.ts
 //   SYNC_SIM_PATH=<path printed with the failure> to jump to the shrunk case.
 //   SYNC_SIM_REPLAY='[{"kind":"edit",…}]' replays an exact op list (JSON as printed).
+// SWARM. Each random run has only some operations on. A table of the operations and states the rounds reached is
+// printed; with one fixed list added (COVERAGE_OPS), one never reached fails from 100 rounds (helpers/syncSim/coverage.ts).
 // Defaults: the run's fresh seed (PROPS_SEED, scripts/lib/testSeed.mjs; printed at the start and with a failure), 200 runs
 // (measured on PGlite, other seeds: 99 runs in 8 minutes, 136 in 30, 160 in 60; a run costs more as the test database fills);
 // fewer than that before the 60-minute limit fails (helpers/syncSim/assertAllRuns.ts). The limit was 8 minutes for 80 runs.
@@ -32,11 +34,12 @@ import { assertAllRuns } from "./helpers/syncSim/assertAllRuns.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { seedFrom } from "./helpers/propsConfig.js";
+import { createTally, seedFrom, swarmArbitrary } from "./helpers/propsConfig.js";
+import { countSimRun, COVERAGE_OPS, SIM_STATES } from "./helpers/syncSim/coverage.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { SimServer } from "./helpers/syncSim/server.js";
-import { World, opArbitrary, runOp, splitBody as splitLines, type Op } from "./helpers/syncSim/ops.js";
+import { World, SIM_KINDS, SIM_SWARM, opArbitraryOf, runOp, splitBody as splitLines, type Op } from "./helpers/syncSim/ops.js";
 import { plain, failureContext, resetReviewData } from "./helpers/syncSim/harness.js";
 import { checkInvariants, serverNotes, type Checks } from "./helpers/syncSim/invariants.js";
 import { REGRESSIONS } from "./helpers/syncSim/regressions.js";
@@ -111,10 +114,13 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       await play(ops);
       return;
     }
+    const tally = createTally("sync-sim");
+    // Each run has some of the operations (swarm, scripts/lib/swarm.mjs): which ones comes from the seed, like the operations.
+    const swarmed = swarmArbitrary(fc, SIM_KINDS, SIM_SWARM).chain((on) => fc.array(opArbitraryOf(on), { minLength: 6, maxLength: 36, size: "max" }));
     try {
       await assertAllRuns(
         "sync-sim",
-        fc.asyncProperty(fc.array(opArbitrary, { minLength: 6, maxLength: 36, size: "max" }), async (ops) => { await play(ops, { strictRetry: true, strictOccurrences: true, strictGradeOnce: true, strictUndo: true }); }),
+        fc.asyncProperty(swarmed, async (ops) => { await countSimRun(tally, await play(ops, { strictRetry: true, strictOccurrences: true, strictGradeOnce: true, strictUndo: true }), WS, ops); }),
         { seed, numRuns, path: process.env.SYNC_SIM_PATH, endOnFailure: false, interruptAfterTimeLimit: 60 * 60_000 },
       );
     } catch (error) {
@@ -124,6 +130,10 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       if (ops) console.error(`[sync-sim] shrunk operations:\n${plain(ops)}\n[sync-sim] as JSON for SYNC_SIM_REPLAY:\n${JSON.stringify(ops)}`);
       throw error;
     }
+    // A shrunk case alone (SYNC_SIM_PATH) or a few rounds cannot reach everything.
+    console.log(tally.table(SIM_STATES)); // what the random rounds alone reached
+    await countSimRun(tally, await play(COVERAGE_OPS), WS, COVERAGE_OPS);
+    if (numRuns >= 100 && !process.env.SYNC_SIM_PATH) tally.assertTouched(SIM_STATES, `SYNC_SIM_SEED=${seed} SYNC_SIM_RUNS=${numRuns}`);
   }, 75 * 60_000);
 
   // The server documents (decisions-core-sync.md, "同一行並行輸入 F03／F04"): two additive edits at the same point both stay,

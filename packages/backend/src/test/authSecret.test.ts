@@ -8,6 +8,9 @@
 //      strong random secret once and persist it to the content volume, so
 //      newcomers get past first boot and sessions survive restarts.
 
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { resolveAuthSecret, type AuthSecretStore } from "../auth.js";
 
@@ -83,5 +86,16 @@ describe("resolveAuthSecret — zero-config production onboarding", () => {
     const { store } = memStore();
     const secret = resolveAuthSecret({ NODE_ENV: "production", BETTER_AUTH_SECRET: "" }, store, FILE);
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("resolveAuthSecret — the file it writes", () => {
+  it.skipIf(process.platform === "win32")("is readable by its owner only, whatever the umask", ({ onTestFinished }) => {
+    const dir = mkdtempSync(join(tmpdir(), "onden-auth-secret-"));
+    const umask = process.umask(0);
+    onTestFinished(() => { process.umask(umask); rmSync(dir, { recursive: true, force: true }); });
+    const file = join(dir, "content", ".auth-secret");
+    resolveAuthSecret({ NODE_ENV: "production" }, undefined, file);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });

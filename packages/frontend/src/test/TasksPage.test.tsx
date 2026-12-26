@@ -85,6 +85,23 @@ describe("the page is a calendar with 「待辦」", () => {
     expect(within(todo).queryByText("寄信給教授")).toBeNull();
   });
 
+  it("a task waiting on someone whose day has passed is still in 待辦, not offered for today", async () => {
+    await setup([...TASKS, { id: "w", node_id: null, title: "等老師回信", status: "waiting", when_date: "2026-10-20" }]);
+    const anytime = screen.getByRole("region", { name: "Anytime · 4" });
+    expect(within(anytime).getByRole("button", { name: "See all ›" })).toBeInTheDocument();
+    fireEvent.click(within(anytime).getByRole("button", { name: "See all ›" }));
+    expect(within(anytime).getByText("等老師回信")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).queryByText("等老師回信")).toBeNull();
+  });
+
+  it("a waiting task ticked under 隨時 stays there, struck through", async () => {
+    await setup([...TASKS, { id: "w", node_id: null, title: "等老師回信", status: "waiting", when_date: "2026-10-20" }]);
+    fireEvent.click(within(screen.getByRole("region", { name: "Anytime · 4" })).getByRole("button", { name: "See all ›" }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("region", { name: "Anytime · 4" })).getByRole("checkbox", { name: /等老師回信/ })); });
+    expect(within(screen.getByRole("region", { name: "Anytime · 4" })).getByText("等老師回信")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Can go on today · 1" })).queryByText("等老師回信")).toBeNull();
+  });
+
   it("today's tasks with no time are 「這天要做」 on the grid, listed when it is opened", async () => {
     await setup();
     const grid = screen.getByTestId("day-timeline");

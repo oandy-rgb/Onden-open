@@ -318,3 +318,39 @@ describe("a copy of a replaced creation ends on a hanging row, shown or not", ()
     expect(bothWays(bare([removal({ b: 1 })]), holder([made], written))).toEqual([["written"], ["written"]]);
   });
 });
+
+// Every `*` of a hanging row was ended by its note's delete while a write of it is left (rows.ts `mergeRow`, `carriers`): the `*` kept to carry that write are those
+// of the nodes the write itself names (its own stamp, or its `saw`), whichever of them a node holds, so every node keeps the same ones.
+describe("an ended row a left write keeps: the `*` it was made over, not every `*` held", () => {
+  const cell = (origin: string, seq: number, wall: number, more: Partial<Cell> = {}): Cell => ({ stamp: st(origin, seq, wall), saw: {}, deleted: false, value: {}, ...more });
+  const child = "child:node_attributes:n/colour:";
+  const byA = cell("a", 1, T0 + 1), byB = cell("b", 1, T0 + 2), byZ = cell("z", 1, T0 + 3);
+  const all = [byA, byB, byZ];
+  // the note's delete held every creation and nothing of `value`
+  const hung = { gen: 1, deaths: { first: [cell("d", 9, T0 + 10, { deleted: true, value: null, meta: { seen: { [`${child}*`]: { a: 1, b: 1, z: 1 } } } })], child } };
+  const keptStar = (own: Map<string, Cell[]>, star: Cell[] = all) => {
+    const m = mergeRow(undefined, { star, own, creation: new Map() }, "keep", hung);
+    if ("rejected" in m) throw new Error(m.rejected);
+    return m.star.map((c) => stampKey(c.stamp)).sort();
+  };
+  const keys = (...cs: Cell[]) => cs.map((c) => stampKey(c.stamp)).sort();
+
+  it("a write that saw one creation keeps that one", () => {
+    expect(keptStar(new Map([["value", [cell("c", 1, T0 + 4, { saw: { b: 1 }, value: "by c" })]]]))).toEqual(keys(byB));
+  });
+  it("two writes each over another creation keep both, and not the third", () => {
+    const overA = cell("c", 1, T0 + 4, { saw: { a: 1 }, value: "over a" }), overB = cell("e", 1, T0 + 5, { saw: { b: 1 }, value: "over b" });
+    expect(keptStar(new Map([["value", [overA, overB]]]))).toEqual(keys(byA, byB));
+  });
+  // a creation's copy of a field ends with its creation (rows.ts copyEnded); a key of a JSON column does not, so it is one left under the creation's stamp
+  it("a write under a creation's own stamp keeps that creation", () => {
+    expect(keptStar(new Map([["value:k", [cell("b", 1, T0 + 2, { saw: {}, value: "from b" })]]]))).toEqual(keys(byB));
+  });
+  it("a write that names none of them (a JSON key's first write: an empty `saw`) keeps every one", () => {
+    expect(keptStar(new Map([["value:k", [cell("c", 1, T0 + 4, { saw: {}, meta: {}, value: "first" })]]]))).toEqual(keys(...all));
+  });
+  it("a set-aside is no write of the row: with nothing else left, nothing is kept", () => {
+    const aside = cell("c", 2, T0 + 6, { saw: {}, value: null, meta: { items: [{ gen: 1, field: `${child}value`, saw: { c: 1 } }] } });
+    expect(keptStar(new Map([["*dismissed", [aside]]]))).toEqual([]);
+  });
+});

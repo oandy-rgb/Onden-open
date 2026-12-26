@@ -43,10 +43,9 @@ import { spaceScopeSql } from "../spine/spaceScope.js";
 import { isTag, isTagNameShape } from "@onden/markdown/contract";
 import { shownSiblings, shownTagNames, withShownTagNames } from "./tagShownNames.js";
 
-export class TagNameConflictError extends Error {
+export class TagNameConflictError extends CodedStatusError {
   constructor() {
-    super("A tag with this name already exists in this parent. Choose another name or parent.");
-    this.name = "TagNameConflictError";
+    super(409, "tag_name_conflict", "A tag with this name already exists in this parent. Choose another name or parent.");
   }
 }
 

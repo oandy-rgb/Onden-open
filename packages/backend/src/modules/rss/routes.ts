@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { StatusError } from "../../statusError.js";
+import { attachmentHeaders } from "../../downloadHeaders.js";
 import { readJsonBody, uuidParam } from "../../routes/params.js";
 import { getWorkspaceId } from "../../db.js";
 import { mutatePersonal, requireActor } from "../../spine/mutate.js";
@@ -355,7 +356,7 @@ router.post("/items/:id/fulltext", async (c) => {
 router.get("/opml", async (c) => {
   const workspaceId = await getWorkspaceId();
   const xml = await exportOpml(c.get("actor"), workspaceId);
-  return new Response(xml, { headers: { "Content-Type": "text/xml; charset=utf-8" } });
+  return new Response(xml, { headers: attachmentHeaders("onden-subscriptions.opml", "text/xml; charset=utf-8") });
 });
 
 // POST /api/rss/opml {opml} — import: a source per new feed, validated by

@@ -3,7 +3,7 @@ export * from "./taskModel";
 export { fromNodeTask, journalBuckets, taskDay } from "./journalBuckets";
 export type { JournalBuckets, JournalTask } from "./journalBuckets";
 export { dropChanges, leftOverAge, planTodayChanges } from "./leftOver";
-export { CANDIDATES_SHOWN, todayCandidates } from "./todayCandidates";
+export { CANDIDATES_SHOWN, todayCandidates, todoGroups } from "./todayCandidates";
 export type { LeftOverAge, PlannedChange } from "./leftOver";
 export { hostNoteLabel, taskDayItems } from "./dayItems";
 export type { TaskTimes } from "./dayItems";

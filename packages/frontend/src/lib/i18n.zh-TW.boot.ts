@@ -99,6 +99,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Quick capture": "記一筆",
   "Close": "關閉",
   "Only me": "只有我",
+  "My space": "我的空間",
   "Everyone": "所有成員",
   "Move to…": "移動到…",
   "Move to {space}": "搬到「{space}」",
@@ -231,11 +232,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Sync pending changes before continuing.": "請先完成待同步的變更，再繼續操作。",
   "Website changes saved locally": "網站變更已存本機，待同步",
   "Search is unavailable. Your query is still here.": "搜尋暫時無法使用，已保留查詢文字。",
-  "The note was created, but its tag could not be applied. Add the tag to this note after retrying sync.": "筆記已建立，但標籤尚未套用。重試同步後，請在這篇筆記加入標籤。",
   "Version restored": "已還原版本",
   "The draft changed while preparing the restore. Keep your edits and try again.": "準備還原時草稿又有變更，已保留你的編輯。請確認後重試。",
-  "\"{trimmed}\" extracted locally": "已於本機抽出「{trimmed}」",
-  "Extracted \"{trimmed}\"": "已抽出「{trimmed}」",
   "Batch review failed": "批次審核失敗",
   "{n} rejected, {m} skipped": "已退回 {n} 項，略過 {m} 項",
 
@@ -687,4 +685,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // ── Settings › 書寫: a section name the boot-time setting list carries (settings/appearance.ts) ──
   // Interactive explainers: its card in the module list
   "Interactive explainers": "互動講解",
+  "Your latest text has not reached the server yet. Try again in a moment.": "剛打的字還沒送到伺服器。等一下再試。",
 };

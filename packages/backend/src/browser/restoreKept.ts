@@ -3,18 +3,21 @@
 // The restore runs as a job (services/backupRestoreJobs.ts): POST …/apply answers "started" (202) at once and the job goes on
 // by itself. The worker holds its queue until the job ends, then saves the copy (afterRestore below); the page follows the job
 // by polling GET /api/backup/restore/jobs/:job, and that poll waits behind the save. The job's row says "done" as soon as the
-// restore committed in memory. If the browser then failed to store the copy (full or blocked: the save loop says `failed`, the
-// same judgement as taking a file from another device, saveLoop.ts memoryIsStored), a reload starts from the stored copy, which
-// does not have the restore: the poll's answer for that job says `restore_not_kept` instead of "done", until a later save does
-// store a copy.
+// restore committed in memory. If the browser then did not store the copy, a reload starts from the stored copy, which does not
+// have the restore: the poll's answer for that job says `restore_not_kept` instead of "done", until a later save does store a
+// copy. Whether it counts as stored is the rule a file from another device follows (saveLoop.ts mayBeSaidDone). The same answer
+// replaces "failed" when a restore stopped part way and left changes behind: they are no more stored than a finished one.
 //
-// A store of kind "none" is not a failed save: a temporary session (worker.ts) or a browser with no usable storage never keeps a
-// copy, by design and before any restore, and the app already says so; a restore there is "done" as everything else there is.
+// Saving goes on after that answer (unlike a device file that was not kept, worker.ts joinFile, after which no screen lets the
+// person go on working): stopping it here would drop whatever they type next. So once there is room a later save may store the
+// restored notes, and the page's words for `restore_not_kept` promise neither outcome of a reload: "not saved yet", and restore
+// again, which never overwrites a note. Until then an edit to a restored note can be lost (replayed onto a copy without
+// that note), and the sentence says so.
 //
 // The answer is changed here and not written to the job's row: the row is in the same memory copy that was not stored, and the
-// job did restore; only the browser's storage failed.
+// job did run; only the browser's storage failed.
 import type { BridgeSaveState } from "@onden/markdown";
-import { memoryIsStored, type SaveLoop } from "./saveLoop.js";
+import { mayBeSaidDone, type SaveLoop } from "./saveLoop.js";
 
 const RESTORE_APPLY = /^\/api\/backup\/restore\/[^/]+\/apply$/;
 const RESTORE_JOB_POLL = /^\/api\/backup\/restore\/jobs\/([^/]+)$/;
@@ -33,22 +36,21 @@ export type RelayedAnswer = {
 export type RestoreRelay = {
   /** The answer the page hears for a request the backend answered with `response` (not a stream). Reads the body. */
   relay(method: string, path: string, response: Response): Promise<RelayedAnswer>;
-  /** Still in the queue, after the page heard "started": wait for the job, save the copy, and remember whether it was stored. */
+  /** Still in the queue, after the page heard "started": run the job to its end, save the copy, and remember whether it was stored. */
   afterRestore(jobId: string): Promise<void>;
 };
 
-/** A save that ended without the copy in the browser's storage — not a store that never keeps one (see the header). */
-const saveFailed = (state: BridgeSaveState): boolean => state.store !== "none" && !memoryIsStored(state);
-
 export function createRestoreRelay(deps: {
   saveLoop: Pick<SaveLoop, "state" | "afterJob" | "flushInJob">;
-  waitForRestore: (jobId: string) => Promise<void>;
-  /** Start the work the answered request left (hostQueue.ts), the restore's job among it. */
-  startHeld: () => void;
-  /** A "started" answer that named no job (its end is then not waited for). */
+  /** `?temp=1`: nothing of this session is meant to be kept. */
+  temporary: boolean;
+  /** Run the work the answered request left (hostQueue.ts), the restore's job among it; resolves when it has ended. */
+  startHeld: () => Promise<void>;
+  /** A "started" answer that named no job (the page is then not told whether it was stored). */
   onNoJob?: () => void;
 }): RestoreRelay {
   const notKept = new Set<string>();
+  const stored = () => mayBeSaidDone(deps.saveLoop.state(), deps.temporary);
 
   const jobOf = (body: ArrayBuffer): string | undefined => {
     try {
@@ -61,10 +63,12 @@ export function createRestoreRelay(deps: {
   function pollAnswer(jobId: string, status: number, body: ArrayBuffer): ArrayBuffer {
     if (!notKept.has(jobId)) return body;
     // A later save stored everything up to now, the restore included.
-    if (!saveFailed(deps.saveLoop.state())) { notKept.delete(jobId); return body; }
+    if (stored()) { notKept.delete(jobId); return body; }
     let parsed: { job?: Record<string, unknown> };
     try { parsed = JSON.parse(new TextDecoder().decode(body)) as typeof parsed; } catch { return body; }
-    if (status !== 200 || parsed.job?.status !== "done") return body;
+    // "done", or failed with changes left behind (an event, not taken back)
+    const left = parsed.job?.status === "done" || (parsed.job?.status === "failed" && parsed.job.event_id != null && !parsed.job.rolled_back);
+    if (status !== 200 || !left) return body;
     const job = { ...parsed.job, status: "failed", phase: "done", error: "restore_not_kept", error_status: 507, rolled_back: false, result: null, retryable: false };
     return new TextEncoder().encode(JSON.stringify({ ...parsed, job })).buffer as ArrayBuffer;
   }
@@ -88,13 +92,12 @@ export function createRestoreRelay(deps: {
       return { status: response.status, headers, body };
     },
     async afterRestore(jobId) {
-      deps.startHeld();
-      await deps.waitForRestore(jobId);
+      await deps.startHeld();
       await deps.saveLoop.afterJob();
       // The restore's steps are not in the journal: until a copy holds the result, closing the page right now would lose it.
       await deps.saveLoop.flushInJob();
-      if (saveFailed(deps.saveLoop.state())) notKept.add(jobId);
-      else notKept.delete(jobId);
+      if (stored()) notKept.delete(jobId);
+      else notKept.add(jobId);
     },
   };
 }

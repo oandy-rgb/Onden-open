@@ -956,6 +956,11 @@ describe.skipIf(!isTestDb)("rss module (DB)", () => {
   });
 
   // ── H2. feed URLs and the source rule (depth audit D53) ───────────────────
+  it("the OPML export names its file in Content-Disposition", async () => {
+    const res = await get("/api/rss/opml");
+    expect(res.headers.get("content-disposition")).toBe(`attachment; filename="onden-subscriptions.opml"; filename*=UTF-8''onden-subscriptions.opml`);
+  });
+
   it("OPML feed:// URLs are stored as https and fetch (not bad_protocol on every poll)", async () => {
     currentActor = admin;
     const https = `https://feed.test/d53-opml-${stamp}.xml`;

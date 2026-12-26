@@ -73,6 +73,11 @@ for (const engine of ["chromium", "mobile-chrome"]) {
   const run = spawnSync(process.execPath, [pdfMarks, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
   summary.push([`pdf tab marks ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
 }
+// A restore the browser cannot store is not said to be done, and a reload agrees with the screen (restoreNotKept.mjs; Chromium, its quota taken away).
+{
+  const run = spawnSync(process.execPath, [join(dirname(smoke), "restoreNotKept.mjs"), ...lostArgs], { stdio: "inherit" });
+  summary.push(["restore not kept chromium", run.status === 0 ? "passed" : "FAILED"]);
+}
 // Text typed into an attribute box and a table cell survives the page being hidden and closed without a blur
 // (Chromium, and Chromium with a Pixel 5 window, which is an emulation, not a phone).
 const leave = join(dirname(smoke), "unsavedTextOnLeave.mjs");
@@ -149,14 +154,14 @@ const FEATURES = [
   // The notes stay where they are when a start cannot see them (no OPFS, a failed probe write, killed before the first save; storeStays.mjs).
   ["storeStays.mjs"],
   ["boardMotion.mjs"], ["boardCardUrl.mjs"], ["boardPhoneFull.mjs"], ["caretClearOfBar.mjs"], ["deleteLineTask.mjs"], ["multilineTask.mjs"], ["multilineTask.mjs", "mobile-chrome"], ["caretClearOfBar.mjs", "tablet"], ["caretKeyboardMatrix.mjs"], ["caretClearOfBar.mjs", "ios"], ["caretClearOfBar.mjs", "tablet-desktop-site"], ["typeAtTheEnd.mjs"], ["tapBelowLastLine.mjs"], ["tapBelowLastBlock.mjs"], ["shortTypingLayout.mjs", "tablet"], ["shortTypingLayout.mjs", "mobile-chrome"], ["keyboardBarTabletLandscape.mjs"], ["typingShortMotion.mjs"], ["typingShortAnticipate.mjs"], ["endRoomNoJump.mjs"], ["imageTap.mjs"], ["imageTap.mjs", "mobile-chrome"], ["expandedPaneFillsWindow.mjs"], ["expandedPaneFillsWindow.mjs", "mobile-chrome"],
-  ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["keyboardScrollNoJitter.mjs"], ["noteScrollSteady.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["pageSelection.mjs"], ["penControls.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"],
+  ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["keyboardScrollNoJitter.mjs"], ["noteScrollSteady.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["pageSelection.mjs"], ["penControls.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"], ["embedSelect.mjs"], ["embedSelect.mjs", "mobile-chrome"],
   ["listBackNoJump.mjs", "mobile-chrome"], ["partLinks.mjs"], ["linkHoverPreview.mjs"], ["pdfNoteText.mjs"], ["phoneBackList.mjs"], ["scrollJitter.mjs"],
   ["sidebarSpringOpen.mjs"], ["textStylePopover.mjs"], ["touchFocusCaret.mjs"], ["journalWrite.mjs", "tablet"], ["journalWrite.mjs", "phone"], ["touchSelection.mjs"],
   // A block moved within a note: drag, undo, a linked paragraph still linked after a reload; a tapped picture's arrows.
   ["moveBlocks.mjs"], ["moveBlocks.mjs", "mobile-chrome"],
   // Two fingers never zoom the whole window and interface labels are not selectable (the old root rule put back must zoom).
   ["noPageZoom.mjs"], ["noPageZoom.mjs", "mobile-chrome"],
-  ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["phoneEveryPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["phoneNoteTopBar.mjs"], ["phoneTypeSizes.mjs"], ["tabletViews.mjs"],
+  ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["phoneEveryPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["phoneDragScroll.mjs"], ["phoneNoteTopBar.mjs"], ["phoneTypeSizes.mjs"], ["tabletViews.mjs"],
   // A window whose edges the system covers (status bar of an installed web app, a notch, the gesture bar): the top bar, the page, the bottom bar and
   // the modes without a bar keep clear of them, and with no insets the layout is the old one (--onden-safe-* set by the test; safeArea.mjs).
   ["safeArea.mjs"],

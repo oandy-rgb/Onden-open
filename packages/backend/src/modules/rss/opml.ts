@@ -6,6 +6,7 @@
 // Inoreader, NetNewsWire exports) is exactly that shape.
 
 import { decodeHtmlEntities, escapeHtml } from "@onden/markdown";
+import { stripXmlForbidden } from "@onden/markdown/contract";
 import { feedUrl, feedUrlKey } from "./feedUrl.js";
 
 export type OpmlEntry = { url: string; title: string };
@@ -39,7 +40,7 @@ export function buildOpml(entries: OpmlEntry[], docTitle = "Onden subscriptions"
   const outlines = entries
     .map((e) => `    <outline type="rss" text="${escapeHtml(e.title)}" title="${escapeHtml(e.title)}" xmlUrl="${escapeHtml(e.url)}"/>`)
     .join("\n");
-  return [
+  return stripXmlForbidden([
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<opml version="2.0">`,
     `  <head><title>${escapeHtml(docTitle)}</title></head>`,
@@ -48,5 +49,5 @@ export function buildOpml(entries: OpmlEntry[], docTitle = "Onden subscriptions"
     `  </body>`,
     `</opml>`,
     ``,
-  ].join("\n");
+  ].join("\n"));
 }

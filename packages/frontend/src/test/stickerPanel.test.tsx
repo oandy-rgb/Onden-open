@@ -14,10 +14,11 @@ vi.mock("../lib/data", async (importOriginal) => ({
   stickerWriter: { list: mocks.list, rename: mocks.rename, moveToSet: mocks.moveToSet, setFavourite: mocks.setFavourite, remove: mocks.remove, putBack: mocks.putBack, purge: mocks.purge },
 }));
 vi.mock("../lib/appStore", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/appStore")>()), addToast: mocks.toast }));
-vi.mock("../lib/stickerRecent", () => ({ useRecentStickers: () => ({ value: [] }), rememberPlacedSticker: mocks.remember }));
+vi.mock("../lib/stickerRecent", () => ({ useRecentStickers: () => ({ value: [] }), rememberPlacedSticker: mocks.remember, rememberStickerSet: vi.fn(), lastStickerSet: () => "" }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: mocks.confirm }));
 
 import StickerPanel from "../components/stickers/StickerPanel";
+import { readStickerLibrary } from "../modules/importers/excalidrawLibrary";
 import { useState } from "react";
 
 const stroke = { id: "s1", points: [[0, 0], [50, 50]], color: "#15130d", size: 4, toolId: "pen" };
@@ -30,19 +31,22 @@ const sticker = (id: string, over: Partial<Sticker> = {}): Sticker => ({
 let live: Sticker[] = [];
 let deleted: Sticker[] = [];
 
-function Harness({ onPlace, phone = false, surface = "page" as const }: { onPlace: (c: unknown, at?: { x: number; y: number }) => boolean; phone?: boolean; surface?: "page" | "board" }) {
+const tabMemory = { current: null as string | null };
+
+function Harness({ onPlace, phone = false, surface = "page" as const, onClose = () => {} }: { onPlace: (c: unknown, at?: { x: number; y: number }) => boolean; phone?: boolean; surface?: "page" | "board" | "ink-only"; onClose?: () => void }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   // A phone is a page as narrow as a phone's screen: the harness's page says how wide it is.
   return (
     <div className="ink-note" ref={(el) => { if (el) el.getBoundingClientRect = () => ({ width: phone ? 390 : 1000 }) as DOMRect; }}>
       <button ref={setAnchor}>anchor</button>
-      {anchor && <StickerPanel surface={surface} anchor={anchor} onClose={() => {}} onPlace={onPlace as never} />}
+      {anchor && <StickerPanel surface={surface} anchor={anchor} onClose={onClose} onPlace={onPlace as never} tabMemory={tabMemory} />}
     </div>
   );
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  tabMemory.current = null;
   live = [sticker("cat", { name: "貓", set_name: "動物", favourite: true }), sticker("dog", { name: "狗", set_name: "動物" }), sticker("star", { name: "星星" })];
   deleted = [];
   mocks.list.mockImplementation(async (isDeleted = false) => (isDeleted ? deleted : live));
@@ -69,12 +73,39 @@ describe("the sticker panel", () => {
     await user.click(screen.getByRole("button", { name: "貓" }));
     await user.click(screen.getByRole("button", { name: "貓" }));
     expect(onPlace).toHaveBeenCalledTimes(3);
-    expect(onPlace).toHaveBeenCalledWith(expect.any(Function), undefined);
+    expect(onPlace).toHaveBeenCalledWith(expect.any(Function), undefined, expect.objectContaining({ id: "cat" }), expect.anything());
     const clip = (onPlace.mock.calls[0] as unknown as [(w: number) => { ink: { strokes: unknown[] } } | null])[0](1000);
     expect(clip?.ink.strokes).toHaveLength(1);
     expect(mocks.remember).toHaveBeenCalledTimes(3);
     expect(mocks.remember).toHaveBeenCalledWith("cat");
     expect(screen.getByRole("dialog", { name: "Stickers" })).toBeTruthy();
+  });
+
+  it("on a phone the sheet closes after a tap, and opening again shows the tab it was on", async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    const first = render(<Harness onPlace={() => true} phone onClose={onClose} />);
+    await user.click(await screen.findByRole("tab", { name: "動物" }));
+    await user.click(screen.getByRole("button", { name: "狗" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    first.unmount();
+    render(<Harness onPlace={() => true} phone />);
+    expect((await screen.findByRole("tab", { name: "動物" })).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("a picture that has not reached this device is a grey box that cannot be placed on a page; one that is here can", async () => {
+    live = [sticker("pics", { name: "照片", content: picturesOnly as Sticker["content"] })];
+    const onPlace = vi.fn(() => true);
+    const user = userEvent.setup();
+    const first = render(<Harness onPlace={onPlace} />);
+    await user.click(await screen.findByRole("button", { name: "照片" }));
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith("The picture of this sticker is not on this device yet.", "info", undefined, { inDialog: true });
+    first.unmount();
+    live = [sticker("pics", { name: "照片", content: { ...picturesOnly, images: [{ ...picturesOnly.images[0]!, src: "/api/media/a.png" }] } as unknown as Sticker["content"] })];
+    render(<Harness onPlace={onPlace} />);
+    await user.click(await screen.findByRole("button", { name: "照片" }));
+    expect(onPlace).toHaveBeenCalledTimes(1);
   });
 
   it("is placed from the keyboard: Tab to a sticker, Enter", async () => {
@@ -102,7 +133,7 @@ describe("the sticker panel", () => {
     expect(tile.getAttribute("aria-disabled")).toBe("true");
     await user.click(tile);
     expect(onPlace).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith("This sticker is only pictures, which cannot be placed yet.", "info");
+    expect(mocks.toast).toHaveBeenCalledWith("A board cannot hold pictures.", "info", undefined, { inDialog: true });
   });
 
   it("search looks in names and set names across every tab", async () => {
@@ -215,5 +246,50 @@ describe("the sticker panel", () => {
     await user.click(await within(dialog).findByRole("button", { name: "貓" }));
     expect(onPlace).toHaveBeenCalledTimes(1);
     expect(within(dialog).getByRole("button", { name: "Fill screen" })).toBeTruthy();
+  });
+
+  it("a page without layers for pictures or text says what it cannot take, and places the handwriting it can", async () => {
+    live = [sticker("photo", { name: "照片", content: picturesOnly as Sticker["content"] }), sticker("mixed", { name: "圖文", content: { ...inkContent, images: picturesOnly.images } as Sticker["content"] })];
+    const user = userEvent.setup();
+    const onPlace = vi.fn((_build: unknown) => true);
+    render(<Harness onPlace={onPlace as never} surface="ink-only" />);
+    await user.click(await screen.findByRole("button", { name: "照片" }));
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenLastCalledWith("This page only takes handwriting, and this sticker has none.", "info", undefined, { inDialog: true });
+    await user.click(screen.getByRole("button", { name: "圖文" }));
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(mocks.toast).toHaveBeenLastCalledWith("Only the handwriting was placed: this page cannot hold pictures or text boxes.", "info");
+  });
+
+  it("a board says a sticker's picture was left out", async () => {
+    live = [sticker("mixed", { name: "圖文", content: { ...inkContent, images: picturesOnly.images } as Sticker["content"] })];
+    const user = userEvent.setup();
+    render(<Harness onPlace={() => true} surface="board" />);
+    await user.click(await screen.findByRole("button", { name: "圖文" }));
+    expect(mocks.toast).toHaveBeenLastCalledWith("Only the handwriting was placed: a board cannot hold pictures.", "info");
+  });
+
+  it("a sticker converted from a library file and a picture sticker sit in one panel: both go on a page, only the handwriting one on a board", async () => {
+    const read = readStickerLibrary(JSON.stringify({ type: "excalidrawlib", version: 2, libraryItems: [{ id: "box", name: "方框", elements: [
+      { id: "r", type: "rectangle", x: 0, y: 0, width: 80, height: 40, strokeColor: "#1e1e1e", backgroundColor: "transparent", strokeWidth: 2 },
+    ] }] }), "圖示.excalidrawlib");
+    if (!read.ok) throw new Error(read.problem);
+    const picture = { ...picturesOnly, images: [{ ...picturesOnly.images[0]!, src: "/api/media/pic.png" }] };
+    live = [sticker("lib", { name: "方框", source: "excalidraw-lib", content: read.items[0]!.content as Sticker["content"] }), sticker("pic", { name: "照片", content: picture as Sticker["content"] })];
+    const user = userEvent.setup();
+
+    const onPage = vi.fn(() => true);
+    const page = render(<Harness onPlace={onPage} />);
+    await user.click(await screen.findByRole("button", { name: "方框" }));
+    await user.click(screen.getByRole("button", { name: "照片" }));
+    expect(onPage).toHaveBeenCalledTimes(2);
+    page.unmount();
+
+    const onBoard = vi.fn((_build: (width: number) => { ink: { shapes: unknown[]; strokes: unknown[] } | null } | null) => true);
+    render(<Harness onPlace={onBoard as never} surface="board" />);
+    await user.click(await screen.findByRole("button", { name: "方框" }));
+    const clip = onBoard.mock.calls[0]![0](1000)!;
+    expect(clip.ink!.shapes.length + clip.ink!.strokes.length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "照片" }).getAttribute("aria-disabled")).toBe("true");
   });
 });

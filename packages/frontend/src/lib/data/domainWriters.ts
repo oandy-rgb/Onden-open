@@ -83,7 +83,7 @@ export const loadNoteSplitWriter = () => import("./noteSplitWriter");
  *  The writer itself is loaded the first time one of them is asked (only a note with a part link asks). */
 export const blockLinkWriter = blockLinkWriterFor(context);
 const mutations = makeNodeMutations(context);
-/** Note creation, the home page, versions and extraction (a body is saved on
+/** Note creation, the home page, versions and `[[` creation (a body is saved on
  *  its base through `drafts`). A note's lifecycle actions (delete, duplicate,
  *  hide, …) are `nodeActions`. */
 export const nodeMutations = {
@@ -93,7 +93,9 @@ export const nodeMutations = {
   restoreVersion: mutations.restoreVersion,
   restoreInkVersion: mutations.restoreInkVersion,
   undeleteNode: mutations.undeleteNode,
-  extractToEntity: mutations.extractToEntity,
+  /** For a surface that places the copy itself (a board); others use `nodeActions.duplicate`. */
+  copyNote: mutations.copyNote,
+  createLinkedNote: mutations.createLinkedNote,
 };
 /** A note's lifecycle actions by id, for every surface (nodeActions.ts). */
 export const nodeActions = makeNodeActions(context, mutations, {

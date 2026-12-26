@@ -29,7 +29,7 @@ import { copyForDownload, openDatabaseFiles } from "./databaseFiles.js";
 import { isJournaled, MAX_BODY_BYTES, withCallerId } from "./journal.js";
 import { withIdSeed } from "../services/madeIds.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
-import { createSaveLoop, memoryIsStored, savingJobRunner, type SaveLoop } from "./saveLoop.js";
+import { createSaveLoop, mayBeSaidDone, savingJobRunner, type SaveLoop } from "./saveLoop.js";
 import { createRestoreRelay, isRestoreApply, type RestoreRelay } from "./restoreKept.js";
 import { checkDatabase, checkSavedDatabase, type RunSlice } from "./integrityCheck.js";
 import { createIntegrityWatch, damageRefusal, memoryIntegrityMarks, NO_MARK, openIntegrityMarks, type IntegrityWatch } from "./integrityWatch.js";
@@ -291,26 +291,13 @@ ready.then(
   async (error) => post({ t: "boot-failed", kind: bootFailureKind(error), message: error instanceof Error ? error.message : String(error), otherCopy: (await homeReady.catch(() => undefined))?.otherCopy ?? "none" }),
 );
 
-const RESTORE_WAIT_MS = 10 * 60_000;
-
 let restoreRelay: RestoreRelay | undefined;
 const restoreRelayOf = (running: Running): RestoreRelay => (restoreRelay ??= createRestoreRelay({
   saveLoop: running.saveLoop,
+  temporary: running.temporary,
   startHeld: hostQueue.startHeld,
-  waitForRestore,
   onNoJob: () => log.warn("browser", "a restore answer named no job; its end is not waited for"),
 }));
-
-async function waitForRestore(jobId: string): Promise<void> {
-  const giveUpAt = Date.now() + RESTORE_WAIT_MS;
-  // Read the job's row directly: a request made through the app would put its own context on the (single, shared) stack
-  // while the job is in the middle of a transaction.
-  while (Date.now() < giveUpAt) {
-    const { rows } = await pool.query("SELECT status FROM backup_restore_jobs WHERE id = $1", [jobId]);
-    if (rows[0]?.status !== "running") return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
 
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>();
 
@@ -484,12 +471,12 @@ async function joinFile(running: Running, id: number, file: Blob): Promise<void>
       const response = await running.session.fetchAsLocalUser(request);
       const body = (await response.json().catch(() => ({}))) as { error?: string; detail?: string; pages?: number; rows?: number; history?: "done" | "arriving" | "missing"; historyScope?: "all" | "body"; historyLeftOut?: number; historyRefused?: string | null };
       // Whatever the answer, what the database now holds is written before it is said, and every answer says whether it was (`kept`): the page asks this database
-      // what it holds only when it is what the next load has (memoryIsStored). One place for every way the screen could say "here": a refusal after the notes
+      // what it holds only when it is what the next load has (mayBeSaidDone). One place for every way the screen could say "here": a refusal after the notes
       // are in memory (an error without a code is thrown after `rows-done` and the join is not given up) is the same as a success here.
       await running.saveLoop.afterJob();
       await running.saveLoop.flushInJob();
       const state = running.saveLoop.state();
-      const kept = temporary || memoryIsStored(state);
+      const kept = mayBeSaidDone(state, temporary);
       stored = kept;
       // why it was not kept, for the words only: no copy at all here (a private window, site data blocked) or a write the browser refused (full, or blocked)
       const notKept = state.store === "none" ? "no-storage" : "write-failed";

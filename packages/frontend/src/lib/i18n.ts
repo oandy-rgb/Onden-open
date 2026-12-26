@@ -126,9 +126,10 @@ export function tn(one: string, other: string, count: number, vars?: Record<stri
   return t(count === 1 ? one : other, { n: count, count, ...vars });
 }
 
-/** Whether the current locale has its own wording for `text` (English always does). */
+/** Whether the active dictionary has wording for `text`. English has none: its
+ *  literals are the keys, so a string from elsewhere is never "translated" there. */
 export function hasTranslation(text: string): boolean {
-  return current === "en" || DICTIONARIES[current]?.[text] !== undefined;
+  return current !== "en" && DICTIONARIES[current]?.[text] !== undefined;
 }
 
 function subscribe(listener: () => void): () => void {

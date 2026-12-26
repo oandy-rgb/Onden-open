@@ -4,7 +4,7 @@ import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // places is a conflict that drops nothing. Two writers changing the same sentence is still a conflict.
 import { describe, expect, it } from "vitest";
 import { CURRENT_BODY_MERGE_RULE, threeWayMergeBody } from "../services/eventLog/bodyMerge.js";
-import { joinUnits, mergeBody } from "../services/eventLog/bodyMergeMoves.js";
+import { joinUnits, mergeBody, matchUnits, splitUnits } from "../services/eventLog/bodyMergeMoves.js";
 import { mergeLossProblems } from "../services/eventLog/bodyMergeLoss.js";
 
 const P = {
@@ -340,5 +340,66 @@ describe("joinUnits: units back into one text", () => {
   it("puts the lead before the first and the ending after the last, whatever its own gap was", () => {
     expect(joinUnits("\n", [unit("甲", "\n\n")], "")).toBe("\n甲");
     expect(joinUnits("", [], "\n")).toBe("");
+  });
+});
+
+describe("splitUnits: what stays one block when two writers' versions are put together", () => {
+  const blocks = [
+    ["paragraph", "第一行\n  第二行\n第三行", "para"],
+    ["list item with its continuation line", "- 項目\n  接著寫", "list"],
+    ["numbered item", "12. 項目", "list"],
+    ["heading", "## 標題", "heading"],
+    ["quote", "> 引言\n   > 縮排的下一行\n> 最後", "quote"],
+    ["table", "| a | b |\n  | --- | --- |\n| 1 | 2 |", "table"],
+    ["indented quote", "  > 縮排的引言\n> 下一行", "quote"],
+    ["code with blank lines, a list mark and a heading in it", "```\n\n- 不是清單\n# 不是標題\n\n```", "code"],
+    ["code never closed", "~~~\n一\n\n二", "code"],
+  ] as const;
+
+  it.each(blocks)("a %s is one block, and the text comes back byte for byte", (_name, text, kind) => {
+    for (const eol of ["\n", "\r\n"]) {
+      const block = text.replaceAll("\n", eol);
+      // a block that was never closed runs to the end of the note
+      const after = kind === "code" && !text.endsWith("```") ? "" : `${eol}${eol}尾${eol}`;
+      const doc = splitUnits(`${eol} ${eol}${block}${after}`);
+      expect(doc.units[0]).toMatchObject({ text: block, kind, key: text });
+      expect(doc.units).toHaveLength(after ? 2 : 1);
+      expect(doc.lead + doc.units.map((u) => u.text + u.gap).join("")).toBe(`${eol} ${eol}${block}${after}`);
+    }
+  });
+
+  it("a heading, a list item and a fence each end the paragraph above without a blank line", () => {
+    expect(splitUnits("文字\n## 標題\n文字\n- 一\n二\n- 三\n文字\n```\nx\n```\n").units.map((u) => u.text))
+      .toEqual(["文字", "## 標題", "文字", "- 一\n二", "- 三\n文字", "```\nx\n```"]);
+  });
+});
+
+describe("matchUnits: which paragraph of the old text each paragraph of the new one is", () => {
+  const units = (...p: string[]) => splitUnits(p.join("\n\n")).units;
+  const A = "星期三晚上要開社團幹部會議", B = "圖書館借的兩本書記得歸還", C = "買牛奶雞蛋和麵包回宿舍", D = "作業系統的報告週五前要交";
+  const which = (base: string[], side: string[]) => {
+    const m = matchUnits(units(...base), units(...side))!;
+    return { toBase: m.toBase, moved: [...m.moved] };
+  };
+
+  it("kept, moved, edited where it was, moved and edited, rewritten in place, new", () => {
+    expect(which([A, B, C], [A, B, C])).toEqual({ toBase: [0, 1, 2], moved: [] });
+    expect(which([A, B, C], [B, C, A])).toEqual({ toBase: [1, 2, 0], moved: [2] });
+    expect(which([A, B, C], [A, `${B}喔`, C])).toEqual({ toBase: [0, 1, 2], moved: [] });
+    expect(which([A, B, C], [B, C, `${A}喔`])).toEqual({ toBase: [1, 2, 0], moved: [2] });
+    expect(which([A, B, C], [A, "完全換了一段不相干的話", C])).toEqual({ toBase: [0, 1, 2], moved: [] });
+    expect(which([A, C], [A, C, D])).toEqual({ toBase: [0, 1, -1], moved: [] });
+  });
+
+  it("two edited between the same neighbours stay each with its own, and two rewrites beyond recognition are not paired by guess", () => {
+    expect(which([A, B, C, D], [A, `${B}喔`, `${C}喔`, D])).toEqual({ toBase: [0, 1, 2, 3], moved: [] });
+    expect(which([A, B, C, D], [A, "完全換了一段不相干的話", "另外再寫一段別的東西", D])).toEqual({ toBase: [0, -1, -1, 3], moved: [] });
+  });
+
+  it("a moved and edited paragraph that two old ones could be is left as new rather than guessed", () => {
+    // long enough that one character is under a tenth of it: both old ones are sure matches, so neither is
+    const long = `${A}，${B}，${D}，地點在系館二樓的討論室`;
+    const twins = [`${long}甲`, `${long}乙`];
+    expect(which([twins[0]!, B, C, twins[1]!], [B, `${long}丙`, C]).toBase).toEqual([1, -1, 2]);
   });
 });

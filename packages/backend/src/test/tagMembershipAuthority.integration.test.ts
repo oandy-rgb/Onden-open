@@ -58,7 +58,7 @@ async function delegated(onlySpaceIds: string[] | null = null): Promise<ActorCtx
     }
     holder = { id: agent.rows[0].id, name: "Tag agent", type: "agent" };
   }
-  const issued = await createToken(holder.id, { access: "write" });
+  const issued = await createToken(holder.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
   return (await resolveBearerActor(issued.plaintext))!;
 }
 async function defaultSpace() {

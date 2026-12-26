@@ -43,6 +43,8 @@ export async function neverCalled(a: ActorCtx, ws: string, any: never, doors: Do
   await startRestoreJob(a, ws, ws, ws, "merge");
   // @ts-expect-error rssIds: saved notes would name other subscriptions than the ones written
   await importExtras(ws, a, any, any, any, true);
+  // @ts-expect-error anchorRemap: a paragraph card's review progress would be looked for under the id it had in the backup
+  await importExtras(ws, a, any, any, any, true, any);
   // @ts-expect-error only: functions would be added to holders this restore did not make
   await importFunctionRefs(ws, a, [], any, any);
   // @ts-expect-error rssIds: a moved note would lose the feed it came from
@@ -52,7 +54,7 @@ export async function neverCalled(a: ActorCtx, ws: string, any: never, doors: Do
   // @ts-expect-error ids
   backedUpView({});
   // @ts-expect-error startHeld: the restore's job would never start and the page would wait for it
-  createRestoreRelay({ saveLoop: any, waitForRestore: any });
+  createRestoreRelay({ saveLoop: any, temporary: any });
 }
 
 it("is checked by the compiler, not run", () => {});

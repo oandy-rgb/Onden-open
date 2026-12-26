@@ -202,6 +202,8 @@ export default function SidebarTagTree({ activeId, nav, rename, onCreateTag, onC
   const autoScroll = useRef(createEdgeAutoScroll(() => liftedRef.current !== null, (x, y) => {
     if (liftedRef.current) overTagAt(liftedRef.current, x, y);
   }));
+  // Closed with a finger still on a row: the gesture ends, with its window listeners and its scrolling.
+  useEffect(() => touchGuard.cancel, [touchGuard]);
   const endTouchDrag = () => {
     autoScroll.current.stop();
     liftedRef.current = null;

@@ -211,6 +211,9 @@ describe("editor change sets are not taken on trust", () => {
     expect(verifiedEditorChanges(cs.toJSON(), DOC, "Y" + DOC)).toBeNull();
     expect(verifiedEditorChanges(cs.toJSON(), DOC + "!", "X" + DOC + "!")).toBeNull();
     expect(verifiedEditorChanges({ nope: 1 }, DOC, DOC)).toBeNull();
+    // lengths that add up to the note's, yet are no lengths
+    expect(verifiedEditorChanges([DOC.length + 1, -1], DOC, DOC)).toBeNull();
+    expect(verifiedEditorChanges([0.5, DOC.length - 0.5], DOC, DOC)).toBeNull();
   });
   it("a derived ChangeSet always reproduces the new text", () => {
     const after = DOC.replace("二分搜尋", "線性搜尋").replace(P[2]!, "") + "\n\n結尾";

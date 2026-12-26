@@ -229,7 +229,7 @@ describe("the desktop app's join screen", () => {
   });
 
   it("a computer already joined says so, with the server's address the owner typed", async () => {
-    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "never", lastSyncAt: null, refusal: null, nextTryAt: null, stuckOn: null } });
+    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "never", lastSyncAt: null, refusal: null, nextTryAt: null, stuckOn: null, waitUntil: null } });
     render(<JoinDevicesSetting />);
     expect(await screen.findByText(/Your server: https:\/\/onden\.example\.ts\.net/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Join your devices…" })).toBeNull();
@@ -238,7 +238,7 @@ describe("the desktop app's join screen", () => {
 
 describe("the desktop app once it joined (transport batch 10)", () => {
   const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
-  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { lastSyncAt: null, refusal: null, nextTryAt: null, stuckOn: null, ...sync } });
+  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { lastSyncAt: null, refusal: null, nextTryAt: null, stuckOn: null, waitUntil: null, ...sync } });
 
   it("says where its syncing stands in plain words, and 「現在同步」 syncs and reads the line again", async () => {
     mocks.hubState.mockResolvedValueOnce(joined({ standing: "retrying", lastSyncAt: minutesAgo(90), refusal: "peer_unreachable" }))
@@ -296,7 +296,7 @@ describe("the desktop app once it joined (transport batch 10)", () => {
 describe("changes that could not be taken in because of a fault in Onden (A71)", () => {
   const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
   it("the desktop names the notes its server's changes stopped at, by title (「未命名」 for one without), says it tries again by itself, and shows no code", async () => {
-    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "retrying", lastSyncAt: minutesAgo(5), refusal: "bundle_derivation_failed", nextTryAt: minutesAgo(-1), stuckOn: ["讀書計畫", ""] } });
+    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "retrying", lastSyncAt: minutesAgo(5), refusal: "bundle_derivation_failed", nextTryAt: minutesAgo(-1), stuckOn: ["讀書計畫", ""], waitUntil: null } });
     const { container } = render(<JoinDevicesSetting />);
     await waitFor(() => expect(container.textContent).toMatch(/could not be taken in on this computer\. Stopped at: “讀書計畫”, “Untitled”\. It tries again by itself; updating Onden fixes it\./));
     expect(container.textContent).not.toMatch(/Cannot reach your server/);
@@ -305,7 +305,7 @@ describe("changes that could not be taken in because of a fault in Onden (A71)",
   });
 
   it("the desktop whose own changes the server could not take in says so (no notes: they are on the server's list), never that it cannot reach the server", async () => {
-    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "retrying", lastSyncAt: minutesAgo(5), refusal: "bundle_derivation_failed", nextTryAt: minutesAgo(-1), stuckOn: null } });
+    mocks.hubState.mockResolvedValue({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "retrying", lastSyncAt: minutesAgo(5), refusal: "bundle_derivation_failed", nextTryAt: minutesAgo(-1), stuckOn: null, waitUntil: null } });
     const { container } = render(<JoinDevicesSetting />);
     await waitFor(() => expect(container.textContent).toMatch(/Your server could not take in some changes from this computer\. It tries again by itself; updating Onden on your server fixes it\./));
     expect(container.textContent).not.toMatch(/Cannot reach your server/);
@@ -424,7 +424,7 @@ describe("the owner's list of devices on one of the devices (local-node-account-
 });
 
 describe("the desktop's ways back and what follows a new join (transport batch 10, second part)", () => {
-  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "stopped", lastSyncAt: null, nextTryAt: null, ...sync } });
+  const joined = (sync: object) => ({ state: "joined", hubUrl: "https://onden.example.ts.net", sync: { standing: "stopped", lastSyncAt: null, nextTryAt: null, waitUntil: null, ...sync } });
   afterEach(() => { delete (window as unknown as { ondenDesktop?: unknown }).ondenDesktop; });
 
   it("a restored server offers joining again (first) and rebuilding; rebuilding goes on only once its warning is ticked, and shows nothing technical", async () => {

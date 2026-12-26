@@ -4,7 +4,6 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { foldedRanges } from "@codemirror/language";
-import type { Tag } from "../lib/api";
 import MarkdownEditor from "../components/MarkdownEditor";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { saveFoldMarks } from "../lib/editorFoldStore";
@@ -28,7 +27,6 @@ function deferred<T>() {
   const promise = new Promise<T>((r) => { resolve = r; });
   return { promise, resolve };
 }
-const ENTITY_TAG = { id: "tag-1", name: "Idea", color: null, schema_id: "schema-1", schema_module: null } as unknown as Tag;
 
 type Extra = Partial<React.ComponentProps<typeof MarkdownEditor>>;
 function setup(initial: { key: string; value: string }, extra: Extra = {}) {
@@ -62,43 +60,51 @@ describe("the caret stored for a note", () => {
 });
 
 describe("a note created from the link menu", () => {
-  async function startCreate(s: ReturnType<typeof setup>, onExtract: Extra["onExtract"]) {
-    void onExtract;
+  async function startCreate(s: ReturnType<typeof setup>, onCreateNote: Extra["onCreateNote"]) {
+    void onCreateNote;
     const view = viewOf(s.container);
     const end = view.state.doc.length;
     act(() => { view.dispatch({ changes: { from: end, insert: "[[New idea" }, selection: { anchor: end + 10 }, userEvent: "input.type" }); });
     fireEvent.mouseDown(await screen.findByRole("button", { name: /Create note/ }, { timeout: 5000 }));
   }
 
+  it("asks for a note by its title alone: no tag is chosen for the person, and no tag is needed to offer it", async () => {
+    const onCreateNote = vi.fn(async () => ({ title: "New idea" })) as unknown as Extra["onCreateNote"];
+    const s = setup({ key: "note-a", value: "x " }, { onCreateNote });
+    await startCreate(s, onCreateNote);
+    await act(async () => {});
+    expect(onCreateNote).toHaveBeenCalledExactlyOnceWith("New idea");
+  }, 30_000);
+
   it("is linked where the trigger was when the note is still open and the trigger text is unchanged", async () => {
     const created = deferred<{ title: string } | null>();
-    const onExtract = vi.fn(() => created.promise) as unknown as Extra["onExtract"];
-    const s = setup({ key: "note-a", value: "x " }, { extractTags: [ENTITY_TAG], onExtract });
-    await startCreate(s, onExtract);
+    const onCreateNote = vi.fn(() => created.promise) as unknown as Extra["onCreateNote"];
+    const s = setup({ key: "note-a", value: "x " }, { onCreateNote });
+    await startCreate(s, onCreateNote);
     await act(async () => { created.resolve({ title: "New idea" }); });
     expect(viewOf(s.container).state.doc.toString()).toBe("x [[New idea]]");
   }, 30_000);
 
   it("leaves the text alone and says so when the person typed more or moved on in the meantime", async () => {
     const created = deferred<{ title: string } | null>();
-    const onExtract = vi.fn(() => created.promise) as unknown as Extra["onExtract"];
-    const s = setup({ key: "note-a", value: "x " }, { extractTags: [ENTITY_TAG], onExtract });
-    await startCreate(s, onExtract);
+    const onCreateNote = vi.fn(() => created.promise) as unknown as Extra["onCreateNote"];
+    const s = setup({ key: "note-a", value: "x " }, { onCreateNote });
+    await startCreate(s, onCreateNote);
     const view = viewOf(s.container);
     // The trigger text changed under the pending insert.
     act(() => { view.dispatch({ changes: { from: 2, to: 4, insert: "OLD" } }); });
     const before = view.state.doc.toString();
     await act(async () => { created.resolve({ title: "New idea" }); });
     expect(viewOf(s.container).state.doc.toString()).toBe(before);
-    expect(onExtract).toHaveBeenCalledTimes(1);
+    expect(onCreateNote).toHaveBeenCalledTimes(1);
     expect(getAppState().toasts.map((t) => t.message).join("\n")).toMatch(/link was not added/i);
   }, 30_000);
 
   it("still links the trigger when text was typed before it during the wait", async () => {
     const created = deferred<{ title: string } | null>();
-    const onExtract = vi.fn(() => created.promise) as unknown as Extra["onExtract"];
-    const s = setup({ key: "note-a", value: "x " }, { extractTags: [ENTITY_TAG], onExtract });
-    await startCreate(s, onExtract);
+    const onCreateNote = vi.fn(() => created.promise) as unknown as Extra["onCreateNote"];
+    const s = setup({ key: "note-a", value: "x " }, { onCreateNote });
+    await startCreate(s, onCreateNote);
     act(() => { viewOf(s.container).dispatch({ changes: { from: 0, insert: "Intro. " } }); });
     await act(async () => { created.resolve({ title: "New idea" }); });
     expect(viewOf(s.container).state.doc.toString()).toBe("Intro. x [[New idea]]");
@@ -106,9 +112,9 @@ describe("a note created from the link menu", () => {
 
   it("does not touch the note now open (and does not throw) when the person switched notes", async () => {
     const created = deferred<{ title: string } | null>();
-    const onExtract = vi.fn(() => created.promise) as unknown as Extra["onExtract"];
-    const s = setup({ key: "note-a", value: "x " }, { extractTags: [ENTITY_TAG], onExtract });
-    await startCreate(s, onExtract);
+    const onCreateNote = vi.fn(() => created.promise) as unknown as Extra["onCreateNote"];
+    const s = setup({ key: "note-a", value: "x " }, { onCreateNote });
+    await startCreate(s, onCreateNote);
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     s.switchTo("note-b", "b");

@@ -5,8 +5,8 @@
 //   const host = createHostQueue();
 //   await host.queue.run(async () => { answer(await app.fetch(request)); });   // what it started runs after this, in the queue
 //
-// `startHeld()` starts it earlier, for a job that waits for that work itself (restoreKept.ts afterRestore): call it only
-// when the request has ended.
+// `await startHeld()` starts it earlier and resolves when it has ended, for a job that waits for that work itself
+// (restoreKept.ts afterRestore): call it only when the request has ended.
 
 import { useWorkStarter } from "../backgroundJobs.js";
 import { log } from "../logger.js";
@@ -14,7 +14,7 @@ import { createSerialQueue, type SerialQueue } from "./queue.js";
 
 export type HostQueue = {
   queue: SerialQueue;
-  startHeld(): void;
+  startHeld(): Promise<void>;
   /** Called, still inside the queue job, after held work ran (its writes are to be saved). */
   onHeldDone(next: () => Promise<void>): void;
 };
@@ -32,13 +32,13 @@ export function createHostQueue(): HostQueue {
       try { await work(); } catch (error) { log.error("background", "work started by a request failed", { err: error }); }
     }
   };
-  const startHeld = (): void => {
+  const startHeld = (): Promise<void> => {
     if (!running && held.length) running = drain().finally(() => { running = null; });
+    return running ?? Promise.resolve();
   };
   const finishHeld = async (): Promise<void> => {
     while (held.length || running) {
-      startHeld();
-      await running;
+      await startHeld();
     }
     if (ran) {
       ran = false;

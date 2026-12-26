@@ -1,0 +1,123 @@
+// A sticker on a handwriting page (hooks/useStickerPlacing, components/page/PageImageLayer): one object that is selected as it lands and can be dragged,
+// turned and deleted under the pen; one undo takes it away; 「拆成筆跡」 makes it ink again where it lies.
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { Sticker } from "@onden/contract";
+import PageImageLayer from "../components/page/PageImageLayer";
+import { usePageClipboard } from "../hooks/usePageClipboard";
+import { useStickerPlacing } from "../hooks/useStickerPlacing";
+import { EditOrder, redoNext, undoNewest } from "../lib/editOrder";
+import { stackedEngine } from "./helpers/pageStacks";
+import { PageImagesController, resizedTurned, turnToward, visiblePageRect } from "../lib/pageImages";
+import { PageTextController } from "../lib/pageText";
+
+vi.mock("../lib/appStore", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/appStore")>()), addToast: vi.fn() }));
+
+const content = { v: 1, box: { w: 200, h: 100 }, ink: { strokes: [{ id: "s1", points: [[0, 0], [200, 100]], color: "#15130d", size: 4, toolId: "pen" }], shapes: [] }, texts: [], images: [] };
+const sticker = { id: "k", name: "貓", set_name: "", content } as unknown as Sticker;
+/** A phone zoomed to 200%: the middle 500 of a 1000-wide page is on screen, scrolled right by 250. */
+const main = { key: "page", view: { top: 0, bottom: 800, left: 0, right: 400 }, page: { top: -200, bottom: 1600, left: -200, width: 800 } };
+
+function setup() {
+  let n = 0;
+  const saved: string[] = [];
+  const order = new EditOrder();
+  const engine = stackedEngine(order, () => `n${++n}`);
+  const pics = new PageImagesController({ initial: null, save: (value) => saved.push(value), layer: { order }, newId: () => `p${++n}` });
+  const texts = new PageTextController({ initial: null, save: () => {}, layer: { order }, newId: () => `t${++n}` });
+  const hook = renderHook(() => {
+    const clip = usePageClipboard({
+      session: { engineOf: () => engine as never }, texts, pics, order, panel: { current: null }, readOnly: false, onPasted: () => {},
+      mainVisiblePage: () => main, pageSize: () => ({ width: 1000, height: 2000 }),
+    });
+    const stickers = useStickerPlacing({
+      session: { engineOf: () => engine as never }, texts, pics, order, readOnly: false,
+      book: () => ({ mainVisiblePage: () => main, pageAt: () => null }) as never, pageSize: () => ({ width: 1000, height: 2000 }),
+    });
+    return { stickers, clip };
+  });
+  return { hook, pics, pasted: engine.pasted, saved, stacks: [engine, texts, pics] };
+}
+
+function Controls({ pics, onSplit }: { pics: PageImagesController; onSplit?: (page: string, id: string) => void }) {
+  const doc = useSyncExternalStore(pics.subscribe, pics.getSnapshot);
+  return <PageImageLayer controller={pics} doc={doc} pageKey="page" pageWidth={1000} part="controls" mode="view" scale={1} onSplit={onSplit} />;
+}
+
+describe("placing a sticker on a page", () => {
+  it("is one object in the middle of what is visible, sized to it, selected, and one undo takes it away", async () => {
+    const { hook, pics, pasted, stacks } = setup();
+    await act(async () => { expect(await hook.result.current.stickers.place(sticker)).toBe(true); });
+    const [placed] = pics.images("page");
+    // Visible: x 250–750, y 250–1250 (page units). Between 25% (125) and 60% (300) of 500: the sticker keeps its own size, 200 × 100 grown by the
+    // 4-wide line that runs corner to corner.
+    expect(placed).toMatchObject({ x: 398, y: 698, w: 204, h: 104, alt: "貓", src: "" });
+    expect(pasted).toEqual([]);
+    expect(pics.isHeld()).toBe(true);
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    expect(pics.images("page")[1]!.x).not.toBe(400);
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
+    expect(pics.images("page")).toHaveLength(1);
+    act(() => { expect(redoNext(stacks)).toBe(true); });
+    expect(pics.images("page")).toHaveLength(2);
+  });
+
+  it("has its handles under the pen right after landing, and none once let go", async () => {
+    const { hook, pics } = setup();
+    render(<Controls pics={pics} />);
+    expect(screen.queryByRole("group")).toBeNull();
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    expect(screen.getByRole("group", { name: "貓" })).toBeTruthy();
+    expect(document.querySelectorAll("[data-page-image-handle]")).toHaveLength(4);
+    expect(document.querySelector("[data-page-image-turn]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete sticker" }));
+    expect(pics.images("page")).toHaveLength(0);
+  });
+
+  it("「拆成筆跡」 turns it into ink where it lies, as one step", async () => {
+    const { hook, pics, pasted, stacks } = setup();
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    act(() => { hook.result.current.stickers.split("page", pics.images("page")[0]!.id); });
+    expect(pics.images("page")).toHaveLength(0);
+    expect(pasted[0]!.ink.strokes[0]!.points).toEqual([[400, 700], [600, 800]]);
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
+    expect(pics.images("page")).toHaveLength(1);
+  });
+});
+
+describe("a selection that holds a sticker", () => {
+  it("deletes the handwriting and the sticker together, and one undo brings both back", async () => {
+    const { hook, pics, stacks } = setup();
+    const engine = stacks[0] as ReturnType<typeof stackedEngine>;
+    engine.pasteClip({ strokes: [{ id: "w", points: [[300, 300, 0.5], [340, 340, 0.5]], color: "#15130d", size: 4, toolId: "pen" }], shapes: [] }, 0, 0);
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    // A deleted stroke stays in the drawing as an erased one, so ask what is there to pick up.
+    const held = () => [engine.itemsInRect({ x1: 0, y1: 0, x2: 1000, y2: 2000 }).strokeIds.length, pics.images("page").length];
+    act(() => hook.result.current.clip.setFrame({ page: "page", x: 0, y: 0, w: 1000, h: 2000 }));
+    act(() => { expect(hook.result.current.clip.remove()).toBe(true); });
+    expect(held()).toEqual([0, 0]);
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
+    expect(held()).toEqual([1, 1]);
+  });
+});
+
+describe("turning", () => {
+  it("settles near a multiple of 45°", () => {
+    expect([turnToward(0, 10), turnToward(-10, 0), turnToward(0, -10), turnToward(10, 0)]).toEqual([0, 90, 180, 270]);
+    expect(turnToward(-10, 0.5)).toBe(90);
+    expect(turnToward(-10, 5)).toBe(63);
+  });
+
+  it("resizing a turned picture pulls along its turned sides and keeps the opposite corner", () => {
+    const from = { x: 100, y: 100, w: 100, h: 100 };
+    // Turned 90°: the picture's own "right" points down, so dragging its se corner (now bottom left) out goes down and left.
+    const next = resizedTurned(from, 90, "se", -50, 50, 1000);
+    expect(next.w).toBeCloseTo(150);
+    expect([next.x + next.w, next.y]).toEqual([expect.closeTo(200), expect.closeTo(100)]);
+  });
+
+  it("the visible part counts horizontal scroll", () => {
+    expect(visiblePageRect(main.view, main.page, 1000)).toEqual({ x: 250, y: 250, w: 500, h: 1000 });
+  });
+});

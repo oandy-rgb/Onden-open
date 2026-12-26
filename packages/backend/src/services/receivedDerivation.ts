@@ -22,6 +22,8 @@
 //                         → nodeTrash.ts forgetPurgedNotes: its events, queued work, blobs, uploads and stored snapshot copy, read before the row went;
 //   the modules' hooks    → spine/nodeHooks.ts with `received`: only modules that declare nodeHooksOnReceive (the website requests a rebuild when a note is
 //                           unpublished, hidden, trashed, deleted or changes space — a leak if missed; the semantic index embeds a body);
+//   a person or AI operator was removed
+//                         → outbox.ts withdrawHeldEffectsOf: what they asked for that waits here for the owner is withdrawn, as the removal does where it is made;
 //   a space, its switches or members changed, a note's space changed or a note was deleted for good
 //                         → the membership epoch (db.ts bumpMembershipEpoch), so mirror clients reconcile.
 // This node's own: the backup intent and the content hooks of a changed body (outbox rows, node-local), and the events of the received changes in its own log
@@ -41,7 +43,8 @@ import { relinkAfterMove } from "./spaces.js";
 import { markReceivedAutoTags, matchReceivedTags, planTagMatches, notesOfBlockRows, paragraphRowsOf } from "./blockNodes.js";
 import { retypeGoverned } from "./attributeChange.js";
 import { contentOfNotesToPurge, forgetPurgedNotes, type PurgedContent } from "./nodeTrash.js";
-import { enqueueBackup } from "./outbox.js";
+import { enqueueBackup, withdrawHeldEffectsOf } from "./outbox.js";
+import { runCascade } from "../spine/mutate.js";
 import { putBlob } from "./blobs.js";
 import { sha256Hex } from "../utils.js";
 import { nodeAttributeCommitted, nodeContentCommitted } from "./nodeCommits.js";
@@ -253,12 +256,25 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   const audience = moved.length > 0 || gone.length > 0 || of("spaces.capabilities").length > 0;
   if (audience) await step("the hooks of a space's audience", [], () => spaceAudienceCommitted({ workspaceId, actor }, RECEIVED));
 
+  // an operator the main server removed: what they asked for that waits here for the owner goes with them, by the function the removal itself uses
+  // (services/actors.ts removeActor), recorded in this transaction. The queue is this node's own, so no bundle brings the withdrawal.
+  await step("the approvals withdrawn with a removed operator", [], () => withdrawWhatTheGoneAskedFor(workspaceId, idsOf(of("actors")), actor));
+
   // 6. who may read what changed: the epoch, once (the merge moves it too where a note's space followed its tree or a space's shown deletion changed)
   if (audience || of("spaces").length || of("space_members").length) await bumpMembershipEpoch(workspaceId);
 
   // 7. this node's own log: the events a local write of each change records, marked as received (services/receivedEvents.ts, spine/receivedEvents.ts; batch 4b)
   await step("the events of the received changes", [], async () => appendReceivedEvents(workspaceId,
     await receivedEventsOf(workspaceId, bundle.units, { was, now, made, gone, trashed, restored, moved, hiddenChanged }, prepared.events, mergedReads(workspaceId, snapshots))));
+}
+
+/** Of the operators `changed` by the bundle, those with no row left: their held requests are withdrawn (outbox.ts withdrawHeldEffectsOf). */
+async function withdrawWhatTheGoneAskedFor(workspaceId: string, changed: readonly string[], owner: ActorCtx): Promise<void> {
+  if (changed.length === 0) return;
+  const still = new Set((await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId).where("id", "in", changed).execute()).map((r) => r.id));
+  for (const id of changed.filter((c) => !still.has(c))) {
+    await runCascade({ actor: owner, workspaceId, authority: { kind: "principal_admin" }, causeEventId: undefined }, () => withdrawHeldEffectsOf(owner, workspaceId, id));
+  }
 }
 
 // Only the hooks for received text: upload claims, the local semantic index and taking

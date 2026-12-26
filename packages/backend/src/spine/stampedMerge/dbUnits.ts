@@ -742,25 +742,20 @@ export async function readUnit(workspaceId: string, a: UnitAddress): Promise<Uni
  * two units put it in (rules/place.ts placedSort: the order key tied to the parent shown first), so sorting it here again would undo that rule. A row of its own keeps the writes of its earlier generations
  * that nothing ended beside the shown ones (their rescue, permanent-delete redesign §2.1) and the writes of a later one whose creation has not arrived (`pending`),
  * so the largest stamp is not always a write of the shown generation: the winner, the column written from it and `conflictsOf` (which reads the winner's
- * generation) must be. The rest are ordered by `latestGenerationFirst`. A unit of one generation, the common case, and `*` are returned as they are, without reading the row's life. A caller that writes a row's
- * `*` and its fields writes the `*` first (dbRows.ts storeTable), so the life read here is the one the fields are written under.
+ * generation) must be. The rest are ordered by `latestGenerationFirst`. A unit of one generation, the common case, and `*` are returned as they are, without reading the database. A caller that writes a row's
+ * `*` and its fields writes the `*` first (dbRows.ts storeTable), so the generation read here is the one the fields are written under.
  */
 async function shownGenerationFirst(workspaceId: string, a: UnitAddress, unit: readonly Cell[]): Promise<Cell[]> {
   // `*` is the row's life itself (its heads in winner order already say which generation it is in, and the stored life is the one before this write)
   if (a.field === STAR) return [...unit];
-  // a row that hangs on two notes: a generation is the pair (its first note's, its second's: gen, gen_other); the pair shown is its `*` winner's
-  if (new Set(unit.map((c) => `${cellGeneration(c)}/${c.genOther ?? ""}`)).size > 1 && unit.some((c) => c.genOther !== undefined)) {
-    const star = (await snapshotRows<{ g: number | null; o: number | null }>(`SELECT gen AS g, gen_other AS o FROM sync_stamps WHERE workspace_id = $1 AND table_name = $2 AND row_key = $3 AND field = '*'`,
-      [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0];
-    if (star) {
-      const shownPair = (c: Cell) => cellGeneration(c) === (star.g ?? 1) && (c.genOther ?? null) === star.o;
-      return [...unit.filter(shownPair), ...latestGenerationFirst(unit.filter((c) => !shownPair(c)))];
-    }
-  }
-  if (new Set(unit.map(cellGeneration)).size < 2) return [...unit];
-  const life = (await snapshotRows<{ l: number }>(`SELECT sync_row_life($1::uuid, $2, $3) AS l`, [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row])).rows[0]!.l;
-  const shown = Math.max(1, generationOf(life));
-  return [...unit.filter((c) => cellGeneration(c) === shown), ...latestGenerationFirst(unit.filter((c) => cellGeneration(c) !== shown))];
+  // a generation is one number, or, of a row that hangs on two notes, the pair (gen, gen_other)
+  if (new Set(unit.map((c) => `${cellGeneration(c)}/${c.genOther ?? ""}`)).size < 2) return [...unit];
+  // which one the row is in now is the database's answer to "the generation a write is made in" (sync_write_gen): a row of its own by its life, a row that hangs
+  // on notes by its notes' lives, as the merge judges it (dbRows.ts hungGensOf). Not by its `*` winner: that is the latest write, which can be of an ended generation
+  const shown = (await snapshotRows<{ g: number; o: number | null }>(`SELECT w.gen AS g, w.gen_other AS o FROM sync_write_gen($1::uuid, $2, $3, $4, false) w`,
+    [workspaceId, jsonSourceOf(a.table)?.of ?? a.table, a.row, a.field])).rows[0]!;
+  const isShown = (c: Cell) => cellGeneration(c) === shown.g && (shown.o === null || (c.genOther ?? 1) === shown.o);
+  return [...unit.filter(isShown), ...latestGenerationFirst(unit.filter((c) => !isShown(c)))];
 }
 
 /**

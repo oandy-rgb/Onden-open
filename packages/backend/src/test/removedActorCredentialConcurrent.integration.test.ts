@@ -83,7 +83,7 @@ describe("an agent is removed while its token's request waits for the workspace 
       async function agentWithToken() {
         const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, $2, 'agent') RETURNING id::text`, [w.ws, `agent-${randomUUID()}`])).rows[0]!.id;
         await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [w.spaceA, agent]);
-        const token = await createToken(agent, { access: "write", allowedTools: toolsForAccess("write") });
+        const token = await createToken(agent, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
         return { agent, token: token.plaintext, tokenId: token.id };
       }
 

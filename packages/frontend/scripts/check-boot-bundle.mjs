@@ -32,8 +32,8 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // (lib/i18n.zh-TW.boot.ts; the rest loads after boot). The budget is the measured size
 // plus about 10 KiB, and only goes down: new features load on use by default.
 // Lowered to 430,700 on 2026-11-02 (measured 425,593 B after perf/boot-slim-2, #1207):
-// the owner's rule is the measured size plus 5 KiB. Every build prints how far it is
-// from BOOT_MEASURED_GZIP; a PR that adds more than +1 KiB says why in its description,
+// the owner's rule is the measured size plus 5 KiB. A PR that adds more than +1 KiB
+// (npm run boot:delta) says why in its description,
 // and when less than about 1.5 KiB of room is left, the next slimming round is due
 // before anything hits the limit.
 // Lowered to 392,028 on 2026-11-02 (measured 386,908 B after perf/boot-slim-3): the ⌘K palette's
@@ -108,9 +108,6 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // (only lib/eventTypeLabel is read at boot), and four stores a barrel re-exports, which their own registerModuleState
 // call kept in the boot JS (astro.config.mjs REGISTERS_OWN_STATE_ONLY). The budget stays.
 export const BOOT_BUDGET_GZIP = 312_252;
-// The boot JS of main when the budget was last set. Update it with the budget, or when
-// a merge moves the boot JS by more than 1 KiB, so the delta below stays meaningful.
-export const BOOT_MEASURED_GZIP = 303_430;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;
 // Libraries only a screen needs, which must never be in the boot JS: a value
@@ -156,14 +153,20 @@ export function checkBootReport(report, { total = BOOT_BUDGET_GZIP, caps = MODUL
   return problems;
 }
 
-/** How far this build is from the recorded main size and from the budget, in words. */
-export function bootDeltaLine(gzipTotal, { measured = BOOT_MEASURED_GZIP, budget = BOOT_BUDGET_GZIP, note = BOOT_GROWTH_NOTE } = {}) {
-  const delta = gzipTotal - measured;
-  const sign = delta > 0 ? "+" : delta < 0 ? "-" : "±";
+/** How much room this build leaves under the budget. */
+export function bootRoomLine(gzipTotal, { budget = BOOT_BUDGET_GZIP } = {}) {
   const room = budget - gzipTotal;
-  let line = `boot JS vs main (${kb(measured)}): ${sign}${kb(Math.abs(delta))}; room left ${kb(room)}`;
-  if (delta > note) line += ` — over +${kb(note)}: say why in the PR description`;
+  let line = `boot JS room left ${kb(room)}; this change's own growth: npm run boot:delta (on another PR's branch: -- <that branch>)`;
   if (room < 1_536) line += " — under 1.5 KiB of room: the next slimming round is due";
+  return line;
+}
+
+/** What a change adds: its boot JS against the one built from its merge base on the same machine (scripts/boot-delta.mjs). */
+export function bootGrowthLine(baseGzip, gzipTotal, { note = BOOT_GROWTH_NOTE } = {}) {
+  const delta = gzipTotal - baseGzip;
+  const sign = delta > 0 ? "+" : delta < 0 ? "-" : "±";
+  let line = `boot JS vs merge base (${kb(baseGzip)}): ${sign}${kb(Math.abs(delta))}`;
+  if (delta > note) line += ` — over +${kb(note)}: say why in the PR description`;
   return line;
 }
 
@@ -176,7 +179,7 @@ function main() {
   }
   const moduleGzip = Object.entries(report.modules).filter(([id]) => id !== "core").reduce((n, [, row]) => n + row.gzip, 0);
   console.log(`boot JS: ${report.chunks.length} files, ${kb(report.rawTotal)} raw, ${kb(report.gzipTotal)} gzip (budget ${kb(BOOT_BUDGET_GZIP)}); modules ${kb(moduleGzip)} of it`);
-  console.log(bootDeltaLine(report.gzipTotal));
+  console.log(bootRoomLine(report.gzipTotal));
   const problems = checkBootReport(report);
   if (problems.length) {
     console.error("\ncheck-boot-bundle: FAILED");

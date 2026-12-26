@@ -25,9 +25,18 @@ test("mobile history: grouped edits, compact rows, one filter button, no Refresh
   // The create and both edits of the note are one row (today's), not one row per edit.
   const rows = page.locator(".wh-note-link", { hasText: title });
   await expect(rows).toHaveCount(1, { timeout: 15_000 });
-  const box = await rows.boundingBox();
-  // Three one-line rows of text (title · time, what changed, a sample) and no more.
-  expect(box!.height, "a row is compact").toBeLessThanOrEqual(72);
+  // Three one-line rows of text (title · time, what changed, a sample) and no more: each line keeps to one line of its own text size, and what the
+  // row adds to its lines is its padding. (Not a height in pixels: the size of the text on a phone list is set elsewhere, in styles/global.css.)
+  const row = await rows.evaluate((el) => {
+    const lines = [...el.querySelectorAll(".wh-note-head, .wh-note-meta, .wh-note-sample")].map((line) => ({
+      height: line.getBoundingClientRect().height,
+      text: Math.max(...[line, ...line.querySelectorAll("*")].map((x) => parseFloat(getComputedStyle(x).fontSize))),
+    }));
+    return { lines, height: el.getBoundingClientRect().height };
+  });
+  expect(row.lines, "title · time, what changed, a sample").toHaveLength(3);
+  for (const line of row.lines) expect(line.height, `one line of ${line.text}px text`).toBeLessThan(line.text * 2);
+  expect(row.height - row.lines.reduce((sum, line) => sum + line.height, 0), "a row is compact").toBeLessThanOrEqual(16);
 
   // Restore is not on the list; filters are not inline selects.
   await expect(page.getByRole("button", { name: /^(Restore|還原)/ })).toHaveCount(0);
@@ -44,5 +53,6 @@ test("mobile history: grouped edits, compact rows, one filter button, no Refresh
   await rows.click();
   const history = page.getByRole("dialog", { name: "Version history" });
   await expect(history).toBeVisible();
+  await history.getByRole("button", { name: "Steps within this day" }).click();
   await expect(history.getByRole("slider", { name: "Move through this note's history" })).toBeVisible();
 });

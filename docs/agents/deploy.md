@@ -23,7 +23,7 @@
   下一次後端部署起，正式站就是開的；**一個值只有一種意思，定義在一處**（`services/peerTransportSwitch.ts`）：**沒設、空值、`1`、其他任何字都是開；只有 `0` 或 `off`（不分大小寫、前後空白不影響）是關**。
   所以部署設定**不必**設它；要關，在 `shared/.env` 寫 `ONDEN_PEER_TRANSPORT=0` 再重建 backend（`compose.yaml` 把它原樣傳給 backend，不改程式；瀏覽器版、桌面版另見下）。`peer-test-centre.sh transport off` 寫的也是 `0`（空值現在是開）。
   - **開著對營運者意味著什麼**（部署前讀）：
-    1. 三條配對路徑**不需登入就有回答**（`app.ts` 的 `PEER_PUBLIC_PATHS`）：`POST /api/peer/pair/request`（一台裝置要求被加入：寫一列、十分鐘後失效；伺服器同時最多 3 個未完成的請求，同一個來源位址十分鐘內最多 5 個，超過答 409 `peer_requests_full`；內容欄位有長度上限、不認得的欄位一律拒收）、
+    1. 三條配對路徑**不需登入就有回答**（`app.ts` 的 `PEER_PUBLIC_PATHS`）：`POST /api/peer/pair/request`（一台裝置要求被加入：寫一列、十分鐘後失效；伺服器同時最多 3 個未完成的請求，同一個來源位址十分鐘內最多 5 個，超過答 409 `peer_requests_full`；同一台裝置從同一位址再要求一次，取代自己前一個未完成的請求，不多占名額；內容欄位有長度上限、不認得的欄位一律拒收）、
        `POST /api/peer/pair/collect`（要同時有請求編號與那台裝置的祕密 S：錯的一律當成不存在，404；正確之前每次只比對雜湊，沒有逐位址限速，S 是 256 位元）、`GET /api/peer/node`（只回這台伺服器的節點編號，一次很小的讀取，不開啟任何東西）。
        這三條都不給任何人讀到筆記；真正加入還要擁有者登入後在已登入的頁面輸入裝置上顯示的六位數（`/pair/:requestId/confirm`，需要剛剛再確認過是本人，錯三次整個請求作廢）。nginx 對這三條沒有另外的限速，限制就是上面那些。
     2. **每個帶 `Authorization: Bearer` 的請求都會先看它是不是裝置憑證**（`ondp_` 開頭才查一次資料庫，MCP token 與其他文字不多查）；裝置憑證只能用在 `/api/peer/` 底下，其他路徑一律 401。
@@ -70,7 +70,7 @@
 - 每夜演練執行中（測試中心的鎖寫著 `nightly`）時 `deploy-vps.sh build` 拒絕（結束碼 3），和測試中心的建置一樣（演練約 4 分鐘）；鎖上記的行程已經不在（主機重開後留下的）就照常建。急著建：`ONDEN_STOP_NIGHTLY=1 scripts/deploy-vps.sh build …` 先停掉演練（它的 systemd 單元與行程，再跑 `nightly.sh cleanup`），等鎖放掉才建。演練自己看到正式站部署（`deploy.lock`）或建置也會停下。
 - `scripts/deploy-vps.sh rollback before-<sha> [--backend]`（只換回映像，不動資料庫；做法見下面「回滾」）、
   `scripts/deploy-vps.sh check <commit|before-<sha>>`（伺服器有沒有回應、回應的是不是那一版）、`scripts/deploy-vps.sh status`（正式版本、鎖、磁碟、各 tag）。
-  switch、rollback、check 用同一個檢查：`/health` 有回應，而且 nginx 送出的 `X-Onden-Build` 是要的那一版；不是就以非零結束並說伺服器沒起來或版本不對。
+  switch、rollback、check 用同一個檢查：`/health` 有回應，而且 nginx 送出的 `X-Onden-Build` 是要的那一版；不是就以非零結束並說伺服器沒起來或版本不對。同一個檢查也要 App 頁面回 200，並帶那一版 nginx.conf 會加的 `Content-Security-Policy`（或只回報的那個）標頭；沒有就代表 nginx 用的不是那一版的設定。比政策還舊的版本不要求。
 - 回滾映像由腳本自己清（同一條規則，數量不同）：**建置前**每個服務只留「和目前執行中不同」的最新 1 個（業主 2026-11-17：「只留最新一組」——建置最多要用掉 12% 的磁碟，原本每次部署都要先問他刪哪一組）；**switch 成功後**留最新 2 個（業主 2026-11-15；剛做出來的那一個加上建置前留下的那一個），其餘取消 tag；沒切換過的 `pre-*` 也一併清掉。所以平常主機上是兩組，建置當下是一組。
 - 開機檢查用 `packages/frontend/e2e` 的 playwright；沒裝時依序找 `PLAYWRIGHT_LIB`、`/opt/node-tools`、`git worktree list` 裡其他 worktree 裝好的那份，都沒有才停。
 
@@ -319,13 +319,13 @@
   `scripts/maps/build-basemap.sh --bbox 西,南,東,北 --maxzoom N`；沒給範圍它就停下來並說明怎麼給。
   **各級縮放的大小取決於範圍，先用 `--dry-run` 量**（每多一級約四倍），不要抄別人的數字。
 - 檔案放在內容 volume 的 `maps/basemap.pmtiles`（換映像也在），放別處就把完整路徑寫進 `shared/.env` 的 **`ONDEN_MAP_TILES`**
-  （後端 `modules/map/basemap.ts` 讀；範例在 `.env.example`）。沒有檔案不是錯誤：地圖頁只顯示清單與「怎麼加第一個地點」；
+  （**容器內**的路徑：`compose.yaml` 沒有掛主機上的檔案，填主機路徑後端讀不到，要放在內容 volume 裡；後端 `modules/map/basemap.ts` 讀；範例在 `.env.example`）。沒有檔案不是錯誤：地圖頁只顯示清單與「怎麼加第一個地點」；
   有檔案時，頁面第一次開的位置取自檔案標頭的範圍。換檔後使用者重新整理就拿到新的（ETag 變了）。
 - 部署這個設定只有擁有者或 note-8e 做；代理人不放檔、不改正式機的 `.env`。
 
 ## 清理與磁碟
 
-- 回滾映像保留最近 2 次（建置當下 1 次）、release 保留資料夾時間最新的 3 個（只建置、沒 switch 過的也算；中斷上傳留下的 `<sha>.part` 不算），switch 後由腳本自己清（`keep_releases`；目前這份、本專案任何容器掛載檔案的〔nginx 設定、postgres 的 schema.sql、backup 的 run.sh〕、`before-*` 回滾映像對應的都留著；其中任何一項查不到就整個不刪）。有 `KEEP.txt` 的備份不刪。
+- 回滾映像保留最近 2 次（建置當下 1 次）、release 保留上傳時間（`REVISION` 寫入的時間）最新的 3 個（只建置、沒 switch 過的也算；中斷上傳留下的 `<sha>.part` 與放了 `KEEP.txt` 的不占這 3 個名額），switch 後由腳本自己清（`keep_releases`；目前這份、本專案任何容器掛載檔案的〔nginx 設定、postgres 的 schema.sql、backup 的 run.sh〕、`before-*` 回滾映像對應的、資料夾裡放了 `KEEP.txt` 的都留著；其中任何一項查不到就整個不刪；要刪哪些會先全部列出來再刪）。有 `KEEP.txt` 的備份不刪。
 - **還原留下的資料庫複本**（`onden_before_restore_<時間>`，`restore.sh`／`restore-vps.sh` 每還原一次多一份，大小約一整個資料庫）也佔這顆磁碟，而且不會被自動清：
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
   `deploy-vps.sh` 因空間不足拒絕建置時（結束碼 4，最後一行 `NOTHING DEPLOYED`），會列出 `before-*` 映像標籤與這些複本。

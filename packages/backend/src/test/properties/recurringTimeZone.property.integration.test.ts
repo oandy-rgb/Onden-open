@@ -27,6 +27,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import fc from "fast-check";
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 
 let WS = "";
 vi.mock("../../db.js", async (original) => ({ ...await original<typeof import("../../db.js")>(), getWorkspaceId: async () => WS }));
@@ -204,8 +205,8 @@ describe.skipIf(!isTestDatabase())("repeating tasks across clock changes (proper
     vi.setSystemTime(Date.UTC(2026, 2, 4, 12, 0, 0));
     await drainDueTasks();
     const rows = await occurrences("named finish-reopen");
-    expect(rows.map((r) => r.when_date), "the tick must not make a second next for the reopened task").toEqual(["2026-03-01", "2026-03-02", "2026-03-05"]);
-    expect(rows.filter(isOpen).map((r) => r.when_date)).toEqual(["2026-03-05"]);
+    expect(rows.map((r) => r.when_date), "the tick must not make a second next for the reopened task").toEqual(["2026-03-01", "2026-03-02", "2026-03-04"]);
+    expect(rows.filter(isOpen).map((r) => r.when_date)).toEqual(["2026-03-04"]);
   });
 
   it("named case (scan 10 #13): a waiting repeat is not closed and replaced by a todo", async () => {
@@ -237,5 +238,49 @@ describe.skipIf(!isTestDatabase())("repeating tasks across clock changes (proper
     expect((await send("PATCH", `/api/tasks/${id}`, { remind_at: "2026-03-04T01:00:00.000Z" })).status).toBe(200);
     expect((await send("PATCH", `/api/tasks/${id}`, { when_date: "2026-03-09", time: "10:00" })).status).toBe(200);
     expect(await remindOf(id)).toBe("2026-03-04T01:00:00.000Z");
+  });
+
+  // KNOWN (#3561). Each occurrence keeps only its own day, so the next one is counted from there: 1/31 → 2/28 → 3/28 for good.
+  // Through the real routes, so a fix that keeps the anchor day anywhere on the server turns this red: change to `it`.
+  itFailsBecause(/MONTH_DRIFT/)("KNOWN: a monthly task on the 31st is on the 31st again after February (#3561)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 0, 31, 12, 0, 0));
+    resetDayClock();
+    expect((await send("PATCH", "/api/workspace/time", { time_zone: "UTC", day_start_hour: 0 })).status).toBe(200);
+    const title = "named month end";
+    expect((await send("POST", "/api/tasks", { id: crypto.randomUUID(), title, when_date: "2026-01-31", recur: "1m" })).status).toBe(201);
+    const finishOpenOn = async (today: number) => {
+      vi.setSystemTime(today);
+      const open = (await occurrences(title)).filter(isOpen);
+      expect((await send("PATCH", `/api/tasks/${open[0]!.id}`, { status: "done" })).status).toBe(200);
+      return (await occurrences(title)).filter(isOpen).map((r) => r.when_date);
+    };
+    expect(await finishOpenOn(Date.UTC(2026, 1, 1, 12))).toEqual(["2026-02-28"]);
+    expect(await finishOpenOn(Date.UTC(2026, 2, 1, 12)), "MONTH_DRIFT after February").toEqual(["2026-03-31"]);
+  });
+
+  // KNOWN (#3562). The lead of a reminder is read back from its moment at every move, and is lost where the moment is on the
+  // day before the start, or reads 09:00 (the "that morning" preset). Fixed: change `itFailsBecause` to `it`.
+  const moveStart = async (title: string, times: [string, string]) => {
+    resetDayClock();
+    expect((await send("PATCH", "/api/workspace/time", { time_zone: "UTC", day_start_hour: 0 })).status).toBe(200);
+    const id = crypto.randomUUID();
+    expect((await send("POST", "/api/tasks", { id, title, when_date: "2026-11-16", time: "15:00", remind_at: "2026-11-16T14:45" })).status).toBe(201);
+    expect((await send("PATCH", `/api/tasks/${id}`, { time: times[0] })).status).toBe(200);
+    const between = await remindOf(id);
+    expect((await send("PATCH", `/api/tasks/${id}`, { time: times[1] })).status).toBe(200);
+    return [between, await remindOf(id)];
+  };
+
+  itFailsBecause(/REMIND_MIDNIGHT/)("KNOWN: moved to just after midnight and back, '15 minutes before' is still 15 minutes (#3562)", async () => {
+    const [between, after] = await moveStart("named remind midnight", ["00:10", "15:00"]);
+    expect(between).toBe("2026-11-15T23:55");
+    expect(after, "REMIND_MIDNIGHT moved back to 15:00").toBe("2026-11-16T14:45");
+  });
+
+  itFailsBecause(/REMIND_NINE/)("KNOWN: '15 minutes before' 09:15 reads 09:00 and still follows the start (#3562)", async () => {
+    const [between, after] = await moveStart("named remind nine", ["09:15", "17:00"]);
+    expect(between).toBe("2026-11-16T09:00");
+    expect(after, "REMIND_NINE moved on to 17:00").toBe("2026-11-16T16:45");
   });
 });

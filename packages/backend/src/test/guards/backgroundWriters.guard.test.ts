@@ -36,7 +36,6 @@ const EXCEPTIONS: Record<string, string> = {
   "spine/txHooks.ts": "the afterCommit mechanism itself; each callback is reviewed where it is registered",
   "ticker.ts": "the one owner of setInterval; callers are listed or register",
   "browser/saveLoop.ts": "browser host: saves a copy to IndexedDB; the host never ends its pool (a reset clears stored copies only)",
-  "browser/worker.ts": "browser host: a short wait inside the worker; it never ends its pool",
 };
 
 // Files with a `void call(` that do not register: what the call starts, and who waits for it if anyone. "Not waited for" entries are the

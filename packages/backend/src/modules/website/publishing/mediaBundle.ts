@@ -16,6 +16,8 @@
 // vault export (services/exportZip.ts) makes each exported file with.
 import { bundleMedia } from "@onden/markdown";
 import { mediaFiles } from "../../../services/mediaFiles.js";
+import { isGeneratedMedia } from "../../../services/mediaStore.js";
+import { composeStickerPictures } from "../../../services/stickerPictures.js";
 import { siteShowsMedia } from "./servedSite.js";
 import type { BundleFile } from "./githubPages.js";
 
@@ -47,7 +49,9 @@ export async function bundleSiteFiles(files: readonly BundleFile[], workspaceId:
   for (const id of ids) {
     if (!(await siteShowsMedia(workspaceId, id))) continue;
     // No bytes (purged/external): skip, bundle the rest.
-    const content = await mediaFiles().read(id);
+    let content = await mediaFiles().read(id);
+    // A handwriting page names the pictures of its stickers; the copy holds only those a visitor may see.
+    if (content && isGeneratedMedia(id)) content = Buffer.from(await composeStickerPictures(content.toString(), (file) => siteShowsMedia(workspaceId, file)));
     if (content) media.push({ path: `${MEDIA_BUNDLE_PREFIX}/${id}`, content });
   }
   return [...rewritten, ...media];

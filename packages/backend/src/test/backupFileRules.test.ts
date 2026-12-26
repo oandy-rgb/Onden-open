@@ -91,9 +91,12 @@ describe("a backup upload is refused for", () => {
     ["a size of 0xFFFFFFFF without a ZIP64 field", () => rawZip([ok, { name: "a.md", data: "x", deflate: true, central: (h) => h.writeUInt32LE(0xffffffff, 24) }]), { code: "not_zip" }],
     ["a local header position of 0xFFFFFFFF without a ZIP64 field", () => rawZip([ok, { name: media, data: "x", central: (h) => h.writeUInt32LE(0xffffffff, 42) }]), { code: "not_zip" }],
     ["a ZIP64 end record with a bad signature", () => withZip64End(rawZip([ok]), 1, { recordSignature: 0x01020304 }), { code: "not_zip" }],
-    ["more entries than a backup holds", () => withZip64End(rawZip([ok]), 200_001), { code: "too_many_entries" }],
   ];
   for (const [what, zip, refusal] of container) it(`the container: ${what}`, async () => { expect(await outcome(zip())).toEqual(refusal); });
+
+  it("the container: more entries than a backup holds, refused by the stated count before the entries are read", async () => {
+    expect(await outcome(withZip64End(rawZip([ok]), 200_001))).toEqual({ code: "too_many_entries" });
+  });
 
   // ── An entry's data, found broken when it is read (the manifest is read while opening) ──
   const reading: Array<[string, () => Buffer]> = [

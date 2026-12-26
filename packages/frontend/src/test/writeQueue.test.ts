@@ -250,9 +250,9 @@ describe("queue replay", () => {
 
   it("preserves a permanently rejected queued change before removing it from automatic replay", async () => {
     const before = getReplayRejectionRevision();
-    mocks.api.mockRejectedValueOnce(new ApiError(422, '{"error":"invalid","detail":"Title is required"}'));
+    mocks.api.mockRejectedValueOnce(new ApiError(422, '{"error":"title_too_long"}'));
     await flushPendingWrites();
-    expect(rejectPendingWrite).toHaveBeenCalledWith(expect.objectContaining({ id: 1, idem_key: "create-key" }), expect.stringContaining("Title is required"));
+    expect(rejectPendingWrite).toHaveBeenCalledWith(expect.objectContaining({ id: 1, idem_key: "create-key" }), expect.stringContaining("A note title can't be longer than 500 characters."));
     expect(clearPendingWrite).not.toHaveBeenCalledWith(1);
     expect(rejected[0]).toMatchObject({ body: '{"id":"n1","title":"New note"}', idem_key: "create-key" });
     expect(writes).toEqual([]);

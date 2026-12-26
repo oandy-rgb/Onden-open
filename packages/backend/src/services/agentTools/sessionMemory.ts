@@ -13,11 +13,11 @@ import type { AgentTool } from "./types.js";
 // someone else's session and a missing id both answer not_found.
 
 const ListArgs = z.object({
-  nodeId: z.string().uuid().optional(),
-  since: z.string().datetime({ offset: true }).optional(),
-  limit: z.number().int().min(1).max(50).default(20),
+  nodeId: z.string().uuid().optional().describe("Only sessions about this note."),
+  since: z.string().datetime({ offset: true }).optional().describe("Only sessions from this time on (ISO 8601, e.g. 2026-01-31T00:00:00Z)."),
+  limit: z.number().int().min(1).max(50).default(20).describe("The most sessions to return."),
 });
-const LogArgs = z.object({ sessionId: z.string().uuid() });
+const LogArgs = z.object({ sessionId: z.string().uuid().describe("A session id from listMySessions.") });
 
 type SessionSummary = {
   id: string; node_id: string; node_title: string; status: string; fail_code: string | null;

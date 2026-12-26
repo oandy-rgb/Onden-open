@@ -1,8 +1,6 @@
-import { useEffect, type ComponentProps, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 import { usePageVersions } from "../../hooks/usePageVersions";
-import { useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
-import { dataSync } from "../../lib/data";
-import { nodeNeedsBody } from "../../lib/api";
+import { useTagRows, useAllNodes } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
 import { displayTitle } from "../../lib/noteLabel";
 import { nodeIndexOf } from "../../lib/nodeIndex";
@@ -15,6 +13,7 @@ import { ViewTabs, ViewStripBar, ViewStripProvider, useViewStripHost, useViewOwn
 import EmptyState from "../EmptyState";
 import { PaneEditor, PaneView, type FunctionPageProps } from "../workspace";
 import type { useOverviewMode } from "../../hooks/useOverviewMode";
+import { useShownBodies } from "../../hooks/useShownBodies";
 
 type OutletProps = Pick<FunctionPageProps, "refresh" | "dueSoon" | "openModule">;
 
@@ -61,13 +60,9 @@ function PaneNote({ target, home, openModule, board, swapped, openWikilink, open
   const t = useT();
   const nodes = useAllNodes();
   const tags = useTagRows();
-  const online = useOnline();
   const node = nodeIndexOf(nodes).get(target.id) ?? null;
-  // A large workspace keeps bodies out of memory (lib/slimMode.ts) and hydrates only the left's note:
-  // the right one is fetched here, or it would read as a title over nothing. Like the first pane, the device's
-  // copy is read even offline; the fetch is tried again when the connection comes back.
-  const missingId = node && nodeNeedsBody(node) ? node.id : null;
-  useEffect(() => { if (missingId) void dataSync.hydrateNode(missingId); }, [missingId, online]);
+  // The right pane's note is read here (the first pane reads only its own), or it would be a title over nothing.
+  useShownBodies([target.id]);
   // A tag can also have a readable body. As in useWorkspaceFocus, the catalog
   // decides which page and view tabs to show, independently of that body.
   const tag = tags?.find((g) => g.id === target.id) ?? null;

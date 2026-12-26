@@ -19,7 +19,8 @@
 // — with the characters a file system or a link cannot carry replaced by a
 // space; a clash within a folder gets " 2", " 3"… (`Title.md`, `Title 2.md`).
 
-import { cutToBytes, linkNameKey } from "@onden/markdown";
+import { cutToBytes, linkNameKey, replaceWikilinks, splitWikilink } from "@onden/markdown";
+import { mapOutsideCode } from "./exportCodeSpans.js";
 
 /** The longest a file or folder name is made, in UTF-8 bytes: a disk takes 255
  *  per name, and a Chinese character is 3 (a 200-character title is 600). The
@@ -53,6 +54,44 @@ export function vaultName(node: { id: string; title?: string; slug: string | nul
     if (name) return name;
   }
   return node.id;
+}
+
+/** A title a `[[link]]` carries whole: no character that ends or splits a
+ *  link body, and nothing the link target would trim away. */
+export const linkableTitle = (title: string | undefined): title is string =>
+  !!title && title === title.trim() && !/[[\]|#\r\n]/.test(title);
+
+/** How an import of an export reads its bodies' links back: the inverse of
+ *  exportZip.ts wikilinksByFileName, `[[File name#anchor|Title]]` →
+ *  `[[Title#anchor]]`. `notes` are the export's files in this import. A link is
+ *  rewritten only when they show that `File name` is the note titled `Title`
+ *  and no other note is so titled: a label that merely looks like a title
+ *  (`[[What|What?]]`) is the writer's own, and rewritten would name no note.
+ *  A target sent in another request of the same folder is not shown, so its
+ *  link stays as exported (the note's alias answers to it). Code and every
+ *  other link stay as written. */
+export function exportedLinkReader(notes: ReadonlyArray<{ path: string; title: string }>): (markdown: string) => string {
+  const titleOfFile = new Map<string, string | null>(); // null: two files of this name, with different titles
+  const filesTitled = new Map<string, number>();
+  for (const { path, title } of notes) {
+    const file = linkNameKey(path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, ""));
+    const key = linkNameKey(title);
+    titleOfFile.set(file, titleOfFile.has(file) && titleOfFile.get(file) !== key ? null : key);
+    filesTitled.set(key, (filesTitled.get(key) ?? 0) + 1);
+  }
+  return (markdown) => mapOutsideCode(markdown, (text) => replaceWikilinks(text, (body, full) => {
+    const { target, alias } = splitWikilink(body);
+    // A label no link can carry whole, or that is a path, stays a label.
+    if (alias === null || !linkableTitle(alias) || alias.includes("/")) return full;
+    const hash = target.indexOf("#");
+    const file = linkNameKey(hash < 0 ? target : target.slice(0, hash));
+    const title = linkNameKey(alias);
+    if (file === title || titleOfFile.get(file) !== title || filesTitled.get(title) !== 1) return full;
+    // `Title 2` of title `Title` is a second note of that title, which the export never rewrites a link to; the first
+    // may have been sent in another request.
+    if (file.startsWith(`${title} `) && /^\d+$/.test(file.slice(title.length + 1))) return full;
+    return `[[${alias}${hash < 0 ? "" : target.slice(hash)}]]`;
+  }));
 }
 
 /** Each note's path in the vault, sans `.md`, by id: its ancestors' names as

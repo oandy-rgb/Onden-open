@@ -291,8 +291,6 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
   }, [springOpened]);
 
   updateSidebarDropTargetRef.current = updateSidebarDropTarget;
-  const stopSidebarAutoScroll = () => autoScrollRef.current.stop();
-  const startSidebarAutoScroll = (x: number, y: number) => autoScrollRef.current.start(x, y);
 
   function onSbDragEnd() {
     springRef.current?.cancel();
@@ -300,7 +298,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     lastPointerRef.current = null;
     setSpringOpened((prev) => (prev.size === 0 ? prev : new Set()));
     splitDrag.cancel();
-    stopSidebarAutoScroll();
+    autoScrollRef.current.stop();
     sbDragRef.current = null;
     sbDropTargetRef.current = null;
     sbTagDropRef.current = null;
@@ -364,7 +362,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       setSbDragOverlay({ title: drag.title, isGroup: drag.isGroup, x: x - offsetX, y: y - offsetY, width: drag.width, height: drag.height });
     };
     const finishDrop = (x: number, y: number) => {
-      if (splitDrag.drop(x)) { stopSidebarAutoScroll(); onSbDragEnd(); return; }
+      if (splitDrag.drop(x)) { onSbDragEnd(); return; }
       const srcId = sbDragRef.current?.id ?? null;
       // Recompute the drop target from the RELEASE coordinates rather than
       // trusting the last pointermove's ref: a live re-render can shift the list
@@ -375,7 +373,6 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       const tagDrop = sbTagDropRef.current;
       const headingSpaceId = sbSpaceDropRef.current;
       const opened = springOpenedRef.current;
-      stopSidebarAutoScroll();
       onSbDragEnd();
       if (srcId && tagDrop) void dropOnTag(srcId, tagDrop, opened);
       else if (srcId && headingSpaceId) askToMoveToSpace(srcId, headingSpaceId, null);
@@ -386,7 +383,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       onDrag: (x, y) => {
         splitDrag.move(x);
         showOverlay(x, y);
-        startSidebarAutoScroll(x, y);
+        autoScrollRef.current.start(x, y);
         updateSidebarDropTarget(x, y);
       },
       onRelease: (x, y, moved) => {
@@ -398,7 +395,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
         }
         finishDrop(x, y);
       },
-      onAbort: () => { stopSidebarAutoScroll(); onSbDragEnd(); },
+      onAbort: onSbDragEnd,
     });
     if (tookPress) return;
 
@@ -415,7 +412,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       moveEvent.preventDefault();
       splitDrag.move(moveEvent.clientX);
       showOverlay(moveEvent.clientX, moveEvent.clientY);
-      startSidebarAutoScroll(moveEvent.clientX, moveEvent.clientY);
+      autoScrollRef.current.start(moveEvent.clientX, moveEvent.clientY);
       updateSidebarDropTarget(moveEvent.clientX, moveEvent.clientY);
     };
     const removeListeners = () => {
@@ -431,7 +428,6 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     };
     const onCancel = () => {
       removeListeners();
-      stopSidebarAutoScroll();
       onSbDragEnd();
     };
     window.addEventListener("pointermove", onMove, { passive: false });
@@ -564,14 +560,12 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
   useEffect(() => {
     if (!dragging) return;
     return onPageHide(() => onSbDragEnd());
-  }, [dragging]); // eslint-disable-line react-hooks/exhaustive-deps -- onSbDragEnd only touches refs and setters
+  }, [dragging]);
 
-  // Unmounted mid-drag: no timer or scroll loop left running.
+  // Unmounted mid-drag: no finger listener, timer or scroll loop left running.
   useEffect(() => () => {
-    springRef.current?.cancel();
-    sbDragRef.current = null;
-    autoScrollRef.current.stop();
-    splitDrag.cancel();
+    touchGuardRef.current.cancel();
+    onSbDragEnd();
   }, []);
 
   const dragOverlay = useMemo(() => {

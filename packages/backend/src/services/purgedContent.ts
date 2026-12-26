@@ -39,6 +39,7 @@ import { sql } from "kysely";
 import { db, numberedSql } from "../dbKysely.js";
 import { EVENT_BLOB_REFS_SQL, mediaStillNamed, referencedBlobs } from "./contentReferences.js";
 import { NODE_TARGET_TYPES } from "./eventTargets.js";
+import { mediaNamedByChunksOf } from "./inkChunks.js";
 import { removeMediaFiles } from "./media.js";
 import { isGeneratedMedia } from "./mediaStore.js";
 import { fileOwnedNowSql, presentationText } from "./mediaOwners.js";
@@ -120,7 +121,9 @@ export async function purgedContent(workspaceId: string, ids: readonly string[])
   const generated = await db.selectFrom("generated_media").select(["filename", "node_id"])
     .where("workspace_id", "=", workspaceId).where("node_id", "in", [...ids]).execute();
   const owned = [...claimed, ...generated];
-  const mediaFiles = [...new Set([...texts.flatMap((text) => mediaRefs(text)), ...owned.map((r) => r.filename)])].sort();
+  // and what their earlier values kept in chunks name (a large page of placed stickers)
+  const chunked = await mediaNamedByChunksOf(workspaceId, ids);
+  const mediaFiles = [...new Set([...texts.flatMap((text) => mediaRefs(text)), ...chunked, ...owned.map((r) => r.filename)])].sort();
   return { hashes, versions: Number(versions), mediaFiles, ownedMedia: owned.map((r) => ({ file: r.filename, spaceId: spaceOf.get(r.node_id!) ?? null })) };
 }
 

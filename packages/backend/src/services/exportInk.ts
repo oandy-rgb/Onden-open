@@ -13,10 +13,11 @@
 //   PDF note           each page's strokes and text boxes alone (inkOverlayToSvg);
 //                      the PDF itself is not redrawn
 //
-// Like the app, it shows what a 手寫 tab holds only while the note has the tab.
+// Like the app, it shows what a 手寫 tab holds only while the note has the tab. Placed stickers (`page_stickers`,
+// placedSticker) are drawn with the pages they lie on, whose they are decided as for the text boxes.
 
 import { HANDWRITING_LAYOUT, mediaRefs } from "@onden/markdown";
-import { contentInkPageKeys, decodeInk, hasPdfHighlights, inkOverlayToSvg, inkPages, inkToSvg, pdfPageOfKey, readPdfInk } from "@onden/markdown/ink";
+import { contentInkPageKeys, decodeInk, hasPdfHighlights, inkOverlayToSvg, inkPages, inkToSvg, keptHandwriting, pdfPageOfKey, placedStickersUnder, readPdfInk, type PictureHref } from "@onden/markdown/ink";
 import { decodeNotePages } from "@onden/markdown/note-pages";
 import { decodePageImages } from "@onden/markdown/page-images";
 import { decodePageText, pageTextBoxes } from "@onden/markdown/page-text";
@@ -53,7 +54,7 @@ const pick = <T>(byKey: Record<string, T>, keep: (key: string) => boolean): Reco
 
 /** The pictures of a note's drawing, in reading order; none when it has
  *  none. Names are `ink-<note>-<n>.svg`, unique within `taken` (which this adds to). */
-export function noteInkFiles(note: NoteInk, attributes: Attributes, taken: Set<string>): InkSvgFile[] {
+export function noteInkFiles(note: NoteInk, attributes: Attributes, taken: Set<string>, pictureHref: PictureHref = () => null): InkSvgFile[] {
   const { pdf, tab, views, ofContent } = shownSurfaces(note, attributes);
   const ink = value(attributes, "ink_data");
   const texts = decodePageText(value(attributes, "page_text"));
@@ -61,25 +62,34 @@ export function noteInkFiles(note: NoteInk, attributes: Attributes, taken: Set<s
   const svgs: string[] = [];
   const contentBoxes = pick(boxes, ofContent);
   const tabBoxes = pick(boxes, (key) => !ofContent(key));
+  const stuck = placedStickersUnder(value(attributes, "page_stickers"), pictureHref);
+  const stickerPages = Object.keys(decodePageImages(value(attributes, "page_stickers")).pages).filter(stuck);
+  const contentStickers = stickerPages.filter(ofContent);
+  const tabStickers = stickerPages.filter((key) => !ofContent(key));
+  const contentUnder = (key: string) => (ofContent(key) ? stuck(key) : null);
   if (pdf) {
     const units = readPdfInk(ink, value(attributes, "pdf_annotations")).units;
-    const keys = new Set([...Object.keys(units?.pages ?? {}), ...Object.keys(contentBoxes)]);
+    const keys = new Set([...Object.keys(units?.pages ?? {}), ...Object.keys(contentBoxes), ...contentStickers]);
     const ordered = [...keys].sort((a, b) => (pdfPageOfKey(a) ?? 0) - (pdfPageOfKey(b) ?? 0));
     for (const key of ordered) {
       const page = units?.pages[key];
       const size = page?.size ?? { width: 1000, height: 1414 };
-      const svg = inkOverlayToSvg({ size, doc: page?.doc ?? { version: 1, strokes: [], erased: {}, page: { width: size.width } } }, contentBoxes[key] ?? []);
+      const svg = inkOverlayToSvg({ size, doc: page?.doc ?? { version: 1, strokes: [], erased: {}, page: { width: size.width } } }, contentBoxes[key] ?? [], stuck(key));
       if (svg) svgs.push(svg);
     }
   } else {
     // A whiteboard: the board's layer (`board_ink`) comes before the note's own handwriting pages.
     const board = isCanvas(note) || hasWhiteboardTab(views) ? inkToSvg(value(attributes, "board_ink")) : null;
     if (board) svgs.push(board);
-    svgs.push(...inkPages(ink, contentBoxes).map((page) => page.draw()));
+    svgs.push(...inkPages(ink, contentBoxes, contentUnder, contentStickers).map((page) => page.draw()));
   }
   // The strokes of a 手寫 tab (`note_ink`) follow whatever the note's content drew, but only while the note has the tab:
   // taking it away puts the strokes out of sight, and an export is what the person sees (a full backup keeps them).
-  if (tab) svgs.push(...inkPages(value(attributes, "note_ink"), tabBoxes).map((page) => page.draw()));
+  // Its pages are those stored, listed or stuck on (keptHandwriting): a page holding only a sticker has no strokes stored.
+  if (tab) {
+    const pages = keptHandwriting(value(attributes, "note_ink"), value(attributes, "note_pages"), tabStickers);
+    svgs.push(...inkPages(pages, tabBoxes, (key) => (ofContent(key) ? null : stuck(key))).map((page) => page.draw()));
+  }
   return svgs.map((svg, i) => {
     let name = `ink-${note.id.split("-")[0]}-${i + 1}.svg`;
     if (taken.has(name)) name = `ink-${note.id}-${i + 1}.svg`;

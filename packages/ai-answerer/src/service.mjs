@@ -11,8 +11,9 @@ export const UNIT_NAME = "onden-ai-answerer.service";
 // 225 MB for a one-line answer with no tool calls; this program adds a small Node process.
 export const MEMORY_MAX = "768M";
 
-/** systemd quoting for one ExecStart word. @param {string} word */
-const quote = (word) => `"${word.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
+/** systemd quoting for one ExecStart word. A line break is written as its escape: raw, it would end the line and
+ *  start a new setting. @param {string} word */
+const quote = (word) => `"${word.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 
 /** The unit text. It names the key file's path, never the code. @param {{ nodePath: string, cliPath: string, server: string, keyFile: string, tool?: string, toolCommand?: string }} input */
 export function unitText({ nodePath, cliPath, server, keyFile, tool, toolCommand }) {

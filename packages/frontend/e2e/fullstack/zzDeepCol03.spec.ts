@@ -98,7 +98,7 @@ test.describe("COL-03: saved-view table", () => {
     // Rejected write (422): the error is said beside the table, the draft stays in the input, the server is unchanged
     // (TableLayout.tsx 「A refused value stays in the box with the error beside the table」; full-feature-audit.md COL-03/COL-05).
     await editCell(page, "Alpha", "status", "bogus", "Enter");
-    await expect(page.locator(".cv-table-cell-error")).toHaveText('"status" must be one of: todo, doing, done');
+    await expect(page.locator(".cv-table-cell-error")).toHaveText("This value doesn't fit the field.");
     await expect(page.locator(".cv-table-cell-input")).toHaveValue("bogus");
     expect((await attr(ids.Alpha, "status"))?.value).toBe("doing");
     // Escape drops the draft: the cell shows the server's value again, and the refused text lives only in the recovery card

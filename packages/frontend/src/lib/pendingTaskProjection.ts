@@ -14,6 +14,7 @@ export type TaskFieldEdits = Partial<Pick<NodeTask, "title" | "status" | "due_da
   evening?: boolean | null;
   someday?: boolean | null;
   recur_mode?: NodeTask["recur_mode"] | null;
+  line_box?: boolean;
 };
 
 /** A patch as the task row holds it: the day under both its column names
@@ -21,7 +22,8 @@ export type TaskFieldEdits = Partial<Pick<NodeTask, "title" | "status" | "due_da
  *  a cleared flag as off. What the server will answer for these changes. */
 export function taskRowChanges(changes: TaskFieldEdits, previous: Pick<NodeTask, "when_date" | "due_date" | "time" | "remind_at"> | undefined,
   dayStartHour: number): Partial<NodeTask> {
-  const { when_date: when, status, evening, someday, recur_mode: mode, ...rest } = changes;
+  // `line_box` in a queued body says where the tick was pressed (lib/embedTasks.ts); it is no field of the task.
+  const { when_date: when, status, evening, someday, recur_mode: mode, line_box: _, ...rest } = changes;
   const next: Partial<NodeTask> = { ...rest };
   if (mode !== undefined) next.recur_mode = mode === "after" ? "after" : "fixed";
   if (when !== undefined) { next.when_date = when; next.due_date = when; }

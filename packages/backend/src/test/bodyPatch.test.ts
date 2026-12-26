@@ -6,10 +6,12 @@
 // current state).
 
 import { describe, it, expect } from "vitest";
+import { mergeBody } from "../services/eventLog/index.js";
 import {
   makeInversePatch,
   rebuildPreEventBody,
   rebuildFromUnchangedBody,
+  NO_INVERSE_PATCH,
 } from "../services/eventLog/bodyPatch.js";
 
 describe("bodyPatch", () => {
@@ -136,4 +138,44 @@ describe("bodyPatch", () => {
       expect(rebuildFromUnchangedBody(`${post}- bread\n`, patch)).toBe(`${pre}- bread\n`);
     });
   });
+});
+
+describe("a restore that cannot be done whole is refused", () => {
+  const lines = (word: string) => Array.from({ length: 40 }, (_, i) => `${word} ${i}`).join("\n");
+
+  it("one of two changes no longer applies: nothing is returned, not the half that does", () => {
+    const pre = `開頭的原本內容一二三四五\n${lines("中間")}\n結尾的原本內容六七八九十\n`;
+    const post = pre.replace("開頭的原本內容一二三四五", "開頭改過的內容甲乙丙丁戊").replace("結尾的原本內容六七八九十", "結尾改過的內容己庚辛壬癸");
+    const patch = makeInversePatch(pre, post);
+    const since = post.replace("結尾改過的內容己庚辛壬癸", "completely rewritten tail, nothing left of it");
+    expect(rebuildPreEventBody(since, patch)).toBeNull();
+    expect(rebuildFromUnchangedBody(since, patch)).toBeNull();
+  });
+
+  it("without the post body, a note rewritten since is answered with null, not an error", () => {
+    const patch = makeInversePatch("original line one\n", "edited line one\n");
+    expect(rebuildFromUnchangedBody("什麼都不一樣了", patch)).toBeNull();
+  });
+});
+
+describe("a long paste or a long cut is one change, however long", () => {
+  // three lines again and again, so the line diff has no line to hold on to and has to search for the whole of it
+  const round = ["甲", "乙", "丙", "甲", "乙", "丙", "甲", "乙", "丙"];
+  const paste = Array.from({ length: 30_000 }, (_, i) => `貼上的第 ${i} 行`);
+  const short = ["首", ...round];
+  const long = ["首", ...round.slice(0, 3), "改", ...paste, ...round.slice(4, 7), "也改", ...round.slice(8)];
+  const text = (lines: string[]) => `${lines.join("\n")}\n`;
+
+  // the other writer changes a line that stands between the paste (or cut) and the next small change: the sixth line of the short note
+  it.each([["pasted", short, 5, long, 5 + paste.length], ["cut", long, 5 + paste.length, short, 5]])(
+    "%s by one writer beside two small changes, a line between them edited by the other: merged", (_name, base, atBase, sent, atSent) => {
+      const edited = (lines: string[], at: number) => text(lines.map((line, i) => (i === at ? "他改" : line)));
+      const merged = mergeBody(text(base), text(sent), edited(base, atBase));
+      expect(merged.clean).toBe(true);
+      expect(merged.merged).toBe(edited(sent, atSent));
+    });
+});
+
+it("a body no patch can be written for (half a surrogate pair) says there is no way back, and does not fail the save", () => {
+  expect(makeInversePatch("\uD800 before", "after")).toBe(NO_INVERSE_PATCH);
 });

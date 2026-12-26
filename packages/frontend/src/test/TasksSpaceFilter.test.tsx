@@ -24,7 +24,7 @@ import type { TaskRow } from "../lib/tasks/taskModel";
 const space = (id: string, name: string, over: Partial<Space> = {}): Space => ({
   id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...over,
 });
-const PERSONAL = space("sp-me", "me", { kind: "personal" });
+const PERSONAL = space("sp-me", "personal", { kind: "personal" });
 const SHARED = space("sp-shared", "Club");
 const note = (id: string, title: string, space_id: string) =>
   ({ id, title, slug: id, markdown: "", source_type: "manual", node_type: "content", space_id }) as ContentNode;

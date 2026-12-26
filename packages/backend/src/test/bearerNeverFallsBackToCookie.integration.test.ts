@@ -32,7 +32,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("a bearer is th
     const signedIn = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
     cookie = signedIn.headers.getSetCookie().map((v) => v.split(";", 1)[0]).join("; ");
     const agentId = (await db.q<{ id: string }>("INSERT INTO actors(workspace_id,name,type) VALUES($1,'Agent','agent') RETURNING id", [ws])).rows[0]!.id;
-    agentToken = (await createToken(agentId, { name: "reader", access: "read", issuedBy: ownerId })).plaintext;
+    agentToken = (await createToken(agentId, { name: "reader", access: "read", issuedBy: ownerId, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
   }, 30_000);
 
   afterAll(async () => {

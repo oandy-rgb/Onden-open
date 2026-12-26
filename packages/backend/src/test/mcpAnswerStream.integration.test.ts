@@ -82,7 +82,7 @@ describe.skipIf(!isTestDb)("a runner's answer in the panel, while it is written"
     const secret = await w.note("不該送出的內容");
     const { sessionId } = await startPanelChat(w.ws, { actor: w.owner, agentActorId: w.agent.id, nodeId, text: "再問", runtime: "mcp", requestId: randomUUID() });
     const { createToken } = await import("../services/agentTokens.js");
-    const resident = await createToken(w.agent.id, { name: "r", access: "write", issuedBy: w.owner.id });
+    const resident = await createToken(w.agent.id, { name: "r", access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const { resolveCurrentActor } = await import("../spine/currentActor.js");
     const claimed = await claimSession(sessionId, { actor: await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: resident.id } }, w.ws) });
     const material = claimed.rendered.messages.at(-1)!.content;

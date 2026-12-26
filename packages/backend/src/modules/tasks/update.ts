@@ -4,6 +4,9 @@
 
 import { z } from "zod";
 import { q, getWorkspaceId } from "../../db.js";
+import { db, numberedSql } from "../../dbKysely.js";
+import { readableScopeSql } from "../../services/readPolicy.js";
+import { awaitsItsDay } from "./lineBox.js";
 import { dayClock, localDayId } from "../../localDay.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
 import { mutate, requireActor } from "../../spine/mutate.js";
@@ -43,6 +46,8 @@ export const taskPatchSchema = z.object({
     time: timeField.nullable().optional(),
     until: timeField.nullable().optional(),
     title: z.string().min(1).max(TASK_TITLE_MAX).optional(),
+    /** The tick was pressed on the box drawn on the task's note line, not in Tasks or the agenda (lineBox.ts). */
+    line_box: z.boolean().optional(),
 }).refine(sameDay, SAME_DAY_MESSAGE).refine(untilAfterTime, UNTIL_MESSAGE);
 export type TaskPatch = z.infer<typeof taskPatchSchema>;
 
@@ -139,6 +144,14 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
       if (line.rows.length) throw new TaskUpdateRefusal(409, "task_is_a_line");
     }
     const liveStatus = prev.status;
+    if (input.line_box && next.status === "done" && liveStatus !== "done" && liveStatus !== "cancelled") {
+      const params: unknown[] = []; // the box is only drawn for someone who reads the note
+      const note = await db.selectFrom("block_nodes as b").innerJoin("content_nodes as n", "n.id", "b.note_id")
+        .select(["n.title", "n.slug"]).where("b.workspace_id", "=", workspaceId).where("b.task_id", "=", id).where("b.hidden_at", "is", null)
+        .where(numberedSql<boolean>(readableScopeSql(actor, "n", params), params))
+        .executeTakeFirst();
+      if (note && awaitsItsDay(note, prev, localDayId())) throw new TaskUpdateRefusal(409, "task_not_due_yet");
+    }
     if (next.title !== undefined && next.title !== prev.title) {
       await mutate({
         actor,

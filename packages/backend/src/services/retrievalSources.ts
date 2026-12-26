@@ -9,7 +9,7 @@ export type RetrievalHit = { id: string; title: string; slug: string };
 export type RetrievalSource = (
   workspaceId: string,
   text: string,
-  opts: { actor?: ActorCtx | null; limit: number },
+  opts: { actor: ActorCtx | null; limit: number },
 ) => Promise<RetrievalHit[]>;
 
 const sources: RetrievalSource[] = [];
@@ -22,7 +22,7 @@ export function registerRetrievalSource(source: RetrievalSource): void {
 export async function moduleRetrievalHits(
   workspaceId: string,
   text: string,
-  opts: { actor?: ActorCtx | null; limit: number },
+  opts: { actor: ActorCtx | null; limit: number },
 ): Promise<RetrievalHit[]> {
   const hits: RetrievalHit[] = [];
   for (const source of sources) hits.push(...await source(workspaceId, text, opts));

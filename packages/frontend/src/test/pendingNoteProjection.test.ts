@@ -53,4 +53,26 @@ describe("pending node text projection", () => {
     expect(missingPendingNoteCreations([], [write({ markdown: "earlier" }), ...creates]))
       .toEqual([expect.objectContaining({ markdown: "start" })]);
   });
+
+  it("shows a new note that has only a title, and a new board, but not a create of another kind or source", () => {
+    const create = (id: string, extra: Record<string, unknown> = {}) =>
+      write({ id, title: "Own", ...extra }, { method: "POST", path: "/api/nodes" });
+    expect(missingPendingNoteCreations([], [
+      create("title-only"),
+      create("board", { node_type: "canvas", source_type: "manual" }),
+      create("file", { node_type: "file" }),
+      create("feed", { source_type: "rss" }),
+    ])).toEqual([
+      { id: "title-only", title: "Own", markdown: "", body_len: 0, slug: "own", source_type: "manual", node_type: "content" },
+      { id: "board", title: "Own", markdown: "", body_len: 0, slug: "own", source_type: "manual", node_type: "canvas" },
+    ]);
+  });
+
+  it("a later edit of only the text or only the title leaves the other as typed", () => {
+    const create = write({ id: "n", title: "New", markdown: "start" }, { method: "POST", path: "/api/nodes" });
+    expect(missingPendingNoteCreations([], [create, write({ markdown: "more" })]))
+      .toEqual([expect.objectContaining({ title: "New", markdown: "more", body_len: 4 })]);
+    expect(missingPendingNoteCreations([], [create, write({ title: "Renamed" })]))
+      .toEqual([expect.objectContaining({ title: "Renamed", markdown: "start", body_len: 5 })]);
+  });
 });

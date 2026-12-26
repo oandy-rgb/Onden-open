@@ -2,7 +2,8 @@
 // writes it, the folder import reads it back (services/vaultPath.ts).
 
 import { describe, expect, it } from "vitest";
-import { folderDepth, folderNoteFile, parentFolderOf, vaultPaths } from "../services/vaultPath.js";
+import { folderDepth, folderNoteFile, parentFolderOf, vaultPaths, exportedLinkReader } from "../services/vaultPath.js";
+import { wikilinkIndex, wikilinksByFileName } from "../services/exportZip.js";
 import { backupEntryKind } from "../services/backupFile.js";
 
 // `name` is the note's title (a file is named by it); the slug is a different spelling.
@@ -117,6 +118,36 @@ describe("vaultPaths (D109)", () => {
     expect(folderNoteFile("課程/演算法")).toBe("課程/演算法.md");
     expect(folderDepth("a.md")).toBe(0);
     expect(folderDepth("a/b/c.md")).toBe(2);
+  });
+});
+
+describe("exportedLinkReader reads back what the export wrote", () => {
+  const index = wikilinkIndex([{ id: "a", title: "Q: A", slug: "q-a" }]);
+  const exported = (md: string) => wikilinksByFileName(md, index, new Map([["a", "Q A"]]), new Map([["a", "Q: A"]]));
+  const read = exportedLinkReader([{ path: "dir/Q A.md", title: "Q: A" }]);
+
+  it.each(["[[Q: A]]", "![[Q: A]]", "[[q: a]]", "[[Q: A#Part]]", "[[Q: A#^abc]]", "[[Q: A|my words]]", "[[Q: A|Q? A]]", "`[[Q: A]]`", "[[q-a]]"])(
+    "%s survives, apart from a label that is the writer's own", (md) => {
+      // A labelled link keeps the file name the export wrote (the note's alias answers to it).
+      const labelled: Record<string, string> = { "[[Q: A|my words]]": "[[Q A|my words]]", "[[Q: A|Q? A]]": "[[Q A|Q? A]]", "[[q-a]]": "[[Q A|q-a]]" };
+      expect(read(exported(md))).toBe(labelled[md] ?? md);
+    });
+
+  it("leaves a link whose file it was not shown, or whose name or title two files share", () => {
+    expect(exportedLinkReader([])("[[Q A|Q: A]]")).toBe("[[Q A|Q: A]]");
+    const two = [{ path: "x/Q A.md", title: "Q: A" }, { path: "y/Q A.md", title: "Q A" }];
+    expect(exportedLinkReader(two)("[[Q A|Q: A]]")).toBe("[[Q A|Q: A]]");
+    const sameTitle = [{ path: "L.md", title: "L" }, { path: "L 2.md", title: "L" }];
+    expect(exportedLinkReader(sameTitle)("[[L 2|L]]")).toBe("[[L 2|L]]");
+    // The first `L` sent in another request: the second alone still does not make `[[L]]`.
+    expect(exportedLinkReader([{ path: "L 2.md", title: "L" }])("[[L 2|L]]")).toBe("[[L 2|L]]");
+  });
+
+  // Labels that look like the linked note's title or file name, every file shown: each stays as written.
+  it.each(["[[Why|Why?]]", "[[env|.env]]", "[[Fig 1|Fig.]]", '![[Why|"Why"]]', "[[Why#Part|Why:]]", "[[a b|a  b]]", "[[Q A|Q: A]]", "[[What|What?]]", "[[Mr|Mr.]]", "[[TODO|TODO:]]", "[[Chapter 2|Chapter?]]", "[[a b|a:b]]"])("keeps %s", (link) => {
+    const titles = ["Why", "env", "Fig 1", "a b", "What", "Mr", "TODO", "Chapter 2", "Q A"];
+    const shown = [...titles.map((title) => ({ path: `${title}.md`, title })), { path: "Q A 2.md", title: "Q: A" }];
+    expect(exportedLinkReader(shown)(link)).toBe(link);
   });
 });
 

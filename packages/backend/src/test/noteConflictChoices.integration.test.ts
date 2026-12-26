@@ -267,3 +267,19 @@ describe.skipIf(!isTestDb)("paragraphs two blank lines apart, set one apart on o
     }, 600_000);
   }
 });
+
+describe.skipIf(!isTestDb)("a second save from a window still on the first view of both", () => {
+  it.each([
+    ["use", note("P1 two.", "B2.", "P3.", "Milk.", "P4.", "P5 one.")],
+    ["both", note("P1 two.", "A2.", "B2.", "P3.", "Milk.", "P4.", "P5 one.")],
+  ] as const)("%s keeps what both windows typed, once", async (choice, want) => {
+    const { a, b, id } = await made(note(...P));
+    await type(b, id, "P2.\n\nP3.\n\nP4.", "B2.\n\nP3.\n\nMilk.\n\nP4.");
+    await type(a, id, "P2.", "A2.");
+    await meet(a, b);
+    const seen = await loaded(a, id);
+    await save(a, id, seen.replace("P5.", "P5 one."), seen);
+    await save(a, id, seen.replace("P1.", "P1 two."), seen);
+    expect(await choose(a, id, choice)).toBe(want);
+  }, 600_000);
+});

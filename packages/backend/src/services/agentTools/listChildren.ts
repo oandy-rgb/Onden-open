@@ -19,15 +19,12 @@ const MAX_NODES = 200;
 const NESTED_PER_PARENT = 20;
 
 const Args = z.object({
-  /** The note whose children to list. */
-  id: z.string().uuid().optional(),
-  /** Or a space: its top-level notes. */
-  spaceId: z.string().uuid().optional(),
-  depth: z.number().int().min(1).max(MAX_DEPTH).default(1),
-  limit: z.number().int().min(1).max(100).default(50),
-  offset: z.number().int().min(0).optional(),
-  /** The `next` of the previous page: the same number as `offset`. Sending both with different values is refused. */
-  cursor: z.number().int().min(0).optional(),
+  id: z.string().uuid().optional().describe("The note whose children to list. Give id or spaceId."),
+  spaceId: z.string().uuid().optional().describe("Instead of id: the space whose top-level notes to list."),
+  depth: z.number().int().min(1).max(MAX_DEPTH).default(1).describe("How many levels down to list."),
+  limit: z.number().int().min(1).max(100).default(50).describe("The most first-level notes to return."),
+  offset: z.number().int().min(0).optional().describe("How many first-level notes to skip."),
+  cursor: z.number().int().min(0).optional().describe("The `next` of the previous page: the same number as offset. Two different values are refused."),
 }).refine((v) => v.cursor === undefined || v.offset === undefined || v.offset === v.cursor, { message: "send offset or cursor, not two different values" })
 .refine((v) => (v.id === undefined) !== (v.spaceId === undefined), { message: "send exactly one of id (a note) or spaceId (a space)" });
 

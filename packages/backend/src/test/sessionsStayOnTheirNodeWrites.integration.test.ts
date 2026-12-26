@@ -27,6 +27,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { APP_CSP_REPORT_PATH } from "@onden/markdown/contract";
 import { q } from "../db.js";
+import { seedQ } from "./helpers/seedQ.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { freshWorkspace } from "./helpers/roundTripWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
@@ -149,6 +150,7 @@ const SESSION_ROUTES: Record<string, { why: string; effect: Effect }> = {
   "POST /api/tags/resolve-path": { why: "a tag path made on the way to tagging", effect: "event" },
   "POST /api/tasks/:id/place": { why: "a task put into a note it may edit", effect: "event" },
   "POST /api/tasks/:id/unplace": { why: "a task taken out of a note (its block follows the text)", effect: "event" },
+  "PUT /api/nodes/:id/attributes": { why: "a page's pictures and stickers set together (a person's value, undoable)", effect: "event" },
   "PUT /api/nodes/:id/attributes/:key": { why: "a field set (a person's value, undoable)", effect: "event" },
   "PUT /api/nodes/:id/position": { why: "where a note sits on the graph (an arrangement)", effect: "event" },
   "PUT /api/nodes/:id/tags/:tagId": { why: "a tag put on a note it may edit (undoable)", effect: "event" },
@@ -183,6 +185,7 @@ const RELYING_ON_ROOT: Record<string, string> = {
   "POST /api/events/:event_id/restore": "content_nodes.deleted (the walk restores a deletion): NODE_UNDELETED, itself restorable",
   "POST /api/history/rewinds/:rewindId/undo": "content_nodes.deleted (the undo brings a note back): NODE_UNDELETED, itself restorable",
   "DELETE /api/nodes/:id/attributes/:key": "node_attributes: the row removed; ATTRIBUTE_DELETED records it whole (prev_field_values) and its restore writes it back",
+  "PUT /api/nodes/:id/attributes": "node_attributes.value of page_images and page_stickers overwritten in one transaction; each ATTRIBUTE_SET records the earlier value and its restore writes it back",
   "PUT /api/nodes/:id/attributes/:key": "node_attributes.value overwritten; ATTRIBUTE_SET records the earlier value and its restore writes it back",
   "PATCH /api/tasks/:id": "a task's `_task_*` value overwritten; ATTRIBUTE_SET per field, each restorable",
   "POST /api/events/:event_id/revert-conflict": "node_attributes.value: the conflict's earlier value put back; ATTRIBUTE_SET, restorable",
@@ -343,6 +346,9 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
       const own = await buildSweepObjects(D, "S", fieldsUsed(content));
       planned.push({ route: keyOf(r), method: r.method, path: r.path, content, own });
     }
+    // the combined pictures-and-stickers write is judged on values it overwrites, so its note already has both
+    const layered = planned.find((p) => p.route === "PUT /api/nodes/:id/attributes")!.own.note;
+    await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,'page_images','old','text'), ($1,$2,'page_stickers','old','text')`, [D.ws, layered]);
     // two notes with an anchored paragraph (a review card's paragraph gets one): a save that changes the anchor records an event that names the save's device
     const anchored = async (label: string) => (await createNote({ actor: D.owner, workspaceId: D.ws, spaceId: null, event: { uiContext: "test.sweep" },
       title: `${o.canary}${label}`, markdown: `${o.canary}${label} a paragraph on its own {review}\n\nsecond` })).node.id as string;

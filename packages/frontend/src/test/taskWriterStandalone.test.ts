@@ -4,6 +4,7 @@
 // server's routes take; the local copy follows the same shape the server
 // answers (both names of the day, flags as booleans, someday for "later").
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: mocks.api }));
 vi.mock("../lib/localDb", () => ({
@@ -53,6 +54,17 @@ describe("rowChanges: a patch as the task row holds it", () => {
     expect(rowChanges({ time: "17:00" }, task)).toEqual({ time: "17:00", remind_at: "2026-11-16T16:45" });
     expect(rowChanges({ time: "17:00", remind_at: "2026-11-16T08:00" }, task)).toEqual({ time: "17:00", remind_at: "2026-11-16T08:00" });
     expect(rowChanges({ when_date: "2026-11-18" }, { ...task, remind_at: "2026-11-16T06:45:00.000Z" })).toEqual({ when_date: "2026-11-18", due_date: "2026-11-18" });
+  });
+});
+
+describe("a tick on the box of a task's note line", () => {
+  it("says so in the request, and only in the request", async () => {
+    mocks.api.mockResolvedValue({ ...task, status: "done" });
+    const h = harness();
+    await makeTaskWriter(h.ctx).patch("t1", { status: "done" }, undefined, { lineBox: true });
+    expect(sent()).toEqual([{ path: "/api/tasks/t1", method: "PATCH", body: { status: "done", line_box: true } }]);
+    expect(rowChanges({ status: "done", line_box: true })).toEqual({ status: "done" });
+    expect(h.get().tasks[0]).not.toHaveProperty("line_box");
   });
 });
 
@@ -192,5 +204,27 @@ describe("deleting a task (DELETE /api/nodes/:id, the one delete)", () => {
     const h = harness(true, []);
     expect(await makeTaskWriter(h.ctx).remove("t1")).toBeNull();
     expect(mocks.api).not.toHaveBeenCalled();
+  });
+});
+
+// KNOWN (#3563). A tick made offline is queued with nothing that says when: the server takes the day it arrives as the day
+// it was done (完成後起算 counts from there, and `done_at` says it). The same tick pressed on two days four days apart
+// queues the same request. X-Onden-Client-Now is added at send time (lib/api.ts), so it is no part of what waits.
+// A fix that puts the press time in the queued body, or hands the queue one more thing that says it, turns this red: change `itFailsBecause` to `it`.
+describe("a task ticked offline", () => {
+  itFailsBecause(/OFFLINE_DONE/)("KNOWN: the queued request says when it was ticked (#3563)", async () => {
+    const queuedAt = async (day: number) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.UTC(2026, 2, day, 12));
+      vi.mocked(db.addPendingWrite).mockClear();
+      try {
+        await makeTaskWriter(harness(false).ctx).patch("t1", { status: "done" });
+        // what waits: every argument of the queued row but its random key (index 3), which says nothing about the tick
+        const [method, path, body, , ...more] = vi.mocked(db.addPendingWrite).mock.calls.at(-1)! as unknown[];
+        expect([method, path]).toEqual(["PATCH", "/api/tasks/t1"]);
+        return JSON.stringify([body, ...more]);
+      } finally { vi.useRealTimers(); }
+    };
+    expect(await queuedAt(5), "OFFLINE_DONE the two queued requests").not.toBe(await queuedAt(1));
   });
 });

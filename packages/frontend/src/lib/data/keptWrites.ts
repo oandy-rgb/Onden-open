@@ -108,7 +108,7 @@ export type KeptWrite = {
   follow(write: Promise<unknown>): void;
   drop(): Promise<void>;
 };
-/** `copy: false`: no synchronous copy (a note's typed text: a body can be 1 MB and is rewritten as often as every 300 ms), the
+/** `copy: false`: no synchronous copy (a note's typed text: a body can be 1 MB and is rewritten every few tens of milliseconds while typing), the
  *  queue row alone; the synchronous copy is for strokes of at most one row's size. `typing`: the row holds text still being
  *  typed, not shown from the queue while this page lives (lib/typingMarks.ts), until `saving`. */
 export function keepUnsentWrite(request: WriteRequest, { copy = true, typing = false } = {}): KeptWrite {

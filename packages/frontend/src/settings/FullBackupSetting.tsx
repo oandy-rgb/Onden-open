@@ -494,7 +494,7 @@ function MovePreviewList({ move }: { move: NonNullable<RestorePreview["move"]> }
       <ul className="settings-hint settings-backup-list">
         {move.spaces.map((space, at) => (
           <li key={at}>
-            {space.kind === "personal" ? tr("Only me") : space.name}{" · "}{tr("{n} notes", { n: space.notes })}
+            {spaceLabel({ kind: space.kind, name: space.name, is_default: false, only_me: !space.had_others })}{" · "}{tr("{n} notes", { n: space.notes })}
             {space.had_others && ` · ${tr("had other members; invite them again afterwards")}`}
           </li>
         ))}

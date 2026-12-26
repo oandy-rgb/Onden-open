@@ -405,6 +405,12 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   不依伺服器或 `randomUUID` 給的 id 排（`ORDER BY id`），也不用沒有 `ORDER BY` 的查詢、`Math.random`、真的時鐘。否則紅的種子重播不出來，也釘不成固定案例。
   守門：`packages/backend/src/test/seedReplay.integration.test.ts`（同一個種子在兩組新資料庫上各跑一次 `stampedBundleWorld` 的 `writeFor`，
   以名字寫出的寫入序列與結果必須相同；改回依 id 挑就紅）。
+- **釘軌跡，不釘種子**：種子只在產生器不變時重播得出同一串寫入。`stampedSawThreeNodes` 紅的時候，另外把實際跑過的每一步（路由呼叫、直接寫列、
+  永久刪除、修改包的讀與收、時鐘快了多少）寫成 `test-results/traces/*.json`（CI 在 test-results artifact 的 `traces/`），並印出路徑。
+  重放（不經產生器）：`ONDEN_TRACE=<檔> npx vitest run src/test/stampedTraceReplay.integration.test.ts`。要釘住一個發現，把那個檔移到
+  `packages/backend/src/test/traces/`。新的隨機測試要錄：世界用 `manyPeers`、把抽寫入那段包進 `traced()`、性質寫在 `helpers/traceChecks.ts`。
+  產生器本來就容忍的拒絕照原樣重放；讓那次紅停下來的那一個拒絕（軌跡裡標 `stopped`）重放時仍要紅，產品改成收下後就照性質判斷。
+  只錄得到經過 `stampedBundleWorld` 漏斗的寫入（`Peer.call`、`writeAsOwner`、`purgeAsOwner`、`bundleFor`／`take`／`resendAll`）。
 - **找到反例怎麼處理**：小錯同一個 PR 修掉，並把種子與最小反例寫成同檔案的 `describe("regressions …")` 固定案例；會改變行為的，用 `itFailsBecause(/…/)("FINDING …", …)`
   寫下最小反例，另在 PR 列出讓擁有者決定。目前行為尚待決定的（全形／半形、零寬字元、排序語系）寫成「current behaviour」案例，改行為時它會變紅。
 - **截斷使用者文字一律走 `@onden/markdown` 的 `graphemes.ts`**（`cutToUnits`、`cutToGraphemes`、`cutToCodePoints`、`cutToBytes`、`ellipsize`）。

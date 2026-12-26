@@ -91,6 +91,16 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
   const ownerRef = useMemo<ViewOwner>(() => ({ kind: owner.kind, id: owner.id }), [owner.kind, owner.id]);
   const { views, status, tabs } = useOwnerTabs(ownerRef, { earnsWhiteboard, canManage, activeKey, retiredBoard });
   const actions = useViewTabActions(ownerRef, tabs, views);
+  // A tab that opens once a write or a read has answered opens only if nothing else was opened meanwhile, neither
+  // another page nor another of its tabs: `onSelect` acts on whatever is shown by then. `pick` is new on every one of
+  // those, so an asker holding an older `selectIfUnmoved` selects nothing; `shown` is null once the row is gone.
+  const pick = useMemo(() => Symbol(`${owner.id} ${activeKey}`), [owner.id, activeKey]);
+  const shown = useRef<symbol | null>(null);
+  useEffect(() => {
+    shown.current = pick;
+    return () => { shown.current = null; };
+  }, [pick]);
+  const selectIfUnmoved = useCallback((key: string) => { if (shown.current === pick) onSelect(key); }, [pick, onSelect]);
 
   // Keep only the address. A refresh can change a tab's name or available commands while the menu is open.
   const [menu, setMenu] = useState<{ owner: ViewOwner; key: string; x: number; y: number } | null>(null);
@@ -222,13 +232,13 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
       })}
       </TabList>
       {canManage && (
-        <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} fields={fields} ownerKind={owner.kind} onSelect={onSelect} onEditFields={onEditFields} />
+        <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} fields={fields} ownerKind={owner.kind} onSelect={selectIfUnmoved} onEditFields={onEditFields} />
       )}
       {menuTab && (
         <Menu popover={tabMenu} label={t("Tab options")}>
           <Suspense fallback={<span role="status">{t("Loading…")}</span>}>
             <TabCommands tab={menuTab} tabs={tabs} ownerId={owner.id} activeKey={activeKey} actions={actions}
-              opposite={canSplitHere ? opposite : undefined} onRename={startRename} onSelect={onSelect} />
+              opposite={canSplitHere ? opposite : undefined} onRename={startRename} onSelect={selectIfUnmoved} />
           </Suspense>
         </Menu>
       )}

@@ -6,6 +6,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
 import { ondenMarkdown } from "./full.js";
+import { bestRatio, MAX_RATIO } from "./linearTiming.testing.js";
 
 function html(markdown: string, blockAnchors: Array<{ id: string; from: number; to: number }> = []): string {
   const md = ondenMarkdown({ profile: "published", blockAnchors });
@@ -54,4 +55,42 @@ describe("block {tag} marks in rendered output", () => {
     expect(html("keep \\{t\\}\n")).not.toContain("data-block-tags");
     expect(html("attr {k: v}\n")).not.toContain("data-block-tags");
   });
+
+  it.each([
+    ["a link on the second line", "> 甲 {a}\n> 乙 [l](http://q.w) 尾 {b}\n"],
+    ["plain lines", "> 甲 {a}\n> 尾 {b}\n"],
+    ["only the first line", "> 甲 {a}\n> 乙 **粗** 尾\n"],
+    ["only the last line", "> 甲 **粗**\n> 尾 {b}\n"],
+    ["the middle of three lines", "> 甲 {a}\n> 乙 {b}\n> 丙 {a}\n"],
+    ["a callout's two body lines", "> [!note]\n> 甲 {a}\n> 尾 {b}\n"],
+    ["a later paragraph's first line", "> 甲\n>\n> 乙 {a}\n> 尾 {b}\n"],
+    ["a list in a quote", "> - 甲 {a}\n>   乙 {b}\n"],
+    ["a callout", "> [!quote] 題 {a}\n> 乙 [l](http://q.w)\n> 尾 {b}\n"],
+  ])("shows no {tag} mark in a quote of several lines: %s", (_, body) => {
+    const out = html(body);
+    expect(out).not.toMatch(/\{[ab]\}/);
+    expect(out).toContain(body.includes("甲") ? "甲" : "題");
+    expect(out).toMatch(/[尾乙]/);
+  });
+
+  it("keeps a multi-line quote's text and line breaks, tagged by its first line only", () => {
+    const out = html("> {a}\n> 乙 {x} 中\n> 尾 {b}\n");
+    expect(out).toContain('data-block-tags="a"');
+    expect(out).not.toContain('data-block-tags="b"');
+    expect(out).toContain("<p>乙 {x} 中<br>\n尾</p>");
+  });
+
+  it("leaves a line's braces of numbers alone in a quote, where they are not the block's tags", () => {
+    expect(html("> 集合\n> A = {1, 2}\n> 尾\n")).toContain("A = {1, 2}");
+    expect(html("> 甲 {a}\n> A = {1, 2}\n")).toContain("A = {1, 2}");
+    expect(html("> 甲\n> 記 {私人, 2026}\n")).not.toContain("私人");
+  });
+
+  it("takes time in proportion to a long quote's length", () => {
+    const render = (lines: number) => {
+      const body = "> 甲 {a}\n".repeat(lines);
+      return () => void html(body);
+    };
+    expect(bestRatio(render(1500), render(6000)).ratio).toBeLessThan(MAX_RATIO);
+  }, 60_000);
 });

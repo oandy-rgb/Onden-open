@@ -88,7 +88,11 @@ pr_body=$(printf '%s' "$pr_json" | node -e 'let s="";process.stdin.on("data",d=>
 # A PR that pushed again after the train was built has a head outside <ref>, so it is not carried, yet its older commits are still
 # in the train's diff. Exemptions therefore come along only when every non-merge commit between main and <ref> sits under a
 # carried head; any commit no open carried PR accounts for (a PR that moved on, a closed one) keeps them out.
-# `grep -c` reads the whole body: `grep -q` would stop early and, under pipefail, a SIGPIPE on a long body would read as "not stated".
+# What a PR states is in its description or its own commit messages; not in those of another carried PR it is stacked on.
+# `grep -c` reads the whole text: `grep -q` would stop early and, under pipefail, a SIGPIPE on a long one would read as "not stated".
+docs_line='^[[:space:]]*文件不需要更新：[[:space:]]*[^[:space:]]'
+states_skip=(node "$tools/scripts/changesLib.mjs" stated)
+train=""; exempt=""
 if [ -z "$pr_json" ]; then
   carried=$(gh pr list --repo oandy-rgb/Onden --state open --limit 300 --json number,headRefOid,body 2>/dev/null | node -e '
     let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const p of JSON.parse(s||"[]"))process.stdout.write(`${p.headRefOid} b:${Buffer.from(p.body||"").toString("base64")}\n`)})' |
@@ -96,18 +100,30 @@ if [ -z "$pr_json" ]; then
       git merge-base --is-ancestor "$head" "$sha" 2>/dev/null && ! git merge-base --is-ancestor "$head" origin/main 2>/dev/null && printf '%s %s\n' "$head" "$body"
     done || true)
   if [ -n "$carried" ]; then
-    pr_body=""
-    docs_line='^[[:space:]]*文件不需要更新：[[:space:]]*[^[:space:]]'
-    # every_states <pattern>: each carried body has a match.
-    every_states() { printf '%s\n' "$carried" | while read -r _ body; do printf '%s' "${body#b:}" | base64 -d | sed 's/\r$//' | grep -cE "$1" >/dev/null || exit 1; done; }
-    unclaimed=$(git rev-list --no-merges "$sha" ^origin/main $(printf '%s\n' "$carried" | while read -r head _; do printf '^%s ' "$head"; done) | wc -l)
+    train=1; pr_body=""
+    heads=$(printf '%s\n' "$carried" | awk '{print $1}')
+    unclaimed=$(git rev-list --no-merges "$sha" ^origin/main $(printf '^%s ' $heads) | wc -l)
     if [ "$unclaimed" -ne 0 ]; then
       echo "a train: exemptions not carried — $unclaimed commit(s) belong to no open PR whose head is in this branch (one pushed again or closed after the train was built)"
     else
-      every_states '不需要更新說明' && pr_body="不需要更新說明"
-      if every_states "$docs_line"; then
-        pr_body="$pr_body
-$(printf '%s\n' "$carried" | while read -r _ body; do printf '%s' "${body#b:}" | base64 -d | sed 's/\r$//' | grep -E "$docs_line" || true; done)"
+      # says <head> <b:body>: the text one carried PR states things in.
+      says() {
+        printf '%s' "${2#b:}" | base64 -d; echo
+        local other under=()
+        for other in $heads; do
+          [ "$other" != "$1" ] && git merge-base --is-ancestor "$other" "$1" && under+=("^$other")
+        done
+        git log --format=%B "$1" ^origin/main ${under[@]+"${under[@]}"}
+      }
+      # every_states <command…>: the command succeeds on what each carried PR says.
+      every_states() { printf '%s\n' "$carried" | while read -r head body; do says "$head" "$body" | sed 's/\r$//' | "$@" > /dev/null || exit 1; done; }
+      # The train's own merge commits speak for the whole train.
+      exempt=$(git log --format=%B "$sha" ^origin/main $(printf '^%s ' $heads))
+      if every_states "${states_skip[@]}"; then exempt="$exempt
+不需要更新說明"; fi
+      if every_states grep -cE "$docs_line"; then
+        exempt="$exempt
+$(printf '%s\n' "$carried" | while read -r head body; do says "$head" "$body" | sed 's/\r$//' | grep -E "$docs_line" || true; done)"
       fi
     fi
     echo "a train: $(printf '%s\n' "$carried" | wc -l) open PR(s) carried; 「不需要更新說明」 and 「文件不需要更新：」 come along only when every one states it and they account for every commit; ratchet-override: only from commit messages"
@@ -121,10 +137,13 @@ if [ -n "$pr_json" ] && ! PR_JSON="$pr_json" node "$tools/scripts/prCardLib.mjs"
   git reset -q --hard; git checkout -q "$back"; exit 1
 fi
 said=$( { git log --format=%B "$(git merge-base origin/main "$sha")..$sha"; printf '%s\n' "$pr_body"; } | sed 's/\r$//')
-# changes.mjs accepts the phrase anywhere in the text, so it travels as one line of its own instead of the sentence around it.
-overrides=$( { printf '%s\n' "$said" | grep -iE '^ratchet-override:[[:space:]]*[^[:space:]]|^[[:space:]]*(文件不需要更新|公開前已看過)：[[:space:]]*[^[:space:]]';
+# Outside a train the exemptions are read from all of that; in a train only from what was gathered above.
+[ -n "$train" ] || exempt=$said
+# The phrase travels as one line of its own (scripts/changesLib.mjs statesSkip reads it so), not the sentence it was in.
+overrides=$( { printf '%s\n' "$said" | grep -iE '^ratchet-override:[[:space:]]*[^[:space:]]|^[[:space:]]*公開前已看過：[[:space:]]*[^[:space:]]';
+  printf '%s\n' "$exempt" | grep -E "$docs_line";
   node "$tools/scripts/uiChangeLib.mjs" carry "$sha" "${ref#origin/}" || echo "screens: could not read which PRs $ref carries; the screens job will treat the push as one PR" >&2;
-  printf '%s\n' "$said" | grep -q '不需要更新說明' && echo '不需要更新說明'; } | sort -u || true)
+  printf '%s\n' "$exempt" | "${states_skip[@]}" && echo '不需要更新說明'; } | sed 's/\r$//' | sort -u || true)
 if ! printf '%s' "$overrides" | node "$tools/scripts/publishCheck.mjs" messages >/dev/null 2>&1 && [ "${PUBLIC_PUSH_ALLOW:-}" != "1" ]; then
   echo "NOT pushed. A carried line (ratchet-override / exemption) that would become public looks like it holds a key or an address:"; printf '%s\n' "$overrides"
   git reset -q --hard; git checkout -q "$back"; exit 1

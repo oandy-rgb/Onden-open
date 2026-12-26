@@ -39,7 +39,7 @@ export type Excerpt = {
   /** The original page, without the fragment. */
   url: string;
   title: string;
-  /** The subscription's name ("" when none). */
+  /** The subscription's name, or what the source line says in its place ("" when none). */
   feed: string;
   /** The page of a PDF the passage is on (from 1); absent for a web page. */
   page?: number;
@@ -117,11 +117,13 @@ const hex = (c: string) => `%${c.charCodeAt(0).toString(16).toUpperCase().padSta
 const linkUrl = (url: string) => url.replace(/[()\s]/g, hex);
 const escapeLabel = (label: string) => label.replace(/([[\]\\])/g, "\\$1");
 
-/** "— [title](url) · feed" (no link without a url, no feed without a name). */
+/** "— [title](url) · feed" (no link without a url, no feed without a name). A page of a PDF with no name of its own says
+ *  "p. N": the text stays in the note, so it is in no interface language; a screen that shows it translates from `page`. */
 export function sourceLine(source: ExcerptSource, untitled = "Untitled"): string {
   const title = source.title.trim() || untitled;
   const label = source.url ? `[${escapeLabel(title)}](${linkUrl(source.url)})` : title;
-  return `— ${label}${source.feed.trim() ? ` · ${source.feed.trim()}` : ""}`;
+  const from = source.feed.trim() || (source.page ? `p. ${source.page}` : "");
+  return `— ${label}${from ? ` · ${from}` : ""}`;
 }
 
 // ── Text Fragment ──────────────────────────────────────────────────────────

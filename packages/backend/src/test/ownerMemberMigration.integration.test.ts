@@ -94,7 +94,7 @@ async function loadSchema(c: pg.Client): Promise<void> {
   const raw = (await readFile(resolve(dbDir, "schema.sql"), "utf-8")).split("\n").filter((l) => !l.startsWith("\\"));
   try { await c.query(raw.join("\n")); }
   catch {
-    await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+    await c.query("ROLLBACK; DROP SCHEMA public CASCADE; CREATE SCHEMA public");
     await c.query(raw.filter((l) => !/pgroonga|transaction_timeout/i.test(l)).join("\n"));
   }
 }

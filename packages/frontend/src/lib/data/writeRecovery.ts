@@ -6,7 +6,7 @@ import { onAppResume } from "../appResume";
 import { randomUUID } from "../uuid";
 import { t } from "../i18n";
 import { untitledTitle } from "../noteLabel";
-import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, type RejectedWrite, type PendingWrite } from "../localDb";
+import { getRejectedWrites, rejectPendingWrite, storeRejectedWrite, dismissRejectedWrite, keepSentText, readNoteAgain, type RejectedWrite, type PendingWrite } from "../localDb";
 import { WriteStorageError, markRecoveryEntryShown } from "./writeErrors";
 import { targetIds, targetsEntity, type WriteTarget } from "../pendingWriteTargets";
 import { carriedBy, type Fate, type Words } from "./cardFate";
@@ -559,7 +559,9 @@ async function settleNoteCards(request: { method: string; path: string; body: st
   const judged = getRecoveryWrites().filter((write) => write.path === path).map((write) => ({ write, fate: cardFate(write, sent) }));
   // After judging: the cards were judged on the bases they had when this save was made.
   const answered = (answer as { markdown?: unknown } | null)?.markdown;
-  if (typeof answered === "string") rememberTextHeld(path, answered);
+  // The server holds what it answered with, and what a save that changed its base sent: it took that change, also
+  // when it answers with another text (merged with another device's), and a save typed on it goes with it as base.
+  rememberTextHeld(path, [answered, sent.markdown !== sent.base ? sent.markdown : undefined]);
   const partly = judged.flatMap(({ write, fate }) => fate === "partly" && write.idemKey && !partlyInNote(write) ? [write.idemKey] : []);
   if (partly.length) {
     setPref(PREFS.partlyCards, JSON.stringify([...partlyKeys(), ...partly].slice(-PARTLY_KEPT)));
@@ -578,19 +580,20 @@ async function settleNoteCards(request: { method: string; path: string; body: st
  *  on that text is then sent with the refused one's base again, as before). */
 const HELD_KEPT = 50;
 
-/** Whether the server has had the text of this refused request: it answered a later save of this device with exactly
- *  that text. A card stays for its own reasons (cardFate.ts: a card too many beats one too few); this is the
+/** Whether the server has had the text of this refused request: a later save of this device that it accepted sent
+ *  exactly that text as a change, or was answered with it. A card stays for its own reasons (cardFate.ts: a card too many beats one too few); this is the
  *  other question, what a save made on that text goes with (withUnrefusedBase). Kept across reloads, by request key. */
 function textHeld(idemKey: string | null | undefined): boolean {
   return !!idemKey && keysIn(PREFS.heldCardTexts).includes(idemKey);
 }
 
-/** The server answered a note save with `markdown`: every refused request of that note holding the same text is one
- *  whose text the server has. What a save sent is not that: one whose base is its own text changes nothing. */
-function rememberTextHeld(path: string, markdown: string): void {
+/** The server has `texts` of a note (settleNoteCards says which): every refused request of that note holding one of
+ *  them is one whose text the server has. What a save sent is not among them when its base is that same text: it
+ *  changes nothing on the server. */
+function rememberTextHeld(path: string, texts: readonly unknown[]): void {
   const kept = keysIn(PREFS.heldCardTexts);
   const now = refusedSavesOf("PATCH", path).flatMap(({ idemKey, body }) =>
-    idemKey && !kept.includes(idemKey) && parseFields(body)?.markdown === markdown ? [idemKey] : []);
+    idemKey && !kept.includes(idemKey) && texts.some((text) => typeof text === "string" && parseFields(body)?.markdown === text) ? [idemKey] : []);
   if (now.length) setPref(PREFS.heldCardTexts, JSON.stringify([...kept, ...now].slice(-HELD_KEPT)));
 }
 
@@ -686,6 +689,30 @@ const MERGED_SAVES: Record<string, { value: string; base: string } | undefined> 
  *  page saw (writeQueue: a send, a drain). Only ever compared with a base for that same path. */
 const acceptedValues = new Map<string, string>();
 
+/** Told the note of every save the server takes, however it was sent (the draft editor: draftActions). */
+const takenListeners = new Set<(nodeId: string) => void>();
+export function onNoteSaveTaken(listener: (nodeId: string) => void): void { takenListeners.add(listener); }
+
+/** The local copy takes the text of a note save the server took, for the fields it sent: the answer's value where the
+ *  answer is the note's row (it holds another writer's lines the server merged in), else what was sent. Not for a replay (`deduped`: the key was
+ *  committed before, possibly long ago, and the copy may hold newer text a sync brought since; that sync's cursor is past
+ *  it, so no later delta brings it again): the note is read from the server instead.
+ *  Never fails the save: a copy that could not be written is brought up by the next sync. */
+function keepCopyText(id: string, body: string | null, answer: unknown): void {
+  const failed = (error: unknown) => console.warn("[onden] the local copy did not take a saved text", error);
+  const reply = answer as { id?: unknown; deduped?: unknown; title?: unknown; markdown?: unknown } | null;
+  const deduped = reply?.deduped === true;
+  const sent: Record<string, unknown> = parseFields(body) ?? {};
+  // Only the fields this save sent: the answer is the row when the server took it, and a sync that came first may have
+  // brought a newer value of a field not sent, which the copy already holds.
+  const stored = (key: "title" | "markdown") => key in sent && reply?.id === id ? reply[key] ?? sent[key] : sent[key];
+  const title = stored("title"), markdown = stored("markdown");
+  const text = { ...(typeof title === "string" ? { title } : {}), ...(typeof markdown === "string" ? { markdown } : {}) };
+  if (!deduped && !Object.keys(text).length) return;
+  try { void (deduped ? readNoteAgain(id) : keepSentText(id, text)).catch(failed); }
+  catch (error) { failed(error); }
+}
+
 /** The server accepted a save (`answer`: what it answered). Its value is one the server holds, so withoutRefusedBase
  *  never replaces a base equal to it; and an attribute's refused copy of exactly that value is resolved, not lost
  *  (as a note's card is by settleNoteCards): it leaves recovery, so after a reload it is not read as
@@ -693,6 +720,15 @@ const acceptedValues = new Map<string, string>();
  *  Never throws: the save stays accepted whatever happens here. */
 export async function settleAcceptedSave(request: { method: string; path: string; body: string | null; idemKey?: string | null; idem_key?: string | null }, answer: unknown): Promise<void> {
   dropRefusedBases(request);
+  // A queued save has no other writer of the local copy: without this, a reload would show the text from before, and type
+  // on it, until a sync brought the server's. A direct save (noteWriter, through writeLifecycle) writes the copy again
+  // after this returns, from the store row the answer settled: that later write is the one kept (both go to the copy in
+  // the order they are made).
+  const savedNote = request.method === "PATCH" && NOTE_SAVE_PATH.test(request.path) ? request.path.slice(request.path.lastIndexOf("/") + 1) : null;
+  if (savedNote !== null) {
+    keepCopyText(savedNote, request.body, answer);
+    for (const listener of takenListeners) listener(savedNote);
+  }
   // a note save's answer says which version of the note's text it holds: the next save made on that text names it
   rememberAnsweredBodyVersion(request, answer);
   // Cards go by what was sent, not by the answer (cardFate.ts).

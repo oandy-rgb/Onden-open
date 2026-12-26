@@ -11,7 +11,7 @@ import { setWorkspaceOwner } from "./helpers/setOwner.js";
 async function garden() {
   const ws = (await q<{ id: string }>("INSERT INTO workspaces (name,slug) VALUES ('Garden',$1) RETURNING id", [randomUUID()])).rows[0]!.id;
   const owner = await persistActor(ws, { id: "author", name: "Author", role: "admin", type: "human" });
-  const publish = () => buildAndEnqueueSnapshot(ws, owner, { title: "Garden" });
+  const publish = () => buildAndEnqueueSnapshot(ws, owner, { title: "Garden", expectedHash: undefined });
   const first = await publish(), live = await publish();
   const remove = () => removeEdition(owner, ws, first.id);
   const state = async () => ({

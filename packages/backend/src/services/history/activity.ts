@@ -78,7 +78,7 @@ function shownActors(rows: Array<{ name: string; type: string }>): DayNote["acto
 export async function activityByDay(actor: ActorCtx, workspaceId: string, days: number, until: string = localDayId(), { spaceId }: SpaceFilter = {}): Promise<ActivityDay[]> {
   const first = addDays(until, -(days - 1));
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const rows = await sql<{ day: string; actor_type: string; edits: number }>`${editsSql(workspaceId, numberedSql<boolean>(readable, params), first)}
      SELECT ${sql.raw(sqlLocalDay("last_at"))} AS day, actor_type, count(*)::int AS edits
        FROM edits
@@ -118,7 +118,7 @@ export async function notesEditedPage(actor: ActorCtx, workspaceId: string, date
  *  worked out); the totals still count the whole day. */
 async function notesEditedBetween(actor: ActorCtx, workspaceId: string, from: string, to: string, { spaceId }: SpaceFilter = {}, page?: { offset: number; limit: number }): Promise<Map<string, DayNotes>> {
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const slice = page ? sql`WHERE r.rn > ${page.offset}::int AND r.rn <= ${page.offset + page.limit}::int` : sql``;
   // by_note: one row per (day, note), ranked newest first; the actors of a
   // (day, note) are aggregated once in by_actor and joined to the rows kept,
@@ -282,7 +282,7 @@ async function dayEnds(dates: string[]): Promise<Map<string, string>> {
 
 async function latestSaveDayBefore(actor: ActorCtx, workspaceId: string, day: string, { spaceId }: SpaceFilter = {}): Promise<string | null> {
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId });
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: false });
   const r = await sql<{ day: string | null }>`
     SELECT ${sql.raw(sqlLocalDay("e.created_at"))} AS day
        FROM domain_events e

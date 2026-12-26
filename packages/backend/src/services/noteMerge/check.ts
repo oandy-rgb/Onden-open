@@ -1,6 +1,8 @@
 // What the texts alone say is wrong with a paragraph merge's answer. It reads nothing of how compose.ts paired paragraphs, so a pairing that is
 // wrong cannot also pass here.
+import { bigrams, stripLineMarker } from "@onden/markdown";
 import type { Unit } from "../eventLog/index.js";
+import { editedFrom, framesAmong, sameFrame } from "./same.js";
 
 export const tally = <T>(xs: Iterable<T>): Map<T, number> => {
   const counts = new Map<T, number>();
@@ -9,12 +11,45 @@ export const tally = <T>(xs: Iterable<T>): Map<T, number> => {
 };
 export const keyCounts = (units: readonly Unit[]) => tally(units.map((u) => u.key));
 
-const counted = (units: readonly Unit[], what: RegExp) => tally(units.flatMap((u) => u.key.match(what) ?? []));
+// a list mark and a checkbox are not text: ticking a box writes no `x`
+const counted = (units: readonly Unit[], what: RegExp) => tally(units.flatMap((u) => stripLineMarker(u.key).match(what) ?? []));
 
 /** Letters, digits and symbols, one by one: finer than words, since a cut may go through one. */
 export const marks = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}\p{S}]/gu);
+/**
+ * What a cut and paste from `base` can be followed by: a Latin word or a number, two neighbouring characters of a script written without spaces, a
+ * symbol, and a single character that stands only once in `base` (or alone as a word). A list mark and a checkbox are not text. A character the note
+ * uses again and again (`的`), in the middle of a longer word, says nothing: it is typed everywhere.
+ */
+export function travellersOf(base: readonly Unit[]): (units: readonly Unit[]) => Map<string, number> {
+  let often: Map<string, number> | undefined;
+  return (units) => tally(units.flatMap((u) =>
+    (stripLineMarker(u.key).match(/[\p{Script=Latin}\p{M}\p{N}]+|(?:(?![\p{Script=Latin}\p{N}])\p{L})+|\p{S}/gu) ?? []).flatMap((run) => {
+      const chars = /^[\p{Script=Latin}\p{N}]/u.test(run) ? [run] : [...run];
+      if (chars.length < 2) return chars;
+      const counts = (often ??= marks(base));
+      return [...chars.slice(1).map((c, k) => chars[k]! + c), ...chars.filter((c) => counts.get(c) === 1)];
+    })));
+}
+
 /** Runs of letters and digits, and each symbol: a word put twice is seen here when the deletion of another word hides its letters in marks. */
 const words = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}]+|\p{S}/gu);
+
+/** The paragraphs of `text` that `base` does not have, and those of `base` it does not, copy for copy. */
+function apartFrom(base: readonly Unit[], text: readonly Unit[]): { only: Unit[]; missing: Unit[] } {
+  const spare = keyCounts(base);
+  const only = text.filter((u) => {
+    const left = spare.get(u.key);
+    if (left) spare.set(u.key, left - 1);
+    return !left;
+  });
+  const missing = base.filter((u) => {
+    const left = spare.get(u.key);
+    if (left) spare.set(u.key, left - 1);
+    return !!left;
+  });
+  return { only, missing };
+}
 
 /**
  * Whether `merged` (what is shown) over `base` and the differing versions `sides` is wrong whatever was meant. `offered`: what the conflicts hold
@@ -33,13 +68,138 @@ export function breaksTheTexts(base: readonly Unit[], sides: ReadonlyArray<reado
       if ((shown.get(key) ?? 0) < Math.min(n, ...held.map((o) => o.get(key) ?? 0))) return true;
     }
   }
-  return offered === null && [marks, words].some((count) => {
-    const before = count(base);
+  if (offered !== null) return false;
+  // a text holds more of something than the base does only by the paragraphs it does not share with it, so only those are read
+  const differing = [...sides, merged].map((text) => apartFrom(base, text));
+  return [marks, words].some((count) => {
+    const more = differing.map(({ only, missing }) => {
+      const counts = count(only);
+      for (const [one, n] of count(missing)) counts.set(one, (counts.get(one) ?? 0) - n);
+      return counts;
+    });
+    const shownMore = more.pop()!;
     const gained = new Map<string, number>();
-    for (const side of sides) for (const [one, n] of count(side)) {
-      const more = n - (before.get(one) ?? 0);
-      if (more > 0) gained.set(one, (gained.get(one) ?? 0) + more);
+    for (const side of more) for (const [one, n] of side) {
+      if (n > 0) gained.set(one, (gained.get(one) ?? 0) + n);
     }
-    return [...count(merged)].some(([one, n]) => n > (before.get(one) ?? 0) + (gained.get(one) ?? 0));
+    return [...shownMore].some(([one, n]) => n > (gained.get(one) ?? 0));
   });
+}
+
+/** What can be moved by itself: a sentence, or a line. */
+const sentences = (u: Unit) => stripLineMarker(u.key).split(/[。！？；!?;\n]|\.(?=\s|$)/u).map(pairsOf).filter((pairs) => pairs.size);
+const pairsOf = (text: string) => bigrams(text.replace(/[^\p{L}\p{N}]/gu, ""));
+/** A sentence stands somewhere when this much of the character pairs no other base paragraph has do, and at least two of them. */
+const STANDS = 0.4, STANDS_MIN = 2;
+const stands = (found: number, own: number) => found >= Math.max(STANDS_MIN, STANDS * own);
+
+/**
+ * The sentences of the base paragraphs `of`, told by the character pairs no other base paragraph (and no other of these sentences) has: how many each
+ * has (`own`), and how many of each a text holds (`hits`).
+ */
+function ownPairs(base: readonly Unit[], of: readonly number[]) {
+  const sentenceOf = new Map<string, number>();
+  const all: Array<{ was: number; own: number }> = [];
+  for (const i of of) {
+    for (const pairs of sentences(base[i]!)) {
+      for (const pair of pairs.keys()) sentenceOf.set(pair, sentenceOf.has(pair) ? -1 : all.length);
+      all.push({ was: i, own: 0 });
+    }
+  }
+  const first = new Map<string, number>();
+  base.forEach((u, i) => {
+    for (const pair of pairsOf(stripLineMarker(u.key)).keys()) {
+      if (!sentenceOf.has(pair)) continue;
+      if (!first.has(pair)) first.set(pair, i);
+      else if (first.get(pair) !== i) sentenceOf.set(pair, -1);
+    }
+  });
+  for (const s of sentenceOf.values()) if (s >= 0) all[s]!.own++;
+
+  const hits = (units: readonly Unit[]) => {
+    const counts = new Map<number, number>(), seen = new Set<string>();
+    for (const u of units) {
+      for (const pair of pairsOf(stripLineMarker(u.key)).keys()) {
+        const s = sentenceOf.get(pair);
+        if (s === undefined || s < 0 || seen.has(pair)) continue;
+        seen.add(pair);
+        counts.set(s, (counts.get(s) ?? 0) + 1);
+      }
+    }
+    return counts;
+  };
+  return { all, hits };
+}
+
+/** A sentence of base paragraph `was` that side `remover` took out of the text, standing in `key`, a paragraph side `mover` wrote. */
+type Returned = { was: number; key: string; remover: number; mover: number };
+
+/**
+ * The removals `shown` does not carry out: one side holds nothing of a base sentence, and it is shown all the same, in a paragraph another side made
+ * after taking the base paragraph out of its place (a move, a join; a copy leaves the original where it was). Read off the texts alone. `listed`: the
+ * base paragraphs a conflict already names.
+ */
+export function removedYetShown(base: readonly Unit[], sides: ReadonlyArray<readonly Unit[]>, shown: readonly Unit[], listed: ReadonlySet<Unit>,
+  grown: ReadonlyArray<ReadonlySet<Unit>>): Returned[] {
+  const inBase = new Set(base.map((u) => u.key));
+  const onScreen = new Set(shown.map((u) => u.key));
+  const held = sides.map((side) => new Set(side.map((u) => u.key)));
+  const made = sides.map((side) => side.filter((u) => !inBase.has(u.key) && onScreen.has(u.key)));
+  // only a paragraph two sides changed can be: the mover took it out of its place and the remover holds none of it
+  const lacked = base.flatMap((u, i) => {
+    if (listed.has(u)) return [];
+    let lacking = 0, mover = false;
+    held.forEach((keys, m) => {
+      if (keys.has(u.key) || grown[m]!.has(u)) return;
+      lacking++;
+      mover ||= made[m]!.length > 0;
+    });
+    return lacking > 1 && mover ? [i] : [];
+  });
+  if (!lacked.length) return [];
+
+  const { all, hits } = ownPairs(base, lacked);
+  // asked only of the sentences found in what a side made: a side's whole text is read once, and only when there are any
+  const kept: Array<Map<number, number> | undefined> = [];
+  const out: Returned[] = [];
+  const done = new Set<number>();
+  // and by whole paragraphs (same.ts): among lines of one pattern the words that are a paragraph's own can all be the ones that were rewritten
+  const origins: Array<Map<Unit, number> | undefined> = [];
+  const originsOf = (k: number) => (origins[k] ??= editedFrom(base, sides[k]!, lacked.filter((i) => !held[k]!.has(base[i]!.key))));
+  made.forEach((units, mover) => {
+    for (const unit of units) {
+      const was = originsOf(mover).get(unit);
+      if (was === undefined || done.has(was)) continue;
+      const remover = sides.findIndex((_, k) => k !== mover && !held[k]!.has(base[was]!.key) && !grown[k]!.has(base[was]!) && ![...originsOf(k).values()].includes(was));
+      if (remover < 0) continue;
+      done.add(was);
+      out.push({ was, key: unit.key, remover, mover });
+    }
+  });
+  // a short line of one pattern with its words swapped is under both measures (sameFrame)
+  made.forEach((units, mover) => {
+    const framed = framesAmong(base, lacked.filter((i) => !done.has(i) && !held[mover]!.has(base[i]!.key) && !grown[mover]!.has(base[i]!)));
+    for (const unit of units) {
+      if (originsOf(mover).has(unit)) continue;
+      const was = framed(unit);
+      if (was === undefined) continue;
+      const remover = sides.findIndex((_, k) => k !== mover && !held[k]!.has(base[was]!.key) && !grown[k]!.has(base[was]!) && !made[k]!.some((u) => sameFrame(base[was]!, u)));
+      if (remover < 0) continue;
+      done.add(was);
+      out.push({ was, key: unit.key, remover, mover });
+    }
+  });
+  made.forEach((units, mover) => {
+    for (const unit of units) {
+      for (const [s, found] of hits([unit])) {
+        const { was, own } = all[s]!;
+        if (done.has(was) || !stands(found, own) || held[mover]!.has(base[was]!.key)) continue;
+        const remover = sides.findIndex((side, k) => k !== mover && !held[k]!.has(base[was]!.key) && !stands((kept[k] ??= hits(side)).get(s) ?? 0, own));
+        if (remover < 0) continue;
+        done.add(was);
+        out.push({ was, key: unit.key, remover, mover });
+      }
+    }
+  });
+  return out;
 }

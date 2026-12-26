@@ -111,7 +111,7 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
       expect(await bodyOf(n.id)).toBe(reversed);
       return n;
     }
-    itFailsBecause(/expected \[ false, false, false, false, …\(\d+(?:\.\d+)?\) \] to deeply equal \[ false, f/)("anchor path: in one PATCH some anchors stay maybe+pending (over FIND_BUDGET), moved a step at a time none do — before the pass", async () => {
+    it("anchor path: in one PATCH no anchor waits for the pass, as moved a step at a time — an intact quote takes no lookup", async () => {
       const one = await note(P);
       // An untrusted body (positions not measured on it), as a body that arrived by another route would be.
       await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [one.id, reversed]);
@@ -186,7 +186,7 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
     const jobs = async () => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM outbox WHERE effect_kind = 'block_anchor_recover' AND payload->>'note_id' = $1`, [n.id])).rows[0]!.n;
     const before = await jobs();
     const body = await bodyOf(n.id);
-    const again = await moveAnchorsForBodyChange({ workspaceId, noteId: n.id, before: body, after: body });
+    const again = await moveAnchorsForBodyChange({ workspaceId, noteId: n.id, before: body, after: body, bodyChange: undefined, cause: undefined, placedOnBefore: undefined });
     expect(again).toMatchObject({ moved: 0, pending: 0 });
     expect(await jobs()).toBe(before);
     expect((await q(`SELECT 1 FROM outbox WHERE effect_kind = 'block_anchor_recover' AND last_error IS NOT NULL`)).rowCount).toBe(0);

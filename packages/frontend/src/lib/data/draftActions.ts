@@ -26,7 +26,7 @@ import { type WriteRequest } from "./writeQueue";
 import { draftJournal } from "./draftJournal";
 import { createNoteSaves } from "./noteSaves";
 import { noteSizeProblem } from "@onden/markdown";
-import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision } from "./writeRecovery";
+import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision, onNoteSaveTaken } from "./writeRecovery";
 import { getPendingCount, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
 import { subscribeSpaces } from "../spacesState";
@@ -107,13 +107,15 @@ export function ownAcceptedBody(nodeId: string): string | undefined {
 // pagehide do not send it again (each retry was a new idempotency key and a new
 // error); the refused input stays in recovery. Typing makes a new snapshot,
 // and an explicit save (⌘S, restore, sign-out) retries it.
-// Per note: the title and text of the newest save the server refused. Typing
-// makes a new snapshot and clears `rejectedSave`, but if the user's text comes
-// back to exactly what was refused (typed and deleted again, or the refusal
-// arrived after newer typing), sending it would repeat a request the server
-// already decided. Dropped by an explicit retry (⌘S, restore, sign-out); a
-// later accepted save does not clear it, because the refusal may be about the text itself.
-const refusedText = new Map<string, { title: string; draft: string }>();
+// Per note: the titles and texts of the saves the server refused. Typing makes a new snapshot and clears
+// `rejectedSave`, but if the user's text comes back to exactly one that was refused (typed and deleted again, or the
+// refusal arrived after newer typing), sending it would repeat a request the server already decided. Every one since
+// the server last took a save of the note counts, not only the newest; only the latest few are kept, as each is a whole
+// text. A taken save keeps the newest (keepNewestRefusal), not none, because the refusal may be about the text itself.
+// Dropped by an explicit retry (⌘S, restore, sign-out).
+const refusedTexts = new Map<string, string[]>();
+const REFUSED_KEPT = 20;
+const refusedKey = (title: string, draft: string) => JSON.stringify([title, draft]);
 // Per note: the text of the newest save of it that failed, until a later save
 // of the note succeeds. prepareEditorForReload asks whether that text sits in
 // recovery; it is not kept for any other purpose.
@@ -386,7 +388,7 @@ function letGoIfReadOnly(nodeId: string): void {
     if (d.pending !== d.rejected || !recoveryHolding(nodeId, { markdown: d.pending.draft, title: d.pending.title })) return;
   }
   queuedDrafts.delete(nodeId);
-  refusedText.delete(nodeId);
+  refusedTexts.delete(nodeId);
   failedTexts.delete(nodeId);
   if (d) applyRestoredDraft(d, node.markdown ?? "", node.title ?? "");
 }
@@ -397,10 +399,18 @@ function letGoOfReadOnlyDrafts(): void {
 subscribeSpaces(letGoOfReadOnlyDrafts);
 subscribeApp(letGoOfReadOnlyDrafts);
 
+/** The server took a save of the note: of the refusals before it only the newest still stops a send (the refused
+ *  text the user is likeliest to type back). Undoing back to an older refused text sends it again, as a new request:
+ *  its recovery card may have gone with the taken save, and not sent it would be left only in the editor. */
+function keepNewestRefusal(nodeId: string): void {
+  const refused = refusedTexts.get(nodeId);
+  if (refused && refused.length > 1) refusedTexts.set(nodeId, refused.slice(-1));
+}
+onNoteSaveTaken(keepNewestRefusal);
+
 /** The server already refused exactly this title and text of the note (it is in recovery). */
 function wasRefused(nodeId: string, title: string, draft: string): boolean {
-  const refused = refusedText.get(nodeId);
-  return !!refused && refused.title === title && refused.draft === draft;
+  return !!refusedTexts.get(nodeId)?.includes(refusedKey(title, draft));
 }
 
 /** Hold a snapshot the server refused: dirty, not sent again by autosave, switch or pagehide, status "rejected".
@@ -477,7 +487,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
   if (!unsent) return saves.settled(d.id) ?? Promise.resolve(true);
   if (unsent === d.rejected && !opts.retryRejected) { draftJournal.drop(d.id); return Promise.resolve(false); }
   const pending = unsent;
-  if (opts.retryRejected) refusedText.delete(pending.node.id);
+  if (opts.retryRejected) refusedTexts.delete(pending.node.id);
   else if (wasRefused(pending.node.id, pending.title, pending.draft)) {
     // Same input the server already refused (it is in recovery): not sent again. The refusal of an earlier save can
     // arrive after this input was typed, while it waited.
@@ -545,7 +555,9 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
       if (receipts !== queuedDrafts) return false;
       if (editorTaken) restoreEditorChanges(nodeId, editorTaken.taken, editorTaken.body.carried_anchors);
       failedTexts.set(nodeId, { markdown: pending.draft, title: pending.title });
-      if (classifyWriteFailure(error) === "rejected") refusedText.set(nodeId, { title: pending.title, draft: pending.draft });
+      if (classifyWriteFailure(error) === "rejected") {
+        refusedTexts.set(nodeId, [...refusedTexts.get(nodeId) ?? [], refusedKey(pending.title, pending.draft)].slice(-REFUSED_KEPT));
+      }
       keepAsRejected(d, pending, revision);
       return false;
     }
@@ -1028,7 +1040,7 @@ export function __resetDraftStateForTests(): void {
   stopWatchingCards?.(); stopWatchingCards = null;
   bases.clear();
   lastAcceptedBody.clear();
-  refusedText.clear();
+  refusedTexts.clear();
   failedTexts.clear();
   saves.clear();
 }

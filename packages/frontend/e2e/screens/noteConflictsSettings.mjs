@@ -27,7 +27,7 @@ export default {
         const long = `https://example.com/${"averylongvaluewithoutanyspace".repeat(5)}`;
         text.append(make("p", "note-conflicts-title", "版面檢查"), make("p", "note-conflicts-parts", `link：保留後是「${long}」，另一個是「${long}2」`));
         const actions = make("div", "note-conflicts-actions");
-        actions.append(make("button", "ui-btn", "打開筆記"), make("button", "ui-btn", "保留這個版本"));
+        actions.append(make("button", "ui-btn", "打開筆記"), make("button", "ui-btn", "比較"));
         item.append(text, actions);
         list.append(item);
         el.before(list);

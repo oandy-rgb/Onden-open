@@ -431,5 +431,4 @@ export type { BridgeRequest, BridgeSaveState, BootFailureKind, BootReport, Brows
 export { BROWSER_APP_LOCK, BROWSER_APP_STATE_PATH, BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM, TEMP_SESSION_MEDIA_LIMIT_BYTES } from "./browserBridge.js";
 
 export { STEPS_LANG, STEPS_TEMPLATE, parseSteps, usesSteps, expandSteps, type Step, type StepsDoc } from "./stepsBlocks.js";
-export { alignLines, type LineAlignment } from "./lineAlign.js";
 export { stepForKey, swipeStep } from "./stepsNav.js";

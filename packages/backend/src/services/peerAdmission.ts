@@ -30,6 +30,7 @@
 // digits: that one counts the attempt on its request (sync_peer_requests.wrong_codes) and changes nothing else.
 
 import { announceDeviceRevoked } from "./deviceRevoked.js";
+import { dropUnfinishedPush } from "../spine/stampedImport.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sql } from "kysely";
 import { isUuid } from "@onden/markdown";
@@ -568,6 +569,8 @@ async function revokeDevice(workspaceId: string, id: string, peerNode: string): 
   // a hash nobody holds: the credential the device has opens nothing, even to a check that forgot revoked_at
   await db.updateTable("sync_peers").set({ revoked_at: new Date(), credential_hash: sha256Hex(randomBytes(32).toString("base64url")) }).where("id", "=", id).execute();
   await revokeSyncNode(workspaceId, peerNode);
+  // a push of its still waiting for further requests would hold other devices at `peer_busy`: its next request is 401 and never reaches the push to clear it
+  await dropUnfinishedPush(workspaceId, peerNode);
   announceDeviceRevoked(workspaceId, peerNode);
 }
 

@@ -107,7 +107,7 @@ async function rewriteNote(actor: ActorCtx, workspaceId: string, noteId: string,
 }
 
 /** Every converted note that still holds an old part link, rewritten. Call from the system job only. */
-export async function rewriteOldBlockLinks(actor: ActorCtx, scope: JobScope = {}): Promise<LinkRewriteReport> {
+export async function rewriteOldBlockLinks(actor: ActorCtx, scope: JobScope): Promise<LinkRewriteReport> {
   const report: LinkRewriteReport = { notesRewritten: 0, linksRewritten: 0, left: [] };
   // A note whose own `^id` marks are not converted yet waits (its text may still change shape).
   await walkNotes(scope, sql<boolean>`anchor_form <> 0 AND position('#^' IN markdown) > 0`, async (workspaceId, noteId, batch) => {

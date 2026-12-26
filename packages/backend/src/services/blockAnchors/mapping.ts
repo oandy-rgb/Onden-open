@@ -16,11 +16,14 @@
 // The span such an anchor used to keep was where it last stood, a value that depended on which saves happened after it stopped being valid.
 // An anchor is looked up once per body: one that is `maybe`/`lost`, not pending, and was concluded on exactly `after` (ctx.settled)
 // is left as it is and takes no lookup, so the pass over pending anchors ends however many `maybe`/`lost` ones the note holds.
-// At most FIND_BUDGET lookups per save (a whole-note scan costs ~50 ms at 175k characters); the rest
+// A quote that is intact in the note (cut by a blank line, or standing as whole lines exactly once) is found first and costs no
+// lookup: sorting or cut-and-paste moves any number of blocks, and a block without a valid anchor after this save gets a new
+// identity (services/blockNodes.ts), which would replace its task with a new one.
+// At most FIND_BUDGET whole-note scans per save (one costs ~50 ms at 175k characters); the rest
 // are marked `recoveryPending` and are looked up by the next body write.
 
 import { MapMode, type ChangeSet } from "@codemirror/state";
-import { cutParagraphAt, dice, findCutParagraph, findQuote, KEEP_MOVED, lineAlign, lineTable, quoteAt, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
+import { cutParagraphAt, dice, findCutParagraph, findQuote, onlyExactLines, KEEP_MOVED, lineAlign, lineTable, quoteAt, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
 import { deriveChangeSet } from "./changes.js";
 import type { AnchorStatus } from "@onden/contract";
 import { splitAnchorSpan } from "@onden/markdown";
@@ -55,10 +58,10 @@ export type MoveContext = {
   before: string | null;
   after: string;
   /** The editor's own ChangeSet, already verified (changes.ts verifiedEditorChanges). */
-  editorChanges?: ChangeSet | null;
+  editorChanges: ChangeSet | null;
   /** The editor's hints for this save. Their positions were measured on the editor's text, so they are read only when
    *  `editorChanges` shows that `after` is that text. Only the node that takes the write has them: others get the rows it stores. */
-  carried?: readonly CarriedAnchor[];
+  carried: readonly CarriedAnchor[] | undefined;
   /** Anchor ids whose stored positions were measured on `before`; others are found by their quote. */
   trusted: (anchorId: string) => boolean;
   /** Lookups allowed in this call. Product code leaves it out (FIND_BUDGET); the tests vary it to show that where the
@@ -161,18 +164,18 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   // by position like any without a hint — which may take the place of a further hint. All are dropped before any lookup.
   const hintedAt = new Map<string, number>();
   const unhinted: number[] = [];
-  const place = (span: Span) => `${span.from}:${span.to}`;
+  const at = (span: Span) => `${span.from}:${span.to}`;
   anchors.forEach((a, index) => {
     const hinted = hints.get(a.anchorId);
-    if (hinted) hintedAt.set(place(hinted), index); else unhinted.push(index);
+    if (hinted) hintedAt.set(at(hinted), index); else unhinted.push(index);
   });
   for (let next = 0; next < unhinted.length; next++) {
     const index = unhinted[next]!;
     const kept = (out[index] = keptByPosition(anchors[index]!));
     if (kept?.status !== "valid") continue;
-    const claimant = hintedAt.get(place(kept.span));
+    const claimant = hintedAt.get(at(kept.span));
     if (claimant === undefined) continue;
-    hintedAt.delete(place(kept.span));
+    hintedAt.delete(at(kept.span));
     hints.delete(anchors[claimant]!.anchorId);
     unhinted.push(claimant);
   }
@@ -195,7 +198,18 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   // not by where the row happens to sit in the table: ids are data, row order is not.
   const standsNowhere = (i: number) => (sameSpan(anchors[i]!.span, NO_POSITION) ? 1 : 0);
   lookups.sort((x, y) => standsNowhere(x) - standsNowhere(y) || anchors[x]!.span.from - anchors[y]!.span.from || (anchors[x]!.anchorId < anchors[y]!.anchorId ? -1 : anchors[x]!.anchorId > anchors[y]!.anchorId ? 1 : 0));
-  for (const index of lookups) {
+  const take = (index: number, span: Span) => {
+    claimed.push(span);
+    out[index] = { ...anchors[index]!, span, quote: quoteInAfter(span), status: "valid", candidate: null, recoveryPending: false, how: "found", changed: true };
+  };
+  // First every quote that is intact, then the scans: what a scan may take never depends on how many the budget let run.
+  const scans = lookups.filter((index) => {
+    const { text } = anchors[index]!.quote;
+    const span = findCutParagraph(text, ctx.after, claimed) ?? onlyExactLines(text, ctx.after, claimed);
+    if (span) take(index, span);
+    return !span;
+  });
+  for (const index of scans) {
     const a = anchors[index]!;
     if (budget <= 0) {
       out[index] = {
@@ -205,14 +219,9 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
       continue;
     }
     budget--;
-    const cut = findCutParagraph(a.quote.text, ctx.after, claimed);
-    const found: Found = cut ? { outcome: "valid", span: cut, score: 1 } : findQuote(a.quote, ctx.after, claimed);
+    const found: Found = findQuote(a.quote, ctx.after, claimed);
     if (found.outcome === "valid") {
-      claimed.push(found.span);
-      out[index] = {
-        ...a, span: found.span, quote: quoteInAfter(found.span), status: "valid", candidate: null,
-        recoveryPending: false, how: "found", changed: true,
-      };
+      take(index, found.span);
     } else {
       out[index] = {
         ...a, status: found.outcome, candidate: found.span, recoveryPending: false, how: "found",
@@ -235,4 +244,4 @@ export const anchorStateOfFact = (f: AnchorFact): AnchorState => ({
 /** The one mover the merge core is given (spine/stampedMerge/body.ts MoveAnchorsFn): `moveAnchors` over facts, every position trusted and no find budget (the budget
  *  is a cost limit of a save, never part of what a merge answers: every node must place the anchors of the same heads the same). Pure. */
 export const moveAnchorFacts: MoveAnchorsFn = (anchors, from, to) =>
-  moveAnchors(anchors.map(anchorStateOfFact), { before: from, after: to, trusted: () => true, findBudget: Number.MAX_SAFE_INTEGER }).map(factOfAnchor);
+  moveAnchors(anchors.map(anchorStateOfFact), { before: from, after: to, editorChanges: null, carried: undefined, trusted: () => true, findBudget: Number.MAX_SAFE_INTEGER }).map(factOfAnchor);

@@ -18,6 +18,7 @@ import nodesRouter from "../routes/nodes.js";
 import { createNote } from "../services/noteCreate.js";
 import { updateNode } from "../services/nodeUpdate.js";
 import { trashNode } from "../services/nodeTrash.js";
+import { syncNoteBlockRefs } from "../services/noteBlockRefs.js";
 import { findBlockHome } from "../services/blockRefLookup.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -64,6 +65,15 @@ describe.skipIf(!isTestDb)("[[A#^id]] fallback (DB)", () => {
     await joinDefaultSpace(workspaceId, outsider.id);
     defaultSpace = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [workspaceId])).rows[0]!.id;
     privateSpace = await adminOnlySpace(workspaceId, `private-${tag()}`, [owner.id]);
+  });
+
+  it("on a note that shows a merged view, the index holds the anchors valid on the shown text, not the stored rows", async () => {
+    const id = await note(`合併-${tag()}`, "一段 {x}\n");
+    expect(await refs(id)).toHaveLength(1);
+    await syncNoteBlockRefs(workspaceId, id, [{ id: "shownonly1" }]);
+    expect(await refs(id)).toEqual(["shownonly1"]);
+    await syncNoteBlockRefs(workspaceId, id, undefined);
+    expect(await refs(id)).not.toContain("shownonly1");
   });
 
   it("the index follows every write: create, edit, trash — and a typed ^id is only text", async () => {

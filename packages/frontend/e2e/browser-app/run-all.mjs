@@ -156,7 +156,7 @@ const FEATURES = [
   ["moveBlocks.mjs"], ["moveBlocks.mjs", "mobile-chrome"],
   // Two fingers never zoom the whole window and interface labels are not selectable (the old root rule put back must zoom).
   ["noPageZoom.mjs"], ["noPageZoom.mjs", "mobile-chrome"],
-  ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["phoneEveryPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["phoneTypeSizes.mjs"], ["tabletViews.mjs"],
+  ["bigInk.mjs"], ["contentTabRemovable.mjs"], ["phoneAiPanel.mjs"], ["phonePanelMotion.mjs"], ["phoneEveryPanel.mjs"], ["reviewCardFront.mjs"], ["reviewGroups.mjs"], ["splitNoteWraps.mjs"], ["phoneViewTabs.mjs"], ["phoneNoteTopBar.mjs"], ["phoneTypeSizes.mjs"], ["tabletViews.mjs"],
   // A window whose edges the system covers (status bar of an installed web app, a notch, the gesture bar): the top bar, the page, the bottom bar and
   // the modes without a bar keep clear of them, and with no insets the layout is the old one (--onden-safe-* set by the test; safeArea.mjs).
   ["safeArea.mjs"],
@@ -168,6 +168,8 @@ const FEATURES = [
   ["sameTabReopen.mjs"], ["sameTabReopen.mjs", "mobile-chrome"],
   // The worker killed at random moments while edits keep coming: every edit answered "saved" is there after a reopen (2026-11-30, saving only what changed).
   ["crashReopen.mjs"], ["crashReopen.mjs", "mobile-chrome"],
+  // The worker killed before a copy is saved: the log's replay makes the ids the page was answered with ({task} line, split).
+  ["replayIds.mjs"], ["replayIds.mjs", "mobile-chrome"],
   // Text typed without a pause, then the tab, the browser or the browser process goes away: it is there on the next open.
   ["typingSurvivesClose.mjs"],
   // A task typed into a note shows on the 「功能」 panel within the save's own wait, not after the echo of the "changed" broadcast.

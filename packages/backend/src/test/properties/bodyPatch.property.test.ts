@@ -12,11 +12,13 @@
 
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
+import DMP from "diff-match-patch";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 import {
   makeInversePatch,
   rebuildPreEventBody,
   rebuildFromUnchangedBody,
+  diffRuns,
 } from "../../services/eventLog/bodyPatch.js";
 import { threeWayMergeBody } from "../../services/eventLog/bodyMerge.js";
 
@@ -41,6 +43,32 @@ const body = fc.array(atom, { maxLength: 60 }).map((a) => a.join(""));
 const word = fc.stringMatching(/^[a-z0-9]{3,8}$/);
 const lines = fc.array(word, { minLength: 12, maxLength: 24 })
   .map((ws) => ws.map((w, i) => `line-${i}-${w}`));
+
+// Up to the limit on how much differs, the cuts are the library's own: taking its clock out changed no ordinary result.
+describe("under the limit, the same cut as the library left alone", () => {
+  const library = new DMP(); // its defaults: these texts finish long before its 1 s
+  const plain = (runs: Array<{ 0: number; 1: string }>) => runs.map((r) => [r[0], r[1]]);
+  const same = (a: string, b: string) => {
+    expect(plain(diffRuns(a, b))).toEqual(plain(library.diff_main(a, b, false)));
+    if (a !== b) {
+      let expected: string;
+      try { expected = library.patch_toText(library.patch_make(b, a)); } catch { return; } // surrogate split: the fallback's case
+      expect(makeInversePatch(a, b)).toBe(expected);
+    }
+  };
+
+  it("for short texts", () => {
+    fc.assert(fc.property(body, body, same), fcOpts);
+  });
+
+  it("for long texts, where the difference is measured before it is searched", () => {
+    const long = fc.array(word, { minLength: 2_500, maxLength: 2_500 }).map((ws) => ws.join("\n")); // long enough that the product of the lengths is over the limit
+    const edits = fc.array(fc.tuple(fc.nat(10_000), fc.nat(40), body), { minLength: 1, maxLength: 4 });
+    fc.assert(fc.property(long, edits, (base, list) => {
+      same(base, list.reduce((text, [at, cut, put]) => text.slice(0, at) + put + text.slice(at + cut), base));
+    }), { ...fcOpts, numRuns: Math.min(PROPS_RUNS, 20) });
+  });
+});
 
 // ── Properties ───────────────────────────────────────────────────────────────
 

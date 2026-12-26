@@ -27,6 +27,7 @@ import { moveAnchorsForBodyChange, linkBlockNodeAnchors, adoptAnchorsInto, ancho
 import type { AnchorFact } from "../spine/stampedMerge/index.js";
 import { refreshShownBodies, shownBlocksOf } from "./shownBody.js";
 import { versionsBeside } from "../spine/noteConflicts.js";
+import type { Holds } from "../spine/bodyParents.js";
 import { recordBodyEdits } from "./bodyEdits.js";
 import { attributesFollowText } from "./bodyAttributeHeads.js";
 
@@ -52,8 +53,8 @@ export type BodyChange = {
   /** The text the writer sent, when the server merged it with newer text and stored `markdown` (services/nodeUpdate.ts): the edit log keeps the
    *  writer's edit as it was made. */
   intendedMarkdown?: string;
-  /** The versions whose content `markdown` holds in full, when the save is known to (services/bodyLineage.ts watchHeldVersions). */
-  holdsVersions?: readonly string[];
+  /** The versions this write ended, when it is known (services/bodyLineage.ts watchHeldVersions). */
+  holds?: Holds;
   /** The server held another text than `baseMarkdown` when it stored this write (services/bodyEdits.ts `overNewer`). */
   overNewer?: boolean;
   /** Anchors that move INTO this note with this change (a child note taken back as a paragraph): each goes on the
@@ -98,7 +99,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // How the text of this write's version came to be (services/bodyEdits.ts): never fails the save.
   await recordBodyEdits({
     workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown, overNewer: change.overNewer,
-    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null, holds: change.holdsVersions,
+    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null, holds: change.holds,
   });
   if (change.renamed) await relinkTarget(workspaceId, [nodeId]);
   // What the note shows now, through the one answer (services/shownBody.ts). A write of the body ends every other head of it, so after one the note shows
@@ -121,7 +122,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   if (change.previousMarkdown !== markdown || change.anchorsOnPrevious) {
     await moveAnchorsForBodyChange({
       workspaceId, noteId: nodeId, before: change.previousMarkdown, after: markdown, bodyChange: change.bodyChange,
-      cause: { actor, eventId }, ...(change.anchorsOnPrevious ? { placedOnBefore: change.anchorsOnPrevious } : {}),
+      cause: { actor, eventId }, placedOnBefore: change.anchorsOnPrevious,
     });
   }
   if (change.adoptAnchors?.length) await adoptAnchorsInto(workspaceId, nodeId, markdown, change.adoptAnchors, { actor, eventId });
@@ -130,7 +131,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   const { retagged, body } = await syncBlockNodes({ workspaceId, noteId: nodeId, markdown, actor, eventId, twinAnchors });
   await linkBlockNodeAnchors({ workspaceId, noteId: nodeId });
   // The derived half, after every replicated write above: the one function a node that takes this body by bundle runs too (services/bodyDerivation.ts).
-  await deriveFromBody(workspaceId, nodeId, body, retagged);
+  await deriveFromBody(workspaceId, nodeId, body, retagged, undefined);
   // A write that left a version standing (migration 325): what the note shows is worked out again over it, here for every writer, and where that is not the
   // stored body the links and paragraph rows follow the shown text, as on a node that takes this write by bundle (services/receivedDerivation.ts).
   const shown = await showOverKeptVersions(workspaceId, nodeId);

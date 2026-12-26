@@ -24,7 +24,7 @@ test("settings offline crash", async ({ page, context }) => {
   const p2 = await context.newPage(); const errs2: string[] = []; p2.on("console", (m) => { if (m.type() === "error") errs2.push(m.text().slice(0, 160)); });
   await ready(p2, "/?view=notes"); await p2.locator(".membership-gate").waitFor({ state: "hidden", timeout: 90_000 }).catch(() => {}); await p2.waitForTimeout(3000);
   await context.setOffline(true); await p2.evaluate(() => window.dispatchEvent(new Event("offline"))); await p2.waitForTimeout(800);
-  await p2.getByRole("button", { name: /^Tasks$/ }).filter({ visible: true }).first().click().catch(() => {});
+  await p2.getByRole("button", { name: /^Schedule$/ }).filter({ visible: true }).first().click().catch(() => {});
   await p2.waitForTimeout(2000);
   out.tasksOffline = { crashed: await p2.getByText("Something went wrong").isVisible().catch(() => false), errs: errs2.filter((e) => /dynamically imported/.test(e)).slice(0, 2) };
   await context.setOffline(false);

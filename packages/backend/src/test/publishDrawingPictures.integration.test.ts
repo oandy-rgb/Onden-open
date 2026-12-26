@@ -220,7 +220,7 @@ describe.skipIf(!isTestDb)("pictures of embedded drawings from spaces that do no
     expect(nodesOf(c.payload).find((n) => n.id === host)!.markdown).toBe("（未公開）");
     expect(stored).not.toContain(theirs.id);
     // With no publisher to read as, nothing outside the published set is carried.
-    const anonymous = await buildCandidate(WS, { title: "Site" });
+    const anonymous = await buildCandidate(WS, { title: "Site", actor: null });
     expect(JSON.stringify(anonymous.payload)).not.toContain("<svg");
   });
 

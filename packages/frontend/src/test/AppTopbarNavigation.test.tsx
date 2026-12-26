@@ -19,7 +19,7 @@ const IN_USE = ["review", "rss", "website", "canvas", "daily"];
 beforeEach(() => resetAppState({ data: { ...noWorkspaceData, ...usedFixture(IN_USE), actor_is_owner: false } }));
 
 // Workspace changes is not in the default bar: it opens from 更多 ▾.
-const CORE = ["Notes", "Tasks", "Graph"];
+const CORE = ["Notes", "Schedule", "Graph"];
 
 // Tasks is on in each case: its page is a core page of the bar.
 function withModules(imported: string[] | null, tags: Tag[] = []) {
@@ -99,7 +99,7 @@ describe("desktop primary navigation", () => {
   it("opens each destination through the shell's callbacks", () => {
     const { props } = renderNavigation();
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    for (const [label, mode] of [["Tasks", "tasks"], ["Graph", "graph"]] as const) {
+    for (const [label, mode] of [["Schedule", "tasks"], ["Graph", "graph"]] as const) {
       fireEvent.click(within(nav).getByRole("button", { name: label }));
       expect(props.setMode).toHaveBeenLastCalledWith(mode);
     }
@@ -201,12 +201,12 @@ describe("side by side: a function dragged from the bar", () => {
 
   it("dropped on the right half it opens there; a click still loads the left", () => {
     const { props } = renderNavigation();
-    fireEvent.dragStart(button("Tasks"), { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+    fireEvent.dragStart(button("Schedule"), { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
     expect(splitDrag.active()).toBe(true);
     act(() => { window.dispatchEvent(new MouseEvent("dragover", { clientX: 1000 })); });
     act(() => { splitDrag.drop(1000); });
     expect(drops).toEqual([[{ kind: "page", mode: "tasks" }, "right", "function"]]);
-    fireEvent.click(button("Tasks"));
+    fireEvent.click(button("Schedule"));
     expect(props.setMode).toHaveBeenCalledWith("tasks");
   });
 
@@ -227,7 +227,7 @@ describe("side by side: a function dragged from the bar", () => {
 
   it("the right-click menu offers 「開在右邊」", () => {
     renderNavigation();
-    fireEvent.contextMenu(button("Tasks"));
+    fireEvent.contextMenu(button("Schedule"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open on the right" }));
     expect(drops).toEqual([[{ kind: "page", mode: "tasks" }, "right", "menu"]]);
   });
@@ -236,7 +236,7 @@ describe("side by side: a function dragged from the bar", () => {
     setPhoneLayout(true);
     try {
       renderNavigation();
-      fireEvent.contextMenu(button("Tasks"));
+      fireEvent.contextMenu(button("Schedule"));
       expect(screen.queryByRole("menuitem", { name: "Open on the right" })).toBeNull();
       expect(screen.getByRole("menuitem", { name: "Remove from navigation bar" })).toBeTruthy();
     } finally { clearPhoneLayout(); }

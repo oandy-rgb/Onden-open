@@ -219,7 +219,7 @@
   .obsidian-sidebar { gap: var(--ac-space-4); padding-top: var(--ac-space-4); }
   .obsidian-sidebar .obsidian-sidebar-header { gap: var(--ac-space-1); }
   .obsidian-sidebar .sidebar-tabs { min-width: 0; }
-  .obsidian-sidebar .sidebar-tab { padding: var(--ac-space-4) var(--ac-space-5); font-size: var(--ac-fs-small); }
+  .obsidian-sidebar .sidebar-tab { padding: var(--ac-space-4); }
   /* 44px wide column each (the glyph and the transparent button stay as they were),
      so the three tools' invisible reach never covers a neighbour; the reach is
      only taller than the 32px button. */

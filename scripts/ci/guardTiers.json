@@ -375,6 +375,10 @@
       "tier": "block",
       "reason": "重複鍵的 JSON body 只從一個門進（輸入安全邊界）"
     },
+    "packages/backend/src/test/guards/mediaCatalog.guard.test.ts": {
+      "tier": "block",
+      "reason": "刪掉已存內容前要問同一份引用定義，漏一處就會刪到還在用的檔（資料遺失）"
+    },
     "packages/backend/src/test/guards/mergeOneDoor.guard.test.ts": {
       "tier": "block",
       "reason": "合併內文只走一個入口；繞過去的存檔或同步會照舊規則併字，可能藏掉修改"
@@ -450,6 +454,10 @@
     "packages/backend/src/test/guards/runtimePackages.guard.test.ts": {
       "tier": "block",
       "reason": "執行映像要有的套件（建置／部署錯誤）"
+    },
+    "packages/backend/src/test/guards/schemaFunctions.guard.test.ts": {
+      "tier": "block",
+      "reason": "全新安裝的函式和 migration 相同、中途失敗不留半套（migration／資料形狀）"
     },
     "packages/backend/src/test/guards/scopedSyncSlug.guard.test.ts": {
       "tier": "block",
@@ -830,6 +838,10 @@
     "packages/frontend/src/test/guards/paragraph-tools.guard.test.ts": {
       "tier": "must-fix",
       "reason": "段落工具單一清單：重複程式"
+    },
+    "packages/frontend/src/test/guards/phoneScreens.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "手機字級檢查的畫面清單：版面基準"
     },
     "packages/frontend/src/test/guards/prOpenGate.guard.test.ts": {
       "tier": "block",

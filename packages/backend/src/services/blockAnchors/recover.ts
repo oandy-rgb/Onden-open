@@ -23,11 +23,11 @@ export async function recoverAnchorsOnce(workspaceId: string, noteId: string): P
   return withEventTransaction(workspaceId, async () => {
     // the pass is a system job's write: stamped as one (author system-anchor-recovery, `system`), so it does not count as a write without `mutate` and never replaces
     // the other heads of a place it did not look at (an anchor in conflict waits for a person's write: sync_unit_in_conflict, retried by the outbox)
-    await stampTransaction(workspaceId, SYSTEM_JOBS["anchor-recovery"].actorId, { system: true });
+    await stampTransaction(workspaceId, SYSTEM_JOBS["anchor-recovery"].actorId, { system: true, notAPerson: true });
     const note = await db.selectFrom("content_nodes").select("markdown").where("workspace_id", "=", workspaceId).where("id", "=", noteId).executeTakeFirst();
     if (!note) return 0;
     // before: null — nothing is trusted by position; each pending anchor is found by its quoted text.
-    return (await moveAnchorsForBodyChange({ workspaceId, noteId, before: null, after: note.markdown })).pending;
+    return (await moveAnchorsForBodyChange({ workspaceId, noteId, before: null, after: note.markdown, bodyChange: undefined, cause: undefined, placedOnBefore: undefined })).pending;
   });
 }
 

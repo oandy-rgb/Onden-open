@@ -81,32 +81,38 @@ describe("task page space filter on a phone", () => {
     </>);
   }
 
-  it("takes no row: an icon in the top bar, no header and no note until a space is chosen", async () => {
+  const filterSheet = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Filter" }));
+    return within(await screen.findByRole("dialog", { name: "Filter" }));
+  };
+
+  it("takes no row and no top-bar button: the spaces are in the calendar's filter", async () => {
     await loadSpaces([PERSONAL, SHARED]);
     const { container } = setupPhone();
-    const button = await screen.findByRole("button", { name: "Filter by space" });
-    expect(container.querySelector(".app-topbar")).toContainElement(button);
+    const sheet = await filterSheet();
+    expect(sheet.getByRole("region", { name: "Spaces" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Filter by space" })).toBeNull();
     expect(container.querySelector(".tasks-mode-header")).toBeNull();
     expect(container.querySelector(".space-filter-note")).toBeNull();
-    expect(button.querySelector(".topbar-action-dot")).toBeNull();
   });
 
-  it("is not offered with one space", async () => {
+  it("offers no spaces with one space", async () => {
     await loadSpaces([PERSONAL]);
     setupPhone();
-    expect(screen.queryByRole("button", { name: "Filter by space" })).toBeNull();
+    expect((await filterSheet()).queryByRole("region", { name: "Spaces" })).toBeNull();
   });
 
   it("narrows, says so in a note, and the note clears it", async () => {
     await loadSpaces([PERSONAL, SHARED]);
     const { container } = setupPhone();
-    fireEvent.click(await screen.findByRole("button", { name: "Filter by space" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Club" }));
+    const sheet = await filterSheet();
+    fireEvent.click(sheet.getByRole("checkbox", { name: "Only me" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Close" }));
     const note = await waitFor(() => { const el = container.querySelector(".space-filter-note"); expect(el).not.toBeNull(); return el!; });
     expect(note).toHaveTextContent("Only: Club");
-    expect(container.querySelector(".topbar-action-dot")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Filter (filtered)" })).toHaveClass("is-on");
     fireEvent.click(note.querySelector("button")!);
     await waitFor(() => expect(container.querySelector(".space-filter-note")).toBeNull());
-    expect(container.querySelector(".topbar-action-dot")).toBeNull();
+    expect(screen.getByRole("button", { name: "Filter" })).not.toHaveClass("is-on");
   });
 });

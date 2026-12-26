@@ -28,6 +28,7 @@ import { hexCodes, smallPdf, textPdf } from "./helpers/smallPdf.js";
 import { getNotePage } from "../services/agentTools/getNotePage.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 const enabled = isTestDatabase();
 // A claimed file nobody may read is checked against the public site too (canReadMedia), which the website module provides.
@@ -273,7 +274,7 @@ describe.skipIf(!enabled)("a note's page as a picture", () => {
     const file = `${randomBytes(16).toString("hex")}.pdf`;
     writeFileSync(join(MEDIA_DIR, file), smallPdf(3));
     const holder = await w.note("", privateSpace);
-    await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)`, [file, w.ws, w.owner.id, holder]);
+    await seedUpload(file, w.ws, w.owner.id, holder);
     const shared = await w.note("");
     await attr(shared, "note_pages", JSON.stringify({ version: 1, runs: [{ id: "r1", kind: "pdf", file: `/api/media/${file}`, from: 1, to: 3 }] }));
     const agent = await resolveCurrentActor({ id: w.agent.id }, w.ws) as ActorCtx;

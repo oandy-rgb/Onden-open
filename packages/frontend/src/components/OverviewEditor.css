@@ -384,9 +384,9 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
 
 /* Phone note header, quiet (A+C 「安靜寫作」: few things, no boxes, space
  * between them). The trail to the parent; the title; the one grey line with the
- * tags as words; then the body. ⋯ (and the save notice) sit at the right of the
- * note's top bar (.overview-mobile-tabs), which stays in view (over the other
- * tabs, NoteTabActions puts the same two there); the preview and
+ * tags as words; then the body. ⋯ (and the save notice) are items at the right end
+ * of the note's top bar (.overview-mobile-tabs, ViewStripEnd), which stays in view
+ * (over the other tabs, NoteTabActions puts the same buttons there); the preview and
  * find live in ⋯ (NoteActions phoneEditor), the display choices on a wide screen
  * only. Touch reach comes from the invisible --onden-tap hit areas, not from
  * bigger boxes. */
@@ -396,18 +396,27 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   .note-document .note-meta { margin: var(--ac-space-2) 0 var(--ac-space-8); }
   /* The note's fields (FeaturedFields, InlineProps) belong to the line above them, not to the body: no wide gap between. */
   .note-document .note-heading:has(~ :is(.featured-fields, .inline-props)) .note-meta { margin-bottom: var(--ac-space-5); }
-  body.onden-note-detail .overview-mobile-tabs { padding-right: 120px; }
-  body.onden-note-detail .note-document .obsidian-actions,
-  body.onden-note-detail .note-tab-actions {
+  /* Writing mode hides the top bar: the buttons it would hold float in its place. */
+  body.onden-zen .note-document .obsidian-actions {
     z-index: var(--z-pane-float);
-    top: var(--onden-safe-top); right: max(8px, var(--onden-safe-right));
-    /* appearance-ok css-control-height: the whole action bar of a note tab, not a single control */
-    height: 41px; align-items: center; gap: var(--ac-space-2); padding: 0;
+    top: var(--onden-safe-top); right: max(var(--ac-space-4), var(--onden-safe-right));
+    min-height: var(--ac-mobile-note-topbar-height); align-items: center; gap: var(--ac-space-2);
+    max-width: calc(100% - max(var(--ac-space-4), var(--onden-safe-right)) - max(var(--ac-space-4), var(--onden-safe-left)));
   }
+  /* Narrow and large: the exit button's words give way (its name stays in aria-label), the other buttons stay whole. */
+  body.onden-zen .note-document .obsidian-actions .editor-zen-toggle { flex-shrink: 1; min-width: var(--ac-tap); }
+  body.onden-zen .note-document .editor-zen-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  body.onden-zen .note-document .obsidian-actions button:not(.editor-zen-toggle) { flex: none; }
+  /* In the top bar the path gives way first (.pnl); the save text shortens only when that is not enough. */
+  .overview-mobile-tabs .obsidian-save-state { display: inline-grid; grid-template-columns: minmax(0, max-content); padding: 0 var(--ac-space-2); }
+  .overview-mobile-tabs .obsidian-save-state > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .overview-mobile-tabs .omt-actions button { flex: none; }
+  .overview-mobile-tabs .note-actions-more-btn,
   .note-document .note-actions-more-btn,
   .note-tab-actions .note-actions-more-btn {
     width: 32px; height: var(--ac-control-md); padding: 0; justify-content: center; border: 0; background: none;
   }
+  .overview-mobile-tabs .obsidian-save-button { width: auto; min-width: max-content; padding: 0 var(--ac-space-5); }
   .note-document .breadcrumb-move { padding: 0; border: 0; }
   .note-document .note-meta-cards .attr-panel-section.tag-card {
     border: 0; border-radius: var(--ac-radius-md); background: var(--ac-accent-tint-3); padding: var(--ac-space-4) var(--ac-space-5);
@@ -423,8 +432,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   /* An open tag card is the last thing above the fields, and has no reach of its own to keep them apart. */
   .note-document .note-heading:has(~ :is(.featured-fields, .inline-props)) .note-meta:has(.note-meta-cards) { margin-bottom: var(--ac-space-8); }
   .note-document .note-heading:has(~ :is(.featured-fields, .inline-props)) .note-meta-line { padding-bottom: calc(var(--ac-space-8) + var(--ac-space-1)); }
+  .overview-mobile-tabs .note-actions-more-btn,
   .note-document .note-actions-more-btn,
   .note-tab-actions .note-actions-more-btn { width: var(--ac-tap); height: var(--ac-tap); }
-  /* The bar (phones only) keeps their room free: two of them fit the 120px above, ask-AI makes three. */
-  body.onden-note-detail:has(.note-actions-ai-btn) .overview-mobile-tabs { padding-right: calc(3 * var(--ac-tap) + 3 * var(--ac-space-4)); }
 }

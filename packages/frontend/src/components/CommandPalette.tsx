@@ -178,7 +178,7 @@ export default function CommandPalette({
           {!searching && !searchError && items.length === 0 && <EmptyState size="inline" as="div" title={t("No results")} />}
           {!searching && grouped.map(({ group, items: groupItems }) => (
             <div key={group} className="palette-group">
-              {group && <div className="palette-group-header">{t(group)}</div>}
+              {group && <div className="palette-group-header phone-small-label">{t(group)}</div>}
               {groupItems.map(({ item, flatIndex }) => {
                 // Context-availability: action rows whose when() returns false
                 // render disabled (greyed, non-actionable) with a reason tooltip,
@@ -201,19 +201,19 @@ export default function CommandPalette({
                   <div className="palette-item-content">
                     {/* Note, tag and canvas titles are the user's words; action
                         and "Create note: …" labels are interface text. */}
-                    <span className="palette-item-label" data-user-content={item.kind === "node" || item.kind === "canvas" || undefined}>
+                    <span className="palette-item-label phone-list-text" data-user-content={item.kind === "node" || item.kind === "canvas" || undefined}>
                       <SnippetText snippet={{ text: itemLabel(item), ranges: matchTitle(displayQuery, itemLabel(item))?.ranges ?? [] }} markClassName="palette-hl" />
                     </span>
                     {item.kind === "node" && item.snippet && (
-                      <span className="palette-item-snippet">
-                        <SnippetText snippet={item.snippet} markClassName="palette-hl" />
+                      <span className="palette-item-snippet phone-small-label">
+                        <SnippetText snippet={item.snippet} markClassName="palette-hl" oneLine />
                       </span>
                     )}
                   </div>
                   <div className="palette-item-meta">
                     {chord && <kbd className="palette-kbd">{chord}</kbd>}
-                    {item.kind === "node" && <span className="palette-item-hint">{kindBadge(item.hint)}</span>}
-                    {item.kind === "canvas" && <span className="palette-item-hint">{t(item.hint === "current" ? "Current canvas" : "Canvas")}</span>}
+                    {item.kind === "node" && <span className="palette-item-hint phone-small-label">{kindBadge(item.hint)}</span>}
+                    {item.kind === "canvas" && <span className="palette-item-hint phone-small-label">{t(item.hint === "current" ? "Current canvas" : "Canvas")}</span>}
                   </div>
                 </Pressable>
                 );

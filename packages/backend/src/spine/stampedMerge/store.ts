@@ -316,12 +316,14 @@ export function writeRemade(store: Store, a: UnitAddress, stamp: Stamp, value: J
 }
 /**
  * Delete a row alive here for good: a life event that ends its generation, carrying what this node holds of that generation (life.ts `DeleteHeld`). What it held is
- * ended everywhere it arrives; a write of that generation it did not hold is left to `rescue`.
+ * ended everywhere it arrives; a write of that generation it did not hold is left to `rescue`. A hanging row that is not there any more, only its removals, is
+ * not held: they stay on every node (dbRows.ts holdWhatHangsOnOwnPurge, issue #3454).
  */
 export function deleteRow(store: Store, a: { table: string; row: string }, stamp: Stamp): Store {
   const facts = factsOf(store, a.table, a.row);
   if (!facts.alive) return store;
-  const seen = heldOfHeads(fieldsOf(store, a.table, a.row).map((field) => [field, effectiveUnit(store, { ...a, field }) ?? []] as const));
+  const gone = (field: string, heads: Unit) => isChildField(field) && field.endsWith(":*") && heads.every((c) => c.deleted);
+  const seen = heldOfHeads(fieldsOf(store, a.table, a.row).map((field) => [field, effectiveUnit(store, { ...a, field }) ?? []] as const).filter(([field, heads]) => !gone(field, heads)));
   const end: Cell = { stamp, saw: {}, deleted: true, value: null, gen: facts.gen, ...(Object.keys(seen).length ? { meta: { seen } } : {}) };
   return changeRow(store, a, { star: [...(facts.star ?? []), end] });
 }

@@ -5,6 +5,7 @@ import HashtagScopeHint, { TagGroupsHint } from "./HashtagScopeHint";
 import { hashtagScopeHintAt, hashtagToScope, type HashtagScopeHint as HashtagScopeHintRange } from "../lib/hashtagScopeHint";
 import { popupBlockedAt } from "../lib/editorCompletion";
 import { changeOrigin } from "../lib/editorChangeOrigin";
+import { changedSpan } from "../lib/changedSpan";
 import { docString } from "../lib/editorDocText";
 import { caretPoint, type CaretPoint } from "../lib/popoverPoint";
 import { useHintOnce } from "../hooks/useHintOnce";
@@ -49,13 +50,8 @@ export function useEditorTypingHints(viewRef: RefObject<EditorView | null>, read
     setHashtagHint(null);
     if (!view || !hint || view.state.doc.sliceString(hint.from, hint.to) !== `#${hint.name}`) return;
     const doc = view.state.doc.toString();
-    const next = hashtagToScope(doc, hint);
     // One change from the first differing character to the last, so undo is one step.
-    let start = 0;
-    while (start < doc.length && start < next.length && doc[start] === next[start]) start++;
-    let endOld = doc.length, endNew = next.length;
-    while (endOld > start && endNew > start && doc[endOld - 1] === next[endNew - 1]) { endOld--; endNew--; }
-    view.dispatch({ changes: { from: start, to: endOld, insert: next.slice(start, endNew) }, userEvent: "input.complete" });
+    view.dispatch({ changes: changedSpan(doc, hashtagToScope(doc, hint)), userEvent: "input.complete" });
   }, [viewRef]);
 
   useAutoReset(hashtagHintName, () => setHashtagHint(null), 12_000);

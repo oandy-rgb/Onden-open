@@ -147,7 +147,7 @@ export default function RssSourcesSheet({ sources, tags, online, quickTagIds, on
             {showGroupHeads && <div className="rss-source-group-head">{group.tagId ? `#${group.label}` : t("Other feeds")}</div>}
             {group.sources.map((s) => (
               <div key={s.id} className="rss-source-row" data-source-id={s.id}>
-                <span className="rss-source-name" title={s.last_error ? t("The last fetch failed. Try Fetch now again later.") : s.url ?? undefined}>
+                <span className="rss-source-name phone-list-text" title={s.last_error ? t("The last fetch failed. Try Fetch now again later.") : s.url ?? undefined}>
                   {s.last_error ? "⚠ " : ""}{s.title}
                 </span>
                 <Pressable className="rss-source-refresh" disabled={!online} title={t("Fetch now")} aria-label={t("Fetch now")}
@@ -169,7 +169,7 @@ export default function RssSourcesSheet({ sources, tags, online, quickTagIds, on
           <span className="rss-sheet-label">{t("Muted for now")}</span>
           {mutes.map((m) => (
             <div key={m.id} className="rss-source-row" data-mute-id={m.id}>
-              <span className="rss-source-name">
+              <span className="rss-source-name phone-list-text">
                 {m.keyword !== null ? t("Titles with “{word}”", { word: m.keyword }) : t("{title} (all articles)", { title: displayTitle(m.source_title) })}
                 <span className="rss-mute-until"> · {t("until {date}", { date: dateLabel(m.expires_at, "short") })}</span>
               </span>

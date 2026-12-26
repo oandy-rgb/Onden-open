@@ -55,6 +55,15 @@ describe.skipIf(!isTestDb)("an unstorable character inside a JSON attribute valu
     await expect(filtered()).resolves.toBeDefined();
   });
 
+  // A title or a plain value is not cleaned: it is the person's text, so the write is refused and their queue keeps it.
+  it.each([
+    ["a title", "", "PATCH", { title: "half \ud83d" }],
+    ["a plain attribute value", "/attributes/plain", "PUT", { value: "half \ud83d" }],
+  ])("%s with half an emoji is refused for good, not a 500", async (_what, path, method, body) => {
+    const res = await send(`/nodes/${child}${path}`, method, body);
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 400, body: { error: "unstorable_text" } });
+  });
+
   it("a list with such a character is found by its other names", async () => {
     await send(`/nodes/${child}/attributes/authors`, "PUT", { value: JSON.stringify([`Al${NUL}`, "Bob"]) });
     expect(await filtered()).toEqual([child]);

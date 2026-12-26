@@ -63,14 +63,17 @@ try {
   // Phone viewports use a single calendar with their own navigation.
   for (const width of new Set([320, 359, ...sample(320, 359, 6)])) {
     await page.setViewportSize({ width, height: 900 });
-    if (width === 320) await page.locator("#cal-tab-calendar").click();
+    if (width === 320) {
+      await page.locator("#cal-tab-calendar").click();
+      await page.locator(".cal-spans [data-value=week]").click();
+    }
     await page.locator(".tg-day-name").first().waitFor();
     await settle();
     console.log("phone", width);
     assert.equal(await page.locator(".split-pane").count(), 0);
     assert.equal(await page.locator(".tg-day-name:visible").count(), 7);
-    assert.equal(await page.locator(".cal-nav button:visible").count(), 2);
-    assert.equal(await page.locator(".cal-spans [role=radio]:visible").count(), 2);
+    assert.equal(await page.locator(".cal-nav button:visible").count(), 8); // ‹ date › 回到今天 天 週 月 filter
+    assert.equal(await page.locator(".cal-spans [role=radio]:visible").count(), 3);
     assert(await page.locator(".tasks-page, .tg").evaluateAll(els => els.length === 2 && els.every(el => el.scrollWidth <= el.clientWidth)));
   }
   assert.deepEqual(errors, []);

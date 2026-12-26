@@ -8,8 +8,9 @@
 // paragraphs writers inserted at one point (docs/decisions/body-insert-order.md), each writer's run as one unsplittable item.
 import { joinUnits, splitUnits, type BodyConflict, type BodyMerge, type Doc, type Unit } from "../eventLog/index.js";
 import { replayMerge } from "../bodyReplay/index.js";
-import { breaksTheTexts, keyCounts, marks } from "./check.js";
+import { breaksTheTexts, keyCounts, removedYetShown, travellersOf } from "./check.js";
 import { cutStretches, type Stretch } from "./cut.js";
+import { sameFrame, sameParagraph } from "./same.js";
 
 /** One writer's version of the text, and who the writer is when two inserted at one point. `changes` may later be more than a text (a move). */
 type MergeSide = { writer: { origin: string; seq: number }; text: string };
@@ -76,6 +77,19 @@ function paragraphChanges(base: Doc, text: string): Changes | null {
     for (const [key, n] of net) if (n) (n > 0 ? came : gone).add(key);
   }
   return [...came].some((key) => gone.has(key)) ? null : changes;
+}
+
+/** What each side did to `base`, its stretches cut; null where one moved a paragraph. */
+function readChanges(base: Doc, sides: readonly MergeSide[]): { changes: Changes[]; boundAround: Unit[] } | null {
+  const changes: Changes[] = [];
+  for (const side of sides) {
+    const c = paragraphChanges(base, side.text);
+    if (!c) return null;
+    changes.push(c);
+  }
+  const cut = cutStretches(base.units, changes.map((c) => c.stretches));
+  cut.stretches.forEach((stretches, k) => (changes[k]!.stretches = stretches));
+  return { changes, boundAround: cut.boundAround };
 }
 
 /** Base paragraphs [from, to) that one or more sides replaced, their replaced stretches overlapping, and what each of those sides did inside it, in order. */
@@ -210,15 +224,19 @@ type Alike = Span & { units: readonly Unit[] };
  * mark while dropping another.
  */
 function mayPasteTwice(base: Doc, changes: readonly Changes[], alike: readonly Alike[]): boolean {
+  if (!alike.length) return false;
+  const travellers = travellersOf(base.units);
   const spanOf = new Map(alike.flatMap((span, k) => [...span.parts.values()].flat().map((s) => [s, k] as const)));
-  const bySides = changes.map((c) => marks(c.stretches.filter((s) => !spanOf.has(s)).flatMap((s) => s.units)));
+  const bySides = changes.map((c) => travellers(c.stretches.filter((s) => !spanOf.has(s)).flatMap((s) => s.units)));
   const bySpans = new Map<string, Set<number>>();
   alike.forEach((span, k) => {
-    for (const s of [...span.parts.values()].flat()) for (const mark of marks(s.units).keys()) bySpans.set(mark, (bySpans.get(mark) ?? new Set()).add(k));
+    for (const s of [...span.parts.values()].flat()) for (const mark of travellers(s.units).keys()) bySpans.set(mark, (bySpans.get(mark) ?? new Set()).add(k));
   });
   return alike.some((span, k) => {
-    const stayed = marks(span.units);
-    return [...marks(base.units.slice(span.from, span.to))].some(([mark, n]) => {
+    const was = base.units.slice(span.from, span.to);
+    // what stands there now keeps a mark only where it is still one of those paragraphs: unrelated text that happens to hold it is new writing
+    const stayed = travellers(span.units.filter((u) => was.some((w) => sameParagraph(w, u))));
+    return [...travellers(was)].some(([mark, n]) => {
       if (n <= (stayed.get(mark) ?? 0)) return false;
       const spans = bySpans.get(mark);
       return [...span.parts.keys()].filter((side) => bySides[side]!.has(mark)).length + (spans ? spans.size - Number(spans.has(k)) : 0) > 1;
@@ -226,24 +244,56 @@ function mayPasteTwice(base: Doc, changes: readonly Changes[], alike: readonly A
   });
 }
 
+/** Whether `now` is `was` with text written into it at one place: it then holds every sentence of it. */
+function writtenInto(was: string, now: string): boolean {
+  if (now.length <= was.length) return false;
+  let head = 0;
+  while (head < was.length && was[head] === now[head]) head++;
+  return now.endsWith(was.slice(head));
+}
+
+/** For each side, the base paragraphs it only wrote into, one paragraph for one. */
+const grownBy = (base: Doc, changes: readonly Changes[]) => changes.map((c) => new Set(c.stretches.flatMap((s) =>
+  s.to === s.from + 1 && s.units.length === 1 && writtenInto(base.units[s.from]!.key, s.units[0]!.key) ? [base.units[s.from]!] : [])));
+
+/**
+ * Each removal `out` does not carry out becomes a conflict. Where the paragraph shown is the removed one edited, the conflict is that paragraph: the
+ * base paragraph, one side the edited one, the other nothing, the winning side's shown. False where it is not (a part of it, or joined into another),
+ * or a conflict already shows it: only the whole text can then be offered.
+ */
+function askedWhereRemoved(base: Doc, texts: ReadonlyArray<readonly Unit[]>, grown: ReadonlyArray<ReadonlySet<Unit>>, out: Unit[], found: Disagreement[]): boolean {
+  const copies = keyCounts(base.units);
+  for (const { was, key, remover, mover } of removedYetShown(base.units, texts, out, new Set(found.flatMap((f) => f.was)), grown)) {
+    const removed = base.units[was]!;
+    const at = out.findIndex((u) => u.key === key);
+    const unit = out[at];
+    if (!unit || copies.get(removed.key) !== 1 || !(sameParagraph(removed, unit) || sameFrame(removed, unit)) || found.some((f) => f.at <= at && at < f.at + f.count)) return false;
+    if (remover < mover) {
+      out.splice(at, 1);
+      for (const f of found) if (f.at > at) f.at--;
+      found.push({ at, count: 0, was: [removed], other: [unit] });
+    } else {
+      found.push({ at, count: 1, was: [removed], other: [] });
+    }
+  }
+  return true;
+}
+
 /**
  * `sides` merged over `base`, the side that wins a conflict first. A stretch one side changed is that side's; stretches of several sides that overlap are
  * taken once when they come to the same text, and are otherwise a conflict over their base paragraphs that shows the first side's. Paragraphs inserted at
  * one point stand in the replay's order, identical ones once. An answer that could hold text twice or be short of text (mayPasteTwice, check.ts),
- * whether or not it already holds a conflict, is a conflict of the whole text instead. Null when this cannot answer (a moved paragraph, a paragraph added at two places, over the replay's budget): the
+ * whether or not it already holds a conflict, is a conflict of the whole text instead. A removal the answer would not carry out is asked
+ * (askedWhereRemoved). Null when this cannot answer (a moved paragraph, a paragraph added at two places, over the replay's budget): the
  * caller merges as before.
  */
 export function composeParagraphs(base: string, sides: readonly MergeSide[]): BodyMerge | null {
   const changed = sides.filter((s, i) => s.text !== base && sides.findIndex((o) => o.text === s.text) === i);
   if (changed.length < 2) return { merged: changed[0]?.text ?? base, clean: true, conflicts: [] };
   const doc = splitUnits(base);
-  const changes: Changes[] = [];
-  for (const side of changed) {
-    const c = paragraphChanges(doc, side.text);
-    if (!c) return null;
-    changes.push(c);
-  }
-  cutStretches(doc.units, changes.map((c) => c.stretches)).forEach((stretches, k) => (changes[k]!.stretches = stretches));
+  const read = readChanges(doc, changed);
+  if (!read) return null;
+  const { changes, boundAround } = read;
   const { spans, inserted } = overlaps(changes);
   const order = insertionOrder(doc.units.length, changed, inserted);
   if (!order) return null;
@@ -284,11 +334,13 @@ export function composeParagraphs(base: string, sides: readonly MergeSide[]): Bo
   }
   const texts = changes.map((c) => c.doc.units);
   if (heldMoreThanByAny(out, [doc.units, ...texts])) return null;
+  // a moved paragraph that lost to the join it was moved into would be gone from both places
+  const askable = askedWhereRemoved(doc, texts, grownBy(doc, changes), out, found) && boundAround.every((u) => out.some((shown) => shown.key === u.key));
   const ending = (d: Doc) => d.units.at(-1)?.gap ?? d.lead;
   const finalGap = changes.map((c) => ending(c.doc)).find((g) => g !== ending(doc)) ?? ending(doc);
   const lead = changes.find((c) => c.doc.lead !== doc.lead)?.doc.lead ?? doc.lead;
   const merged = joinUnits(lead, apart(out, [doc.units, ...texts]), finalGap);
-  if (mayPasteTwice(doc, changes, alike) || breaksTheTexts(doc.units, texts, splitUnits(merged).units, found.length ? found.flatMap((f) => f.other) : null)) {
+  if (!askable || mayPasteTwice(doc, changes, alike) || breaksTheTexts(doc.units, texts, splitUnits(merged).units, found.length ? found.flatMap((f) => f.other) : null)) {
     const [first, ...rest] = changed;
     return { merged: first!.text, clean: false, conflicts: rest.map((s) => ({ base, incoming: first!.text, current: s.text, before: "", after: "" })) };
   }

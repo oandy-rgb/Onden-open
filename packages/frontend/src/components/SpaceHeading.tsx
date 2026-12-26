@@ -10,7 +10,7 @@ import { Pressable } from "./ui";
 export default function SpaceHeading({ spaceId, label, shared, dropping }: { spaceId: string; label: string; shared: boolean; dropping?: boolean }) {
   const t = useT();
   return (
-    <div className={dropping ? "sb-space-heading phone-group-label sb-drop-into" : "sb-space-heading phone-group-label"} role="heading" aria-level={3} data-sb-space-id={spaceId}
+    <div className={dropping ? "sb-space-heading phone-small-label sb-drop-into" : "sb-space-heading phone-small-label"} role="heading" aria-level={3} data-sb-space-id={spaceId}
       title={dropping ? t("Move to {space}", { space: label }) : undefined}>
       <span className="sb-space-heading__label">{label}</span>
       {shared && (

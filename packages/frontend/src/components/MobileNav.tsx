@@ -23,9 +23,10 @@ const NavSwapDialog = lazyWithReload(() => import("./NavLayoutEditor").then((m) 
 
 // The bottom bar: Notes, up to three pinned destinations with the central
 // Capture among them, and More (hooks/shellNavigation, lib/navLayout).
-// Never edited, it is Notes · Tasks · Capture · More, as before pins.
+// Never edited, it is Notes · Schedule · Capture · More, as before pins.
 // Pinning happens here: a long press on a More row 「釘到導覽列」, on a bar
-// slot 「從導覽列移除」; a full bar asks which entry to swap out. The sheet's
+// slot 「從導覽列移除」; a full bar asks which entry to swap out. A slot whose page has its own long-press
+// shortcut (日程 → today's 日記) does that instead, and is removed in Settings › 導覽列. The sheet's
 // 「編輯」 opens Settings › 導覽列, the one editing screen.
 // Capture opens the existing quick-capture sheet rather than switching tabs.
 // More lists every destination that is on and not in the bar, the same list
@@ -121,13 +122,13 @@ export default function MobileNav({
 
       {moreOpen && (
         <ShellDialog sheet="bottom" className="mobile-more-sheet" label={t("More")} onClose={closeSheet}>
-            <SheetHeader className="mobile-more-header" title={t("More")} onClose={closeSheet}
+            <SheetHeader className="mobile-more-header phone-control-text" title={<span className="phone-page-title">{t("More")}</span>} onClose={closeSheet}
               actions={<Button variant="ghost" onClick={run(() => openSettings("navigation"))}>{t("Edit")}</Button>} />
 
             <div className="mobile-more-grid">
               {moreGroups.map(group => (
                 <div key={group.id} className="mobile-more-group" role="group" aria-label={t(group.label)}>
-                  <h3 className="mobile-more-group-title">{t(group.label)}</h3>
+                  <h3 className="mobile-more-group-title phone-small-label">{t(group.label)}</h3>
                   <ul className="mobile-more-items">
                     {group.items.map(({ id, label, Icon, onSelect, indicators, destination }) => (
                       <li key={id}>
@@ -155,20 +156,20 @@ export default function MobileNav({
   );
 }
 
-/** A bar slot. A long press offers 「從導覽列移除」 (not on 筆記). */
-function BarSlot({ destination: { id, label, Icon, open, current }, onUnpin }: { destination: NavDestination; onUnpin?: () => void }) {
+/** A bar slot. A long press is the page's own shortcut, else offers 「從導覽列移除」 (not on 筆記). */
+function BarSlot({ destination: { id, label, Icon, open, current, hold }, onUnpin }: { destination: NavDestination; onUnpin?: () => void }) {
   const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePopover<HTMLButtonElement>({ open: menuOpen, onClose: () => setMenuOpen(false), placement: "bottom-start" });
-  const press = useLongPress(() => { if (onUnpin) setMenuOpen(true); });
+  const press = useLongPress(() => { if (hold) hold(); else if (onUnpin) setMenuOpen(true); });
   return (
     <>
       <Pressable ref={menu.anchor} className={classNames("mobile-nav-btn", current && "active")} data-destination={id}
-        onClick={open} aria-current={current ? "page" : undefined} {...(onUnpin ? press : {})}>
+        onClick={open} aria-current={current ? "page" : undefined} {...(hold || onUnpin ? press : {})}>
         <Icon size={20} />
         <span>{t(label)}</span>
       </Pressable>
-      {menuOpen && onUnpin && (
+      {menuOpen && onUnpin && !hold && (
         <Menu popover={menu} label={t(label)} className="mobile-nav-slot-menu">
           <MenuItem onSelect={onUnpin}><PinOff size={16} aria-hidden="true" />{t("Remove from navigation bar")}</MenuItem>
         </Menu>
@@ -183,7 +184,7 @@ function MoreRow({ id, label, Icon, indicators, onSelect, onLongPress }: {
 }) {
   const press = useLongPress(() => onLongPress?.());
   return (
-    <Pressable type="button" className="mobile-more-item" data-entry={id} onClick={onSelect} {...(onLongPress ? press : {})}>
+    <Pressable type="button" className="mobile-more-item phone-list-text" data-entry={id} onClick={onSelect} {...(onLongPress ? press : {})}>
       <Icon size={20} aria-hidden="true" />
       <span>{label}</span>
       <NavMarks indicators={indicators} />

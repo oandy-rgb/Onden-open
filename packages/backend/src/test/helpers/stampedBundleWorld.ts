@@ -22,14 +22,33 @@ import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { CARRIED_LABELS, UNIT_SOURCES, quote, rowMatchOf } from "../../spine/stampedMerge/dbUnits.js";
 import { holdWhatHangsOnOwnPurge, readWhatHangsOnOwnPurge } from "../../spine/stampedMerge/dbRows.js";
 import { exchanged, knownPeer, markIfOtherProcess } from "./stampedEnding.js";
+import { recording, type Step } from "./operationTrace.js";
 
 export type Peer = { name: string; node: RealNode | null; ws: string; owner: ActorCtx; space: string; call: ReturnType<typeof makeCaller> };
 
 export const peerOf = (name: string, node: RealNode | null, world: { ws: string; owner: ActorCtx; spaceA: string }): Peer => {
-  const p: Peer = { name, node, ws: world.ws, owner: world.owner, space: world.spaceA, call: makeCaller(world.owner) };
+  const p: Peer = { name, node, ws: world.ws, owner: world.owner, space: world.spaceA, call: tracedCall(name, makeCaller(world.owner)) };
   knownPeer(p); // the ending names a node by the peer a test made for it (helpers/stampedEnding.ts)
   return p;
 };
+
+/** A route call as `peer`, recorded while a random test draws (helpers/operationTrace.ts). */
+function tracedCall(peer: string, call: ReturnType<typeof makeCaller>): ReturnType<typeof makeCaller> {
+  return async (method, path, body) => {
+    const trace = recording();
+    if (!trace) return call(method, path, body);
+    const step = await trace.add({ k: "call", peer, method, path, ...(body === undefined ? {} : { body }), ...aheadNow() }) as Extract<Step, { k: "call" }>;
+    try {
+      const out = await call(method, path, body);
+      if (method === "POST" && typeof out?.id === "string") trace.made(step, out.id);
+      return out;
+    } catch (error) {
+      const status = / → (4\d\d): /.exec((error as Error).message)?.[1];
+      if (status) trace.refused(step, Number(status), error as Error);
+      throw error;
+    }
+  };
+}
 
 type Note = { id: string; title: string; parent_id: string | null; deleted: boolean; inTrashWith: boolean; order_key: string | null; markdown: string; space_id: string | null };
 
@@ -45,8 +64,11 @@ async function notesOf(p: Peer): Promise<Note[]> {
 export async function withClockAhead<T>(offsetMs: number, fn: () => Promise<T>): Promise<T> {
   const real = Date.now;
   Date.now = () => real() + offsetMs;
-  try { return await fn(); } finally { Date.now = real; }
+  clockAhead += offsetMs;
+  try { return await fn(); } finally { Date.now = real; clockAhead -= offsetMs; }
 }
+let clockAhead = 0;
+const aheadNow = (): { aheadMs?: number } => (clockAhead ? { aheadMs: clockAhead } : {});
 
 const uuidFrom = (rng: Rng): string => { const hex = (n: number) => Array.from({ length: n }, () => Math.floor(rng.next() * 16).toString(16)).join(""); return `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`; };
 
@@ -231,7 +253,7 @@ export async function writeFor(peer: Peer, rng: Rng, count: number, options: Wri
               line = `schemaKey "${tag.title}" ${key} = ${JSON.stringify(next[key] ?? null)}`;
               // a local write of the column (the json trigger stamps it key by key); the schema route takes only its own top-level keys, which is not what is driven here.
               // A person's write, as the route's mutate stamps it: a write outside every root has no author and may not settle a conflict (migration 221)
-              await withTransaction(() => withEventTransaction(peer.ws, async () => { await stampTransaction(peer.ws, peer.owner.id); await q(`UPDATE content_nodes SET tag_schema = $2::jsonb WHERE id = $1`, [tag.id, JSON.stringify(next)]); }));
+              await writeAsOwner(peer, `UPDATE content_nodes SET tag_schema = $2::jsonb WHERE id = $1`, [tag.id, JSON.stringify(next)]);
               done.schemaKey++;
             }
           }
@@ -381,18 +403,24 @@ const ROW_TURNS = new Map<RealNode | null, Map<string, number>>();
 export function resetRowTurns(): void { ROW_TURNS.clear(); }
 /** A local write as the owner, in one stamped transaction (what mutate gives a root write; a stamped table refuses a write without one), on the database this
  *  process is on (wrap it in `onNode`). Returns the rows the statement touched. */
-export const writeAsOwner = (peer: Peer, sql: string, params: unknown[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
-  await stampTransaction(peer.ws, peer.owner.id);
-  return (await q(sql, params)).rowCount ?? 0;
-}));
+export const writeAsOwner = async (peer: Peer, sql: string, params: unknown[]): Promise<number> => {
+  await recording()?.add({ k: "sql", peer: peer.name, sql, params, ...aheadNow() });
+  return withTransaction(() => withEventTransaction(peer.ws, async () => {
+    await stampTransaction(peer.ws, peer.owner.id, { system: false, notAPerson: false });
+    return (await q(sql, params)).rowCount ?? 0;
+  }));
+};
 /** A permanent delete of notes as this node's own purge makes it (services/nodeTrash.ts purgeRows), in one stamped transaction: it hands the delete what it holds of
  *  the rows that hang on them (stampedMerge/dbRows.ts holdWhatHangsOnOwnPurge: the delete's `seen` names them, migration 275), then deletes the rows. Returns how
  *  many notes went. */
-export const purgeAsOwner = (peer: Peer, ids: readonly string[]): Promise<number> => withTransaction(() => withEventTransaction(peer.ws, async () => {
-  await stampTransaction(peer.ws, peer.owner.id);
-  await holdWhatHangsOnOwnPurge(peer.ws, ids, await readWhatHangsOnOwnPurge(peer.ws, ids));
-  return (await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [peer.ws, [...ids]])).rowCount ?? 0;
-}));
+export const purgeAsOwner = async (peer: Peer, ids: readonly string[]): Promise<number> => {
+  await recording()?.add({ k: "purge", peer: peer.name, ids: [...ids], ...aheadNow() });
+  return withTransaction(() => withEventTransaction(peer.ws, async () => {
+    await stampTransaction(peer.ws, peer.owner.id, { system: false, notAPerson: false });
+    await holdWhatHangsOnOwnPurge(peer.ws, ids, await readWhatHangsOnOwnPurge(peer.ws, ids));
+    return (await q(`DELETE FROM content_nodes WHERE workspace_id = $1 AND id = ANY($2::uuid[])`, [peer.ws, [...ids]])).rowCount ?? 0;
+  }));
+};
 async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof ROW_KINDS)[number]): Promise<string | null> {
   const n = nextN(peer), owner = peer.owner.id;
   // what was written, named for a trace (WriteOptions.trace), or null when the statement touched no row
@@ -536,7 +564,7 @@ async function writeOtherRow(peer: Peer, rng: Rng, mine: Note[], only?: (typeof 
 
 /** Three nodes A, B, C holding one workspace: A is the source world (`markWorld`), B and C joined from A's snapshot, each admits the other two as senders, every module
  *  on. The nodes are pushed onto `open` for the caller to close. `secretNote`: a note of a space the owner is not a member of (what a bundle withholds). */
-export async function manyPeers(open: RealNode[], count: number): Promise<Peer[] & { secretNote?: string }> {
+export async function manyPeers(open: RealNode[], count: number): Promise<Peers> {
   const nodes: RealNode[] = [];
   for (const name of ["a", "b", "c", "d"].slice(0, count)) nodes.push(await openNode(name));
   open.push(...nodes);
@@ -548,27 +576,43 @@ export async function manyPeers(open: RealNode[], count: number): Promise<Peer[]
   const peers = [first, ...nodes.slice(1).map((node, i) => peerOf("BCD"[i]!, node, world))];
   for (const x of peers) for (const y of peers) if (x !== y) await admit(x, y);
   for (const p of peers) await onNode(p.node, () => setModulesOn(p.ws, null));
+  const roles = { ws: world.ws, owner: world.owner.id, friend: world.friend.id, spaceA: world.spaceA, spaceB: world.spaceB, secretSpace: world.secretSpace, secretNote: world.secretNote };
+  ROLES.set(peers, roles);
   return Object.assign(peers, { secretNote: world.secretNote });
 }
+const ROLES = new WeakMap<readonly Peer[], Record<string, string>>();
+/** The ids `manyPeers` built the world of `peers` with, by role (a trace keeps them: helpers/operationTrace.ts). */
+export const rolesOf = (peers: readonly Peer[]): Record<string, string> => ROLES.get(peers)!;
 
-export const threePeers = (open: RealNode[]): Promise<Peer[] & { secretNote?: string }> => manyPeers(open, 3);
+export type Peers = Peer[] & { secretNote?: string };
+export const threePeers = (open: RealNode[]): Promise<Peers> => manyPeers(open, 3);
 
 /** A bundle from `from` for `to`: what `to` holds is asked of `to`, the bundle is read on `from`, and goes through JSON as it would on the wire. */
-export async function bundleFor(from: Peer, to: Peer, options: { pageBytes?: number } = {}): Promise<ChangeBundle> {
+export async function bundleFor(from: Peer, to: Peer, options: { pageBytes?: number; to?: string } = {}): Promise<ChangeBundle> {
+  const trace = recording(), n = trace?.nextBundle() ?? 0;
+  await trace?.add({ k: "bundle", from: from.name, to: to.name, n, ...options, ...aheadNow() });
   await exchanged(from, to);
   const have = await onNode(to.node, () => readHave(to.ws));
-  const pages = await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, options));
-  return bundleOf(JSON.parse(JSON.stringify(pages)));
+  const pages = await onNode(from.node, () => readChangeBundle(from.owner, from.ws, have, { to: null, realign: [], before: null, ...options }));
+  const bundle = bundleOf(JSON.parse(JSON.stringify(pages)));
+  trace?.bundle(bundle, n);
+  return bundle;
 }
 
 /** Everything `from` holds, sent again as if `to` held nothing (`have` empty), through JSON: what a node that exchanged to the end must take without a change or a refusal. */
 export async function resendAll(from: Peer, to: Peer) {
+  await recording()?.add({ k: "resend", from: from.name, to: to.name, ...aheadNow() });
   await exchanged(from, to);
-  return take(to, bundleOf(JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, {}))))));
+  return applyAt(to, bundleOf(JSON.parse(JSON.stringify(await onNode(from.node, () => readChangeBundle(from.owner, from.ws, {}, { realign: [], to: null, before: null }))))));
 }
 
 /** Take a bundle at `to`. */
-export const take = async (to: Peer, bundle: ChangeBundle) => { await exchanged(null, to); markIfOtherProcess("bundle"); return onNode(to.node, () => applyChangeBundle(to.ws, bundle)); };
+export const take = async (to: Peer, bundle: ChangeBundle) => {
+  const trace = recording();
+  if (trace) await trace.add({ k: "take", to: to.name, n: trace.numberOfBundle(bundle), ...aheadNow() });
+  return applyAt(to, bundle);
+};
+const applyAt = async (to: Peer, bundle: ChangeBundle) => { await exchanged(null, to); markIfOtherProcess("bundle"); return onNode(to.node, () => applyChangeBundle(to.ws, bundle)); };
 
 /** `to` takes everything `from` has that it lacks. */
 export async function exchange(from: Peer, to: Peer, options: { pageBytes?: number } = {}) {

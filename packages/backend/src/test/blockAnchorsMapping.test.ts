@@ -15,8 +15,11 @@ function anchorOn(doc: string, para: number, id = "a1"): AnchorState {
   return { anchorId: id, span, quote: quoteAt(doc, span), status: "valid", candidate: null, recoveryPending: false };
 }
 const run = (a: AnchorState[], before: string | null, after: string, extra: Partial<Parameters<typeof moveAnchors>[1]> = {}) =>
-  moveAnchors(a, { before, after, trusted: () => true, ...extra });
+  moveAnchors(a, { before, after, editorChanges: null, carried: undefined, trusted: () => true, ...extra });
 const textOf = (doc: string, m: { span: { from: number; to: number } }) => doc.slice(m.span.from, m.span.to);
+
+/** A space at the end of the line: the same words, but not the quote as it was, so finding it takes a lookup (FIND_BUDGET). */
+const retouched = (p: string) => `${p} `;
 
 describe("moving by position", () => {
   it("follows an insertion before the block", () => {
@@ -125,7 +128,7 @@ describe("finding by quote", () => {
     const many = Array.from({ length: FIND_BUDGET + 1 }, (_, i) => `獨一無二的第${i}條內容：${"字".repeat(9 + i)}${i}`);
     const doc = many.join("\n\n");
     const anchors = many.map((t, i): AnchorState => { const at = doc.indexOf(t); const real = { from: at, to: at + t.length }; return { anchorId: `m${i}`, span: { from: 0, to: 1 }, quote: quoteAt(doc, real), status: "valid", candidate: null, recoveryPending: false }; });
-    const out = run(anchors, null, doc, { trusted: () => false }).filter((m) => m.recoveryPending);
+    const out = run(anchors, null, many.map(retouched).join("\n\n"), { trusted: () => false }).filter((m) => m.recoveryPending);
     expect(out.length).toBeGreaterThan(0);
     expect(out.every((m) => m.status === "maybe" && m.span.from === 0 && m.span.to === 0)).toBe(true);
   });
@@ -153,7 +156,7 @@ describe("finding by quote", () => {
       const span = { from, to: from + t.length };
       return { anchorId: `m${i}`, span, quote: quoteAt(doc, span), status: "valid", candidate: null, recoveryPending: false };
     });
-    const reversed = [...many].reverse().join("\n\n");
+    const reversed = [...many].reverse().map(retouched).join("\n\n");
     const first = run(anchors, doc, reversed, { trusted: () => false });
     expect(first.filter((m) => m.recoveryPending)).toHaveLength(2);
     const second = run(first, reversed, reversed, { trusted: () => false });

@@ -40,6 +40,8 @@ case "$1 $2" in
     [[ " $* " == *" up "* ]] || exit 0
     [[ ${FAKE_UP_FAIL:-0} == 0 ]] || exit 1
     [[ ${FAKE_UP_STALE:-0} != 0 ]] || cp "$FAKE/images/onden-vps-backend/latest" "$FAKE/running"
+    # the backend applies its pending migrations as it starts
+    for m in ${FAKE_MIGRATES:-}; do echo "$m" >> "$FAKE/db"; done
     echo "${ONDEN_BUILD_ID:-}" > "$FAKE/build" ;;
   "exec onden-vps-backend-1") [[ ${FAKE_HEALTH_FAIL:-0} == 0 ]] && "$(dirname "$0")/healthy"; exit ;;
   "exec onden-vps-nginx-1") [[ ${FAKE_NGINX_FAIL:-0} == 0 ]]; exit ;;
@@ -300,6 +302,43 @@ echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
 FAKE_NGINX_FAIL=1 run switch "$NEXT" --backend
 check "exit non-zero" test "$rc" -ne 0
 check "the checks said so" says "checks failed"
+
+# The deploy-log row, printed once the checks pass. Production ran a hotfix whose folder already held the migration files, so
+# git between the two commits adds none; the database is what says which migrations this switch applied.
+echo "switch: the deploy-log row"
+printf 'process.exit(0)\n' > "$T/repo/scripts/deployBootProbe.mjs"
+cat > "$T/repo/scripts/deploy-clients.sh" <<'STUB'
+#!/usr/bin/env bash
+[[ " ${FAKE_CLIENTS_FAIL:-} " != *" ${2:-both} "* ]]
+STUB
+chmod +x "$T/repo/scripts/deploy-clients.sh"
+git commit -q --allow-empty -m hotfix; FROM=$(git rev-parse HEAD)
+echo h > "$T/repo/scripts/h"; git add scripts/h; git commit -qm to; TO=$(git rev-parse HEAD)
+row() { grep -E '^\| [0-9]{4}-' <<< "$out"; }
+rowsays() { grep -qF -- "$1" <<< "$(row)"; }
+switched() { # <FAKE_MIGRATES> <FAKE_CLIENTS_FAIL>
+  fresh; release "$FROM" 001_a 002_b 003_c 004_d; release "$TO" 001_a 002_b 003_c 004_d
+  ln -sfn "$SRV/releases/$FROM" "$SRV/current"; printf '001_a\n002_b\n' > "$FAKE/db"
+  printf '001_a\n002_b\n003_c\n004_d\n' > "$FAKE/known/new"
+  echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+  local svc tree; tree=$(git rev-parse "$TO^{tree}" | cut -c1-12)
+  for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$tree-$TO"; done
+  FAKE_MIGRATES=$1 FAKE_CLIENTS_FAIL=$2 run switch "$TO" --backend
+}
+switched "003_c 004_d" ""
+check "exit 0" test "$rc" -eq 0
+check "names the migrations the database got" rowsays "| 003 004 |"
+check "both clients updated" rowsays "瀏覽器版與桌面版已更新到同一版"
+switched "" browser
+check "exit 0" test "$rc" -eq 0
+check "none applied" rowsays "| 無 |"
+check "says the browser version failed" rowsays "瀏覽器版沒有更新成功"
+check "and not the desktop app" test -z "$(grep -F '桌面版沒有' <<< "$(row)")"
+switched "" desktop
+check "says the desktop app failed" rowsays "桌面版沒有更新成功"
+FAKE_DB_FAIL=1 switched "003_c" ""
+check "exit 0" test "$rc" -eq 0
+check "a database that cannot be read is not 'none'" rowsays "| 讀不到"
 
 echo "build, too little room"
 built() { compgen -G "$FAKE/images/onden-vps-*/pre-$TREE-$NEXT" > /dev/null; }

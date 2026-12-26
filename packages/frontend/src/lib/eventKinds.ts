@@ -12,6 +12,10 @@
 // per row as `restorable` (backend services/restoreContract.ts, D33).
 
 import { t } from "./i18n";
+import { eventTypeLabel } from "./eventTypeLabel";
+
+// The name is a module of its own: the shell shows names at boot, not kinds or verbs.
+export { eventTypeLabel } from "./eventTypeLabel";
 
 export type EventKind = "create" | "edit" | "delete" | "tag" | "attr" | "edge" | "publish" | "version" | "other";
 
@@ -68,14 +72,6 @@ export function eventKind(type: string): EventKind {
 /** The class that colours an element by the event's kind (styles/event-kinds.css). */
 export function eventKindClass(type: string): string {
   return `event-kind-${eventKind(type)}`;
-}
-
-/** Readable, translated name for an event code ("編輯筆記"). A code with no
- *  wording yet reads as plain words ("node purged"), never as the code. The
- *  codes are the dictionary keys, so English reads the same way. */
-export function eventTypeLabel(type: string): string {
-  const label = t(type);
-  return label === type ? type.toLowerCase().replace(/_/g, " ") : label;
 }
 
 const VERBS: Record<string, string> = {

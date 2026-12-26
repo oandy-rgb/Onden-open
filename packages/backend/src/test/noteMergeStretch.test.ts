@@ -38,6 +38,10 @@ describe("the paragraph merge: what review found", () => {
     ["a sentence both cut, pasted as new text at two places", paras("甲。乙句。", "丙。", "丁。"), paras("甲。", "乙句。一", "丙。", "丁。"), paras("甲。", "丙。", "丁。", "乙句。二")],
     ["the same sentence cut alike, while the stretch that pastes it drops another copy of its word",
       paras("the 寫", "w0 下", "w0 下", "👍", "w0 下"), paras("the 下 寫", "w0 下", "w3", "👍", "w0"), paras("下", "the 寫", "w0 下", "w0 下", "👍", "w0")],
+    ["both removed a paragraph and each wrote its one word somewhere else", paras("a w0 w1", "cat", "cat", "w2 w3 w4"), paras("w5", "w3 a", "cat", "cat", "w2 w4"),
+      paras("cat", "cat", "w2 w3 w4", "a")],
+    ["both turned a short line into the same unrelated one, and each kept its character somewhere else", paras("一丁", "丂七", "丄丅"),
+      paras("丂丈七", "丂丆万", "丄丅"), paras("一丁", "丂丆万", "丂")],
     ["a paragraph copied, and another copied above it, while the other side removes the first", paras("👍", "的 下 寫"), paras("的 下 寫", "👍", "的 下 寫", "👍"), paras("的 下 寫")],
   ])("%s: not said merged", (_name, base, x, y) => {
     for (const r of [two(base, x, y), two(base, y, x)]) {
@@ -250,18 +254,21 @@ describe("the paragraph merge: what review found", () => {
     expect(r?.conflicts).toEqual([{ base: "一\n\n二\n", incoming: "一二\n", current: "一\n\n二乙\n", before: "", after: "\n" }]);
   });
 
-  it("both move a sentence out alike and only one pastes it: merged, once", () => {
-    const base = paras("甲。乙句。", "丙。", "丁。", "戊。");
-    const r = two(base, paras("甲。", "丙。", "丁。乙句。", "戊。"), paras("甲。", "丙。", "丁。", "戊。新"));
-    expect(r).toEqual({ merged: paras("甲。", "丙。", "丁。乙句。", "戊。新"), clean: true, conflicts: [] });
+  // from the texts, the side that did not paste it removed it
+  it("both cut a sentence alike and only one pastes it: asked", () => {
+    const base = paras("甲。乙句子很長。", "丙。", "丁。", "戊。");
+    const r = two(base, paras("甲。", "丙。", "丁。乙句子很長。", "戊。"), paras("甲。", "丙。", "丁。", "戊。新"));
+    expect(r?.clean).toBe(false);
   });
 
-  // as it is today, on purpose: nothing typed is lost, the deletion is what does not happen. Change this expectation if that should be asked instead.
-  it("one side removes a paragraph, the other moves it and edits it: said merged, the edited one stays where it was moved", () => {
-    const base = paras("開頭一段。", "要買的東西清單。", "中間一段。", "結尾一段。");
-    const moved = paras("開頭一段。", "中間一段。", "結尾一段。", "要買的東西清單，加上牛奶。");
-    for (const [x, y] of [[paras("開頭一段。", "中間一段。", "結尾一段。"), moved], [moved, paras("開頭一段。", "中間一段。", "結尾一段。")]] as const) {
-      expect(two(base, x, y)).toEqual({ merged: moved, clean: true, conflicts: [] });
+  it("one side removes a paragraph, the other moves it and edits it: asked", () => {
+    const base = paras("開頭一段。", "要買的東西有牛奶雞蛋和麵包。", "中間一段。", "結尾一段。");
+    const gone = paras("開頭一段。", "中間一段。", "結尾一段。");
+    const moved = paras("開頭一段。", "中間一段。", "結尾一段。", "要買的東西有牛奶雞蛋和麵包，記得帶袋子。");
+    for (const [x, y] of [[gone, moved], [moved, gone]] as const) {
+      const r = two(base, x, y)!;
+      expect(r.merged).toBe(x);
+      expect(r.conflicts.map((c) => c.base.trim())).toEqual(["要買的東西有牛奶雞蛋和麵包。"]);
     }
   });
 

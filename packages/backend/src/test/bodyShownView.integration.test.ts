@@ -26,7 +26,7 @@ import { migrate, q } from "../db.js";
 import { abandonJoin, applyJoinPage, databaseJoinReadiness, finishJoin, startJoin } from "../services/stampedJoin.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { exchange, peerStateOf, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, manyPeers, peerStateOf, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { anchorsForSaveOver, refreshShownBodies, shownBlocksOf } from "../services/shownBody.js";
 import { deleteUnreferencedBlobs } from "../services/purgedContent.js";
 import { collectOrphanBlobs } from "../services/maintenance/prune.js";
@@ -112,6 +112,32 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect((await projection({ ...a, name: "D", node: d })).map((r) => r.markdown)).toEqual((await projection(a)).map((r) => r.markdown));
   }, 90_000);
 
+  // #3506. A note deleted for good keeps what its deleter had not seen, so it can have two versions of its body and no row of its own.
+  it("a device joins from one that deleted a note for good while two others had each changed it: the versions are kept, nothing is shown for them", async () => {
+    const [a, b, c, e] = (await manyPeers(open, 4)) as [Peer, Peer, Peer, Peer];
+    const id = String((await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: BASE, space_id: a.space })) as { id: string }).id);
+    for (const p of [b, c, e]) await exchange(a, p);
+    for (const [p, para] of [[b, "First"], [c, "Second"], [e, "Third"]] as const) await save(p, id, edit(para, `${para}, offline.`), BASE);
+    await on(a, async () => {
+      await a.call("DELETE", `/api/nodes/${id}`);
+      const plan = await a.call("GET", `/api/nodes/${id}/purge-preview`) as { ids: string[] };
+      await a.call("POST", `/api/nodes/${id}/purge`, { expected_ids: plan.ids });
+    });
+    for (const p of [b, c, e]) await exchange(p, a);
+    const held = await bodyHeads(a, id);
+    expect(held, "two versions of a note that is gone").toBeGreaterThan(1);
+
+    const d = await openNode("d");
+    open.push(d);
+    await fillFrom(d, a, await capture(a.node, a));
+    const dPeer: Peer = { ...a, name: "D", node: d };
+    expect(await bodyHeads(dPeer, id), "D holds them too").toBe(held);
+    expect(await projection(dPeer)).toEqual([]);
+    // named by id, as a change bundle's receiver names notes: the same answer
+    expect(await on(a, () => withTransaction(() => refreshShownBodies(a.ws, [id])))).toEqual(new Map());
+    expect(await projection(a)).toEqual([]);
+  }, 600_000);
+
   it("1, 4, 5: different paragraphs: the same merged text on both, read by the editor, search and links; nothing written; pure; never sent", async () => {
     const { peers, id } = await world();
     const [a, b, c] = peers as [Peer, Peer, Peer];
@@ -156,10 +182,10 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect(await nextSeq(a)).toBe(seq);
 
     // 5. the sending side never reads the projection: a bundle and a snapshot read the same with it changed by hand
-    const bundle = () => on(a, async () => JSON.stringify(await readChangeBundle(a.owner, a.ws, {})));
+    const bundle = () => on(a, async () => JSON.stringify(await readChangeBundle(a.owner, a.ws, {}, { realign: [], to: null, before: null })));
     const snapshot = () => on(a, async () => {
       const pages: unknown[] = [];
-      const summary = await readStampedPages(a.owner, a.ws, { since: null, layer: "rows" }, async (page) => { pages.push(page); });
+      const summary = await readStampedPages(a.owner, a.ws, { since: null, layer: "rows", before: null }, async (page) => { pages.push(page); });
       return JSON.stringify([pages, summary.digest]);
     });
     const [bundleBefore, snapshotBefore] = [await bundle(), await snapshot()];
@@ -266,7 +292,7 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     else {
       // through the inbox (spine/stampedImport.ts receiveChangeBundle), a few rows a segment: the base is stored when the bundle is planned, before any segment
       const have = await on(c, () => readHave(c.ws));
-      const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000 })))) as Awaited<ReturnType<typeof readChangeBundle>>;
+      const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000, realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
       await on(c, () => receiveChangeBundle(c.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 } }));
     }
     expect(await loaded(c, id)).toBe(want);
@@ -350,7 +376,7 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect(await loaded({ ...a, name: "E", node: e }, id)).toBe(await loaded(a, id));
     // by change bundle (spine/historyLayer.ts bodyBasesOf): C, which took both notes before, is sent the new heads, neither text as a base; and takes it
     const have = await on(c, () => readHave(c.ws));
-    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
     expect(JSON.stringify(pages).includes("Only another workspace holds this text."), "the other workspace's text is in the bundle").toBe(false);
     const bundleBases = pages.flatMap((p) => p.history.flatMap((i) => (i.kind === "blob" && i.base ? [i.hash] : [])));
     expect(bundleBases).not.toContain(sha256Hex(elsewhere));
@@ -411,6 +437,27 @@ describe.skipIf(!isTestDb)("a note changed on two devices shows its heads merged
     expect(await units(b)).toBe(await units(a));
     expect(await units(c)).toBe(await units(a));
     expect(await Promise.all(peers.map(nextSeq))).toEqual(seqs);
+  }, 600_000);
+
+  it("a permanent delete of a note that holds two body heads erases its own saved texts: its heads and the text it showed keep none of them", async () => {
+    const { peers, id } = await world();
+    const [a, b] = peers as [Peer, Peer, Peer];
+    await save(a, id, edit("First", "First, by A."), BASE);
+    await save(b, id, edit("Third", "Third, by B."), BASE);
+    await exchange(a, b);
+    await exchange(b, a);
+    expect(await bodyHeads(a, id)).toBeGreaterThan(0);
+    expect((await projection(a)).map((r) => r.node_id)).toContain(id);
+    // what the note saved on A, by hash: its own texts, and A's copy of B's head and of the shown text named as a base
+    const saved = await on(a, async () => (await q<{ hash: string }>(
+      `SELECT DISTINCT payload->>'body_hash' AS hash FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND payload ? 'body_hash'`, [a.ws, id])).rows.map((r) => r.hash));
+    expect(saved.length).toBeGreaterThan(0);
+    await on(a, () => a.call("DELETE", `/api/nodes/${id}`));
+    await on(a, () => a.call("POST", `/api/nodes/${id}/purge`, { expected_ids: [id] }));
+    expect(await bodyHeads(a, id)).toBe(0);
+    expect((await projection(a)).map((r) => r.node_id)).not.toContain(id);
+    const left = await on(a, async () => (await q<{ hash: string }>(`SELECT hash FROM blobs WHERE hash = ANY($1::text[])`, [saved])).rows.map((r) => r.hash));
+    expect(left).toEqual([]);
   }, 600_000);
 });
 
@@ -723,7 +770,7 @@ describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line o
     expect((await listed(b)).notes ?? [], "B: not two versions").toEqual([]);
     // nothing is left to choose between, so an AI's save goes through again (it was refused while the anchors unit kept its other head)
     await on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true, system: false });
       await updateNode(a.ws, id, { markdown: `${stored}\nAn agent's line.\n` }, { actor: a.owner, baseMarkdown: stored, source: "agent" });
     })));
     expect(await loaded(a, id)).toBe(`${stored}\nAn agent's line.\n`);
@@ -764,13 +811,13 @@ describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line o
     }));
     const before = await stateOf(b, id, [tasks.both, tasks.onlyB]);
     const was = await facts();
-    expect(await on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws }))).toMatchObject({ restored: true });
+    expect(await on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws, cascade: false }))).toMatchObject({ restored: true });
     expect(await stateOf(b, id, [tasks.both, tasks.onlyB])).toBe(before);
     const now = await facts();
     expect(now.anchors).toEqual(was.anchors);
     expect(now.versions).toEqual([...was.versions, ...Array<string>(newVersions).fill(sha256Hex((JSON.parse(before) as { stored: string }).stored))].sort());
     // a second undo of it is answered as already done, not as anchors that cannot be placed
-    expect(await on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws }))).toMatchObject({ code: "already_in_state" });
+    expect(await on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws, cascade: false }))).toMatchObject({ code: "already_in_state" });
   }, 600_000);
 
   it("undoing an edit of the body where the anchors cannot be placed is still refused, and nothing changes", async () => {
@@ -780,7 +827,7 @@ describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line o
       `SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id LIMIT 1`, [b.ws, id])).rows[0]!.id);
     await loseBase(b, base);
     const before = await stateOf(b, id, [tasks.both, tasks.onlyB]);
-    await expect(on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws, force: true }))).rejects.toMatchObject({ code: "shown_view_unplaceable" });
+    await expect(on(b, () => restoreEvent(event, { actor: b.owner, workspaceId: b.ws, force: true, cascade: false }))).rejects.toMatchObject({ code: "shown_view_unplaceable" });
     expect(await stateOf(b, id, [tasks.both, tasks.onlyB])).toBe(before);
   }, 600_000);
 
@@ -797,7 +844,7 @@ describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line o
     const shown = await loaded(a, id);
     expect(await anchorHeads(a, id), "the anchors unit holds two heads").toBe(1);
     await on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true, system: false });
       await updateNode(a.ws, id, { title: "Groceries, renamed by an agent" }, { actor: a.owner, source: "agent" });
     })));
     await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { title: "Groceries, renamed" }));
@@ -858,7 +905,7 @@ describe.skipIf(!isTestDb)("a person's delete, take-out or move of a task line o
     const { a, id, tasks } = await groceriesTwoAnchorHeads();
     const before = await stateOf(a, id, [tasks.milk, tasks.eggs]);
     const asAgent = () => on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true, system: false });
       await deleteTaskLine(a.owner, tasks.milk);
     })));
     await expect(asAgent()).rejects.toMatchObject({ status: 409, code: "sync_unit_in_conflict" });
@@ -946,7 +993,7 @@ describe.skipIf(!isTestDb)("every reader of a merged note reads the text it show
     expect((await projection(a)).map((r) => r.kind)).toEqual(["merged"]);
     const stored = await on(a, async () => (await q<{ m: string }>(`SELECT markdown AS m FROM content_nodes WHERE id = $1`, [id])).rows[0]!.m);
     const asAgent = () => on(a, () => withTransaction(() => withEventTransaction(a.ws, async () => {
-      await stampTransaction(a.ws, a.owner.id, { notAPerson: true });
+      await stampTransaction(a.ws, a.owner.id, { notAPerson: true, system: false });
       await q(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [id, `${stored}\nAn agent's line.\n`]);
     })));
     await expect(asAgent()).rejects.toMatchObject({ status: 409, code: "sync_unit_in_conflict" });
@@ -1017,7 +1064,7 @@ describe.skipIf(!isTestDb)("every reader of a merged note reads the text it show
     await check("trashed and restored");
 
     // the title change undone
-    expect(await on(a, async () => restoreEvent(await latestEvent(a, id), { actor: a.owner, workspaceId: a.ws }))).toMatchObject({ restored: true });
+    expect(await on(a, async () => restoreEvent(await latestEvent(a, id), { actor: a.owner, workspaceId: a.ws, cascade: false }))).toMatchObject({ restored: true });
     expect(await on(a, async () => (await q<{ t: string }>(`SELECT title AS t FROM content_nodes WHERE id = $1`, [id])).rows[0]!.t)).toBe("Plan");
     await check("title change undone");
 

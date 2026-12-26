@@ -40,7 +40,7 @@ describe.skipIf(!isTestDb)("the stamp triggers of a body write read the key, not
     await onNode(node, async () => {
       const ws = world.ws, owner = world.owner.id;
       const space = (await seedQ<{ id: string }>(`INSERT INTO spaces (workspace_id, name, kind) VALUES ($1, 'Key', 'shared') RETURNING id::text`, [ws])).rows[0]!.id;
-      const stamped = (fn: () => Promise<void>) => withTransaction(() => withEventTransaction(ws, async () => { await stampTransaction(ws, owner); await fn(); }));
+      const stamped = (fn: () => Promise<void>) => withTransaction(() => withEventTransaction(ws, async () => { await stampTransaction(ws, owner, { system: false, notAPerson: false }); await fn(); }));
       let held = 0;
       for (const size of SIZES) {
         // other stamps of the same tables and workspace (other notes' anchors and paragraph rows), as a database that has been written to for a while holds

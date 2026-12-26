@@ -103,6 +103,6 @@ export function collectConsoleErrors(page) {
 export async function localScreenReady(page) {
   if (await page.getByText("歡迎來到 Onden 本機版").count() || await page.locator(".cm-content").count()) return true;
   const empty = page.locator(".obsidian-empty");
-  const create = empty.locator(".onden-empty-state-cta");
+  const create = empty.getByRole("button", { name: "筆記 · 文字" }); // the first of its ways to start a note
   return await empty.getByText(/^(還沒有筆記|沒有開啟的筆記)$/).isVisible() && await create.isVisible() && await create.isEnabled();
 }

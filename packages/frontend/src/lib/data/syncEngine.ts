@@ -10,6 +10,7 @@
 // below (GAP-249 boot cursor, the membership dirty-latch, slim mode ⑤, the
 // display gate). Behaviour is unchanged from useAppData.
 
+import { takeNoteConflictMarks } from "./noteConflictMarks";
 import { announceDrawingChangesOf } from "../drawingChanges";
 import { applyAnchorsOfDelta, replaceAllAnchors, replaceAllBindings, applyServerFeatures, restoreBlockAnchorsEnabled } from "../blockAnchorStore";
 import { onIdle } from "./syncIdle";
@@ -1009,6 +1010,7 @@ export function sync(): Promise<SyncResult> {
           signal,
         }));
         assertSyncDeltaShape(delta); // a bad answer ends the pass here: nothing applied, cursor unmoved
+        takeNoteConflictMarks(delta.note_conflicts);
         if (delta.resync_required) {
           // The server couldn't diff our (too-large) held set. Re-bootstrap to a
           // correct, read-policy-filtered baseline instead of trusting a partial

@@ -156,7 +156,7 @@ export const goneStamps = (p: Peer) => onNode(p.node, async () => (await q<{ r: 
 export const ORDERS = ["A first", "B first"] as const;
 
 /** A write by `p`'s owner as one stamped transaction (what a route's write is to the stamps). */
-export const stampedSql = (p: Peer, sql: string, params: unknown[]) => onNode(p.node, () => withEventTransaction(p.ws, async () => { await stampTransaction(p.ws, p.owner.id); await q(sql, params); }));
+export const stampedSql = (p: Peer, sql: string, params: unknown[]) => onNode(p.node, () => withEventTransaction(p.ws, async () => { await stampTransaction(p.ws, p.owner.id, { system: false, notAPerson: false }); await q(sql, params); }));
 /** Every stamp and head of the given keys of the three tables, NOT filtered (round 7, point 1), with what each says it wrote (round 8, P1): a stamp's kept value (for a
  *  row the node does not hold; `-` where the row's column holds it), a head's value and its mark of having none. Byte for byte. */
 export const keyStamps = (p: Peer, keys: string[]) => onNode(p.node, async () => (await q<{ r: string }>(

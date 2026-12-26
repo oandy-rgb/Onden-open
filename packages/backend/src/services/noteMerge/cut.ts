@@ -3,6 +3,7 @@
 import { bigrams, stripLineMarker } from "@onden/markdown";
 import type { Unit } from "../eventLog/index.js";
 import { keyCounts, tally } from "./check.js";
+import { sameParagraph } from "./same.js";
 
 /**
  * Base paragraphs [from, to) replaced by `units`; from = to: `units` inserted before paragraph `from`. A side's stretches are in the order of `from`,
@@ -95,28 +96,52 @@ const letters = (u: Unit) => bare(u).replace(/[^\p{L}\p{N}\p{So}]/gu, "");
 /** Character pairs from which half of a text found in another paragraph is taken as that text: it was joined or split, and edited on the way. */
 const PART_FROM = 6, PART = 0.5;
 
+const SIGNATURE_WORDS = 8;
+/** Which of 256 buckets a text's character pairs fall in. A bucket a text needs and a paragraph lacks is a pair the paragraph lacks. */
+function signature(text: string): Int32Array {
+  const bits = new Int32Array(SIGNATURE_WORDS);
+  for (let i = 1; i < text.length; i++) {
+    const at = (text.charCodeAt(i - 1) * 31 + text.charCodeAt(i)) & 255;
+    bits[at >> 5]! |= 1 << (at & 31);
+  }
+  return bits;
+}
+
+/** Whether more than `allowed` of the buckets of `want` are not in `has`. */
+function lacksMoreThan(has: Int32Array, want: Int32Array, allowed: number): boolean {
+  let lacking = 0;
+  for (let w = 0; w < SIGNATURE_WORDS; w++) {
+    for (let left = want[w]! & ~has[w]!; left; left &= left - 1) if (++lacking > allowed) return true;
+  }
+  return false;
+}
+
 /** Whether a paragraph of `units` holds `text`: all of it, or (a longer one) PART of its character pairs. */
 function holding(): (units: readonly Unit[], text: string) => boolean {
-  const known = new Map<Unit, { text: string; pairs: Map<string, number> }>();
+  const known = new Map<Unit, { text: string; bits: Int32Array; pairs?: Map<string, number> }>();
   const of = (u: Unit) => {
     let found = known.get(u);
     if (!found) {
       const text = letters(u);
-      known.set(u, (found = { text, pairs: bigrams(text) }));
+      known.set(u, (found = { text, bits: signature(text) }));
     }
     return found;
   };
-  const wanted = new Map<string, Map<string, number>>();
+  const wanted = new Map<string, { bits: Int32Array; pairs: Map<string, number> }>();
   return (units, text) => {
     let want = wanted.get(text);
-    if (!want) wanted.set(text, (want = bigrams(text)));
+    if (!want) wanted.set(text, (want = { bits: signature(text), pairs: bigrams(text) }));
     const all = text.length - 1;
+    // how many of its pairs may be missing: none of a text taken whole only, the rest beyond PART of a longer one
+    const spare = all < PART_FROM ? 0 : all - Math.ceil(PART * all);
     return units.some((u) => {
       const has = of(u);
+      if (lacksMoreThan(has.bits, want.bits, spare)) return false;
       if (has.text.includes(text)) return true;
       if (all < PART_FROM) return false;
+      const pairs = (has.pairs ??= bigrams(has.text));
       let shared = 0;
-      for (const [pair, n] of want) shared += Math.min(n, has.pairs.get(pair) ?? 0);
+      for (const [pair, n] of want.pairs) shared += Math.min(n, pairs.get(pair) ?? 0);
       return shared >= PART * all;
     });
   };
@@ -168,8 +193,9 @@ function piecesOf(base: readonly Unit[], stretch: Stretch): Array<Piece & { from
 
 /** `pieces`, those words travelled between made one. A split (words into a new paragraph right beside) always, so nothing lands between its halves.
  *  A join or a cut and paste where `others` changed where the words left or arrived: taken apart, what they changed there would stand beside the
- *  travelled words. Changes only in between bind nothing. */
-function bound(pieces: ReadonlyArray<Piece & { from: number }>, others: ReadonlySet<number>): Stretch[] {
+ *  travelled words. Also where another side moved a paragraph in between the two (`movedIn`): taken apart, its move would be said done around a text
+ *  that is one paragraph now. Other changes only in between bind nothing. */
+function bound(pieces: ReadonlyArray<Piece & { from: number }>, others: ReadonlySet<number>, movedIn: (from: number, to: number) => readonly Unit[], boundAround: Unit[]): Stretch[] {
   const lost = new Map<string, number[]>(), came = new Map<string, number[]>(); // the pieces, in order
   const note = (at: Map<string, number[]>, word: string, k: number) => {
     const list = at.get(word);
@@ -192,7 +218,10 @@ function bound(pieces: ReadonlyArray<Piece & { from: number }>, others: Readonly
     const [first, last] = [Math.min(from[0]!, to[0]!), Math.max(from.at(-1)!, to.at(-1)!)];
     const split = last - first === 1 && !pieces[last]!.was.length;
     const touched = (k: number) => changedByOthers[k];
-    if (split || from.some(touched) || to.some(touched)) reach[first] = Math.max(reach[first]!, last);
+    const span = () => movedIn(pieces[first]!.from, pieces[last]!.from + pieces[last]!.was.length);
+    const around = split || from.some(touched) || to.some(touched) ? [] : span();
+    boundAround.push(...around);
+    if (split || from.some(touched) || to.some(touched) || around.length) reach[first] = Math.max(reach[first]!, last);
   }
   const out: Stretch[] = [];
   for (let k = 0; k < pieces.length; ) {
@@ -206,16 +235,55 @@ function bound(pieces: ReadonlyArray<Piece & { from: number }>, others: Readonly
   return out;
 }
 
+/** Pairs more paragraphs than this hold tell nothing apart. */
+const TELLING = 32;
+
+/** For each side, what it inserted strictly inside the base paragraphs [from, to) that it moved there from outside them, edited. */
+function movedBetween(base: readonly Unit[], pieces: ReadonlyArray<ReadonlyArray<Piece & { from: number }>>): Array<(from: number, to: number) => Unit[]> {
+  const inBase = new Set(base.map((u) => u.key));
+  return pieces.map((side) => {
+    const inserted = side.filter((p) => !p.was.length);
+    let lacked: Map<string, number[]> | undefined; // the base paragraphs the side no longer holds, by character pair
+    const known = new Map<Unit, number[]>(); // where an inserted paragraph was, edited
+    const origins = (unit: Unit): number[] => {
+      let found = known.get(unit);
+      if (found) return found;
+      if (!lacked) {
+        const held = new Set(side.flatMap((p) => p.now.map((u) => u.key)));
+        lacked = new Map();
+        for (const p of side) {
+          for (const [k, u] of p.was.entries()) {
+            if (held.has(u.key)) continue;
+            for (const pair of bigrams(u.key).keys()) {
+              const at = lacked.get(pair);
+              if (!at) lacked.set(pair, [p.from + k]);
+              else if (at.length <= TELLING) at.push(p.from + k);
+            }
+          }
+        }
+      }
+      const near = new Set([...bigrams(unit.key).keys()].flatMap((pair) => { const at = lacked!.get(pair); return at && at.length <= TELLING ? at : []; }));
+      known.set(unit, (found = inBase.has(unit.key) ? [] : [...near].filter((i) => sameParagraph(base[i]!, unit))));
+      return found;
+    };
+    return (from, to) => inserted.flatMap((p) => (p.from > from && p.from < to ? p.now.filter((u) => origins(u).some((i) => i < from || i >= to)) : []));
+  });
+}
+
 /**
  * Each side's replaced stretches as the smallest ones that each tell the whole story of their paragraphs: one paragraph and its edited version, one
  * removed, some added. Paragraphs that do not stand one for one are one stretch, and so are those words travelled between where another side changed
- * one of them.
+ * one of them or moved a paragraph in between (`boundAround`: those moved paragraphs, which the answer must show or offer the whole text).
  */
-export function cutStretches(base: readonly Unit[], sides: ReadonlyArray<readonly Stretch[]>): Stretch[][] {
+export function cutStretches(base: readonly Unit[], sides: ReadonlyArray<readonly Stretch[]>): { stretches: Stretch[][]; boundAround: Unit[] } {
   const pieces = sides.map((stretches) => stretches.map((s) => piecesOf(base, s)));
   const changed = pieces.map((side) => side.flat().flatMap((p) => p.was.flatMap((u, i) => (p.now.length === 1 && p.was.length === 1 && p.now[0]!.key === u.key ? [] : [p.from + i]))));
-  return pieces.map((side, k) => {
+  const moved = movedBetween(base, pieces.map((side) => side.flat()));
+  const boundAround: Unit[] = [];
+  const stretches = pieces.map((side, k) => {
     const others = new Set(changed.filter((_, o) => o !== k).flat());
-    return side.flatMap((stretch) => bound(stretch, others));
+    const movedIn = (from: number, to: number) => moved.flatMap((between, o) => (o !== k ? between(from, to) : []));
+    return side.flatMap((stretch) => bound(stretch, others, movedIn, boundAround));
   });
+  return { stretches, boundAround };
 }

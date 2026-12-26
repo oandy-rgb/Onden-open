@@ -236,6 +236,8 @@ export type AttributeDelta = {
 /** The /api/sync response body. `resync_required`: the held set was too large to diff, so the client must drop its mirror
  *  and re-bootstrap (read-policy-filtered and complete) instead of trusting an incomplete delta. */
 export type SyncDelta = {
+  /** Every note this reader may read that holds two versions nobody has chosen between (GET /api/sync/conflicts/:id). Absent from an older server. */
+  note_conflicts?: string[];
   resync_required?: true;
   last_event_id: number;
   /** Where the workspace's event log ends (a decimal string). A client whose cursor is beyond it was restored from a

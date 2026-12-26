@@ -157,7 +157,7 @@ export function sampleNoteDrafts(place: LocalPlace, sampleTag: string, readingTa
       id: todo, tags: [sampleTag],
       title: "今天要做的事",
       markdown: [
-        "勾選的行就是任務，會出現在「任務」頁：",
+        "勾選的行就是任務，會出現在「日程」頁：",
         "",
         "- [ ] 把本機版逛一圈 {task}",
         "- [ ] 寫下第一則自己的筆記 {task}",

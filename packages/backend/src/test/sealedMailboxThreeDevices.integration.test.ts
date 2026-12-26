@@ -10,9 +10,10 @@ import { readChangeBundle } from "../services/stampedBundle.js";
 import { bundleOf, readHave, type Have } from "../spine/stampedBundle.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
+import { q } from "../db.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
-import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
+import { buildSourceWorld, capture, fillFrom, headsOfWorkspace, openNode } from "./helpers/stampedWorld.js";
 import { admit, expectSame, makeRng, markWorld, peerOf, peerStateOf, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
 import { fixedCase } from "./helpers/propsConfig.js";
 
@@ -30,7 +31,7 @@ class Mailbox {
   readonly packs: Pack[] = [];
   /** `from` puts what it holds beyond what it put before, as its next number. */
   async put(from: Device): Promise<Pack> {
-    const bundle = await onNode(from.node, async () => bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(from.owner, from.ws, from.put)))));
+    const bundle = await onNode(from.node, async () => bundleOf(JSON.parse(JSON.stringify(await readChangeBundle(from.owner, from.ws, from.put, { realign: [], to: null, before: null })))));
     from.put = bundle.upTo;
     const pack = { from, n: this.packs.filter((p) => p.from === from).length + 1, bundle };
     this.packs.push(pack);
@@ -113,6 +114,25 @@ describe.skipIf(!isTestDb)("sealed mailbox: three devices, no centre", () => {
     }
   }, 600_000);
 
+  // Compared and counted: three devices that all dropped the same version would still agree.
+  it("all three change one note's title and body before any of them has the others': each keeps every version that did not win, and its history", async () => {
+    const { a, b, c, box } = await cluster(10);
+    const note = await onNode(a.node, async () => (await a.call("POST", "/api/nodes", { title: "shared", markdown: "as made", space_id: a.space })).id as string);
+    await box.put(a);
+    await drain(box, b); await drain(box, c);
+    for (const d of [a, b, c]) await onNode(d.node, () => d.call("PATCH", `/api/nodes/${note}`, { title: `${d.name}'s title`, markdown: `${d.name}'s body` }));
+    for (const d of [a, b, c]) await box.put(d);
+    for (const d of [a, b, c]) await drain(box, d);
+    await allSame(a, b, c);
+    for (const d of [a, b, c]) {
+      const lost = (await onNode(d.node, () => headsOfWorkspace(null, d))).filter((h) => h.row_key === note && (h.field === "title" || h.field === "body")).map((h) => String(h.field));
+      expect(lost.sort(), d.name).toEqual(["body", "body", "title", "title"]);
+      // the text as made, and the three written on it
+      const history = (await onNode(d.node, () => q(`SELECT 1 FROM note_versions WHERE note_id = $1 AND unit = 'body'`, [note]))).rows;
+      expect(history.length, d.name).toBe(4);
+    }
+  }, 300_000);
+
   it("relay: A passes on what it read from C; B takes A's pack without having read C's, and C's own pack later changes nothing", async () => {
     const { a, b, c, box } = await cluster(3);
     await writeFor(c, makeRng(fixedCase(703, HAND)), 4, PLAIN);
@@ -125,6 +145,18 @@ describe.skipIf(!isTestDb)("sealed mailbox: three devices, no centre", () => {
     const before = await state(b);
     expect(await refusal(open1(b, fromC))).toBeNull();
     expect(await state(b)).toBe(before);
+  }, 300_000);
+
+  it("relay counts as read: after C's first pack through A, B takes C's second straight from C", async () => {
+    const { a, b, c, box } = await cluster(11);
+    await writeFor(c, makeRng(fixedCase(714, HAND)), 4, PLAIN);
+    await open1(a, await box.put(c));
+    await writeFor(a, makeRng(fixedCase(715, HAND)), 4, PLAIN);
+    await open1(b, await box.put(a));
+    await writeFor(c, makeRng(fixedCase(716, HAND)), 4, PLAIN);
+    expect(await refusal(open1(b, await box.put(c)))).toBeNull();
+    await drain(box, a); await drain(box, c);
+    await allSame(a, b, c);
   }, 300_000);
 
   it("out of order and a missing number: the later pack is refused whole, another device's packs still come in, and all is taken once the missing one arrives", async () => {

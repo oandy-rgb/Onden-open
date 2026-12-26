@@ -66,7 +66,7 @@ describe.skipIf(!isTestDb)("every attribute change is an event (DB)", () => {
 
     const set = (await attrEvent(id, "status"))!;
     expect(set.event_type).toBe("ATTRIBUTE_SET");
-    expect(await restoreEvent(set.id, { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(set.id, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await attr(id, "status")).toBeUndefined();
   });
 

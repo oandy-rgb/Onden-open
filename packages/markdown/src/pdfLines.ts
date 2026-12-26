@@ -10,7 +10,8 @@
 //
 // `pdf_text` (`{ [pageKey]: text }`) stays the plain text every reader already reads (search, the semantic index, an agent's getNode):
 // it is DERIVED from `pdf_lines` (pdfTextsFromLines) and written together with it. Nothing else writes a page's text in two forms.
-// Both are capped together at PDF_TEXT_CHAR_LIMIT characters of text (clampPdfLines).
+// Both are capped together at PDF_TEXT_CHAR_LIMIT characters of text (clampPdfLines). Two devices' saves merge page by page
+// (mergePdfLines, mergePdfTexts).
 
 import { LONE_SURROGATE } from "./noteLimits.js";
 import { PDF_TEXT_CHAR_LIMIT } from "./sharedContract.js";
@@ -110,6 +111,77 @@ export function clampPdfLines(pages: ReadonlyArray<readonly [string, PdfPageLine
     if (lines.length < page.lines.length) return { pages: out, full: true };
   }
   return { pages: out, full: false };
+}
+
+/** A stored `pdf_text` value as its entries ({} for none or a value that is not a page map). */
+export function decodePdfTexts(value: string | null | undefined): Record<string, string> {
+  try {
+    const parsed: unknown = value ? JSON.parse(value) : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+  } catch { return {}; }
+}
+
+/** `pages` as they are kept within `room` characters (clampPdfLines): a page none of whose lines fit is kept as read but not
+ *  stored (`unstored`), so it is not read again. */
+export function keptPdfLines(pages: ReadonlyArray<readonly [string, PdfPageLines]>, room = PDF_TEXT_CHAR_LIMIT): { pages: PdfLinesByPage; full: boolean } {
+  const clamped = clampPdfLines(pages, room);
+  const kept = Object.fromEntries(pages.map(([key, page]) => [key, clamped.pages[key] ?? { source: page.source, lines: [], unstored: true as const }]));
+  return { pages: kept, full: clamped.full };
+}
+
+// ── Two saves made from the same value ─────────────────────────────────────
+// Both values are merged page by page against the value the writer's save was made from, so devices reading different pages
+// keep all of them, and a page one side deleted (in the base, not in its value) stays deleted. A page both sides changed
+// keeps the one with more text (then the later in string order), whichever arrived last: `pdf_lines` and `pdf_text` are saved
+// by separate writes, and ranking both by a page's plain text keeps them about the same version of it.
+
+/** `stored` with the writer's changes from `base` to `incoming`, per page; the stored pages keep their order, new ones follow.
+ *  `sizeOf`: a page's characters, as the limit counts them. Where the longer reading of a stored page would not fit, the stored
+ *  one stays: the limit cuts from the end, so growing it would push out pages stored after it. */
+function mergePages<T>(
+  base: Record<string, T>, stored: Record<string, T>, incoming: Record<string, T>, textOf: (page: T) => string, sizeOf: (page: T) => number,
+): Array<[string, T]> {
+  const same = (a: T | undefined, b: T | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  const after = (a: string, b: string) => (a.length !== b.length ? a.length > b.length : a > b);
+  const own = (pages: Record<string, T>, key: string): T | undefined => (Object.hasOwn(pages, key) ? pages[key] : undefined);
+  const merged = [...new Set([...Object.keys(stored), ...Object.keys(incoming)])].flatMap((key) => {
+    const was = own(base, key), theirs = own(stored, key), mine = own(incoming, key);
+    let kept: T | undefined;
+    if (same(mine, was)) kept = theirs;
+    else if (same(theirs, was) || same(theirs, mine)) kept = mine;
+    else if (theirs !== undefined && mine !== undefined) {
+      const a = textOf(mine), b = textOf(theirs);
+      kept = after(a, b) || (a === b && after(JSON.stringify(mine), JSON.stringify(theirs))) ? mine : theirs;
+    }
+    // Else one side deleted the page and the other changed it: the page is gone, and so is its text.
+    return kept === undefined ? [] : [{ key, kept, theirs }];
+  });
+  // What is left once every stored page has at least the shorter of its two readings.
+  let spare = merged.reduce((left, { kept, theirs }) => left - (theirs === undefined ? 0 : Math.min(sizeOf(theirs), sizeOf(kept))), PDF_TEXT_CHAR_LIMIT);
+  return merged.map(({ key, kept, theirs }): [string, T] => {
+    const growth = theirs === undefined ? 0 : sizeOf(kept) - sizeOf(theirs);
+    if (growth <= 0) return [key, kept];
+    if (growth > spare) return [key, theirs!];
+    spare -= growth;
+    return [key, kept];
+  });
+}
+
+/** The `pdf_lines` value to store when `incoming`, made from `base` ("" = none), meets `stored`; within PDF_TEXT_CHAR_LIMIT. */
+export function mergePdfLines(base: string, stored: string, incoming: string): string {
+  const size = (page: PdfPageLines) => page.lines.reduce((sum, line) => sum + line.text.length, 0);
+  return encodePdfLines(keptPdfLines(mergePages(decodePdfLines(base), decodePdfLines(stored), decodePdfLines(incoming), pdfPageText, size)).pages);
+}
+
+/** The same for `pdf_text`, under the same limit counted the same way (the characters of its lines). */
+export function mergePdfTexts(base: string, stored: string, incoming: string): string {
+  const merged = mergePages(decodePdfTexts(base), decodePdfTexts(stored), decodePdfTexts(incoming), (text) => text, (text) => text.replaceAll("\n", "").length);
+  const asLines = merged.map(([key, text]) => {
+    const lines = text.split("\n").map((line): PdfLine => ({ text: line, box: [0, 0, 0, 0] }));
+    return [key, { source: "pdf", lines } satisfies PdfPageLines] as const;
+  });
+  return JSON.stringify(pdfTextsFromLines(clampPdfLines(asLines).pages));
 }
 
 // ── The text inside a quoted area ──────────────────────────────────────────

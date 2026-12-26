@@ -463,6 +463,23 @@ describe("the recovery card follows its words", () => {
     expect(held.sent).toEqual([expect.objectContaining({ base_markdown: "before" })]);
   });
 
+  // The retry is accepted with the server's line merged in, so its answer is not the text it sent. A save typed on that
+  // text still goes with it: falling back to an older base would add the retried lines a second time.
+  it("adds the words once when more was typed on a retry that was still waiting to be sent", async () => {
+    await queueDraft("before\nT0x");
+    applyRemoteNode(arrives("theirs\nbefore\nT0x"));
+    await moveStuck("theirs\nbefore\nT0x\nT1x");
+    await saveDraft("a");
+    typeIntoDraft("a", { markdown: "theirs\nbefore\nT0x\nT1x\nT2x" });
+    await saveDraft("a");
+    const held = server("theirs\nbefore");
+    await flushPendingWrites();
+    await flushPendingWrites();
+    expect(held.markdown).toBe("theirs\nbefore\nT1x\nT2x");
+    // T0x was typed on a line the server never had: its card stays and says part of it is in the note.
+    expect(cards().map(partlyInNote)).toEqual([true]);
+  });
+
   it("no longer offers a retry once another save has carried the words", async () => {
     await carded("before\nwords");
     await accepted({ base_markdown: "before", markdown: "before\nwords" });

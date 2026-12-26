@@ -4,8 +4,9 @@
 // so a note's text and its anchors' positions commit or roll back together. Nothing else moves anchors
 // (src/test/guards/bodyAnchors.guard.test.ts).
 
-import { cutToUnits, newBlockId, parseBlocks, blockSpans, excerptBlockSpans, type ParsedBlock } from "@onden/markdown";
+import { cutToUnits, parseBlocks, blockSpans, excerptBlockSpans, type ParsedBlock } from "@onden/markdown";
 import { q, event } from "../../db.js";
+import { madeBlockId } from "../madeIds.js";
 import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { lockEventAppend } from "../../spine/eventTransaction.js";
@@ -147,7 +148,7 @@ export async function anchorExcerpts(workspaceId: string, noteId: string, markdo
   let made = 0;
   for (const span of spans) {
     if (covered.has(indent(span.from))) continue;
-    await insertAnchor(workspaceId, noteId, markdown, span, cause);
+    await insertAnchor(workspaceId, noteId, markdown, span, cause, undefined);
     made++;
   }
   return made;
@@ -184,7 +185,7 @@ export async function parseNoteBlocks(workspaceId: string, noteId: string, markd
 /** An anchor id no anchor of the workspace has (ids are never reused, lost ones included). */
 export async function freeAnchorId(workspaceId: string): Promise<string> {
   for (;;) {
-    const id = newBlockId();
+    const id = madeBlockId();
     if ((await anchorHolderNote(workspaceId, id)) === null) return id;
   }
 }
@@ -260,7 +261,7 @@ export async function ensureBlockAnchor(
     (a) => a.status === "valid" && a.span.from === span.from && a.span.to === span.to,
   );
   if (existing) return existing.anchorId;
-  return insertAnchor(workspaceId, noteId, markdown, span, cause);
+  return insertAnchor(workspaceId, noteId, markdown, span, cause, undefined);
 }
 
 /** Records a new anchor for `span` of `markdown` (the note's committed body). An id is never reused, lost
@@ -270,7 +271,7 @@ async function insertAnchor(
   cause: { actor: ActorCtx; eventId?: string; device?: string | null },
   /** An id the caller already told others about (a task placed as a line knows its block before the note is saved):
    *  taken as it is, and refused when another anchor has it. */
-  fixedId?: string,
+  fixedId: string | undefined,
 ): Promise<string> {
   return (await insertAnchors(workspaceId, noteId, markdown, [span], cause, fixedId))[0]!;
 }
@@ -282,7 +283,7 @@ async function insertAnchor(
  *  insertAnchor's; a drawn id another anchor has is drawn again (a further statement, rare). Returns the ids in the order of `spans`. */
 export async function insertAnchors(
   workspaceId: string, noteId: string, markdown: string, spans: readonly Span[],
-  cause: { actor: ActorCtx; eventId?: string; device?: string | null }, fixedId?: string,
+  cause: { actor: ActorCtx; eventId?: string; device?: string | null }, fixedId: string | undefined,
 ): Promise<string[]> {
   if (fixedId !== undefined && spans.length !== 1) throw new Error("a fixed anchor id names one anchor");
   const hash = sha256Hex(markdown);
@@ -293,8 +294,8 @@ export async function insertAnchors(
     const drawn = new Map<number, string>();
     const taken = new Set<string>();
     for (const i of todo) {
-      let id = fixedId ?? newBlockId();
-      while (taken.has(id)) id = newBlockId(); // two of one batch never share an id
+      let id = fixedId ?? madeBlockId();
+      while (taken.has(id)) id = madeBlockId(); // two of one batch never share an id
       taken.add(id); drawn.set(i, id);
     }
     const r = await q<{ anchor_id: string }>(
@@ -426,13 +427,13 @@ export type BodyMove = {
   before: string | null;
   after: string;
   /** The editor's CodeMirror ChangeSet (toJSON) and device, unverified. */
-  bodyChange?: EditorBodyChange;
+  bodyChange: EditorBodyChange | undefined;
   /** The body event this move belongs to and who made it: anchors that change state are recorded as events
    *  caused by it (ANCHOR_EVENTS). Without it nothing is recorded. */
-  cause?: { actor: ActorCtx; eventId: string };
+  cause: { actor: ActorCtx; eventId: string } | undefined;
   /** Anchors as they stand on `before` when their rows were measured on another text: a note that showed its body heads merged (services/shownBody.ts
    *  anchorsOnShownBody, the merge core's mergeAnchors). Each is moved from that place, trusted, and written whether or not the move changed it. */
-  placedOnBefore?: readonly AnchorFact[];
+  placedOnBefore: readonly AnchorFact[] | undefined;
 };
 
 /**

@@ -73,3 +73,14 @@ describe("\"this note's edits go first\" is draftActions' settleNoteSaves", () =
     expect(own.match(/settleNoteSaves\(/g)?.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("what an autosave's status says on screen is lib/data's useShownSaveStatus", () => {
+  // "queued" is how a save ended; only the queue knows whether it still waits.
+  it("every file that reads an autosave's status passes it through", () => {
+    const own = files.filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return /createAutosave\(\(status|\.statusOf\(/.test(text) && !/useShownSaveStatus\(/.test(text);
+    }).map((file) => file.slice(SRC.length + 1));
+    expect(own).toEqual([]);
+  });
+});

@@ -51,6 +51,10 @@
       "types": "./src/pageImages.ts",
       "default": "./dist/pageImages.js"
     },
+    "./line-align": {
+      "types": "./src/lineAlign.ts",
+      "default": "./dist/lineAlign.js"
+    },
     "./note-schedule": {
       "types": "./src/noteSchedule.ts",
       "default": "./dist/noteSchedule.js"

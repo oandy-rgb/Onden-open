@@ -1,6 +1,8 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { PROPS_SEED } from "./test/helpers/propsConfig.js";
 import { PDF_TEXT_CHAR_LIMIT } from "./sharedContract.js";
-import { clampPdfLines, decodePdfLines, encodePdfLines, findPdfLine, isPdfLinesValue, pdfAreaText, pdfNoteShape, pdfTextsFromLines, storablePdfText, type PdfLinesByPage } from "./notePages.js";
+import { clampPdfLines, decodePdfLines, encodePdfLines, findPdfLine, isPdfLinesValue, mergePdfLines, mergePdfTexts, pdfAreaText, pdfNoteShape, pdfTextsFromLines, storablePdfText, type PdfLinesByPage } from "./notePages.js";
 
 /** A stored value may be at most this long (pdfLines.ts PDF_LINES_MAX_BYTES). */
 const PDF_LINES_MAX_BYTES = 4_000_000;
@@ -103,5 +105,71 @@ describe("storablePdfText", () => {
     expect(storablePdfText("a\u0000\u0000b")).toBe("ab");
     expect(storablePdfText("a\ud83d b \ude00")).toBe("a\ufffd b \ufffd");
     for (const text of ["", "字 😀 \u0001\t\n", "\\u0000 as written"]) expect(storablePdfText(text)).toBe(text);
+  });
+});
+
+describe("two saves made from the same value (mergePdfLines, mergePdfTexts)", () => {
+  const page = (text: string): PdfLinesByPage[string] => ({ source: "ocr", lines: [{ text, box: [1, 2, 3, 4] }] });
+  const lines = (map: PdfLinesByPage) => encodePdfLines(map);
+  const texts = (map: Record<string, string>) => JSON.stringify(map);
+
+  it("a page both sides changed keeps the one with more text, in the lines and in the texts, whichever arrived last", () => {
+    const [short, long] = ["abc", "abcdef"];
+    for (const [first, second] of [[short, long], [long, short]] as const) {
+      expect(decodePdfLines(mergePdfLines("", lines({ p: page(first) }), lines({ p: page(second) }))).p).toEqual(page(long));
+      expect(JSON.parse(mergePdfTexts("", texts({ p: first }), texts({ p: second })))).toEqual({ p: long });
+    }
+  });
+
+  it("stays within PDF_TEXT_CHAR_LIMIT: what was stored stays, a page that no longer fits is kept as not stored and has no text", () => {
+    const half = "x".repeat(PDF_TEXT_CHAR_LIMIT * 0.6);
+    const merged = decodePdfLines(mergePdfLines("", lines({ a: page(half) }), lines({ b: page(half), c: page("y") })));
+    expect(merged.a).toEqual(page(half));
+    expect(merged.b).toEqual({ source: "ocr", lines: [], unstored: true });
+    expect(merged.c).toEqual({ source: "ocr", lines: [], unstored: true });
+    expect(JSON.parse(mergePdfTexts("", texts({ a: half }), texts({ b: half })))).toEqual({ a: half });
+  });
+
+  it("random: each side adds and deletes pages of one value; every added page stays, every deleted one stays gone, the texts match the lines", () => {
+    const keys = fc.subarray(["0", "1", "2", "3", "4", "5"]);
+    const side = fc.record({ deleted: keys, added: keys });
+    fc.assert(fc.property(keys, side, side, (old, one, two) => {
+      const base: PdfLinesByPage = Object.fromEntries(old.map((k) => [`old${k}`, page(`old ${k}`)]));
+      const after = (name: string, change: { deleted: string[]; added: string[] }): PdfLinesByPage => ({
+        ...Object.fromEntries(Object.entries(base).filter(([key]) => !change.deleted.includes(key.slice(3)))),
+        ...Object.fromEntries(change.added.map((k) => [`${name}${k}`, page(`${name} ${k}`)])),
+      });
+      const [first, second] = [after("one", one), after("two", two)];
+      const merged = decodePdfLines(mergePdfLines(lines(base), lines(first), lines(second)));
+      const deleted = new Set([...one.deleted, ...two.deleted]);
+      expect(Object.keys(merged).sort()).toEqual([
+        ...old.filter((k) => !deleted.has(k)).map((k) => `old${k}`),
+        ...one.added.map((k) => `one${k}`), ...two.added.map((k) => `two${k}`),
+      ].sort());
+      expect(JSON.parse(mergePdfTexts(texts(pdfTextsFromLines(base)), texts(pdfTextsFromLines(first)), texts(pdfTextsFromLines(second))))).toEqual(pdfTextsFromLines(merged));
+    }), { seed: PROPS_SEED, numRuns: 500 });
+  });
+
+  it("near the limit, a page read again never pushes out a page that was stored", () => {
+    // Sizes are tenths of the limit, so the stored pages fill it and a longer reading of one cannot fit.
+    const tenths = (n: number) => "x".repeat((PDF_TEXT_CHAR_LIMIT / 10) * n);
+    const stored = fc.array(fc.integer({ min: 1, max: 5 }), { minLength: 1, maxLength: 5 }).filter((sizes) => sizes.reduce((a, b) => a + b, 0) <= 10);
+    const readings = fc.array(fc.option(fc.integer({ min: 1, max: 10 }), { nil: undefined }), { minLength: 6, maxLength: 6 });
+    fc.assert(fc.property(stored, readings, (sizes, again) => {
+      const held: Record<string, string> = Object.fromEntries(sizes.map((n, i) => [`p${i}`, tenths(n)]));
+      const read: Record<string, string> = Object.fromEntries(again.flatMap((n, i) => (n === undefined ? [] : [[`p${i}`, tenths(n)]])));
+      const map = (all: Record<string, string>) => lines(Object.fromEntries(Object.entries(all).map(([key, text]) => [key, page(text)])));
+      // The other side read the same pages without having seen the stored ones.
+      const merged = decodePdfLines(mergePdfLines("", map(held), map(read)));
+      const textsMerged = JSON.parse(mergePdfTexts("", texts(held), texts(read))) as Record<string, string>;
+      const sizeOf = (all: Record<string, string>) => Object.values(all).join("").length;
+      for (const [key, text] of Object.entries(held)) {
+        expect(pdfTextsFromLines(merged)[key]?.length ?? 0, `lines ${key}`).toBeGreaterThanOrEqual(text.length);
+        expect(textsMerged[key]?.length ?? 0, `text ${key}`).toBeGreaterThanOrEqual(text.length);
+      }
+      expect(sizeOf(textsMerged)).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
+      expect(sizeOf(pdfTextsFromLines(merged))).toBeLessThanOrEqual(PDF_TEXT_CHAR_LIMIT);
+      expect(textsMerged).toEqual(pdfTextsFromLines(merged));
+    }), { seed: PROPS_SEED, numRuns: 100 });
   });
 });

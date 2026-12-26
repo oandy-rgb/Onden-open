@@ -48,8 +48,8 @@ describe("static export heads ship KaTeX CSS (so math is styled, not unstyled)",
 
   it("buildSingleNoteHtml renders math AND carries KaTeX CSS in its <style>", () => {
     const html = buildSingleNoteHtml(
-      { title: "Paper", slug: "paper", markdown: "Result: $a^2 + b^2 = c^2$." },
-      { template: "clean-docs", tokens: {} },
+      { title: "Paper", slug: "paper", markdown: "Result: $a^2 + b^2 = c^2$.", query_blocks: undefined },
+      { template: "clean-docs", tokens: {} }, [], undefined,
     );
     expect(html).toContain('class="katex"'); // math rendered into the body
     expect(html).toContain(".katex");          // KaTeX CSS inlined in <style>

@@ -75,7 +75,7 @@ describe.skipIf(!isTestDb)("Notion row page bodies use the body pipeline (D27)",
       `SELECT id::text FROM domain_events
         WHERE target_id = $1 AND event_type = 'NODE_UPDATED' AND tx_meta->>'ui_context' = 'import.notion.body'
         ORDER BY domain_events.id DESC LIMIT 1`, [itemId])).rows[0]!;
-    expect(await restoreEvent(ev.id, { actor: admin, workspaceId: WS })).toMatchObject({ restored: true });
+    expect(await restoreEvent(ev.id, { actor: admin, workspaceId: WS, cascade: false })).toMatchObject({ restored: true });
     const after = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [itemId])).rows[0]!.markdown;
     expect(after).not.toContain(`[[${target}]]`);
   });

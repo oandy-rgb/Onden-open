@@ -69,10 +69,10 @@ export default function RewindPreview({ cut, online, dialog, onClose, onRewound 
                     <Pressable type="button" className="wh-note-link wh-touch" aria-expanded={open === n.id} onClick={() => setOpen(open === n.id ? null : n.id)}>
                       <span className="wh-note-text">
                         <span className="wh-note-titleline">
-                          <span className="wh-note-title">{displayTitle(status === "created_since" ? n.title_now : n.title_then)}</span>
-                          {labelFor(n.space_id) && <span className="wh-note-space">{labelFor(n.space_id)}</span>}
+                          <span className="wh-note-title phone-list-text">{displayTitle(status === "created_since" ? n.title_now : n.title_then)}</span>
+                          {labelFor(n.space_id) && <span className="wh-note-space phone-small-label">{labelFor(n.space_id)}</span>}
                         </span>
-                        {n.change && <span className="wh-note-meta">{changeSummaryText(t, n.change)}</span>}
+                        {n.change && <span className="wh-note-meta phone-small-label">{changeSummaryText(t, n.change)}</span>}
                       </span>
                       <ChevronRight size={16} aria-hidden="true" className={"wh-chevron" + (open === n.id ? " open" : "")} />
                     </Pressable>

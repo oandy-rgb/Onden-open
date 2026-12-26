@@ -17,6 +17,12 @@ export type Rules = {
   /** When a write is judged: on arrival at the centre (the decided rule), by when it was written (rules/permission.ts today), or not at all. */
   judge: "arrival" | "written" | "none";
   scopedPull: boolean;
+  /** A move also needs edit where the note was, not only where it goes. */
+  judgeSource: boolean;
+  /** What the centre sent counts as given only once the device has it (an exchange's answer can be lost). */
+  confirmGiven: boolean;
+  /** A refused write that is sent again (its answer was lost) is refused again, not judged a second time. */
+  answerOnce: boolean;
   /** A permanently deleted note's tombstone goes only to readers of the space it was deleted from. */
   scopedTombstones: boolean;
   /** A rejected write is kept as a suggestion. */
@@ -32,7 +38,7 @@ export type Rules = {
   /** Dropping is local: no stamp, no tombstone. */
   unstampedDrop: boolean;
 };
-export const RULES: Rules = { judge: "arrival", scopedPull: true, scopedTombstones: true, keepSuggestion: true, keepUnsent: true, dropRejectedCells: true, resendEntering: true, forgetOutOfScope: true, unstampedDrop: true };
+export const RULES: Rules = { judge: "arrival", judgeSource: true, confirmGiven: true, answerOnce: true, scopedPull: true, scopedTombstones: true, keepSuggestion: true, keepUnsent: true, dropRejectedCells: true, resendEntering: true, forgetOutOfScope: true, unstampedDrop: true };
 
 export type Suggestion = { person: Person; node: string; row: string; cells: [string, Cell][] };
 type Device = { person: Person; node: string; sent: number; have: Record<string, number>; given: Set<string>; rejected: Set<string> };
@@ -51,13 +57,17 @@ export class ScopeWorld {
   /** The space a permanently deleted note was in when the centre took the delete. */
   purged = new Map<string, Space>();
   suggestions: Suggestion[] = [];
+  /** The writes the centre has refused, as `dot|unit key`. */
+  refused = new Set<string>();
   /** Every cell the centre ever merged, by unit key (a later delete may drop it from the store). */
   accepted: [string, Cell][] = [];
   /** Highest sequence per origin the centre has handled, refused ones included. */
   private handled: Record<string, number> = {};
-  /** Every byte a device was sent, and the ids and titles it was ever allowed to hold. */
+  /** What each device was sent; the ids, titles and bodies, and apart from them the spaces, it was ever allowed to hold. */
   sentTo = new Map<string, string[]>();
+  private sentSpaces = new Map<string, Set<Space>>();
   allowed = new Map<string, Set<string>>();
+  private allowedSpaces = new Map<string, Set<Space>>();
   secrets = new Set<string>();
   /** I4 and I5 are judged where the change happens. */
   broken: string[] = [];
@@ -93,6 +103,8 @@ export class ScopeWorld {
   }
   create(person: Person, row: string, space: Space): void { const title = this.title(row); this.own(person, row, (st, sp) => createRow(st, { table: NOTE, row }, sp, { space, title, body: title })); }
   write(person: Person, row: string, field: "title" | "body"): void { const value = this.title(row); this.own(person, row, (st, sp) => writeField(st, { table: NOTE, row, field }, sp, { value })); }
+  /** A field of `row` that names another note (a parent, a link). */
+  link(person: Person, row: string, target: string): void { this.own(person, row, (st, sp) => writeField(st, { table: NOTE, row, field: "parent" }, sp, { value: target })); }
   move(person: Person, row: string, space: Space): void { this.own(person, row, (st, sp) => writeField(st, { table: NOTE, row, field: "space" }, sp, { value: space })); }
   purge(person: Person, row: string): void { this.own(person, row, (st, sp) => deleteRow(st, { table: NOTE, row }, sp)); }
 
@@ -122,7 +134,10 @@ export class ScopeWorld {
   push(person: Person): void {
     const d = this.dev(person), n = this.node(person);
     for (const row of rowKeys(n.store, NOTE).map((r) => r.row)) {
-      const cells = unsent(n.store, row, d);
+      const sent = unsent(n.store, row, d);
+      const again = this.rules.answerOnce ? sent.filter(([key, c]) => this.refused.has(`${dotOf(c)}|${key}`)) : [];
+      for (const [key, c] of again) d.rejected = new Set(d.rejected).add(`${dotOf(c)}|${key}`);
+      const cells = sent.filter((x) => !again.includes(x));
       if (!cells.length) continue;
       const before = this.spaceAt(this.centre.store, row);
       const targets = cells.flatMap(([key, c]) => {
@@ -130,22 +145,44 @@ export class ScopeWorld {
         if (field === "space") return [c.value as Space];
         return field === STAR && !c.deleted ? [(c.value as { space: Space }).space] : [];
       });
-      const spaces = [...(before ? [before] : []), ...targets];
+      const spaces = [...(before && (this.rules.judgeSource || !targets.length) ? [before] : []), ...targets];
       if (this.mayWrite(person, spaces, cells)) {
         const was = rowText(this.centre.store, row);
         this.w.ingest(this.centre, group(cells));
         this.accepted = [...this.accepted, ...cells];
         if (before && cells.some(([key, c]) => parseAddress(key).field === STAR && c.deleted)) this.purged = new Map(this.purged).set(row, before);
-        // I4, asked apart from the judge: a note changed only if this person may edit, now, where it was and where it went
-        if (rowText(this.centre.store, row) !== was && !spaces.every((s) => this.acl[person][s] === "edit")) this.broken.push(`I4 ${person} changed ${row}`);
+        // I4, asked apart from the judge (it reads the centre, not what the judge gathered): a note changed only if this person may
+        // edit, now, where it was before the merge and where it is after it
+        const touched = [before, this.spaceAt(this.centre.store, row)].filter((s): s is Space => !!s);
+        if (rowText(this.centre.store, row) !== was && !touched.every((s) => this.acl[person][s] === "edit")) this.broken.push(`I4 ${person} changed ${row}`);
       } else {
         if (this.rules.keepSuggestion) this.suggestions = [...this.suggestions, { person, node: n.id, row, cells }];
-        for (const [key, c] of cells) d.rejected = new Set(d.rejected).add(`${dotOf(c)}|${key}`);
+        for (const [key, c] of cells) {
+          d.rejected = new Set(d.rejected).add(`${dotOf(c)}|${key}`);
+          this.refused = new Set(this.refused).add(`${dotOf(c)}|${key}`);
+        }
       }
     }
     d.sent = n.seq - 1;
     this.handled = { ...this.handled, [n.id]: Math.max(this.handled[n.id] ?? 0, d.sent) };
     this.observe();
+  }
+
+  /** An exchange whose answer never reaches the device: the centre took what was sent, and the device knows nothing of it. */
+  unanswered(person: Person): void {
+    const d = this.dev(person), { sent, rejected } = d;
+    this.push(person);
+    d.sent = sent;
+    d.rejected = rejected;
+    if (!this.rules.confirmGiven) d.given = new Set([...d.given, ...this.visibleTo(person)]);
+  }
+
+  private visibleTo(person: Person): string[] {
+    return rowKeys(this.centre.store, NOTE).map((r) => r.row).filter((row) => {
+      if (!this.rules.scopedPull) return true;
+      if (!rowOf(this.centre.store, NOTE, row).exists && !this.rules.scopedTombstones) return true;
+      return this.reads(person, this.spaceAt(this.centre.store, row));
+    });
   }
 
   /** The device applies the centre's answer to its last push, drops what left its scope, and takes what is new in it. */
@@ -158,12 +195,7 @@ export class ScopeWorld {
       this.drop(d, n, row, new Set(refused.map(([key, c]) => `${dotOf(c)}|${key}`)));
     }
     d.rejected = new Set();
-    const rows = rowKeys(this.centre.store, NOTE).map((r) => r.row);
-    const visible = rows.filter((row) => {
-      if (!this.rules.scopedPull) return true;
-      if (!rowOf(this.centre.store, NOTE, row).exists && !this.rules.scopedTombstones) return true;
-      return this.reads(person, this.spaceAt(this.centre.store, row));
-    });
+    const visible = this.visibleTo(person);
     for (const row of rowKeys(n.store, NOTE).map((r) => r.row)) {
       if (visible.includes(row) || (this.rules.keepUnsent && unsent(n.store, row, d).length)) continue;
       this.drop(d, n, row);
@@ -175,6 +207,7 @@ export class ScopeWorld {
       d.given = new Set(d.given).add(row);
       if (!items.length) continue;
       this.sentTo.set(n.id, [...(this.sentTo.get(n.id) ?? []), canonical(items as never)]);
+      this.sentSpaces.set(n.id, new Set([...(this.sentSpaces.get(n.id) ?? []), ...spacesNamed(items.flatMap(([key, unit]) => unit.map((c): [string, Cell] => [key, c])), n.id)]));
       this.w.ingest(n, items);
     }
     d.have = { ...this.handled };
@@ -208,6 +241,7 @@ export class ScopeWorld {
       const a = this.allowed.get(d.node) ?? new Set<string>();
       for (const { row } of rowKeys(this.centre.store, NOTE)) if (this.reads(d.person, this.spaceAt(this.centre.store, row))) { a.add(row); for (const t of textsOf(this.centre.store, row)) a.add(t); }
       this.allowed.set(d.node, a);
+      this.allowedSpaces.set(d.node, new Set([...(this.allowedSpaces.get(d.node) ?? []), ...(["S", "P", "E"] as const).filter((s) => this.reads(d.person, s))]));
     }
   }
 
@@ -217,17 +251,21 @@ export class ScopeWorld {
     const copy = <T>(m: Map<string, T>) => new Map(m);
     Object.assign(c, this, {
       w: this.w.fork(), devices: this.devices.map((d) => ({ ...d })), sentTo: copy(this.sentTo),
-      allowed: new Map([...this.allowed].map(([k, v]) => [k, new Set(v)])), secrets: new Set(this.secrets), broken: [...this.broken],
+      allowed: new Map([...this.allowed].map(([k, v]) => [k, new Set(v)])), sentSpaces: copy(this.sentSpaces), allowedSpaces: copy(this.allowedSpaces), secrets: new Set(this.secrets), broken: [...this.broken],
     });
     return c;
   }
 
   // ── Checks ──────────────────────────────────────────────────────────────────────────────────────────────
-  /** I1: nothing a device holds or was sent names what was never in its person's scope. */
+  /** I1: nothing a device holds or was sent names what was never in its person's scope: no note's id or text, and no space. */
   leaks(): string[] {
     return this.devices.flatMap((d) => {
       const seen = `${this.sentTo.get(d.node)?.join("") ?? ""}${JSON.stringify([...this.w.node(d.node).store])}`;
-      return [...this.secrets].filter((s) => !this.allowed.get(d.node)!.has(s) && new RegExp(`${s}(?![0-9])`).test(seen)).map((s) => `I1 ${d.person} got ${s}`);
+      const spaces = new Set([...(this.sentSpaces.get(d.node) ?? []), ...spacesNamed([...this.w.node(d.node).store].flatMap(([key, unit]) => unit.map((c): [string, Cell] => [key, c])), d.node)]);
+      return [
+        ...[...this.secrets].filter((s) => !this.allowed.get(d.node)!.has(s) && new RegExp(`${s}(?![0-9])`).test(seen)).map((s) => `I1 ${d.person} got ${s}`),
+        ...[...spaces].filter((s) => !this.allowedSpaces.get(d.node)!.has(s)).map((s) => `I1 ${d.person} got space ${s}`),
+      ];
     });
   }
   /** I2: every write of a person is at the centre, in a suggestion, or still unsent on their device. */
@@ -278,8 +316,17 @@ function group(cells: [string, Cell][]): [string, Unit][] {
   return [...out];
 }
 const rowText = (store: Store, row: string): string => group(rowCells(store, row)).map(([k, u]) => `${k}=${canonical(u)}`).sort().join("\n");
-const textsOf = (store: Store, row: string): string[] => rowCells(store, row).flatMap(([, c]) => {
-  const v = c.value;
-  if (typeof v === "string") return [v];
-  return v && typeof v === "object" ? Object.values(v).filter((x): x is string => typeof x === "string") : [];
+/** The titles and bodies of a note: what being able to read it makes known. An id or a space named in another of its fields is not. */
+const textsOf = (store: Store, row: string): string[] => rowCells(store, row).flatMap(([key, c]) => {
+  const { field } = parseAddress(key);
+  const values = field === STAR ? [(c.value as { title?: string } | undefined)?.title, (c.value as { body?: string } | undefined)?.body]
+    : field === "title" || field === "body" ? [c.value] : [];
+  return values.filter((x): x is string => typeof x === "string");
+});
+/** The spaces that cells written elsewhere than on `own` name. */
+const spacesNamed = (cells: readonly [string, Cell][], own: string): Space[] => cells.flatMap(([key, c]) => {
+  const { field } = parseAddress(key);
+  if (c.stamp.origin === own || c.deleted) return [];
+  const space = field === STAR ? (c.value as { space?: Space } | undefined)?.space : field === "space" ? (c.value as Space) : undefined;
+  return space ? [space] : [];
 });

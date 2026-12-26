@@ -172,7 +172,7 @@ describe.skipIf(!isTestDatabase())("stickers travel by bundle (migration 259)", 
       const second = await onNode(b.node, () => importStickers(b.owner, body()));
       await settle(a, b, "both imported");
       const [peer, done] = undoer === "first" ? [a, first] : [b, second];
-      const undone = await onNode(peer.node, () => restoreEvent(done.event_id!, { actor: peer.owner, workspaceId: peer.ws }));
+      const undone = await onNode(peer.node, () => restoreEvent(done.event_id!, { actor: peer.owner, workspaceId: peer.ws, cascade: false }));
       expect(undone, `the ${undoer} importer's undo`).not.toHaveProperty("code");
       await settle(a, b, "undone");
       for (const p of [a, b]) expect(await onNode(p.node, async () => (await q<{ n: number }>(

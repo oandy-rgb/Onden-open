@@ -97,7 +97,7 @@ const lastEdit = (p: Peer, id: string) => on(p, async () => (await q<{ id: strin
   `SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id);
 /** Undo `eventId` on `p`: the event the undo wrote, or null when there was nothing it could do. */
 const undoIfAny = (p: Peer, eventId: string) => on(p, async () => {
-  const result = await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws });
+  const result = await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws, cascade: false });
   return "restored" in result ? result.restore_event_id : null;
 });
 async function undo(p: Peer, eventId: string): Promise<string> {
@@ -473,7 +473,7 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     const [a, b] = peers;
     const undo = (p: Peer) => on(p, async () => {
       const last = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id;
-      expect(await restoreEvent(last, { actor: p.owner, workspaceId: p.ws })).toMatchObject({ restored: true });
+      expect(await restoreEvent(last, { actor: p.owner, workspaceId: p.ws, cascade: false })).toMatchObject({ restored: true });
     });
     await save(a, id, prefix("Third", "Aw"));
     await save(b, id, prefix("First", "Bw"));

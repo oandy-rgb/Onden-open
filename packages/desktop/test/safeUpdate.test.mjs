@@ -13,7 +13,7 @@ import { shellLocale, shellMessages } from "../src/messages.mjs";
 import {
   backupSpaceNeeded, createBackup, InsufficientSpaceError, isDataNewerFailure, listBackups, NEWER_DATA_LOG_MARKER, pruneBackups,
   readBuildInfo, readUpdateMarker, readVersionStamp, requiredFreeBytes, restoreBackup, restoreFromBackup,
-  abandonInterruptedUpdate, recoverFromInterruptedUpdate, resumeInterruptedUpdate, startWithSafeUpdate, UpdateFailure, writeUpdateMarker, writeVersionStamp, RENEWAL_REFUSED_LOG_MARKER,
+  IncompleteBackupError, abandonInterruptedUpdate, recoverFromInterruptedUpdate, resumeInterruptedUpdate, startWithSafeUpdate, UpdateFailure, writeUpdateMarker, writeVersionStamp, RENEWAL_REFUSED_LOG_MARKER,
 } from "../src/safeUpdate.mjs";
 import { backendEnv, BackendStartError, startBackend } from "../src/backendProcess.mjs";
 
@@ -408,6 +408,46 @@ describe("升級被強制結束", () => {
     }
     await failOnce();
     assert.deepEqual(listBackups(layout).map((b) => readFileSync(join(b.dir, "pgdata", "base", "rel1"), "utf8")), ["DAMAGED", "day-20", "day-10", "day-00"]);
+  });
+
+  it("資料庫相同、金鑰或附件不同的兩份失敗備份：兩份都留", async () => {
+    for (const change of [
+      (layout) => writeFileSync(layout.secretsFile, '{"k":2}'),
+      (layout) => rmSync(join(layout.data, "content", "media", "a.png")),
+      (layout) => writeFileSync(layout.settingsFile, '{"webPort":1}'),
+    ]) {
+      const layout = seedOldData();
+      const failOnce = (day) => assert.rejects(
+        startWithSafeUpdate({ layout, current: NEW, now: new Date(Date.UTC(2026, 11, day)), startBackend: upgrade(layout, { fail: true }) }),
+        (e) => e.kind === "rolled_back",
+      );
+      await failOnce(1);
+      change(layout);
+      await failOnce(2);
+      assert.equal(listBackups(layout).length, 2);
+    }
+  });
+
+  it("備份少了記著要有的項目：不還原、說得出失敗，現有資料與標記都不動", () => {
+    const layout = seedOldData();
+    const chosen = createBackup(layout, { kind: "update", from: "a", to: "b" });
+    rmSync(join(chosen.dir, "pgdata"), { recursive: true });
+    writeFileSync(layout.settingsFile, '{"webPort":1}');
+    const before = fingerprint(layout.root);
+    assert.throws(() => restoreFromBackup(layout, chosen, { from: "cur" }), IncompleteBackupError);
+    assert.equal(fingerprint(layout.root), before);
+    assert.equal(readUpdateMarker(layout), null);
+    assert.equal(listBackups(layout).length, 1); // 沒有多一份「還原前」的備份
+    assert.equal(existsSync(layout.renewalMarker), false);
+  });
+
+  it("上次沒做完的還原指到缺項目的備份：丟 backup_missing（有出口），資料不動", async () => {
+    const layout = seedOldData();
+    const backup = createBackup(layout, { kind: "update", from: "a", to: "b" });
+    rmSync(join(backup.dir, "pgdata"), { recursive: true });
+    writeUpdateMarker(layout, { kind: "restore", backup: backup.name, to: "a" });
+    await assert.rejects(startWithSafeUpdate({ layout, current: NEW, startBackend: async () => "x" }), (e) => e.kind === "backup_missing");
+    assert.equal(readFileSync(join(layout.pgdata, "base", "rel1"), "utf8"), "old-table-rows");
   });
 
   it("備份的 meta.json 讀不懂：照樣還原備到的項目", () => {

@@ -36,7 +36,7 @@
 /* Off features stay in their group, quieter. */
 .module-row.is-off .module-row-open, .module-row.is-waiting .module-row-open { opacity: var(--ac-opacity-disabled); }
 .module-page-head { display: flex; align-items: center; gap: var(--ac-space-5); }
-.module-page-head .settings-module-title { flex: 1; min-width: 0; margin: 0; font-size: var(--ac-fs-h3); }
+.module-page-head .settings-module-title { flex: 1; min-width: 0; margin: 0; }
 .module-page-icon { flex-shrink: 0; color: var(--ac-accent); }
 /* Settings › Features › <feature>: a small drawing of the feature. */
 .feature-preview { padding: var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); background: var(--ac-surface); color: var(--ac-muted); }
@@ -83,6 +83,8 @@
 
 /* A module screen opened while its module is not imported (ModuleNotImported). */
 .module-not-imported {
+  /* A direct .workspace-grid child must name its column: on a full page (and on a narrow screen) column 1 is 0 wide. */
+  grid-column: 2;
   display: flex;
   align-items: center;
   justify-content: center;

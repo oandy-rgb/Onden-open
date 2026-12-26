@@ -19,7 +19,7 @@ import type { ShownAnchor } from "./shownBody.js";
  *  `retagged`: paragraph rows whose own tags the caller just changed (deriveBlockRows moves their `updated_at`). `anchorsOnText`: the valid anchors where they
  *  stand on `markdown` when that is not the text the anchor rows were measured on (a merged view: shownBody.ts shownBlocksOf); left out, the anchor rows.
  *  In the caller's transaction. */
-export async function deriveFromBody(workspaceId: string, noteId: string, markdown: string, retagged?: ReadonlySet<string>, anchorsOnText?: readonly ShownAnchor[]): Promise<void> {
+export async function deriveFromBody(workspaceId: string, noteId: string, markdown: string, retagged: ReadonlySet<string> | undefined, anchorsOnText: readonly ShownAnchor[] | undefined): Promise<void> {
   await syncWikilinkEdges(workspaceId, noteId, markdown);
   await deriveBlockRows(workspaceId, noteId, markdown, retagged, anchorsOnText);
   await syncNoteBlockRefs(workspaceId, noteId, anchorsOnText);

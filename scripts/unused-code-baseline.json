@@ -501,7 +501,6 @@
       "packages/frontend/src/lib/whiteboardNote.ts": ["whiteboardTabOf"],
       "packages/frontend/src/lib/wikilinkTargets.ts": ["LINK_TARGET_ROWS", "LinkTargetQuery"],
       "packages/frontend/src/lib/workspaceClock.ts": ["ClockChangeResult"],
-      "packages/frontend/src/lib/workspaceTime.ts": ["formatOffset"],
       "packages/frontend/src/modules/capture/captureDestination.ts": ["DestinationContext", "parseStoredDestination"],
       "packages/frontend/src/modules/capture/captureText.ts": ["CaptureReadOptions", "CaptureReading"],
       "packages/frontend/src/modules/daily/day/DaySections.tsx": ["HAPPENED_SHOWN"],

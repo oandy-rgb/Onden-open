@@ -225,18 +225,24 @@ async function bodyBasesOf(workspaceId: string, notes: readonly string[]): Promi
  *  does (its `created_at` is the last put): an orphan the cleanup would take is kept through the grace period, so a bundle taken in segments still finds it when its
  *  rows come in. As for putBlob, a refused bundle can leave unreferenced content until that cleanup. */
 export async function storeBases(items: readonly HistoryItem[]): Promise<void> {
-  const bases = items.filter((i): i is Extract<HistoryItem, { kind: "blob" }> => i.kind === "blob" && i.base === true);
-  if (bases.length === 0) return;
-  // Put missing and existing bases on the same independent connection as putBlob.
-  // A receiver may have taken just the rows of a snapshot. When it records the
-  // replaced body, putBlob would wait on its own uncommitted insert of the base.
+  await putTexts(items.filter((i): i is BlobItem => i.kind === "blob" && i.base === true));
+}
+
+type BlobItem = Extract<HistoryItem, { kind: "blob" }>;
+
+/** Put the texts a file or a bundle carries: committed at once, on a connection of their own, as services/blobs.ts putBlob does (missing ones are stored, one
+ *  already here counts as put again). The only way received texts enter `blobs`. Written in the receiving transaction instead, a text would be locked until that
+ *  transaction ends, and the same transaction's derivation puts texts through putBlob (the text a note shows after a merge is often one the bundle carries): it
+ *  would wait for itself until the statement timeout, and the bundle would be refused each time it is offered. */
+async function putTexts(blobs: readonly BlobItem[]): Promise<void> {
+  if (blobs.length === 0) return;
   await queryOnSeparateConnection(
     `INSERT INTO blobs (hash, content, size_bytes)
      SELECT DISTINCT ON (b.hash) b.hash, b.content, octet_length(b.content)
        FROM jsonb_to_recordset($1::jsonb) AS b(hash text, content text) ORDER BY b.hash
      ON CONFLICT (hash) DO UPDATE SET created_at = now()
        WHERE blobs.created_at < now() - interval '1 hour'`,
-    [JSON.stringify(bases.map(({ hash, content }) => ({ hash, content })))]);
+    [JSON.stringify(blobs.map(({ hash, content }) => ({ hash, content })))]);
 }
 
 /** The history part of `workspaceId` as `source` holds it at `cut`, worked out in one statement over the workspace's versions (in the caller's read snapshot),
@@ -579,11 +585,7 @@ async function startWritingHistory(items: readonly HistoryItem[], notes: History
    *  for good (permanent-delete redesign §2.9, §5 「#1988 合進去之後要改什麼」 point 2) */
   const keepVersion = (v: WireVersion) => notes.held.has(v.noteId) && notes.gens.get(v.noteId) === v.gen;
   const kept = (i: HistoryItem): boolean => scope === "all" || (i.kind === "blob" ? !i.inkOnly : i.kind === "version" && i.version.unit === "body");
-  const blobs = items.filter((i): i is Extract<HistoryItem, { kind: "blob" }> => i.kind === "blob" && kept(i));
-  if (blobs.length) {
-    await snapshotRows(`INSERT INTO blobs (hash, content, size_bytes) SELECT b.hash, b.content, octet_length(b.content) FROM jsonb_to_recordset($1::jsonb) AS b(hash text, content text) ON CONFLICT (hash) DO NOTHING`,
-      [JSON.stringify(blobs.map((b) => ({ hash: b.hash, content: b.content })))]);
-  }
+  await putTexts(items.filter((i): i is BlobItem => i.kind === "blob" && kept(i)));
   return { keep, keepVersion, kept };
 }
 
@@ -739,7 +741,7 @@ const sentAgainFrom = new Map<string, number>();
 /** The `seenParents` of a transfer: those of the versions among `items` as this node holds them, then, in what room is left, of the versions of the notes
  *  `again.notes`: a record a receiver could not get with its version (it came by way of a build without them) reaches it here, while the note still holds two
  *  versions. More than one transfer takes: each goes on where the last to this receiver stopped, the newest versions first, so every record gets there. */
-export async function seenParentsOf(items: readonly HistoryItem[], again?: { notes: readonly string[]; of: string }): Promise<SeenParents[]> {
+export async function seenParentsOf(items: readonly HistoryItem[], again: { notes: readonly string[]; of: string } | null): Promise<SeenParents[]> {
   const sent = items.flatMap((i) => (i.kind === "version" && i.version.unit === "body" && i.version.edit ? [{ noteId: i.version.noteId, key: i.version.key }] : []));
   const columns = `SELECT e.note_id::text AS "noteId", e.version_key AS key, e.parent_keys[2:] AS parents`;
   const ofItems = sent.length === 0 ? [] : (await snapshotRows<SeenParents>(
@@ -930,7 +932,7 @@ export function heldHistory(stored: Readonly<Record<string, number>>, floor: Rea
  *  number of each origin, and the receiver's number stops below it (as the rows do, I5). Each version carries its positions up to what the sender holds of their
  *  origin, and its note's generation. Items: content first (blobs, manifests), then the versions. */
 export async function readBundleHistory(workspaceId: string, scopeOf: ScopeFactory, range: { base: Readonly<Record<string, number>>; holds: Readonly<Record<string, number>> },
-  add: (item: HistoryItem) => void, notesSent: readonly string[] = []): Promise<{ withheld: Record<string, number> }> {
+  add: (item: HistoryItem) => void, notesSent: readonly string[]): Promise<{ withheld: Record<string, number> }> {
   // THE BASES first: the texts the body heads of the notes this bundle sends name as their base, held here, whatever the history label says (a receiver that takes
   // the note's heads now needs them to show the merge; its history numbers do not cover a text no version names). The receiver stores them before the rows
   // (spine/stampedImport.ts storeBases), so what follows from the rows already finds them.

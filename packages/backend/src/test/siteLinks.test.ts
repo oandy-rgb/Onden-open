@@ -6,6 +6,8 @@
 // A link by alias reaches the exports already rewritten to the page's served
 // slug (redaction.ts linkAliasesBySlug, option 3): the pages list no aliases.
 import { describe, expect, it } from "vitest";
+import { diagramsBySource } from "@onden/markdown";
+import { GOOD, SOURCE } from "../../../markdown/src/test/diagramFixture.js";
 import { md2html } from "../modules/website/publishing/htmlUtils.js";
 import { buildSingleNoteHtml } from "../modules/website/publishing/singleNoteHtml.js";
 import { inertUnpublishedWikilinks, linkAliasesBySlug } from "../modules/website/publishing/redaction.js";
@@ -26,6 +28,12 @@ linkAliasesBySlug(served, aliases);
 const publishedWith = (map: Map<string, string[]>) => pages.map((p) => ({ ...p, aliases: map.get(p.id) }));
 
 describe("export [[links]] resolve against the served site", () => {
+  it("the single-note export draws the diagrams it is given", () => {
+    const note = { title: "D", markdown: "```mermaid\n" + SOURCE + "\n```", query_blocks: undefined };
+    expect(buildSingleNoteHtml(note, {} as never, [], diagramsBySource([{ source: SOURCE, layout: GOOD }]))).toContain("<svg");
+    expect(buildSingleNoteHtml(note, {} as never, [], undefined)).not.toContain("<svg");
+  });
+
   it("bug 1: [[My Alias]] opens the note with that alias, not a page slugified from the text", () => {
     // The snapshot keeps the link (the alias names a published note) and
     // names the note by its served slug, keeping the text the reader sees.
@@ -51,9 +59,9 @@ describe("export [[links]] resolve against the served site", () => {
   });
 
   it("the single-note export links to the site's pages, plain text where the site has none", () => {
-    const html = buildSingleNoteHtml({ id: "x", title: "Draft", markdown: "[[target|My Alias]] [[Nowhere]]" }, {} as never, served);
+    const html = buildSingleNoteHtml({ id: "x", title: "Draft", markdown: "[[target|My Alias]] [[Nowhere]]", query_blocks: undefined }, {} as never, served, undefined);
     expect(html).toContain('href="/site/target">My Alias</a>');
     expect(html).toContain(" Nowhere</p>");
-    expect(buildSingleNoteHtml({ title: "Draft", markdown: "[[Target]]" }, {} as never)).not.toContain("<a ");
+    expect(buildSingleNoteHtml({ title: "Draft", markdown: "[[Target]]", query_blocks: undefined }, {} as never, [], undefined)).not.toContain("<a ");
   });
 });

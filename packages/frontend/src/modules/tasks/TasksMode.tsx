@@ -1,4 +1,4 @@
-// The task page: a calendar (業主 2026-12-08, issue #2513) — on a phone the tabs 「一天」 and 「行事曆」,
+// The 日程 page (id "tasks"): a calendar (業主 2026-12-08, issue #2513) — on a phone the tabs 「行事曆」 and 「日記」,
 // on a wide screen laid out like Google Calendar (業主 2026-12-13): the calendar's own top bar carries this
 // page's buttons, 「新增任務」 tops the left column, 「待辦」 is on the right. The
 // calendar is the daily module's (TaskCalendar, modules/daily/day/DayPane); this page hands it
@@ -56,7 +56,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   // The board (useTaskBoard) owns the list and what a row's buttons do.
   const { spaces: allSpaces } = useSpaces(online);
   const spaces = useMemo(() => allSpaces.filter((sp) => sp.kind !== "system"), [allSpaces]);
-  // Which spaces show: the calendar's left column ticks them (lib/tasks/calendarFilter); a phone picks one or all.
+  // Which spaces show: ticked in the calendar's filter (lib/tasks/calendarFilter); without the calendar, one or all.
   const filter = useCalendarFilter();
   const hiddenSpaces = spaces.length >= 2 ? filter.spaces : NO_SPACES;
   const shownSpaces = spaces.filter((sp) => !hiddenSpaces.includes(sp.id));
@@ -101,26 +101,27 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   ));
   const todayPage = buckets.today;
 
-  // A phone has no title row: the bar above names the page and holds its buttons.
+  // A phone has no title row: the bar above names the page and holds its buttons. Spaces are ticked in the
+  // calendar's own filter; the bar's space button is only for the plain list (module off).
   const phone = useIsMobile();
   const bell = reminderAction(reminderPermission, onEnableReminders, t);
   const spaceFilter = { spaces, value: onlySpace, onChange: (id: string | null) => showOnlySpace(spaces.map((sp) => sp.id), id), menuLabel: t("Show tasks from one space") };
   const phoneSpace = usePhoneSpaceFilter(spaceFilter);
   usePhoneTopbarActions(phone ? [
-    ...(phoneSpace.action ? [phoneSpace.action] : []),
+    ...(!tasksOn && phoneSpace.action ? [phoneSpace.action] : []),
     ...(bell ? [bell] : []),
     { id: "add-task", label: t("Add task"), Icon: Plus, onSelect: () => openQuickAddTask() },
   ] : []);
 
   return (
     <section className="tasks-mode tasks-page">
-      {/* A phone has no header row: the space button is in the top bar, and the note below shows only while narrowed.
+      {/* A phone has no header row: the note below shows only while narrowed to one space.
           A computer's calendar has its own top bar for these buttons; the plain list (module off) keeps the title row. */}
       {phone ? (
         <>{phoneSpace.menu}<SpaceFilterNote {...spaceFilter} /></>
       ) : tasksOn ? null : (
         <header className="tasks-mode-header">
-          <h2 className="tasks-mode-title">{t("Tasks")}</h2>
+          <h2 className="tasks-mode-title">{t("Schedule")}</h2>
           {spaces.length >= 2 && <SpaceFilterButton {...spaceFilter} />}
           <ReminderToggle permission={reminderPermission} onEnable={onEnableReminders} />
           <Pressable type="button" className="tasks-add" onClick={() => openQuickAddTask()} aria-label={t("Add task")} title={t("Add task")}>

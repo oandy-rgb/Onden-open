@@ -59,24 +59,30 @@ test("title: a composition survives an autosave round trip and the final title i
 
 test("sidebar search: Enter mid-composition does not open a result; the next Enter does", async ({ page }) => {
   const id = await seedNote(page, `你好搜尋${stamp}`);
-  await seedNote(page, `別的筆記${stamp}`);
-  await ready(page);
+  // Open on another note by name: a launch with nothing to resume opens the most recently changed one.
+  const other = await seedNote(page, `搜尋旁的筆記${stamp}`);
+  await ready(page, `/?view=notes&node=${other}`);
   const search = await openSidebarSearch(page);
   const ime = await startIme(page);
   await search.click();
   await ime.composeSteps(["ㄋ", "ㄋㄧ", "你"]);
+  // A result must be there to be opened: Enter has nothing to run while the list is still searching.
+  await expect(page.locator(".obsidian-search-row", { hasText: "你" }).first()).toBeVisible();
   await ime.pickWithEnter("你");
   await page.keyboard.type(`好搜尋${stamp}`);
   await expect(search).toHaveValue(`你好搜尋${stamp}`);
-  expect(openedNodeId(page)).not.toBe(id); // the picking Enter opened nothing
-  await expect(page.locator(".obsidian-search-result, .obsidian-page-button", { hasText: `你好搜尋${stamp}` }).first()).toBeVisible();
+  expect(openedNodeId(page)).toBe(other); // the picking Enter opened nothing
+  // Enter opens the top row, and the list may still be the one for 你: wait for the wanted note to head it.
+  await expect(page.locator(".obsidian-search-row").first()).toContainText(`你好搜尋${stamp}`);
   await page.keyboard.press("Enter");
   await expect.poll(() => openedNodeId(page)).toBe(id);
 });
 
 test("⌘K palette: Enter mid-composition does not run the top result; the next Enter does", async ({ page }) => {
   const id = await seedNote(page, `你好面板${stamp}`);
-  await ready(page);
+  // Open on another note by name: a launch with nothing to resume opens the most recently changed one.
+  const other = await seedNote(page, `面板旁的筆記${stamp}`);
+  await ready(page, `/?view=notes&node=${other}`);
   await expect(async () => {
     await page.keyboard.press("Control+k");
     await expect(page.locator(".palette-input-wrap input")).toBeVisible({ timeout: 1_000 });
@@ -84,11 +90,14 @@ test("⌘K palette: Enter mid-composition does not run the top result; the next 
   const input = page.locator(".palette-input-wrap input");
   const ime = await startIme(page);
   await ime.composeSteps(["ㄋ", "ㄋㄧ", "你"]);
+  // The top result must be there to be run: the list takes no Enter while it is still searching.
+  await expect(page.locator(".palette-searching")).toHaveCount(0);
+  await expect(page.locator(".palette-item.active", { hasText: "你" })).toBeVisible();
   await ime.pickWithEnter("你");
   await page.keyboard.type(`好面板${stamp}`);
   await expect(input).toHaveValue(`你好面板${stamp}`);
   await expect(page.locator(".palette-modal")).toBeVisible();
-  expect(openedNodeId(page)).not.toBe(id);
+  expect(openedNodeId(page)).toBe(other); // the picking Enter opened nothing
   await expect(page.locator(".palette-item", { hasText: `你好面板${stamp}` }).first()).toBeVisible();
   await page.keyboard.press("Enter");
   await expect.poll(() => openedNodeId(page)).toBe(id);

@@ -27,7 +27,7 @@
        `POST /api/peer/pair/collect`（要同時有請求編號與那台裝置的祕密 S：錯的一律當成不存在，404；正確之前每次只比對雜湊，沒有逐位址限速，S 是 256 位元）、`GET /api/peer/node`（只回這台伺服器的節點編號，一次很小的讀取，不開啟任何東西）。
        這三條都不給任何人讀到筆記；真正加入還要擁有者登入後在已登入的頁面輸入裝置上顯示的六位數（`/pair/:requestId/confirm`，需要剛剛再確認過是本人，錯三次整個請求作廢）。nginx 對這三條沒有另外的限速，限制就是上面那些。
     2. **每個帶 `Authorization: Bearer` 的請求都會先看它是不是裝置憑證**（`ondp_` 開頭才查一次資料庫，MCP token 與其他文字不多查）；裝置憑證只能用在 `/api/peer/` 底下，其他路徑一律 401。
-    3. 擁有者之外**還有第二個真人成員的工作區仍然不交換**：中心在每次交換（`/have`、`/pull`、`/push`、`/chunks`）時檢查（`services/peerExchange.ts` 的 `assertOwnNodeTransport`，`peer_assumption_members`：未領取的邀請也算一個人）；配對本身不檢查，所以那樣的伺服器可以配對，但交換被拒；AI 助手與臨時工作階段不算人。
+    3. 擁有者之外**還有第二個真人成員的工作區仍然不交換**：中心在每次交換（`/have`、`/pull`、`/push`、`/chunks`）和交出快照（`GET /api/peer/snapshot`）時檢查（`services/peerExchange.ts` 的 `assertOwnNodeTransport`，`peer_assumption_members`：未領取的邀請也算一個人）；配對本身不檢查，所以那樣的伺服器可以配對，但交換被拒；AI 助手與臨時工作階段不算人。
     4. 走 `onlyOnDuty`／`onDuty()` 的工作（RSS、外部行事曆、推播提醒、重複任務滾動、outbox 的對外效果如 GitHub 備份）每一輪多讀一次 `sync_peers`；沒有人加入時永遠是「這台跑」，行為不變。加入的桌面版可以由擁有者把有對外效果的工作移到那台（`services/dutyNode.ts`），伺服器那時停跑；設定 › 我的裝置有「改回這台伺服器跑」。
     5. **瀏覽器版要加入，伺服器的 `CORS_ORIGIN` 必須包含瀏覽器版的來源**（`scheme://host:port`，逗號分隔；[瀏覽器版](../architecture/browser-app.md)第 20 節），否則它讀不到伺服器的回答。桌面版不受 CORS 影響。
     6. 伺服器端的畫面：「我的裝置」第一列永遠是這台伺服器，接著是本人現在連著的瀏覽器與 app（和開關無關，`services/myDevices.ts`）；開關打開時擁有者再多看到加入過的電腦與「新增裝置」。
@@ -49,12 +49,12 @@
   build、switch、rollback 和還原共用一把鎖（`/srv/onden/deploy.lock`）：有一個在跑，其他的拒絕（結束碼 3），並印出是誰拿著。
   **建置期間也不能 rollback**；急著退版就先中斷建置，確認那邊沒有建置在跑了，再移除那個鎖資料夾。
 - `scripts/deploy-vps.sh switch <commit>`：上鎖、備份、打回滾 tag、切換、`/health`、`X-Onden-Build`、migration 紀錄、Chromium 開機檢查，
-  最後印出一列 deploy-log 草稿（PR 與 migration 由 git 算出，備註自己補）。找的是 **tree 相同**的映像：疊合 commit 建好的映像，
+  最後印出一列 deploy-log 草稿（PR 由 git 算出；migration 是這次切換前後資料庫 `schema_migrations` 的差，讀不到會寫「讀不到」；備註自己補）。找的是 **tree 相同**的映像：疊合 commit 建好的映像，
   合併後的 main commit 只要 tree 一樣就直接用（`X-Onden-Build` 會是疊合 commit，`current/REVISION` 是 main commit）。tree 不同時會叫你先 build。
 - **瀏覽器版與桌面版跟著同一版**（擁有者 2026-11-12）：switch 的開機檢查通過後，會接著跑 `scripts/deploy-clients.sh <commit>`：
   在獨立的 checkout（`../Onden-clients-build`，不是你正在用的工作目錄）建瀏覽器版並上傳到 https://onden.o-andy.com
   （Cloudflare Worker `onden-trial`；先過發布前掃描，上傳後核對 `build.json` 是該 commit），再建桌面版 AppImage 放到 `~/Applications`
-  （下次開啟生效）。這一步失敗**不會**讓正式站部署失敗：deploy-log 草稿會寫「沒有更新成功」，照它印的指令重跑即可
+  （下次開啟生效）。這一步失敗**不會**讓正式站部署失敗：deploy-log 草稿會寫是瀏覽器版還是桌面版「沒有更新成功」，照它印的指令重跑即可
   （`scripts/deploy-clients.sh <commit> browser|desktop`；`scripts/deploy-clients.sh status` 看兩邊各在哪一版）。
   兩個建置都吃記憶體（約 3 GB、十來分鐘），跟完整測試一樣一次只跑一個；需要筆電已 `npx wrangler login`。
 - `scripts/deploy-vps.sh deploy <commit>`：build 再 switch。

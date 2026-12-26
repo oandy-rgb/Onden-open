@@ -326,9 +326,9 @@ describe.skipIf(!isTestDb)("core consistency under concurrent writes", () => {
       "SELECT id::text, tx_meta FROM domain_events WHERE target_id=$1 AND event_type='NODE_UPDATED' ORDER BY domain_events.id", [id],
     )).rows;
     assert.deepEqual(history.map(e => e.tx_meta.prev_field_values.order_key), ["a0", "a5"]);
-    assert.equal("restored" in await restoreEvent(history[1].id, { workspaceId: ws, actor: admin }), true);
+    assert.equal("restored" in await restoreEvent(history[1].id, { workspaceId: ws, actor: admin, cascade: false }), true);
     assert.equal((await q("SELECT order_key FROM content_nodes WHERE id=$1", [id])).rows[0].order_key, "a5");
-    assert.equal("restored" in await restoreEvent(history[0].id, { workspaceId: ws, actor: admin }), true);
+    assert.equal("restored" in await restoreEvent(history[0].id, { workspaceId: ws, actor: admin, cascade: false }), true);
     assert.equal((await q("SELECT order_key FROM content_nodes WHERE id=$1", [id])).rows[0].order_key, "a0");
   }, 15000);
 
@@ -397,7 +397,7 @@ describe.skipIf(!isTestDb)("core consistency under concurrent writes", () => {
     let refusedBy = ["space"];
     if (currentType === "content") {
       for (const actor of [editor, delegated]) {
-        assert.deepEqual(await restoreEvent(eventId, { workspaceId: ws, actor, force: true }),
+        assert.deepEqual(await restoreEvent(eventId, { workspaceId: ws, actor, force: true, cascade: false }),
           { code: "not_found", status: 404, detail: `event ${eventId} not found` });
       }
       const space = await makeSpace(ws, `restore-identity-${randomUUID()}`,
@@ -407,13 +407,13 @@ describe.skipIf(!isTestDb)("core consistency under concurrent writes", () => {
     }
     for (const actor of [editor, delegated]) {
       for (const force of [false, true]) {
-        await assert.rejects(() => restoreEvent(eventId, { workspaceId: ws, actor, force }),
+        await assert.rejects(() => restoreEvent(eventId, { workspaceId: ws, actor, force, cascade: false }),
           (e: unknown) => e instanceof AuthorityError && refusedBy.includes(e.reason));
       }
     }
     assert.equal(await epoch(), beforeEpoch);
     assert.equal((await q("SELECT node_type FROM content_nodes WHERE id=$1", [tag.tagId])).rows[0].node_type, currentType);
-    const restored = await restoreEvent(eventId, { workspaceId: ws, actor: admin });
+    const restored = await restoreEvent(eventId, { workspaceId: ws, actor: admin, cascade: false });
     assert.equal("restored" in restored, true);
     assert.equal((await q("SELECT node_type FROM content_nodes WHERE id=$1", [tag.tagId])).rows[0].node_type, targetType);
     assert.equal(await epoch(), beforeEpoch + 1);

@@ -132,10 +132,7 @@ try {
         // The caret's line: where it was in the last frame before the switch, the same in every frame after it.
         const caretMoves = post.filter((f) => f.caretTop !== null && pre.caretTop !== null && Math.abs(f.caretTop - pre.caretTop) > 1.5);
         // The window itself shrank in this step: take the line's place from the frame the window had settled in, i.e. the one right before the switch.
-        // Under reduced motion the page's own 0.01 ms transitions (theme-tokens.css) let the layout land a frame late and the line ends 48 px up,
-        // on main as well (measured with DIST=main): reported, not asserted here.
-        if (sc.motion === "full") check("the caret's line does not move from the frame before the switch to the last frame", caretMoves.length === 0, `top ${pre.caretTop} -> ${last.caretTop}; ${caretMoves.length} frame(s) off, first ${JSON.stringify(caretMoves[0] ?? null)}`);
-        else console.log(`INFO  reduced motion: caret line top ${pre.caretTop} -> ${last.caretTop} (the same on main; not part of this change)`);
+        check("the caret's line does not move from the frame before the switch to the last frame", caretMoves.length === 0, `top ${pre.caretTop} -> ${last.caretTop}; ${caretMoves.length} frame(s) off, first ${JSON.stringify(caretMoves[0] ?? null)}`);
         const col = post.map((f) => f.colH);
         const settledAt = col.findIndex((h) => Math.abs(h - last.colH) <= 1);
         // Under reduced motion theme-tokens.css's 0.01 ms transitions let the computed layout land a frame late (main: +1, here: +2); not per-frame reflow either way.

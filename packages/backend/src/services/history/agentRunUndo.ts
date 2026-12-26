@@ -1,11 +1,15 @@
 // Undo and redo of one agent run (History → "復原這次修改").
 //
-// For each chosen note, with  pre = the body before the run's first write,
-// end = the body after its last write, now = the body today:
+// For each chosen note, with  end = the body after the run's last write,
+// without = end with the run's own changes taken out, now = the body today:
 //
-//   undo   three-way merge, base = end, theirs = pre, ours = now:
+//   undo   three-way merge, base = end, theirs = without, ours = now:
 //          what the agent changed goes back, what a person wrote since stays.
-//   redo   base = pre, theirs = end, ours = now (the same change, applied again).
+//   redo   base = without, theirs = end, ours = now (the same change, applied again).
+//
+// `without` is not the body before the run's first write: someone else may have written between two of its writes. Each unbroken
+// stretch of the run's writes is taken out on its own, newest first. Where the run and someone else changed the same lines, theirs
+// stay and the note is reported (`kept`).
 //
 // A line both sides changed keeps `now` in the note and the other side goes to
 // the inbox as BODY_CONFLICT (updateNode keepOnConflict: "current"), so
@@ -25,7 +29,8 @@ import { AuthorityError } from "../../spine/authority.js";
 import { ScopeError } from "../../spine/toolScope.js";
 import { NodeUpdateError, updateNode } from "../nodeUpdate.js";
 import type { ActorCtx } from "../../types.js";
-import { findAgentRun, type AgentRun } from "./agentRuns.js";
+import { bodyHashesBefore, findAgentRun, type AgentRun } from "./agentRuns.js";
+import { mergeSavedText } from "../noteMerge/index.js";
 import { bodiesByHash } from "./bodyEvents.js";
 import { StatusError } from "../../statusError.js";
 
@@ -41,6 +46,8 @@ export type RunRevertResult = {
   undone: string[];
   /** Notes whose overlapping lines went to the inbox. Also in `undone`. */
   conflicts: string[];
+  /** Notes where lines someone changed between two of the run's writes stay as they left them. Also in `undone`. */
+  kept: string[];
   /** Notes left untouched: not in the run, nothing to go back to, no write permission. */
   skipped: string[];
 };
@@ -93,25 +100,27 @@ async function revertRun(
   }
   const markers = await runMarkers(workspaceId, runId);
   const notes = new Map(run.notes.map((n) => [n.nodeId, n]));
-  const bodies = await bodiesByHash(run.notes.flatMap((n) => [n.endHash, ...(n.preHash ? [n.preHash] : [])]));
+  const before = await bodyHashesBefore(workspaceId, run.notes.flatMap((n) => n.writes.map((w) => ({ node: n.nodeId, before: w.eventId }))));
+  const bodies = await bodiesByHash([...run.notes.flatMap((n) => n.writes.map((w) => w.hash)), ...[...before.values()].flatMap((h) => (h ? [h] : []))]);
 
-  const result: RunRevertResult = { undone: [], conflicts: [], skipped: [] };
+  const result: RunRevertResult = { undone: [], conflicts: [], kept: [], skipped: [] };
   for (const nodeId of new Set(nodeIds)) {
     const note = notes.get(nodeId);
     const marker = note ? markerStillHolds(markers.get(nodeId), note) : undefined;
-    // undo takes the agent's change out (end → pre); redo puts the same change
-    // back (pre → end). A redo needs an undo before it.
-    const target = action === "undo" ? note?.preHash : note?.endHash;
-    const base = action === "undo" ? note?.endHash : note?.preHash;
-    const targetBody = target ? bodies.get(target) : undefined;
-    const baseBody = base ? bodies.get(base) : undefined;
-    if (!note || note.created || targetBody === undefined || baseBody === undefined || (action === "redo" && marker?.action !== "undo")) {
+    // undo takes the agent's change out (end → without); redo puts the same change
+    // back (without → end). A redo needs an undo before it.
+    const end = note ? bodies.get(note.endHash) : undefined;
+    const taken = note && !note.created ? withoutRun(note, before, bodies) : null;
+    const targetBody = action === "undo" ? taken?.body : end;
+    const baseBody = action === "undo" ? end : taken?.body;
+    if (!note || targetBody === undefined || baseBody === undefined || (action === "redo" && marker?.action !== "undo")) {
       result.skipped.push(nodeId);
       continue;
     }
     // Already where it was asked to be (a retry after a lost response).
     if (marker?.action === action) {
       result.undone.push(nodeId);
+      if (action === "undo" && taken?.kept) result.kept.push(nodeId);
       continue;
     }
     try {
@@ -127,6 +136,7 @@ async function revertRun(
         },
       });
       result.undone.push(nodeId);
+      if (action === "undo" && taken!.kept) result.kept.push(nodeId);
       if (saved.bodyConflicts.length > 0) result.conflicts.push(nodeId);
     } catch (error) {
       if (error instanceof AuthorityError || error instanceof ScopeError || (error instanceof NodeUpdateError && error.status === 404)) {
@@ -137,4 +147,27 @@ async function revertRun(
     }
   }
   return result;
+}
+
+/** The body after the run's last write with the run's own changes taken out (see the header); null when a version it needs is gone.
+ *  `kept`: someone else had changed lines the run wrote, and theirs stand. */
+function withoutRun(note: AgentRun["notes"][number], before: ReadonlyMap<string, string | null>, bodies: ReadonlyMap<string, string>): { body: string; kept: boolean } | null {
+  const stretches: Array<{ from: string | null; to: string }> = [];
+  for (const w of note.writes) {
+    const from = before.get(`${note.nodeId}:${w.eventId}`) ?? null;
+    const last = stretches.at(-1);
+    if (last && last.to === from) last.to = w.hash;
+    else stretches.push({ from, to: w.hash });
+  }
+  let body = bodies.get(note.endHash);
+  let kept = false;
+  for (const { from, to } of stretches.reverse()) {
+    const was = from ? bodies.get(from) : undefined;
+    const became = bodies.get(to);
+    if (body === undefined || was === undefined || became === undefined) return null;
+    const merge = mergeSavedText(became, was, body, { by: "restore", keep: "current" });
+    body = merge.merged;
+    kept ||= merge.conflicts.length > 0;
+  }
+  return body === undefined ? null : { body, kept };
 }

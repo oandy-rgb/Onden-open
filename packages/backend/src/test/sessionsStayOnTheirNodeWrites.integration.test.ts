@@ -250,7 +250,7 @@ const TIMED_OUT = 599;
 /** Tables a session's write can change that carry no stamps (round 5, point 4): what disappears from them or is overwritten is read by comparing
  *  the rows before and after each request (by primary key, read from the catalog; a row's content by md5 of the row). node_attributes counts
  *  only for the sources the stamp trigger leaves alone; publish_snapshots only for what it says was taken off the site. */
-const UNSTAMPED_TABLES = ["block_nodes", "note_block_refs", "ink_chunks", "ink_manifests", "media_uploads", "ai_suggestions", "event_reviews"];
+const UNSTAMPED_TABLES = ["block_nodes", "note_block_refs", "ink_chunks", "ink_manifests", "media_files", "media_claims", "ai_suggestions", "event_reviews"];
 const keyColumns = new Map<string, string[]>();
 async function unstampedRows(ws: string): Promise<Map<string, string>> {
   const rows = new Map<string, string>();
@@ -306,7 +306,7 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
 
   /** Routes whose own request added an upload of the session (not the workspace's count: round 5). */
   const mediaAdded = new Set<string>();
-  const sessionMedia = async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM media_uploads WHERE workspace_id = $1 AND uploader_actor_id::text = $2`, [D.ws, sessionActorId])).rows[0]!.n);
+  const sessionMedia = async () => Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM media_files WHERE workspace_id = $1 AND uploader_actor_id::text = $2`, [D.ws, sessionActorId])).rows[0]!.n);
 
   const asSession = async (path: string, init: { method: string; headers?: Record<string, string>; body?: BodyInit }) => {
     const res = await Promise.race([
@@ -654,8 +654,8 @@ describe.skipIf(!isTestDatabase())("a temporary session's writes carry its id no
 
   it("a snapshot (pages and digest) and a change bundle hold the session's ids only as the author of a stamp, and never its credential or its hash", async () => {
     let pages = "", pagesWithAuthors = "";
-    const summary = await readStampedPages(D.owner, D.ws, { since: null, layer: "rows" }, async (page) => { pages += withoutStampAuthors(page); pagesWithAuthors += JSON.stringify(page); });
-    const bundle = await readChangeBundle(D.owner, D.ws, {});
+    const summary = await readStampedPages(D.owner, D.ws, { since: null, layer: "rows", before: null }, async (page) => { pages += withoutStampAuthors(page); pagesWithAuthors += JSON.stringify(page); });
+    const bundle = await readChangeBundle(D.owner, D.ws, {}, { realign: [], to: null, before: null });
     const wire = { snapshot: pages, digest: JSON.stringify(summary), bundle: withoutStampAuthors(bundle) };
     const needles = { "session actor id": sessionActorId, "session id": sessionId, credential, "credential hash": credentialHash, "credential's sha256": sha256Hex(credential), "the session's device": ANOTHER_DEVICE };
     const found = Object.entries(wire).flatMap(([where, text]) => Object.entries(needles).filter(([, needle]) => text.includes(needle)).map(([what]) => `${what} in the ${where}`));

@@ -53,7 +53,7 @@ test("a late deletion offers to keep the offline draft and its task exactly once
     expect(note.saved_tasks.rows).toEqual([expect.objectContaining({ title, node_id: recovered })]);
     await expect(card).toHaveCount(0);
     await expectNoPending(page);
-    await page.locator(".app-primary-nav").getByRole("button", { name: "Tasks", exact: true }).click();
+    await page.locator(".app-primary-nav").getByRole("button", { name: "Schedule", exact: true }).click();
     await openTodo(page);
     await expect(taskRow(page, title)).toBeVisible();
     await page.screenshot({ path: info.outputPath("saved-tasks.png") });

@@ -53,12 +53,19 @@ describe("page_images format", () => {
     expect(images[0]).toMatchObject({ id: "a", x: 0, y: 0, w: 40, h: 40, src: SRC, alt: "" });
   });
 
-  it("cuts a long description by characters, never in the middle of one, and keeps at most a page's worth", () => {
+  it("cuts a long description by characters, never in the middle of one", () => {
     const alt = "👩‍👩‍👧".repeat(300);
     const [first] = decodePageImages(doc({ page: [image("a", { alt })] })).pages.page!.images;
     expect([...new Intl.Segmenter().segment(first!.alt)]).toHaveLength(120);
     const many = Array.from({ length: PAGE_IMAGES_MAX_PER_PAGE + 20 }, (_, i) => image(`i${i}`));
-    expect(decodePageImages(doc({ page: many })).pages.page!.images).toHaveLength(PAGE_IMAGES_MAX_PER_PAGE);
+    expect(decodePageImages(doc({ page: many })).pages.page!.images).toHaveLength(PAGE_IMAGES_MAX_PER_PAGE + 20);
+  });
+
+  it("never drops an entry on reading or merging: two devices that each add 60 keep 120, and the next save keeps them", () => {
+    const side = (name: string) => doc({ page: Array.from({ length: 60 }, (_, i) => image(`${name}${i}`)) });
+    const merged = mergePageImages(doc({}), side("a"), side("b")).value;
+    expect(decodePageImages(merged).pages.page!.images).toHaveLength(120);
+    expect(decodePageImages(encodePageImages(decodePageImages(merged))).pages.page!.images).toHaveLength(120);
   });
 
   it("keeps fields it does not know, at every level", () => {

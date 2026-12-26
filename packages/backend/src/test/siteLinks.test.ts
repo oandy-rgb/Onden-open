@@ -10,7 +10,7 @@ import { diagramsBySource } from "@onden/markdown";
 import { GOOD, SOURCE } from "../../../markdown/src/test/diagramFixture.js";
 import { md2html } from "../modules/website/publishing/htmlUtils.js";
 import { buildSingleNoteHtml } from "../modules/website/publishing/singleNoteHtml.js";
-import { inertUnpublishedWikilinks, linkAliasesBySlug } from "../modules/website/publishing/redaction.js";
+import { typedTextForReaders, linkAliasesBySlug } from "../modules/website/publishing/redaction.js";
 import type { NodeRow } from "../modules/website/publishing/types.js";
 
 const pages: NodeRow[] = [
@@ -37,7 +37,7 @@ describe("export [[links]] resolve against the served site", () => {
   it("bug 1: [[My Alias]] opens the note with that alias, not a page slugified from the text", () => {
     // The snapshot keeps the link (the alias names a published note) and
     // names the note by its served slug, keeping the text the reader sees.
-    expect(inertUnpublishedWikilinks("see [[My Alias]]", publishedWith(aliases), "(private)")).toBe("see [[My Alias]]");
+    expect(typedTextForReaders("see [[My Alias]]", publishedWith(aliases), "(private)")).toBe("see [[My Alias]]");
     expect(served.find((p) => p.id === "l1")!.markdown).toBe("[[target|My Alias]], [[Plan]], [[Nowhere]] and [[Target#^b1]]");
     const html = md2html(served.find((p) => p.id === "l1")!.markdown, { pages: served, from: "l1" });
     expect(html).toContain('href="/site/target">My Alias</a>');

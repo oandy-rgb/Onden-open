@@ -31,7 +31,7 @@ type World = Awaited<ReturnType<typeof agentWorld>>;
 const BASE = "http://onden.test";
 const appFetch = (async (url: string, init?: RequestInit) => app.request(url, init)) as unknown as typeof fetch;
 const roleOf = async (w: World) => (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === w.agent.id)!;
-const codeFor = async (w: World) => (await createToken(w.agent.id, { name: "connection code", access: "write", issuedBy: w.owner.id })).plaintext;
+const codeFor = async (w: World) => (await createToken(w.agent.id, { name: "connection code", access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
 const clientFor = async (w: World, report?: unknown) => createClient({ baseUrl: BASE, connectionCode: await codeFor(w), fetch: appFetch, report });
 const events = async (targetId: string) =>
   (await q<{ n: number }>(`SELECT count(*)::int AS n FROM domain_events WHERE event_type = 'AI_ROLE_SERVICE_NAMED' AND target_id = $1`, [targetId])).rows[0]!.n;

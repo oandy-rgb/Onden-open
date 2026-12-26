@@ -7,7 +7,8 @@ export type ReviewRating = 1 | 2 | 3 | 4;
 
 /** One person's schedule for one card. */
 export type ReviewState = {
-  /** ISO timestamp the card becomes due again. */
+  /** The scheduled instant (grade time plus whole 24-hour days), ISO. A card is due on a workspace day, not at this hour:
+   *  the backend decides it (modules/review/fsrs.ts `dueDay` / `isDue`). */
   due: string;
   stability: number;
   difficulty: number;

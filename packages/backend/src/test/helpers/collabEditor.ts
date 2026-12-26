@@ -25,7 +25,7 @@ export class CollabEditorSim {
   closed: string | null = null;
 
   constructor(readonly name: string, readonly room: Room, canEdit = true) {
-    const joined = room.join({ actorId: name, name }, canEdit, (frame) => { this.inbox.push(wire(frame)); });
+    const joined = room.join({ actorId: name, name, tokenId: undefined }, canEdit, (frame) => { this.inbox.push(wire(frame)); });
     this.clientId = joined.member.client_id;
     this.engine = room.engine.follows ? ENGINE_B : ENGINE_A;
     this.state = EditorState.create({ doc: joined.doc, extensions: [this.engine.extension({ version: joined.version, clientID: this.clientId, history: wire(joined.history) })] });

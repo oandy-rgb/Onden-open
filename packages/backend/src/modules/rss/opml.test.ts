@@ -54,3 +54,13 @@ describe("opml", () => {
     expect(parseOpml(xml)).toEqual(entries);
   });
 });
+
+describe("OPML export with hostile text", () => {
+  it("quotes and markup stay inside their attribute, and characters XML does not allow are left out", () => {
+    const xml = buildOpml([{ url: 'https://x.example/f?a=1&b="<2>', title: 'a"/><outline xmlUrl="https://evil.example/\u0001' }], "t\u000B</title>");
+    expect(xml).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
+    expect(xml.match(/<outline /g)).toHaveLength(1);
+    expect(xml).toContain('xmlUrl="https://x.example/f?a=1&amp;b=&quot;&lt;2&gt;"');
+    expect(xml).toContain("<title>t&lt;/title&gt;</title>");
+  });
+});

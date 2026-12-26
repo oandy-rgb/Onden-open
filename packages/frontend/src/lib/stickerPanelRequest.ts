@@ -11,7 +11,17 @@ export function registerStickerPanelOpener(open: () => void): () => void {
   return () => { if (opener === open) opener = null; };
 }
 
-registerModuleState({ name: "stickerPanelRequest", scope: "ui", clear: () => { opener = null; wantedSet = null; } });
+export type StickerRename = { id: string; name: string };
+let renamer: ((sticker: StickerRename) => void) | null = null;
+
+/** The same button shows the 改名 dialog 「存成貼紙」's notice asks for. */
+export function registerStickerRenamer(rename: (sticker: StickerRename) => void): () => void {
+  renamer = rename;
+  return () => { if (renamer === rename) renamer = null; };
+}
+export const renameSticker = (sticker: StickerRename): void => renamer?.(sticker);
+
+registerModuleState({ name: "stickerPanelRequest", scope: "ui", clear: () => { opener = null; renamer = null; wantedSet = null; } });
 
 export const stickerPanelAvailable = (): boolean => opener !== null;
 export const openStickerPanel = (): void => opener?.();

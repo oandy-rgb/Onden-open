@@ -136,7 +136,9 @@ export type InviteLink = { invite_token: string; invite_path: string; invite_exp
 
 const inviteLink = (token: string, expiresAt: Date): InviteLink => ({
   invite_token: token,
-  invite_path: `/?invite=${encodeURIComponent(token)}`,
+  // The token follows "#", which a browser never sends: no server or proxy log holds it. `?join` differs from the
+  // address of a page already open, so opening the link loads the page and reads it (frontend lib/invite.ts).
+  invite_path: `/?join#invite=${encodeURIComponent(token)}`,
   invite_expires_at: expiresAt.toISOString(),
 });
 
@@ -465,6 +467,7 @@ export async function mintToken(authenticated: ActorCtx | null, id: string, body
         allowedTools,
         expiresAt: body.expires_at ?? null,
         issuedBy: actor.id,
+        sessionId: null,
       }),
   });
   return {

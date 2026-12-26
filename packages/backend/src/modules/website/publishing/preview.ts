@@ -13,9 +13,9 @@ import { mediaFiles } from "../../../services/mediaFiles.js";
 import { buildCandidate, candidateHash, type CandidateOpts } from "./snapshot.js";
 import { nodesOf, siteDiff, type SiteDiff } from "./siteDiff.js";
 import { loadServedSite } from "./servedSite.js";
-import { carriedPictures, serveDrawingEmbeds } from "./drawingEmbeds.js";
+import { carriedPictures, fillStickerPictures, serveDrawingEmbeds } from "./drawingEmbeds.js";
 import { presentationWords } from "./siteWords.js";
-import { serveHandwritingPages, storeHandwritingPages } from "./handwritingPages.js";
+import { serveHandwritingPages, storeHandwritingPages, STICKER_MEDIA } from "./handwritingPages.js";
 import { leftOutNotes } from "./publishedSet.js";
 import { takenDownSinceLastPublish } from "./takenDown.js";
 import { STATIC_FILE_MAX_BYTES } from "./fileLimit.js";
@@ -89,7 +89,7 @@ export async function buildPublishPreview(workspaceId: string, opts: CandidateOp
   const site = ((candidate.payload.presentation as { site?: { logo?: unknown; favicon?: unknown } } | undefined)?.site) ?? {};
   const refersTo = (value: unknown, filename: string) => typeof value === "string" && mediaRefs(value).includes(filename);
   for (const filename of filenames) {
-    const embeddedBy = nextNodes.filter((n) => n.markdown && mediaRefs(n.markdown).includes(filename)).map((n) => n.id);
+    const embeddedBy = nextNodes.filter((n) => refersTo(n.markdown, filename) || (n as { [STICKER_MEDIA]?: string[] })[STICKER_MEDIA]?.some((src) => refersTo(src, filename))).map((n) => n.id);
     const stored = await mediaFiles().info(filename);
     const reason: BlockedMedia["reason"] | null = !stored ? "missing"
       : (await siteShowsMedia(workspaceId, filename, candidate.payload)) ? null : "not_public";
@@ -107,6 +107,8 @@ export async function buildPublishPreview(workspaceId: string, opts: CandidateOp
   // the served site draws them (the hash above is of the candidate as stored).
   // Every picture the candidate carries is shown: this publish is what makes them public.
   const shownNodes = structuredClone(nextNodes);
+  await fillStickerPictures(shownNodes, (filename) => siteShowsMedia(workspaceId, filename, candidate.payload));
+  const carriedNodes = structuredClone(shownNodes);
   serveDrawingEmbeds(shownNodes, () => true, presentationWords(candidate.payload.presentation));
   serveHandwritingPages(shownNodes);
 
@@ -119,7 +121,7 @@ export async function buildPublishPreview(workspaceId: string, opts: CandidateOp
     live: published ? { snapshot_id: served.id!, published_at: new Date(served.created_at).toISOString() } : null,
     diff,
     private_links: candidate.privateLinks.map((l) => ({ node_id: l.nodeId, node_title: l.nodeTitle, target: l.target, shown_as: l.shownAs })),
-    embedded_pictures: carriedPictures(nextNodes),
+    embedded_pictures: carriedPictures(carriedNodes),
     blocked_media,
     new_media,
     large_files,

@@ -203,7 +203,7 @@ let fakeAi: Awaited<ReturnType<typeof startFakeMessagesService>> | undefined;
 
 /** The runner's side of a session over HTTP: the agent's resident token (issued by the owner), and the session token a claim hands out. */
 async function residentOf(side: SweepSide, own: SweepObjects): Promise<string> {
-  return (await createToken(own.agent, { name: "resident", access: "write", issuedBy: side.owner.id })).plaintext;
+  return (await createToken(own.agent, { name: "resident", access: "write", issuedBy: side.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
 }
 async function claimedOf(side: SweepSide, own: SweepObjects): Promise<{ resident: string; token: string }> {
   const resident = await residentOf(side, own);

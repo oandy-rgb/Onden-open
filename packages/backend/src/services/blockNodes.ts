@@ -40,6 +40,18 @@ import { liveNodeSql } from "../spine/nodeSql.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { derivedId } from "./derivedIds.js";
 
+/** How a block is named outside this database: its note and its id in that note's text. */
+export async function blockAddresses(workspaceId: string, blockIds: string[]): Promise<Map<string, { noteId: string; ref: string }>> {
+  if (!blockIds.length) return new Map();
+  const rows = await db.selectFrom("block_nodes").select(["id", "note_id", "block_ref"]).where("workspace_id", "=", workspaceId).where("id", "in", blockIds).execute();
+  return new Map(rows.map((r) => [r.id, { noteId: r.note_id, ref: r.block_ref }]));
+}
+
+/** The block of note `noteId` whose id in the text is `ref`; null when the note has none. */
+export async function blockIdOfRef(noteId: string, ref: string): Promise<string | null> {
+  return (await db.selectFrom("block_nodes").select("id").where("note_id", "=", noteId).where("block_ref", "=", ref).executeTakeFirst())?.id ?? null;
+}
+
 /** What the text cache keeps of a block (a display index, not the source). */
 const TEXT_CACHE_MAX = 4000;
 
@@ -270,6 +282,7 @@ async function storedBodyToDerive(workspaceId: string, noteId: string, markdown:
  * `fields` of block_nodes), so a node that took the note by bundle and the node that saved it hold the same columns. Called by syncBlockNodes after it wrote the
  * rows, and by a node that takes a change bundle (services/receivedDerivation.ts, through bodyDerivation.ts deriveFromBody). Never mints, inserts, tags or removes a row.
  *   shown: a row whose anchor starts a block of the text; hidden (kept, with its data) otherwise, unless it stands alone as a note (detached).
+ *   A hidden row's kind, label and text are its anchor's quote's (quotedColumns).
  *   `touched`: rows whose `updated_at` moves even when no column here changes (syncBlockNodes: their own tags changed). In the caller's transaction.
  */
 export async function deriveBlockRows(workspaceId: string, noteId: string, markdown: string, touched: ReadonlySet<string> | undefined,
@@ -311,10 +324,42 @@ export async function deriveBlockRows(workspaceId: string, noteId: string, markd
     );
   }
   // A paragraph standing alone as a note (detached_note_id) has no text here by design: it stays as it is.
-  for (const row of rows) {
-    if (shown.has(row.id) || row.hidden || row.detached_note_id !== null) continue;
-    await q(`UPDATE block_nodes SET hidden_at = now(), updated_at = now() WHERE id = $1`, [row.id]);
+  const gone = rows.filter((row) => !shown.has(row.id) && row.detached_note_id === null);
+  if (gone.length === 0) return;
+  // A row that is not shown says what its anchor's quote says (the last text the paragraph had, which travels with the anchor), never what this node
+  // happened to derive last: a node that did not take every write holds an older text, and the save that brings the line back reads it as the line before.
+  const quotes = new Map((await listNoteAnchors(workspaceId, noteId)).map((a) => [a.anchorId, a.quote.text]));
+  for (const row of gone) {
+    const said = quotedColumns(quotes.get(row.block_ref), row.text_cache);
+    const kind = said?.kind ?? row.kind, label = said?.label ?? row.label, text = said?.text ?? row.text_cache;
+    if (row.hidden && label === row.label && text === row.text_cache && kind === row.kind) continue;
+    await q(`UPDATE block_nodes SET kind = $2, label = $3, text_cache = $4, hidden_at = COALESCE(hidden_at, now()), updated_at = now() WHERE id = $1`,
+      [row.id, kind, label, text]);
   }
+}
+
+/** A row's display columns as an anchor's quote (the paragraph's own lines) gives them: the words are the quote's whenever there is one, never this node's.
+ *  `held` is the row's text so far (withMarkOf). Null when there is no quote (an anchors unit too large to carry it); `kind` and `label` are left out when
+ *  the quote reads as no block at all. */
+function quotedColumns(quote: string | undefined, held: string): { kind?: ParsedBlock["kind"]; label?: string; text: string } | null {
+  const own = quote?.replace(/^[ \t]+/, "") ?? ""; // a nested line's indent alone would read as a code block
+  if (!own) return null;
+  const source = withMarkOf(own, held);
+  const block = parseBlocks(source, [])[0];
+  return { kind: block?.kind, label: block?.label, text: cutToUnits(block ? source.slice(block.start, block.end) : source, TEXT_CACHE_MAX) };
+}
+
+/** A quote whose `{…}` was taken out gets back the one `held` says: its words are what the paragraph's tags answered to (carriedTags; matchReceivedTags on
+ *  a node that first gets the row hidden has nothing else to tell them by), and its task line is read by it (taskLineIn). */
+function withMarkOf(own: string, held: string): string {
+  if (parseBlocks(own, [])[0]?.start === 0) return own;
+  const had = parseBlocks(held, [])[0];
+  const mark = had?.marks.tags;
+  if (!had || !mark) return own;
+  // where the grammar reads it: the end of a paragraph's last line, of any other block's first
+  const nl = had.kind === "paragraph" ? -1 : own.indexOf("\n");
+  const at = nl === -1 ? own.length : nl;
+  return `${own.slice(0, at).trimEnd()} ${held.slice(mark.from, mark.to)}${own.slice(at)}`;
 }
 
 /** How many new rows one INSERT of a save writes at most (10 parameters a row, under the 65,535 one statement takes). */
@@ -390,7 +435,7 @@ const AUTO_TAG_KEY = "_block_autotag";
  *  or when which tag a taken-out name meant cannot be told (two names meant one tag, or the name now names none of them). */
 async function carriedTags(
   workspaceId: string,
-  blocks: ReadonlyArray<{ ref: string; row: Row; words: string[] }>,
+  blocks: ReadonlyArray<{ ref: string; row: Pick<Row, "tags_matched" | "tag_ids" | "text_cache">; words: string[] }>,
   isTagWord: (name: string) => boolean,
 ): Promise<Map<string, { names: Set<string>; tags: string[] }>> {
   const out = new Map<string, { names: Set<string>; tags: string[] }>();
@@ -624,6 +669,56 @@ export async function anyNoteHasTaggedBlocks(noteIds: readonly string[]): Promis
   return !!(await db.selectFrom("block_nodes as b").innerJoin("block_node_tags as bt", "bt.block_node_id", "b.id")
     .select("b.id").where("b.note_id", "in", [...noteIds]).limit(1).executeTakeFirst());
 }
+
+/** The notes holding a paragraph tagged with one of `tagIds` itself, for a write that keeps their text true
+ *  (services/tagNameFollow.ts). */
+export async function noteIdsTaggingBlocks(workspaceId: string, tagIds: readonly string[]): Promise<string[]> {
+  return (await db.selectFrom("block_nodes as b").innerJoin("block_node_tags as bt", "bt.block_node_id", "b.id")
+    .select("b.note_id").distinct().where("bt.workspace_id", "=", workspaceId).where("bt.tag_id", "in", [...tagIds])
+    .orderBy("b.note_id").execute()).map((r) => r.note_id);
+}
+
+/** The names in the `{…}` of note `noteId`'s text `markdown` and the tag each means, by where the braces start. A name the paragraph already said when last
+ *  saved means a tag the paragraph carries, whatever holds that name now (carriedTags): `stale` marks a name that no longer names it. Any other name means
+ *  what it names now. Read it while the tags still have their names, for a write that keeps the text true (services/tagNameFollow.ts). */
+export async function writtenTagMeanings(workspaceId: string, noteId: string, markdown: string): Promise<Map<number, WrittenMeaning[]>> {
+  const anchors = (await listNoteAnchors(workspaceId, noteId)).filter((a) => a.status === "valid");
+  const blocks = parseBlocks(markdown, anchors.map((a) => ({ id: a.anchorId, from: a.span.from }))).filter((b) => b.marks.tags);
+  if (!blocks.length) return new Map();
+  const rows = await db.selectFrom("block_nodes as b").leftJoin("block_node_tags as t", "t.block_node_id", "b.id")
+    .select(["b.block_ref", "b.text_cache", sql<TagMatch | null>`b.tags_matched`.as("tags_matched"),
+      sql<string[]>`coalesce(array_agg(t.tag_id::text) FILTER (WHERE t.tag_id IS NOT NULL), '{}')`.as("tag_ids")])
+    .where("b.workspace_id", "=", workspaceId).where("b.note_id", "=", noteId).groupBy("b.id").execute();
+  const byRef = new Map(rows.map((r) => [r.block_ref, r]));
+  const { isTaskWord, isReviewWord } = await reservedWords(workspaceId);
+  const isTagWord = (name: string): boolean => !isTaskWord(name) && !isReviewWord(name);
+  const carried = await carriedTags(workspaceId, blocks.flatMap((b) => {
+    const row = b.ref ? byRef.get(b.ref) : undefined;
+    return row ? [{ ref: b.ref!, row, words: b.tags.filter(isTagWord) }] : [];
+  }), isTagWord);
+  const idOf = writtenTagIds(workspaceId);
+  const out = new Map<number, WrittenMeaning[]>();
+  for (const b of blocks) {
+    const kept = b.ref ? carried.get(b.ref) : undefined;
+    const meanings: WrittenMeaning[] = [];
+    const unpaired: string[] = [];
+    const free = new Set(kept?.tags ?? []);
+    for (const name of namesOf(b.tags.filter(isTagWord))) {
+      const now = await idOf(name);
+      if (!kept?.names.has(name)) { if (now) meanings.push({ name, tagId: now, stale: false }); }
+      else if (now && free.delete(now)) meanings.push({ name, tagId: now, stale: false });
+      else unpaired.push(name);
+    }
+    // Which old name stood for which of the tags left over is not stored. The `{…}` is a set, so as many names as tags may be paired in any order.
+    const left = [...free];
+    if (left.length === 1 || left.length === unpaired.length) {
+      unpaired.forEach((name, i) => meanings.push({ name, tagId: left[left.length === 1 ? 0 : i]!, stale: true }));
+    }
+    out.set(b.marks.tags!.from, meanings);
+  }
+  return out;
+}
+type WrittenMeaning = { name: string; tagId: string; stale: boolean };
 
 /** A block node a tag's page lists: its words, and the note it is in. */
 export type TagBlockRow = { id: string; note_id: string; note_title: string; label: string };

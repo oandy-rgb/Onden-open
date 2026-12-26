@@ -41,13 +41,14 @@ export function trackPointerDrag(
   const stop = () => { active = false; auto.stop(); };
 
   if (hold && isHoldPointer(event.pointerType)) {
-    const took = beginTouchHold(event, createTouchPressGuard(), {
+    const guard = createTouchPressGuard();
+    const took = beginTouchHold(event, guard, {
       onLift: () => callbacks.onLift?.(),
       onDrag: follow,
       onRelease: (x, y, moved) => { stop(); callbacks.onEnd(x, y, moved); },
       onAbort: () => { stop(); callbacks.onCancel(); },
     });
-    return took ? { cancel: () => { stop(); callbacks.onCancel(); } } : null;
+    return took ? { cancel: () => guard.cancel() } : null;
   }
 
   const target = event.currentTarget;

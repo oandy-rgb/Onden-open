@@ -13,7 +13,7 @@ import { cutStretches, type Stretch } from "./cut.js";
 import { sameFrame, sameParagraph } from "./same.js";
 
 /** One writer's version of the text, and who the writer is when two inserted at one point. `changes` may later be more than a text (a move). */
-type MergeSide = { writer: { origin: string; seq: number }; text: string };
+export type MergeSide = { writer: { origin: string; seq: number }; text: string };
 
 /** What one side did to the base. `gap`: the gap it left after a base paragraph it kept, where that differs. */
 type Changes = { doc: Doc; stretches: Stretch[]; gap: Map<number, string> };
@@ -23,7 +23,7 @@ type Changes = { doc: Doc; stretches: Stretch[]; gap: Map<number, string> };
  * times is paired copy by copy only while every text there has as many copies as before and the order holds: otherwise which copy was removed (or is new)
  * cannot be told, and nothing between the two is taken as kept. Null when the texts that stand once stand in another order: a paragraph was moved.
  */
-function keptPairs(base: readonly Unit[], side: readonly Unit[]): Array<[number, number]> | null {
+export function keptPairs(base: readonly Unit[], side: readonly Unit[]): Array<[number, number]> | null {
   const [inBase, inSide] = [keyCounts(base), keyCounts(side)];
   const sideAt = new Map(side.map((u, j) => [u.key, j]));
   const anchors: Array<[number, number]> = [];
@@ -205,13 +205,24 @@ function heldMoreThanByAny(merged: readonly Unit[], inputs: ReadonlyArray<readon
  * quote, a list from 2 after text, anything after a line of HTML), which the units cannot tell. Two list items stay one list.
  */
 function apart(units: readonly Unit[], inputs: ReadonlyArray<readonly Unit[]>): Unit[] {
-  const stood = (a: Unit, b: Unit) => JSON.stringify([a.key, a.gap, b.key]);
-  const written = new Set(inputs.flatMap((text) => text.slice(1).map((b, k) => stood(text[k]!, b))));
+  const written = stoodIn(inputs);
   return units.map((u, k) => {
     const next = units[k + 1];
-    if (!next || /\n[ \t]*\r?\n/.test(u.gap) || written.has(stood(u, next)) || (u.kind === "list" && next.kind === "list")) return u;
-    return { ...u, gap: "\n\n" };
+    return next && needsBlankLine(u, next, written) ? { ...u, gap: "\n\n" } : u;
   });
+}
+
+const stood = (a: Unit, b: Unit) => JSON.stringify([a.key, a.gap, b.key]);
+/** Every two paragraphs some writer had standing together, with the gap between them. */
+export const stoodIn = (inputs: ReadonlyArray<readonly Unit[]>): Set<string> => new Set(inputs.flatMap((text) => text.slice(1).map((b, k) => stood(text[k]!, b))));
+/** Whether `b` right after `a` may be read as part of it: no writer had them standing so, no blank line, and not two list items. */
+export const needsBlankLine = (a: Unit, b: Unit, written: ReadonlySet<string>): boolean =>
+  !/\n[ \t]*\r?\n/.test(a.gap) && !written.has(stood(a, b)) && !(a.kind === "list" && b.kind === "list");
+
+/** The whole text as one conflict: the first side's shown, every other one offered. */
+export function wholeConflict(base: string, sides: readonly MergeSide[]): BodyMerge {
+  const [first, ...rest] = sides;
+  return { merged: first!.text, clean: false, conflicts: rest.map((s) => ({ base, incoming: first!.text, current: s.text, before: "", after: "" })) };
 }
 
 /** A span the sides changed alike. */
@@ -287,9 +298,12 @@ function askedWhereRemoved(base: Doc, texts: ReadonlyArray<readonly Unit[]>, gro
  * (askedWhereRemoved). Null when this cannot answer (a moved paragraph, a paragraph added at two places, over the replay's budget): the
  * caller merges as before.
  */
-export function composeParagraphs(base: string, sides: readonly MergeSide[]): BodyMerge | null {
+export const composeParagraphs = (base: string, sides: readonly MergeSide[]): BodyMerge | null => composeWithWhole(base, sides)?.answer ?? null;
+
+/** The same, saying whether the answer is the conflict of the whole text. */
+export function composeWithWhole(base: string, sides: readonly MergeSide[]): { answer: BodyMerge; whole: boolean } | null {
   const changed = sides.filter((s, i) => s.text !== base && sides.findIndex((o) => o.text === s.text) === i);
-  if (changed.length < 2) return { merged: changed[0]?.text ?? base, clean: true, conflicts: [] };
+  if (changed.length < 2) return { answer: { merged: changed[0]?.text ?? base, clean: true, conflicts: [] }, whole: false };
   const doc = splitUnits(base);
   const read = readChanges(doc, changed);
   if (!read) return null;
@@ -341,8 +355,7 @@ export function composeParagraphs(base: string, sides: readonly MergeSide[]): Bo
   const lead = changes.find((c) => c.doc.lead !== doc.lead)?.doc.lead ?? doc.lead;
   const merged = joinUnits(lead, apart(out, [doc.units, ...texts]), finalGap);
   if (!askable || mayPasteTwice(doc, changes, alike) || breaksTheTexts(doc.units, texts, splitUnits(merged).units, found.length ? found.flatMap((f) => f.other) : null)) {
-    const [first, ...rest] = changed;
-    return { merged: first!.text, clean: false, conflicts: rest.map((s) => ({ base, incoming: first!.text, current: s.text, before: "", after: "" })) };
+    return { answer: wholeConflict(base, changed), whole: true };
   }
-  return { merged, clean: found.length === 0, conflicts: conflictsIn(merged, lead, out, found) };
+  return { answer: { merged, clean: found.length === 0, conflicts: conflictsIn(merged, lead, out, found) }, whole: false };
 }

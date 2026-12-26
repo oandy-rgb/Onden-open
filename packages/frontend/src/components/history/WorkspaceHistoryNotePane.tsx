@@ -1,13 +1,12 @@
 // The right column of 「變更」: the selected note's time slider (NoteHistory, inline), opened on
 // how the note looked at the end of the row's day.
-import { useEffect } from "react";
 import { nodeNeedsBody } from "../../lib/api";
 import { useAllNodes, useDraftOf } from "../../lib/appStore";
-import { dataSync } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import NoteHistory from "./NoteHistory";
 import EmptyState from "../EmptyState";
 import { nodeIndexOf } from "../../lib/nodeIndex";
+import { useShownBodies } from "../../hooks/useShownBodies";
 
 type Props = {
   noteId: string;
@@ -26,7 +25,7 @@ export default function WorkspaceHistoryNotePane({ noteId, day, online, onOpenNo
   // The text being typed, when this is the note open in the editor.
   const draft = useDraftOf(noteId);
   const needsBody = nodeNeedsBody(node);
-  useEffect(() => { if (needsBody) void dataSync.hydrateNode(noteId); }, [needsBody, noteId]);
+  useShownBodies([noteId]);
 
   if (!node) return <EmptyState size="inline" className="wh-detail-empty" title={t("This note's text is not available here yet.")} />;
   if (needsBody) return <EmptyState size="inline" className="wh-detail-empty" title={t("Loading…")} />;

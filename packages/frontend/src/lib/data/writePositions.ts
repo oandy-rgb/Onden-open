@@ -18,7 +18,7 @@
 // Premises (each pinned or written where it is kept):
 //   - One workspace per server: the watermark is keyed by the server identity alone, domain_events.id is one sequence
 //     for every workspace and a head is its workspace's MAX(id). Pinned by backend singleWorkspaceHead.guard.
-//   - No answer is replayed by a cache in between: answers that carry a head are Cache-Control: no-store (backend app.ts).
+//   - No answer is replayed by a cache in between: answers that carry a head are Cache-Control: no-store (backend responseHeaders.ts).
 //   - Every answer that carries a head names its server identity, the single note read too (READ_SERVER_HEADER): a read
 //     taken just after the server changed identity is "changed", never judged against the old log's positions.
 

@@ -8,6 +8,7 @@ import { openParagraphAtEnd } from "./editorAfterBlock";
 import { mountNoteText } from "./embedDom";
 import { t } from "./i18n";
 import { isImeComposing } from "./keys";
+import { scrollerAt } from "./scrollerAt";
 import "../styles/previewTable.css"; // the preview's table rules, which the drawn table borrows
 
 // GFM pipe tables in the editor: a table the caret is not in is drawn as a
@@ -293,20 +294,12 @@ const keepOnScreen = ViewPlugin.fromClass(class {
       key: this,
       read: (view) => view.coordsAtPos(head)?.top ?? null,
       write: (top, view) => {
-        if (top !== null && anchor !== null) scrollParent(view.dom).scrollTop += top - anchor;
+        if (top !== null && anchor !== null) scrollerAt(view.dom.parentElement).scrollTop += top - anchor;
         this.caretTop = top === null ? null : anchor ?? top;
       },
     });
   }
 }, { eventHandlers: { pointerdown(e) { this.pointerY = { y: e.clientY, at: Date.now() }; } } });
-
-function scrollParent(el: HTMLElement): HTMLElement {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
-}
 
 const tableStates = new WeakMap<EditorView, StateField<TableState>>();
 

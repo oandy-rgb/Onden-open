@@ -73,6 +73,11 @@ export {
   STICKER_LIMITS, STICKER_IMPORT_LIMITS, canPlaceSticker, decodeSticker, encodeSticker, stickerNameLength, stickerWriteProblem, stickerReceiveProblem, stickerImageTypeOf, stickerImageExts,
   type StickerContent,
 } from "./sticker.js";
+// A sticker placed on a page (placedSticker.ts).
+export {
+  readStickerArt, stickerArtOf, stickerArtSvg, placedStickerMarkup, placedStickersUnder, pendingPictureHref, pendingPicturesIn, fillPendingPictures, stickerPlaceRect, splitSticker, canSplitSticker, turnedBounds,
+  type StickerArt, type PictureHref,
+} from "./placedSticker.js";
 export { inkChangeSummary, inkChangeView, type InkChangeSummary } from "./inkChange.js";
 export { INK_REGION_MIN, clampInkRegion, formatInkRegion, parseInkRegion, type InkRegion } from "./inkRegion.js";
 export { INK_SHAPE_FILL_ALPHA, INK_SHAPE_MIN_SIDE, inkShapeFillPolygon, inkShapeIsDrawable, inkShapeIsFilled, inkShapePathD, inkShapePolylines } from "./inkShapes.js";
@@ -546,8 +551,8 @@ export function revertInkConflicts(merged: string, versions: string | readonly s
 }
 
 export {
-  inkToSvg, inkToSvgFrame, inkRegionToSvg, inkOverlayToSvg, inkPageToSvg, inkPages, INK_PAGE_RENDER_VERSION, INK_PAPER_COLOR, outlineToPath, SHAPE_FILL_TOOL_ID, SHAPE_TOOL_ID, UNIFORM_TOOL_ID, strokeOutline, strokeOptionsFor, hasRealPressure, easeOutSine, visibleRuns,
+  inkToSvg, wholeInkToSvg, inkToSvgFrame, inkRegionToSvg, inkOverlayToSvg, inkPageToSvg, inkPages, INK_PAGE_RENDER_VERSION, INK_PAPER_COLOR, outlineToPath, SHAPE_FILL_TOOL_ID, SHAPE_TOOL_ID, UNIFORM_TOOL_ID, strokeOutline, strokeOptionsFor, hasRealPressure, easeOutSine, visibleRuns,
   type OutlineParams, type StrokeOptions, type Vec2, type InkSvgFrame, type InkOverlayText, type InkRegionPicture,
 } from "./inkSvg.js";
 
-export { drawingAsPagedNote, noteHandwriting, opensOnHandwriting, pageHandwriting, siteRegionPicture, siteShowsHandwriting, type NoteHandwritingSource } from "./noteHandwriting.js";
+export { drawingAsPagedNote, keptHandwriting, noteHandwriting, opensOnHandwriting, pageHandwriting, siteRegionPicture, siteShowsHandwriting, type NoteHandwritingSource } from "./noteHandwriting.js";

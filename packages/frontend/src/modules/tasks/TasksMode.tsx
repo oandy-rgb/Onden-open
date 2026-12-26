@@ -19,7 +19,7 @@ import { Pressable } from "../../components/ui";
 import { SpaceFilterButton, SpaceFilterNote, usePhoneSpaceFilter } from "../../components/SpaceFilter";
 import { spaceLabel, useSpaces } from "../../lib/spaces";
 import { showOnlySpace, useCalendarFilter } from "../../lib/tasks";
-import { bucketTasks, isOpen, todayCandidates, type TaskItem } from "../../lib/tasks";
+import { bucketTasks, isOpen, todoGroups, type TaskItem } from "../../lib/tasks";
 import type { NotifyPermission } from "../../hooks/useDueSoonNotifications";
 import { TaskCalendar } from "../index";
 import ReminderToggle, { reminderAction } from "./ReminderToggle";
@@ -61,7 +61,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   const hiddenSpaces = spaces.length >= 2 ? filter.spaces : NO_SPACES;
   const shownSpaces = spaces.filter((sp) => !hiddenSpaces.includes(sp.id));
   const onlySpace = shownSpaces.length === 1 && spaces.length >= 2 ? shownSpaces[0]!.id : null;
-  const { items, tasksRead, justDone, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday } =
+  const { items, tasksRead, justDone, justDoneWaiting, sheetTask, setSheetId, notes, actions, toggle, planToday, parkSomeday } =
     useTaskBoard({ online, onSelectNode, onRefresh, onError, hiddenSpaces });
   const status = useShownStatus(tasksRead);
   const buckets = useMemo(() => bucketTasks(items, today, justDone), [items, today, justDone]);
@@ -81,15 +81,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
       onSomeday={candidate ? parkSomeday : undefined}
     />
   );
-  const candidates = useMemo(() => todayCandidates(items, today, justDone), [items, today, justDone]);
-  // Each task once: one that could go on today (late, or due soon) is in that group, not again under 隨時／某天.
-  // 隨時 also lists a later day's tasks with no time, by day, after those with none (業主 2026-12-13「直接放到隨時」):
-  // on the calendar they are only a count in that day's 「這天要做」, out of sight until that week is shown.
-  const { anytime, someday } = useMemo(() => {
-    const inCard = new Set(candidates.map((task) => task.id));
-    const later = buckets.upcoming.flatMap((day) => day.items.filter((task) => !task.time));
-    return { anytime: [...buckets.anytime, ...later].filter((task) => !inCard.has(task.id)), someday: buckets.someday.filter((task) => !inCard.has(task.id)) };
-  }, [buckets, candidates]);
+  const { candidates, anytime, someday } = useMemo(() => todoGroups(items, today, justDone, justDoneWaiting), [items, today, justDone, justDoneWaiting]);
   const loading = status === "loading" ? <EmptyState size="inline" role="status" title={t("Loading…")} /> : null;
   const unreadable = status === "unreadable" ? <TasksUnreadable /> : null;
   const todoItems = [...candidates, ...anytime, ...someday];

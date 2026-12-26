@@ -2,7 +2,8 @@
 // each only when it has something:
 //   可以排進今天的 — late tasks and ones due today or tomorrow (lib/tasks/todayCandidates); the first
 //     few, 「看全部」 opens the rest in place. Rows carry 排到今天 and (late ones) 某天.
-//   隨時 — open tasks with no day, then a later day's ones with no time (their day on the row).
+//   隨時 — open tasks with no day, then waiting ones whose day has passed, then a later day's with no time
+//     (their day on the row; lib/tasks todoGroups).
 //   某天 — parked ones.
 // Every row is carried onto the calendar (a day, or an hour); 排到今天 and the task sheet's 何時做
 // are the ways without dragging. The page (TasksMode) hands in the rows already drawn.

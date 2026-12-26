@@ -94,11 +94,11 @@ describe("what still names stored content is said once", () => {
   });
 
   it("every named source has its SQL", () => {
-    // the places listed in contentReferences.ts's header comments, one clause each: nine for a blob, eight for a media file
-    const BLOB_REFERENCE_SOURCES = { length: 9 }, MEDIA_REFERENCE_SOURCES = { length: 8 };
+    // the places listed in contentReferences.ts's header comments, one clause each: nine for a blob, ten for a media file
+    const BLOB_REFERENCE_SOURCES = { length: 9 }, MEDIA_REFERENCE_SOURCES = { length: 10 };
     // the definition, and the fragments it takes from the owners of those tables (shownBody.ts: the stored body and the text a note
     // shows; mediaOwners.ts: field values)
-    const text = ["services/contentReferences.ts", "services/shownBody.ts", "services/mediaOwners.ts"]
+    const text = ["services/contentReferences.ts", "services/shownBody.ts", "services/mediaOwners.ts", "services/inkChunks.ts"]
       .map((f) => readFileSync(join(SRC, f), "utf8")).join("\n");
     // one SQL clause per source: a source added to the list without its clause (or the other way round) fails here
     const blobClauses = ["'body_hash'", "'value_ref'", "'prev_field_values'->>'value_ref'", "'incoming_value_ref'", "'overridden_value_ref'",
@@ -106,9 +106,11 @@ describe("what still names stored content is said once", () => {
     expect(blobClauses).toHaveLength(BLOB_REFERENCE_SOURCES.length);
     for (const clause of blobClauses) expect(text, clause).toContain(clause);
     const mediaClauses = ["strpos(lower(coalesce(n.markdown, ''))", "lower(coalesce(${sql.raw(SHOWN_MARKDOWN_OF_N)}", "strpos(lower(n.title)", "n.presentation::text",
-      "EXISTS (SELECT 1 FROM node_attributes a", "s.kept_value ? 'text'", "FROM blobs b WHERE", "FROM snapshot_media sm"];
+      "EXISTS (SELECT 1 FROM node_attributes a", "s.kept_value ? 'text'", "FROM blobs b WHERE", "filesNamedInChunks(workspaceId", "FROM snapshot_media sm", "JOIN stickers st ON"];
     expect(mediaClauses).toHaveLength(MEDIA_REFERENCE_SOURCES.length);
     for (const clause of mediaClauses) expect(text, clause).toContain(clause);
+    expect(text, "a large value's chunks, whole and across a cut").toContain("FROM ink_chunks c, regexp_matches");
+    expect(text, "a large value's chunks, whole and across a cut").toContain("FROM ink_chunks cut");
     expect(text, "kept value or other head: the other head").toContain("FROM sync_stamp_heads h WHERE h.workspace_id");
   });
 });

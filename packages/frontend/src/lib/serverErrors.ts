@@ -1,9 +1,9 @@
 // What the user reads when the server refuses a request. The server answers
 // { error: <code>, detail?: <English sentence> }; the code is the stable part.
 // Keying translations on the English detail alone meant a reworded server
-// message silently fell back to English. Now:
-//   1. a detail this locale has wording for (it adds precision: which field,
-//      which space) is shown translated;
+// message silently fell back to English. Now, the same in every language:
+//   1. a detail registered in serverSentences' detail table (it adds precision)
+//      is shown as that table words it. The server's own words are never shown;
 //   2. otherwise a known code gets its own message;
 //   3. any "<thing> not found" is the not-found message;
 //   4. anything else is the generic server message: an unmapped code, a body
@@ -97,20 +97,24 @@ const NOT_FOUND = /^[a-z][a-z ]* not found$/;
 type Sentences = typeof import("./serverSentences");
 let sentences: Sentences | null = null;
 
-/** Load the on-demand wording when `rawBody` is a refusal only it can word.
- *  Await it before building the ApiError, so the message is right at once. Never rejects. */
+/** Load the on-demand wording when `rawBody` is a refusal only it can word
+ *  (one carrying a detail may be: the detail table is there). Await it before building the ApiError, so the message is right at once. Never rejects. */
 export async function ensureSentenceWording(rawBody: string): Promise<void> {
   if (sentences) return;
-  let code: unknown;
-  try { code = (JSON.parse(rawBody) as { error?: unknown }).error; } catch { return; }
-  return ensureWordingFor(code);
+  let body: { error?: unknown; detail?: unknown };
+  try { body = JSON.parse(rawBody) as typeof body; } catch { return; }
+  return typeof body?.detail === "string" ? loadSentences() : ensureWordingFor(body?.error);
 }
 
 /** The same for a code that did not come in an HTTP refusal (a restore job's `error`):
  *  await it before `serverErrorMessage(code)`. Never rejects. */
 export async function ensureWordingFor(code: unknown): Promise<void> {
-  if (sentences) return;
   if (typeof code !== "string" || Object.hasOwn(SERVER_ERROR_MESSAGES, code) || NOT_FOUND.test(code)) return;
+  return loadSentences();
+}
+
+async function loadSentences(): Promise<void> {
+  if (sentences) return;
   try {
     const [mod] = await Promise.all([import("./serverSentences"), dictionariesReady()]);
     sentences = mod;
@@ -124,7 +128,8 @@ export function isKnownServerCode(code: string | undefined): boolean {
 }
 
 export function serverErrorMessage(code: string | undefined, detail: string | undefined): string {
-  if (detail && hasTranslation(detail)) return t(detail);
+  const precise = detail ? sentences?.detailMessage(detail) : null;
+  if (precise) return t(precise);
   if (code && SERVER_ERROR_MESSAGES[code]) return t(SERVER_ERROR_MESSAGES[code]);
   if (code && NOT_FOUND.test(code)) return hasTranslation(code) ? t(code) : t(SERVER_ERROR_MESSAGES.not_found);
   const sentence = code ? sentences?.lateCodeMessage(code) ?? sentences?.sentenceRefusalMessage(code) : null;

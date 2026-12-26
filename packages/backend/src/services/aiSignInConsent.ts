@@ -10,6 +10,7 @@ import { isUuid } from "@onden/markdown";
 import type { ConnectChoice, ConnectDetails, ConnectAnswer } from "@onden/contract";
 import { db } from "../dbKysely.js";
 import { StatusError } from "../statusError.js";
+import { isAiPaused } from "../spine/aiPause.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "../spine/systemActor.js";
@@ -46,13 +47,14 @@ export async function describeRequest(actor: ActorCtx, which: { id: string } | {
   await withEventTransaction(workspaceId, async () => {
     await db.updateTable("oauth_requests").set({ owner_opened_at: sql<Date>`now()` }).where("id", "=", request.id).execute();
   });
-  const agents = await db.selectFrom("actors").select(["id", "name", "write_mode"])
+  const agents = await db.selectFrom("actors").select(["id", "name", "write_mode", "created_at"])
     .where("workspace_id", "=", workspaceId).where("type", "=", "agent")
     .where(sql<boolean>`external_id IS DISTINCT FROM ${sql.raw(SYSTEM_EXTERNAL_ID_SQL)}`).orderBy("created_at").execute();
   const spaces = await db.selectFrom("spaces")
     .select(["id", "name", sql<boolean>`coalesce(capabilities->>'external_ai' = 'true', false)`.as("ai_reading_on")])
-    .where("workspace_id", "=", workspaceId).where("kind", "=", "shared").orderBy("name").execute();
-  const members = await db.selectFrom("space_members").select(["space_id", "actor_id"])
+    .where("workspace_id", "=", workspaceId).where("kind", "=", "shared").where("deleted_at", "is", null).orderBy("name").execute();
+  const listed = new Set(spaces.map((s) => s.id));
+  const members = await db.selectFrom("space_members").select(["space_id", "actor_id", "permission"])
     .where("actor_id", "in", agents.length ? agents.map((a) => a.id) : [null as unknown as string]).execute();
   const redirect = request.redirect_uri ? new URL(request.redirect_uri) : null;
   return {
@@ -63,8 +65,9 @@ export async function describeRequest(actor: ActorCtx, which: { id: string } | {
     returns_to: !redirect ? null : redirect.protocol === "http:" ? { this_computer: true, host: redirect.host } : { this_computer: false, host: redirect.host },
     asked_access: request.asked_access as "read" | "write",
     agents: agents.map((a) => ({
-      id: a.id, name: a.name, writes_directly: a.write_mode === "apply",
+      id: a.id, name: a.name, writes_directly: a.write_mode === "apply", created_at: new Date(a.created_at).toISOString(),
       space_ids: members.filter((m) => m.actor_id === a.id).map((m) => m.space_id),
+      view_only_space_ids: members.filter((m) => m.actor_id === a.id && m.permission === "view" && listed.has(m.space_id)).map((m) => m.space_id),
     })),
     spaces,
     durations: [...CONNECTION_DAYS],
@@ -90,7 +93,8 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
     // Refused rather than guessed: nothing is widened by a missing or unknown field.
     if (choice.access !== "read" && choice.access !== "write") throw new StatusError(400, "invalid_access");
     if (!CONNECTION_DAYS.includes(choice.days as (typeof CONNECTION_DAYS)[number])) throw new StatusError(400, "invalid_duration");
-    if (!Array.isArray(choice.space_ids) || !choice.space_ids.every((id) => typeof id === "string" && isUuid(id))) throw new StatusError(400, "invalid_spaces");
+    const uuids = (ids: unknown) => Array.isArray(ids) && ids.every((id) => typeof id === "string" && isUuid(id));
+    if (!uuids(choice.space_ids) || (choice.upgrade_space_ids !== undefined && !uuids(choice.upgrade_space_ids))) throw new StatusError(400, "invalid_spaces");
     // The body comes from outside: its shape is checked, not assumed from the type.
     const ai = choice.ai as { new_name?: unknown; actor_id?: unknown } | null | undefined;
     if (typeof ai !== "object" || !ai || typeof ("new_name" in ai ? ai.new_name : ai.actor_id) !== "string") throw new StatusError(400, "invalid_ai");
@@ -103,12 +107,24 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
       const agent = await db.selectFrom("actors").select("id").where("workspace_id", "=", workspaceId)
         .where("type", "=", "agent").where(sql<boolean>`id::text = ${choice.ai.actor_id}`).executeTakeFirst();
       if (!agent) throw new StatusError(404, "agent_not_found");
+      // A paused AI's codes open nothing (spine/currentActor.ts): say so now, not after the program has collected one.
+      if (await isAiPaused(agent.id)) throw new StatusError(409, "ai_paused");
       actorId = agent.id;
     }
-    // Spaces belong to the AI, not to this connection: chosen ones are added, standings it already has stay as they are.
-    const has = new Set((await db.selectFrom("space_members").select("space_id").where("actor_id", "=", actorId).execute()).map((m) => m.space_id));
+    // Spaces belong to the AI, not to this connection. Two separate lists, both read against what is true now, under the
+    // workspace's event lock: `space_ids` only adds spaces it is not in; `upgrade_space_ids` (read and write only) turns
+    // "view" into "edit" where it still is "view" in a space still open to AI. So a space the owner took it out of while
+    // the page was open is not given back, and nothing is lowered.
+    const has = new Map((await db.selectFrom("space_members").select(["space_id", "permission"]).where("actor_id", "=", actorId).execute())
+      .map((m) => [m.space_id, m.permission]));
     for (const spaceId of new Set(choice.space_ids)) {
       if (!has.has(spaceId)) await setMember(owner, workspaceId, spaceId, actorId, choice.access === "write" ? "edit" : "view");
+    }
+    const asked = choice.access === "write" ? (choice.upgrade_space_ids ?? []).filter((id) => has.get(id) === "view") : [];
+    if (asked.length) {
+      const open = await db.selectFrom("spaces").select("id").where("workspace_id", "=", workspaceId).where("kind", "=", "shared")
+        .where("deleted_at", "is", null).where(sql<boolean>`capabilities->>'external_ai' = 'true'`).where("id", "in", asked).execute();
+      for (const { id } of open) await setMember(owner, workspaceId, id, actorId, "edit");
     }
     // The connection: an ordinary token, listed and revoked on the AI's card like any other. Its secret is thrown away
     // here and the sign-in row marks it unusable until the program collects (aiSignIn.ts issue).

@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { appCspHeader } from "@onden/markdown/contract";
+import { appCspHeader, SECURITY_HEADERS } from "@onden/markdown/contract";
 
 const conf = readFileSync(new URL("../../../../docker/nginx/nginx.conf", import.meta.url), "utf8");
 /** The config text from `opening` to the closing brace written at `indent`; null when there is no such block.
@@ -24,6 +24,10 @@ describe("nginx security headers", () => {
     expect(conf).toMatch(/add_header X-Content-Type-Options nosniff always;/);
     expect(conf).toMatch(/add_header Referrer-Policy strict-origin-when-cross-origin always;/);
   });
+  it("does not say which nginx version answers", () => {
+    expect(conf).toMatch(/\n  server_tokens off;/);
+    expect(conf).not.toMatch(/server_tokens (on|build)/);
+  });
   it("denies framing of app routes but not /site/*", () => {
     const map = /map \$uri \$frame_options \{([\s\S]*?)\}/.exec(conf)![1]!;
     expect(map).toMatch(/\^\/site\/\s+"";/);
@@ -32,6 +36,21 @@ describe("nginx security headers", () => {
   it("repeats them in the one location that has its own add_header", () => {
     const astro = /location \/_astro\/ \{([\s\S]*?)\n    \}/.exec(conf)![1]!;
     for (const h of ["X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy"]) expect(astro).toContain(`add_header ${h}`);
+  });
+});
+
+describe("nginx and SECURITY_HEADERS (the same three headers as the backend and the desktop app)", () => {
+  it("writes the same values, on the server and in the location with its own headers", () => {
+    const astro = /location \/_astro\/ \{([\s\S]*?)\n    \}/.exec(conf)![1]!;
+    expect(conf).toContain(`map $sent_http_content_security_policy $frame_csp {\n    "" "${SECURITY_HEADERS["Content-Security-Policy"]}";\n    default "";`);
+    for (const line of [
+      `add_header X-Content-Type-Options ${SECURITY_HEADERS["X-Content-Type-Options"]} always;`,
+      `add_header Referrer-Policy ${SECURITY_HEADERS["Referrer-Policy"]} always;`,
+      "add_header Content-Security-Policy $frame_csp always;",
+    ]) {
+      expect(conf).toContain(`\n    ${line}`);
+      expect(astro).toContain(line);
+    }
   });
 });
 
@@ -54,7 +73,7 @@ describe("the app page's Content-Security-Policy", () => {
     expect(conf.includes(expectedMaps), fix).toBe(true);
     expect(conf.includes(`\n${expectedHeader}\n`), fix).toBe(true);
     // One header line, so switching the mode cannot leave the other name behind.
-    expect(conf.match(/add_header Content-Security-Policy/g)).toHaveLength(1);
+    expect(conf.match(/add_header [\w-]+ \$app_csp /g)).toHaveLength(1);
     // The value sits in a double-quoted nginx string: nothing in it may end the string or read as a variable.
     expect(value).not.toMatch(/["$\\]/);
   });

@@ -794,3 +794,9 @@ async function previewFunctionRef(row: EventRow) {
 export const FUNCTION_REF_EVENT_TYPES = ["FUNCTION_REF_ADDED", "FUNCTION_REF_REMOVED", "FUNCTION_REF_CONFIG_CHANGED"] as const;
 
 registerRestoreHandler({ eventTypes: FUNCTION_REF_EVENT_TYPES, restore: restoreFunctionRef, preview: previewFunctionRef });
+
+/** The tags that hold the skills function, whether or not the module is on now: a note carrying one is a skill once it
+ *  is, so what must leave a skill's text alone asks this. */
+export async function skillHolderTagIds(workspaceId: string): Promise<string[]> {
+  return (await functionIndex(null, workspaceId)).tagsWith("skills");
+}

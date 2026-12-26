@@ -4,8 +4,7 @@ import { readableNote } from "./readableNote.js";
 import { taskLinesShown } from "../taskLineDisplay.js";
 import { shownTaskFieldsWithTwins } from "../tasksStore.js";
 import { bodyMediaIds, describeAttachment, type NoteAttachment } from "./attachmentRefs.js";
-import { isInkPageAttr } from "@onden/markdown";
-import { NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR, isStrokeDataAttr } from "@onden/markdown/contract";
 import { notePagesOf, summarizeNotePages } from "@onden/markdown/note-pages";
 import { pdfTextPageCount } from "../pdfText.js";
 import type { AgentTool } from "./types.js";
@@ -19,8 +18,8 @@ import { liveTagNodeSql } from "../../spine/nodeSql.js";
 // indistinguishable from not-found, so it can't probe other spaces.
 
 const Args = z.object({
-  id: z.string().uuid().optional(),
-  slug: z.string().min(1).max(200).optional(),
+  id: z.string().uuid().optional().describe("The note's id. Give id or slug."),
+  slug: z.string().min(1).max(200).optional().describe("The note's slug, instead of id."),
 }).refine(
   (v) => v.id !== undefined || v.slug !== undefined,
   { message: "must provide id or slug" },
@@ -54,7 +53,7 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
     "Fetch a single node by id or slug, including its tags, attributes and attachments (files the body references; getAttachment fetches them). " +
     "A note whose pages are a PDF has the text extracted from it in pdf_text (pdf_note says where a PDF note's text is). " +
     "An embed that quotes an area of a PDF page (![[note|ink=page@x,y,w,h]]) is a picture; the text inside that area is in region_quotes. " +
-    "Drawing data (handwriting strokes, a whiteboard's pen layer, a PDF's marks) is not in the attributes: it is megabytes of stroke JSON that no tool reads or edits. " +
+    "Drawing data (handwriting strokes, placed stickers, a whiteboard's pen layer, a PDF's marks) is not in the attributes: it is megabytes of stroke JSON that no tool reads or edits. " +
     "Returns null if not found or soft-deleted. To edit the body later, keep " +
     "the returned markdown and pass it unchanged as updateNode's base_markdown.",
   inputSchema: Args,
@@ -104,7 +103,7 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
       ...(pdf.text ? { pdf_text: pdf.text } : {}),
       ...(quotes?.length ? { region_quotes: quotes.map((quote) => ({ embed: (node.markdown ?? "").slice(quote.start, quote.end), text: quote.text })) } : {}),
       tags: tagsRes.rows,
-      // Drawing data (handwriting, the board's pen layer, a note's 手寫 tab, a PDF's older marks) is megabytes of stroke JSON an agent can
+      // Drawing data (handwriting, the stickers on it, the board's pen layer, a note's 手寫 tab, a PDF's older marks) is megabytes of stroke JSON an agent can
       // neither read nor edit through this tool; any note may carry it now, so it never goes into the tool output.
       attributes: agentVisibleAttributes(attrsRes.rows),
       attachments: await Promise.all(bodyMediaIds(node.markdown ?? "").map(describeAttachment)),
@@ -117,7 +116,7 @@ export const getNodeTool: AgentTool<z.infer<typeof Args>, GetNodeResult> = {
 function agentVisibleAttributes(rows: Array<{ key: string; value: string; value_type: string }>): Array<{ key: string; value: string; value_type: string }> {
   const byKey = new Map(rows.map((a) => [a.key, a.value]));
   const pages = notePagesOf({ note_pages: byKey.get(NOTE_PAGES_ATTR), pdf_url: byKey.get("pdf_url") });
-  const out = rows.filter((a) => !isInkPageAttr(a.key) && a.key !== "pdf_annotations" && a.key !== NOTE_PAGES_ATTR && a.key !== PDF_TEXT_ATTR && a.key !== PDF_LINES_ATTR);
+  const out = rows.filter((a) => !isStrokeDataAttr(a.key) && a.key !== "pdf_annotations" && a.key !== NOTE_PAGES_ATTR && a.key !== PDF_TEXT_ATTR && a.key !== PDF_LINES_ATTR);
   if (pages) out.push({ key: NOTE_PAGES_ATTR, value: summarizeNotePages(pages), value_type: "text" });
   const texts = pdfTextPageCount(byKey.get(PDF_TEXT_ATTR));
   if (texts > 0) out.push({ key: PDF_TEXT_ATTR, value: `text of ${texts} page${texts === 1 ? "" : "s"}`, value_type: "text" });

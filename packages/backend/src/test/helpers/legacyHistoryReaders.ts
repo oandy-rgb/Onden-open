@@ -7,7 +7,7 @@ import { shownAuthorKind, shownAuthorName, versionAuthor } from "../../services/
 import { q } from "../../db.js";
 import { sqlDayStart } from "../../localDay.js";
 import type { ActorCtx } from "../../types.js";
-import { bodiesByHash, bodyEventSql, inkEventSql, versionActorTypeSql, startsNewEditSql } from "../../services/history/bodyEvents.js";
+import { bodiesByHash, bodyEventSql, inkEventSql, versionActorTypeSql, startsNewEditSql, replacesSql } from "../../services/history/bodyEvents.js";
 import { readableNotesSql } from "../../services/history/readableNotes.js";
 import { absorbSameText, actorKindOf, describeVersions, type VersionRow } from "../../services/history/noteVersions.js";
 import type { NoteAtState, NoteStatesOptions, SpaceScope } from "../../services/history/pointInTime.js";
@@ -61,6 +61,7 @@ export async function legacyListNoteVersions(workspaceId: string, nodeId: string
     `WITH saves AS (
        SELECT e.id, e.actor_id, ${versionActorTypeSql("e")} AS actor_type, e.created_at,
               (e.payload->>'title') AS title, e.payload->>'body_hash' AS body_hash,
+              (SELECT replace(content, chr(160), '') !~ '[^[:space:]]' FROM blobs WHERE hash = e.payload->>'body_hash') AS blank,
               e.event_type, e.tx_meta->'history_import'->>'actor_name' AS import_actor, (e.tx_meta ? 'history_import') AS imported,
               -- 還原：NODE_RESTORED（版本還原）或 eventRestore 寫的 NODE_UPDATED（tx_meta.restored_from）
               (e.event_type = 'NODE_RESTORED' OR e.tx_meta ? 'restored_from') AS is_restore,
@@ -79,7 +80,8 @@ export async function legacyListNoteVersions(workspaceId: string, nodeId: string
        SELECT *, max(CASE WHEN keep THEN id END) OVER (ORDER BY created_at ASC, id ASC) AS anchor_id FROM saves
      ),
      bodies AS (
-       SELECT * FROM anchored WHERE keep
+       SELECT anchored.*, lag(t.content) OVER (ORDER BY anchored.created_at, anchored.id) AS content_before, t.content
+         FROM anchored LEFT JOIN blobs t ON t.hash = anchored.body_hash WHERE keep
      ),
      marked AS (
        SELECT *,
@@ -102,6 +104,11 @@ export async function legacyListNoteVersions(workspaceId: string, nodeId: string
                                 WHERE target_id = $1 AND workspace_id = $2
                                   AND event_type = 'BODY_CONFLICT'
                                   AND triggered_by_event_id IS NOT NULL)
+                     -- NOT the old rule: the one difference the product has on purpose (a save that empties the note starts a row,
+                     -- services/history/storedVersions.ts listBodySessions), so the comparison still holds everything else to the old list
+                     OR (blank AND NOT lag(blank) OVER w)
+                     -- the product's rule, asked of the same texts (what it does is versionSessions.integration.test.ts's)
+                     OR ${replacesSql("content_before", "content")}
                    THEN 1 ELSE 0 END AS boundary
          FROM bodies
        WINDOW w AS (ORDER BY created_at ASC, id ASC)

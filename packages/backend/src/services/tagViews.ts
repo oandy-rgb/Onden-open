@@ -328,7 +328,7 @@ export async function executeTagView(
   page: { limit: number; offset: number },
   /** Only these notes may be rows (the publish freeze lists published notes
    *  only): the actor's read set narrowed to them. */
-  within?: readonly string[],
+  within: readonly string[] | null,
 ) {
   // Rows below are bounded by what the actor reads (runWorkspaceQuery); this additionally
   // hides the view CONFIG (filters, fields, layout) of a hidden tag.

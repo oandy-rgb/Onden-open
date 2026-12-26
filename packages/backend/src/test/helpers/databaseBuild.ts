@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { portableMigrationSql } from "../../dbMigrations.js";
 
-const dbDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../db");
+const ownDbDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../db");
 
 /** schema.sql is pg_dump output; drop its psql-only `\restrict` lines. */
-async function schemaSql(): Promise<string> {
+async function schemaSql(dbDir: string): Promise<string> {
   const text = await readFile(resolve(dbDir, "schema.sql"), "utf-8");
   return text.split("\n").filter((line) => !line.startsWith("\\")).join("\n");
 }
@@ -27,7 +27,7 @@ async function fitToServer(c: pg.Client): Promise<(sql: string) => string> {
 }
 
 /** Apply migrations newer than the snapshot, the way db.ts migrate() does. */
-async function applyPendingMigrations(c: pg.Client, fit: (sql: string) => string): Promise<void> {
+async function applyPendingMigrations(c: pg.Client, fit: (sql: string) => string, dbDir: string): Promise<void> {
   const dir = resolve(dbDir, "migrations");
   const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
   const { rows } = await c.query<{ version: string }>("SELECT version FROM schema_migrations");
@@ -42,9 +42,10 @@ async function applyPendingMigrations(c: pg.Client, fit: (sql: string) => string
   }
 }
 
-/** The empty database `c` is connected to, built up to the current schema; `withSchema` false when it already has the snapshot. */
-export async function buildDatabase(c: pg.Client, withSchema = true): Promise<void> {
+/** The empty database `c` is connected to, built up to the current schema; `withSchema` false when it already has the snapshot.
+ *  `dbDir`: another tree's db folder (an earlier release's: helpers/releaseTree.ts). */
+export async function buildDatabase(c: pg.Client, withSchema = true, dbDir = ownDbDir): Promise<void> {
   const fit = await fitToServer(c);
-  if (withSchema) await c.query(fit(await schemaSql()));
-  await applyPendingMigrations(c, fit);
+  if (withSchema) await c.query(fit(await schemaSql(dbDir)));
+  await applyPendingMigrations(c, fit, dbDir);
 }

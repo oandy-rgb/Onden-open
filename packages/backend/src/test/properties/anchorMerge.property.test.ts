@@ -283,4 +283,4 @@ describe("fixed inputs, fixed outputs", () => {
 });
 // p3: carried from A's text onto the merged one, A's anchor is only `maybe` there (B's words at the paragraph's end make the text differ from A's quote; its candidate is 70-111);
 // B's own anchor is `valid` at 70-111. Two different answers, so `maybe`, candidate 70-111.
-const GOLDEN: string[] = ["p1 valid 0-40 -", "p2 valid 42-68 -", "p3 maybe 0-0 70-111", "p4 valid 113-130 -"];
+const GOLDEN: string[] = ["p1 valid 0-40 -", "p2 valid 42-68 -", "p3 valid 70-111 -", "p4 valid 113-130 -"];

@@ -47,7 +47,7 @@ afterAll(async () => { if (toolDir) await rm(toolDir, { recursive: true, force: 
 
 async function setUp(label: string) {
   const w = await agentWorld(label);
-  const code = (await createToken(w.agent.id, { name: "connection code", access: "write", issuedBy: w.owner.id })).plaintext;
+  const code = (await createToken(w.agent.id, { name: "connection code", access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null })).plaintext;
   const nodeId = await w.note("一則筆記");
   const ask = () => startPanelChat(w.ws, { actor: w.owner, nodeId, agentActorId: w.agent.id, text: "這在講什麼？", requestId: randomUUID() });
   const role = async () => (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === w.agent.id)!;

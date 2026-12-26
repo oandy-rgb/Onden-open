@@ -24,6 +24,7 @@ import { docString } from "./editorDocText";
 import { movedAnchors } from "./editorAnchors";
 import { selectPicture } from "./editorEmbeds";
 import { isCoarsePointer } from "./mediaQuery";
+import { scrollerAt } from "./scrollerAt";
 import { BLOCK_MOVE_KEYS } from "./shortcuts";
 import { t } from "./i18n";
 import "./editorBlockMove.css";
@@ -142,14 +143,6 @@ const DRAG_START_PX = 4;
 /** This close to the edge of what scrolls, a drag scrolls it. */
 const EDGE_PX = 48;
 const SCROLL_STEP_PX = 12;
-
-/** What scrolls the note: the editor itself, or whatever around it does. */
-function scrollerOf(view: EditorView): HTMLElement | null {
-  for (let el: HTMLElement | null = view.scrollDOM; el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
-  }
-  return view.dom.ownerDocument.scrollingElement as HTMLElement | null;
-}
 
 function arrow(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -354,15 +347,13 @@ const overlay = ViewPlugin.fromClass(class {
       this.draw();
     };
     const scroll = () => {
-      const el = scrollerOf(view);
-      if (el) {
-        // The page's own scroller is as tall as what it holds: what shows of it is its client height.
-        const box = el === doc.scrollingElement ? { top: 0, bottom: el.clientHeight } : el.getBoundingClientRect();
-        const speed = y < Math.max(box.top, 0) + EDGE_PX ? -SCROLL_STEP_PX : y > box.bottom - EDGE_PX ? SCROLL_STEP_PX : 0;
-        const before = el.scrollTop;
-        el.scrollTop += speed;
-        if (el.scrollTop !== before) aim();
-      }
+      const el = scrollerAt(view.scrollDOM);
+      // The page's own scroller is as tall as what it holds: what shows of it is its client height.
+      const box = el === doc.scrollingElement ? { top: 0, bottom: el.clientHeight } : el.getBoundingClientRect();
+      const speed = y < Math.max(box.top, 0) + EDGE_PX ? -SCROLL_STEP_PX : y > box.bottom - EDGE_PX ? SCROLL_STEP_PX : 0;
+      const before = el.scrollTop;
+      el.scrollTop += speed;
+      if (el.scrollTop !== before) aim();
       frame = win.requestAnimationFrame(scroll);
     };
     const move = (e: PointerEvent) => {

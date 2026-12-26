@@ -22,3 +22,4 @@ export { md2html } from "./htmlUtils.js";
 export { buildSingleNoteHtml } from "./singleNoteHtml.js";
 export type { NodeRow, Manifest } from "./types.js";
 export { removeEdition } from "./snapshot.js";
+export { publicEdition, takeSiteDown } from "./takenDown.js";

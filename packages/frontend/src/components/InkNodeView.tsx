@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { PageImagesDoc } from "@onden/markdown/page-images";
+import { addToast } from "../lib/appStore";
+import { turnedBounds, type PageImagesDoc } from "@onden/markdown/page-images";
 import type { PageTextDoc } from "@onden/markdown/page-text";
 import { blankPageRecord, inkPageOrder, withPageAppended, type InkPageRecord, type InkPages, type InkPageSize } from "@onden/markdown/ink";
 import { mintPageId } from "@onden/markdown/note-pages";
@@ -12,10 +13,12 @@ import { useInkPen } from "../hooks/useInkPen";
 import { inkReadOnlyMessage } from "../lib/ink";
 import { useInkInputPrefs } from "../hooks/useInkInputPrefs";
 import { usePageTextController, type PageTextSource } from "../lib/pageText";
-import { centeredIn, insertedSize, undoTarget, usePageImagesController, visiblePageBand, type PageImagesSource } from "../lib/pageImages";
+import { centeredIn, insertedSize, usePageImagesController, visiblePageBand, type PageImagesSource } from "../lib/pageImages";
 import { useImageUpload } from "../hooks/useImageUpload";
+import { canRedoAny, canUndoAny, redoNext, undoNewest, type OrderedStack } from "../lib/editOrder";
 import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, SelectionActions, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
 import { usePageClipboard } from "../hooks/usePageClipboard";
+import { useStickerPlacing } from "../hooks/useStickerPlacing";
 import { StickerPanelButton } from "./stickers";
 import { inkRegionEmbedText, titleNamesNote } from "../lib/inkRegionQuote";
 import { onInkRegionFocus, takeInkRegionFocus } from "../lib/inkRegionFocus";
@@ -140,7 +143,7 @@ function pagesFittingLayers(pages: InkPages, textDoc: PageTextDoc | null, picDoc
   let next = pages;
   for (const [key, record] of Object.entries(pages.pages)) {
     const bottom = highest(0, [
-      ...(picDoc?.pages[key]?.images ?? []).map((i) => i.y + i.h),
+      ...(picDoc?.pages[key]?.images ?? []).map((i) => turnedBounds(i).maxY),
       ...(textDoc?.pages[key]?.boxes ?? []).map((b) => b.y + b.size)]);
     if (bottom <= record.size.height) continue;
     const height = Math.ceil(bottom);
@@ -173,10 +176,11 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
   const session = book.session;
   const [tool, setToolState] = useState<NoteTool>("pen");
   const { controller: texts, doc: textDoc } = usePageTextController(pageText, readOnly, book.textLayer);
-  const { controller: pics, doc: picDoc, selection: picSelection } = usePageImagesController(pageImages, readOnly, book.imageLayer);
+  const { controller: pics, doc: picDoc } = usePageImagesController(pageImages, readOnly, book.imageLayer);
   const { upload, busy: uploading } = useImageUpload();
   const pen = useInkPen({ color: INK_COLORS[0].value, sizeId: INK_SIZES[1].id });
-  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
+  // The engines' stacks are not React state: a new value here redraws the toolbar when one changes.
+  const [, setHistory] = useState({ canUndo: false, canRedo: false });
   const [spaceHeld, setSpaceHeld] = useState(false);
 
   const input = useInkInputPrefs();
@@ -185,7 +189,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
   const setTool = useCallback((next: NoteTool) => setToolState(next), []);
   // 「選取」: copy what a frame holds and paste it here or on another page / note / board (hooks/usePageClipboard).
   const clip = usePageClipboard({
-    session, texts, pics, panel: wrapRef, readOnly,
+    session, texts, pics, order: book.order, panel: wrapRef, readOnly,
     mainVisiblePage: () => bookRef.current?.mainVisiblePage() ?? null,
     pageSize: (key) => book.snapshot().pages[key]?.size ?? null,
     pageAtPoint: (x, y) => {
@@ -197,6 +201,13 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
     },
     onPasted: () => setToolState("select"),
   });
+  const stickers = useStickerPlacing({
+    session, texts, pics, order: book.order, readOnly,
+    book: () => bookRef.current,
+    pageSize: (key) => book.snapshot().pages[key]?.size ?? null,
+  });
+  // A new tool lets go of the sticker just placed.
+  useEffect(() => { if (pics?.isHeld()) pics.clearSelection(); }, [tool, pics]);
   const selecting = tool === "select" && !readOnly;
   useEffect(() => { if (!selecting) clip.setFrame(null); }, [selecting]); // eslint-disable-line react-hooks/exhaustive-deps -- setFrame is stable
 
@@ -269,10 +280,12 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
   // At pen-up: only the new strokes, kept on the device now; the whole drawing follows at the settle.
   const onAddedRef = useRef(onAdded);
   useEffect(() => { onAddedRef.current = onAdded; }, [onAdded]);
+  const stepRef = useRef<(direction: "undo" | "redo") => void>(() => {});
   useEffect(() => book.listen(
     readOnly ? null : commitDrawSession,
     (canUndo, canRedo) => setHistory({ canUndo, canRedo }),
     readOnly ? undefined : (only) => onAddedRef.current?.(only),
+    readOnly ? undefined : (direction) => stepRef.current(direction),
   ), [book, commitDrawSession, readOnly]);
   useLayoutEffect(() => () => commitDrawSession(), [commitDrawSession]);
   // The page going away (close, navigate, a phone switching apps) must not take strokes still
@@ -280,23 +293,11 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
   // covers the app switch where pagehide may never fire.
   useEffect(() => onPageHide(() => commitDrawSession({ keepalive: true })), [commitDrawSession]);
 
-  // Undo / redo follow what the person is working on, and each kind of edit has
-  // its own stack (strokes, typing and pictures are different edits): see
-  // lib/pageImages/undoTarget for which one a tool and a selected picture mean. Strokes are
-  // undone on the page that was drawn on last (the session).
-  const target = readOnly ? "drawing" : undoTarget({
-    tool,
-    text: texts && { canUndo: texts.canUndo, canRedo: texts.canRedo },
-    images: pics && { canUndo: pics.canUndo, canRedo: pics.canRedo },
-    imageSelected: picSelection !== null,
-  });
-  const stack = target === "text" ? texts : target === "images" ? pics : null;
-  const undo = () => { if (clip.undoPaste()) return; if (stack) stack.undo(); else session.undo(); };
-  const redo = () => { if (clip.redoPaste()) return; if (stack) stack.redo(); else session.redo(); };
-  // A paste of only text boxes or pictures leaves the selected stack (the strokes', under the select tool) empty: the
-  // buttons also light for the paste, so touch can take it back without a keyboard.
-  const stackHistory = stack ? { canUndo: stack.canUndo, canRedo: stack.canRedo } : history;
-  const toolbarHistory = { canUndo: stackHistory.canUndo || clip.canUndoPaste(), canRedo: stackHistory.canRedo || clip.canRedoPaste() };
+  // Undo / redo walk strokes, text boxes and pictures newest first, whatever tool is on (lib/editOrder).
+  const stacks = (): OrderedStack[] => (readOnly ? [] : [...session.stacks(), ...(texts ? [texts] : []), ...(pics ? [pics] : [])]);
+  const undo = () => { undoNewest(stacks()); };
+  const redo = () => { redoNext(stacks()); };
+  stepRef.current = (direction) => (direction === "undo" ? undo() : redo()); // the two- and three-finger taps
 
   // 「插入」: upload what was chosen (the same path `/` insert and drops take) and lay each picture
   // in the middle of what is on screen, on the page most of the view is over. The Hand tool comes
@@ -310,6 +311,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
     if (!record) return;
     const { width: pageUnits, height: pageHeight } = record.size;
     const band = visiblePageBand(main.view, main.page, pageUnits);
+    if (uploaded.length > pics.room(main.key, false)) addToast(t("This page cannot take more pictures, so some were not added."), "info");
     uploaded.forEach((picture, i) => {
       const size = insertedSize(picture.natural, pageUnits, Math.max(120, band.height * 0.8));
       const at = centeredIn(band, size, pageUnits, pageHeight);
@@ -329,8 +331,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
     bookRef.current?.scrollToPage(key);
   };
   const removePage = pageActions?.remove;
-  // Deleting a page is an edit the paste step's stacks do not see: it ends the step, like a tap on the page.
-  const removeCurrentPage = removePage ? () => { const page = currentPage(); if (!page) return; clip.forget(); removePage(page); } : undefined;
+  const removeCurrentPage = removePage ? () => { const page = currentPage(); if (page) removePage(page); } : undefined;
   useEffect(() => {
     if (!onSurfaceReady) return;
     onSurfaceReady({
@@ -345,6 +346,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
         commitDrawSession();
         const record = book.snapshot().pages[key] ?? null;
         if (!record) return null;
+        book.session.forgetPage(key);
         commit((current) => {
           const rest = { ...current.pages };
           delete rest[key];
@@ -396,12 +398,14 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
       onBlur={releaseSpace}
+      onPointerDownCapture={(e) => {
+        // Pressing anywhere else on the page lets go of the sticker just placed; the pen that pressed is the one they had.
+        const target = e.target as HTMLElement;
+        if (pics?.isHeld() && e.currentTarget.contains(target) && !target.closest(".page-image-layer, .ink-note-toolbar")) pics.clearSelection();
+      }}
       onPointerDown={(e) => {
         // A press inside a text box keeps the caret there.
         if (!(e.target as HTMLElement).closest(".page-text-layer, .page-image-layer")) wrapRef.current?.focus({ preventScroll: true });
-        // An edit after a paste, move or delete makes "undo that" no longer the last thing done. With the Select tool a
-        // press edits nothing by itself (it selects or drags the selection), so it keeps that step.
-        if (tool !== "select" && !(e.target as HTMLElement).closest(".ink-note-toolbar, .ink-region-bar")) clip.forget();
       }}
     >
       {readOnly ? <div className="ink-note-readonly">
@@ -413,13 +417,13 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
         {...pen.toolbar}
         trailingTools={trailingTools.length > 0 ? trailingTools : undefined}
         insert={pics ? { onFiles: (files) => void insertImages(files), busy: uploading } : undefined}
-        canUndo={toolbarHistory.canUndo}
-        canRedo={toolbarHistory.canRedo}
+        canUndo={canUndoAny(stacks())}
+        canRedo={canRedoAny(stacks())}
         onUndo={undo}
         onRedo={redo}
         trailing={<>
           {selecting && <PageClipboardButtons onPaste={clip.paste} />}
-          <StickerPanelButton surface="page" onPlace={clip.placeClip} />
+          <StickerPanelButton surface={pics ? "page" : "ink-only"} onPlace={(build, at, sticker, covered) => (pics ? stickers.place(sticker, at, covered) : clip.placeClip(build, at))} />
           <PageMoreMenu
             fingerDraws={!input.stylusOnly}
             onToggleFingerDraws={input.toggleFingerDraws}
@@ -452,7 +456,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
               <PageImageLayer controller={pics} doc={picDoc} pageKey={page.key} pageWidth={page.size.width} part="art" />
             )}
             {pics && picDoc && (
-              <PageImageLayer controller={pics} doc={picDoc} pageKey={page.key} pageWidth={page.size.width} part="controls" mode={readOnly ? "view" : tool === "hand" ? "select" : "view"} />
+              <PageImageLayer controller={pics} doc={picDoc} pageKey={page.key} pageWidth={page.size.width} part="controls" mode={readOnly ? "view" : tool === "hand" ? "select" : "view"} onSplit={readOnly ? undefined : stickers.split} />
             )}
             {texts && textDoc && (
               <TextBoxLayer

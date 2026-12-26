@@ -1,39 +1,44 @@
 // The sticker panel (proposal stickers-2026-12-06 §5.1–5.5), opened from the 「貼紙」 button of a handwriting page's or a board's toolbar. On a phone it is a
-// bottom sheet (half the screen, or all of it); on a tablet or desktop a panel beside the toolbar. Tabs: 最近用過, 收藏, each set, 最近刪除的貼紙; a search over
-// names and set names. A tap places the sticker in the middle of what is on screen and the panel stays open for the next; on a desktop a sticker can also be
+// bottom sheet (half the screen, or all of it), which gets out of the way after a tap; on a tablet or desktop a panel beside the toolbar, which stays. Tabs: 最近用過, 收藏, each set, 最近刪除的貼紙; a search over
+// names and set names. A tap places the sticker in the middle of what is on screen; on a desktop a sticker can also be
 // dragged onto the page. A long press or right click opens a menu (改名, 搬到別集, 收藏, 刪除); 「選取」 does the same to several at once.
 //
-// Placing is the page's own paste of a copy (`onPlace`), so what is placed has no link to the sticker. The list is read from the server when the panel opens
+// The panel only says 「place this one」 (`onPlace`): what a placed sticker is belongs to the host (hooks/useStickerPlacing on a page, the board's paste).
+// What is placed is a copy with no link to the sticker. The list is read from the server when the panel opens
 // and after each write; every write goes through lib/data stickerWriter (saved once the server or the write queue has it, the input kept when it fails).
-import { useEffect, useMemo, useRef, useState } from "react";
-import { decodeSticker } from "@onden/markdown/ink";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { decodeSticker, STICKER_LIMITS } from "@onden/markdown/ink";
 import type { Sticker } from "@onden/contract";
 import { addToast } from "../../lib/appStore";
+import { onDocument } from "../../lib/globalEvents";
+import { useImageUpload } from "../../hooks/useImageUpload";
 import { BREAKPOINT_PX } from "../../lib/mediaQuery";
 import { useT } from "../../lib/i18n";
 import type { BoardClip } from "../../lib/boardClipboard";
 import { stickerPlaceability, stickerPlacement, type Placeability, type PlaceSurface } from "../../lib/ink";
-import { rememberPlacedSticker, useRecentStickers } from "../../lib/stickerRecent";
+import { lastStickerSet, rememberPlacedSticker, rememberStickerSet, useRecentStickers } from "../../lib/stickerRecent";
 import { takeStickerSetToShow } from "../../lib/stickerPanelRequest";
 import { defaultStickerTab, searchStickers, setTabId, stickersOfTab, stickerTabs, type StickerTabId } from "../../lib/stickerPanelModel";
 import { untitledTitle } from "../../lib/noteLabel";
 import { closestAtPoint } from "../../lib/pointerDragSession";
 import { classNames } from "../../lib/utils";
+import { dateTimeId } from "../../lib/localDate";
+import { stickerWriter } from "../../lib/data";
 import StickerLibraryImport, { useStickerLibraryImport } from "./StickerLibraryImport";
-import { Button, Popover, SearchField, Sheet, SheetHeader, Tab, TabList, TabPanel, usePopover } from "../ui";
+import { Button, FileInput, Popover, SearchField, Sheet, SheetHeader, Tab, TabList, TabPanel, usePopover } from "../ui";
 import { useStickerActions } from "./useStickerActions";
 import StickerTile, { type ClientPoint } from "./StickerTile";
 import { useStickerLibrary } from "../../hooks/useStickerLibrary";
 import "./StickerPanel.css";
 
-/** Place a clip the host asks for by the width of the page it lands on; `at`: where a drag was let go (viewport point), none for a tap. True when something was
- *  placed. The host (usePageClipboard.placeClip, useBoardClipboard.placeClip) knows the page, the panel knows the sticker: neither imports the other's code. */
-export type PlaceSticker = (build: (visibleWidth: number) => BoardClip | null, at?: ClientPoint) => boolean;
+/** How the host places a sticker. `build`: it as a clip for a paste, by the width of the page it lands on (a board's way); `at`: where a drag was let go
+ *  (viewport point), none for a tap; `covered`: where the panel stays over the page (none on a phone, where it closes). True when something was placed. */
+export type PlaceSticker = (build: (visibleWidth: number) => BoardClip | null, at: ClientPoint | undefined, sticker: Sticker, covered?: DOMRect) => boolean | Promise<boolean>;
 
-/** The sticker's content as the clip a page or board pastes, scaled to the page it lands on. */
-const clipOf = (raw: unknown) => (visibleWidth: number): BoardClip | null => {
+/** The sticker's content as the clip a page or board pastes, scaled to the page it lands on; `inkOnly`: for a page with no layer for its words. */
+const clipOf = (raw: unknown, inkOnly: boolean) => (visibleWidth: number): BoardClip | null => {
   const placement = stickerPlacement(raw, visibleWidth);
-  return placement ? { cards: [], links: [], ink: placement.ink, ...(placement.layers ? { layers: placement.layers } : {}) } : null;
+  return placement ? { cards: [], links: [], ink: placement.ink, ...(placement.layers && !inkOnly ? { layers: placement.layers } : {}) } : null;
 };
 
 type Props = {
@@ -42,6 +47,8 @@ type Props = {
   anchor: HTMLElement | null;
   onClose: () => void;
   onPlace: PlaceSticker;
+  /** The tab it was on when last closed. */
+  tabMemory: MutableRefObject<string | null>;
 };
 
 /** A page or board as narrow as a phone's screen gets the bottom sheet, one wider the panel beside the button. Read from the page's own box (not the window's:
@@ -51,18 +58,26 @@ const phoneSized = (anchor: HTMLElement | null): boolean => {
   return width > 0 && width <= BREAKPOINT_PX.phone;
 };
 
-export default function StickerPanel({ surface, anchor, onClose, onPlace }: Props) {
+/** Picture files a sticker can be made of (the types the server stores one as). */
+const PICTURE_TYPES = ".png,.jpg,.jpeg,.webp,.svg";
+/** How big a sticker made from a picture file is at most, on its longer side (page units). */
+const FILE_STICKER_SIDE = 360;
+
+export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMemory }: Props) {
   const t = useT();
   const [phone] = useState(() => phoneSized(anchor));
   // While the menu or a dialog is open, a press in it is not an "outside" press that closes the panel.
   const holdOpen = useRef(false);
-  const pop = usePopover<HTMLElement>({ open: !phone, onClose: () => { if (!holdOpen.current) onClose(); }, placement: "bottom-end" });
+  // Nor is a press on a picture or sticker of the page: the panel stays while one is moved. (Registered before the popover's own listener.)
+  const onPicture = useRef(false);
+  useEffect(() => onDocument("pointerdown", (e) => { onPicture.current = !!(e.target as Element).closest?.('[data-page-images-part="controls"]'); }, true), []);
+  const pop = usePopover<HTMLElement>({ open: !phone, onClose: () => { if (!holdOpen.current && !onPicture.current) onClose(); }, placement: "bottom-end" });
   pop.anchor.current = anchor;
   const recentValue = useRecentStickers().value;
   const recent = useMemo(() => recentValue ?? [], [recentValue]);
   const { live, deleted, loadError, reload: load } = useStickerLibrary();
-  // an import made elsewhere (Settings) asked for its set to be shown when the panel next opens
-  const [tab, setTab] = useState<StickerTabId | null>(() => { const set = takeStickerSetToShow(); return set === null ? null : setTabId(set); });
+  // An import made elsewhere (Settings) asked for its set to be shown when the panel next opens; else the tab it was on.
+  const [tab, setTab] = useState<StickerTabId | null>(() => { const set = takeStickerSetToShow(); return set === null ? tabMemory.current as StickerTabId | null : setTabId(set); });
   // The tab it opened on stays until the person picks another: placing a sticker makes 最近用過 appear, and the list must not jump to it under their finger.
   const [openedOn, setOpenedOn] = useState<StickerTabId | null>(null);
   const [query, setQuery] = useState("");
@@ -77,6 +92,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
   useEffect(() => { if (live && openedOn === null) setOpenedOn(defaultStickerTab(tabs)); }, [live, openedOn, tabs]);
   const wanted = tab ?? openedOn;
   const shownTab: StickerTabId = wanted && tabs.some((x) => x.id === wanted) ? wanted : defaultStickerTab(tabs);
+  useEffect(() => { if (live) tabMemory.current = shownTab; }, [live, shownTab, tabMemory]);
   const searching = query.trim() !== "";
   const labels = { unnamed: untitledTitle(), unsorted: t("Unsorted") };
   const shown = useMemo(
@@ -88,26 +104,54 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
 
   const blockedWords = (reason: Placeability): string | null => reason === "ok" ? null
     : reason === "needs-newer-version" ? t("This sticker needs a newer Onden.")
-      : reason === "only-pictures" ? t("This sticker is only pictures, which cannot be placed yet.")
+      : reason === "needs-ink" ? t("This page only takes handwriting, and this sticker has none.")
+      : reason === "only-pictures" ? t("A board cannot hold pictures.")
+        : reason === "picture-not-here" ? t("The picture of this sticker is not on this device yet.")
         : t("A board only takes handwriting, and this sticker has none.");
   const blockedOf = (s: Sticker): string | null => {
     const content = decodeSticker(s.content);
     return content ? blockedWords(stickerPlaceability(content, surface)) : t("This sticker could not be read.");
   };
 
-  const place = (s: Sticker, at?: ClientPoint) => {
+  const place = async (s: Sticker, at?: ClientPoint) => {
     const blocked = blockedOf(s);
-    if (blocked) { addToast(blocked, "info"); return; }
-    if (!onPlace(clipOf(s.content), at)) return;
+    // On a phone the panel is a sheet: an answer to a press in it shows now, not after it closes.
+    if (blocked) { addToast(blocked, "info", undefined, { inDialog: true }); return; }
+    if (!await onPlace(clipOf(s.content, surface === "ink-only"), at, s, phone ? undefined : pop.popup.current?.getBoundingClientRect())) return;
+    // What this surface has no place for is said, never dropped in silence. (A board's paste says so for text boxes itself.)
+    const content = decodeSticker(s.content);
+    if (surface === "ink-only" && content && content.images.length + content.texts.length > 0) addToast(t("Only the handwriting was placed: this page cannot hold pictures or text boxes."), "info");
+    else if (surface === "board" && content && content.images.length > 0) addToast(t("Only the handwriting was placed: a board cannot hold pictures."), "info");
     rememberPlacedSticker(s.id);
-    if ((decodeSticker(s.content)?.images.length ?? 0) > 0) addToast(t("The pictures in this sticker cannot be placed yet, so only the rest was."), "info");
+    rememberStickerSet(s.set_name);
+    if (phone) onClose(); // the sheet covers half the page: out of the way, so what was placed can be seen and dragged
+  };
+
+  const stopPicking = () => { setPicking(false); setPicked(new Set()); };
+  const { busy, attempt, remove, purge, move, openMenu, overlayOpen, dialogOpen, overlays } = useStickerActions({ reload: load, setNames, onBatchDone: stopPicking });
+
+  const files = useRef<HTMLInputElement>(null);
+  const { upload, busy: uploading } = useImageUpload();
+  /** 「從圖片做貼紙」: each picture is uploaded and saved as a sticker of its own, into the set on screen (else the one used last). */
+  const fromFiles = async (picked: FileList | null) => {
+    const chosen = Array.from(picked ?? []);
+    if (files.current) files.current.value = "";
+    const uploaded = await upload(chosen);
+    const set = shownTab.startsWith("set:") ? shownTab.slice("set:".length) : lastStickerSet();
+    const writes = uploaded.map((picture) => {
+      const { width, height } = picture.natural ?? { width: FILE_STICKER_SIDE, height: FILE_STICKER_SIDE };
+      const k = Math.min(1, FILE_STICKER_SIDE / Math.max(width, height));
+      const box = { w: Math.max(1, Math.round(width * k)), h: Math.max(1, Math.round(height * k)) };
+      const name = Array.from(picture.alt || t("Sticker {when}", { when: dateTimeId(new Date()).slice(5) })).slice(0, STICKER_LIMITS.nameChars).join("");
+      return () => stickerWriter.save({ name, setName: set, content: { box, ink: { strokes: [], shapes: [] }, texts: [], images: [{ x: 0, y: 0, ...box, src: picture.src, alt: picture.alt }] } });
+    });
+    if (writes.length && await attempt(writes)) { rememberStickerSet(set); setTab(setTabId(set)); setQuery(""); }
   };
 
   const pick = (id: string) => setPicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
 
-  const stopPicking = () => { setPicking(false); setPicked(new Set()); };
   const pickedStickers = shown.filter((s) => picked.has(s.id));
-  const { busy, remove, purge, move, openMenu, overlayOpen, dialogOpen, overlays } = useStickerActions({ reload: load, setNames, onBatchDone: stopPicking });
+
 
   const body = (
     <div className="sticker-panel" data-sticker-panel data-dragging={dragging || undefined} {...library.drop.handlers} data-file-over={library.drop.over || undefined}>
@@ -122,6 +166,10 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
       />
       {library.notice}
       <SearchField label={t("Search stickers")} placeholder={t("Search stickers")} value={query} onValueChange={setQuery} data-sticker-search />
+      <div className="sticker-bar">
+        <Button size="sm" disabled={busy || uploading} onClick={() => files.current?.click()} data-sticker-from-picture>{uploading ? t("Uploading…") : t("Sticker from a picture")}</Button>
+        <FileInput ref={files} accept={PICTURE_TYPES} multiple hidden onChange={(e) => void fromFiles(e.target.files)} data-sticker-file />
+      </div>
       {!searching && (
         <TabList label={t("Sticker groups")} className="sticker-tabs">
           {tabs.map((x) => (
@@ -143,9 +191,6 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
                 {inDeleted && <div className="sticker-bar">
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => void purge(shown)}>{t("Empty")}</Button>
                 </div>}
-                {!searching && shownTab.startsWith("set:") && shownTab !== setTabId("") && !picking && <div className="sticker-bar">
-                  <Button size="sm" disabled={busy} onClick={() => void remove(shown)}>{t("Delete this set")}</Button>
-                </div>}
                 <div className="sticker-grid">
                   {shown.map((s) => (
                     <StickerTile
@@ -156,9 +201,9 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
                       picked={picked.has(s.id)}
                       draggable={!phone && !inDeleted && !picking && blockedOf(s) === null}
                       tapMenu={inDeleted}
-                      onTap={() => { if (picking) pick(s.id); else place(s); }}
+                      onTap={() => { if (picking) pick(s.id); else void place(s); }}
                       onMenu={(at) => openMenu(s, at)}
-                      onDrop={(at) => { if (!closestAtPoint(at.x, at.y, "[data-sticker-panel]")) place(s, at); }}
+                      onDrop={(at) => { if (!closestAtPoint(at.x, at.y, "[data-sticker-panel]")) void place(s, at); }}
                       onDragging={setDragging}
                     />
                   ))}
@@ -166,6 +211,10 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace }: Prop
               </>
             )}
       </TabPanel>
+      {/* under the list, outside its scrolling: after the stickers it deletes, and always in sight */}
+      {live && !loadError && !searching && shownTab.startsWith("set:") && shownTab !== setTabId("") && shown.length > 0 && !picking && <div className="sticker-bar">
+        <Button size="sm" disabled={busy} onClick={() => void remove(shown)}>{t("Delete this set")}</Button>
+      </div>}
       {picking && (
         <div className="sticker-pickbar" role="group" aria-label={t("Selected stickers")}>
           <span className="sticker-pickbar-count" aria-live="polite">{t("{n} selected", { n: pickedStickers.length })}</span>

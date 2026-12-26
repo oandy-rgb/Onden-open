@@ -489,7 +489,7 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     // A's lowest member: view on the default space, nothing in the restricted one
     const member = await persistActor(A.ws, { id: "", name: canary("Member"), type: "human", role: "viewer" });
     const memberExternalId = await externalId(member, "memberA");
-    const memberToken = (await createToken(member.id, { name: canary("Token"), access: "read" })).id;
+    const memberToken = (await createToken(member.id, { name: canary("Token"), access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).id;
     await awaitAllDispatchers();
 
     // ── the kinds the first version left empty ──

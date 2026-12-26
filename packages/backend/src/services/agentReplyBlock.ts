@@ -8,8 +8,10 @@ import type { AdoptAnchor } from "./blockAnchors/index.js";
 /** The reply block's own anchor id: also what makes writing it idempotent. */
 export const replyBlockId = (anchor: string, revision: number): string => `${anchor}r${revision > 1 ? revision : ""}`;
 
-export function replyBlock(agentName: string, markdown: string): string {
-  const stamp = new Date().toISOString().replace("T", " ").replace(/:\d\d\..*$/, "");
+/** The block says when the agent answered (`answeredAt`). The caller names that instant, so a reply proposed again reads the same words
+ *  (createSuggestions recognises a proposal sent twice by its words). */
+export function replyBlock(agentName: string, markdown: string, answeredAt: Date): string {
+  const stamp = answeredAt.toISOString().replace("T", " ").replace(/:\d\d\..*$/, "");
   return `> **${agentName}** · ${stamp} UTC\n${quotedLines(markdown)}`;
 }
 

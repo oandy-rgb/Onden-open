@@ -57,6 +57,9 @@
 //          One test ("fixed cases really type…") always runs the same cases: it holds a floor under what they exercise.
 //          (fast-check prints the seed, path and the shrunk command list; PROPS_PATH=<path> jumps
 //          straight to the shrunk case; PROPS_TRACE=1 appends the server's timeline to a failure.)
+//          Each run of the two properties opens with a scripted turn and goes on with only some commands on (swarm);
+//          from 25 rounds a command a property never ran fails it, and so does a state the two never reached.
+//          A failure there also needs PROPS_TURN=<t> beside PROPS_PATH (printed with it).
 //          SIM_STRICT_RETRY=1 also demands that a retry of an applied write is answered as success
 //          (three cases the backend still refuses are listed in the PR / backend syncSim/regressions.ts).
 
@@ -82,7 +85,7 @@ vi.mock("../../../../backend/src/auth", () => ({
 
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER } from "@onden/markdown";
 import { nodeNeedsBody } from "../../lib/api";
-import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN, fixedCase } from "../helpers/propsConfig";
+import { PROPS_RUNS, PROPS_SEED, INCLUDE_KNOWN, createTally, fixedCase, swarmArbitrary } from "../helpers/propsConfig";
 import { RealBackendWorld, type Fate, type Handled } from "../helpers/realBackendWorld";
 import { editorIfOpen, editorOf } from "../helpers/simEditor";
 import { dataCtx, tabContext, type Tab } from "../helpers/tabWorld";
@@ -156,7 +159,13 @@ afterEach(() => { if (w) w.uninstall(); });
 afterAll(async () => {
   // Straight to the process: piped, the default reporter does not show what a passed file logs in afterAll.
   if (process.env.SIM_STATS && stats.runs) process.stdout.write(`[sync-fault-sim] ${JSON.stringify(stats)}\n`);
+  // Every state of CRASH_STATES must be reached by the random properties' runs: the floor's and the fixed cases reach
+  // them whatever those runs do. Judged only when both ran to their end (not under -t or a replay).
+  const judged = finished === 2 && RUNS >= 25;
+  if (finished) process.stdout.write(`${reached.table(CRASH_STATES)}\n`);
+  const unreached = judged ? CRASH_STATES.filter((state) => !reached.count(state)) : [];
   if (enabled && app) await (await backend<{ pool: { end(): Promise<void> } }>("db")).pool.end().catch(() => {});
+  if (unreached.length) throw new Error(`sync-fault-sim: no run reached ${unreached.join(", ")}\n  replay: PROPS_SEED=${PROPS_SEED} PROPS_RUNS=${RUNS}`);
 });
 
 async function direct(method: string, path: string, json?: unknown): Promise<{ status: number; text: string }> {
@@ -513,38 +522,131 @@ const Resume = cmd((d: Dev, ms: number) => `resume(${d}, ${ms} ms of quiet)`, as
   if (left >= before && w.backend.open.every((r) => r.tab !== tab)) run.problems.push(`#7 device ${tab.name}: ${before} queued write(s) did not move in ${ms / 1000} s with the server up and the device online: ${queue.map((r) => `${r.method} ${nameOf(run, r.path)} ${(r.body ?? "").slice(0, 60)} (attempts ${r.attempts})`).join("; ")}`);
 });
 
-const weighted = (entries: Array<{ weight: number; arbitrary: fc.Arbitrary<Cmd> }>): Array<fc.Arbitrary<Cmd>> =>
+type Entry = { kind: string; weight: number; arbitrary: fc.Arbitrary<Cmd> };
+const weighted = (entries: Entry[]): Array<fc.Arbitrary<Cmd>> =>
   entries.flatMap(({ weight, arbitrary }) => Array<fc.Arbitrary<Cmd>>(weight).fill(arbitrary));
-const commandArbs = weighted([
-  { weight: 3, arbitrary: fc.tuple(dev, fc.option(ix, { nil: null, freq: 2 }), pumps, seed).map(([a, b, c, e]) => Create(a, b, c, e)) },
-  { weight: 14, arbitrary: fc.tuple(dev, ix, fc.constantFrom("insert", "insert", "delete", "rewrite", "rewrite") as fc.Arbitrary<"insert" | "delete" | "rewrite">, fc.nat(2), pumps, seed).map(([a, b, c, e, f, g]) => Type(a, b, c, e, f, g)) },
-  { weight: 1, arbitrary: fc.tuple(dev, ix, pumps, seed).map(([a, b, c, e]) => Rename(a, b, c, e)) },
-  { weight: 3, arbitrary: fc.tuple(dev, ix, fc.option(ix, { nil: null, freq: 4 }), pumps, seed).map(([a, b, c, e, f]) => Move(a, b, c, e, f)) },
-  { weight: 1, arbitrary: fc.tuple(dev, ix, pumps, seed).map(([a, b, c, e]) => Delete(a, b, c, e)) },
-  { weight: 1, arbitrary: fc.tuple(dev, ix, pumps, seed).map(([a, b, c, e]) => Undelete(a, b, c, e)) },
-  { weight: 2, arbitrary: fc.tuple(dev, ix, fc.nat(5), fc.boolean(), pumps, seed).map(([a, b, c, e, f, g]) => Tag(a, b, c, e, f, g)) },
-  { weight: 2, arbitrary: fc.tuple(dev, ix, fc.boolean(), pumps, seed).map(([a, b, c, e, f]) => SiteMark(a, b, c, e, f)) },
-  { weight: 3, arbitrary: dev.map((d) => GoOffline(d)) },
-  { weight: 4, arbitrary: fc.tuple(dev, pumps, seed).map(([a, b, c]) => GoOnline(a, b, c)) },
-  { weight: 3, arbitrary: fc.tuple(dev, pumps, seed).map(([a, b, c]) => Drain(a, b, c)) },
-  { weight: 3, arbitrary: fc.tuple(dev, pumps, seed).map(([a, b, c]) => Sync(a, b, c)) },
-  { weight: 9, arbitrary: fc.tuple(fc.nat(20), fc.constantFrom(...FATES), pumps, seed).map(([a, b, c, e]) => Respond(a, b, c, e)) },
-  { weight: 3, arbitrary: fc.tuple(fc.integer({ min: 1, max: 60 }), seed).map(([a, b]) => Pump(a, b)) },
-  { weight: 3, arbitrary: fc.constantFrom(500, 2_500, 16_000, 26_000).map((ms) => Advance(ms)) },
-  { weight: 1, arbitrary: fc.constant(ServerOff()) },
-  { weight: 2, arbitrary: fc.constant(ServerOn()) },
-  { weight: 1, arbitrary: fc.tuple(dev, fc.integer({ min: 0, max: 30 }), seed, fc.boolean()).map(([a, b, c, e]) => Reboot(a, b, c, e)) },
-]);
+const commandKinds: Entry[] = [
+  { kind: "create", weight: 3, arbitrary: fc.tuple(dev, fc.option(ix, { nil: null, freq: 2 }), pumps, seed).map(([a, b, c, e]) => Create(a, b, c, e)) },
+  { kind: "type", weight: 14, arbitrary: fc.tuple(dev, ix, fc.constantFrom("insert", "insert", "delete", "rewrite", "rewrite") as fc.Arbitrary<"insert" | "delete" | "rewrite">, fc.nat(2), pumps, seed).map(([a, b, c, e, f, g]) => Type(a, b, c, e, f, g)) },
+  { kind: "rename", weight: 1, arbitrary: fc.tuple(dev, ix, pumps, seed).map(([a, b, c, e]) => Rename(a, b, c, e)) },
+  { kind: "move", weight: 3, arbitrary: fc.tuple(dev, ix, fc.option(ix, { nil: null, freq: 4 }), pumps, seed).map(([a, b, c, e, f]) => Move(a, b, c, e, f)) },
+  { kind: "delete", weight: 1, arbitrary: fc.tuple(dev, ix, pumps, seed).map(([a, b, c, e]) => Delete(a, b, c, e)) },
+  { kind: "undelete", weight: 1, arbitrary: fc.tuple(dev, ix, pumps, seed).map(([a, b, c, e]) => Undelete(a, b, c, e)) },
+  { kind: "tag", weight: 2, arbitrary: fc.tuple(dev, ix, fc.nat(5), fc.boolean(), pumps, seed).map(([a, b, c, e, f, g]) => Tag(a, b, c, e, f, g)) },
+  { kind: "siteMark", weight: 2, arbitrary: fc.tuple(dev, ix, fc.boolean(), pumps, seed).map(([a, b, c, e, f]) => SiteMark(a, b, c, e, f)) },
+  { kind: "offline", weight: 3, arbitrary: dev.map((d) => GoOffline(d)) },
+  { kind: "online", weight: 4, arbitrary: fc.tuple(dev, pumps, seed).map(([a, b, c]) => GoOnline(a, b, c)) },
+  { kind: "drain", weight: 3, arbitrary: fc.tuple(dev, pumps, seed).map(([a, b, c]) => Drain(a, b, c)) },
+  { kind: "sync", weight: 3, arbitrary: fc.tuple(dev, pumps, seed).map(([a, b, c]) => Sync(a, b, c)) },
+  { kind: "respond", weight: 9, arbitrary: fc.tuple(fc.nat(20), fc.constantFrom(...FATES), pumps, seed).map(([a, b, c, e]) => Respond(a, b, c, e)) },
+  { kind: "pump", weight: 3, arbitrary: fc.tuple(fc.integer({ min: 1, max: 60 }), seed).map(([a, b]) => Pump(a, b)) },
+  { kind: "advance", weight: 3, arbitrary: fc.constantFrom(500, 2_500, 16_000, 26_000).map((ms) => Advance(ms)) },
+  { kind: "serverOff", weight: 1, arbitrary: fc.constant(ServerOff()) },
+  { kind: "serverOn", weight: 2, arbitrary: fc.constant(ServerOn()) },
+  { kind: "reboot", weight: 1, arbitrary: fc.tuple(dev, fc.integer({ min: 0, max: 30 }), seed, fc.boolean()).map(([a, b, c, e]) => Reboot(a, b, c, e)) },
+];
 
 const deaths = fc.record({ pagehide: fc.boolean(), commit: fc.boolean(), wireArrives: fc.boolean(), keepalive: fc.boolean() });
+const commandArbs = weighted(commandKinds);
 /** The ordinary commands, plus deaths at any point and quiet stretches. */
-const crashArbs: Array<fc.Arbitrary<Cmd>> = [
-  ...commandArbs,
-  ...weighted([
-    { weight: 8, arbitrary: fc.tuple(dev, fc.integer({ min: 0, max: 40 }), seed, deaths).map(([a, b, c, e]) => Crash(a, b, c, e)) },
-    { weight: 8, arbitrary: fc.tuple(dev, fc.constantFrom(5_000, 30_000, 90_000)).map(([a, b]) => Resume(a, b)) },
-  ]),
+const crashKinds: Entry[] = [
+  ...commandKinds,
+  { kind: "crash", weight: 8, arbitrary: fc.tuple(dev, fc.integer({ min: 0, max: 40 }), seed, deaths).map(([a, b, c, e]) => Crash(a, b, c, e)) },
+  { kind: "resume", weight: 8, arbitrary: fc.tuple(dev, fc.constantFrom(5_000, 30_000, 90_000)).map(([a, b]) => Resume(a, b)) },
 ];
+
+// ── swarm and coverage ───────────────────────────────────────────────────────
+//
+// A property's runs are split into turns. Every run of a turn opens with that turn's script, then goes on with a swarmed
+// random tail. A script starts on the freshly seeded tree (both devices online, the server up) and waits where an order
+// matters, so what it does and reaches does not depend on the draws (which note, which pump order): the openings of a
+// property together run every one of its commands, and the openings of the two together reach every state. Nothing is
+// left to weights or luck; the tails are where the search happens.
+
+/** A command that does nothing without another brings it along (scripts/lib/swarm.mjs). Typing is always on. */
+const NEEDS = { undelete: ["delete"], online: ["offline"], serverOn: ["serverOff"] };
+/** The states of the run's stats that the random properties must have reached, beside every command. */
+const STATES = ["typed", "requests", "duplicates", "refused4xx", "deduped", "queuedAcks", "lostAnswers", "dropped", "merges", "conflicts", "bodyConflicts", "recoveryLines", "deadlines"] as const;
+const CRASH_STATES = [...STATES, "deaths", "deathsMidWrite", "resumeChecks"] as const;
+
+/** What the random runs of the two properties reached, the floor's and the fixed cases' share left out, and how many of
+ *  the two ran to their end. */
+const reached = createTally("sync-fault-sim: states reached by the random runs of both properties");
+let finished = 0;
+
+/** One command of a script, under the name of its entry in commandKinds (`""`: a wait, not counted). */
+type Step = [kind: string, command: Cmd];
+const wait: Step = ["", { check: () => true, run: (m, run) => answered.run(m, run), toString: () => "every request answered" }];
+/** The note is opened while online, so its body is on the device and it can be typed into offline too. */
+const opened = (d: Dev, n: number): Step[] => [wait, ["", Open(d, n)], wait];
+/** The next request of `method` the page sends is answered with `fate`; what it takes to send it happens first. */
+const answer = (method: string, fate: Fate): Step => ["respond", {
+  check: () => true,
+  toString: () => `${method} -> ${fate}`,
+  async run() {
+    const sent = () => w.backend.open.find((r) => r.method === method);
+    for (let i = 0; i < 100 && !sent(); i++) await w.pump(5, i);
+    const request = sent();
+    if (request) await w.backend.respond(request, fate); // none: the state it is for goes unreached, and the tally says so
+    await w.pump(3, 1);
+  },
+}];
+/** The scripts, one a turn. `n`: which note; `sd`: the pump order. */
+const openings: Array<(n: number, sd: number) => Step[]> = [
+  // Both type into one note while the second is offline: the server merges its save (merges).
+  (n, sd) => [...opened("B", n), ["offline", GoOffline("B")], ["type", Type("B", n, "insert", 1, 0, sd)], ["type", Type("A", n, "insert", 0, 0, sd)], wait, ["online", GoOnline("B", 0, sd)], wait, ["sync", Sync("A", 0, sd)], wait],
+  // The same line rewritten by both (conflicts, a BODY_CONFLICT).
+  (n, sd) => [...opened("B", n), ["offline", GoOffline("B")], ["type", Type("B", n, "rewrite", 0, 0, sd)], ["type", Type("A", n, "rewrite", 0, 0, sd)], wait, ["online", GoOnline("B", 0, sd)], wait, ["pump", Pump(1, sd)]],
+  // A line typed offline into a note the other device deletes: refused, kept in recovery; then the tree commands.
+  (n, sd) => [...opened("A", n), ["offline", GoOffline("A")], ["type", Type("A", n, "insert", 0, 0, sd)], ["delete", Delete("B", n, 20, sd)], ["drain", Drain("B", 20, sd)], ["online", GoOnline("A", 30, sd)], wait,
+    ["undelete", Undelete("B", 0, 0, sd)], wait, ["create", Create("A", null, 0, sd)], ["move", Move("A", n, null, 0, sd)], ["tag", Tag("A", n, 0, true, 0, sd)], ["siteMark", SiteMark("A", n, true, 0, sd)], wait],
+  // One request answered twice, one applied with its answer lost and sent again, one dropped, one with no answer until the
+  // client gives up; the server off and on; the page opened again.
+  (n, sd) => [wait,
+    ["rename", Rename("A", n, 0, sd)], answer("PATCH", "dup"), wait,
+    ["rename", Rename("A", n, 0, sd)], answer("PATCH", "lose"), ["advance", Advance(26_000)], ["drain", Drain("A", 0, sd)], wait,
+    ["rename", Rename("A", n, 0, sd)], answer("PATCH", "net"), wait,
+    ["serverOff", ServerOff()], ["rename", Rename("B", n, 5, sd)], ["advance", Advance(26_000)], ["serverOn", ServerOn()], ["drain", Drain("B", 0, sd)], wait,
+    ["reboot", Reboot("A", 0, sd, true)], wait,
+  ],
+];
+/** The crash property's own turn: a page that dies with a write under way, and a quiet stretch over a queued write. */
+const crashOpening = (n: number, sd: number): Step[] => [
+  ["type", Type("A", n, "insert", 0, 0, sd)], ["crash", Crash("A", 0, sd, { pagehide: false, commit: true, wireArrives: false, keepalive: false })], wait,
+  ["serverOff", ServerOff()], ["rename", Rename("B", n, 5, sd)], ["serverOn", ServerOn()], ["resume", Resume("B", 90_000)], wait,
+];
+
+/** A property's runs and what they reached: the table is printed at the end and, from 25 rounds, a command no run ran
+ *  fails it. The states are judged over both properties (afterAll). A failing run is replayed with the PROPS_SEED,
+ *  PROPS_TURN and PROPS_PATH its message names. */
+async function swarmed(label: string, kinds: Entry[], always: string[], scripts: typeof openings, states: ReadonlyArray<keyof typeof stats>): Promise<void> {
+  const tally = createTally(label);
+  const before = { ...stats };
+  const names = kinds.map((e) => e.kind);
+  const counted = (kind: string, c: Cmd): Cmd => (kind ? { check: c.check, run: (m, r) => { tally.hit(`command ${kind}`); return c.run(m, r); }, toString: () => String(c) } : c);
+  const tail = swarmArbitrary(fc, names, { always, needs: NEEDS }).chain((on) => fc.commands(
+    weighted(kinds.filter((e) => on.includes(e.kind)).map((e) => ({ ...e, arbitrary: e.arbitrary.map((c) => counted(e.kind, c)) }))),
+    { maxCommands: 18, size: "max" })); // shorter than a run without an opening, so a run costs about the same
+  const replayed = process.env.PROPS_PATH !== undefined || process.env.PROPS_TURN !== undefined;
+  const turns = replayed ? [Number(process.env.PROPS_TURN ?? 0)] : scripts.map((_, turn) => turn);
+  for (const turn of turns) {
+    const opening = fc.tuple(ix, seed).map(([n, sd]) => scripts[turn]!(n, sd).map(([kind, c]) => counted(kind, c)));
+    try {
+      await fc.assert(
+        fc.asyncProperty(opening, tail, async (first, rest) => { expect(await runCommands([...first, ...rest])).toEqual([]); }),
+        { seed: PROPS_SEED, numRuns: Math.max(1, Math.floor(RUNS / scripts.length)), verbose: 0, path: process.env.PROPS_PATH, endOnFailure: !!process.env.SIM_NO_SHRINK, interruptAfterTimeLimit: SHRINK_BUDGET_MS },
+      );
+    } catch (error) {
+      if (error instanceof Error) error.message += `\n\nreplay: PROPS_SEED=${PROPS_SEED} PROPS_RUNS=${RUNS} PROPS_TURN=${turn} PROPS_PATH=<path above>`;
+      throw error;
+    }
+  }
+  for (const state of states) { tally.hit(state, stats[state] - before[state]); reached.hit(state, stats[state] - before[state]); }
+  const wanted = names.map((kind) => `command ${kind}`);
+  if (RUNS >= 25 && !replayed) tally.assertTouched(wanted, `PROPS_SEED=${PROPS_SEED} PROPS_RUNS=${RUNS}`);
+  else console.log(tally.table(wanted));
+  if (!replayed) finished++;
+}
 
 /** Every request on the wire is answered, also those the answers lead to. */
 const answered: Cmd = {
@@ -873,22 +975,12 @@ async function execute(commands: Cmd[], includeKnown: boolean, also?: (run: Run)
 describe("devices on the real backend over a faulty network", () => {
   it("random interleavings and faults: nothing acknowledged is lost, every device converges", async (ctx) => {
     if (!enabled || !app) ctx.skip();
-    await fc.assert(
-      fc.asyncProperty(fc.commands(commandArbs, { maxCommands: 30, size: "max" }), async (commands) => {
-        expect(await runCommands(commands)).toEqual([]);
-      }),
-      { seed: PROPS_SEED, numRuns: RUNS, verbose: 0, path: process.env.PROPS_PATH, endOnFailure: !!process.env.SIM_NO_SHRINK, interruptAfterTimeLimit: SHRINK_BUDGET_MS },
-    );
+    await swarmed("sync-fault-sim", commandKinds, ["type"], openings, STATES);
   }, Number(process.env.PROPS_TIMEOUT ?? 15 * 60_000));
 
   it("the client dies at any step and opens again: nothing acknowledged is lost, nothing is applied twice, the queue moves on", async (ctx) => {
     if (!enabled || !app) ctx.skip();
-    await fc.assert(
-      fc.asyncProperty(fc.commands(crashArbs, { maxCommands: 30, size: "max" }), async (commands) => {
-        expect(await runCommands(commands)).toEqual([]);
-      }),
-      { seed: PROPS_SEED, numRuns: RUNS, verbose: 0, path: process.env.PROPS_PATH, endOnFailure: !!process.env.SIM_NO_SHRINK, interruptAfterTimeLimit: SHRINK_BUDGET_MS },
-    );
+    await swarmed("sync-fault-sim with deaths", crashKinds, ["type", "crash"], [...openings, crashOpening], CRASH_STATES);
   }, Number(process.env.PROPS_TIMEOUT ?? 15 * 60_000));
 
   // The two properties above pass just as well when nothing gets typed. These fixed cases must keep doing the work: a

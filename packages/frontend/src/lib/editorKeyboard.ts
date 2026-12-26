@@ -3,6 +3,7 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 import { FOCUS_KEEPING_CARET } from "./documentAccess";
 import { endRoomMargin } from "./editorEndRoom";
 import { editorTouch } from "./editorTouch";
+import { scrollerAt } from "./scrollerAt";
 
 // The one owner of "while writing on a touch screen, focus, caret and scrolling belong to the editor":
 //   scrolling: the caret stays above the on-screen keyboard and the bar (this file, below);
@@ -123,9 +124,7 @@ export function keepCaretLineStill(view: EditorView, change: () => void): void {
 
 /** What scrolls the editor: its nearest scrolling ancestor (the note column on a wide screen), else the page itself (a phone). */
 export function scrollerOf(view: EditorView): Element {
-  let scroller: Element | null = view.dom.parentElement;
-  while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
-  return scroller ?? document.scrollingElement ?? document.documentElement;
+  return scrollerAt(view.dom.parentElement);
 }
 
 /** The margin below the foot of a scroller that keeps a caret clear of a bar whose top is `barTop`: CodeMirror measures it from

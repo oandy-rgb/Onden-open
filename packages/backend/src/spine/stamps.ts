@@ -141,6 +141,24 @@ export const STAMP_NUMBER_CLASH_SQL = `
     HAVING count(DISTINCT md5(concat_ws('/', hlc_wall, hlc_counter, COALESCE(author, '~'), COALESCE(device::text, '~')))) > 1
    ORDER BY origin, seq LIMIT $2`;
 
+/** Say in the `meta` of the stamp this transaction's write of note `noteId`'s body carries, if it made one, that the write only rewrote a
+ *  tag's name (`tag_rewrite: true`, the one value the door takes: stampedImport.ts isMeta). Call after the body is written,
+ *  in the same transaction: the next write of the body starts its `meta` afresh. */
+export async function markBodyStampAsTagRewrite(workspaceId: string, noteId: string): Promise<void> {
+  await sql`UPDATE sync_stamps SET meta = COALESCE(meta, '{}'::jsonb) || '{"tag_rewrite": true}'::jsonb
+     WHERE workspace_id = ${workspaceId}::uuid AND table_name = 'content_nodes' AND row_key = ${noteId} AND field = 'body'
+       AND origin = sync_stamp_current(${workspaceId}::uuid)->>'origin' AND seq = (sync_stamp_current(${workspaceId}::uuid)->>'seq')::bigint`.execute(db);
+}
+
+/** SQL over a `content_nodes n`: two writes of its body stand side by side (neither saw the other) and one of them only
+ *  rewrote a tag's name (`meta.tag_rewrite`), so the text shown holds that rewrite beside words it was not made from. */
+export const BODY_HELD_WITH_A_TAG_REWRITE_OF_N_SQL = `(EXISTS (SELECT 1 FROM sync_stamp_heads h WHERE h.workspace_id = n.workspace_id
+      AND h.table_name = 'content_nodes' AND h.row_key = n.id::text AND h.field = 'body')
+    AND EXISTS (SELECT 1 FROM (
+        SELECT meta FROM sync_stamps WHERE workspace_id = n.workspace_id AND table_name = 'content_nodes' AND row_key = n.id::text AND field = 'body'
+        UNION ALL SELECT meta FROM sync_stamp_heads WHERE workspace_id = n.workspace_id AND table_name = 'content_nodes' AND row_key = n.id::text AND field = 'body'
+      ) s WHERE s.meta ? 'tag_rewrite'))`;
+
 /**
  * The writes `fn` makes are housekeeping, not an edit: the stamps they write carry `meta.quiet`, which `updated_at` (migration 206 sync_touch_updated_at) does not count. Only the writer knows
  * that, so it is said in the stamp, where every node reads it. The one place that sets the switch (`onden.stamp_quiet`, local to the transaction); call inside the transaction.

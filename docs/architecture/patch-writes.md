@@ -21,7 +21,7 @@
 | 前端什麼時候把「整份＋原稿」換成差異 | `lib/data/patchedBody.ts`，由 `writeQueue.ts` 在**送出當下**呼叫（同一次送出會問兩次：keepalive 大小檢查與送出；同一份請求只算一次差異） |
 | 伺服器把差異還原成「新值」與「原稿」 | `services/patchedValue.ts` 的 `resolvePatched` |
 
-- **線上格式**：整份值 `X` 的欄位改送 `X_patch`（筆記內文 `markdown_patch`；手寫 `ink_data`、白板筆層 `board_ink` 與頁面圖層 `page_text`／`page_images` 為 `value_patch`）。
+- **線上格式**：整份值 `X` 的欄位改送 `X_patch`（筆記內文 `markdown_patch`；手寫 `ink_data`、白板筆層 `board_ink` 與頁面圖層 `page_text`／`page_images`／`page_stickers` 為 `value_patch`）。
   差異的 base 就是合併用的原稿，所以不再另送 `base_markdown`／`base_value`。
   `{ base_hash, hunks: [{ at, del, ins }] }`，位置以 UTF-16 code unit 計；`applyPatch` 嚴格：雜湊不符或越界就丟錯。
 - **伺服器**：原稿＝目前存的值（雜湊相符，最常見）；否則在 `blobs` 找，但只找**這篇筆記自己歷史**提到的那份
@@ -38,8 +38,10 @@
 | --- | --- | --- |
 | 筆記內文 | `markdown_patch` | diff3（`bodyMerge.ts`） |
 | 手寫 `ink_data`、白板筆層 `board_ink` | `value_patch` | `mergeInk` |
-| 頁面文字框 `page_text`、圖片 `page_images` | `value_patch` | `mergePageText`／`mergePageImages` |
+| 頁面文字框 `page_text`、圖片 `page_images`、貼紙 `page_stickers` | `value_patch` | `mergePageText`／`mergePageImages` |
 | 網站外觀 chrome | 未做 | 無合併 |
+
+圖片和貼紙一步一起改時走 `PUT /api/nodes/:id/attributes`（整份值與 `base_value`，不送 patch），兩個一起成功或一起失敗。
 
 - 手寫的原稿找得到：每次存檔，被取代的舊值都會以 `value_ref` 存進 blobs（`encodeSnapshot`）。頁面圖層的舊值是內嵌在事件裡、不在 blobs，
   所以原稿不是「目前的值」時回 409，前端改送整份一次（這些值小，代價低）。

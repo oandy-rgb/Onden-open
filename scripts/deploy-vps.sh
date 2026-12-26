@@ -56,17 +56,19 @@ FN
 
 # Runs on the VPS (sent ahead of the build and the switch scripts): keep the $1 newest rollback images per service that
 # differ from what now runs, newest by when their release arrived; untag the rest. A tag on the running image costs
-# nothing and stays.
+# nothing and stays. A release arrived when its REVISION was written (at the upload, never again): not the folder's own time,
+# which a file put in or taken out changes (KEEP.txt). A tag whose release has no readable REVISION is left and takes no place.
 #   before a build: 1 (owner, 2026-11-17: 「只留最新一組」 — a build needs up to 12% of the disk at its peak, and asking
 #     him which set to delete had become a step of every deploy);
 #   after a switch: 2 (owner, 2026-11-15) — the one just made and the one the build kept.
 KEEP_ROLLBACK_FN=$(cat <<'FN'
 keep_rollback() {
-  local keep=$1 svc live t
+  local keep=$1 svc live t at
   for svc in backend frontend; do
     live=$(docker image inspect -f '{{.Id}}' "onden-vps-$svc:latest")
     for t in $(docker images "onden-vps-$svc" --format '{{.Tag}}' | grep '^before-' || true); do
-      echo "$(stat -c %Y "/srv/onden/releases/${t#before-}"* 2> /dev/null | head -1 || echo 0) $(docker image inspect -f '{{.Id}}' "onden-vps-$svc:$t") $t"
+      at=$(stat -c %Y "/srv/onden/releases/${t#before-}"*/REVISION 2> /dev/null | sed -n 1p) || true
+      [ -z "$at" ] || echo "$at $(docker image inspect -f '{{.Id}}' "onden-vps-$svc:$t") $t"
     done | sort -rn | awk -v live="$live" -v keep="$keep" '$2 != live && !($2 in seen) { seen[$2] = 1; n++ } $2 != live && n > keep { print $3 }' |
       sed "s|^|onden-vps-$svc:|" | xargs -r docker rmi > /dev/null || true
   done
@@ -129,39 +131,63 @@ FN
 
 # Runs on the VPS after a switch: the 3 newest releases stay, and any that is still needed: the current one, each one a container of the
 # project mounts a file from (nginx's config, postgres's schema.sql, backup's run.sh: a container whose mount is gone does not start again),
-# and each a rollback image (before-*) names. Any of those lookups failing removes nothing: a list that came back short would delete what
-# is still in use. Only finished uploads (a 40-hex name) count; an interrupted <sha>.part takes no place among the 3.
+# each a rollback image (before-*) names, and each with a KEEP.txt in it. Any of those lookups failing removes nothing: a list that came
+# back short would delete what is still in use. Only finished uploads (a 40-hex name with a REVISION, whose time is when it arrived) count
+# and can be removed; an interrupted <sha>.part takes no place among the 3, and neither does one with a KEEP.txt. The newest are read to the end of the
+# list: `head` closes the pipe early, and with many releases pipefail then reads that as a failed lookup. What is about to go is listed in full before the first one goes.
 KEEP_RELEASES_FN=$(cat <<'FN'
 keep_releases() {
-  local root=/srv/onden/releases current containers mounts images newest needed d sha kept
-  current=$(readlink /srv/onden/current) &&
-    containers=$(docker ps -aq --filter label=com.docker.compose.project=onden-vps) &&
+  local root=/srv/onden/releases current containers mounts images all newest needed d sha kept doomed=
+  current=$(readlink /srv/onden/current) && [[ $current =~ /releases/[0-9a-f]{40}$ ]] &&
+    containers=$(docker ps -aq --filter label=com.docker.compose.project=onden-vps) && [ -n "$containers" ] &&
     mounts=$(docker inspect -f '{{range .Mounts}}{{.Source}}{{"\n"}}{{end}}' $containers) &&
     images=$(docker images 'onden-vps-*' --format '{{.Tag}}') &&
-    newest=$(ls -1t "$root" | grep -xE '[0-9a-f]{40}' | head -3) &&
-    [ -n "$current" ] && [ -n "$containers" ] && [ -n "$newest" ] ||
+    all=$(cd "$root" && ls -1t */REVISION | sed -nE 's|^([0-9a-f]{40})/REVISION$|\1|p') &&
+    newest=$(for d in $all; do [ -e "$root/$d/KEEP.txt" ] || echo "$d"; done | sed -n 1,3p) &&
+    needed=$({ printf '%s\n' "$current" "$mounts"
+      printf '%s\n' "$images" | sed -n 's|^before-|/releases/|p'
+      printf '%s\n' "$newest" | sed 's|^|/releases/|'; } | sed -nE 's|.*/releases/([0-9a-f]{7,40}).*|\1|p' | sort -u) && [ -n "$needed" ] ||
     { echo "RELEASES NOT CLEANED: could not list what is still in use"; return 1; }
-  needed=$({ printf '%s\n' "$current" "$mounts"
-    printf '%s\n' "$images" | sed -n 's|^before-|/releases/|p'
-    printf '%s\n' "$newest" | sed 's|^|/releases/|'; } | sed -nE 's|.*/releases/([0-9a-f]{7,40}).*|\1|p' | sort -u)
-  for d in $(ls -1 "$root" | grep -xE '[0-9a-f]{40}'); do
+  for d in $all; do
     kept=no
+    [ ! -e "$root/$d/KEEP.txt" ] || kept=yes
     for sha in $needed; do [[ $d != "$sha"* ]] || kept=yes; done
-    [ $kept = yes ] || { rm -rf "${root:?}/$d"; echo "release ${d:0:8} removed"; }
+    [ $kept = yes ] || doomed="$doomed $d"
+  done
+  for d in $doomed; do echo "release ${d:0:8} to be removed"; done
+  for d in $doomed; do
+    rm -rf "${root:?}/$d" && echo "release ${d:0:8} removed" || echo "release ${d:0:8} NOT removed"
   done
 }
 FN
 )
 
 # Runs on the VPS: the one answer to "is it up, and is it the version asked for?", for switch, rollback and check.
-# serves <build id> returns 0 only when the backend answers /health AND what nginx serves carries that X-Onden-Build.
+# serves <build id> <release dir> returns 0 only when the backend answers /health, what nginx serves carries that
+# X-Onden-Build, AND the app page answers 200 with the Content-Security-Policy that release's nginx.conf adds (a release
+# from before the policy adds none, so going back to it asks for none). Without the header nginx is serving another config
+# (2026-12-03: it did for days, and no report arriving looked like nothing to report). nginx puts it on its 502 page too.
 SERVES_FN=$(cat <<'FN'
 # one question to the backend, no waiting
 answers() {
   docker exec onden-vps-backend-1 node -e 'fetch("http://127.0.0.1:8787/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))' 2> /dev/null
 }
+app_page() {
+  local rel=$1 headers= status= i
+  for i in $(seq 30); do
+    headers=$(curl -s -D - -o /dev/null http://127.0.0.1:5180/ | tr -d '\r') || headers=
+    status=$(awk 'NR==1{print $2}' <<< "$headers")
+    [ "$status" != 200 ] || break
+    sleep 1
+  done
+  [ "$status" = 200 ] || { echo "APP PAGE DOWN: 127.0.0.1:5180/ answers '${status:-nothing}', not 200"; return 1; }
+  grep -qE '^[[:space:]]*add_header Content-Security-Policy' "$rel/docker/nginx/nginx.conf" || return 0
+  grep -qiE '^content-security-policy(-report-only)?:' <<< "$headers" && { echo "CSP header ok"; return 0; }
+  echo "NO CSP HEADER: the app page (127.0.0.1:5180/) comes without the Content-Security-Policy that $rel/docker/nginx/nginx.conf adds"
+  return 1
+}
 serves() {
-  local want=$1 up= served= i
+  local want=$1 rel=$2 up= served= i
   for i in $(seq 60); do
     answers && { up=1; break; }
     sleep 1
@@ -176,7 +202,7 @@ serves() {
   # fails, and under `set -e` the script would stop here without saying anything.
   for i in 1 2 3 4 5; do
     served=$(curl -s -D - -o /dev/null http://127.0.0.1:5180/api/site | tr -d '\r' | awk -F': ' 'tolower($1)=="x-onden-build"{print $2}') || served=
-    [ "$served" != "$want" ] || { echo "X-Onden-Build $served"; return 0; }
+    [ "$served" != "$want" ] || { echo "X-Onden-Build $served"; app_page "$rel"; return; }
     sleep 1
   done
   if [ -z "$served" ]; then echo "SERVER DOWN: the backend answers, but nginx (127.0.0.1:5180) serves no X-Onden-Build"
@@ -248,7 +274,7 @@ way_back() {
     pick=$b; break
   done
   # the restore scripts of the newest upload that has them: they are at least as new as anything that wrote the backup
-  for d in $(ls -1t "$root/releases" | grep -xE '[0-9a-f]{40}'); do
+  for d in $(cd "$root/releases" && ls -1t */REVISION | sed -nE 's|^([0-9a-f]{40})/REVISION$|\1|p'); do
     [ ! -f "$root/releases/$d/scripts/restore-vps.sh" ] || { scripts=$root/releases/$d/scripts; break; }
   done
   if [ -z "$pick" ] || [ -z "$scripts" ]; then
@@ -418,7 +444,7 @@ ln -sfn "$ROOT/releases/$sha" "$ROOT/current.new" && mv -T "$ROOT/current.new" "
 nginx_ok=0; nginx_follows "$ROOT/releases/$sha" || nginx_ok=1
 
 echo "-- checks"
-ok=0; serves "$build_id" || ok=1
+ok=0; serves "$build_id" "$ROOT/releases/$sha" || ok=1
 [ $nginx_ok -eq 0 ] || ok=1
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -E '\[migrate\] applied' || echo "no migration applied"
 # What this switch applied is what the database holds now and did not before: the commits say nothing when what ran was a hotfix.
@@ -563,7 +589,7 @@ ONDEN_BUILD_ID="$build_id" compose up -d --no-build --no-deps backend frontend |
 ln -sfn "$rel" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
 echo "images switched: $svcs to $to ($(cat "$rel/REVISION"))$kept"
 ok=0; nginx_follows "$rel" || ok=1
-serves "$build_id" || ok=1
+serves "$build_id" "$rel" || ok=1
 if unknown=$(needs_restore "$to" "$rel" "$svcs"); then
   way_back "$rel" "$ROOT/releases/$cur" "$host" "$to" "$unknown"
   ok=1
@@ -584,7 +610,7 @@ rel=$(release_dir "$1")
 [ -n "$rel" ] || { echo "no release directory for $1"; exit 1; }
 # nginx looks its upstreams up when it loads: a backend stopped and started by a restore may have a new address
 nginx_reload || true
-serves "$(cat "$rel/BUILD_ID" 2> /dev/null || cat "$rel/REVISION")"
+serves "$(cat "$rel/BUILD_ID" 2> /dev/null || cat "$rel/REVISION")" "$rel"
 } < /dev/null
 REMOTE
 }

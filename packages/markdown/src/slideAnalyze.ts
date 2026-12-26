@@ -20,6 +20,10 @@ export type SlideBlock = {
 /** A picture or an embed: what a layout puts beside the words (or over the slide) rather than in the text. */
 export const isFigure = (block: SlideBlock) => block.kind === "image" || block.kind === "embed";
 
+/** One `$$ … $$` and nothing else. The parser calls it inline math when written on one line; on a slide it is the same
+ *  formula as the fenced one, not a sentence for the speaker. */
+const FORMULA_ALONE = /^\$\$(?:(?!\$\$)[\s\S])+\$\$$/;
+
 /** The blocks of one slide, in order. A heading with a body under it is two blocks. */
 export function analyzeSlide(markdown: string): SlideBlock[] {
   const source = markdown.replace(/\r\n/g, "\n");
@@ -38,6 +42,7 @@ export function analyzeSlide(markdown: string): SlideBlock[] {
         blocks.push({ kind: "list", markdown: text, items: block.items!.map((item) => source.slice(item.from, item.to).trim()) });
         break;
       case "other": blocks.push({ kind: "paragraph", markdown: text }); break;
+      case "paragraph": blocks.push({ kind: FORMULA_ALONE.test(text) ? "math" : "paragraph", markdown: text }); break;
       default: blocks.push({ kind: block.kind, markdown: text });
     }
   }

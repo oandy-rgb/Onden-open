@@ -4,6 +4,7 @@ import { domainContext } from "./domainWriters";
 import { makeWriteLifecycle } from "./writeLifecycle";
 import { runBackgroundWrite } from "./backgroundWrite";
 import type { NodeAttribute } from "../api";
+import { MAX_REQUEST_BYTES } from "@onden/markdown";
 
 // The layers of a page that are saved as their own attribute — the text boxes
 // (`page_text`) and the pictures (`page_images`) — share this one write; each
@@ -43,3 +44,28 @@ export function savePageLayer(nodeId: string, key: string, value: string, base: 
   return write.then(settled, settled);
 }
 
+/** Save two layers one edit changed together (pictures and placed stickers moved, deleted or undone at once) as one request
+ *  the server commits or refuses whole: never half of the step. Queued offline as one, merged per attribute like savePageLayer.
+ *  A pair too big for one request goes as two writes, each with its own base (dropping a base would overwrite another device). */
+export function savePageLayers(nodeId: string, layers: ReadonlyArray<{ key: string; value: string; base: string | null }>): void {
+  const body = JSON.stringify({ attributes: Object.fromEntries(layers.map((l) => [l.key, { value: l.value, value_type: "text", is_inheritable: false, base_value: l.base ?? "" }])) });
+  if (new TextEncoder().encode(body).length > PAIR_BUDGET_BYTES) {
+    for (const { key, value, base } of layers) void savePageLayer(nodeId, key, value, base);
+    return;
+  }
+  const mirrored = new Map(layers.map((l) => [l.key, l.value]));
+  const write = commit<{ attributes: NodeAttribute[] }>(`node:${nodeId}`, {
+    method: "PUT", path: `/api/nodes/${nodeId}/attributes`, body,
+  }, {
+    mirror: async () => { for (const [key, value] of mirrored) await upsertAttribute(nodeId, key, value, "text", false, "ui"); },
+    accepted: (result) => {
+      if (result.status !== "accepted") return;
+      for (const saved of result.value?.attributes ?? []) mirrored.set(saved.key, saved.value as string);
+    },
+  });
+  runBackgroundWrite(write);
+  const settled = () => announceDrawingChange(nodeId);
+  void write.then(settled, settled);
+}
+
+const PAIR_BUDGET_BYTES = MAX_REQUEST_BYTES - 1024 * 1024;

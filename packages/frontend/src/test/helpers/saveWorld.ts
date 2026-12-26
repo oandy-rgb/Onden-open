@@ -77,6 +77,8 @@ export class SaveWorld {
   /** Tokens an actor removed on purpose (user or the other device). */
   deleted = new Set<string>();
   userTitles = new Set<string>();
+  /** The tokens the other device removed. */
+  remoteDeleted = new Set<string>();
   private appliedTitles = new Set<string>();
   rejectedBodies = new Set<string>();
   rejectedNotes = new Set<string>();
@@ -115,7 +117,7 @@ export class SaveWorld {
     this.server.clear(); this.requests = []; this.conflicts = []; this.violations = [];
     this.merges = []; this.remoteWrites = 0; this.retired.clear(); this.lastAcked.clear();
     this.idem.clear(); this.counter = 0; this.requestSeq = 0; this.head = 0;
-    this.typed.clear(); this.deleted.clear(); this.userTitles.clear(); this.appliedTitles.clear();
+    this.typed.clear(); this.deleted.clear(); this.remoteDeleted.clear(); this.userTitles.clear(); this.appliedTitles.clear();
     this.rejectedBodies.clear(); this.rejectedNotes.clear();
     this.serverClock = 0; this.clockFrozen = false;
     this.pending = []; this.rejected = []; this.rowSeq = 0; this.refuseNextRow = false; this.localText.clear(); this.localTitle.clear(); this.refusedKeys.clear(); this.reads = []; this.copyWatermark = null; this.copyless = false;
@@ -327,6 +329,8 @@ export class SaveWorld {
     const note = this.server.get(noteId)!;
     const next = edit(note.markdown);
     this.recordEdit(note.markdown, next);
+    const kept = new Set(tokensIn(next));
+    for (const token of tokensIn(note.markdown)) if (!kept.has(token)) this.remoteDeleted.add(token);
     note.markdown = next; note.at = this.tickClock(); this.head++;
     this.remoteWrites++; this.wrote(noteId, next);
   }

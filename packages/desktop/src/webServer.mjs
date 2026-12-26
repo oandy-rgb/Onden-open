@@ -16,31 +16,37 @@ const MIME = {
   ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml", ".map": "application/json",
 };
 
-/** @typedef {{ headersFor(pathname: string, contentType: string): Record<string, string> }} AppCsp */
+/** @typedef {{ everyAnswer: Record<string, string>, headersFor(pathname: string, contentType: string): Record<string, string> }} AppHeaders */
 
 /**
  * App 頁面的內容安全政策（@onden/markdown 的 appCsp.ts，建置成 dist/appCsp.js），從打包進來的後端那份 @onden/markdown 讀：
  * 跟伺服器版 nginx 送的是同一段文字，不在這裡另寫一份。
- * 例：(await loadAppCsp(serverRoot)).headersFor("/", "text/html; charset=utf-8")
+ * 例：(await loadAppHeaders(serverRoot)).headersFor("/", "text/html; charset=utf-8")
  *   → { "content-security-policy-report-only": "default-src 'self'; …" }；其他路徑或檔案類型 → {}
+ * everyAnswer 是每個回應都要帶的安全標頭（同一份檔案的 SECURITY_HEADERS）。
  * @param {string} serverRoot 打包進來的後端（stage/server，或 repo 根目錄：兩者都有 node_modules/@onden/markdown）
- * @returns {Promise<AppCsp>}
+ * @returns {Promise<AppHeaders>}
  */
-export async function loadAppCsp(serverRoot) {
+export async function loadAppHeaders(serverRoot) {
   const policy = await import(pathToFileURL(join(serverRoot, "node_modules/@onden/markdown/dist/appCsp.js")).href);
   const { name, value } = policy.appCspHeader();
-  return { headersFor: (pathname, contentType) => (policy.appCspApplies(pathname, contentType) ? { [name.toLowerCase()]: value } : {}) };
+  return {
+    everyAnswer: Object.fromEntries(Object.entries(policy.SECURITY_HEADERS).map(([header, text]) => [header.toLowerCase(), String(text)])),
+    headersFor: (pathname, contentType) => (policy.appCspApplies(pathname, contentType) ? { [name.toLowerCase()]: value } : {}),
+  };
 }
 
 /**
- * @param {{ webRoot: string, webPort: number, backendPort: number, csp: AppCsp }} options
+ * @param {{ webRoot: string, webPort: number, backendPort: number, headers: AppHeaders }} options
  * @returns {Promise<import("node:http").Server>}
  */
-export function startWebServer({ webRoot, webPort, backendPort, csp }) {
+export function startWebServer({ webRoot, webPort, backendPort, headers }) {
   // DNS rebinding：別的網站把自己的網域指向 127.0.0.1 後，瀏覽器會帶那個網域當 Host。只接受自己的名稱。
   const allowedHosts = new Set([`${LOOPBACK}:${webPort}`, `localhost:${webPort}`]);
 
   const server = createServer((req, res) => {
+    // 先設好，之後任何一條路（檔案、轉給後端、拒絕）的 writeHead 都會帶著；同名的以 writeHead 的為準。
+    for (const [header, text] of Object.entries(headers.everyAnswer)) res.setHeader(header, text);
     if (!allowedHosts.has(req.headers.host ?? "")) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("forbidden host");
       return;
@@ -50,7 +56,7 @@ export function startWebServer({ webRoot, webPort, backendPort, csp }) {
       proxy(req, res, backendPort);
       return;
     }
-    serveStatic(webRoot, url.pathname, req.method ?? "GET", res, csp).catch(() => {
+    serveStatic(webRoot, url.pathname, req.method ?? "GET", res, headers).catch(() => {
       if (!res.headersSent) res.writeHead(500).end();
       else res.destroy();
     });
@@ -78,8 +84,8 @@ function proxy(req, res, backendPort) {
   req.pipe(upstream);
 }
 
-/** @param {string} webRoot @param {string} pathname @param {string} method @param {import("node:http").ServerResponse} res @param {AppCsp} csp */
-async function serveStatic(webRoot, pathname, method, res, csp) {
+/** @param {string} webRoot @param {string} pathname @param {string} method @param {import("node:http").ServerResponse} res @param {AppHeaders} headers */
+async function serveStatic(webRoot, pathname, method, res, headers) {
   if (method !== "GET" && method !== "HEAD") {
     res.writeHead(405).end();
     return;
@@ -118,9 +124,8 @@ async function serveStatic(webRoot, pathname, method, res, csp) {
     "content-type": contentType,
     "content-length": info.size,
     "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
-    "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",
-    ...csp.headersFor(pathname, contentType),
+    ...headers.headersFor(pathname, contentType),
   });
   if (method === "HEAD") {
     res.end();

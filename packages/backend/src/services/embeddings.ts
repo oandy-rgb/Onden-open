@@ -147,7 +147,7 @@ export async function semanticSearchNodes(
   workspaceId: string,
   query: string,
   /** `nearOnly`: leave out what is too far to be worth showing a person (the model's own distance). */
-  opts: { actor?: ActorCtx | null; limit?: number; nearOnly?: boolean } = {},
+  opts: { actor: ActorCtx | null; limit?: number; nearOnly?: boolean },
 ): Promise<SemanticHit[]> {
   const limit = opts.limit ?? 10;
 
@@ -165,7 +165,7 @@ export async function semanticSearchNodes(
     return [];
   }
   const params: unknown[] = [workspaceId, qvec, embedder.name];
-  const scopeClause = readableScopeSql(opts.actor ?? null, "n", params);
+  const scopeClause = readableScopeSql(opts.actor, "n", params);
   params.push(limit);
   const res = await q<SemanticHit>(
     `SELECT n.id, n.title, n.slug, (e.embedding <=> $2::vector) AS distance
@@ -199,7 +199,7 @@ export type LinkSuggestion = { id: string; title: string; slug: string; distance
 export async function suggestLinksForNode(
   workspaceId: string,
   nodeId: string,
-  opts: { actor?: ActorCtx | null; limit?: number } = {},
+  opts: { actor: ActorCtx | null; limit?: number },
 ): Promise<LinkSuggestion[]> {
   return (await nearestUnlinked(workspaceId, nodeId, opts)) ?? [];
 }
@@ -208,12 +208,12 @@ export async function suggestLinksForNode(
 async function nearestUnlinked(
   workspaceId: string,
   nodeId: string,
-  opts: { actor?: ActorCtx | null; limit?: number },
+  opts: { actor: ActorCtx | null; limit?: number },
 ): Promise<LinkSuggestion[] | null> {
   const limit = opts.limit ?? 5;
   const { search: embedder } = await vectorModels(workspaceId);
   if (!embedder) return null;
-  const readable = await readableNodeIdSet(opts.actor ?? null, workspaceId);
+  const readable = await readableNodeIdSet(opts.actor, workspaceId);
   if (!readable.has(nodeId)) return null;
 
   const res = await q<LinkSuggestion>(
@@ -276,7 +276,7 @@ async function writeSuggestedLinks(workspaceId: string, nodeId: string, suggesti
 export async function refreshSuggestedLinks(
   workspaceId: string,
   nodeId: string,
-  opts: { actor?: ActorCtx | null; limit?: number } = {},
+  opts: { actor: ActorCtx | null; limit?: number },
 ): Promise<LinkSuggestion[]> {
   // The embedding lookup runs before the event lock is taken; only the edge
   // rewrite holds it. When nothing was compared (no model, or an unreadable source), what is there stays.

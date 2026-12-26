@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A slim workspace (lib/slimMode.ts) keeps bodies out of memory. useBoardWorkspace fetches the open
-// board's missing card bodies, but only while a board is open, and never more than the resident-body
-// cap allows: syncEngine evicts the oldest bodies past it, so an evicted card must not be fetched again.
+// board's missing card bodies, but only while a board is open, a bounded number at a
+// time: syncEngine evicts the oldest bodies past its budget, so an evicted card must not be fetched again.
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
@@ -49,18 +49,14 @@ describe("board card bodies in a slim workspace", () => {
     expect(hydrate).not.toHaveBeenCalled();
   });
 
-  it("a board with more cards than the cap fetches a bounded number, each once, even if the bodies are evicted", async () => {
-    const total = dataSync.HYDRATED_BODY_CAP * 3;
-    const ids = Array.from({ length: total }, (_, i) => `n${i}`);
-    // The mock never fills the body in, as if syncEngine evicted it right away.
+  it("a card whose body cannot be read is asked for once, not again and again", async () => {
+    const ids = Array.from({ length: 200 }, (_, i) => `n${i}`);
+    // The mock never fills a body in (offline, nothing stored).
     resetAppState({ data: { ...noWorkspaceData, nodes: ids.map(slim) }, online: true, activeCanvas: board(ids) });
     const hook = renderHook((opts) => useBoardWorkspace({ ...opts, graphView: useGraphViewState() }), { initialProps: options("notes", "canvas") });
-    await waitFor(() => expect(hydrate).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => expect(hydrate.mock.calls.length).toBe(ids.length));
     hook.rerender(options("notes", "canvas"));
     await new Promise((r) => setTimeout(r, 50));
-    expect(hydrate.mock.calls.length).toBeLessThan(dataSync.HYDRATED_BODY_CAP);
-    const called = hydrate.mock.calls.map((c) => c[0]);
-    expect(new Set(called).size).toBe(called.length);
+    expect(hydrate.mock.calls.map((c) => c[0])).toEqual(ids);
   });
 });

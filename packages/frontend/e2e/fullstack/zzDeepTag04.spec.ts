@@ -242,11 +242,11 @@ test("TAG-04: field types through API, featured cells, inspector and phone", asy
   await row("f_sel").getByRole("button", { name: "a", exact: true }).click();
   await serverIs(iNote, "f_sel", "a|text");
   // A required field refuses to be emptied (field_invalid "is required"): the stored value stays, the draft stays in the box, and the reason is shown
-  // (TextValueField: a failed write keeps the draft; lib/serverErrors.ts shows a detail the dictionary translates).
+  // (TextValueField: a failed write keeps the draft; lib/serverErrors.ts shows its own plain sentence for the refusal, never the server's words).
   await row("f_req").locator("input").fill("x"); await row("f_req").locator("input").press("Enter");
   await serverIs(iNote, "f_req", "x|text");
   await row("f_req").locator("input").fill(""); await row("f_req").locator("input").press("Enter");
-  await expect(page.locator(".toast-message", { hasText: '"f_req" is required' }).first()).toBeVisible();
+  await expect(page.locator(".toast-message", { hasText: "This value doesn't fit the field." }).first()).toBeVisible();
   expect(await stored(iNote, "f_req")).toBe("x|text");
   expect(await row("f_req").locator("input").count()).toBe(1);
   expect(await row("f_req").locator("input").inputValue()).toBe("");

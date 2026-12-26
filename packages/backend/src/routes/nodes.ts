@@ -3,7 +3,7 @@ import { READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { readStandpoint } from "../services/sync/index.js";
 import { StatusError } from "../statusError.js";
 import { SEARCH_QUERY_MAX_CHARS } from "@onden/markdown/contract";
-import { parseBody, readJsonBody, uuidParam } from "./params.js";
+import { parseBody, parseQuery, readJsonBody, uuidParam } from "./params.js";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
@@ -33,7 +33,7 @@ import { duplicateNote, NoteDuplicateError } from "../services/noteDuplicate.js"
 import { PUBLISHED_KEY, isWritableAttributeKey } from "../services/systemAttributes.js";
 import { dropParentSiteDefaultMark, siteAttributesOf } from "../services/siteDefault.js";
 import { publicSite } from "../services/publicSite.js";
-import { purgeDeleted, purgePreview, trashNodeWithTaskLine, undeleteNodeWithTaskLine } from "../services/nodeTrash.js";
+import { purgeDeleted, purgePreview, trashIfUntouched, trashNodeWithTaskLine, undeleteNodeWithTaskLine } from "../services/nodeTrash.js";
 import { CodedStatusError } from "../statusError.js";
 import { promoteNode } from "../services/nodePromote.js";
 import { expandChildNote, moveBlockToChildNote, moveSelectionToChildNote, type BlockChildResult } from "../services/blockChildNote.js";
@@ -200,8 +200,11 @@ router.patch("/:id", async (c) => {
 // undelete brings back what was trashed with it (services/nodeTrash.ts). Once
 // the prune job (ER5.6) hard-removes the row, undelete answers 410 (Gone),
 // which the restore UI shows as "expired".
+// `?untouched=1`: only while nobody has put anything on the note since it was started; {deleted: false} otherwise.
 router.delete("/:id", async (c) => {
-  await trashNodeWithTaskLine(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("id"));
+  const [actor, workspaceId, id] = [requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("id")];
+  if (parseQuery(c, z.object({ untouched: z.literal("1").optional() })).untouched) return c.json({ deleted: await trashIfUntouched(actor, workspaceId, id) });
+  await trashNodeWithTaskLine(actor, workspaceId, id);
   return c.json({ deleted: true });
 });
 
@@ -258,7 +261,7 @@ router.post("/:id/block-to-child", async (c) => {
     .parse(await readJsonBody(c, { optional: true }));
   const common = {
     workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")), noteId: z.string().uuid().parse(c.req.param("id")),
-    fallbackTitle: input.fallback_title, unwritable: input.unwritable, keepIdentity: input.keep_identity, childId: input.child_id,
+    fallbackTitle: input.fallback_title, unwritable: input.unwritable, keepIdentity: input.keep_identity ?? false, childId: input.child_id,
   };
   try {
     const result = input.selection
@@ -432,7 +435,7 @@ router.post("/:id/export-preview", async (c) => {
   const workspaceId = await getWorkspaceId();
   c.header("Cache-Control", "no-store");
   if (format === "markdown") {
-    const markdown = await exportedSingleNoteFile(actor, workspaceId, id, snapshot, partLinks);
+    const markdown = await exportedSingleNoteFile(actor, workspaceId, id, snapshot, partLinks ?? "text");
     return markdown === null ? c.json({ error: "node not found" }, 404) : c.json({ markdown });
   }
   const html = await publicSite().singleNoteExport(workspaceId, { id, ...snapshot }, actor);

@@ -200,7 +200,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect(after.status).toBe(404);
 
     // One event group: undoing it with its caused changes removes what it added.
-    const refused = await restoreEvent(report.event_id, { actor: solo, workspaceId: ws });
+    const refused = await restoreEvent(report.event_id, { actor: solo, workspaceId: ws, cascade: false });
     expect(refused).toEqual(expect.objectContaining({ code: "state_conflict" }));
     const undone = await restoreEvent(report.event_id, { actor: solo, workspaceId: ws, cascade: true });
     expect(undone).toEqual(expect.objectContaining({ restored: true }));
@@ -301,6 +301,18 @@ describe.skipIf(!enabled)("restore from a backup", () => {
     expect(restored!.deleted).toBe(false);
     expect((await q(`SELECT 1 FROM function_refs WHERE holder_node_id = $1 AND function_id = 'tasks'`, [restored!.id])).rowCount).toBe(1);
     expect((await attributes(restored!.id))._task_when).toBe("2026-11-01");
+  });
+
+  it("merging a backup gives no function back to a tag that is already here: only the tags the restore made get theirs", async () => {
+    const fx = await buildFixture();
+    const onTag = () => q(`SELECT 1 FROM function_refs WHERE holder_node_id = $1 AND function_id = 'focus'`, [fx.tagId]);
+    await seedQ(`INSERT INTO function_refs (workspace_id, function_id, holder_node_id) VALUES ($1, 'focus', $2)`, [ws, fx.tagId]);
+    const zip = await backupOf(fx.solo);
+    await seedQ(`DELETE FROM function_refs WHERE holder_node_id = $1 AND function_id = 'focus'`, [fx.tagId]);
+    const upload = await uploaded(fx.solo, zip);
+    const res = await apply(fx.solo, upload, fx.spaceA, "merge");
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await onTag()).rowCount).toBe(0);
   });
 
   it("negative control: a task whose host is not in the backup but is a note here still comes back under that host", async () => {
@@ -410,7 +422,7 @@ describe.skipIf(!enabled)("restore from a backup", () => {
       // A crash right after the first commit: the batches never record anything.
       await expect(applyRestore(fx.solo, ws, reader, "empty", space, upload, async (p) => {
         if (p.phase === "notes") throw new Error("process died");
-      })).rejects.toBeInstanceOf(RestoreAbandoned);
+      }, null)).rejects.toBeInstanceOf(RestoreAbandoned);
     } finally { reader.close(); }
     const job = (await q<{ event_id: string | null }>(`SELECT event_id::text FROM backup_restore_jobs WHERE upload_id = $1`, [upload])).rows[0]!;
     const event = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE event_type = 'BACKUP_RESTORED' AND target_id = $1`, [space])).rows[0]!;

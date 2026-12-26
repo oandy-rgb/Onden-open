@@ -27,7 +27,7 @@ export const LEFT_OUT_FILE: Record<TaskListLang, string> = { "zh-TW": "未匯出
 /** How many notes in the trash, whiteboards (a note's whiteboard tab) and tags with fields or a colour
  *  `actor` can read that the Markdown export does not carry. */
 export async function readLeftOut(
-  actor: ActorCtx | null, workspaceId: string, attachments = 0, notes: NotesLeftOut = { highlights: 0, marks: 0, schedule: 0 },
+  actor: ActorCtx | null, workspaceId: string, attachments: number, notes: NotesLeftOut,
 ): Promise<LeftOut> {
   const params: unknown[] = [workspaceId, keysListedAs("taskDates"), TWIN_OF_KEY];
   const live = readableScopeSql(actor, "cn", params);

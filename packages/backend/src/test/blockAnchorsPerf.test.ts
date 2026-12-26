@@ -41,7 +41,7 @@ describe("moving anchors after a small edit of a 175k-character note", () => {
   const after = edit(before, middle, "插入的幾個字");
 
   it("derived by a line diff (any writer): under 5 ms, every anchor still on its paragraph", () => {
-    const run = () => moveAnchors(anchors, { before, after, editorChanges: null, trusted: () => true });
+    const run = () => moveAnchors(anchors, { before, after, editorChanges: null, trusted: () => true, carried: undefined });
     const ms = typicalMs(run);
     const moved = run();
     expect(moved.every((m) => m.status === "valid")).toBe(true);
@@ -50,7 +50,7 @@ describe("moving anchors after a small edit of a 175k-character note", () => {
 
   it("with the editor's own ChangeSet: under 5 ms including the check that it turns the old text into the new", () => {
     const changes = ChangeSet.of({ from: middle, insert: "插入的幾個字" }, before.length).toJSON();
-    const run = () => moveAnchors(anchors, { before, after, editorChanges: verifiedEditorChanges(changes, before, after), trusted: () => true });
+    const run = () => moveAnchors(anchors, { before, after, editorChanges: verifiedEditorChanges(changes, before, after), trusted: () => true, carried: undefined });
     const ms = typicalMs(run);
     expect(run().every((m) => m.status === "valid")).toBe(true);
     expect(ms, `${ms.toFixed(2)} ms of CPU`).toBeLessThan(5);

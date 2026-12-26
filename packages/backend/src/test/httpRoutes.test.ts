@@ -432,7 +432,7 @@ describe("GET /api/sync", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({
-      last_event_id: 0,
+      last_event_id: "0",
       nodes: { upsert: [], delete: [] },
       edges: { upsert: [], delete: [] },
       tasks: { upsert: [], delete: [] },

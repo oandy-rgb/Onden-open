@@ -265,6 +265,33 @@ describe("the editor sheet", () => {
     expect((screen.getByLabelText("Source text") as HTMLTextAreaElement).value).toBe("- changed");
   });
 
+  it("a save that stays refused can be left with the words copied; nothing is sent again", async () => {
+    saveNoteBody.mockRejectedValue(new Error("refused"));
+    const written = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: written } });
+    const text = await openSheet();
+    fireEvent.change(text, { target: { value: "- changed" } });
+    fireEvent.blur(text);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy my words and close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(written).toHaveBeenCalledWith("- changed");
+    expect(saveNoteBody).toHaveBeenCalledTimes(1);
+    saveNoteBody.mockReset();
+  });
+
+  it("stays open, keeping the words, when they cannot be copied", async () => {
+    saveNoteBody.mockRejectedValueOnce(new Error("refused"));
+    const written = vi.fn(async () => { throw new DOMException("denied", "NotAllowedError"); });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: written } });
+    const text = await openSheet();
+    fireEvent.change(text, { target: { value: "- changed" } });
+    fireEvent.blur(text);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy my words and close" }));
+    await waitFor(() => expect(written).toHaveBeenCalled());
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect((screen.getByLabelText("Source text") as HTMLTextAreaElement).value).toBe("- changed");
+  });
+
   it("a note the viewer cannot change opens read-only, with the reason", async () => {
     canEdit = false;
     const text = await openSheet();

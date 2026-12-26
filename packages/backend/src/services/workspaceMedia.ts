@@ -68,7 +68,7 @@ const recorded = (filename: string): boolean => isMediaId(filename) && !isGenera
 /** Every attachment name `workspaceId` refers to, sorted. */
 export async function referencedMedia(workspaceId: string): Promise<string[]> {
   const names = new Set(await contentNames(workspaceId));
-  const uploaded = await db.selectFrom("media_uploads").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).execute();
+  const uploaded = await db.selectFrom("media_files").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).where("origin", "in", ["upload", "restore"]).execute();
   const imported = await db.selectFrom("imported_media").select("filename").where("workspace_id", "=", workspaceId).execute();
   for (const row of [...uploaded, ...imported]) if (recorded(row.filename)) names.add(row.filename);
   return [...names].sort();
@@ -82,7 +82,7 @@ export async function referencedAmong(workspaceId: string, names: readonly strin
   const found = new Set(asked.filter((name) => inContent.has(name)));
   const rest = asked.filter((name) => !found.has(name) && !isGeneratedMedia(name));
   if (rest.length > 0) {
-    const uploaded = await db.selectFrom("media_uploads").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).where("filename", "in", rest).execute();
+    const uploaded = await db.selectFrom("media_files").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).where("origin", "in", ["upload", "restore"]).where("filename", "in", rest).execute();
     const imported = await db.selectFrom("imported_media").select("filename").where("workspace_id", "=", workspaceId).where("filename", "in", rest).execute();
     for (const row of [...uploaded, ...imported]) found.add(row.filename);
   }

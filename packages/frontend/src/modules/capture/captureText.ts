@@ -7,12 +7,13 @@
 //   [[note name      the capture goes under that note (up to ]] or the end of
 //                    the line; found with the note search)
 //   a day word + words  (明天 交報告, next Friday call Sam) one line that names a
-//                    day becomes a task, as in the Tasks quick-add
+//                    day becomes a task, read as in the Tasks quick-add; its title
+//                    is the whole sentence, the day is only added to it
 //
 // Pure: the reference day is a parameter. The I/O (searching, applying,
 // saving) belongs to QuickCapture.
 
-import { scanWikilinks, wikilinkTarget } from "@onden/markdown";
+import { TASK_TITLE_MAX, scanWikilinks, wikilinkTarget } from "@onden/markdown";
 import { parseTaskInput, type ParsedTask } from "@onden/markdown/task-parse";
 
 export type CaptureReading = {
@@ -52,12 +53,20 @@ function linkIn(text: string): CaptureReading["link"] {
   return name && !name.includes("]") ? { name, token } : null;
 }
 
+/** A captured line read as a task: the schedule is read from it, and its title stays the whole line, since a day
+ *  word is often part of the sentence (「他說後天會到，我不信」). "" when the line is nothing but the schedule. */
+export function taskFromLine(line: string, opts: { today: string; nowTime: string; locale: string }): ParsedTask {
+  const parsed = parseTaskInput(line, opts);
+  return { ...parsed, title: parsed.title ? line : "" };
+}
+
 export function readCapture(input: string, { today, nowTime, locale, tasksOn }: CaptureReadOptions): CaptureReading {
   const text = input.trim();
   const link = linkIn(text);
-  const parsed = parseTaskInput(text, { today, nowTime, locale });
-  // One line with a day in it, and no wish to file it under a note: a task.
-  const task = tasksOn && !link && !text.includes("\n") && parsed.when_date !== null && parsed.title ? parsed : null;
+  const parsed = taskFromLine(text, { today, nowTime, locale });
+  // One line with a day in it, and no wish to file it under a note: a task. A line too long for a
+  // task title stays a note, so no word is cut.
+  const task = tasksOn && !link && !text.includes("\n") && text.length <= TASK_TITLE_MAX && parsed.when_date !== null && parsed.title ? parsed : null;
   return { text, tagPaths: [...new Set(parsed.tags)], link, task };
 }
 

@@ -643,12 +643,14 @@ type TextQuery = {
 };
 
 /** How the text part of a query (parseSearchQuery `text`) is read, by both engines and by the app's own matching: words (AND), "phrases", `a OR b`, `-excluded`; every other character is part of its
- *  word. OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). */
+ *  word. OR binds tighter than the space between words: `a b OR c` is a AND (b OR c). `or` with no other word is the word itself. */
 export function parseTextQuery(text: string): TextQuery {
   const groups: string[][] = [];
   const excluded: string[] = [];
   let joinNext = false;
-  for (const token of text.match(/-?"[^"]*"|\S+/g) ?? []) {
+  const tokens = text.match(/-?"[^"]*"|\S+/g) ?? [];
+  if (tokens.length === 1 && tokens[0]!.toUpperCase() === "OR") return { groups: [[tokens[0]!]], excluded };
+  for (const token of tokens) {
     if (token.toUpperCase() === "OR") { joinNext = groups.length > 0; continue; }
     const negated = token.startsWith("-") && token.length > 1;
     const term = (negated ? token.slice(1) : token).replace(/^"|"$/g, "").trim();

@@ -113,7 +113,7 @@ describe.skipIf(!isTestDb)("edge roles on the server (D74)", () => {
     const suggested = await insertEdge(b, a, "suggested_link", "suggested", "semantic");
     const rejected = await insertEdge(c, a, "knowledge_link", "rejected", "manual");
     const highlight = await insertEdge(b, a, "highlight_source", "active", "manual");
-    const candidate = await buildCandidate(WS, { title: "Site" });
+    const candidate = await buildCandidate(WS, { title: "Site", actor: null });
     const shipped = (candidate.payload.edges as Array<{ id: string }>).map((e) => e.id);
     expect(shipped).toEqual(expect.arrayContaining([(await wikilinkEdge())!, manual, nav]));
     for (const hidden of [suggested, rejected, highlight]) expect(shipped).not.toContain(hidden);

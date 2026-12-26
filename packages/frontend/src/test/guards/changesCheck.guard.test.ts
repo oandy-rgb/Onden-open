@@ -1,4 +1,6 @@
 // `npm run changes:check` (scripts/changes.mjs): touching code users can see needs a changes/*.md.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkChanges, isUserFacingSource, skipRequested } from "../../../../../scripts/changesLib.mjs";
 
@@ -27,11 +29,24 @@ describe("checkChanges", () => {
 });
 
 describe("skipRequested", () => {
-  it("is the flag, CHANGES_SKIP=1, or the phrase in the PR text", () => {
+  const body = (text: string) => skipRequested([], { PR_BODY: text });
+  it("is the flag, CHANGES_SKIP=1, or a line of the PR text that starts with the phrase", () => {
     expect(skipRequested(["--skip"], {})).toBe(true);
     expect(skipRequested([], { CHANGES_SKIP: "1" })).toBe(true);
-    expect(skipRequested([], { PR_BODY: "只改內部。不需要更新說明" })).toBe(true);
-    expect(skipRequested([], { PR_BODY: "加了新功能" })).toBe(false);
+    expect(body("只改內部。\n\n不需要更新說明\n")).toBe(true);
+    expect(body("測試結果\r\n  不需要更新說明（使用者看不出差別）。守門通過。\r\n")).toBe(true);
+    expect(body("加了新功能")).toBe(false);
     expect(skipRequested([], {})).toBe(false);
+  });
+  it("is not said by a text that only mentions it", () => {
+    expect(body("兩張說明都寫「不需要更新說明」的 PR")).toBe(false);
+    expect(body("只改內部。不需要更新說明")).toBe(false);
+    expect(body("不需要更新說明的判斷改嚴了")).toBe(false);
+  });
+  it("is not said by an HTML comment, such as the PR template's hint", () => {
+    expect(body("<!-- 使用者看得到的改動：加 changes/，或寫\n不需要更新說明\n-->")).toBe(false);
+    const template = readFileSync(join(__dirname, "../../../../../.github/pull_request_template.md"), "utf8");
+    expect(body(template)).toBe(false);
+    expect(body(`${template}\n不需要更新說明\n`)).toBe(true);
   });
 });

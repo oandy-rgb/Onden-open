@@ -2,15 +2,17 @@
 // The fixed case: the editor holds an edit of the open note that the autosave has not sent yet (it waits 1.5 s), and
 // the note is deleted inside that wait. The delete took the note out of the store at once, so the edit had no note to
 // go to and was never sent; Undo then brought the note back as last saved, with the lines the person had removed.
-// Rule: a note's delete goes after that note's own edits, in the note's write order, and is queued at once: the edits
-// enter it first, without waiting for their answers (nodeMutations.deleteNode → drafts.sendEditsNow).
+// Rule: a note's delete goes after the edits of that note and of the notes under it, and is queued at once: the edits
+// enter the write order first, without waiting for their answers (nodeMutations.deleteNode → drafts.sendEditsNow), and
+// the delete does not overtake a write of anything it takes, nor do later writes overtake it (writeLifecycle).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
-import { nodeActions } from "../lib/data";
-import { flushPendingSave, resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../lib/data/draftActions";
+import { nodeActions, relationWriter } from "../lib/data";
+import { inWriteOrder } from "../lib/data/writeLifecycle";
+import { flushPendingSave, joinDraft, resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../lib/data/draftActions";
 import { api, ApiError, noWorkspaceData, type ContentNode } from "../lib/api";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { getAppState, resetAppState, setSelectedId } from "../lib/appStore";
+import { getAppState, resetAppState, setData, setOnline, setSelectedId } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { addPendingWrite } from "../lib/localDb";
 
@@ -161,5 +163,132 @@ describe("deleting a note with an edit the autosave has not sent yet", () => {
     await act(async () => { expect(await deleted!).toBe(true); });
     expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual(["PATCH /api/nodes/s", "PATCH /api/nodes/s", "DELETE /api/nodes/s"]);
     expect(writes()[1]!.body!.base_markdown).toBe("seed 1"); // built on the first save's text
+  });
+});
+
+// A delete takes the whole subtree to the trash, so the same rule holds for every note under the deleted one.
+describe("deleting a note while a note under it has an edit not sent yet", () => {
+  const under = (id: string, parent: string, markdown = ""): ContentNode => ({ ...node(id, 1, markdown), parent_id: parent });
+  const sent = () => calls.filter((c) => c.method !== "GET" && c.path.startsWith("/api/nodes/"));
+  const shown = () => sent().map((c) => `${c.method} ${c.path} ${c.method === "PATCH" ? String(c.body!.markdown) : ""}`.trim());
+
+  /** `s` (open, holding SAVED) is a child of `p`, and `g` a child of `s`. */
+  const nest = () => {
+    __resetDraftStateForTests();
+    resetAppState({ online: true, bootstrapped: true, data: { ...noWorkspaceData, nodes: [node("p", 1), under("s", "p", SAVED), under("g", "s", SAVED)], tags: [] } });
+    act(() => setSelectedId("s"));
+    resetDraftForNode(getAppState().data.nodes.find((n) => n.id === "s")!);
+  };
+  /** Each PATCH stays unanswered until released. */
+  const holdPatches = () => {
+    const answers: Array<() => void> = [];
+    const send = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return send(path, init);
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      calls.push({ method: "PATCH", path, body });
+      return new Promise((resolve) => { answers.push(() => resolve(node(path.split("/").pop()!, 1, String(body.markdown)))); }) as never;
+    });
+    return async () => { while (answers.length) { answers.shift()!(); await flush(); } };
+  };
+
+  it("sends the edits of the child and the grandchild before the parent's delete", async () => {
+    nest();
+    joinDraft(getAppState().data.nodes.find((n) => n.id === "g")!);
+    typeIntoDraft("s", { markdown: "seed 1" });
+    typeIntoDraft("g", { markdown: "seed 2" });
+    await act(async () => { expect(await nodeActions.delete("p")).toBe(true); });
+    await flush();
+
+    expect(shown()).toEqual(["PATCH /api/nodes/s seed 1", "PATCH /api/nodes/g seed 2", "DELETE /api/nodes/p"]);
+  });
+
+  it("the parent's delete waits its turn behind the child's saves still in flight, and is queued at once", async () => {
+    nest();
+    const release = holdPatches();
+    typeIntoDraft("s", { markdown: "seed 1" });
+    act(() => { void flushPendingSave(); }); // in flight, unanswered
+    await flush();
+    typeIntoDraft("s", { markdown: "seed" }); // newer, still in the editor
+    let deleted: Promise<boolean> | null = null;
+    act(() => { deleted = nodeActions.delete("p"); });
+    await flush();
+
+    const queued = vi.mocked(addPendingWrite).mock.calls.map(([method, path]) => `${method} ${path}`);
+    expect(queued).toEqual(["PATCH /api/nodes/s", "PATCH /api/nodes/s", "DELETE /api/nodes/p"]);
+    await release();
+    await act(async () => { expect(await deleted!).toBe(true); });
+    await flush();
+    expect(shown()).toEqual(["PATCH /api/nodes/s seed 1", "PATCH /api/nodes/s seed", "DELETE /api/nodes/p"]);
+  });
+
+  it("a child moved out just before the delete is out first: its move waiting behind its own save is not overtaken", async () => {
+    nest();
+    const release = holdPatches();
+    typeIntoDraft("s", { markdown: "seed 1" });
+    act(() => { void flushPendingSave(); });
+    await flush();
+    act(() => { void nodeActions.assignToGroup("s", null); });
+    let deleted: Promise<boolean> | null = null;
+    act(() => { deleted = nodeActions.delete("p"); });
+    await flush();
+    await release();
+    await act(async () => { expect(await deleted!).toBe(true); });
+    await flush();
+
+    expect(sent().map((c) => `${c.method} ${c.path} ${c.body && "parent_id" in c.body ? "moved" : ""}`.trim()))
+      .toEqual(["PATCH /api/nodes/s", "PATCH /api/nodes/s moved", "DELETE /api/nodes/p"]);
+  });
+
+  const order = () => sent().map((c) => `${c.method} ${c.path}`);
+
+  it("a write made right after the delete does not overtake it", async () => {
+    nest();
+    const release = holdPatches();
+    typeIntoDraft("s", { markdown: "seed 1" });
+    act(() => { void flushPendingSave(); });
+    await flush();
+    typeIntoDraft("s", { markdown: "seed" });
+    act(() => { void nodeActions.delete("p"); });
+    act(() => { void relationWriter.connect("a", "b", "knowledge_link"); });
+    await flush();
+    await release();
+    await flush();
+
+    expect(calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`))
+      .toEqual(["PATCH /api/nodes/s", "PATCH /api/nodes/s", "DELETE /api/nodes/p", "POST /api/edges"]);
+  });
+
+  it("removing a link and connecting it again while another save is unanswered keeps that order", async () => {
+    nest();
+    setData((d) => ({ ...d, edges: [{ id: "e1", source_node_id: "a", target_node_id: "b", edge_type: "knowledge_link" }] as typeof d.edges }));
+    const release = holdPatches();
+    act(() => { void nodeActions.rename("p", "renamed"); });
+    await flush();
+    act(() => { void relationWriter.remove("e1"); });
+    act(() => { void relationWriter.connect("a", "b", "knowledge_link"); });
+    await flush();
+    await release();
+    await flush();
+
+    expect(calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`))
+      .toEqual(["PATCH /api/nodes/p", "DELETE /api/edges/e1", "POST /api/edges"]);
+  });
+
+  it("offline, a delete is queued while another note's lane is stuck with a save waiting behind it", async () => {
+    nest();
+    setData((d) => ({ ...d, nodes: [...d.nodes, node("x", 4)] }));
+    let answer!: () => void; // released at the end: a lane held for good would hold up the other tests
+    void inWriteOrder("node:x", () => new Promise<void>((resolve) => { answer = resolve; })); // an online operation not answering
+    act(() => { void nodeActions.rename("x", "renamed"); });
+    setOnline(false);
+    let deleted: Promise<boolean> | null = null;
+    act(() => { deleted = nodeActions.delete("p"); });
+
+    await act(async () => { expect(await deleted!).toBe(true); });
+    expect(vi.mocked(addPendingWrite).mock.calls.map(([method, path]) => `${method} ${path}`)).toContain("DELETE /api/nodes/p");
+    expect(order()).toEqual([]);
+    answer();
+    await flush();
   });
 });

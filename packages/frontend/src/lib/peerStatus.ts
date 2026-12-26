@@ -2,16 +2,20 @@
 // The refusal code the server keeps is only the key that picks the sentence; it is never shown, and neither is an id or a time in milliseconds
 // (decisions/ui-no-technical-details.md). A code this file does not know reads as the general "stopped" sentence.
 //
+//   peerFailureText(error, unreachable)  what a device screen says when a call failed: the refusal's code picks the words, never the server's own `detail`
+//                                        (a developer's sentence, which ApiError.message would show on an English page); `unreachable` when nothing answered
 //   hubSyncSentence(state.sync)          the desktop's own line in Settings › My devices (backend services/peerSchedule.ts hubSyncOf)
 //   deviceSentence(device)               one device on the server's list (backend services/peerAdmission.ts listMyDevices)
 //   hubTrouble(sync)                     which way back the desktop's screen offers when its syncing stopped for good (§3.5, §3.6): join again, or for a
 //                                        restored server also rebuild it from this computer; null when nothing but waiting or 「現在同步」 helps
+import { ApiError } from "./api";
 import type { HubSync } from "./data";
 import type { PeerDevice } from "@onden/markdown/contract";
 import { t } from "./i18n";
 import { displayTitle } from "./noteLabel";
 import { agoLabel, compactWhenLabel } from "./timeLabels";
 import { isRemovalRefusal } from "./peerRemoval";
+import { serverErrorMessage } from "./serverErrors";
 
 /** Refusals that say "your server was restored from a backup" (§5.1 伺服器還原過). */
 const RESTORED: readonly string[] = ["peer_hub_changed", "peer_hub_restored"];
@@ -21,6 +25,13 @@ const JOIN_AGAIN: readonly string[] = ["bundle_gap", "peer_assumption_full_resen
 const DEVICE_ID_KEPT = "peer_device_id_kept";
 /** Refusals that say "two copies of this computer" (§5.1 兩份副本). */
 const TWO_COPIES: readonly string[] = ["peer_clone_suspected", "bundle_stamp_clash", "bundle_sender_restored", "bundle_own_origin_ahead", "peer_device_restored"];
+
+export function peerFailureText(error: unknown, unreachable: string): string {
+  if (!(error instanceof ApiError)) return unreachable;
+  const message = serverErrorMessage(error.code, undefined);
+  // as ApiError does for a denial without a code it knows
+  return error.status === 403 && message === serverErrorMessage(undefined, undefined) ? serverErrorMessage("forbidden", undefined) : message;
+}
 
 /** The sentence for a refusal (stopped, or waiting to go on by itself). */
 function refusalSentence(code: string | null): string {

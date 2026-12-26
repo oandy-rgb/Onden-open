@@ -2,6 +2,8 @@
 // note at all. The empty-page clean-up (useWriteDay → dayNotes.discardIfUntouched) must never take such a note back:
 //  * typed one character and left at once: the note stays and its text is sent, whether the editor lets go of the note
 //    before or after the clean-up looks (the order is React's, not ours);
+//  * typed in a live-editing room, whose text is not a draft of this editor: the same (owner report 2026-12-26: the page was
+//    deleted under the word, which then came back as a refused change);
 //  * the start itself only sits in the offline queue: the day's id is the same on every device, so a delete queued
 //    behind it could remove another device's written page once the queue is sent. Nothing is deleted then;
 //  * the start reached the server but the device is offline when the person leaves: a delete would only be queued, and
@@ -10,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { dayNotes } from "../lib/data";
 import { resetDraftForNode, typeIntoDraft, __resetDraftStateForTests } from "../lib/data/draftActions";
+import { holdNoteForRoom } from "../lib/data/draftRoomHold";
 import { api, noWorkspaceData, type ContentNode } from "../lib/api";
 import { addPendingWrite } from "../lib/localDb";
 import { bindAccountStorage } from "../lib/accountStorage";
@@ -36,6 +39,8 @@ const DAY_NOTE = node("d1", DAY);
 const settle = () => new Promise((r) => setTimeout(r, 30));
 type Call = { method: string; path: string; body: Record<string, unknown> | null };
 let calls: Call[] = [];
+/** What the server knows of the note (it answers `?untouched=1` by it). */
+let serverHasWords = false;
 const toDayNote = () => calls.filter((c) => c.method !== "GET" && c.path.startsWith("/api/nodes/d1")).map((c) => c.method);
 const showInEditor = (id: string) => resetDraftForNode(getAppState().data.nodes.find((n) => n.id === id) ?? null);
 
@@ -46,11 +51,13 @@ beforeEach(async () => {
   __resetDraftStateForTests();
   await settle();
   calls = [];
+  serverHasWords = false;
   vi.mocked(api).mockImplementation(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : null;
     calls.push({ method, path, body });
     if (method === "PATCH") return node("d1", DAY, String(body?.markdown ?? "")) as never;
+    if (method === "DELETE") return { deleted: !serverHasWords } as never;
     return {} as never;
   });
   resetAppState({ online: true, bootstrapped: true, data: { ...noWorkspaceData, nodes: [DAY_NOTE, node("o1", "其他")], tags: [] } });
@@ -81,6 +88,42 @@ describe("leaving a day note 「寫點什麼…」 just started", () => {
     expect(calls.find((c) => c.method === "PATCH")!.body!.markdown).toBe("今");
     const kept = getAppState().data.nodes.find((n) => n.id === "d1");
     expect(kept?.markdown).toBe("今");
+  });
+
+  it.each([
+    ["the editor lets go of the note at once", 0],
+    ["the editor lets go of it after the clean-up looked", 15],
+  ])("typed one character in a live-editing room and left before the room stored it: %s — nothing is deleted", async (_how, editorAfterMs) => {
+    await startDay("accepted");
+    const room = holdNoteForRoom("d1")!;
+    typeIntoDraft("d1", { markdown: "今" });
+    await act(async () => {
+      setSelectedId("o1");
+      if (editorAfterMs === 0) showInEditor("o1");
+      else setTimeout(() => showInEditor("o1"), editorAfterMs);
+      await settle();
+    });
+    expect(toDayNote()).toEqual([]);
+    room.release({ stored: true });
+  });
+
+  it("the room has stored the words, but this page's row does not have them yet: the server is asked, and the page stays", async () => {
+    serverHasWords = true;
+    await startDay("accepted");
+    const room = holdNoteForRoom("d1")!;
+    typeIntoDraft("d1", { markdown: "今天的事" });
+    room.release({ stored: true });
+    await act(async () => { setSelectedId("o1"); showInEditor("o1"); await settle(); });
+    expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/api/nodes/d1?untouched=1"]);
+    expect(getAppState().data.nodes.some((n) => n.id === "d1")).toBe(true);
+  });
+
+  it("left a live-editing room without a word: the empty page is taken back", async () => {
+    await startDay("accepted");
+    const room = holdNoteForRoom("d1")!;
+    await act(async () => { setSelectedId("o1"); showInEditor("o1"); await settle(); });
+    expect(toDayNote()).toEqual(["DELETE"]);
+    room.release({ stored: true });
   });
 
   it("left without a word: the empty page is taken back", async () => {

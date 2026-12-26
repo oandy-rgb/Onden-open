@@ -139,7 +139,7 @@ describe.skipIf(!isTestDatabase())("whiteboard × other features (DB)", () => {
     const a = await note();
     await patch(board, { cards: { upsert: [{ nodeId: a, x: 1, y: 1 }] } });
     await trash(a);
-    await purgeDeleted(admin, WS, a);
+    await purgeDeleted(admin, WS, a, { expected: null });
     expect(await placementRows(board)).toBe(0);
   });
   it("purging a board for good takes the placements of its cards with it", async () => {
@@ -147,7 +147,7 @@ describe.skipIf(!isTestDatabase())("whiteboard × other features (DB)", () => {
     const a = await note();
     await patch(board, { cards: { upsert: [{ nodeId: a, x: 1, y: 1 }] } });
     await trash(board);
-    await purgeDeleted(admin, WS, board);
+    await purgeDeleted(admin, WS, board, { expected: null });
     expect(await placementRows(board)).toBe(0);
   });
   it("purging a board clears the sub-board link on cards of other boards that pointed at it", async () => {
@@ -156,7 +156,7 @@ describe.skipIf(!isTestDatabase())("whiteboard × other features (DB)", () => {
     const a = await note();
     await patch(parent, { cards: { upsert: [{ nodeId: a, x: 1, y: 1, subCanvasId: child }] } });
     await trash(child);
-    await purgeDeleted(admin, WS, child);
+    await purgeDeleted(admin, WS, child, { expected: null });
     expect((await cardsOf(parent))[0]?.subCanvasId).toBeUndefined();
   });
 

@@ -11,6 +11,7 @@ import syncRouter from "../routes/sync.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { syncWikilinkEdges, relinkTarget } from "../services/nodes.js";
+import { MAX_KNOWN_IDS } from "../services/sync/index.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
@@ -22,18 +23,18 @@ vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../d
 let admin: ActorCtx = { id: "ordering-admin", name: "Test", role: "admin", type: "human" };
 
 type Edge = { id: string; source_node_id: string; target_node_id: string };
-type Delta = { last_event_id: number | string; edges: { upsert: Edge[]; delete: string[]; replace_for?: string[] } };
+type Delta = { last_event_id: string; edges: { upsert: Edge[]; delete: string[]; replace_for?: string[] } };
 
-async function pull(since: number | string): Promise<Delta> {
+async function pull(since: number | string, known?: string[]): Promise<Delta & { resync_required?: true }> {
   const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
   app.onError(apiOnError);
   app.use("*", async (c, next) => { c.set("actor", admin); await next(); });
   app.route("/api/sync", syncRouter);
   const res = await app.request("/api/sync", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ since, known }),
   });
   expect(res.status).toBe(200);
-  return res.json() as Promise<Delta>;
+  return res.json() as Promise<Delta & { resync_required?: true }>;
 }
 async function cursor(): Promise<string> {
   return (await db.q<{ id: string }>("SELECT COALESCE(MAX(id),0)::text AS id FROM domain_events WHERE workspace_id=$1", [ws])).rows[0].id;
@@ -76,6 +77,15 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("sync event ord
   });
   afterAll(async () => { await seedQ("DELETE FROM content_nodes WHERE workspace_id=$1", [ws]); });
 
+  // SyncDelta.last_event_id is one type on every page: a decimal string, like every event id on the wire.
+  it("an empty page and a too-large-to-diff page answer the cursor as a string", async () => {
+    const head = await cursor();
+    expect((await pull(Number(head))).last_event_id).toBe(head);
+    const tooLarge = await pull(0, Array.from({ length: MAX_KNOWN_IDS + 1 }, (_, i) => `id-${i}`));
+    expect(tooLarge.resync_required).toBe(true);
+    expect(tooLarge.last_event_id).toBe(head);
+  });
+
   it.skipIf(needsSecondConnection)("a standalone audit event waits for an uncommitted writer, so the cursor cannot skip it", async () => {
     const note = await createNote("ordering");
     const before = await cursor();
@@ -96,7 +106,8 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("sync event ord
       // Before the fix the audit row autocommitted with a higher id and this
       // sync acknowledged it, permanently skipping the writer's NODE_UPDATED.
       expect(standaloneDone).toBe(false);
-      expect(String((await pull(before)).last_event_id)).toBe(before);
+      // an empty page answers the cursor in the same type as a page with events: a decimal string (SyncDelta.last_event_id)
+      expect((await pull(before)).last_event_id).toBe(before);
     } finally { commit.release(); }
 
     const [writerId, standaloneId] = await Promise.all([writer, standalone]);

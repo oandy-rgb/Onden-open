@@ -15,6 +15,8 @@ import { loadPdfCore, type PdfJsCore } from "../../lib/pdf";
 import { isPageHidden } from "../../lib/documentAccess";
 import { createDrawQueue, type DrawQueue } from "./drawQueue";
 import { createTextQueue, type TextQueue } from "./textQueue";
+import { createPagePreviews, type PagePreviews } from "./pagePreviews";
+import { watchViewMotion, type ViewMotion } from "./viewMotion";
 
 export type PdfDocument = Awaited<ReturnType<PdfJsCore["getDocument"]>["promise"]>;
 export type PdfPage = Awaited<ReturnType<PdfDocument["getPage"]>>;
@@ -26,6 +28,10 @@ export interface LoadedPdf {
   draws: DrawQueue;
   /** Their selectable text is laid here: when the view is still, a slice at a time. */
   text: TextQueue;
+  /** Whether the view is moving: sharp pictures wait until it is not. */
+  motion: ViewMotion;
+  /** A small picture of each page, kept for the sheets that have no sharp one. */
+  previews: PagePreviews;
 }
 
 /** Opens `url` — a file's address, or a file on this device (one the person just picked, not uploaded yet); null until it is open.
@@ -35,6 +41,7 @@ export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; err
   useEffect(() => {
     let disposed = false;
     let task: { destroy(): Promise<void> } | null = null;
+    let close = () => {};
     void (async () => {
       try {
         const core = await loadPdfCore();
@@ -44,13 +51,20 @@ export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; err
         if (disposed) { void opened.destroy().catch(() => null); return; }
         task = opened;
         const doc = await opened.promise;
-        if (!disposed) setState({ url, pdf: { core, doc, draws: createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden), text: createTextQueue(core) }, error: null });
+        if (disposed) return;
+        const draws = createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden);
+        const motion = watchViewMotion();
+        motion.subscribe(draws.reconsider);
+        const previews = createPagePreviews(doc, draws, motion);
+        close = () => { motion.stop(); previews.destroy(); };
+        setState({ url, pdf: { core, doc, draws, motion, previews, text: createTextQueue(core) }, error: null });
       } catch (err) {
         if (!disposed) setState({ url, pdf: null, error: err instanceof Error ? err : new Error(String(err)) });
       }
     })();
     return () => {
       disposed = true;
+      close();
       void task?.destroy().catch(() => null);
     };
   }, [url]);

@@ -14,6 +14,12 @@ export function sha256Hex(input: string | Uint8Array): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
+/** sha256Hex over bytes that arrive in pieces (a file read or written as a stream): `add` each piece, then `done()`. */
+export function sha256HexStream(): { add(piece: Uint8Array): void; done(): string } {
+  const hash = createHash("sha256");
+  return { add: (piece) => { hash.update(piece); }, done: () => hash.digest("hex") };
+}
+
 /** The git blob id GitHub gives `content` (sha1 of `blob <length>\0<bytes>`): a file a branch already holds is not uploaded or committed again
  *  (modules/website/publishing/githubPages.ts mirrorToBranch, services/githubBackup.ts). */
 export function gitBlobSha(content: string | Buffer): string {

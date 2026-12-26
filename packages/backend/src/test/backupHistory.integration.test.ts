@@ -349,7 +349,7 @@ describe.skipIf(!enabled)("version history in a backup and a move", () => {
     expect(before.every((n) => n.deleted_at === null)).toBe(true);
     for (const e of carried) {
       expect(flags.get(e.event_id), `${e.event_type} listed`).toMatchObject({ restorable: false, restore_blocked_reason: "imported_history" });
-      const refused = await restoreEvent(e.event_id, { actor: target.owner, workspaceId: target.ws });
+      const refused = await restoreEvent(e.event_id, { actor: target.owner, workspaceId: target.ws, cascade: false });
       expect(refused, `${e.event_type} undo`).toMatchObject({ code: "imported_history", status: 409 });
     }
     // Every note is still there, with the same text and the same number of events.

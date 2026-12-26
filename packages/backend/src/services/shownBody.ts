@@ -14,6 +14,7 @@
 //
 // Contract:
 //   refreshShownBodies(ws, noteIds?, mode)  the ONE writer: works each note's row out again from its body unit (every note of the workspace without noteIds;
+//                                      a note that is not here is left out, of the answer too, whichever way it was named);
 //                                      mode "changed": writes and answers only the rows that come out different), and
 //                                      keeps each merged text as a blob (the base of the next writes made over it); a pure function of the unit and the texts
 //                                      held, so a second run writes the same rows and dropping them all and running it again gives the same rows byte for byte.
@@ -37,11 +38,12 @@
 //
 // Which reader reads which text: stampedMerge/README 「內文的頭合起來是檢視」 (誰讀哪一份); the files that read the stored body itself, each with its
 // reason, are guards/shownBodyNeverTravels READS_THE_UNIT.
-import { sql } from "kysely";
+import { sql, type RawBuilder } from "kysely";
 import { CodedStatusError } from "../statusError.js";
 import { parseBlocks, type ParsedBlock } from "@onden/markdown";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
+import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
 import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownHeadsOf, type AnchorFact } from "../spine/stampedMerge/index.js";
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
 import { commonBaseOf, mergeHeads } from "./noteMerge/index.js";
@@ -53,6 +55,13 @@ import { notesWithIds } from "./wikilinkEdges.js";
 type ShownBodyKind = "merged" | "conflict" | "needs-decision";
 
 export { shownMarkdownSql } from "./shownBodySql.js";
+
+/** SQL true when the note aliased `n` says `needle` (lower-cased) in its stored body or in the text it shows (another head's paragraphs
+ *  merged in: a file only those paragraphs name is still named). */
+export function bodyOrShownContainsSql(needle: RawBuilder<string>): RawBuilder<boolean> {
+  return sql<boolean>`(strpos(lower(coalesce(n.markdown, '')), ${needle}) > 0
+    OR strpos(lower(coalesce(${sql.raw(SHOWN_MARKDOWN_OF_N)}, '')), ${needle}) > 0)`;
+}
 
 /** Which of `noteIds` (every note of the workspace when left out) have a projection, and of which kind. A note left out has one head (or heads with one text). */
 export async function shownBodyKinds(workspaceId: string, noteIds?: readonly string[]): Promise<Map<string, ShownBodyKind>> {
@@ -106,6 +115,14 @@ async function notesToRefresh(workspaceId: string): Promise<string[]> {
   return rows.rows.map((r) => r.id);
 }
 
+/** Those of `noteIds` whose note is here, each once, in id order. A note deleted for good can keep versions of its body (what its deleter had not seen, for the
+ *  rescue list): it shows nothing, and a row or a base tied to it has no note to hang on. */
+async function notesHeld(workspaceId: string, noteIds: readonly string[]): Promise<string[]> {
+  if (noteIds.length === 0) return [];
+  const rows = await db.selectFrom(notesWithIds(noteIds).as("n")).select(["n.id"]).where("n.workspace_id", "=", workspaceId).execute();
+  return rows.map((r) => r.id).sort();
+}
+
 /**
  * Work the projection of `noteIds` (every note of the workspace when left out) out again from their body units, and store it: a row for a note whose heads hold
  * more than one text. It never deletes one: a row hangs on one of the heads it was made from, and any change of a unit's heads (a merge stores them again, a
@@ -115,7 +132,7 @@ async function notesToRefresh(workspaceId: string): Promise<string[]> {
  * Otherwise returns what each note given shows. In the caller's transaction.
  */
 export async function refreshShownBodies(workspaceId: string, noteIds?: readonly string[], mode: "all" | "changed" = "all"): Promise<Map<string, WorkedOut>> {
-  const ids = [...new Set(noteIds ?? await notesToRefresh(workspaceId))].sort();
+  const ids = await notesHeld(workspaceId, noteIds ?? await notesToRefresh(workspaceId));
   const out = new Map<string, WorkedOut>();
   for (const id of ids) {
     const shown = await workOut(workspaceId, id);

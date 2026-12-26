@@ -1,6 +1,6 @@
 // One picture is drawn at a time per PDF, the most wanted first, and a more wanted one takes over (components/pdf/drawQueue.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDrawQueue, drawRank } from "../components/pdf/drawQueue";
+import { createDrawQueue, drawRank, NOT_NOW } from "../components/pdf/drawQueue";
 
 /** A draw that ends when the test says so (or is cancelled). */
 function draw(log: string[], name: string) {
@@ -150,31 +150,51 @@ describe("the draw queue", () => {
   });
 });
 
+describe("a request that must not start now", () => {
+  it("is not started until it is looked at again, and gives its turn to one that may start", async () => {
+    const log: string[] = [];
+    const queue = createDrawQueue();
+    let moving = true;
+    const sharp = draw(log, "sharp"), preview = draw(log, "preview");
+    queue.enqueue(() => (moving ? NOT_NOW : 0), sharp.start);
+    await tick();
+    expect(log).toEqual([]);
+    queue.enqueue(() => 5, preview.start);
+    await tick();
+    preview.finish(); await tick();
+    expect(log).toEqual(["start preview"]);
+    moving = false;
+    queue.reconsider();
+    await tick();
+    expect(log).toEqual(["start preview", "start sharp"]);
+  });
+});
+
 describe("how much the queue wants a page", () => {
-  it("puts a page that shows nothing before the same page showing a picture, and the screen before near before ahead", () => {
+  it("puts a page that shows nothing before the same page showing a picture, and the screen before near before far", () => {
     const order = [
       drawRank("onScreen", true, false), // blank, on the screen
       drawRank("onScreen", true, true), // on the screen, its picture being made sharp
       drawRank("near", true, false),
       drawRank("near", true, true),
-      drawRank("ahead", false, false),
-      drawRank("ahead", false, true),
+      drawRank("far", false, false),
+      drawRank("far", false, true),
     ];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(new Set(order).size).toBe(order.length);
   });
 
-  it("does not let a page coming into the look-ahead take the draw from the page on the screen being made sharp", async () => {
+  it("does not let a page only being drawn ahead take the draw from the page on the screen being made sharp", async () => {
     const log: string[] = [];
     const queue = createDrawQueue();
-    const sharpen = draw(log, "sharpen the page on the screen"), fresh = draw(log, "a new page ahead");
+    const sharpen = draw(log, "sharpen the page on the screen"), fresh = draw(log, "a new page out of reach");
     queue.enqueue(() => drawRank("onScreen", true, true), sharpen.start);
     await tick();
-    queue.enqueue(() => drawRank("ahead", false, false), fresh.start);
+    queue.enqueue(() => drawRank("far", false, false), fresh.start);
     await tick();
     expect(log).toEqual(["start sharpen the page on the screen"]); // not cancelled and started over
     sharpen.finish(); await tick();
-    expect(log).toEqual(["start sharpen the page on the screen", "start a new page ahead"]);
+    expect(log).toEqual(["start sharpen the page on the screen", "start a new page out of reach"]);
   });
 
   it("still lets a blank page on the screen take over from a draw for a page that is not", async () => {

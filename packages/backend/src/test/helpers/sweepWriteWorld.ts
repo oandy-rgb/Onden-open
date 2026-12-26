@@ -178,7 +178,7 @@ function sweepDonorZip(): Promise<Buffer> {
     await createNote({ actor: donor.actor, workspaceId: donor.ws, title: "Donor note", markdown: "donor body", event: { uiContext: "test.sweep" } });
     const before = workspaceSwitch.ws;
     workspaceSwitch.ws = donor.ws;
-    try { return await collect(await buildFullBackup(donor.actor, donor.ws)); } finally { workspaceSwitch.ws = before; }
+    try { return await collect(await buildFullBackup(donor.actor, donor.ws, undefined, { history: false })); } finally { workspaceSwitch.ws = before; }
   })();
   return donorZip;
 }
@@ -495,8 +495,8 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
       [ws, actor.id, o.task])).rows[0]!.id;
   }
   if (need.has("edition")) {
-    o.edition = (await buildAndEnqueueSnapshot(ws, actor, { title: c("Site") })).id;
-    await buildAndEnqueueSnapshot(ws, actor, { title: c("Site") });
+    o.edition = (await buildAndEnqueueSnapshot(ws, actor, { title: c("Site"), expectedHash: undefined })).id;
+    await buildAndEnqueueSnapshot(ws, actor, { title: c("Site"), expectedHash: undefined });
   }
   if (need.has("historyArriving")) {
     // what a join leaves when the notes are in and the earlier versions are still on the way (spine/stampedImport.ts markJoinDone, migration 312): written as

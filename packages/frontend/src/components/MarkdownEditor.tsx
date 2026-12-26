@@ -3,6 +3,7 @@ import { addToast } from "../lib/appStore";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorState, Compartment } from "@codemirror/state";
 import { ExternalSync } from "../lib/editorChangeOrigin";
+import { afterText } from "../lib/typingHold";
 import { useEditorNoteText } from "./EditorNoteText";
 import { useEditorLateInserts } from "./EditorLateInserts";
 import { useEditorCompletion } from "./EditorCompletionMenu";
@@ -183,6 +184,10 @@ export type MarkdownEditorHandle = {
   lineTops: (lines: readonly number[]) => number[];
   /** Focus the editor with the caret at a character offset (clamped to the text). */
   focusAt: (offset: number) => void;
+  /** Focus at the end of the text; false when the editor cannot take focus (yet). */
+  focusEnd: () => boolean;
+  /** Type `words` as a new paragraph at the end of the text, with the caret after them. */
+  appendWords: (words: string) => void;
   /** Live editing (modules/collab, experiment): the editor view (null before it exists), for the session to read the text it
    *  joins with and to install what follows the room. `inRoom` says whether a room holds the text now: while one does, the `value`
    *  prop is not pushed into the editor (it could land between two remote updates and undo one). */
@@ -502,6 +507,20 @@ function MarkdownEditor({
       const anchor = Math.min(Math.max(offset, 0), v.state.doc.length);
       v.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) });
       v.focus();
+    },
+    focusEnd: () => {
+      const v = viewRef.current;
+      if (!v) return false;
+      v.dispatch({ selection: { anchor: v.state.doc.length } });
+      v.focus();
+      return v.hasFocus;
+    },
+    appendWords: (words) => {
+      const v = viewRef.current;
+      if (!v) return;
+      const from = v.state.doc.length;
+      const insert = afterText(v.state.doc.toString(), words);
+      dispatchUserEdit(v, { changes: { from, insert }, selection: { anchor: from + insert.length } });
     },
     roomView: (inRoom) => {
       if (inRoom !== undefined) enterRoom(inRoom);

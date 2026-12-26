@@ -227,9 +227,9 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     expect((await listed(here, id, true)).map((r) => r.markdown)).toEqual(["one two", "one", "the content before any save"]);
     expect((await listBodyHistoryRows(here.owner, here.ws, id))!.map((r) => r.id)).not.toContain("g:test-aside");
     // "the note at T": now, and a day long ago (the baseline's own time), never the set-aside
-    const nowStates = await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 7_200_000), {}, id);
+    const nowStates = await noteStatesAt(here.owner, here.ws, new Date(Date.now() + 7_200_000), {}, id, { includeTrashedNewborn: false, includeTrashedThen: false });
     expect(nowStates.find((s) => s.id === id)?.title_then).toBe("Aside");
-    const hashes = (at: Date) => noteStatesAt(here.owner, here.ws, at, {}, id).then((rows) => rows.find((s) => s.id === id)?.body_hash_then);
+    const hashes = (at: Date) => noteStatesAt(here.owner, here.ws, at, {}, id, { includeTrashedNewborn: false, includeTrashedThen: false }).then((rows) => rows.find((s) => s.id === id)?.body_hash_then);
     expect(await hashes(new Date(Date.now() + 7_200_000))).toBe(sha256Hex("one two"));
     expect(await hashes(new Date("2020-06-01T00:00:00Z"))).toBe(sha256Hex("the content before any save"));
     // the recent feed and a day's edits: only the two real saves
@@ -313,7 +313,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
       { ...await timed("raw list (newest 50) — events (before)", () => legacyListNoteVersions(here.ws, id, { raw: true })), reader: "before" },
       { ...await timed("raw list (newest 50) — versions (after)", () => listNoteVersions(here.ws, here.owner, id, { raw: true })), reader: "after" },
       { ...await timed("the workspace at T, this note — events (before)", () => legacyNoteStatesAt(here.owner, here.ws, new Date(Date.UTC(2026, 2, 2)), {}, id)), reader: "before" },
-      { ...await timed("the workspace at T, this note — versions (after)", () => noteStatesAt(here.owner, here.ws, new Date(Date.UTC(2026, 2, 2)), {}, id)), reader: "after" },
+      { ...await timed("the workspace at T, this note — versions (after)", () => noteStatesAt(here.owner, here.ws, new Date(Date.UTC(2026, 2, 2)), {}, id, { includeTrashedNewborn: false, includeTrashedThen: false })), reader: "after" },
     ];
     console.log(`[history readers] per-request cost, a note with 500 versions, ms (median / slowest of 7), ${process.env.ONDEN_DB_DRIVER === "pglite" || !process.env.DATABASE_URL?.startsWith("postgres://") ? "PGlite" : "real Postgres"}:\n${rows.map((r) => `  ${r.label}: ${r.median} / ${r.slowest}`).join("\n")}`);
     // the answers agree (the proof test checks every note; this one pins the note the numbers are for)
@@ -371,7 +371,7 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
                        WHERE e.workspace_id = $1 AND ${bodyEventSql("e")} ORDER BY e.created_at DESC, e.id DESC LIMIT 51`;
     const lines = [
       await timed("the workspace at T, all 1,500 notes — events (before)", () => legacyNoteStatesAt(c.actor, p.ws, cut)),
-      await timed("the workspace at T, all 1,500 notes — versions (after)", () => noteStatesAt(c.actor, p.ws, cut)),
+      await timed("the workspace at T, all 1,500 notes — versions (after)", () => noteStatesAt(c.actor, p.ws, cut, {}, undefined, { includeTrashedNewborn: false, includeTrashedThen: false })),
       await timed("a day's edited notes (day lens) — events (before)", () => q(oldDay, [p.ws, day])),
       await timed("a day's edited notes (day lens) — versions (after)", () => q(newDay, [p.ws, day])),
       await timed("recent versions, one page of 50 — events (before)", () => q(oldRecent, [p.ws])),
@@ -379,6 +379,6 @@ describe.skipIf(!isTestDatabase())("History reads the version tables (batch 2): 
     ];
     console.log(`[history readers] per-request cost over a workspace of 1,500 notes x 10 saves, ms (median / slowest of 5), ${process.env.DATABASE_URL?.startsWith("postgres://x@") || process.env.ONDEN_DB_DRIVER === "pglite" ? "PGlite" : "real Postgres"}:\n${lines.join("\n")}`);
     // the answer agrees (the proof compares every note; here the workspace the numbers are for)
-    expect(JSON.stringify(await noteStatesAt(c.actor, p.ws, cut))).toBe(JSON.stringify(await legacyNoteStatesAt(c.actor, p.ws, cut)));
+    expect(JSON.stringify(await noteStatesAt(c.actor, p.ws, cut, {}, undefined, { includeTrashedNewborn: false, includeTrashedThen: false }))).toBe(JSON.stringify(await legacyNoteStatesAt(c.actor, p.ws, cut)));
   }, 280_000);
 });

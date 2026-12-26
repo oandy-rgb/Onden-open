@@ -181,7 +181,7 @@ describe.skipIf(!isTestDb)("a converted PDF note: going back to a drawing from b
     for (const key of ["pdf_url", "ink_data"]) {
       const [removal] = await eventsOf(id, key, "ATTRIBUTE_DELETED");
       expect(removal, key).toBeDefined();
-      expect(await restoreEvent(removal!, { actor, workspaceId }), key).toMatchObject({ code: "pdf_became_pages", status: 409 });
+      expect(await restoreEvent(removal!, { actor, workspaceId, cascade: false }), key).toMatchObject({ code: "pdf_became_pages", status: 409 });
     }
     expect(await attrs(id)).toEqual(before);
   });
@@ -191,16 +191,16 @@ describe.skipIf(!isTestDb)("a converted PDF note: going back to a drawing from b
     await convert(id);
     const before = await attrs(id);
     const [first, second] = await eventsOf(id, "ink_data");
-    expect(await restoreEvent(second!, { actor, workspaceId })).toMatchObject({ code: "pdf_became_pages" });
+    expect(await restoreEvent(second!, { actor, workspaceId, cascade: false })).toMatchObject({ code: "pdf_became_pages" });
     // the first save's undo would remove a drawing the note no longer has in ink_data: nothing to do, as for any such undo
-    expect(await restoreEvent(first!, { actor, workspaceId })).toMatchObject({ code: "already_in_state" });
+    expect(await restoreEvent(first!, { actor, workspaceId, cascade: false })).toMatchObject({ code: "already_in_state" });
     expect(await attrs(id)).toEqual(before);
   });
 
   it("negative control: undoing a drawing save on a PDF note that was not converted still puts the earlier envelope back", async () => {
     const id = await olderPdfNote([envelope(firstSave()), envelope(secondSave())]);
     const [, second] = await eventsOf(id, "ink_data");
-    expect(await restoreEvent(second!, { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(second!, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect((await attrs(id)).ink_data).toBe(envelope(firstSave()));
   });
 });

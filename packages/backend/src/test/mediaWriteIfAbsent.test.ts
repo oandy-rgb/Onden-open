@@ -40,7 +40,7 @@ describe("one attachment folder, two processes", () => {
     const bytes = Buffer.from("%PDF-restore");
     // The other process stores the name while this restore is still reading its source.
     async function* late() { writeFileSync(join(MEDIA_DIR, name), "%PDF-theirs"); yield bytes; }
-    expect(await restoreMediaFile(name, { stream: Readable.from(late()), size: bytes.length })).toBe("exists");
+    expect(await restoreMediaFile(name, { stream: Readable.from(late()), size: bytes.length })).toEqual({ kind: "exists" });
     expect((await mediaFiles().read(name))!.toString()).toBe("%PDF-theirs");
   });
 });

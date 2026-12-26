@@ -104,7 +104,7 @@ describe.skipIf(!isTestDb)("an undo on the view of both, then a choice", () => {
       const before = await records();
       const event = await on(a, async () => (await q<{ id: string }>(
         `SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id);
-      await on(a, async () => { expect(await restoreEvent(event, { actor: a.owner, workspaceId: a.ws })).toHaveProperty("restored", true); });
+      await on(a, async () => { expect(await restoreEvent(event, { actor: a.owner, workspaceId: a.ws, cascade: false })).toHaveProperty("restored", true); });
       await settled(a);
       // the other version still stands, so the undo's record holds versions and is marked incomplete, as the save's was
       expect(await records()).toEqual({ all: String(Number(before.all) + 1), marked: String(Number(before.marked) + 1) });

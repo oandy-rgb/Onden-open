@@ -7,7 +7,7 @@
 // Past that budget the result differs from the whole line diff an older version makes: while devices run
 // both, the block positions in a merged view (nobody has saved the note since) can differ for a while.
 
-import { ChangeSet, Text } from "@codemirror/state";
+import { ChangeSet } from "@codemirror/state";
 import { changedStretches } from "@onden/markdown/contract";
 import { diffArrays, diffChars } from "diff";
 import type { CarriedAnchor } from "./mapping.js";
@@ -50,12 +50,27 @@ const LINE_DIFF_BUDGET = 2000;
 
 const splitLines = (t: string) => t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
-/** The stretches of `before` to rewrite by a line diff, front to back; undefined when more than `budget` lines differ. */
+/** How many characters the whole lines both texts start with take. */
+function sameLinesAtStart(a: string, b: string): number {
+  // The longest common start, by halving: comparing two slices is one fast native pass, reading character by character is not.
+  let same = 0, differ = Math.min(a.length, b.length) + 1;
+  while (differ - same > 1) {
+    const mid = (same + differ) >> 1;
+    if (a.slice(same, mid) === b.slice(same, mid)) same = mid; else differ = mid;
+  }
+  return same === 0 ? 0 : a.lastIndexOf("\n", same - 1) + 1;
+}
+
+/** The stretches of `before` to rewrite by a line diff, front to back; undefined when more than `budget` lines differ.
+ *  The lines both start with are left out of the diff. It would take them as kept before anything else, so the answer is the same
+ *  (every node must derive the same one). The lines both end with are not: a line that repeats could then be matched elsewhere. */
 function lineBlocks(before: string, after: string, budget?: number): Op[] | undefined {
-  const parts = budget === undefined ? diffArrays(splitLines(before), splitLines(after)) : diffArrays(splitLines(before), splitLines(after), { maxEditLength: budget });
+  const start = sameLinesAtStart(before, after);
+  const oldLines = splitLines(before.slice(start)), newLines = splitLines(after.slice(start));
+  const parts = budget === undefined ? diffArrays(oldLines, newLines) : diffArrays(oldLines, newLines, { maxEditLength: budget });
   if (!parts) return undefined;
   const blocks: Op[] = [];
-  let ao = 0, bo = 0, ha = -1, hb = -1;
+  let ao = start, bo = start, ha = -1, hb = -1;
   const close = () => {
     if (ha < 0) return;
     blocks.push({ from: ha, to: ao, insert: after.slice(hb, bo) });
@@ -153,6 +168,18 @@ export function deriveChangeSet(before: string, after: string, { joinNear = true
   return ChangeSet.of(ops, before.length);
 }
 
+/** Whether `changes` turns `before` into `after`, compared stretch by stretch: the note is not built again to compare it. */
+function turnsInto(changes: ChangeSet, before: string, after: string): boolean {
+  let same = true, keptFrom = 0, keptTo = 0;
+  const keeps = (until: number) => before.slice(keptFrom, until) === after.slice(keptTo, keptTo + until - keptFrom);
+  changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+    same &&= keeps(fromA) && inserted.toString() === after.slice(fromB, toB);
+    keptFrom = toA;
+    keptTo = toB;
+  });
+  return same && keeps(before.length);
+}
+
 /**
  * The editor's ChangeSet if (and only if) it turns `before` into `after`; otherwise null.
  * The editor's word is never taken for the text: a stale offline queue or an old client can send
@@ -162,8 +189,7 @@ export function verifiedEditorChanges(json: unknown, before: string, after: stri
   try {
     const cs = ChangeSet.fromJSON(json);
     if (cs.length !== before.length || cs.newLength !== after.length) return null;
-    const applied = cs.apply(Text.of(before.split("\n"))).toString();
-    return applied === after ? cs : null;
+    return turnsInto(cs, before, after) ? cs : null;
   } catch {
     return null;
   }

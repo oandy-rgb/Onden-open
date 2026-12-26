@@ -72,8 +72,8 @@ describe("published-site math rendering", () => {
 
   it("single-note export ships both the KaTeX markup and styles", () => {
     const html = buildSingleNoteHtml(
-      { title: "Math note", markdown: "Euler: $e^{i\\pi}+1=0$" },
-      {} as Manifest,
+      { title: "Math note", markdown: "Euler: $e^{i\\pi}+1=0$", query_blocks: undefined },
+      {} as Manifest, [], undefined,
     );
     expect(html).toContain('class="katex"');
     expect(html).toContain("KaTeX_Main");

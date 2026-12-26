@@ -46,7 +46,7 @@ describe.skipIf(!isTestDb)("a note with its 「內容」 tab hidden still publis
       [ws, `lecture-${randomUUID().slice(0, 6)}`, spaceId])).rows[0]!.id;
     await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type) VALUES ($1,$2,'_published','true','bool')`, [ws, id]);
 
-    const entry = async () => ((await buildCandidate(ws, { title: "Site" })).payload.nodes as SiteNode[]).find((n) => n.id === id);
+    const entry = async () => ((await buildCandidate(ws, { title: "Site", actor: null })).payload.nodes as SiteNode[]).find((n) => n.id === id);
     const before = await entry();
     expect(before?.markdown).toContain("Words that stay published.");
 

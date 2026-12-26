@@ -104,7 +104,7 @@ describe.skipIf(!isTestDb)("the published site drops what it should no longer sh
     await publish();
     expect(await onSite()).toContain(page);
     // Undone, the flag is 「不發布」 again (in a space that publishes, no flag would keep it on).
-    expect(await restoreEvent(await lastEvent("ATTRIBUTE_SET", page, "_published"), { actor: owner, workspaceId }))
+    expect(await restoreEvent(await lastEvent("ATTRIBUTE_SET", page, "_published"), { actor: owner, workspaceId, cascade: false }))
       .toMatchObject({ restored: true });
     await expect.poll(onSite, { timeout: 4000 }).not.toContain(page);
   });
@@ -163,7 +163,7 @@ describe.skipIf(!isTestDb)("the published site drops what it should no longer sh
       workspaceId, nodeId: id, key: "_rss_url", actor: owner, next: { value: "https://feed.test/x.xml", source: "ui" },
       rule: "always", authority: { kind: "node", nodeId: id, op: "write_node" }, uiContext: "test.module_key",
     });
-    expect(await restoreEvent(await lastEvent("ATTRIBUTE_SET", id, "_rss_url"), { actor: owner, workspaceId }))
+    expect(await restoreEvent(await lastEvent("ATTRIBUTE_SET", id, "_rss_url"), { actor: owner, workspaceId, cascade: false }))
       .toMatchObject({ code: "unsupported", status: 422 });
     expect((await q(`SELECT value FROM node_attributes WHERE node_id = $1 AND key = '_rss_url'`, [id])).rows).toHaveLength(1);
   });

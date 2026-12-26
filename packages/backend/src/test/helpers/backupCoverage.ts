@@ -60,8 +60,11 @@ export const BACKUP_COVERAGE: Record<string, BackupCoverage> = {
   note_versions: { carried: { by: "history" } },
   trash_groups: left("which notes went to the trash together; a restore deletes the backup's deleted notes again (services/backupRestore.ts), and those deletes write their own stamps and groups"),
   note_version_positions: { carried: { by: "history" } },
+  media_files: { carried: { by: "attachments" } },
+  media_claims: left("which note first claimed an upload; a restore catalogs its files as the restorer's, and the restored notes claim them when saved"),
+  media_held: left("which catalogued files this server holds whole; filled in again as files are written"),
+  generated_media: left("published handwriting pages; publishing again makes them"),
   note_body_edits: left("the edit log of a note's text (migration 307, Eg-walker step 1): not in a backup yet; a restored note's versions are each a starting point a replay can take up (services/bodyEdits.ts), the log carries on from them. To be carried with the versions when bundles carry it (docs/architecture/proposals/eg-walker-step1-2026-12-13.md §2.6)"),
-  media_uploads: { carried: { by: "attachments" } },
   // ── The person's own state (a workspace move) ──
   review_states: extras("review", "paragraph-level review progress"),
   focus_sessions: extras("focus"),

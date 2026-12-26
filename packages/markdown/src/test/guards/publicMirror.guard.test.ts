@@ -3,7 +3,7 @@
 // refuse to go on while public main is not private main: sending a branch to the public CI, and building a deploy.
 // Both ask scripts/public-mirror/verify.sh, which is run here against two small repositories on disk.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -107,5 +107,61 @@ describe("public main is private main, or the next step stops", () => {
     const gate = build.indexOf("scripts/public-mirror/verify.sh");
     expect(gate, "deploy-vps.sh build no longer checks that public main is private main").toBeGreaterThan(-1);
     expect(gate).toBeLessThan(build.indexOf("\n  upload\n"));
+  });
+
+  // A train (main and several PRs merged, with no PR of its own) is one diff for the guard lane, so an exemption one PR states
+  // would cover the others. public-push.sh runs here against repositories on disk and a `gh` that lists the open PRs.
+  describe("the exemptions a train carries into its public commit", () => {
+    const SKIP = "不需要更新說明";
+    const DOCS = "文件不需要更新：a.md 仍然成立";
+    const RATCHET = "ratchet-override: 同意 https://github.com/x/y/issues/1";
+
+    type Pr = { commit: string; body?: string };
+    /** Pushes a train of these PRs (or, without `listed`, a branch nobody has a PR for) and returns the public commit message. */
+    function pushed(prs: Pr[], { listed = true, own = "" } = {}) {
+      const { work, commit, mirror } = world();
+      for (const [key, value] of [["user.name", "t"], ["user.email", "t@t"], ["commit.gpgsign", "false"]]) git(work, "config", key!, value!);
+      mkdirSync(join(work, "scripts"));
+      writeFileSync(join(work, "scripts/check-md-links.mjs"), "console.log('ok');\n");
+      mirror(commit("one"));
+      const open = prs.map((pr, i) => {
+        git(work, "checkout", "-q", "-B", `pr${i}`, "origin/main");
+        writeFileSync(join(work, `pr${i}.ts`), "x\n");
+        git(work, "add", "-A"); git(work, "commit", "-q", "-m", pr.commit);
+        return { number: i + 1, headRefOid: git(work, "rev-parse", "HEAD"), body: pr.body ?? "" };
+      });
+      git(work, "checkout", "-q", "-B", "train", "origin/main");
+      prs.forEach((_, i) => git(work, "merge", "-q", "--no-ff", "-m", `Merge pr${i}\n\n${i === 0 ? own : ""}`, `pr${i}`));
+      const bin = temp();
+      writeFileSync(join(bin, "prs.json"), JSON.stringify(listed ? open : []));
+      writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\n[[ "$1 $2" == "pr list" ]] && cat "${join(bin, "prs.json")}" || exit 1\n`);
+      chmodSync(join(bin, "gh"), 0o755);
+      const run = spawnSync("bash", [join(ROOT, "scripts/public-mirror/public-push.sh"), "train", "train"],
+        { cwd: work, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      expect(run.status, run.stdout + run.stderr).toBe(0);
+      git(work, "fetch", "-q", "open");
+      return git(work, "log", "-1", "--format=%B", "open/train");
+    }
+
+    it("leaves out what only one PR states, in a commit message or in its description", () => {
+      const said = pushed([{ commit: `a\n\n${SKIP}\n${DOCS}` }, { commit: "b" }]);
+      expect(said).not.toContain(SKIP);
+      expect(said).not.toContain("文件不需要更新");
+      expect(pushed([{ commit: "a", body: SKIP }, { commit: "b" }])).not.toContain(SKIP);
+    });
+    it("carries them when every PR states them, in either place", () => {
+      const said = pushed([{ commit: `a\n\n${SKIP}\n${DOCS}` }, { commit: "b", body: `${SKIP}\n${DOCS}` }]);
+      expect(said.split("\n")).toEqual(expect.arrayContaining([SKIP, DOCS]));
+    });
+    it("does not take a mention, or the template's comment, as stating it", () => {
+      expect(pushed([{ commit: "a", body: `<!--\n${SKIP}\n-->` }, { commit: `b：提到「${SKIP}」` }])).not.toContain(`\n${SKIP}`);
+    });
+    it("keeps what the train's own merge commit states, and ratchet-override from any commit", () => {
+      const said = pushed([{ commit: `a\n\n${RATCHET}` }, { commit: "b" }], { own: DOCS });
+      expect(said.split("\n")).toEqual(expect.arrayContaining([RATCHET, DOCS]));
+    });
+    it("reads the commit messages of a branch with no PR", () => {
+      expect(pushed([{ commit: `a\n\n${SKIP}\n${DOCS}` }], { listed: false }).split("\n")).toEqual(expect.arrayContaining([SKIP, DOCS]));
+    });
   });
 });

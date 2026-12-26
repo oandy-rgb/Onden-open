@@ -176,7 +176,7 @@ router.post("/:event_id/restore", async (c) => {
   const input = await parseBody(c, restoreSchema, { optional: true });
   const result = await restoreEvent(eventId, {
     force: input.force,
-    cascade: input.cascade,
+    cascade: input.cascade ?? false,
     as_new_node: input.as_new_node,
     actor,
     workspaceId: await getWorkspaceId(),

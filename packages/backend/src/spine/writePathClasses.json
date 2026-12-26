@@ -1176,6 +1176,11 @@
    "note": "reads the workspace id; writes nothing",
    "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
   },
+  "backfillMediaHashes": {
+   "class": "none",
+   "seen": "derived",
+   "note": "in the background after start: fills the hash and size of each media_files row from before migration 344 once, and marks the file held here (media_held). Neither table is stamped (syncClasses.json: separate and node-local); no event"
+  },
   "deriveStaleNoteLinks": {
    "class": "none",
    "seen": "derived",
@@ -1691,6 +1696,11 @@
    "seen": "static",
    "note": "starts the browser worker's peer exchange (the same exchange as the periodic job peer-exchange, jobs; what it takes in is `received`)",
    "notRun": "starts the worker's peer exchange; it needs a second node to exchange with, and the test world has one"
+  },
+  "backfillMediaHashes": {
+   "class": "none",
+   "seen": "derived",
+   "note": "in the background after start: fills the hash and size of each media_files row from before migration 344 once, and marks the file held here (media_held). Neither table is stamped (syncClasses.json: separate and node-local); no event"
   },
   "deriveStaleNoteLinks": {
    "class": "none",

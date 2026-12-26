@@ -49,6 +49,9 @@ export const EXPORT_FATES: Readonly<Record<string, ExportFate>> = {
   // `_task_due` is the older name of `_task_when`.
   ...row([...Object.values(TASK_ATTR), "_task_due"], { listed: "taskDates" }),
   [TASK_ATTR.status]: "property",
+  // The app's own stamps: when a task was ticked off, and which class slot and day a note was opened for. Neither is a
+  // date the person set.
+  ...row([TASK_ATTR.doneAt, SCHEDULE_ATTR.classNote], "bookkeeping"),
 };
 
 /** The keys the table lists under `kind`. */

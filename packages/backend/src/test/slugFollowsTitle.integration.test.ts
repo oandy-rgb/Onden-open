@@ -97,7 +97,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("the slug follo
     const id = await note(plan);
     await updateNode(ws, id, { title: roadmap }, { actor: admin });
     expect((await row(id)).slug).toBe(roadmap.toLowerCase());
-    expect(await restoreEvent(await lastEvent(id, "NODE_UPDATED"), { actor: admin, workspaceId: ws })).toMatchObject({ restored: true });
+    expect(await restoreEvent(await lastEvent(id, "NODE_UPDATED"), { actor: admin, workspaceId: ws, cascade: false })).toMatchObject({ restored: true });
     expect(await row(id)).toEqual({ title: plan, slug: plan.toLowerCase() });
 
     const second = await note(roadmap);
@@ -113,7 +113,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("the slug follo
     await updateNode(ws, id, { title: unique("Roadmap") }, { actor: admin });
     const other = await note(plan);
     expect((await row(other)).slug).toBe(plan.toLowerCase());
-    await restoreEvent(await lastEvent(id, "NODE_UPDATED"), { actor: admin, workspaceId: ws });
+    await restoreEvent(await lastEvent(id, "NODE_UPDATED"), { actor: admin, workspaceId: ws, cascade: false });
     expect(await row(id)).toEqual({ title: plan, slug: `${plan.toLowerCase()}-2` });
   });
 
@@ -147,7 +147,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("the slug follo
     await trashNode(admin, ws, occupant);
     await trashNode(admin, ws, viaTrash);
     const viaHistory = await note(title);
-    await restoreEvent(await lastEvent(viaTrash, "NODE_DELETED"), { actor: admin, workspaceId: ws });
+    await restoreEvent(await lastEvent(viaTrash, "NODE_DELETED"), { actor: admin, workspaceId: ws, cascade: false });
     expect((await row(viaTrash)).slug).toBe(`${title.toLowerCase()}-2`);
     expect((await row(viaHistory)).slug).toBe(title.toLowerCase());
   });

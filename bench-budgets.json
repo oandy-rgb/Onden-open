@@ -1,5 +1,5 @@
 {
-  "about": "Budgets for `npm run bench:check` (docs/performance-budgets.md). `median` is the limit. backend.* (Postgres, in `budgets`) and backend.pglite.* (PGlite, in `pgliteBudgets`): `mainMedian` is the larger median of two full `extended=bench` runs on main on the public CI runner (GitHub ubuntu-24.04), limit = the larger of mainMedian x 1.3 and mainMedian + 10 ms, rounded up, written by `node scripts/bench/calibrate.mjs <first> <second>`; numbers from any other machine are for reference only. Exception: backend.commit_5000_notes is the server's statement timeout. frontend.* and bundle.* were measured on the machine that wrote them (x 1.3; bundle sizes are deterministic, x 1.1). `notTightened` lists budgets known to be loose and where that is tracked; `uncalibrated` lists budgets waiting for the CI runner's numbers; `tightenAfter` lists branches whose metrics must be tightened once merged, each with a `due` date (bench:check and the guard fail after it).",
+  "about": "Budgets for `npm run bench:check` (docs/performance-budgets.md). `median` is the limit. backend.* (Postgres, in `budgets`) and backend.pglite.* (PGlite, in `pgliteBudgets`): `mainMedian` is the larger median of two full `extended=bench` runs on main on the public CI runner (GitHub ubuntu-24.04), limit = the larger of mainMedian x 1.3 and mainMedian + 10 ms, rounded up, written by `node scripts/bench/calibrate.mjs <first> <second>`; numbers from any other machine are for reference only. Exception: backend.commit_5000_notes is the server's statement timeout. frontend.* and bundle.* were measured on the machine that wrote them (x 1.3; bundle sizes are deterministic, x 1.1). longrun.* (the long mode, `npm run bench -- --only=longrun`, its own weekly job): in `longrunBudgets`: sizes after 3000 writes of one seed; `mainMedian` is the largest of three runs in a cloud container (runs differ by up to a third: node ids are new each time, so merges fall differently), limit x 1.5 for counts and bytes, x 2 for the per-1000-writes slopes and seen_entries, x 3 for times. `notTightened` lists budgets known to be loose and where that is tracked; `uncalibrated` lists budgets waiting for the CI runner's numbers; `tightenAfter` lists branches whose metrics must be tightened once merged, each with a `due` date (bench:check and the guard fail after it).",
   "tightenAfter": {},
   "pending": {
     "backend.search_common_word": "needs pgroonga; run `npm run bench` on a Postgres that has it, then add a budget of median x 1.3",
@@ -114,6 +114,93 @@
       "unit": "bytes",
       "median": 179200,
       "mainMedian": 162822
+    }
+  },
+  "longrunBudgets": {
+    "longrun.sync_stamps": {
+      "unit": "rows",
+      "median": 3650,
+      "mainMedian": 2428
+    },
+    "longrun.sync_stamps_per_1k_writes": {
+      "unit": "rows",
+      "median": 1190,
+      "mainMedian": 595
+    },
+    "longrun.sync_stamp_heads": {
+      "unit": "rows",
+      "median": 506,
+      "mainMedian": 337
+    },
+    "longrun.tombstones": {
+      "unit": "rows",
+      "median": 480,
+      "mainMedian": 320
+    },
+    "longrun.tombstones_per_1k_writes": {
+      "unit": "rows",
+      "median": 256,
+      "mainMedian": 128
+    },
+    "longrun.saw_sources": {
+      "unit": "rows",
+      "median": 1850,
+      "mainMedian": 1229
+    },
+    "longrun.seen_entries": {
+      "unit": "rows",
+      "median": 9770,
+      "mainMedian": 4882
+    },
+    "longrun.stamp_bytes": {
+      "unit": "bytes",
+      "median": 1240000,
+      "mainMedian": 822092
+    },
+    "longrun.history_bytes": {
+      "unit": "bytes",
+      "median": 1070000,
+      "mainMedian": 710392
+    },
+    "longrun.versions": {
+      "unit": "rows",
+      "median": 1680,
+      "mainMedian": 1120
+    },
+    "longrun.anchors": {
+      "unit": "rows",
+      "median": 218,
+      "mainMedian": 145
+    },
+    "longrun.round_bundle_ms": {
+      "unit": "ms",
+      "median": 849,
+      "mainMedian": 283
+    },
+    "longrun.round_bundle_bytes": {
+      "unit": "bytes",
+      "median": 1460000,
+      "mainMedian": 971463
+    },
+    "longrun.snapshot_bytes": {
+      "unit": "bytes",
+      "median": 4810000,
+      "mainMedian": 3206104
+    },
+    "longrun.snapshot_ms": {
+      "unit": "ms",
+      "median": 2280,
+      "mainMedian": 760
+    },
+    "longrun.join_ms": {
+      "unit": "ms",
+      "median": 12100,
+      "mainMedian": 4008
+    },
+    "longrun.pglite_boot_ms": {
+      "unit": "ms",
+      "median": 1980,
+      "mainMedian": 658
     }
   }
 }

@@ -172,7 +172,10 @@ export async function buildStaticSite(opts: StaticSiteOptions): Promise<StaticSi
   const get = async (path: string, expect: number[] = [200]): Promise<Response> => {
     let res: Response;
     try {
+      // The renderer answers its pages itself; a redirect is refused below (not an expected status) rather than
+      // followed to wherever it names, whose answer would become a page of the copy.
       res = await doFetch(`${base}${encodePath(path)}`, {
+        redirect: "manual",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
     } catch (e) {

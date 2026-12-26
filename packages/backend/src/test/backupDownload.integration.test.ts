@@ -209,7 +209,7 @@ describe.skipIf(!enabled)("full backup download", () => {
     let peak = 0;
     let bytes = 0;
     let chunks = 0;
-    const archive = await buildFullBackup(big, ws);
+    const archive = await buildFullBackup(big, ws, undefined, { history: false });
     for await (const chunk of archive) {
       bytes += (chunk as Buffer).length;
       if (++chunks % 100 === 0) peak = Math.max(peak, live() - before);

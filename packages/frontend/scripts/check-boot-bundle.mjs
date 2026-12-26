@@ -100,10 +100,17 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // notifications are allowed (lib/dueSoonRunner, lib/webPush) and the share sheet's intake (lib/share/shareArrivals,
 // fetched when the workspace opens). The budget is not lowered to measured + 5 KiB this time: the batches already queued
 // need the room.
+//
+// Slimming round 2026-12-26: measured 303_430 B, 311_997 B before (-8.4 KiB; main had 0.2 KiB of room). All of it was code
+// only screens loaded on use need, sitting in the boot JS because it shared a file with something the shell reads: the
+// tree vocabulary of lib/boardTreeSettings (it pulled in the whole board tree layout), the calendar-day check now in
+// @onden/markdown's calendar (it pulled in the attribute value grammar), zone names (lib/zoneNames), event kinds and verbs
+// (only lib/eventTypeLabel is read at boot), and four stores a barrel re-exports, which their own registerModuleState
+// call kept in the boot JS (astro.config.mjs REGISTERS_OWN_STATE_ONLY). The budget stays.
 export const BOOT_BUDGET_GZIP = 312_252;
 // The boot JS of main when the budget was last set. Update it with the budget, or when
 // a merge moves the boot JS by more than 1 KiB, so the delta below stays meaningful.
-export const BOOT_MEASURED_GZIP = 298_612;
+export const BOOT_MEASURED_GZIP = 303_430;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;
 // Libraries only a screen needs, which must never be in the boot JS: a value

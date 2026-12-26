@@ -1,4 +1,4 @@
-// A file a permanent delete released (media_uploads.released_at: services/purgedContent.ts) or the server drew itself (`ink-` names) is never claimed by a
+// A file a permanent delete released (media_files.released_at: services/purgedContent.ts) or the server drew itself (`ink-` names) is never claimed by a
 // later save (services/mediaOwners.ts claimUploadedMedia). purgeMediaHandover.integration.test.ts shows it for the saves a person makes by hand; this file
 // shows it for the two ways whole notes arrive carrying an address: a folder import (POST /api/import/obsidian) and a restored backup (GET
 // /api/backup/full.zip, then /api/backup/restore/…). Neither writes the upload record's owner or its `released_at` itself, so each could have given the
@@ -27,6 +27,7 @@ import { seedQ } from "./helpers/seedQ.js";
 import { rawZip } from "./helpers/rawZip.js";
 import { applyAndWait } from "./helpers/restoreJob.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { seedUpload, uploadRows } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -68,8 +69,7 @@ describe.skipIf(!isTestDatabase())("a file a permanent delete released stays nob
     writeFileSync(join(MEDIA_DIR, file), bytes);
     files.push(file);
   };
-  const ownerOf = async (file: string) => (await q<{ node_id: string | null; released: boolean }>(
-    `SELECT node_id::text, released_at IS NOT NULL AS released FROM media_uploads WHERE filename = $1`, [file])).rows;
+  const ownerOf = (file: string) => uploadRows(file);
   const idOf = async (title: string, space: string) =>
     (await q<{ id: string }>(`SELECT id::text FROM content_nodes WHERE workspace_id = $1 AND title = $2 AND space_id = $3 AND deleted_at IS NULL`, [ws, title, space])).rows[0]?.id;
 
@@ -79,7 +79,7 @@ describe.skipIf(!isTestDatabase())("a file a permanent delete released stays nob
     const file = pdfName();
     put(file, `%PDF-1.4 ${randomUUID()}`);
     const url = `/api/media/${file}`;
-    await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`, [file, ws, author.id]);
+    await seedUpload(file, ws, author.id);
     const first = await api(author, "POST", "/api/nodes", { title: `First ${randomUUID().slice(0, 6)} ${stamp}`, space_id: spaceA, markdown: `[doc](${url})` });
     expect(first.status).toBe(201);
     const firstId = ((await first.json()) as { id: string }).id;
@@ -87,7 +87,7 @@ describe.skipIf(!isTestDatabase())("a file a permanent delete released stays nob
     const title = `Names it ${randomUUID().slice(0, 6)} ${stamp}`;
     expect((await api(author, "POST", "/api/nodes", { title, space_id: spaceC, markdown: `[doc](${url})` })).status).toBe(201);
     await trashNode(author, ws, firstId);
-    await purgeDeleted(author, ws, firstId);
+    await purgeDeleted(author, ws, firstId, { expected: null });
     expect(await ownerOf(file)).toEqual([{ node_id: null, released: true }]);
     expect(await reads(author, file)).toBe(200);
     expect(await reads(third, file)).toBe(404);
@@ -139,7 +139,7 @@ describe.skipIf(!isTestDatabase())("a file a permanent delete released stays nob
       // A drawn page's name starts with `ink-`; its record here is the one a restore leaves (no owner, never released): only the name keeps it unclaimed.
       const file = `ink-${randomBytes(32).toString("hex")}.svg`;
       put(file, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
-      await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`, [file, ws, author.id]);
+      await seedUpload(file, ws, author.id);
       const path = `${randomUUID()}/sketch-ref.md`;
       expect(await importNote(third, path, `![](/api/media/${file})`)).toMatchObject({ imported: 1 });
       expect(await importedId(path)).toBeTruthy();

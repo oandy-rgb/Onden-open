@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, reloadPage } from "../lib/api";
 import { peerPairing, type HubState } from "../lib/data";
-import { hubSyncSentence, hubTrouble } from "../lib/peerStatus";
+import { hubSyncSentence, hubTrouble, peerFailureText } from "../lib/peerStatus";
 import { tn, useT } from "../lib/i18n";
 import { warnBeforeLeaving } from "../lib/pageHide";
 import { hostCan, hostKind } from "../lib/hostCapabilities";
@@ -56,7 +56,7 @@ export function JoinDevicesSetting() {
           const gone = error instanceof ApiError && (error.code === "peer_request_expired" || error.code === "peer_request_voided" || error.code === "peer_request_unknown");
           if (gone) setState({ state: "none" });
           else timer = setTimeout(ask, ASK_EVERY_MS); // the server did not answer this time: ask again
-          setProblem(error instanceof ApiError ? error.message : tr("Your server could not be reached. Check the address and that this computer is on your own network, then try again."));
+          setProblem(peerFailureText(error, tr("Your server could not be reached. Check the address and that this computer is on your own network, then try again.")));
         },
       );
     };
@@ -73,7 +73,7 @@ export function JoinDevicesSetting() {
     setProblem(null);
     setBusy(what);
     try { return await step(); } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : tr("Your server could not be reached. Check the address and that this computer is on your own network, then try again."));
+      setProblem(peerFailureText(error, tr("Your server could not be reached. Check the address and that this computer is on your own network, then try again.")));
       return null;
     } finally { setBusy(null); }
   }
@@ -167,7 +167,7 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
       const next = await peerPairing.hubState();
       if (next) onSynced(next);
     } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : tr("Your server could not be reached. Check that this computer is on your own network, then try again."));
+      setProblem(peerFailureText(error, tr("Your server could not be reached. Check that this computer is on your own network, then try again.")));
     } finally { setBusy(false); }
   };
   return (

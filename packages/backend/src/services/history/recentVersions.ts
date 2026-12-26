@@ -19,7 +19,7 @@ import type { Page } from "@onden/contract";
 export async function recentVersions(actor: ActorCtx, workspaceId: string, page: PageInput): Promise<Page<{ node_id: string }>> {
   keepVersionStatisticsCurrent();
   const params: unknown[] = [workspaceId];
-  const readable = await readableNotesSql(actor, workspaceId, "n", params);
+  const readable = await readableNotesSql(actor, workspaceId, "n", params, { includeTrashed: false });
   // A note's, board's or tag description's versions come from the version tables; a system note has none and keeps reading its saves.
   // `tie` orders the saves of one instant: the event number, or the version's place in its transaction.
   const paging = pageSql(page, params);

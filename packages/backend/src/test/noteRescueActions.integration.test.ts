@@ -124,6 +124,9 @@ describe.skipIf(!isTestDatabase())("the rescue list's actions on the database", 
       await a!.call("POST", `/api/nodes/${N}/purge`, { expected_ids: plan.ids });
     });
     for (let k = 0; k < 2; k++) for (const p of [b!, c!]) { await exchange(p, a!); await exchange(a!, p); }
+    const [listed] = await listOn(a!);
+    expect(listed!.items.filter((x) => x.kind === "title").map((x) => x.title).sort(), "the list shows both titles before anything is let go").toEqual(["草稿（B）", "草稿（C）"]);
+    expect(listed!.items.filter((x) => x.kind === "body").map((x) => x.preview!.slice(-4)).sort(), "and both texts").toEqual(["B 寫的", "C 寫的"]);
     const made = await onNode(a!.node, async () => {
       const saved = (await a!.call("POST", `/api/history/rescues/${N}/save`, SAVE_BODY)) as { note_id: string };
       return (await q<{ title: string; markdown: string }>(`SELECT title, markdown FROM content_nodes WHERE id = $1`, [saved.note_id])).rows[0]!;

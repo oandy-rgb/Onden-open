@@ -7,6 +7,7 @@ import { drafts } from "../lib/data";
 import { embedSource, type EmbedSource } from "../lib/embedSources";
 import type { EditableEmbed } from "../lib/embedDom";
 import { useT } from "../lib/i18n";
+import { copyText } from "../lib/clipboard";
 import PanelHeader from "./PanelHeader";
 import ShellDialog from "./ShellDialog";
 import "./EmbedEditSheet.css";
@@ -97,7 +98,7 @@ export default function EmbedEditSheet({ embed, hostNodeId, canEdit, onOpenSourc
       {source?.ok && !opened && <p className="embed-edit-note" role="status">{t("This block was not found")}</p>}
       {opened && (
         <SheetEditor
-          ref={body} nodeId={embed.node.id} hostNodeId={hostNodeId} opened={opened} canEdit={canEdit}
+          ref={body} nodeId={embed.node.id} hostNodeId={hostNodeId} opened={opened} canEdit={canEdit} onLeaveUnsaved={onClose}
           onRevealSyntax={onRevealSyntax && (() => void leave(onRevealSyntax))}
           onExpand={onExpand && { ...onExpand, run: () => void leave(onExpand.run) }}
         />
@@ -106,10 +107,12 @@ export default function EmbedEditSheet({ embed, hostNodeId, canEdit, onOpenSourc
   );
 }
 
-function SheetEditor({ ref, nodeId, hostNodeId, opened, canEdit, onRevealSyntax, onExpand }: {
+function SheetEditor({ ref, nodeId, hostNodeId, opened, canEdit, onRevealSyntax, onExpand, onLeaveUnsaved }: {
   ref: React.Ref<{ flush: () => Promise<boolean> }>;
   nodeId: string; hostNodeId: string | null; opened: EmbedEditable; canEdit: boolean; onRevealSyntax?: () => void;
   onExpand?: Props["onExpand"];
+  /** Close without the note having taken the input. */
+  onLeaveUnsaved: () => void;
 }) {
   const t = useT();
   // The part each sent text left behind, keyed by that text: the hook names what
@@ -148,6 +151,17 @@ function SheetEditor({ ref, nodeId, hostNodeId, opened, canEdit, onRevealSyntax,
   flushRef.current = draft.flush;
   useImperativeHandle(ref, () => ({ flush: () => flushRef.current() }), []);
 
+  // Some refusals never pass (the part is gone, or cannot be told from a copy of it), and closing waits for a save:
+  // this is the way out. The input is dropped only once the clipboard has all of it.
+  const inBox = useRef(draft.content);
+  inBox.current = draft.content;
+  const leaveWithCopy = async () => {
+    const copied = inBox.current;
+    if (!await copyText(copied) || inBox.current !== copied) return;
+    draft.discard();
+    onLeaveUnsaved();
+  };
+
   return (
     <>
       {!canEdit && <p className="embed-edit-note" role="status">{t("You can read this note but not change it, so this opens read-only.")}</p>}
@@ -158,7 +172,10 @@ function SheetEditor({ ref, nodeId, hostNodeId, opened, canEdit, onRevealSyntax,
       {draft.status !== "idle" && (
         <div className="embed-edit-status" role="status">
           <span>{t(draft.status === "unsaved" ? "Unsaved card changes" : draft.status === "saving" ? "Saving card…" : "Card changes not saved")}</span>
-          {draft.status === "rejected" && <Button type="button" onClick={() => void draft.retry()}>{t("Retry saving")}</Button>}
+          {draft.status === "rejected" && <>
+            <Button type="button" onClick={() => void draft.retry()}>{t("Retry saving")}</Button>
+            <Button type="button" onClick={() => void leaveWithCopy()}>{t("Copy my words and close")}</Button>
+          </>}
         </div>
       )}
       {onRevealSyntax && <Pressable type="button" className="embed-edit-syntax" onClick={onRevealSyntax}>{t("Edit embed syntax")}</Pressable>}

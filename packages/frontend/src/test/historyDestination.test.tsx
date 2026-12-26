@@ -7,7 +7,7 @@ import { noWorkspaceData } from "../lib/api";
 import { defaultNavLayout, resolveNavLayout } from "../lib/navLayout";
 
 // 歷史 is not in the default nav: it opens from 更多 ▾ and switches
-// to the "timeline" view (WorkspaceHistory: the 14-day activity chart). Someone
+// to the "timeline" view (WorkspaceHistory: the month calendar's activity). Someone
 // who pinned it keeps it in the bar.
 vi.mock("../lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null }) } }));
 vi.mock("../components/history", () => ({ WorkspaceHistory: () => <div data-testid="timeline-view">workspace history</div> }));

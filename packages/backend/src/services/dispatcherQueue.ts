@@ -453,9 +453,7 @@ async function replayIntent(intent: PendingIntent): Promise<void> {
         try {
           actor = await resolveCurrentActor({
             id: intent.actor_id,
-            ...(intent.token_id ? { tokenScope: {
-              tokenId: intent.token_id,
-            } } : {}),
+            tokenScope: intent.token_id ? { tokenId: intent.token_id } : undefined,
           }, intent.workspace_id);
         } catch (error) {
           if (!(error instanceof UnauthorizedError)) throw error;

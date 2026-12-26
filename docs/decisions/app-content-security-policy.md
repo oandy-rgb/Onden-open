@@ -2,7 +2,7 @@
 
 > 狀態：現行
 > 驗證：packages/backend/src/test/cspReport.test.ts#takes a report with no session and logs the rule, the blocked origin and the file and line
-> 涵蓋：packages/markdown/src/appCsp.ts, packages/backend/src/routes/cspReport.ts, packages/backend/src/services/cspReports.ts, packages/frontend/scripts/check-app-csp.mjs
+> 涵蓋：packages/markdown/src/appCsp.ts, packages/backend/src/responseHeaders.ts, packages/backend/src/routes/cspReport.ts, packages/backend/src/services/cspReports.ts, packages/frontend/scripts/check-app-csp.mjs
 
 | 項目 | 內容 |
 | --- | --- |
@@ -26,7 +26,7 @@ App 本身的頁面（不是已發布的網站）帶一條內容安全政策。�
 | 在哪裡跑 | 誰加標頭 | 怎麼跟定義保持一致 |
 | --- | --- | --- |
 | 伺服器（自架、正式站） | `docker/nginx/nginx.conf`：`map $uri $app_csp_for_path` ＋ `map $sent_http_content_type $app_csp`，server 層一行 `add_header` | nginx 讀不了 TS，所以設定檔裡是同一段文字；後端 `nginxSecurityHeaders.test.ts` 逐字比對，不一致就失敗並印出該貼上的幾行 |
-| 桌面版 | `packages/desktop/src/webServer.mjs` 的 `loadAppCsp(serverRoot)`：讀打包進來的 `@onden/markdown/dist/appCsp.js` | 直接用定義；`stage.mjs` 確認這個檔存在 |
+| 桌面版 | `packages/desktop/src/webServer.mjs` 的 `loadAppHeaders(serverRoot)`：讀打包進來的 `@onden/markdown/dist/appCsp.js` | 直接用定義；`stage.mjs` 確認這個檔存在 |
 | 不用 docker 的 e2e 堆疊 | `packages/frontend/e2e/fullstack/cloud-stack.mjs` 的轉發 | 直接 import 原始碼 |
 | 離線時的 App 頁面 | Service Worker 存下的是當初回應（含標頭）的副本 | 不用另外設定 |
 | Android App、瀏覽器版（本機版） | **還沒有** | 兩者都是沒有伺服器在前面的靜態檔，只能用 `<meta http-equiv>`，而 meta 不支援只回報、也不支援 `report-uri` 與 `frame-ancestors`。要擋下時再從同一份定義產生 meta |
@@ -57,6 +57,21 @@ App 本身的頁面（不是已發布的網站）帶一條內容安全政策。�
 內嵌程式的雜湊由 `packages/frontend/scripts/check-app-csp.mjs` 在 `npm run build` 時檢查：頁面裡有沒列出的內嵌程式、
 或列出的雜湊已經沒有頁面用到，建置就失敗，訊息寫出要加或要刪的那一個。改了 `index.astro`／`404.astro` 的內嵌程式、
 `settings/themeColor.ts` 的顏色，或升級 Astro，都可能要更新它；更新後照後端測試印出的幾行改 `nginx.conf`。
+
+## 每個回應都帶的三個標頭（已經在擋）
+
+和上面那條只回報的政策分開：`appCsp.ts` 的 `SECURITY_HEADERS`（`nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、
+`Content-Security-Policy: frame-ancestors 'none'`）每個回應都帶，包括 API、檔案與錯誤。框住的限制 App 本來就用
+`X-Frame-Options: DENY` 擋著，所以直接強制。回應自己已有政策時保留它（`/site` 頁面的 `frame-ancestors 'self'`、SVG 的 `sandbox`）。
+
+| 誰送 | 怎麼跟定義保持一致 |
+| --- | --- |
+| 後端 `responseHeaders.ts`（同時替沒有自己快取規則的回應加 `Cache-Control: no-store`）、桌面版 `webServer.mjs`、中繼服務 `handler.ts` | 直接用常數 |
+| `nginx.conf` | 同樣的值寫在設定檔；`nginxSecurityHeaders.test.ts` 比對，經過 nginx 的行為由 `packages/frontend/e2e/fullstack/responseHeaders.spec.ts` 檢查 |
+| 瀏覽器版的 `_headers`（`scripts/browserCacheHeaders.mjs`；上傳公開版時 `scripts/deploy-clients.sh` 另寫一份） | 同樣的值寫在腳本；`browserCacheHeaders.guard.test.ts` 比對 |
+
+不在內：瀏覽器版放到 GitHub Pages 這類不讀 `_headers` 的主機、匯出的靜態網站（主機不由 Onden 控制），
+以及測試中心的 `docker/peertest/browser.nginx.conf`。
 
 ## 回報怎麼記
 

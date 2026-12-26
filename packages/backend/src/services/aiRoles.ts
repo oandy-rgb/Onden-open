@@ -25,9 +25,12 @@ import {
   isRuntimeKind, listModels, monthTokensUsed, runtimeAvailability,
   type ApiModel, type RuntimeKind, type UnavailableReason,
 } from "./agentRuntime/index.js";
+import { isAiPaused } from "../spine/aiPause.js";
 
 export type RoleRuntimes = {
   actor_id: string; handle: string; name: string; enabled: boolean;
+  /** A person paused it, so its connection codes are refused (spine/aiPause.ts). `enabled` false alone does not say so. */
+  paused: boolean;
   default_runtime: RuntimeKind;
   /** The two things a connection code can be used for are two facts, never one:
    *  `program_used_at` (below): an AI program last used Onden with one of the role's codes.
@@ -105,7 +108,7 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
     // The api section exists only where the api runtime does (a key and the server's secret).
     const apiShown = runtimes.some((r) => r.kind === "api");
     out.push({
-      actor_id: role.actor_id, handle: role.handle, name: row.name, enabled: role.enabled,
+      actor_id: role.actor_id, handle: role.handle, name: row.name, enabled: role.enabled, paused: await isAiPaused(role.actor_id),
       default_runtime: role.default_runtime, runtimes, program_used_at: iso(used.get(row.actor_id) ?? null),
       review_rule: row.write_mode, review_rule_locked: role.default_runtime === "api",
       // Only while this role answers through a connection code: on the api runtime the server's model answers, not the program that reported.

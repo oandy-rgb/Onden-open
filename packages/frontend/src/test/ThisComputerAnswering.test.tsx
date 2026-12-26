@@ -117,8 +117,8 @@ describe("notes in this app", () => {
     installBridge({ disableOwn: vi.fn(async () => { order.push("shell"); return { ok: true }; }) });
     vi.mocked(revokeCodeNow).mockImplementation(async () => { order.push("revoke"); return true; });
     const data: AiPageData = { ...emptyData, codes: [
-      { kind: "code", id: "t1", actorId: ACTOR, name: "This computer", lastUsedAt: null, access: "write" },
-      { kind: "code", id: "t2", actorId: ACTOR, name: "second computer", lastUsedAt: null, access: "write" },
+      { kind: "code", id: "t1", actorId: ACTOR, name: "This computer", createdAt: "2026-11-01T00:00:00Z", lastUsedAt: null, access: "write" },
+      { kind: "code", id: "t2", actorId: ACTOR, name: "second computer", createdAt: "2026-11-01T00:00:00Z", lastUsedAt: null, access: "write" },
     ] };
     renderSection(data);
     expect((await screen.findByRole("status")).textContent).toBe("Answering a question now.");

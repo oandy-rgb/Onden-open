@@ -3,6 +3,7 @@
 // InkEngine layers the canvases / pointer pipeline on top.
 
 import { isInkReadOnly } from "@onden/markdown/ink";
+import { EditOrder } from "../editOrder";
 import { onlyAddsStrokes } from "./additions";
 import { mergeIntervals } from "./erase";
 import { shapeMaxY } from "./shapes";
@@ -53,17 +54,16 @@ export class InkModel {
    *  refused and the loaded data serializes back unchanged. */
   readOnly = false;
 
-  private undoStack: InkOp[] = [];
-  private redoStack: InkOp[] = [];
+  private undoStack: Array<{ op: InkOp; seq: number }> = [];
+  private redoStack: Array<{ op: InkOp; seq: number; takenBack: number }> = [];
+  /** The order this page's steps are numbered in; a notebook gives its pages and layers one (lib/editOrder). */
+  order = new EditOrder();
   /** Told of every new edit (not of undo/redo), so a host with one history for the
    *  whole board can register it there. */
   onRecord: ((op: InkOp) => void) | undefined;
 
-  private historySteps = 0;
-
   private record(op: InkOp): void {
-    this.historySteps += 1;
-    this.undoStack.push(op);
+    this.undoStack.push({ op, seq: this.order.record() });
     this.redoStack = [];
     this.onRecord?.(op);
   }
@@ -165,20 +165,32 @@ export class InkModel {
   takeStrokes(after: InkDocument): (() => void) | null {
     if (this.readOnly || this.canRedo() || !onlyAddsStrokes(this.serialize(), after)) return null;
     const ids = new Set(after.strokes.map((s) => s.id));
-    if (this.undoStack.some((op) => op.type === "snap" && ids.has(op.stroke.id))) return null;
+    if (this.undoStack.some(({ op }) => op.type === "snap" && ids.has(op.stroke.id))) return null;
     return () => { this.strokes = after.strokes.map(cloneStroke); };
   }
 
   canUndo(): boolean { return this.undoStack.length > 0; }
   canRedo(): boolean { return this.redoStack.length > 0; }
-  /** Counts every change of the undo / redo stacks (an edit recorded, an undo, a redo); see lib/pageLayer PageLayerStore.historyVersion. */
-  historyVersion(): number { return this.historySteps; }
+  undoSeq(): number | null {
+    const next = this.readOnly ? undefined : this.undoStack.at(-1);
+    return next && this.order.undoable(next.seq) ? next.seq : null;
+  }
+  redoSeq(): number | null {
+    const next = this.readOnly ? undefined : this.redoStack.at(-1);
+    return next && this.order.redoable(next.seq, next.takenBack) ? next.seq : null;
+  }
+
+  /** This history is being thrown away: the order stops the other stacks from stepping past what is in it. */
+  forgetHistory(): void {
+    for (const { seq } of this.undoStack) this.order.forget(seq);
+    for (const { seq, takenBack } of this.redoStack) if (this.order.redoable(seq, takenBack)) this.order.forgetRedo(seq);
+  }
 
   undo(): boolean {
     if (this.readOnly) return false;
-    const op = this.undoStack.pop();
-    if (!op) return false;
-    this.historySteps += 1;
+    const entry = this.undoStack.pop();
+    if (!entry) return false;
+    const { op, seq } = entry;
     switch (op.type) {
       case "add": {
         const idx = this.strokes.findIndex((s) => s.id === op.stroke.id);
@@ -194,7 +206,8 @@ export class InkModel {
         // undo removes it).
         this.shapes = this.shapes.filter((shape) => shape.id !== op.shape.id);
         this.strokes.push(op.stroke);
-        this.undoStack.push({ type: "add", stroke: op.stroke });
+        // Just under the shape's number: the next press takes the stroke, before anything older.
+        this.undoStack.push({ op: { type: "add", stroke: op.stroke }, seq: seq - 0.5 });
         break;
       case "erase":
         this.restoreIntervals(op.before);
@@ -207,15 +220,15 @@ export class InkModel {
         this.applyReshape(op.before);
         break;
     }
-    this.redoStack.push(op);
+    this.redoStack.push({ op, seq, takenBack: this.order.takenBack() });
     return true;
   }
 
   redo(): boolean {
     if (this.readOnly) return false;
-    const op = this.redoStack.pop();
-    if (!op) return false;
-    this.historySteps += 1;
+    const entry = this.redoStack.pop();
+    if (!entry) return false;
+    const { op } = entry;
     switch (op.type) {
       case "add":
         this.strokes.push(op.stroke);
@@ -225,7 +238,7 @@ export class InkModel {
         break;
       case "snap": {
         // The stroke undo handed back is replaced by the shape again.
-        const top = this.undoStack[this.undoStack.length - 1];
+        const top = this.undoStack[this.undoStack.length - 1]?.op;
         if (top?.type === "add" && top.stroke.id === op.stroke.id) this.undoStack.pop();
         this.strokes = this.strokes.filter((s) => s.id !== op.stroke.id);
         this.shapes.push(op.shape);
@@ -244,7 +257,7 @@ export class InkModel {
         this.applyReshape(op.after);
         break;
     }
-    this.undoStack.push(op);
+    this.undoStack.push({ op, seq: entry.seq });
     return true;
   }
 
@@ -305,6 +318,7 @@ export class InkModel {
     this.docExtras = omit(d, MANAGED_DOC_KEYS);
     this.pageExtras = d.page && typeof d.page === "object" ? omit(d.page, MANAGED_PAGE_KEYS) : {};
     this.readOnly = isInkReadOnly(d);
+    this.forgetHistory();
     this.undoStack = [];
     this.redoStack = [];
   }

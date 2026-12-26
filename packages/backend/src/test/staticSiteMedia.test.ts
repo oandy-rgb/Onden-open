@@ -10,7 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const media = vi.hoisted(() => ({ dir: "", shown: new Set<string>() }));
-vi.mock("../services/mediaStore.js", () => ({ get MEDIA_DIR() { return media.dir; } }));
+vi.mock("../services/mediaStore.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/mediaStore.js")>()),
+  get MEDIA_DIR() { return media.dir; },
+}));
 vi.mock("../modules/website/publishing/servedSite.js", () => ({ siteShowsMedia: async (_ws: string, file: string) => media.shown.has(file) }));
 
 import { buildStaticSite, liveOnlyRefs } from "../modules/website/publishing/staticSite.js";

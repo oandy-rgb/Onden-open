@@ -20,6 +20,7 @@
 //   stopped        a stopped card is never graded, scheduled, or put in a queue
 //   numbers-agree  at one instant the queue, the home count (stats), the status page and the deck
 //                  counts describe the same set of due cards (the places that count are listed below)
+//   due-by-day     a card is due for the whole of its workspace day, and never on the day it was graded
 //   no-500         nothing answers 5xx
 //   named-undo     a versioned client (grade carries seen_reps, undo carries graded_reps + graded_id from the grade
 //                  answer) is refused with 409 when the card changed since it was shown, and an undo removes exactly the
@@ -38,9 +39,8 @@
 // not put off); "tomorrow" is refused on a card stopped elsewhere.
 //
 // Known defects (each has a named case at the end, marked it.fails; the random run leaves its
-// trigger out so the suite stays green; PROPS_INCLUDE_KNOWN=1 puts every trigger back). Both are product
-// decisions the owner has not made (which side is right), so the cases stay expected failures:
-//   status-day     the status page counts by day, the queue by instant
+// trigger out so the suite stays green; PROPS_INCLUDE_KNOWN=1 puts every trigger back). It is a product
+// decision the owner has not made (which side is right), so the case stays an expected failure:
 //   deck-subtree   a deck counts only direct children; a study session covers the subtree
 //
 // Review cards live on the note or paragraph itself since PR #1586 (merged 2026-11-14); this file still goes only
@@ -156,9 +156,10 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 const enrolled = (n: NoteM, i: number) => isCard(i) && n.live && n.cardRef;
 const isHeld = (n: NoteM, now: number) => !!n.hold && (n.hold.suspended || (n.hold.until !== null && Date.parse(n.hold.until) > now));
-const isDue = (n: NoteM, now: number) => n.state === null || Date.parse(n.state.due) <= now;
+/** The workspace day a schedule falls due: the day it was graded plus its whole days. */
+const dueDayOf = (due: string, lastReview: string) => addDays(localDayId(new Date(lastReview)), Math.round((Date.parse(due) - Date.parse(lastReview)) / 86_400_000));
+const isDue = (n: NoteM, now: number) => n.state === null || dueDayOf(n.state.due, n.state.last_review) <= localDayId(new Date(now));
 const inQueue = (m: Model, i: number) => { const n = m.notes[i]!; return enrolled(n, i) && !isHeld(n, m.now) && isDue(n, m.now); };
-const dueAt = (n: NoteM & { state: ReviewState }) => n.hold?.until && n.hold.until > n.state.due ? n.hold.until : n.state.due;
 
 function subtree(m: Model, root: number): number[] {
   const out = [root];
@@ -213,8 +214,8 @@ const parentsArb = fc.array(fc.nat(DECKS), { minLength: CARDS, maxLength: CARDS 
 // ── One run ──────────────────────────────────────────────────────────────────
 
 type Sent = { method: string; path: string; json?: unknown; key: string };
-type Known = "status-day" | "deck-subtree";
-const ALL_KNOWN: Known[] = ["status-day", "deck-subtree"];
+type Known = "deck-subtree";
+const ALL_KNOWN: Known[] = ["deck-subtree"];
 
 class Run {
   m: Model;
@@ -549,12 +550,15 @@ class Run {
 
     // Status page: by workspace day.
     const today = localDayId(new Date(m.now));
-    const dayOf = (n: NoteM & { state: ReviewState }) => localDayId(new Date(dueAt(n)));
+    const dayOf = (n: NoteM & { state: ReviewState }) => {
+      const held = n.hold?.until ? localDayId(new Date(n.hold.until)) : "";
+      const scheduledDay = dueDayOf(n.state.due, n.state.last_review);
+      return held > scheduledDay ? held : scheduledDay;
+    };
     const scheduled = m.notes.map((n, i) => ({ n, i })).filter(({ n, i }) => enrolled(n, i) && !n.hold?.suspended && n.state) as Array<{ n: NoteM & { state: ReviewState }; i: number }>;
     const byDay = scheduled.filter(({ n }) => dayOf(n) <= today).length;
     this.eq("status: overdue + today = cards due by workspace day", tr.body.overdue + tr.body.today, byDay);
-    const skew = byDay !== queueDue;
-    if (!skew || this.known.has("status-day")) this.eq("numbers-agree: status (by day) = queue (by instant)", tr.body.overdue + tr.body.today, queueDue);
+    this.eq("numbers-agree: status = queue", tr.body.overdue + tr.body.today, queueDue);
     this.eq("numbers-agree: status.new_available = new cards in the queue", tr.body.new_available, queueNew);
     this.eq("status: nothing rolled over (no cap set)", tr.body.rolled_over, 0);
     this.eq("status: forecast", tr.body.forecast, Array.from({ length: 7 }, (_, k) => {
@@ -678,8 +682,8 @@ describe.skipIf(!isTestDb)("review progress of one person on two devices (random
     const problem = await play(flat, [{ t: "hold", kind: "suspend", dev: 0, pick: 0, again: false }, { t: "hold", kind: "tomorrow", dev: 1, pick: 0, again: false }], all);
     clean(problem);
   });
-  itFailsBecause(/expected 'numbers-agree: status \(by day\) = queu…' to be null/)("FINDING status-day: a card due this afternoon is counted by the status page but not by the queue", async () => {
-    // Graded 02:00 UTC, due 4 days later at 02:00 UTC; at 01:00 UTC that day it is the same day but not yet due.
+  it("due-by-day: a card due later today is offered by the queue and counted by the status page alike", async () => {
+    // Graded 02:00 UTC, stored due 4 days later at 02:00 UTC; at 01:00 UTC that day it is already that day's card.
     const problem = await play(flat, [grade(), later(4 * 24 - 1)], all);
     clean(problem);
   });

@@ -250,8 +250,8 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
 
   it("takes only so many people, and only so many requests a second", () => {
     const room = roomOf(fakeNote("abc"));
-    for (let i = 0; i < ROOM_LIMITS.members; i++) room.join({ actorId: `p${i}`, name: `p${i}` }, true, () => {});
-    expect(() => room.join({ actorId: "late", name: "late" }, true, () => {})).toThrow(/room_full/);
+    for (let i = 0; i < ROOM_LIMITS.members; i++) room.join({ actorId: `p${i}`, name: `p${i}`, tokenId: undefined }, true, () => {});
+    expect(() => room.join({ actorId: "late", name: "late", tokenId: undefined }, true, () => {})).toThrow(/room_full/);
     const id = room.participants()[0]!.client_id;
     const results = Array.from({ length: ROOM_LIMITS.perSecond.cursor + 5 }, () => room.allow(id, "cursor"));
     expect(results.filter(Boolean)).toHaveLength(ROOM_LIMITS.perSecond.cursor);
@@ -337,7 +337,7 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
     it("a stretch past what one may be kept as is stored at once, and the next typing starts a new one", async () => {
       const note = fakeNote(("a".repeat(59) + "\n").repeat(400)); // 24,000 characters
       const room = roomOf(note);
-      const a = room.join({ actorId: "ann", name: "ann" }, true, () => {});
+      const a = room.join({ actorId: "ann", name: "ann", tokenId: undefined }, true, () => {});
       let len = note.body.length, version = 0;
       const per = ROOM_LIMITS.batchSections / 2 - 10;
       // three batches fill one stretch past its limit; the fourth finds it full
@@ -359,7 +359,7 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
       const write = note.store.write;
       note.store.write = async (w) => { await held; return write(w); }; // the database is slow
       const room = roomOf(note);
-      const a = room.join({ actorId: "ann", name: "ann" }, true, () => {});
+      const a = room.join({ actorId: "ann", name: "ann", tokenId: undefined }, true, () => {});
       let len = note.body.length, version = 0;
       const per = ROOM_LIMITS.batchSections / 2 - 10;
       let refused = false;
@@ -386,8 +386,8 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
     const note = fakeNote("hello");
     const room = roomOf(note);
     // (people of this test only: the time is counted per person over every room of the process, and other tests here type heavily)
-    const one = room.join({ actorId: "busy-person", name: "busy" }, true, () => {}), two = room.join({ actorId: "busy-person", name: "busy" }, true, () => {});
-    const other = room.join({ actorId: "calm-person", name: "calm" }, true, () => {});
+    const one = room.join({ actorId: "busy-person", name: "busy", tokenId: undefined }, true, () => {}), two = room.join({ actorId: "busy-person", name: "busy", tokenId: undefined }, true, () => {});
+    const other = room.join({ actorId: "calm-person", name: "calm", tokenId: undefined }, true, () => {});
     expect(room.allow(one.member.client_id, "updates")).toBe(true);
     // typing is charged what it took
     room.submit(one.member.client_id, 0, [sent(room, one.member.client_id, ChangeSet.of({ from: 5, insert: "!" }, 5))]);
@@ -416,8 +416,8 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
     const note = fakeNote("hello");
     const room = roomOf(note);
     const got: object[] = [];
-    const a = room.join({ actorId: "writer", name: "writer" }, true, () => {});
-    for (let n = 0; n < 5; n++) room.join({ actorId: `watcher${n}`, name: "w" }, false, (f) => { if (f.kind === "updates") got.push(f); });
+    const a = room.join({ actorId: "writer", name: "writer", tokenId: undefined }, true, () => {});
+    for (let n = 0; n < 5; n++) room.join({ actorId: `watcher${n}`, name: "w", tokenId: undefined }, false, (f) => { if (f.kind === "updates") got.push(f); });
     const batch = sent(room, a.member.client_id, ChangeSet.of({ from: 5, insert: "!" }, 5));
     const stringify = JSON.stringify;
     let written = 0;
@@ -440,7 +440,7 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
     const room = roomOf(note);
     const saved: number[] = [];
     const a = new CollabEditorSim("ann", room);
-    room.join({ actorId: "bo", name: "bo" }, true, (frame) => { if (frame.kind === "saved") saved.push(frame.version); });
+    room.join({ actorId: "bo", name: "bo", tokenId: undefined }, true, (frame) => { if (frame.kind === "saved") saved.push(frame.version); });
     a.type(3, " typed");
     sync(a);
     await room.external("elsewhere\none", note.saveElsewhere("elsewhere\none"));

@@ -63,9 +63,15 @@ type OutcomeKind = "done" | "retry" | "soon" | "wait" | "stop";
 /** Refusals the other end gives while it is busy (§2.5): `peer_busy` (it is taking another bundle in segments), a join running on either end, its workspace lock
  *  taken too long (`workspace_busy`), too many requests (`rate_limited`). */
 const SOON_CODES = new Set(["peer_busy", "merge_not_open", "bundle_sender_joining", "join_in_progress", "workspace_busy", "rate_limited"]);
+/** What the `hub` row keeps for a `stamp_clock_ahead` the centre answered to a push: the writes ahead are the ones this device sent. The same code from taking
+ *  the centre's bundle stays as it is (those writes are the centre's). Only picks a sentence, never shown.
+ *    keptRefusalCode({ step: "push", code: "stamp_clock_ahead" })   // "stamp_clock_ahead_own" */
+export const OWN_STAMPS_AHEAD = "stamp_clock_ahead_own";
+export const keptRefusalCode = ({ step, code }: { step: string; code: string }): string => (step === "push" && code === "stamp_clock_ahead" ? OWN_STAMPS_AHEAD : code);
+
 /** Refusals that may end by themselves: the clocks apart (the owner sets the time right), the workspace's assumptions (another person leaves, a space comes back
  *  in reach, an upgrade carries a table; services/peerExchange.ts assertOwnNodeTransport), the switch off on the centre. */
-const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", "peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"]);
+const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", OWN_STAMPS_AHEAD, "peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"]);
 /** No answer: the network's, never the centre's word. */
 const RETRY_CODES = new Set(["peer_unreachable"]);
 /** A bundle one end could not take because of a fault in that end's code (spine/receivedDerivation.ts `deriving`; services/stuckBundle.ts keeps on which notes):
@@ -114,7 +120,7 @@ export type HubScheduleRow = {
 
 /** The screen's view of the `hub` row (§5.1; @onden/markdown/contract PeerHubSync says each standing). Pure.
  *    hubSyncOf(row)   // { standing: "retrying", lastSyncAt: "2026-12-06T13:40:00.000Z", refusal: "peer_unreachable", nextTryAt: "…" } */
-export function hubSyncOf(row: HubScheduleRow): Omit<PeerHubSync, "stuckOn" | "unsent"> {
+export function hubSyncOf(row: HubScheduleRow): Omit<PeerHubSync, "stuckOn" | "unsent" | "waitUntil"> {
   const lastSyncAt = row.last_success_at?.toISOString() ?? null;
   const nextTryAt = row.next_try_at?.toISOString() ?? null;
   const refusedLast = row.last_refusal_at !== null && row.last_refusal_code !== null && (row.last_success_at === null || row.last_refusal_at > row.last_success_at);

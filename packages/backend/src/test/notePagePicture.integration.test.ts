@@ -277,7 +277,7 @@ describe.skipIf(!enabled)("a note's page as a picture", () => {
     await seedUpload(file, w.ws, w.owner.id, holder);
     const shared = await w.note("");
     await attr(shared, "note_pages", JSON.stringify({ version: 1, runs: [{ id: "r1", kind: "pdf", file: `/api/media/${file}`, from: 1, to: 3 }] }));
-    const agent = await resolveCurrentActor({ id: w.agent.id }, w.ws) as ActorCtx;
+    const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: undefined }, w.ws) as ActorCtx;
     expect(await notePagePicture(agent, w.ws, shared, 1)).toEqual({ ok: false, reason: "pdf_missing" });
     // Positive control: the owner reads it, and the picture is kept.
     expect(await notePagePicture(w.owner, w.ws, shared, 1)).toMatchObject({ ok: true, fromCache: false });

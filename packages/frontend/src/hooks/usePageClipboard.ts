@@ -2,10 +2,8 @@
 // 和白板是同一份剪貼簿（lib/boardClipboard）：複製放進 BoardClip（沒有卡片，帶 `layers`），白板貼上只取筆跡並提示；
 // 白板複製的筆跡也貼得進這裡。貼完，選到的就是剛貼上的那些。
 //
-// 一次編輯（貼上、搬移／縮放、刪除）碰到筆跡、文字框、圖片三份各自的寫入與復原堆疊，所以記一個「一整次」的步驟：
-// 復原／重做一次三部分一起退回／重做。之後只要做了別的編輯，這個步驟就作廢，復原回到各堆疊自己的順序：
-// 記下三個堆疊的歷史版本（`historyVersion`），復原前任一個不同就不整次退回；按到頁面時也直接作廢（`forget`），
-// 因為別頁的筆跡在另一個堆疊。
+// 一次編輯（貼上、搬移／縮放、刪除）碰到筆跡、文字框、圖片三份各自的寫入與復原堆疊，寫入時用同一個順序號（lib/editOrder `group`），
+// 所以復原／重做一次就是那整次編輯，之後做了別的編輯也照時間順序退回。
 //
 // 外框（`frame`）每次 render 由選到的東西算出來；頁面捲遠了、引擎卸掉時算不出來，沿用上一個。
 
@@ -17,23 +15,22 @@ import { heldBoardClip, holdBoardClip, peekBoardClip, type BoardClip } from "../
 import { writeClipboard } from "../lib/clipboard";
 import { onDocument } from "../lib/globalEvents";
 import { t } from "../lib/i18n";
+import type { EditOrder } from "../lib/editOrder";
 import {
   besideOriginal, copySelection, isEmptyInkClip, liftSelection, pageClipBounds, placeLayers, presentSelection, removeSelection,
   reshapeSelection, selectInRect, selectionBox, shiftIntoView, visibleRect,
-  type InkPageSession, type InkRect, type PageSelection, type SelectionGhost, type SelectionSteps, type SelectionStores,
+  type InkPageSession, type InkRect, type PageSelection, type SelectionGhost, type SelectionStores,
 } from "../lib/ink";
 import type { PageImagesController } from "../lib/pageImages";
 import type { PageTextController } from "../lib/pageText";
 import { aimedAtBoard } from "./useBoardClipboard";
 
-/** One edit as one undo step. `at`: the three stacks' history versions it is valid at (read after the edit, or after its last undo / redo). */
-type Step = { undo: () => void; redo: () => void; at: () => string; atNow: string };
-type Engine = NonNullable<ReturnType<PageClipboardOptions["session"]["engineOf"]>>;
-
 type PageClipboardOptions = {
   session: Pick<InkPageSession<unknown>, "engineOf">;
   texts: PageTextController | null;
   pics: PageImagesController | null;
+  /** The page's undo order: what one paste, move or delete changed is one step of it. */
+  order: EditOrder;
   /** The page most of the view is over, as the page book reports it (null: none is on screen). */
   mainVisiblePage: () => { key: string; view: Span & { right: number }; page: Span & { width: number } } | null;
   /** A page's size in units, by key. */
@@ -50,14 +47,10 @@ type PageClipboardOptions = {
 const rectOf = (r: InkRegion): InkRect => ({ x1: r.x, y1: r.y, x2: r.x + r.w, y2: r.y + r.h });
 type Span = { top: number; bottom: number; left: number };
 
-const inkSteps = (selection: { strokeIds: string[]; shapeIds: string[] }) => selection.strokeIds.length + selection.shapeIds.length;
-
 export function usePageClipboard(options: PageClipboardOptions) {
   const o = useRef(options);
   o.current = options;
   const [picked, setPicked] = useState<PageSelection | null>(null);
-  const step = useRef<Step | null>(null);
-  const undone = useRef<Step | null>(null);
   const lastBox = useRef<{ of: PageSelection; region: InkRegion } | null>(null);
 
   const stores = useCallback((): SelectionStores => ({ ink: (page) => o.current.session.engineOf(page) ?? null, texts: o.current.texts, images: o.current.pics }), []);
@@ -99,47 +92,27 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return true;
   }, [take]);
 
-  /** Make an edit that changed `counts` history steps on each stack the one undo / redo step it was. */
-  const recordStep = useCallback((pageKey: string, engine: Engine, counts: SelectionSteps) => {
-    const { session, texts, pics } = o.current;
-    const run = (direction: "undo" | "redo") => () => {
-      const live = session.engineOf(pageKey);
-      if (counts.ink && !live) return;
-      for (let i = 0; i < counts.ink; i++) live![direction]();
-      for (let i = 0; i < counts.text; i++) texts?.[direction]();
-      for (let i = 0; i < counts.image; i++) pics?.[direction]();
-    };
-    // The engine itself counts: a page whose engine was replaced is not the one edited.
-    const at = () => {
-      const live = session.engineOf(pageKey);
-      return `${live === engine ? live.historyVersion() : "gone"}/${texts?.historyVersion ?? 0}/${pics?.historyVersion ?? 0}`;
-    };
-    step.current = { undo: run("undo"), redo: run("redo"), at, atNow: at() };
-    undone.current = null;
-  }, []);
-
   /** The frame was moved or pulled from `from` to `to`: the selected things go along, as one undo step. */
   const carry = useCallback((from: InkRegion, to: InkRegion): boolean => {
     const { session, pageSize, readOnly } = o.current;
     const now = selectionRef.current;
     const size = pageSize(from.page), engine = session.engineOf(from.page);
     if (readOnly || !now || now.page !== from.page || !size || !engine) return false;
-    const counts = reshapeSelection(stores(), now, { from: rectOf(from), to: rectOf(to) }, size);
+    const counts = o.current.order.group(() => reshapeSelection(stores(), now, { from: rectOf(from), to: rectOf(to) }, size));
     if (counts.ink + counts.text + counts.image === 0) return false;
-    recordStep(from.page, engine, counts);
     setPicked({ ...now }); // measured again
     return true;
-  }, [recordStep, stores]);
+  }, [stores]);
 
   const remove = useCallback((): boolean => {
     const { session, readOnly } = o.current;
     const now = selectionRef.current;
     const engine = now && session.engineOf(now.page);
     if (readOnly || !now || !engine) return false;
-    recordStep(now.page, engine, removeSelection(stores(), now));
+    o.current.order.group(() => removeSelection(stores(), now));
     setPicked(null);
     return true;
-  }, [recordStep, stores]);
+  }, [stores]);
 
   /** The selected things, following a drag before anything changes (the frame layer calls this as the drag starts). */
   const lift = useCallback((sheet: HTMLElement): SelectionGhost | null => {
@@ -166,49 +139,26 @@ export function usePageClipboard(options: PageClipboardOptions) {
     if (isCopy && !at && selectInRect(stores(), pageKey, bounds)) ({ dx, dy } = besideOriginal(bounds, { dx, dy }, view, size));
 
     const added: PageSelection = { page: pageKey, strokeIds: [], shapeIds: [], textIds: [], imageIds: [] };
-    const counts: SelectionSteps = { ink: 0, text: 0, image: 0 };
-    if (clip.ink && !isEmptyInkClip(clip.ink)) {
-      const ink = engine.pasteClip(clip.ink, dx, dy);
-      if (ink) { added.strokeIds = ink.strokeIds; added.shapeIds = ink.shapeIds; counts.ink = inkSteps(ink); }
-    }
     const layers = clip.layers ? placeLayers(clip.layers, dx, dy, size) : null;
-    if (layers && texts) for (const box of layers.texts) { const made = texts.addBox(pageKey, box); if (made) added.textIds.push(made.id); }
-    if (texts) texts.commit(); // the pasted boxes are one finished edit, not the start of a typing burst
-    if (layers && pics) for (const image of layers.images) { const made = pics.addImage(pageKey, image); if (made) added.imageIds.push(made.id); }
+    let full = false;
+    o.current.order.group(() => {
+      if (clip.ink && !isEmptyInkClip(clip.ink)) {
+        const ink = engine.pasteClip(clip.ink, dx, dy);
+        if (ink) { added.strokeIds = ink.strokeIds; added.shapeIds = ink.shapeIds; }
+      }
+      if (layers && texts) for (const box of layers.texts) { const made = texts.addBox(pageKey, box); if (made) added.textIds.push(made.id); }
+      if (texts) texts.commit(); // the pasted boxes are one finished edit, not the start of a typing burst
+      if (layers && pics) for (const image of layers.images) { const made = pics.addImage(pageKey, image); if (made) added.imageIds.push(made.id); else full = true; }
+    });
+    if (full) addToast(t("This page cannot take more pictures or stickers, so some were not pasted."), "info");
     pics?.clearSelection(); // the pasted pictures are in this selection, not the picture tool's
-    counts.text = added.textIds.length;
-    counts.image = added.imageIds.length;
-    if (counts.ink + counts.text + counts.image === 0) return false;
+    if (added.strokeIds.length + added.shapeIds.length + added.textIds.length + added.imageIds.length === 0) return false;
     if (layers?.texts.length && !texts) addToast(t("This note cannot hold text boxes, so they were not pasted."), "info");
 
     setPicked(added);
-    recordStep(pageKey, engine, counts);
     o.current.onPasted();
     return true;
-  }, [recordStep, stores]);
-
-  /** One undo / redo for the last edit, while it is still the last thing done (no stack has moved since). */
-  const stepEdit = useCallback((direction: "undo" | "redo"): boolean => {
-    const from = direction === "undo" ? step : undone, to = direction === "undo" ? undone : step;
-    const s = from.current;
-    if (!s) return false;
-    if (s.at() !== s.atNow) { step.current = null; undone.current = null; return false; }
-    from.current = null;
-    to.current = s;
-    s[direction]();
-    s.atNow = s.at();
-    setPicked((now) => now && { ...now }); // measured again
-    return true;
-  }, []);
-  const undoPaste = useCallback(() => stepEdit("undo"), [stepEdit]);
-  const redoPaste = useCallback(() => stepEdit("redo"), [stepEdit]);
-  /** The page was touched (an edit may follow on another page's stack): undo goes back to each part's own history. */
-  const forget = useCallback(() => { step.current = null; undone.current = null; }, []);
-  /** Whether undo / redo would act on the edit: the same check stepEdit makes, so a toolbar button these light is never a
-   *  press that does nothing. */
-  const stillLast = (s: Step | null) => s !== null && s.at() === s.atNow;
-  const canUndoPaste = () => stillLast(step.current);
-  const canRedoPaste = () => stillLast(undone.current);
+  }, [stores]);
 
   const active = useContext(PaneCommandsActive);
   const enabled = active && !options.readOnly;
@@ -244,5 +194,5 @@ export function usePageClipboard(options: PageClipboardOptions) {
     return paste(clip, dropped ? { page: key, x: dropped.x, y: dropped.y } : undefined, false);
   }, [paste]);
 
-  return { frame, setFrame, carry, lift, remove, copy: () => copy(), paste: () => paste(), placeClip, take, undoPaste, redoPaste, forget, canUndoPaste, canRedoPaste };
+  return { frame, setFrame, carry, lift, remove, copy: () => copy(), paste: () => paste(), placeClip, take };
 }

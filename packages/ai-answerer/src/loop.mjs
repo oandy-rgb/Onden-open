@@ -31,6 +31,7 @@ export const managedReport = (adapter) => ({ mode: "managed", tool: adapter.labe
 /** What the loop is doing, for a caller that shows it (the desktop app): the CLI only logs. @typedef {"waiting" | "answering" | "refused" | "unreachable"} LoopState */
 
 /**
+ * `adapter` is this loop's own: it may hold a warm process with this loop's session key, and the loop disposes it when it ends. Two loops never share one.
  * @param {{
  *   client: ReturnType<typeof import("./protocol.mjs").createClient>,
  *   adapter: import("./adapters/index.mjs").Adapter,

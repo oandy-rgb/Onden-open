@@ -6,7 +6,7 @@
 // The `outcome` of a row (`not_saved` is set when it is recorded, `error` by the caller):
 //   computed        甲 and 乙 are both there and compared
 //   not_merged      (heads only) 乙 merged them, the view did not (no one base: `needs-decision`): what the switch would add
-//   by_lines        the paragraph merge cannot answer (a moved paragraph, one that would be held twice, too many): people would get the lines' answer
+//   by_lines        the paragraph merge cannot answer (a move it cannot carry, a paragraph that would be held twice): 乙 is the lines' answer, checked
 //   parent_latest   (saves) the writer's edit is on another text than the one it started from, so what it sent cannot be read back
 //   chain_broken    a text needed is not held here, or (heads) the sides cannot be traced to one version through edits this node holds
 //   merged_on_path  (heads) a version on the way is one the server merged: its row names one of its two parents
@@ -53,8 +53,7 @@ async function compareSave(merge: Waiting): Promise<Compared> {
   const sent = applyBodyEditOps(parent.text, writer.ops);
   if (sent === null || (writer.lands === "exact" && sha256Hex(sent) !== stored.hash)) return { outcome: "edit_unsound" };
   const merged = mergeSavedTextByParagraphs(parent.text, sent, held, undefined);
-  if (!merged) return { outcome: "by_lines" };
-  return compared("computed", merged, [sent, held], stored);
+  return compared(merged.path === "lines" ? "by_lines" : "computed", merged, [sent, held], stored);
 }
 
 /** The clock of the write that made a head, from the version it made (its key names the write). */
@@ -73,12 +72,14 @@ async function compareHeads({ note_id: noteId, heads, base_hash: baseHash, jia_h
     if (!stamp || text === null) return { outcome: "chain_broken" };
     sides.push({ stamp, text });
   }
-  const answer = await mergeHeadsByParagraphs(noteId, sides, baseHash ? await textOfHash(baseHash) : null);
+  // the shadow compares the paragraph rule as it will run once switched on, moves included, whatever this build runs
+  const answer = await mergeHeadsByParagraphs(noteId, sides, baseHash ? await textOfHash(baseHash) : null, true);
   if ("reason" in answer) return { outcome: answer.reason };
   const inputs = sides.map((s) => s.text);
-  if (jiaHash === null) return compared("not_merged", answer.merge, inputs, null);
+  const byLines = answer.path === "lines";
+  if (jiaHash === null) return compared(byLines ? "by_lines" : "not_merged", answer.merge, inputs, null);
   // 甲 is the view's text, hashed when it was worked out; the text itself may since have been cleaned up
-  return compared("computed", answer.merge, inputs, { hash: jiaHash, text: await textOfHash(jiaHash) });
+  return compared(byLines ? "by_lines" : "computed", answer.merge, inputs, { hash: jiaHash, text: await textOfHash(jiaHash) });
 }
 
 /** The one place 乙 is set beside 甲, for both kinds of merge; `inputs` are the writers' texts, `jia` null when people got no merged text. */

@@ -112,7 +112,8 @@ export function growLevel(layout: LayoutId, parts: SlidePageParts): GrowLevel {
   return size <= limits[0] ? 2 : size <= limits[1] ? 1 : 0;
 }
 
-/** Step three: past the two steps the page is simply too full; the words are never cut. */
-export const TOO_MUCH_HINT = "This slide has a lot on it. Consider cutting it into two sections in the note.";
+/** Step three: past the two steps the page is simply too full. A slide never scrolls, so what runs past it is not
+ *  shown, and the hint says so; the note keeps every word. */
+export const TOO_MUCH_HINT = "This slide can't show everything: what runs past the edge is cut off. Consider cutting it into two sections in the note.";
 /** The same, when the page's table is what does not fit even at the smallest readable size. */
-export const TABLE_TOO_MUCH_HINT = "This table is too big for one slide. Consider splitting it into two slides.";
+export const TABLE_TOO_MUCH_HINT = "This table is too big for one slide: what runs past the edge is cut off. Consider splitting it into two slides.";

@@ -247,3 +247,16 @@ describe("the 簡報 tab keeps its page", () => {
     await waitFor(() => expect(on()).toBe(5));
   });
 });
+
+describe("what did not make it onto a slide", () => {
+  const choose = (layout: string) => ({ slides_data: JSON.stringify({ v: 1, theme: "site", layouts: { "h:plan": layout } }) });
+  it("is named under the slide and with the speaker notes, and a layout that takes it all is offered", async () => {
+    pane(note(choose("section")));
+    fireEvent.click(thumbs()[1]);
+    await waitFor(() => expect(document.querySelector(".sp-hint")?.textContent).toMatch(/Not on this slide.*one two three/));
+    expect(document.querySelector(".sp-notes")!.textContent).toMatch(/one\ntwo\nthree/);
+    expect(screen.getByRole("button", { name: /^Use “.*” instead$/ })).toBeInTheDocument();
+    // The thumbnail of that page is marked, so it is seen without opening every page.
+    expect(document.querySelectorAll(".sp-thumb-short")).toHaveLength(1);
+  });
+});

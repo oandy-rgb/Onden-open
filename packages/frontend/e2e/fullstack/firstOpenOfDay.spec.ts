@@ -27,11 +27,14 @@ async function nodes(page: Page): Promise<Node[]> {
 }
 const parentOfDay = async (page: Page, day: string) => (await nodes(page)).find((n) => n.title === day)?.parent_id ?? null;
 
+// Each test takes a day and the one after it; drawn on its own, a test's day could be one the other had already made (one run in a hundred).
+let nextPair = Date.now() % 150;
+
 /** Day one, 20:00 in Taipei, in the future so that day's note is not in the shared test workspace yet; the device opens
  *  the app once (its copy and event cursor stay in the context) and today's note goes under a new 日記本. */
 async function deviceUsedYesterday(context: BrowserContext): Promise<{ dayOne: Date; parent: Node }> {
   const page = await context.newPage();
-  const dayOne = new Date(Date.UTC(2031, 0, 1 + (Date.now() % 300), 12, 0, 0));
+  const dayOne = new Date(Date.UTC(2031, 0, 1 + 2 * nextPair++, 12, 0, 0));
   await context.addInitScript(() => localStorage.setItem("home.landing", "today"));
   await page.clock.install({ time: dayOne });
   const parent = await (await page.request.post("/api/nodes", { ...H, data: { title: `日記本 ${Date.now()}`, markdown: "" } })).json() as Node;

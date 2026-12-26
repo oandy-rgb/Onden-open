@@ -18,7 +18,7 @@ import { inTransaction } from "../../db.js";
 import { onBeforePoolEnd } from "../../dbClose.js";
 import { db } from "../../dbKysely.js";
 import { refreshSenderStatistics } from "../../spine/senderStatistics.js";
-import { AUTHOR_REF_SQL, STATE_VERSION_SQL } from "./bodyEvents.js";
+import { AUTHOR_REF_SQL, STATE_VERSION_SQL, replacesSql } from "./bodyEvents.js";
 
 const STATE = sql.raw(STATE_VERSION_SQL);
 
@@ -149,15 +149,27 @@ type BodySessionRow = {
   restored_from: string | null;
 };
 
+/** `replacesSql` asked of a row and the one before it, reading their texts only where the answer can be yes, which is what keeps the list fast on a
+ *  long history: the save took out an eighth of the old text's size or more (half of it, in any script, is more than that). A version the edit log
+ *  does not know (older history, history a backup carried in) is compared when the old text is short (512 bytes, cheap to read), else when the text got
+ *  smaller by an eighth or more. */
+const REPLACED = sql.raw(`CASE WHEN coalesce(removed * 8 > size_before, size_before <= 512 OR size_bytes * 8 < size_before * 7)
+  THEN (SELECT ${replacesSql("old.content", "new.content")} FROM blobs old, blobs new WHERE old.hash = hash_before AND new.hash = content_hash)
+  ELSE false END`);
+
 /** The note's versions merged into sessions, newest first, `limit` rows (the version list). One run of saves by one author, none more than
- *  5 minutes after the one before, is one row, shown by its last save; creating, restoring and a save that won a body conflict start a row
- *  of their own, and the save after a restore starts the next. A version with the title and text of the one before it is no time point and is
+ *  5 minutes after the one before, is one row, shown by its last save; creating, restoring, a save that won a body conflict and a save that
+ *  empties the note (so the text stays reachable, however short) start a row of their own, and the save after a restore starts the next. So does a save
+ *  that replaced the text before it (`replacesSql`, bodyEvents.ts): the replaced text is then the last save of its row, and stays on the list. A version
+ *  with the title and text of the one before it is no time point and is
  *  folded into that one (a note carried in by a backup has its creation here and the same text again as its last carried save); a restore
  *  that named it finds the row that holds the one before. */
 export async function listBodySessions(workspaceId: string, nodeId: string, limit: number): Promise<BodySessionRow[]> {
   return (await sql<BodySessionRow>`
     WITH vs AS (
-      SELECT v.version_key, v.kind, v.title, v.content_hash, v.at::timestamptz AS at, v.author_kind, v.author_id, ${AUTHOR_REF} AS author_ref, v.recorded_by, v.source_name, v.restored_from,
+      SELECT v.version_key, v.kind, v.title, v.content_hash, b.size_bytes, v.at::timestamptz AS at,
+             -- how much this save took out of the text it was made on (UTF-16 units), from the edit log; null when the log has no edit
+             (SELECT sum((op->>1)::bigint) FROM note_body_edits me, jsonb_array_elements(me.ops) op WHERE me.note_id = v.note_id AND me.version_key = v.version_key) AS removed, v.author_kind, v.author_id, ${AUTHOR_REF} AS author_ref, v.recorded_by, v.source_name, v.restored_from,
              -- a restore is a row of its own (main's rule: NODE_RESTORED, or an undo's NODE_UPDATED with tx_meta.restored_from). restored_from names the version put back only when
              -- there is one with the same content (migration 220, a local undo), so the save that MINTED the version says whether it was a restore (the earliest event, as 220 decides)
              (v.kind = 'restored' OR v.restored_from IS NOT NULL
@@ -171,6 +183,8 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
                         AND c.event_type = 'BODY_CONFLICT' AND c.target_id = ${nodeId} AND c.workspace_id = ${workspaceId}::uuid) AS won_conflict,
              EXISTS (SELECT 1 FROM note_body_edits me WHERE me.note_id = v.note_id AND me.version_key = v.version_key AND me.lands = 'merged') AS is_merged,
              ${ELSEWHERE} AS elsewhere,
+             -- only white space. A blank body is tiny, so a long one is answered from its size alone, without reading the text
+             CASE WHEN octet_length(b.content) <= 4096 THEN replace(b.content, chr(160), '') !~ '[^[:space:]]' ELSE false END AS blank,
              row_number() OVER (ORDER BY ${VERSION_ORDER_ASC}) AS rk
         FROM note_versions v
         JOIN blobs b ON b.hash = v.content_hash
@@ -182,7 +196,7 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
     ),
     -- a folded version belongs to the time point before it
     anchored AS (SELECT *, max(CASE WHEN keep THEN rk END) OVER (ORDER BY rk) AS anchor_rk FROM flagged),
-    bodies AS (SELECT * FROM anchored WHERE keep),
+    bodies AS (SELECT *, lag(content_hash) OVER w AS hash_before, lag(size_bytes) OVER w AS size_before FROM anchored WHERE keep WINDOW w AS (ORDER BY rk)),
     marked AS (
       SELECT bodies.*,
              CASE WHEN lag(at) OVER w IS NULL
@@ -197,6 +211,9 @@ export async function listBodySessions(workspaceId: string, nodeId: string, limi
                     OR kind <> 'updated' OR lag(kind) OVER w <> 'updated'
                     OR is_restore OR lag(is_restore) OVER w
                     OR won_conflict
+                    -- a save that empties the note: nobody deleted anything, so the row before it keeps showing the text
+                    OR (blank AND NOT lag(blank) OVER w)
+                    OR ${REPLACED}
                     -- a merged save whose writer's text was kept just before it, by the same write (services/nodeUpdate.ts): that text stays a row of its own
                     OR (is_merged AND at = lag(at) OVER w)
                   THEN 1 ELSE 0 END AS boundary

@@ -284,7 +284,7 @@ describe("sidebar drag spring-open", () => {
     layout([[src, 0], [host, 100]]);
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: src, currentTarget: src, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: src, currentTarget: src, stopPropagation() {} } as unknown as React.PointerEvent,
         nodes()[0], false,
       );
       vi.advanceTimersByTime(350);

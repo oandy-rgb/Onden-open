@@ -291,6 +291,7 @@ export async function executeNoteView(
     visibleFields: view.visible_fields ?? [],
     placementFields: placementFields(view),
     limit: page.limit, offset: page.offset,
+    within: null,
   });
   const group = view.group_by ? fields.find((f) => f.name === view.group_by) : undefined;
   const groupFieldOptions = group?.type === "select" && Array.isArray(group.options) && group.options.length > 0 ? group.options : null;

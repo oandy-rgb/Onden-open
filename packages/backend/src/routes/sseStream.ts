@@ -17,8 +17,7 @@ export function holdOpenStream(
   options: { ownsIdentity?: boolean } = {},
 ) {
   c.header("X-Accel-Buffering", "no");
-  c.header("Cache-Control", "no-cache");
-  return streamSSE(c, async (stream) => {
+  const response = streamSSE(c, async (stream) => {
     let closed = false;
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -35,4 +34,7 @@ export function holdOpenStream(
     await setup({ stream, close, isClosed: () => closed, onClose: (cleanup) => { cleanups.push(cleanup); } });
     await held;
   });
+  // Set on the response: streamSSE puts its own "no-cache" on it, which would let a browser keep what the stream carried.
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }

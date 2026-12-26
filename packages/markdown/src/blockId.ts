@@ -59,3 +59,14 @@ export function withoutLineTrailers(text: string): string {
   // A `{…}` that does not hold tags (program text) is words of the line: it stays.
   return text.replace(LINE_TRAILERS, (whole, inner: string | undefined) => (inner === undefined || isTagList(inner) ? "" : whole));
 }
+
+/** The tags named between the braces of a `{…}` that isTagList accepts. */
+export function splitTags(inner: string): string[] {
+  // `key: value` entries are block attributes (later); tags are the rest.
+  return [...new Set(inner.split(",").map((t) => t.trim()).filter((t) => t && !t.includes(":")))];
+}
+
+/** The tags written in the `{…}` that end any line of `text`: a cheap string read, like withoutLineTrailers, not a parse. */
+export function lineTrailerTags(text: string): string[] {
+  return [...text.matchAll(LINE_TRAILERS)].flatMap(([, inner]) => (inner !== undefined && isTagList(inner) ? splitTags(inner) : []));
+}

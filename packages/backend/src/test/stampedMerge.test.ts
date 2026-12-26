@@ -1,5 +1,6 @@
 // The merge core (spine/stampedMerge): one unit, a store of units, bodies, and the cross-row rules of
 // docs/architecture/proposals/distributed-ready-2026-11-12.md §4, each with the cases the proposal names. DB-free.
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import { mergeBody } from "../services/eventLog/bodyMergeMoves.js";
@@ -8,12 +9,16 @@ import { type Cell, type Json, type Stamp, type Unit, DEFAULT_MAX_SKEW_MS, GENES
 import { type Store, STAR, createRow, deleteRow, effectiveUnit, jsonObjectOf, keyField, mergeStore, rescue, rowOf, storeText, writeField } from "../spine/stampedMerge/store.js";
 import { resolveSlugs, resolveTagNames, resolveViewNames } from "../spine/stampedMerge/rules/names.js";
 import { resolveRunningFocus } from "../spine/stampedMerge/rules/focus.js";
-import { noticesForEditedDeletes, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
+import { type Deletion, type HangingRow, type TreeNote, noticesForEditedDeletes, rowsOnDeletedNotes, trashOrphanedChildren } from "../spine/stampedMerge/rules/trash.js";
 import { rescueOfRow } from "../spine/stampedMerge/dbRescue.js";
-import { cutParents, spacesOfTree, type ShownParents } from "../spine/stampedMerge/rules/space.js";
+import { cutParents, notesOnLoops, spacesOfTree, type ShownParents, type SpaceTreeRow } from "../spine/stampedMerge/rules/space.js";
 import { type ParentLink, resolveMoveCycles } from "../spine/stampedMerge/rules/moveCycle.js";
 import { identityChangeAllowed, pendingNeedsConfirmation, permissionAt, verdictOfWrite, type PermissionChange } from "../spine/stampedMerge/rules/permission.js";
 import { mergeDuplicateRefs } from "../spine/stampedMerge/rules/functionRefs.js";
+import { placedSort } from "../spine/stampedMerge/rules/place.js";
+import { tagsMadeTwice } from "../spine/stampedMerge/rules/tagMadeTwice.js";
+import { pairsOf } from "../spine/stampedMerge/rules/twins.js";
+import { INCLUDE_KNOWN, check } from "./helpers/propsConfig.js";
 
 const T0 = 1_700_000_000_000;
 const st = (origin: string, seq: number, wall = T0 + seq, author: string | null = null, counter = 0): Stamp => ({ origin, seq, wall, counter, author, device: null });
@@ -561,5 +566,313 @@ describe("function_refs made twice on two nodes", () => {
   });
   it("a reference with a natural key of its own is left alone", () => {
     expect(mergeDuplicateRefs([ref("a", 1, {}), { ...ref("b", 2, {}), instance: "other" }])).toEqual([]);
+  });
+});
+
+// The rules under random input. What a person would notice if one of these broke: two devices holding the same rows show different
+// things (every rule's answer must be a function of the set of rows, not of the order they were read in), or a note lands where the
+// rule says it must not. Each property runs with the run's seed (docs/agents/testing.md); a failure prints how to replay it.
+/** Few origins, sequences and times, so that two things made at one stamp (one transaction) happen often. */
+const anyStamp = fc.record({ origin: fc.constantFrom("a", "b"), seq: fc.integer({ min: 1, max: 3 }), wall: fc.integer({ min: 0, max: 3 }), author: fc.constantFrom("u1", "u2", null) })
+  .map((s) => st(s.origin, s.seq, T0 + s.wall, s.author));
+const shuffled = <T,>(xs: readonly T[]) => fc.shuffledSubarray([...xs], { minLength: xs.length, maxLength: xs.length });
+/** Rows with distinct ids `n0…`, and the same rows in another order. */
+function twoOrders<T>(row: (ids: string[], self: string) => fc.Arbitrary<T>, minLength: number, maxLength: number): fc.Arbitrary<{ ids: string[]; a: T[]; b: T[] }> {
+  return fc.integer({ min: minLength, max: maxLength }).chain((n) => {
+    const ids = Array.from({ length: n }, (_, i) => `n${i}`);
+    return fc.tuple(...ids.map((id) => row(ids, id).map((r) => ({ ...r, id })))).chain((a) => shuffled(a).map((b) => ({ ids, a: a as T[], b: b as T[] })));
+  });
+}
+/** The ids from which following `parents` never ends. */
+const onEndlessPath = (parents: ReadonlyMap<string, string | null>) => [...parents.keys()].filter((id) => {
+  const seen = new Set<string>();
+  for (let n: string | null | undefined = id; n !== null && n !== undefined; n = parents.get(n)) { if (seen.has(n)) return true; seen.add(n); }
+  return false;
+});
+
+describe("names: the answer is the same on every device (4.2, 4.3, 4.8)", () => {
+  const tag = () => fc.record({ parent: fc.constantFrom(null, "p"), name: fc.constantFrom("a", "b", "a (2)", "a (3)"), created: anyStamp });
+  it("any order of the rows gives the same names; no two tags of one parent are shown alike; nobody loses the name they came first with", () => {
+    check(fc.property(twoOrders(tag, 0, 6), ({ a, b }) => {
+      const rows = a as (typeof a[number] & { id: string })[];
+      const r = resolveTagNames(rows);
+      expect(resolveTagNames(b as typeof rows)).toEqual(r);
+      const shownAs = rows.map((t) => `${t.parent}/${r.shown.get(t.id) ?? t.name}`);
+      expect(new Set(shownAs).size).toBe(rows.length);
+      for (const t of rows) {
+        const first = !rows.some((o) => o !== t && o.parent === t.parent && o.name === t.name && (o.created.wall < t.created.wall));
+        if (!first) expect(r.shown.has(t.id), `${t.id} is later than another of its name`).toBe(true);
+        const earliest = rows.every((o) => o === t || o.parent !== t.parent || o.name !== t.name || t.created.wall < o.created.wall);
+        if (earliest) expect(r.shown.has(t.id), `${t.id} came first with its name`).toBe(false);
+      }
+    }));
+  });
+  it("two made at one instant (one transaction): the smaller id keeps the name, whichever is read first", () => {
+    const made = st("a", 1);
+    const two = [{ id: "x", owner: "o", name: "週", created: made }, { id: "y", owner: "o", name: "週", created: made }];
+    for (const rows of [two, [...two].reverse()]) expect([...resolveViewNames(rows).shown]).toEqual([["y", "週 (2)"]]);
+  });
+  it("two published pages that have to move are listed in one order", () => {
+    const page = (id: string, seq: number, published: number) => ({ id, slug: "s", created: st("n", seq), published: st("n", published) });
+    const rows = [page("keeper", 1, 1), page("z", 2, 2), page("a", 3, 3)];
+    for (const order of [rows, [...rows].reverse()]) {
+      const r = resolveSlugs(order);
+      expect(r.publishedUrlChanged).toEqual(["a", "z"]);
+      expect(r.clashes.map((c) => ({ keeper: c.keeper, others: [...c.others].sort() }))).toEqual([{ keeper: "keeper", others: ["a", "z"] }]);
+    }
+  });
+});
+
+describe("focus sessions: one person has at most one running (4.4)", () => {
+  const session = () => fc.record({ actor: fc.constantFrom("u", "v"), startedAt: fc.integer({ min: 0, max: 4 }), endedAt: fc.option(fc.integer({ min: 5, max: 9 }), { nil: null }) });
+  it("any order gives the same ends; after them each person has at most one open session, and it is the last one begun", () => {
+    check(fc.property(twoOrders(session, 0, 6), ({ a, b }) => {
+      const rows = a as (typeof a[number] & { id: string })[];
+      const fixes = resolveRunningFocus(rows);
+      expect(resolveRunningFocus(b as typeof rows)).toEqual(fixes);
+      const end = new Map(fixes.map((f) => [f.id, f.endedAt]));
+      for (const f of fixes) expect(rows.find((s) => s.id === f.id)!.endedAt, "a session a person ended is not moved").toBeNull();
+      for (const actor of ["u", "v"]) {
+        const mine = rows.filter((s) => s.actor === actor);
+        const open = mine.filter((s) => s.endedAt === null && !end.has(s.id));
+        expect(open.length).toBeLessThanOrEqual(1);
+        for (const s of open) expect(Math.max(...mine.map((m) => m.startedAt))).toBe(s.startedAt);
+      }
+    }));
+  });
+  it("a session started in the very millisecond another ended is the running one, though its id sorts first", () => {
+    const rows = [{ id: "a", actor: "u", startedAt: 10, endedAt: null }, { id: "b", actor: "u", startedAt: 10, endedAt: 20 }];
+    for (const order of [rows, [...rows].reverse()]) expect(resolveRunningFocus(order)).toEqual([]);
+  });
+});
+
+describe("who may write (4.1, 4.14): boundaries", () => {
+  it("another person's permission is not mine, and a change does not hold for a write stamped the same", () => {
+    const changes: PermissionChange[] = [{ actor: "them", permission: "edit", stamp: st("main", 1) }, { actor: "me", permission: "view", stamp: st("main", 2) }];
+    expect(permissionAt(changes, "me", st("n", 9, T0 + 9))).toBe("view");
+    expect(permissionAt(changes, "nobody", st("n", 9, T0 + 9))).toBe("none");
+    expect(permissionAt(changes, "me", changes[1]!.stamp)).toBe("none");
+  });
+  it("exactly 30 days away needs no confirmation; a millisecond more does", () => {
+    const days30 = 30 * 86_400_000;
+    expect(pendingNeedsConfirmation(T0, T0 + days30)).toBe(false);
+    expect(pendingNeedsConfirmation(T0, T0 + days30 + 1)).toBe(true);
+  });
+});
+
+describe("function_refs made at one instant", () => {
+  it("the smaller id is kept, whichever is read first", () => {
+    const row = (id: string) => ({ id, holder: "h", fn: "f", instance: "i", created: st("n", 1), config: {} });
+    for (const rows of [[row("a"), row("b")], [row("b"), row("a")]]) expect(mergeDuplicateRefs(rows)).toEqual([{ keepId: "a", dropIds: ["b"], config: {} }]);
+  });
+});
+
+/** A ring of three: each note is now under `parent` and was under `from` before its move. */
+const ringLinks = (names: readonly [string, string, string], wall: number): ParentLink[] => [
+  { note: names[0], parent: names[2], from: names[1], stamp: st("o", wall, T0 + wall, "u") },
+  { note: names[1], parent: names[0], from: names[2], stamp: st("o", wall + 1, T0 + wall + 1, "u") },
+  { note: names[2], parent: names[1], from: names[0], stamp: st("o", wall + 2, T0 + wall + 2, "u") },
+];
+
+describe("moves that make a loop, on random trees (4.10)", () => {
+  // Issue #3568: a loop can be left in the tree. Two things bring it about, both pinned below, and the random round leaves both out
+  // unless INCLUDE_KNOWN: a former parent equal to the parent (one transaction moved the note away and back; four notes are enough),
+  // and two rings whose former parents are rings too (six notes; a uniform draw hardly ever makes it, so it is drawn directly).
+  // No note is its own parent or former parent: a local write refuses it.
+  const link = (ids: string[], self: string) => fc.record({ parent: fc.option(fc.constantFrom(...ids), { nil: null }), from: fc.option(fc.option(fc.constantFrom(...ids), { nil: null }), { nil: undefined }), stamp: anyStamp })
+    .filter((l) => l.parent !== self && l.from !== self && (INCLUDE_KNOWN || l.from === undefined || l.from !== l.parent));
+  const twoRings = shuffled([1, 2, 3, 4, 5, 6]).chain((walls) => {
+    const rows = [...ringLinks(["a1", "a2", "a3"], 1), ...ringLinks(["b1", "b2", "b3"], 4)].map(({ note, ...l }, i) => ({ ...l, id: note, stamp: st("o", walls[i]!, T0 + walls[i]!, "u") }));
+    return shuffled(rows).map((b) => ({ a: rows as unknown[], b: b as unknown[] }));
+  });
+  const anyTree = twoOrders(link, 1, 5);
+  const trees: fc.Arbitrary<{ a: unknown[]; b: unknown[] }> = INCLUDE_KNOWN ? fc.oneof(anyTree, twoRings) : anyTree;
+  it("no loop is left, a note is only ever put back where it came from, and the order of the rows changes nothing", () => {
+    check(fc.property(trees, ({ a, b }) => {
+      const of = (rows: unknown[]) => (rows as { id: string; parent: string | null; from?: string | null; stamp: Stamp }[]).map(({ id, ...r }) => ({ note: id, ...r }) as ParentLink);
+      const links = of(a);
+      const r = resolveMoveCycles(links);
+      expect(resolveMoveCycles(of(b))).toEqual(r);
+      expect(onEndlessPath(r.parents)).toEqual([]);
+      if (onEndlessPath(new Map(links.map((l) => [l.note, l.parent]))).length === 0) expect(r.fixes).toEqual([]);
+      for (const f of r.fixes) {
+        const nowhereBack = f.parent === null && r.needsDecision.includes(f.note); // every move of the loop undone or none to undo
+        if (!nowhereBack) expect(f.parent).toBe(links.find((l) => l.note === f.note)!.from);
+      }
+    }));
+  });
+  it("a note under a loop, moved later than every note in it, is not the one put back", () => {
+    const moved = (note: string, parent: string, wall: number): ParentLink => ({ note, parent, from: null, stamp: st("n", wall) });
+    const r = resolveMoveCycles([moved("a", "b", 9), moved("b", "c", 1), moved("c", "b", 2)]);
+    expect(r.fixes.map((f) => f.note)).toEqual(["c"]);
+    expect(r.parents.get("a")).toBe("b");
+  });
+  it("two loops with no move to undo are both listed for a person, in one order", () => {
+    const made = (note: string, parent: string, wall: number): ParentLink => ({ note, parent, stamp: st("n", wall) });
+    expect(resolveMoveCycles([made("a", "z", 1), made("z", "a", 2), made("b", "c", 4), made("c", "b", 3)]).needsDecision).toEqual(["b", "z"]);
+  });
+  it("two moves at one stamp: the same one is undone, whichever is read first", () => {
+    const at = st("n", 1);
+    const links: ParentLink[] = [{ note: "a", parent: "b", from: null, stamp: at }, { note: "b", parent: "a", from: null, stamp: at }];
+    const one = resolveMoveCycles(links), other = resolveMoveCycles([...links].reverse());
+    expect(other).toEqual(one);
+    expect(one.fixes.map((f) => f.note)).toEqual(["a"]);
+  });
+  itFailsBecause(/expected \[[^\]]+\] to deeply equal \[\]/)("FINDING (#3568): four notes, each moved away and back in one transaction: a loop is left", () => {
+    const moved = (note: string, other: string, wall: number): ParentLink => ({ note, parent: other, from: other, stamp: st("o", wall, T0 + wall, "u") });
+    const r = resolveMoveCycles([moved("n0", "n2", 433), moved("n1", "n3", 958), moved("n2", "n0", 725), moved("n3", "n1", 149)]);
+    expect(onEndlessPath(r.parents).sort()).toEqual([]);
+  });
+  itFailsBecause(/expected \[ 'b1', 'b2', 'b3' \] to deeply equal \[\]/)("FINDING (#3568): two rings of three whose former parents are rings too: the second ring is left a loop", () => {
+    const r = resolveMoveCycles([...ringLinks(["a1", "a2", "a3"], 1), ...ringLinks(["b1", "b2", "b3"], 4)]);
+    expect(onEndlessPath(r.parents).sort()).toEqual([]);
+  });
+});
+
+describe("the space a note is in, on random trees", () => {
+  const row = (ids: string[]) => fc.record({ parent: fc.option(fc.constantFrom(...ids, "not-held"), { nil: null }), written: fc.constantFrom("s1", "s2", null) });
+  const rowsOf = (rows: unknown[]) => new Map((rows as { id: string; parent: string | null; written: string | null }[]).map((r) => [r.id, { parent: r.parent, written: r.written, tag: false } as SpaceTreeRow]));
+  const creation = (id: string): ParentLink => ({ note: id, parent: null, stamp: st("n", Number(id.slice(1)) + 1) });
+
+  it("every note is in the space written on the note at the top of its tree, whatever order the rows were loaded in; no note has a parent this node does not hold", () => {
+    check(fc.property(twoOrders(row, 1, 6), ({ a, b }) => {
+      const rows = rowsOf(a);
+      const { parents, missing } = cutParents(rows, creation);
+      expect(missing).toEqual([]);
+      expect([...parents.values()].filter((p) => p !== null && !rows.has(p))).toEqual([]);
+      expect(onEndlessPath(parents)).toEqual([]);
+      const spaces = spacesOfTree(rows, parents, "fallback");
+      for (const id of rows.keys()) {
+        let top = id;
+        while (parents.get(top)) top = parents.get(top)!;
+        expect(spaces.get(id), id).toBe(rows.get(top)!.written ?? "fallback");
+      }
+      const other = rowsOf(b);
+      expect(spacesOfTree(other, cutParents(other, creation).parents, "fallback")).toEqual(spaces);
+    }));
+  });
+  it("a tag has no space, and a note under a tag is at the top", () => {
+    const rows = new Map<string, SpaceTreeRow>([["t", { parent: null, written: "s1", tag: true }], ["n", { parent: "t", written: "s2", tag: false }]]);
+    expect(spacesOfTree(rows, cutParents(rows, creation).parents, "f")).toEqual(new Map([["t", null], ["n", "s2"]]));
+  });
+  it("only the notes on a loop are asked about: the ones hanging under it are not", () => {
+    // the hanging note's id sorts first, so the walk starts on it and reaches the loop through it
+    const rows = rowsOf([{ id: "a-tail", parent: "z", written: null }, { id: "z", parent: "y", written: null }, { id: "y", parent: "z", written: null }, { id: "lone", parent: "not-held", written: null }]);
+    expect(notesOnLoops(rows)).toEqual(["y", "z"]);
+  });
+  it("every former parent a cut needs and this node lacks is named, in one order", () => {
+    const rows = rowsOf([{ id: "a", parent: "b", written: null }, { id: "b", parent: "a", written: null }, { id: "c", parent: "d", written: null }, { id: "d", parent: "c", written: null }]);
+    const from: Record<string, string> = { a: "y", c: "x" };
+    const r = cutParents(rows, (id) => ({ note: id, parent: null, stamp: st("n", 1), ...(from[id] ? { from: from[id] } : {}) }));
+    expect(r.missing).toEqual(["x", "y"]);
+    expect([r.parents.get("a"), r.parents.get("c")]).toEqual([null, null]);
+  });
+  itFailsBecause(/expected 's-b3' to be 's-b1'/)("FINDING (#3568): the space of a ring that is left a loop changes with how many other notes are loaded", () => {
+    const links = [...ringLinks(["a1", "a2", "a3"], 1), ...ringLinks(["b1", "b2", "b3"], 4)];
+    const linkOf = (id: string) => links.find((l) => l.note === id) ?? creation("n0");
+    const loaded = new Map(links.map((l) => [l.note, { parent: l.parent, written: `s-${l.note}`, tag: false } as SpaceTreeRow]));
+    const b1 = (rows: Map<string, SpaceTreeRow>) => spacesOfTree(rows, cutParents(rows, linkOf).parents, null).get("b1");
+    expect(b1(new Map([...loaded, ["unrelated", { parent: null, written: null, tag: false }]]))).toBe(b1(loaded));
+  });
+});
+
+describe("the order key a moved row shows (rules/place.ts)", () => {
+  const parentUnit = [cell("P", st("a", 2, T0 + 20))];
+  it("the key written with the winning move is shown first; every other head stays, once", () => {
+    const later = cell("under the old parent", st("b", 1, T0 + 30)), tied = cell("with the move", st("a", 2, T0 + 20));
+    expect(placedSort(parentUnit, [later, tied])).toEqual([tied, later]);
+  });
+  it("no parent, or no head that is or had seen the move: the heads are left as they are", () => {
+    const sort = [cell("x", st("b", 1, T0 + 30)), cell("y", st("c", 1, T0 + 10))];
+    expect(placedSort(undefined, sort)).toEqual(sort);
+    expect(placedSort(parentUnit, sort)).toEqual(sort);
+  });
+});
+
+describe("the trash and what hangs on a deleted note (4.9)", () => {
+  const gone = (author: string | null, seen: Record<string, number>): Deletion => ({ stamp: st("d", 9, T0 + 90, author), seen });
+  it("an edit nobody made (the app's own write) tells nobody", () => {
+    expect(noticesForEditedDeletes([{ id: "n", deleted: gone("me", {}), edits: [st("x", 1, T0, null)] }])).toEqual([]);
+  });
+  it("a note hanging under a loop the cut left (#3568) does not hang the view: it ends, with nothing to trash", () => {
+    const parents = new Map([["child", "b1"], ["b1", "b3"], ["b3", "b2"], ["b2", "b1"]]);
+    let asked = 0; // a walk that does not end is synchronous, which no test timeout can stop: count the steps
+    const counted = { get: (id: string) => { if (++asked > 100) throw new Error("the walk up does not end"); return parents.get(id); } } as unknown as ShownParents;
+    const notes: TreeNote[] = [...parents.keys()].map((id, i) => ({ id, created: st("x", i + 1), deleted: null }));
+    expect(trashOrphanedChildren(notes, counted, new Map())).toEqual({ fixes: [], notices: [] });
+  });
+  it("a child whose move the deleter had seen goes to the trash, and nobody is told", () => {
+    const notes: TreeNote[] = [{ id: "p", created: st("x", 1, T0, "me"), deleted: gone("me", { x: 9 }) }, { id: "c", created: st("x", 2, T0, "them"), placed: st("x", 3, T0, "them"), deleted: null }];
+    const r = trashOrphanedChildren(notes, new Map([["p", null], ["c", "p"]]) as unknown as ShownParents, new Map());
+    expect(r).toEqual({ fixes: [{ note: "c", trashedWith: "p" }], notices: [] });
+  });
+  it("on any tree: every live note under a deleted one goes with the nearest, whatever order the notes are read in", () => {
+    const note = (ids: string[]) => fc.record({ under: fc.option(fc.nat(ids.length - 1), { nil: null }), created: anyStamp, deleted: fc.option(fc.record({ stamp: anyStamp, seen: fc.constant({}) }), { nil: null }) });
+    check(fc.property(twoOrders(note, 1, 6), ({ a, b }) => {
+      const rows = a as (typeof a[number] & { id: string })[];
+      // a parent is an earlier note, so the shown tree has no loop, as after the 4.10 cut
+      const parents = new Map(rows.map((n, i) => [n.id, n.under !== null && n.under < i ? `n${n.under}` : null]));
+      const r = trashOrphanedChildren(rows, parents as unknown as ShownParents, new Map());
+      expect(trashOrphanedChildren(b as typeof rows, parents as unknown as ShownParents, new Map())).toEqual(r);
+      const byId = new Map(rows.map((n) => [n.id, n]));
+      const nearest = (id: string): string | undefined => { const p = parents.get(id); return p == null ? undefined : byId.get(p)!.deleted ? p : nearest(p); };
+      expect(r.fixes).toEqual(rows.filter((n) => !n.deleted && nearest(n.id)).map((n) => ({ note: n.id, trashedWith: nearest(n.id)! })));
+    }));
+  });
+  it("a row put on a note that was deleted for good is left out and its maker told; a row the deleter had seen, or the deleter's own, tells nobody", () => {
+    const row = (name: string, seq: number, author: string | null): HangingRow => ({ table: "node_attributes", row: name, on: "n", created: st("x", seq, T0, author) });
+    const rows = [row("z-unseen", 5, "them"), row("seen", 1, "them"), row("own", 6, "me"), row("system", 7, null), row("a-unseen", 8, "other"),
+      { ...row("elsewhere", 9, "them"), on: "live" }];
+    const deleted = new Map([["n", gone("me", { x: 2 })]]);
+    const r = rowsOnDeletedNotes(rows, deleted);
+    expect(r.hanging.map((h) => h.row)).toEqual(["a-unseen", "own", "system", "z-unseen"]);
+    expect(r.hanging[0]).toEqual({ table: "node_attributes", row: "a-unseen", on: "n" });
+    expect(r.notices).toEqual([{ to: "other", note: "n", kind: "created-under-deleted-parent" }, { to: "them", note: "n", kind: "created-under-deleted-parent" }]);
+    expect(rowsOnDeletedNotes([...rows].reverse(), deleted)).toEqual(r);
+  });
+});
+
+describe("a tag made on two devices: what the person is told (issue #2553)", () => {
+  const made = (origin: string, author: string | null) => st(origin, 1, T0, author);
+  it("only the settings a person chooses are named, and each tag once, in one order", () => {
+    const tags = [
+      { id: "b", creations: [made("x", "me"), made("y", "me")], twoValued: ["sort", "title", "slug", "body", "color", "hidden", "presentation"] },
+      { id: "a", creations: [made("x", "me"), made("y", "me")], twoValued: ["sort"] },
+    ];
+    const want = [{ to: "me", note: "a", kind: "tag-made-twice", fields: [] }, { to: "me", note: "b", kind: "tag-made-twice", fields: ["body", "color", "hidden", "presentation", "title"] }];
+    expect(tagsMadeTwice(tags)).toEqual(want);
+    expect(tagsMadeTwice([...tags].reverse())).toEqual(want);
+  });
+  it("one device, two makers, or no maker: nobody is told", () => {
+    const tag = (creations: Stamp[]) => [{ id: "t", creations, twoValued: ["color"] }];
+    expect(tagsMadeTwice(tag([made("x", "me"), made("x", "me")]))).toEqual([]);
+    expect(tagsMadeTwice(tag([made("x", "me"), made("y", "them")]))).toEqual([]);
+    expect(tagsMadeTwice(tag([made("x", null), made("y", null)]))).toEqual([]);
+  });
+});
+
+describe("two task lines for one paragraph read as one (rules/twins.ts)", () => {
+  const pair = (twin: string, kept: string, valid = true) => ({ twin, kept, valid });
+  it("an invalid, self, two-way, chained or ambiguous naming pairs nothing; a plain one does, once, however often it is found", () => {
+    expect(pairsOf([pair("t2", "k2"), pair("t1", "k1"), pair("t1", "k1")])).toEqual([{ twinTask: "t1", keptTask: "k1" }, { twinTask: "t2", keptTask: "k2" }]);
+    expect(pairsOf([pair("t", "k", false), pair("s", "s")])).toEqual([]);
+    expect(pairsOf([pair("a", "b"), pair("b", "a")])).toEqual([]);
+    expect(pairsOf([pair("a", "b"), pair("b", "c")])).toEqual([]);
+    expect(pairsOf([pair("t", "k"), pair("t", "other")])).toEqual([]);
+    expect(pairsOf([pair("s", "s"), pair("s", "k")]), "a task named as its own twin is no candidate, so it blocks nothing").toEqual([{ twinTask: "s", keptTask: "k" }]);
+  });
+  it("on any set of candidates: no task is read through one that is itself read as another, and the order they were found in changes nothing", () => {
+    const id = fc.constantFrom("a", "b", "c", "d", "e");
+    const found = fc.array(fc.record({ twin: id, kept: id, valid: fc.boolean() }), { maxLength: 6 });
+    check(fc.property(found.chain((xs) => fc.tuple(fc.constant(xs), shuffled(xs))), ([xs, again]) => {
+      const pairs = pairsOf(xs);
+      expect(pairsOf(again)).toEqual(pairs);
+      const twins = new Set(pairs.map((p) => p.twinTask));
+      expect(twins.size).toBe(pairs.length);
+      for (const p of pairs) {
+        expect(twins.has(p.keptTask)).toBe(false);
+        expect(xs.some((c) => c.valid && c.twin === p.twinTask && c.kept === p.keptTask)).toBe(true);
+      }
+    }));
   });
 });

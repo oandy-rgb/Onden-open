@@ -5,6 +5,7 @@
 // The Android app and the browser version are files with no server in front, so nothing here reaches them yet.
 // Why each source is allowed, how to switch to enforcing and what to read in the reports first:
 // docs/decisions/app-content-security-policy.md.
+// The same hosts send SECURITY_HEADERS (below) on every answer, not only on app pages.
 // No imports: the desktop app and plain Node scripts load this one file on its own.
 
 /** "report-only": the browser only reports what the policy would block (nothing changes for the person).
@@ -27,6 +28,19 @@ export const APP_INLINE_SCRIPT_HASHES: readonly string[] = [
   "sha256-SaCkFfPruIdTXT8/97JArQmGxiJAL2o4bBDvSgJ5y3Q=", // Astro: <astro-island> element
   "sha256-Lhb4+xBRA7iCmKj6kDF1J8NLHwnAdmi745vvO9SGAxQ=", // 404.astro: theme
 ];
+
+/** On every answer of every host (pages, files, API, errors): never read as another content type, only the origin
+ *  as referrer to another site, never framed. A policy a route or page already has is kept beside the framing one
+ *  (nginx adds it only to answers that have none, so /site pages keep their own `frame-ancestors 'self'`).
+ *  Enforced from the start, unlike the app page's policy: the app's own answers also carry X-Frame-Options: DENY.
+ *  The backend (responseHeaders.ts), the desktop app (webServer.mjs) and the relay (packages/relay/src/handler.ts)
+ *  send this constant; nginx.conf and the browser version's Cloudflare headers files (scripts/browserCacheHeaders.mjs,
+ *  scripts/deploy-clients.sh) write the same values out, each held to it by a test. */
+export const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Content-Security-Policy": "frame-ancestors 'none'",
+} as const;
 
 /** Each directive with its sources, in header order. The reason for every source is in the decision document. */
 const APP_CSP_DIRECTIVES: ReadonlyArray<readonly [directive: string, sources: readonly string[]]> = [

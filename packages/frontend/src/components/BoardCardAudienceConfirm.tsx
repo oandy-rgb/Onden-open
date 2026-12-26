@@ -17,10 +17,12 @@ export default function BoardCardAudienceConfirm() {
   const someoneGains = preview.gain.some((m) => m.type !== "agent");
   const mustMove = hidden.some((h) => h.mustMove);
   const canKeep = hidden.some((h) => !h.mustMove);
+  // The name of the space such a note is in: its owner may have renamed it.
+  const own = hidden.find((h) => h.mustMove)?.from;
   const title = !someoneGains
     ? (hidden.length === 1
-      ? t("“{title}” is in “Only me”: move it to this board's space to put it on the board", { title: displayTitle(first!.title) })
-      : t("{n} of these notes are in “Only me”: move them to this board's space to put them on the board", { n: hidden.length }))
+      ? t("“{title}” is in “{space}”: move it to this board's space to put it on the board", { title: displayTitle(first!.title), space: own! })
+      : t("{n} of these notes are in “{space}”: move them to this board's space to put them on the board", { n: hidden.length, space: own! }))
     : hidden.length === 1
       ? t("This card is in “{space}”; the other people on the board can't see it", { space: hidden[0]!.from })
       : t("{n} of these cards can't be seen by the board's other people", { n: hidden.length });
@@ -32,7 +34,7 @@ export default function BoardCardAudienceConfirm() {
         {hidden.length > 1
           ? <ul className="move-to-hint-line">{hidden.map(({ node, from }) => <li key={node.id}>{t("“{title}” — in {space}", { title: displayTitle(node.title), space: from })}</li>)}</ul>
           : someoneGains && <p className="move-to-hint-line">{t("Once placed, only the people who can see “{title}” will see its card.", { title: displayTitle(first!.title) })}</p>}
-        {mustMove && someoneGains && <p className="move-to-hint-line">{t("A note in “Only me” goes on a board in another space only once it is moved there.")}</p>}
+        {mustMove && someoneGains && <p className="move-to-hint-line">{t("A note in “{space}” goes on a board in another space only once it is moved there.", { space: own! })}</p>}
       </>}
       secondaryAction={canKeep ? { label: t("Place anyway"), onClick: () => answer("keep") } : undefined}
       onBack={() => answer("cancel")} onClose={() => answer("cancel")} onMoved={(moved) => answer("move", moved)}

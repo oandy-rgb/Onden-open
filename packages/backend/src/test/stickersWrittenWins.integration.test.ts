@@ -3,8 +3,13 @@
 // Three real databases that joined from one snapshot; every write goes through services/stickers.ts (the real create with a given id), every exchange by bundle.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { mediaUrl } from "@onden/markdown";
+import { decodeSticker, splitSticker, stickerArtOf } from "@onden/markdown/ink";
+import { decodePageImages, encodePageImages } from "@onden/markdown/page-images";
 import { q } from "../db.js";
-import { changeSticker, deleteSticker, purgeSticker, saveSticker } from "../services/stickers.js";
+import { changeSticker, deleteSticker, listStickers, purgeSticker, saveSticker } from "../services/stickers.js";
+import { stickerPictureHref } from "../services/stickerPictures.js";
+import { storeMedia } from "../services/media.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { admit, bundleFor, exchange, expectSame, peerOf, resendAll, take, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
@@ -124,4 +129,42 @@ describe.skipIf(!isTestDatabase())("a sticker field a person wrote beats one tha
       for (const p of [a, b, c]) expect(await stickerOn(p, id), p.name).toBeUndefined();
     }, 600_000);
   }
+
+  it("with a picture: imported, changed on A, imported later on B, then placed and deleted for good: the page and the board copy keep what they took", async () => {
+    const { a, b, c } = await trio();
+    const id = randomUUID();
+    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    /** An import of a file that carries a picture: each device stores its own copy of the bytes first. */
+    const importPicture = (p: Peer) => onNode(p.node, async () => {
+      const stored = await storeMedia(PNG, ".png", { actor: p.owner, workspaceId: ownWorkspace, origin: "import", spaceId: null });
+      if (!stored.ok) throw new Error("picture not stored");
+      return saveSticker(p.owner, { id, name: "from file", set_name: "library", content: { v: 1, box: { w: 20, h: 10 },
+        ink: { strokes: [{ id: "s1", points: [[0, 0], [20, 10]], color: "#15130d", size: 4, toolId: "pen" }], shapes: [] }, texts: [],
+        images: [{ x: 0, y: 0, w: 10, h: 10, src: mediaUrl(stored.filename), alt: "" }] } });
+    });
+    await importPicture(a);
+    await onNode(a.node, () => changeSticker(a.owner, id, { name: "my name" }));
+    await withClockAhead(60_000, () => importPicture(b));
+    await settle([a, b, c], "picture sticker");
+
+    // What the panel on B is handed, and what placing it puts on a handwriting page (a copy of what it holds, not a reference to the sticker).
+    const listed = await onNode(b.node, () => listStickers(b.owner));
+    expect(listed.map((s) => s.name)).toEqual(["my name"]);
+    const made = stickerArtOf(decodeSticker(listed[0]!.content)!, (picture) => (picture as { src?: string }).src ?? null)!;
+    expect(made.missing).toBe(0);
+    const src = made.art.images[0]!.src;
+    const rect = { x: 100, y: 100, w: 40, h: 20 };
+    const page = encodePageImages({ v: 1, pages: { page: { images: [{ id: "k", ...rect, src: "", alt: "my name", updated_at: "", art: made.art }] } } });
+    // A board takes it as what it holds: the strokes, and pictures it has no layer for.
+    const flat = splitSticker(rect, made.art, randomUUID);
+    expect([flat.ink.strokes.length, flat.pictures.map((p) => p.src)]).toEqual([1, [src]]);
+
+    await onNode(a.node, async () => { await deleteSticker(a.owner, id); await purgeSticker(a.owner, id); });
+    await settle([a, b, c], "picture sticker purged");
+    for (const p of [a, b, c]) expect(await stickerOn(p, id), p.name).toBeUndefined();
+
+    expect(decodePageImages(page)!.pages.page!.images[0]!.art).toBeTruthy();
+    const href = await onNode(b.node, () => stickerPictureHref([page], async () => true));
+    expect(href(src)).toBe(`data:image/png;base64,${PNG.toString("base64")}`);
+  }, 600_000);
 });

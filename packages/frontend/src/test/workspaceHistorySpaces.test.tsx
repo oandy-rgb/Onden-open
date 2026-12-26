@@ -39,7 +39,7 @@ const today = todayId();
 const space = (id: string, name: string, extra: Partial<Space> = {}): Space => ({
   id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...extra,
 });
-const ME = space("sp-me", "我的", { kind: "personal" });
+const ME = space("sp-me", "personal", { kind: "personal" });
 const COURSE = space("sp-course", "課程");
 
 function useSpaceList(...spaces: Space[]) { spaceState.spaces = spaces; spaceState.loaded = true; }

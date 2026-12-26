@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Lock, Users } from "lucide-react";
 import { addToast, useAllNodes, useOnline } from "../lib/appStore";
 import { useBoardPane } from "../hooks/useBoardPane";
 import { boardSpaceId } from "../lib/boardLayout";
 import { spaceLabel, useSpaces } from "../lib/spaces";
+import { spaceIcon } from "./spaceIcon";
 import { writeErrors } from "../lib/data";
 import { t } from "../lib/i18n";
 import { Modal, Pressable, SearchField, SheetHeader } from "./ui";
@@ -68,7 +68,7 @@ export default function CanvasNotePicker({ canvasId, onAdd, onAdded, onClose }: 
       {matches.map((n) => {
         const elsewhere = !!boardSpace && !!n.space_id && n.space_id !== boardSpace;
         const space = elsewhere ? spaces.find((s) => s.id === n.space_id) : undefined;
-        const Icon = space?.kind === "personal" ? Lock : Users;
+        const Icon = spaceIcon(space);
         return <Pressable type="button" key={n.id} className="canvas-add-item" disabled={working}
           title={displayTitle(n.title)} onClick={() => void add(n.id)}>
           <span className="canvas-add-title phone-list-text">{displayTitle(n.title)}</span>

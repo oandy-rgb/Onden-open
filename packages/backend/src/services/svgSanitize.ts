@@ -13,6 +13,8 @@
 // the result is a fixed point (sanitizeSvg(sanitizeSvg(x)) === sanitizeSvg(x)).
 // One pass, linear time.
 
+import { stripXmlForbidden } from "@onden/markdown/contract";
+
 /** Drawing elements that stay. Anything else (script, foreignObject, set, animate*, a prefixed
  *  name, meta/base, unknown) is dropped together with its content; names are case-sensitive, as in XML. */
 const SVG_ELEMENTS = new Set([
@@ -33,8 +35,6 @@ const TEXT_ONLY = new Set(["title", "desc", "style"]);
 const VOID_FREE_NAME = /^[A-Za-z_][\w.:-]*$/;
 const NAMESPACES: Record<string, string> = { xmlns: "http://www.w3.org/2000/svg", "xmlns:xlink": "http://www.w3.org/1999/xlink" };
 
-/** Control characters XML does not allow (tab, LF, CR are fine). */
-const XML_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g;
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 /** True if the text declares a DOCTYPE or an ENTITY. An internal entity can
@@ -105,9 +105,9 @@ function attributeText(name: string, rawValue: string): string | null {
   const lower = name.toLowerCase();
   if (lower in NAMESPACES) return decodeEntities(rawValue).trim() === NAMESPACES[lower] ? `${lower}="${NAMESPACES[lower]}"` : null;
   if (lower.startsWith("xmlns") || lower === "xml:base" || /^on/.test(lower)) return null;
-  const value = decodeEntities(rawValue).replace(XML_CONTROL, "");
-  const local = lower.slice(lower.lastIndexOf(":") + 1);
-  if ((local === "href" || local === "src") && !referenceIsInert(value)) return null;
+  const value = stripXmlForbidden(decodeEntities(rawValue));
+  // Any name ending in href or src is held to the reference rule, `xlinkhref` without its colon included.
+  if (/(?:href|src)$/.test(lower) && !referenceIsInert(value)) return null;
   if (!cssIsInert(value) || /javascript:/i.test(value.replace(IGNORABLE, ""))) return null;
   return `${name}="${escapeAttr(value)}"`;
 }
@@ -171,7 +171,7 @@ function readOpenTag(s: string, i: number): OpenTag | typeof UNTERMINATED | null
 /** The SVG rebuilt from its allowed parts; "" for a file that declares a DOCTYPE / ENTITY. */
 export function sanitizeSvg(raw: string): string {
   if (hasXmlDeclarations(raw)) return "";
-  const s = raw.replace(XML_CONTROL, "");
+  const s = stripXmlForbidden(raw);
   const out: string[] = [];
   const open: string[] = []; // kept elements, innermost last
   let skipName: string | null = null; // inside a dropped element: its name and nesting depth
@@ -229,6 +229,8 @@ export function sanitizeSvg(raw: string): string {
       i = tag.end;
       if (skipName !== null) {
         if (tag.name === skipName && !tag.selfClosing) skipDepth++;
+      } else if (tag.name === "style" && tag.selfClosing) {
+        // Holds nothing; an HTML parser may not close it, and would read what follows as CSS.
       } else if (!SVG_ELEMENTS.has(tag.name) || TEXT_ONLY.has(open[open.length - 1] ?? "")) {
         // A kept element in a text-only one is not wanted either: only the element it sits in is rebuilt.
         if (!tag.selfClosing && !SVG_ELEMENTS.has(tag.name)) { skipName = tag.name; skipDepth = 1; }

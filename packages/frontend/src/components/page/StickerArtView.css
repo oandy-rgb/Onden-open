@@ -1,0 +1,41 @@
+/* StickerArtView — a sticker's drawing filling its box, keeping the art's own proportions. */
+
+.sticker-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+  pointer-events: none;
+}
+.sticker-art-box {
+  position: relative;
+  display: block;
+  width: min(100cqw, 100cqh * var(--sa-ratio));
+  aspect-ratio: var(--sa-ratio);
+}
+.sticker-art-lines,
+.sticker-art-picture,
+.sticker-art-picture img {
+  position: absolute;
+  display: block;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sticker-art-lines { inset: 0; width: 100%; height: 100%; }
+.sticker-art-picture {
+  left: var(--sa-left);
+  top: var(--sa-top);
+  width: var(--sa-width);
+  height: var(--sa-height);
+}
+.sticker-art-picture img { inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.sticker-art-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--ac-border-thin) dashed var(--ac-line);
+  background: color-mix(in srgb, var(--ac-ink) 6%, transparent);
+  color: var(--ac-muted);
+}

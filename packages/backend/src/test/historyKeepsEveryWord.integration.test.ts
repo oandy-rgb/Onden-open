@@ -83,6 +83,25 @@ describe.skipIf(!isTestDb)("history keeps every word (DB)", () => {
     expect(await n.kept.unreadable()).toEqual([]);
   });
 
+  // Emptying a note is not a delete: nobody asked for one, so the History page (not only ?raw=1) keeps a row holding the text.
+  it.each([
+    ["a save from the open note", (text: string) => [{ markdown: "", base_markdown: text }]],
+    ["a save that names no base (an API call, an old page)", () => [{ markdown: "" }]],
+    ["white space only", (text: string) => [{ markdown: "\n \n", base_markdown: text }]],
+    ["no-break spaces only", (text: string) => [{ markdown: "\u00a0\n\u00a0", base_markdown: text }]],
+  ])("clearing a note just after writing it (%s): the History page still has the text, restorable", async (_how, bodies) => {
+    const n = await note("");
+    const text = "## 筆記\n\n寫了很多字\n";
+    await n.save("## 筆記\n", "");
+    await n.save(text, "## 筆記\n");
+    for (const body of bodies(text)) expect((await call("PATCH", `/nodes/${n.id}`, body)).status).toBe(200);
+    const page = (await listNoteVersions(workspaceId, actor, n.id, { raw: false }))!;
+    const row = page.find((v) => v.markdown === text);
+    expect(row, JSON.stringify(page.map((v) => v.markdown))).toBeDefined();
+    expect((await call("POST", `/nodes/${n.id}/versions/${encodeURIComponent(row!.id as string)}/restore`, {})).status).toBe(200);
+    expect(await stored(n.id)).toBe(text);
+  });
+
   it("two changes of one line: the other writer's and this writer's are both rows", async () => {
     const n = await note("one line");
     await n.save("one line, said differently", "one line");

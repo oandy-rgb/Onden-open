@@ -31,7 +31,7 @@ import { frontmatterLength } from "./frontmatter.js";
 import { cutToUnits } from "./graphemes.js";
 import { parserFor } from "./parsers.js";
 import { HASHTAG_RE, isTagList, isTagPath } from "./text.js";
-import { BLOCK_ID, trailingBlockId } from "./blockId.js";
+import { BLOCK_ID, splitTags, trailingBlockId } from "./blockId.js";
 import { stripCalloutMarker } from "./callouts.js";
 
 export type BlockKind = "paragraph" | "listItem" | "heading" | "quote";
@@ -568,11 +568,6 @@ function plainTextAt(host: Parent, offset: number): boolean {
     if (!("children" in hit) || hit.type === "link" || hit.type === "linkReference") return false;
     node = hit;
   }
-}
-
-function splitTags(inner: string): string[] {
-  // `key: value` entries are block attributes (later); tags are the rest.
-  return [...new Set(inner.split(",").map((t) => t.trim()).filter((t) => t && !t.includes(":")))];
 }
 
 /** Whether the `{` at `open` is written as the argument of a LaTeX command: glued to `^`, `_` or `\name`, or to a run

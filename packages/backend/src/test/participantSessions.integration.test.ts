@@ -21,9 +21,11 @@ import { startFocus } from "../modules/tasks/focus.js";
 import { saveItem } from "../modules/rss/save.js";
 import { readStampedPages } from "../services/stampedSnapshot.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
+import { expectDrawnFromCsprng } from "./helpers/drawnSecret.js";
 
 registerShippedModules();
 
+vi.mock("node:crypto", async (original) => (await import("./helpers/drawnSecret.js")).spyRandomBytes(await original<typeof import("node:crypto")>()));
 let ownWorkspace = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ownWorkspace }));
 let signedInAs: string | null = null;
@@ -75,6 +77,13 @@ describe.skipIf(!isTestDatabase())("temporary sessions", () => {
   afterAll(async () => { await pool.end(); });
 
   describe("opening", () => {
+    it("each session's credential is at least 128 bits from randomBytes", async () => {
+      const [first, second] = [await open([{ spaceId: w.spaceA, permission: "view" }]), await open([{ spaceId: w.spaceA, permission: "view" }])];
+      expectDrawnFromCsprng(first.credential, "base64url", "session credential");
+      expectDrawnFromCsprng(second.credential, "base64url", "session credential");
+      expect(first.credential).not.toBe(second.credential);
+      for (const s of [first, second]) await endTemporarySession(w.owner.ctx, ownWorkspace, s.sessionId);
+    });
     it("the owner opens one through the route: the credential comes back once, the label is the owner's wording, and only a hash is kept", async () => {
       const ticket = await ticketWithoutEvidence(w.owner.ctx, "open_session");
       const res = await asOwner("/api/spaces/sessions", {
@@ -459,6 +468,18 @@ describe.skipIf(!isTestDatabase())("temporary sessions", () => {
         for (const a of answers) expect(a.text.includes(secret)).toBe(false);
         expect(lines.filter((l) => l.includes(secret))).toEqual([]);
       } finally { for (const spy of [...spies, ...logged]) spy.mockRestore(); }
+    });
+  });
+
+  describe("the person's own space in the list", () => {
+    it("is still only theirs to a session they opened, and the session may not manage it", async () => {
+      const mine = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE owner_actor_id = $1 AND kind = 'personal'`, [w.owner.id])).rows[0]!.id;
+      const s = await open([{ spaceId: mine, permission: "edit" }]);
+      const listed = await asSession(s.credential, "/api/spaces");
+      expect(listed.status).toBe(200);
+      expect(listed.json.spaces.find((x: { id: string }) => x.id === mine)).toMatchObject({ only_me: true, can_manage: false });
+      const own = await asOwner("/api/spaces");
+      expect(own.json.spaces.find((x: { id: string }) => x.id === mine)).toMatchObject({ only_me: true, can_manage: true });
     });
   });
 

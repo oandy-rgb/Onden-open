@@ -45,7 +45,7 @@ const querySchema = z.union([nodeQuerySchema, baseBlockSchema]);
 router.post("/", async (c) => {
   const workspaceId = await getWorkspaceId();
   const body = await parseBody(c, querySchema);
-  if (!("base" in body)) return c.json(await runNodeQuery(c.get("actor"), workspaceId, body));
+  if (!("base" in body)) return c.json(await runNodeQuery(c.get("actor"), workspaceId, body, { within: null }));
   // A block that can't be run is refused; the app draws what its own parser says about it.
   const parsed = baseView(body.base);
   if ("problem" in parsed) {
@@ -53,7 +53,7 @@ router.post("/", async (c) => {
     throw new CodedStatusError(422, code, code);
   }
   const { rows, total, next } = await runBaseBlock(c.get("actor"), workspaceId, parsed,
-    { limit: body.limit ?? QUERY_PAGE_MAX, offset: body.offset ?? 0 }, { thisTitle: body.this });
+    { limit: body.limit ?? QUERY_PAGE_MAX, offset: body.offset ?? 0 }, { thisTitle: body.this, within: null, published: false });
   return c.json({ rows: rows.map(({ id, slug, title, attributes }) => ({ id, slug, title, attributes })), total, next });
 });
 

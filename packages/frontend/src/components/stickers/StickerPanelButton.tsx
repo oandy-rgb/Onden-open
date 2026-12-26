@@ -1,17 +1,18 @@
 // The 「貼紙」 button of a handwriting page's and a board's toolbar (not in ⋯), and the panel it opens. Only the button, its open state and the palette's way in
 // are here (they are in the boot bundle); the panel and everything it needs (placement, popover, sheet, data) load on the first press (StickerPanel.tsx).
-// `onPlace` is the host's own paste (usePageClipboard.placeClip, useBoardClipboard.placeClip): the panel hands it the clip to put on the page.
+// `onPlace` is how the host places one (PlaceSticker). 改名 offered by 「存成貼紙」's notice also opens from here (the button outlives the frame).
 import { PaneCommandsActive } from "../../lib/paneCommands";
-import { useContext, Suspense, useEffect, useState } from "react";
+import { useContext, Suspense, useEffect, useRef, useState } from "react";
 import { Sticker } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import { registerStickerPanelOpener } from "../../lib/stickerPanelRequest";
+import { registerStickerPanelOpener, registerStickerRenamer, type StickerRename } from "../../lib/stickerPanelRequest";
 import type { PlaceSurface } from "../../lib/ink";
 import { Pressable } from "../ui";
 import type { PlaceSticker } from "./StickerPanel";
 
 const StickerPanel = lazyWithReload(() => import("./StickerPanel"));
+const StickerRenameDialog = lazyWithReload(() => import("./StickerRenameDialog"));
 
 type Props = { surface: PlaceSurface; onPlace: PlaceSticker; className?: string };
 
@@ -21,9 +22,13 @@ export default function StickerPanelButton({ surface, onPlace, className = "ink-
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const active = useContext(PaneCommandsActive);
   if (!active && open) setOpen(false);
+  const [rename, setRename] = useState<StickerRename | null>(null);
+  // The tab the panel was on, so opening it again shows the same one.
+  const tab = useRef<string | null>(null);
   useEffect(() => {
     if (!active) return;
-    return registerStickerPanelOpener(() => setOpen(true));
+    const stops = [registerStickerPanelOpener(() => setOpen(true)), registerStickerRenamer(setRename)];
+    return () => { for (const stop of stops) stop(); };
   }, [active]);
   const label = t("Stickers");
   return (
@@ -34,7 +39,12 @@ export default function StickerPanelButton({ surface, onPlace, className = "ink-
       </Pressable>
       {open && (
         <Suspense fallback={null}>
-          <StickerPanel surface={surface} anchor={anchor} onClose={() => setOpen(false)} onPlace={onPlace} />
+          <StickerPanel surface={surface} anchor={anchor} onClose={() => setOpen(false)} onPlace={onPlace} tabMemory={tab} />
+        </Suspense>
+      )}
+      {rename && (
+        <Suspense fallback={null}>
+          <StickerRenameDialog sticker={rename} onClose={() => setRename(null)} />
         </Suspense>
       )}
     </>

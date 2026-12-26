@@ -13,6 +13,7 @@ import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { shownTagNames } from "./tagShownNames.js";
 import { planTagMatches } from "./blockNodes.js";
+import { followTagTitle } from "./tagNameFollow.js";
 import type { ActorCtx } from "../types.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
@@ -99,6 +100,7 @@ export async function writeTagIdentity(
     },
     apply: async ({ eventId }) => {
       const tag = await applyTagIdentity(ws, id, { ...(renamed ? { name: after.name, slug: after.slug } : {}), color: after.color }, { eventId });
+      if (renamed) await followTagTitle(actor, ws, before.name, after.name);
       return { tag: tag!, eventId };
     },
   });

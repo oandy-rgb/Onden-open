@@ -20,6 +20,7 @@
 // is the interval at which R would fall back to the requested retention.
 
 import type { ReviewIntervals, ReviewRating, ReviewState } from "@onden/contract";
+import { addDays, localDayId } from "../../localDay.js";
 
 // FSRS-4.5 default weights (go-fsrs v3 DefaultParam / ts-fsrs defaults).
 const W = [
@@ -154,7 +155,18 @@ export function parseReviewState(raw: string | null | undefined): ReviewState | 
   }
 }
 
-/** Due = new (no state) or the stored due timestamp has passed. */
+/** The workspace day (localDay.ts) a scheduled card is due on; it is due for the whole of that day, whatever the hour it was graded.
+ *  Counted as the day it was graded plus the scheduled number of days (what the grade button said), not read off the `due`
+ *  instant: 24-hour days drift off the calendar where clocks change. A schedule whose timestamps do not parse never falls due. */
+export function dueDay(state: Pick<ReviewState, "due" | "last_review">): string {
+  const reviewed = Date.parse(state.last_review);
+  const days = Math.round((Date.parse(state.due) - reviewed) / DAY_MS);
+  return Number.isFinite(days) ? addDays(localDayId(new Date(reviewed)), days) : NEVER_DUE;
+}
+/** Sorts after every day id. */
+const NEVER_DUE = "9999-99-99";
+
+/** Due = new (no state), or its due day has come. */
 export function isDue(state: ReviewState | null, now: Date): boolean {
-  return !state || new Date(state.due).getTime() <= now.getTime();
+  return !state || dueDay(state) <= localDayId(now);
 }

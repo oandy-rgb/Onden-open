@@ -92,7 +92,7 @@ function lineUp(was: readonly Unit[], now: readonly Unit[]): Piece[] {
 const carried = (units: readonly Unit[]) => tally(units.flatMap((u) => bare(u).match(/[\p{L}\p{N}]+/gu) ?? []));
 
 /** A paragraph's letters, digits and pictures alone: a join or a split may add punctuation, or none. */
-const letters = (u: Unit) => bare(u).replace(/[^\p{L}\p{N}\p{So}]/gu, "");
+export const letters = (u: Unit) => bare(u).replace(/[^\p{L}\p{N}\p{So}]/gu, "");
 /** Character pairs from which half of a text found in another paragraph is taken as that text: it was joined or split, and edited on the way. */
 const PART_FROM = 6, PART = 0.5;
 
@@ -117,7 +117,7 @@ function lacksMoreThan(has: Int32Array, want: Int32Array, allowed: number): bool
 }
 
 /** Whether a paragraph of `units` holds `text`: all of it, or (a longer one) PART of its character pairs. */
-function holding(): (units: readonly Unit[], text: string) => boolean {
+export function holding(): (units: readonly Unit[], text: string) => boolean {
   const known = new Map<Unit, { text: string; bits: Int32Array; pairs?: Map<string, number> }>();
   const of = (u: Unit) => {
     let found = known.get(u);

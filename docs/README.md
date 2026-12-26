@@ -87,6 +87,7 @@
 | [proposals/publish-redesign-2026-10-24.md](architecture/proposals/publish-redesign-2026-10-24.md) | 發布改版：內容來自筆記，Puck 只管排版（實作中） |
 | [proposals/roles-owner-member-2026-10-22.md](architecture/proposals/roles-owner-member-2026-10-22.md) | 只剩擁有者／成員（後端已實作） |
 | [proposals/own-node-transport-2026-11-22.md](architecture/proposals/own-node-transport-2026-11-22.md) | 自己的裝置之間怎麼交換：VPS 當中心、桌面版打出去、QR 配對、接上傳輸前 31 項的分類（提案） |
+| [proposals/several-people-devices-2026-12-24.md](architecture/proposals/several-people-devices-2026-12-24.md) | 幾個人各用自己的裝置、只帶自己讀得到的筆記：已定案的事、現況與缺口、分批（提案） |
 | [proposals/phone-pglite-node-2026-11-30.md](architecture/proposals/phone-pglite-node-2026-11-30.md) | 手機與平板改成 PGlite 節點、之後手機與平板不再走 sql.js 鏡像：為什麼、平板量測、三個硬問題、順序與關卡（提案，待業主定） |
 | [proposals/encrypted-personal-space-reserve-2026-12-03.md](architecture/proposals/encrypted-personal-space-reserve-2026-12-03.md) | 同步格式先替「加密的個人空間」留位置：空間的封裝標記、外層的每空間宣告、密文信封（今天一律拒收）、會失去的功能、金鑰設計、分批與要擁有者決定的題目（提案，只寫文件） |
 | [proposals/board-edge-routing-2026-11-30.md](architecture/proposals/board-edge-routing-2026-11-30.md) | 白板隨手擺放的卡片也能避開卡片的直角連線：自寫稀疏網格找路、路線不存、先做接點錯開（提案） |

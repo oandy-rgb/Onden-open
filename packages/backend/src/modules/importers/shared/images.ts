@@ -51,7 +51,7 @@ export async function prepareImportedImages(options: {
   // space); an earlier copy is reused only from a note in that space
   // (storeMedia, D107). A caller with no single default space (a token that
   // may write several) reuses no owned copy.
-  const spaceId = await newNoteSpace(actor, workspaceId).catch((error: unknown) => {
+  const spaceId = await newNoteSpace(actor, workspaceId, { parentId: null, spaceId: null }).catch((error: unknown) => {
     if (error instanceof AuthorityError) return null;
     throw error;
   });

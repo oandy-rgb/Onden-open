@@ -13,8 +13,8 @@ import type { AgentTool } from "../../services/agentTools/index.js";
 // able to semantically pull in notes outside what they may read.
 
 const Args = z.object({
-  query: z.string().min(1).max(500),
-  limit: z.number().int().min(1).max(50).default(10),
+  query: z.string().min(1).max(500).describe("What to look for, by meaning."),
+  limit: z.number().int().min(1).max(50).default(10).describe("The most notes to return."),
 });
 
 type SemanticSearchResult = {

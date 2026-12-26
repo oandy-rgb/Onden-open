@@ -4,7 +4,7 @@
 
 import type { BlockSpec, NoteSpec, WorldSpec } from "./roundTripArb.js";
 
-/** Titles that a `[[…]]` can carry whole (services/exportZip.ts linkableTitle). */
+/** Titles that a `[[…]]` can carry whole (services/vaultPath.ts linkableTitle). */
 export const linkable = (title: string) => !/[[\]|#\r\n]/.test(title);
 
 /** A block as the Markdown a person would type. */

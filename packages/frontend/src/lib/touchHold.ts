@@ -1,4 +1,7 @@
+import { windowHeight } from "./globalEvents";
 import { vibrate } from "./haptics";
+import { scrollerAt } from "./scrollerAt";
+import { TOP_BAR_ATTR } from "./topBar";
 // The touch / pen "hold a row" gesture, shared by the note rows (hooks/useSidebarDrag), the tag rows
 // (components/SidebarTagTree) and the view tabs (components/viewTabs/ViewTabs): hold → the row lifts; move it → it drags; let go in place → its menu.
 
@@ -11,12 +14,26 @@ export const HOLD_SLOP = 10;
 /** How long a still finger must stay down before the row lifts (ms). */
 export const HOLD_MS = 300;
 
-/** Edge auto-scroll of a list while a held row is dragged near its edge. Defaults to the sidebar
- *  list (vertical); a horizontal row of tabs passes its own `list` and `axis: "x"`. */
+/** What scrolls the sidebar's note and tag rows: the list itself where it has its own scroll (the wide
+ *  sidebar), else whatever around it does (a phone: the page). */
+function sidebarScroller(): HTMLElement | null {
+  const list = document.querySelector(".obsidian-page-list");
+  return list && scrollerAt(list);
+}
+
+/** The box of the page that can be seen: below the top bar, above the bottom bar (their boxes include the
+ *  device's safe areas; a bar that is not drawn measures 0). A finger never has to reach under a bar. */
+const seenPartOfPage = () => ({
+  top: document.querySelector(`[${TOP_BAR_ATTR}]`)?.getBoundingClientRect().bottom ?? 0,
+  bottom: document.querySelector(".mobile-bottom-nav")?.getBoundingClientRect().top || windowHeight(),
+}) as DOMRect; // only the two edges a list that scrolls up and down reads
+
+/** Edge auto-scroll while a held row is dragged near the edge of what scrolls. Defaults to the sidebar's
+ *  rows (vertical); any other caller passes its own `list` (null: nothing to scroll), a row of tabs also `axis: "x"`. */
 export function createEdgeAutoScroll(
   isDragging: () => boolean,
   onScrolled: (x: number, y: number) => void,
-  { list: findList = () => document.querySelector<HTMLElement>(".obsidian-page-list"), axis = "y" }: { list?: () => HTMLElement | null; axis?: "x" | "y" } = {},
+  { list: findList = sidebarScroller, axis = "y" }: { list?: () => HTMLElement | null; axis?: "x" | "y" } = {},
 ) {
   const state: { x: number | null; y: number | null; frame: number | null } = { x: null, y: null, frame: null };
   const stop = () => {
@@ -41,7 +58,8 @@ export function createEdgeAutoScroll(
         state.frame = window.requestAnimationFrame(tick);
         return;
       }
-      const rect = list.getBoundingClientRect();
+      // The page's own box runs far past the window: its edges are what can be seen of it.
+      const rect = list === scrollerAt(null) ? seenPartOfPage() : list.getBoundingClientRect();
       const edge = 64;
       const maxSpeed = 18;
       let speed = 0;
@@ -66,11 +84,14 @@ export function createEdgeAutoScroll(
 export function createTouchPressGuard() {
   let pressed = false;
   let armedAt = 0;
+  let abandon: (() => void) | undefined;
   return {
-    begin: () => { pressed = true; },
+    begin: (onCancel?: () => void) => { pressed = true; abandon = onCancel; },
+    /** Ends a hold gesture that is still going, as aborted: the screen is going away, or the caller gave up on it. */
+    cancel: () => abandon?.(),
     // The browser's contextmenu can trail the lift a little. Kept as a moment on the clock, not a timer: a timer
     // would outlive the element that owns this guard (and the test window it runs in).
-    end: () => { pressed = false; armedAt = Date.now(); },
+    end: () => { pressed = false; abandon = void 0; armedAt = Date.now(); },
     swallow(e: { preventDefault(): void }): boolean {
       if (!pressed && !within(armedAt, 400)) return false;
       e.preventDefault();
@@ -195,9 +216,17 @@ export function holdSurface(el: HTMLElement | null) {
   el?.addEventListener("touchstart", noopTouchStart, { passive: false });
 }
 
-/** Starts the hold gesture for a touch / pen pointerdown; no-op for the mouse. Returns whether it took the press. */
+// The finger that is being followed, if any. A second finger must not start a gesture of its own on top of it.
+let holdingPointer: number | null = null;
+
+/** Starts the hold gesture for a touch / pen pointerdown; no-op for the mouse. Returns whether it took the press.
+ *  Only that pointer moves, drops or cancels the drag; a further finger's press is taken and ignored. */
 export function beginTouchHold(e: PointerEvent | React.PointerEvent, guard: ReturnType<typeof createTouchPressGuard>, h: TouchHoldHandlers): boolean {
   if (!isHoldPointer(e.pointerType) || e.button !== 0) return false;
+  const pointerId = e.pointerId;
+  // A primary press means no other finger is down, whatever was followed before.
+  if (!e.isPrimary && (holdingPointer ?? pointerId) !== pointerId) return true;
+  holdingPointer = pointerId;
   const startX = e.clientX;
   const startY = e.clientY;
   // The element that took the press. If it is gone from the page by the time the hold would lift (its row was
@@ -205,17 +234,18 @@ export function beginTouchHold(e: PointerEvent | React.PointerEvent, guard: Retu
   const owner = (e.currentTarget ?? e.target) as Node | null;
   let lifted = false;
   let moved = false;
-  guard.begin();
+  const abort = () => { finish(); h.onAbort(); };
+  guard.begin(abort);
   const onTouchMove = (te: TouchEvent) => {
     // Last line of defence (holdSurface should make this rare): not cancelable = the browser has already
     // taken the gesture to scroll the list, so a drag now would run alongside the scroll: give up.
-    if (!te.cancelable) { finish(); h.onAbort(); return; }
+    if (!te.cancelable) { abort(); return; }
     // Before the lift a move is a scroll (let it); after the lift it is the drag (stop the scroll).
     if (lifted) te.preventDefault();
   };
   window.addEventListener("touchmove", onTouchMove, { passive: false });
   const timer = window.setTimeout(() => {
-    if (owner && !owner.isConnected) { finish(); h.onAbort(); return; }
+    if (owner && !owner.isConnected) { abort(); return; }
     lifted = true; vibrate(10); h.onLift();
   }, HOLD_MS);
   const finish = () => {
@@ -224,12 +254,14 @@ export function beginTouchHold(e: PointerEvent | React.PointerEvent, guard: Retu
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onCancel);
+    holdingPointer = null;
     guard.end();
   };
   function onMove(ev: PointerEvent) {
+    if (ev.pointerId !== pointerId) return;
     if (!lifted) {
       // Moved past the slop before the hold fired: the list is being scrolled, not dragged.
-      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= HOLD_SLOP) { finish(); h.onAbort(); }
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= HOLD_SLOP) abort();
       return;
     }
     ev.preventDefault();
@@ -240,6 +272,7 @@ export function beginTouchHold(e: PointerEvent | React.PointerEvent, guard: Retu
     h.onDrag(ev.clientX, ev.clientY);
   }
   function onUp(ev: PointerEvent) {
+    if (ev.pointerId !== pointerId) return;
     const wasLifted = lifted;
     finish();
     if (!wasLifted) return; // a plain tap: the click handles it
@@ -247,7 +280,7 @@ export function beginTouchHold(e: PointerEvent | React.PointerEvent, guard: Retu
     swallowNextClick();
     h.onRelease(ev.clientX, ev.clientY, moved);
   }
-  function onCancel() { finish(); h.onAbort(); }
+  function onCancel(ev: PointerEvent) { if (ev.pointerId === pointerId) abort(); }
   window.addEventListener("pointermove", onMove, { passive: false });
   window.addEventListener("pointerup", onUp, { passive: false });
   window.addEventListener("pointercancel", onCancel);

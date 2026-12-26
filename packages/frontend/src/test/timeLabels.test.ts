@@ -1,7 +1,7 @@
 // One set of time labels for every activity list, localized with the app UI
 // and in the workspace's zone (depth audit D46).
 import { describe, it, expect, afterEach } from "vitest";
-import { compactWhenLabel, dateLabel, dayIdLabel, dayLabel, monthLabel, nearDayLabel, relTime, timeLabel } from "../lib/timeLabels";
+import { compactWhenLabel, dateLabel, dayIdLabel, dayLabel, monthLabel, nearDayLabel, relTime, timeLabel, fromNowLabel } from "../lib/timeLabels";
 import { setLocalePref } from "../lib/i18n";
 import { setWorkspaceTimeZoneSource } from "../lib/localDate";
 
@@ -127,5 +127,15 @@ describe("nearDayLabel", () => {
     expect(nearDayLabel("2025-11-05", "2026-01-02")).toBe(dayIdLabel("2025-11-05", "numeric"));
     expect(nearDayLabel("2025-11-05", "2026-01-02")).toContain("2025");
     expect(nearDayLabel("2026-11-05", "2026-01-02")).not.toContain("2026");
+  });
+});
+
+describe("fromNowLabel", () => {
+  const now = Date.parse("2026-12-20T10:00:00Z");
+  const after = (minutes: number) => fromNowLabel(new Date(now + minutes * 60_000).toISOString(), now);
+
+  it("rounds up through minutes, hours and days, and never says less than a minute", () => {
+    expect([after(-5), after(0.2), after(49.5), after(61), after(24 * 60), after(25 * 60)]).toEqual(["in 1 minute", "in 1 minute", "in 50 minutes", "in 2 hours", "in 24 hours", "in 2 days"]);
+    expect(fromNowLabel(null, now)).toBe("");
   });
 });

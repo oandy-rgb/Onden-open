@@ -84,7 +84,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("write authorit
   });
 
   it.skipIf(needsSecondConnection).each(["revoked", "access", "expired"] as const)("refuses a token whose %s changed while waiting", async kind => {
-    const token = await createToken(actor.id, { access: "write" });
+    const token = await createToken(actor.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     const identity = (await resolveBearerActor(token.plaintext, workspaceId))!;
     const { error, key } = await whileWaiting(client => client.query(
       kind === "revoked" ? "UPDATE agent_tokens SET revoked_at=now() WHERE id=$1"
@@ -103,7 +103,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("write authorit
   });
 
   it.skipIf(needsSecondConnection)("rechecks the invoked MCP tool after waiting, not only its space scope", async () => {
-    const token = await createToken(actor.id, { access: "write", allowedTools: ["updateNode"] });
+    const token = await createToken(actor.id, { access: "write", allowedTools: ["updateNode"], expiresAt: null, issuedBy: null, sessionId: null });
     const identity = (await resolveBearerActor(token.plaintext, workspaceId))!;
     const { error, key } = await withToolAuthority("updateNode", () => whileWaiting(
       client => client.query("UPDATE agent_tokens SET allowed_tools='{}'::text[] WHERE id=$1", [token.id]), identity));

@@ -188,6 +188,11 @@ export function useShownSaveStatus(status: AutosaveStatus, path: string): Autosa
   return status === "queued" && !waiting ? "idle" : status;
 }
 
+/** A write on the note, or on a part of it, is recorded here and the server has not confirmed it. */
+export function hasUnconfirmedWrite(noteId: string): boolean {
+  return unconfirmed.some((write) => targetIds(write, "node").includes(noteId));
+}
+
 /** The writes recorded here and not yet confirmed by the server (see `UnconfirmedWrite`). */
 export function usePendingWriteList(): readonly UnconfirmedWrite[] {
   return useSyncExternalStore(subscribe, () => unconfirmed, () => unconfirmed);

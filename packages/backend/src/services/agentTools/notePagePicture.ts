@@ -1,5 +1,5 @@
 // One page of a note as a picture, for a model to look at: the page (a PDF page drawn by PDFium, services/pdfRaster.ts, or a
-// blank sheet) with what the person put on it drawn over it — the pictures (`page_images`), then the strokes and text boxes as
+// blank sheet) with what the person put on it drawn over it — the pictures and placed stickers (`page_images`, `page_stickers`), then the strokes and text boxes as
 // the one SVG every other reader draws (@onden/markdown/ink inkOverlayToSvg, as services/exportInk.ts uses it), laid on with
 // sharp. Nothing here draws a stroke itself.
 //
@@ -17,12 +17,13 @@ import sharp, { type OverlayOptions, type Sharp } from "sharp";
 import { MEDIA_TYPES, MEDIA_URL_PREFIX, isMediaId } from "@onden/markdown";
 import { NOTE_INK_ATTR, NOTE_PAGES_ATTR } from "@onden/markdown/contract";
 import {
-  INK_DATA_ATTR, INK_PAGE_RENDER_VERSION, INK_PAPER_COLOR, INK_PAGE_UNITS, blankPageRecord, decodeInk, emptyPageDoc, inkOverlayToSvg, notePages,
+  INK_DATA_ATTR, INK_PAGE_RENDER_VERSION, INK_PAPER_COLOR, INK_PAGE_UNITS, blankPageRecord, decodeInk, emptyPageDoc, inkOverlayToSvg, notePages, placedStickersUnder,
   readPdfInk, type InkPageRecord,
 } from "@onden/markdown/ink";
 import { decodeNotePages, expandNotePages, notePagesOf, notePagesFiles, type NotePageEntry } from "@onden/markdown/note-pages";
 import { PAGE_TEXT_ATTRIBUTE, decodePageText, pageTextBoxes } from "@onden/markdown/page-text";
-import { PAGE_IMAGES_ATTRIBUTE, decodePageImages, pageImagesOf, type PageImage } from "@onden/markdown/page-images";
+import { PAGE_IMAGES_ATTRIBUTE, PAGE_STICKERS_ATTRIBUTE, decodePageImages, isPageSticker, pageImagesOf, type PageImage } from "@onden/markdown/page-images";
+import { stickerPictureHref } from "../stickerPictures.js";
 import type { ActorCtx } from "../../types.js";
 import { sha256Hex } from "../../utils.js";
 import { canReadMedia } from "../mediaAccess.js";
@@ -81,7 +82,7 @@ const PDF_URL_ATTR = "pdf_url";
 const PNG = MEDIA_TYPES[".png"]!.mime;
 const WEBP = MEDIA_TYPES[".webp"]!.mime;
 const LEGACY_ANNOTATIONS_ATTR = "pdf_annotations";
-const KEYS = [NOTE_PAGES_ATTR, PDF_URL_ATTR, NOTE_INK_ATTR, INK_DATA_ATTR, LEGACY_ANNOTATIONS_ATTR, PAGE_TEXT_ATTRIBUTE, PAGE_IMAGES_ATTRIBUTE] as const;
+const KEYS = [NOTE_PAGES_ATTR, PDF_URL_ATTR, NOTE_INK_ATTR, INK_DATA_ATTR, LEGACY_ANNOTATIONS_ATTR, PAGE_TEXT_ATTRIBUTE, PAGE_IMAGES_ATTRIBUTE, PAGE_STICKERS_ATTRIBUTE] as const;
 
 /** Page counts of PDF files already opened, by media id (a media id's bytes never change). */
 const pageCounts = new Map<string, number>();
@@ -132,14 +133,18 @@ function inkRecordOf(attrs: Map<string, string>, key: string, listed: boolean): 
 
 /** A picture placed on the page, cut to the page: sharp only lays an image that lies inside the base. */
 async function placedImage(bytes: Buffer, image: PageImage, scale: number, base: { width: number; height: number }): Promise<OverlayOptions | null> {
-  const left = Math.round(image.x * scale), top = Math.round(image.y * scale);
-  const width = Math.max(1, Math.round(image.w * scale)), height = Math.max(1, Math.round(image.h * scale));
-  const x0 = Math.max(0, left), y0 = Math.max(0, top);
-  const x1 = Math.min(base.width, left + width), y1 = Math.min(base.height, top + height);
-  if (x1 <= x0 || y1 <= y0 || width > PLACED_IMAGE_MAX_SIDE || height > PLACED_IMAGE_MAX_SIDE) return null;
+  const sized = { width: Math.max(1, Math.round(image.w * scale)), height: Math.max(1, Math.round(image.h * scale)) };
+  if (sized.width > PLACED_IMAGE_MAX_SIDE || sized.height > PLACED_IMAGE_MAX_SIDE) return null;
   try {
-    const input = await sharp(bytes).rotate().resize(width, height, { fit: "fill" })
-      .extract({ left: x0 - left, top: y0 - top, width: x1 - x0, height: y1 - y0 }).png().toBuffer();
+    let drawn = await sharp(bytes).rotate().resize(sized.width, sized.height, { fit: "fill" }).png().toBuffer({ resolveWithObject: true });
+    // A turned picture grows to the box around it, about the same middle.
+    if (image.rot) drawn = await sharp(drawn.data).rotate(image.rot, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
+    const { width, height } = drawn.info;
+    const left = Math.round((image.x + image.w / 2) * scale - width / 2), top = Math.round((image.y + image.h / 2) * scale - height / 2);
+    const x0 = Math.max(0, left), y0 = Math.max(0, top);
+    const x1 = Math.min(base.width, left + width), y1 = Math.min(base.height, top + height);
+    if (x1 <= x0 || y1 <= y0) return null;
+    const input = await sharp(drawn.data).extract({ left: x0 - left, top: y0 - top, width: x1 - x0, height: y1 - y0 }).png().toBuffer();
     return { input, left: x0, top: y0 };
   } catch {
     return null; // a picture that does not decode is left out, as the page shows a broken image
@@ -179,14 +184,18 @@ export async function notePagePicture(actor: ActorCtx, workspaceId: string, node
   for (const image of pageImagesOf(decodePageImages(attrs.get(PAGE_IMAGES_ATTRIBUTE)), entry.key)) {
     if (await readableMediaId(actor, workspaceId, image.src)) images.push(image);
   }
-  const marks = { handwriting: !!(record?.doc.strokes?.length || record?.doc.shapes?.length), textBoxes: texts.filter((t) => t.text.trim()).length, pictures: images.length };
+  // Placed stickers carry their own lines; a picture inside one is read like any picture of the page.
+  const stored = attrs.get(PAGE_STICKERS_ATTRIBUTE);
+  const stuck = placedStickersUnder(stored, await stickerPictureHref([stored], async (name) => canReadMedia(actor, name, workspaceId)))(entry.key);
+  const stickers = pageImagesOf(decodePageImages(stored), entry.key).filter(isPageSticker).length;
+  const marks = { handwriting: !!(record?.doc.strokes?.length || record?.doc.shapes?.length), textBoxes: texts.filter((t) => t.text.trim()).length, pictures: images.length + stickers };
   const source = entry.pdf ? { kind: "pdf" as const, pdfPage: entry.pdf.page } : { kind: "blank" as const };
   const answer = { page, pageCount: entries.length, source, marks };
 
   const hash = sha256Hex(JSON.stringify({
     v: NOTE_PAGE_RENDER_VERSION, ink: INK_PAGE_RENDER_VERSION, edge: NOTE_PAGE_MAX_EDGE,
     file: entry.pdf ? mediaIdOf(entry.pdf.file) : null, pdfPage: entry.pdf?.page ?? null,
-    record: record ? { size: record.size, doc: record.doc } : null, texts, images,
+    record: record ? { size: record.size, doc: record.doc } : null, texts, images, stickers: stuck?.body,
   }));
   const rasterFailure = (error: unknown): NotePagePicture => {
     if (!(error instanceof PdfRasterError)) throw error;
@@ -236,7 +245,7 @@ export async function notePagePicture(actor: ActorCtx, workspaceId: string, node
     const placed = bytes ? await placedImage(bytes, image, scale, { width, height }) : null;
     if (placed) layers.push(placed);
   }
-  const svg = inkOverlayToSvg({ size, doc: record?.doc ?? emptyPageDoc() }, texts);
+  const svg = inkOverlayToSvg({ size, doc: record?.doc ?? emptyPageDoc() }, texts, stuck);
   if (svg) {
     layers.push({ input: await sharp(Buffer.from(svg), { density: Math.max(1, Math.min(2400, 72 * scale)) }).resize(width, height, { fit: "fill" }).png().toBuffer(), left: 0, top: 0 });
   }

@@ -1,12 +1,14 @@
 import { betterAuth } from "better-auth";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./authPasswordRules.js";
 import { APIError } from "better-auth/api";
+import { google, verifyGoogleIdToken, type SocialProviders } from "better-auth/social-providers";
 import { Kysely, PostgresDialect } from "kysely";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pool } from "./db.js";
 import { authClientIpOptions } from "./authClientIp.js";
+import { sessionRules } from "./authSession.js";
 import { signupInviteAnswer, inviteTokenFrom, type InviteRefusal } from "./services/actorInvites.js";
 import { config, processEnv } from "./config.js";
 
@@ -101,14 +103,28 @@ export function resolveAuthSecret(
 // Callback URL the OAuth app must whitelist: `{BETTER_AUTH_URL}/api/auth/callback/{provider}`
 // e.g. http://localhost:8787/api/auth/callback/github (dev) — see .env.example.
 function buildSocialProviders(env: NodeJS.ProcessEnv = processEnv()) {
-  const providers: Record<string, { clientId: string; clientSecret: string }> = {};
+  const providers: SocialProviders = {};
   if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
     providers.github = { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
   }
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
-    providers.google = { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET };
+    providers.google = googleSignIn(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET);
   }
   return providers;
+}
+
+/** Google sign-in by redirect only: an ID token is believed only when this server fetched it from Google itself, and only when Google's published keys
+ *  signed it for this server's own client id and it is still current (`verifyGoogleIdToken`: signature, issuer, audience, expiry; the server's clock
+ *  may be 30 seconds off). Onden never hands one in from the page (which the library would otherwise accept, with no nonce), and the library only
+ *  decodes the one the code exchange returns. */
+function googleSignIn(clientId: string, clientSecret: string): NonNullable<SocialProviders["google"]> {
+  const options = { clientId, clientSecret };
+  return {
+    ...options,
+    disableIdTokenSignIn: true,
+    getUserInfo: async (tokens) =>
+      tokens.idToken && (await verifyGoogleIdToken({ token: tokens.idToken, audience: clientId })) ? google(options).getUserInfo(tokens) : null,
+  };
 }
 
 const socialProviders = buildSocialProviders();
@@ -188,6 +204,7 @@ export const auth = betterAuth({
     minPasswordLength: PASSWORD_MIN_LENGTH,
     maxPasswordLength: PASSWORD_MAX_LENGTH,
   },
+  ...sessionRules,
   // Only the providers whose env vars are set are registered; absent otherwise.
   socialProviders,
   databaseHooks: {

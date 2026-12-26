@@ -21,18 +21,12 @@ import { deck, queue } from "./service.js";
 // header anticipated.
 
 const Args = z.object({
-  // Cap how many cards come back (the agent works them in batches); `total`
-  // still counts them all. Default: the app's queue page (100).
-  limit: z.number().int().min(1).max(100).optional(),
-  // When false, return ALL enrolled #review cards (not just the due ones) —
-  // useful for an agent pre-answering a freshly-built deck.
-  due_only: z.boolean().optional(),
-  // Limit to one group, the same three the review page practises by (one at a
-  // time): the cards in a note's subtree, the cards of a tag, or the cards no
-  // tag group covers.
-  root: z.string().uuid().optional(),
-  tag_id: z.string().uuid().optional(),
-  untagged: z.boolean().optional(),
+  limit: z.number().int().min(1).max(100).optional().describe("The most cards to return (default 100); `total` still counts them all."),
+  due_only: z.boolean().optional().describe("false: every enrolled card, not just the due ones."),
+  // At most one group, the same three the review page practises by (one at a time).
+  root: z.string().uuid().optional().describe("Only cards under this note. At most one of root, tag_id, untagged."),
+  tag_id: z.string().uuid().optional().describe("Only cards of this tag."),
+  untagged: z.boolean().optional().describe("Only cards no tag group covers."),
 }).refine(args => [args.root, args.tag_id, args.untagged].filter(Boolean).length <= 1, { message: "root, tag_id and untagged cannot be combined" });
 
 export type ReviewQueueCard = {
@@ -50,9 +44,9 @@ export const reviewQueueTool: AgentTool<z.infer<typeof Args>, ReviewQueueResult>
   access: "read",
   description:
     "List notes enrolled by a tag with the review module enabled that the calling actor may read. " +
-    "By default returns the study queue the app shows: cards due now, most-overdue first, " +
+    "By default returns the study queue the app shows: cards due today, most-overdue first, " +
     "then new cards within each tag's daily new-card limit; pass due_only:false " +
-    "for the whole enrolled deck. root / tag_id / untagged limit it to one group, as the review page's 「練這組」 does. Read-only — use updateNode to write a worked " +
+    "for the whole enrolled deck. `due` is the scheduled instant; a card is due by its date, not its hour. root / tag_id / untagged limit it to one group, as the review page's 「練這組」 does. Read-only — use updateNode to write a worked " +
     "solution onto a card. The agent never grades (grading models human memory).",
   inputSchema: Args,
   async handler(args, { actor }) {

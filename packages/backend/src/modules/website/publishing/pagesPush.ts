@@ -9,6 +9,7 @@
 
 import { pushToGitHubPages, type BundleFile } from "./githubPages.js";
 import { loadServedSite } from "./servedSite.js";
+import { siteState } from "./takenDown.js";
 import { bundleFileSizes, readBundleFiles, ensureSiteBundle } from "./siteBundle.js";
 import { retargetStaticSite } from "./staticSite.js";
 import { cnameFile, staticSiteUrl } from "./cname.js";
@@ -21,7 +22,8 @@ export async function performPagesPush(payload: { snapshotId: string; workspaceI
   // workspace takes a burst of publishes and takedowns, so the push carries
   // whatever is current when it runs, not the snapshot that enqueued it.
   const site = await loadServedSite(payload.workspaceId);
-  if (site.id == null) throw new Error(`pages_push: snapshot ${payload.snapshotId} not found`);
+  // A site taken down as a whole reads as never published: its empty copy is pushed over the old pages.
+  if (site.id == null && (await siteState(payload.workspaceId)) !== "down") throw new Error(`pages_push: snapshot ${payload.snapshotId} not found`);
 
   // No external host configured: nothing to push (the stored copy is made by
   // the site_bundle effect either way).

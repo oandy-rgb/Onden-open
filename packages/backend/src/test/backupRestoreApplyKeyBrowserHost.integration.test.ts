@@ -74,14 +74,8 @@ const host = createHostQueue();
 const { queue } = host;
 const relay = createRestoreRelay({
   startHeld: host.startHeld,
+  temporary: true,
   saveLoop: { state: () => ({ store: "none" }) as BridgeSaveState, afterJob: async () => {}, flushInJob: async () => {} },
-  waitForRestore: async (jobId) => {
-    for (let i = 0; i < 600; i++) {
-      const { rows } = await pool.query("SELECT status FROM backup_restore_jobs WHERE id = $1", [jobId]);
-      if (rows[0]?.status !== "running") return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  },
 });
 const send = (path: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
   void queue.run(async () => {

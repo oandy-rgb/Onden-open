@@ -170,6 +170,11 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     () => capGraphNodes(visibleNodes, GRAPH_NODE_CAP, extraSelectedId),
     [visibleNodes, extraSelectedId],
   );
+  // The unlinked notes come last (graphVisibility), so past the cap they are what is cut. While they are drawn, count
+  // the ones that are (the open note may hold the last place); while hidden, how many would fit.
+  const isolatedFit = show.isolatedNotes
+    ? cappedAll.filter((n) => view.isolatedIds.has(n.id)).length
+    : Math.min(view.isolatedNotes, Math.max(0, GRAPH_NODE_CAP - visibleNodes.length));
   const cappedNodes = useMemo(() => foldedIds.size ? cappedAll.filter((n) => !foldedIds.has(n.id)) : cappedAll, [cappedAll, foldedIds]);
   const graphData = useMemo(() => {
     const pin = <N extends { id: string }>(n: N) => focus ? pinFocusNodes(n, focus.centerId, focus.roles) : n;
@@ -410,7 +415,9 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
               <MenuLabel>{t("Also draw")}</MenuLabel>
               {view.isolatedNotes > 0 && (
                 <MenuItem keepOpen checked={show.isolatedNotes} onSelect={() => setShow((s) => ({ ...s, isolatedNotes: !s.isolatedNotes }))}>
-                  {t("Notes with no links ({n})", { n: view.isolatedNotes })}
+                  {isolatedFit < view.isolatedNotes
+                    ? t("Notes with no links ({shown} of {n} fit)", { shown: isolatedFit, n: view.isolatedNotes })
+                    : t("Notes with no links ({n})", { n: view.isolatedNotes })}
                 </MenuItem>
               )}
               {view.emptyTags > 0 && (

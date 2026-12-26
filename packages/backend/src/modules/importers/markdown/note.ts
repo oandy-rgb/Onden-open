@@ -16,6 +16,7 @@ import { PAGE_TEXT_ATTRIBUTE, decodePageText, emptyPageText, encodePageText } fr
 import { PAGE_IMAGES_ATTRIBUTE, decodePageImages, emptyPageImages, encodePageImages } from "@onden/markdown/page-images";
 import type { ActorCtx } from "../../../types.js";
 import { canPlaceUnder } from "../../../services/nodePlacement.js";
+import { exportedLinkReader } from "../../../services/vaultPath.js";
 import { updateNode, NodeUpdateError } from "../../../services/nodeUpdate.js";
 import { createNote, NoteCreateError } from "../../../services/noteCreate.js";
 import { clampNoteTitle, HANDWRITING_LAYOUT, fieldList, fieldValue, noteSizeProblem, normalizeText, readFrontmatter, writeFrontmatter, type FrontmatterEntry, isUuid, keepsOffSite, PUBLISH_OFF_FALLBACK_KEY, stripLegacyIds } from "@onden/markdown";
@@ -101,11 +102,13 @@ export type NoteImportResult = { status: "imported" | "updated" | "unchanged"; n
 export async function importMarkdownNote(options: {
   actor: ActorCtx; workspaceId: string; source: ImportSource;
   file: { path: string; content: string; drawing?: ImportedDrawing; bom?: boolean }; parentId: string | null; reuse: boolean;
+  /** exportedLinks of the files sent together; left out, an export's links stay as written in the file. */
+  readLinks?: (markdown: string) => string;
 }): Promise<NoteImportResult> {
   const { actor, workspaceId, source, file, parentId, reuse } = options;
   const { drawing } = file;
   // `keptOff`: `publish: false` (what the export writes for a note kept off the site) is that note's own 「不發布」 again.
-  const { title: fmTitle, tags, markdown: asWritten, keptOff, place } = importedNoteContent(file.content);
+  const { title: fmTitle, tags, markdown: asWritten, keptOff, place } = importedNoteContent(file.content, options.readLinks);
   // A vault's own `^id` marks (Obsidian block ids) are not kept in the text: each becomes an anchor of the same id
   // (stripLegacyIds). What is stored — and compared with the next import of the same file — is the text without them;
   // a body that cannot be shown to read the same without its marks keeps them as written.
@@ -241,6 +244,15 @@ export async function importMarkdownNote(options: {
   }
 }
 
+/** The reader of the export's links among `files` (vaultPath.ts exportedLinkReader): those an Onden export wrote. */
+export function exportedLinks(files: ReadonlyArray<{ path: string; content: string }>): (markdown: string) => string {
+  return exportedLinkReader(files.flatMap((file) => {
+    const entries = readFrontmatter(file.content)?.entries;
+    const title = entries && isOndenExport(entries) ? fieldValue(entries, "title") : undefined;
+    return title === undefined ? [] : [{ path: file.path, title }];
+  }));
+}
+
 /** What a Markdown file becomes (@onden/markdown frontmatter.ts, the codec export
  *  writes with): `title` and `tags` turn into the note's title and tags; in an
  *  Onden export, `id`, `slug` and `updated_at` describe the copy and are
@@ -249,7 +261,7 @@ export async function importMarkdownNote(options: {
  *  multi-line strings and empty keys included), where it keeps feeding the
  *  note's attributes. A `location` holding coordinates is the exception: it is
  *  the note's place (shared/place.ts). Export → import → export is stable. */
-export function importedNoteContent(content: string): { title?: string; tags: string[]; markdown: string; keptOff?: boolean; place?: ImportedPlace } {
+export function importedNoteContent(content: string, readLinks: (markdown: string) => string = (markdown) => markdown): { title?: string; tags: string[]; markdown: string; keptOff?: boolean; place?: ImportedPlace } {
   const fm = readFrontmatter(content);
   if (!fm) return { tags: [], markdown: content };
   // id, slug and updated_at describe an Onden export (a UUID id and an
@@ -260,13 +272,14 @@ export function importedNoteContent(content: string): { title?: string; tags: st
   const { entries: others, place } = takePlaceEntries(fm.entries);
   const kept = others.filter((e) => !e.key || !consumed.has(e.key));
   const removed = kept.length !== fm.entries.length;
+  const body = fromOnden ? readLinks(fm.body) : fm.body;
   return {
     title: fieldValue(fm.entries, "title"),
     tags: fieldList(fm.entries, "tags"),
     ...(keepsOffSite(fm.entries) ? { keptOff: true } : {}),
     ...(place ? { place } : {}),
     // Untouched when nothing was consumed; otherwise the kept lines, verbatim.
-    markdown: !removed ? content : withFrontmatter(kept, fm.body),
+    markdown: !removed && body === fm.body ? content : withFrontmatter(kept, body),
   };
 }
 

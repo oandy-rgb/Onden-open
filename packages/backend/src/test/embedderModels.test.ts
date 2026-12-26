@@ -194,13 +194,34 @@ it("the server image keeps models where compose.yaml keeps its volume", async ()
 
 // 3.x remembers the first model that failed to load and fails every later one the same way until a restart, so a bad
 // new model would take the previous one down with it. 4.x does not (checked with 3.8.1 and 4.3.2 and a broken file).
+// The runtime is not in the lockfile: one exact version, in runtime-packages.json, is what every place installs.
 it("the server image, the desktop app and the instructions all install the 4.x runtime", async () => {
   const repo = join(import.meta.dirname, "../../../..");
-  for (const file of ["packages/backend/docker/Dockerfile", "packages/desktop/scripts/stage.mjs", ".env.example", "packages/backend/src/services/embedder.ts"]) {
-    const text = await readFile(join(repo, file), "utf8");
-    const asked = [...text.matchAll(/(?:transformers|\$\{TRANSFORMERS\})@(\d+)/g)].map((m) => m[1]);
+  const read = (file: string) => readFile(join(repo, file), "utf8");
+  const pinned: string = JSON.parse(await read("packages/backend/docker/runtime-packages.json")).transformersVersion;
+  expect(pinned).toMatch(/^4\.\d+\.\d+$/);
+
+  // The two builds read the version from that file, so neither writes one of its own, spelled out or spliced.
+  const builds = {
+    "packages/backend/docker/Dockerfile": [
+      `version="$(node -p 'require("./runtime-packages.json").transformersVersion')"`,
+      `npm install --no-save --workspace=packages/backend "@huggingface/transformers@$version"`,
+    ],
+    "packages/desktop/scripts/stage.mjs": [
+      "const TRANSFORMERS_SPEC = `${TRANSFORMERS}@${RUNTIME.transformersVersion}`;",
+      '"--no-audit", "--no-fund", TRANSFORMERS_SPEC]',
+    ],
+  };
+  for (const [file, wanted] of Object.entries(builds)) {
+    const text = await read(file);
+    for (const line of wanted) expect(text, file).toContain(line);
+    expect(text, file).not.toMatch(/(transformers|\$\{?\w+\}?|["'`])@[\d^~*]/);
+  }
+
+  for (const file of [".env.example", "packages/backend/src/services/embedder.ts"]) {
+    const asked = [...(await read(file)).matchAll(/transformers@([\w.^~*$-]*\w)/g)].map((m) => m[1]);
     expect(asked.length, file).toBeGreaterThan(0);
-    expect(new Set(asked), file).toEqual(new Set(["4"]));
+    expect(new Set(asked), file).toEqual(new Set([pinned]));
   }
 });
 

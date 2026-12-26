@@ -16,9 +16,10 @@ import { byPinThenName, CONTENT_LAYOUT, HANDWRITING_LAYOUT, NOTE_INK_ATTR } from
 import { decodeInk, encodeInk } from "./inkFormat.js";
 import { decodePageImages, encodePageImages } from "./pageImages.js";
 import { INK_PAGE_KEY, decodePageText, encodePageText } from "./pageText.js";
-import { inkRegionToSvg, inkToSvg, type InkRegionPicture } from "./inkSvg.js";
+import { inkRegionToSvg, inkToSvg, type InkRegionLayers, type InkRegionPicture } from "./inkSvg.js";
+import { placedStickersUnder } from "./placedSticker.js";
 import type { InkRegion } from "./inkRegion.js";
-import { blankPageRecord, noteDoc, notePages, type InkPages } from "./inkPages.js";
+import { blankPageRecord, inkPageOrder, noteDoc, notePages, type InkPages } from "./inkPages.js";
 import { decodeNotePages, pagedNoteShape, type PageRun, type PdfNoteShape } from "./notePages.js";
 
 /** A note's stored attributes that hold handwriting, and its tab records (`collection_views`). */
@@ -62,6 +63,18 @@ function drawingOfPages(noteInk: string | null | undefined, keys: readonly strin
   return encodeInk(noteDoc(pages)!);
 }
 
+/** Every page the 「手寫」 tab holds something on or lists, as one drawing over `note_ink`, for an export: the blank pages `note_pages`
+ *  lists (as the site draws them), every page `note_ink` stores, and `also` (pages something else lies on: a sticker put where
+ *  nothing was ever drawn). Listed pages first. A PDF's `note_ink` envelope is given back as it is. */
+export function keptHandwriting(noteInk: string | null | undefined, notePagesValue: string | null | undefined, also: readonly string[]): string | null {
+  const list = decodeNotePages(notePagesValue);
+  const decoded = decodeInk(noteInk);
+  if (decoded.kind === "pdf") return noteInk ?? null;
+  const stored = decoded.kind === "page" ? inkPageOrder(notePages(decoded.doc)) : [];
+  const keys = new Set([...(list.ok ? blankKeys(list.pages.runs) : []), ...stored, ...also]);
+  return drawingOfPages(noteInk, [...keys]);
+}
+
 /** The note's own handwriting that others may be shown, or null. */
 export function noteHandwriting(source: NoteHandwritingSource): string | null {
   if (source.pdf_url != null) return null;
@@ -80,19 +93,23 @@ export function pageHandwriting(source: NoteHandwritingSource, key: string): str
 }
 
 /** A quoted area of a note's own drawing as the published site draws it: strokes, shapes and the text boxes of the page
- *  (`pageText`: the stored `page_text`). Never its pictures (`page_images`): an SVG shown as an image loads no other file. */
-export function siteRegionPicture(drawing: string, region: InkRegion, pageText: string | null | undefined): InkRegionPicture {
-  return inkRegionToSvg(drawing, region, { text: pageText });
+ *  (`pageText`: the stored `page_text`), and its placed stickers (`stickers`: the stored `page_stickers` and how one is drawn, which
+ *  carries its own lines). Never its ordinary pictures: an SVG shown as an image loads no other file. */
+export function siteRegionPicture(
+  drawing: string, region: InkRegion, pageText: string | null | undefined, stickers?: Pick<InkRegionLayers, "images" | "sticker">,
+): InkRegionPicture {
+  return inkRegionToSvg(drawing, region, { text: pageText, ...stickers });
 }
 
-/** Whether the published site could draw anything of `drawing`: whole (a note's own page and a whole embed draw strokes
- *  and shapes only), or any page of it quoted entire. */
-export function siteShowsHandwriting(drawing: string, pageText: string | null | undefined): boolean {
+/** Whether the published site could draw anything of `drawing`: whole (a note's own page and a whole embed draw strokes,
+ *  shapes and the placed stickers of `pageStickers`), or any page of it quoted entire. */
+export function siteShowsHandwriting(drawing: string, pageText: string | null | undefined, pageStickers: string | null | undefined): boolean {
   if (inkToSvg(drawing) !== null) return true;
   const decoded = decodeInk(drawing);
   if (decoded.kind !== "page") return false;
-  return Object.keys(notePages(decoded.doc).pages).some((page) =>
-    siteRegionPicture(drawing, { page, x: 0, y: 0, w: 1e7, h: 1e7 }, pageText).kind === "picture");
+  const stuck = placedStickersUnder(pageStickers);
+  return Object.keys(notePages(decoded.doc).pages).some((page) => stuck(page) !== null
+    || siteRegionPicture(drawing, { page, x: 0, y: 0, w: 1e7, h: 1e7 }, pageText).kind === "picture");
 }
 
 /** The one page of a note made from a drawing. Fixed, not minted: the same file imported again must give the same values

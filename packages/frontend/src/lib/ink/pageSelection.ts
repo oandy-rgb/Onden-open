@@ -5,9 +5,9 @@
 //   const picked = selectInRect(stores, "page", rect);      // null: nothing there
 //   const kept = presentSelection(stores, picked);          // what vanished (undo, another device) leaves
 //   const box = selectionBox(stores, kept, pageSize);       // hugs the whole things, with a small margin
-//   const steps = reshapeSelection(stores, kept, { from: box, to }, pageSize);  // one history step per store
+//   const steps = reshapeSelection(stores, kept, { from: box, to }, pageSize);  // which stores changed
 //
-// An edit returns how many history steps it made on each store, so the caller can undo them as one.
+// An edit returns which stores it changed; the caller groups its writes into one undo step (lib/editOrder).
 
 import type { PageImage } from "@onden/markdown/page-images";
 import type { PageTextBox } from "@onden/markdown/page-text";

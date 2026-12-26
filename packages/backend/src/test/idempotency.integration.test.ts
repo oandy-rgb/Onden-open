@@ -8,11 +8,15 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { Hono } from "hono";
 import { q, getWorkspaceId, withTransaction } from "../db.js";
-import { mutate, requireActor, withIdempotencyKey } from "../spine/mutate.js";
+import { mutate, requireActor, withIdempotencyKey, withOperationKey, committedIdempotencyKey, IdempotentReplay } from "../spine/mutate.js";
+import { spendIdempotencyKey } from "../spine/idempotency.js";
 import { retryOnSlugConflict } from "../services/nodes.js";
 import { apiOnError } from "../httpError.js";
 import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { persistActor } from "./helpers/persistActor.js";
+import { updateNode } from "../services/nodeUpdate.js";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -388,6 +392,37 @@ describe.skipIf(!isTestDb)("idempotency claim shares the route transaction", () 
     expect(final).toBe(before + "!!"); // unchanged by the dedupe
   });
 
+  // #3613: each note of a run is saved in a transaction of its own, and they share the request's key: the first one to commit
+  // spends it, so the retry of a request that failed half way is answered "deduped" and the rest is never carried out.
+  // The page keeps the key across a 500 and reads "deduped" as saved.
+  itFailsBecause(/FINDING partial-run-undo/)("FINDING: undoing an agent run again after it failed half way undoes the rest", async () => {
+    const workspaceId = await getWorkspaceId();
+    const agent = await persistActor(workspaceId, { id: "", name: `Run ${crypto.randomUUID()}`, role: "editor", type: "agent" });
+    const notes: string[] = [];
+    for (const title of ["run one", "run two"]) {
+      const made = await req("/api/nodes", { method: "POST", json: { title: `${title} ${crypto.randomUUID()}`, markdown: "before\n" } });
+      notes.push(((await made.json()) as { id: string }).id);
+      await updateNode(workspaceId, notes.at(-1)!, { markdown: "by the agent\n" }, { actor: agent });
+    }
+    const [one, two] = notes as [string, string];
+    const run = (await q<{ id: string }>(`SELECT min(id)::text AS id FROM domain_events WHERE actor_id = $1`, [agent.id])).rows[0]!.id;
+    const undo = (key: string) => req(`/api/history/agent-runs/legacy:${agent.id}:${run}/undo`, { method: "POST", json: { node_ids: notes }, idem: key });
+    const bodyOf = async (id: string) => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown;
+
+    const key = crypto.randomUUID();
+    await q(`CREATE FUNCTION row200_half() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$`);
+    try {
+      await q(`CREATE TRIGGER row200_half BEFORE UPDATE ON content_nodes FOR EACH ROW WHEN (OLD.id = '${two}') EXECUTE FUNCTION row200_half()`);
+      expect((await undo(key)).status).toBe(500);
+    } finally {
+      await q(`DROP FUNCTION row200_half() CASCADE`);
+    }
+    expect([await bodyOf(one), await bodyOf(two)]).toEqual(["before\n", "by the agent\n"]);
+
+    expect((await undo(key)).status).toBe(200);
+    expect(await bodyOf(two), "FINDING partial-run-undo").toBe("before\n");
+  });
+
   it("POST /api/nodes/:id/tasks (createTaskNode) is idempotent end-to-end — replay makes no second task", async () => {
     const key = crypto.randomUUID();
     const r1 = await req(`/api/nodes/${nodeId}/tasks`, { method: "POST", json: { title: "do-the-thing" }, idem: key });
@@ -500,5 +535,31 @@ describe.skipIf(!isTestDb)("replay shield answers a committed key before route s
     await q(`INSERT INTO idempotency_keys (key, workspace_id) VALUES ($1, $2)`, [foreignKey, otherWs]);
     // The note is already gone: an own-workspace key would be acknowledged (200); a foreign one gets the route's 404.
     expect((await req(`/api/nodes/${id}`, { method: "DELETE", idem: foreignKey })).status).toBe(404);
+  });
+});
+
+// A job holds a key of its own, named by what it does (backup restore: one upload). Two runs that shared a key would make
+// the second a silent replay: the person's second restore would report success and bring back nothing.
+describe.skipIf(!isTestDb)("an operation key (work that goes on after its request answered)", () => {
+  const spend = async (workspaceId: string, operation: string, id: string) =>
+    withOperationKey(operation, id, () => spendIdempotencyKey(workspaceId));
+
+  it("is the same work only for the same operation on the same id, and leaves the request's key free", async () => {
+    const workspaceId = await getWorkspaceId();
+    const [upload, other] = [crypto.randomUUID(), crypto.randomUUID()];
+    const requestKey = crypto.randomUUID();
+    await withIdempotencyKey(requestKey, () => spend(workspaceId, "backup.restore", upload));
+    await expect(spend(workspaceId, "backup.restore", upload)).rejects.toBeInstanceOf(IdempotentReplay);
+    await expect(spend(workspaceId, "backup.restore", other)).resolves.toBeUndefined();
+    await expect(spend(workspaceId, "another.job", upload)).resolves.toBeUndefined();
+    expect(await committedIdempotencyKey(workspaceId, requestKey)).toBeNull();
+  });
+
+  it("a key another workspace spent answers as a replay, not as a crash", async () => {
+    const elsewhere = (await q<{ id: string }>(
+      `INSERT INTO workspaces (name, slug) VALUES ('Elsewhere', $1) RETURNING id`, [`elsewhere-${crypto.randomUUID()}`])).rows[0]!.id;
+    const key = crypto.randomUUID();
+    await spendIdempotencyKey(elsewhere, key);
+    await expect(spendIdempotencyKey(await getWorkspaceId(), key)).rejects.toBeInstanceOf(IdempotentReplay);
   });
 });

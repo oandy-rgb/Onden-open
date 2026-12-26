@@ -124,6 +124,7 @@ npm run desktop:pack     # 只打包到 packages/desktop/release/linux-unpacked�
 npm run desktop:smoke    # 真的 Electron（xvfb-run）：啟動 → 建帳號 → 新增筆記 → 上傳圖片 → 關掉重開 → 筆記還在、仍登入
 node packages/desktop/test/smoke.mjs --app <打包後的執行檔>   # 測打包版（複製到 repo 外面測，才不會偷用 repo 的 node_modules）
 node packages/desktop/test/bench.mjs --notes 5000            # 量啟動時間、記憶體、中文搜尋
+xvfb-run -a node packages/desktop/test/startupTimes.mjs --app <AppImage>   # 打開要多久、花在哪（冷／熱啟動分段，各三輪）
 ```
 
 冒煙測試與量測都**不在**預設整套測試裡（要 Electron 與虛擬螢幕）。但改到後端、markdown／contract／site 套件、桌面版或根目錄 `package.json`／`package-lock.json` 的 PR，
@@ -135,6 +136,8 @@ node packages/desktop/test/bench.mjs --notes 5000            # 量啟動時間�
 npm run desktop:build    # 建前後端 → 整理 stage/ → electron-builder 產出 AppImage
 # 產物：packages/desktop/release/Onden-<版本>-x86_64.AppImage
 ```
+
+AppImage 用 gzip 壓縮（`package.json` 打包設定裡的 `appImage`）。它每次打開都邊讀邊解壓，用 xz（electron-builder 的 `compression: maximum`）時冷啟動約兩分鐘，幾乎都花在解壓；gzip 第一次約十二秒、再開約八秒，檔案大約大五分之一。改壓縮方式或打包內容時用 `test/startupTimes.mjs` 前後各量一次。
 
 `packages/desktop/scripts/stage.mjs` 做的事：
 

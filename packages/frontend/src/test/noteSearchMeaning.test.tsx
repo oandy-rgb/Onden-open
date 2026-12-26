@@ -36,6 +36,17 @@ describe("search by meaning in the one note search", () => {
     expect(out.rows[1]).toMatchObject({ title: "Felines", node_type: "content", snippet: null });
   });
 
+  it("says the list may be cut off when a meaning match had no room left", async () => {
+    workspace(["semantic"]);
+    const exact = Array.from({ length: 29 }, (_, i) => ({ ...exactRow, id: `x${i}` }));
+    server(exact, [{ id: "near", title: "Felines", distance: 0.1 }]);
+    expect(await reads.notes.search("cats")).toMatchObject({ capped: false });
+    server(exact, [{ id: "near", title: "Felines", distance: 0.1 }, { id: "far", title: "Taxes", distance: 0.2 }]);
+    const out = await reads.notes.search("cats");
+    expect(out.rows).toHaveLength(30);
+    expect(out.capped).toBe(true);
+  });
+
   it("with nothing exact, the meaning matches are the answer", async () => {
     workspace(["semantic"]);
     server([], [{ id: "near", title: "Felines", distance: 0.1 }]);

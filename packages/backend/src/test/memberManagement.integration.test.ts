@@ -72,7 +72,7 @@ describe.skipIf(!isTestDatabase())("member management is the owner's", () => {
 
   it("a delegated token cannot create a space either", async () => {
     await setWorkspaceOwner(WS, owner.id);
-    const issued = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write") });
+    const issued = await createToken(bot.id, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
     as(await resolveCurrentActor({ id: bot.id, tokenScope: { tokenId: issued.id } }, WS));
     expect((await call("POST", "/api/spaces", { name: `mm-bot-${stamp}` })).status).toBe(403);
   });

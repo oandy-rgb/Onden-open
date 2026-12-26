@@ -1,14 +1,17 @@
 import { Hono } from "hono";
+import { sha256Hex } from "../utils.js";
+import { composeStickerPictures } from "../services/stickerPictures.js";
 import { bodyLimit } from "hono/body-limit";
 import { extname } from "path";
 import { MAX_MEDIA_REQUEST_BYTES, capMegabytes, isMediaId, isUuid } from "@onden/markdown";
-import { MIME, capFor } from "../services/mediaStore.js";
+import { MIME, capFor, isGeneratedMedia } from "../services/mediaStore.js";
 import { mediaFiles } from "../services/mediaFiles.js";
 import { parseMediaRange } from "../services/mediaRange.js";
 import { storeMedia } from "../services/media.js";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import { canReadMedia } from "../services/mediaAccess.js";
 import { canWriteSomewhere, spaceWritable } from "../services/spaces.js";
+import { inlineHeaders } from "../downloadHeaders.js";
 import type { ActorCtx } from "../types.js";
 
 /** Cache-Control for media an anonymous visitor may read: short-lived and
@@ -73,6 +76,35 @@ router.post("/", bodyLimit({
   return c.json({ url: stored.url });
 });
 
+/** The headers of every answer that serves (or revalidates) a media file. */
+function mediaHeaders(filename: string, etag: string, cacheControl: string): Record<string, string> {
+  const mime = MIME[extname(filename).toLowerCase()] ?? "application/octet-stream";
+  const headers: Record<string, string> = {
+    "Content-Type": mime,
+    "Cache-Control": cacheControl,
+    ETag: etag,
+    // Players seek and resume with Range requests; without this a stalled
+    // <audio>/<video> can only restart from the beginning.
+    "Accept-Ranges": "bytes",
+    // Media is served under the app origin — never let a browser re-sniff an
+    // upload into a scriptable type.
+    "X-Content-Type-Options": "nosniff",
+    // The id the server made, never the uploader's file name.
+    ...inlineHeaders(filename),
+  };
+  // Opened on its own, an upload runs no script and submits no form, so it cannot
+  // act as the app; <img>, <audio>, <video> and fetch() ignore this. A PDF is the
+  // exception: the browser's viewer refuses a sandboxed document. Other files keep
+  // their origin, without which a player opened on its own cannot load its media.
+  // An SVG gets neither origin nor sources: belt over sanitizeSvg()'s braces.
+  if (mime !== "application/pdf") {
+    headers["Content-Security-Policy"] = mime === "image/svg+xml"
+      ? "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+      : "sandbox allow-same-origin allow-downloads";
+  }
+  return headers;
+}
+
 router.get("/:filename", async (c) => {
   // Only a media id (@onden/markdown isMediaId: one segment, never `.`/`..`
   // or a dot-file) names a file: an encoded `..` would otherwise reach
@@ -91,7 +123,6 @@ router.get("/:filename", async (c) => {
   if (!(await canReadMedia(actor, filename, workspaceId))) {
     return c.json({ error: "not found" }, 404);
   }
-  const mime = MIME[extname(filename).toLowerCase()] ?? "application/octet-stream";
   // Caching must not outlive the read gate above (GAP-232). A response an
   // anonymous visitor was allowed to get is public, but only for five minutes
   // before it must be revalidated: a takedown (un-publish, hide, trash — the
@@ -101,31 +132,16 @@ router.get("/:filename", async (c) => {
   // on every use, so locking the embedding note hides the image from browsers
   // that already saw it. The ETag keeps revalidation cheap: the gate runs,
   // then a 304 skips re-sending the bytes.
-  const st = { size: stored.size };
-  const etag = `"${stored.size.toString(36)}-${Math.floor(stored.modifiedMs).toString(36)}"`;
+  // A handwriting page file names the pictures of its stickers: they are put in here, by the same gate as the picture's own
+  // address, so the answer (and its ETag) follows what this caller may see now.
+  const drawn = isGeneratedMedia(filename) ? await mediaFiles().read(filename) : null;
+  const composed = drawn && Buffer.from(await composeStickerPictures(drawn.toString(), (file) => canReadMedia(actor, file, workspaceId)));
+  const changed = composed && !composed.equals(drawn) ? composed : null;
+  const st = { size: changed?.length ?? stored.size };
+  const etag = changed ? `"${sha256Hex(changed)}"` : `"${stored.size.toString(36)}-${Math.floor(stored.modifiedMs).toString(36)}"`;
   const cacheControl = actor ? "private, no-cache" : PUBLIC_MEDIA_CACHE;
-  if (c.req.header("if-none-match") === etag) {
-    return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": cacheControl } });
-  }
-  const headers: Record<string, string> = {
-    "Content-Type": mime,
-    "Cache-Control": cacheControl,
-    ETag: etag,
-    // Players seek and resume with Range requests; without this a stalled
-    // <audio>/<video> can only restart from the beginning.
-    "Accept-Ranges": "bytes",
-    // Media is served under the app origin — never let a browser re-sniff an
-    // upload into a scriptable type.
-    "X-Content-Type-Options": "nosniff",
-  };
-  if (mime === "image/svg+xml") {
-    // Belt over sanitizeSvg()'s braces: the sanitizer is an allowlist rebuild, so
-    // a parser-differential bypass is conceivable. CSP `sandbox` + no sources
-    // means even a script that survives sanitization cannot execute or reach
-    // the app origin when the SVG is opened as a top-level document. Inline
-    // <img> rendering ignores CSP sandbox, so images keep working.
-    headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-  }
+  const headers = mediaHeaders(filename, etag, cacheControl);
+  if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
   // The read gate above has passed; only now do bytes leave. An If-Range that
   // no longer names this version means the client's partial copy is stale, so
   // it gets the whole file instead of a mismatched slice.
@@ -145,7 +161,7 @@ router.get("/:filename", async (c) => {
   // feed's podcast enclosures, static builds) only want the size and type.
   if (c.req.method === "HEAD") return new Response(null, { status: range.kind === "partial" ? 206 : 200, headers });
   // Streamed, not read whole: a 500 MB video must not sit in memory.
-  const body = st.size === 0 ? null : mediaFiles().open(filename, { start, end });
+  const body = st.size === 0 ? null : changed ? new Uint8Array(changed.subarray(start, end + 1)) : mediaFiles().open(filename, { start, end });
   return new Response(body, { status: range.kind === "partial" ? 206 : 200, headers });
 });
 

@@ -60,6 +60,18 @@ KEEP="${BACKUP_KEEP:-14}"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 
 mkdir -p "$BACKUP_DIR"
+# A backup holds the whole database and the sign-in secret (content/.auth-secret):
+# each file is readable by one account only. Set after mkdir, so the folder keeps
+# the caller's usual permissions.
+umask 077
+# Run as root, the files would be root's alone: give each to whoever ran sudo, or
+# else (root's own cron) to the folder's owner, as the compose backup service does.
+hand_over() { # hand_over <file>
+  [[ "$(id -u)" == 0 ]] || return 0
+  local owner="${SUDO_UID:+$SUDO_UID:${SUDO_GID:-}}"
+  [[ -n "$owner" ]] || owner="$(ls -ldn "$BACKUP_DIR/" | awk '{print $3 ":" $4}')"
+  chown "$owner" "$1" || echo "[backup] NOTE: $1 stays root's: could not give it to $owner" >&2
+}
 
 # compose() wraps `docker compose` pinned to the repo's compose.yaml; COMPOSE_OK
 # gates the compose-dependent paths so a DATABASE_URL-only run still works on a
@@ -105,6 +117,7 @@ fi
 # above makes a mid-stream pg_dump failure fatal), so a truncated dump can
 # never masquerade as a good backup.
 mv "$SQL_OUT.partial" "$SQL_OUT"
+hand_over "$SQL_OUT"
 echo "[backup] wrote $SQL_OUT ($(du -h "$SQL_OUT" | cut -f1))"
 
 # ── 2. Content volume (media + git store) ────────────────────────────────
@@ -118,6 +131,7 @@ if service_running backend; then
   echo "[backup] tarring backend content volume (media + git store)"
   compose exec -T backend tar -czf - -C /app/packages/backend content > "$CONTENT_OUT.partial"
   mv "$CONTENT_OUT.partial" "$CONTENT_OUT"
+  hand_over "$CONTENT_OUT"
   echo "[backup] wrote $CONTENT_OUT ($(du -h "$CONTENT_OUT" | cut -f1))"
 else
   echo "[backup] NOTE: backend container not running — content volume (media) NOT backed up." >&2

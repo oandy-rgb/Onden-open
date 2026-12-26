@@ -46,6 +46,7 @@
   同意記在工作區，之後關掉再開不再問；同意前它是關的，背景工作也不跑。
 - **一律開著、沒有開關**：檢視模組（有 `viewLayout`／前端 `view`），以及宣告 `library.alwaysOn` 的白板與簡報。
   規則只在 `isAlwaysOn`（`packages/frontend/src/modules/index.ts`）與後端 `registerLibraryModule` 的 `alwaysOn`；設定不列、不能關（後端回 400）。
+  搜尋設定時，它們的名字會找到一句「到哪裡打開」（`manifest.ts` 的 `whereToOpen`，新的常開模組缺這句話測試會紅）。
 - **相依**：`library.requires`（全部要開，前後端都讀；技能需要 AI，關著時伺服器把它列為關），
   前端另有 `library.requiresAny`（任一個開著就行；外部行事曆需要日記或任務），只決定設定頁開關能不能按與說明文字。
   關掉主人不動附屬自己的設定，主人再開就回到原狀。

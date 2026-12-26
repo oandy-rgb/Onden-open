@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { addToDefaultSpace, BASE, defaultSpaceId, expectOfflineReady, H, ready } from "./helpers";
+import { addToDefaultSpace, BASE, copySaved, defaultSpaceId, expectOfflineReady, H, ready } from "./helpers";
 import { startIme } from "./imeHelpers";
 import { createServer, request as forward } from "node:http";
 import { connect } from "node:net";
@@ -34,7 +34,7 @@ const SIZE = PHONE ? { width: 390, height: 800 } : { width: 1280, height: 800 };
 if (PHONE) test.use({ viewport: SIZE, hasTouch: true });
 
 type Network = Awaited<ReturnType<typeof cuttableNetwork>>;
-type Person = { context: BrowserContext; page: Page; name: string };
+type Person = { context: BrowserContext; page: Page; name: string; email: string; password: string };
 
 /** A network of one person's own that can be lost: an HTTP proxy this test runs. `setOffline` alone leaves an open event
  *  stream running, so the page would still hear what the room stored; `cut` ends every connection and takes no new one. */
@@ -88,7 +88,7 @@ async function secondPerson(browser: Browser, request: APIRequestContext, stamp:
   await addToDefaultSpace(request, actor.id, "edit");
   const page = await context.newPage();
   await page.addInitScript(() => localStorage.setItem("onden.welcomeDismissed", "1"));
-  return { context, page, name };
+  return { context, page, name, email: `collab-${stamp}@example.com`, password: `test-${stamp}` };
 }
 
 /** A note in the default space (the one people share); a new note otherwise starts in the owner's personal space. */
@@ -152,6 +152,79 @@ test.describe("live editing together", () => {
       // (the versions the note's history lists: GET /api/nodes/:id/versions, newest first)
       const versions = await (await request.get(`/api/nodes/${id}/versions`)).json() as Array<{ actor_name: string | null }>;
       expect(new Set(versions.map((v) => v.actor_name)).has(bo.name)).toBe(true);
+    } finally {
+      await bo.context.close();
+    }
+  });
+
+  test("a page that opens on this device's saved copy joins too: reload, the note's address, a reopened tab, a reload offline", async ({ page, request, browser }) => {
+    test.setTimeout(240_000);
+    const id = await newNote(request, "Opened again");
+    const bo = await secondPerson(browser, request, randomUUID());
+    const url = `/?view=notes&node=${id}`;
+    const inRoom = async (p: Page) => {
+      await expect(p.locator(".collab-strip")).toContainText("E2E", { timeout: 20_000 });
+      await expect(page.locator(".collab-strip")).toContainText(bo.name, { timeout: 20_000 });
+    };
+    // (at most five pages here: a page that was replaced keeps its place in the room for 20 s, and one person has five)
+    // A reopen asks only for what the sync deltas lack, never the whole bootstrap: wait for the copy, then check that is the path.
+    const reopens = async (p: Page, open: () => Promise<unknown>) => {
+      await expect.poll(() => copySaved(p), { timeout: 30_000 }).toBe(true);
+      const meta = bo.context.waitForEvent("request", (r) => r.url().endsWith("/api/bootstrap?nodes=none"));
+      await open();
+      await meta;
+    };
+    try {
+      await ready(page, url);
+      await ready(bo.page, url);
+      await inRoom(bo.page);
+
+      await reopens(bo.page, () => bo.page.reload());
+      await inRoom(bo.page);
+
+      await reopens(bo.page, () => bo.page.goto(url));
+      await inRoom(bo.page);
+
+      let tab = bo.page;
+      await reopens(tab, async () => {
+        await tab.close();
+        tab = await bo.context.newPage();
+        await tab.goto(url);
+      });
+      await inRoom(tab);
+
+      // Opened with no connection: it joins when the connection is back.
+      await expectOfflineReady(tab);
+      await expect.poll(() => copySaved(tab), { timeout: 30_000 }).toBe(true);
+      await bo.context.setOffline(true);
+      await tab.reload();
+      await expect(editor(tab)).toContainText("Opened again");
+      await bo.context.setOffline(false);
+      await inRoom(tab);
+
+      await typeAtEnd(tab, " / typed after all that");
+      await expect(editor(page)).toContainText("typed after all that", { timeout: 10_000 });
+    } finally {
+      await bo.context.close();
+    }
+  });
+
+  test("a person who signs out and in again joins the note opened from its address", async ({ page, request, browser }) => {
+    test.setTimeout(150_000);
+    const id = await newNote(request, "Signed in again");
+    const bo = await secondPerson(browser, request, randomUUID());
+    try {
+      await bothIn(page, bo, id);
+      await bo.page.getByRole("button", { name: new RegExp(bo.name) }).first().click();
+      await bo.page.getByRole("button", { name: "Sign out" }).click();
+      await bo.page.getByLabel("Email").fill(bo.email);
+      await bo.page.getByLabel("Password", { exact: true }).fill(bo.password);
+      await bo.page.locator(".login-submit").click();
+      await expect(bo.page.locator(".app-topbar nav").first()).toBeVisible({ timeout: 30_000 });
+      await bo.page.goto(`/?view=notes&node=${id}`);
+      await expect(bo.page.locator(".collab-strip")).toContainText("E2E", { timeout: 20_000 });
+      await typeAtEnd(bo.page, " / typed after signing in");
+      await expect(editor(page)).toContainText("typed after signing in", { timeout: 10_000 });
     } finally {
       await bo.context.close();
     }
@@ -325,7 +398,8 @@ test.describe("live editing together", () => {
         await away(bo, id, net);
         await onceEach(request, id, ["one", "mine"]);
         await expect(editor(bo.page)).toContainText("one", { timeout: 20_000 });
-        await expect.poll(async () => (await editor(bo.page).innerText()).trim(), { timeout: 20_000 }).toBe((await stored(request, id)).trim());
+        // (spaces folded: the other person's caret, drawn in the text of a page back in the room, reads as a line break)
+        await expect.poll(async () => (await editor(bo.page).innerText()).replace(/\s+/g, " ").trim(), { timeout: 20_000 }).toBe((await stored(request, id)).trim());
         await shot(bo.page, `bo-after-${how.replace(/ /g, "-")}`);
       } finally {
         await bo.context.close();

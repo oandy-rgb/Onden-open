@@ -7,7 +7,7 @@ import type { DeviceSendState, HubSync } from "../lib/data";
 
 const NOW = Date.parse("2026-12-13T09:00:00Z");
 const saved = { store: "opfs", unsaved: false, failed: false } as unknown as BridgeSaveState;
-const sync = (over: Partial<HubSync>): HubSync => ({ standing: "synced", lastSyncAt: "2026-12-13T08:59:00Z", refusal: null, nextTryAt: null, stuckOn: null, unsent: 0, ...over });
+const sync = (over: Partial<HubSync>): HubSync => ({ standing: "synced", lastSyncAt: "2026-12-13T08:59:00Z", refusal: null, nextTryAt: null, stuckOn: null, unsent: 0, waitUntil: null, ...over });
 /** What the store knows: the answer `s` to a question asked at `askedAt`, and the last write this page's backend took. */
 const send = (s: HubSync | null, wroteAt: number | null = null, askedAt: number | null = s ? NOW - 1_000 : null): DeviceSendState => ({ sync: s, askedAt, wroteAt, unsentSince: null });
 const NOT_SENT = "Kept on this device, not yet sent to your server and other devices.";

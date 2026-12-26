@@ -20,8 +20,8 @@ export function useMentionRunner(actorId: string) {
   return { runner, reload: load };
 }
 
-/** Turn `@ai` on or off for a role. Off cancels what it was asked and stops its
- *  running requests, so it is the 「暫停」 of this way of running; nothing is deleted. */
+/** Turn a role on or off. Off is its 「暫停」: what it was asked is cancelled and its
+ *  connection codes open nothing until it is on again; nothing is deleted. */
 export async function setMentionEnabled(person: { id: string }, enabled: boolean, handle?: string): Promise<boolean> {
   try {
     if (handle !== undefined) await aiRoleWriter.setMentionName(person.id, handle);
@@ -32,7 +32,7 @@ export async function setMentionEnabled(person: { id: string }, enabled: boolean
 
 /** Pause an AI (after asking) or resume it. Answers whether the state changed. Pausing cancels what it is working on; nothing is deleted. */
 export async function toggleMention(ai: { id: string; name: string }, runner: Runner): Promise<boolean> {
-  if (runner.enabled && !(await confirmDialog(t("Pause @ mentions for {name}? Requests it is working on stop; nothing is deleted and you can resume any time.", { name: ai.name }), { confirmLabel: t("Pause") }))) return false;
+  if (runner.enabled && !(await confirmDialog(t("Pause {name}? Requests it is working on stop and its connection codes stop working until you resume; nothing is deleted.", { name: ai.name }), { confirmLabel: t("Pause") }))) return false;
   return setMentionEnabled(ai, !runner.enabled);
 }
 

@@ -1,5 +1,5 @@
 {
-  "about": "Budgets for `npm run bench:check` (docs/performance-budgets.md). `median` is the limit. backend.* (Postgres, in `budgets`) and backend.pglite.* (PGlite, in `pgliteBudgets`): `mainMedian` is the larger median of two full `extended=bench` runs on main on the public CI runner (GitHub ubuntu-24.04), limit = the larger of mainMedian x 1.3 and mainMedian + 10 ms, rounded up, written by `node scripts/bench/calibrate.mjs <first> <second>`; numbers from any other machine are for reference only. Exception: backend.commit_5000_notes is the server's statement timeout. frontend.* and bundle.* were measured on the machine that wrote them (x 1.3; bundle sizes are deterministic, x 1.1). longrun.* (the long mode, `npm run bench -- --only=longrun`, its own weekly job): in `longrunBudgets`: sizes after 3000 writes of one seed; `mainMedian` is the largest of three runs in a cloud container (runs differ by up to a third: node ids are new each time, so merges fall differently), limit x 1.5 for counts and bytes, x 2 for the per-1000-writes slopes and seen_entries, x 3 for times. `notTightened` lists budgets known to be loose and where that is tracked; `uncalibrated` lists budgets waiting for the CI runner's numbers; `tightenAfter` lists branches whose metrics must be tightened once merged, each with a `due` date (bench:check and the guard fail after it).",
+  "about": "Budgets for `npm run bench:check` (docs/performance-budgets.md). `median` is the limit. backend.* (Postgres, in `budgets`) and backend.pglite.* (PGlite, in `pgliteBudgets`): `mainMedian` is the larger median of two full `extended=bench` runs on main on the public CI runner (GitHub ubuntu-24.04), limit = the larger of mainMedian x 1.3 and mainMedian + 10 ms, rounded up, written by `node scripts/bench/calibrate.mjs <first> <second>`; numbers from any other machine are for reference only. Exception: backend.commit_5000_notes is the server's statement timeout. frontend.* follow the same CI rule once calibrate.mjs has set them (those still in `notTightened`, and frontend.decode_bootstrap_wire, are from the machine that wrote them until then); bundle.* are deterministic, measured on any machine, x 1.1. longrun.* (the long mode, `npm run bench -- --only=longrun`, its own weekly job): in `longrunBudgets`: sizes after 3000 writes of one seed; `mainMedian` is the largest of three runs in a cloud container (runs differ by up to a third: node ids are new each time, so merges fall differently), limit x 1.5 for counts and bytes, x 2 for the per-1000-writes slopes and seen_entries, x 3 for times. `notTightened` lists budgets known to be loose and where that is tracked; `uncalibrated` lists budgets waiting for the CI runner's numbers; `tightenAfter` lists branches whose metrics must be tightened once merged, each with a `due` date (bench:check and the guard fail after it).",
   "tightenAfter": {},
   "pending": {
     "backend.search_common_word": "needs pgroonga; run `npm run bench` on a Postgres that has it, then add a budget of median x 1.3",
@@ -112,8 +112,8 @@
     },
     "bundle.login_path_gzip": {
       "unit": "bytes",
-      "median": 179200,
-      "mainMedian": 162822
+      "median": 122925,
+      "mainMedian": 111750
     }
   },
   "longrunBudgets": {

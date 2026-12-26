@@ -18,7 +18,7 @@
 // modules, which costs a phone noticeable main-thread time).
 
 import { serviceWorkerContainer } from "./storagePersist";
-import { isBrowserOnline, loadDeviceCode, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, prefersSavedData } from "./data";
+import { isBrowserOnline, loadDeviceCode, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, loadTypoRows, prefersSavedData } from "./data";
 import { BUILD_ID, takeUnwarmedScreens } from "./lazyWithReload";
 import { PREFS, getPref, setPref } from "./prefs";
 
@@ -82,6 +82,7 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   // Typo-tolerant search and command-palette matching (lib/lazyFuse.ts).
   () => import("./lazyFuse").then((m) => m.loadFuse()),
   () => import("@onden/markdown/snippet"),
+  () => loadTypoRows(),
   // Importing a JSON Canvas file (hooks/useCanvasActions) parses it with this.
   () => import("./jsonCanvas"),
   // The board's 「整理」 (hooks/useCanvasActions) loads its layout code on first use.
@@ -103,6 +104,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   // What takes a share from the phone, and what shows due-soon reminders once notifications are allowed.
   () => import("./share").then((m) => m.loadShareArrivals()),
   () => import("./dueSoonRunner"),
+  // Asked before a delete takes a journal that still holds tasks (lib/data/nodeActions).
+  () => import("./journalTasksAhead"),
   // The shell's dialogs and cards that load when first shown (components/lateShell.ts).
   () => import("../components/lateShell").then((m) => m.loadLateShellScreens()),
   // The Chinese wording of every screen above (lib/i18n.app.ts loads it after boot).

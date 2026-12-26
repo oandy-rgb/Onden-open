@@ -9,7 +9,7 @@ import { after, describe, it } from "node:test";
 import { dataLayout, ensureDataDirs, loadOrCreateSecrets, readSettings, writeSettings } from "../src/dataLayout.mjs";
 import { backendEnv } from "../src/backendProcess.mjs";
 import { freePort } from "../src/ports.mjs";
-import { loadAppCsp, startWebServer } from "../src/webServer.mjs";
+import { loadAppHeaders, startWebServer } from "../src/webServer.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const dirs = [];
@@ -115,7 +115,7 @@ describe("靜態檔與後端代理", () => {
     await new Promise((r) => backend.listen(0, "127.0.0.1", r));
     port = await freePort();
     // 跟打包後一樣從 node_modules/@onden/markdown/dist 讀政策（repo 根目錄也有這個資料夾；要先建好 markdown）。
-    web = await startWebServer({ webRoot: root, webPort: port, backendPort: backend.address().port, csp: await loadAppCsp(repoRoot) });
+    web = await startWebServer({ webRoot: root, webPort: port, backendPort: backend.address().port, headers: await loadAppHeaders(repoRoot) });
   });
   after(() => { web?.close(); backend.close(); });
   it("提供靜態檔、正確的 MIME、雜湊檔長快取", async () => {
@@ -155,6 +155,17 @@ describe("靜態檔與後端代理", () => {
     assert.ok(!/script-src[^;]*'unsafe-(inline|eval)'/.test(value));
     assert.equal((await get("/_astro/a.js")).headers[name.toLowerCase()], undefined);
     assert.equal((await get("/api/nodes")).headers[name.toLowerCase()], undefined);
+  });
+  it("每個回應都帶安全標頭：頁面、檔案、轉給後端的、被拒的", async () => {
+    const answers = [
+      ["/", await get("/")], ["/_astro/a.js", await get("/_astro/a.js")], ["/api/nodes", await get("/api/nodes")],
+      ["/missing.js", await get("/missing.js")], ["壞掉的網址", await get("/%E0%A4%A")], ["別人的 Host", await get("/", { host: "evil.example:80" })],
+    ];
+    for (const [name, answer] of answers) {
+      assert.equal(answer.headers["x-content-type-options"], "nosniff", name);
+      assert.equal(answer.headers["referrer-policy"], "strict-origin-when-cross-origin", name);
+      assert.equal(answer.headers["content-security-policy"], "frame-ancestors 'none'", name);
+    }
   });
   it("Host 不是自己的名稱就拒絕（DNS rebinding）", async () => {
     assert.equal((await get("/", { host: "evil.example:80" })).status, 403);

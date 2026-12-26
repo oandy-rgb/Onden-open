@@ -1,3 +1,5 @@
+// That file has no imports, so the Worker bundle takes only it.
+import { SECURITY_HEADERS } from "../../markdown/src/appCsp.ts";
 import { MAX_HELLO_BYTES, MAX_OBJECT_BYTES, SESSION_MAX_LIFETIME_MS } from "./limits.ts";
 import type { Outcome, RateLimiterApi, RegistryApi, RelayErrorCode, SessionApi } from "./types.ts";
 
@@ -31,12 +33,12 @@ const STATUS_BY_ERROR: Record<RelayErrorCode, string> = {
 
 function corsHeaders(origin: string): Headers {
   return new Headers({
+    ...SECURITY_HEADERS,
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, PUT, DELETE, OPTIONS",
     "access-control-allow-headers": "authorization, content-type, x-read-token-hash",
     "access-control-max-age": "600",
     "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
   });
 }
 

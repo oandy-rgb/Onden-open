@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Lock, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import type { ContentNode } from "../lib/api";
 import { useT } from "../lib/i18n";
 import { memberLabel } from "../lib/actorLabel";
 import { spaceApi, spaceLabel, useSpaces, type Space, type SpaceMember } from "../lib/spaces";
+import { spaceIcon } from "./spaceIcon";
 import { useCapabilities } from "../lib/capabilities";
 import { openSpacesAndMembers } from "../lib/settingsRequest";
 import "./ConfirmDialog.css";
@@ -21,7 +22,7 @@ export default function SpaceChip({ node, online, onMoved }: { node: ContentNode
   const current = spaces.find((s) => s.id === node.space_id);
   if (!node.space_id || isTag(node)) return null;
   const label = current ? spaceLabel(current) : t("Shared space");
-  const Icon = current?.kind === "personal" ? Lock : Users;
+  const Icon = spaceIcon(current);
   return (
     <>
       <Pressable type="button" className="space-chip tap-target" onClick={() => setOpen(true)} aria-haspopup="dialog"

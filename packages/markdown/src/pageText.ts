@@ -30,7 +30,7 @@
 // PAGE_TEXT_VERSION is opened read-only instead: isPageTextReadOnly).
 
 import { cutToUnits } from "./graphemes.js";
-import { isJsonRecord as isRecord, encodePagedItems, mergePagedItems, parseJsonRecord, revertPagedValue } from "./jsonMerge.js";
+import { isJsonRecord as isRecord, decodePagedItems, encodePagedItems, mergePagedItems, parseJsonRecord, revertPagedValue } from "./jsonMerge.js";
 
 export const PAGE_TEXT_VERSION = 1;
 export const PAGE_TEXT_ATTRIBUTE = "page_text";
@@ -96,22 +96,7 @@ function readBox(raw: unknown): PageTextBox | null {
 /** The text boxes in a stored value; empty for none or an unreadable value.
  *  Malformed boxes are repaired or dropped; unknown fields are kept. */
 export function decodePageText(raw: string | null | undefined): PageTextDoc {
-  const value = parseJsonRecord(raw);
-  if (!value || !isRecord(value.pages)) return emptyPageText();
-  const pages: Record<string, PageTextPage> = {};
-  for (const [key, page] of Object.entries(value.pages)) {
-    if (!isRecord(page) || !Array.isArray(page.boxes)) continue;
-    const seen = new Set<string>();
-    const boxes: PageTextBox[] = [];
-    for (const item of page.boxes) {
-      const box = readBox(item);
-      if (!box || seen.has(box.id)) continue; // a duplicated id keeps its first box
-      seen.add(box.id);
-      boxes.push(box);
-    }
-    pages[key] = { ...page, boxes };
-  }
-  return { ...value, v: 1, pages } as PageTextDoc;
+  return (decodePagedItems(raw, "boxes", readBox) as PageTextDoc | null) ?? emptyPageText();
 }
 
 /** The stored form: pages without boxes are left out, so a note whose text

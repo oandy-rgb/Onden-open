@@ -14,17 +14,13 @@ const MAX_TEXT = 4_000;
 const CALL_TEXT_BUDGET = 40_000;
 
 const Args = z.object({
-  id: z.string().uuid(),
-  /** Only suggestions this agent filed (the default). false: every agent's suggestions on the note, rejected text included. */
-  mine: z.boolean().default(true),
-  /** Only places in this state. */
-  status: z.enum(STATUSES).optional(),
-  /** Only this suggestion (an id from an earlier call), to read the places a call left out: pass `fromPlace` too. */
-  suggestionId: z.string().uuid().optional(),
-  /** With suggestionId: start at this place (1-based), the `nextPlace` an earlier call gave. */
-  fromPlace: z.number().int().min(1).default(1),
-  limit: z.number().int().min(1).max(50).default(20),
-  offset: z.number().int().min(0).default(0),
+  id: z.string().uuid().describe("The note's id."),
+  mine: z.boolean().default(true).describe("Only suggestions you filed. false: every agent's on the note, rejected text included."),
+  status: z.enum(STATUSES).optional().describe("Only places in this state."),
+  suggestionId: z.string().uuid().optional().describe("Only this suggestion (an id from an earlier call), to read the places a call left out; pass fromPlace too."),
+  fromPlace: z.number().int().min(1).default(1).describe("With suggestionId: the place to start at (1-based), the `nextPlace` an earlier call gave."),
+  limit: z.number().int().min(1).max(50).default(20).describe("The most suggestions to return."),
+  offset: z.number().int().min(0).default(0).describe("How many suggestions to skip."),
 });
 
 const clip = (text: string | null, max: number): string | null => (text !== null && text.length > max ? ellipsize(text, max) : text);

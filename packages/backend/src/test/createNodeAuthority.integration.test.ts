@@ -48,7 +48,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
   // A write token reaches the spaces its actor is a member of (and only those
   // with external_ai on); it carries no space list of its own.
   async function tokenIdentity() {
-    const token = await createToken(actor.id, { allowedTools: ["createNode"], access: "write" });
+    const token = await createToken(actor.id, { allowedTools: ["createNode"], access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     return { token, identity: (await resolveBearerActor(token.plaintext, workspaceId))! };
   }
 

@@ -6,7 +6,7 @@
 import { PUBLISHED_ATTR_KEY, TASK_ATTR } from "@onden/markdown";
 import { PLACE_ATTR, NOTE_PAGES_ATTR, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import { INK_PAGE_ATTRS } from "@onden/markdown/ink";
-import { PAGE_IMAGES_ATTRIBUTE } from "@onden/markdown/page-images";
+import { PAGE_IMAGES_ATTRIBUTE, PAGE_STICKERS_ATTRIBUTE } from "@onden/markdown/page-images";
 import { PAGE_TEXT_ATTRIBUTE } from "@onden/markdown/page-text";
 import { SCHEDULE_ATTR } from "@onden/markdown/note-schedule";
 import { SPLIT_HINT_OFF_ATTR } from "@onden/markdown/note-split";
@@ -33,6 +33,8 @@ const row = (keys: readonly string[], fate: ExportFate) => Object.fromEntries(ke
 export const EXPORT_FATES: Readonly<Record<string, ExportFate>> = {
   ...row(INK_PAGE_ATTRS, "picture"),
   ...row([PAGE_TEXT_ATTRIBUTE], "picture"),
+  // Placed stickers are drawn on their page, with the pictures inside them.
+  ...row([PAGE_STICKERS_ATTRIBUTE], "picture"),
   // Strokes are drawn; the text and area highlights in it (and in a PDF's `ink_data`) are listed as "highlights".
   ...row(["pdf_annotations"], "picture"),
   ...row([PAGE_IMAGES_ATTRIBUTE, NOTE_PAGES_ATTR], "files"),

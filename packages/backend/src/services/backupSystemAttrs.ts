@@ -114,7 +114,7 @@ export function restoredPublishedValue(how: PublishRestore, backed: string | nul
  *  (class "note"), plus "person" ones when `withPerson`, plus `_published` as `published` says. Returns how many writes were refused. */
 export async function restoreSystemAttrs(
   actor: ActorCtx, workspaceId: string, nodeId: string, attributes: ReadonlyArray<{ key: string; value: string }>,
-  opts: { withPerson: boolean; published: PublishRestore; /** A move: each backed-up subscription's id here (backupExtras.ts planRssIds). */ rssIds?: ReadonlyMap<string, string> },
+  opts: { withPerson: boolean; published: PublishRestore; /** A move: each backed-up subscription's id here (backupExtras.ts planRssIds). */ rssIds: ReadonlyMap<string, string> | null },
   write: (change: () => Promise<unknown>) => Promise<boolean>,
 ): Promise<number> {
   let refused = 0;

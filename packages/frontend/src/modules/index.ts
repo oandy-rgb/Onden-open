@@ -230,6 +230,18 @@ export function viewShownAs(view: string, modules: readonly string[] | null | un
   return host;
 }
 
+/** A long press on `host`'s entry in the phone's bar, for a page with a hosted screen to jump to (日程 → today's
+ *  日記); undefined: the page has no such shortcut, or that screen's module is off (the press is then the bar's
+ *  own, its pin menu). */
+export function holdShortcutOf(host: string): ((open: (view: string) => void) => void) | undefined {
+  const [id, screen] = [...MODULE_SCREENS].find(([, s]) => s.hostedBy === host && s.onHostHeld) ?? [];
+  if (!id || !screen || !moduleFilterFor(getWorkspaceModules())(id)) return undefined;
+  return (open) => {
+    screen.onHostHeld?.();
+    open(id);
+  };
+}
+
 /** Where opening a module lands: its screen or its first reading section (a hosted screen's `view` is its own id;
  *  the opening goes through viewShownAs). Null for a module with nothing of its own to open (the whiteboard is one:
  *  boards are notes, found in the note list and made from the create sheet). */

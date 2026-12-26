@@ -14,6 +14,7 @@
 //     again. The page was already answered with the first run's id and keeps using it, so a create that lets the caller
 //     name the new row gets its id here, before it is logged and run (`withCallerId`): both runs make the same row.
 //     A create whose answered id the page goes on using must therefore take it from the caller and be listed below.
+//     The rows a request cannot name (paragraph anchors, a split's notes) draw their ids from the entry's `seed` instead.
 //   • A request whose body is larger than MAX_BODY_BYTES is not logged (it is covered by the next copy only); the
 //     journal says so (`skippedLarge`), and the person is never told such a change is safer than it is.
 
@@ -27,6 +28,8 @@ export type JournalEntry = {
   path: string;
   headers: Array<[string, string]>;
   body: ArrayBuffer | null;
+  /** What the ids the request cannot name are drawn from, the same on a replay (services/madeIds.ts). Absent in older entries. */
+  seed?: string;
   /** The copy of the notes this change was made to (notesHome.ts). Absent in entries logged before copies had names. */
   copy?: string;
 };

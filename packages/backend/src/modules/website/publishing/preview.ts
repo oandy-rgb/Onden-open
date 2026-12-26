@@ -10,7 +10,7 @@ import { mediaRefs } from "@onden/markdown";
 import { q } from "../../../db.js";
 import { siteShowsMedia } from "./servedSite.js";
 import { mediaFiles } from "../../../services/mediaFiles.js";
-import { buildCandidate, candidateHash, type SnapshotOpts } from "./snapshot.js";
+import { buildCandidate, candidateHash, type CandidateOpts } from "./snapshot.js";
 import { nodesOf, siteDiff, type SiteDiff } from "./siteDiff.js";
 import { loadServedSite } from "./servedSite.js";
 import { carriedPictures, serveDrawingEmbeds } from "./drawingEmbeds.js";
@@ -49,7 +49,7 @@ function withoutBookkeeping(payload: Record<string, unknown>): Record<string, un
   return rest;
 }
 
-export async function buildPublishPreview(workspaceId: string, opts: SnapshotOpts): Promise<PublishPreview> {
+export async function buildPublishPreview(workspaceId: string, opts: CandidateOpts): Promise<PublishPreview> {
   const candidate = await buildCandidate(workspaceId, opts);
   const served = await loadServedSite(workspaceId);
   const published = served.id !== null; // no snapshot yet: nothing is live
@@ -123,7 +123,7 @@ export async function buildPublishPreview(workspaceId: string, opts: SnapshotOpt
     blocked_media,
     new_media,
     large_files,
-    left_out: await leftOutNotes(workspaceId, opts.actor ?? null),
+    left_out: await leftOutNotes(workspaceId, opts.actor),
     unpublished_refs: candidate.unpublishedRefs,
     diagrams_needed: candidate.diagramsNeeded,
   };

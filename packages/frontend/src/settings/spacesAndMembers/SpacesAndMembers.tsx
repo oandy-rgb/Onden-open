@@ -196,15 +196,15 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
     body = (
       <div className="sm-cols">
         <section className="sm-col" aria-label={t("Spaces")}>
-          <h3 className="settings-section-title">{t("Spaces")}</h3>
+          <h3 className="settings-section-title phone-small-label">{t("Spaces")}</h3>
           {spaceList(person)}
           {!person && newNote}
           {!person && switches}
         </section>
         <section className="sm-col" aria-label={person ? t("Members") : t("Who is in {space}", { space: selectedSpace ? spaceLabel(selectedSpace) : "" })}>
           {person || !selectedSpace
-            ? <h3 className="settings-section-title">{t("Members")}</h3>
-            : <h3 className="settings-section-title settings-section-title--name">{t("Who is in {space}", { space: spaceLabel(selectedSpace) })}</h3>}
+            ? <h3 className="settings-section-title phone-small-label">{t("Members")}</h3>
+            : <h3 className="settings-section-title settings-section-title--name phone-small-label">{t("Who is in {space}", { space: spaceLabel(selectedSpace) })}</h3>}
           {memberList(person ? null : selectedSpace, true)}
         </section>
       </div>
@@ -213,7 +213,7 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
     body = (
       <section className="sm-page" aria-label={person.name}>
         <BackButton onBack={back} />
-        <h3 className="settings-section-title settings-section-title--name">{person.name}</h3>
+        <h3 className="settings-section-title settings-section-title--name phone-small-label">{person.name}</h3>
         <p className="sm-sentence" role="status">{lead}</p>
         {spaceList(person)}
         {detail(person)}
@@ -223,7 +223,7 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
     body = (
       <section className="sm-page" aria-label={spaceLabel(selectedSpace)}>
         <BackButton onBack={back} />
-        <h3 className="settings-section-title settings-section-title--name">{spaceLabel(selectedSpace)}</h3>
+        <h3 className="settings-section-title settings-section-title--name phone-small-label">{spaceLabel(selectedSpace)}</h3>
         <p className="sm-sentence" role="status">{lead}</p>
         {newNote}
         {memberList(selectedSpace, false)}
@@ -234,13 +234,13 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
     body = (
       <>
         <section className="sm-section" aria-label={t("Spaces")}>
-          <h3 className="settings-section-title"><Pressable className="sm-space-picker" aria-expanded={spacesOpen} onClick={() => setSpacesOpen(!spacesOpen)}>
+          <h3 className="settings-section-title phone-small-label"><Pressable className="sm-space-picker" aria-expanded={spacesOpen} onClick={() => setSpacesOpen(!spacesOpen)}>
             {t("Spaces")} <span className="member-badge">{spaces.length}</span>
             {spacesOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </Pressable></h3>
           <div hidden={!spacesOpen}>{spaceList(null)}</div>
         </section>
-        <section className="sm-section" aria-label={t("Members")}><h3 className="settings-section-title">{t("Members")}</h3>{memberList(null, false)}</section>
+        <section className="sm-section" aria-label={t("Members")}><h3 className="settings-section-title phone-small-label">{t("Members")}</h3>{memberList(null, false)}</section>
       </>
     );
   }

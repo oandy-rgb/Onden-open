@@ -284,7 +284,7 @@ describe.skipIf(!isTestDb)("anchor batch 1 (DB)", () => {
       await q(`DELETE FROM space_members WHERE space_id = $1 AND actor_id = $2::uuid`, [shared, reader.id]);
       await bumpMembershipEpoch(workspaceId);
       expect((await send(`/nodes/${noteId}/paragraphs`, "GET")).status).toBe(404);
-      expect((await nodesFor(reader, workspaceId, [noteId, standing.child_id])).note_anchors.upsert).toEqual([]);
+      expect((await nodesFor(reader, workspaceId, [noteId, standing.child_id], { expectedEpoch: undefined, expectedEventCursor: undefined })).note_anchors.upsert).toEqual([]);
       const since = Number((await q<{ m: string }>(`SELECT COALESCE(MAX(id),0)::text AS m FROM domain_events WHERE workspace_id = $1`, [workspaceId])).rows[0]!.m);
       actor = owner;
       await send(`/nodes/${noteId}`, "PATCH", { markdown: `${await bodyOf(noteId)}\n補一段。\n` });
@@ -315,7 +315,8 @@ describe.skipIf(!isTestDb)("anchor batch 1 (DB)", () => {
       expect((await listNoteAnchors(workspaceId, id)).length).toBe(paragraphs.length);
       // A write that did not move the anchors (none of today's paths, but a restore from a backup or an older
       // server could) leaves them untrusted: every one is looked up by its text, over the per-save budget.
-      const reversed = [...paragraphs].reverse().join("\n\n");
+      // a space at each line's end: no quote is intact, so each anchor takes a lookup
+      const reversed = [...paragraphs].reverse().map((p) => `${p} `).join("\n\n");
       await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [id, reversed]);
       expect((await send(`/nodes/${id}`, "PATCH", { markdown: `${reversed}\n` })).status).toBe(200);
       const pendingNow = (await q<{ n: string }>(`SELECT count(*)::text AS n FROM block_anchors WHERE note_id = $1 AND recovery_pending`, [id])).rows[0]!.n;

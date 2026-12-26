@@ -1,12 +1,12 @@
 import { randomUUID } from "../lib/uuid";
 import { boardSpaceId } from "../lib/boardLayout";
 import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
-import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, recovery, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
+import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, drafts, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, recovery, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";
 import { addToast, getNode, getSelectedId, getTags, getWorkspaceModules, isOnline } from "../lib/appStore";
 import { t } from "../lib/i18n";
-import { requestNoteTitleFocus } from "../lib/cardTitleFocus";
-import { holdTyping } from "../lib/typingHold";
+import { requestNoteBodyFocus, requestNoteTitleFocus } from "../lib/cardTitleFocus";
+import { afterText, holdTyping, lineOf } from "../lib/typingHold";
 import { dailyNotesEnabled } from "../lib/dayNode";
 import type { CreateEnv, NoteStart } from "../lib/createKinds";
 import { moduleFilterFor, openQuickAddTask } from "../modules";
@@ -24,14 +24,23 @@ async function createNote(input: CreateNote): Promise<string> {
 }
 const reportFailure = (error: unknown) => writeErrors.report(error, addToast);
 
-/** Where the words typed before a new note's title field go when that field cannot take them (lib/typingHold). */
-const typedWords = {
-  saveTitle: (id: string, title: string) => { void noteWriter.patch(id, { title }).catch(() => {}); }, // the writer reports
-  keep: (words: string, why: "refused" | "left") => {
-    const copy = recovery.keepNewNoteWords(words, why);
-    copy.saved.catch(reportFailure);
-    return () => { void copy.drop().catch(reportFailure); };
+/** Where the words typed before a new note opened go when its place on screen cannot take them (lib/typingHold). */
+function keepWords(words: string, why: "refused" | "left"): () => void {
+  const copy = recovery.keepNewNoteWords(lineOf(words), why);
+  copy.saved.catch(reportFailure);
+  return () => { void copy.drop().catch(reportFailure); };
+}
+const typedTitle = {
+  save: (id: string, words: string) => { void noteWriter.patch(id, { title: lineOf(words) }).catch(() => {}); }, // the writer reports
+  keep: keepWords,
+};
+const typedBody = {
+  save: (id: string, words: string) => {
+    void drafts.beginSession(id).edit((body) => body + afterText(body, words)).then((result) => {
+      if (result === "missing") keepWords(words, "left"); // "refused": the writer has reported and kept it
+    });
   },
+  keep: keepWords,
 };
 
 // The create list (lib/createKinds) is not in the boot JS: it starts loading when this file does, right after the first
@@ -99,6 +108,16 @@ export function useNodeCreation({
     setCreateOpen(false);
   }
 
+  /** The palette's 「建立筆記：…」: the name is the title, so what is typed before the note opens goes to its body.
+   *  Resolves the new note's id (the caller opens it), or null when it was refused (already reported). */
+  async function createNamed(title: string): Promise<string | null> {
+    const typing = holdTyping(typedBody);
+    const node = await createNodeRaw(title, "markdown", data.nodes.length);
+    if (!node) { typing.notCreated(); return null; }
+    if (typing.created(node.id)) requestNoteBodyFocus(node.id);
+    return node.id;
+  }
+
   // The one create entry (lib/createKinds lists the kinds): every "new …" in
   // the sidebar, a note's 「在裡面新增」 menu, the palette and the welcome page
   // comes here. Resolves the new note's id, or null when nothing was made
@@ -144,13 +163,22 @@ export function useNodeCreation({
         openQuickAddTask(open ? { id: open.id, title: open.title, spaceId: open.space_id } : undefined);
       },
     };
-    // A text note opens on its title: what is typed until then is held for it (not for a note that stays on the board).
-    const typing = kind === "note" && (start ?? "text") === "text" && (!activeCanvas || parentId)
-      ? holdTyping(typedWords) : null;
+    // What is typed until the new note is there is held for it (not for a note that stays on the board): a text note's
+    // title, or the body of a note made from a template.
+    const textNote = kind === "note" && (start ?? "text") === "text";
+    const typing = (textNote || kind === "template") && (!activeCanvas || parentId)
+      ? holdTyping(textNote ? typedTitle : typedBody) : null;
+    const openForTyping = (noteId: string) => {
+      if (textNote) requestNoteTitleFocus(noteId);
+      else if (kind === "template") requestNoteBodyFocus(noteId);
+    };
     try {
       let id: string | null;
       if (kind === "template") {
-        id = templateId ? await createTemplateNote(templateId, parentId, spaceId) : null;
+        // The day template may only open today's note (it has text already): that note is the one typed into.
+        id = templateId ? await createTemplateNote(templateId, parentId, spaceId, (todayId) => {
+          if (typing?.created(todayId)) requestNoteBodyFocus(todayId);
+        }) : null;
       } else {
         const { createKindsFor } = createList ?? await loadCreateList();
         const entry = createKindsFor(moduleFilterFor(getWorkspaceModules())).find((k) => k.id === kind);
@@ -161,7 +189,7 @@ export function useNodeCreation({
       if (joinsBoard) await addToActiveCanvas(id);
       // A newer creation has the screen: this note is made, and its words are saved as its title, without opening it.
       if (typing && !typing.created(id)) return id;
-      if (kind === "note" && (start ?? "text") === "text") requestNoteTitleFocus(id);
+      openForTyping(id);
       // openNote also moves a phone or narrow tablet from the list into the
       // note; a note that joined the open board stays on the board.
       if (joinsBoard) { setSelectedId(id); setMode("notes"); }
@@ -300,7 +328,7 @@ export function useNodeCreation({
   // note (lib/data/dayNotes.ts) and stamps its scaffold only onto an empty
   // one — today's note may already hold a capture or an agenda task, and a
   // second note titled with today's date is never made.
-  async function createTemplateNote(templateId: string, parentId: string | null, spaceId: string | null): Promise<string | null> {
+  async function createTemplateNote(templateId: string, parentId: string | null, spaceId: string | null, openedToday: (noteId: string) => void): Promise<string | null> {
     // The template catalog loads on the first template note (the palette and the editor use it too).
     const { fitTemplateToTags, getNoteTemplate, instantiateTemplate } = await import("../lib/noteTemplates");
     const tpl = getNoteTemplate(templateId);
@@ -317,6 +345,7 @@ export function useNodeCreation({
       if (today && !isBlankNote(today.node)) {
         setSelectedId(today.node.id);
         setMode("notes");
+        openedToday(today.node.id);
         return null;
       }
     }
@@ -339,6 +368,7 @@ export function useNodeCreation({
 
   return {
     createNode,
+    createNamed,
     create,
     openDailyNote,
     exportMarkdown,

@@ -227,8 +227,8 @@ describe.skipIf(!enabled)("「不發布」 survives every path that copies or ca
     const off = await create("Selection off", { markdown: body });
     await keepOff(off);
     const plain = await create("Selection plain", { markdown: body });
-    const offChild = String((await moveSelectionToChildNote({ workspaceId: ws, actor: solo, noteId: off, selection, fallbackTitle: "Sel off child" })).childId);
-    const plainChild = String((await moveSelectionToChildNote({ workspaceId: ws, actor: solo, noteId: plain, selection, fallbackTitle: "Sel plain child" })).childId);
+    const offChild = String((await moveSelectionToChildNote({ workspaceId: ws, actor: solo, noteId: off, selection, fallbackTitle: "Sel off child", keepIdentity: false })).childId);
+    const plainChild = String((await moveSelectionToChildNote({ workspaceId: ws, actor: solo, noteId: plain, selection, fallbackTitle: "Sel plain child", keepIdentity: false })).childId);
     const published = await publishedNodeIds(ws);
     expect(await flagOf(offChild)).toBe("false");
     expect(published.has(offChild)).toBe(false);
@@ -346,9 +346,9 @@ describe.skipIf(!enabled)("「不發布」 survives every path that copies or ca
   it("a 「不發布」 that cannot be written fails the restore of that note; any other attribute is counted and skipped", async () => {
     const swallow = async (change: () => Promise<unknown>) => { try { await change(); return true; } catch { return false; } };
     const nowhere = randomUUID(); // a note the writes are refused for
-    await expect(restoreSystemAttrs(solo, ws, nowhere, [{ key: "_published", value: "false" }], { withPerson: false, published: "as_backed" }, swallow)).rejects.toThrow();
-    await expect(restoreSystemAttrs(solo, ws, nowhere, [], { withPerson: false, published: "always_off" }, swallow)).rejects.toThrow();
+    await expect(restoreSystemAttrs(solo, ws, nowhere, [{ key: "_published", value: "false" }], { withPerson: false, published: "as_backed", rssIds: null }, swallow)).rejects.toThrow();
+    await expect(restoreSystemAttrs(solo, ws, nowhere, [], { withPerson: false, published: "always_off", rssIds: null }, swallow)).rejects.toThrow();
     // The control: a refused write of another key is counted, not thrown.
-    expect(await restoreSystemAttrs(solo, ws, nowhere, [{ key: "_pinned", value: "true" }], { withPerson: false, published: "as_backed" }, swallow)).toBe(1);
+    expect(await restoreSystemAttrs(solo, ws, nowhere, [{ key: "_pinned", value: "true" }], { withPerson: false, published: "as_backed", rssIds: null }, swallow)).toBe(1);
   });
 });

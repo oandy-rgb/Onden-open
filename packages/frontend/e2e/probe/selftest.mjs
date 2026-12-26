@@ -51,9 +51,9 @@ try { browser = await playwright.chromium.launch(); } catch (e) { console.log(`F
 {
   const page = await browser.newPage();
   for (const [label, html, ready] of [
-    ["fresh device", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button class="onden-empty-state-cta">新增筆記</button></div>', true],
-    ["no open note", '<div class="obsidian-empty"><h2>沒有開啟的筆記</h2><button class="onden-empty-state-cta">新筆記</button></div>', true],
-    ["disabled create action", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button disabled class="onden-empty-state-cta">新增筆記</button></div>', false],
+    ["fresh device", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button aria-label="筆記 · 文字"><svg></svg><span>文字</span></button><button>手寫</button></div>', true],
+    ["no open note", '<div class="obsidian-empty"><h2>沒有開啟的筆記</h2><button aria-label="筆記 · 文字"><svg></svg><span>文字</span></button><button>手寫</button></div>', true],
+    ["disabled create action", '<div class="obsidian-empty"><h2>還沒有筆記</h2><button disabled aria-label="筆記 · 文字">文字</button><button>手寫</button></div>', false],
     ["sidebar alone", "<div>還沒有筆記</div>", false],
     ["welcome", "<div>歡迎來到 Onden 本機版</div>", true],
     ["existing note", '<div class="cm-content">筆記</div>', true],

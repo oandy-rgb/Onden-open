@@ -5,6 +5,7 @@
 //
 // To add an operation: add its type to `Op`, a `define(...)` entry (generator
 // + runner + one plain-words line) to `OPS`. Nothing else needs to know.
+import { reordered } from "../keptInNote.js";
 import fc from "fast-check";
 import { randomUUID } from "node:crypto";
 import { SimClient, simSubtreeIds, mergeIntervals, ownerSlot, type NoteView, type TaskRow, type InkStroke, type Card, type ViewOwnerKey } from "./client.js";
@@ -16,7 +17,7 @@ export const DEVICE_COUNT = 3;
 type Base = { client: ClientIx };
 export type Op =
   | (Base & { kind: "create"; parent: number | null; fate: Fate })
-  | (Base & { kind: "edit"; note: number; how: "insert" | "delete" | "replace"; at: number; fate: Fate })
+  | (Base & { kind: "edit"; note: number; how: "insert" | "delete" | "replace" | "reorder"; at: number; fate: Fate })
   | (Base & { kind: "rename"; note: number; fate: Fate })
   | (Base & { kind: "move"; note: number; to: number | null; fate: Fate })
   | (Base & { kind: "delete"; note: number; fate: Fate })
@@ -157,19 +158,20 @@ const OPS = {
     words: (op) => `${name(op)} creates a note under ${pos(op.parent)}`,
   }),
   edit: define({
-    arb: fc.record({ kind: fc.constant("edit" as const), client: clientArb, note: ix, how: fc.constantFrom("insert", "delete", "replace", "insert") as fc.Arbitrary<"insert" | "delete" | "replace">, at: ix, fate: fateArb }),
+    arb: fc.record({ kind: fc.constant("edit" as const), client: clientArb, note: ix, how: fc.constantFrom("insert", "delete", "replace", "insert", "reorder") as fc.Arbitrary<"insert" | "delete" | "replace" | "reorder">, at: ix, fate: fateArb }),
     async run(w, op) {
       const c = w.clients[op.client];
       const note = w.pick(w.notes(c), op.note);
       if (!note) return;
       const lines = splitBody(c.textOf(note.id).draft);
       const at = lines.length ? op.at % (lines.length + (op.how === "insert" ? 1 : 0)) : 0;
-      if (op.how === "insert" || lines.length === 0) lines.splice(at, 0, w.line(c));
+      if (op.how === "reorder") lines.splice(0, lines.length, ...reordered(lines, op.at));
+      else if (op.how === "insert" || lines.length === 0) lines.splice(at, 0, w.line(c));
       else if (op.how === "delete") w.removedLines.add(lines.splice(at, 1)[0]!);
       else { w.removedLines.add(lines[at]!); lines[at] = w.line(c); }
       await c.saveBody(note.id, lines.join("\n"), op.fate);
     },
-    words: (op) => `${name(op)} ${op.how === "insert" ? "inserts a line into" : op.how === "delete" ? "deletes a line of" : "rewrites a line of"} visible note #${op.note} (line slot ${op.at}) and saves`,
+    words: (op) => `${name(op)} ${op.how === "insert" ? "inserts a line into" : op.how === "delete" ? "deletes a line of" : op.how === "reorder" ? "puts in another order the lines of" : "rewrites a line of"} visible note #${op.note} (line slot ${op.at}) and saves`,
   }),
   rename: define({
     arb: fc.record({ kind: fc.constant("rename" as const), client: clientArb, note: ix, fate: fateArb }),

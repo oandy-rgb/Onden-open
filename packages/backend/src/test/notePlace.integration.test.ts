@@ -82,7 +82,7 @@ describe.skipIf(!isTestDb)("a note's place (DB)", () => {
     expect(delta.attributes.upsert).toContainEqual(expect.objectContaining({ node_id: id, key: PLACE_ATTR, value: PLACE_VALUE }));
 
     // Undo the set: the note has no place again (a new operation, the history stays).
-    expect(await restoreEvent(set.id, { actor, workspaceId })).toMatchObject({ restored: true });
+    expect(await restoreEvent(set.id, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
     expect(await placeOf(id)).toBeUndefined();
 
     expect((await send(placeUrl(id), "PUT", { value: PLACE_VALUE })).status).toBe(200);
@@ -137,7 +137,7 @@ describe.skipIf(!isTestDb)("a note's place (DB)", () => {
     await seedQ(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1,$2)`, [row, tagId]);
     const base = ["```onden-base", "filters:", `  - 'file.hasTag("tag${stamp}")'`, "views:", "  - type: table", `    order: [file.name, mood, ${PLACE_ATTR}]`, "```"].join("\n");
     await note(`Table ${stamp}`, `Trips:\n\n${base}\n`, {});
-    await buildAndEnqueueSnapshot(workspaceId, actor, { title: "Site" });
+    await buildAndEnqueueSnapshot(workspaceId, actor, { title: "Site", expectedHash: undefined });
     const served = JSON.stringify((await loadServedSite(workspaceId)).payload);
     // Control: the same table does carry the note's other value, so the place is missing because it is left out.
     expect(served).toContain(`sunny${stamp}`);

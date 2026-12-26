@@ -4,7 +4,7 @@
 // day lens leaves the day note out of its own list with the SQL spelling of the
 // same rule (services/dayLens.ts NOT_THE_DAY_NODE).
 
-import { isCalendarDay } from "./attributeValue.js";
+import { isCalendarDay } from "./calendar.js";
 
 /** The day a note stands for iff it is a day note, else null. */
 export function dayNoteDate(node: { title?: string; slug?: string; hidden?: boolean } | null | undefined): string | null {

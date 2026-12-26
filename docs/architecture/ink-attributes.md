@@ -153,6 +153,7 @@ board／handwriting／unknown、`signals` 證據、`value_hash`）。
 座標是頁自己的單位（寬 1000、左上角、已套用旋轉，和引用一塊 `ink=頁@x,y,w,h` 同一種）。`source: "pdf"` 是檔案自己的文字層合成的行，`"ocr"` 是沒有文字層的頁在瀏覽器裡辨識出來的（可能有錯）；
 讀過但沒有字的頁留一筆空的 `lines`，不再辨識；讀過但筆記的文字已存滿、一行都放不下的頁記成 `unstored: true`（也是空的 `lines`），不再讀；文字已滿的筆記打開時什麼都不讀、也不顯示辨識列。格式、驗證與上限在 `@onden/markdown` 的 `pdfLines.ts`（`PDF_LINES_MAX_BYTES`，文字總數和 `pdf_text` 共用 `PDF_TEXT_CHAR_LIMIT`）。
 `pdf_text` 由它導出（`pdfTextsFromLines`），兩者由前端 `lib/pdf/pdfPageText.ts` 一起寫，所以搜尋、語意索引、`getNode` 照舊只讀 `pdf_text`；`getNode` 的 `pdf_note` 會說有幾頁是辨識出來的。
+兩台裝置的存檔按頁合併：前端寫入時帶上讀到的舊值（`base_value`），伺服器比對後逐頁合（`pdfLines.ts` 的 `mergePdfLines`、`mergePdfTexts`，`pdf_lines` 與 `pdf_text` 都在 `MERGED_KEYS`），所以各讀不同頁都留下、一邊刪掉的頁不會回來；同一頁兩邊都改過留字多的那一份。合併後仍守 `PDF_TEXT_CHAR_LIMIT`。只管裝置對同一台伺服器的存檔，節點之間交換仍是整包後寫為準。
 它和 `pdf_text` 一樣：在 `EDITOR_STORAGE_ATTR_KEYS`、在 `BOOTSTRAP_DEFERRED_ATTRIBUTE_KEYS`（也就在 `/sync/drawings`）、本機副本的記憶體屬性表不放（`localDbWorker`）、
 事件以雜湊存（`attributeSnapshot.ts`）、Markdown 匯出不寫、`getNode` 的屬性不列；刪頁時和 `pdf_text` 一起帶走（`takePdfPageText`）。
 同步資料形狀版本不加一：它只是 `node_attributes` 的一個新鍵（值是文字），舊版節點照樣存放與轉送，不會讀錯任何單位。

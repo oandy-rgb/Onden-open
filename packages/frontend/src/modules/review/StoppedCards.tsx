@@ -23,7 +23,7 @@ export default function StoppedCards({ cards, online, busy, onOpen, onResume }: 
     <ul className="review-status-cards">
       {cards.map((card) => (
         <li key={cardKey(card)} className="review-status-card">
-          <span className="review-status-card-title">{displayTitle(card.title)}</span>
+          <span className="review-status-card-title phone-list-text">{displayTitle(card.title)}</span>
           <span className="review-status-card-actions">
             <Button type="button" variant="ghost" onClick={() => onOpen(card)}>{t(card.block ? "Open this paragraph" : "Open the note")}</Button>
             <Button type="button" disabled={busy || !online} onClick={() => onResume(card)}>{t("Start reviewing again")}</Button>

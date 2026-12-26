@@ -171,7 +171,7 @@ async function pdf03(page: Page, saves: string[]) {
   // that did not happen, not a stroke that was never drawn (CI: the second save never left the page; review of #1958).
   await expect(page.locator(".page-ink-svg path"), "the second stroke is drawn before the leave").toHaveCount(2);
   await page.waitForTimeout(200); // the leave is the action under test: it must come before the save's debounce ends
-  await page.locator(".app-primary-nav").getByRole("button", { name: "Tasks", exact: true }).click();
+  await page.locator(".app-primary-nav").getByRole("button", { name: "Schedule", exact: true }).click();
   await expect.poll(() => inkGroups(id), { timeout: 15_000 }).toBe(2);
   // The same with a reload within 200 ms.
   id = await newPdf();

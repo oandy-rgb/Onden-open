@@ -149,7 +149,7 @@ describe.skipIf(!isTestDb)("work queued by an actor who is removed before it run
     await removeMember(actorId);
     const before = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM publish_snapshots WHERE workspace_id = $1`, [WS])).rows[0]!.n;
 
-    await expect(buildAndEnqueueSnapshot(WS, { id: actorId, type: "agent" }, { title: "car site" })).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(buildAndEnqueueSnapshot(WS, { id: actorId, type: "agent" }, { title: "car site", expectedHash: undefined })).rejects.toBeInstanceOf(UnauthorizedError);
 
     expect((await q<{ n: number }>(`SELECT count(*)::int AS n FROM publish_snapshots WHERE workspace_id = $1`, [WS])).rows[0]!.n).toBe(before);
     expect((await q(`SELECT 1 FROM domain_events WHERE actor_id = $1 AND event_type = 'PUBLISH_SNAPSHOT_CREATED'`, [actorId])).rowCount).toBe(0);

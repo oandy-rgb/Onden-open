@@ -210,7 +210,9 @@ grep -rqa "zebra" "$work/copies" "$work/tmp" "$work/rescue.out" && fail "readabl
 
 say "a second rescue onto the same machine is refused"
 rescue new "$work/key" && fail "rescued onto a machine with a database"; refused "already has"
-for version in "$sha" "$sha~1"; do
+versions=("$sha")
+if git -C "$repo" rev-parse -q --verify "$sha~1^{commit}" > /dev/null; then versions+=("$sha~1"); else say "(history too short to try the version before)"; fi
+for version in "${versions[@]}"; do
   ONDEN_VPS_HOST=new ONDEN_VPS_APP_URL=https://typo.example bash "$here/deploy-vps.sh" install "$version" > "$work/out" 2>&1 && fail "install onto a server in use passed"
   refused "already installed"
 done

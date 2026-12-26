@@ -827,6 +827,10 @@ describe("save path under random timing", () => {
     C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
     C.type({ kind: "append", k: 0 }), C.background(), C.failRetry("503", 0), C.failPermanent(0), C.failPermanent(0), C.deliver(), C.deliver(),
   ], /#/);
+  // Its row goes back to its place among the saves, so it is sent before what was typed on it (#3317).
+  regression("a save queued late is sent before the save typed on it (S4)", [
+    C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.tick(), C.failRetry("503", 0),
+  ], /#S4/);
   // The same after a reload: what was handed over when is stored with the rows, not only remembered by the page.
   regression("a save queued late is still ordered by its hand-over after a reload", [
     C.rowRefused(), C.type({ kind: "append", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.background(),
@@ -859,6 +863,21 @@ describe("save path under random timing", () => {
       C.offline(), C.type({ kind, k: 0 }), C.tick(), C.rollBack(), C.type({ kind, k: 0 }), C.tick(), C.rollForward(), C.online(), C.failPermanent(0), C.deliver(0),
     ], /#/);
   }
+
+  // Seed 1810192925: the refusal without words (the note cleared) said when it was handed over but not its place in the queue.
+  regression("a note cleared, a save an older build queued on it, the clearing refused: goes with the server's text", [
+    C.type({ kind: "delete", k: 0 }), C.type({ kind: "delete", k: 0 }), C.rollBack(), C.type({ kind: "append", k: 0 }), C.rollForward(), C.failPermanent(0),
+  ], /#(?!6 )/);
+
+  // #3550 (seed 928568400): both rows are an older build's. The refused one was typed on the text the queued one sends, and
+  // its text is the queued one's base: only their places in the queue say which came first.
+  regression("a save an older build queued is sent again after the save made on it was refused: with its own base", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.undo(), C.longTitle(), C.updateFromOlderBuild(), C.failRetry("503", 0), C.longTitle(),
+  ], /#(?!6 )/);
+  // The same with the queued row dated and only the refused one an older build's (rolled back in between).
+  regression("a queued save is sent again after the save an older build made on it was refused: with its own base", [
+    C.type({ kind: "append", k: 0 }), C.rollBack(), C.failRetry("503", 0), C.undo(), C.longTitle(), C.failRetry("503", 0), C.rollForward(),
+  ], /#(?!6 )/);
 
   // A third save on top: walking back, the undated record the older build left does not match until the dated one before
   // it has been looked at, so a dated record that did not match in order is followed by its text too.
@@ -928,12 +947,56 @@ describe("save path under random timing", () => {
     C.type({ kind: "append", k: 0 }), C.tick(), C.online(), C.failPermanent(0), C.failPermanent(0), C.deliver(0),
   ], /#(?!6 )/);
 
-  // Still open, on main too (#3354): the queue's drain sends a row it listed before the row was taken off the queue, so
-  // the save behind it goes with an older base. The refusal mix finds it (REFUSAL_SEED=6 PROPS_RUNS=300).
-  regression("a row taken off the queue while a drain is under way is still sent (S3)", [
+  // A row taken off the queue while a drain is under way is not sent: the save behind it would go with an older base (#3354).
+  regression("a row taken off the queue while a drain is under way is not sent (S3)", [
     C.type({ kind: "append", k: 0 }), C.tick(), C.type({ kind: "append", k: 0 }), C.drain(), C.background(), C.type({ kind: "append", k: 0 }), C.tick(),
     C.failRetry("503", 0), C.longTitle(), C.background(),
-  ], /#S3/, true);
+  ], /#S3/);
+
+  // Every refused text counts, not only the newest (#3318).
+  regression("a text refused two refusals ago is typed back and not sent again (#6)", [
+    C.type({ kind: "delete", k: 0 }), C.type({ kind: "delete", k: 0 }), C.background(), C.type({ kind: "append", k: 0 }), C.failPermanent(0),
+    C.tick(), C.type({ kind: "delete", k: 0 }), C.refusedThenBackground(0),
+  ], /#6/);
+  // A save the server took ends what the refusals before it say: undoing back to the first of two refused texts after
+  // one was taken sends it again, as before any were kept, so it is not left only in the editor.
+  regression("undone to the first of two refused texts after a taken save, then a reload (#1)", (() => {
+    const add = C.type({ kind: "append", k: 0 }), del = C.type({ kind: "delete", k: 2 });
+    return [
+      add, C.tick(), C.failPermanent(0), add, C.tick(), C.failPermanent(0), add, C.tick(), C.deliver(0),
+      del, del, del, C.tick(), C.deliver(0),
+      C.undo(), C.undo(), C.undo(), C.undo(), C.undo(), C.tick(), C.deliver(0), C.reload(),
+    ];
+  })(), /#1/);
+  // A save the queue sent counts as taken too.
+  regression("undone to the first of two refused texts after saves the queue sent, then a reload (#1)", (() => {
+    const add = C.type({ kind: "append", k: 0 }), del = C.type({ kind: "delete", k: 2 });
+    return [
+    add, C.tick(), C.failPermanent(0), add, C.tick(), C.failPermanent(0),
+    C.offline(), add, C.tick(), C.online(), C.deliver(0),
+    C.offline(), del, del, del, C.tick(), C.online(), C.deliver(0),
+    C.undo(), C.undo(), C.undo(), C.undo(), C.undo(), C.tick(), C.deliver(0), C.reload(),
+    ];
+  })(), /#1/);
+  it("a queued save the server merged leaves the merged text in the local copy, not the text sent", async () => {
+    await editor.setup();
+    try {
+      const steps = [C.offline(), C.type({ kind: "append", k: 0 }), C.tick(), C.remoteBody("a", { kind: "prepend", k: 0 })];
+      for (const step of steps) await step.run({}, editor);
+      world.localText.set("a", "before the save was sent");
+      await C.online().run({}, editor);
+      await C.deliver(0).run({}, editor);
+      expect(world.localText.get("a")).toBe(world.server.get("a")!.markdown);
+    } finally { editor.teardown(); }
+  });
+  // The local copy keeps its stored body for a note whose text left memory, so the reload builds on the server's (#3327).
+  regression("a save refused while the body was out of memory does not make the save after a reload merge (S4)", [
+    C.type({ kind: "append", k: 0 }), C.evict(), C.failPermanent(0), C.reload(), C.type({ kind: "append", k: 0 }),
+  ], /#S4/);
+  // A queued save the server took is in the local copy too: the reload after it shows it before any sync (#3329).
+  regression("a reload after a queued save is accepted does not show the text from before it (S2)", [
+    C.type({ kind: "append", k: 0 }), C.tick(), C.failPermanent(0), C.type({ kind: "append", k: 0 }), C.reload("at once"), C.deliver(0), C.reload(),
+  ], /#S2/);
 
   // The whole note cleared and refused leaves no words and so no card: what was typed on the blank must still go with
   // the text the server has (#3313).

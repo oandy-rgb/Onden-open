@@ -10,7 +10,7 @@ export function useShellFeature(feature: ShellFeature): boolean {
   return shellFeatureOnIn(modules, feature);
 }
 
-/** Whether tasks (任務) are on. When not, the Tasks page, quick-add and the
+/** Whether tasks (任務) are on. When not, the 日程 page, quick-add and the
  *  journal's task list are hidden; tasks are kept (modules/tasks). */
 export function useTasksEnabled(): boolean {
   return useShellFeature("tasks");

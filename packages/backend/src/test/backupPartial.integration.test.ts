@@ -106,7 +106,7 @@ const tagNamesOf = async (id: string) => (await q<{ title: string }>(`SELECT t.t
 async function purge(ws: string): Promise<void> {
   await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [ws]);
   // The files it uploaded are no longer anyone's here either.
-  await seedQ(`DELETE FROM media_uploads WHERE workspace_id = $1`, [ws]);
+  await seedQ(`DELETE FROM media_files WHERE workspace_id = $1`, [ws]);
 }
 
 describe.skipIf(!enabled)("a session written elsewhere, merged under one parent note", () => {

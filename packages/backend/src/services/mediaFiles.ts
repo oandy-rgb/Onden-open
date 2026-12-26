@@ -66,11 +66,9 @@ export interface MediaFiles {
 /** Room the disk keeps free after an upload or a restore's attachments are written. */
 export const FREE_SPACE_MARGIN_BYTES = 256 * 1024 * 1024;
 
-const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
-
 /** Files on disk under MEDIA_DIR: a write goes to a dot-named sibling (outside the media id grammar, so no reference
- *  can name it), is synced, then put in place: renamed over the
- *  name (`write`), or hard-linked to it, which the file system refuses when the name is taken (`writeIfAbsent`). `free` reads the free bytes of `dir`'s file system (tests). */
+ *  can name it), is synced, then put in place: renamed over the name (`write`), or hard-linked to it, which the file
+ *  system refuses when the name is taken (`writeIfAbsent`). `free` reads the free bytes of `dir`'s file system (tests). */
 export function diskMediaFiles(
   dir: string = MEDIA_DIR,
   free: (dir: string) => Promise<number> = async (path) => { const s = await statfs(path); return s.bavail * s.bsize; },
@@ -102,10 +100,9 @@ export function diskMediaFiles(
           await link(temporary, join(dir, name));
           return true;
         } catch (error) {
-          const { code } = error as NodeJS.ErrnoException;
-          if (code === "EEXIST") return false;
-          if (!NO_HARD_LINKS.has(code ?? "")) throw error;
-          // A file system without hard links (some network and USB mounts) has no such step: look, then rename.
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+          // A file system without hard links (some network and USB mounts) has no such step, and which code it
+          // answers with varies: look, then rename. If nothing can be written there, the rename says so.
           if (await this.info(name)) return false;
           await rename(temporary, join(dir, name));
           return true;

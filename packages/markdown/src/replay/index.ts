@@ -3,4 +3,4 @@
 export { compareIdentity, mergeInOrder, TOO_COSTLY, Walker, type EditOp, type Identity, type Step } from "./walker.js";
 export { UNFIT } from "./sequence.js";
 export { Replica, REPLICA_LIMITS, type AddResult, type ListGraph, type LiveEdit, type ReplicaSnapshot } from "./replica.js";
-export { editsOfChanges } from "./changes.js";
+export { editsOfChanges, liveEditOf } from "./changes.js";

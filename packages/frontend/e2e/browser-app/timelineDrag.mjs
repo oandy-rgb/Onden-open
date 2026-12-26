@@ -50,8 +50,8 @@ try {
   }
   await page.goto(site.base);
   await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 });
-  // The timeline is the 任務 page's (JournalScreen has none: the journal looks back). A phone reaches it from the bottom tab, a desktop from the sidebar.
-  const tasksEntry = page.getByRole("button", { name: "任務", exact: true }).or(page.getByRole("link", { name: "任務", exact: true }));
+  // The timeline is the 日程 page's (JournalScreen has none: the journal looks back). A phone reaches it from the bottom tab, a desktop from the sidebar.
+  const tasksEntry = page.getByRole("button", { name: "日程", exact: true }).or(page.getByRole("link", { name: "日程", exact: true }));
   await (phone ? tasksEntry.last() : tasksEntry.first()).click({ timeout: 20_000 });
   const timeline = page.getByTestId("day-timeline");
   await timeline.waitFor({ timeout: 30_000 });

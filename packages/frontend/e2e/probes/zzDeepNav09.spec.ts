@@ -40,7 +40,7 @@ test("NAV-09: toast dedupe, error boundary recovery", async ({ page }) => {
   const min = page.getByRole("button", { name: "Minimize recovery panel" });
   if (await min.isVisible().catch(() => false)) await min.click();
   await page.locator(".cm-content").first().click(); await page.keyboard.press("Control+End"); await page.keyboard.type(" before-crash");
-  await page.locator(".app-primary-nav").getByRole("button", { name: "Tasks", exact: true }).click();
+  await page.locator(".app-primary-nav").getByRole("button", { name: "Schedule", exact: true }).click();
   await page.waitForTimeout(2500);
   const boundary = page.getByText("Something went wrong");
   out.crash = { boundary: await boundary.isVisible().catch(() => false), pageErrors: errs.slice(0, 3), bodyText: (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 200), serverDraft: ((await (await page.request.get(`/api/nodes/${note}`)).json()).markdown as string).includes("before-crash") };

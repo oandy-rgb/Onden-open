@@ -283,7 +283,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
         data-sb-kind="pointer"
       >
         <Pressable
-          className={classNames("obsidian-page-button", overviewSelectedNode?.id === target.id && "active")}
+          className={classNames("obsidian-page-button phone-list-text", overviewSelectedNode?.id === target.id && "active")}
           onClick={() => openNote(target.id)}
           onContextMenu={(e) => actions.openContextMenu(e, "sidebar-pointer", p.id, p.target_id)}
           title={t("Shortcut to “{title}”", { title: displayTitle(target.title) })}
@@ -564,7 +564,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
             { pane: "nodes" as const, label: t("Notes"), mark: null },
             InboxPage && { pane: "inbox" as const, label: t("Inbox"), mark: inboxMark },
           ]).map((tab) => tab && (
-            <Pressable key={tab.pane} className={classNames("sidebar-tab", overviewPane === tab.pane && "active")} onClick={() => setOverviewPane(tab.pane)}>
+            <Pressable key={tab.pane} className={classNames("sidebar-tab phone-control-text", overviewPane === tab.pane && "active")} onClick={() => setOverviewPane(tab.pane)}>
               {tab.label}{tab.mark && <NavMarks indicators={[tab.mark]} />}
             </Pressable>
           ))}
@@ -636,10 +636,10 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                   onClick={() => { setPendingPdfSpot(id, pdfHit); openNote(id); }}
                 >
                   {path.length > 0 && (
-                    <span className="search-result-path">{path.join(" › ")}</span>
+                    <span className="search-result-path phone-small-label">{path.join(" › ")}</span>
                   )}
                   <span className="sb-item-title phone-list-text">{node_type === TAG_NODE_TYPE && <span className="sb-tag-hash" aria-hidden>#</span>}<SnippetText snippet={{ text: title, ranges: titleIndices }} markClassName="search-hl" /></span>
-                  {snippet && <span className="obsidian-search-snippet"><SnippetText snippet={snippet} /></span>}
+                  {snippet && <span className="obsidian-search-snippet phone-small-label"><SnippetText snippet={snippet} oneLine /></span>}
                 </Pressable>
                 {node && canDeleteRow(node) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
               </div>

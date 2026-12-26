@@ -97,10 +97,12 @@ export class SaveWorld {
    *  the request, and the backend's claim is rolled back with it, so a resend is judged the same way). */
   private refusedKeys = new Set<string>();
   private rowSeq = 0;
-  /** As the worker's queuedAt: a new row's place in the queue is after every row this copy holds, so a row written late
-   *  (a save queued only after its send failed) is numbered past saves handed over after it. */
+  /** As the worker's queuedAt (queueRowOrder.test.ts holds the worker to it): after every row this copy holds, except a
+   *  row written late, which goes before the rows of saves handed over after it. */
   private queuedAt(handed?: number): number {
-    return Math.max(...[...this.pending, ...this.rejected].map((row) => (row.made_at ?? 0) + 1), handed ?? 1);
+    const rows = [...this.pending, ...this.rejected];
+    const later = handed === undefined ? [] : rows.filter((row) => (row.handed_at ?? 0) > handed).map((row) => row.made_at ?? 0);
+    return later.length ? Math.min(...later) - 1 : Math.max(...rows.map((row) => (row.made_at ?? 0) + 1), handed ?? 1);
   }
   /** The device's storage does not take the next save's row before it is sent (full, then freed): that save goes
    *  without one. A row for a save already sent (queued after a failed send) is taken. */
@@ -207,10 +209,12 @@ export class SaveWorld {
 
   /** The position of the last change `apply` made (null: it changed nothing, so the server committed no event). */
   private applied: number | null = null;
-  private apply(request: WorldRequest): ContentNode {
+  /** `deduped`: a replay of a key already committed. The real server answers it `{ deduped: true }` alone (backend
+   *  app.ts), no row: what this device is told about the text is only that its save is in. */
+  private apply(request: WorldRequest): { row: ContentNode; deduped: boolean } {
     const cached = request.idemKey ? this.idem.get(request.idemKey) : undefined;
     // A replay answers with the ORIGINAL position, not the head the server has moved on to.
-    if (cached) { this.applied = cached.position; return this.row(cached); }
+    if (cached) { this.applied = cached.position; return { row: this.row(cached), deduped: true }; }
     const note = this.server.get(request.nodeId)!;
     const before = { title: note.title, markdown: note.markdown };
     const { body } = request;
@@ -238,20 +242,21 @@ export class SaveWorld {
     // One event per save that changed the note; a save that changed nothing commits none (no position).
     this.applied = before.title !== note.title || before.markdown !== note.markdown ? ++this.head : null;
     if (request.idemKey) this.idem.set(request.idemKey, { ...note, position: this.applied });
-    return this.row(note);
+    return { row: this.row(note), deduped: false };
   }
 
   deliver(request: WorldRequest): void {
     if (request.idemKey && this.refusedKeys.has(request.idemKey)) { this.failPermanently(request); return; }
     request.state = "applied";
-    const row = this.apply(request);
+    const { row, deduped } = this.apply(request);
+    const answer = deduped ? { deduped: true } : row;
     // A dead page was told nothing: what it held before is not behind it (S1–S3 are about what this device was told).
-    if (request.orphan) { request.resolve(row); return; }
+    if (request.orphan) { request.resolve(answer); return; }
     this.acknowledge(request.nodeId, request.body.markdown, row.markdown ?? "");
     // The response's headers arrive before its body: lib/api.ts hands them to the position recorder first.
     const headers = new Headers(this.applied === null ? {} : { [EVENT_POSITION_HEADER]: String(this.applied) });
     this.onResponse(`/api/nodes/${request.nodeId}`, { method: "PATCH", body: JSON.stringify(request.body) }, { ok: true, headers });
-    request.resolve(row);
+    request.resolve(answer);
   }
 
   /** This device was told its save is in. Whatever text it held before that is now behind it. */
@@ -346,6 +351,7 @@ export class SaveWorld {
     },
     getPendingWrites: async () => this.pending.map((w) => ({ ...w })).sort((a, b) => (a.made_at ?? 0) - (b.made_at ?? 0) || a.id - b.id),
     clearPendingWrite: async (id: number, idemKey?: string | null) => { this.pending = this.pending.filter((w) => idemKey ? w.idem_key !== idemKey : w.id !== id); },
+    takeBackPendingWrite: async (idemKey: string) => { this.pending = this.pending.filter((w) => w.idem_key !== idemKey); },
     bumpPendingWriteAttempt: async (id: number, idemKey?: string | null) => {
       const row = this.pending.find((w) => idemKey ? w.idem_key === idemKey : w.id === id);
       return row ? ++row.attempts : 0;
@@ -371,10 +377,20 @@ export class SaveWorld {
     getRejectedWrites: async () => this.rejected.map((w) => ({ ...w })).sort((a, b) => a.id - b.id),
     dismissRejectedWrite: async (write: { id: number }) => { this.rejected = this.rejected.filter((w) => w.id !== write.id); },
     /** The local copy's text of each note, as the writer's mirror leaves it (noteWriter `mirror`: the store row). */
-    upsertNode: async (node: { id: string; markdown?: string | null; title?: string | null }) => {
-      this.localText.set(node.id, node.markdown ?? "");
+    upsertNode: async (node: { id: string; markdown?: string | null; title?: string | null; body_len?: number | null }) => {
+      // As lib/localMirror.ts: a row whose body is out of memory (no text, a length) keeps the stored body.
+      if (node.markdown || !node.body_len) this.localText.set(node.id, node.markdown ?? "");
       if (typeof node.title === "string") this.localTitle.set(node.id, node.title);
     },
+    // localDbWorker keepSentText: the text of an accepted save goes on the stored row (none is made: a note this copy
+    // never stored reads as the server's).
+    keepSentText: async (id: string, text: { title?: string; markdown?: string }) => {
+      if (this.localText.has(id) && text.markdown !== undefined) this.localText.set(id, text.markdown);
+      if (this.localTitle.has(id) && text.title !== undefined) this.localTitle.set(id, text.title);
+    },
+    // localDbWorker readNoteAgain (a replay answered `deduped`): the copy keeps its text. This world keeps no list of
+    // notes to read again (heldNotesNowSent is not faked), so nothing more happens here.
+    readNoteAgain: async () => {},
     // syncEngine.hydrateNode: no body stored on this device; the server's row is kept as it came.
     getStoredBody: async () => null,
     // A single read, judged by where it was read as the worker does (localDbWorker persistRemoteNode).
@@ -409,6 +425,7 @@ export class SaveWorld {
     removeAttribute: async () => {},
     // One tab, and no tasks: nothing of another tab to take in, no refused task edit to remember.
     catchUpWithOtherTabs: async () => {},
+    reopenStalledLocalCopy: async () => true,
     holdRejectedTask: async () => {},
     holdPlaceRead: async () => {},
     getPlaceReads: async () => [],

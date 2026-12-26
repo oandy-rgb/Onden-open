@@ -209,7 +209,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("request claims
       await awaitAllDispatchers();
       const write = () => operation === "node edit"
         ? updateNode(ws, id, { title: "retried edit" }, { actor })
-        : restoreEvent(original.eventId!, { actor, workspaceId: ws });
+        : restoreEvent(original.eventId!, { actor, workspaceId: ws, cascade: false });
       await withIdempotencyKey(key, async () => {
         await expect(withTransaction(async () => {
           const result = await write();

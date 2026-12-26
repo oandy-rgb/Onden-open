@@ -8,7 +8,9 @@
 .embed-edit-note { margin: 0; font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); color: var(--ac-muted); overflow-wrap: anywhere; }
 .embed-edit-text { box-sizing: border-box; width: 100%; min-height: 140px; flex: 1 1 auto; resize: vertical; padding: var(--ac-space-5) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font: 14px/1.65 ui-monospace, Menlo, monospace; }
 .embed-edit-text:read-only { background: transparent; }
-.embed-edit-status { display: flex; align-items: center; gap: var(--ac-space-5); font-size: var(--ac-fs-small); color: var(--ac-muted); }
+.embed-edit-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-5); font-size: var(--ac-fs-small); color: var(--ac-muted); }
+/* The words say what happened, the actions start at the left under them: the minimized recovery button sits at the right. */
+.embed-edit-status > span { flex-basis: 100%; }
 .embed-edit-status button, .embed-edit-syntax { min-height: var(--ac-tap); padding: var(--ac-space-4) var(--ac-space-5); border: 0; border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-muted); font: inherit; font-size: var(--ac-fs-ui); text-align: left; cursor: pointer; }
 .embed-edit-syntax { align-self: flex-start; }
 @media (width > 600px) {

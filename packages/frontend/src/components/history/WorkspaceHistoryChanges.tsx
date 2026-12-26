@@ -1,25 +1,25 @@
-// 「變更」: the 14-day bar chart picks one day, and the list under it shows only that day: a heading,
-// the AI runs and the edited notes. An older day loads the older pages first; the chart's arrows
-// move the 14 days it draws.
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+// 「變更」: the month calendar picks one day, and the list under it shows only that day: a heading,
+// the AI runs, the edited notes (the day's journal note first) and, under them, 「那天的樣子」. An
+// older day loads the older pages first.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { tn, useT } from "../../lib/i18n";
-import { addDays, dateIdAt, todayId } from "../../lib/localDate";
-import { HISTORY_DAYS, fetchActivity, openNoteHistory } from "../../lib/history";
-import WorkspaceHistoryChart, { monthDay } from "./WorkspaceHistoryChart";
+import { addDays, todayId } from "../../lib/localDate";
+import { openNoteHistory } from "../../lib/history";
+import WorkspaceHistoryMonth, { useHistoryMonth } from "./WorkspaceHistoryMonth";
 import WorkspaceHistoryNoteRow from "./WorkspaceHistoryNoteRow";
 import WorkspaceHistoryRunCard from "./WorkspaceHistoryRunCard";
 import WorkspaceHistoryNotePane from "./WorkspaceHistoryNotePane";
 import WorkspaceHistorySystemTidy from "./WorkspaceHistorySystemTidy";
 import WorkspaceHistoryRewindCard from "./WorkspaceHistoryRewindCard";
 import RewindPreview from "./RewindPreview";
-import { cutBefore, cutForDayEnd, cutWhen, isAfterCut, type Cut } from "./rewindCut";
+import { cutForDayEnd, cutWhen, monthDayOf, type Cut } from "./rewindCut";
 import { NARROW, type DetailSlot } from "./detailSlot";
 import { useHistorySpace } from "./historySpace";
-import { failed, useLoad } from "./useLoad";
+import { failed } from "./useLoad";
 import { useHistoryFeed } from "./useHistoryFeed";
-import { LoadError, Pressable } from "../ui";
-import type { ActivityDay, RewindResult } from "@onden/contract";
+import { Button, LoadError, Pressable } from "../ui";
+import type { RewindResult } from "@onden/contract";
 
 type Props = {
   online: boolean;
@@ -35,20 +35,6 @@ type Props = {
 type Selection = { noteId: string; day: string };
 const rowKey = (s: Selection) => `${s.noteId}|${s.day}`;
 
-/** 14 empty days ending `until`, for an older backend or before the first answer. */
-function emptyDays(until: string): ActivityDay[] {
-  return Array.from({ length: HISTORY_DAYS }, (_, i) => ({ date: addDays(until, i - (HISTORY_DAYS - 1)), you: 0, agents: 0 }));
-}
-
-/** Where the cut line goes in a list newest first, or null for none: after the items newer than the cut,
- *  when the cut falls between two of them, or when it falls on this very day. */
-function cutLineAt<T>(items: readonly T[], cut: Cut | null, isAfter: (item: T) => boolean, onCutDay: boolean): number | null {
-  if (!cut) return null;
-  const first = items.findIndex((item) => !isAfter(item));
-  const at = first < 0 ? items.length : first;
-  return (at > 0 && at < items.length) || onCutDay ? at : null;
-}
-
 function CutLine({ cut }: { cut: Cut }) {
   const t = useT();
   return <div className="wh-cut-line" role="separator" aria-label={t("Restoring to here")}><span>{t("Restoring to here")} · {cutWhen(cut)}</span></div>;
@@ -61,31 +47,24 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
   const root = useRef<HTMLDivElement>(null);
   const { spaceId } = useHistorySpace();
   const feed = useHistoryFeed(today, spaceId);
-  // The point being looked at (「那天的樣子」 or 「回到這之前」), if any: the preview shows it, the list marks what lies after it.
+  // The day being looked back to (「那天的樣子」), if any: the preview shows it, the list marks what lies after it.
   const [cut, setCut] = useState<Cut | null>(null);
-  const cutDay = cut ? dateIdAt(new Date(cut.at)) : null;
 
-  const [chartUntil, setChartUntil] = useState(today);
-  const [activity, reloadActivity] = useLoad(() => fetchActivity(HISTORY_DAYS, chartUntil === today ? undefined : chartUntil, spaceId), [chartUntil, spaceId]);
-  const chartDays = activity.status === "ready" ? activity.value : emptyDays(chartUntil);
-
-  // What the person pressed. A day outside the drawn 14 (after the arrows moved them) no longer counts:
-  // the newest day with edits in the new window is selected, or its last day when it is all quiet.
+  // What the person pressed; until then the newest day with edits.
   const [picked, setPicked] = useState<string | null>(null);
-  const newest = feed.days[0]?.date ?? null;
-  const inChart = (date: string) => chartDays.some((d) => d.date === date);
-  const fallback = newest && inChart(newest)
-    ? newest
-    : [...chartDays].reverse().find((d) => d.you + d.agents > 0)?.date ?? chartDays[chartDays.length - 1]?.date ?? chartUntil;
-  const selected = picked && inChart(picked) ? picked : fallback;
+  const selected = picked ?? feed.days[0]?.date ?? today;
+  const calendar = useHistoryMonth(selected, spaceId);
+  const { activity } = calendar;
   const day = feed.days.find((d) => d.date === selected) ?? null;
+  // A cut is the end of a day, so a whole day is either after it or not.
+  const afterCut = cut !== null && selected > cut.day;
 
   // An older day is not in the first page: read pages until it is covered.
   const { loadThrough } = feed;
   const covered = feed.covers(selected);
   useEffect(() => {
-    if (feed.status === "ready" && activity.status !== "loading" && !covered) void loadThrough(selected);
-  }, [feed.status, activity.status, covered, selected, loadThrough]);
+    if (feed.status === "ready" && !covered) void loadThrough(selected);
+  }, [feed.status, covered, selected, loadThrough]);
 
   // 「顯示更多」: the day whose next page is being read, and the day whose last try failed.
   const [moreNotes, setMoreNotes] = useState<string | null>(null);
@@ -122,25 +101,21 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
     onOpenNote(noteId);
   };
 
-  const agentNames = useMemo(() => [...new Set(feed.days.flatMap((d) => d.agent_runs.map((r) => r.agent_name)))], [feed.days]);
-  const agentLabel = agentNames.length === 1 ? agentNames[0]! : t("AI");
-
-  const dayHeading = (date: string) => date === today ? `${t("Today")} ${monthDay(date)}` : date === addDays(today, -1) ? `${t("Yesterday")} ${monthDay(date)}` : monthDay(date);
+  const dayHeading = (date: string) => date === today ? `${t("Today")} ${monthDayOf(date)}` : date === addDays(today, -1) ? `${t("Yesterday")} ${monthDayOf(date)}` : monthDayOf(date);
 
   const loadFailed = failed(activity) || (feed.status === "error" && !feed.unavailable);
-  const retryAll = () => { reloadActivity(); feed.reload(); };
+  const retryAll = () => { calendar.reload(); feed.reload(); };
 
   const rewound = (result: RewindResult | undefined) => {
     setCut(null);
-    if (!result) { feed.reload(); reloadActivity(); return; }
+    if (!result) { retryAll(); return; }
     const n = result.restored.length + result.undeleted.length + result.deleted.length;
     const parts = [n > 0 ? t("Restored {n} notes", { n }) : t("Nothing needed to change")];
     if (result.unwritable.length > 0) parts.push(t("{n} notes you can't edit were left alone", { n: result.unwritable.length }));
     const other = result.stale.length + result.skipped.length;
     if (other > 0) parts.push(t("{n} notes were left as they are", { n: other }));
     onNotice(parts.join(" · "));
-    feed.reload();
-    reloadActivity();
+    retryAll();
   };
 
   // Up and down walk the rows (the pick follows); Enter opens the note itself.
@@ -169,7 +144,7 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
             day={current.day}
             online={online}
             onOpenNote={onOpenNote}
-            onChanged={() => { feed.reload(); reloadActivity(); }}
+            onChanged={retryAll}
           />
         ) : <p className="wh-empty wh-detail-empty">{t("Pick a change to see what changed here")}</p>,
         detail.host,
@@ -185,37 +160,26 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
         </p>
       )}
 
-      <WorkspaceHistoryChart
-        days={chartDays}
-        selected={selected}
-        agentLabel={agentLabel}
-        onSelect={setPicked}
-        onEarlier={() => setChartUntil(addDays(chartUntil, -HISTORY_DAYS))}
-        onLater={chartUntil < today ? () => setChartUntil(addDays(chartUntil, HISTORY_DAYS) > today ? today : addDays(chartUntil, HISTORY_DAYS)) : null}
-      />
+      <WorkspaceHistoryMonth selected={selected} today={today} calendar={calendar} onPick={setPicked} />
 
       {feed.status === "loading" && <p className="wh-empty">{t("Loading…")}</p>}
 
       {day && (
         <section key={day.date} className="wh-day-group" data-day={day.date}>
-          <div className="wh-day-head">
-            <h3 className="wh-day-title">
-              {dayHeading(day.date)}{" "}
-              <span className="wh-day-count">· {day.notes_total > 0 ? tn("{n} note · {edits} edits", "{n} notes · {edits} edits", day.notes_total, { edits: day.edits_total }) : t("{n} edits", { n: day.edits_total })}</span>
-            </h3>
-            {day.date !== today && (
-              <Pressable type="button" className="wh-link wh-day-look" onClick={() => setCut(cutForDayEnd(day.date, day.end_at))}>{t("How it looked that day")}</Pressable>
-            )}
-          </div>
+          <h3 className="wh-day-title phone-small-label">
+            {dayHeading(day.date)}{" "}
+            <span className="wh-day-count">· {day.notes_total > 0 ? tn("{n} note · {edits} edits", "{n} notes · {edits} edits", day.notes_total, { edits: day.edits_total }) : t("{n} edits", { n: day.edits_total })}</span>
+          </h3>
+          {cut?.day === day.date && <CutLine cut={cut} />}
           {(day.rewinds ?? []).map((rewind) => (
             <WorkspaceHistoryRewindCard
               key={rewind.rewind_id}
               rewind={rewind}
               online={online}
-              afterCut={isAfterCut(cut, rewind.at)}
+              afterCut={afterCut}
               onOpenInbox={onOpenInbox}
               onNotice={onNotice}
-              onChanged={() => { feed.reload(); reloadActivity(); }}
+              onChanged={retryAll}
             />
           ))}
           {(day.system_tidies ?? []).map((tidy) => (
@@ -226,55 +190,45 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
               selectedNoteId={current !== null && current.day === day.date ? current.noteId : null}
             />
           ))}
-          {(() => {
-            const runLine = cutLineAt(day.agent_runs, cut, (r) => isAfterCut(cut, r.started_at), cutDay === day.date && day.notes.length === 0);
-            return day.agent_runs.map((run, i) => (
-              <Fragment key={run.run_id}>
-                {runLine === i && cut && <CutLine cut={cut} />}
+          {day.agent_runs.map((run) => (
             <WorkspaceHistoryRunCard
+              key={run.run_id}
               run={run}
               online={online}
-              afterCut={isAfterCut(cut, run.started_at)}
-              onGoBackBefore={() => setCut(cutBefore(run.started_at))}
+              afterCut={afterCut}
               onOpenNoteHistory={(noteId) => openHistory(noteId, day.date)}
               selectedNoteId={current !== null && current.day === day.date ? current.noteId : null}
               onOpenInbox={onOpenInbox}
               onNotice={onNotice}
-              onChanged={() => { feed.reload(); reloadActivity(); }}
+              onChanged={retryAll}
             />
-              </Fragment>
-            )).concat(runLine === day.agent_runs.length && cut ? [<CutLine key="cut-line" cut={cut} />] : []);
-          })()}
-          {day.notes.length > 0 && (() => {
-            const noteLine = cutLineAt(day.notes, cut, (n) => isAfterCut(cut, n.last_at), cutDay === day.date);
-            return (
-              <ul className="wh-notes">
-                {day.notes.map((n, i) => {
-                  const key = rowKey({ noteId: n.id, day: day.date });
-                  return (
-                    <Fragment key={n.id}>
-                      {noteLine === i && cut && <li className="wh-cut-item"><CutLine cut={cut} /></li>}
-                      <WorkspaceHistoryNoteRow
-                        note={n} online={online} rowId={key} selected={current !== null && rowKey(current) === key}
-                        afterCut={isAfterCut(cut, n.last_at)}
-                        onGoBackBefore={() => setCut(cutBefore(n.first_at))}
-                        onOpen={() => openHistory(n.id, day.date)}
-                      />
-                    </Fragment>
-                  );
-                })}
-                {noteLine === day.notes.length && cut && <li className="wh-cut-item"><CutLine cut={cut} /></li>}
-                {day.notes_total > day.notes.length && (
-                  <li className="wh-more-item">
-                    <Pressable type="button" className="wh-link" disabled={!online || moreNotes === day.date} onClick={() => void showMoreNotes(day.date)}>
-                      {t("Show more ({n} left)", { n: day.notes_total - day.notes.length })}
-                    </Pressable>
-                    {moreNotesFailed === day.date && <span className="wh-empty"> {t("Couldn't load the history.")}</span>}
-                  </li>
-                )}
-              </ul>
-            );
-          })()}
+          ))}
+          {day.notes.length > 0 && (
+            <ul className="wh-notes">
+              {day.notes.map((n) => {
+                const key = rowKey({ noteId: n.id, day: day.date });
+                return (
+                  <WorkspaceHistoryNoteRow
+                    key={n.id}
+                    note={n} online={online} rowId={key} selected={current !== null && rowKey(current) === key}
+                    afterCut={afterCut}
+                    onOpen={() => openHistory(n.id, day.date)}
+                  />
+                );
+              })}
+              {day.notes_total > day.notes.length && (
+                <li className="wh-more-item">
+                  <Pressable type="button" className="wh-link" disabled={!online || moreNotes === day.date} onClick={() => void showMoreNotes(day.date)}>
+                    {t("Show more ({n} left)", { n: day.notes_total - day.notes.length })}
+                  </Pressable>
+                  {moreNotesFailed === day.date && <span className="wh-empty"> {t("Couldn't load the history.")}</span>}
+                </li>
+              )}
+            </ul>
+          )}
+          {day.date !== today && (
+            <Button variant="secondary" className="wh-touch wh-day-look" onClick={() => setCut(cutForDayEnd(day.date, day.end_at))}>{t("How it looked that day")}</Button>
+          )}
         </section>
       )}
 

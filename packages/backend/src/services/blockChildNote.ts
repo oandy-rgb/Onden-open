@@ -188,7 +188,7 @@ type MoveInput = {
    *  points at the child, `detached_note_id`). Without it: the old 「搬成子筆記」 (a task line is refused,
    *  the schedule is copied, the row is hidden). The only difference between the two entries; the text,
    *  the child, the references and the single restorable event are the same. */
-  keepIdentity?: boolean;
+  keepIdentity: boolean;
 };
 
 /** The block of `noteId` with anchor `blockRef`, put in a new child note of it.

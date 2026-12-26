@@ -71,21 +71,37 @@ describe.skipIf(!isTestDb)("a row removed and made again at random on three node
       const event = removals.get(p)!;
       removals.delete(p);
       try {
-        await onNode(p.node, () => restoreEvent(event, { actor: p.owner, workspaceId: p.ws }));
+        await onNode(p.node, () => restoreEvent(event, { actor: p.owner, workspaceId: p.ws, cascade: false }));
       } catch { log.push(`${p.name}~refused`); return; } // a later change stands in the way: the undo says so and changes nothing
       const back = (await look(p, r)).shown;
       if (back !== null) seen.delete(back); // the value is a person's again
       log.push(`${p.name}~${back}`);
     };
 
+    const send = async (from: Peer, to: Peer) => {
+      const bundle = await bundleFor(from, to);
+      sent.push({ to, bundle: structuredClone(bundle) });
+      await take(to, bundle);
+      log.push(`${from.name}>${to.name}`);
+    };
+    const sees = async (p: Peer) => { const l = await look(p, r); if (l.shown !== null) for (const v of l.values) seen.add(v); return l; };
+    // At the end of every history, what chance alone almost never makes (and later writes would cover): one node sets a value, sends it to a second and removes it,
+    // while a third, which has not heard of it, sets another. The second held the value before the removal reached it, and must drop it like the node that removed it.
+    const sentThenRemoved = async () => {
+      const [p, to, apart] = [...peers].map((x) => ({ x, k: rng.next() })).sort((m, n) => m.k - n.k).map((m) => m.x) as [Peer, Peer, Peer];
+      if ((await sees(p)).shown !== null) await remove(p);
+      await set(p);
+      await send(p, to);
+      await sees(p);
+      await remove(p);
+      if ((await sees(apart)).shown !== null) await remove(apart);
+      await set(apart);
+    };
+
     for (let i = 0; i < STEPS; i++) {
       const p = rng.pick(peers), d = rng.next();
       if (d < 0.25) {
-        const to = rng.pick(peers.filter((x) => x !== p));
-        const bundle = await bundleFor(p, to);
-        sent.push({ to, bundle: structuredClone(bundle) });
-        await take(to, bundle);
-        log.push(`${p.name}>${to.name}`);
+        await send(p, rng.pick(peers.filter((x) => x !== p)));
         continue;
       }
       if (d < 0.3 && sent.length) { const old = rng.pick(sent); await take(old.to, structuredClone(old.bundle)); log.push(`old>${old.to.name}`); continue; }
@@ -95,6 +111,8 @@ describe.skipIf(!isTestDb)("a row removed and made again at random on three node
       else if (now.shown === null && removals.has(p) && rng.chance(0.5)) await undo(p);
       else await set(p);
     }
+
+    await sentThenRemoved();
 
     const order = rng.chance(0.5) ? peers : [...peers].reverse();
     for (let round = 0; round < 3; round++) for (const x of order) for (const y of order) if (x !== y) await exchange(x, y);

@@ -16,6 +16,7 @@ import type { ActorCtx } from "../types.js";
 import { assertAuthority } from "../spine/authority.js";
 import { eventChain } from "./eventChain.js";
 import { purgeDeleted, purgePreview, trashNode } from "./nodeTrash.js";
+import { whenWorkspaceIsFree } from "../spine/eventLock.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { assertTagDefinitionChange, ReservedTagError } from "./reservedTags.js";
 import { registerRestoreHandler, type EventRow, type RestoreContext } from "./restoreContract.js";
@@ -97,12 +98,12 @@ export async function discardAbandonedRestore(actor: ActorCtx, workspaceId: stri
   for (const note of madeNotes) {
     // A refusal (already gone with its parent, a note still live under it) leaves the row: History can delete it.
     try {
-      const done = await withEventTransaction(workspaceId, async () => {
+      const done = await whenWorkspaceIsFree(() => withEventTransaction(workspaceId, async () => {
         const plan = await purgePreview(actor, workspaceId, note);
         if (plan.ids.some((id) => !madeNotes.has(id)) || await touchedSince(workspaceId, plan.ids, eventId, chain)) return false;
         await purgeDeleted(actor, workspaceId, note, { expected: plan.ids });
         return true;
-      });
+      }));
       if (done) outcome.purged++; else outcome.kept++;
     } catch (error) { log.warn("backup", "a note of a failed restore was left in History", { err: error }); outcome.kept++; }
   }
@@ -110,9 +111,12 @@ export async function discardAbandonedRestore(actor: ActorCtx, workspaceId: stri
   for (const tag of made.filter((m) => m.kind === "tag")) {
     try { await assertTagDefinitionChange(tag.id, "delete"); }
     catch (error) { if (error instanceof ReservedTagError) continue; throw error; }
-    const carried = await db.selectFrom("node_tags as nt").innerJoin("content_nodes as n", "n.id", "nt.node_id")
-      .select("nt.node_id").where("nt.tag_id", "=", tag.id).where("n.deleted_at", "is", null).limit(1).executeTakeFirst();
-    if (!carried) await trashNode(actor, workspaceId, tag.id, { uiContext: "backup.restore" }).catch((error) => log.warn("backup", "a tag of a failed restore was left in place", { err: error }));
+    // Looked at and thrown away under one lock, again on every try: a note may take the tag up while this waits.
+    await whenWorkspaceIsFree(() => withEventTransaction(workspaceId, async () => {
+      const carried = await db.selectFrom("node_tags as nt").innerJoin("content_nodes as n", "n.id", "nt.node_id")
+        .select("nt.node_id").where("nt.tag_id", "=", tag.id).where("n.deleted_at", "is", null).limit(1).executeTakeFirst();
+      if (!carried) await trashNode(actor, workspaceId, tag.id, { uiContext: "backup.restore" });
+    })).catch((error) => log.warn("backup", "a tag of a failed restore was left in place", { err: error }));
   }
   return outcome;
 }

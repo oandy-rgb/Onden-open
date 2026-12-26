@@ -40,7 +40,9 @@ import { createTag } from "../services/tagHierarchy.js";
 import { createEdge } from "../services/edgeWrites.js";
 import { createStandaloneTask } from "../services/standaloneTasks.js";
 import { addWhiteboardTab, setNodePosition } from "../services/boardStore.js";
-import { storeMedia } from "../services/media.js";
+import { storeGeneratedMedia, storeMedia } from "../services/media.js";
+import { claimUploadedMedia } from "../services/mediaOwners.js";
+import { mediaUrl } from "@onden/markdown";
 import { createToken } from "../services/agentTokens.js";
 import { createPointer } from "../services/pointers.js";
 import { createSuggestions } from "../services/aiSuggestions.js";
@@ -150,7 +152,7 @@ type World = {
   C: Side;
   open: Group; restricted: Group;
   member: string; memberExternalId: string; memberToken: string;
-  media: string; feed: string; article: string; space: string; restrictedSpace: string;
+  media: string; inkPage: string; feed: string; article: string; space: string; restrictedSpace: string;
   attrKey: string;
   /** a pending invite (an actor row with no account yet), A's calendar, the upload waiting to be restored, the finished restore job */
   restoredSpace: string; agent: string; invite: string; calendar: string; upload: string; job: string;
@@ -593,11 +595,11 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     const donor = await freshWorkspace("sweepD");
     await createNote({ actor: donor.actor, workspaceId: donor.ws, title: canary("BackupNote"), markdown: canary("BackupBody"), event: { uiContext: "test.sweep" } });
     workspaceSwitch.ws = donor.ws;
-    const zip = await collect(await buildFullBackup(donor.actor, donor.ws));
+    const zip = await collect(await buildFullBackup(donor.actor, donor.ws, undefined, { history: false }));
     workspaceSwitch.ws = A.ws;
     const restoredSpace = await adminOnlySpace(A.ws, canary("RestoredSpace"), [A.owner.id]);
     const stagedForJob = await stageBackupUpload(A.owner.id, Readable.from([zip]), zip.length);
-    let job = (await startRestoreJob(A.owner, A.ws, stagedForJob.uploadId, restoredSpace, "empty")).job;
+    let job = (await startRestoreJob(A.owner, A.ws, stagedForJob.uploadId, restoredSpace, "empty", null)).job;
     for (let waited = 0; job.status === "running"; waited += 50) {
       if (waited > 60_000) throw new Error("sweep: the restore job did not finish");
       await new Promise((r) => setTimeout(r, 50));
@@ -648,6 +650,11 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     await seedQ(`INSERT INTO event_reviews (event_id, workspace_id, decision, reviewed_by, note) VALUES ($1, $2, 'approved', $3, $4)`, [open.event, A.ws, A.owner.id, canary("ReviewNote")]);
     await startFocus(A.owner, { task_id: open.task });
     await seedQ(`INSERT INTO imported_media (workspace_id, actor_id, content_hash, extension, filename) VALUES ($1, $2, $3, '.png', $4)`, [A.ws, A.owner.id, randomBytes(32).toString("hex"), stored.filename]);
+    // The media catalog's other two tables, written as the product writes them: the first note saved with a reference claims the upload (services/mediaOwners.ts),
+    // and a published handwriting page is recorded with its note (services/media.ts). The page belongs to the restricted note, so only a reader of that note may fetch it.
+    await claimUploadedMedia(A.ws, open.note, mediaUrl(stored.filename));
+    const inkPage = `ink-${sha256Hex(canary("InkPage"))}.svg`;
+    await storeGeneratedMedia({ workspaceId: A.ws, filename: inkPage, render: () => `<svg xmlns="http://www.w3.org/2000/svg"><!-- ${canary("InkPage")} --></svg>`, ownerNodeId: restricted.note, uploaderActorId: A.owner.id });
     await recordMemberRemoval(A.ws, canary("RemovedMember"));
     await seedQ(`INSERT INTO node_embeddings (node_id, workspace_id, model, content_hash, embedding) VALUES ($1, $2, 'sweep', $3, array_fill(0.01::real, ARRAY[384])::vector)`, [open.note, A.ws, randomBytes(8).toString("hex")]);
     await seedQ(`INSERT INTO node_embeddings_bekko (node_id, workspace_id, model, content_hash, embedding) VALUES ($1, $2, 'sweep', $3, array_fill(0.01::real, ARRAY[384])::vector)`, [open.note, A.ws, randomBytes(8).toString("hex")]);
@@ -692,8 +699,8 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
     const attrKey = "sweepattr";
     const restrictedIds = [...await harvestRestricted(A.ws, restrictedSpace), ...await harvestRestricted(A.ws, restoredSpace)];
     W = {
-      A, B, C, open, restricted, restoredSpace, peerRequest, edition: snapshotId, agent: agent.id, invite: invited.id, calendar: calendarId, upload, job: job.id, reviewTag, day, block, member: member.id, memberExternalId, memberToken, media: stored.filename, feed, article, space, restrictedSpace, attrKey,
-      allNeedles: [...new Set([...canaries, ...harvested, stored.filename, temporary.sessionId, temporary.credential, temporaryActor])],
+      A, B, C, open, restricted, restoredSpace, peerRequest, edition: snapshotId, agent: agent.id, invite: invited.id, calendar: calendarId, upload, job: job.id, reviewTag, day, block, member: member.id, memberExternalId, memberToken, media: stored.filename, inkPage, feed, article, space, restrictedSpace, attrKey,
+      allNeedles: [...new Set([...canaries, ...harvested, stored.filename, inkPage, temporary.sessionId, temporary.credential, temporaryActor])],
       // Tags are workspace-wide (not in a space), so their names are not secret from a member.
       restrictedNeedles: ["Title", "Body", "Para", "Item", "AttrValue", "Child", "ChildBody", "Task", "TaskBody", "Canvas", "NoteView",
         "Pointer", "MentionNote", "AgentPrompt", "AgentThought", "AgentMessage", "Proposed", "SuggestComment"]
@@ -815,6 +822,13 @@ describe.skipIf(!enabled)("cross-workspace read sweep (real app, DB)", { timeout
       }
     }
     expect(failures, failures.join("\n")).toEqual([]);
+  });
+
+  it("a published handwriting page is read only by a reader of its note: A's owner yes, A's lowest member (restricted note) and B's owner no", async () => {
+    const path = `/api/media/${W.inkPage}`;
+    expect((await call({ ws: W.A.ws, session: W.A.ownerExternalId }, "GET", path)).status).toBe(200);
+    expect((await call({ ws: W.A.ws, session: W.memberExternalId }, "GET", path)).status).not.toBe(200);
+    expect((await call({ ws: W.B.ws, session: W.B.ownerExternalId }, "GET", path)).status).not.toBe(200);
   });
 
   it("A's lowest member (view on the default space): no 5xx, nothing of A's restricted space", async () => {

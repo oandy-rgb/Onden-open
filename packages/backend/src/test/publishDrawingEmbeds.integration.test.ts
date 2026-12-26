@@ -53,7 +53,7 @@ const nodesOf = (payload: Record<string, unknown>) => payload.nodes as SiteNode[
 describe.skipIf(!isTestDb)("published ![[drawing]] embeds (DB)", () => {
   let home = "", shared = "", secret = "";
   async function publish() {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     await q(
       `INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload, artifact_ref) VALUES ($1,$2,$3,$4,$5,'/site/')`,
       [WS, c.title, c.homeNodeId, c.eventCursor, c.payload],
@@ -78,7 +78,7 @@ describe.skipIf(!isTestDb)("published ![[drawing]] embeds (DB)", () => {
   });
 
   it("publish freezes the published drawing's picture in the embedding note and makes the kept-off embed inert", async () => {
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const nodes = nodesOf(c.payload);
     const homeNode = nodes.find((n) => n.id === home)!;
     // Every embed of the drawing (by name, by alias) is one picture of the note; no alias, no name of it stays.
@@ -128,7 +128,7 @@ describe.skipIf(!isTestDb)("published ![[drawing]] embeds (DB)", () => {
       "![[My Sketch|ink=page@0,0,400,300]]",
       "![[2025-12-08 09.58.38.excalidraw|ink=page@800,800,100,100]]",
     ].join("\n\n"), true);
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     const nodes = nodesOf(c.payload);
     const md = nodes.find((n) => n.id === quoter)!.markdown;
     const slug = nodes.find((n) => n.id === shared)!.slug;
@@ -158,7 +158,7 @@ describe.skipIf(!isTestDb)("published ![[drawing]] embeds (DB)", () => {
     const odd = await note("Odd # title", "x", true, { ink: ink(10) });
     const hidden = await note("Hidden # title", "x", false, { ink: ink(10) });
     const quoter = await note("IdQuoter", `![[onden://node/${odd}|ink=page@0,0,400,300]]\n\n![[onden://node/${hidden}|ink=page@0,0,400,300]]`, true);
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     await q(
       `INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload, artifact_ref) VALUES ($1,$2,$3,$4,$5,'/site/')`,
       [WS, c.title, c.homeNodeId, c.eventCursor, c.payload],
@@ -173,7 +173,7 @@ describe.skipIf(!isTestDb)("published ![[drawing]] embeds (DB)", () => {
     const texty = await note("Texty", "x", true, { ink: ink(700) });
     await attr(texty, "page_text", JSON.stringify({ v: 1, pages: { page: { boxes: [{ id: "b", x: 20, y: 20, w: 200, text: "公式推導", size: 22, color: "#1e1e1e", align: "left", updated_at: "" }] } } }));
     const quoter = await note("TextQuoter", "![[Texty|ink=page@0,0,400,300]]", true);
-    const c = await buildCandidate(WS, { title: "Site" });
+    const c = await buildCandidate(WS, { title: "Site", actor: null });
     await q(`INSERT INTO publish_snapshots (workspace_id, title, home_node_id, event_cursor, payload, artifact_ref) VALUES ($1,$2,$3,$4,$5,'/site/')`, [WS, c.title, c.homeNodeId, c.eventCursor, c.payload]);
     const line = nodesOf((await loadServedSite(WS)).payload).find((n) => n.id === quoter)!.markdown;
     expect(line).toMatch(/^!\[.*\]\(data:image\/svg\+xml;base64,/);

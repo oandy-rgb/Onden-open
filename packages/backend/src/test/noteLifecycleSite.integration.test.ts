@@ -116,7 +116,7 @@ describe.skipIf(!isTestDb)("a published note leaving the site by trash or undo (
        VALUES ($1,'manual','content',$2,$3,'x') RETURNING id::text`, [WS, title, slug])).rows[0]!.id;
     await putInSpace(squatter, pub);
 
-    const result = await restoreEvent(await lastEvent("NODE_DELETED", page), { actor: admin, workspaceId: WS });
+    const result = await restoreEvent(await lastEvent("NODE_DELETED", page), { actor: admin, workspaceId: WS, cascade: false });
     expect(result).toMatchObject({ restored: true });
     expect((await q<{ slug: string }>(`SELECT slug FROM content_nodes WHERE id = $1`, [page])).rows[0]!.slug).not.toBe(slug);
     expect(await onSite()).not.toContain(page);
@@ -146,7 +146,7 @@ describe.skipIf(!isTestDb)("a published note leaving the site by trash or undo (
     await publish();
     expect(await onSite()).toContain(page);
 
-    const result = await restoreEvent(await lastEvent("NODE_MOVED_SPACE", page), { actor: admin, workspaceId: WS });
+    const result = await restoreEvent(await lastEvent("NODE_MOVED_SPACE", page), { actor: admin, workspaceId: WS, cascade: false });
     expect(result).toMatchObject({ restored: true });
     expect((await q<{ space_id: string }>(`SELECT space_id::text FROM content_nodes WHERE id = $1`, [page])).rows[0]!.space_id).toBe(priv);
     // The rebuild runs after the undo's transaction commits, not within the call.

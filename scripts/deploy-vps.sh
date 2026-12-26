@@ -186,6 +186,14 @@ serves() {
 FN
 )
 
+# Runs on the VPS: the migrations applied in the running database, one per line; fails when postgres does not answer.
+APPLIED_FN=$(cat <<'FN'
+applied_migrations() {
+  docker exec onden-vps-postgres-1 psql -U onden -d onden -XAt -c 'SELECT version FROM schema_migrations'
+}
+FN
+)
+
 # Runs on the VPS after a rollback. A backend refuses a database that holds a migration it has no file for (db.ts
 # DatabaseNewerThanCodeError). needs_restore is the ONE condition under which a rollback mentions a restore, and way_back
 # prints it. Both read only: the restore is a command the person types.
@@ -213,7 +221,7 @@ needs_restore() {
   runs=$(docker inspect -f '{{.Image}}' onden-vps-backend-1 2> /dev/null) &&
     want=$(docker image inspect -f '{{.Id}}' "onden-vps-backend:$tag") && [ -n "$want" ] && [ "$runs" = "$want" ] || return 1
   known=$(known_migrations "$rel") && [ -n "$known" ] &&
-    applied=$(docker exec onden-vps-postgres-1 psql -U onden -d onden -XAt -c 'SELECT version FROM schema_migrations') && [ -n "$applied" ] || {
+    applied=$(applied_migrations) && [ -n "$applied" ] || {
     echo "the database's migrations could not be read (is postgres running? docker logs onden-vps-postgres-1)" >&2
     return 1
   }
@@ -375,7 +383,7 @@ REMOTE
 switch() {
   upload
   echo "== switch to $sha ($svcs)"
-  out=$({ printf '%s\n' "$LOCK_FN" "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN" "$SERVES_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" "$backend_flag" | tee /dev/stderr
+  out=$({ printf '%s\n' "$LOCK_FN" "$KEEP_ROLLBACK_FN" "$CHECK_IMAGES_FN" "$NGINX_FOLLOWS_FN" "$KEEP_RELEASES_FN" "$SERVES_FN" "$APPLIED_FN"; cat <<'REMOTE'; } | vps bash -s -- "$sha" "$tree" "${svcs// /,}" "${USER:-?}@$(hostname -s)" "$backend_flag" | tee /dev/stderr
 {
 set -euo pipefail
 ROOT=/srv/onden; sha=$1; tree=$2; svcs=${3//,/ }; who=$4
@@ -398,6 +406,7 @@ for svc in backend frontend; do
   docker image inspect "onden-vps-$svc:before-${prev:0:7}" > /dev/null 2>&1 || docker tag "onden-vps-$svc:latest" "onden-vps-$svc:before-${prev:0:7}"
 done
 for svc in $svcs; do docker tag "onden-vps-$svc:${tag[$svc]}" "onden-vps-$svc:latest"; done
+applied_before=$(applied_migrations) || applied_before=
 
 echo "-- switch"
 cd "$ROOT/releases/$sha"
@@ -412,6 +421,13 @@ echo "-- checks"
 ok=0; serves "$build_id" || ok=1
 [ $nginx_ok -eq 0 ] || ok=1
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -E '\[migrate\] applied' || echo "no migration applied"
+# What this switch applied is what the database holds now and did not before: the commits say nothing when what ran was a hotfix.
+if [ -n "$applied_before" ] && applied_after=$(applied_migrations) && [ -n "$applied_after" ]; then
+  new=$(LC_ALL=C comm -13 <(LC_ALL=C sort <<< "$applied_before") <(LC_ALL=C sort <<< "$applied_after") | sed 's/_.*//' | sort -n | paste -sd' ')
+  echo "MIGRATIONS=${new:-無}"
+else
+  echo "MIGRATIONS=讀不到（看 docker logs onden-vps-backend-1 的 [migrate] applied）"
+fi
 docker logs --since "$since" onden-vps-backend-1 2>&1 | grep -iE '"level":("error"|50)|\berror\b' | head -5 || true
 # Builds made for other trees were never switched to: drop them (the image just used keeps its :latest tag).
 for svc in backend frontend; do
@@ -444,15 +460,19 @@ REMOTE
   # Prod is on the commit and checked; the browser version and the desktop app follow it. A failure here leaves prod
   # as it is (deployed): the row below says so, and deploy-clients.sh prints what to rerun.
   echo "== browser version and desktop app"
-  clients="瀏覽器版與桌面版已更新到同一版"
-  "$REPO/scripts/deploy-clients.sh" "$sha" || clients="瀏覽器版或桌面版沒有更新成功（要重跑 scripts/deploy-clients.sh）"
+  # One run per client, so the row names the one that failed.
+  local part name failed=""
+  for part in browser desktop; do
+    name=$([ "$part" = browser ] && echo "瀏覽器版" || echo "桌面版")
+    "$REPO/scripts/deploy-clients.sh" "$sha" "$part" || failed="$failed${failed:+；}$name沒有更新成功（要重跑 scripts/deploy-clients.sh ${sha:0:12} $part）"
+  done
+  clients=${failed:-瀏覽器版與桌面版已更新到同一版}
 
   prs=$(git -C "$REPO" log --merges --format=%s "$prev..$sha" | sed -nE 's/^Merge pull request (#[0-9]+).*/\1/p' | tac | paste -sd' ')
-  migrations=$(git -C "$REPO" diff --name-only --diff-filter=A "$prev" "$sha" -- packages/backend/db/migrations | sed -E 's|.*/([0-9]+)_.*|\1|' | paste -sd' ')
   scope=$([ "$svcs" = frontend ] && echo "只有前端" || echo "前端＋後端")
   echo
   echo "deploy-log row (docs/deploy-log.md; fill in the note):"
-  echo "| $(date -u '+%F %H:%M') | \`${sha:0:8}\` | ${prs:-—} | ${migrations:-無} | \`$(val ROLLBACK)\` | \`$(val BACKUP)\` | $scope：…。部署後：\`/health\` 200、\`X-Onden-Build\` 為 $(val BUILD_ID | cut -c1-8)、瀏覽器開機檢查無錯誤、worker 載入正常。$clients。磁碟 $(val DISK)。 |"
+  echo "| $(date -u '+%F %H:%M') | \`${sha:0:8}\` | ${prs:-—} | $(val MIGRATIONS) | \`$(val ROLLBACK)\` | \`$(val BACKUP)\` | $scope：…。部署後：\`/health\` 200、\`X-Onden-Build\` 為 $(val BUILD_ID | cut -c1-8)、瀏覽器開機檢查無錯誤、worker 載入正常。$clients。磁碟 $(val DISK)。 |"
 }
 
 # What build, switch and rollback take for granted on the machine: the folders, shared/.env, shared/backup.sh, images named
@@ -516,7 +536,7 @@ REMOTE
 
 rollback() {
   [[ "$target" == before-* ]] || die "rollback needs a before-<sha> tag (scripts/deploy-vps.sh status lists them)"
-  { printf '%s\n' "$LOCK_FN" "$RELEASE_DIR_FN" "$NGINX_FOLLOWS_FN" "$SERVES_FN" "$WAY_BACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}" "$HOST"
+  { printf '%s\n' "$LOCK_FN" "$RELEASE_DIR_FN" "$NGINX_FOLLOWS_FN" "$SERVES_FN" "$APPLIED_FN" "$WAY_BACK_FN"; cat <<'REMOTE'; } | vps bash -s -- "$target" "${svcs// /,}" "$HOST"
 {
 set -euo pipefail
 ROOT=/srv/onden; to=$1; svcs=${2//,/ }; host=$3

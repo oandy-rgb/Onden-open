@@ -24,6 +24,7 @@ await ensureWordingFor("a code only the late table words");
 
 // Testing Library's waits start after pending import()s (helpers/asyncWaitsForImports.ts). DOM files only.
 if (typeof document !== "undefined") await import("./helpers/asyncWaitsForImports");
+if (typeof document !== "undefined") await import("./helpers/keepMutationObservers");
 
 // jsdom has no requestIdleCallback. useAppData defers the full-bootstrap
 // hydration to idle (slim-paint memory/latency win); polyfill it here so that

@@ -21,23 +21,34 @@ import { whiteboardTabIn } from "../../lib/whiteboardNote";
 export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], views: readonly SavedView[]) {
   const t = useT();
   const online = useOnline();
-  const [busy, setBusy] = useState(false);
+  // Busy belongs to the page the change is for: the row is reused from page to page, and a slow answer on one must
+  // not hold the next one's ＋. One entry per change still waiting.
+  const [waiting, setWaiting] = useState<readonly string[]>([]);
+  const busy = waiting.includes(owner.id);
   const takenNames = views.filter((view) => !view.inherited_from).map((view) => view.name);
   const whiteboard = whiteboardTabIn(views);
 
+  /** Wait for something a change needs, as the busy state: nothing else is started meanwhile. */
+  const whileBusy = useCallback(async <T,>(work: () => Promise<T>): Promise<T> => {
+    setWaiting((all) => [...all, owner.id]);
+    try {
+      return await work();
+    } finally {
+      setWaiting((all) => all.toSpliced(all.indexOf(owner.id), 1));
+    }
+  }, [owner.id]);
+
   /** Run one change as the busy state, then re-read the tabs. A refusal was
    *  reported by the writer; the tabs stay as they were. */
-  const run = useCallback(async <T,>(change: () => Promise<T>): Promise<T | null> => {
-    setBusy(true);
+  const run = useCallback(<T,>(change: () => Promise<T>): Promise<T | null> => whileBusy(async () => {
     try {
       return await change();
     } catch {
       return null;
     } finally {
       await reloadOwnerViews(owner);
-      setBusy(false);
     }
-  }, [owner]);
+  }), [owner, whileBusy]);
 
   /** What to ask before this change to a note's tabs puts its handwritten pages on the public site (lib/handwritingPublic),
    *  or null. `after`: the tab records as the change leaves them. */
@@ -166,5 +177,5 @@ export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], vi
     });
   }, [create, takenNames]);
 
-  return { busy, takenNames, create, addWhiteboard, addContent, rename, remove, move, duplicate };
+  return { busy, whileBusy, takenNames, create, addWhiteboard, addContent, rename, remove, move, duplicate };
 }

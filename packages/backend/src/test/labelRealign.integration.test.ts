@@ -85,6 +85,7 @@ async function world() {
     read: async (peer) => (rows.has(peer.peerNode) ? { ...rows.get(peer.peerNode)! } : null),
     change: async (peer, fn) => { const { next, result } = fn({ ...rows.get(peer.peerNode)! }); rows.set(peer.peerNode, next); return result; },
     note: async () => {},
+    noteDuty: async () => {},
     keepStuck: async () => {},
     realigned: async (peer, labels) => { const rec = rows.get(peer.peerNode)!; rows.set(peer.peerNode, { ...rec, joinedLabels: [...new Set([...rec.joinedLabels, ...labels])] }); },
   };
@@ -102,6 +103,7 @@ async function world() {
   /** what went over the wire in the last exchange: the pulled and pushed pages */
   const seen: { pulled: ChangeBundlePage[]; pushed: ChangeBundlePage[] } = { pulled: [], pushed: [] };
   const hub: HubTransport = {
+    node: async () => null,
     have: (ask) => onNode(nc, () => answerHave(ctx, deps, wire(ask))).then(wire),
     pull: (ask) => onNode(nc, () => answerPull(ctx, deps, wire(ask))).then(wire).then((pages) => { seen.pulled = joinPieces(pages); return pages; }),
     push: (ask) => { seen.pushed = joinPieces(wire(ask.pages)); return onNode(nc, () => takePush(ctx, deps, wire(ask))).then(wire); },
@@ -116,7 +118,7 @@ async function world() {
 
 /** Each node takes the label up on its own (what the later version's migration does on each): `rows` are what it had before, given genesis stamps. */
 const takeUp = (p: Peer, rows: { id: string; name: string; n?: number }[]) => onNode(p.node, () => withTransaction(() => withEventTransaction(p.ws, async () => {
-  await stampTransaction(p.ws, p.owner.id);
+  await stampTransaction(p.ws, p.owner.id, { system: false, notAPerson: false });
   await takeUpLateTestLabel(p.ws, rows);
 })));
 const lateRows = (p: Peer) => onNode(p.node, async () => (await q<{ id: string; name: string }>(`SELECT id::text, name FROM ${LATE_TEST_LABEL} ORDER BY id`)).rows);
@@ -222,7 +224,7 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
     await takeUp(w.centre, []);
     await takeUp(w.device, [{ id: onlyDevice, name: "鳥" }]);
     // what such a device did: asked to read the label whole, it read an ordinary bundle
-    const dropped = await exchangeWithHub(w.ws, { ...w.link, here: { ...w.link.here, read: (have) => w.link.here.read(have) } });
+    const dropped = await exchangeWithHub(w.ws, { ...w.link, here: { ...w.link.here, read: (have) => w.link.here.read(have, []) } });
     expect(dropped.done).toBe(true);
     expect(await lateRows(w.centre)).toEqual([]);
     expect(w.rows.get(w.deviceId)!.joinedLabels).not.toContain(LATE_TEST_LABEL);
@@ -241,7 +243,7 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
     // the label is realigned now: a device that pushes it whole again (out of step) is refused
     const have = (await onNode(w.centre.node, () => answerHave(w.ctx, w.deps, { turn: w.box.record.turn, next: "a".repeat(43) }))).have;
     w.box.record = { ...w.box.record, turn: "a".repeat(43) };
-    const pages = await onNode(w.device.node, () => readChangeBundle(w.device.owner, w.device.ws, wire(have), { realign: [LATE_TEST_LABEL] }));
+    const pages = await onNode(w.device.node, () => readChangeBundle(w.device.owner, w.device.ws, wire(have), { realign: [LATE_TEST_LABEL], to: null, before: null }));
     expect(await codeOf(onNode(w.centre.node, () => takePush(w.ctx, w.deps, wire({ turn: w.box.record.turn, next: "b".repeat(43), pages }))))).toBe("peer_realign_unasked");
     expect(await peerStateOf(w.centre)).toEqual(before);
   }, 600_000);
@@ -249,7 +251,7 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
   it("a bundle that does not say which labels it carries whole, or names one a bundle does not carry, is refused at the door", async () => {
     const w = await world();
     const have = await onNode(w.device.node, () => thisDevice(w.device.ws).have());
-    const pages = wire(await onNode(w.centre.node, () => readChangeBundle(w.centre.owner, w.centre.ws, have)));
+    const pages = wire(await onNode(w.centre.node, () => readChangeBundle(w.centre.owner, w.centre.ws, have, { realign: [], to: null, before: null })));
     const without = pages.map(({ realign: _r, ...p }) => p) as unknown as ChangeBundlePage[];
     const before = await peerStateOf(w.device);
     expect(await codeOf(onNode(w.device.node, () => thisDevice(w.device.ws).take(without)))).toBe("bundle_malformed");
@@ -299,6 +301,7 @@ describe.skipIf(!isTestDatabase())("a label carried after a device joined is rea
       keepCentreExchange: async (_ws, version) => { box.record = { ...box.record, centreExchange: version }; }, keepStuck: async () => {},
     };
     const hub: HubTransport = {
+      node: async () => null,
       have: (ask) => onNode(nc, () => answerHave(ctx, deps, wire(ask))).then(wire),
       pull: (ask) => onNode(nc, () => answerPull(ctx, deps, wire(ask))).then(wire),
       push: (ask) => onNode(nc, () => takePush(ctx, deps, wire(ask))).then(wire),

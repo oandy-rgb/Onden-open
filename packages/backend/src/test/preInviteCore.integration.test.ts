@@ -43,6 +43,7 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
 import { postVia, publishWithPreview } from "./helpers/publishWithPreview.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -81,7 +82,7 @@ describe.skipIf(!isTestDb)("pre-invite fixes in core", () => {
     defaultSpace = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [ws])).rows[0]!.id;
     mkdirSync(MEDIA_DIR, { recursive: true });
     writeFileSync(join(MEDIA_DIR, file), Buffer.from([0x52, 0x49, 0x46, 0x46]));
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)`, [file, ws, alice.id]);
+    await seedUpload(file, ws, alice.id);
   });
 
   afterAll(async () => {

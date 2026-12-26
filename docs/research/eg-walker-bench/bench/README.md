@@ -57,6 +57,7 @@ docker run --rm -it --cpus=0.7 -v "$PWD/../../../..":/repo -w /repo/docs/researc
 
 - `src/proto/` 我們的 TS 原型（`engine.ts` 演算法、`seq.ts` 項目序列、`serialize.ts` 歷史格式）。
 - `src/vendor/eg-walker-reference/` 論文附的參考實作，原樣（見該資料夾的 NOTICE.md）。
+- `src/movedProto/` 搬動提案 4.2 的原型（`run.ts` 開頭有跑法；要另一份有段落合併的原始碼（分支 `fix/merge-hides-no-edit`），不在 CI 裡）。
 - `src/genNote.ts`、`src/genFork.ts` 合成 Markdown 筆記與兩支分岔編輯（固定種子 `cases.ts` 的 `SEED`）。
 - `src/analysis.ts`、`src/examples.ts`、`src/runCompare.ts` 合併結果比較與「同一句重疊」偵測。
 - `src/impls.ts` 四個實作的統一轉接；`src/harness.ts` 計時。
@@ -64,6 +65,7 @@ docker run --rm -it --cpus=0.7 -v "$PWD/../../../..":/repo -w /repo/docs/researc
   `evaluate.ts` 比對與分類、`runA.ts`／`runB.ts`／`runC.ts` 三組資料（整個原型對現行）、`runProduct.ts`／`perfLarge.ts` 產品 `mergeBody` 的前後對照與大文件耗時、`runRules.ts` 合併規則 2 與 3 的對照（`npx tsx src/paraId/runRules.ts 20000`，產生器與性質測試共用 `packages/backend/src/test/helpers/bodyMergeWriters.ts`）、`record/` 錄下既有測試的合併呼叫（需先建 `packages/markdown` 的 dist：`npm run build -w packages/markdown`）。
   （`runProduct.ts`／`perfLarge.ts` 會載入產品的 `blockAnchors`，要先 `npm run build -w packages/contract`。）重跑：`npx tsx src/paraId/runB.ts 300`、`npx tsx src/paraId/runA.ts 20 block|line`；(c) 先用 `record/vitest.record.config.ts` 錄（見報告「怎麼重跑」）再 `runC.ts`；表格 `makeTables.ts`。測試：`npm test`。
 - `src/tiebreak/` 同一點同時插入的先後規則查證（[tiebreak-findings.md](../tiebreak-findings.md)）；`npm run test:tiebreak`。
+- `src/blockModel/` 區塊、搬移、衝突、引用的模型與窮舉／隨機／反向對照（[規則](../block-model.md)、[結果](../block-model-findings.md)）；`npm run test:block`。
 - `src/step1/` 第 1 步（開始存修改）的量測：`traceVolume.ts` 用論文的打字紀錄換算存檔次數與大小（`npx tsx src/step1/traceVolume.ts`）；`saveCost.measure.ts` 走真的存檔路徑量時間、列數、位元組（指令寫在檔頭，要一個 `_test` 結尾的 Postgres 資料庫）。結論在 [eg-walker-step1-2026-12-13.md](../../../architecture/proposals/eg-walker-step1-2026-12-13.md)。
 - `src/product/` 產品重播引擎（`packages/backend/src/services/bodyReplay`）對官方實作的比對（下一節），以及工作量上限的量測（`budget.measure.ts`，[結果](../replay-budget.md)）。
 - `out/` 本次量到的原始數字（JSON 與 log），報告的表格由它們整理而來。

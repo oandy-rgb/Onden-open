@@ -59,17 +59,20 @@ export type SpaceScope = { spaceId?: string };
 export type NoteStatesOptions = {
   /** Also list notes born after T that are in 最近刪除 now (status `created_since`, `trashed_now`). Only a rewind
    *  wants them: undeleting an older note brings its deleted subtree back, and the ones born after T must go again. */
-  includeTrashedNewborn?: boolean;
+  includeTrashedNewborn: boolean;
   /** Also list notes that were in 最近刪除 at T. Only a rewind wants them: undeleting a parent brings back the subtree
    *  deleted with it, and the ones that were already deleted at T must go again. */
-  includeTrashedThen?: boolean;
+  includeTrashedThen: boolean;
 };
+
+/** What a reader of the past wants: nothing that is in 最近刪除 only for a rewind's sake. */
+const LIVE_AT: NoteStatesOptions = { includeTrashedNewborn: false, includeTrashedThen: false };
 
 /** Largest `changed` list that also gets its paragraph numbers (bodies are read for each). */
 export const CHANGE_SUMMARY_LIMIT = 300;
 
 /** The state of every readable note at `at`, one query. */
-export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Date, { spaceId }: SpaceScope = {}, onlyId?: string, { includeTrashedNewborn = false, includeTrashedThen = false }: NoteStatesOptions = {}): Promise<NoteAtState[]> {
+export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Date, { spaceId }: SpaceScope, onlyId: string | undefined, { includeTrashedNewborn, includeTrashedThen }: NoteStatesOptions): Promise<NoteAtState[]> {
   keepVersionStatisticsCurrent();
   const params: unknown[] = [workspaceId, at.toISOString()];
   const readable = await readableNotesSql(actor, workspaceId, "n", params, { spaceId, includeTrashed: true });
@@ -168,7 +171,7 @@ export async function noteStatesAt(actor: ActorCtx, workspaceId: string, at: Dat
 }
 
 export async function workspaceAt(actor: ActorCtx, workspaceId: string, at: Date, space: SpaceScope = {}): Promise<WorkspaceAt> {
-  const states = await noteStatesAt(actor, workspaceId, at, space);
+  const states = await noteStatesAt(actor, workspaceId, at, space, undefined, LIVE_AT);
   const counts = { same: 0, changed: 0, deleted_since: 0, created_since: 0, total: states.length };
   for (const s of states) counts[s.status]++;
   const differing = states.filter((s) => s.status !== "same");
@@ -194,7 +197,7 @@ export async function workspaceAt(actor: ActorCtx, workspaceId: string, at: Date
 
 /** One note then and now, for the then-vs-now diff. null: unreadable, or not a note this view lists. */
 export async function noteAt(actor: ActorCtx, workspaceId: string, nodeId: string, at: Date, space: SpaceScope = {}): Promise<NoteAt | null> {
-  const state = (await noteStatesAt(actor, workspaceId, at, space, nodeId)).find((s) => s.id === nodeId);
+  const state = (await noteStatesAt(actor, workspaceId, at, space, nodeId, LIVE_AT)).find((s) => s.id === nodeId);
   if (!state) return null;
   const now = await db.selectFrom("content_nodes").select(["markdown", sql<boolean>`(deleted_at IS NOT NULL)`.as("deleted")])
     .where("workspace_id", "=", workspaceId).where("id", "=", nodeId).executeTakeFirst();

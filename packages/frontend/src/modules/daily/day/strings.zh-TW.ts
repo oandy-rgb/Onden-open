@@ -17,14 +17,15 @@ export const DAY_BLOCK_DRAG_ZH_TW: Record<string, string> = {
   "Alt + ↑ ↓ moves it by 30 minutes; Alt + Shift + ↑ ↓ changes its length": "Alt＋上下鍵移動 30 分鐘；Alt＋Shift＋上下鍵改變長度",
 };
 
-// 任務頁的行事曆（DayPane、TimeGrid、MonthBoard）。
+// 日程頁的行事曆（DayPane、TimeGrid、MonthBoard）。
 export const TASK_CALENDAR_ZH_TW: Record<string, string> = {
   "Calendar and filters": "月曆與篩選",
   "Task calendar": "任務行事曆",
   "One day": "一天",
+  "Day": "天",
   "Calendar view": "行事曆",
   "Month": "月",
-  "Week or month": "週或月",
+  "Day, week or month": "天、週或月",
   "Month and to do": "月曆與待辦",
   "Previous day": "前一天",
   "Next day": "後一天",

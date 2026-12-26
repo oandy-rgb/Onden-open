@@ -119,7 +119,7 @@ describe.skipIf(!enabled)("Markdown export carries drawings as SVG pictures", ()
   });
 
   it("the left-out report counts whiteboards (notes with a whiteboard tab) and says what is lost", async () => {
-    const left = await readLeftOut(actor, ws);
+    const left = await readLeftOut(actor, ws, 0, { highlights: 0, marks: 0, schedule: 0 });
     expect(left.canvases).toBe(1);
     expect(leftOutText(left, "zh-TW")).toContain("白板上的卡片位置與連線：1 張白板");
   });

@@ -177,7 +177,7 @@ const RECEIVED_EVENT_READERS: Readonly<Record<string, ReaderAnswer>> = {
     why: "a next occurrence another device made is made: its creation names the successor's id (derived from the task), as a local one also says rolled_from" },
   "db.ts": { answer: "處理", test: T.base,
     why: "a local save's base is the text the note had, a received one's too; the sweep of old non-save events takes received ones as local (this node's record)" },
-  "services/maintenance/prune.ts": { answer: "處理", test: T.blobs, why: "a text a received event names is referenced, as a local one" },
+  "services/contentReferences.ts": { answer: "處理", test: T.blobs, why: "a text a received event names is referenced, as a local one" },
   "services/purgedContent.ts": { answer: "處理", test: T.blobs, why: "a permanent delete erases what received events of the note name, and a sweep keeps what one names" },
   "services/patchedValue.ts": { answer: "處理", test: T.blobs, why: "a text a received event of the note names is one of its kept texts" },
   // ---- the database ----------------------------------------------------------------------------------------------------------------------------------
@@ -369,7 +369,7 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         if ("error" in listed) throw new Error(listed.error);
         const row = listed.events.find((e) => String(e.id) === aiSave.id);
         expect(row, "listed").toMatchObject({ restorable: false, restore_blocked_reason: "made_elsewhere" });
-        expect(((await restoreEvent(aiSave.id, { actor: b.owner, workspaceId: b.ws })) as { code?: string }).code).toBe("made_elsewhere");
+        expect(((await restoreEvent(aiSave.id, { actor: b.owner, workspaceId: b.ws, cascade: false })) as { code?: string }).code).toBe("made_elsewhere");
       });
       expect(await textOf(b, edited), "nothing was undone").toBe(before);
     }, 120_000);
@@ -431,13 +431,13 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         const boot = await buildBootstrap(b.owner, b.ws, { slimBodies: true }) as unknown as { last_event_id: string; events: Array<{ id: string }> };
         expect(boot.last_event_id).toBe(head);
         expect(boot.events.map((e) => String(e.id)), "its recent events").toContain(head);
-        expect((await membershipDigest(b.owner, b.ws)).event_cursor).toBe(head);
-        expect(String((await buildCandidate(b.ws, { title: "the site" })).eventCursor), "a publish's cursor").toBe(head);
+        expect((await membershipDigest(b.owner, b.ws, { expectedEpoch: undefined, expectedEventCursor: undefined })).event_cursor).toBe(head);
+        expect(String((await buildCandidate(b.ws, { title: "the site", actor: null })).eventCursor), "a publish's cursor").toBe(head);
         const extras: BackupExtras = { version: 1, review: [], focus: [], rss: [], prefs: [], moduleSettings: [], stickers: [], functionRefs: [], modules: null,
           site: { title: "restored site", home_node_id: null, payload: {}, artifact_ref: null, created_at: new Date().toISOString() } };
         await withTransaction(() => withEventTransaction(b.ws, async () => {
-          await stampTransaction(b.ws, b.owner.id);
-          expect((await importExtras(b.ws, b.owner, extras, new Map(), new Map(), true)).site).toBe(true);
+          await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
+          expect((await importExtras(b.ws, b.owner, extras, new Map(), new Map(), true, new Map())).site).toBe(true);
         }));
         expect((await q<{ c: string }>(`SELECT event_cursor::text AS c FROM publish_snapshots WHERE workspace_id = $1 AND title = 'restored site'`, [b.ws])).rows[0]?.c,
           "a restored site snapshot's cursor").toBe(head);
@@ -521,7 +521,7 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
         const version = (when: Date, text: string) => ({ sourceEventId: String(when.getTime()), kind: "updated" as const, at: at(when), title: "History carried in on B",
           bodyHash: sha256Hex(text), markdown: text, actorType: "user" as const, actorName: null, restoredFrom: null });
         const carry = (when: Date, text: string) => withTransaction(() => withEventTransaction(b.ws, async () => {
-          await stampTransaction(b.ws, b.owner.id);
+          await stampTransaction(b.ws, b.owner.id, { system: false, notAPerson: false });
           return appendImportedVersions(b.owner, b.ws, carried, [version(when, text)], NO_INVERSE_PATCH);
         }));
         await expect(carry(new Date(), "dated after the note began here\n")).rejects.toMatchObject({ reason: "futureVersion" });
@@ -609,7 +609,7 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
     const lastMove = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ id: string }>(
       `SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [p.ws, id])).rows[0]!.id);
     const undo = (p: Peer, eventId: string) => onNode(p.node, async () => {
-      const r = await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws }) as { code?: string; detail?: string; restored?: boolean };
+      const r = await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws, cascade: false }) as { code?: string; detail?: string; restored?: boolean };
       await awaitAllDispatchers();
       return r;
     });
@@ -791,7 +791,7 @@ describe.skipIf(!isTestDatabase())("every reader of domain_events answers a rece
       await write(b, "PATCH", `/api/nodes/${local}`, { markdown: "changed on B after T\n" });
       const after = await note(b, "Made on B after T", "made after T\n");
       await exchange(a, b); // B takes A's changes after T, two of them written before it
-      const states = new Map((await onNode(b.node, () => noteStatesAt(b.owner, b.ws, at))).map((s) => [s.id, s.status]));
+      const states = new Map((await onNode(b.node, () => noteStatesAt(b.owner, b.ws, at, {}, undefined, { includeTrashedNewborn: false, includeTrashedThen: false }))).map((s) => [s.id, s.status]));
       const result = await onNode(b.node, () => rewindWorkspace(b.ws, { at, restoreIds: [changed, later, local], undeleteIds: [], deleteIds: [born, after] }, { actor: b.owner }));
       expect({ restored: result.restored.sort(), deleted: result.deleted, stale: result.stale.sort() }, "nothing written on A before T is taken back").toEqual({
         restored: [later, local].sort(), deleted: [after], stale: [born, changed].sort(),

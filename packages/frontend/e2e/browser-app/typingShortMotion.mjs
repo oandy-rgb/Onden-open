@@ -6,7 +6,7 @@
 //   - 筆記欄的高度：屬性一設上，下一格起就是最終值（不隨動畫逐格改變）
 //   - 兩條列的 opacity／transform：動畫中至少 3 個不同的中間值，結束時看不見；回來時反向
 //   - 動畫期間：pointer-events: none、編輯器仍有焦點、點兩條列的位置打到正文
-//   - 減少動態（OS 或設定，theme-tokens.css 那一條統一規則：所有 transition 0.01 ms）：沒有中間值，一步就不見
+//   - 減少動態（OS 或設定，theme-tokens.css 那一條統一規則：所有 transition 0 秒）：沒有中間值，一步就不見
 // 模擬，不是平板：鍵盤用縮視窗＋假的 visualViewport；沒有真的 Samsung 鍵盤，也沒有鍵盤升起動畫與這個動畫同時發生的實機觀感。
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -132,15 +132,10 @@ try {
         // The caret's line: where it was in the last frame before the switch, the same in every frame after it.
         const caretMoves = post.filter((f) => f.caretTop !== null && pre.caretTop !== null && Math.abs(f.caretTop - pre.caretTop) > 1.5);
         // The window itself shrank in this step: take the line's place from the frame the window had settled in, i.e. the one right before the switch.
-        // Under reduced motion the page's own 0.01 ms transitions (theme-tokens.css) let the layout land a frame late and the line ends 48 px up,
-        // on main as well (measured with DIST=main): reported, not asserted here.
-        if (sc.motion === "full") check("the caret's line does not move from the frame before the switch to the last frame", caretMoves.length === 0, `top ${pre.caretTop} -> ${last.caretTop}; ${caretMoves.length} frame(s) off, first ${JSON.stringify(caretMoves[0] ?? null)}`);
-        else console.log(`INFO  reduced motion: caret line top ${pre.caretTop} -> ${last.caretTop} (the same on main; not part of this change)`);
+        check("the caret's line does not move from the frame before the switch to the last frame", caretMoves.length === 0, `top ${pre.caretTop} -> ${last.caretTop}; ${caretMoves.length} frame(s) off, first ${JSON.stringify(caretMoves[0] ?? null)}`);
         const col = post.map((f) => f.colH);
         const settledAt = col.findIndex((h) => Math.abs(h - last.colH) <= 1);
-        // Under reduced motion theme-tokens.css's 0.01 ms transitions let the computed layout land a frame late (main: +1, here: +2); not per-frame reflow either way.
-        const lateFrames = sc.motion === "full" ? 1 : 3;
-        check(sc.motion === "full" ? "the note column has its final height from the first frame of the switch on (no per-frame reflow)" : "reduced motion: the note column reaches its final height within 2 frames (main: 1)", settledAt >= 0 && settledAt < lateFrames && col.slice(settledAt).every((h) => Math.abs(h - last.colH) <= 1), `heights ${[...new Set(col)].join(",")}, final at frame +${settledAt}`);
+        check("the note column has its final height from the first frame of the switch on (no per-frame reflow)", settledAt === 0 && col.every((h) => Math.abs(h - last.colH) <= 1), `heights ${[...new Set(col)].join(",")}, final at frame +${settledAt}`);
         check("the editor keeps focus the whole time", post.every((f) => f.focus));
         // The tab strip must not hold its place while it is gone (the text column takes its height) — a strip that only looks away
         // but still sits in the flow leaves an invisible gap and nothing else notices.
@@ -170,8 +165,8 @@ try {
           });
           check("a tap where a bar was drawn does not land on the bar", hit !== "bar", hit);
         } else {
-          // theme-tokens.css's one reduced-motion rule makes every transition 0.01 ms: no frame is drawn in between.
-          check("reduced motion: the bars go in one step (no in-between frame, 0.01 ms transitions)", mids("topbar").length === 0 && mids("strip").length === 0 && [last.topbar, last.strip].filter(Boolean).every((b) => parseFloat(b.td) < 0.001 || b.td.startsWith("1e-05")), JSON.stringify([last.topbar, last.strip]));
+          // theme-tokens.css's one reduced-motion rule makes every transition 0s: no frame is drawn in between.
+          check("reduced motion: the bars go in one step (no in-between frame, 0s transitions)", mids("topbar").length === 0 && mids("strip").length === 0 && [last.topbar, last.strip].filter(Boolean).every((b) => parseFloat(b.td) < 0.001 || b.td.startsWith("1e-05")), JSON.stringify([last.topbar, last.strip]));
           check("reduced motion: at the end they are invisible and catch no taps", [last.topbar, last.strip].filter((b) => b && b.display !== "none").every((b) => b.opacity === 0 && b.visibility === "hidden" && b.pe === "none"), JSON.stringify([last.topbar, last.strip]));
         }
       }

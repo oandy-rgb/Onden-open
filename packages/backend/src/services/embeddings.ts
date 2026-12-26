@@ -204,7 +204,7 @@ export async function suggestLinksForNode(
   return (await nearestUnlinked(workspaceId, nodeId, opts)) ?? [];
 }
 
-/** suggestLinksForNode, with null for a source the actor can't read: nothing was compared. */
+/** suggestLinksForNode, with null when nothing was compared: no model here, or a source the actor can't read. */
 async function nearestUnlinked(
   workspaceId: string,
   nodeId: string,
@@ -212,7 +212,7 @@ async function nearestUnlinked(
 ): Promise<LinkSuggestion[] | null> {
   const limit = opts.limit ?? 5;
   const { search: embedder } = await vectorModels(workspaceId);
-  if (!embedder) return [];
+  if (!embedder) return null;
   const readable = await readableNodeIdSet(opts.actor ?? null, workspaceId);
   if (!readable.has(nodeId)) return null;
 
@@ -279,8 +279,7 @@ export async function refreshSuggestedLinks(
   opts: { actor?: ActorCtx | null; limit?: number } = {},
 ): Promise<LinkSuggestion[]> {
   // The embedding lookup runs before the event lock is taken; only the edge
-  // rewrite holds it. With no model there is nothing to compare: what is there stays.
-  if (!(await vectorModels(workspaceId)).search) return [];
+  // rewrite holds it. When nothing was compared (no model, or an unreadable source), what is there stays.
   const suggestions = await nearestUnlinked(workspaceId, nodeId, opts);
   if (!suggestions) return [];
   await withEventTransaction(workspaceId, () => writeSuggestedLinks(workspaceId, nodeId, suggestions));

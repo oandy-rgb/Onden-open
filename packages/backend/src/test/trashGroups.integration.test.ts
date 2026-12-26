@@ -58,7 +58,7 @@ describe.skipIf(!isTestDb)("deleted together, from stamps and trash_groups", () 
       await trashNode(owner, ws, root);
       // History: restore the child's own delete (one of the cascade's). Its parent comes back alone; the sibling and the grandchild stay.
       const childDelete = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE event_type = 'NODE_DELETED' AND target_id = $1 ORDER BY domain_events.id DESC LIMIT 1`, [child])).rows[0]!.id;
-      expect(await restoreEvent(childDelete, { actor: owner, workspaceId: ws })).toMatchObject({ restored: true });
+      expect(await restoreEvent(childDelete, { actor: owner, workspaceId: ws, cascade: false })).toMatchObject({ restored: true });
       const all = [root, child, grandchild, sibling, nephew];
       expect(await trashedStates(all)).toEqual({ [root]: false, [child]: false, [grandchild]: true, [sibling]: true, [nephew]: true });
       for (const id of all) expect(await togetherIds(ws, id), id).toEqual(await chainedTogether(ws, id));

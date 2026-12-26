@@ -88,7 +88,7 @@ export async function lockInboxHeader(workspaceId: string): Promise<InboxHeader 
  * One page into the inbox, in the caller's transaction. The first page of a bundle writes the header (`admit`: the bundle may be planned only with its sender's check; `more`: its sender has further requests to send); a page of another bundle while one is here is `peer_busy`
  * (nothing written); the same page again with the same content is a no-op, with other content `bundle_pages_differ`.
  */
-export async function putInboxPage(workspaceId: string, page: WirePage, admit = false, more = false): Promise<void> {
+export async function putInboxPage(workspaceId: string, page: WirePage, admit: boolean, more = false): Promise<void> {
   const header: BundleHeader = headerOf(page);
   const fresh: InboxHeader = { bundle: header, state: "receiving", segments: 0, highest: null, ...(admit ? { admit: true } : {}), ...(more ? { more: true } : {}) };
   await snapshotRows(`INSERT INTO sync_inbox (workspace_id, kind, n, content) VALUES ($1, 'header', 0, $2::jsonb) ON CONFLICT DO NOTHING`, [workspaceId, JSON.stringify(fresh)]);
@@ -98,7 +98,7 @@ export async function putInboxPage(workspaceId: string, page: WirePage, admit = 
   if (!held.same) {
     throw bundleRefused("peer_busy", "this node is still taking another bundle; offer this one again once it is done", 409);
   }
-  if (!Number.isInteger(page.page) || page.page < 1) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
+  if (!Number.isInteger(page.page) || page.page < 1 || page.page > header.pages) throw bundleRefused("bundle_pages_differ", "a page number is missing or twice", 422);
   const items = JSON.stringify(contentOf(page));
   const bytes = Buffer.byteLength(items, "utf8");
   if (bytes > INBOX_LIMITS.pageBytes) throw bundleRefused("bundle_too_large", "a page of the bundle is larger than this node takes", 422);

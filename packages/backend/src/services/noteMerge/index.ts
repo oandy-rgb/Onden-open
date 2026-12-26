@@ -4,6 +4,7 @@
 //
 //   mergeSavedText(base, sent, held, save)        the writer sent `sent`, made from `base`, and the note holds `held`     → { merged, clean, conflicts }
 //   await mergeHeads(noteId, unit, textOf)        what the note's heads show, and the version they were merged from       → { resolution, base }
+//   await commonBaseOf(noteId, pair, textOf)      the newest text two heads are PROVED to both come from, or null: what a person compares them against
 //   notesHistoryMayChange(notes)                  of notes whose earlier versions just arrived, those whose view may now be another
 //
 //   mergeSavedTextByParagraphs, mergeHeadsByParagraphs   the same two answers with the switches on, whatever they are: what the shadow mode reports.
@@ -30,7 +31,7 @@ export const storedViewsRule = (): number | null => ((CURRENT_BODY_MERGE_RULE as
 export const notesHistoryMayChange = (notes: readonly string[]): readonly string[] => (headsMergeByParagraph() ? notes : []);
 
 type Save = {
-  /** A person's edit, or a restore or undo putting an earlier text back (which always merges by lines). */
+  /** A person's edit, or a restore, an undo or a choice between two versions putting a text that was there before back (which always merges by lines). */
   by: "person" | "restore";
   /** Which side keeps what both changed: the writer's (default), or what the note held (an undo must not overwrite). */
   keep?: "current" | "incoming";
@@ -71,6 +72,19 @@ const byLines: BodyMergeFn = (base, incoming, current) => {
   const r = mergeBody(base, incoming, current);
   return { merged: r.merged, clean: r.clean };
 };
+
+/** The newest text both heads of `pair` are PROVED to come from, or null when this node cannot prove one. The proof is the text both writes name
+ *  (`meta.base`), or the common version found through every parent the edit log records (bodyLineage.ts mergeByHistory, merges included). Never a guess at
+ *  what one writer had last received: a text newer than what the two share reads the words only one of them has as removed by it, and they are lost. */
+export async function commonBaseOf(noteId: string, pair: readonly [Unit[number], Unit[number]], textOf: (hash: string, held: readonly string[]) => Promise<string | null>): Promise<string | null> {
+  const hash = bodyBaseHashOf([...pair]);
+  const named = hash === null ? null : await textOf(hash, pair.map((h) => h.value as string));
+  if (named !== null) return named;
+  const writes = pair.map((h) => ({ o: h.stamp.origin, s: h.stamp.seq, h: sha256Hex(h.value as string), wall: h.stamp.wall, counter: h.stamp.counter }));
+  // the line merge only joins two common versions into one, where two nodes each wrote over the same merge
+  const traced = await mergeByHistory(noteId, writes, (under, [first, ...rest]) => mergeBody(under, first!.text, rest[0]!.text), { partialHolds: true });
+  return "base" in traced ? traced.base : null;
+}
 
 /** What the heads of `unit` show. `textOf(hash, held)`: the text of that hash, from the heads' own (`held`) or what this node stores; it reads the
  *  base the heads name. `base` in the answer is the version the text was merged from, null when it was not merged. */

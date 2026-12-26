@@ -1,48 +1,59 @@
-// What is typed between asking for a note and its title field being there. Making a note takes a moment (the
+// What is typed between asking for a note and that note being there to type into. Making a note takes a moment (the
 // writer's answer, then the editor showing it): left alone, those keys went into the note still on screen, or nowhere.
+// Where they belong is the caller's: the title of a note made empty (「新增文字筆記」), the end of the body of one made
+// with a title or a body already (the palette's 「建立筆記：…」, a template).
 //
 // Each creation has its own hold, an unseen field. A hold is never dropped with words in it. It has one ending
-// (`end`) with three places for them: the new note's title field, that note's title through the writer (no field is
-// coming), or, when no note was made, recovery. It has no time limit while the creation is still running: the write
+// (`end`) with three places for them: the new note's title field or body editor (a `WordsPlace`), that note through
+// the writer (no place is coming), or, when no note was made, recovery. It has no time limit while the creation is still running: the write
 // has its own deadline and answers one way or the other.
 //
 // After a refusal the keys keep going into that same recovery copy, until the person presses somewhere (or Tab,
 // another new note): there is no new note for them, and the note on screen is not where they were meant.
-// Leaving the page keeps a recovery copy too; it is removed if the title gets the words after all.
+// Leaving the page keeps a recovery copy too; it is removed if the note gets the words after all.
 import { t } from "./i18n";
 import { isImeComposing } from "./keys";
 import { registerModuleState } from "./moduleState";
 import { onPageHide } from "./pageHide";
 
 type HoldEnds = {
-  /** The note exists and no title field will take the words: save them as its title. */
-  saveTitle(noteId: string, title: string): void;
+  /** The note exists and no place on screen will take the words: save them into it. */
+  save(noteId: string, words: string): void;
   /** Keep the words where the person can find them: no note was made ("refused"), or the page is being left before
    *  they reached it ("left"). Returns how to remove that copy (it was replaced, or the words arrived). */
   keep(words: string, why: "refused" | "left"): () => void;
 };
 
 type TypingHold = {
-  /** The note was made. True when its title field is expected to take the words (false: a newer creation has the screen). */
+  /** The note was made. True when its place on screen is expected to take the words (false: a newer creation has the
+   *  screen). */
   created(noteId: string): boolean;
   notCreated(): void;
 };
 
-type TitleField = HTMLInputElement | HTMLTextAreaElement;
-type Destination = { field: TitleField } | "saveTitle" | "keep";
+/** Where on screen the held words go. */
+export type WordsPlace = {
+  /** It is on the page and shows the note `noteId` now. */
+  shows(noteId: string): boolean;
+  /** Take focus; false when it cannot yet (behind a sheet or dialog). */
+  focus(): boolean;
+  /** Put the words in, as typed, with the caret after them. */
+  put(words: string): void;
+};
+type Destination = { place: WordsPlace } | "save" | "keep";
 
 /** While a refused creation's keys are still collected, its recovery copy is brought up to date this long after one. */
 const KEEP_AFTER_MS = 500;
-/** How long a made note's title field may stay away (or unable to take focus) with no dialog in the way. */
-const FIELD_WAIT_MS = 10_000;
+/** How long a made note's place may stay away (or unable to take focus) with no dialog in the way. */
+const PLACE_WAIT_MS = 10_000;
 const STEP_MS = 50;
 
 type Hold = TypingHold & {
   noteId: string | null;
-  take(field: TitleField, done: (typed: boolean) => void): () => void;
+  take(place: WordsPlace, done: (typed: boolean) => void): () => void;
   /** A newer creation began: the screen and the keys are its now. */
   supersede(): void;
-  /** End now, without a title field. */
+  /** End now, without a place on screen. */
   finish(): void;
 };
 
@@ -50,7 +61,8 @@ type Hold = TypingHold & {
 const holds: Hold[] = [];
 registerModuleState({ name: "typingHold.holds", scope: "ui", clear: () => { for (const hold of [...holds]) hold.finish(); } });
 
-const lineOf = (text: string) => text.replace(/[\r\n]+/g, " ");
+/** Held words as one line, for a title. */
+export const lineOf = (text: string) => text.replace(/[\r\n]+/g, " ");
 
 /** Call inside the press that makes a note. */
 export function holdTyping(ends: HoldEnds): TypingHold {
@@ -62,7 +74,7 @@ export function holdTyping(ends: HoldEnds): TypingHold {
   let superseded = false;
   let composing = false;
   let chose = false; // the person pressed somewhere: focus is theirs from then on
-  let handing = false; // the title field is taking focus: not to be taken back
+  let handing = false; // the words' place is taking focus: not to be taken back
   let waited = 0;
   let timer: number | undefined;
   let refused = false; // no note was made: the keys are collected for recovery
@@ -110,24 +122,20 @@ export function holdTyping(ends: HoldEnds): TypingHold {
   const end = (to: Destination) => {
     if (!live()) return;
     if (to === "keep") { refused = true; keepCopy(); }
-    const words = lineOf(box.value);
+    const words = box.value;
     detach();
     box.remove();
     if (to === "keep") return;
-    if (words && typeof to === "object") {
-      // Through the element's own setter, so the field's change handler hears it as typing.
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(to.field), "value")!.set!.call(to.field, words);
-      to.field.dispatchEvent(new Event("input", { bubbles: true }));
-      to.field.setSelectionRange(words.length, words.length);
-    } else if (words) ends.saveTitle(hold.noteId!, words);
-    kept?.drop(); // the words are in the title: the copy made on the way out is no longer needed
+    if (words && typeof to === "object") to.place.put(words);
+    else if (words) ends.save(hold.noteId!, words);
+    kept?.drop(); // the words are in the note: the copy made on the way out is no longer needed
   };
 
-  /** A made note whose title field has not come: after long enough (dialogs not counted), save the title directly. */
-  const awaitField = () => {
+  /** A made note whose place has not come: after long enough (dialogs not counted), save the words directly. */
+  const awaitPlace = () => {
     timer = window.setTimeout(() => {
       if (!document.querySelector("dialog[open]")) waited += STEP_MS;
-      if (waited >= FIELD_WAIT_MS) end("saveTitle"); else awaitField();
+      if (waited >= PLACE_WAIT_MS) end("save"); else awaitPlace();
     }, STEP_MS);
   };
 
@@ -135,8 +143,8 @@ export function holdTyping(ends: HoldEnds): TypingHold {
     noteId: null,
     created(noteId) {
       hold.noteId = noteId;
-      if (superseded) { end("saveTitle"); return false; }
-      awaitField();
+      if (superseded) { end("save"); return false; }
+      awaitPlace();
       return true;
     },
     notCreated() {
@@ -147,36 +155,37 @@ export function holdTyping(ends: HoldEnds): TypingHold {
     },
     supersede() {
       superseded = true;
-      if (hold.noteId !== null) end("saveTitle");
+      if (hold.noteId !== null) end("save");
       else if (refused) end("keep");
     },
-    take(field, done) {
+    take(place, done) {
       window.clearTimeout(timer);
       // Never inside the caller's effect: an input event raised during React's commit is undone by the field's own value.
       queueMicrotask(function hand() {
         if (!live()) return;
         // Moving focus mid-composition would cut the word being composed.
         if (composing) { box.addEventListener("compositionend", () => queueMicrotask(hand), { once: true }); return; }
-        // The editor uses one title field for whichever note it shows: the words go in only while it shows theirs.
-        if (!field.isConnected || field.dataset.noteId !== hold.noteId) { end("saveTitle"); done(false); return; }
+        // The editor uses one title field and one body editor for whichever note it shows: the words go in only while
+        // it shows theirs.
+        if (!place.shows(hold.noteId!)) { end("save"); done(false); return; }
         handing = true;
-        field.focus();
+        const focused = place.focus();
         handing = false;
-        // Behind a sheet or dialog the field cannot take focus: keep holding until it can.
-        if (document.activeElement !== field) {
+        // Behind a sheet or dialog it cannot take focus: keep holding until it can.
+        if (!focused) {
           if (!document.querySelector("dialog[open]")) waited += STEP_MS;
-          if (waited >= FIELD_WAIT_MS) { end("saveTitle"); done(false); return; }
+          if (waited >= PLACE_WAIT_MS) { end("save"); done(false); return; }
           takeKeys();
           timer = window.setTimeout(hand, STEP_MS);
           return;
         }
         const typed = box.value !== "";
-        end({ field });
+        end({ place });
         done(typed);
       });
-      return () => end("saveTitle");
+      return () => end("save");
     },
-    finish() { end(hold.noteId === null ? "keep" : "saveTitle"); },
+    finish() { end(hold.noteId === null ? "keep" : "save"); },
   };
 
   // Focus dropped to the page itself (nothing else took it, so no focusin): take it back just after.
@@ -201,7 +210,14 @@ export function holdTyping(ends: HoldEnds): TypingHold {
   return hold;
 }
 
-/** The hold of the note `noteId`, for its title field to take. `take` returns how to stop waiting for that field. */
-export function holdFor(noteId: string): { take(field: TitleField, done: (typed: boolean) => void): () => void } | null {
+/** The hold of the note `noteId`, for its place on screen to take. `take` returns how to stop waiting for that place. */
+export function holdFor(noteId: string): Pick<Hold, "take"> | null {
   return holds.find((hold) => hold.noteId === noteId) ?? null;
+}
+
+/** What to add after `body`'s last character so `words` start a paragraph of their own. Unlike `appendBlock` (editorLateEdits.ts),
+ *  nothing already there is trimmed: a template ends on an empty `- [ ] ` that must stay a box. */
+export function afterText(body: string, words: string): string {
+  const gap = !body.trim() || body.endsWith("\n\n") ? "" : body.endsWith("\n") ? "\n" : "\n\n";
+  return gap + words;
 }

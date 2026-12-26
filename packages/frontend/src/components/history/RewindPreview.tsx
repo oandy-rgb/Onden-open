@@ -1,4 +1,4 @@
-// 「那天的樣子」 / 「回到這之前」: the workspace (or one space) as it was at a point, against now. Read
+// 「那天的樣子」: the workspace (or one space) as it was when a day ended, against now. Read
 // only: a sentence of numbers, the notes that differ in three groups (the same ones are only counted), a
 // then-against-now look at each, and the one button that leads to the confirmation. Lives in the right
 // column when the page is wide, in a full-screen dialog when it is not.
@@ -34,7 +34,7 @@ export default function RewindPreview({ cut, online, dialog, onClose, onRewound 
   const [open, setOpen] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const when = cutWhen(cut);
-  const heading = cut.kind === "day" ? t("How it looked at {when}", { when }) : t("How it looked before {when}", { when });
+  const heading = t("How it looked at {when}", { when });
 
   const body = (() => {
     if (state.status === "loading") return <EmptyState size="inline" title={t("Loading…")} />;
@@ -69,10 +69,10 @@ export default function RewindPreview({ cut, online, dialog, onClose, onRewound 
                     <Pressable type="button" className="wh-note-link wh-touch" aria-expanded={open === n.id} onClick={() => setOpen(open === n.id ? null : n.id)}>
                       <span className="wh-note-text">
                         <span className="wh-note-titleline">
-                          <span className="wh-note-title">{displayTitle(status === "created_since" ? n.title_now : n.title_then)}</span>
-                          {labelFor(n.space_id) && <span className="wh-note-space">{labelFor(n.space_id)}</span>}
+                          <span className="wh-note-title phone-list-text">{displayTitle(status === "created_since" ? n.title_now : n.title_then)}</span>
+                          {labelFor(n.space_id) && <span className="wh-note-space phone-small-label">{labelFor(n.space_id)}</span>}
                         </span>
-                        {n.change && <span className="wh-note-meta">{changeSummaryText(t, n.change)}</span>}
+                        {n.change && <span className="wh-note-meta phone-small-label">{changeSummaryText(t, n.change)}</span>}
                       </span>
                       <ChevronRight size={16} aria-hidden="true" className={"wh-chevron" + (open === n.id ? " open" : "")} />
                     </Pressable>
@@ -87,7 +87,7 @@ export default function RewindPreview({ cut, online, dialog, onClose, onRewound 
         {!online && <p className="wh-sheet-explain">{t("You're offline. Restoring needs a connection.")}</p>}
         <div className="wh-rewind-actions">
           <Button variant="primary" className="wh-touch" disabled={!online || notes.length === 0} onClick={() => setConfirming(true)}>
-            {t("Restore to this point")}
+            {t("Go back to this day")}
           </Button>
         </div>
         {confirming && (

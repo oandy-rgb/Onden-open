@@ -131,3 +131,33 @@ describe.skipIf(!isTestDb)("pdf_lines on the server", () => {
     expect(file).not.toContain("printed words");
   });
 });
+
+// Two devices read different pages of one scanned PDF from the same stored value: the later save must not take the earlier
+// one's pages away (#3424).
+describe.skipIf(!isTestDb)("two devices save PDF page text made from the same value", () => {
+  const save = (id: string, key: string, value: string, base: string | null) =>
+    req(`/api/nodes/${id}/attributes/${key}`, { method: "PUT", json: { value, value_type: "text", is_inheritable: false, base_value: base ?? "" } });
+  const line = (text: string) => ({ source: "ocr", lines: [{ text, box: [1, 2, 3, 4] }] });
+
+  it("keeps both devices' pages in pdf_lines and pdf_text", async () => {
+    const id = await newNote("two readers", [
+      { key: "pdf_lines", value: JSON.stringify({ "r1:1": line("one") }) },
+      { key: "pdf_text", value: JSON.stringify({ "r1:1": "one" }) },
+    ]);
+    const lines = await stored(id, "pdf_lines"), texts = await stored(id, "pdf_text");
+    for (const [page, text] of [["r1:2", "two"], ["r1:3", "three"]] as const) {
+      expect((await save(id, "pdf_lines", JSON.stringify({ "r1:1": line("one"), [page]: line(text) }), lines)).status).toBe(200);
+      expect((await save(id, "pdf_text", JSON.stringify({ "r1:1": "one", [page]: text }), texts)).status).toBe(200);
+    }
+    expect(Object.keys(JSON.parse((await stored(id, "pdf_lines"))!))).toEqual(["r1:1", "r1:2", "r1:3"]);
+    expect(JSON.parse((await stored(id, "pdf_text"))!)).toEqual({ "r1:1": "one", "r1:2": "two", "r1:3": "three" });
+  });
+
+  it("a deleted page stays deleted when the other device, which never saw the deletion, adds a page", async () => {
+    const id = await newNote("delete and read", [{ key: "pdf_text", value: JSON.stringify({ "r1:1": "one", "r1:2": "two" }) }]);
+    const texts = await stored(id, "pdf_text");
+    expect((await save(id, "pdf_text", JSON.stringify({ "r1:1": "one" }), texts)).status).toBe(200);
+    expect((await save(id, "pdf_text", JSON.stringify({ "r1:1": "one", "r1:2": "two", "r1:3": "three" }), texts)).status).toBe(200);
+    expect(JSON.parse((await stored(id, "pdf_text"))!)).toEqual({ "r1:1": "one", "r1:3": "three" });
+  });
+});

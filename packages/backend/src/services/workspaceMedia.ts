@@ -68,7 +68,7 @@ const recorded = (filename: string): boolean => isMediaId(filename) && !isGenera
 /** Every attachment name `workspaceId` refers to, sorted. */
 export async function referencedMedia(workspaceId: string): Promise<string[]> {
   const names = new Set(await contentNames(workspaceId));
-  const uploaded = await db.selectFrom("media_uploads").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).execute();
+  const uploaded = await db.selectFrom("media_files").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).where("origin", "in", ["upload", "restore"]).execute();
   const imported = await db.selectFrom("imported_media").select("filename").where("workspace_id", "=", workspaceId).execute();
   for (const row of [...uploaded, ...imported]) if (recorded(row.filename)) names.add(row.filename);
   return [...names].sort();
@@ -82,7 +82,7 @@ export async function referencedAmong(workspaceId: string, names: readonly strin
   const found = new Set(asked.filter((name) => inContent.has(name)));
   const rest = asked.filter((name) => !found.has(name) && !isGeneratedMedia(name));
   if (rest.length > 0) {
-    const uploaded = await db.selectFrom("media_uploads").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).where("filename", "in", rest).execute();
+    const uploaded = await db.selectFrom("media_files").select("filename").where("workspace_id", "=", workspaceId).where("released_at", "is", null).where("origin", "in", ["upload", "restore"]).where("filename", "in", rest).execute();
     const imported = await db.selectFrom("imported_media").select("filename").where("workspace_id", "=", workspaceId).where("filename", "in", rest).execute();
     for (const row of [...uploaded, ...imported]) found.add(row.filename);
   }
@@ -117,16 +117,20 @@ export async function manifestFor(workspaceId: string, names: readonly string[])
   return { files, missing };
 }
 
+/** A second try is for a file removed between the store's "taken" and our look at it; the third is spare. */
+const KEEP_TRIES = 3;
+
 /** Store `bytes` as `name` when no file of that name is stored: "stored". A file already there is left as it is, whatever
  *  the bytes: "same" when they are equal, "differs" when not (the caller reports it; neither side is overwritten).
  *  Holds across processes sharing the storage (MediaFiles.writeIfAbsent). A full storage throws MediaStorageFull and
- *  nothing is stored. */
+ *  nothing is stored. A name that stays taken without holding a file (a link to a missing file, a folder) throws. */
 export async function keepIfAbsent(name: string, bytes: Uint8Array): Promise<"stored" | "same" | "differs"> {
-  for (;;) {
+  for (let tries = 0; tries < KEEP_TRIES; tries++) {
     const held = await digestOf(name);
     if (held) return held.size === bytes.byteLength && held.sha256 === sha256Hex(bytes) ? "same" : "differs";
     await mediaFiles().assertRoom(bytes.byteLength);
     if (await mediaFiles().writeIfAbsent(name, bytes)) return "stored";
     // Someone else stored it meanwhile: compare with theirs (or store after all, if it is already gone again).
   }
+  throw new Error(`could not store ${name}: the name is taken but holds no file`);
 }

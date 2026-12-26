@@ -13,12 +13,13 @@
 
 ## 介面零件（69）
 
-### 手機版面的頁面標題、清單列名、分組小標要用的字級
+### 手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級
 
 - 入口：`frontend/src/styles/global.css`　項目 `phone-text-roles`
 - 寫法：`const pageTitle = "phone-page-title"; // 頁面標題
 const rowName = "phone-list-text"; // 清單列名
-const groupLabel = "phone-group-label"; // 空間名與分組小標`
+const smallLabel = "phone-small-label"; // 日期、來源、空間名與分組小標
+const controlText = "phone-control-text"; // 分頁與次要按鈕`
 - 取代：各頁在手機版面自己挑字級
 - 為什麼：同一種文字在每一頁要一樣大；寬版面各元素照舊。
 
@@ -560,7 +561,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（159）
+## 共用邏輯（161）
 
 ### 瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）
 
@@ -932,6 +933,15 @@ if (isTemporarySession()) { /* 不寫任何持久儲存 */ }`
 - 取代：自己寫的存檔 debounce 與延遲數字
 - 守門：`guard:dup-b2-interaction-b`
 - 為什麼：打字停下來後自動存檔用它。存檔間隔只有一個數字，改一處全部跟著改；各寫各的延遲會讓某些地方存太頻繁。
+
+### 公開網站的伺服器端渲染向 API 取資料
+
+- 入口：`frontend/src/lib/siteApi.ts`（`siteApi`、`createSiteApi`）　項目 `site-server-api`
+- 寫法：`import { siteApi } from "./lib/siteApi";
+const res = await siteApi("/api/site"); // 不跟轉址`
+- 取代：自己組 SSR_API_URL 再 fetch
+- 守門：`guard:shared-helpers`
+- 為什麼：SSR 讀 API 用它。基底位址和「不跟轉址」只寫在這裡。
 
 ### 要把內容存成檔案讓使用者下載
 
@@ -1506,6 +1516,14 @@ const zip: Blob | null = due ? await makeBackupBlob() : null; // 就是設定裡
 - 守門：`guard:tag-function-catalog`
 - 為什麼：標籤樹、「#」補全、段落標籤選擇器共用這一個分類；功能的標籤用功能名稱顯示、系統的標籤不出現在任何加標籤清單。
 
+### 要知道一則筆記有沒有兩個版本、讀出各版本、或依人的選擇解決
+
+- 入口：`frontend/src/lib/data/index.ts`（`noteConflicts`、`useHasTwoVersions`）　項目 `note-two-versions`
+- 寫法：`import { noteConflicts } from "./lib/data";
+export const keep = async (id: string) => noteConflicts.resolve(await noteConflicts.read(id), "keep");`
+- 取代：在畫面自己讀版本頭、標記或合併規則，或另打 /api/sync/conflicts
+- 為什麼：版本怎麼算、怎麼合併、哪些會消失都在伺服器一處決定；畫面只拿檢視、交回選擇。之後段落合併把範圍縮到段落時，介面不用改。
+
 ### 要檢查畫面版面有沒有壞（被蓋住、重疊、截斷、捲不到底、hover 位移、橫向捲軸、手機點擊目標、對齊）
 
 - 入口：`frontend/e2e/layout-audit/run.mjs`；`frontend/e2e/layout-audit/baseline.json`　項目 `layout-audit`
@@ -1582,7 +1600,8 @@ const svg = check.ok ? diagramSvgTree(check.layout) : null;`
 ### 要讀、寫或播放筆記裡的逐步圖（```steps 區塊）：分步、行對應、播放器與程式碼過場、匯出展開
 
 - 入口：`markdown/src/stepsBlocks.ts`（`parseSteps`、`usesSteps`、`expandSteps`、`STEPS_TEMPLATE`）；`markdown/src/lineAlign.ts`（`alignLines`）；`markdown/src/stepsNav.ts`（`stepForKey`、`swipeStep`）；`markdown/src/stepsEnhance.ts`（`installStepsPlayer`、`installStepsPlayers`、`flipCode`、`splitCodeLines`）　項目 `steps-block`
-- 寫法：`import { parseSteps, alignLines } from "@onden/markdown";
+- 寫法：`import { parseSteps } from "@onden/markdown";
+import { alignLines } from "@onden/markdown/line-align";
 const { steps } = parseSteps("## A\nx\n\n## B\ny");
 const { from } = alignLines(["a"], ["a", "b"]);`
 - 取代：在別處另寫分步的語法解析、行差異比對、或另一套逐步播放
@@ -2087,7 +2106,7 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 取代：另寫一套地圖元件、圖釘合併或縮放計算
 - 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
-## 後端（71）
+## 後端（73）
 
 ### 要寫日誌
 
@@ -2454,6 +2473,23 @@ const file = await mediaFiles().info(name); // 沒有就是 null`
 - 取代：直接 join(MEDIA_DIR, …) 用 node:fs 讀寫，或在各處判斷是不是瀏覽器版
 - 為什麼：媒體位元組放哪裡只在這個介面決定：伺服器是磁碟上的檔案（預設），瀏覽器版在開機時用 useMediaFiles 換成 OPFS／IndexedDB（browser/mediaStorage.ts）。上傳、備份還原、匯出、清理、網站發布都經它，沒有任何一處問「是不是試用版」。
 
+### 要記下伺服器存了哪個媒體檔（名字、雜湊、大小、誰、哪個空間），或問一個上傳的檔現在屬於哪則筆記
+
+- 入口：`backend/src/services/mediaCatalog.ts`（`recordMediaFile`、`storedBytesOf`、`catalogEntry`）；`backend/src/services/mediaOwners.ts`（`claimUploadedMedia`、`mediaUpload`）　項目 `be-media-catalog`
+- 寫法：`import { recordMediaFile, storedBytesOf } from "./services/mediaCatalog.js";
+const bytes = Buffer.from([1, 2, 3]);
+await recordMediaFile({ workspaceId: "ws", filename: "0123456789abcdef0123456789abcdef.png", bytes: storedBytesOf(bytes), uploader: "actor", origin: "upload" });`
+- 取代：直接寫 media_files／media_claims，或在寫檔的地方各自記上傳紀錄、各自改所屬筆記
+- 為什麼：目錄只由寫位元組的那一台、在記錄它的交易裡寫一次（services/media.ts 是唯一寫媒體位元組的地方，守門 mediaCatalog.guard）；所屬筆記是由只增的認領算出來的，永久刪除不改寫任何一列（附件同步提案第 2.2、2.3 節）。
+
+### 要判斷 blob、大手寫的舊值或媒體檔還有沒有東西指到（清理、永久刪除、孤兒回報）
+
+- 入口：`backend/src/services/contentReferences.ts`（`referencedBlobs`、`mediaStillNamed`、`orphanMediaReport`、`BLOB_REFERENCED_SQL`、`INK_MANIFEST_REFERENCED_SQL`）　項目 `be-content-references`
+- 寫法：`import { mediaStillNamed } from "./services/contentReferences.js";
+const kept = await mediaStillNamed("ws", ["0123456789abcdef0123456789abcdef.png"], { notes: ["note-being-deleted"] });`
+- 取代：在清理或永久刪除的程式裡各自列一遍「事件的哪幾個欄位、哪些筆記欄位會指到內容」
+- 為什麼：「被誰指到」只有一個定義，永久刪除與操作者的清理問同一個答案；新的引用來源加在這裡，守門 mediaCatalog.guard 才會過。答案是這台此刻的檢視，不是刪除的許可（附件同步提案第 6.1 節）。
+
 ### 要知道一個圖檔真正是什麼格式，或把上傳的圖縮小、轉成 WebP（sharp 的工作）
 
 - 入口：`backend/src/services/imageCodec.ts`（`imageCodec`、`useImageCodec`）　項目 `be-image-codec`
@@ -2543,7 +2579,7 @@ export const orderBy = SIBLING_ORDER_N; // n.order_key COLLATE "C", n.order_stam
 
 - 入口：`backend/src/services/zip.ts`（`writeZip`、`openZip`、`ZipReadError`、`isZipClosed`）；`backend/src/services/archiveStream.ts`（`pacedArchive`、`produceArchive`）　項目 `be-zip`
 - 寫法：`import { openZip, writeZip } from "./services/zip.js";
-const out = writeZip(); // out.stream 交給回應（Readable.toWeb），一次寫一個檔
+const out = writeZip({ sha256: false }); // out.stream 交給回應（Readable.toWeb），一次寫一個檔
 await out.add("筆記.md", "# 內容");
 await out.finish();
 const zip = await openZip("/path/upload.zip", { maxEntries: 200_000 }); // 整個目錄先檢查完；不安全的名稱、壞掉的格式丟 ZipReadError
@@ -2624,7 +2660,7 @@ import { startJoin, applyJoinPage, finishJoin } from "./services/stampedJoin.js"
 import type { ActorCtx } from "./types.js";
 // 來源：整份在同一個唯讀快照裡分頁讀；接收端（另一個資料庫）：空工作區、加入中、頁到齊且摘要吻合才完成
 export async function copyWorkspace(owner: ActorCtx, workspaceId: string, pages: Parameters<typeof applyJoinPage>[0][]) {
-  const summary = await readStampedPages(owner, workspaceId, { since: null, layer: "rows" }, async (page) => { pages.push(page); });
+  const summary = await readStampedPages(owner, workspaceId, { since: null, layer: "rows", before: null }, async (page) => { pages.push(page); });
   await startJoin({ workspaceId, sourceNode: summary.source, cutSeq: summary.cut, personActorId: owner.id, shellPersonId: null });
   for (const page of pages) await applyJoinPage(page);
   await finishJoin({ workspaceId, pages: summary.pages, digest: summary.digest, localLogin: null });

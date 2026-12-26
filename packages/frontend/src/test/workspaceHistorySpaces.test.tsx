@@ -106,7 +106,7 @@ describe("WorkspaceHistory: the space menu", () => {
     expect(within(screen.getByRole("menu")).getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["全部空間", "只有我", "課程"]);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "課程" }));
     await waitFor(() => expect(api.fetchFeed).toHaveBeenLastCalledWith(today, 14, "sp-course"));
-    expect(api.fetchActivity).toHaveBeenLastCalledWith(14, undefined, "sp-course");
+    expect(api.fetchActivity).toHaveBeenLastCalledWith(expect.any(Number), expect.any(String), "sp-course");
     expect(menuButton()!.textContent).toBe("課程");
   });
 

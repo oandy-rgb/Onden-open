@@ -73,8 +73,9 @@ export type EmbedEditable = {
    *  carry its `^id`). */
   apply(edited: string): EmbedEditable;
   /** This part in another version of the note: where it was, else its one other
-   *  occurrence, and either way whole lines (indentation aside). Null when its
-   *  words changed there, or it cannot be told apart. */
+   *  occurrence, and either way whole lines at the same quote depth (indentation
+   *  aside). Null when its words changed there, or it cannot be told apart: the
+   *  note already held the same words twice. */
   foundIn(markdown: string): EmbedEditable | null;
 };
 
@@ -111,11 +112,18 @@ function shownEnd(markdown: string, start: number, end: number): number {
   return start + markdown.slice(start, end).replace(/\s+$/, "").length;
 }
 
-/** Is [from, to) whole lines of `text`, indentation aside? The same words inside a longer line are not the part. */
-function onOwnLines(text: string, from: number, to: number): boolean {
-  const before = text.slice(text.lastIndexOf("\n", from - 1) + 1, from);
-  const end = text.indexOf("\n", to);
-  return (from === 0 || /^[ \t]*$/.test(before)) && text.slice(to, end < 0 ? text.length : end).trim() === "";
+/** Where `raw` stands as whole lines of `text`, indentation and quote marks aside (the same words inside a longer
+ *  line are not the part), with how many quotes deep each place is. */
+function placesOf(text: string, raw: string): { at: number; depth: number }[] {
+  const places: { at: number; depth: number }[] = [];
+  for (let at = text.indexOf(raw); at >= 0; at = at < text.length ? text.indexOf(raw, at + 1) : -1) {
+    const before = text.slice(text.lastIndexOf("\n", at - 1) + 1, at);
+    const end = text.indexOf("\n", at + raw.length);
+    if (/^[ \t>]*$/.test(before) && text.slice(at + raw.length, end < 0 ? text.length : end).trim() === "") {
+      places.push({ at, depth: before.split(">").length - 1 });
+    }
+  }
+  return places;
 }
 
 /** The part at [from, to) of `markdown`, its continuation lines `indent` deep. */
@@ -133,12 +141,13 @@ function part(markdown: string, from: number, to: number, indent: number): Embed
     },
     foundIn(other) {
       if (other === markdown) return self;
-      let at = from;
-      if (other.slice(from, to) !== raw || !onOwnLines(other, from, to)) {
-        at = other.indexOf(raw);
-        if (!raw || at < 0 || at !== other.lastIndexOf(raw) || !onOwnLines(other, at, at + raw.length)) return null;
-      }
-      return part(other, at, at + raw.length, indent);
+      // Words the note held twice cannot say which of the two is left.
+      const here = placesOf(markdown, raw);
+      const own = here.find((p) => p.at === from);
+      if (here.length !== 1 || !own) return null;
+      const there = placesOf(other, raw).filter((p) => p.depth === own.depth);
+      const found = there.find((p) => p.at === from) ?? (there.length === 1 ? there[0] : undefined);
+      return found ? part(other, found.at, found.at + raw.length, indent) : null;
     },
   };
   return self;

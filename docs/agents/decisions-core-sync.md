@@ -234,6 +234,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   開機用 `openLocalCopy`：沒回應就換一個新的再試一次，還是沒回應就是 `unresponsive`——呼叫一律立刻拒絕（`local_copy_unresponsive`），
   頁面像 `none` 一樣用伺服器資料運作，但磁碟上的快照與 journal（含待送的修改）不碰；工作區檢查的重試（`recheckWorkspace`）與 `reconnect()`
   先用新 worker 再開一次（`reopenStalledLocalCopy`），開得起來就照常送出佇列；提示請使用者重新載入。只有 worker **回答**打不開才是 `none`。
+  例外：最後一次讀得到時佇列裡有寫入（`olderWritesOutOfReach`），新的寫入不直接送（會排到較舊的前面），先再開一次副本，仍開不了就留在復原。
   沒有副本時，伺服器讀回來的白板不寫進副本（`canvasWriter.refreshOpenCanvas`）：以前這一步被拒，整個 refresh 與之後的工作區檢查都失敗。
 - **開機不無限等。** 開機等著的每一個讀取都用同一個期限 `readWithDeadline`（15 秒）：第一次 slim bootstrap、沒畫出東西時改下載的完整
   bootstrap（`syncEngine.ts` 的 `fetchBootstrapForBoot`）、工作區重型 chunk 預載（`bootHooks.ts`）。逾時＝失敗＝走既有那條路：bootstrap 是離線開機
@@ -534,22 +535,31 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 
 ## 修改紀錄記合併的兩個父版本（2026-12-24；Eg-walker 第 3 步之後）
 
-`note_body_edits.parent_keys` 第一個照舊是修改內容的底稿；後面幾個是這一版**確定完整含有**的版本（合併檢視上的存檔、沒有衝突的伺服器合併、保留顯示版本）。
+`note_body_edits.parent_keys` 第一個照舊是修改內容的底稿；後面幾個是**做出這一版的存檔結束掉的版本**（合併或衝突檢視上的存檔、沒有衝突的伺服器合併、保留顯示版本）。
 版面只有 `spine/bodyParents.ts` 知道；要共同版本就問 `services/bodyLineage.ts` 的 `mergeByHistory`，不要自己讀 `parent_keys`。
 傳輸時 `edit` 不變，後面幾個放在每頁的 `seenParents`（舊版忽略），不換資料形狀、沒有 migration。規則與缺口：
 [eg-walker-step3 提案 §4.1](../architecture/proposals/eg-walker-step3-2026-12-24.md)。
+
+**兩個版本的共同版本（比較與選擇用，2026-12-25）**：只用能證明的：兩邊寫入記的同一段字，或沿所有父版本找到的共同版本（`services/shownBody.ts` `bodyBasesOf`）。
+不猜「寫的人最後收到什麼」：比共同版本新的底稿會把只有一邊有的字當成被刪掉。存下的字也帶著沒結束掉那版獨有的段落時，紀錄照記，
+但明白標成不完整（`spine/bodyParents.ts` `INCOMPLETE_HOLD`）：只有比較與選擇信它（`mergeByHistory` 的 `partialHolds`），畫面合併不信。
+查不出來時兩版的字都留。
+
+**選項寫出的字（2026-12-25）**：任何一個選項的結果裡，同一段出現的次數不多於它在任一版本裡最多的次數；任何一個選項丟掉的段落與屬性區塊的行，
+列在那個選項的說明裡。兩條都在 `services/paragraphUnion.ts`（`withoutRepeats`、`leftOut`），由 `noteConflictRandom.integration.test.ts` 守。
+開頭屬性區塊逐鍵合併、一直放最上面，不當段落。
 
 ## 選好版本後屬性跟著內文（2026-12-25）
 
 - 唯一入口 `services/bodyAttributeHeads.ts` 的 `attributesFollowText`：自己讀筆記顯示的內文；不是人、讀不到內文時不做任何事。
 - 由內文算出＝這個屬性**每一個版本**的戳記來源都是 `TEXT_ATTRIBUTE_SOURCES`（`spine/attributeSource.ts`；SQL 那一份是 `sync_attribute_source_from_text`，
   對照測試在 `stampedAttributeSources.integration.test.ts`）。手動設的、沒有來源的舊戳記、不認得的來源，都不算，也就不會被改。
-- 按「保留這個版本」：所有由內文算出的屬性都等於保留的內文給的值，內文沒有那個欄位就移除。
+- 比較畫面選任何一個版本：所有由內文算出的屬性都等於**最後存進去的**內文給的值，內文沒有那個欄位就移除。
   保留的內文有、筆記上沒有的屬性：從沒建立過、或最後一次移除來自內文（移除標記的來源是文字來源），照內文寫回；人手動移除的、移除標記沒說來源的，不寫回。
-- 移除的標記和寫值用同一個欄位、同一套來源：寫的人在交易設定 `onden.removal_source` 說出來（`storeAttributeState` 是唯一設它的地方；沒說的路徑就沒有來源，例如復原事件把屬性刪掉，之後按「保留」不會寫回）。
-- 「保留」是選一個版本，不是重新設值：重寫出的標記帶贏家那個版本的來源。但還留著的版本裡，有給同一個值而不是內文算出的（手動設的、沒說來源的），
-  就寫那一個的來源：這個值仍算人設的，之後的內文和「保留」都不會改掉它。來源寫在建立標記（`*`）上的版本也照算（`writeSources`）。
-  收到別台值的那一台，屬性列自己的 `source` 欄由收到的寫入決定（`spine/stampedMerge/dbAttributeSource.ts`）；「保留」不看它。
+- 移除的標記和寫值用同一個欄位、同一套來源：寫的人在交易設定 `onden.removal_source` 說出來（`storeAttributeState` 是唯一設它的地方；沒說的路徑就沒有來源，例如復原事件把屬性刪掉，之後按「保留現在這版」不會寫回）。
+- 比較畫面的「保留現在這版」是選一個版本，不是重新設值：重寫出的標記帶贏家那個版本的來源。但還留著的版本裡，有給同一個值而不是內文算出的（手動設的、沒說來源的），
+  就寫那一個的來源：這個值仍算人設的，之後的內文和「保留現在這版」都不會改掉它。來源寫在建立標記（`*`）上的版本也照算（`writeSources`）。
+  收到別台值的那一台，屬性列自己的 `source` 欄由收到的寫入決定（`spine/stampedMerge/dbAttributeSource.ts`）；「保留現在這版」不看它。
   存檔結束版本時只處理仍有兩個版本的屬性；平常的存檔刪掉一行，屬性照舊留著。
 - 每個版本的值都等於內文給的值就不重寫：值相同不是衝突、不擋寫入，重寫反而會和別台後來的修改撞成衝突。
 - 戳記記來源（`meta.source`，migration 337）的規則：**寫入的值、型別、可繼承或來源有任何一個變了，就是一次新的寫入**；舊戳記的 `meta` 不改。

@@ -11,6 +11,7 @@ const calls = vi.hoisted(() => ({
   text: [] as Array<[string, string | null]>,
   images: [] as Array<[string, string | null]>,
   props: [] as Array<[string, string]>,
+  bases: [] as Array<string | null | undefined>,
   readFails: false,
 }));
 const reader = async (_id: string, keys: readonly string[]) => {
@@ -29,7 +30,7 @@ vi.mock("../lib/data", async (original) => {
   return {
     ...real,
     reads: { ...real.reads, notes: { ...real.reads.notes, attributeValues: reader } },
-    propertyWriter: { ...real.propertyWriter, set: async (_id: string, key: string, value: string) => { calls.props.push([key, value]); calls.stored[key] = value; } },
+    propertyWriter: { ...real.propertyWriter, set: async (_id: string, key: string, value: string, opts?: { base?: string | null }) => { calls.props.push([key, value]); calls.bases.push(opts?.base); calls.stored[key] = value; } },
   };
 });
 
@@ -40,7 +41,7 @@ const picture = (id: string) => ({ id, x: 0, y: 0, w: 100, h: 80, src: "/api/med
 const textOf = (pages: Record<string, string[]>) => encodePageText({ v: 1, pages: Object.fromEntries(Object.entries(pages).map(([k, ids]) => [k, { boxes: ids.map(box) }])) } as never);
 const imagesOf = (pages: Record<string, string[]>) => encodePageImages({ v: 1, pages: Object.fromEntries(Object.entries(pages).map(([k, ids]) => [k, { images: ids.map(picture) }])) } as never);
 
-beforeEach(() => { calls.stored = {}; calls.text = []; calls.images = []; calls.props = []; calls.readFails = false; });
+beforeEach(() => { calls.stored = {}; calls.text = []; calls.images = []; calls.props = []; calls.bases = []; calls.readFails = false; });
 
 describe("a deleted page leaves the note's other layers", () => {
   it("its text boxes, pictures and PDF text go (from the stored value as base); other pages stay; undo puts them back", async () => {
@@ -56,6 +57,8 @@ describe("a deleted page leaves the note's other layers", () => {
     expect(Object.keys(decodePageImages(calls.images[0]![0]).pages)).toEqual([]);
     expect(calls.images[0]![1]).toBe(stored.page_images);
     expect(calls.props).toEqual([["pdf_text", JSON.stringify({ "r1:1": "one" })]]);
+    // What the write was made from goes with it: the server merges it page by page with another device's (#3424).
+    expect(calls.bases).toEqual([stored.pdf_text]);
 
     undo!();
     await vi.waitFor(() => expect(calls.props).toHaveLength(2));

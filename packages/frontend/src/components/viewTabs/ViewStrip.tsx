@@ -10,19 +10,21 @@ import { classNames } from "../../lib/utils";
 // the editor or the board) while the strip stays in one place whichever tab is open:
 //   · "tools" — what only this tab has (the whiteboard's 「顯示」 and full screen);
 //   · "more"  — the note's ⋯ (always after the tools).
-// Where no strip is drawn (a phone, a page with no tabs) `ViewStripEnd` draws its children where they are. A phone's
-// tabs are not a strip: NotesWorkspace draws the same `ViewTabs` as a row in the page above its title (⊟ ⋯ stay in the
-// note's top bar), and only a full-screen board has the title sheet (BoardPhoneNav).
+// Where no strip is drawn (a page with no tabs) `ViewStripEnd` draws its children where they are. A phone's tabs are
+// not a strip: NotesWorkspace draws the same `ViewTabs` as a row in the page above its title, and hosts only the "more"
+// slot, at the right end of the note's top bar, so the buttons are items of that row (one centre line, one height).
+// Only a full-screen board has the title sheet (BoardPhoneNav).
 
-type Slots = { present: boolean; tools: HTMLElement | null; more: HTMLElement | null };
+type Slots = { present: boolean; moreOnly?: boolean; tools: HTMLElement | null; more: HTMLElement | null };
 const NO_STRIP: Slots = { present: false, tools: null, more: null };
 const ViewStripContext = createContext<Slots>(NO_STRIP);
 
-/** The strip's host: `present` says whether the page draws one; `bar` is what to render in it. */
-export function useViewStripHost(present: boolean) {
+/** The strip's host: `present` says whether the page draws one; `moreOnly`, that there is no strip but the "more"
+ *  slot has a place of its own (a phone's top bar). */
+export function useViewStripHost(present: boolean, moreOnly = false) {
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [more, setMore] = useState<HTMLElement | null>(null);
-  const slots = useMemo<Slots>(() => ({ present, tools, more }), [present, tools, more]);
+  const slots = useMemo<Slots>(() => ({ present, moreOnly, tools, more }), [present, moreOnly, tools, more]);
   return { slots, toolsRef: setTools, moreRef: setMore };
 }
 
@@ -54,10 +56,11 @@ export function ViewStripBar({ children, toolsRef, moreRef, page }: {
   );
 }
 
-/** Draws `children` in the strip's slot; with no strip, where it is written. Until the slot exists it draws nothing. */
-export function ViewStripEnd({ slot, children, className }: { slot: "tools" | "more"; children: ReactNode; className?: string }) {
+/** Draws `children` in the strip's slot; with no slot, or with `here`, where it is written. Until the slot exists it
+ *  draws nothing. */
+export function ViewStripEnd({ slot, children, className, here }: { slot: "tools" | "more"; children: ReactNode; className?: string; here?: boolean }) {
   const slots = useContext(ViewStripContext);
-  if (!slots.present) return <>{children}</>;
+  if (here || !(slots.present || (slot === "more" && slots.moreOnly))) return <>{children}</>;
   const target = slots[slot];
   return target ? createPortal(<div className={classNames("view-strip-group", className)}>{children}</div>, target) : null;
 }

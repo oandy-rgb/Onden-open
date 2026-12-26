@@ -42,7 +42,7 @@ import type { Readable } from "node:stream";
 import { pacedArchive, produceArchive } from "../../../services/archiveStream.js";
 
 /** Bump when the files a copy holds change shape, so copies made by older code are rebuilt. */
-const BUNDLE_FORMAT = 2;
+const BUNDLE_FORMAT = 3;
 /** Newest copies kept: the current one and the one a download may still be reading. */
 const KEEP = 2;
 const ABANDONED_TMP_MS = 60 * 60_000;
@@ -193,7 +193,7 @@ async function bundleEntries(bundle: StoredBundle): Promise<Array<{ path: string
 /** A stored copy as a zip, every file at its path in the copy, streamed as the reader takes it (the 「下載靜態網站」 zip). */
 export async function bundleZip(bundle: StoredBundle): Promise<Readable> {
   const files = await bundleEntries(bundle);
-  const out = pacedArchive();
+  const out = pacedArchive({ sha256: false });
   produceArchive(out, "static site zip", async () => {
     for (const { path, abs } of files) await out.addFile(path, abs);
   });

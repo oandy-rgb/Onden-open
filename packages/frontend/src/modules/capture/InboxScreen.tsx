@@ -7,7 +7,6 @@
 import { useState } from "react";
 import { FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
 import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
-import { parseTaskInput } from "@onden/markdown/task-parse";
 import type { ContentNode } from "../../lib/api";
 import { useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
 import { nodeActions, tagWriter } from "../../lib/data";
@@ -27,6 +26,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import DecideSection from "./DecideSection";
 import "./InboxScreen.css";
 import EmptyState from "../../components/EmptyState";
+import { taskFromLine } from "./captureText";
 
 /** The words under the title: the body without its first line (that is the title), kept short. */
 function excerpt(node: ContentNode): string {
@@ -60,7 +60,7 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   // the capture is filed — it stays a note, now with a task in it.
   async function makeTask(node: ContentNode) {
     const first = (node.markdown || node.title).trim().split("\n", 1)[0] ?? "";
-    const reading = parseTaskInput(first, { ...dayAndClock(), locale: getLocale() });
+    const reading = taskFromLine(first, { ...dayAndClock(), locale: getLocale() });
     await createQuickTaskUnder(node.id, quickTaskFromReading({ ...reading, title: reading.title || displayTitle(node.title) }));
     await file(node);
   }
@@ -88,11 +88,11 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
             return (
               <li key={node.id} className="capture-inbox-item">
                 <Pressable type="button" className="capture-inbox-text" onClick={() => onOpenNode(node.id)}>
-                  <span className="capture-inbox-item-title">{title}</span>
+                  <span className="capture-inbox-item-title phone-list-text">{title}</span>
                   {excerpt(node) && <span className="capture-inbox-excerpt">{excerpt(node)}</span>}
-                  <span className="capture-inbox-when">{agoLabel(node.created_at)}</span>
+                  <span className="capture-inbox-when phone-small-label">{agoLabel(node.created_at)}</span>
                 </Pressable>
-                <div className="capture-inbox-actions">
+                <div className="capture-inbox-actions phone-control-text">
                   <Button size="sm" disabled={rowBusy} onClick={() => setMoving(node)} aria-label={t("Move “{title}” to…", { title })}>
                     <FolderInput size={16} aria-hidden="true" /> {t("Move to…")}
                   </Button>

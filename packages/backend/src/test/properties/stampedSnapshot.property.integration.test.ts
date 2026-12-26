@@ -102,7 +102,7 @@ describe.skipIf(!isTestDb)("a stamped snapshot after random writes", { timeout: 
       });
       expect(own.seq).toBe("1");
       // and the copy is a source in turn: its snapshot brings the node it was copied from, at the cut it took, in every label (own-node-transport batch 2)
-      const relayed = await onNode(dst, () => readStampedPages(world.owner, world.ws, { since: null, layer: "rows" }, async () => undefined));
+      const relayed = await onNode(dst, () => readStampedPages(world.owner, world.ws, { since: null, layer: "rows", before: null }, async () => undefined));
       for (const of of Object.values(relayed.brought)) expect(of).toEqual({ [cap.summary.source]: cap.summary.cut });
       expect(Object.keys(relayed.brought)).toHaveLength(CARRIED_LABELS.length);
       await dst.close();

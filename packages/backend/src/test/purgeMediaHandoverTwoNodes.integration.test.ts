@@ -1,8 +1,8 @@
 // A permanent delete that arrives from another node (a change bundle: spine/stampedImport.ts applyChangeBundle) hands the deleted note's uploaded file over by
 // the same rule as one made here (services/purgedContent.ts forgetUnreferencedMedia, reached through nodeTrash.ts purgedContent): only to the oldest note of the
-// deleted note's own space that still names it, else the file is released (media_uploads.released_at) and a later save of a note of another space that names its
+// deleted note's own space that still names it, else the file is released (media_files.released_at) and a later save of a note of another space that names its
 // address claims nothing (services/mediaOwners.ts). purgeMediaHandover.integration.test.ts runs the rule on one node; this runs it on the node that RECEIVES the
-// delete, two whole databases (PGlite each, or a database of the `_test` server on a real Postgres). `media_uploads` is not carried between nodes
+// delete, two whole databases (PGlite each, or a database of the `_test` server on a real Postgres). The upload record is not carried between nodes
 // (spine/syncClasses.json: separate), so each node keeps its own record of an uploaded file and decides at the delete it receives.
 //
 // SAFETY: node databases (a PGlite each, or a database of the test server on a real Postgres), closed after each test; only the files this test writes are removed.
@@ -22,6 +22,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
+import { seedUpload, uploadRows } from "./helpers/mediaRecords.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -75,14 +76,13 @@ describe.runIf(isTestDb)("a permanent delete received from another node hands an
       }
     });
     await exchange(a, b);
-    await onNode(b.node, () => seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1,$2,$3,$4)`, [file, b.ws, b.owner.id, first]));
+    await onNode(b.node, () => seedUpload(file, b.ws, b.owner.id, first));
     await onNode(a.node, async () => {
       await a.call("DELETE", `/api/nodes/${first}`);
       await a.call("POST", `/api/nodes/${first}/purge`, { expected_ids: [first] });
     });
     await exchange(a, b);
-    const record = () => onNode(b.node, async () => (await q<{ node_id: string | null; released: boolean }>(
-      `SELECT node_id::text, released_at IS NOT NULL AS released FROM media_uploads WHERE filename = $1`, [file])).rows);
+    const record = () => onNode(b.node, () => uploadRows(file));
     return { a, b, world, file, url, ids: { first, elsewhere, same }, record };
   }
 

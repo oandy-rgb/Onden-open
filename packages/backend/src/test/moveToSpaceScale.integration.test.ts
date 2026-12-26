@@ -39,7 +39,7 @@ describe.runIf(isTestDb)("a subtree of 1,000 notes moved to another space, on th
     await onNode(node, async () => {
       const folder = randomUUID();
       const stamped = (fn: () => Promise<void>) => withRequestDevice(randomUUID(), () => withTransaction(() => withEventTransaction(world.ws, async () => {
-        await stampTransaction(world.ws, world.owner.id); await fn();
+        await stampTransaction(world.ws, world.owner.id, { system: false, notAPerson: false }); await fn();
       })));
       await stamped(async () => {
         await q(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, space_id) VALUES ($1, $2, 'manual', 'content', 'folder', 'folder', '', $3)`,

@@ -3,6 +3,7 @@
 // the item summary. Mirrors the /api/site fetch the .astro pages do.
 import { noteSummary } from "@onden/markdown";
 import { byUpdatedDesc } from "./noteOrder";
+import { siteApi } from "./siteApi";
 import { siteRedirectsOf } from "./siteRedirects";
 import type { PublishedNode } from "./publishedNode";
 
@@ -31,13 +32,10 @@ export type SiteSnapshot = {
   dayStartHour?: number;
 };
 
-const API_BASE =
-  process.env.SSR_API_URL ?? import.meta.env.PUBLIC_API_BASE_URL ?? "http://localhost:8787";
-
 /** Fetch the published snapshot; null when the API is unreachable or empty. */
 export async function fetchSiteSnapshot(): Promise<SiteSnapshot | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/site`);
+    const res = await siteApi("/api/site");
     if (!res.ok) return null;
     const snapshot = await res.json();
     const payload = (snapshot?.payload ?? {}) as Record<string, unknown>;
@@ -78,7 +76,7 @@ export function sortByUpdatedDesc(nodes: PublishedNode[]): PublishedNode[] {
  *  no file (routes/media.ts). */
 export async function headSiteMedia(id: string): Promise<{ length: number | null } | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(id)}`, { method: "HEAD" });
+    const res = await siteApi(`/api/media/${encodeURIComponent(id)}`, { method: "HEAD" });
     if (!res.ok) return null;
     const length = Number(res.headers.get("content-length"));
     return { length: Number.isFinite(length) && length > 0 ? length : null };

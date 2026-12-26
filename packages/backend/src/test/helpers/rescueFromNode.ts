@@ -40,7 +40,7 @@ export async function rescueFromNode(owner: ActorCtx, workspaceId: string, { not
       await purgeDeleted(owner, workspaceId, note, { expected: (await purgePreview(owner, workspaceId, note)).ids });
       return readHave(workspaceId);
     });
-    const pages = await onNode(other, () => readChangeBundle(owner, workspaceId, have));
+    const pages = await onNode(other, () => readChangeBundle(owner, workspaceId, have, { realign: [], to: null, before: null }));
     await here(async () => {
       await applyChangeBundle(workspaceId, bundleOf(JSON.parse(JSON.stringify(pages))));
       if (!(await rescuesOfDeadNotes(workspaceId, [note])).length) throw new Error("rescueFromNode: the other node's rename left no rescue");

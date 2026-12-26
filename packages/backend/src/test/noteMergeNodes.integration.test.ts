@@ -71,6 +71,20 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     expect(await views(peers, id)).toEqual([want, want]);
   }, 600_000);
 
+  it("the merged text is one the received versions hold: taken at once (on PostgreSQL the bundle would wait for its own transaction)", async () => {
+    const { peers, id } = await mergeWorld(open, 2);
+    const [a, b] = peers as [Peer, Peer];
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "First, new.").replace("Third paragraph.", "Third, new."));
+    // two saves later, so that text is a version only and not also the base of A's newest one (bases are stored before)
+    await savedFrom(a, id, (t) => t.replace("First, new.", "First, newer.").replace("Third, new.", "Third paragraph."));
+    await savedFrom(a, id, (t) => t.replace("First, newer.", "First, new."));
+    await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, new."));
+    await exchange(a, b);
+    await exchange(b, a);
+    const want = { text: MERGE_NOTE_TEXT.replace("First paragraph.", "First, new.").replace("Third paragraph.", "Third, new."), kind: "merged" };
+    expect(await views(peers, id)).toEqual([want, want]);
+  }, 600_000);
+
   it("an edit record missing: the view is what it was before (the newer side, a decision asked), and merges once the record is there", async () => {
     const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
@@ -132,7 +146,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
     await savedFrom(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
     const have = await on(b, () => readHave(b.ws));
-    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have)))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    const pages = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
     class Killed extends Error {}
     await on(b, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 1, bytes: 4 * 1024 * 1024 }, afterSegment: async () => { throw new Killed("cut"); } }))
       .catch((e) => { if (!(e instanceof Killed)) throw e; });

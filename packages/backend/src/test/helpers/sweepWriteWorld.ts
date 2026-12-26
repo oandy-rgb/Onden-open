@@ -178,7 +178,7 @@ function sweepDonorZip(): Promise<Buffer> {
     await createNote({ actor: donor.actor, workspaceId: donor.ws, title: "Donor note", markdown: "donor body", event: { uiContext: "test.sweep" } });
     const before = workspaceSwitch.ws;
     workspaceSwitch.ws = donor.ws;
-    try { return await collect(await buildFullBackup(donor.actor, donor.ws)); } finally { workspaceSwitch.ws = before; }
+    try { return await collect(await buildFullBackup(donor.actor, donor.ws, undefined, { history: false })); } finally { workspaceSwitch.ws = before; }
   })();
   return donorZip;
 }
@@ -443,7 +443,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     const deviceNode = (await q<{ peer_node: string }>(`SELECT peer_node FROM sync_peers WHERE workspace_id = $1 AND peer_role = 'device' AND credential_hash = $2`,
       [ws, createHash("sha256").update(got.credential).digest("hex")])).rows[0]!.peer_node;
     const have = await readHave(ws);
-    const pages = await readChangeBundle(actor, ws, have);
+    const pages = await readChangeBundle(actor, ws, have, { realign: [], to: null, before: null });
     o.peerHave = JSON.stringify(have);
     o.peerPages = JSON.stringify(pages.map((p) => ({ ...p, sender: deviceNode })));
     await seedQ(`UPDATE sync_peers SET served_cut = 1, joined_cut = 1, joined_from = $3, credential_used_at = now() WHERE workspace_id = $1 AND peer_role = 'device' AND peer_node = $2`,
@@ -495,8 +495,8 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
       [ws, actor.id, o.task])).rows[0]!.id;
   }
   if (need.has("edition")) {
-    o.edition = (await buildAndEnqueueSnapshot(ws, actor, { title: c("Site") })).id;
-    await buildAndEnqueueSnapshot(ws, actor, { title: c("Site") });
+    o.edition = (await buildAndEnqueueSnapshot(ws, actor, { title: c("Site"), expectedHash: undefined })).id;
+    await buildAndEnqueueSnapshot(ws, actor, { title: c("Site"), expectedHash: undefined });
   }
   if (need.has("historyArriving")) {
     // what a join leaves when the notes are in and the earlier versions are still on the way (spine/stampedImport.ts markJoinDone, migration 312): written as

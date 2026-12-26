@@ -12,6 +12,7 @@ import { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axeViolationIds } from "./axe";
+import { addDays, todayId } from "../../lib/localDate";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), api: apiMock }));
@@ -175,8 +176,8 @@ const surfaces: Surface[] = [
     vi.mocked(historyApi.fetchDeleted).mockResolvedValue({ notes: [], older_cursor: null });
     render(<WorkspaceHistory online onOpenNote={noop} />);
     await screen.findAllByText("演算法");
-    // a day without edits is a pressable bar too: its quiet line must pass as well
-    fireEvent.click(screen.getAllByRole("button", { name: /^\d+\/\d+, 0 edits$/ })[0]!);
+    // a day without edits can be pressed too: its quiet line must pass as well
+    fireEvent.click(document.querySelector<HTMLElement>(`.wh-month [data-day="${addDays(todayId(), -3)}"]`)!);
     await screen.findByText("No edits on this day.");
   } },
   { name: "history page, recently deleted", async show() {

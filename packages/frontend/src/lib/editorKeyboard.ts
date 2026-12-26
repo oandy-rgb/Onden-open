@@ -99,12 +99,23 @@ export function baseRoomPx(visibleBottom: number): number {
   return Math.min(ROOM_MAX_PX, Math.max(ROOM_MIN_PX, Math.round(visibleBottom * 0.3)));
 }
 
+/** Ends the transitions that are too short to be seen, so that what is measured next is where things will be. Longer ones run on. */
+function finishInstantTransitions(): void {
+  for (const animation of document.getAnimations?.() ?? []) {
+    const duration = animation.effect?.getComputedTiming().duration;
+    if (typeof duration === "number" && duration < 1) animation.finish();
+  }
+}
+
 /** Runs `change` (it resizes the page around the editor: a bar leaves, a bar comes back) and scrolls whatever scrolls the editor
- *  by the difference, so the caret's line stays where it was on the screen. Nothing happens if the line is not drawn or did not move. */
+ *  by the difference, so the caret's line stays where it was on the screen. Nothing happens if the line is not drawn or did not move.
+ *  Reduced motion gives every element a 0.01 ms transition (theme-tokens.css), so a changed padding or height still measures as the
+ *  old one here: those are finished first. */
 export function keepCaretLineStill(view: EditorView, change: () => void): void {
   const head = view.state.selection.main.head;
   const before = view.coordsAtPos(head)?.top;
   change();
+  if (before !== undefined) finishInstantTransitions();
   const after = before === undefined ? undefined : view.coordsAtPos(head)?.top;
   if (before === undefined || after === undefined || Math.abs(after - before) < 1) return;
   scrollerOf(view).scrollBy(0, after - before);

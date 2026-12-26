@@ -44,6 +44,9 @@
     linear-gradient(-45deg, transparent 50%, var(--ac-muted) 50%) right var(--ac-space-4) center / var(--ac-space-2) var(--ac-space-2) no-repeat;
 }
 .settings-data-row-action .settings-choice { overflow-wrap: anywhere; }
+/* RowSelect: the list as it is; the drawn choice is a phone's (styles/global.css). */
+.settings-row-select { display: contents; }
+.settings-row-select-shown { display: none; }
 .settings-data-row-chevron { flex-shrink: 0; color: var(--ac-muted); }
 .settings-data-row-open[aria-expanded="true"] .settings-data-row-chevron { transform: rotate(180deg); }
 .settings-setting--danger .settings-data-row-title { color: var(--ac-danger); }

@@ -2,6 +2,7 @@
 
 > 狀態：現行（最後確認 2026-11-22）
 > 主題：共編（以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準）
+> 主題：權限規則（以 [authorization.md](../security/authorization.md) 為準）
 > 涵蓋：packages/backend/src/services/spaces.ts, packages/backend/src/spine/spaceAccess.ts, packages/frontend/src/lib/spaces.ts
 
 狀態：**全部階段已實作**（2026-10-13，分支 `feat/spaces`，PR #10）。空間一律生效，沒有開關；
@@ -12,6 +13,9 @@
 實作細節、與草案的差異、驗證紀錄見 [實作紀錄](../archive/research/spaces-implementation.md)。
 相關：[模組庫](module-library.md)、[membership 與權限 epoch](membership-and-permission-epoch.md)、
 [架構收斂計畫](../archive/architecture/convergence-plan.md)、[復原寫入](restore-writes.md)。
+
+> 現行的權限規則（功能、空間、欄位）集中在 [authorization.md](../security/authorization.md)。建立共享空間現在只有擁有者可以
+> （下面寫入規則表的「預設任何成員」是歷史描述）。
 
 > **2026-10-23 更新（後端）**：成員角色與權限已改為[「只剩擁有者／成員」](proposals/roles-owner-member-2026-10-22.md)
 > （migration 127）。下文凡提到工作區角色（viewer/editor/reviewer/admin）、空間管理者（`manager`）、token 的
@@ -233,6 +237,8 @@ ALTER TABLE outbox ADD COLUMN space_id uuid;  -- 核准清單與執行時檢查�
 
 ### 讀取規則（唯一一條）
 
+> 現行規則以 [authorization.md](../security/authorization.md) 為準；這一節與它不同時，是歷史描述。
+
 ```
 readableSpaceIds(actor) = actor 為成員的空間
                         ∩ token.read_space_ids（若是 token）
@@ -266,9 +272,11 @@ readableSpaceIds(actor) = actor 為成員的空間
 | 看不到的 id 引用（作者原本可讀時建立） | 顯示「無法存取」 |
 | 邊（`node_edges`）、指標（`note_pointers`） | **維持現行規則**：兩端都可讀才同步給客戶端（`routes/sync.ts:312-319, 375-376`） |
 | 白板卡片 | 同上，看不到的卡片不出現（不做佔位） |
-| 反向連結、圖譜、搜尋、`[[` 自動完成、查詢、任務頁、標籤頁、複習佇列 | 依可讀空間過濾；計數也只算看得到的 |
+| 反向連結、圖譜、搜尋、`[[` 自動完成、查詢、日程頁、標籤頁、複習佇列 | 依可讀空間過濾；計數也只算看得到的 |
 
 ### 寫入規則
+
+> 現行規則以 [authorization.md](../security/authorization.md) 為準；這一節與它不同時，是歷史描述。
 
 > （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 4 題：一份授權＝誰＋能讀的空間＋一個編輯等級（看／建議／編輯）＋存活時間；建議者只能建議。下表與檔頭的「檢視」或「編輯」是今天的程式。）
 

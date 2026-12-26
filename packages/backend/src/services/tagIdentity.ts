@@ -12,6 +12,7 @@ import { relinkTarget, slugForTitle } from "./nodes.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { shownTagNames } from "./tagShownNames.js";
+import { planTagMatches } from "./blockNodes.js";
 import type { ActorCtx } from "../types.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
@@ -125,12 +126,14 @@ export async function applyTagIdentity(
 ): Promise<TagIdentity | null> {
   const keys = (Object.keys(IDENTITY_COLUMNS) as Array<keyof typeof IDENTITY_COLUMNS>).filter((key) => key in columns);
   const assignments = keys.map((key, index) => `${IDENTITY_COLUMNS[key]} = $${sqlInt(index + 3)}`);
+  const keepParagraphs = "name" in columns ? await planTagMatches(ws, [id]) : null;
   const result = await q<TagIdentity>(
     `UPDATE content_nodes SET ${[...assignments, "updated_at = now()"].join(", ")}
       WHERE workspace_id = $1 AND id = $2 AND ${liveTagNodeSql()}
       RETURNING id, title AS name, tag_color AS color, CASE WHEN tag_schema IS NOT NULL THEN id ELSE NULL END AS schema_id`,
     [ws, id, ...keys.map((key) => columns[key])],
   );
+  await keepParagraphs?.();
   if ("name" in columns) await tagNameCommitted(ws, id, eventId);
   return result.rows[0] ?? null;
 }

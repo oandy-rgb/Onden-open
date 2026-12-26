@@ -258,7 +258,7 @@ router.post("/:id/block-to-child", async (c) => {
     .parse(await readJsonBody(c, { optional: true }));
   const common = {
     workspaceId: await getWorkspaceId(), actor: requireActor(c.get("actor")), noteId: z.string().uuid().parse(c.req.param("id")),
-    fallbackTitle: input.fallback_title, unwritable: input.unwritable, keepIdentity: input.keep_identity, childId: input.child_id,
+    fallbackTitle: input.fallback_title, unwritable: input.unwritable, keepIdentity: input.keep_identity ?? false, childId: input.child_id,
   };
   try {
     const result = input.selection
@@ -432,7 +432,7 @@ router.post("/:id/export-preview", async (c) => {
   const workspaceId = await getWorkspaceId();
   c.header("Cache-Control", "no-store");
   if (format === "markdown") {
-    const markdown = await exportedSingleNoteFile(actor, workspaceId, id, snapshot, partLinks);
+    const markdown = await exportedSingleNoteFile(actor, workspaceId, id, snapshot, partLinks ?? "text");
     return markdown === null ? c.json({ error: "node not found" }, 404) : c.json({ markdown });
   }
   const html = await publicSite().singleNoteExport(workspaceId, { id, ...snapshot }, actor);

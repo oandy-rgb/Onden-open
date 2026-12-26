@@ -15,6 +15,8 @@ vi.mock("../lib/localDb", () => ({
 import { ApiError, noWorkspaceData, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
 import * as db from "../lib/localDb";
 import { canvasList } from "../lib/canvasList";
+import { buildViewTabs } from "../lib/viewTabs";
+import type { SavedView } from "../lib/ownerViews";
 import { resetAppState, setData, useCanvases } from "../lib/appStore";
 import { renderHook } from "@testing-library/react";
 import { makeCanvasWriter, type CanvasCtx } from "../lib/data/canvasWriter";
@@ -134,6 +136,14 @@ describe("the canvas list is the canvas nodes", () => {
       id: fresh.id, node_type: "content", collection_views: [expect.objectContaining({ layout: "canvas", layout_config: { opens_first: true } })],
     }));
     expect(db.addPendingWrite).toHaveBeenCalledWith("POST", "/api/canvases", JSON.stringify({ id: fresh.id, title: "Offline board" }), fresh.id);
+  });
+
+  it("the tab of a canvas created offline has its name before the server answers", async () => {
+    const { ctx, boards } = workspace([], false);
+    const fresh = await boards.create("Offline board");
+    const views = ctx.data.nodes.find((n) => n.id === fresh.id)!.collection_views as unknown as SavedView[];
+    const tabs = buildViewTabs({ views, canvasImported: true, earnsWhiteboard: false, canManage: true, contentName: "內容", whiteboardName: "白板" });
+    expect(tabs.map((tab) => tab.name)).toEqual(["內容", "白板"]);
   });
 
   it("a converted board opens with all its cards, keyed by the note's own id", async () => {

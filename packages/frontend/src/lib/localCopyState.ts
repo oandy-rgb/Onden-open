@@ -13,7 +13,8 @@ import { hostCan } from "./hostCapabilities";
 //              (lib/localDb openLocalCopy). Not "none": the copy on disk (snapshot
 //              and journal, with any queued writes) is still there and untouched.
 //              Until it opens, the page runs as "none" does (server data, writes
-//              sent directly, nothing kept); reopenStalledLocalCopy tries again with
+//              sent directly, nothing kept — except while the queue on disk holds a write: a newer one then waits
+//              for the person in recovery, lib/data/writeQueue); reopenStalledLocalCopy tries again with
 //              a fresh worker, and the notice offers a reload.
 // "keptByNode" this page keeps no copy, and needs none: the backend on this device keeps the notes (lib/hostCapabilities.ts
 //              "localNode", the page asks it through /api). Fixed for the page: the worker is never started, so sql.js is never

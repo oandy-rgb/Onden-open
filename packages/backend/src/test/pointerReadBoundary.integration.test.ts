@@ -211,7 +211,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("a pointer acro
     await ownerSees("parent live");
     await trashNode(owner, ws, folder);
     await ownerSees("parent in the trash");
-    await purgeDeleted(owner, ws, folder);
+    await purgeDeleted(owner, ws, folder, { expected: null });
     expect((await db.q("SELECT 1 FROM content_nodes WHERE id=$1", [folder])).rowCount).toBe(0);
     await ownerSees("parent deleted for good");
   });

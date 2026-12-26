@@ -165,8 +165,11 @@ describe("anchor path: properties", () => {
       const d0 = docOf(s.paras), start = anchorsAt(d0, s.paras);
       let mid = s.order.map((i) => s.paras[i]!);
       for (const c of s.copies) mid = mid.map((p, i) => (i === c.onto % mid.length ? [...mid[c.from % mid.length]!.slice(0, 3), c.word + "，"] : p));
+      // the middle save rewrites sentences too: a paragraph only moved keeps its text, so its quote is not refreshed
+      const half = Math.ceil(s.edits.length / 2);
+      for (const e of s.edits.slice(0, half)) mid = apply(mid, { ...e, para: e.para % mid.length });
       let target = mid;
-      for (const e of s.edits) target = apply(target, { ...e, para: e.para % target.length });
+      for (const e of s.edits.slice(half)) target = apply(target, { ...e, para: e.para % target.length });
       const twoSaves = save(save(start, d0, docOf(mid)), docOf(mid), docOf(target)), oneSave = save(start, d0, docOf(target));
       return twoSaves.flatMap((a) => { const b = oneSave.find((x) => x.anchorId === a.anchorId)!; return a.status === "maybe" && b.status === "maybe" ? [[a, b] as const] : []; });
     };
@@ -188,7 +191,7 @@ describe("anchor path: properties", () => {
         for (const settled of endStates(s)) {
           expect(settled.filter((a) => a.recoveryPending)).toEqual([]);
           const body = settled[0]!.atBody;
-          const again = moveAnchors(settled as AnchorState[], { before: null, after: body, trusted: () => false, settled: (id) => settled.find((a) => a.anchorId === id)!.atBody === body });
+          const again = moveAnchors(settled as AnchorState[], { before: null, after: body, trusted: () => false, settled: (id) => settled.find((a) => a.anchorId === id)!.atBody === body, editorChanges: null, carried: undefined });
           expect(again.filter((m) => m.changed)).toEqual([]);
         }
       }), 100);

@@ -60,13 +60,13 @@ describe.skipIf(!isTestDb)("folder import keeps every note and its bytes", () =>
     const stored = await note(title);
     expect(stored!.markdown).toBe("---\nstatus: reading\n---\n# Heading\n");
     const { exportedSingleNoteFile } = await import("../services/exportZip.js");
-    const file = await exportedSingleNoteFile(null, ws, stored!.id, { title, markdown: stored!.markdown });
+    const file = await exportedSingleNoteFile(null, ws, stored!.id, { title, markdown: stored!.markdown }, "text");
     expect(file!.startsWith("\uFEFF---\ntitle: ")).toBe(true);
     expect(file!.indexOf("\uFEFF", 1)).toBe(-1);
     // A later version of the file without the mark forgets it.
     await importFile(`${title}.md`, "---\nstatus: done\n---\n# Heading\n", source);
     const after = await note(title);
-    expect((await exportedSingleNoteFile(null, ws, after!.id, { title, markdown: after!.markdown }))!.startsWith("---")).toBe(true);
+    expect((await exportedSingleNoteFile(null, ws, after!.id, { title, markdown: after!.markdown }, "text"))!.startsWith("---")).toBe(true);
   });
 
   const attribute = async (title: string, key: string) => (await q<{ value: string; value_type: string }>(

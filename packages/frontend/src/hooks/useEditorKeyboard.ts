@@ -217,7 +217,7 @@ export function useEditorKeyboard({ viewRef, barRef, barUp: barWanted, watchScre
   const guessStart = useRef(0);
   const standing = writing && barUp;
   // No guess under "reduce motion" (OS or setting): there is no animation to overlap, and the layout switching a keyboard's time early
-  // that is not followed by a keyboard moves the caret's line (#3059) for nothing.
+  // that is not followed by a keyboard moves the text for nothing.
   if (!standing && guess !== "idle") setGuess("idle");
   else if (standing && guess === "idle" && !keyboard.open && (rememberedOpenHeight() ?? Infinity) < SHORT_VISIBLE_PX && !reducedMotion()) { sizeAtGuess.current = keyboardSizeNow(); guessStart.current = performance.now(); setGuess("short"); }
   // The wait restarts whenever the keyboard's size changes, open or not yet (a keyboard that rises in steps, with a long pause

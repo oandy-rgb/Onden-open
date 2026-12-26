@@ -151,7 +151,7 @@ export type ExtrasImport = { review: number; focus: number; rss: number; prefs: 
  *  its new id, or, when it was not restored, becomes the holder's own. A row whose holder did not come across is counted in
  *  `left_out`, so the restore can say so instead of dropping it. */
 export async function importFunctionRefs(
-  workspaceId: string, by: ActorCtx, refs: BackupExtras["functionRefs"], ids: Map<string, string>, spaces: Map<string, string>, only?: ReadonlySet<string>,
+  workspaceId: string, by: ActorCtx, refs: BackupExtras["functionRefs"], ids: Map<string, string>, spaces: Map<string, string>, only: ReadonlySet<string> | null,
 ): Promise<{ written: number; left_out: number }> {
   const result = { written: 0, left_out: 0 };
   for (const r of refs) {
@@ -192,7 +192,7 @@ export async function planRssIds(extras: BackupExtras, spaces: ReadonlyMap<strin
  *  restored is skipped. */
 export async function importExtras(
   workspaceId: string, by: ActorCtx, extras: BackupExtras, ids: Map<string, string>, spaces: Map<string, string>, owner: boolean,
-  rssIds?: ReadonlyMap<string, string>, attachment?: (filename: string) => Promise<{ stream: Readable; size: number } | null>,
+  rssIds: ReadonlyMap<string, string>, attachment?: (filename: string) => Promise<{ stream: Readable; size: number } | null>,
 ): Promise<ExtrasImport> {
   // `actorId` keys the restorer's own personal rows (whose they are); a carried "who did this" column records carriedActorId(by) (spine/authority.ts).
   const actorId = by.id;
@@ -212,10 +212,9 @@ export async function importExtras(
     await db.insertInto("focus_sessions").values({ id: randomUUID(), workspace_id: workspaceId, actor_id: actorId, task_id: mapped(r.task_id), started_at: r.started_at, ended_at: r.ended_at, note: r.note }).execute();
     done.focus++;
   }
-  const subscriptionIds = rssIds ?? await planRssIds(extras, spaces);
   for (const r of extras.rss) {
     const spaceId = spaces.get(r.space_id);
-    const subscriptionId = subscriptionIds.get(r.id);
+    const subscriptionId = rssIds.get(r.id);
     if (!spaceId || !subscriptionId) continue;
     // The id was decided with the notes (planRssIds): the notes saved from this feed name it.
     await db.insertInto("rss_subscriptions").values({
@@ -246,7 +245,7 @@ export async function importExtras(
   const stickers = await restoreBackupStickers(workspaceId, by, extras.stickers, attachment);
   done.stickers = stickers.written;
   done.stickerPicturesLeftOut = stickers.picturesLeftOut;
-  done.functionsLeftOut = (await importFunctionRefs(workspaceId, by, extras.functionRefs, ids, spaces)).left_out;
+  done.functionsLeftOut = (await importFunctionRefs(workspaceId, by, extras.functionRefs, ids, spaces, null)).left_out;
   if (owner && extras.modules) {
     await db.updateTable("workspaces").set({
       modules: extras.modules.modules ? JSON.stringify(extras.modules.modules) : null,

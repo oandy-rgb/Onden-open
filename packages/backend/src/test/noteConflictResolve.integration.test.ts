@@ -264,7 +264,7 @@ describe.skipIf(!isTestDb)("a note with two versions: reading them and choosing"
 /** Undo of one event, as POST /api/events/:id/restore does it. */
 async function restore(p: Peer, eventId: string): Promise<void> {
   const { restoreEvent } = await import("../services/eventRestore/restore.js");
-  await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws });
+  await restoreEvent(eventId, { actor: p.owner, workspaceId: p.ws, cascade: false });
 }
 
 // Which version two versions both come from: the one that can be proved, whoever made the note, however often either side typed on the view of both.

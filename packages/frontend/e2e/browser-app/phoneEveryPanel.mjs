@@ -144,11 +144,6 @@ async function focusRunning() {
 }
 const sheet = (cls) => `dialog[open] > .${cls}`;
 const escape = () => page.keyboard.press("Escape");
-const dragHandle = async (selector, dy) => {
-  const box = await page.locator(`${selector} > .ui-sheet-handle`).first().boundingBox();
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
-  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + dy, { steps: 6 }); await page.mouse.up();
-};
 
 // card: the panel. field / other: its text fields. change: what gives it another height. keep: it is not closed by Esc.
 const PANELS = [

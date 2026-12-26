@@ -22,6 +22,9 @@ test("mobile: a list row's hold menu deletes the note", { tag: "@critical" }, as
   await expect(row).toContainText(`Del 1 ${stamp}`);
   const box = (await row.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // The test's real mouse is still where it clicked "back"; WebKit sends a move from there when the list is drawn under it,
+  // and the hold takes that for the finger sliding away. A phone has no second pointer, so put it where the finger is.
+  await page.mouse.move(x, y);
   // A finger held still on the row, then lifted in place (lib/touchHold: 300ms).
   const touch = (type: string, sel?: string) => page.evaluate(({ type, sel, x, y }) => {
     const target = sel ? document.querySelector(sel)! : window;

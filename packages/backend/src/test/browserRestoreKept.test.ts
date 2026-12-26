@@ -30,7 +30,7 @@ const job = (status: string) => ({ job: { id: "j1", status, phase: status === "d
 async function restoreThenPoll(afterFlush: BridgeSaveState) {
   const loop = fakeSaveLoop(afterFlush);
   const waited: string[] = [];
-  const relay = createRestoreRelay({ saveLoop: loop, waitForRestore: async (id) => { waited.push(id); } });
+  const relay = createRestoreRelay({ saveLoop: loop, waitForRestore: async (id) => { waited.push(id); }, startHeld: () => {} });
   const started = await relay.relay("POST", "/api/backup/restore/u1/apply", json(202, job("running")));
   expect(started.restoreJob).toBe("j1");
   await relay.afterRestore(started.restoreJob!);
@@ -80,7 +80,7 @@ describe("a restore the browser did not store is not said to be done", () => {
 
   it("a 'started' answer that names no job is said once and not waited for", async () => {
     let said = 0;
-    const relay = createRestoreRelay({ saveLoop: fakeSaveLoop(stored), waitForRestore: async () => {}, onNoJob: () => { said++; } });
+    const relay = createRestoreRelay({ saveLoop: fakeSaveLoop(stored), waitForRestore: async () => {}, onNoJob: () => { said++; }, startHeld: () => {} });
     expect((await relay.relay("POST", "/api/backup/restore/u1/apply", new Response("not json", { status: 202 }))).restoreJob).toBeUndefined();
     expect(said).toBe(1);
   });

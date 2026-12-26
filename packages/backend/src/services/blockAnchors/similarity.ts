@@ -19,6 +19,7 @@ const squash = (s: string) => s.replace(/\s+/g, "");
 
 /** Dice coefficient of the character bigrams (0..1), whitespace ignored. */
 export function dice(a0: string, b0: string): number {
+  if (a0 === b0) return 1; // most blocks of a save did not change: nothing to build
   const a = squash(a0), b = squash(b0);
   if (a === b) return 1;
   if (a.length < 2 || b.length < 2) return 0;

@@ -1,14 +1,14 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { extname } from "path";
-import { MAX_MEDIA_REQUEST_BYTES, capMegabytes, isMediaId } from "@onden/markdown";
+import { MAX_MEDIA_REQUEST_BYTES, capMegabytes, isMediaId, isUuid } from "@onden/markdown";
 import { MIME, capFor } from "../services/mediaStore.js";
 import { mediaFiles } from "../services/mediaFiles.js";
 import { parseMediaRange } from "../services/mediaRange.js";
 import { storeMedia } from "../services/media.js";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import { canReadMedia } from "../services/mediaAccess.js";
-import { canWriteSomewhere } from "../services/spaces.js";
+import { canWriteSomewhere, spaceWritable } from "../services/spaces.js";
 import type { ActorCtx } from "../types.js";
 
 /** Cache-Control for media an anonymous visitor may read: short-lived and
@@ -43,6 +43,13 @@ router.post("/", bodyLimit({
   const body = await c.req.parseBody();
   const file = body["file"];
   if (!file || typeof file === "string") return c.json({ error: "no file" }, 400);
+  // The space the file is for (the note it is being added to), when the app knows it: recorded in the media catalog, and it must be a
+  // space the uploader can write in. Without one the file is for "some space" as before (services/mediaCatalog.ts: space unknown).
+  const spaceField = body["space_id"];
+  const spaceId = typeof spaceField === "string" && spaceField !== "" ? spaceField : null;
+  if (spaceId !== null && (!isUuid(spaceId) || !(await spaceWritable(actor, spaceId)))) {
+    return c.json({ error: "forbidden", detail: "uploading media needs a space you can write in" }, 403);
+  }
   const ext = extname(file.name).toLowerCase();
   if (!MIME[ext]) return c.json({ error: "unsupported type" }, 400);
 
@@ -57,7 +64,7 @@ router.post("/", bodyLimit({
   // A storage that is full (the browser app's quota, a full disk) throws MediaStorageFull: nothing was kept, and the
   // shared boundary answers 507 insufficient_storage.
   const stored = await storeMedia(Buffer.from(await file.arrayBuffer()), ext, {
-    actor, workspaceId: await getWorkspaceId(), origin: "upload",
+    actor, workspaceId: await getWorkspaceId(), origin: "upload", spaceId,
   });
   if (!stored.ok) {
     if (stored.reason === "too_large") return tooLarge();

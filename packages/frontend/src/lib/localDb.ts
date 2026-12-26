@@ -504,6 +504,19 @@ export async function upsertNode(n: ContentNode): Promise<void> {
   await call<void>("upsertNode", [n]);
 }
 
+/** The text of a note the server has taken from this device, put on the stored row (none is made). */
+export async function keepSentText(id: string, text: { title?: string; markdown?: string }): Promise<void> {
+  if (runsWithoutLocalCopy()) return;
+  await call<void>("keepSentText", [id, text]);
+}
+
+/** The server answered a save of the note as one it had already taken (`deduped`): the copy keeps its text and reads
+ *  the note again once nothing is queued for it (syncEngine.releaseHeldNotes). */
+export async function readNoteAgain(id: string): Promise<void> {
+  if (runsWithoutLocalCopy()) return;
+  await call<void>("readNoteAgain", [id]);
+}
+
 export async function removeNode(id: string): Promise<void> {
   await call<void>("removeNode", [id]);
 }

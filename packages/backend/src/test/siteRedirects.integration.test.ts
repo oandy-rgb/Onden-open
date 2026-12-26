@@ -29,7 +29,7 @@ app.route("/api/nodes", nodeRouter);
 app.route("/api", publishRouter);
 
 const J = { "content-type": "application/json" };
-const publish = async () => { await buildAndEnqueueSnapshot(await getWorkspaceId(), { id: currentActor!.id, type: "human" }, { title: "Garden" }); };
+const publish = async () => { await buildAndEnqueueSnapshot(await getWorkspaceId(), { id: currentActor!.id, type: "human" }, { title: "Garden", expectedHash: undefined }); };
 let defaultSpaceId = "";
 const createNote = async (title: string) => {
   const res = await app.request("/api/nodes", { method: "POST", headers: J, body: JSON.stringify({ title, markdown: "body", space_id: defaultSpaceId }) });

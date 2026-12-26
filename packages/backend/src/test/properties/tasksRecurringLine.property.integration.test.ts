@@ -269,7 +269,7 @@ describe.skipIf(!isTestDatabase())("a repeating task line follows its current oc
     else {
       const done = (await q<{ id: string }>(`SELECT id::text FROM domain_events WHERE workspace_id = $1 AND target_id = $2 AND event_type = 'ATTRIBUTE_SET'
         AND payload->>'key' = '_task_status' ORDER BY domain_events.id DESC LIMIT 1`, [WS, first])).rows[0]!.id;
-      await restoreEvent(done, { actor: owner, workspaceId: WS });
+      await restoreEvent(done, { actor: owner, workspaceId: WS, cascade: false });
     }
     expect(await line(noteId)).toBe(first);
     await tickTheLine(noteId);

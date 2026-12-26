@@ -41,5 +41,5 @@ en: Adding a view moved to the ⋯ menu on a note, which now lists every view yo
 ## 漏寫檢查
 
 `npm run changes:check` 比對 `origin/main...HEAD`：動到 `packages/frontend/src` 或 `packages/site/src` 的非測試檔，
-卻沒有新增 `changes/*.md` 就會失敗。確實不需要時，在 PR 說明寫「不需要更新說明」，
+卻沒有新增 `changes/*.md` 就會失敗。確實不需要時，在 PR 說明寫一行以「不需要更新說明」開頭的話（句子中間提到、寫在 `<!-- -->` 裡不算），
 並用 `CHANGES_SKIP=1 npm run changes:check`（或 `-- --skip`）略過。

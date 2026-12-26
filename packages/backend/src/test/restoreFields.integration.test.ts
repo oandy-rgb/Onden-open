@@ -45,7 +45,7 @@ async function latest(id: string, type?: string): Promise<EventRow> {
   return (await q<EventRow>(`SELECT id::text,workspace_id,event_type,target_type,target_id,payload,tx_meta,external
     FROM domain_events WHERE target_id=$1 AND ($2::text IS NULL OR event_type=$2) ORDER BY domain_events.id DESC LIMIT 1`, [id, type ?? null])).rows[0]!;
 }
-const restore = (id: string, extra = {}) => restoreEvent(id, { actor, workspaceId, ...extra });
+const restore = (id: string, extra = {}) => restoreEvent(id, { actor, workspaceId, cascade: false, ...extra });
 
 describe.skipIf(!isTestDb)("attribute and tag restore through real writers", () => {
   beforeAll(async () => {

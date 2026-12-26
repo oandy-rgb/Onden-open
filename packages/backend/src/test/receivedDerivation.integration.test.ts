@@ -50,6 +50,7 @@ import { apiOnError } from "../httpError.js";
 import tasksRouter, { addTaskUnderNote } from "../modules/tasks/routes.js";
 import nodesRouter from "../routes/nodes.js";
 import type { ActorCtx } from "../types.js";
+import { seedUpload, uploadRecorded } from "./helpers/mediaRecords.js";
 
 /** The run's fresh seed (helpers/propsConfig.ts); PROPS_SEED replays one. */
 const SEED = PROPS_SEED;
@@ -219,7 +220,7 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
       const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [probe])).rows[0]!.markdown;
       // the wrong thing: the replicated half of the local chain, run on the receiver over a text that is not the merged one (one more tag on a paragraph): it writes that
       // paragraph's tag mark (block_node_tags, a unit) and makes the tag
-      await syncBlockNodes({ workspaceId, noteId: probe, markdown: body.replace("{made-here}", "{made-here, other-tag}"), actor: owner, eventId: (await q<{ id: string }>(`SELECT max(id)::text AS id FROM domain_events WHERE workspace_id = $1`, [workspaceId])).rows[0]!.id });
+      await syncBlockNodes({ workspaceId, noteId: probe, markdown: body.replace("{made-here}", "{made-here, other-tag}"), actor: owner, eventId: (await q<{ id: string }>(`SELECT max(id)::text AS id FROM domain_events WHERE workspace_id = $1`, [workspaceId])).rows[0]!.id, twinAnchors: [] });
     });
     expect(caught.pairs.some(([before, after]) => JSON.stringify(before) !== JSON.stringify(after))).toBe(true);
   }, 600_000);
@@ -563,11 +564,11 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     const kept = await note(a, "Kept, sharing", "first");
     await exchange(a, b);
     for (const id of [gone, kept]) await write(b, "PATCH", `/api/nodes/${id}`, { markdown: shared });
-    await onNode(b.node, () => q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1, $2, $3)`, [file, b.ws, b.owner.id]));
+    await onNode(b.node, () => seedUpload(file, b.ws, b.owner.id));
     await exchange(b, a);
     const held = () => onNode(b.node, async () => ({
       blobs: Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM blobs WHERE content = $1`, [shared])).rows[0]!.n),
-      upload: (await q(`SELECT 1 FROM media_uploads WHERE filename = $1`, [file])).rowCount,
+      upload: (await uploadRecorded(file)) ? 1 : 0,
     }));
     expect(await held()).toEqual({ blobs: 1, upload: 1 });
     await write(a, "DELETE", `/api/nodes/${gone}`);
@@ -898,7 +899,7 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     expect(received.actor, "the owner wrote it").toBe("user");
     expect(received.base, "the base the writer's own event records").toBe((await lastBodyEvent(a, tag)).base);
     expect(received.base, "the tag's first description: no base, as the writer's own event says (a known none, not an unknown)").toBeNull();
-    const undo = await onNode(b.node, () => restoreEvent(String(received.id), { actor: b.owner, workspaceId: b.ws }));
+    const undo = await onNode(b.node, () => restoreEvent(String(received.id), { actor: b.owner, workspaceId: b.ws, cascade: false }));
     expect((undo as { code?: string }).code, "a change made on another device is not undone alone").toBe("made_elsewhere");
     expect(await onNode(b.node, async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [tag])).rows[0]!.markdown)).toBe("what this tag is for");
   }, 600_000);
@@ -1203,7 +1204,7 @@ describe.skipIf(!isTestDb)("what a node records of a bundle it took (batch 4b)",
     expect(hash, "the received creation names its text").toBeTruthy();
     // undoing the received creation alone would put the note in the trash here: refused, the note stays (review of PR #1997, round 1, point 3)
     const created = await onNode(b.node, async () => String((await q<{ id: string }>(`SELECT id FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_CREATED'`, [n])).rows[0]!.id));
-    expect(((await onNode(b.node, () => restoreEvent(created, { actor: b.owner, workspaceId: b.ws }))) as { code?: string }).code).toBe("made_elsewhere");
+    expect(((await onNode(b.node, () => restoreEvent(created, { actor: b.owner, workspaceId: b.ws, cascade: false }))) as { code?: string }).code).toBe("made_elsewhere");
     expect(await onNode(b.node, async () => (await q<{ d: boolean }>(`SELECT deleted_at IS NOT NULL AS d FROM content_nodes WHERE id = $1`, [n])).rows[0]!.d)).toBe(false);
     await onNode(b.node, async () => {
       await seedQ(`UPDATE blobs SET created_at = now() - interval '30 days' WHERE hash = $1`, [hash]);

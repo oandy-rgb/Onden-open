@@ -1,5 +1,5 @@
 // Which space the workspace History screen is narrowed to. WorkspaceHistory owns the choice
-// (useHistorySpaceChoice) and hands it down through the context, so the feed, the chart, the
+// (useHistorySpaceChoice) and hands it down through the context, so the feed, the calendar, the
 // deleted list and the note rows read one place — and so does anything added to the screen later.
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { getPref, PREFS, removePref, setPref } from "../../lib/prefs";

@@ -405,7 +405,7 @@ export async function receivedEventsOf(workspaceId: string, units: Units, notes:
   const refIds = [...new Set([...rows("function_refs").keys(), ...rows("function_refs.config").keys()])].filter(isUuid).sort();
   const refs = new Map(refIds.length === 0 ? [] : (await db.selectFrom("function_refs").select(["id", "holder_node_id", "holder_block_id"]).where("workspace_id", "=", workspaceId)
     .where("id", "in", refIds).execute()).map((r) => [r.id, r] as const));
-  const holderBlocks = await paragraphRowsOf(workspaceId, { ids: [...refs.values()].map((r) => r.holder_block_id).filter((b): b is string => !!b && !blocks.has(b)) });
+  const holderBlocks = await paragraphRowsOf(workspaceId, { ids: [...refs.values()].map((r) => r.holder_block_id).filter((b): b is string => !!b && !blocks.has(b)), notes: [] });
   for (const id of refIds) {
     const x = rows("function_refs").get(id), c = rows("function_refs.config").get(id), r = refs.get(id);
     const stamp = later(x?.stamp, (c ?? x)!.stamp);

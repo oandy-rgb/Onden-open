@@ -23,6 +23,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { uploadOwner } from "./helpers/mediaRecords.js";
 
 const database = process.env.DATABASE_URL ?? "";
 const isTestDb = /_test\b/.test(database);
@@ -48,7 +49,7 @@ const row = async (id: string) => (await q<Row>(
      FROM content_nodes WHERE id = $1`, [id])).rows[0]!;
 const lastEvent = async (id: string) => (await q<{ id: string }>(
   `SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1`, [id])).rows[0]!.id;
-const undo = async (id: string) => expect(await restoreEvent(await lastEvent(id), { actor, workspaceId })).toMatchObject({ restored: true });
+const undo = async (id: string) => expect(await restoreEvent(await lastEvent(id), { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
 /** An event as an edit made before migration 254 recorded it, when a save could still change a note's source (events are append-only: written as a test fixture). */
 const setEarlierSource = (eventId: string, source: string) => allowUnstampedWrite("test: an older edit's event", () => withTransaction(async () => {
   await q("SET LOCAL session_replication_role = replica");
@@ -156,13 +157,13 @@ describe.skipIf(!isTestDb)("undoing a NODE_UPDATED writes the same columns an or
 
   it("presentation: the earlier page design comes back and claims the upload no note owns", async () => {
     const file = `${randomUUID().replaceAll("-", "")}.webp`;
-    await seedQ(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`, [file, workspaceId, actor.id]);
+    await seedQ(`INSERT INTO media_files (filename, workspace_id, uploader_actor_id, extension, origin) VALUES ($1,$2,$3,'.webp','upload')`, [file, workspaceId, actor.id]);
     const id = await create({ title: "Column design" });
     const design = { cover: `/api/media/${file}` };
     // Seeded with SQL: the upload stays unclaimed, as if an older write had missed it.
     await seedQ(`UPDATE content_nodes SET presentation = $2 WHERE id = $1`, [id, JSON.stringify(design)]);
     await patch(id, { presentation: { cover: "" } });
-    const owner = async () => (await q<{ node_id: string | null }>(`SELECT node_id::text FROM media_uploads WHERE filename = $1`, [file])).rows[0]!.node_id;
+    const owner = async () => (await uploadOwner(file)) ?? null;
     expect(await owner()).toBeNull();
     await undo(id);
     expect((await row(id)).presentation).toEqual(design);
@@ -179,7 +180,7 @@ describe.skipIf(!isTestDb)("undoing a NODE_UPDATED writes the same columns an or
     // an edit made before 254 that changed the source: its event says the source was `ai`
     const edit = await lastEvent(id);
     await setEarlierSource(edit, "ai");
-    expect(await restoreEvent(edit, { actor, workspaceId })).toMatchObject({ code: "unsupported", status: 422 });
+    expect(await restoreEvent(edit, { actor, workspaceId, cascade: false })).toMatchObject({ code: "unsupported", status: 422 });
     expect(await row(id)).toMatchObject({ source_type: "manual", title: "Column kind again" });
     // one whose earlier source is the note's own: the rest of the edit is undone, the source is not written
     await setEarlierSource(edit, "manual");

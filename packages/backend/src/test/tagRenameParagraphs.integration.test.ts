@@ -7,6 +7,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
 import tagsRouter from "../routes/tags.js";
+import { restoreEvent } from "../services/eventRestore/index.js";
 import tasksRouter, { addTaskUnderNote } from "../modules/tasks/routes.js";
 import { withIdempotencyKey } from "../spine/mutate.js";
 import type { ActorCtx } from "../types.js";
@@ -158,6 +159,34 @@ describe.skipIf(!isTestDb)("paragraphs of a renamed tag", () => {
     await append(id, "新的一段");
     expect(await paragraphTags(id)).toEqual(["小說", "閱讀"]);
     expect(await tagId("書")).toBeNull();
+  });
+  const move = async (id: string, parent: string | null) => {
+    const res = await send(`/nodes/${id}`, "PATCH", { parent_id: parent });
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+  const newTag = async (name: string) => (await (await send("/tags", "POST", { name })).json() as { id: string }).id;
+
+  it("keeps a paragraph from before the records on the tag when it is moved under another tag", async () => {
+    const id = await start("一段文字 {書}\n\n另一段");
+    const [book, under] = [(await tagId("書"))!, await newTag("類")];
+    await fromBeforeRecords();
+    await move(book, under);
+    await append(id, "新的一段");
+    expect(await paragraphTags(id)).toEqual(["書"]);
+    expect(await tagId("書"), "the old tag is not made again").toBe(book);
+  });
+  it("keeps such a paragraph on the tag when the move is undone", async () => {
+    await start("先有 {書}");
+    const [book, under] = [(await tagId("書"))!, await newTag("類")];
+    await move(book, under);
+    const id = (await (await send("/nodes", "POST", { title: "後寫的", markdown: "一段文字 {類/書}" })).json() as { id: string }).id;
+    await fromBeforeRecords();
+    const event = (await q<{ id: string }>("SELECT id::text FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED' ORDER BY domain_events.id DESC LIMIT 1", [book])).rows[0]!.id;
+    expect(await restoreEvent(event, { actor, workspaceId, cascade: false })).toMatchObject({ restored: true });
+    await append(id, "新的一段");
+    expect(await paragraphTags(id)).toEqual(["書"]);
+    expect(await tagId("書")).toBe(book);
+    expect((await q("SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND deleted_at IS NULL AND title = '書'", [workspaceId])).rows).toHaveLength(1);
   });
   it("leaves a record that is there, and writes none for words that do not answer the tags", async () => {
     await start("一段文字 {書}\n\n二 {書, 重要}");

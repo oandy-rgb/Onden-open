@@ -156,6 +156,23 @@ describe.skipIf(!isTestDatabase())("a renamed tag on two nodes", () => {
     }
   }, 600_000);
 
+  // A bundle that leaves a tag's name, place and deletion as they were matches nothing.
+  it.each([
+    ["recolours a tag", [{ color: "#112233" }]],
+    ["renames a tag and back", [{ name: "別名" }, { name: "書" }]],
+  ] as const)("a node that %s: the other node writes no record", async (_how, patches) => {
+    const { a, b } = await pair();
+    const onA = routesOf(a);
+    const id = randomUUID().slice(0, 4), tag = `書${id}`;
+    await onA("POST", "/api/nodes", { id: randomUUID(), title: "Reading", markdown: `一段 {${tag}}`, space_id: a.space });
+    await settleBoth(a, b);
+    await onNode(b.node, () => withEventTransaction(b.ws, () => q("UPDATE block_nodes SET tags_matched = NULL WHERE workspace_id = $1", [b.ws])));
+    const tagId = await onNode(a.node, async () => (await q<{ id: string }>("SELECT id::text FROM content_nodes WHERE title = $1 AND node_type = 'class_tag'", [tag])).rows[0]!.id);
+    for (const patch of patches) await onA("PATCH", `/api/tags/${tagId}`, "name" in patch ? { name: `${patch.name}${id}` } : patch);
+    await settleBoth(a, b);
+    expect(await onNode(b.node, async () => (await q("SELECT tags_matched FROM block_nodes WHERE workspace_id = $1 AND tags_matched IS NOT NULL", [b.ws])).rows)).toEqual([]);
+  }, 600_000);
+
   it("two tags each moved under the other on two nodes: the exchange, a rename and what is written after still arrive", async () => {
     const { a, b } = await pair();
     const [onA, onB] = [routesOf(a), routesOf(b)];

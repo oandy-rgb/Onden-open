@@ -14,7 +14,7 @@ const WORDS = { privateText: "(private)", drawingAlt: "Drawing" };
 type N = { id: string; title: string; slug: string; markdown: string; embeds?: string[] };
 
 function publishAndServe(nodes: N[]): N[] {
-  redactPayloadNodes(nodes, "(private)"); // publish step: embeds of unpublished notes go inert
+  redactPayloadNodes(nodes, "(private)", undefined, undefined); // publish step: embeds of unpublished notes go inert
   serveDrawingEmbeds(nodes, () => false, WORDS); // serve step: what is left becomes links
   return nodes;
 }
@@ -52,7 +52,7 @@ describe("published block / section embeds", () => {
 
   it("a takedown after the publish still turns the link into the placeholder", () => {
     const frozen = [home(), shared()];
-    redactPayloadNodes(frozen, "(private)");
+    redactPayloadNodes(frozen, "(private)", undefined, undefined);
     // Shared is taken down: the served nodes no longer include it.
     const served = frozen.filter((n) => n.id !== "s1");
     serveDrawingEmbeds(served, () => false, WORDS);

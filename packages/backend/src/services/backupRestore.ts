@@ -127,6 +127,8 @@ import { appendTagView } from "./tagViews.js";
 import { CodedStatusError } from "../statusError.js";
 import { ModuleNotImportedError } from "./workspaceModules.js";
 import { restoreMediaFile, type MediaRefusal } from "./media.js";
+import { anotherWorkspacesFile, hashStream, recordMediaFile, type StoredBytes } from "./mediaCatalog.js";
+import { digestOf } from "./workspaceMedia.js";
 import { canReadMedia } from "./mediaAccess.js";
 import { MediaStorageFull, mediaFiles } from "./mediaFiles.js";
 import { ScopeError } from "../spine/toolScope.js";
@@ -230,6 +232,9 @@ type Plan = {
 };
 
 
+/** A file this workspace holds from this restore on: catalogued in the restore's first transaction. */
+type RestoredAttachment = { filename: string; bytes: StoredBytes };
+
 const LIST_MAX = 100;
 const BATCH = 500;
 
@@ -256,7 +261,7 @@ function ownershipRefs(text: string, onDisk: Map<string, string>): string[] {
   return [...out];
 }
 
-async function readItems(reader: BackupReader, onDisk?: Map<string, string>): Promise<Item[]> {
+async function readItems(reader: BackupReader, onDisk: Map<string, string> | null): Promise<Item[]> {
   const items: Item[] = [];
   for (const id of reader.noteIds) {
     const n = await reader.readNote(id);
@@ -484,13 +489,13 @@ async function planRestore(actor: ActorCtx, workspaceId: string, items: Item[], 
 
 /** What restoring `reader` into `spaceId` in `mode` would do. Writes nothing. */
 export async function previewBackupRestore(
-  authenticated: ActorCtx, workspaceId: string, reader: BackupReader, mode: RestoreMode, spaceId: string, parentNote: RestoreParentNote | null = null,
+  authenticated: ActorCtx, workspaceId: string, reader: BackupReader, mode: RestoreMode, spaceId: string, parentNote: RestoreParentNote | null,
 ): Promise<RestorePreview> {
   const actor = await resolveCurrentActor(authenticated, workspaceId);
   requirePerson(actor, "backup");
   const space = await targetSpace(actor, workspaceId, spaceId);
   if (parentNote && mode !== "merge") throw new BackupRestoreRefusal("bad_request", 400);
-  const items = await readItems(reader);
+  const items = await readItems(reader, null);
   const plan = await planRestore(actor, workspaceId, items, mode, spaceId, parentNote);
   const counts: RestorePreview["counts"] = {
     notes_new: 0, notes_new_deleted: 0, notes_unchanged: 0, notes_conflict: 0, notes_updated: 0, notes_in_history: 0, notes_new_id: 0, notes_second_copy: 0,
@@ -701,7 +706,7 @@ const noProgress = async (): Promise<void> => {};
 export function applyRestore(
   authenticated: ActorCtx, workspaceId: string, reader: BackupReader, mode: RestoreMode, spaceId: string, uploadId: string,
   onProgress: (progress: RestoreProgress) => Promise<void> = noProgress,
-  parentNote: RestoreParentNote | null = null,
+  parentNote: RestoreParentNote | null,
 ): Promise<RestoreReport> {
   // The restore of one upload is one operation: started again, its first commit answers as a replay instead of restoring twice.
   return withOperationKey("backup.restore", uploadId, () => restoreUpload(authenticated, workspaceId, reader, mode, spaceId, uploadId, onProgress, parentNote));
@@ -728,8 +733,17 @@ async function restoreUpload(
   const adds = (i: Item) => ["create", "copy", "supersede"].includes(outline.notes.get(i.id)?.kind ?? "");
   const missing: string[] = [];
   const attachmentsLeftOut = { too_large: 0, unreadable: 0, not_yours: 0 };
+  // A file stored here for another workspace only: this one holds it too when the backup brings the same bytes. A backup that only
+  // names it, or has other bytes under its name, gets nothing (mediaCatalog.ts anotherWorkspacesFile).
+  const shared: RestoredAttachment[] = [];
   for (const mediaId of new Set(items.filter(adds).flatMap((i) => i.media))) {
-    if (await mediaFiles().info(mediaId)) continue;
+    if (await mediaFiles().info(mediaId)) {
+      if (!await anotherWorkspacesFile(workspaceId, mediaId)) continue;
+      const bytes = await hashStream((await reader.openAttachment(mediaId)).stream);
+      if ((await digestOf(mediaId))?.sha256 === bytes.sha256) shared.push({ filename: mediaId, bytes });
+      else attachmentsLeftOut.not_yours++;
+      continue;
+    }
     // A missing file is filled in only where the restorer may read that
     // media id now (canReadMedia: their own upload, one a note they read
     // owns, or an id nothing here knows). Someone else's upload whose file
@@ -739,20 +753,20 @@ async function restoreUpload(
   }
   // Fail before the first file, not with the disk full half way.
   await mediaFiles().assertRoom(missing.reduce((sum, mediaId) => sum + reader.attachmentSize(mediaId), 0)).catch(refuseWhenFull);
-  const written: string[] = [];
+  const written: RestoredAttachment[] = [];
   let run: RestoreRun;
   try {
     for (const [at, mediaId] of missing.entries()) {
       await onProgress({ phase: "attachments", done: at, total: missing.length, eventId: null });
       const result = await restoreMediaFile(mediaId, await reader.openAttachment(mediaId));
-      if (result === "written") written.push(mediaId);
-      else if (result !== "exists") attachmentsLeftOut[refusalKind(result)]++;
+      if (result.kind === "written") written.push({ filename: mediaId, bytes: result.bytes });
+      else if (result.kind === "refused") attachmentsLeftOut[refusalKind(result.reason)]++;
     }
     await onProgress({ phase: "tags", done: 0, total: 0, eventId: null });
-    run = await beginRestore(authenticated, workspaceId, reader, items, mode, spaceId, uploadId, written, attachmentsLeftOut, parentNote);
+    run = await beginRestore(authenticated, workspaceId, reader, items, mode, spaceId, uploadId, [...written, ...shared], attachmentsLeftOut, parentNote);
   } catch (error) {
     // Nothing committed: the files this restore wrote go too.
-    for (const mediaId of written) await mediaFiles().remove(mediaId);
+    for (const { filename } of written) await mediaFiles().remove(filename);
     return refuseWhenFull(error);
   }
 
@@ -802,10 +816,12 @@ export async function undoInSteps(authenticated: ActorCtx, workspaceId: string, 
  *  tags. Every later batch is caused by this event. */
 async function beginRestore(
   authenticated: ActorCtx, workspaceId: string, reader: BackupReader, items: Item[], mode: RestoreMode,
-  spaceId: string, uploadId: string, written: string[], attachmentsLeftOut: { too_large: number; unreadable: number; not_yours: number }, parentNote: RestoreParentNote | null,
+  spaceId: string, uploadId: string, attachments: RestoredAttachment[], attachmentsLeftOut: { too_large: number; unreadable: number; not_yours: number }, parentNote: RestoreParentNote | null,
 ): Promise<RestoreRun> {
   const backupDay = localDayId(new Date(reader.manifest.created_at || Date.now()));
-  return mutate<RestoreRun>({
+  // A busy workspace is waited for, as by every later batch: giving up would delete the attachments just written. The
+  // lock is what refuses, so a refused try has run none of `apply`, and the next one reads everything afresh.
+  return whenWorkspaceIsFree(() => mutate<RestoreRun>({
     actor: authenticated, workspaceId,
     authority: { kind: "space", spaceId, need: "manage" },
     event: {
@@ -837,18 +853,17 @@ async function beginRestore(
       const plan = await planRestore(actor, workspaceId, items, mode, spaceId, parentNote);
       const report: RestoreReport = {
         event_id: eventId, created: 0, superseded: 0, parent_note_id: null, copies: 0, unchanged: 0, in_history: 0, deleted_again: 0, tags_created: 0,
-        attachments_written: written.length, tasks: 0, views: 0,
+        attachments_written: attachments.length, tasks: 0, views: 0,
         skipped: {
           tags: 0, attributes: 0, links: 0, positions: 0, tag_settings: 0, tag_automation: 0, tasks: 0, views: 0, functions: 0, pointers: 0,
           attachments_too_large: attachmentsLeftOut.too_large, attachments_unreadable: attachmentsLeftOut.unreadable, attachments_not_yours: attachmentsLeftOut.not_yours,
         },
         moved: null,
       };
-      // Files this restore put on disk are the restorer's uploads until the
-      // notes that name them are saved (they claim them: mediaOwners.ts).
-      for (const filename of written) {
-        await db.insertInto("media_uploads").values({ filename, workspace_id: workspaceId, uploader_actor_id: actor.id })
-          .onConflict((oc) => oc.column("filename").doNothing()).execute();
+      // Files this workspace holds from now on are catalogued as the restorer's until
+      // the notes that name them are saved (they claim them: mediaOwners.ts).
+      for (const file of attachments) {
+        await recordMediaFile({ workspaceId, filename: file.filename, bytes: file.bytes, uploader: actor.id, origin: "restore", spaceId });
       }
       const ownerless = await ownerlessReferences(workspaceId, items.filter((i) => {
         const kind = plan.notes.get(i.id)?.kind;
@@ -906,7 +921,7 @@ async function beginRestore(
         moved, landing: moved ? new Set([...moved.spaces.map.values()]) : new Set([spaceId]), owner,
       };
     },
-  });
+  }));
 }
 
 /** The tags a restored tag extends, as ids in this workspace: one this restore made or kept by its new id, one that was
@@ -971,7 +986,7 @@ async function restoreTagDefinition(actor: ActorCtx, workspaceId: string, reader
   }
 }
 
-/** For each of `mediaIds` that has no upload record (an imported file, or
+/** For each of `mediaIds` that is not an upload (an imported file, or
  *  one from before migration 090), the newest creation time among the notes
  *  that reference it now. Such a file belongs to its OLDEST referencing note
  *  (mediaAccess.ts), so a restored note is dated after all of them
@@ -983,7 +998,8 @@ async function ownerlessReferences(workspaceId: string, mediaIds: string[]): Pro
   const r = await sql<{ name: string; latest: string }>`
     WITH files AS (
       SELECT f.name, lower(f.url) AS url FROM unnest(${names}::text[], ${names.map(mediaUrl)}::text[]) AS f(name, url)
-       WHERE NOT EXISTS (SELECT 1 FROM media_uploads u WHERE u.workspace_id = ${workspaceId} AND u.filename = f.name)
+       WHERE NOT EXISTS (SELECT 1 FROM media_files u WHERE u.workspace_id = ${workspaceId} AND u.filename = f.name AND u.origin IN ('upload', 'restore'))
+         AND NOT EXISTS (SELECT 1 FROM generated_media g WHERE g.workspace_id = ${workspaceId} AND g.filename = f.name)
     ), refs AS (
       SELECT f.name, n.created_at FROM files f
         JOIN content_nodes n ON n.workspace_id = ${workspaceId} AND n.markdown IS NOT NULL AND strpos(lower(n.markdown), f.url) > 0
@@ -1438,7 +1454,7 @@ async function restoreOwnContent(run: RestoreRun, actor: ActorCtx, item: Item, a
   await restoreBackedUpAttributes(actor, workspaceId, newId, full.attributes, ids, report);
   report.skipped.attributes += await restoreSystemAttrs(actor, workspaceId, newId, full.attributes,
     // A task is not on the site and has no 「備份」 copy of a live note beside it: it keeps what it had.
-    { withPerson: !!run.moved, rssIds: run.moved?.rssIds, published: !item.task && (action.kind !== "create" || action.alongside) ? "always_off" : item.deleted ? "off_only" : "as_backed" }, tryWrite);
+    { withPerson: !!run.moved, rssIds: run.moved?.rssIds ?? null, published: !item.task && (action.kind !== "create" || action.alongside) ? "always_off" : item.deleted ? "off_only" : "as_backed" }, tryWrite);
   // A move brings the page design (the site's look) as well.
   if (run.moved && full.presentation && typeof full.presentation === "object") {
     await db.updateTable("content_nodes").set({ presentation: JSON.stringify(full.presentation) }).where("id", "=", newId).execute();

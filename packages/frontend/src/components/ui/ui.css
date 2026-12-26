@@ -316,10 +316,10 @@
   .ui-sheet-dock:not([data-height="bar"]), .ui-sheet-dock:not([data-on-row]) { transition-property: height, transform, bottom, padding-bottom; }
 }
 
-/* The window changed size: the panel is at its place in the same frame as the page (ui/withWindow). After the block above, and
-   outside it: reduced motion shortens a transition to 0.01 ms (theme-tokens.css), which still draws one frame at the old size. */
+/* The window changed size: the panel is at its place in the same frame as the page (ui/withWindow). After the block above, which
+   gives it its transitions. */
 .ui-sheet-dock[data-with-window], .ui-modal.ui-sheet-layer > .ui-sheet[data-with-window] { transition: none; }
-/* The layer under a sheet never animates; left to the 0.01 ms it would keep the wide layout's padding for a frame. */
+/* The layer under a sheet never animates. */
 .ui-modal.ui-sheet-layer { transition: none; }
 
 .ui-modal.ui-sheet-layer > .ui-sheet[data-entered] { animation: none; }

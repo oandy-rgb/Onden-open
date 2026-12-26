@@ -33,7 +33,7 @@ async function fixture() {
 type Pair = Awaited<ReturnType<typeof fixture>>;
 const apply = (p: Pair) => app.request(`/nodes/${p.nodeId}/tags/${p.tagId}`, { method: "PUT" });
 const remove = (p: Pair) => app.request(`/nodes/${p.nodeId}/tags/${p.tagId}`, { method: "DELETE" });
-const restore = (id: string, extra = {}) => restoreEvent(id, { actor: admin, workspaceId, ...extra });
+const restore = (id: string, extra = {}) => restoreEvent(id, { actor: admin, workspaceId, cascade: false, ...extra });
 async function latest(p: Pair) {
   return (await q<EventRow>(`SELECT id::text,event_type,payload,tx_meta FROM domain_events
     WHERE target_id=$1 AND event_type IN ('TAG_APPLIED','TAG_REMOVED') ORDER BY domain_events.id DESC LIMIT 1`, [p.nodeId])).rows[0]!;

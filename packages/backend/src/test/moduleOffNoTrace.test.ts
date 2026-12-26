@@ -87,7 +87,8 @@ describe.each(LIBRARY.map((m) => [m.id, m] as const))("%s (library module), swit
     if (mod.nodeHooks) {
       // A clone under its own id with spying hooks, registered through the same seam.
       const calls: string[] = [];
-      const spies = Object.fromEntries(Object.keys(mod.nodeHooks).map((kind) => [kind, async () => { calls.push(kind); }]));
+      const spy = (kind: string) => async () => { calls.push(kind); };
+      const spies = Object.fromEntries(Object.keys(mod.nodeHooks).map((kind) => [kind, kind === "attributeCommitted" ? { keys: ["k"], run: spy(kind) } : spy(kind)]));
       // Its own id, so the gate asks about the probe (off) and the real module is untouched.
       const probe: ModuleDefinition = { ...mod, id: `probe-${mod.id}`, nodeHooks: spies, agentTools: [], outboxEffects: [], retrievalSource: undefined, viewLayout: undefined, publicSite: undefined, personalTables: [], tagFunction: false, tagFunctions: [] };
       registerModuleEffects(probe);

@@ -6,7 +6,7 @@ import { zipEntries } from "./helpers/zipEntries.js";
 
 describe("pacedArchive with unreadable files", () => {
   it("leaves out missing media files and keeps accepting entries", async () => {
-    const zip = pacedArchive();
+    const zip = pacedArchive({ sha256: false });
     const chunks: Buffer[] = [];
     const reading = (async () => { for await (const chunk of zip.archive) chunks.push(chunk as Buffer); })();
     const gone = "00000000000000000000000000000000.png";

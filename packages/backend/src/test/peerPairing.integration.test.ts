@@ -715,10 +715,15 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       }
     });
 
-    it("the columns the migration looks at are every column that can name a space (a new one has to be added to its conditions)", async () => {
-      const columns = (await q<{ c: string }>(`SELECT table_name || '.' || column_name AS c FROM information_schema.columns
+    it("the columns the migration looks at are every column that can name a space when it runs", async () => {
+      const all = (await q<{ c: string }>(`SELECT table_name || '.' || column_name AS c FROM information_schema.columns
         WHERE table_schema = current_schema() AND (column_name = 'space_id' OR column_name LIKE '%\\_space\\_id' ESCAPE '\\') ORDER BY 1`)).rows.map((r) => r.c);
-      const sql = (await listMigrations()).find((m) => m.version === "233_sync_peers")!.sql;
+      const migrations = await listMigrations();
+      const at = migrations.findIndex((m) => m.version === "233_sync_peers");
+      const sql = migrations[at]!.sql;
+      // A table a later migration makes is not there yet when 233 runs, so it can hold no space 233 would delete.
+      const madeLater = new Set(migrations.slice(at + 1).flatMap((m) => [...m.sql.matchAll(/^CREATE TABLE (?:IF NOT EXISTS )?(\w+)/gm)].map((x) => x[1]!)));
+      const columns = all.filter((c) => !madeLater.has(c.split(".")[0]!));
       const looked = [...sql.slice(sql.lastIndexOf("DELETE FROM spaces s")).matchAll(/FROM (\w+) x WHERE x\.(\w+) = s\.id(?:::text)?(?: OR x\.(\w+) = s\.id)?/g)]
         .flatMap((m) => [`${m[1]}.${m[2]}`, ...(m[3] ? [`${m[1]}.${m[3]}`] : [])]).sort();
       // 233 still names ds_ops (the old distributed-sync trial's table, dropped by 258); no such column is in the schema now, and the migration makes its own stand-in

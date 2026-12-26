@@ -21,7 +21,7 @@ export async function chainedTogether(workspaceId: string, nodeId: string): Prom
 }
 
 /** What restorePlan says comes back with the deleted `id` (the new judgement), as ids. */
-export const togetherIds = async (workspaceId: string, id: string): Promise<string[]> => (await restorePlan(workspaceId, id)).subtree.map((row) => row.id);
+export const togetherIds = async (workspaceId: string, id: string): Promise<string[]> => (await restorePlan(workspaceId, id, { ownDelete: false })).subtree.map((row) => row.id);
 
 /** Whether each of `ids` is in the trash. */
 export const trashedStates = async (ids: string[]): Promise<Record<string, boolean>> => Object.fromEntries((await q<{ id: string; deleted: boolean }>(

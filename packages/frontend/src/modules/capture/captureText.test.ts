@@ -28,8 +28,21 @@ describe("reading a capture's words", () => {
 
   it("a one-line day word with words is a task", () => {
     const r = readCapture("call dentist tomorrow", at);
-    expect(r.task).toMatchObject({ title: "call dentist", when_date: "2026-10-31" });
+    expect(r.task).toMatchObject({ title: "call dentist tomorrow", when_date: "2026-10-31" });
     expect(readCapture("hand in the report next friday", at).task?.when_date).toBe("2026-11-06");
+  });
+
+  it("a task keeps the whole sentence as its title; the date is only added to it", () => {
+    const zh = { ...at, locale: "zh-TW" };
+    for (const line of ["他說後天會到，我不信", "週一症候群好嚴重", "明天下午3點 交報告 #學校", "每週五倒垃圾"]) {
+      expect(readCapture(line, zh).task?.title).toBe(line);
+    }
+    expect(readCapture("他說後天會到，我不信", zh).task?.when_date).toBe("2026-11-01");
+    expect(readCapture("  call dentist tomorrow  ", at).task?.title).toBe("call dentist tomorrow");
+  });
+
+  it("a dated line too long for a task title stays a note", () => {
+    expect(readCapture(`tomorrow ${"x".repeat(500)}`, at).task).toBeNull();
   });
 
   it("is not a task: no day, several lines, a [[note, no words, the module off", () => {
@@ -41,7 +54,7 @@ describe("reading a capture's words", () => {
   });
 
   it("reads Chinese day words", () => {
-    expect(readCapture("明天 交報告", { ...at, locale: "zh-TW" }).task).toMatchObject({ title: "交報告", when_date: "2026-10-31" });
+    expect(readCapture("明天 交報告", { ...at, locale: "zh-TW" }).task).toMatchObject({ title: "明天 交報告", when_date: "2026-10-31" });
   });
 });
 

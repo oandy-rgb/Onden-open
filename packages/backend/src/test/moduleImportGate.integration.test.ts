@@ -49,19 +49,19 @@ describe.skipIf(!isTestDb)("module import gate (DB)", () => {
       inputSchema: z.object({}),
       handler: async () => { calls.push("tool"); return { ok: true }; },
     }],
-    nodeHooks: { attributeCommitted: async () => { calls.push("hook"); } },
+    nodeHooks: { attributeCommitted: { keys: ["k"], run: async () => { calls.push("hook"); } } },
   };
   const infraModule: ModuleDefinition = {
     id: `gate-infra-${stamp}`,
     registerRoutes: () => {},
-    nodeHooks: { attributeCommitted: async () => { calls.push("infra-hook"); } },
+    nodeHooks: { attributeCommitted: { keys: ["k"], run: async () => { calls.push("infra-hook"); } } },
   };
   let WS = "";
   let actor: ActorCtx = { id: `gate-owner-${stamp}`, name: "Owner", role: "admin", type: "human" };
 
   const setModules = (modules: string[] | null) =>
     setModulesOn(WS, modules);
-  const fire = () => nodeAttributeCommitted({ workspaceId: WS, nodeId: randomUUID(), key: "x", value: null, actor });
+  const fire = () => nodeAttributeCommitted({ workspaceId: WS, nodeId: randomUUID(), key: "k", value: null, actor });
 
   beforeAll(async () => {
     WS = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Gate', $1) RETURNING id`, [`gate-${stamp}`])).rows[0]!.id;

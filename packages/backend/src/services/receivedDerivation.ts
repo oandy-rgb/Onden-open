@@ -59,8 +59,8 @@ import { sql } from "kysely";
 type NoteState = { live: boolean; space: string | null; hidden: boolean; title: string; slug: string; tag: boolean; markdown: string; parent: string | null; orderKey: string; orderStamp: string };
 /** `keys`: every note the bundle carries (held here or not); `notes`: those held here, as they were. */
 type Prepared = { workspaceId: string; keys: string[]; notes: Map<string, NoteState>; purging: { ids: string[]; content: PurgedContent } | null; events: EventsBefore; newBlocks: string[];
-  /** blockNodes.ts planTagMatches, for the tags held here. */
-  tagMatches: (changed: ReadonlySet<string>) => Promise<void> };
+  /** blockNodes.ts planTagMatches, for the tags held here whose name, parent or deletion the bundle writes. */
+  keepParagraphs: () => Promise<void> };
 
 const NOTES = "content_nodes";
 const RECEIVED = { received: true } as const;
@@ -86,11 +86,14 @@ async function before(workspaceId: string, items: readonly BundleItem[]): Promis
   const purging = going.length ? { ids: going, content: await contentOfNotesToPurge(workspaceId, going) } : null;
   // the paragraph rows the bundle brings that are not here yet: received for the first time (blockNodes.ts matchReceivedTags)
   const blocks = [...new Set(items.filter((i) => i.table === "block_nodes").map(rowKeyOf).filter((k): k is string => !!k && isUuid(k)))];
-  const held = await paragraphRowsOf(workspaceId, { ids: blocks });
+  const held = await paragraphRowsOf(workspaceId, { ids: blocks, notes: [] });
   const newBlocks = blocks.filter((id) => !held.has(id));
-  // a tag the bundle brings may arrive renamed or merged: which paragraphs here to match is worked out while its names still mean it
-  const tagMatches = await planTagMatches(workspaceId, [...notes].filter(([, n]) => n.tag).map(([id]) => id));
-  return { workspaceId, keys, notes, purging, events: await readBefore(workspaceId, items, going), newBlocks, tagMatches };
+  // a tag the bundle brings may arrive renamed, moved or deleted: which paragraphs here to match is worked out while its names still mean it. A bundle
+  // that writes none of those (a colour, a description) costs no look at the paragraphs
+  const placed = new Set(items.filter((i) => i.table === NOTES && (i.kind === "life" || i.stamps.some((s) => s.label === NOTES && ["title", "parent", "deleted"].includes(s.field))))
+    .map(rowKeyOf));
+  const keepParagraphs = await planTagMatches(workspaceId, [...notes].filter(([id, n]) => n.tag && placed.has(id)).map(([id]) => id));
+  return { workspaceId, keys, notes, purging, events: await readBefore(workspaceId, items, going), newBlocks, keepParagraphs };
 }
 
 /** The workspace owner, as the hooks' actor: the one person a whole-workspace bundle is exchanged for (services/stampedBundle.ts; services/peerExchange.ts reads and takes bundles as them), and a device's snapshot is read as (services/peerAdmission.ts). */
@@ -201,9 +204,7 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   const { bodies, shown } = await deriveShownText(workspaceId, derive, bodyChanged);
   // after the rows' texts are derived: the names a new paragraph's words and tags arrived with
   await step("the tag names of the paragraphs received", derive, () => matchReceivedTags(workspaceId, prepared.newBlocks));
-  // only under a tag that did change: a bundle that brings nothing new writes nothing
-  const renamedOrGone = [...now].filter(([id, n]) => { const w = was.get(id); return n.tag && w && (w.title !== n.title || w.parent !== n.parent || w.live !== n.live); });
-  await step("the paragraphs of tags renamed or merged", derive, () => prepared.tagMatches(new Set(renamedOrGone.map(([id]) => id))));
+  await step("the paragraphs of tags renamed, moved or deleted", derive, () => prepared.keepParagraphs());
 
   // 3. what names a note, or where it is, changed: the links that cross spaces, and the links into it
   if (moved.length) await step("the links of notes that changed space", moved, () => relinkAfterMove(workspaceId, moved));

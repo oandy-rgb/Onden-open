@@ -97,6 +97,12 @@ describe.skipIf(!isTestDatabase())("a Markdown export carries, or names, everyth
     await make("OldPdf");
     await attr("OldPdf", "pdf_url", `/api/media/${pdf}`);
     await attr("OldPdf", "ink_data", JSON.stringify({ version: 1, pages: { 2: doc(50) }, annotations: [] }));
+    // The app's own marks on a note: made by 「開今天的課堂筆記」, and the time a task was ticked off (no date of its own).
+    await make("ClassNote");
+    await attr("ClassNote", "_class_note", "x@1@2026-12-21");
+    await make("TickedHost", "- [ ] read {task}\n");
+    const ticked = (await seedQ<{ id: string }>(`SELECT id::text FROM content_nodes WHERE parent_id = $1`, [ids.TickedHost])).rows[0]!.id;
+    await seedQ(`INSERT INTO node_attributes (workspace_id, node_id, key, value, value_type, source) VALUES ($1, $2, '_task_done_at', '2026-12-20T10:00:00.000Z', 'text', 'ui')`, [ws, ticked]);
     await make("Highlighted");
     await attr("Highlighted", "pdf_url", `/api/media/${pdf}`);
     await attr("Highlighted", "ink_data", JSON.stringify({ version: 1, pages: {}, annotations: [{ id: "h1", type: "text", page: 1, text: "marked", color: "#ff0", rects: [] }] }));

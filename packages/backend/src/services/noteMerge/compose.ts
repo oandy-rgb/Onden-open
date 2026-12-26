@@ -10,7 +10,7 @@ import { joinUnits, splitUnits, type BodyConflict, type BodyMerge, type Doc, typ
 import { replayMerge } from "../bodyReplay/index.js";
 import { breaksTheTexts, keyCounts, removedYetShown, travellersOf } from "./check.js";
 import { cutStretches, type Stretch } from "./cut.js";
-import { sameParagraph } from "./same.js";
+import { sameFrame, sameParagraph } from "./same.js";
 
 /** One writer's version of the text, and who the writer is when two inserted at one point. `changes` may later be more than a text (a move). */
 type MergeSide = { writer: { origin: string; seq: number }; text: string };
@@ -267,7 +267,7 @@ function askedWhereRemoved(base: Doc, texts: ReadonlyArray<readonly Unit[]>, gro
     const removed = base.units[was]!;
     const at = out.findIndex((u) => u.key === key);
     const unit = out[at];
-    if (!unit || copies.get(removed.key) !== 1 || !sameParagraph(removed, unit) || found.some((f) => f.at <= at && at < f.at + f.count)) return false;
+    if (!unit || copies.get(removed.key) !== 1 || !(sameParagraph(removed, unit) || sameFrame(removed, unit)) || found.some((f) => f.at <= at && at < f.at + f.count)) return false;
     if (remover < mover) {
       out.splice(at, 1);
       for (const f of found) if (f.at > at) f.at--;

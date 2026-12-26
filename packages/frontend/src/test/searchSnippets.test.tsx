@@ -119,6 +119,14 @@ describe("SnippetText renders the contract", () => {
     expect(out.html).toContain("&lt;mark&gt;tricks");
   });
 
+  it("on one line, keeps the same text and marks and splits it around the first match", () => {
+    const { expected } = fixture.cases.find((c) => c.name.startsWith("markdown"))!;
+    const { container } = render(<SnippetText snippet={expected} markClassName="hl" oneLine />);
+    expect(container.textContent).toBe(expected.text);
+    expect([...container.querySelectorAll("mark.hl")].map((m) => m.textContent)).toEqual(show(expected).marks);
+    expect(container.querySelector(".snippet-line-head > mark")?.textContent).toBe(show(expected).marks[0]);
+  });
+
   it("puts the highlights on the matched CJK characters", () => {
     expect(show(fixture.cases.find((c) => c.name === "cjk")!.expected).marks).toEqual(["共識", "共識"]);
   });

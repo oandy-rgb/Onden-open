@@ -37,7 +37,7 @@ type PacedArchive = {
   fail(error: Error): void;
 };
 
-export function pacedArchive({ sha256 = false }: { sha256?: boolean } = {}): PacedArchive {
+export function pacedArchive({ sha256 }: { sha256: boolean }): PacedArchive {
   const zip = writeZip({ sha256 });
   return {
     archive: zip.stream,

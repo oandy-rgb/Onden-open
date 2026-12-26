@@ -5,22 +5,21 @@
 // already; the server answers 304 only for the content it serves now, so a
 // takedown reaches the very next page.
 import { readSiteData, type SiteData, type SiteSnapshot } from "../../components/siteFrame";
-
-const API_BASE = process.env.SSR_API_URL ?? import.meta.env.PUBLIC_API_BASE_URL ?? "http://localhost:8787";
+import { createSiteApi, siteApi } from "../../lib/siteApi";
 
 export type SiteLoad =
   | { kind: "ok"; data: SiteData }
   | { kind: "error" };
 
-export function createSiteLoader(fetchImpl: typeof fetch, apiBase: string): (edition?: string) => Promise<SiteLoad> {
+export function createSiteLoader(api: ReturnType<typeof createSiteApi>): (edition?: string) => Promise<SiteLoad> {
   let kept: { url: string; etag: string; data: SiteData } | null = null;
   return async (edition) => {
     try {
-      const url = `${apiBase}/api/site${edition ? `?edition=${encodeURIComponent(edition)}` : ""}`;
+      const url = `/api/site${edition ? `?edition=${encodeURIComponent(edition)}` : ""}`;
       // A concurrent page may replace the slot before this request returns.
       // A 304 confirms only the copy whose validator this request supplied.
       const candidate = kept?.url === url ? kept : null;
-      const res = await fetchImpl(url, candidate ? { headers: { "If-None-Match": candidate.etag } } : undefined);
+      const res = await api(url, candidate ? { headers: { "If-None-Match": candidate.etag } } : undefined);
       if (res.status === 304 && candidate) return { kind: "ok", data: candidate.data };
       if (res.ok) {
         const data = readSiteData((await res.json()) as SiteSnapshot);
@@ -37,7 +36,7 @@ export function createSiteLoader(fetchImpl: typeof fetch, apiBase: string): (edi
   };
 }
 
-export const loadSite = createSiteLoader((input, init) => fetch(input, init), API_BASE);
+export const loadSite = createSiteLoader(siteApi);
 // Separate from the live site. A single slot bounds retained history, and each
 // read still asks the server to confirm the edition after any takedown.
-export const loadEdition: (id: string) => Promise<SiteLoad> = createSiteLoader((input, init) => fetch(input, init), API_BASE);
+export const loadEdition: (id: string) => Promise<SiteLoad> = createSiteLoader(siteApi);

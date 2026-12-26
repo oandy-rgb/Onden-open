@@ -46,6 +46,7 @@ import { makeSpace, putInSpace } from "../helpers/spaceFixtures.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { checkAsync } from "../helpers/propsConfig.js";
 import { postVia, publishWithPreview } from "../helpers/publishWithPreview.js";
+import { seedUpload } from "../helpers/mediaRecords.js";
 
 const database = process.env.DATABASE_URL ?? "";
 const isTestDb = /_test\b/.test(database);
@@ -118,7 +119,7 @@ async function buildWorld(tagged: boolean): Promise<World> {
     w.ids.push(id);
     await putInSpace(id, i % 2 === 0 ? pub : priv);
     if (tagged) await seedQ(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1,$2)`, [id, tagId]);
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id) VALUES ($1,$2,$3)`, [w.files[i], workspaceId, admin.id]);
+    await seedUpload(w.files[i]!, workspaceId, admin.id);
   }
   // The bodies are saved through the route, which is what claims each image for its note.
   for (let i = 0; i < NOTES; i++) {

@@ -26,6 +26,7 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { setSiteConfig } from "./helpers/siteConfigFixture.js";
 import { publishDefaultSpace } from "./helpers/spaceFixtures.js";
+import { seedUpload } from "./helpers/mediaRecords.js";
 
 registerShippedModules();
 
@@ -94,13 +95,11 @@ describe.skipIf(!isTestDb)("publish preview + hash confirmation (DB)", () => {
     // The image belongs to the private note: readers of the site can't open it.
     await mkdir(MEDIA_DIR, { recursive: true });
     await writeFile(join(MEDIA_DIR, privateFile), "png");
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)`,
-      [privateFile, WS, admin.id, secret]);
+    await seedUpload(privateFile, WS, admin.id, secret);
     // An image owned by the home page itself: not public yet (nothing is
     // published), but public after this publish — so not blocked.
     await writeFile(join(MEDIA_DIR, ownFile), "png");
-    await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)`,
-      [ownFile, WS, admin.id, home]);
+    await seedUpload(ownFile, WS, admin.id, home);
     currentActor = admin;
   });
   afterEach(async () => {
@@ -180,11 +179,11 @@ describe.skipIf(!isTestDb)("publish preview + hash confirmation (DB)", () => {
     await seedQ(`UPDATE content_nodes SET created_at = $2 WHERE id = ANY($1::uuid[])`, [[a, b, other], tie]);
     await seedQ(`INSERT INTO node_edges (workspace_id, source_node_id, target_node_id, edge_type, status, created_at)
              VALUES ($1, $2, $3, 'link', 'active', $5), ($1, $3, $4, 'link', 'active', $5)`, [WS, a, b, other, tie]);
-    const first = candidateHash(await buildCandidate(WS, { title: "Site" }));
+    const first = candidateHash(await buildCandidate(WS, { title: "Site", actor: null }));
     // Rewrite the earlier rows (no visible change): a scan now meets them in another order.
     await seedQ(`UPDATE content_nodes SET title = title WHERE id = $1`, [a]);
     await seedQ(`UPDATE node_edges SET status = status WHERE source_node_id = $1`, [a]);
-    expect(candidateHash(await buildCandidate(WS, { title: "Site" }))).toBe(first);
+    expect(candidateHash(await buildCandidate(WS, { title: "Site", actor: null }))).toBe(first);
     expect((await preview()).hash).toBe(first);
   });
 
@@ -230,7 +229,7 @@ describe.skipIf(!isTestDb)("publish preview + hash confirmation (DB)", () => {
       await writeFile(join(MEDIA_DIR, pdf), "p");
       await truncate(join(MEDIA_DIR, pdf), STATIC_FILE_MAX_BYTES + 1);
       for (const f of [big, small, pdf]) {
-        await q(`INSERT INTO media_uploads (filename, workspace_id, uploader_actor_id, node_id) VALUES ($1, $2, $3, $4)`, [f, WS, admin.id, home]);
+        await seedUpload(f, WS, admin.id, home);
       }
       await seedQ(`UPDATE content_nodes SET markdown = markdown || $2 WHERE id = $1`, [home, `\n![big](/api/media/${big}) ![small](/api/media/${small}) [handout](/api/media/${pdf})`]);
       const p = await preview();
@@ -298,7 +297,7 @@ describe.skipIf(!isTestDb)("publish preview + hash confirmation (DB)", () => {
 
   it("the candidate carries each note's sibling order (D64)", async () => {
     await seedQ(`UPDATE content_nodes SET order_key = 'a4' WHERE id = $1`, [other]);
-    const nodes = (await buildCandidate(WS, { title: "Site" })).payload.nodes as Array<{ id: string; order_key: string; created_at: unknown }>;
+    const nodes = (await buildCandidate(WS, { title: "Site", actor: null })).payload.nodes as Array<{ id: string; order_key: string; created_at: unknown }>;
     const row = nodes.find((n) => n.id === other)!;
     expect(row.order_key).toBe("a4");
     expect(row.created_at).toBeTruthy();

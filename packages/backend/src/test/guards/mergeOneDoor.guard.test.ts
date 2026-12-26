@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -14,11 +15,15 @@ const sourceFiles = (dir: string): string[] => readdirSync(dir).flatMap((name) =
   return name.endsWith(".ts") && !name.endsWith(".test.ts") ? [path] : [];
 });
 const rel = (f: string) => relative(SRC, f).split("\\").join("/");
-const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1"); // comments name things too
 
 /** Where it is defined and passed on, and who may use it. */
 const MAY_NAME = [/^services\/eventLog\/(bodyMergeMoves|index)\.ts$/, /^services\/noteMerge\//, /^services\/eventRestore\/restore\.ts$/];
-const namesIt = (text: string) => /\bmergeBody\b/.test(code(text));
+/** Read from the syntax tree: a comment names it freely, and a comment opener inside a string hides nothing. */
+function namesIt(text: string): boolean {
+  const visit = (n: ts.Node): boolean =>
+    ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "mergeBody") || (ts.forEachChild(n, visit) ?? false);
+  return visit(ts.createSourceFile("f.ts", text, ts.ScriptTarget.Latest));
+}
 const outside = (file: string, text: string) => namesIt(text) && !MAY_NAME.some((allowed) => allowed.test(file));
 
 describe("mergeBody is used by the note merge only", () => {
@@ -32,5 +37,7 @@ describe("mergeBody is used by the note merge only", () => {
     expect(outside("routes/nodes.ts", 'import { mergeBody as merge } from "../services/eventLog/index.js";')).toBe(true);
     expect(outside("services/shownBody.ts", "// merged by `mergeBody`\n/* mergeBody( */")).toBe(false);
     expect(outside("services/noteMerge/index.ts", "mergeBody(base, a, b)")).toBe(false);
+    // a comment opener inside a string hides nothing after it
+    expect(outside("app.ts", 'app.use("/api/sync/*", x);\nmergeBody(base, a, b);\n/* end */')).toBe(true);
   });
 });

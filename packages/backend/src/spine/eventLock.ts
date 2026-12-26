@@ -9,6 +9,7 @@
 import { config } from "../config.js";
 import { CodedStatusError } from "../statusError.js";
 import { log } from "../logger.js";
+import { unitHolds, unitNowHolds } from "./txHooks.js";
 
 export const EVENT_APPEND_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext($1))";
 export const eventAppendLockKey = (workspaceId: string): string => `event-append:${workspaceId}`;
@@ -30,14 +31,18 @@ const lockWaitMs = (): number => config.int("ONDEN_WRITE_LOCK_WAIT_MS", 5_000);
  *  one statement: it is put back before the next one, so later statements and row locks
  *  (FOR UPDATE) keep the connection's normal limits. A timeout (55P03) that comes from
  *  THIS statement becomes WorkspaceBusyError; statement_timeout (57014) is not touched.
- *  `run` is the caller's transaction-bound query function (db.ts q). */
+ *  `run` is the caller's transaction-bound query function (db.ts q).
+ *  A transaction that already holds the lock sends nothing: writers and event() each take it, so one write of thousands of
+ *  attributes would ask for it thousands of times. */
 export async function acquireEventAppendLock(
   run: (text: string, params: unknown[]) => Promise<unknown>,
   workspaceId: string,
 ): Promise<void> {
+  const key = eventAppendLockKey(workspaceId);
+  if (unitHolds(key)) return;
   const waitMs = lockWaitMs();
-  const lock = () => run(EVENT_APPEND_LOCK_SQL, [eventAppendLockKey(workspaceId)]);
-  if (waitMs <= 0) { await lock(); return; }
+  const lock = () => run(EVENT_APPEND_LOCK_SQL, [key]);
+  if (waitMs <= 0) { await lock(); unitNowHolds(key); return; }
   await run("SELECT set_config('lock_timeout', $1, true)", [`${waitMs}ms`]);
   const started = Date.now();
   try {
@@ -51,6 +56,7 @@ export async function acquireEventAppendLock(
   }
   // Back to the connection's own limit (not a remembered value): nothing else sets lock_timeout.
   await run("SET LOCAL lock_timeout TO DEFAULT", []);
+  unitNowHolds(key);
 }
 
 /** How often whenWorkspaceIsFree tries: each try waits the whole lock-wait limit, so about five minutes. */

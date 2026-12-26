@@ -73,6 +73,14 @@ npm run bench:check    # 和 bench-budgets.json 比，超過預算就失敗，�
 
 共用機器的雜訊可到 ±15%：失敗時先重跑，真正的退步每次都會重現。
 
+### 長期模式（`longrun.*`）
+
+`npm run bench -- --only=longrun`：同一個工作區、三台節點、3,000 次寫入（少數筆記拿到大部分），量累積下來的東西：同步標記、其他版本頭、墓碑與它們每千次寫入的斜率、
+`saw`／`seen` 的來源數、版本歷史、錨點、修改包與快照大小、新裝置加入與 PGlite 開啟時間（程式在 `packages/backend/src/test/longRun.longrun.test.ts`）。
+不跑在一般的 `npm run bench` 裡；CI 每週一個自己的工作（「Scheduled weekly — long mode」），約 5 分鐘加安裝，報告在 artifact `longrun-report` 與工作摘要。
+預算在 `longrunBudgets`。同一顆種子每次仍有約三分之一的上下（節點 id 每次不同，合併結果跟著不同），所以上限是三次實測最大值乘 1.5（斜率與 `seen_entries` 乘 2，時間乘 3）：
+抓得到的是成倍的累積，抓不到每次刪除多留一列這種小漏。報告另寫三台收斂後是否一致；不一致是發現（開 issue），不讓這一輪失敗。
+
 ### 從 CI 校準後端預算
 
 1. Actions → CI → Run workflow，分支選 main（或要校準的分支），`extended` 選 `bench`：只跑「Scheduled weekly — bench」這一個工作，

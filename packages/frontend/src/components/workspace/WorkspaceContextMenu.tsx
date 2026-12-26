@@ -1,5 +1,8 @@
+import { Suspense, useEffect } from "react";
 import { backgroundWrite } from "../../lib/data";
-import { useBoardControllerReady } from "../../hooks/boardController";
+import { addToast } from "../../lib/appStore";
+import { boardMissingMessage } from "../BoardCodeMissing";
+import { useBoardCodeMissing, useBoardControllerReady } from "../../hooks/boardController";
 import type { useNodeCreation } from "../../hooks/useNodeCreation";
 import type { useNodeSelection } from "../../hooks/useNodeSelection";
 import ContextMenu from "../ContextMenu";
@@ -19,7 +22,17 @@ type Props = {
  *  menu runs a note's own actions itself (lib/data's nodeActions); this binds
  *  what only the shell has: navigation, the rename form, the board and pins. */
 export default function WorkspaceContextMenu(props: Props) {
-  return props.board ? <BoundMenu {...props} board={props.board} /> : <ShellMenu {...props} />;
+  const missing = useBoardCodeMissing();
+  if (props.board) return <BoundMenu {...props} board={props.board} />;
+  if (missing) return <NoMenu onClose={props.onClose} />;
+  // Its own Suspense: see BoardScreen.
+  return <Suspense fallback={null}><ShellMenu {...props} /></Suspense>;
+}
+
+// Without the board's code the menu cannot open: say why, rather than nothing happening.
+function NoMenu({ onClose }: Pick<Props, "onClose">) {
+  useEffect(() => { addToast(boardMissingMessage(), "info"); onClose(); }, [onClose]);
+  return null;
 }
 
 function ShellMenu(props: Props) {

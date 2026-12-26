@@ -31,8 +31,8 @@ const address = { notes: `?view=notes&node=${IDS.long}&lens=editor`, note: `?vie
 
 // A screen that is a fixed window tall (the reader, tasks, the notes of a tablet) must stay that tall: what it gave the insets it takes from its own
 // height. A page whose length is its text (a phone's note, its list) grows when the side insets narrow the lines, so it is not asked to. A screen
-// already taller than the window by more than FITS is reported as SKIP, not passed: a phone's reader list keeps the bottom bar's room twice
-// (the shell's and the grid's, 64px past the window today) and both add the bottom inset, which this check would see as 28px more scroll.
+// already taller than the window by more than FITS is reported as SKIP, not passed. A phone's reader list is held to the window: its own
+// short page scrolls only when something (the bottom bar's room) is counted twice.
 const FITS = 12;
 const browser = await launch();
 const site = await startSite(dirFlag > 0 ? process.argv[dirFlag + 1] : "dist-browser");
@@ -194,6 +194,7 @@ try {
       await setInsets(page, INSETS);
       await page.waitForTimeout(500); await settle(page);
       const withInsets = await overflow(page);
+      if (screen === "reading") check(plainOverflow.y <= 0.5, `${label}: with no insets the reader list is not taller than the window`, `${plainOverflow.y}px past it`);
       const heldToHeight = plainOverflow.y <= FITS;
       if (!heldToHeight) console.log(`SKIP  ${label}: the insets add nothing to how far the page scrolls: the page is ${plainOverflow.y}px taller than the window to begin with`);
       if (heldToHeight) check(withInsets.y <= plainOverflow.y + 0.5, `${label}: the insets add nothing to how far the page scrolls`, `${plainOverflow.y} → ${withInsets.y}`);

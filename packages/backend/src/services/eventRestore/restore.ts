@@ -89,7 +89,7 @@ interface RestoreOptions {
    *  other root inverses run last. Reference: Trilium
    *  undeleteNote → undeleteBranch recursion (notes.ts:1008-1098).
    *  Trilium groups by deleteId; Onden walks the event graph instead. */
-  cascade?: boolean;
+  cascade: boolean;
   /** NODE_UPDATED only: instead of patching the current node, create a
    *  NEW node with the restored content and leave the live node untouched.
    *  This also leaves its caused changes untouched; cascade is ignored.

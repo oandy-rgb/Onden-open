@@ -30,7 +30,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("site config tr
       event: { type: "SITE_CONFIG_UPDATED", targetType: "workspace", targetId: ws, payload: { keys: ["brand"] } },
       apply: async () => {
         await patchSiteConfig(ws, { brand: "After" }, owner);
-        await setChromeBlocks(ws, { blocks: ["after"] }, owner);
+        await setChromeBlocks(ws, { blocks: ["after"] }, owner, { base: undefined });
         throw new Error("later step failed");
       },
     })).rejects.toThrow("later step failed");
@@ -47,7 +47,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("site config tr
     expect(await findConfigNodeId(fresh)).toBeNull();
     await expect(ensureConfigNodeId(fresh, admin)).rejects.toThrow();
     await expect(patchSiteConfig(fresh, { brand: "x" }, admin)).rejects.toThrow(/caller's transaction/);
-    await expect(setChromeBlocks(fresh, {}, admin)).rejects.toThrow(/caller's transaction/);
+    await expect(setChromeBlocks(fresh, {}, admin, { base: undefined })).rejects.toThrow(/caller's transaction/);
     expect(await findConfigNodeId(fresh)).toBeNull();
 
     await mutate({

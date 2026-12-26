@@ -217,6 +217,16 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       agree(r);
     }, 60_000);
 
+    // The editor shows the merged text a save answers with (draftActions flushOne): what it types next grows from that.
+    it("after a save the server merged, the device shows the merged text and builds its next save on it", async () => {
+      await twoDevices(async (w, id) => {
+        await typeInto(w.clients[0]!, id, { line: 0, at: "end" }, "【平板的字】");
+        await typeInto(w.clients[1]!, id, { line: 2, at: "end" }, "【電腦的字】"); // from the old base: merged
+        const merged = (await serverNotes(WS, [id])).get(id)!.markdown;
+        expect(w.clients[1]!.textOf(id)).toMatchObject({ draft: merged, base: merged });
+      });
+    }, 60_000);
+
     // The same three situations with the devices, lines, order, offline stretches and lost replies drawn at random.
     type Burst = { client: 0 | 1; line: number; at: CaretAt["at"]; fate: Fate; goOffline: boolean; comeOnline: boolean };
     const burst: fc.Arbitrary<Burst> = fc.record({

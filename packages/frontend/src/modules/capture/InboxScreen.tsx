@@ -7,7 +7,6 @@
 import { useState } from "react";
 import { FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
 import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
-import { parseTaskInput } from "@onden/markdown/task-parse";
 import type { ContentNode } from "../../lib/api";
 import { useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
 import { nodeActions, tagWriter } from "../../lib/data";
@@ -27,6 +26,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import DecideSection from "./DecideSection";
 import "./InboxScreen.css";
 import EmptyState from "../../components/EmptyState";
+import { taskFromLine } from "./captureText";
 
 /** The words under the title: the body without its first line (that is the title), kept short. */
 function excerpt(node: ContentNode): string {
@@ -60,7 +60,7 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   // the capture is filed — it stays a note, now with a task in it.
   async function makeTask(node: ContentNode) {
     const first = (node.markdown || node.title).trim().split("\n", 1)[0] ?? "";
-    const reading = parseTaskInput(first, { ...dayAndClock(), locale: getLocale() });
+    const reading = taskFromLine(first, { ...dayAndClock(), locale: getLocale() });
     await createQuickTaskUnder(node.id, quickTaskFromReading({ ...reading, title: reading.title || displayTitle(node.title) }));
     await file(node);
   }

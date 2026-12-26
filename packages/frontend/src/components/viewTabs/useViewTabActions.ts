@@ -21,19 +21,22 @@ import { whiteboardTabIn } from "../../lib/whiteboardNote";
 export function useViewTabActions(owner: ViewOwner, tabs: readonly ViewTab[], views: readonly SavedView[]) {
   const t = useT();
   const online = useOnline();
-  const [busy, setBusy] = useState(false);
+  // Busy belongs to the page the change is for: the row is reused from page to page, and a slow answer on one must
+  // not hold the next one's ＋. One entry per change still waiting.
+  const [waiting, setWaiting] = useState<readonly string[]>([]);
+  const busy = waiting.includes(owner.id);
   const takenNames = views.filter((view) => !view.inherited_from).map((view) => view.name);
   const whiteboard = whiteboardTabIn(views);
 
   /** Wait for something a change needs, as the busy state: nothing else is started meanwhile. */
   const whileBusy = useCallback(async <T,>(work: () => Promise<T>): Promise<T> => {
-    setBusy(true);
+    setWaiting((all) => [...all, owner.id]);
     try {
       return await work();
     } finally {
-      setBusy(false);
+      setWaiting((all) => all.toSpliced(all.indexOf(owner.id), 1));
     }
-  }, []);
+  }, [owner.id]);
 
   /** Run one change as the busy state, then re-read the tabs. A refusal was
    *  reported by the writer; the tabs stay as they were. */

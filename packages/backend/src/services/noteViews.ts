@@ -56,7 +56,7 @@ async function readableNoteUnderLock(identity: ActorCtx, workspaceId: string, no
 
 /** One view of a backup, as the writers take it: the stored fields run through the same schema a new view does (an
  *  unknown layout, a missing name, a filter the app cannot read → null); a view without a name takes its layout's. */
-export function backedUpView(stored: unknown, ids?: ReadonlyMap<string, string>): (ViewCreate & { created_at: string; updated_at: string }) | null {
+export function backedUpView(stored: unknown, ids: ReadonlyMap<string, string> | null): (ViewCreate & { created_at: string; updated_at: string }) | null {
   if (!stored || typeof stored !== "object") return null;
   const v = stored as Record<string, unknown>;
   const parsed = viewCreateSchema.safeParse({ ...v, name: typeof v.name === "string" && v.name ? v.name : String(v.layout ?? "") });
@@ -84,7 +84,7 @@ export function withRestoredIds<T>(value: T, ids: ReadonlyMap<string, string>): 
  *  addNoteLayoutTab the views are part of the creation, not events of their own. Returns how many were written and how
  *  many were left out (not a view this version reads, or a name the note already has). A layout whose module is off here
  *  is still kept: the module gate is for adding a view by hand, the backup holds what the note had. */
-export async function restoreNoteViews(workspaceId: string, nodeId: string, stored: readonly unknown[], ids?: ReadonlyMap<string, string>): Promise<{ written: number; leftOut: number }> {
+export async function restoreNoteViews(workspaceId: string, nodeId: string, stored: readonly unknown[], ids: ReadonlyMap<string, string> | null): Promise<{ written: number; leftOut: number }> {
   const result = { written: 0, leftOut: 0 };
   for (const element of stored) {
     const view = backedUpView(element, ids);
@@ -111,7 +111,7 @@ export const newNoteViewsSchema = z.array(viewCreateSchema).max(8)
 export async function giveNewNoteViews(workspaceId: string, nodeId: string, views: readonly ViewCreate[]): Promise<void> {
   for (const view of views) await assertLayoutImported(workspaceId, view.layout);
   const contentLast = [...views.filter((v) => v.layout !== CONTENT_LAYOUT), ...views.filter((v) => v.layout === CONTENT_LAYOUT)];
-  const { leftOut } = await restoreNoteViews(workspaceId, nodeId, contentLast);
+  const { leftOut } = await restoreNoteViews(workspaceId, nodeId, contentLast, null);
   if (leftOut > 0) throw new CodedStatusError(422, "view_not_created", "a tab the note was to be made with could not be written");
 }
 

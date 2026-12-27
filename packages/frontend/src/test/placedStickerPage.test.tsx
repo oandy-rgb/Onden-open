@@ -20,7 +20,7 @@ const sticker = { id: "k", name: "貓", set_name: "", content } as unknown as St
 /** A phone zoomed to 200%: the middle 500 of a 1000-wide page is on screen, scrolled right by 250. */
 const main = { key: "page", view: { top: 0, bottom: 800, left: 0, right: 400 }, page: { top: -200, bottom: 1600, left: -200, width: 800 } };
 
-function setup() {
+function setup(pageAt: (x: number, y: number) => unknown = () => null) {
   let n = 0;
   const saved: string[] = [];
   const order = new EditOrder();
@@ -34,7 +34,7 @@ function setup() {
     });
     const stickers = useStickerPlacing({
       session: { engineOf: () => engine as never }, texts, pics, order, readOnly: false,
-      book: () => ({ mainVisiblePage: () => main, pageAt: () => null }) as never, pageSize: () => ({ width: 1000, height: 2000 }),
+      book: () => ({ mainVisiblePage: () => main, pageAt }) as never, pageSize: () => ({ width: 1000, height: 2000 }),
     });
     return { stickers, clip };
   });
@@ -47,6 +47,31 @@ function Controls({ pics, onSplit, onEdge }: { pics: PageImagesController; onSpl
 }
 
 describe("placing a sticker on a page", () => {
+  it("carried to a page of which only a strip is on screen: as large as it was carried", async () => {
+    const element = { getBoundingClientRect: () => ({ top: main.view.bottom - 40, bottom: main.view.bottom + 1560, left: main.page.left, width: main.page.width }) };
+    const { hook, pics } = setup(() => ({ key: "next", element }));
+    const made = placeableSticker(sticker);
+    const { stickers } = hook.result.current;
+    await act(async () => { expect(await stickers.place(made, { x: main.page.left + 200, y: main.view.bottom - 20 })).toBe(true); });
+    const placed = pics.images("next")[0]!;
+    const unit = main.page.width / 1000;
+    expect(stickers.landingSize(made.made()!.art)).toEqual({ w: placed.w * unit, h: placed.h * unit });
+  });
+
+  it("carried: lands with its middle where it was let go, at the size it was carried at; not on a part of the page out of sight", async () => {
+    const element = { getBoundingClientRect: () => ({ top: -200, bottom: 1400, left: -200, width: 800 }) };
+    const { hook, pics } = setup(() => ({ key: "page", element }));
+    const made = placeableSticker(sticker);
+    const { stickers } = hook.result.current;
+    await act(async () => { expect(await stickers.place(made, { x: 200, y: 900 })).toBe(false); });
+    expect(pics.images("page")).toHaveLength(0);
+    await act(async () => { expect(await stickers.place(made, { x: 200, y: 400 })).toBe(true); });
+    const placed = pics.images("page")[0]!;
+    expect([placed.x + placed.w / 2, placed.y + placed.h / 2]).toEqual([500, 750]);
+    // The page is drawn at 0.8 px a unit.
+    expect(stickers.landingSize(made.made()!.art)).toEqual({ w: placed.w * 0.8, h: placed.h * 0.8 });
+  });
+
   it("is one object in the middle of what is visible, sized to it, selected, and one undo takes it away", async () => {
     const { hook, pics, pasted, stacks } = setup();
     await act(async () => { expect(await hook.result.current.stickers.place(placeableSticker(sticker))).toBe(true); });

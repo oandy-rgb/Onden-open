@@ -596,10 +596,11 @@ describe("the PDFs of notes opened lately are fetched ahead", () => {
 
   it.each([
     ["mobile data", async () => become("cellular")],
+    // what choosing it on the settings page does (settingsSimplified.test.tsx); the page itself takes seconds to load
     ["set to never", async () => {
-      const { SETTINGS } = await import("../settings/registry");
-      const { writeValue } = await import("../settings/useOption");
-      writeValue(SETTINGS.find((def) => def.id === "data.pdf_ahead") as never, "never" as never);
+      const { PREFS, setPref } = await import("../lib/prefs");
+      setPref(PREFS.pdfAhead, "never");
+      (await import("../lib/pdfAhead")).recheckPdfAhead();
     }],
     ["signed out", async () => { await (await import("../lib/accountStorage")).forgetVerifiedAccount(); }],
   ] as const)("a download under way is ended, nothing of it kept: %s", async (_name, change) => {

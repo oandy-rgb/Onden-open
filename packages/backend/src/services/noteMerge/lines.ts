@@ -1,16 +1,24 @@
 // Two writers in one paragraph, each on lines of their own (a single line break shows as a new line, so a person sees two lines, not one paragraph):
 // both keep what they wrote. The lines of the paragraph are merged as the paragraphs of a text, by the same merge; a line is still one writer's or
 // the other's, never mixed. A table and a code block stay one unit (docs/architecture/proposals/eg-walker-step3-2026-12-24.md §8).
+import { fenceScanner } from "@onden/markdown";
 import { gainsUntyped, keyCounts, losesUntouched } from "./check.js";
 import { keptPairs, type MergeSide } from "./compose.js";
 import { sameParagraph } from "./same.js";
 import { splitUnits, type BodyMerge, type Unit } from "../eventLog/index.js";
 
-/** A unit holds no blank line, so putting one after every line and taking it away again gives the same text back. */
+/** Putting a blank line after every line and taking it away again gives the same text back, also where a block in a list item has blank lines. */
 const spread = (text: string) => text.replace(/\n/g, "\n\n");
 const gather = (text: string) => text.replace(/\n\n/g, "\n");
 
-const ofLines = (u: Unit) => u.kind !== "table" && u.kind !== "code";
+const MARKS = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/;
+const opensBlock = (line: string) => fenceScanner({ math: true })(line) === "open";
+/** Whether a code or `$$` block begins behind a list or quote mark, or too far in to be read as one away from its item: its lines would be merged one by one. */
+const hidesBlock = (u: Unit) => u.text.split("\n").some((line) => {
+  const inner = line.replace(MARKS, "");
+  return inner !== line && opensBlock(inner) && !opensBlock(line);
+});
+const ofLines = (u: Unit) => u.kind !== "table" && u.kind !== "code" && !hidesBlock(u);
 
 const linesOf = (u: Unit) => u.key.split("\n");
 /** Whether half of the lines of the shorter one stand in both. */
@@ -33,7 +41,7 @@ function halfTypedOn(was: readonly string[], now: readonly string[]): boolean {
 const heldByLines = (was: readonly string[], now: readonly string[]) => halfHeld(was, now) || halfTypedOn(was, now);
 
 /** The same paragraph, edited by lines: recognisably it, or still holding half of the lines of the shorter one as they were, or of its own typed on. */
-function sameByLines(was: Unit, now: Unit): boolean {
+export function sameByLines(was: Unit, now: Unit): boolean {
   const [before, after] = [linesOf(was), linesOf(now)];
   return sameParagraph(was, now) || heldByLines(before, after);
 }

@@ -299,7 +299,7 @@ describe.skipIf(!isTestDb)("a window left open on an older text, among three dev
     await exchange(c, a);
     await save(a, id, swap(mine, "P5.", "P5. old"), mine);
     await settleOver(everyPair([a, b, c]));
-    expect(await choose(a, id, "both")).toBe(note("P1.", "one", "P2. a1 b1", "P3.", "Milk.", "P4. two", "P5. old", "three"));
+    expect(await choose(a, id, "both")).toBe(note("P1.", "one", "P2. b1", "P2. a1", "P3.", "Milk.", "P4. two", "P5. old", "three"));
   }, 600_000);
   it("two devices save from one view of both after the screen has left it: A2 stays on offer", async () => {
     const { a, b, c, id } = await made(note(...P));

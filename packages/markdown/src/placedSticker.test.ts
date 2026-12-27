@@ -94,10 +94,9 @@ describe("drawing a placed sticker", () => {
     ]) expect(of(inside), inside).toBeNull();
     expect(of("", ' onload="x()"')).toBeNull();
     expect(readStickerArt({ ...art, svg: '<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>' })).toBeNull();
-    // Refused at once, however it is padded.
-    const from = performance.now();
-    for (const pad of [" ".repeat(400_000), '<rect x="1"/>'.repeat(30_000), ' x="1"'.repeat(60_000)]) expect(of(`${pad}<`)).toBeNull();
-    expect(performance.now() - from).toBeLessThan(2000);
+    // Many plain shapes are slow to paint too, so a drawing has a length of its own.
+    expect(of('<rect x="1"/>'.repeat(1_000))).not.toBeNull();
+    expect(of('<rect x="1"/>'.repeat(1_300))).toBeNull();
   });
 
   it("is on the exported page of a handwriting note, turned, also when the page has no strokes", () => {

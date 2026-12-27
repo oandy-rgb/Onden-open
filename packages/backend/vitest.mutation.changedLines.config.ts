@@ -67,6 +67,8 @@ export default defineConfig({
       "src/test/properties/noteMergeApart.property.test.ts",
       "src/test/properties/noteMergeKinds.property.test.ts",
       "src/test/properties/undoRunParagraphs.property.test.ts",
+      "src/services/paragraphUnion.test.ts",
+      "src/test/properties/versionBeside.property.test.ts",
       "src/test/bodyPatch.test.ts",
       "src/test/properties/bodyMerge.property.test.ts",
       "src/test/properties/bodyMergeInsertions.property.test.ts",

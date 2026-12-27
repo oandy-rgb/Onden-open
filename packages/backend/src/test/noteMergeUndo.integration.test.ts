@@ -2,7 +2,7 @@
 // and the versions it holds (services/nodeUpdate.ts replaceShownBody). Without them another device's words read as words this undo added: taken back on two
 // devices they came back, and a paragraph changed after an undo showed twice. Real write routes and change bundles, each node a database of its own.
 // Replay a red run: NOTE_UNDO_SEED=<n>.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { restoreEvent } from "../services/eventRestore/restore.js";
 import { makeRng } from "./helpers/distSim/rng.js";
@@ -13,23 +13,10 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-/** The paragraph merge switches, off (as the product ships) unless a case turns them on. */
-const merge = vi.hoisted(() => ({ on: false }));
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
-  const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? 5 : real.CURRENT_BODY_MERGE_RULE; } };
-});
-vi.mock("../services/noteMerge/switches.js", async (original) => {
-  const real = await original<typeof import("../services/noteMerge/switches.js")>();
-  return {
-    get PARAGRAPH_MERGE_RULE() { return merge.on ? 5 : real.PARAGRAPH_MERGE_RULE; },
-    get SAVE_MERGES_BY_PARAGRAPH() { return merge.on || real.SAVE_MERGES_BY_PARAGRAPH; },
-  };
-});
 registerShippedModules();
 
 const open: RealNode[] = [];
-afterEach(async () => { merge.on = false; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 /** The number of the newest edit event of the note on `p`. */
 const lastEdit = (p: Peer, id: string) => on(p, async () => (await q<{ id: string }>(
@@ -85,8 +72,7 @@ describe.skipIf(!isTestDatabase())("the change record of an undo says what a sav
     expect(byUndo).toEqual(bySave);
   }, 600_000);
 
-  it.each([["conflict"], ["merged"]] as const)("merge on, %s: undo, then change the paragraph the other node added: it shows once", async (kind) => {
-    merge.on = true;
+  it.each([["conflict"], ["merged"]] as const)("%s: undo, then change the paragraph the other node added: it shows once", async (kind) => {
     const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
     await savedFrom(b, id, (t) => `${kind === "conflict" ? t.replace("First paragraph.", "First section.") : t}\nAdded by B.\n`);

@@ -145,7 +145,7 @@ describe("one head's text wins outright: its anchors are taken as they are (reso
 // review of PR #1853, point 14: the property must reach the rules it states, not only pass
 describe("the scenarios reach the branches of the rule", () => {
   it("anchors only one head holds, and anchors two writers place differently (the `maybe` rule), both occur", () => {
-    let single = 0, disagree = 0;
+    let single = 0, disagree = 0, settled = 0;
     check(fc.property(scenario, (s) => {
       const { base, heads, merged } = build(s);
       const out = new Map(mergeAnchors({ base, heads, merged }, moveFacts).map((a) => [a.anchorId, a] as const));
@@ -153,14 +153,21 @@ describe("the scenarios reach the branches of the rule", () => {
       for (const id of out.keys()) {
         const holders = heads.filter((h) => h.anchors.some((a) => a.anchorId === id));
         if (holders.length === 1) single++;
-        const says = new Set(writers.filter((h) => h.anchors.some((a) => a.anchorId === id))
-          .map((h) => canonical((h.text === merged ? h.anchors : moveFacts(h.anchors, h.text, merged)).find((a) => a.anchorId === id))));
+        const said = writers.filter((h) => h.anchors.some((a) => a.anchorId === id)).map((h) => {
+          const own = h.anchors.find((a) => a.anchorId === id)!, there = (h.text === merged ? h.anchors : moveFacts(h.anchors, h.text, merged)).find((a) => a.anchorId === id)!;
+          const words = (text: string, a: AnchorFact) => (a.status === "valid" && a.to > a.from ? text.slice(a.from, a.to) : null);
+          return { there: canonical(there), knows: words(merged, there) !== null && words(merged, there) === words(h.text, own) };
+        });
+        // a writer whose own words stand there knows; the others speak only when none does
+        const says = new Set((said.some((x) => x.knows) ? said.filter((x) => x.knows) : said).map((x) => x.there));
+        if (new Set(said.map((x) => x.there)).size > says.size) settled++;
         const placeSays = new Set([...says].map((t) => { const x = JSON.parse(t) as AnchorFact; return canonical({ s: x.status, f: x.from, t: x.to, c: x.candidate }); }));
         if (placeSays.size > 1) { disagree++; expect(out.get(id)!.status).toBe("maybe"); expect([out.get(id)!.from, out.get(id)!.to]).toEqual([0, 0]); }
       }
     }), 150);
     expect(single, "no scenario had an anchor only one head holds").toBeGreaterThan(0);
     expect(disagree, "no scenario reached the disagreement rule").toBeGreaterThan(0);
+    expect(settled, "no scenario had a writer that knows beside one that guesses").toBeGreaterThan(0);
   });
 });
 

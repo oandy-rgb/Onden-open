@@ -26,7 +26,7 @@ export async function serverNotes(workspaceId: string, ids: string[]): Promise<M
 }
 
 /** Text of every BODY_CONFLICT the server recorded for a note (the inbox entry). */
-async function conflictText(workspaceId: string, noteId: string): Promise<string[]> {
+export async function conflictText(workspaceId: string, noteId: string): Promise<string[]> {
   const rows = await q<{ payload: unknown }>(
     `SELECT payload FROM domain_events WHERE workspace_id = $1 AND event_type = 'BODY_CONFLICT' AND target_id = $2`, [workspaceId, noteId]);
   const lines: string[] = [];

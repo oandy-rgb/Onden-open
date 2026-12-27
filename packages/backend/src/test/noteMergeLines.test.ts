@@ -1,0 +1,108 @@
+// Two writers in one paragraph (services/noteMerge/lines.ts): lines they changed apart are all kept, the same line changed by both is a conflict that
+// differs in that line alone, and a table or a code block stays one unit. Replay a red run: NOTE_LINES_SEED=<n>.
+import { describe, expect, it } from "vitest";
+import { mergeParagraphs } from "../services/noteMerge/paragraphs.js";
+import { mergeSavedText } from "../services/noteMerge/index.js";
+import { makeRng, type Rng } from "./helpers/distSim/rng.js";
+import { seedFrom } from "./helpers/propsConfig.js";
+
+const side = (origin: string, text: string) => ({ writer: { origin, seq: 1 }, text });
+const merge = (base: string, a: string, b: string) => mergeParagraphs(base, [side("a", a), side("b", b)])!;
+const clean = (merged: string) => ({ merged, clean: true, conflicts: [] });
+
+const BASE = "# 今天\n\n早上十點要去看牙醫\n中午跟同學一起吃麵\n晚上在圖書館寫報告\n\n最後一段\n";
+
+describe("two writers in one paragraph", () => {
+  it("different lines: both kept, whoever saved later", () => {
+    const [a, b] = [BASE.replace("牙醫", "眼科"), BASE.replace("寫報告", "看電影")];
+    const both = a.replace("寫報告", "看電影");
+    expect(merge(BASE, a, b)).toEqual(clean(both));
+    expect(merge(BASE, b, a)).toEqual(clean(both));
+    expect(mergeSavedText(BASE, b, a, { by: "person" })).toEqual(clean(both));
+  });
+
+  it("lines next to each other, lines added at both ends, a line removed", () => {
+    expect(merge("a\nb\n", "A\nb\n", "a\nB\n").merged, "nothing of a two-letter paragraph is told apart but its lines").toBe("A\nB\n");
+    expect(merge(BASE, BASE.replace("早上", "起床\n早上"), BASE.replace("報告\n", "報告\n睡覺\n"))).toEqual(clean(BASE.replace("早上", "起床\n早上").replace("報告\n", "報告\n睡覺\n")));
+    expect(merge(BASE, BASE.replace("中午跟同學一起吃麵\n", ""), BASE.replace("寫報告", "看電影"))).toEqual(clean(BASE.replace("中午跟同學一起吃麵\n", "").replace("寫報告", "看電影")));
+  });
+
+  it("both add a line at the same place: both kept, in one order on every device", () => {
+    const [a, b] = [BASE.replace("報告\n", "報告\n甲加的\n"), BASE.replace("報告\n", "報告\n乙加的\n")];
+    expect(merge(BASE, a, b)).toEqual(clean(BASE.replace("報告\n", "報告\n甲加的\n乙加的\n")));
+    expect(mergeParagraphs(BASE, [side("b", b), side("a", a)])).toEqual(clean(BASE.replace("報告\n", "報告\n甲加的\n乙加的\n")));
+  });
+
+  it("the same line: a conflict, and what each wrote on the other lines is in both versions", () => {
+    const a = BASE.replace("吃麵", "吃飯").replace("牙醫", "眼科"), b = BASE.replace("吃麵", "吃粥").replace("寫報告", "看電影");
+    const said = merge(BASE, a, b);
+    expect(said.clean).toBe(false);
+    expect(said.merged).toBe(BASE.replace("牙醫", "眼科").replace("吃麵", "吃飯").replace("寫報告", "看電影"));
+    expect(said.conflicts).toHaveLength(1);
+    expect(said.conflicts[0]).toMatchObject({ incoming: "早上十點要去看眼科\n中午跟同學一起吃飯\n晚上在圖書館看電影\n", current: "早上十點要去看眼科\n中午跟同學一起吃粥\n晚上在圖書館看電影\n" });
+  });
+
+  it("a table and a code block are one unit, and a list item with lines under it is not", () => {
+    const table = "| 甲 | 乙 |\n| - | - |\n| 一 | 二 |\n| 三 | 四 |\n", code = "```\nlet a = 1;\nlet b = 2;\n```\n", item = "- 買菜\n  高麗菜\n  番茄\n";
+    expect(merge(table, table.replace("一", "壹"), table.replace("四", "肆")).clean).toBe(false);
+    expect(merge(code, code.replace("1", "10"), code.replace("2", "20")).clean).toBe(false);
+    expect(merge(item, item.replace("高麗菜", "青江菜"), item.replace("番茄", "馬鈴薯"))).toEqual(clean("- 買菜\n  青江菜\n  馬鈴薯\n"));
+  });
+
+  it("a paragraph one rewrote altogether does not take in the line the other added to the old one", () => {
+    expect(merge(BASE, BASE.replace("早上十點要去看牙醫\n中午跟同學一起吃麵\n晚上在圖書館寫報告", "整段換成別的內容\n跟原本無關"), BASE.replace("報告\n", "報告\n睡覺\n")).clean).toBe(false);
+  });
+
+  it("windows line ends come back as they were", () => {
+    const base = BASE.replace(/\n/g, "\r\n");
+    expect(merge(base, base.replace("牙醫", "眼科"), base.replace("寫報告", "看電影"))).toEqual(clean(base.replace("牙醫", "眼科").replace("寫報告", "看電影")));
+  });
+});
+
+describe("random writers in paragraphs of several lines", () => {
+  const seed = seedFrom("NOTE_LINES_SEED");
+  type Line = { text: string; was: number };
+  const render = (paras: Line[][]) => paras.map((p) => p.map((l) => l.text).join("\n")).join("\n\n") + "\n";
+
+  /** Eight characters no other line is likely to share two of in a row. */
+  const sentence = (rng: Rng, i: number, k: number) => `${Array.from({ length: 8 }, () => String.fromCharCode(0x4e00 + rng.int(3000))).join("")}${i}${k}`;
+  /** Lines changed, added and removed, never the last of a paragraph. `changed`: the base lines it touched. */
+  function write(rng: Rng, base: Line[][], who: string): { text: string; typed: string[]; changed: Set<number> } {
+    const paras = base.map((p) => p.map((l) => ({ ...l })));
+    const changed = new Set<number>();
+    for (let n = 0; n < 1 + rng.int(4); n++) {
+      const p = paras[rng.int(paras.length)]!, at = rng.int(p.length), roll = rng.next(), line = p[at]!;
+      if (roll < 0.5) { line.text += ` ${who}${n}改`; if (line.was >= 0) changed.add(line.was); }
+      else if (roll < 0.85) p.splice(at + 1, 0, { text: `${who}${n}新的一行`, was: -1 });
+      else if (p.length > 2) { p.splice(at, 1); if (line.was >= 0) changed.add(line.was); }
+    }
+    const text = render(paras);
+    return { text, typed: Array.from({ length: 5 }, (_, n) => [`${who}${n}改`, `${who}${n}新的一行`]).flat().filter((w) => text.includes(w)), changed };
+  }
+
+  it("every typed word is shown or offered, once; a clean answer is the same in any order; writers on lines apart are hardly ever asked", () => {
+    const rng = makeRng(seed);
+    const unasked: string[] = [];
+    let apart = 0, asked = 0;
+    for (let run = 0; run < 1000; run++) {
+      let n = 0;
+      const base = Array.from({ length: 1 + rng.int(4) }, (_, i) => Array.from({ length: 1 + rng.int(5) }, (_, k) => ({ text: sentence(rng, i, k), was: n++ })));
+      const writers = ["甲", "乙", "丙"].slice(0, 2 + rng.int(2)).map((who) => write(rng, base, who));
+      const sides = writers.map((w, k) => side(String(k), w.text));
+      const text = render(base), said = mergeParagraphs(text, sides)!;
+      const where = `NOTE_LINES_SEED=${seed} run ${run}\n${JSON.stringify([text, ...writers.map((w) => w.text)])}\n${JSON.stringify(said)}`;
+      const seen = [said.merged, ...said.conflicts.map((c) => c.current)].join("\n");
+      for (const word of writers.flatMap((w) => w.typed)) {
+        expect(seen.includes(word), `${word} is gone: ${where}`).toBe(true);
+        expect(said.merged.split(word).length - 1, `${word} twice: ${where}`).toBeLessThanOrEqual(1);
+      }
+      if (said.clean) expect(mergeParagraphs(text, [...sides].reverse())!.merged, where).toBe(said.merged);
+      const sameLine = writers.some((w, k) => writers.slice(k + 1).some((o) => [...w.changed].some((l) => o.changed.has(l))));
+      if (sameLine) asked++;
+      else { apart++; if (!said.clean) unasked.push(where); }
+    }
+    // about 1.5 in 100: a line written into so much that nothing tells it is the old one (both versions are then offered)
+    expect(unasked.length / apart, `${unasked.length} of ${apart}: ${unasked[0]}`).toBeLessThan(0.04);
+    expect(Math.min(apart, asked)).toBeGreaterThan(100);
+  });
+});

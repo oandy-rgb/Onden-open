@@ -41,6 +41,47 @@
   padding-left: var(--ac-space-5);
 }
 
+/* A docked toolbar that one row cannot hold on a touch screen (InkToolbar `docked`): one grid of every button, so none is cut off or out of
+   reach. The groups give up their boxes and separators; the order stays. */
+.ink-note-toolbar--wrap {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--ac-tap), 1fr));
+  justify-items: center;
+  gap: 0;
+}
+
+.ink-note-toolbar--wrap .ink-toolbar-scroll,
+.ink-note-toolbar--wrap .ink-toolbar-group { display: contents; }
+
+/* Undo and redo never split across two rows. */
+.ink-note-toolbar--wrap .ink-toolbar-group--history {
+  display: flex;
+  grid-column: span 2;
+  justify-self: stretch;
+  justify-content: space-around;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* Paste comes and goes with the Select tool: last, so that it moves nothing. */
+.ink-note-toolbar--wrap [data-page-paste] { order: 1; }
+
+/* On a phone, two rows of seven: the drawing tools, then colour, insert, undo, redo, stickers, more and enlarge (InkToolbar
+   puts the rest in 「⋯」). No side padding: seven 44px buttons fit inside a note's or a PDF's card at 360px. */
+.ink-note-toolbar--narrow {
+  grid-template-columns: repeat(auto-fill, minmax(max(var(--ac-tap), calc((100% - 7px) / 7)), 1fr));
+  padding-inline: 0;
+}
+.ink-note-toolbar--narrow [data-ink-compact-trigger] { order: 1; grid-column-start: 1; }
+.ink-note-toolbar--narrow [data-ink-insert] { order: 2; }
+.ink-note-toolbar--narrow .ink-toolbar-group--history { order: 3; }
+.ink-note-toolbar--narrow .ink-toolbar-group--trailing > * { order: 4; }
+
+/* A black pen's dot is all but invisible on the dark bar without an edge. */
+.ink-note-toolbar--wrap .ink-compact-dot { border: var(--ac-border-thin) solid var(--ac-field-line); }
+
 .ink-tool-btn {
   display: inline-flex;
   align-items: center;
@@ -61,6 +102,14 @@
 
 .ink-tool-btn.active {
   background: var(--ac-accent); color: var(--ac-accent-ink);
+}
+
+/* In rows the buttons touch each other and the bar: the chosen one's colour is drawn inside its 44px, clear of the edges. */
+.ink-note-toolbar.ink-note-toolbar--wrap .ink-tool-btn {
+  border: var(--ac-space-2) solid transparent;
+  border-radius: var(--ac-radius-md);
+  background-clip: padding-box;
+  padding: 0; /* 「⋯」 is a ui Button: its own padding would squeeze the icon */
 }
 
 .ink-tool-btn:disabled {

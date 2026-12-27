@@ -1,0 +1,52 @@
+// One code file is lost on the way (the request dies; the server still has it), as measured in manyTabs: a screen is
+// asked for again (lib/lazyWithReload), a part nobody opened is left out, and the loading screen before React reloads
+// once and then says so (appShell/bootFailureBoot.js). No service worker, so that the page's own requests are seen.
+import { test, expect, type Page } from "@playwright/test";
+import { openSettingsFromAvatar, ready } from "../helpers";
+import { FAULTS_TAG, skipUnlessRequested } from "./faultKit";
+
+test.beforeEach(skipUnlessRequested);
+test.use({ serviceWorkers: "block" });
+
+/** Cuts the first `times` requests whose file name matches; answers how many it has cut. */
+async function lose(page: Page, file: RegExp, times = Infinity): Promise<() => number> {
+  let lost = 0;
+  await page.route(file, (route) => {
+    if (route.request().method() !== "GET" || lost >= times) return route.fallback();
+    lost++;
+    return route.abort("aborted");
+  });
+  return () => lost;
+}
+
+const wholeAppError = (page: Page) => page.getByText("Couldn't load this part of Onden");
+
+test("a screen whose file did not arrive is asked for again", { tag: FAULTS_TAG }, async ({ page }) => {
+  await ready(page);
+  const lost = await lose(page, /\/_astro\/SettingsModal\.[^/]*\.js$/, 2);
+  let opened = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) opened++; });
+  await openSettingsFromAvatar(page, "Language");
+  expect(lost()).toBe(2); // the preload and the import
+  expect(opened).toBe(0); // the screen came to the page that was already open
+  await expect(wholeAppError(page)).toHaveCount(0);
+});
+
+test("a card nobody opened that cannot be fetched leaves the app standing", { tag: FAULTS_TAG }, async ({ page }) => {
+  const lost = await lose(page, /\/_astro\/ShortcutsCheatsheet\.[^/]*\.js$/);
+  await ready(page);
+  await expect.poll(lost).toBeGreaterThan(1);
+  await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => {}); // the live stream keeps it busy
+  await ready(page);
+  await expect(wholeAppError(page)).toHaveCount(0);
+  await expect(page.locator(".app-topbar nav").first()).toBeVisible();
+});
+
+test("the loading screen reloads once, then says so, when the app's code never arrives", { tag: FAULTS_TAG }, async ({ page }) => {
+  let opened = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) opened++; });
+  await lose(page, /\/_astro\/AppRoot\.[^/]*\.js$/);
+  await page.goto("/?view=notes");
+  await expect(page.locator("#app-initial-loading").getByRole("button", { name: "Reload" })).toBeVisible({ timeout: 20_000 });
+  expect(opened).toBe(2);
+});

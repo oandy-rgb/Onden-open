@@ -2265,6 +2265,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "No fill": "不填色",
   "Filled": "填滿",
   "Pen presets": "筆的預設",
+  "Pen presets…": "預設筆…",
   "No presets yet. Set up a pen, then save it here.": "還沒有預設。先調好一支筆，再存在這裡。",
   "Save the current pen as a preset": "把目前的筆存成預設",
   "Up to {n} presets": "最多 {n} 個預設",

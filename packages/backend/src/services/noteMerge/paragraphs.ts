@@ -6,6 +6,7 @@
 // Every "merged" answer passes the check of lineCheck.ts, and a note too large to compare is asked about whole. Only the texts decide.
 import { composeWithWhole, wholeConflict, type MergeSide } from "./compose.js";
 import { losesAChange } from "./lineCheck.js";
+import { agreeOnLines } from "./lines.js";
 import { composeMoved } from "./moved.js";
 import { splitUnits, type BodyMerge } from "../eventLog/index.js";
 
@@ -23,9 +24,11 @@ function tooMany(base: string, sides: readonly MergeSide[]): boolean {
   return gone * held.reduce((n, units) => n + units.filter((u) => !inBase.has(u.key)).length, 0) > MAX_PARAGRAPH_PAIRS;
 }
 
-export function answerByParagraphs(base: string, sides: readonly MergeSide[]): { merge: BodyMerge; path: "paragraphs" | "moved" } | null {
-  const changed = sides.filter((s, i) => s.text !== base && sides.findIndex((o) => o.text === s.text) === i);
-  if (changed.length > 1 && tooMany(base, changed)) return { merge: wholeConflict(base, changed), path: "paragraphs" };
+export function answerByParagraphs(base: string, versions: readonly MergeSide[]): { merge: BodyMerge; path: "paragraphs" | "moved" } | null {
+  const differing = (of: readonly MergeSide[]) => of.filter((s, i) => s.text !== base && of.findIndex((o) => o.text === s.text) === i);
+  const written = differing(versions);
+  if (written.length > 1 && tooMany(base, written)) return { merge: wholeConflict(base, written), path: "paragraphs" };
+  const sides = agreeOnLines(base, written, mergeParagraphs), changed = differing(sides);
   const composed = composeWithWhole(base, sides)?.answer;
   const merge = composed ?? composeMoved(base, sides);
   if (!merge) return null;

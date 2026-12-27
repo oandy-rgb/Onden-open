@@ -78,14 +78,14 @@ describe.skipIf(!isTestDatabase())("a merged save is set beside what the paragra
     });
   }, 300_000);
 
-  it("different lines of one paragraph: merged by lines, a conflict by paragraphs, recorded as different", async () => {
+  it("different lines of one paragraph: one paragraph both changed, so the save takes the writer's and says so; the record agrees", async () => {
     await inWorld("shadow-different", async (world) => {
       const base = "first line\nsecond line\n\nAnother paragraph.";
       const id = await merged(world, base, base.replace("first", "FIRST"), base.replace("second", "SECOND"));
-      expect(await bodyOf(id)).toBe("FIRST line\nSECOND line\n\nAnother paragraph.");
+      expect(await bodyOf(id)).toBe(base.replace("second", "SECOND"));
       const row = await replayed(id);
-      expect(row).toMatchObject({ outcome: "computed", same: false, same_block: true, jia_conflict: false,
-        jia_hash: sha256Hex("FIRST line\nSECOND line\n\nAnother paragraph."), yi_hash: sha256Hex(base.replace("second", "SECOND")) });
+      expect(row).toMatchObject({ outcome: "computed", same: true, same_block: true, jia_conflict: true,
+        jia_hash: sha256Hex(base.replace("second", "SECOND")), yi_hash: sha256Hex(base.replace("second", "SECOND")) });
     });
   }, 300_000);
 

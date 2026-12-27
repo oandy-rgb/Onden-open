@@ -261,7 +261,9 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       ed.status = "live";
       if (welcome) {
         await waitFor(`${NAMES[ed.person]}'s reconnect is answered`, () => stream.frames.some((f) => f.kind === "participants" || f.kind === "closed"));
-        expect(stream.frames.filter((f) => f.kind === "closed"), `stays: ${NAMES[ed.person]} reconnected to an open room and was told it is over`).toEqual([]);
+        // (the room may have ended since: what somebody taken off had typed is refused by the save, on a timer of its own)
+        if (!ed.room.isClosed) expect(stream.frames.filter((f) => f.kind === "closed"), `stays: ${NAMES[ed.person]} reconnected to an open room and was told it is over`).toEqual([]);
+        else count("room ended while reconnecting");
       }
       return true;
     }

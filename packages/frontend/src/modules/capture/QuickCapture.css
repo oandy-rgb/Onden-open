@@ -33,7 +33,7 @@
   font-size: var(--ac-fs-ui-touch);
   line-height: var(--ac-lh-ui);
 }
-.quick-capture-textarea:focus-visible { box-shadow: none; }
+.quick-capture-textarea:focus-visible { outline: none; }
 
 .quick-capture-footer {
   display: flex;
@@ -95,6 +95,9 @@
   text-align: center;
 }
 .quick-capture-task { text-align: left; margin: 0; }
+/* What the words were read as, or what was saved, and the days that can be tapped. */
+.quick-capture-reading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-2) var(--ac-space-4); }
+@media (pointer: coarse) { .quick-capture-reading .quick-capture-day { min-height: var(--ac-tap); } }
 .quick-capture-saved {
   margin: 0;
   font-size: var(--ac-fs-caption);

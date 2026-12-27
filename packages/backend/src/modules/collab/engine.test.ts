@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ChangeSet, Text } from "@codemirror/state";
-import { createCollabEngine, EXTERNAL_CLIENT } from "./engine.js";
+import { createCollabEngine, createRoomEngine, EXTERNAL_CLIENT } from "./engine.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { TIMING_SLACK } from "../../test/helpers/timingSlack.js";
 
 const insert = (len: number, at: number, text: string) => ChangeSet.of({ from: at, insert: text }, len);
 
@@ -32,6 +33,16 @@ describe("collab engine (engine A: @codemirror/collab)", () => {
     expect(e.receive(0, "a", [insert(3, 0, "xyzw")])).toMatchObject({ ok: false, reason: "too_large" });
     expect(e.version).toBe(0);
     expect(e.doc.toString()).toBe("abc");
+  });
+
+  it("a text already over the limit takes a batch that does not make it longer, and refuses a longer one", () => {
+    {
+      const e = createRoomEngine("ot", "abcdefgh", { maxLength: 5 });
+      expect(e.receive(0, "a", [insert(8, 0, "x")])).toMatchObject({ ok: false, reason: "too_large" });
+      expect(e.receive(0, "a", [ChangeSet.of({ from: 0, to: 1, insert: "A" }, 8)])).toMatchObject({ ok: true });
+      expect(e.receive(1, "a", [ChangeSet.of({ from: 7, to: 8 }, 8)])).toMatchObject({ ok: true });
+      expect(e.doc.toString()).toBe("Abcdefg");
+    }
   });
 
   it("a batch that fails halfway leaves nothing of it in the room", () => {
@@ -107,7 +118,7 @@ describe("collab engine (engine A: @codemirror/collab)", () => {
     expect(batch.length * 1_000).toBeGreaterThan(ROOM_LIMITS.rebasePairs);
     const started = performance.now();
     expect(e.receive(0, "b", batch)).toMatchObject({ ok: false, reason: "too_old" });
-    expect(performance.now() - started).toBeLessThan(20);
+    expect(performance.now() - started).toBeLessThan(20 * TIMING_SLACK);
     // the same person a little behind is still placed
     expect(e.receive(990, "b", [insert(990, 0, "z")]).ok).toBe(true);
   });
@@ -126,7 +137,7 @@ describe("collab engine (engine A: @codemirror/collab)", () => {
     expect(batch.length * 95).toBeLessThanOrEqual(ROOM_LIMITS.rebasePairs);
     const text = e.doc.toString(), started = performance.now();
     expect(e.receive(0, "b", batch)).toMatchObject({ ok: false, reason: "too_old" });
-    expect(performance.now() - started).toBeLessThan(2_000); // without the bound every pair is done (19,000 of them, each over some 2,400 sections)
+    expect(performance.now() - started).toBeLessThan(2_000 * TIMING_SLACK); // without the bound every pair is done (19,000 of them, each over some 2,400 sections)
     expect(e.doc.toString()).toBe(text); // none of it placed
     expect(e.version).toBe(95);
   });
@@ -138,7 +149,7 @@ describe("collab engine (engine A: @codemirror/collab)", () => {
     const inLongLine = Array.from({ length: 40 }, (_, i) => { const c = ChangeSet.of({ from: 10 + i * 3, insert: "x" }, len); len += 1; return c; });
     const started = performance.now();
     expect(e.receive(0, "a", inLongLine)).toMatchObject({ ok: false, reason: "too_large" }); // 40 rewrites of a million characters
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(500 * TIMING_SLACK);
     expect(e.version).toBe(0);
     // ordinary typing in that line is placed, and so is any amount of typing in the note's other lines
     expect(e.receive(0, "a", [ChangeSet.of({ from: 500_000, insert: "typed" }, total)]).ok).toBe(true);
@@ -155,7 +166,7 @@ describe("collab engine (engine A: @codemirror/collab)", () => {
       return performance.now() - started;
     };
     timeOf(1_000);
-    expect(timeOf(1_900_000)).toBeLessThan(100); // 50 changes; reading the text for each took 33 ms a change
+    expect(timeOf(1_900_000)).toBeLessThan(100 * TIMING_SLACK); // 50 changes; reading the text for each took 33 ms a change
   });
 
   it("the most a batch may ask and still be placed is placed in a bounded time (applying and keeping it, not only moving it)", () => {
@@ -167,6 +178,6 @@ describe("collab engine (engine A: @codemirror/collab)", () => {
     const batch = Array.from({ length: 200 }, () => { const c = scattered(len, per); len += per; return c; });
     const started = performance.now();
     expect(e.receive(0, "a", batch).ok).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(performance.now() - started).toBeLessThan(1_500 * TIMING_SLACK);
   });
 });

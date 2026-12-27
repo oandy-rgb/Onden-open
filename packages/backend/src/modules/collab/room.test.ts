@@ -8,6 +8,7 @@ import { editsOfChanges } from "@onden/markdown/replay";
 import { verifiedEditorChanges } from "../../services/blockAnchors/index.js";
 import { CollabEditorSim } from "../../test/helpers/collabEditor.js";
 import { mergeBody } from "../../services/eventLog/bodyMergeMoves.js";
+import { TIMING_SLACK } from "../../test/helpers/timingSlack.js";
 
 type Write = { author: Person; base: string; text: string; changes: ChangeSet };
 
@@ -68,6 +69,18 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
 
   // each person's share of the server's time is counted over the whole process: every test starts with nobody having spent any
   beforeEach(() => { collabWork.clear(); });
+
+  it("a word deleted in the room stays deleted when a save from outside changed both sides of it", async () => {
+    const note = fakeNote("今天要買牛奶和麵包");
+    const room = roomOf(note);
+    const a = new CollabEditorSim("ann", room);
+    a.type("今天要買".length, "", "牛奶".length);
+    const saved = "今天要先買牛奶麵包";
+    await room.external(saved, note.saveElsewhere(saved));
+    sync(a);
+    expect(room.text).toBe("今天要先買麵包");
+    expect(a.text).toBe(room.text);
+  });
 
   it("two people type at once and end with the same text, which is then stored under each name", async () => {
     const note = fakeNote("one two three");
@@ -370,7 +383,7 @@ describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
         if (result.ok) { len += per; version++; } else { expect(result.reason).toBe("too_old"); refused = true; }
       }
       expect(refused).toBe(true);
-      expect(performance.now() - started).toBeLessThan(3_000); // every batch cost its own sections and at most one stretch's, never all that is pending
+      expect(performance.now() - started).toBeLessThan(3_000 * TIMING_SLACK); // every batch cost its own sections and at most one stretch's, never all that is pending
       collabWork.clear();
       const text = room.text;
       expect(room.submit(a.member.client_id, version, [sent(room, a.member.client_id, scattered(len, 10))])).toMatchObject({ ok: false, reason: "too_old" });

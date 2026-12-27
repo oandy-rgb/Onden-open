@@ -363,15 +363,26 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
     });
 
     it("a line both sides changed stays as the person wrote it and the other text goes to the inbox", async () => {
-      const { note, run } = await agentEdits("a\nb\n", "AGENT\nb\n", daysAgo(4));
-      await edit(w, w.owner, note, "HUMAN\nb\n");
+      const { note, run } = await agentEdits("a\nb\nc\n", "AGENT\nb\nC\n", daysAgo(4));
+      await edit(w, w.owner, note, "HUMAN\nb\nC\n");
       const r = await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] });
-      expect(r.body).toMatchObject({ undone: [note], conflicts: [note], skipped: [] });
-      expect(await w.body(note)).toBe("HUMAN\nb\n");
+      expect(r.body).toMatchObject({ undone: [note], conflicts: [note], skipped: [], mixed: [] });
+      expect(await w.body(note)).toBe("HUMAN\nb\nc\n");
       const conflict = (await q<{ payload: { conflicts: Array<{ incoming: string; current: string }> } }>(
         `SELECT payload FROM domain_events WHERE target_id = $1 AND event_type = 'BODY_CONFLICT'`, [note])).rows;
       expect(conflict).toHaveLength(1);
       expect(conflict[0]!.payload.conflicts[0]).toMatchObject({ incoming: "HUMAN\n", current: "a\n" });
+    });
+
+    it("an undo that would take nothing back, each line the run changed being changed again, saves nothing and says the note is mixed", async () => {
+      const { note, run } = await agentEdits("a\nb\n", "AGENT\nb\n", daysAgo(11));
+      await edit(w, w.owner, note, "HUMAN\nb\n");
+      const saves = await lastEvent(note);
+      const r = await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [note] });
+      expect(r.body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [], mixed: [note] });
+      expect(await w.body(note)).toBe("HUMAN\nb\n");
+      expect(await lastEvent(note)).toBe(saves);
+      expect((await call(w.owner, `/agent-runs/${run}/redo`, { node_ids: [note] })).body).toMatchObject({ undone: [], skipped: [note] });
     });
 
     it("leaves alone a note the caller may read but not write, and notes outside the run", async () => {
@@ -388,7 +399,7 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
       const denied = await call(viewer, `/agent-runs/${run}/undo`, { node_ids: [note, other] });
       expect(denied).toMatchObject({ status: 200, body: { undone: [], conflicts: [], skipped: expect.arrayContaining([note, other]) } });
       expect(await w.body(note)).toBe("P\n");
-      expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [] })).body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [] });
+      expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [] })).body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [], mixed: [] });
       expect((await call(w.owner, `/agent-runs/legacy:${w.agent.id}:999999999/undo`, { node_ids: [note] })).status).toBe(404);
       expect((await call(w.owner, `/agent-runs/${run}/undo`, {})).status).toBe(400);
       // an unreadable run is missing, not forbidden
@@ -404,7 +415,7 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
       const made = (await createNote({ actor: sess, workspaceId: w.ws, title: `made ${w.stamp}`, markdown: "new\n", spaceId: w.space, event: { uiContext: "test" } })).node.id as string;
       const ev = await lastEvent(made);
       const run = `legacy:${sess.id}:${ev}`;
-      expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [made] })).body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [made] });
+      expect((await call(w.owner, `/agent-runs/${run}/undo`, { node_ids: [made] })).body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [made], mixed: [] });
       expect(await w.body(made)).toBe("new\n");
       // nothing of this run went back, so its card does not read as undone
       const card = (await call(w.owner, `/day?date=${localDayId()}`)).body.agent_runs.find((r: { run_id: string }) => r.run_id === run);
@@ -425,7 +436,7 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
       const { note, run } = await agentEdits("a\n", "a\n\nfrom the agent\n", daysAgo(111));
       await edit(w, w.owner, note, "a\n");
       const redone = await call(w.owner, `/agent-runs/${run}/redo`, { node_ids: [note] });
-      expect(redone.body).toEqual({ undone: [], conflicts: [], kept: [], skipped: [note] });
+      expect(redone.body).toEqual({ undone: [], conflicts: [], kept: [], mixed: [], skipped: [note] });
       expect(await w.body(note)).toBe("a\n");
     });
 

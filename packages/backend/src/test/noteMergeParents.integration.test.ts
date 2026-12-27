@@ -11,7 +11,7 @@ import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import { kindOn, loaded, on, savedFrom, exchangeAll, views, mergeWorld } from "./helpers/noteMergeWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedFrom } from "./helpers/propsConfig.js";
-import { bundleFor, exchange, resendAll, take, type Peer } from "./helpers/stampedBundleWorld.js";
+import { bundleFor, exchange, resendAll, take, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 /** A node on a build without the second parent: while it works, a save records one parent. What it receives loses `seenParents` (an earlier build ignores
@@ -172,7 +172,7 @@ describe.skipIf(!isTestDatabase())("the change record keeps both parents of a me
     const send = async (from: Peer, to: Peer) => {
       const bundle = await bundleFor(from, to);
       if (to === old) delete bundle.seenParents;
-      await take(to, bundle);
+      return take(to, bundle);
     };
     const asBuild = async (p: Peer, fn: () => Promise<unknown>) => { earlier.build = p === old; await fn(); earlier.build = false; };
     await add(a, id, "a0x");
@@ -180,7 +180,7 @@ describe.skipIf(!isTestDatabase())("the change record keeps both parents of a me
     await add(old, id, "c0x");
     for (const from of peers) for (const to of peers) if (from !== to) await send(from, to);
     for (const p of [a, b, old]) await asBuild(p, () => add(p, id, `${p.name.toLowerCase()}1x`));
-    for (let pass = 0; pass < 2; pass++) for (const from of peers) for (const to of peers) if (from !== to) await send(from, to);
+    await settleOver(everyPair(peers), { send });
     expect(await parentsOn(old, id)).toBe(0);
     const words = ["a0x", "b0x", "c0x", "a1x", "b1x", "c1x"];
     for (const view of await views(peers, id)) {
@@ -190,7 +190,7 @@ describe.skipIf(!isTestDatabase())("the change record keeps both parents of a me
     }
     // a save over what it shows ends the split, and every node shows the same
     await asBuild(a, () => add(a, id, "a2x"));
-    for (let pass = 0; pass < 2; pass++) for (const from of peers) for (const to of peers) if (from !== to) await send(from, to);
+    await settleOver(everyPair(peers), { send });
     const after = await views(peers, id);
     for (const view of after) expect(view).toEqual(after[0]);
     // upgraded later: ordinary exchanges do not send a version again, so it has the parents only of what it is sent from now on, or by a full resend

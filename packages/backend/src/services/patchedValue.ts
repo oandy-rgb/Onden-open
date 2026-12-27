@@ -49,12 +49,12 @@ export async function keptText(workspaceId: string, nodeId: string, hash: string
  *  is that when its hash matches (the usual case), else a version kept for the
  *  note. Throws PatchBaseUnknown / PatchInvalid.
  *
- *  The result holds the limits a whole value would have met in its schema
- *  (no NUL, `maxLength` when given).
+ *  The result has no NUL, which a whole value's schema refuses. Size is the
+ *  writer's to check, as for a whole value (a note's body: noteSize.ts).
  *
- *  resolvePatched(ws, nodeId, row.markdown, rawBody.markdown_patch, { maxLength: NODE_MARKDOWN_MAX }) */
+ *  resolvePatched(ws, nodeId, row.markdown, rawBody.markdown_patch) */
 export async function resolvePatched(
-  workspaceId: string, nodeId: string, current: string | null, patch: unknown, { maxLength }: { maxLength?: number } = {},
+  workspaceId: string, nodeId: string, current: string | null, patch: unknown,
 ): Promise<{ incoming: string; base: string }> {
   if (!isTextPatch(patch)) throw new PatchInvalid("malformed");
   const base = await baseText(workspaceId, nodeId, current ?? "", patch);
@@ -66,7 +66,6 @@ export async function resolvePatched(
     throw error;
   }
   if (incoming.includes("\u0000")) throw new PatchInvalid("contains_nul");
-  if (maxLength !== undefined && incoming.length > maxLength) throw new PatchInvalid("too_long");
   return { incoming, base };
 }
 

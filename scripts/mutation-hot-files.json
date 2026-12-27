@@ -2,7 +2,9 @@
   "_about": "The files where a wrong line corrupts data silently (merge, order, AI-suggestion apply). The changed-lines mutation gate (scripts/mutationGate.mjs, docs/agents/testing.md「變異測試：改到的行」) mutates only the lines a branch changes in these files. Each entry names why the file is here; every entry needs pure (database-free) killers listed in that package's vitest.mutation.changedLines.config.ts. Adding a file: add it here with the reason, list its tests in that config, and run `npm run mutation:gate -- --full` once to see what survives.",
   "scopes": [
     "packages/backend/src/spine/stampedMerge/**",
-    "packages/backend/src/services/eventLog/body*.ts"
+    "packages/backend/src/services/eventLog/body*.ts",
+    "packages/backend/src/services/noteMerge/**",
+    "packages/backend/src/services/blockAnchors/**"
   ],
   "entries": [
     {
@@ -68,6 +70,58 @@
     {
       "pattern": "packages/markdown/src/jsonMerge.ts",
       "reason": "The three-way merge of the stored page formats (ink, page text, page images): wrong here drops a stroke or text box one device drew."
+    },
+    {
+      "pattern": "packages/backend/src/services/noteMerge/*.ts",
+      "reason": "The paragraph merge of a note body (cut into stretches, compose, loss check, when to ask). Wrong here silently drops, repeats or reorders text two writers typed."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/mapping.ts",
+      "reason": "Where each paragraph anchor moves after an edit. Wrong here attaches a link, tag or task to another paragraph, on every device."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/similarity.ts",
+      "reason": "Which text counts as the same paragraph (quote, guess, threshold). Wrong here re-attaches an anchor to text the person did not link."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/changes.ts",
+      "reason": "The change set from the old body to the new one that anchors are carried by. Wrong here shifts every anchor after the mistake."
+    },
+    {
+      "pattern": "packages/backend/src/modules/collab/engine.ts",
+      "reason": "The live co-editing room's text engine (accept, rebase, refuse an edit batch). Wrong here gives editors different text or drops keystrokes."
+    },
+    {
+      "pattern": "packages/backend/src/modules/tasks/recurrence.ts",
+      "reason": "Task dates and the next occurrence of a repeating task. Wrong here schedules a task on the wrong day, or never makes the next one, without any error."
+    },
+    {
+      "pattern": "packages/frontend/src/lib/data/writeRecovery.ts",
+      "reason": "What happens to a write the server refused or that could not be kept: the person's unsaved input lives here. Wrong here loses it silently."
+    },
+    {
+      "pattern": "packages/frontend/src/lib/pendingNoteProjection.ts",
+      "reason": "Shows still-queued note text over server reads. Wrong here shows old text, which the next save then writes over the newer one."
+    },
+    {
+      "pattern": "packages/frontend/src/lib/pendingWriteTargets.ts",
+      "reason": "Which note or task each queued write acts on; every offline reader asks here. Wrong here hides or drops another note's pending write."
+    },
+    {
+      "pattern": "packages/markdown/src/blocks.ts",
+      "reason": "The parser of blocks and their tags, shared by save and editor. Wrong here moves a tag or task to another block, or reads typed text as a tag."
+    },
+    {
+      "pattern": "packages/markdown/src/textPatch.ts",
+      "reason": "Builds and applies the patch a save sends. Wrong here writes a body the person never typed."
+    },
+    {
+      "pattern": "packages/markdown/src/taskParse.ts",
+      "reason": "Reads a task sentence into title, date and repeat rule. Wrong here cuts words out of the title or files the task on the wrong day, without asking."
+    },
+    {
+      "pattern": "packages/markdown/src/dateParse.ts",
+      "reason": "Which day a piece of text means (date picker, imports). Wrong here stores a wrong date."
     }
   ],
   "excluded": [
@@ -85,6 +139,30 @@
     },
     {
       "pattern": "packages/backend/src/spine/stampedMerge/index.ts",
+      "reason": "Only re-exports; no logic to mutate."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/store.ts",
+      "reason": "Mostly database reads and writes of block_anchors; its killers for those lines are integration tests that need Postgres. Its pure helpers (block spans) are still run by blockAnchorsMapping.test.ts."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/blockNodeLink.ts",
+      "reason": "Database writes linking block nodes to anchors; killers need Postgres."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/paragraphs.ts",
+      "reason": "A read-only database query for the info panel; writes nothing, killers need Postgres."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/recover.ts",
+      "reason": "The outbox job over database rows; killers need Postgres."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/recoverIntent.ts",
+      "reason": "Queues that outbox job in the database; killers need Postgres."
+    },
+    {
+      "pattern": "packages/backend/src/services/blockAnchors/index.ts",
       "reason": "Only re-exports; no logic to mutate."
     }
   ]

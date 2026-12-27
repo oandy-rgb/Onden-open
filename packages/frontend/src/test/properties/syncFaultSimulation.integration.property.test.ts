@@ -629,12 +629,14 @@ async function swarmed(label: string, kinds: Entry[], always: string[], scripts:
     { maxCommands: 18, size: "max" })); // shorter than a run without an opening, so a run costs about the same
   const replayed = process.env.PROPS_PATH !== undefined || process.env.PROPS_TURN !== undefined;
   const turns = replayed ? [Number(process.env.PROPS_TURN ?? 0)] : scripts.map((_, turn) => turn);
-  for (const turn of turns) {
+  // The other property may have more turns than this one: a replay of such a turn has nothing to run here.
+  for (const turn of turns.filter((t) => t < scripts.length)) {
     const opening = fc.tuple(ix, seed).map(([n, sd]) => scripts[turn]!(n, sd).map(([kind, c]) => counted(kind, c)));
     try {
       await fc.assert(
         fc.asyncProperty(opening, tail, async (first, rest) => { expect(await runCommands([...first, ...rest])).toEqual([]); }),
-        { seed: PROPS_SEED, numRuns: Math.max(1, Math.floor(RUNS / scripts.length)), verbose: 0, path: process.env.PROPS_PATH, endOnFailure: !!process.env.SIM_NO_SHRINK, interruptAfterTimeLimit: SHRINK_BUDGET_MS },
+        // a seed per turn, so that each turn draws its own tails
+        { seed: PROPS_SEED + turn, numRuns: Math.max(1, Math.floor(RUNS / scripts.length)), verbose: 0, path: process.env.PROPS_PATH, endOnFailure: !!process.env.SIM_NO_SHRINK, interruptAfterTimeLimit: SHRINK_BUDGET_MS },
       );
     } catch (error) {
       if (error instanceof Error) error.message += `\n\nreplay: PROPS_SEED=${PROPS_SEED} PROPS_RUNS=${RUNS} PROPS_TURN=${turn} PROPS_PATH=<path above>`;

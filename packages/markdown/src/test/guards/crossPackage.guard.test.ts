@@ -67,3 +67,21 @@ describe("what a UUID, a #rrggbb colour and a ^block-id look like is one definit
     expect(offenders).toEqual([]);
   });
 });
+
+describe("user text goes into a regular expression through one escape (escapeRegExp.ts)", () => {
+  const OWNER = "markdown/src/escapeRegExp.ts";
+  // a second one by its name, or by what it does: a class with the metacharacters, each match given a backslash
+  const DECLARED = /\b(?:const|let|var|function)\s+escape(?:RegExp|Regex|Re)\b/;
+  const WRITTEN = /\.replace\(\/\[(?=[^\n]*\*)(?=[^\n]*\+)(?=[^\n]*\?)(?=[^\n]*\()(?=[^\n]*\|)[^\n]*\]\/g,\s*["'`]\\\\\$&/;
+
+  it("no second escape in any package: import escapeRegExp from @onden/markdown/contract", () => {
+    expect(usesOutside(DECLARED, [OWNER])).toEqual([]);
+    expect(usesOutside(WRITTEN, [OWNER])).toEqual([]);
+  });
+
+  it("the guard still sees the owner", () => {
+    const owner = FILES.find((f) => f.path === OWNER)?.text;
+    expect(owner).toMatch(DECLARED);
+    expect(owner).toMatch(WRITTEN);
+  });
+});

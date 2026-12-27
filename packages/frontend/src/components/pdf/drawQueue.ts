@@ -30,13 +30,23 @@ export interface DrawQueue {
   enqueue(priority: () => number, start: () => DrawJob | null): () => void;
   /** Priorities changed (a page came on screen): let a more wanted waiting request take over a running one. */
   reconsider(): void;
+  /** Whether anything ranked before `rank` is still to be drawn: what else wants the main thread waits for it. */
+  ahead(rank: number): boolean;
+  /** `listener` is told when `ahead` may have changed. */
+  subscribe(listener: () => void): void;
 }
+
+/** The whole part of a rank is its class, which alone takes a running draw's place; the fraction orders a class, and a page
+ *  that only came nearer than another of its class does not cancel it. */
+const classOf = (rank: number) => Math.floor(rank);
 
 export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => boolean = () => false): DrawQueue {
   interface Entry { priority: () => number; start: () => DrawJob | null; stuck: number }
   const waiting: Entry[] = [];
   let running: { entry: Entry; job: DrawJob; timer: ReturnType<typeof setTimeout> } | null = null;
   let scheduled = false;
+  const listeners = new Set<() => void>();
+  const changed = () => { for (const listener of listeners) listener(); };
 
   const best = () => {
     let at = -1;
@@ -48,11 +58,14 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
     return at;
   };
 
+  /** Every turn of the queue ends by saying so: entries leave it by ending, by having nothing to draw, or by sticking. */
+  const turn = () => { next(); changed(); };
+
   const next = () => {
     if (running) {
       // A more wanted request takes the place of the one being drawn, which waits its turn again.
       const at = best();
-      if (at < 0 || waiting[at]!.priority() >= running.entry.priority()) return;
+      if (at < 0 || classOf(waiting[at]!.priority()) >= classOf(running.entry.priority())) return;
       const { entry, job, timer } = running;
       running = null;
       clearTimeout(timer);
@@ -71,11 +84,11 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
         onStuck();
         if (entry.stuck++ < 1) waiting.push(entry); // once more; a second time it is given up
         else job.givenUp?.();
-        next();
+        turn();
       }, STUCK_MS);
       const timer = watch();
       running = { entry, job, timer };
-      const done = () => { if (running?.job === job) { clearTimeout(running.timer); running = null; next(); } };
+      const done = () => { if (running?.job === job) { clearTimeout(running.timer); running = null; turn(); } };
       job.promise.then(done, done);
       return;
     }
@@ -86,7 +99,7 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
   const soon = () => {
     if (scheduled) return;
     scheduled = true;
-    queueMicrotask(() => { scheduled = false; next(); });
+    queueMicrotask(() => { scheduled = false; turn(); });
   };
 
   return {
@@ -96,7 +109,7 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
       soon();
       return () => {
         const at = waiting.indexOf(entry);
-        if (at >= 0) { waiting.splice(at, 1); return; }
+        if (at >= 0) { waiting.splice(at, 1); soon(); return; }
         if (running?.entry === entry) {
           const { job, timer } = running;
           running = null;
@@ -107,17 +120,24 @@ export function createDrawQueue(onStuck: () => void = () => {}, isHidden: () => 
       };
     },
     reconsider: soon,
+    ahead: (rank) => (running !== null && running.entry.priority() < rank) || waiting.some((entry) => entry.priority() < rank),
+    subscribe: (listener) => { listeners.add(listener); },
   };
 }
 
-// The ranks of the whole queue, lower first: a preview missing on the screen, then the sharp pictures and text (`drawRank`,
-// 0 to 5), then the previews filled in while nothing moves (pagePreviews.ts).
-export const PREVIEW_ON_SCREEN_RANK = -1;
+// The order of what wants the main thread for a document's pages, lower first. Only the sharp pictures of the pages on the
+// screen hold text back (textQueue.ts); the previews filled in while nothing moves (pagePreviews.ts) come last.
+const SHARP_ON_SCREEN_RANK = 0; // and 1, redrawing one
+export const TEXT_RANK = 2;
+export const PREVIEW_ON_SCREEN_RANK = 2;
+const SHARP_NEAR_RANK = 3; // and 4
+const SHARP_FAR_RANK = 5; // and 6
 export const PREVIEW_FILL_RANK = 10;
 
 /** How much the queue wants a page's sharp picture. A page without one goes before the same page redrawing one (at a new
- *  zoom); within that, on the screen before near it before out of reach. */
-export function drawRank(tier: DrawTier, near: boolean, hasPicture: boolean): number {
-  const place = tier === "onScreen" ? 0 : near || tier === "near" ? 1 : 2;
-  return place * 2 + (hasPicture ? 1 : 0);
+ *  zoom); within that, on the screen before near it before out of reach; within that, the nearer the middle of the view
+ *  (`fromCentre`, 0 there and under 1 anywhere). */
+export function drawRank(tier: DrawTier, near: boolean, hasPicture: boolean, fromCentre: number): number {
+  const place = tier === "onScreen" ? SHARP_ON_SCREEN_RANK : near || tier === "near" ? SHARP_NEAR_RANK : SHARP_FAR_RANK;
+  return place + (hasPicture ? 1 : 0) + fromCentre;
 }

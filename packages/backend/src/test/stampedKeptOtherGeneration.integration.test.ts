@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { rescuesOfDeadNotes } from "../spine/stampedMerge/index.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, expectSame, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, threePeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 import { Lockstep } from "./helpers/stampedDbVsModel.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -34,7 +34,7 @@ const coloursKept = (p: Peer, note: string) => onNode(p.node, async () => (await
   [p.ws, `${note}/colour`])).rows.map((r) => r.v));
 
 const settle = async (l: Lockstep, peers: Peer[]) => {
-  for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) await l.exchange(x, y);
+  await settleOver(everyPair(peers), { send: (x, y) => l.exchange(x, y) });
   await assertCanonicalStores(peers, { label: "kept of another generation" });
 };
 

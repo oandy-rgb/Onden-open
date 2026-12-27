@@ -6,6 +6,7 @@
 // (lib/accountSession.ts), which shows only this account.
 import { pageOrigin } from "./pageUrl";
 import { hostHubUrl } from "./hostCapabilities";
+import { dropKeptPdfs, dropOtherAccountsPdfs } from "./keptPdfSpace";
 
 let storageScope: string | undefined;
 
@@ -17,6 +18,7 @@ export function bindAccountStorage(userId: string, serverUrl: string): boolean {
   if (storageScope === undefined) {
     storageScope = scope;
     claimLegacyNativeStore(scope);
+    void dropOtherAccountsPdfs(scope);
     if (hostHubUrl() !== null) carryOverPageKeys(JSON.stringify([canonicalServer(serverUrl), userId]), scope);
   }
   return storageScope === scope;
@@ -132,8 +134,10 @@ export function rememberVerifiedAccount(userId: string, serverUrl: string): void
   catch { /* storage unavailable: offline start stays locked */ }
 }
 
-export function forgetVerifiedAccount(): void {
+/** The PDFs kept for viewing (lib/keptPdfSpace) go with it; a caller that reloads the page right after awaits that. */
+export function forgetVerifiedAccount(): Promise<boolean> {
   try { localStorage.removeItem(VERIFIED_ACCOUNT_KEY); } catch { /* nothing stored */ }
+  return dropKeptPdfs();
 }
 
 /** The account last verified against this server, or null. */

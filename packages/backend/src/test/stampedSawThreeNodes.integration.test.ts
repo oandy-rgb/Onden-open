@@ -14,7 +14,7 @@ import { q } from "../db.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
-import { ALL_TABLES, bundleFor, nodeIdOf, take, exchange, makeRng, resendAll, resetRowTurns, rolesOf, threePeers, writeAsOwner, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, bundleFor, nodeIdOf, take, exchange, makeRng, resendAll, resetRowTurns, rolesOf, threePeers, writeAsOwner, writeFor, type Peer, settleOver, everyPair, takenWhole } from "./helpers/stampedBundleWorld.js";
 import { traced } from "./helpers/operationTrace.js";
 import { CHECKS, sawsOf, whatDiffers } from "./helpers/traceChecks.js";
 import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
@@ -121,7 +121,7 @@ describe.skipIf(!isTestDb)("a delete holds what the heads it held had seen", () 
       `SELECT origin, seq::text FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'
        UNION ALL SELECT origin, seq::text FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'body'`, [p.ws, note])).rows);
     expect(await bodyStamps(a!), "B's delete held A's edit (C's edit, which B held, had seen it): A keeps nothing of the note's body").toEqual([]);
-    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair(peers));
     const saws = await Promise.all(peers.map(sawsOf));
     expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
     expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
@@ -175,7 +175,7 @@ describe.skipIf(!isTestDb)("a pointer on two notes another node deletes for good
       expect(await pointerStamps(b!, pointer), "B: its own creation, held by N's delete, is ended as on C").toEqual([]);
       await exchange(c!, a!);
       expect(await pointerStamps(a!, pointer), "A: ended as on B and C").toEqual([]);
-      for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+      await settleOver(everyPair(peers));
       const saws = await Promise.all(peers.map(sawsOf));
       expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
       expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
@@ -249,7 +249,7 @@ describe.skipIf(!isTestDb)("a note made again under one id on three nodes and de
       await exchange(a!, b!); // B takes A's creation after the row is gone
       if (aHeldC) await exchange(c!, a!); // A holds C's creation beside its own: the values that differ are heads of their own
       await exchange(b!, a!); // A takes the delete over the row it holds alive
-      for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) expect((await exchange(x, y)).rejected).toEqual([]);
+      await settleOver(everyPair(peers), { send: takenWhole });
       const saws = await Promise.all(peers.map(sawsOf));
       expect(saws[1], `${aHeldC}: B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
       expect(saws[2], `${aHeldC}: C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
@@ -283,7 +283,7 @@ describe.skipIf(!isTestDb)("a loop of parents made by two moves apart", () => {
       const plan = (await b!.call("GET", `/api/nodes/${P}/purge-preview`)) as { ids: string[] };
       await b!.call("POST", `/api/nodes/${P}/purge`, { expected_ids: plan.ids });
     });
-    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) expect((await exchange(x, y)).rejected).toEqual([]);
+    await settleOver(everyPair(peers), { send: takenWhole });
     const saws = await Promise.all(peers.map(sawsOf));
     expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
     expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
@@ -314,7 +314,7 @@ describe.skipIf(!isTestDb)("an attribute removed on one node and set on another,
     });
     await exchange(b!, a!);
     await exchange(c!, b!);
-    for (let r = 0; r < 2; r++) for (const x of peers) for (const y of peers) if (x !== y) expect((await exchange(x, y)).rejected).toEqual([]);
+    await settleOver(everyPair(peers), { send: takenWhole });
     const saws = await Promise.all(peers.map(sawsOf));
     expect(saws[1], `B against A${whatDiffers(saws[1] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
     expect(saws[2], `C against A${whatDiffers(saws[2] as [string, string], saws[0] as [string, string])}`).toEqual(saws[0]);
@@ -342,7 +342,7 @@ describe.skipIf(!isTestDb)("a tag or attribute removed, then the note deleted fo
     await p.call("POST", `/api/nodes/${note}/purge`, { expected_ids: plan.ids });
   };
   const allTheSame = async (peers: Peer[]) => {
-    for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair(peers));
     const saws = (await Promise.all(peers.map(sawsOf))) as [string, string][];
     expect(whatDiffers(saws[1]!, saws[0]!), "B against A").toBe("");
     expect(whatDiffers(saws[2]!, saws[0]!), "C against A").toBe("");

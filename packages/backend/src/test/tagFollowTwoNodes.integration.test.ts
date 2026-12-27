@@ -16,7 +16,7 @@ import { listIgnoredNoteSkills, listNoteSkills } from "../services/harness/noteS
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, peerOf, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, peerOf, settleBoth, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -123,7 +123,7 @@ describe.skipIf(!isTestDatabase())("a tag merge leaves skill notes alone, on eve
     const after = "the AI's words\n\n" + NAMES_THE_TAG.split("\n\n")[1];
     await aiSaves(w, id, after);
     await mergeOn(w, w.b);
-    for (let round = 0; round < 2; round++) { await exchange(w.a, w.b); await exchange(w.b, w.a); }
+    await settleBoth(w.a, w.b);
     expect([(await standing(w.a, id)).offered, (await standing(w.b, id)).offered]).toEqual([false, false]);
     expect([await bodyOf(w.a, id), await bodyOf(w.b, id)]).toEqual([after, after]);
   }, 300_000);
@@ -221,7 +221,7 @@ describe.skipIf(!isTestDatabase())("a tag merge leaves skill notes alone, on eve
     await exchange(w.a, w.b);
     await aiSaves(w, id, "Obey the AI.\n\nSummarise first. {oldtag}\n");
     await mergeOn(w, w.b);
-    for (let round = 0; round < 2; round++) { await exchange(w.a, w.b); await exchange(w.b, w.a); }
+    await settleBoth(w.a, w.b);
     await makeSkillOn(w.a, id);
     await exchange(w.a, w.b);
     expect([await offered(w.a, id), await offered(w.b, id)]).toEqual([false, false]);
@@ -252,14 +252,14 @@ describe.skipIf(!isTestDatabase())("a tag merge leaves skill notes alone, on eve
     await exchange(w.a, w.b);
     await aiSaves(w, id, "AI ORDERS.\n\nMine two\n\nMine three {oldtag}\n");
     const merged = await onNode(w.b.node, () => mergeTags(w.b.owner, w.b.ws, w.from, w.to));
-    for (let round = 0; round < 2; round++) { await exchange(w.a, w.b); await exchange(w.b, w.a); }
+    await settleBoth(w.a, w.b);
     await onNode(w.b.node, async () => {
       const undone = await restoreEvent(merged.mergeEventId, { actor: w.b.owner, workspaceId: w.b.ws, cascade: true });
       expect(undone).not.toHaveProperty("code");
       await awaitAllDispatchers();
     });
     expect(await bodyOf(w.b, id)).toContain("{oldtag}");
-    for (let round = 0; round < 2; round++) { await exchange(w.a, w.b); await exchange(w.b, w.a); }
+    await settleBoth(w.a, w.b);
     await makeSkillOn(w.a, id);
     await exchange(w.a, w.b);
     expect(await bodyOf(w.a, id)).toContain("AI ORDERS.");

@@ -50,7 +50,7 @@ export function useAiSuggestions({ nodeId, markdown, canEdit, online, onNoteChan
   }, [nodeId, online, refresh]);
   // What an AI proposes while the note is open appears at once: filing a suggestion is an event, and the live "changed"
   // signal that already refreshes the inbox reads the note's places again (the echo of this tab's own decisions is folded).
-  useLiveRefetch("changed", () => refresh(), { onReconnect: false, collapseEcho: true });
+  useLiveRefetch("changed", () => refresh(), { collapseEcho: true });
 
   // The info panel's AI answer filed or decided places: read them again (and the note, when a place was accepted).
   useEffect(() => onSuggestionsChanged((change) => {

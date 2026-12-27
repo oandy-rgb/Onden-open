@@ -329,7 +329,7 @@ describe("publish preview dialog", () => {
       const onChanged = vi.fn();
       render(<PublishPreviewDialog pending={emptyWith([mine])} publishing={false} online onConfirm={() => {}} onCancel={() => {}} onChanged={onChanged} />);
       fireEvent.click(screen.getByRole("button", { name: "Move to “Everyone”" }));
-      expect(await screen.findByText(/These people will be able to see them: Mei/)).toBeInTheDocument();
+      expect(await screen.findByText(/Will be able to see it: Mei/)).toBeInTheDocument();
       expect(spaceApiMock.move).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Move" }));
       await vi.waitFor(() => expect(onChanged).toHaveBeenCalled());

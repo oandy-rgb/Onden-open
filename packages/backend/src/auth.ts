@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { pool } from "./db.js";
 import { authClientIpOptions } from "./authClientIp.js";
 import { sessionRules } from "./authSession.js";
+import { authLibraryLog, authRecords } from "./accessLog.js";
 import { signupInviteAnswer, inviteTokenFrom, type InviteRefusal } from "./services/actorInvites.js";
 import { config, processEnv } from "./config.js";
 
@@ -217,9 +218,15 @@ export const auth = betterAuth({
             () => signupInviteAnswer(inviteTokenFrom(context?.headers ?? context?.request?.headers), user.email),
           );
         },
+        after: authRecords.userCreated,
       },
     },
+    session: {
+      create: { after: authRecords.sessionStarted },
+      delete: { after: authRecords.sessionEnded },
+    },
   },
+  logger: { log: authLibraryLog },
   advanced: { ipAddress: { ipAddressHeaders: [...authClientIpOptions.ipAddress.ipAddressHeaders] } },
   trustedOrigins: [
     ...(config.str("CORS_ORIGIN") ?? "http://localhost:4321,http://localhost:8787")

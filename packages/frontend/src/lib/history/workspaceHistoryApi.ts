@@ -7,9 +7,9 @@ import { reads } from "../data";
 import type { ActivityDay, DayNotes, DeletedNotesPage, DeletedNoteBody, Feed } from "@onden/contract";
 
 export const DAY_NOTES_PAGE = 50;
-/** noteIds the undo changed, the ones both sides edited (now in the inbox), and
- *  the ones the actor may not edit (left alone). */
-export type RunUndoResult = { undone: string[]; conflicts: string[]; skipped: string[] };
+/** noteIds the undo changed, the ones both sides edited (now in the inbox), the ones the actor may not edit (left alone), and the ones
+ *  left alone because every paragraph the run changed was changed again (`mixed`, not undone). */
+export type RunUndoResult = { undone: string[]; conflicts: string[]; skipped: string[]; mixed?: string[] };
 
 export const HISTORY_DAYS = 14;
 export const DELETED_DAYS = 30;

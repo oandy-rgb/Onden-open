@@ -149,10 +149,9 @@ const OUTLINE_PENDING: Exceptions = {
   "components/history/NoteHistory.css": PENDING,
   "styles/global.css": PENDING,
   "styles/sidebar.css": PENDING,
-  "modules/website/studio/StyleChoices.css": "the selected swatch draws a gap ring in the page colour, not a focus ring",
 };
 const OUTLINE_OWNER = "styles/tokens.css";
-const OUTLINE_NONE_BASELINE = 38;
+const OUTLINE_NONE_BASELINE = 16;
 const isNone = (v: string) => /^(none|0)$/.test(v);
 const badOutline = (r: { body: string }) =>
   decls(r, "outline").some((v) => !isNone(v) && v !== "var(--ac-focus-outline)") ||

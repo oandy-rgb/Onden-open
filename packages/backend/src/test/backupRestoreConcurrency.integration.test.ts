@@ -25,7 +25,6 @@ vi.mock("../services/noteCreate.js", async (original) => {
 });
 import { apiOnError } from "../httpError.js";
 import backupRouter from "../routes/backup.js";
-import { NODE_TITLE_MAX } from "@onden/markdown";
 import { restoreEvent } from "../services/eventRestore/index.js";
 import { undoInSteps } from "../services/backupRestore.js";
 import { discardAbandonedRestore } from "../services/backupRestoreUndo.js";
@@ -152,7 +151,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
   it("the automatic undo of a failed restore does not hold the event lock for long", async () => {
     const target = await sharedTarget(`Undo ${stamp}`);
     const fine = Array.from({ length: 400 }, (_, i) => sidecar({ title: `F${i} ${stamp}` }));
-    const id = await uploaded(owner, craft([...fine, sidecar({ title: "x".repeat(NODE_TITLE_MAX + 1) })]));
+    const id = await uploaded(owner, craft([...fine, sidecar({ title: `Broken ${stamp}`, slug: "a\u0000b" })]));
     const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
     let job = ((await r.json()) as { job: RestoreJob }).job;
     // Over the batches and over the undo that follows the last one. The wait is the lock's own, so a machine that stands still is not counted.

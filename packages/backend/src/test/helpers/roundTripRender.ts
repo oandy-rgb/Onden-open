@@ -22,6 +22,7 @@ function renderBlock(block: BlockSpec, ctx: { notes: NoteSpec[]; ids: string[]; 
     case "math": return block.display ? `$$\n${block.formula}\n$$` : `Inline $${block.formula}$ math`;
     case "image": return `![${block.alt}](https://example.com/img-${block.n}.png)`;
     case "quote": return `> ${block.text}`;
+    case "raw": return block.markdown;
     case "link": {
       const target = ctx.notes[block.target]!;
       if (block.via === "wikilink" && linkable(target.title)) return `See [[${target.title}${block.alias ? `|${block.alias}` : ""}]]`;

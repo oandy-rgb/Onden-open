@@ -30,7 +30,7 @@ const NODES = [
 
 const preview = (over: Partial<MovePreviewNumericEpoch> = {}): MovePreviewNumericEpoch => ({
   node_id: "n", from: { id: "sp-me", name: "me", kind: "personal" }, to: { id: "sp-shared", name: "Shared", kind: "shared" },
-  notes: 2, moved: [], gain: [{ id: "ann", name: "Ann", type: "human" }], lose: [], membership_epoch: 7, ...over,
+  notes: 2, moved: [{ id: "n", title: "Mine", trashed: false }, { id: "n2", title: "Under", trashed: true }], gain: [{ id: "ann", name: "Ann", type: "human" }], lose: [], membership_epoch: 7, ...over,
 });
 
 async function setup(spaces: Space[], { online = true, node = NODES[0]! }: { online?: boolean; node?: ContentNode } = {}) {
@@ -125,7 +125,8 @@ describe("a pick in another space", () => {
     const confirm = await screen.findByRole("dialog", { name: "Move “Mine” to…" });
     expect(await within(confirm).findByText("Will be able to see it: Ann")).toBeInTheDocument();
     expect(within(confirm).getByText("Moving to: Everyone › Team folder")).toBeInTheDocument();
-    expect(within(confirm).getByText("This note and 1 notes under it move.")).toBeInTheDocument();
+    expect(within(confirm).getByText("These 2 notes move:")).toBeInTheDocument();
+    expect(within(confirm).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Mine", "Under · in the trash"]);
     expect(within(confirm).getByText(/version history moves with it/i)).toBeInTheDocument();
     expect(move).not.toHaveBeenCalled();
     expect(onPick).not.toHaveBeenCalled();

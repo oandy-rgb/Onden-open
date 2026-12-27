@@ -35,7 +35,7 @@ import { inSeedOrder } from "./helpers/distSim/rng.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { buildSourceWorld, capture, fillFrom, openNode, outOfScopeIds, type Capture, type SourceWorld } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, exchange, expectSame, makeRng, markWorld, nodeIdOf, peerOf, resendAll, resetRowTurns, take, withOriginAt, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, exchange, expectSame, makeRng, markWorld, nodeIdOf, peerOf, resendAll, resetRowTurns, take, withOriginAt, writeFor, type Peer, settleOver, bothWays, takenWhole } from "./helpers/stampedBundleWorld.js";
 import { PROPS_SEED } from "./helpers/propsConfig.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -357,10 +357,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     await admit(c, a); // A was brought by B: admitting makes it a sender and keeps what C holds of it
     expect((await originsOfNode(c)).find((o) => o.origin === aId)!.vouched_by).toBe("admitted");
     await writeFor(c, makeRng(SEED + 33), 10, { weights: MIXED });
-    for (let round = 0; round < 2; round++) {
-      expect((await exchange(a, c)).rejected).toEqual([]);
-      expect((await exchange(c, a)).rejected).toEqual([]);
-    }
+    await settleOver(bothWays(a, c), { send: takenWhole });
     // updated_at of every row is the same too (seeds 318921, 787109, 905894 went red on it before migration 232: review of PR #1965)
     await expectSame(a, c, "A and C");
     expect((await resendAll(a, c)).stored).toBe(0);

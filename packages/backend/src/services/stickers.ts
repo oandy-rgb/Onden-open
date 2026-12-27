@@ -431,7 +431,7 @@ export async function restoreBackupStickers(
       if (source && ext) {
         const chunks: Buffer[] = [];
         for await (const chunk of source.stream) chunks.push(chunk as Buffer);
-        await storeMedia(Buffer.concat(chunks), ext, { actor: by, workspaceId, origin: "import", spaceId: null });
+        await storeMedia(Buffer.concat(chunks), ext, { actor: by, workspaceId, origin: "import", spaceId: null, restoring: true });
       }
       if (!(await stickerImageFile(workspaceId, by.id, image.hash, image.type))) done.picturesLeftOut++;
     }

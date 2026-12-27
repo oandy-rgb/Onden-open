@@ -300,10 +300,11 @@ function askedWhereRemoved(base: Doc, texts: ReadonlyArray<readonly Unit[]>, gro
  */
 export const composeParagraphs = (base: string, sides: readonly MergeSide[]): BodyMerge | null => composeWithWhole(base, sides)?.answer ?? null;
 
-/** The same, saying whether the answer is the conflict of the whole text. */
-export function composeWithWhole(base: string, sides: readonly MergeSide[]): { answer: BodyMerge; whole: boolean } | null {
+/** The same, saying whether the answer is the conflict of the whole text. `askRemoved`: keys of base paragraphs whose removal is asked about even
+ *  where no other side changed their text (another side moved them). */
+export function composeWithWhole(base: string, sides: readonly MergeSide[], askRemoved: ReadonlySet<string> = new Set()): { answer: BodyMerge; whole: boolean } | null {
   const changed = sides.filter((s, i) => s.text !== base && sides.findIndex((o) => o.text === s.text) === i);
-  if (changed.length < 2) return { answer: { merged: changed[0]?.text ?? base, clean: true, conflicts: [] }, whole: false };
+  if (changed.length < 2 && !askRemoved.size) return { answer: { merged: changed[0]?.text ?? base, clean: true, conflicts: [] }, whole: false };
   const doc = splitUnits(base);
   const read = readChanges(doc, changed);
   if (!read) return null;
@@ -343,6 +344,11 @@ export function composeWithWhole(base: string, sides: readonly MergeSide[]): { a
     const replaced = doc.units.slice(span.from, span.to);
     for (const other of others) found.push({ at: out.length, count: winner!.length, was: replaced, other });
     if (versions.length > 1 && others.length === 0) alike.push({ ...span, units: winner! });
+    if (others.length === 0) {
+      for (const gone of replaced) {
+        if (askRemoved.has(gone.key) && !winner!.some((u) => u.key === gone.key)) found.push({ at: out.length, count: 0, was: [gone], other: [gone] });
+      }
+    }
     out.push(...winner!);
     i = span.to;
   }

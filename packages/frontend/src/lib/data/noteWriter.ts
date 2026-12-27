@@ -71,9 +71,10 @@ export function makeNoteWriter(ctx: DataCtx) {
 
   /** The size caps the server holds every note to (@onden/markdown
    *  noteLimits.ts), checked before anything is shown or queued: a queued
-   *  write over a cap would be refused on every sync. */
-  function sizeRefusal(note: { title?: string | null; markdown?: string | null }): WriteActionError | null {
-    const problem = noteSizeProblem(note);
+   *  write over a cap would be refused on every sync. `replaces`: the body the
+   *  write replaces (absent: a new note); one already over may not get longer. */
+  function sizeRefusal(note: { title?: string | null; markdown?: string | null }, replaces?: string): WriteActionError | null {
+    const problem = noteSizeProblem(note, { markdown: replaces });
     return problem ? new WriteActionError(t(SERVER_ERROR_MESSAGES[problem]!)) : null;
   }
 
@@ -257,7 +258,8 @@ export function makeNoteWriter(ctx: DataCtx) {
 
   /** The request `patch` would send now, for a row kept before it is made; null when `patch` would refuse it here. */
   function patchRequest(id: string, changes: NotePatch, options: NoteWriteOptions = {}): WriteRequest | null {
-    return nodeOf(ctx.data, id) && !sizeRefusal(changes) ? writeRequest(id, changes, options, false) : null;
+    const node = nodeOf(ctx.data, id);
+    return node && !sizeRefusal(changes, options.baseMarkdown ?? node.markdown) ? writeRequest(id, changes, options, false) : null;
   }
 
   async function change(id: string, changes: NotePatch, options: NoteWriteOptions = {}, promote = false): Promise<NoteResult> {
@@ -270,7 +272,7 @@ export function makeNoteWriter(ctx: DataCtx) {
     if (!previous) {
       return refused(refuseUnsent(new WriteActionError(t("This note is no longer available. Keep your draft and reopen the note.")), request));
     }
-    const tooBig = sizeRefusal(changes);
+    const tooBig = sizeRefusal(changes, options.baseMarkdown ?? previous.markdown);
     if (tooBig) return refused(refuseUnsent(tooBig, request));
     if (changes.parent_id === id) {
       // A note under itself is nothing the server keeps (it reads it as "top level"): not drawn, not sent.

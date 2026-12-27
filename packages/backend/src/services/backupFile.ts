@@ -14,8 +14,8 @@
 //     disk except an attachment's, which is a media id (one safe segment);
 //   * no entry is encrypted or named twice;
 //   * sizes: at most MAX_ENTRIES entries, maxUncompressedBytes() in all, a
-//     sidecar at most MAX_JSON_BYTES (and MAX_JSON_PARSE_BYTES of memory once it is
-//     parsed), an attachment at most its type's cap. A zip bomb is bounded as
+//     sidecar at most MAX_JSON_BYTES (and bounded memory once parsed:
+//     backupSidecars.ts), an attachment at most storedCapFor its type. A zip bomb is bounded as
 //     a whole archive, not per entry (a highly compressible attachment the app
 //     itself wrote, such as a blank image, must restore): the entries' declared
 //     sizes may sum to at most max(BOMB_FLOOR_BYTES, MAX_ARCHIVE_RATIO x the
@@ -53,13 +53,16 @@ import { DEFAULT_MAX_BACKUP_REQUEST_BYTES, UUID_SOURCE, isMediaId } from "@onden
 import { config } from "../config.js";
 import { outerSealingProblem } from "../spine/spaceSealing.js";
 import { STORE } from "../git.js";
-import { MIME, capFor } from "./mediaStore.js";
+import { MIME, storedCapFor } from "./mediaStore.js";
 import { FREE_SPACE_MARGIN_BYTES } from "./mediaFiles.js";
 import { BACKUP_FORMAT, BACKUP_VERSION, EXTRAS_PATH, MANIFEST_PATH, NOTE_SIDECAR_DIR, SPACES_PATH, type BackupNote, type BackupSpace } from "./backupArchive.js";
-import { parseExtras, type BackupExtras } from "./backupExtras.js";
+import { parseExtras, parseStickers, type BackupExtras } from "./backupExtras.js";
+import { MAX_JSON_BYTES, STICKERS_RE, parsesTooLarge } from "./backupSidecars.js";
 import type { BackupManifest } from "@onden/contract";
 import { BACKUP_VERSION_WITH_HISTORY, HISTORY_DIR } from "./backupHistory.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+
+export { MAX_JSON_BYTES };
 
 const UPLOAD_DIR = join(STORE, "backup-uploads");
 const MB = 1024 * 1024;
@@ -76,20 +79,6 @@ export function maxBackupUploadBytes(): number {
 export function maxUncompressedBytes(): number {
   return Math.max(8 * 1024 * MB, 2 * maxBackupUploadBytes());
 }
-/** One sidecar (a note's JSON, the manifest, spaces.json, extras.json) at most; a note's Markdown file and README.txt too.
- *  A memory bound: the text is held whole while it is parsed. */
-export const MAX_JSON_BYTES = 64 * MB;
-/** What parsing one JSON sidecar may take in memory, estimated before it is parsed (jsonParseCost). The parsed form of many
- *  tiny values takes many times the text's size, so MAX_JSON_BYTES alone does not bound a parse: `[{},{},…]` of that length
- *  takes about 1.4 GB and ends the process. A count of values alone cannot tell that from real content: extras.json carries
- *  every sticker a person has (no limit on how many), and a sticker's strokes are arrays of points. Measured on V8:
- *  MAX_JSON_BYTES of points like `[123.4,456.7,0.52]` takes about 330 MB and the same length of numbers alone about 320 MB,
- *  both within this; even points of the shortest form, `[1,2]`, pass up to about 28 MB of text. A flood of empty objects
- *  stops at about 17 MB of text (≈ 360 MB parsed). Two checks run at once at most (MAX_VERIFIES). */
-const MAX_JSON_PARSE_BYTES = 400 * MB;
-/** The estimate's prices (bytes each, measured on V8): an object or array, and any other value (counted by its comma). */
-const PARSED_CONTAINER_BYTES = 64;
-const PARSED_VALUE_BYTES = 10;
 /** One note's history file at most (a long note saved thousands of times). */
 export const MAX_HISTORY_BYTES = 1024 * MB;
 /** One line of a history file (a version: its whole text, JSON-escaped) at most. The server sets no limit on a note's text;
@@ -170,7 +159,7 @@ export function backupEntryKind(name: string): EntryKind | null {
   if (DIRECTORIES.has(name)) return "directory";
   if (name === MANIFEST_PATH) return "manifest";
   if (name === SPACES_PATH) return "spaces";
-  if (name === EXTRAS_PATH) return "extras";
+  if (name === EXTRAS_PATH || STICKERS_RE.test(name)) return "extras";
   if (name === "README.txt") return "readme";
   if (NOTE_JSON_RE.test(name)) return "note";
   if (HISTORY_RE.test(name)) return "history";
@@ -189,6 +178,8 @@ export type BackupReader = {
   spaces: BackupSpace[];
   /** The person's own state and the workspace's settings (format 2), or null. */
   extras: BackupExtras | null;
+  /** The person's stickers, a sidecar's worth at a time: extras.json's, then those of the further files. Only one run is held. */
+  readStickers(): AsyncIterable<BackupExtras["stickers"]>;
   /** Note ids with a sidecar, in archive order. */
   noteIds: string[];
   /** Notes with a history file (format 3), else empty. */
@@ -287,27 +278,8 @@ async function* historyLines(zip: ZipReader, entry: ZipEntry): AsyncGenerator<st
   if (length > 0) yield parts.join("");
 }
 
-/** Whether parsing `text` would take more than `max` bytes, estimated without parsing it: each `{` and `[` outside a string
- *  costs PARSED_CONTAINER_BYTES, each `,` (one more member) PARSED_VALUE_BYTES. */
-function parseCostsMore(text: string, max: number): boolean {
-  const mark = /["{[,]/g;
-  let cost = 0;
-  for (let found = mark.exec(text); found; found = mark.exec(text)) {
-    if (found[0] !== '"') { if ((cost += found[0] === "," ? PARSED_VALUE_BYTES : PARSED_CONTAINER_BYTES) > max) return true; continue; }
-    // Past the string: its closing quote is the first one with an even number of backslashes before it.
-    let at = found.index, escapes = 1;
-    while (escapes % 2 === 1) {
-      at = text.indexOf('"', at + 1);
-      if (at < 0) return false;
-      for (escapes = 0; text[at - 1 - escapes] === "\\";) escapes++;
-    }
-    mark.lastIndex = at + 1;
-  }
-  return false;
-}
-
 function parseJson<T>(text: string, code: BackupFileProblem, entry: string): T {
-  if (parseCostsMore(text, MAX_JSON_PARSE_BYTES)) throw new BackupFileError("entry_too_large", entry);
+  if (parsesTooLarge(text)) throw new BackupFileError("entry_too_large", entry);
   try { return JSON.parse(text) as T; } catch { throw new BackupFileError(code, entry); }
 }
 
@@ -358,7 +330,7 @@ export async function openBackup(path: string): Promise<BackupReader> {
       if (((entry.externalFileAttributes >>> 16) & S_IFMT) === S_IFLNK) throw new BackupFileError("unsafe_entry", name);
       if (byName.has(name)) throw new BackupFileError("duplicate_entry", name);
       if (entry.encrypted) throw new BackupFileError("encrypted_entry", name);
-      const cap = kind === "attachment" ? capFor(/\.[^.]+$/.exec(name)![0].toLowerCase()) : kind === "history" ? MAX_HISTORY_BYTES : MAX_JSON_BYTES;
+      const cap = kind === "attachment" ? storedCapFor(/\.[^.]+$/.exec(name)![0].toLowerCase()) : kind === "history" ? MAX_HISTORY_BYTES : MAX_JSON_BYTES;
       if (entry.uncompressedSize > cap) throw new BackupFileError("entry_too_large", name);
       total += entry.uncompressedSize;
       if (total > budget) throw new BackupFileError("backup_too_large");
@@ -385,6 +357,15 @@ export async function openBackup(path: string): Promise<BackupReader> {
     const extrasEntry = byName.get(EXTRAS_PATH);
     const extras = extrasEntry ? parseExtras(parseJson<unknown>(await readEntryText(zip, extrasEntry), "bad_manifest", EXTRAS_PATH)) : null;
 
+    // further sticker files (backupSidecars.ts), in their order; each is read here once so that a damaged one refuses the upload, not a restore half way
+    const stickerFiles = [...byName.keys()].filter((name) => STICKERS_RE.test(name)).sort((a, b) => Number(STICKERS_RE.exec(a)![1]) - Number(STICKERS_RE.exec(b)![1]));
+    const stickersOf = async (name: string) => {
+      const stickers = parseStickers(parseJson<unknown>(await readEntryText(zip, byName.get(name)!), "bad_manifest", name));
+      if (!stickers) throw new BackupFileError("bad_manifest", name);
+      return stickers;
+    };
+    for (const name of stickerFiles) await stickersOf(name);
+
     const noteIds: string[] = [];
     const attachments = new Set<string>();
     const historyNoteIds = new Set<string>();
@@ -399,6 +380,10 @@ export async function openBackup(path: string): Promise<BackupReader> {
       manifest: manifest as BackupManifest,
       spaces: Array.isArray(spaces) ? spaces : [],
       extras,
+      async *readStickers() {
+        if (extras?.stickers.length) yield extras.stickers;
+        for (const name of stickerFiles) yield await stickersOf(name);
+      },
       noteIds,
       historyNoteIds,
       attachments,

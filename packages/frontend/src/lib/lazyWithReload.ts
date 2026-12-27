@@ -6,11 +6,12 @@
 // import fails ("Failed to fetch dynamically imported module", a 404 HTML
 // page in place of JS) and the error screen shows until the person reloads.
 //
-// Here a chunk-load failure does ONE full reload, but only when the server shows the
-// file is gone (fileIsGoneFromServer); a request that merely failed on the network, even if
-// the connection is back by the time the handler runs, leaves the page alone. It does ONE reload, after the open draft is
-// flushed, so the page picks up the new index and its new chunk names. The
-// guard (sessionStorage) keeps it from looping: at most one automatic reload
+// Here a chunk-load failure does ONE full reload, after the open draft is flushed, so the page picks up the new index
+// and its new chunk names. In a workspace that has been shown it takes the server showing that the file is gone
+// (probeFile): a request that merely failed on the network, even if the connection is back by the time the handler
+// runs, leaves the page alone. While the page is still opening there is nothing to leave alone and only an error
+// screen ahead (a lazy part that failed stays failed for the life of the page), so a server that answers is enough:
+// see markWorkspaceShown. The guard (sessionStorage) keeps it from looping: at most one automatic reload
 // per build of the app, and none within RELOAD_WINDOW_MS of the previous one.
 // When the guard says no, or the draft could not be saved, the import error
 // reaches the error boundary as before, with its 重新載入 button.
@@ -52,6 +53,13 @@ let beforeReload: BeforeReload = async () => SAFE;
  *  `safe` means text would be lost: no reload. */
 export function setBeforeChunkReload(fn: BeforeReload): void {
   beforeReload = fn;
+}
+
+let workspaceShown = false;
+
+/** The workspace is on screen: from here a file that did not load leaves the page as it is (above). */
+export function markWorkspaceShown(): void {
+  workspaceShown = true;
 }
 
 type Mark = { build: string; at: number };
@@ -139,27 +147,25 @@ function failedFileUrl(failure: unknown): string | null {
   try { return new URL(hit[0], pageHref()).href; } catch { return null; }
 }
 
-/** The one place that tells a deploy from a network failure. A file that failed to load is "gone" only
- *  when the server ANSWERS and no longer has it (404/410, or its HTML page where the file should be).
- *  A request that gets no answer (offline, a blip that is already over when this runs, a timeout) or a
- *  server error is the network. The probe is a HEAD with cache "no-store" on purpose: public/sw.js
- *  answers only GET (a cached build file, or the offline shell page), so a HEAD always reaches the
- *  real server and an offline answer can never pass for "the file is gone"
- *  (src/test/serviceWorkerCache.test.ts holds the worker to that). On "network" the page stays and the
- *  lazy part retries later. Without a file name in the error (Safari), "the server answers at all" is
- *  the evidence. */
-async function fileIsGoneFromServer(failure: unknown): Promise<boolean> {
-  if (typeof fetch !== "function") return false;
+/** The one place that tells a deploy from a network failure, by asking the server for the file that did not load.
+ *  `gone`: the server ANSWERS and no longer has it (404/410, or its HTML page where the file should be). `served`:
+ *  it still has it. `silent`: no answer (offline, a blip that is already over when this runs, a timeout) or a server
+ *  error. Without a file name in the error (Safari), "the server answers at all" counts as `gone`.
+ *  The probe is a HEAD with cache "no-store" on purpose: public/sw.js answers only GET (a cached build file, or the
+ *  offline shell page), so a HEAD always reaches the real server and an offline answer can never pass for the
+ *  server's (src/test/serviceWorkerCache.test.ts holds the worker to that). */
+async function probeFile(failure: unknown): Promise<"gone" | "served" | "silent"> {
+  if (typeof fetch !== "function") return "silent";
   const file = failedFileUrl(failure);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
     const response = await fetch(file ?? new URL("/", pageHref()).href, { method: "HEAD", cache: "no-store", signal: controller.signal });
-    if (response.status === 404 || response.status === 410) return true;
-    if (!file) return response.ok;
-    return response.ok && /text\/html/i.test(response.headers.get("content-type") ?? "");
+    if (response.status === 404 || response.status === 410) return "gone";
+    if (!response.ok) return "silent";
+    return !file || /text\/html/i.test(response.headers.get("content-type") ?? "") ? "gone" : "served";
   } catch {
-    return false;
+    return "silent";
   } finally {
     clearTimeout(timer);
   }
@@ -167,20 +173,20 @@ async function fileIsGoneFromServer(failure: unknown): Promise<boolean> {
 
 let reloading: Promise<boolean> | null = null;
 
-/** Reload once for a stale chunk. Resolves true when the page is reloading
+/** Reload once for a chunk that did not load. Resolves true when the page is reloading
  *  (callers should then wait, not show an error), false when the guard or an
  *  unsaved draft stopped it. Concurrent failures share one attempt. */
 function reloadForStaleChunk(failure: unknown): Promise<boolean> {
   // A reload already started (its once-per-build mark is written, so canAutoReload() is false): a later
   // failure joins it and the page keeps waiting, instead of taking the probe path below to an error screen.
   if (reloading) return reloading;
-  // Only a deploy justifies a reload; a failed request must leave the page as it is.
+  // Offline there is nothing to reload from, opening or not.
   if (browserOffline()) return Promise.resolve(false);
   const probe = async () => {
-    const gone = await fileIsGoneFromServer(failure);
+    const file = await probeFile(failure);
     // A blocked draft flush leaves the current page open. Keep the same update notice as an API mismatch.
-    if (gone && failedFileUrl(failure)) setNewVersionAvailable(true);
-    return gone;
+    if (file === "gone" && failedFileUrl(failure)) setNewVersionAvailable(true);
+    return file === "gone" || (file === "served" && !workspaceShown);
   };
   // The guard prevents loops. After a reload we still need evidence before saying the file is gone.
   if (!canAutoReload()) return probe().then(() => false);
@@ -318,6 +324,7 @@ export function installChunkReloadHandler(target: Window = window): () => void {
 
 /** Tests: forget the in-progress attempt. */
 export function resetChunkReloadForTests(): void {
+  workspaceShown = false;
   reloading = null;
   beforeReload = async () => SAFE;
 }

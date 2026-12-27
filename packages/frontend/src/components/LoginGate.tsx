@@ -4,6 +4,7 @@ import { t, useT } from "../lib/i18n";
 import { getApiBase } from "../lib/api";
 import { onAppResume } from "../lib/appResume";
 import { forgetVerifiedAccount, rememberVerifiedAccount, verifiedAccountFor } from "../lib/accountStorage";
+import { dropKeptPdfs } from "../lib/keptPdfSpace";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { Pressable } from "./ui";
 import AccountSessionBoundary from "./AccountSessionBoundary";
@@ -63,7 +64,9 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (verifiedUserId) rememberVerifiedAccount(verifiedUserId, getApiBase());
     else if (signedOut) forgetVerifiedAccount();
-  }, [verifiedUserId, signedOut]);
+    // A session ended elsewhere (expired, revoked) answers "nobody" without a 401: the PDFs kept for that account go too.
+    else if (answeredNobody) dropKeptPdfs();
+  }, [verifiedUserId, signedOut, answeredNobody]);
   // GAP-20: when the sign-in check cannot reach the server (not a 401), open
   // the account this device last verified, from its local copy. Its requests
   // fail as offline until the connection returns; then the session is checked

@@ -16,7 +16,7 @@ import { makeRng } from "./helpers/distSim/rng.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedFrom } from "./helpers/propsConfig.js";
 import { asks, textsKept } from "./helpers/noteMergeWorld.js";
-import { exchange, manyPeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, manyPeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
@@ -44,8 +44,9 @@ const headsOn = (p: Peer, id: string) => on(p, async () =>
 
 class Killed extends Error {}
 /** `from`'s changes to `to`: as usual, the same bundle twice, or cut after its first piece and taken up again as a restarted process does. */
-async function send(from: Peer, to: Peer, how: "once" | "twice" | "killed"): Promise<void> {
-  if (how === "once") return void await exchange(from, to);
+/** Only a transfer done once reports what it stored. */
+async function send(from: Peer, to: Peer, how: "once" | "twice" | "killed") {
+  if (how === "once") return exchange(from, to);
   const have = await on(to, () => readHave(to.ws));
   const pages = JSON.parse(JSON.stringify(await on(from, () => readChangeBundle(from.owner, from.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
   if (how === "twice") {
@@ -147,7 +148,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on, under stale
         if (how !== "once") tally[how]++;
         await send(from, to, how);
       }
-      for (let pass = 0; pass < 2; pass++) for (const from of peers) for (const to of peers) if (from !== to) await send(from, to, "once");
+      await settleOver(everyPair(peers), { send: (from, to) => send(from, to, "once") });
 
       const seen = await Promise.all(peers.map(async (p) => ({ text: await loaded(p, id), kind: await kindOn(p, id) })));
       for (const view of seen) expect(view, where).toEqual(seen[0]);

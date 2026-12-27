@@ -23,6 +23,13 @@ export function writeTargets(write: TargetedWrite): WriteTarget[] {
   return write.targets ?? decodeWriteTargets(write);
 }
 
+/** The attribute a target names, or undefined. The key is everything after `attributes/`: a field's name may hold
+ *  "/" (an imported column such as `Cost/Unit`). */
+export function attributeKeyOf(target: WriteTarget): string | undefined {
+  const prefix = "attributes/";
+  return target.kind === "node" && target.part?.startsWith(prefix) ? target.part.slice(prefix.length) : undefined;
+}
+
 /** Ids of every `kind` entity the write acts on, itself or a part of it. */
 export function targetIds(write: TargetedWrite, kind: WriteTargetKind): string[] {
   return writeTargets(write).filter(target => target.kind === kind).map(target => target.id);

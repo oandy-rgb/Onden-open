@@ -23,6 +23,23 @@ afterEach(() => vi.restoreAllMocks());
 
 const cell = (day: string) => document.querySelector<HTMLButtonElement>(`[data-day="${day}"]`)!;
 
+describe("DatePicker closed button", () => {
+  it("says dayText for the chosen day, named by what it shows", () => {
+    render(<DatePicker value={TODAY} today={TODAY} label="Which day" dayText="Thu, 10/29" onChange={() => {}} />);
+    const button = screen.getByRole("button", { name: "Thu, 10/29" });
+    expect(button).toHaveAttribute("title", "Which day");
+    expect(button.querySelector("svg")).not.toBeNull();
+    expect(button).not.toHaveClass("ui-btn--ghost");
+  });
+
+  it("does not open while disabled", async () => {
+    render(<DatePicker value={TODAY} today={TODAY} label="Which day" disabled onChange={() => {}} />);
+    expect(screen.getByRole("button", { name: "Which day" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Which day" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("DatePicker panel", () => {
   it("reads typed words with the shared reader and picks on Enter", async () => {
     const onChange = vi.fn();

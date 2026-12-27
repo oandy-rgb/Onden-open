@@ -15,7 +15,7 @@ import { standAsideForImport } from "../spine/stamps.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { assertCanonicalStore, assertCanonicalStores, expectSameStoredForm, storedFormOf } from "./helpers/canonicalStore.js";
-import { admit, exchange, expectSame, peerOf, threePeers, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, expectSame, peerOf, threePeers, withClockAhead, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 
 const open: RealNode[] = [];
@@ -57,7 +57,7 @@ describe.skipIf(!isTestDatabase())("the heads of generations a row is not in", (
     // the stored form is a function of what A holds, before any exchange compares it with another node (#2767): `deleted` was stored under generation 2 and
     // reads now under generation 3; ordering the other generations by the one shown stored a stamp row that no read would write again
     await assertCanonicalStore(a!, { label: "A after making the note again" });
-    for (let round = 0; round < 2; round++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a]] as const) await exchange(x!, y!);
+    await settleOver([[a, b], [a, c], [b, a], [c, a]]);
     const after = await Promise.all([a, b, c].map((p) => deletedHeads(p!, id)));
     expect(after.map((h) => h.stampRow), "the stamp row of `deleted` is the latest generation's head on every node").toEqual([[2], [2], [2]]);
     await expectSame(a!, b!, "A and B"); await expectSame(a!, c!, "A and C");
@@ -115,7 +115,7 @@ describe.skipIf(!isTestDatabase())("the order key of a note deleted for good", (
     // A deletes the note for good having seen neither write, then takes both
     await trash(a!, id); await purge(a!, id);
     await exchange(b!, a!); await exchange(c!, a!);
-    for (let round = 0; round < 2; round++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a]] as const) await exchange(x!, y!);
+    await settleOver([[a, b], [a, c], [b, a], [c, a]]);
     for (const p of [a!, b!, c!]) expect(await sortHeads(p, id), `${p.name}: the later write is the stamp row`).toEqual({ stampRow: [reorder], others: [move] });
     await assertCanonicalStores([a!, b!, c!]);
     await expectSameStoredForm(a!, b!, "A and B"); await expectSameStoredForm(a!, c!, "A and C");
@@ -140,7 +140,7 @@ describe.skipIf(!isTestDatabase())("the order key of a note that holds keys of t
     const [a, b, c] = await threePeers(open);
     const p1 = crypto.randomUUID(), p2 = crypto.randomUUID(), id = crypto.randomUUID();
     const patch = (p: Peer, body: Record<string, unknown>) => onNode(p.node, () => p.call("PATCH", `/api/nodes/${id}`, body));
-    const all = async () => { for (let round = 0; round < 2; round++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a]] as const) await exchange(x!, y!); };
+    const all = async () => { await settleOver([[a, b], [a, c], [b, a], [c, a]]); };
     await make(a!, p1, "P1"); await make(a!, p2, "P2"); await make(a!, id, "moved"); await patch(a!, { parent_id: p1 });
     await all();
     await patch(c!, { order_key: "a5" }); // generation 1
@@ -201,7 +201,7 @@ describe.skipIf(!isTestDatabase())("the order key of a note that holds keys of t
     await fillFrom(d, a!, await capture(a!.node, a!));
     const joined = peerOf("D", d, { ws: a!.ws, owner: a!.owner, spaceA: a!.space });
     await admit(a!, joined); await admit(joined, a!);
-    for (let round = 0; round < 2; round++) for (const [x, y] of [[a, joined], [joined, a]] as const) await exchange(x!, y!);
+    await settleOver([[a, joined], [joined, a]]);
     const onD = await onNode(d, async () => (await q<{ parent_id: string; order_key: string }>(`SELECT parent_id, order_key FROM content_nodes WHERE id = $1`, [id])).rows[0]);
     expect(onD, "D").toEqual({ parent_id: p2, order_key: "a0" });
     await expectSame(a!, joined, "A and D");

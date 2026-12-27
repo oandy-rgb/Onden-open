@@ -19,6 +19,7 @@ import { pool, q } from "../db.js";
 import mediaRouter from "../routes/media.js";
 import nodesRouter from "../routes/nodes.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
+import { awaitMediaRemovals } from "../services/media.js";
 import { canReadMedia } from "../services/mediaAccess.js";
 import { anonymousMediaOwners } from "../services/mediaOwners.js";
 import { buildAndEnqueueSnapshot } from "../modules/website/publishing/snapshot.js";
@@ -158,8 +159,9 @@ describe.skipIf(!isTestDatabase())("a permanent delete hands an owned file over 
     const mine = await note(spaceA, "Alone A", "text");
     const file = await attachment(mine);
     await gone(mine);
+    await awaitMediaRemovals(); // the record goes with the file, once the delete has committed
     expect(await ownerOf(file)).toEqual([]);
-    await vi.waitFor(() => expect(existsSync(join(MEDIA_DIR, file))).toBe(false)); // removed once the delete commits
+    expect(existsSync(join(MEDIA_DIR, file))).toBe(false);
   });
 
   it("a handwriting page that was published, taken down and pasted elsewhere stays the publisher's alone after the note is deleted for good", async () => {

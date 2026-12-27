@@ -48,7 +48,7 @@ import { setNodeAttribute, type AttributeInput } from "./attributeWrites.js";
 import { canPlaceUnder } from "./nodePlacement.js";
 import { namingNotesFollow, newNoteSpace } from "./spaces.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
-import { assertNoteSize } from "./noteSize.js";
+import { assertNoteSize, type HeldNote } from "./noteSize.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
 
 /** The parent is gone or unreadable for the creator. Answers 404 at the
@@ -77,6 +77,8 @@ export type NewNote = {
   id?: string;
   title: string;
   markdown?: string;
+  /** The note as this app already held it (a restored backup): the size caps let it be as long as it was (noteSize.ts). */
+  held?: HeldNote;
   /** Return visible task lines for a nonempty initial body, like a body PATCH. */
   returnTasks?: boolean;
   nodeType?: "content" | "canvas";
@@ -171,7 +173,7 @@ export async function createNote(input: NewNote): Promise<CreatedNote | DryRunNo
   const parentId = input.parentId && input.parentId !== id ? input.parentId : null;
   // The caps REST holds every note to (services/noteSize.ts): refused before
   // anything is written.
-  assertNoteSize({ title: input.title, markdown: input.markdown });
+  assertNoteSize({ title: input.title, markdown: input.markdown }, input.held);
   const markdown = input.markdown ?? "";
   // A dry run writes nothing, not even the content-addressed blob.
   const bodyHash = input.dryRun ? "" : await putBlob(markdown);

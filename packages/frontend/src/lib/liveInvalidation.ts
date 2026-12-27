@@ -11,7 +11,8 @@
 //   "effects"    an outbox row changed status: BuilderApp — held approvals
 //   "membership" a permission change (membership_changed, with its epoch):
 //                  BuilderApp — gate + reconcile; the review queue
-//   "reconnect"  the stream reopened: ticks sent while it was down are lost,
+//   "reconnect"  the stream reopened: ticks sent while it was down (or while
+//                  the page was hidden) are lost,
 //                  so a handshake (BuilderApp: sync with the epoch check)
 //   "visible"    the tab became visible again (due-soon reminders, the
 //                  membership gate's retry) — no tick involved
@@ -146,7 +147,8 @@ function onConnection(next: boolean): void {
 
 function syncPoll(entry: Entry): void {
   const want = !connected && !!entry.opts.pollMs;
-  if (want && !entry.poll) entry.poll = setInterval(() => run(entry), entry.opts.pollMs);
+  // A hidden page asks for nothing: it holds no stream (lib/liveEvents) and catches up when the stream reopens.
+  if (want && !entry.poll) entry.poll = setInterval(() => { if (document.visibilityState !== "hidden") run(entry); }, entry.opts.pollMs);
   if (!want && entry.poll) { clearInterval(entry.poll); entry.poll = null; }
 }
 

@@ -12,7 +12,7 @@ import { recentlyDeleted } from "../services/history/activity.js";
 import { buildSyncDelta } from "../services/sync/index.js";
 import { onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, expectSame, peerOf, resendAll, take, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, expectSame, peerOf, resendAll, take, type Peer, settleBoth } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
@@ -27,16 +27,6 @@ const purge = async (p: Peer, id: string) => {
   const plan = (await p.call("GET", `/api/nodes/${id}/purge-preview`)) as { ids: string[] };
   await p.call("POST", `/api/nodes/${id}/purge`, { expected_ids: plan.ids });
 };
-
-/** Exchange both ways until neither stores anything; nothing may be refused. */
-async function settle(x: Peer, y: Peer): Promise<void> {
-  for (let round = 0; round < 6; round++) {
-    let stored = 0;
-    for (const [from, to] of [[x, y], [y, x]] as const) stored += (await take(to, await bundleFor(from, to))).stored;
-    if (stored === 0) return;
-  }
-  throw new Error("the exchange did not settle");
-}
 
 /** What a client of `p` sees of space `space` and note `n`: the space among its spaces, the note in the trash, the epoch it reloads its spaces on. */
 const mirror = (p: Peer, space: string, n: string) => onNode(p.node, async () => ({
@@ -64,7 +54,7 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
     try {
       await onNode(a.node, async () => { await moveToSpace(a, ids.n!, ids.S3!); await a.call("DELETE", `/api/nodes/${ids.n}`); });
       await onNode(b.node, () => b.call("DELETE", `/api/spaces/${ids.S3}`)); // S3 is empty on B: no confirmation needed
-      await settle(a, b);
+      await settleBoth(a, b);
       await expectSame(a, b);
       for (const p of [a, b]) {
         expect(await written(p, ids.S3!), `${p.name}: the deletion stays written, the space is shown`).toEqual({ w: true, shown: false });
@@ -80,7 +70,7 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
       expect(after.epoch, "B: the epoch moved with the view").toBeGreaterThan(before.epoch);
       // and on A by the exchange (the merge works the view out, and moves A's epoch)
       const beforeA = await mirror(a, ids.S3!, ids.n!);
-      await settle(a, b);
+      await settleBoth(a, b);
       const afterA = await mirror(a, ids.S3!, ids.n!);
       expect(await written(a, ids.S3!)).toEqual({ w: true, shown: true });
       expect({ spaceListed: afterA.spaceListed, inTrash: afterA.inTrash }).toEqual({ spaceListed: false, inTrash: false });
@@ -95,12 +85,12 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
     try {
       await onNode(a.node, async () => { await moveToSpace(a, ids.n!, ids.S3!); await a.call("DELETE", `/api/nodes/${ids.n}`); });
       await onNode(b.node, () => b.call("DELETE", `/api/spaces/${ids.S3}`));
-      await settle(a, b);
+      await settleBoth(a, b);
       await onNode(b.node, () => b.call("POST", `/api/nodes/${ids.n}/undelete`, {}));
       const live = await onNode(b.node, async () => (await q<{ live: boolean; space: string }>(`SELECT deleted_at IS NULL AS live, space_id::text AS space FROM content_nodes WHERE id = $1`, [ids.n])).rows[0]);
       expect(live).toEqual({ live: true, space: ids.S3 });
       expect(await written(b, ids.S3!)).toEqual({ w: true, shown: false });
-      await settle(a, b);
+      await settleBoth(a, b);
       await expectSame(a, b);
     } finally { for (const n of nodes) await n.close().catch(() => undefined); }
   }, 300_000);
@@ -111,7 +101,7 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
       // A moves N and M into S3, B deletes S3 without having seen them: S3 is kept on both
       await onNode(a.node, async () => { await moveToSpace(a, ids.n!, ids.S3!); await moveToSpace(a, ids.m!, ids.S3!); });
       await onNode(b.node, () => b.call("DELETE", `/api/spaces/${ids.S3}`));
-      await settle(a, b);
+      await settleBoth(a, b);
       for (const p of [a, b]) expect(await written(p, ids.S3!), p.name).toEqual({ w: true, shown: false });
       // on A: M goes to the trash (still in S3: the space stays shown, nothing for the mirror to reload)
       const e0 = (await mirror(a, ids.S3!, ids.m!)).epoch;
@@ -128,7 +118,7 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
       const seen = await mirror(a, ids.S3!, ids.m!);
       expect(seen.spaceListed).toBe(false);
       expect(seen.epoch, "the mirror is told to reload its spaces").toBeGreaterThan(e1);
-      await settle(a, b);
+      await settleBoth(a, b);
       expect(await written(b, ids.S3!)).toEqual({ w: true, shown: true });
       await expectSame(a, b);
     } finally { for (const n of nodes) await n.close().catch(() => undefined); }
@@ -139,7 +129,7 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
     try {
       await onNode(a.node, () => moveToSpace(a, ids.n!, ids.S3!));
       await onNode(b.node, () => b.call("DELETE", `/api/spaces/${ids.S3}`));
-      await settle(a, b);
+      await settleBoth(a, b);
       const e0 = (await mirror(a, ids.S3!, ids.n!)).epoch;
       await onNode(a.node, () => moveToSpace(a, ids.n!, a.space));
       expect(await written(a, ids.S3!)).toEqual({ w: true, shown: true });
@@ -147,7 +137,7 @@ describe.skipIf(!isTestDb)("the view of a space's deletion, on two devices and t
       expect(seen.spaceListed).toBe(false);
       // the move itself moves the epoch once (moveToSpace affects membership); the view moves it again
       expect(seen.epoch - e0, "the view's change moved the epoch on top of the move's own").toBe(2);
-      await settle(a, b);
+      await settleBoth(a, b);
       await expectSame(a, b);
     } finally { for (const n of nodes) await n.close().catch(() => undefined); }
   }, 300_000);

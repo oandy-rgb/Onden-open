@@ -8,7 +8,6 @@
 }
 .app-colors__swatch:hover { background: var(--ac-overlay-hover); }
 .app-colors__swatch[aria-pressed="true"] { border-color: var(--ac-accent); background: var(--ac-selected); color: var(--ac-ink); }
-.app-colors__swatch:focus-visible { outline: none; box-shadow: var(--ac-focus-ring); }
 /* The chip shows the preset's own paper with its accent as a dot, whatever theme the app is in. */
 .app-colors__chip {
   position: relative; width: 36px; height: var(--ac-control-md); border-radius: var(--ac-radius-full);

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { exchange, expectSame, threePeers, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, threePeers, withClockAhead, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const open: RealNode[] = [];
@@ -39,7 +39,7 @@ describe.skipIf(!isTestDatabase())("a note's claim to its name is of the generat
     await purge(a!, x);
     await make(a!, x, NAME);
     const y = (await make(b!, undefined, NAME)).id;
-    for (let round = 0; round < 2; round++) for (const [s, r] of [[c, a], [b, a], [a, b], [a, c], [b, c], [c, b]] as const) await exchange(s!, r!);
+    await settleOver([[c, a], [b, a], [a, b], [a, c], [b, c], [c, b]]);
     // control: the rename of the first generation was not held by A's delete, so it is kept beside the creation of the second (its rescue): the only head of `slug`
     for (const p of [a!, b!, c!]) expect(await slugHeads(p, x), `${p.name}: the heads of X's slug`).toEqual([1]);
     for (const p of [a!, b!, c!]) {

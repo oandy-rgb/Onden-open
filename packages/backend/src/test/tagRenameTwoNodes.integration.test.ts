@@ -7,7 +7,8 @@ import { q } from "../db.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import type { Peer } from "./helpers/stampedBundleWorld.js";
-import { joinNode, pairOfNodes, routesOf, settleBoth } from "./helpers/twoRouteNodes.js";
+import { joinNode, pairOfNodes, routesOf } from "./helpers/twoRouteNodes.js";
+import { settleBoth } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 

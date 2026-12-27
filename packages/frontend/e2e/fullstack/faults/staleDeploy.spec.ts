@@ -9,12 +9,14 @@
 //     the 404s stop at the navigation (the "new deploy" is now being served).
 // 8b: the reload guard already spent (as after a recent reload) so the error
 //     screen with its Reload button shows; the draft is kept and Reload works.
+// 8d: a file that did not arrive while the page was opening is fetched again by itself (one reload).
 // 8c: a temporary error leaves the page in place, including an offline manual retry.
 import { test, expect } from "@playwright/test";
 import {
   FAULTS_TAG, editor, expectColdConvergence, expectServerHas, openNote, seedNote, skipUnlessRequested, typeInNote, uniqueToken,
 } from "./faultKit";
 import type { Page } from "@playwright/test";
+import { ready } from "../helpers";
 
 test.beforeEach(skipUnlessRequested);
 
@@ -102,4 +104,14 @@ test("8c: a temporary outage does not announce an update or reload, even on an o
   await errorScreen.getByRole("button", { name: "Reload" }).click();
   await expect(errorScreen.getByText("No network right now. Reload once you're back online.")).toBeVisible();
   expect(navigations).toBe(0);
+});
+
+test("8d: a file lost while the page opens does not leave it waiting for a click", { tag: FAULTS_TAG }, async ({ page }) => {
+  let lost = 0;
+  await page.route("**/_astro/BuilderWorkspace*.js", (route) =>
+    (route.request().method() === "GET" && lost++ < 2 ? route.abort("connectionreset") : route.continue()));
+  // Two: the download started ahead of the session check (components/BuilderApp) and the screen's own.
+  await ready(page);
+  expect(lost, "the workspace's own file must have been asked for again").toBeGreaterThan(2);
+  await expect(page.locator(".app-error-boundary")).toHaveCount(0);
 });

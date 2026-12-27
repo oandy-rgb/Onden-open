@@ -331,6 +331,16 @@ describe("WorkspaceHistory: the AI run card", () => {
     expect(screen.getByRole("button", { name: "復原這次修改" })).toBeInTheDocument();
   });
 
+  it("an undo that took nothing back because the run's paragraphs are mixed with the person's edits says so, and is not 'undone'", async () => {
+    writer.undoAgentRun.mockResolvedValue({ undone: [], conflicts: [], skipped: [], mixed: ["n1", "n2", "n3"] });
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole("button", { name: "復原 3 篇的修改" }));
+    expect(await screen.findByText("有 3 篇裡 Claude 改的段落和你的修改混在一起，沒有復原")).toBeInTheDocument();
+    expect(screen.queryByText(/已復原/)).toBeNull();
+    expect(screen.getByRole("button", { name: "復原這次修改" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "取回 Claude 的修改" })).toBeNull();
+  });
+
   it("a note the run created is listed but not offered, and the rest can still complete the card (M3)", async () => {
     const withNew = { ...feedFixture() };
     withNew.days = withNew.days.map((d) => ({ ...d, agent_runs: d.agent_runs.map((r) => ({ ...r, notes: r.notes.map((n) => (n.id === "n3" ? { ...n, created: true } : n)) })) }));

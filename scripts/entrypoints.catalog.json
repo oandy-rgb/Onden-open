@@ -2397,7 +2397,7 @@
       "use": "import MoveToSpaceConfirm from \"./components/MoveToSpaceConfirm\";",
       "replaces": "各畫面自己做搬移確認",
       "rules": [],
-      "why": "搬移前的確認畫面：先問 previewMove 看誰會多看到、少看到（MovePreviewSummary），按「移動」才用 moveToSpace 搬。「移動到…」、空間標籤、側欄拖到別的空間、白板放上別人看不到的筆記都用它；要多一個選項、標題或預覽用它的可選 props，不要複製一份。"
+      "why": "搬移前的確認畫面：先問 previewMove 看誰會多看到、少看到（MovePreviewSummary），按「移動」才用 moveToSpace 搬。「移動到…」、空間標籤、側欄拖到別的空間、白板放上別人看不到的筆記都用它；要多一個選項、標題或預覽用它的可選 props，不要複製一份。「會搬哪幾篇、誰多看到少看到」只由 MovePreviewSummary 寫（發布視窗的搬移確認也用它）；多篇的預覽用 lib/moveToSpace 的 mergeMovePreviews 合成一份。"
     },
     {
       "id": "page-space-filter",
@@ -4720,6 +4720,31 @@
         "fe-platform-global:navigator"
       ],
       "why": "兩個分頁同時送出離線佇列會重複寫入。需要跨分頁互斥時用它；瀏覽器不支援時退回單分頁直接執行。"
+    },
+    {
+      "id": "kept-pdf",
+      "need": "要讀附件 PDF 的內容給人看（看過的留在裝置上），或寫本機資料時空間不夠要讓位",
+      "area": "共用邏輯",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/pdfCopies.ts",
+          "exports": [
+            "attachmentContent",
+            "keepInAdvance"
+          ]
+        },
+        {
+          "file": "packages/frontend/src/lib/keptPdfSpace.ts",
+          "exports": [
+            "writeWithRoomFromKeptPdfs",
+            "dropKeptPdfs"
+          ]
+        }
+      ],
+      "use": "import { attachmentContent } from \"./lib/pdfCopies\";",
+      "replaces": "直接把 /api/media 的網址交給 pdf.js 下載、自己另存一份附件",
+      "why": "權限要先問伺服器、複本依帳號與工作區分開、登出與撤權要清掉、容量有上限：都在這一處。別的本機寫入因空間不足失敗時，用 writeWithRoomFromKeptPdfs 讓複本先讓出。",
+      "rules": []
     },
     {
       "id": "account-storage",

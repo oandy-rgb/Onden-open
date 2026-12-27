@@ -39,6 +39,9 @@
 //   was imported (no save or drawing but the restore's own). If they did, it is the ordinary copy beside it, so a
 //   phone-side edit is never overwritten. Without a parent note none of this applies and nothing changes.
 //
+// A note longer than the size caps (stored before them, or merged from two devices) comes back as it was (noteSize.ts
+// `held`). One whose text cannot be stored at all is left out and named (skipped.notes); the others go on.
+//
 // Where notes land: a note under a note of the backup stays under it; one
 // whose parent is not restored, not writable for the restorer, or in another
 // space goes to the root of the target space — a merge's copy too: nothing
@@ -89,8 +92,8 @@ import { noteAnchorRanges, restoreBackupAnchors, type AdoptAnchor } from "./bloc
 import { restoreBackupBindings } from "./blockLinks.js";
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "../utils.js";
-import { attributeValues, encodeValues, isCalendarDay, TASK_STATUSES, isListValue, isMediaId, mediaUrl, isUuid, isSystemAttr, UUID_SOURCE, HANDWRITING_LAYOUT, hasLegacyIds, stripLegacyIds, legacyIdShift } from "@onden/markdown";
-import { isValidOrderKey } from "@onden/markdown/contract";
+import { attributeValues, encodeValues, isCalendarDay, clampNoteTitle, NODE_TITLE_MAX, TASK_STATUSES, isListValue, isMediaId, mediaUrl, isUuid, isSystemAttr, UUID_SOURCE, HANDWRITING_LAYOUT, hasLegacyIds, stripLegacyIds, legacyIdShift } from "@onden/markdown";
+import { isValidOrderKey, storableText } from "@onden/markdown/contract";
 import { db, numberedSql } from "../dbKysely.js";
 import { withSavepoint } from "../db.js";
 import { sql } from "kysely";
@@ -102,6 +105,7 @@ import { resolveCurrentActor } from "../spine/currentActor.js";
 import { whenWorkspaceIsFree } from "../spine/eventLock.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
 import { createNote } from "./noteCreate.js";
+import { NoteSizeError } from "./noteSize.js";
 import { canPlaceUnder } from "./nodePlacement.js";
 import { trashNode } from "./nodeTrash.js";
 import { applyTagToNode, TagMembershipError } from "./tagMembershipWrites.js";
@@ -127,7 +131,7 @@ import { appendTagView } from "./tagViews.js";
 import { CodedStatusError } from "../statusError.js";
 import { ModuleNotImportedError } from "./workspaceModules.js";
 import { restoreMediaFile, type MediaRefusal } from "./media.js";
-import { anotherWorkspacesFile, hashStream, recordMediaFile, type StoredBytes } from "./mediaCatalog.js";
+import { anotherWorkspacesFile, beingRemoved, hashStream, recordMediaFile, type StoredBytes } from "./mediaCatalog.js";
 import { digestOf } from "./workspaceMedia.js";
 import { canReadMedia } from "./mediaAccess.js";
 import { MediaStorageFull, mediaFiles } from "./mediaFiles.js";
@@ -606,7 +610,9 @@ function isRefusal(error: unknown): boolean {
     // writes (cardsRefusedByBoardSpace), so this is only the write lock's own check finding one after that.
     || error instanceof BoardSpaceError
     // A restored note taken away again before its board was written.
-    || error instanceof BoardCardNoteMissingError;
+    || error instanceof BoardCardNoteMissingError
+    // A tag page's text that cannot be stored.
+    || error instanceof NoteSizeError;
 }
 async function tryWrite(write: () => Promise<unknown>): Promise<boolean> {
   try { await withSavepoint(write); return true; }
@@ -737,7 +743,8 @@ async function restoreUpload(
   // names it, or has other bytes under its name, gets nothing (mediaCatalog.ts anotherWorkspacesFile).
   const shared: RestoredAttachment[] = [];
   for (const mediaId of new Set(items.filter(adds).flatMap((i) => i.media))) {
-    if (await mediaFiles().info(mediaId)) {
+    // A deleted file whose bytes are still there is not "already here": canReadMedia refuses it below, and the report says so.
+    if (await mediaFiles().info(mediaId) && !await beingRemoved(workspaceId, mediaId)) {
       if (!await anotherWorkspacesFile(workspaceId, mediaId)) continue;
       const bytes = await hashStream((await reader.openAttachment(mediaId)).stream);
       if ((await digestOf(mediaId))?.sha256 === bytes.sha256) shared.push({ filename: mediaId, bytes });
@@ -982,7 +989,7 @@ async function restoreTagDefinition(actor: ActorCtx, workspaceId: string, reader
   // The text of the tag's page (「記錄書籍的資訊」): only when it differs.
   const current = (await db.selectFrom("content_nodes").select("markdown").where("id", "=", tagId).executeTakeFirst())?.markdown ?? "";
   if (full.markdown && full.markdown !== current) {
-    if (!await tryWrite(() => updateNode(workspaceId, tagId, { markdown: full.markdown }, { actor }))) report.skipped.tag_settings++;
+    if (!await tryWrite(() => updateNode(workspaceId, tagId, { markdown: full.markdown }, { actor, held: full }))) report.skipped.tag_settings++;
   }
 }
 
@@ -1061,7 +1068,7 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
   // ── Notes, parents first ──
   // A version 2 archive has an integer order, not keys: its notes are made in that order, each last among its siblings.
   const notes = parentsFirst(inLegacyOrder(run.items)).filter((i) => !isTag(i));
-  await inBatches(run, notes, RESTORE_BATCH, (actor, item) => restoreNote(run, actor, item), (done) => progress("notes", done, notes.length));
+  await inBatches(run, notes, RESTORE_BATCH, (actor, item) => restoreNoteOrName(run, actor, item), (done) => progress("notes", done, notes.length));
   await progress("notes", notes.length, notes.length);
 
   // ── Version history (a move whose backup holds it; backupHistory.ts). Only into notes this restore made, as the owner:
@@ -1218,7 +1225,7 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
     await batch(run, async (actor) => {
       const empty: ExtrasImport = { review: 0, focus: 0, rss: 0, prefs: 0, moduleSettings: 0, stickers: 0, modules: false, site: false, functionsLeftOut: 0, stickerPicturesLeftOut: 0 };
       const { functionsLeftOut, stickerPicturesLeftOut, ...carried } = run.reader.extras
-        ? await importExtras(run.workspaceId, actor, run.reader.extras, run.ids, moved.spaces.map, run.owner, moved.rssIds, run.anchorRemap, (filename) => (run.reader.attachmentSize(filename) > 0 ? run.reader.openAttachment(filename) : Promise.resolve(null)))
+        ? await importExtras(run.workspaceId, actor, run.reader.extras, run.ids, moved.spaces.map, run.owner, moved.rssIds, run.anchorRemap, (filename) => (run.reader.attachmentSize(filename) > 0 ? run.reader.openAttachment(filename) : Promise.resolve(null)), run.reader.readStickers())
         : empty;
       run.report.skipped.functions += functionsLeftOut;
       run.report.skipped.attachments_unreadable += stickerPicturesLeftOut; // the file is missing or not the one the sticker names: a damaged attachment
@@ -1288,6 +1295,19 @@ function newestOwnerlessReference(run: RestoreRun, item: Item): string | null {
   return latest.length ? latest.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
 }
 
+/** Restore one note; one whose text cannot be stored at all (NoteSizeError with the backup's own lengths allowed, i.e.
+ *  characters the database does not keep) is left out whole and named in the report, and the others go on. */
+async function restoreNoteOrName(run: RestoreRun, actor: ActorCtx, item: Item): Promise<void> {
+  try {
+    await withSavepoint(() => restoreNote(run, actor, item));
+  } catch (error) {
+    if (!(error instanceof NoteSizeError)) throw error;
+    // nothing later in the restore may point at it
+    run.ids.delete(item.id);
+    (run.report.skipped.notes ??= []).push(storableText(clampNoteTitle(item.title)));
+  }
+}
+
 async function restoreNote(run: RestoreRun, actor: ActorCtx, item: Item): Promise<void> {
   const { plan, report, ids, createdIds, reader, workspaceId, spaceId } = run;
   const action = plan.notes.get(item.id)!;
@@ -1297,7 +1317,7 @@ async function restoreNote(run: RestoreRun, actor: ActorCtx, item: Item): Promis
     const newer = await reader.readNote(item.id);
     const restored = restoredBody(remapText(newer.markdown, ids), newer.anchors);
     await updateNode(workspaceId, action.currentId, { title: newer.title, markdown: restored.markdown }, {
-      actor, adoptAnchors: restored.adopt,
+      actor, adoptAnchors: restored.adopt, held: newer,
       event: { uiContext: "backup.restore", cascadeLabel: "backup.restore.cascade", backupPrefix: "NODE_UPDATED" },
     });
     report.superseded++;
@@ -1361,14 +1381,14 @@ async function restoreNote(run: RestoreRun, actor: ActorCtx, item: Item): Promis
     const restored = restoredBody(remapText(full.markdown, ids), full.anchors);
     if (standalone) {
       await createStandaloneTask({
-        actor, workspaceId, id: newId, title: full.title, markdown: remapText(full.markdown, ids), spaceId: noteSpace,
+        actor, workspaceId, id: newId, title: full.title, markdown: remapText(full.markdown, ids), held: full, spaceId: noteSpace,
         fields: Object.fromEntries(full.attributes.filter((a) => a.key.startsWith("_task_")).map((a) => [a.key, a.value])),
         uiContext: "backup.restore", payload: { restored_from_backup: item.id },
       });
     } else await createNote({
       actor, workspaceId, id: newId,
-      title: action.kind === "copy" ? `${full.title}（備份 ${run.backupDay}）` : full.title,
-      markdown: restored.markdown, adoptAnchors: restored.adopt,
+      title: action.kind === "copy" ? copyTitle(full.title, run.backupDay) : full.title,
+      markdown: restored.markdown, held: full, adoptAnchors: restored.adopt,
       // The whiteboard is a tab of a note (migration 138). A backup from
       // before it holds the board as a note of kind 'canvas': it comes back as
       // a plain note with the tab; a newer one carries the tab in its views.
@@ -1411,7 +1431,7 @@ async function restoreTaskBody(run: RestoreRun, actor: ActorCtx, taskId: string,
   if (!full.markdown) return;
   const body = restoredBody(remapText(full.markdown, run.ids), full.anchors);
   await updateNode(run.workspaceId, taskId, { markdown: body.markdown }, {
-    actor, adoptAnchors: body.adopt,
+    actor, adoptAnchors: body.adopt, held: full,
     event: { uiContext: "backup.restore", cascadeLabel: "backup.restore.cascade", backupPrefix: "NODE_UPDATED" },
   });
 }
@@ -1470,6 +1490,12 @@ async function restoreOwnContent(run: RestoreRun, actor: ActorCtx, item: Item, a
       if (!ok) report.skipped.attributes++;
     }
   }
+}
+
+/** The title of a merge's copy: a derived one, so the note's title is cut to leave room for the suffix. */
+function copyTitle(title: string, backupDay: string): string {
+  const suffix = `（備份 ${backupDay}）`;
+  return `${clampNoteTitle(title, NODE_TITLE_MAX - suffix.length)}${suffix}`;
 }
 
 /** Keep when it was written, not when it was restored — but never older

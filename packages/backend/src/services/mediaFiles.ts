@@ -71,7 +71,8 @@ export const FREE_SPACE_MARGIN_BYTES = 256 * 1024 * 1024;
  *  system refuses when the name is taken (`writeIfAbsent`). `free` reads the free bytes of `dir`'s file system (tests). */
 export function diskMediaFiles(
   dir: string = MEDIA_DIR,
-  free: (dir: string) => Promise<number> = async (path) => { const s = await statfs(path); return s.bavail * s.bsize; },
+  // no blocks at all is a file system that does not report its size (some network and FUSE mounts), not a full one
+  free: (dir: string) => Promise<number> = async (path) => { const s = await statfs(path); return s.blocks === 0 ? Infinity : s.bavail * s.bsize; },
 ): MediaFiles {
   const TEMPORARY = /^\.store-.*\.tmp$/;
   /** Write `source` whole into a synced temporary file, let `place` give it its name, and drop the temporary one. */

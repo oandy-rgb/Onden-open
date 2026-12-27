@@ -1,6 +1,8 @@
 import { getApiBase } from "./api";
+import { onAppResume } from "./appResume";
 import { deviceId } from "./deviceId";
 import { registerModuleState } from "./moduleState";
+import { onPageHide } from "./pageHide";
 
 // The live stream — subscribe to the backend's blind-tick SSE stream
 // (GET /api/events/stream) through ONE shared EventSource for the whole tab.
@@ -20,6 +22,10 @@ import { registerModuleState } from "./moduleState";
 // the new epoch). WHO refreshes WHAT on each — and the stream reopening, the
 // tab becoming visible, the echo of this tab's own writes — is decided in
 // lib/liveInvalidation.ts, the only subscriber of this stream.
+//
+// ONLY WHILE SHOWN: an HTTP/1.1 server gives a browser six connections per address, shared by all its tabs, and
+// an open stream holds one for as long as it lives: a sixth tab with its own stream would never load. So a hidden page lets its stream go and opens it again when shown. Hidden is one more outage (below), and
+// the reopened stream makes its subscribers catch up.
 //
 // DEGRADATION: when the EventSource is down (SSE unsupported, proxy buffering,
 // server restart) registrations keep a slow fallback poll (~60s,
@@ -55,6 +61,7 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let backoffMs = RECONNECT_BASE_MS;
 let connected = false;
 let lastFrameAt = 0;
+let stopVisibility: (() => void) | null = null;
 let watchdog: ReturnType<typeof setInterval> | null = null;
 
 function stopWatchdog(): void {
@@ -107,7 +114,7 @@ function parseRows(parsed: Record<string, unknown>): LiveTick | null {
 }
 
 function connect(): void {
-  if (source || typeof EventSource === "undefined") return;
+  if (source || typeof EventSource === "undefined" || document.visibilityState === "hidden") return;
   let es: EventSource;
   try {
     // withCredentials: the stream is auth-gated by the same session cookie as
@@ -155,7 +162,8 @@ function scheduleReconnect(): void {
   }, delay);
 }
 
-function teardown(): void {
+/** Close the stream and forget any pending reconnect; who listens stays. */
+function release(): void {
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   stopWatchdog();
   source?.close();
@@ -164,14 +172,27 @@ function teardown(): void {
   setConnected(false);
 }
 
-/** Subscribe to ticks on the shared stream (opens it on first subscriber,
- *  closes it when the last one leaves). Returns the unsubscribe function. */
+function followVisibility(): void {
+  if (stopVisibility) return;
+  const undo = [onPageHide(release), onAppResume(connect, ["visible"])];
+  stopVisibility = () => { for (const f of undo) f(); };
+}
+
+function teardown(): void {
+  stopVisibility?.();
+  stopVisibility = null;
+  release();
+}
+
+/** Subscribe to ticks on the shared stream (open while there is a subscriber
+ *  and the page is shown). Returns the unsubscribe function. */
 export function subscribeLiveTicks(onTick: TickListener, onConnection?: ConnListener): () => void {
   tickListeners.add(onTick);
   if (onConnection) {
     connListeners.add(onConnection);
     onConnection(connected);
   }
+  followVisibility();
   connect();
   return () => {
     tickListeners.delete(onTick);

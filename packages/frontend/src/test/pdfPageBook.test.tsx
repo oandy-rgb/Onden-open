@@ -12,6 +12,7 @@ import { join } from "node:path";
 import PdfNodeView from "../components/PdfNodeView";
 import { PageBook, type PageBookApi } from "../pagebook";
 import { PdfPageBackground } from "../components/pdf";
+import { createSharpPictures } from "../components/pdf/sharpPictures";
 import { createDrawQueue } from "../components/pdf/drawQueue";
 import { scaledPositionToViewport, type PdfHighlightRecord } from "../lib/pdf/coords";
 import { usePdfPageShapes } from "../components/pdf";
@@ -160,7 +161,7 @@ describe("page shapes (usePdfPageShapes)", () => {
 });
 
 describe("only the pages near the screen draw", () => {
-  it("a page draws its picture and text when it is near, at its box's pixels, and lets go when it is not", async () => {
+  it("a page draws its picture and text when it is near, at its box's pixels, and keeps only the picture when it is not", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fakePdf.pages = [{ width: 600, height: 800 }, { width: 600, height: 800 }];
     const setNear = stubIntersection();
@@ -180,7 +181,8 @@ describe("only the pages near the screen draw", () => {
 
     setNear(sheet(2), false);
     await runTimers();
-    expect(sheet(2).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0); // its pixels are released
+    expect(sheet(2).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0); // off the page, kept by the document while there is room (sharpPictures.ts)
+    expect(sheet(2).querySelectorAll(".pdf-text-layer span")).toHaveLength(0);
     expect(fakePdf.cleaned).toContain(2);
   });
 
@@ -198,11 +200,11 @@ describe("only the pages near the screen draw", () => {
     const first = previewOf(5);
     for (const near of [true, false, true, false]) { setNear(sheet(5), near); await settlePdf(); await runTimers(); }
     expect(previewOf(5)).toBe(first);
-    expect(sheet(5).querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0);
+    expect(fakePdf.renders.map((r) => r.page)).toEqual([5]); // one sharp picture, kept through the comings and goings
     expect([...fakePdf.previews].sort()).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
-  it("no sharp picture is begun while the view moves; it is once the view is still", async () => {
+  it("no sharp picture is begun while the view moves fast; it is once the view is still", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fakePdf.pages = [{ width: 600, height: 800 }, { width: 600, height: 800 }];
     const setNear = stubIntersection();
@@ -597,7 +599,8 @@ describe("a page belongs to the document it was read from", () => {
     doc: docNamed(name, log),
     draws: createDrawQueue(),
     text: { lay: () => () => {} },
-    motion: { moving: () => false },
+    motion: { moving: () => false, fast: () => false },
+    pictures: createSharpPictures(),
     previews: { mount: () => ({ see: () => {}, release: () => {} }), keep: () => {}, destroy: () => {} },
   }) as unknown as React.ComponentProps<typeof PdfPageBackground>["pdf"];
 
@@ -605,18 +608,77 @@ describe("a page belongs to the document it was read from", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const log: string[] = [];
     const a = pdfOf("A", log), b = pdfOf("B", log);
-    const view = render(<PdfPageBackground pdf={a} pageNumber={1} box={{ width: 600, height: 800 }} near tier="onScreen" onGoToPage={() => {}} />);
+    const view = render(<PdfPageBackground pdf={a} pageNumber={1} box={{ width: 600, height: 800 }} near tier="onScreen" fromCentre={() => 0} onGoToPage={() => {}} />);
     await settlePdf();
     await runTimers();
     expect(log).toEqual(["draw A"]);
     const pictureOfA = view.container.querySelector(".pdf-page-canvas canvas");
     expect(pictureOfA).not.toBeNull();
 
-    view.rerender(<PdfPageBackground pdf={b} pageNumber={1} box={{ width: 600, height: 800 }} near tier="onScreen" onGoToPage={() => {}} />);
+    view.rerender(<PdfPageBackground pdf={b} pageNumber={1} box={{ width: 600, height: 800 }} near tier="onScreen" fromCentre={() => 0} onGoToPage={() => {}} />);
     expect(view.container.querySelector(".pdf-page-canvas canvas")).toBeNull(); // A's picture went with A
     await settlePdf();
     await runTimers();
     expect(log).toEqual(["draw A", "draw B"]); // B's own page was read and drawn, A's was not drawn again
     expect(view.container.querySelector(".pdf-page-canvas canvas")).not.toBeNull();
+  });
+});
+
+describe("a sharp picture outlives its page going out of reach", () => {
+  it.each([
+    ["coming straight back draws nothing again", undefined, 1],
+    ["with no room left its pixels are released, and it is drawn again", 0, 2],
+  ])("%s", async (_name, budget, drawnBack) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let renders = 0;
+    const doc = {
+      getPage: async () => ({
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        render: () => { renders++; return { promise: Promise.resolve(), cancel: () => {} }; },
+        getTextContent: async () => ({ items: [], styles: {}, lang: null }),
+        getAnnotations: async () => [],
+        cleanup: () => true,
+      }),
+    };
+    const pdf = {
+      core: { createValidAbsoluteUrl: () => null }, doc, draws: createDrawQueue(), text: { lay: () => () => {} },
+      motion: { moving: () => false, fast: () => false }, pictures: createSharpPictures(budget),
+      previews: { mount: () => ({ see: () => {}, release: () => {} }), keep: () => {}, destroy: () => {} },
+    } as unknown as React.ComponentProps<typeof PdfPageBackground>["pdf"];
+    const sheet = (near: boolean) => <PdfPageBackground pdf={pdf} pageNumber={1} box={{ width: 300, height: 400 }} near={near} tier={near ? "onScreen" : "far"} fromCentre={() => 0} onGoToPage={() => {}} />;
+    const view = render(sheet(true));
+    await settlePdf();
+    await runTimers();
+    expect(renders).toBe(1);
+    view.rerender(sheet(false));
+    await runTimers();
+    expect(view.container.querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(0);
+    view.rerender(sheet(true));
+    await runTimers();
+    expect(renders).toBe(drawnBack);
+    expect(view.container.querySelectorAll(".pdf-page-canvas canvas")).toHaveLength(1);
+  });
+});
+
+describe("a slow scroll", () => {
+  it("goes on drawing sharp pictures", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fakePdf.pages = [{ width: 600, height: 800 }, { width: 600, height: 800 }];
+    const setNear = stubIntersection();
+    await mount();
+    Object.defineProperty(scroller(), "clientHeight", { value: 800, configurable: true });
+    let at = 0;
+    const move = () => act(() => {
+      at += 40;
+      scroller().scrollTop += 8; // a quarter of a view a second
+      const event = new Event("scroll");
+      Object.defineProperty(event, "timeStamp", { value: at });
+      scroller().dispatchEvent(event);
+    });
+    for (let i = 0; i < 5; i++) move();
+    setNear(sheet(2), true);
+    await settlePdf();
+    for (let i = 0; i < 5; i++) { await runTimers(40); move(); }
+    expect(fakePdf.renders.map((r) => r.page)).toEqual([2]);
   });
 });

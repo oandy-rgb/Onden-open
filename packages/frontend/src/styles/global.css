@@ -85,6 +85,9 @@ html.onden-site {
     .canvas-tree-path, .canvas-align-bar, .canvas-edge-bar, .board-toolbar) { scrollbar-width: none; }
 :is(.view-tabs, .canvas-tabbar, .tasks-tabs, .ink-toolbar-scroll, .md-mobile-toolbar-scroll,
     .canvas-tree-path, .canvas-align-bar, .canvas-edge-bar, .board-toolbar)::-webkit-scrollbar { display: none; }
+/* A box that scrolls clips the focus ring of what is at its edge. Room for the ring inside the box, taken back outside it,
+   so nothing moves. (Not an inset ring: on a chosen tool's filled button it would hardly show.) */
+.ink-toolbar-scroll, .links-relation-list.info-relations-children { padding: var(--ac-space-2); margin: calc(-1 * var(--ac-space-2)); }
 
 body {
   margin: 0;
@@ -125,12 +128,17 @@ button:disabled {
   opacity: var(--ac-opacity-disabled);
 }
 
-/* One precise focus ring across every interactive element. A crisp accent
-   ring, not a fuzzy browser glow — the instrument register. :where() keeps
-   specificity at zero so a component can still opt out. */
+/* The one keyboard focus ring. An outline, not a shadow: forced colours (high-contrast mode) drop shadows, and a component's
+   own `outline` replaces this one instead of adding a second ring. :where() keeps specificity at zero, so a component that
+   draws the mark somewhere else (the box around its field) can switch this one off. */
 :where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
-  outline: none;
-  box-shadow: var(--onden-focus-ring);
+  outline: var(--ac-focus-outline);
+  outline-offset: var(--ac-focus-offset);
+}
+/* A whiteboard card is a Tab stop and React Flow's style.css switches its outline off: put it back. */
+.react-flow .react-flow__node.selectable:focus-visible {
+  outline: var(--ac-focus-outline);
+  outline-offset: var(--ac-focus-offset);
 }
 
 #app-initial-loading {
@@ -365,7 +373,7 @@ button:disabled {
 .settings-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: 0; line-height: var(--ac-lh-ui); }
 .settings-input {
   flex: 1; padding: var(--ac-space-4) var(--ac-space-5); font-size: var(--ac-fs-small); border: var(--ac-border-thin) solid var(--ac-field-line);
-  border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink); outline: none;
+  border-radius: var(--ac-radius-md); background: var(--ac-surface); color: var(--ac-ink);
 }
 .settings-input:focus { border-color: var(--ac-accent); }
 /* A settings widget's file input, opened by its button. Global: module
@@ -669,7 +677,6 @@ h3 {
   font-family: inherit;
   padding: var(--ac-space-1) var(--ac-space-4);
   width: 190px;
-  outline: none;
   margin: 0 var(--ac-space-1);
 }
 .bubble-link-input::placeholder { color: color-mix(in srgb, var(--ac-bg) 38%, transparent); }
@@ -2178,7 +2185,7 @@ pre {
 .login-form { display: flex; flex-direction: column; gap: var(--ac-space-5); }
 .login-field { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .login-label { font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
-.login-input { padding: var(--ac-space-4) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font-size: var(--ac-fs-small); outline: none; }
+.login-input { padding: var(--ac-space-4) var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-field-line); border-radius: var(--ac-radius-md); background: var(--ac-bg); color: var(--ac-ink); font-size: var(--ac-fs-small); }
 .login-input:focus { border-color: var(--ac-accent); }
 .login-error { font-size: var(--ac-fs-caption); color: var(--ac-danger); margin: 0; }
 .login-hint { font-size: var(--ac-fs-caption); color: var(--ac-muted); margin: var(--ac-space-2) 0 0; }
@@ -2377,6 +2384,7 @@ pre {
 .space-dialog-move { display: grid; gap: var(--ac-space-2); margin-top: var(--ac-space-5); font-size: var(--ac-fs-caption); }
 .space-dialog-preview { margin-top: var(--ac-space-5); font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); }
 .space-dialog-preview p { margin: 0 0 var(--ac-space-2); }
+.space-dialog-notes { max-height: 12rem; overflow-y: auto; margin: 0 0 var(--ac-space-2); padding-left: var(--ac-space-6); }
 .space-dialog-warning { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 /* Settings › Spaces */
 .spaces-setting { display: grid; gap: var(--ac-space-5); }

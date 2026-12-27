@@ -64,11 +64,14 @@ export function useWorkspaceChunks(landsOnBoard = false): { ready: boolean; sett
 }
 
 /** Once the workspace is up and checked, fetch the other main screens' code on
- *  idle so the service worker can keep them for offline use (lib/offlineWarmup).
+ *  idle so the service worker can keep them for offline use (lib/offlineWarmup),
+ *  and the PDFs of the notes opened lately (lib/pdfAhead).
  *  The warm-up's own list of loaders is fetched then too, not at boot; when that
  *  fetch fails (offline) nothing is warmed, as the warm-up itself would decide. */
 export function useOfflineWarmup(settled: boolean) {
   useEffect(() => {
-    if (settled) void import("../../lib/offlineWarmup").then((m) => m.scheduleOfflineWarmup(), () => undefined);
+    if (!settled) return;
+    void import("../../lib/offlineWarmup").then((m) => m.scheduleOfflineWarmup(), () => undefined);
+    void import("../../lib/pdfAhead").then((m) => m.fetchRecentPdfsAhead(), () => undefined);
   }, [settled]);
 }

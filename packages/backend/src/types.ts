@@ -56,6 +56,14 @@ export interface ActorCtx {
   sessionScope?: SessionScope;
 }
 
+/** How a log line says who an actor is: an agent by its token id (the record of the token says whose it is), a temporary
+ *  session by its session id (it is not the person who opened it), a person by their actor id. Never a name, an email or a
+ *  credential. */
+export const actorRef = (actor: ActorCtx): Readonly<Record<string, string>> =>
+  actor.tokenScope ? { token_id: actor.tokenScope.tokenId }
+    : actor.sessionScope ? { session_id: actor.sessionScope.sessionId }
+      : { actor: actor.id };
+
 // Map ActorCtx.type to the event() actor_type column.
 //   human → "user"  (human actor)
 //   agent → "ai_agent"  (any non-human actor)

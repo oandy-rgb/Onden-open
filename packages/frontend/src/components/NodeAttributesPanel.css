@@ -242,7 +242,6 @@
   color: var(--ac-ink);
 }
 .attr-input:focus {
-  outline: none;
   border-color: var(--ac-focus);
 }
 .attr-inheritable-toggle {

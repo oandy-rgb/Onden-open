@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { ALL_TABLES } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, settleOver } from "./helpers/stampedBundleWorld.js";
 import { compareDigests, type TableDigest } from "../spine/snapshotSql.js";
 import { PROPS_SEED, fixedCase } from "./helpers/propsConfig.js";
 
@@ -120,10 +120,8 @@ describe.skipIf(!isTestDatabase())("change bundles between three processes", () 
       await give(b, a); await give(c, a);
       await give(a, b); await give(a, c);
     }
-    // a node that took a note made again over a delete it had not seen sends what it holds on it again (README 「筆記以同一個 id 重建時」): the re-sends B and C wrote
-    // while taking the last round go to A, and from A to the other
-    await give(b, a); await give(c, a);
-    await give(a, b); await give(a, c);
+    // the writes are done: exchange in the same star until a round stores nothing (a re-send written while taking the last round travels on)
+    await settleOver([[b, a], [c, a], [a, b], [a, c]], { send: async (x, y) => (await give(x, y)).report });
     await sameState(a, b); await sameState(a, c);
     // on each node, storing every unit again as it reads changes nothing (helpers/canonicalStore.ts): the bug of #2766 showed here first, as digests that never met
     for (const n of [a, b, c]) await n.call("canonical");

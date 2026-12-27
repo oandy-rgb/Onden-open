@@ -7,7 +7,7 @@
 import { shallowEqual } from "../appStore";
 import type { Bootstrap, ContentNode } from "../api";
 import type { PendingWrite } from "../localDb";
-import { missingPendingNoteCreations, projectPendingNoteText } from "../pendingNoteProjection";
+import { missingPendingNoteCreations, projectPendingNotes } from "../pendingNoteProjection";
 import { projectPendingTaskEdits } from "../pendingTaskProjection";
 import { indexById } from "../treeWalk";
 import { nodeIndexOf } from "../nodeIndex";
@@ -19,7 +19,7 @@ export function projectBootstrapForPaint(next: Bootstrap, pending: PendingWrite[
   return {
     ...next,
     tasks: projectPendingTaskEdits(next.tasks, pending, next.workspace.day_start_hour ?? 0),
-    nodes: [...projectPendingNoteText(next.nodes, pending), ...missingPendingNoteCreations(next.nodes, pending)],
+    nodes: [...projectPendingNotes(next.nodes, pending), ...missingPendingNoteCreations(next.nodes, pending)],
   };
 }
 

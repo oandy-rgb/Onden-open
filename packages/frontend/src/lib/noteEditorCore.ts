@@ -132,8 +132,15 @@ function blockEnter(view: EditorView, soft: boolean): boolean {
   const sel = view.state.selection.main;
   // Several carets: each line's own continuation is lang-markdown's job.
   if (!sel.empty || view.state.selection.ranges.length > 1) return false;
-  const pos = sel.head;
+  let pos = sel.head;
   const line = view.state.doc.lineAt(pos);
+
+  // Just before a task's `{…}` (its icon) or inside it reads as the end of the line: the tag stays on this one.
+  const tagAt = /\s*\{[^{}]*\}\s*$/.exec(line.text)?.index;
+  if (tagAt !== undefined && endsWithTaskTag(view.state, line.text) && pos >= line.from + tagAt && pos < line.from + line.text.trimEnd().length) {
+    pos = line.to;
+    view.dispatch({ selection: { anchor: pos } });
+  }
 
   // A paragraph with a `{…}` is one item (task, review card) because of it, and the `{…}` counts only on its last line:
   // Enter anywhere in it cuts it into two paragraphs, and the item stays with the half that has the `{…}` (業主

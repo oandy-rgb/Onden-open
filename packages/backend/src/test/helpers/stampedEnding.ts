@@ -42,7 +42,7 @@ import { snapshotScopeFor } from "../../services/readPolicy.js";
 import { withActorReadSnapshot } from "../../services/actorReadSnapshot.js";
 import type { ActorCtx } from "../../types.js";
 import { RealNode, currentNode, onNode } from "./distSim/realNode.js";
-import { SETTLE_ROUNDS, admit, allowedRounds, bundleFor, movedBy, resendAll, settleOver, take, type Peer } from "./stampedBundleWorld.js";
+import { admit, bundleFor, movedBy, resendAll, settleOver, take, type Peer } from "./stampedBundleWorld.js";
 import { storedFormOf } from "./canonicalStore.js";
 import { HISTORY_LABEL, formerIdsOf } from "../../spine/stampedBundle.js";
 import { makeCaller, outOfScopeIds } from "./stampedWorld.js";
@@ -265,7 +265,7 @@ async function endGroups(rec: Record_, node: RealNode | null | undefined): Promi
       const at = (x: Peer) => peers[g.peers.indexOf(x)]!;
       const pairs = g.pairs.map(([x, y]) => [at(x), at(y)] as const);
       const claimed = claimedQuiet(g), exercised = new Set(g.events.map((e) => direction(g.peers, e.from!, e.to!)));
-      const { settleRounds, differences } = await runEnding(peers, pairs, claimed, exercised);
+      const { settleRounds, excess, differences } = await runEnding(peers, pairs, claimed, exercised);
       rec.settled.push(settleRounds);
       if (skippedWhy !== undefined) {
         // a skipped test must still need it: its ending finds something (or, below, a call of it came from no node); test/stampedEndingSetup.ts turns a skipped test
@@ -273,9 +273,8 @@ async function endGroups(rec: Record_, node: RealNode | null | undefined): Promi
         if (differences.length) skippedNeeded.add(rec.name);
         continue;
       }
-      const allowed = allowedRounds(peers, pairs), long = exceptionEntryFor(ENDING_LONG_SETTLE, rec.name);
-      if (settleRounds > allowed && long === undefined) {
-        rec.error = new Error(`the ending needed ${settleRounds} exchange rounds to settle, more than the ${allowed} a group of ${peers.length} nodes needs to deliver what was written (one pair a round, then a round that stores nothing): a merge answered its own merge. Find out why, or give the test an entry in ENDING_LONG_SETTLE (stampedEndingExceptions.ts) saying why`);
+      if (excess !== null && exceptionEntryFor(ENDING_LONG_SETTLE, rec.name) === undefined) {
+        rec.error = new Error(`the ending ${excess}: a merge answered its own merge. Find out why, or give the test an entry in ENDING_LONG_SETTLE (stampedEndingExceptions.ts) saying why`);
         continue;
       }
       // a pinned finding takes out the differences that are it, and nothing else: every other difference of every step and every node stays red
@@ -348,7 +347,7 @@ async function finish(rec: Record_): Promise<void> {
 /** The ending itself, for `peers` connected by `pairs` (default every pair, both ways); `claimed`: the test's own last exchanges were quiet (see `claimedQuiet`).
  *  Every step runs and every node is compared, whatever an earlier one found: what it returns is every difference (helpers/stampedEndingNames.ts `Difference`).
  *  It throws only when a step cannot go on (a refusal, a group that does not settle). */
-async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claimed: Map<string, string> | null, exercised: ReadonlySet<string>): Promise<{ settleRounds: number; differences: Difference[] }> {
+async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claimed: Map<string, string> | null, exercised: ReadonlySet<string>): Promise<{ settleRounds: number; excess: string | null; differences: Difference[] }> {
   ending = true;
   try {
     const differences: Difference[] = [];
@@ -375,34 +374,24 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
     const first = [] as { x: Peer; y: Peer; bundle: ChangeBundle }[];
     for (const [x, y] of pairs) first.push({ x, y, bundle: await bundleFor(x, y) });
     const stillClaimed = claimed !== null && first.every(({ x, y, bundle }) => claimed.get(direction(peers, x, y)) === holdsOf(bundle));
-    let stored = 0;
     // the units the round so far stored (not its history moves): the end of the first round that stored none is where the rows were quiet before the history
     // numbers settled (unitsQuiet below)
-    let roundUnits = 0;
-    for (const { x, y, bundle } of first) {
-      let report: TakeReport;
-      try { report = await take(y, bundle); } catch (e) { throw refusal("settling", x, y, e); }
-      stored += movedBy(report);
-      roundUnits += report.stored;
-      if (stillClaimed) differences.push(...storedBy("claimed quiet", y, report));
-    }
+    let roundUnits = 0, calls = 0;
     const fingerprints = () => Promise.all(peers.map((p) => fingerprint(p)));
-    let unitsQuiet = roundUnits === 0 ? await fingerprints() : null;
-    // the rounds until one stores nothing, that one included (a test that left the nodes quiet: 1); how many it may take is judged by the caller (ENDING_LONG_SETTLE)
-    let settleRounds = 1;
-    if (stored > 0) {
-      let calls = 0;
-      roundUnits = 0;
-      const settling = async (x: Peer, y: Peer) => {
-        if (calls > 0 && calls % pairs.length === 0) { if (unitsQuiet === null && roundUnits === 0) unitsQuiet = await fingerprints(); roundUnits = 0; }
-        calls++;
-        const report = await exchangeOnce(x, y).catch((e: unknown) => { throw refusal("settling", x, y, e); });
-        roundUnits += report.stored;
-        return report;
-      };
-      const more = await settleOver(peers, pairs, { maxRounds: SETTLE_ROUNDS - 1, judgeRounds: false, send: settling });
-      settleRounds += more.rounds;
-    }
+    let unitsQuiet: Awaited<ReturnType<typeof fingerprints>> | null = null;
+    const settling = async (x: Peer, y: Peer) => {
+      if (calls > 0 && calls % pairs.length === 0) { if (unitsQuiet === null && roundUnits === 0) unitsQuiet = await fingerprints(); roundUnits = 0; }
+      const ahead = first[calls++]; // the bundles of the first round; after it, each is read as it is sent
+      let report: TakeReport;
+      try { report = ahead ? await take(y, ahead.bundle) : await exchangeOnce(x, y); } catch (e) { throw refusal("settling", x, y, e); }
+      roundUnits += report.stored;
+      if (ahead && stillClaimed) differences.push(...storedBy("claimed quiet", y, report));
+      return report;
+    };
+    // the rounds until one stores nothing, that one included (a test that left the nodes quiet: 1); whether that is too many is judged by the caller (ENDING_LONG_SETTLE)
+    let excess: string | null = null;
+    const { rounds: settleRounds } = await settleOver(pairs, { send: settling, judge: (why) => { excess = why; } });
+    if (settleRounds === 1 && roundUnits === 0) unitsQuiet = await fingerprints();
     const before = await fingerprints();
     // Rounds that stored no unit and only moved history numbers (a number moves one hop after the versions it covers arrived) settle the history, and nothing
     // else may change in them: a sync_origins row that changed there in anything but the history label is a difference, as it would be in one more round
@@ -430,7 +419,7 @@ async function runEnding(peers: Peer[], pairs: (readonly [Peer, Peer])[], claime
       if (writes.length) differences.push({ kind: "clash", peer: p.name, writes });
     }
     groupsEnded++;
-    return { settleRounds, differences };
+    return { settleRounds, excess, differences };
   } finally {
     ending = false;
   }

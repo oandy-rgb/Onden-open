@@ -15,7 +15,7 @@ import { q, withTransaction } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { setReceivedDerivation } from "../spine/receivedDerivation.js";
-import { exchange, nodeIdOf, threePeers, purgeAsOwner, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, nodeIdOf, threePeers, purgeAsOwner, writeAsOwner, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -51,12 +51,12 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     await link(b!); // B links X to the first Y
     await purge(a!, Y);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: Y, title: "Y again", markdown: "again", space_id: a!.space }));
-    for (let r = 0; r < 3; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     expect(await linked(a!), "A: the link to the first Y does not join the second").toBe(0);
     expect(await linked(b!), "B: its own link went with the first Y").toBe(0);
     // control: a link made after the second Y is everywhere
     await link(b!);
-    for (let r = 0; r < 2; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     expect(await linked(a!), "A: the link to the second Y").toBe(1);
     expect(await linked(b!)).toBe(1);
     const gens = (p: Peer) => onNode(p.node, async () => (await q<{ g: number; o: number }>(
@@ -79,7 +79,7 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     const report = await exchange(b!, a!);
     const rescued = report.rescued.filter((r) => r.row === X).flatMap((r) => r.writes).filter((w) => w.field === "title").map((w) => w.cell.value);
     expect(rescued, "A reports B's title as the first generation's rescue, not its own first title").toEqual(["B's offline title"]);
-    for (let r = 0; r < 3; r++) { await exchange(a!, b!); await exchange(b!, a!); }
+    await settleOver(bothWays(a!, b!));
     for (const p of [a!, b!]) {
       const shown = await onNode(p.node, async () => (await q<{ t: string }>(`SELECT title AS t FROM content_nodes WHERE id = $1`, [X])).rows[0]?.t);
       expect(shown, `${p.name}: the second generation's title`).toBe("X again");
@@ -120,11 +120,11 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     await link(b!); // B links the first X to Y
     await purge(a!, X);
     await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: X, title: "X again", markdown: "again", space_id: a!.space }));
-    for (let r = 0; r < 3; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     expect(await linked(a!), "A: the link from the first X does not leave the second").toBe(0);
     expect(await linked(b!), "B: its own link went with the first X").toBe(0);
     await link(b!);
-    for (let r = 0; r < 2; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     expect(await linked(a!), "control: A has the link from the second X").toBe(1);
     expect(await linked(b!)).toBe(1);
     const gens = (p: Peer) => onNode(p.node, async () => (await q<{ g: number; o: number }>(
@@ -161,7 +161,7 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
     }));
     expect(onB, "B: the child tag is at the top, and N's value keeps its type (the new X governs nothing under it)").toEqual({ parent: null, type: "number" });
     // the other way, A takes B's child tag and its note; every node ends with the child at the top, its written parent X on both
-    for (let r = 0; r < 2; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     for (const p of [a!, b!]) {
       expect(await onNode(p.node, async () => (await q<{ p: string | null }>(`SELECT parent_id::text AS p FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.p), p.name).toBe(null);
       expect(await onNode(p.node, async () => (await q<{ w: string | null }>(`SELECT written_parent_id::text AS w FROM content_nodes WHERE id = $1`, [Y])).rows[0]?.w), p.name).toBe(X);
@@ -195,7 +195,7 @@ describe.skipIf(!isTestDatabase())("generations at the database: a link's two en
       await onNode(a!.node, () => a!.call("POST", "/api/nodes", { id: X, title: "X again", markdown: "again", space_id: a!.space }));
       const first = await exchange(a!, b!);
       expect(first.rejected).toEqual([]);
-      for (let r = 0; r < 3; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+      await settleOver(bothWays(b!, a!));
       for (const p of [a!, b!]) {
         const shown = await onNode(p.node, async () => (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1`, [X])).rows[0]?.title);
         expect(shown, "every node shows the note made again with its own title").toBe("X again");

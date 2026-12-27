@@ -379,6 +379,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A status that says the server may well answer the same request later (in trouble, busy, too slow): not a refusal. */
+export function serverMayAnswerLater(status: number): boolean {
+  return status >= 500 || status === 408 || status === 425 || status === 429;
+}
+
 /** Whether `error` — or anything it wraps in `cause` — is an ApiError carrying the server's `code`. */
 export function hasApiErrorCode(error: unknown, code: string): boolean {
   for (let e = error; e; e = (e as { cause?: unknown }).cause) {

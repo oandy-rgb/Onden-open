@@ -63,6 +63,19 @@ describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
 beforeEach(async () => { kind = of; loaded = await clientEngineFor(of === "ot" ? undefined : of); });
 
 describe("a session in a room", () => {
+  // The server can only tell that this page is still here from what the page sends (a lost network closes nothing).
+  it("answers every heartbeat, also while an IME is composing", async () => {
+    const { room, view, session } = await join("text");
+    const [clientId] = room.streams.keys();
+    const beat = () => room.streams.get(clientId!)!.handlers.frame({ kind: "heartbeat" });
+    beat();
+    compose(view, true);
+    beat();
+    expect(room.answers).toEqual([clientId, clientId]);
+    compose(view, false);
+    session.stop();
+  });
+
   it("takes the room's text without that being the person's typing, and sends nothing for it", async () => {
     const room = new TestRoom("room text", kind);
     const { view, session } = await join("stale text", { room });

@@ -74,7 +74,7 @@ import CanvasNotePicker from "./CanvasNotePicker";
 import { classNames } from "../lib/utils";
 import { PREFS, usePersistedFlag } from "../lib/prefs";
 import { minimapNodeColor, minimapNodeStroke } from "../lib/canvasMinimap";
-import { isImeComposing } from "../lib/keys";
+import { isEnterKey, isImeComposing } from "../lib/keys";
 import { canDelete, canRetype, DERIVED_ARROW_HINT, FALLBACK_EDGE_COLOR } from "../lib/edgeKinds";
 import { COARSE_POINTER_QUERY, isMobileLayout, useIsMobile, useMediaQuery } from "../hooks/useIsMobile";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -443,6 +443,28 @@ function KnowledgeWorkspace({
     else void Promise.resolve(onConnect(dir.fromId, dir.toId)).then((edge) => { if (edge) arrowStep(edge, "draw"); });
   };
 
+  /** Opens a card where it is: the camera stays (see useBoardCamera). */
+  const openInPlace = (id: string) => {
+    camera.cardClicked(id);
+    onSelectNode(id);
+  };
+  /** However cards get selected (click, box, key, drag, paste), one selected card is the opened one, so the
+   *  highlighted card and the one the selection bar acts on are the same. */
+  const openSole = (cardIds: readonly string[]) => {
+    if (cardIds.length === 1 && cardIds[0] !== selectedNodeId) openInPlace(cardIds[0]);
+  };
+  /** A drag or a paste is not asking to look elsewhere: where only the opened card's neighbours are shown,
+   *  opening another one would hide cards, so the opened card stays and takes the highlight back. */
+  const openPicked = (cardIds: readonly string[]) => {
+    if (cardIds.length !== 1) return;
+    if (graphLocalMode) setSelectionIds([]);
+    else openSole(cardIds);
+  };
+
+  /** For work that finishes later (a paste): what is opened and how a pick opens, as of now. */
+  const openedCardNow = useStableCallback(() => selectedNodeId);
+  const openPickedNow = useStableCallback(openPicked);
+
   const handleNodeClick: NodeMouseHandler = (event, node) => {
     if (node.type === "section") return;
     // Opening a card means the pending “add card/frame” tool was not what the tap was for; it must not
@@ -461,13 +483,11 @@ function KnowledgeWorkspace({
     // current selection already holds it and toggling took it straight out.
     const before = selectionAtPress.current ?? selectionIds;
     selectionAtPress.current = null;
-    if (!extending) setSelectionIds([node.id]);
-    else setSelectionIds(before.includes(node.id)
-      ? before.filter((id) => id !== node.id)
-      : [...before, node.id]);
-    // The card was clicked where it is, so the camera stays (see useBoardCamera).
-    camera.cardClicked(node);
-    onSelectNode(node.id);
+    const next = !extending ? [node.id]
+      : before.includes(node.id) ? before.filter((id) => id !== node.id) : [...before, node.id];
+    setSelectionIds(next);
+    const cards = next.filter((id) => !id.startsWith("section-"));
+    openInPlace(cards.length === 1 ? cards[0] : node.id);
   };
 
   // Capture each gesture for local move undo. A section and its original
@@ -513,6 +533,7 @@ function KnowledgeWorkspace({
     const b = rfInstance.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     inkCards.current = new Set(multiSelRef.current);
     inkRef.current?.selectIn({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    openSole(multiSelRef.current);
   };
 
   // A finger on the bare pane: drag moves the board, two fingers zoom, press-and-hold then drag draws the box.
@@ -541,7 +562,7 @@ function KnowledgeWorkspace({
 
   const fitBoard = () => { void rfInstance?.fitView({ padding: fitPadding(minimapShown), duration: 300 }); };
 
-  const handleNodeDragStop: OnNodeDrag = (_, node) => {
+  const handleNodeDragStop: OnNodeDrag = (_, node, dragged) => {
     releaseCards(canvasWrapRef.current);
     const gesture = dragRef.current;
     dragRef.current = null;
@@ -549,6 +570,10 @@ function KnowledgeWorkspace({
     const drop = ++dropCount.current;
     const putDown = () => { if (drop === dropCount.current && !dragRef.current) setHeldPositions(new Map()); };
     if (!gesture || gesture.canvasId !== activeCanvasId) { putDown(); return; }
+    // A press that did not move is the click's to handle; the drag starts at pointer-down.
+    if (node.position.x !== gesture.origin.x || node.position.y !== gesture.origin.y) {
+      openPicked(dragged.filter(n => n.type === "card").map(n => n.id));
+    }
     // The grid only decides where the card lands: while it is held it follows the finger exactly.
     const land = (v: number) => snapToGrid ? Math.round(v / SNAP_GRID) * SNAP_GRID : Math.round(v);
     const dx = land(node.position.x) - Math.round(gesture.origin.x);
@@ -703,7 +728,11 @@ function KnowledgeWorkspace({
     boardId: activeCanvasId, panelRef, rfInstance, history, inkRef, ops: clipboardOps!,
     layout: () => canvasData, notes: () => nodes, edges: () => allEdges,
     selectedCardIds: () => multiSelRef.current.length ? multiSelRef.current : focusedCardId ? [focusedCardId] : [],
-    onPasted: (ids) => { inkCards.current = new Set(ids); setSelectionIds(ids); },
+    beginPaste: () => {
+      const openedBefore = openedCardNow();
+      // The person may have opened another card while the paste was being saved: that card stays open.
+      return (ids) => { inkCards.current = new Set(ids); setSelectionIds(ids); if (openedCardNow() === openedBefore) openPickedNow(ids); };
+    },
   });
 
   function alignSelected(mode: CanvasAlignment) {
@@ -937,6 +966,8 @@ function KnowledgeWorkspace({
           </div>
         ) : (
           <div className={classNames("kw-canvas-wrap", touchGestures.armed && "kw-canvas-wrap--armed", farTitles && "kw-canvas-wrap--far")} ref={setCanvasWrap} onDoubleClick={handleDoubleClickCanvas}
+            // Enter / Space on a focused card selects it inside React Flow, with no click.
+            onKeyUp={(e) => { if ((isEnterKey(e) || e.key === " ") && (e.target as Element).classList.contains("react-flow__node")) openSole(multiSelRef.current); }}
             onPointerDownCapture={(e) => { pressedByFingerRef.current = pressedOnScreen(e); selectionAtPress.current = selectionIds; camera.stopGlide(); }}
             onWheelCapture={camera.stopGlide}>
             <BoardZoomContext.Provider value={boardZoom}>

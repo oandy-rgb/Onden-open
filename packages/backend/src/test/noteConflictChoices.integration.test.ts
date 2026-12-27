@@ -7,7 +7,7 @@ import { q } from "../db.js";
 import { restoreEvent } from "../services/eventRestore/restore.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
-import { exchange, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { everyPair, exchange, settleOver, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 
 registerShippedModules();
@@ -298,7 +298,7 @@ describe.skipIf(!isTestDb)("a window left open on an older text, among three dev
     await save(b, id, swap(seenB, "P4.", "P4. two"), seenB);
     await exchange(c, a);
     await save(a, id, swap(mine, "P5.", "P5. old"), mine);
-    for (let i = 0; i < 2; i++) for (const from of [a, b, c]) for (const to of [a, b, c]) if (from !== to) await exchange(from, to);
+    await settleOver(everyPair([a, b, c]));
     expect(await choose(a, id, "both")).toBe(note("P1.", "one", "P2. a1 b1", "P3.", "Milk.", "P4. two", "P5. old", "three"));
   }, 600_000);
   it("two devices save from one view of both after the screen has left it: A2 stays on offer", async () => {
@@ -311,7 +311,7 @@ describe.skipIf(!isTestDb)("a window left open on an older text, among three dev
     await exchange(b, a);
     await save(a, id, swap(seen, "P1.", "P1. one"), seen);
     await save(c, id, swap(seen, "P4.", "P4. two"), seen);
-    for (let i = 0; i < 2; i++) for (const from of [a, b, c]) for (const to of [a, b, c]) if (from !== to) await exchange(from, to);
+    await settleOver(everyPair([a, b, c]));
     const v = await view(a, id);
     expect([await loaded(a, id), ...v.versions.map((x) => x.text)].join("\n")).toContain("A2.");
   }, 600_000);

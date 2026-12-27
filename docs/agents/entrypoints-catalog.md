@@ -431,7 +431,7 @@ outline-offset: var(--ac-focus-offset);`
 - 入口：`frontend/src/components/MoveToSpaceConfirm.tsx`（`default`）　項目 `move-to-space-confirm`
 - 寫法：`import MoveToSpaceConfirm from "./components/MoveToSpaceConfirm";`
 - 取代：各畫面自己做搬移確認
-- 為什麼：搬移前的確認畫面：先問 previewMove 看誰會多看到、少看到（MovePreviewSummary），按「移動」才用 moveToSpace 搬。「移動到…」、空間標籤、側欄拖到別的空間、白板放上別人看不到的筆記都用它；要多一個選項、標題或預覽用它的可選 props，不要複製一份。
+- 為什麼：搬移前的確認畫面：先問 previewMove 看誰會多看到、少看到（MovePreviewSummary），按「移動」才用 moveToSpace 搬。「移動到…」、空間標籤、側欄拖到別的空間、白板放上別人看不到的筆記都用它；要多一個選項、標題或預覽用它的可選 props，不要複製一份。「會搬哪幾篇、誰多看到少看到」只由 MovePreviewSummary 寫（發布視窗的搬移確認也用它）；多篇的預覽用 lib/moveToSpace 的 mergeMovePreviews 合成一份。
 
 ### 沒有筆記、沒打開筆記的空狀態要讓人開始一則筆記
 
@@ -568,7 +568,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（166）
+## 共用邏輯（167）
 
 ### 筆記的字要離開 app 給別人看（發布網站、摘要、RSS、匯出網頁）：去掉 HTML 註解和隱藏的 key:: 行
 
@@ -1456,6 +1456,13 @@ export const restoredAsNull: readonly string[] = WIRE_NODE_NULLABLE;`
 - 取代：navigator.locks
 - 守門：`fe-platform-global:navigator`
 - 為什麼：兩個分頁同時送出離線佇列會重複寫入。需要跨分頁互斥時用它；瀏覽器不支援時退回單分頁直接執行。
+
+### 要讀附件 PDF 的內容給人看（看過的留在裝置上），或寫本機資料時空間不夠要讓位
+
+- 入口：`frontend/src/lib/pdfCopies.ts`（`attachmentContent`、`keepInAdvance`）；`frontend/src/lib/keptPdfSpace.ts`（`writeWithRoomFromKeptPdfs`、`dropKeptPdfs`）　項目 `kept-pdf`
+- 寫法：`import { attachmentContent } from "./lib/pdfCopies";`
+- 取代：直接把 /api/media 的網址交給 pdf.js 下載、自己另存一份附件
+- 為什麼：權限要先問伺服器、複本依帳號與工作區分開、登出與撤權要清掉、容量有上限：都在這一處。別的本機寫入因空間不足失敗時，用 writeWithRoomFromKeptPdfs 讓複本先讓出。
 
 ### 要存「某帳號在這台裝置上」的本機資料（含舊版資料的認領）
 

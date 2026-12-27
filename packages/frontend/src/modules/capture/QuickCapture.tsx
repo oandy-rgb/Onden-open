@@ -14,6 +14,9 @@
 // request (tag_ids + attributes), so it never exists half-made. The text may
 // carry a #tag, a [[note, or a day word (captureText.ts); all optional.
 //
+// A line read as a task shows its day (and deadline) with the weekday, before
+// and after sending; tapping it picks another one (ReadDays).
+//
 // The box clears after a send and stays open for the next one. The text is a
 // draft kept across closing and reloading (cleared by a send); a failed send
 // keeps it and the client ids, so a retry cannot make a second note.
@@ -39,7 +42,7 @@ import { ImageOff, Mic, MicOff, X } from "lucide-react";
 import { getLocale, systemLanguageTag } from "../../lib/i18n";
 import { getApiBase, type ContentNode, type Tag } from "../../lib/api";
 import { addToast } from "../../lib/appStore";
-import { canPlaceUnder, captureWriter, dayNotes, findTagIdByPath, noteWriter, propertyWriter, tagWriter, uploadMedia, usePendingWrites, WriteActionError, writeErrors } from "../../lib/data";
+import { canPlaceUnder, captureWriter, dayNotes, findTagIdByPath, noteWriter, propertyWriter, tagWriter, taskWriter, uploadMedia, usePendingWrites, WriteActionError, writeErrors } from "../../lib/data";
 import { bareHttpUrl, type IncomingShare } from "../../lib/share";
 import { useT } from "../../lib/i18n";
 import { useCapabilities } from "../../lib/capabilities";
@@ -51,8 +54,10 @@ import { createKindsFor, type NoteStart } from "../../lib/createKinds";
 import { isSystemTag } from "../../lib/systemNodes";
 import { isEnterKey } from "../../lib/keys";
 import { dayAndClock } from "../../lib/localDate";
+import { useToday } from "../../hooks/useToday";
+import { nearWeekdayLabel } from "../../lib/timeLabels";
 import type { CreateFn } from "../../hooks/useNodeCreation";
-import { Button, Img, Pressable, Sheet, SheetHeader, TextArea } from "../../components/ui";
+import { Button, DatePicker, Img, keepFocus, Pressable, Sheet, SheetHeader, TextArea } from "../../components/ui";
 import { ellipsize } from "@onden/markdown";
 import { noteNamed } from "../../lib/noteNamed";
 import { createQuickTask, quickTaskFromReading } from "../taskParts";
@@ -135,6 +140,27 @@ function AttachedImage({ file, onRemove, disabled }: { file: File; onRemove: () 
       </Pressable>
     </li>
   );
+}
+
+/** The days a task reading carries. */
+type TaskDays = { when_date: string | null; deadline: string | null };
+type DayField = keyof TaskDays;
+const DAY_FIELDS: readonly DayField[] = ["when_date", "deadline"];
+
+/** A day the words were read as, with its weekday; tapped, the app's date picker changes it. */
+function ReadDays({ days, disabled, onPick }: { days: TaskDays; disabled?: boolean; onPick: (field: DayField, day: string) => void }) {
+  const t = useT();
+  const today = useToday();
+  return DAY_FIELDS.map((field) => {
+    const value = days[field];
+    if (!value) return null;
+    const day = nearWeekdayLabel(value, today);
+    return (
+      <DatePicker key={field} className="quick-capture-day" value={value} today={today} disabled={disabled}
+        label={t(field === "deadline" ? "Deadline date" : "Which day")} dayText={field === "deadline" ? t("Due {day}", { day }) : day}
+        onChange={(next) => { if (next) onPick(field, next); }} />
+    );
+  });
 }
 
 type Recognition = {
@@ -260,7 +286,8 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   );
   const placeName = captureDestinationWords(destination, nodes);
   const [choosing, setChoosing] = useState(false);
-  const [savedTo, setSavedTo] = useState<string | null>(null);
+  // What the last send did; a task also says its days, which can still be changed.
+  const [sent, setSent] = useState<{ message: string; task?: TaskDays & { id: string } } | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [listening, setListening] = useState(false);
@@ -274,7 +301,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   // F5.2 — global ⌘⇧N, the phone's ＋ and the palette open the box. A custom
   // event keeps those callers out of this component's state (openQuickCapture).
   useEffect(() => {
-    const handler = () => { setSavedTo(null); setOpen(true); };
+    const handler = () => { setSent(null); setOpen(true); };
     return onWindow(OPEN_QUICK_CAPTURE_EVENT, handler);
   }, []);
 
@@ -338,7 +365,49 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   const reading = useMemo(() => {
     return readCapture(text, { ...dayAndClock(), locale: getLocale(), tasksOn });
   }, [text, tasksOn]);
-  const becomesTask = reading.task !== null && images.length === 0;
+  // Days picked over the ones read: each holds while the words still read as the day it replaced.
+  const [pickedDays, setPickedDays] = useState<Partial<Record<DayField, { read: string | null; day: string }>>>({});
+  // Pictures make the capture a note, so it reads as no task.
+  const readTask = images.length === 0 ? reading.task : null;
+  // What was said about the draft follows it, however it changed (typing, speech, a share, a send); adjusted
+  // while rendering, so no frame shows the old line beside the new words.
+  const [followed, setFollowed] = useState({ text, images, readTask });
+  if (followed.text !== text || followed.images !== images || followed.readTask !== readTask) {
+    setFollowed({ text, images, readTask });
+    // Something new in the box: the last send's line and days go, so they cannot be taken for this one's.
+    if (text.trim() || images.length) setSent(null);
+    // A pick is gone for good once the draft no longer reads as the day it replaced (emptied, added to, a note).
+    setPickedDays((current) => Object.fromEntries(DAY_FIELDS.flatMap((field) =>
+      current[field] && current[field].read === readTask?.[field] ? [[field, current[field]]] : [])));
+  }
+  const task = useMemo(() => {
+    if (!readTask) return null;
+    const days = { ...readTask };
+    for (const field of DAY_FIELDS) {
+      const picked = pickedDays[field];
+      if (picked && picked.read === days[field]) days[field] = picked.day;
+    }
+    return days;
+  }, [readTask, pickedDays]);
+  const pickDay = (field: DayField, day: string) => {
+    if (!readTask) return;
+    setPickedDays((current) => ({ ...current, [field]: { read: readTask[field], day } }));
+    textareaRef.current?.focus();
+  };
+  /** A day changed after sending: shown at once, and put back only when the change is refused. Any other failure
+   *  (signed out, retryable, local storage) leaves the new day in the task list and the queue, so this line keeps it too. */
+  const moveSentTask = async (id: string, field: DayField, from: string | null, day: string) => {
+    textareaRef.current?.focus();
+    const show = (was: string | null, now: string | null) => setSent((current) =>
+      current?.task?.id === id && current.task[field] === was ? { ...current, task: { ...current.task, [field]: now } } : current);
+    show(from, day);
+    try {
+      await taskWriter.patch(id, { [field]: day });
+    } catch (e) {
+      if (writeErrors.classify(e) === "rejected") show(day, from);
+      writeErrors.report(e, addToast);
+    }
+  };
 
   /** Settles where a capture goes: the note it goes under (today's journal is
    *  found or started first), or the inbox. Needs the inbox tag's id for the
@@ -369,7 +438,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   // and the hint under the box must say so instead of promising "saved locally".
   const inboxUnready = (place: CaptureDestination) => place.kind === "inbox" && !online && !inboxTagId(tags);
   // A `[[` name is only looked up on send, and a task needs no inbox.
-  const inboxNeedsConnection = !reading.link && !becomesTask && inboxUnready(destination);
+  const inboxNeedsConnection = !reading.link && !readTask && inboxUnready(destination);
   const send = async () => {
     if ((!text.trim() && images.length === 0) || busy) return;
     if (images.length > 0 && !online) {
@@ -379,14 +448,14 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     endDictation();
     setBusy(true);
     let savedPlace = placeName;
-    let madeTask = false;
+    let madeTask: (TaskDays & { id: string }) | undefined;
     let madeInboxTag = false;
     const linkOnly = online && images.length === 0 ? bookmarkUrlOf(text, sharedLinkRef.current) : null;
     try {
       const bookmarked = linkOnly ? await saveBookmark(linkOnly) : null;
       if (bookmarked) {
         // Placed where the box said, or (its place refused, already reported) saved where the server put it.
-        finishSend(bookmarked === "placed" ? t("Saved to {place}", { place: savedPlace }) : t("Saved"), false);
+        finishSend({ message: bookmarked === "placed" ? t("Saved to {place}", { place: savedPlace }) : t("Saved") }, false);
         return;
       }
       // Shared images upload first and go under the text as image embeds.
@@ -400,10 +469,10 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
         embeds.push(imageMarkdown(file, url));
       }
 
-      if (reading.task && embeds.length === 0 && !linkOnly) {
+      if (task && !linkOnly) {
         // "tomorrow 3pm hand in the report": a task, as the Tasks quick-add makes it.
-        await createQuickTask(quickTaskFromReading(reading.task));
-        madeTask = true;
+        const { id } = await createQuickTask(quickTaskFromReading(task));
+        madeTask = { id, when_date: task.when_date, deadline: task.deadline };
       } else {
         // [[note: honoured when a note of that title is found and a capture may go
         // under it; otherwise the capture waits in the inbox, words and all.
@@ -452,11 +521,11 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
       setBusy(false);
       return;
     }
-    finishSend(madeTask ? t("Saved as a task") : t("Saved to {place}", { place: savedPlace }), madeInboxTag);
+    finishSend(madeTask ? { message: t("Saved as a task"), task: madeTask } : { message: t("Saved to {place}", { place: savedPlace }) }, madeInboxTag);
   };
 
   /** The box after an accepted (or durably queued) capture: emptied for the next one. */
-  function finishSend(saved: string, refresh: boolean) {
+  function finishSend(saved: NonNullable<typeof sent>, refresh: boolean) {
     attemptRef.current = null;
     sharedLinkRef.current = null;
     setText("");
@@ -464,7 +533,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     setSkipped([]);
     uploadedRef.current.clear();
     setPicked(null);
-    setSavedTo(saved);
+    setSent(saved);
     setBusy(false);
     textareaRef.current?.focus();
     if (refresh) void onRefresh();
@@ -518,6 +587,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     try {
       const landing = await landingFor(destination);
       setOpen(false);
+      setPickedDays({}); // the box keeps its words; what was picked for this capture went with it
       const id = await create(kindId, { parentId: landing.parentId, ...(start ? { start } : {}) });
       if (id) {
         if (landing.tagId) await tagWriter.apply(id, landing.tagId);
@@ -558,7 +628,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
               ref={textareaRef}
               className="quick-capture-textarea"
               value={text}
-              onChange={(e) => { setText(e.target.value); if (savedTo) setSavedTo(null); }}
+              onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 // Keyboard-only capture: ⌘/Ctrl+↵ sends, Esc (ui/Modal) closes and keeps the
                 // draft — so the whole flow (⌘⇧N → type → ⌘↵) never leaves the keyboard.
@@ -566,11 +636,23 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
               }}
               placeholder={t("What's on your mind?")}
               rows={5}
-              disabled={busy}
+              // Not `disabled`: the box keeps the cursor (and a phone its keyboard) while it sends.
+              readOnly={busy}
             />
 
-            {becomesTask && <p className="quick-capture-hint quick-capture-task" role="status">{t("Will be saved as a task: {title}", { title: reading.task!.title })}</p>}
-            {savedTo && <p className="quick-capture-saved" role="status">{savedTo}</p>}
+            {task && (
+              <div className="quick-capture-reading" onMouseDown={keepFocus}>
+                <p className="quick-capture-hint quick-capture-task" role="status">{t("Will be saved as a task: {title}", { title: task.title })}</p>
+                <ReadDays days={task} disabled={busy} onPick={pickDay} />
+              </div>
+            )}
+            {/* A press on a day leaves the cursor in the box, so closing the picker gives it back there. */}
+            {sent && (
+              <div className="quick-capture-reading" onMouseDown={keepFocus}>
+                <p className="quick-capture-saved" role="status">{sent.message}</p>
+                {sent.task && <ReadDays days={sent.task} onPick={(field, day) => void moveSentTask(sent.task!.id, field, sent.task![field], day)} />}
+              </div>
+            )}
 
             {images.length > 0 && (
               <ul className="quick-capture-images" aria-label={t("Attached images")}>
@@ -620,6 +702,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
               <Pressable
                 type="button"
                 className="quick-capture-save"
+                onMouseDown={keepFocus}
                 onClick={() => void send()}
                 disabled={(!text.trim() && images.length === 0) || busy || imagesWaitForConnection}
               >

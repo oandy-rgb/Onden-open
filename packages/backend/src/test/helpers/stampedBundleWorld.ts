@@ -646,15 +646,15 @@ export async function exchange(from: Peer, to: Peer, options: { pageBytes?: numb
 }
 
 /** Quiet within this many rounds, or a settling fails: a merge that does not settle is a finding of its own. Fewer than that is checked too (`allowedRounds`). */
-export const SETTLE_ROUNDS = 6;
+const SETTLE_ROUNDS = 6;
 
 /** How many rounds a group may take to settle: a write crosses one pair a round, so it reaches every node within the group's widest gap (the longest of the shortest
  *  paths between two of its nodes, over the pairs that exchanged), and one more round stores nothing. Two nodes: 2. Taking a bundle writes nothing of the taker's own
  *  (since generations, migration 262, no holder sends a row again), so nothing starts a second wave. More than that is a merge answering its own merge. */
-export function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Peer])[]): number {
+function allowedRounds<P>(pairs: Pairs<P>): number {
   let widest = 0;
-  for (const start of peers) {
-    const dist = new Map<Peer, number>([[start, 0]]);
+  for (const start of new Set(pairs.flat())) {
+    const dist = new Map<P, number>([[start, 0]]);
     for (const queue = [start]; queue.length;) {
       const x = queue.shift()!;
       for (const [from, to] of pairs) if (from === x && !dist.has(to)) { dist.set(to, dist.get(x)! + 1); queue.push(to); }
@@ -664,30 +664,48 @@ export function allowedRounds(peers: Peer[], pairs: readonly (readonly [Peer, Pe
   return widest + 1;
 }
 
-type TakeReport = Awaited<ReturnType<typeof take>>;
+/** Both directions of a pair, `a` sending first. */
+export const bothWays = <P>(a: P, b: P): readonly (readonly [P, P])[] => [[a, b], [b, a]];
+/** Every direction of every pair, in the order the peers are listed. */
+export const everyPair = <P>(peers: readonly P[]): Pairs<P> => peers.flatMap((x) => peers.filter((y) => y !== x).map((y) => [x, y] as const));
+type Pairs<P> = readonly (readonly [P, P])[];
+type Send<P> = (from: P, to: P) => Promise<Parameters<typeof movedBy>[0]>;
+type SettleOptions<P> = { send?: Send<P>; judge?: (excess: string) => void };
 
 /**
  * The one place that decides how far a group exchanges before it is compared: over `pairs`, in their order, round after round until a round stores nothing (that
  * round counted). A re-send (the report's `resent`: a note a node held alive was made again over a delete it had not seen, README of stampedMerge 「筆記以同一個
  * id 重建時」) is a write made while taking a bundle, so it reaches the node it came from only in a later round; a fixed number of rounds misses one written in
- * the last. More than `maxRounds` rounds still storing throws; more than `allowedRounds` gives these pairs throws too, unless `judgeRounds` is false (the ending
- * of the bundle tests judges that itself, against its exception list). `send` is the exchange of one pair (default `exchange`). Returns the rounds and whether a
- * take wrote a re-send.
+ * the last. No test writes its own number of rounds (test/guards/settleRounds.guard.test.ts). More than SETTLE_ROUNDS rounds still storing throws.
  *
- *   await settleOver([a, b, c], [[b, a], [c, a], [a, b], [a, c]]); // a star around A
+ * `send` is the exchange of one pair (default `exchange`): a test whose nodes live in another process, keeps a model in step or records refusals hands its own.
+ * `judge` is told when settling took more rounds than these pairs call for (`allowedRounds`); it throws by default. Returns the rounds.
+ *
+ *   await settleOver([[b, a], [c, a], [a, b], [a, c]]); // a star around A
  */
-export async function settleOver(peers: readonly Peer[], pairs: readonly (readonly [Peer, Peer])[],
-  options: { maxRounds?: number; judgeRounds?: boolean; send?: (x: Peer, y: Peer) => Promise<TakeReport> } = {}): Promise<{ rounds: number }> {
-  const { maxRounds = SETTLE_ROUNDS, judgeRounds = true, send = exchange } = options;
+export function settleOver(pairs: Pairs<Peer>, options?: SettleOptions<Peer>): Promise<{ rounds: number }>;
+export function settleOver<P>(pairs: Pairs<P>, options: SettleOptions<P> & { send: Send<P> }): Promise<{ rounds: number }>;
+export async function settleOver(pairs: Pairs<Peer>, options: SettleOptions<Peer> = {}): Promise<{ rounds: number }> {
+  const { send = exchange, judge = (excess: string) => { throw new Error(excess); } } = options;
   let rounds = 0;
   for (let stored = 1; stored > 0; rounds++) {
-    if (rounds >= maxRounds) throw new Error(`still storing after ${maxRounds} rounds`);
+    if (rounds >= SETTLE_ROUNDS) throw new Error(`still storing after ${SETTLE_ROUNDS} rounds`);
     stored = 0;
-    for (const [x, y] of pairs) { const report = await send(x, y); stored += movedBy(report); }
+    for (const [x, y] of pairs) stored += movedBy(await send(x, y));
   }
-  const allowed = allowedRounds([...peers], pairs);
-  if (judgeRounds && rounds > allowed) throw new Error(`${rounds} exchange rounds to settle, more than the ${allowed} these ${peers.length} nodes need (one pair a round, then a round that stores nothing)`);
+  const nodes = new Set(pairs.flat()).size, allowed = allowedRounds(pairs);
+  if (rounds > allowed) judge(`needed ${rounds} exchange rounds to settle, more than the ${allowed} a group of ${nodes} nodes needs to deliver what was written (one pair a round, then a round that stores nothing)`);
   return { rounds };
+}
+
+/** Both ways between two nodes, until a round stores nothing. */
+export const settleBoth = (a: Peer, b: Peer) => settleOver(bothWays(a, b));
+
+/** An exchange in which nothing is refused (`settleOver`'s `send` for a test that says so). */
+export async function takenWhole(from: Peer, to: Peer) {
+  const report = await exchange(from, to);
+  if (report.rejected.length) throw new Error(`${from.name} → ${to.name} refused: ${JSON.stringify(report.rejected)}`);
+  return report;
 }
 
 

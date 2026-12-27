@@ -102,7 +102,7 @@ export function editorPartLinks(context: () => PartLinkContext): Extension {
     update(update: ViewUpdate) {
       // An IME composing: nothing is redrawn until it ends (the text moves under the candidate).
       if (update.view.composing && update.docChanged) { this.decorations = this.decorations.map(update.changes); return; }
-      if (update.docChanged || update.viewportChanged || update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshPartLinks)))) {
+      if (update.docChanged || update.viewportChanged || update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshPartLinks) || e.is(refreshEmbeds)))) {
         this.decorations = build(update.view);
       }
     }

@@ -52,3 +52,11 @@ export const MIME: Readonly<Record<string, string>> = Object.freeze(Object.assig
 export function capFor(ext: string): number {
   return Object.hasOwn(MEDIA_TYPES, ext) ? MEDIA_TYPES[ext].maxBytes : 0;
 }
+
+/** The byte cap for a file this server may already hold, which a backup has to give back (services/backupFile.ts,
+ *  media.ts restoreMediaFile). The same as capFor, except for an SVG: it is stored rewritten (svgSanitize.ts), which can
+ *  make it longer (a `"` becomes `&quot;`, at most six bytes for one), and files stored before the rewritten bytes were
+ *  held to the cap can be that much over it. Never for an upload or an import. */
+export function storedCapFor(ext: string): number {
+  return ext === ".svg" ? capFor(ext) * 6 : capFor(ext);
+}

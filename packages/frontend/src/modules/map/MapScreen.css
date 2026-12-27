@@ -28,6 +28,8 @@
  * (two fingers zoom the map, not the page). */
 .map-canvas { position: absolute; inset: 0; touch-action: none; }
 .map-canvas-gl { position: absolute; inset: 0; }
+/* MapLibre switches its buttons' outline off and draws a blue glow: the app's one ring instead. */
+.map-canvas-gl .maplibregl-ctrl button:focus:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); box-shadow: none; }
 .map-canvas-pins { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .map-pin { position: absolute; left: 0; top: 0; width: 18px; height: 18px; transform: translate(calc(var(--pin-x) - 50%), calc(var(--pin-y) - 50%)); padding: 0; border-radius: var(--ac-radius-full); border: var(--ac-border-thick) solid var(--ac-bg); background: var(--ac-accent); box-shadow: var(--ac-shadow-sm); cursor: pointer; pointer-events: auto; }
 .map-pin::after { content: ""; position: absolute; inset: calc(-1 * var(--ac-space-5)); }

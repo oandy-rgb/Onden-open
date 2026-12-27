@@ -131,19 +131,22 @@ class World {
   dbFor(client: number, gen: number) {
     const live = <T,>(fn: () => T): Promise<T> => this.gen[client] === gen ? Promise.resolve().then(fn) : new Promise<T>(() => {});
     const rows = () => this.dbs[client]!;
+    // As the worker: a row is found by its key; its number is this copy's own (renumber).
+    const same = (w: Row, id: number, key?: string | null) => key ? w.idem_key === key : w.id === id;
     return {
       addPendingWrite: (method: string, path: string, body: string | null, idemKey?: string | null) =>
         live(() => { rows().push({ id: ++this.rowSeq, method, path, body, idem_key: idemKey ?? null, attempts: 0 }); }),
       getPendingWrites: () => live(() => rows().map((w) => ({ ...w }))),
-      clearPendingWrite: (id: number) => live(() => { this.dbs[client] = rows().filter((w) => w.id !== id); }),
-      bumpPendingWriteAttempt: (id: number) => live(() => { const row = rows().find((w) => w.id === id); return row ? ++row.attempts : 0; }),
-      rejectPendingWrite: (write: Row, rejection: string) => live(() => { this.dbs[client] = rows().filter((w) => w.id !== write.id); return { ...write, rejection }; }),
+      clearPendingWrite: (id: number, key?: string | null) => live(() => { this.dbs[client] = rows().filter((w) => !same(w, id, key)); }),
+      bumpPendingWriteAttempt: (id: number, key?: string | null) => live(() => { const row = rows().find((w) => same(w, id, key)); return row ? ++row.attempts : 0; }),
+      rejectPendingWrite: (write: Row, rejection: string) => live(() => { this.dbs[client] = rows().filter((w) => !same(w, write.id, write.idem_key)); return { ...write, rejection }; }),
       storeRejectedWrite: (request: Omit<Row, "id" | "attempts">, rejection: string) => live(() => ({ id: ++this.rowSeq, ...request, attempts: 0, rejection })),
       getRejectedWrites: () => live(() => []),
       dismissRejectedWrite: () => live(() => {}),
       catchUpWithOtherTabs: () => live(() => {}),
       upsertNode: () => live(() => {}), removeNode: () => live(() => {}), upsertAttribute: () => live(() => {}),
       flushLocalDbSync: () => live(() => {}),
+      getPlaceReads: () => live(() => []), holdPlaceRead: () => live(() => {}), donePlaceRead: () => live(() => {}), holdRejectedTask: () => live(() => {}),
     };
   }
 
@@ -197,7 +200,8 @@ vi.mock("../../lib/localDb", () => {
     return (w.dbFor(client, gen) as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
   };
   const names = ["addPendingWrite", "getPendingWrites", "clearPendingWrite", "bumpPendingWriteAttempt", "rejectPendingWrite", "storeRejectedWrite",
-    "getRejectedWrites", "dismissRejectedWrite", "catchUpWithOtherTabs", "upsertNode", "removeNode", "upsertAttribute", "flushLocalDbSync"];
+    "getRejectedWrites", "dismissRejectedWrite", "catchUpWithOtherTabs", "upsertNode", "removeNode", "upsertAttribute", "flushLocalDbSync",
+    "getPlaceReads", "holdPlaceRead", "donePlaceRead", "holdRejectedTask"];
   return Object.fromEntries(names.map((n) => [n, db(n)]));
 });
 
@@ -222,7 +226,9 @@ type Cmd =
   | { t: "flush"; client: number }
   | { t: "reload"; client: number }
   | { t: "net"; client: number; online: boolean }
-  | { t: "deadline" };
+  | { t: "deadline" }
+  // (only in the drain property) this tab takes in another tab's snapshot of the queue: the same rows in the same order, one of them under another number
+  | { t: "renumber"; client: number; pick: number };
 
 const client = fc.integer({ min: 0, max: CLIENTS - 1 });
 const cmd: fc.Arbitrary<Cmd> = fc.oneof(
@@ -233,16 +239,22 @@ const cmd: fc.Arbitrary<Cmd> = fc.oneof(
   { weight: 2, arbitrary: fc.record({ t: fc.constant("net" as const), client, online: fc.boolean() }) },
   { weight: 1, arbitrary: fc.constant({ t: "deadline" as const }) },
 );
+/** While the queue is being sent, a row may also change its number (the other properties leave it out: their mix stays). */
+const drainCmd: fc.Arbitrary<Cmd> = fc.oneof(
+  { weight: 2, arbitrary: cmd },
+  { weight: 1, arbitrary: fc.record({ t: fc.constant("renumber" as const), client: fc.constant(0), pick: fc.nat() }) },
+);
 
 async function run(cmds: Cmd[], clients: number): Promise<void> {
   for (const c of cmds) {
-    const k = c.t === "submit" || c.t === "flush" || c.t === "reload" || c.t === "net" ? c.client % clients : 0;
+    const k = c.t === "submit" || c.t === "flush" || c.t === "reload" || c.t === "net" || c.t === "renumber" ? c.client % clients : 0;
     switch (c.t) {
       case "submit": w.submit(k, c.reg, c.offline); break;
       case "answer": { const open = w.inflight; if (open.length) w.answer(open[c.pick % open.length]!, c.outcome); break; }
       case "flush": w.flush(k); break;
       case "reload": await w.load(k); break;
       case "net": w.online[k] = c.online; break;
+      case "renumber": { const rows = w.dbs[k]!; if (rows.length) rows[c.pick % rows.length]!.id = ++w.rowSeq; break; }
       case "deadline": w.clock += 25_001; vi.advanceTimersByTime(25_001); break;
     }
     await quiesce();
@@ -321,6 +333,20 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); w.gen.fill(1_000_000); });
 
 describe("write queue model", () => {
+  // Several rows waiting while the queue is being sent: the histories above are mostly too short to get there.
+  it("a drain of several queued writes keeps their order, whatever happens while it is sent", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 2, max: 4 }), fc.array(drainCmd, { minLength: 2, maxLength: 14, size: "max" }), async (queued, cmds) => {
+        w.reset();
+        for (let i = 0; i < CLIENTS; i++) await w.load(i);
+        const submits = Array.from({ length: queued }, (_, reg): Cmd => ({ t: "submit", client: 0, reg: reg % REGS.length, offline: true }));
+        await run([...submits, { t: "flush", client: 0 }, ...cmds], 1);
+        check(1);
+      }),
+      { seed: PROPS_SEED, numRuns: Math.ceil(PROPS_RUNS / 3) },
+    );
+  }, 120_000);
+
   for (const clients of [1, 2, 3]) {
     it(`${clients} client(s) against one server: nothing acknowledged is lost, nothing applies twice, order holds`, async () => {
       await fc.assert(

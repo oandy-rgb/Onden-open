@@ -2,13 +2,13 @@
 // selectable layer, and its links into a layer of anchors. It is the shell's side of the book's
 // `background` slot (pagebook/PageBook.tsx) — the book knows nothing of PDF.
 //
-// Only a page on or near the screen (`near`, or `tier` from lib/ink/pageDrawPlan.ts) holds a sharp picture, the text layer and
-// the links; every other page, and this one until its sharp picture is drawn, shows the document's preview of it
-// (pagePreviews.ts). A page out of reach lets go of its sharp pixels, so a long PDF costs what is on the screen plus the
-// previews' budget. Sharp pictures are drawn through the document's queue (drawQueue.ts): one at a time, the page on the
-// screen first, and none begun while the view is moving (viewMotion.ts).
+// Only a page on or near the screen (`near`, or `tier` from lib/ink/pageDrawPlan.ts) is given a sharp picture, the text layer
+// and the links; every other page, and this one until its sharp picture is drawn, shows the document's preview of it
+// (pagePreviews.ts). A page out of reach keeps its sharp picture, off the page, while the document has room for it (sharpPictures.ts), so a
+// long PDF costs what is on the screen plus two budgets. Sharp pictures are drawn through the document's queue
+// (drawQueue.ts): one at a time, the pages on the screen first, and none begun while the view is moving fast (viewMotion.ts).
 //
-// The text layer is laid by the document's text queue (textQueue.ts), never while the view moves.
+// The text layer is laid by the document's text queue (textQueue.ts), never while the view moves and after those pictures.
 //
 // Zoom: the picture is CSS-stretched to the page box, so a zoom shows the old pixels at once and
 // the page is drawn again at the new resolution once the zoom has settled (REDRAW_DELAY_MS), the new
@@ -23,7 +23,7 @@
 // GEOMETRY: this fills the page sheet exactly (inset 0 of a sheet with no border or padding), the
 // frame that stored highlights are measured against (lib/pdf/coords.ts).
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { pictureCanvasSize, pixelRatio, type DrawTier } from "../../lib/ink";
 import { createElement } from "../../lib/documentAccess";
 import { t } from "../../lib/i18n";
@@ -34,7 +34,7 @@ import type { PdfLine } from "@onden/markdown/note-pages";
 import { textContentOfLines } from "../../lib/pdf";
 import { pageLinkBoxes, type PdfLinkBox } from "./pageLinks";
 import { drawRank, NOT_NOW } from "./drawQueue";
-import { releaseCanvas } from "./releaseCanvas";
+import { pixelsLost, releaseCanvas } from "./releaseCanvas";
 import type { PreviewSheet } from "./pagePreviews";
 import type { TextContent } from "./textQueue";
 import type { LoadedPdf, PdfPage } from "./usePdfDocument";
@@ -54,6 +54,8 @@ export interface PdfPageBackgroundProps {
   near: boolean;
   /** Where the page is in the draw plan (PageContext.tier). */
   tier: DrawTier;
+  /** How far the page is from the middle of the view, asked when the queue picks (PageContext.fromCentre). */
+  fromCentre: () => number;
   /** A link inside the document was followed. */
   onGoToPage: (pageNumber: number) => void;
   /** The page's recognised lines when the file has no text on it (a scan): its text layer is made of them. */
@@ -65,7 +67,7 @@ type RenderTask = ReturnType<PdfPage["render"]>;
 /** Signals for tests and diagnostics: the picture on the page and where its draw is (set on the element, no re-render). */
 const mark = (el: HTMLElement | null, name: "picture" | "draw", value: string) => el?.setAttribute(`data-pdf-${name}`, value);
 
-export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage, scanLines }: PdfPageBackgroundProps) {
+export function PdfPageBackground({ pdf, pageNumber, box, near, tier, fromCentre, onGoToPage, scanLines }: PdfPageBackgroundProps) {
   /** The page object, with the document it came from: a page of another document is not this one's. */
   const [loaded, setLoaded] = useState<{ doc: LoadedPdf["doc"]; page: PdfPage } | null>(null);
   const page = loaded?.doc === pdf.doc ? loaded.page : null;
@@ -86,17 +88,30 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
   tierRef.current = tier;
   const nearRef = useRef(near);
   nearRef.current = near;
+  const fromCentreRef = useRef(fromCentre);
+  fromCentreRef.current = fromCentre;
+  /** Says to the document that the picture on this page is gone. */
+  const forget = useRef(() => {});
+  const drop = useRef(() => {});
+  drop.current = () => {
+    const shown = shownCanvas.current;
+    if (!shown) return;
+    forget.current();
+    releaseCanvas(shown);
+    shownCanvas.current = null;
+    mark(root.current, "picture", "");
+  };
   const loseRef = useRef<(canvas: HTMLCanvasElement) => void>(() => {});
   loseRef.current = (canvas) => {
     if (shownCanvas.current !== canvas) return;
-    releaseCanvas(canvas);
-    shownCanvas.current = null;
-    mark(root.current, "picture", "");
+    drop.current();
     setLostCount((n) => n + 1);
   };
   const { width: boxWidth, height: boxHeight } = box;
   /** Whether a sharp picture is wanted. */
   const wanted = near || tier === "onScreen" || tier === "near";
+  const wantedRef = useRef(wanted);
+  wantedRef.current = wanted;
 
   // The preview's place, and where this page is, for the document's previews.
   const preview = useRef<PreviewSheet | null>(null);
@@ -132,7 +147,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
     const timer = setTimeout(() => {
       mark(marked, "draw", "queued");
       // Its turn in the document's draw queue.
-      withdraw = pdf.draws.enqueue(() => (pdf.motion.moving() ? NOT_NOW : drawRank(tierRef.current, nearRef.current, shownCanvas.current !== null)), () => {
+      withdraw = pdf.draws.enqueue(() => (pdf.motion.fast() ? NOT_NOW : drawRank(tierRef.current, nearRef.current, shownCanvas.current !== null, fromCentreRef.current())), () => {
         if (cancelled) return null;
         const canvas = createElement("canvas");
         canvas.width = size.width;
@@ -153,11 +168,13 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
         canvas.addEventListener("contextrestored", lose);
         task.promise.then(() => {
           settled = true;
-          if (cancelled) { releaseCanvas(canvas); return; }
+          // Finished as its page went out of reach: nothing to put on it.
+          if (cancelled || !wantedRef.current) { releaseCanvas(canvas); return; }
           host.append(canvas);
           const old = shownCanvas.current;
           shownCanvas.current = canvas;
-          if (old) releaseCanvas(old);
+          if (old) { forget.current(); releaseCanvas(old); }
+          forget.current = pdf.pictures.hold({ pixels: canvas.width * canvas.height, wanted: () => wantedRef.current, fromCentre: () => fromCentreRef.current(), release: () => drop.current() });
           mark(marked, "picture", "sharp");
           pdf.previews.keep(pageNumber, canvas);
           mark(marked, "draw", "");
@@ -175,33 +192,39 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
       withdraw();
       mark(marked, "draw", "");
     };
-  }, [wanted, page, base, boxWidth, boxHeight, pdf.draws, pdf.motion, pdf.previews, pageNumber, lostCount]);
+  }, [wanted, page, base, boxWidth, boxHeight, pdf.draws, pdf.motion, pdf.previews, pdf.pictures, pageNumber, lostCount]);
   // Back in the app: a picture whose pixels went while it was away is no picture (an event may not have reached us in the
   // background), and what the queue holds is looked at again, the page on the screen first.
   useEffect(() => {
     if (!wanted) return;
     return onAppResume(() => {
       const shown = shownCanvas.current;
-      if (shown && shown.getContext("2d")?.isContextLost?.()) loseRef.current(shown);
+      if (shown && pixelsLost(shown)) loseRef.current(shown);
       pdf.draws.reconsider();
     });
   }, [wanted, pdf.draws]);
   // A page that came on the screen may now be more wanted than the one being drawn.
   useEffect(() => { pdf.draws.reconsider(); }, [tier, near, pdf.draws]);
 
-  // Out of reach: let go of the pixels.
-  useEffect(() => {
-    if (wanted) return;
+  // Out of reach: the picture comes off the page (a canvas left there is still composited as the view scrolls) and is the
+  // document's to keep or let go; what was decoded to draw it goes now. Back in reach: it goes on again before the next
+  // frame, unless the browser took its pixels meanwhile.
+  useLayoutEffect(() => {
     const shown = shownCanvas.current;
-    if (shown) { releaseCanvas(shown); shownCanvas.current = null; }
+    if (wanted) {
+      if (!shown) return;
+      if (pixelsLost(shown)) { loseRef.current(shown); return; }
+      canvasHost.current?.append(shown);
+      mark(root.current, "picture", "sharp");
+      return;
+    }
+    shown?.remove();
     mark(root.current, "picture", "");
+    pdf.pictures.trim();
     page?.cleanup();
-  }, [wanted, page]);
+  }, [wanted, page, pdf.pictures]);
   // The picture is of the document it was drawn from: when the document goes (or the view does) it goes too.
-  useEffect(() => () => {
-    const shown = shownCanvas.current;
-    if (shown) { releaseCanvas(shown); shownCanvas.current = null; }
-  }, [pdf.doc]);
+  useEffect(() => () => drop.current(), [pdf.doc]);
 
   // The text, selectable, while the page is near. The text queue decides when it is laid and when it goes.
   useEffect(() => {
@@ -214,7 +237,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, onGoToPage
         ? textContentOfLines(scanLines, page.getViewport({ scale: 1 }), INK_PAGE_UNITS) as unknown as TextContent
         : page.getTextContent({ includeMarkedContent: true, disableNormalization: true }),
       viewport: () => page.getViewport({ scale: Math.max(0.1, scaleRef.current) }),
-      priority: () => drawRank(tierRef.current, nearRef.current, false),
+      priority: () => drawRank(tierRef.current, nearRef.current, false, fromCentreRef.current()),
     });
   }, [near, page, pdf.text, scanLines]);
 

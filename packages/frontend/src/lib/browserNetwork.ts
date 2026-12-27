@@ -35,6 +35,13 @@ export function prefersSavedData(): boolean {
   return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
 }
 
+/** The kind of connection the browser says it is on ("wifi", "cellular", …); undefined where it does not say (most desktop
+ *  browsers, and every browser on an iPhone). */
+export function connectionType(): string | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return (navigator as Navigator & { connection?: { type?: string } }).connection?.type;
+}
+
 /** The browser's name and major version ("Chrome 130"), for a report the person copies; never the full identification string. */
 export function browserSummary(): string {
   if (typeof navigator === "undefined") return "unknown";

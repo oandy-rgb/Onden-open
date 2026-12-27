@@ -5,7 +5,7 @@ import { setNewVersionAvailable, useNewVersionAvailable } from "../lib/newVersio
 import AppErrorBoundary from "../components/AppErrorBoundary";
 import {
   BUILD_ID, RELOAD_WINDOW_MS, canAutoReload, chunkReloadPage, installChunkReloadHandler,
-  isChunkLoadError, lazyWithReload, resetChunkReloadForTests, setBeforeChunkReload,
+  isChunkLoadError, lazyWithReload, markWorkspaceShown, resetChunkReloadForTests, setBeforeChunkReload,
 } from "../lib/lazyWithReload";
 
 const KEY = "onden.chunkReload";
@@ -25,6 +25,7 @@ let reload: ReturnType<typeof vi.fn<() => void>>;
 beforeEach(() => {
   sessionStorage.clear();
   resetChunkReloadForTests();
+  markWorkspaceShown(); // the app is open, unless a test says it is still opening
   setNewVersionAvailable(false);
   reload = vi.fn<() => void>();
   vi.spyOn(chunkReloadPage, "reload").mockImplementation(reload);
@@ -290,5 +291,34 @@ describe("vite:preloadError", () => {
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole("alert")).toBeNull();
     } finally { uninstall(); }
+  });
+});
+
+// The browser keeps a failed import failed for the life of the page, so a page that is still opening would end on the
+// error screen with nothing but a button. Nothing can be lost there: it reloads once by itself.
+describe("a file that did not load while the page is still opening", () => {
+  const stillThere = () => vi.fn(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+  beforeEach(() => resetChunkReloadForTests());
+
+  it("reloads once by itself when the server answers, though the file is still there", async () => {
+    vi.stubGlobal("fetch", stillThere());
+    mount(lazyWithReload(() => Promise.reject(chunkError())));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("only once: the next failure of this build shows the error screen", async () => {
+    vi.stubGlobal("fetch", stillThere());
+    sessionStorage.setItem(KEY, JSON.stringify({ build: BUILD_ID, at: 0 }));
+    mount(lazyWithReload(() => Promise.reject(chunkError())));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("stays put when no server answers", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    mount(lazyWithReload(() => Promise.reject(chunkError())));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@
 //
 // SAFETY: only runs against a *_test database (skips otherwise).
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
 import { enqueueBackup, drainOutbox, type OutboxEffectKind } from "../services/outbox.js";
@@ -193,6 +193,21 @@ describe.skipIf(!isTestDb)("transactional outbox (DB)", () => {
     const res2 = await drainOutbox({ workspaceId: WS, perform: async (k) => { seen2.push(k); } });
     expect(res2.done).toBe(2);
     expect(seen2.sort()).toEqual(["git_commit", "github_backup"]);
+  });
+
+  it("a failed effect is logged by its kind and the failure's code, never the message", async () => {
+    await enqueueBackup({ workspaceId: WS, nodeId: randomUUID(), markdown: "v", message: "m" });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await drainOutbox({ workspaceId: WS, perform: async () => { throw Object.assign(new Error("https://feed.example/private-key"), { code: "ECONNRESET" }); } });
+      const lines = warned.mock.calls.map((args) => args.join(" ")).filter((l) => l.includes("[outbox] effect failed"));
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines[0]).toContain("reason=ECONNRESET");
+      expect(lines.join("\n")).not.toContain("private-key");
+    } finally {
+      warned.mockRestore();
+      await q(`DELETE FROM outbox WHERE workspace_id = $1`, [WS]);
+    }
   });
 
   it("a failing effect is retried with backoff (stays pending, attempt bumped, next_attempt pushed out)", async () => {

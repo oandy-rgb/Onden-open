@@ -92,8 +92,8 @@ export function useBoardCamera({ rfInstance, boardId, boardNoteId, selectedNodeI
   /** A card was clicked where it is on the board. Selecting it (or adding it to
    *  a selection) never moves the board — it used to slide the cards already
    *  picked under the tools and the minimap. */
-  const cardClicked = useCallback((node: Node) => {
-    centeredSelection.current = { canvasId: boardId, nodeId: node.id };
+  const cardClicked = useCallback((nodeId: string) => {
+    centeredSelection.current = { canvasId: boardId, nodeId };
   }, [boardId]);
 
   /** A click on a title in far zoom (titles only): about 90%, the card centred. */

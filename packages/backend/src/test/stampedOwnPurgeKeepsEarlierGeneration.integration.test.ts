@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, nodeIdOf, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, nodeIdOf, peerStateOf, threePeers, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -50,7 +50,7 @@ describe.skipIf(!isTestDb)("a node's own permanent delete of a note made again, 
     await purge(b!); // ends generation 2 only
     expect(await exists(b!)).toBe(false);
     expect(await fieldWritesOf(b!, names), "B's delete of generation 2 ended none of generation 1's writes: B still keeps them, values and all").toEqual(rescue);
-    for (let r = 0; r < 2; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     expect(await exists(a!), "A takes B's delete of generation 2").toBe(false);
     expect(await fieldWritesOf(a!, names), "A keeps the same rescue").toEqual(rescue);
     expect(await stateOf(a!), "A and B hold the same stamps and heads").toEqual(await stateOf(b!));

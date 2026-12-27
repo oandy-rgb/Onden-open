@@ -7,7 +7,8 @@ import base from "./vitest.config.js";
 // database does not belong in the hot list: it would report every mutant as surviving.
 // A new test that imports a hot file belongs in this list (packages/markdown/src/test/guards/mutationList.guard.test.ts
 // checks it and names the few left out as too slow); docs/agents/testing.md says how the gate works.
-// The merge simulation runs with fewer seeds than `npm test`, as in vitest.mutation.stampedMerge.config.ts.
+// The random tests draw less than in `npm test`, from one fixed seed: a mutant re-runs them, so their size is the job's time, and
+// the gate's answer must not change from one run to the next (docs/agents/testing.md).
 process.env.ONDEN_TESTS_WITHOUT_DATABASE ??= "1";
 
 export default defineConfig({
@@ -54,6 +55,14 @@ export default defineConfig({
       "src/test/noteMerge.test.ts",
       "src/test/noteMergeStretch.test.ts",
       "src/test/noteMergeHidden.test.ts",
+      "src/test/noteMergeChecks.test.ts",
+      "src/test/noteMergeMovedRule.test.ts",
+      "src/test/noteMergeMoved.test.ts",
+      "src/test/noteMergeRuleSix.test.ts",
+      "src/test/noteMergeSwitchedOn.test.ts",
+      "src/test/properties/noteMergeApart.property.test.ts",
+      "src/test/properties/noteMergeKinds.property.test.ts",
+      "src/test/properties/undoRunParagraphs.property.test.ts",
       "src/test/bodyPatch.test.ts",
       "src/test/properties/bodyMerge.property.test.ts",
       "src/test/properties/bodyMergeInsertions.property.test.ts",
@@ -65,12 +74,39 @@ export default defineConfig({
       "src/test/eventRestore.test.ts",
       "src/test/guards/bodyMergeRuleGate.guard.test.ts",
       "src/test/properties/bodyMergeProvenance.property.test.ts",
+      // paragraph anchors: moving them after an edit
+      "src/test/blockAnchorsMapping.test.ts",
+      "src/test/anchorPath.test.ts",
+      "src/test/properties/deriveChangeSet.property.test.ts",
+      "src/test/blockAnchorsPerf.test.ts",
+      "src/test/blockAnchorsCarried.test.ts",
+      "src/test/blockAnchorsIdentity.test.ts",
+      "src/test/deriveChangeSetGrowth.test.ts",
+      // the co-editing text engine
+      "src/modules/collab/engine.test.ts",
+      "src/modules/collab/engine.edges.test.ts",
+      "src/modules/collab/room.edges.test.ts",
+      "src/modules/collab/egWalker.test.ts",
+      "src/modules/collab/egWalkerCost.test.ts",
+      // task dates and repetition
+      "src/test/taskDueTime.test.ts",
+      "src/test/taskRules.test.ts",
       // where a received attribute's value came from
       "src/test/receivedSource.test.ts",
       // AI suggestion blocks
       "src/test/aiSuggestionBlocks.test.ts",
       "src/test/properties/aiSuggestionApply.property.test.ts",
+      "src/test/properties/recurringCarry.property.test.ts",
     ],
-    env: { ...base.test?.env, STAMPED_SIM_SEEDS: "2" },
+    env: {
+      ...base.test?.env,
+      PROPS_SEED: "1",
+      PROPS_RUNS: "100",
+      CONVERGENCE_SEEDS: "20",
+      ONDEN_TIMING_SLACK: "10", // wall-clock bounds, see src/test/helpers/timingSlack.ts
+      STAMPED_SIM_SEEDS: "2",
+      STAMPED_SCOPE_DEPTH: "4", // 3 no longer reaches two of its controls
+      NOTE_MERGE_STRETCH_RUNS: "3000",
+    },
   },
 });

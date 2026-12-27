@@ -32,7 +32,7 @@ import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { AcceptedTexts } from "./helpers/historyKeeps.js";
-import { admit, bundleFor, markWorld, nodeIdOf, peerOf, resendAll, take, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, markWorld, nodeIdOf, peerOf, resendAll, take, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { buildSourceWorld, capture, captureHistory, fillFrom, fillHistoryFrom, openNode } from "./helpers/stampedWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 
@@ -471,7 +471,7 @@ describe.skipIf(!isTestDb)("a change bundle carries the earlier versions (histor
         const own = await nodeIdOf(p);
         for (const v of await onNode(p.node, async () => (await q<{ k: string }>(`SELECT note_id || '/' || unit || '/' || version_key AS k FROM note_versions WHERE workspace_id = $1 AND recorded_by = $2`, [p.ws, own])).rows)) minted.add(v.k);
       }
-      for (let round = 0; round < 3; round++) for (const x of all) for (const y of all) if (x !== y) await take(y, await bundleFor(x, y));
+      await settleOver(everyPair(all));
       const sets = await Promise.all(all.map(identitiesOf));
       for (const s of sets) expect(s, `seed ${seed}`).toEqual(sets[0]);
       for (const p of all) expect(await onNode(p.node, () => kept.unreadable()), `seed ${seed}: history on ${p.name}`).toEqual([]);
@@ -878,6 +878,36 @@ describe.skipIf(!isTestDb)("a bundle taken in segments carries its versions, and
     expect((await editsOf(c!)).length).toBeGreaterThanOrEqual(4);
     expect(await editsOf(c!)).toEqual(await editsOf(b!));
     expect(await editsThatDoNotReplay(c!)).toEqual([]);
+  }, 240_000);
+
+  it("planned while the history part is still arriving, taken after it is done: the drawings' earlier versions are kept, as the history number says", async () => {
+    const { receiveChangeBundle } = await import("../spine/stampedImport.js");
+    const { historyTaken } = await import("../spine/stampedBundle.js");
+    const { a, world } = await peers([]);
+    const aId = await nodeIdOf(a);
+    const sketch = await noteWithSaves(a, "sketch", 0);
+    for (const n of [1, 2, 3]) await callOn(a, "PUT", `/api/nodes/${sketch}/attributes/ink_data`, { value: JSON.stringify({ v: 1, strokes: [{ id: `s${n}`, points: [[n, n], [n + 1, n + 2]] }] }) });
+    await noteWithSaves(a, "text", 2);
+    const inkOn = async (p: Peer) => (await keysOf(p)).filter((k) => k.includes("/ink_data/")).sort();
+    expect((await inkOn(a)).length).toBeGreaterThan(0);
+    const cap = await capture(a.node, world);
+    const node = await openNode("b"); open.push(node);
+    await fillFrom(node, world, cap, { rowsOnly: true });
+    const b = peerOf("B", node, world);
+    await onNode(node, () => setModulesOn(b.ws, null));
+    await admit(a, b); await admit(b, a);
+    expect(await onNode(node, () => withTransaction(() => historyTaken(b.ws)))).toBeNull(); // the history part is arriving: no version is taken yet
+    const have = await onNode(node, () => readHave(b.ws));
+    const pages = through(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { pageBytes: 2_000, realign: [], to: null, before: null })));
+    const bundle = bundleOf(pages);
+    // the history part is done (markHistoryDone: the whole history) once the plan is written, before its rows are taken
+    const doneAfterPlanning = async (step: string) => {
+      if (step.startsWith("history")) await q(`UPDATE sync_join SET history_state = 'done', history_scope = 'all' WHERE workspace_id = $1`, [b.ws]);
+    };
+    await onNode(node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 4, bytes: 4 * 1024 * 1024 }, afterPlanStep: doneAfterPlanning }));
+    expect(await historyHeld(b, aId)).toBe(bundle.upTo[HISTORY_LABEL]![aId]);
+    expect(await inkOn(b)).toEqual(await inkOn(a));
+    expect(await keysOf(b)).toEqual(await keysOf(a));
   }, 240_000);
 });
 

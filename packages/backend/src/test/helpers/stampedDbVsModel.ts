@@ -388,12 +388,13 @@ export class Lockstep {
   }
 
   /** `from` sends to `to`, on the databases (stampedBundleWorld.ts exchange) and on the models. */
-  async exchange(from: Peer, to: Peer): Promise<void> {
+  async exchange(from: Peer, to: Peer): Promise<Awaited<ReturnType<typeof exchange>>> {
     this.steps++;
     const what = `${from.name} → ${to.name}`;
     this.log.push(`${this.steps}. ${what}`);
-    await exchange(from, to);
+    const report = await exchange(from, to);
     this.models.set(to, modelExchange(this.models.get(from)!, this.models.get(to)!, this.scope));
     await this.check(to, `the exchange ${what}`);
+    return report;
   }
 }

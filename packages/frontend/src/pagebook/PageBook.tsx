@@ -20,8 +20,7 @@
 // The slots are what the book knows of a page's content, and they are all it knows: `background`
 // is under the ink (a PDF page's canvas, text layer and links), `layers` over it (text boxes,
 // highlights). Both get the page's box (CSS px at the current zoom) and whether the page is on or
-// near the screen, so a heavy background draws only where it is seen and lets go of its pixels
-// elsewhere. A background can be wider than its page's ink (a PDF page is 1000 × 1000·h/w units: the
+// near the screen, so a heavy background draws only where it is seen. A background can be wider than its page's ink (a PDF page is 1000 × 1000·h/w units: the
 // shell hands the book the real ratio, so the sheet is the page's own shape before it is drawn).
 // The sheet (`[data-page-key]`) has no border and no padding: its box IS the page's box, so a
 // position measured against it (a PDF highlight, lib/pdf/coords.ts) needs no correction.
@@ -101,6 +100,8 @@ export interface PageContext {
   /** Where the page is in the draw plan (lib/ink/pageDrawPlan.ts): on the screen, near it, or far. A slot that
    *  is costly to draw follows this; a cheap one (text, links, ink) follows `near`. */
   tier: DrawTier;
+  /** How far the page is from the middle of the view now, 0 to under 1: what a slot orders its work by. */
+  fromCentre: () => number;
 }
 
 export interface PageBookProps {
@@ -479,7 +480,7 @@ export function PageBook({
             return (
               <Sheet key={key} pageKey={key} box={box} plan={plan}>
                 {(near, tier, live, host, onLiveChange, onHost) => {
-                  const context: PageContext = { box, near, tier };
+                  const context: PageContext = { box, near, tier, fromCentre: () => plan.fromCentre(key) };
                   return (
                     <>
                       {background?.(record, context)}

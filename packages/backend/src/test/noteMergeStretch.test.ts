@@ -384,7 +384,8 @@ function problems(base: Para[], sides: Para[][], merged: string, said: boolean):
 
 const SEED = seedFrom("NOTE_MERGE_SEED");
 const FIXED = 20261225;
-const RUNS = 30_000;
+// NOTE_MERGE_STRETCH_RUNS: the mutation gate draws fewer (vitest.mutation.changedLines.config.ts).
+const RUNS = Number(process.env.NOTE_MERGE_STRETCH_RUNS ?? 30_000);
 
 describe("the paragraph merge: random histories with repeated words, emoji and paragraphs", () => {
   it.each([["the fixed seed", FIXED], ["a fresh seed", SEED]])("%s: what is said merged holds every property", (_name, seed) => {

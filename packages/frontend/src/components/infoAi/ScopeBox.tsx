@@ -4,6 +4,7 @@ import { targetLine, type HandPick, type HandTarget } from "../../lib/handToAi";
 import { stepActive } from "../../lib/listNav";
 import { useTagRows, useSearchableNodes } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
+import { nodeIndexOf } from "../../lib/nodeIndex";
 import { displayTitle } from "../../lib/noteLabel";
 import { containsTitle } from "../../lib/noteSearch";
 import { listsAsNote } from "../../lib/nodeTags";
@@ -11,11 +12,14 @@ import { mentionQuery, QUESTION_MAX, withoutMention, SCOPE_MAX, type ScopeChip }
 import { isImeComposing } from "../../lib/keys";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useDismiss } from "../../hooks/useEscapeKey";
+import ScopePickSheet, { type ScopePickKind } from "./ScopePickSheet";
 import { Button, Chip, FileInput, Img, keepFocus, Popover, Pressable, TextArea, useInlinePopover } from "../ui";
 
 // The question box of the AI conversation. The chips above it say what the AI will read: the open note
 // (fixed) and each note or tag the person added (removable). Typing `@` offers notes and tags to add (ranked
 // by title: lib/noteSearch containsTitle); choosing one makes a chip and removes the `@word`.
+// On a phone typing `@`, and `+` › Note / Tag, open the place picker as a sheet instead (ScopePickSheet);
+// leaving it changes nothing in the box.
 // The box is one line when empty, grows to about six lines and then scrolls; send is the arrow inside its
 // right edge. Enter sends where there is a keyboard (Shift+Enter: a new line); on a phone Enter is a new
 // line, and ⌘/Ctrl+Enter sends. An IME candidate's Enter never sends.
@@ -25,8 +29,9 @@ import { Button, Chip, FileInput, Img, keepFocus, Popover, Pressable, TextArea, 
 
 const MAX_COMPOSER_LINES = 6;
 
-type Row = { kind: ScopeChip["kind"]; id: string; title: string };
-const ROWS = 6;
+type Row = { kind: ScopeChip["kind"]; id: string; title: string; parent?: string };
+/** Matches the `@` list holds; it scrolls, and typing narrows it. */
+const ROWS = 50;
 
 export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend, onClear, hint, jpeg, onAttach, preparing, targets, target, onPick }: {
   targets: HandTarget[]; target: HandTarget | null; onPick: (pick: HandPick) => void;
@@ -52,6 +57,8 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
   const [plus, setPlus] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(-1);
+  // The phone's sheet: what it lists, and what the box holds once something is picked from it.
+  const [sheet, setSheet] = useState<{ kind: ScopePickKind; rest: string } | null>(null);
   const [sourcePicker, setSourcePicker] = useState<{ kind: ScopeChip['kind']; original: string; prefix: string } | null>(null);
   const kind = sourcePicker?.kind;
   useDismiss(() => {
@@ -78,8 +85,9 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
   const tags = useTagRows();
   const mention = useMemo(() => mentionQuery(text), [text]);
   const rows = useMemo((): Row[] => {
-    if (!mention || chips.length >= SCOPE_MAX) return [];
+    if (phone || !mention || chips.length >= SCOPE_MAX) return [];
     // The first ROWS that fit, stopping there: a workspace can hold thousands of notes.
+    const byId = nodeIndexOf(nodes);
     const out: Row[] = [];
     const offer = (row: Row) => {
       if (chips.some((c) => c.kind === row.kind && c.id === row.id)) return;
@@ -87,14 +95,16 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
     };
     if (kind !== 'tag') for (const n of nodes) {
       if (out.length >= ROWS) return out;
-      if (listsAsNote(n) && n.id !== nodeId) offer({ kind: "note", id: n.id, title: displayTitle(n.title) });
+      if (!listsAsNote(n) || n.id === nodeId) continue;
+      const parent = n.parent_id ? byId.get(n.parent_id) : undefined;
+      offer({ kind: "note", id: n.id, title: displayTitle(n.title), parent: parent && displayTitle(parent.title) });
     }
     if (kind !== 'note') for (const tag of tags ?? []) {
       if (out.length >= ROWS) return out;
       offer({ kind: "tag", id: tag.id, title: tag.name });
     }
     return out;
-  }, [mention, nodes, tags, chips, nodeId, kind]);
+  }, [phone, mention, nodes, tags, chips, nodeId, kind]);
 
   const choose = (row: Row) => {
     if (!mention) return;
@@ -117,7 +127,10 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
     ] : []),
     ...(chips.length < SCOPE_MAX && prefix.length < QUESTION_MAX ? (['note', 'tag'] as const).map(source => ({
       label: source === 'note' ? t('Note') : t('Tag'), alias: source, icon: source === 'note' ? FileText : Hash,
-      run: () => { setSourcePicker({ kind: source, original: text, prefix }); onText(`${prefix}@`); },
+      run: () => {
+        if (phone) { setSheet({ kind: source, rest: slash ? base : text }); return; }
+        setSourcePicker({ kind: source, original: text, prefix }); onText(`${prefix}@`);
+      },
     })) : []),
     ...targets.map(option => ({
       label: labelOf(option),
@@ -129,6 +142,12 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
   ].filter(c => spaced && slash ? c.alias === query : !query || containsTitle(query, `${c.label} ${c.alias}`)) : [];
   const index = active >= 0 ? Math.min(active, commands.length - 1) : commands.findIndex(c => c.alias === query);
   const open = commands.length > 0;
+  const listing = !open && rows.length > 0;
+  const rowIndex = Math.max(0, Math.min(active, rows.length - 1));
+  const rowsRef = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    rowsRef.current?.children[rowIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [rowIndex]);
   const close = () => { setPlus(false); setDismissed(true); setActive(-1); };
   const pop = useInlinePopover({ open, placement: 'top-start', onClose: close });
   useLayoutEffect(() => {
@@ -183,7 +202,8 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
           ref={input} className="note-ai-input" rows={1} value={text} maxLength={QUESTION_MAX} disabled={disabled}
           placeholder={[hint, target ? t("Ask {name}", { name: targetLine(target) }) : t("Ask the AI")].filter(Boolean).join(" · ")}
           aria-label={t("Ask the AI")} aria-expanded={open || rows.length > 0} aria-haspopup="listbox"
-          aria-controls={open ? listId : undefined} aria-activedescendant={index >= 0 ? `${listId}-${index}` : undefined}
+          aria-controls={open || listing ? listId : undefined}
+          aria-activedescendant={index >= 0 ? `${listId}-${index}` : listing ? `${listId}-${rowIndex}` : undefined}
           onSelect={({ currentTarget: field }) => {
             if (slash && field.selectionStart !== field.value.length) close();
           }}
@@ -192,7 +212,13 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
             setPlus(false); setActive(-1);
             setDismissed(field.selectionStart !== field.value.length || (event.nativeEvent as InputEvent).inputType === 'insertFromPaste');
             if (sourcePicker && (!mentionQuery(field.value) || !field.value.startsWith(`${sourcePicker.prefix}@`))) setSourcePicker(null);
-            onText(event.target.value);
+            onText(field.value);
+            // Only an `@` just typed opens the sheet: not a pasted one, and not one left over after deleting.
+            const typed = mentionQuery(field.value);
+            if (phone && typed?.query === '' && field.value.length > text.length && field.selectionStart === field.value.length
+              && (event.nativeEvent as InputEvent).inputType !== 'insertFromPaste' && chips.length < SCOPE_MAX) {
+              setSheet({ kind: 'any', rest: withoutMention(field.value, typed) });
+            }
           }}
           onPaste={(event) => {
             const file = Array.from(event.clipboardData.files).find((f) => f.type.startsWith("image/"));
@@ -215,8 +241,12 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
                 return;
               }
             }
+            if (listing) {
+              const next = stepActive(event.key, rowIndex, rows.length);
+              if (next !== null) { event.preventDefault(); setActive(next); return; }
+            }
             if (event.key !== "Enter") return;
-            if (rows.length > 0 && !event.shiftKey) { event.preventDefault(); choose(rows[0]!); return; }
+            if (rows.length > 0 && !event.shiftKey) { event.preventDefault(); choose(rows[rowIndex]!); return; }
             const sends = event.metaKey || event.ctrlKey || (!phone && !event.shiftKey);
             if (!sends) return;
             event.preventDefault();
@@ -228,18 +258,21 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
           <ArrowUp size={20} aria-hidden="true" />
         </Button>
       </div>
-      {!open && rows.length > 0 && (
-        <ul className="note-ai-pick" role="listbox" aria-label={t("Notes and tags to add")}>
-          {rows.map((row) => (
-            <li key={`${row.kind}:${row.id}`} role="option" aria-selected={false}>
+      {listing && (
+        <ul ref={rowsRef} id={listId} className="note-ai-pick" role="listbox" aria-label={t("Notes and tags to add")}>
+          {rows.map((row, i) => (
+            <li key={`${row.kind}:${row.id}`} id={`${listId}-${i}`} role="option" aria-selected={i === rowIndex}>
               <Pressable className="note-ai-pick-row" onClick={() => choose(row)}>
                 <span className="note-ai-pick-kind">{row.kind === "tag" ? t("Tag") : t("Note")}</span>
                 <span className="note-ai-pick-title">{row.title}</span>
+                {row.parent && <span className="note-ai-pick-parent">{row.parent}</span>}
               </Pressable>
             </li>
           ))}
         </ul>
       )}
+      {sheet && <ScopePickSheet kind={sheet.kind} nodeId={nodeId} chips={chips} onClose={() => setSheet(null)}
+        onPick={(chip) => { onAdd(chip); onText(sheet.rest); setSheet(null); }} />}
     </div>
   );
 }

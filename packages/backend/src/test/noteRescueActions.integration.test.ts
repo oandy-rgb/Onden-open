@@ -21,7 +21,7 @@ import type { ActorCtx } from "../types.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { openAs } from "./helpers/sessionWorld.js";
 import { makeCaller } from "./helpers/stampedWorld.js";
-import { bundleFor, exchange, expectSame, take, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { bundleFor, exchange, expectSame, take, threePeers, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 const open: RealNode[] = [];
@@ -51,7 +51,7 @@ async function rescued(order: "A first" | "B first", { rename = true }: { rename
     await a!.call("POST", `/api/nodes/${N}/purge`, { expected_ids: plan.ids });
   });
   const pairs = order === "A first" ? [[a!, b!], [b!, a!]] as const : [[b!, a!], [a!, b!]] as const;
-  for (let k = 0; k < 2; k++) for (const [x, y] of pairs) await exchange(x, y);
+  await settleOver(pairs);
   return { a: a!, b: b!, tag };
 }
 
@@ -123,7 +123,7 @@ describe.skipIf(!isTestDatabase())("the rescue list's actions on the database", 
       const plan = (await a!.call("GET", `/api/nodes/${N}/purge-preview`)) as { ids: string[] };
       await a!.call("POST", `/api/nodes/${N}/purge`, { expected_ids: plan.ids });
     });
-    for (let k = 0; k < 2; k++) for (const p of [b!, c!]) { await exchange(p, a!); await exchange(a!, p); }
+    await settleOver([[b!, a!], [a!, b!], [c!, a!], [a!, c!]]);
     const [listed] = await listOn(a!);
     expect(listed!.items.filter((x) => x.kind === "title").map((x) => x.title).sort(), "the list shows both titles before anything is let go").toEqual(["草稿（B）", "草稿（C）"]);
     expect(listed!.items.filter((x) => x.kind === "body").map((x) => x.preview!.slice(-4)).sort(), "and both texts").toEqual(["B 寫的", "C 寫的"]);

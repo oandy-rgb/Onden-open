@@ -33,7 +33,6 @@
   font-size: var(--ptb-size);
   line-height: var(--ac-lh-title);
   text-align: var(--ptb-align);
-  outline: none;
   pointer-events: none;
 }
 
@@ -45,9 +44,9 @@
   user-select: none;
 }
 .page-text-box--live:hover { border-color: color-mix(in srgb, var(--ac-ink) 22%, transparent); }
+.page-text-box--selected { border-color: var(--ac-focus); }
 .page-text-box--selected,
 .page-text-box--live:focus-visible {
-  border-color: var(--ac-focus);
   /* appearance-ok css-state-look: 頁面文字框是內容，選取時底色讓文字清楚 */
   background: color-mix(in srgb, var(--ac-surface) 55%, transparent);
 }
@@ -71,7 +70,6 @@
 .page-text-input {
   resize: none;
   overflow: hidden;
-  outline: none;
   box-sizing: border-box;
 }
 

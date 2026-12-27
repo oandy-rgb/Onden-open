@@ -643,6 +643,25 @@ export const SETTINGS: SettingDef[] = [
   // This device — its own copy, deliberately distinct from the full backup
   // above so "the whole workspace" vs "what this device holds" never blur.
   {
+    // Which connection may be used is lib/pdfAhead's; the browser version's files are already on this device.
+    id: "data.pdf_ahead",
+    tab: "data",
+    section: DEVICE_COPY_SECTION,
+    label: "Get recent PDFs ahead of time",
+    onThisDevice: true,
+    keywords: ["PDF", "download", "background", "Wi-Fi", "mobile data", "先抓", "下載", "背景", "流量", "網路"],
+    show: () => hostKind() === "server" && !!globalThis.caches,
+    type: "enum",
+    control: { segmented: true },
+    storageKey: PREFS.pdfAhead.key,
+    default: "auto",
+    options: [
+      { value: "auto",   label: "Automatic" },
+      { value: "always", label: "Always" },
+      { value: "never",  label: "Never" },
+    ],
+  },
+  {
     id: "data.location",
     onThisDevice: true,
     tab: "data",

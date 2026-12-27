@@ -18,7 +18,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/accountStorage.ts",
   "lib/aiSuggestionsBus.ts",
   "lib/api.ts",
-  "lib/blockLinks.ts",
   "lib/blockSafety/citations.ts",
   "lib/boardCardAudience.ts",
   "lib/boardClipboard.ts",

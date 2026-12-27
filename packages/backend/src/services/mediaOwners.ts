@@ -114,10 +114,10 @@ export function fileOwnedNowSql(file: string): RawBuilder<boolean> {
      ORDER BY latest.claim_order DESC LIMIT 1))`;
 }
 
-/** Whether a file with this upload record (mediaUpload) is one the server drew and is now removing. A drawn file
- *  always gets a record; a publish forgets it in its transaction, and the bytes go only after the commit (media.ts
- *  removeMediaFiles). Until they are gone the file is nobody's: judged as "never uploaded" it would go to whoever
- *  names its address. */
+/** Whether a file with this upload record (mediaUpload) is a drawn one that lost its record. A drawn file always
+ *  gets one, and its removal keeps a mark until the bytes are gone (media.ts removeMediaFiles), so a drawn file
+ *  without a record is one an older version forgot and could not delete: it stays nobody's, or "never uploaded" would
+ *  give it to whoever names its address. */
 export const drawnFileBeingRemoved = (filename: string, upload: unknown): boolean => !upload && isGeneratedMedia(filename);
 
 /** Every note that references `filename` — body, attribute or page design —

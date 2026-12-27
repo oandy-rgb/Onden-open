@@ -22,8 +22,6 @@
 }
 
 :root {
-  --onden-focus-ring: var(--ac-focus-ring);
-
   /* Control sizes. A control is DRAWN at --onden-control-*; on touch screens
      .tap-target (global.css) widens only its hit area to --onden-tap. The
      drawn sizes move to --ac-control-* (28/32) with the Button PR; until then

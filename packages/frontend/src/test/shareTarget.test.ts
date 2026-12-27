@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { KEPT_PDF_CACHE } from "../lib/keptPdfSpace";
 import { INBOX_CACHE, takeWebShares } from "../lib/share/shareSources";
 
 const PUBLIC = resolve(process.cwd(), "public");
@@ -112,6 +113,28 @@ describe("service worker share receiver", () => {
     expect(await takeWebShares()).toEqual([]);
   });
 
+  it("on a full device, gives up the kept PDFs to keep what was shared", async () => {
+    const caches = fakeCaches();
+    const held = await caches.api.open(KEPT_PDF_CACHE);
+    await held.put("https://onden.invalid/pdf/a.pdf", new Response("%PDF"));
+    const open = caches.api.open;
+    // As in Chromium: only deleting the entries gives the room back, a deleted cache keeps it while a handle is left.
+    const full = () => (caches.stores.get(KEPT_PDF_CACHE)?.size ?? 0) > 0;
+    const listeners = loadWorker({ ...caches.api, delete: async () => true, open: async (name: string) => {
+      const cache = await open(name);
+      return { ...cache, put: async (req: Request | string, res: Response) => {
+        if (full()) throw new DOMException("full", "QuotaExceededError");
+        await cache.put(req, res);
+      } };
+    } });
+    const form = new FormData();
+    form.set("title", "A page");
+    await (await dispatchFetch(listeners, new Request("https://onden.example/share-target", { method: "POST", body: form })))!;
+    expect(await held.keys()).toEqual([]); // entry by entry: a held handle would keep their room
+    expect(full()).toBe(false);
+    expect(caches.stores.get(INBOX_CACHE)?.size).toBe(1);
+  });
+
   it("leaves other requests alone: API calls and other POSTs", async () => {
     const listeners = loadWorker(fakeCaches().api);
     expect(await dispatchFetch(listeners, new Request("https://onden.example/api/nodes", { method: "POST", body: "{}" }))).toBeUndefined();
@@ -122,10 +145,11 @@ describe("service worker share receiver", () => {
     const caches = fakeCaches();
     await caches.api.open("onden-v3");
     await caches.api.open(INBOX_CACHE);
+    await caches.api.open(KEPT_PDF_CACHE);
     const listeners = loadWorker(caches.api);
     let done: Promise<unknown> | undefined;
     listeners.activate!({ waitUntil: (p: Promise<unknown>) => { done = p; } });
     await done;
-    expect([...caches.stores.keys()]).toEqual([INBOX_CACHE]);
+    expect([...caches.stores.keys()]).toEqual([INBOX_CACHE, KEPT_PDF_CACHE]);
   });
 });

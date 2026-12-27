@@ -150,11 +150,14 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be compared, one code eac
       expect(mergedText).not.toBe(after);
       expect((await replayed(onPath)).outcome).toBe("computed");
 
-      // a paragraph one side moved is carried; where both moved one, people would get the lines' merge, and that answer is the one recorded
+      // paragraphs that were moved are carried, by one side or by both; where one would be held more often than any version has it, people would get
+      // the lines' merge, and that answer is the one recorded
       const moved = await merged(world, BASE, BASE.replace("charlie", "CHARLIE"), "bravo two\n\nalpha one\n\ncharlie three");
       expect(await replayed(moved)).toMatchObject({ outcome: "computed" });
       const crossed = await merged(world, BASE, "charlie three\n\nalpha one\n\nbravo two", "bravo two\n\nalpha one\n\ncharlie three");
-      const byLines = await replayed(crossed);
+      expect(await replayed(crossed)).toMatchObject({ outcome: "computed" });
+      const twice = await merged(world, BASE, `${BASE}\n\nalpha one`, "alpha one\n\ncharlie three\n\nbravo two\n\nalpha one");
+      const byLines = await replayed(twice);
       expect(byLines).toMatchObject({ outcome: "by_lines" });
       expect(byLines.yi_hash).toMatch(/^[0-9a-f]{64}$/);
 

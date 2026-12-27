@@ -218,10 +218,14 @@ type UnitMerge = { merged: string; conflicts: BodyConflict[]; kinds: UnitConflic
  *  `kinds` are the edit/delete conflicts found before that: a unit one side deleted and the other moved also breaks the order. */
 type UnitMergeResult = UnitMerge | { order: "move-move" | "cycle"; kinds: UnitConflictKind[] } | null;
 
+/** How a caller other than mergeBody has mergeUnits read the texts: `pair` in place of matchUnits, and `wholeUnits` so that a unit both sides
+ *  changed is a conflict as a whole, never merged inside. */
+type UnitReading = { pair?: typeof matchUnits; wholeUnits?: boolean };
+
 /** Three-way merge per unit. incoming is the side being saved, current the one on the server. Null: too many distinct units. */
-export function mergeUnits(base: string, incoming: string, current: string, mode: UnitMode = "block", rule: BodyMergeRule = CURRENT_BODY_MERGE_RULE): UnitMergeResult {
+export function mergeUnits(base: string, incoming: string, current: string, mode: UnitMode = "block", rule: BodyMergeRule = CURRENT_BODY_MERGE_RULE, { pair = matchUnits, wholeUnits = false }: UnitReading = {}): UnitMergeResult {
   const B = splitUnits(base, mode), M = splitUnits(incoming, mode), T = splitUnits(current, mode);
-  const mm = matchUnits(B.units, M.units), tm = matchUnits(B.units, T.units);
+  const mm = pair(B.units, M.units), tm = pair(B.units, T.units);
   if (!mm || !tm) return null;
   const conflicts: BodyConflict[] = [];
   const kinds: UnitConflictKind[] = [];
@@ -274,8 +278,8 @@ export function mergeUnits(base: string, incoming: string, current: string, mode
       continue;
     }
     if (editedM && editedT && mu!.key !== tu!.key) {
-      const r = threeWayMergeBody(baseText, mu!.text, tu!.text, rule);
-      if (r.clean) content.set(n, { text: r.merged, gap });
+      const r = wholeUnits ? null : threeWayMergeBody(baseText, mu!.text, tu!.text, rule);
+      if (r?.clean) content.set(n, { text: r.merged, gap });
       else { addConflict("edit-edit", baseText, mu!.text, tu!.text); content.set(n, { text: mu!.text, gap }); }
     } else content.set(n, { text: editedM ? mu!.text : editedT ? tu!.text : baseText, gap });
   }

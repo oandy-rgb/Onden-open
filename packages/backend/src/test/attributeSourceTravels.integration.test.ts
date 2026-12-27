@@ -12,7 +12,7 @@ import { mergeWorld, on, savedFrom, loaded } from "./helpers/noteMergeWorld.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedFrom } from "./helpers/propsConfig.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
-import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { makeCaller } from "./helpers/stampedWorld.js";
 
 registerShippedModules();
@@ -54,15 +54,10 @@ const oldColumn = (p: Peer, id: string, source: string) => on(p, () => withEvent
 }));
 
 async function spread(peers: Peer[], order: Order = ALL_PAIRS, old?: { p: Peer; id: string }): Promise<void> {
-  for (let round = 0; round < 8; round++) {
-    let stored = 0;
-    for (const [from, to] of order) {
-      if (old) await unmarked(old.p, old.id);
-      stored += (await exchange(peers[from]!, peers[to]!)).stored;
-    }
-    if (stored === 0) return;
-  }
-  throw new Error("the exchange did not settle");
+  await settleOver(order.map(([from, to]) => [peers[from]!, peers[to]!] as const), { send: async (x, y) => {
+    if (old) await unmarked(old.p, old.id);
+    return exchange(x, y);
+  } });
 }
 
 /** Three devices holding one note whose text starts with `stage: s1`. */

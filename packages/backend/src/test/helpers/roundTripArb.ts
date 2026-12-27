@@ -64,7 +64,9 @@ export type BlockSpec =
   | { kind: "quote"; text: string }
   | { kind: "link"; target: number; alias: string | null; via: "wikilink" | "node" }
   | { kind: "embed"; target: number }
-  | { kind: "blockLink"; target: number };
+  | { kind: "blockLink"; target: number }
+  /** Markdown written as it is (roundTripHostile.ts). */
+  | { kind: "raw"; markdown: string };
 
 const CODE_LINES = ["const a = 1;", "# not a heading", "---", "[[not a link]]", "if (x < y && y > 0) {", "  return `t${x}`;", "}", "print('字')", "$ echo \"$HOME\"", "| a | b |"];
 const FORMULAS = ["E = mc^2", "\\frac{a}{b} + x_{1}", "\\sum_{i=1}^{n} i", "a+b", "\\int_0^1 f(x)\\,dx"];
@@ -231,6 +233,17 @@ const tagName = fc.tuple(word, fc.boolean()).map(([w, long]) => (long ? `${w} ${
 /** Case-insensitive, NFC-folded identity of a title: two notes may not share it. */
 export const titleIdentity = (title: string) => title.normalize("NFC").trim().toLowerCase();
 
+/** `titles` with each repeat (by titleIdentity) changed until it is its own, so a `[[link]]` or a lookup by title names one. */
+export function uniqueTitles(titles: readonly string[], rename: (title: string, index: number) => string = (title, i) => `${title} ${i}`): string[] {
+  const seen = new Set<string>();
+  return titles.map((raw, i) => {
+    let title = raw;
+    while (seen.has(titleIdentity(title))) title = rename(title, i);
+    seen.add(titleIdentity(title));
+    return title;
+  });
+}
+
 export function worldSpec(options: WorldOptions = {}): fc.Arbitrary<WorldSpec> {
   const maxNotes = options.maxNotes ?? 7;
   const tags = fc.array(fc.record({ name: tagName, parentRoll: fc.nat({ max: 99 }), functions: options.tagFunctions ? fc.boolean() : fc.constant(false) }), { maxLength: 5 })
@@ -264,13 +277,11 @@ export function worldSpec(options: WorldOptions = {}): fc.Arbitrary<WorldSpec> {
     rich: options.rich ? richSpec(count, tagList.length) : fc.constant(null),
     taskList: options.standaloneTasks ? fc.array(standaloneTask, { minLength: 1, maxLength: options.standaloneTasks === true ? 5 : options.standaloneTasks }) : fc.constant([] as StandaloneTaskSpec[]),
   }).map(({ notes: { raw, blocks }, canvasRoll, canvasTitle, taskList, rich }): WorldSpec => {
-    const seen = new Set<string>();
+    // Globally unique titles keep every [[link]] unambiguous.
+    const titles = uniqueTitles(raw.map((r) => r.title), (title, i) => `${title}${i}`);
     const notes: NoteSpec[] = [];
     raw.forEach((r, i) => {
-      // Globally unique titles keep every [[link]] unambiguous.
-      let title = r.title;
-      while (seen.has(titleIdentity(title))) title = `${title}${i}`;
-      seen.add(titleIdentity(title));
+      const title = titles[i]!;
       const parent = i > 0 && r.parentRoll < 45 ? r.parentRoll % i : null;
       const trashed = options.trashed ? r.trashRoll < 25 : false;
       // A drawing over the chunk threshold (services/inkChunks.ts): every trip must bring the whole value back, byte for byte.
@@ -294,13 +305,8 @@ export function worldSpec(options: WorldOptions = {}): fc.Arbitrary<WorldSpec> {
       }
     }
     // Task titles are unique among tasks, so a task is named by its title.
-    const taskTitles = new Set<string>();
-    const tasks = taskList.map((t, i): StandaloneTaskSpec => {
-      let title = t.title;
-      while (taskTitles.has(titleIdentity(title))) title = `${title}${i}`;
-      taskTitles.add(titleIdentity(title));
-      return { ...t, title, trashed: options.trashed ? t.trashed : false };
-    });
+    const taskTitles = uniqueTitles(taskList.map((t) => t.title), (title, i) => `${title}${i}`);
+    const tasks = taskList.map((t, i): StandaloneTaskSpec => ({ ...t, title: taskTitles[i]!, trashed: options.trashed ? t.trashed : false }));
     return {
       tags: tagList,
       notes,

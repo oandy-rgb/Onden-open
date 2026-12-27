@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, markWorld, peerOf, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, markWorld, peerOf, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { awaitAllDispatchers, queueDispatcher } from "../services/dispatcherQueue.js";
@@ -56,7 +56,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
       actor: a.owner, workspaceId: a.ws, title: `shared ${randomUUID().slice(0, 6)}`, spaceId: a.space, event: { uiContext: "test" },
       markdown: "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n",
     })).node.id as string);
-    for (let round = 0; round < 3; round++) { await exchange(a, b); await exchange(b, a); }
+    await settleOver(bothWays(a, b));
     expect(await onNode(b.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [note])).rows), "B holds the note").toHaveLength(1);
 
     // B writes the third paragraph; its bundle is read before B's own derivation has run (that waits behind the hold until the bundle is made)
@@ -86,7 +86,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
     expect(caused, "what the save A made caused: its owner").toHaveLength(1);
     // B's attributes are B's: they reach A with B's exchange
     expect(await attributes(b, note)).toEqual([{ key: "extra", value: "only-b" }, { key: "status", value: "from-b" }]);
-    for (let round = 0; round < 3; round++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     const after = await attributes(a, note);
     expect(after.find((x) => x.key === "extra")).toEqual({ key: "extra", value: "only-b" });
     expect(after.find((x) => x.key === "status")).toEqual({ key: "status", value: "from-b" });
@@ -106,7 +106,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
       actor: a.owner, workspaceId: a.ws, title: `answered ${randomUUID().slice(0, 6)}`, spaceId: a.space, event: { uiContext: "test" },
       markdown: `@${handle} 整理進度\n\nSecond paragraph.\n\nThird paragraph.\n`,
     })).node.id as string);
-    for (let round = 0; round < 3; round++) { await exchange(a, b); await exchange(b, a); }
+    await settleOver(bothWays(a, b));
 
     // B's person writes the third paragraph with a value; the bundle is read before B has derived it
     const have = await onNode(a.node, () => readHave(a.ws));
@@ -140,7 +140,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
     // B derives its own, as its person; both nodes end with the same attributes
     await onNode(b.node, () => awaitAllDispatchers());
     expect(await ownEvents(b)).toEqual([{ key: "owner", actor_id: b.owner.id, value: "ann" }]);
-    for (let round = 0; round < 3; round++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     const after = await attributes(a, note);
     expect(after).toEqual([{ key: "owner", value: "ann" }, { key: "status", value: "done" }]);
     expect(await attributes(b, note)).toEqual(after);

@@ -55,7 +55,7 @@ import { SYNC_DATA_SHAPE_VERSION, mergeRulesOfShapes } from "./syncDataShape.js"
 import { partsProblem, genProblem, madeBeforeSecondGeneration } from "./stampParts.js";
 import { outerSealingProblem, sealedTextProblem, sealedValuesProblem, spaceSealingProblem, shreddedKeyProblem } from "./spaceSealing.js";
 import { deriving, receivedDerivation } from "./receivedDerivation.js";
-import { HISTORY_LABEL, TEXT_HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, receivedHistoryDigests, tieBases, storeSeenParents, writeBundleHistory, writeHistoryItems,
+import { HISTORY_LABEL, TEXT_HISTORY_LABEL, assertContentCameWithIt, basesNamedBy, checkHistoryItems, contentsBroughtBy, headsNamingBases, storeBases, notesNamedBy, versionsForHeads, versionsWithTheirTexts, receivedHistoryDigests, heldHistoryOf, ownPositionSql, tieBases, storeSeenParents, writeBundleHistory, writeHistoryItems,
   type BundleHistoryReport, type HistoryDigests, type HistoryItem, type HistoryPage, type HistoryScope, type SkippedVersion } from "./historyLayer.js";
 import { config } from "../config.js";
 import { appendAll } from "@onden/markdown/contract";
@@ -773,7 +773,7 @@ export async function markHistoryDone(workspaceId: string, expected: { pages: nu
     const want = expected.digests[scope];
     if (!want) throw refuse("join_history_shape", "the end of the earlier versions does not say what they add up to");
     const leftOut = { all: expected.digests.all.leftOut, body: expected.digests.body.leftOut };
-    const held = (await receivedHistoryDigests(workspaceId, await localNodeId(), join.history_skipped, leftOut, join.history_bases))[scope];
+    const held = (await receivedHistoryDigests(workspaceId, await localNodeId(), join.history_skipped, leftOut, join.history_bases, heldHistoryOf(historyHeader(join).brought)))[scope];
     if (sortedJson(held) !== sortedJson(want)) {
       throw refuse("join_history_digest_mismatch", `the earlier versions differ from the source's (versions ${held.versions - want.versions >= 0 ? "+" : ""}${held.versions - want.versions}, content ${held.contents - want.contents >= 0 ? "+" : ""}${held.contents - want.contents}, restored from ${held.dangling - want.dangling})`, 409);
     }
@@ -800,6 +800,17 @@ async function raiseHistoryHeld(workspaceId: string, origin: string, scope: Hist
     [workspaceId, origin, historyLabelOf(scope), n]);
 }
 
+/** Remove every version this node received (none of its positions is its own: historyLayer.ts ownPositionSql, with every id it had before a restore its own
+ *  too, since no source's file is known to bring those back); their content goes with the next cleanup. In the caller's transaction.
+ *  A person's act only, never a temporary session's: what is removed comes back only with the file again. */
+async function removeReceivedVersions(actor: ActorCtx, workspaceId: string): Promise<number> {
+  requirePerson(actor, "remove the earlier versions this device received");
+  return (await snapshotRows<{ n: number }>(
+    `WITH gone AS (DELETE FROM note_versions v WHERE v.workspace_id = $1
+        AND NOT EXISTS (SELECT 1 FROM note_version_positions p WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND ${ownPositionSql("$2", "'{}'::jsonb")})
+      RETURNING 1) SELECT count(*)::int AS n FROM gone`, [workspaceId, await localNodeId()])).rows[0]!.n;
+}
+
 /** The person stops waiting for the earlier versions of a join: what had arrived of them is removed (the versions this node
  *  received; their content goes with the next cleanup), and the join's history part is `given_up`: like a join before migration 312 (`missing`), this device has
  *  no earlier versions of the source, so it is no snapshot source until a file of the source brings them in (beginHistoryRefill). Nothing of this node's own
@@ -810,15 +821,10 @@ export async function giveUpHistory(actor: ActorCtx, workspaceId: string): Promi
   return withEventTransaction(workspaceId, async () => {
     const join = await lockJoin(workspaceId);
     if (join.state !== "done" || join.history_state !== "arriving") throw refuse("join_history_not_arriving", "the earlier versions of this device are not arriving", 409);
-    const local = await localNodeId();
     // the state first: the trigger note_version_keep_skipped (migration 312) keeps a removed version's digest only while the history part is `arriving`, so
     // deleting before would append one entry per removed row to history_skipped (each append rewriting the whole list) only to clear it after
     await snapshotRows(`UPDATE sync_join SET history_state = 'given_up', history_skipped = '[]'::jsonb, history_bases = '[]'::jsonb, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId]);
-    const removed = (await snapshotRows<{ n: number }>(
-      `WITH gone AS (DELETE FROM note_versions v WHERE v.workspace_id = $1
-          AND NOT EXISTS (SELECT 1 FROM note_version_positions p WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND p.origin = $2)
-        RETURNING 1) SELECT count(*)::int AS n FROM gone`, [workspaceId, local])).rows[0]!.n;
-    return { removed };
+    return { removed: await removeReceivedVersions(actor, workspaceId) };
   });
 }
 
@@ -852,13 +858,15 @@ export async function handHistoryToBundles(workspaceId: string): Promise<{ hande
  *  (`history_from`), and a version of a note this device never had is skipped, counted in the digest like one deleted here meanwhile (notesHeldHere). The
  *  history part starts again from page 1 and is `arriving`. Refuses: `join_history_not_missing` (this device is not without its history), `join_history_other_source`
  *  (a file of another device), `join_history_other_file` (a file older than the notes this device took). */
-export async function beginHistoryRefill(workspaceId: string, file: { source: string; cut: number; former?: Record<string, number>; brought?: Record<string, Record<string, number>> }): Promise<void> {
+export async function beginHistoryRefill(actor: ActorCtx, workspaceId: string, file: { source: string; cut: number; former?: Record<string, number>; brought?: Record<string, Record<string, number>> }): Promise<void> {
   await withEventTransaction(workspaceId, async () => {
     const join = await lockJoin(workspaceId);
     if (join.state !== "done" || (join.history_state !== "missing" && join.history_state !== "given_up")) throw refuse("join_history_not_missing", "this device is not without its earlier versions", 409);
     if (file.source !== join.source_node) throw refuse("join_history_other_source", "the file was made on another device than the one this device took its notes from", 409);
     if (!Number.isSafeInteger(file.cut) || file.cut < Number(join.cut_seq)) throw refuse("join_history_other_file", "the file is older than the notes this device took", 409);
     const from: HistoryFrom = { cut: file.cut, former: file.former ?? {}, brought: file.brought ?? {} };
+    // what bundles brought of split notes meanwhile (historyLayer.ts THE VERSIONS THAT GO WITH THE HEADS), before the state: the file's digest is over what it brings
+    await removeReceivedVersions(actor, workspaceId);
     await snapshotRows(
       `UPDATE sync_join SET history_state = 'arriving', history_from = $2::jsonb, history_hashes = '{}'::jsonb, history_through = 0, history_scope = 'all', history_left_out = 0,
               history_skipped = '[]'::jsonb, history_bases = '[]'::jsonb, history_brought = '{}'::jsonb WHERE workspace_id = $1`, [workspaceId, JSON.stringify(from)]);
@@ -974,7 +982,8 @@ type BundleReport = RowsReport & {
   /** For each label and origin the receiver now holds further than before (or knew nothing of): the number it holds now (a Have). */
   advanced: Record<string, Record<string, number>>;
   /** What the bundle's versions did here (spine/historyLayer.ts writeBundleHistory): what they wrote, what waits for a drawing's chunks, what was skipped (their note
-   *  is gone for good here, or in another generation), what was found broken. All 0 while a snapshot's history part is not done here (historyTaken). */
+   *  is gone for good here, or in another generation), what was found broken. All 0 while a snapshot's history part is not done here (historyTaken), but for what
+   *  goes with the heads on a device that ended without it (historyLayer.ts). */
   history: BundleHistoryReport;
 };
 
@@ -1183,11 +1192,12 @@ async function takeBundleHistory(workspaceId: string, history: readonly HistoryI
     await deriving("the text shown after receiving its base", notes, () => derivation.afterBases(workspaceId, notes));
   }
   const taken = await historyTaken(workspaceId);
-  if (taken === null || history.length === 0) return { ...NO_HISTORY, heldBack: {} };
+  const items = taken === null ? [] : taken === "heads" ? await versionsForHeads(workspaceId, history) : history;
+  if (items.length === 0) return { ...NO_HISTORY, heldBack: {} };
   const stored = Object.fromEntries((await snapshotRows<{ origin: string; n: string | null }>(
     `SELECT origin, have ->> $2 AS n FROM sync_origins WHERE workspace_id = $1`, [workspaceId, HISTORY_LABEL])).rows.map((r) => [r.origin, Number(r.n ?? 0)] as const));
-  const named = notesNamedBy(history);
-  const written = await writeBundleHistory(workspaceId, history, await notesHeldHere(workspaceId, named), taken, stored, brought);
+  const named = notesNamedBy(items);
+  const written = await writeBundleHistory(workspaceId, items, await notesHeldHere(workspaceId, named), taken === "all" ? "all" : "body", stored, brought);
   const derivation = receivedDerivation();
   if (!derivation) throw noDerivation();
   await deriving("the text shown after receiving its versions", named, () => derivation.afterHistory(workspaceId, named));
@@ -1285,9 +1295,9 @@ function highestForeignReading(items: readonly BundleItem[], local: string): Clo
 async function advanceAfterBundle(workspaceId: string, bundle: Pick<ChangeBundle, "upTo" | "sender">, local: string, highest: ClockReading | null): Promise<Record<string, Record<string, number>>> {
   const known = new Map((await snapshotRows<{ origin: string; have: Record<string, number> }>(`SELECT origin, have FROM sync_origins WHERE workspace_id = $1`, [workspaceId])).rows.map((r) => [r.origin, r.have] as const));
   // knowledge only moves forward, label by label: an origin this node knew nothing of is written with every label the bundle names (vouched by the sender). The
-  // history label by what this node takes of the versions (historyTaken; none: it does not move): what it says it holds is what it was sent and wrote
+  // history label by what this node takes of the versions (historyTaken; none, or `heads`: it does not move): what it says it holds is what it was sent and wrote
   // (takeBundleHistory ran before; a version still waiting holds the number back where it is read: heldHistory)
-  const taken = await historyTaken(workspaceId);
+  const took = await historyTaken(workspaceId), taken = took === "heads" ? null : took; // `heads` moves no number
   const advanced: Record<string, Record<string, number>> = {};
   const moved = new Map<string, Record<string, number>>();
   for (const [sent, origin, upTo] of entriesOf(bundle.upTo)) {
@@ -1588,10 +1598,17 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
     }
     // the versions, one row per page that had any: taken after every segment of rows (a version names a note a segment brings), before `have` moves
     await mine(() => clearInbox(INBOX_ACTOR, workspaceId, { kind: "history" }));
-    for (const page of pages) {
-      if (page.history.length === 0) continue;
-      await mine(() => writeInboxHistory(workspaceId, page.page, page.history));
-      await afterPlanStep?.(`history ${page.page}`);
+    // a device that keeps only the versions that go with the heads (or may by the time they are taken: the person gives up waiting) decides row by row what to
+    // keep, so each row holds its versions' texts; nothing is left out here, since by the time the rows are taken it may keep every version (the history part
+    // came to its end), and then the history number moves past all of them
+    const taken = await withTransaction(() => historyTaken(workspaceId));
+    const historyRows = taken === null || taken === "heads"
+      ? versionsWithTheirTexts(pages.map((p) => p.history)).map((history, i) => ({ n: i + 1, history }))
+      : pages.map((p) => ({ n: p.page, history: p.history }));
+    for (const { n, history } of historyRows) {
+      if (history.length === 0) continue;
+      await mine(() => writeInboxHistory(workspaceId, n, history));
+      await afterPlanStep?.(`history ${n}`);
     }
     const highest = highestForeignReading(bundle.items, local);
     await withEventTransaction(workspaceId, async () => {

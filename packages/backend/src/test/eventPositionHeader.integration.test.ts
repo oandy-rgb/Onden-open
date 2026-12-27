@@ -67,6 +67,8 @@ describe.skipIf(!isTestDb)("a write's event position", () => {
   it("is exposed to a page on another origin (CORS)", async () => {
     const res = await req(`/api/nodes/${nodeId}`, { method: "PATCH", json: { title: `cors ${Date.now()}` } });
     expect(res.headers.get("access-control-expose-headers") ?? "").toContain(EVENT_POSITION_HEADER);
+    // the app keeps a viewed PDF by its ETag (frontend lib/pdfCopies): unreadable, the Android app would keep none
+    expect(res.headers.get("access-control-expose-headers") ?? "").toContain("ETag");
   });
 
   it("is absent on a refusal and on a write that commits no event", async () => {

@@ -2,6 +2,7 @@
 // accepting a suggestion (aiSuggestions.ts, which agentSessions.ts imports) can give a reply that lands through a
 // suggestion the same anchor as one written directly.
 
+import { escapeRegExp } from "@onden/markdown/contract";
 import { db } from "../dbKysely.js";
 import type { AdoptAnchor } from "./blockAnchors/index.js";
 
@@ -16,8 +17,6 @@ export function replyBlock(agentName: string, markdown: string, answeredAt: Date
 }
 
 const quotedLines = (markdown: string): string => markdown.split(/\r?\n/).map((line) => (line ? `> ${line}` : ">")).join("\n");
-
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The anchor the reply block takes when it is in `markdown` (a suggestion for it was accepted): the block whose
  *  words are the session's reply under any time stamp, once. null when the text has no such block or has two

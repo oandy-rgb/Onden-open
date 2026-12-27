@@ -6,7 +6,7 @@
 //   - no sheet on screen is left with nothing on it after a flick;
 //   - scrolling back one page, and a fast flick, end the same way;
 //   - the previews stay inside their budget (components/pdf/pagePreviews.ts PREVIEW_BUDGET_PIXELS), and the sharp canvases are
-//     only those of the pages in reach, zoomed in too.
+//     only on the sheets of the pages in reach, zoomed in too (those kept off the page are sharpPictures.ts's budget).
 // How long a sheet is blank while it is scrolled to is measured by e2e/probes/measurePdfScroll.mjs, not asserted here: it depends on the machine.
 // The order in which pages are drawn (screen first, a running draw giving way) is pinned by src/test/pdfDrawQueue.test.ts.
 // It is Chromium emulating a tablet (or, as mobile-chrome, Pixel 5's window), not a device. Exit code 1 when a check fails.
@@ -85,10 +85,10 @@ try {
   const end = await previews();
   check(end.kept === 10 && end.pages === 10, "the previews are the ones first drawn", JSON.stringify(end));
   check(end.pixels <= PREVIEW_BUDGET, "the previews stay inside their budget", `${end.pixels.toLocaleString("en")} of ${PREVIEW_BUDGET.toLocaleString("en")}`);
-  check(await sharpOnlyInReach(), "only the pages in reach hold a sharp canvas");
+  check(await sharpOnlyInReach(), "only the sheets in reach carry a sharp canvas");
 
   if (engine === "chromium") {
-    // Zoomed in, the sharp canvases are as large as they get: still only the pages in reach hold one.
+    // Zoomed in, the sharp canvases are as large as they get: still only the sheets in reach carry one.
     await page.mouse.move(scroller.x + scroller.width / 2, scroller.y + scroller.height / 2);
     await page.keyboard.down("Control");
     for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -400);
@@ -96,7 +96,7 @@ try {
     await page.waitForFunction(() => Number(document.querySelector(".pagebook").dataset.pagebookZoom) >= 1.8, null, { timeout: REST_LIMIT_MS });
     now = await until(sharpOnScreen, "zoomed in, every sheet on screen shows its sharp picture");
     if (now) {
-      check(await sharpOnlyInReach(), "zoomed in, only the pages in reach hold a sharp canvas", `${(await alivePixels()).toLocaleString("en")} pixels`);
+      check(await sharpOnlyInReach(), "zoomed in, only the sheets in reach carry a sharp canvas", `${(await alivePixels()).toLocaleString("en")} pixels`);
     }
   }
   check(env.errors.length === 0, "no page errors", env.errors.join(" | "));

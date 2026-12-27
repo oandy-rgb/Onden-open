@@ -57,6 +57,8 @@ export class FakeIdb {
   commits = 0;
   /** The disk is full: every put fails (QuotaExceededError) and aborts its transaction. */
   full = false;
+  /** This many of the next readwrite transactions abort at commit (the browser gave the transaction up): nothing of them stays. */
+  abortCommits = 0;
   /** Puts refused because the disk was full, by database. */
   refusedPuts = new Map<string, number>();
 
@@ -157,7 +159,12 @@ class FakeTx {
   private request<T>(work: () => T) {
     const req: { result: T | undefined; error: unknown; onsuccess: null | (() => void); onerror: null | (() => void) } = { result: undefined, error: null, onsuccess: null, onerror: null };
     this.queue.push(() => {
-      try { req.result = work(); } catch (error) { req.error = error; this.abortWith(error); return; }
+      try { req.result = work(); } catch (error) {
+        req.error = error;
+        this.onerror?.(); // the request's error bubbles to the transaction before it aborts: tx.error is still null
+        this.abortWith(error);
+        return;
+      }
       req.onsuccess?.();
     });
     return req;
@@ -165,6 +172,11 @@ class FakeTx {
 
   private complete(): void {
     if (this.finished) return;
+    if (this.mode === "readwrite" && this.undo.length && this.idb.abortCommits > 0) {
+      this.idb.abortCommits--;
+      this.abortWith(new DOMException("the transaction was aborted", "AbortError"));
+      return;
+    }
     this.finished = true;
     this.database.txs = this.database.txs.filter((tx) => tx !== this);
     if (this.mode === "readwrite") {

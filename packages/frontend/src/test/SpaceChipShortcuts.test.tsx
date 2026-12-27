@@ -21,7 +21,7 @@ beforeEach(async () => {
     if (path === "/api/spaces/lab/members") return { members: [{ id: "a", name: "Andy", type: "human", permission: "edit" }, { id: "bot", name: "Claude", type: "agent", permission: "view" }] };
     if (path.startsWith("/api/spaces/move-preview")) {
       return { node_id: "n1", from: { id: "lab", name: "Lab", kind: "shared" }, to: { id: "club", name: "Club", kind: "shared" }, notes: 1,
-        gain: [], lose: [{ id: "bot", name: "Claude", type: "agent" }], membership_epoch: "3" };
+        moved: [{ id: "n1", title: "Note", trashed: false }], gain: [], lose: [{ id: "bot", name: "Claude", type: "agent" }], membership_epoch: "3" };
     }
     return {};
   });

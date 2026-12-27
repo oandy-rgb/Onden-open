@@ -15,5 +15,7 @@ export default {
   incremental: false,
   reporters: ["clear-text", "json"],
   jsonReporter: { fileName: "reports/mutation-changedLines/mutation.json" },
-  timeoutMS: 60000,
+  // What a mutant gets on top of timeoutFactor × its tests' own time. A mutant that loops costs this whole wait, and there were
+  // dozens of them in one branch's diff: at 60 s they alone filled the job's 15 minutes.
+  timeoutMS: 10000,
 };

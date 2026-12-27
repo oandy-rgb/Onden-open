@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { onNode } from "./helpers/distSim/realNode.js";
-import { exchange, resendAll, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, resendAll, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { threeNodes, replicated, unitNotRows, writeBodyByRoute as write, newReplicatedNote as newNote, settleBothWays as settle, quiet, purgeByRoute as purge, toChild, firstAnchor, whereIs, goneStamps, ORDERS, stampedSql, keyStamps, paragraphOf, keptOf, keptOutside, wordsOn, shownParent, parentStamps, emptiedThenMadeAgain, emptiedOnTwoMadeAgainOnThird, placeOf, closeOpenNodes } from "./helpers/anchorsReplicatedWorld.js";
 
@@ -73,7 +73,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await exchange(a, b);
     for (const v of ["first", "second"]) await onNode(b.node, () => b.call("PUT", `/api/nodes/${note}/attributes/status`, { value: v }));
     await purge(a, note);
-    for (let k = 0; k < 3; k++) { await exchange(b, a); await exchange(a, b); } // to the end, without the full resend that `settle` adds
+    await settleOver(bothWays(b, a)); // to the end, without the full resend that `settle` adds
     const attrs = (p: Peer) => onNode(p.node, async () => (await q<{ r: string }>(
       `SELECT row_key || ' ' || field || ' ' || deleted || ' ' || origin || ':' || seq AS r FROM sync_stamps WHERE workspace_id = $1 AND table_name = 'node_attributes' ORDER BY 1`, [p.ws])).rows.map((x) => x.r));
     expect(await attrs(a)).toEqual(await attrs(b));
@@ -159,7 +159,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
     await purge(a, p);
     await newNote(a, p, "The same day again");
-    for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     expect([await shownParent(a, k), await shownParent(b, k)]).toEqual([null, null]);
     expect(await parentStamps(b, k)).toEqual(await parentStamps(a, k));
     const placeOf = (x: Peer) => onNode(x.node, async () => (await q<{ r: string }>(`SELECT written_parent_id::text || ' ' || space_id::text AS r FROM content_nodes WHERE id = $1`, [k])).rows[0]?.r);
@@ -176,7 +176,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const k = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made offline", markdown: "", space_id: b.space, parent_id: p })).id as string);
     await purge(a, p);
     await newNote(a, p, "The same day again");
-    for (let r = 0; r < 2; r++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     expect(await shownParent(b, k)).toBeNull();
     const k2 = await onNode(b.node, async () => (await b.call("POST", "/api/nodes", { title: "Made under the new day", markdown: "", space_id: b.space, parent_id: p })).id as string);
     // putting K back under the P made again changes only the parent K shows (its written parent is P already): that write is a `parent` write, stamped by
@@ -192,7 +192,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(after.at, "control: the write moved K's updated_at").not.toBe(before.at);
     expect(after.parent, "a `parent` write of its own").not.toBe(before.parent);
     expect(after.touched, "no touch besides it").toBe(before.touched);
-    for (let r = 0; r < 2; r++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     expect([await shownParent(a, k2), await shownParent(b, k2)]).toEqual([p, p]);
     expect([await shownParent(a, k), await shownParent(b, k)]).toEqual([p, p]);
   }, 600_000);

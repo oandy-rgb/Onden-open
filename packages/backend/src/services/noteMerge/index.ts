@@ -9,7 +9,7 @@
 //
 //   mergeSavedTextByParagraphs, mergeHeadsByParagraphs   the same two answers with the switches on, whatever they are: what the shadow mode reports.
 //
-// Two algorithms: by lines (mergeBody, what there was) and by paragraphs (paragraphs.ts, over the version the edit log traces the heads back to), each
+// An AI run's undo and redo merge by paragraphs whatever the switches say (undo.ts). Otherwise two algorithms: by lines (mergeBody, what there was) and by paragraphs (paragraphs.ts, over the version the edit log traces the heads back to), each
 // behind its switch (switches.ts), both off. Where the paragraph merge cannot answer, the answer is the line merge's, held to lineCheck.ts. All are
 // pure functions of the synced state: the versions, their edits and the heads' stamps.
 import { shownBodyOf, bodyBaseHashOf, compareStamps, shownHeadsOf, type BodyMergeFn, type BodyResolution, type Stamp, type Unit } from "../../spine/stampedMerge/index.js";
@@ -19,6 +19,7 @@ import { CURRENT_BODY_MERGE_RULE, mergeBody, type BodyMerge } from "../eventLog/
 import { composeParagraphs, type MergeSide } from "./compose.js";
 import { checkedLines } from "./lineCheck.js";
 import { answerByParagraphs, mergeParagraphs, MOVED_MERGE_RULE } from "./paragraphs.js";
+import { mergeUndo } from "./undo.js";
 import { PARAGRAPH_MERGE_RULE, SAVE_MERGES_BY_PARAGRAPH } from "./switches.js";
 
 /** The rules that merge by paragraphs: any other later one is another way of merging (also the way back to lines). */
@@ -35,8 +36,9 @@ export const storedViewsRule = (): number | null => ((CURRENT_BODY_MERGE_RULE as
 export const notesHistoryMayChange = (notes: readonly string[]): readonly string[] => (headsMergeByParagraph() ? notes : []);
 
 type Save = {
-  /** A person's edit, or a restore, an undo or a choice between two versions putting a text that was there before back (which always merges by lines). */
-  by: "person" | "restore";
+  /** A person's edit; a restore, an undo or a choice between two versions putting a text that was there before back (which merges by lines);
+   *  or the undo or redo of an AI run, which takes its change back paragraph by paragraph (undo.ts) and always keeps what the note held. */
+  by: "person" | "restore" | "run";
   /** Which side keeps what both changed: the writer's (default), or what the note held (an undo must not overwrite). */
   keep?: "current" | "incoming";
 };
@@ -66,6 +68,7 @@ export function mergeSavedTextByParagraphs(base: string, sent: string, held: str
 }
 
 export function mergeSavedText(base: string, sent: string, held: string, { by, keep }: Save): BodyMerge {
+  if (by === "run") return mergeUndo(base, sent, held);
   const lines = () => (keep === "current" ? mergeBody(base, held, sent) : mergeBody(base, sent, held));
   // a save that changed no text (a title only) just keeps what is held, which the line merge does
   if (!SAVE_MERGES_BY_PARAGRAPH || by === "restore" || sent === base) return lines();

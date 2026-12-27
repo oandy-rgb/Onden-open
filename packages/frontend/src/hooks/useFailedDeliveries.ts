@@ -38,7 +38,7 @@ export function useFailedDeliveries(online: boolean) {
     if (online && isOwner) void load();
     if (!isOwner) { setFailed([]); setGroups([]); setTotal(0); }
   }, [online, isOwner, load]);
-  useLiveRefetch("effects", load);
+  useLiveRefetch("effects", load, { onReconnect: true });
 
   const run = async (key: string, action: () => Promise<void>) => {
     setBusy(key);

@@ -22,20 +22,15 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { APP_CSP_REPORT_PATH } from "@onden/markdown/contract";
 import { q } from "../db.js";
-import { awaitAllDispatchers, inflightNodeIds } from "../services/dispatcherQueue.js";
-import { awaitOutboxDrains } from "../services/outbox.js";
 import { __setFeedFetchForTests } from "../modules/rss/fetch.js";
-import { getRestoreJob } from "../services/backupRestoreJobs.js";
 import { committedIdempotencyKey } from "../spine/idempotency.js";
 import { resolvePeerCredential } from "../services/peerAdmission.js";
-import { freshWorkspace } from "./helpers/roundTripWorld.js";
-import { setModulesOn } from "./helpers/setModulesOn.js";
 import { workspaceSwitch } from "./helpers/workspaceSwitch.js";
 import { mountedRoutes, type MountedRoute } from "./helpers/appRoutes.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
-import { fillPath } from "./helpers/sweepFillPath.js";
-import { snapshot, diffSnapshots } from "./helpers/workspaceSnapshot.js";
+import { diffSnapshots } from "./helpers/workspaceSnapshot.js";
+import { sweepSender, type Sent } from "./helpers/sweepSend.js";
 import { SWEEP_SECRET_KEY, buildSweepObjects, fieldsUsed, type SweepSide } from "./helpers/sweepWriteWorld.js";
 import { startFakeMessagesService } from "./helpers/fakeMessagesService.js";
 import { WRITE_CONTENT, NO_POSITIVE, type SweepRequest } from "./helpers/sweepWriteBodies.js";
@@ -71,6 +66,7 @@ vi.mock("../spine/idempotency.js", async (original) => {
 const { app } = await import("../app.js");
 const enabled = isTestDatabase();
 const STAMP = `${Date.now()}`;
+const { sideOf, send, settled, settledSnapshot } = sweepSender(app, session, STAMP);
 
 const SKIP = (path: string) => path.startsWith("/api/auth") || path === APP_CSP_REPORT_PATH;
 const keyOf = (r: MountedRoute) => `${r.method} ${r.path}`;
@@ -78,87 +74,10 @@ const asList = <T,>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 /** As the write sweep: these are accepted only where the owner is the only person (crossWorkspaceWriteSweep ONE_PERSON). */
 const ONE_PERSON = ["POST /api/peer/pull", "POST /api/peer/push", "POST /api/peer/chunks", "POST /api/peer/chunks/give", "PUT /api/peer/media/:filename", "POST /api/peer/media/manifest"];
 
-async function sideOf(label: string): Promise<SweepSide> {
-  const w = await freshWorkspace(label);
-  await setModulesOn(w.ws, null);
-  const ext = `retry-${label}-${STAMP}`;
-  await q(`UPDATE actors SET external_id = $2 WHERE id = $1`, [w.actor.id, ext]);
-  return { ws: w.ws, owner: w.actor, ownerExternalId: ext };
-}
-
-type Sent = { status: number; text: string };
-async function send(who: SweepSide, method: string, route: string, req: SweepRequest, key?: string): Promise<Sent> {
-  workspaceSwitch.ws = who.ws;
-  session.externalId = who.ownerExternalId;
-  const qs = req.query ? `?${new URLSearchParams(req.query).toString()}` : "";
-  const headers: Record<string, string> = { ...req.headers, ...(key ? { "idempotency-key": key } : {}) };
-  let body: BodyInit | undefined;
-  if (req.raw) { headers["content-type"] = req.raw.contentType; body = req.raw.bytes as unknown as BodyInit; }
-  else if (req.json !== undefined) { headers["content-type"] = "application/json"; body = JSON.stringify(req.json); }
-  try {
-    const res = await Promise.race([
-      app.request(fillPath(route, req.params) + qs, { method, headers, body }),
-      new Promise<Response>((_, reject) => setTimeout(() => reject(new Error(`${method} ${route} did not answer within 15s`)), 15_000)),
-    ]);
-    const text = await res.text();
-    if (res.status === 202) await waitForRestoreJob(who, text);
-    await backgroundSettled();
-    return { status: res.status, text };
-  } finally {
-    session.externalId = null;
-  }
-}
-
-/** A restore runs as a job after the request answered 202; it must end before the rows are compared. */
-async function waitForRestoreJob(who: SweepSide, text: string): Promise<void> {
-  let job: { id: string } | undefined;
-  try { job = (JSON.parse(text) as { job?: { id: string } }).job; } catch { return; }
-  if (!job) return;
-  for (let waited = 0; waited < 60_000; waited += 50) {
-    const now = await getRestoreJob(who.owner.id, job.id);
-    if (!now || now.status !== "running") return;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error("the restore job did not finish within 60s");
-}
-
-/** A publish names the preview it publishes: ask for it once, without a key, so both sends carry the same request. */
-async function settled(who: SweepSide, method: string, route: string, req: SweepRequest): Promise<SweepRequest> {
-  if (method !== "POST" || route !== "/api/publish" || !req.json || typeof req.json !== "object" || "preview_hash" in req.json) return req;
-  const preview = await send(who, "POST", "/api/publish/preview", { json: req.json });
-  const hash = preview.status === 200 ? (JSON.parse(preview.text) as { hash?: string }).hash : undefined;
-  return hash ? { ...req, json: { ...req.json, preview_hash: hash } } : req;
-}
-
 async function isDeviceRequest(who: SweepSide, req: SweepRequest): Promise<boolean> {
   workspaceSwitch.ws = who.ws;
   const bearer = /^Bearer (.+)$/.exec(req.headers?.authorization ?? "")?.[1];
   return bearer !== undefined && (await resolvePeerCredential(bearer)) !== null;
-}
-
-/** Work a request started and did not wait for: its cascades, and the outbox drains a route kicks after answering
- *  (an approved effect, a new feed's first fetch). A drain lasts as long as its effect (a DNS lookup, a fetch), so
- *  watching the rows for a quiet moment does not see it; waiting for the drain does. Each can start the other. */
-async function backgroundSettled(): Promise<void> {
-  do {
-    await awaitAllDispatchers();
-    await awaitOutboxDrains();
-  } while (inflightNodeIds().length > 0);
-}
-
-/** The workspace's rows once nothing more lands: some routes start their work after answering, and that is the first
- *  send's doing, not the retry's. */
-async function settledSnapshot(ws: string): Promise<Map<string, string>> {
-  await backgroundSettled();
-  let last = await snapshot(ws);
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 25));
-    await backgroundSettled();
-    const now = await snapshot(ws);
-    if (diffSnapshots(last, now).length === 0) return now;
-    last = now;
-  }
-  throw new Error("the workspace did not settle within about a second");
 }
 
 const ok = (s: Sent) => s.status >= 200 && s.status < 300;

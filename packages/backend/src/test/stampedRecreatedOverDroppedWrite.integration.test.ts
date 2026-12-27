@@ -14,7 +14,7 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, expectSame, nodeIdOf, peerOf, peerStateOf, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, expectSame, nodeIdOf, peerOf, peerStateOf, threePeers, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -38,7 +38,7 @@ async function recreatedOverADroppedTitle(): Promise<{ a: Peer; b: Peer }> {
   await onNode(a.node, () => a.call("PATCH", `/api/nodes/${NOTE}`, { title: "Changed on A" }));
   await exchange(a, b); // B holds no N: A's title write is dropped there
   await onNode(b.node, () => b.call("POST", "/api/nodes", { id: NOTE, title: "Made again on B", markdown: "", space_id: b.space }));
-  for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+  await settleOver(bothWays(b, a));
   return { a, b };
 }
 /** N's stamps and other heads on `p`, as text that compares byte for byte. */
@@ -95,7 +95,7 @@ describe.skipIf(!isTestDatabase())("a creation value beside a stamp row of its f
     await call(c, "POST", `/api/nodes/${X}/undelete`);
     await exchange(b, c); await exchange(c, b);
     await call(b, "DELETE", `/api/nodes/${X}`);
-    for (let r = 0; r < 3; r++) for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await exchange(x, y);
+    await settleOver([[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]]);
     const bId = await nodeIdOf(b);
     const onB = await deletedUnitOf(b);
     expect(onB, "B's trash is the one write of X's `deleted` in the second generation and it saw B's own creation").toHaveLength(1);
@@ -143,7 +143,7 @@ describe.skipIf(!isTestDatabase())("a row made again over a field write the dele
     const plan = (await call(a, "GET", `/api/nodes/${Y}/purge-preview`)) as { ids: string[] };
     await call(a, "POST", `/api/nodes/${Y}/purge`, { expected_ids: plan.ids });
     await call(a, "POST", "/api/nodes", { id: Y, title: "Made again on A", markdown: "", space_id: a.space });
-    for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     for (const p of [a, b]) {
       expect(await titleOfY(p), `${p.name} shows the new creation's title`).toBe("Made again on A");
       expect((await titleUnitOf(p)).some((u) => u.includes("Changed on B")), `${p.name} keeps nothing of B's title write of the first generation`).toBe(false);

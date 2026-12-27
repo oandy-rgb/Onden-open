@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, expectSame, peerStateOf, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { everyPair, exchange, expectSame, peerStateOf, resendAll, settleOver, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -39,7 +39,7 @@ describe.skipIf(!isTestDb)("three nodes settle alike after these short histories
       });
     }
     const turn = [...order].map(by);
-    for (let round = 0; round < 3; round++) for (const x of turn) for (const y of turn) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair(turn));
     return ids;
   };
   const alike = async () => {

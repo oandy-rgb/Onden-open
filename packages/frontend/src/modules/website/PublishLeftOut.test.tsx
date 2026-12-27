@@ -24,11 +24,13 @@ vi.mock("../../lib/capabilities", async (original) => ({
 
 /** What is under what: the server moves a note with everything under it. */
 let under: Record<string, string[]> = {};
+let lose: { id: string; name: string; type: string }[] = [];
 let audience = [{ id: "u2", name: "小美", type: "human" }];
 const titles: Record<string, string> = { a: "企劃", b: "私人想法", c: "更深的筆記", d: "另一則" };
 const moving = (id: string): string[] => [id, ...(under[id] ?? []).flatMap(moving)];
 const look = (nodeId: string) => ({
-  node_id: nodeId, notes: moving(nodeId).length, gain: audience, lose: [], membership_epoch: 1,
+  node_id: nodeId, notes: moving(nodeId).length, gain: audience, lose, membership_epoch: 1,
+  to: { id: "open", name: "公開", kind: "shared" },
   moved: moving(nodeId).map((id) => ({ id, title: titles[id]!, trashed: false })),
 });
 const leftOut = (...ids: string[]): LeftOutNote[] => ids.map((id) => ({
@@ -38,7 +40,7 @@ const leftOut = (...ids: string[]): LeftOutNote[] => ids.map((id) => ({
 async function ask(items: LeftOutNote[], onChanged = vi.fn()) {
   render(<PublishLeftOut items={items} online busy={false} onChanged={onChanged} onClose={() => {}} />);
   fireEvent.click(await screen.findByRole("button", { name: /^移到「/ }));
-  return { dialog: await screen.findByRole("status"), onChanged };
+  return { dialog: await screen.findByRole("group", { name: /^移到「/ }), onChanged };
 }
 const confirm = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "移動" }));
 
@@ -46,6 +48,7 @@ beforeEach(async () => {
   await dictionariesReady();
   setLocalePref("zh-TW");
   under = { a: ["b"], b: ["c"] };
+  lose = [];
   audience = [{ id: "u2", name: "小美", type: "human" }];
   spaceState.spaces = [{ id: "open", name: "公開", kind: "shared", is_default: true, capabilities: { publish: true } }];
   spaceApiMock.previewMove.mockReset().mockImplementation(async (id: string) => look(id));
@@ -56,10 +59,17 @@ afterEach(() => { cleanup(); resetAppState(); });
 describe("publish: moving left-out notes", () => {
   it("names every note that moves, including unmarked notes underneath, and who will see them", async () => {
     const { dialog } = await ask(leftOut("a", "d"));
-    expect(dialog.textContent).toContain("4 篇");
+    expect(dialog.textContent).toContain("這 4 篇");
     for (const title of Object.values(titles)) expect(within(dialog).getByText(title)).toBeTruthy();
     expect(dialog.textContent).toContain("小美");
     expect(spaceApiMock.move).not.toHaveBeenCalled();
+  });
+
+  it("says who stops seeing the notes, and offers to manage who is in the space", async () => {
+    lose = [{ id: "u9", name: "阿明", type: "human" }];
+    const { dialog } = await ask(leftOut("a"));
+    expect(dialog.textContent).toContain("阿明");
+    expect(within(dialog).getByRole("button", { name: "管理「公開」的成員" })).toBeTruthy();
   });
 
   it.each([[["a", "c"]], [["c", "a"]]])("moves only the topmost of marked parent and child (%j)", async (ids) => {

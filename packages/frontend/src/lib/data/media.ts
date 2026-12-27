@@ -31,6 +31,8 @@ export async function uploadMedia(file: Blob, fileName?: string): Promise<string
   if (response.status === 413) {
     const error = new ApiError(413, await readErrorBody(response));
     const maxBytes = (error.body as { max_bytes?: unknown } | undefined)?.max_bytes;
+    // Within the cap as sent and still refused at it: over once the server had processed it (a cleaned SVG grows).
+    if (cap !== undefined && maxBytes === cap && file.size <= cap) throw new WriteActionError(t("After processing, the file is larger than the {mb} MB upload limit. Make the picture simpler or smaller.", { mb: capMegabytes(cap) }));
     throw tooLarge(typeof maxBytes === "number" ? maxBytes : cap ?? MAX_MEDIA_REQUEST_BYTES);
   }
   if (!response.ok) throw new ApiError(response.status, await readErrorBody(response));

@@ -690,3 +690,8 @@ export function parseTextQuery(text: string): TextQuery {
 export function stripXmlForbidden(xml: string): string {
   return xml.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "");
 }
+export { escapeRegExp } from "./escapeRegExp.js";
+/** Whether a text of `length` UTF-16 units may not be written where one of `was` units stood (0: nothing, a new note). A
+ *  note can be over a cap already (two devices' words merged, or stored before the cap): it is still written while it does
+ *  not get longer, or nobody could edit it down. */
+export const grewPastCap = (length: number, was: number, cap: number): boolean => length > cap && length > was;

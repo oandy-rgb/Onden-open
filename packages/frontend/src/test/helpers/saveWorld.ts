@@ -16,7 +16,7 @@
 import type { ContentNode } from "../../lib/api";
 import { EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER } from "@onden/markdown/contract";
 import { higherPosition, isCurrentAnswer } from "../../lib/answerPositions";
-import { projectPendingNoteText } from "../../lib/pendingNoteProjection";
+import { projectPendingNotes } from "../../lib/pendingNoteProjection";
 import { threeWayMergeBody } from "../../../../backend/src/services/eventLog/bodyMerge";
 
 type PatchBody = { title?: string; markdown?: string; base_markdown?: string };
@@ -326,7 +326,7 @@ export class SaveWorld {
       markdown: this.localText.get(row.id) ?? row.markdown,
       title: this.localTitle.get(row.id) ?? row.title,
     }));
-    return this.copyless ? this.rows() : projectPendingNoteText(copy as never, this.pending as never) as unknown as ContentNode[];
+    return this.copyless ? this.rows() : projectPendingNotes(copy as never, this.pending as never) as unknown as ContentNode[];
   }
 
   // ── the other device ──
@@ -407,7 +407,7 @@ export class SaveWorld {
       if (this.copyless) return node;
       if (head !== undefined && !isCurrentAnswer(head, this.copyWatermark)) return { ...node, answer_stale: true as const, answer_watermark: this.copyWatermark, answer_server: SERVER_ID };
       // The queued text laid over it, as the worker does (pendingNoteProjection).
-      const [projected] = projectPendingNoteText([node] as never, this.pending as never) as unknown as T[];
+      const [projected] = projectPendingNotes([node] as never, this.pending as never) as unknown as T[];
       this.localText.set(node.id, projected!.markdown ?? "");
       const title = (projected as { title?: unknown }).title;
       if (typeof title === "string") this.localTitle.set(node.id, title);
@@ -420,7 +420,7 @@ export class SaveWorld {
     applySync: async <D extends { head_event_id?: string; nodes: { upsert: Array<{ id: string; markdown?: string | null }> } }>(delta: D) => {
       if (this.copyless) return delta;
       if (!isCurrentAnswer(delta.head_event_id, this.copyWatermark)) return { ...delta, nodes: { ...delta.nodes, upsert: [] }, stale: true as const, answer_watermark: this.copyWatermark, answer_server: SERVER_ID };
-      const upsert = projectPendingNoteText(delta.nodes.upsert as never, this.pending as never) as typeof delta.nodes.upsert;
+      const upsert = projectPendingNotes(delta.nodes.upsert as never, this.pending as never) as typeof delta.nodes.upsert;
       for (const row of upsert) {
         this.localText.set(row.id, row.markdown ?? "");
         const title = (row as { title?: unknown }).title;

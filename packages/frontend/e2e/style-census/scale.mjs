@@ -14,7 +14,7 @@ export const A_TOKENS_KEPT = {
     // user content, not chrome: highlight colours, a PDF page and a photo stay as they are
     "--ac-hl-yellow", "--ac-hl-red", "--ac-hl-green", "--ac-hl-blue", "--ac-hl-purple", "--ac-hl-orange",
     "--ac-pure-black", "--ac-pure-white", "--ac-pdf-highlight", "--ac-pdf-highlight-solid", "--ac-pdf-area-fill", "--ac-pdf-area-edge"],
-  shadow: ["--ac-shadow-float", "--ac-shadow-modal", "--ac-shadow-sheet", "--ac-ring", "--ac-ring-focus", "--ac-focus-ring", "--ac-bar-start", "--ac-bar-bottom", "--ac-edge-up"],
+  shadow: ["--ac-shadow-float", "--ac-shadow-modal", "--ac-shadow-sheet", "--ac-ring", "--ac-ring-focus", "--ac-bar-start", "--ac-bar-bottom", "--ac-edge-up"],
   // Where the layers stay; the page-level ones are fewer than today (see the rules document for the mapping).
   z: ["--z-base", "--z-local-1", "--z-local-2", "--z-local-3", "--z-local-4", "--z-sticky", "--z-dropdown", "--z-bar", "--z-kb-toolbar",
     "--z-floating-panel", "--z-bar-over-dock", "--z-toast", "--z-popover", "--z-drawer", "--z-gate"],

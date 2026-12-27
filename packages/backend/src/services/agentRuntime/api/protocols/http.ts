@@ -1,6 +1,7 @@
 // Shared HTTP plumbing for the format adapters: where the endpoints are, one request with a
 // timeout, status → failure code, and server-sent events.
 import { ProtocolError, type ProtocolFailCode } from "./types.js";
+import { failureCode, log } from "../../../../logger.js";
 
 const REQUEST_TIMEOUT_MS = 180_000;
 
@@ -37,7 +38,8 @@ export async function send(url: string, init: { method: "GET" | "POST"; headers:
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       redirect: "error",
     });
-  } catch {
+  } catch (e) {
+    if (!init.signal?.aborted) log.warn("outbound", "model request failed", { reason: failureCode(e) });
     throw new ProtocolError(init.signal?.aborted ? "stopped" : "api_unreachable");
   }
   if (!response.ok) {

@@ -7,6 +7,7 @@
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { NODE_MARKDOWN_MAX } from "@onden/markdown";
 import { pool, q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
@@ -133,6 +134,25 @@ describe.skipIf(!isTestDb)("creating suggestions", () => {
     const none = await createSuggestions(w.ws, { actor: w.agent, proposer: { agentActorId: w.agent.id, sessionId: null }, nodeId, baseMarkdown: base, proposedMarkdown: base });
     expect(none).toEqual({ suggestionId: null, itemCount: 0, deduped: false });
   });
+
+  it("holds a proposal to the note's length cap against the text the note shows, not against what the agent says it read", async () => {
+    const w = await suggestWorld("cap");
+    const nodeId = await w.note("short");
+    const long = "x".repeat(NODE_MARKDOWN_MAX + 1);
+    const file = (baseMarkdown: string, proposedMarkdown: string) => createSuggestions(w.ws, { actor: w.agent, proposer: { agentActorId: w.agent.id, sessionId: null }, nodeId, baseMarkdown, proposedMarkdown });
+    expect(await rejection(file("short", long))).toMatchObject({ code: "too_large" });
+    // a base over the cap is refused too: it gives no room to the proposal, and is not stored
+    expect(await rejection(file(`${long}xx`, long))).toMatchObject({ code: "too_large" });
+    expect(await rejection(file(long, "short"))).toMatchObject({ code: "too_large" });
+    expect((await q(`SELECT 1 FROM ai_edit_suggestions WHERE node_id = $1`, [nodeId])).rows).toHaveLength(0);
+    // a note already over the cap: a shorter proposal is filed and can be accepted, a longer one is not
+    await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [nodeId, `${long}\n\ntail\n`]);
+    const now = (await noteBody(nodeId)).markdown;
+    expect(await rejection(file(now, `${now}more\n`))).toMatchObject({ code: "too_large" });
+    const { saved, suggestion } = await propose(w, nodeId, now, `${long}\n\nt\n`);
+    await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: saved.suggestionId!, itemIds: suggestion.items.map((i) => i.id) });
+    expect((await noteBody(nodeId)).markdown).toBe(`${long}\n\nt\n`);
+  }, 120_000);
 
   it("a revised set from the same session replaces that session's pending places", async () => {
     const w = await suggestWorld("replace");
@@ -541,5 +561,26 @@ describe.skipIf(!isTestDb)("an @ai session of an agent set to suggest", () => {
     const listed = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!;
     expect(listed.suggestions).toEqual([]); // the pending place was turned down
     expect((await events("AI_SUGGESTION_REJECTED", nodeId)).length).toBe(1);
+  });
+
+  // The person put an empty line before the line the AI added: the line now stands as a paragraph the undo cannot tell from one the person
+  // wrote, so nothing is taken back. The answer says so (skipped), never "nothing to take back".
+  it("revertSession lists a note whose accepted change is mixed with later edits as skipped, and leaves it as it is", async () => {
+    const w = await suggestWorld("revertmixed");
+    const { nodeId, session, runner } = await runningSession(w, `@${w.handle} add\n\n跟房東談續約`);
+    const base = (await noteBody(nodeId)).markdown;
+    const ctx = { actor: runner, workspaceId: w.ws };
+    await updateNodeTool.handler({ id: nodeId, markdown: base.replace("跟房東談續約", "跟房東談續約\n晚上洗碗"), base_markdown: base }, ctx);
+    const suggestion = (await suggestionsForNode(w.ws, nodeId, { actor: w.owner }))!.suggestions[0]!;
+    expect((await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion.id, itemIds: "all" })).accepted.length).toBe(1);
+    const person = (await noteBody(nodeId)).markdown.replace("跟房東談續約\n晚上洗碗", "跟房東談續約\n\n晚上洗碗");
+    await updateNode(w.ws, nodeId, { markdown: person }, { actor: w.owner });
+    await finish(session.id, { actor: runner, status: "completed", markdown: "done" });
+
+    const reverted = await revertSession(session.id, { actor: w.owner });
+    expect(reverted.reverted).toBe(0);
+    expect(reverted.skipped).toHaveLength(1);
+    expect(reverted.skipped[0]).toMatchObject({ code: "agent_run_mixed" });
+    expect((await noteBody(nodeId)).markdown).toBe(person);
   });
 });

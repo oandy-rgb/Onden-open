@@ -1,5 +1,5 @@
 import { isChunkLoadError } from "../newVersion";
-import { ApiError } from "../api";
+import { ApiError, serverMayAnswerLater } from "../api";
 import { t } from "../i18n";
 import { isKnownServerCode } from "../serverErrors";
 import type { ToastFn } from "./types";
@@ -88,7 +88,7 @@ export function classifyWriteFailure(error: unknown): WriteFailureKind {
   if (!(error instanceof ApiError)) return "retryable";
   if (error.status === 401) return "authentication";
   if (error.status === 426) return "waitForUpdate";
-  if (error.status >= 500 || [408, 425, 429].includes(error.status)) return "retryable";
+  if (serverMayAnswerLater(error.status)) return "retryable";
   return "rejected";
 }
 

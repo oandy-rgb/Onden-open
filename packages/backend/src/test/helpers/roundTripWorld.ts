@@ -11,13 +11,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { legacyBlockAnchors, stripLegacyIds } from "@onden/markdown";
+import { HANDWRITING_LAYOUT, NOTE_INK_ATTR } from "@onden/markdown/contract";
 import { q } from "../../db.js";
 import { createNote } from "../../services/noteCreate.js";
 import { createTag } from "../../services/tagHierarchy.js";
 import { patchTagSchema } from "../../services/tagWrites.js";
 import { trashNode } from "../../services/nodeTrash.js";
 import { createStandaloneTask } from "../../services/standaloneTasks.js";
-import { addWhiteboardTab, setNodePosition, whiteboardNoteSql } from "../../services/boardStore.js";
+import { addNoteLayoutTab, addWhiteboardTab, setNodePosition, whiteboardNoteSql } from "../../services/boardStore.js";
 import { storeMedia } from "../../services/media.js";
 import { MEDIA_DIR } from "../../services/mediaStore.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
@@ -99,6 +100,8 @@ export async function buildWorld(spec: WorldSpec, { ws, actor }: { ws: string; a
       tagIds: note.tags.map((t) => tagIds[t]!),
       attributes: standard.map((a) => ({ key: a.key, value: a.value, value_type: a.valueType })),
       event: { uiContext: "test.roundtrip" },
+      // Strokes in `note_ink` are what a 手寫 tab holds: without the tab they are out of sight and not exported.
+      ...(note.attrs.some((a) => a.key === NOTE_INK_ATTR) ? { within: ({ nodeId }: { nodeId: string }) => addNoteLayoutTab(nodeId, HANDWRITING_LAYOUT, { name: "手寫" }) } : {}),
     });
     // A key outside the key grammar is how a CSV column ("Due Date") is
     // stored; the API refuses to make one, so the row is written as the CSV

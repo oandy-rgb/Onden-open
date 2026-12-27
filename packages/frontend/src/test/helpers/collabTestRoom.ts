@@ -17,6 +17,8 @@ export class TestRoom {
   streams = new Map<string, { handlers: Handlers; pending: CollabFrame[] }>();
   sends: { clientId: string; version: number; key: string; changes: unknown[] }[] = [];
   leaves: string[] = [];
+  /** The editors that answered a heartbeat, one entry each time. */
+  answers: string[] = [];
   /** Make the next calls fail like this. */
   failSend: "offline" | "behind" | "refused" | "gone" | null = null;
   failJoin = false;
@@ -95,6 +97,7 @@ export class TestRoom {
         return { version: r.version };
       },
       cursor: async () => ({ placed: true }),
+      here: async (_note, clientId) => { this.answers.push(clientId); },
       leave: (_note, clientId) => { this.leaves.push(clientId); this.streams.delete(clientId); },
       openStream: (_note, clientId, since, handlers) => {
         const stream = { handlers, pending: [] as CollabFrame[] };

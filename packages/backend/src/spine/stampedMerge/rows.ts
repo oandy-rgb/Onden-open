@@ -157,9 +157,12 @@ function nowOf(star: Unit | undefined, hung: HungGens | undefined, dismissed: re
     const removed = (field: string, c: Cell) => field !== "*" && removals.some((d) => sameGeneration(d, c) && deleteHeld(d, field, c, false));
     // a copy of a creation's value is the same write as its creation, so it ends when the creation does: a `*` of its generation has seen the creation and no longer
     // has it as a head (the rule of SQL sync_stamp_is_replaced_copy; also while the row is not shown: fieldsOf drops it only while the row is), or a delete of the
-    // note(s) held the creation (that delete names the creation, not the copy, once the copies were cleared: migration 338). Nobody's value either way.
+    // note(s) held the creation (that delete names the creation, not the copy, once the copies were cleared: migration 338). Nobody's value either way. Nor is a
+    // copy of an earlier generation whose creation no `*` of the row has any more: a node that stored one (a merge dropped its creation and kept it) keeps the fault
+    // to itself, since nobody who takes it stores it, and drops it at its next merge of the row.
+    const creationHere = (c: Cell) => (removalsOf ?? []).some((s) => !s.deleted && stampKey(s.stamp) === stampKey(c.stamp));
     const copyEnded = (field: string, c: Cell) => !isJsonKey(field) && field !== STAR_FIELD && field !== DISMISSED && !c.deleted && looksLikeCreationValue(c)
-      && (((removalsOf ?? []).some((s) => sameGeneration(s, c) && sawHolds(s.saw, c)) && !(removalsOf ?? []).some((s) => !s.deleted && stampKey(s.stamp) === stampKey(c.stamp)))
+      && ((!creationHere(c) && (older(c) || (removalsOf ?? []).some((s) => sameGeneration(s, c) && sawHolds(s.saw, c))))
         || endedByNotes(STAR_FIELD, c));
     const ended = (field: string, c: Cell) => removed(field, c) || copyEnded(field, c) || endedByNotes(field, c);
     const win = (star ?? []).find((c) => current(c) && !endedByNotes("*", c));

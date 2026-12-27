@@ -15,7 +15,7 @@
 /* A note's sub-notes (flat): 40px rows, no dividers, no inset. The rows touch,
    so a hit area taller than the row would cover the next row's edge: on a
    touch screen the row itself is --onden-tap tall instead. */
-.tag-member-list--flat { margin: var(--ac-space-2) 0; max-height: none; }
+.tag-member-list--flat { margin: var(--ac-space-2) 0; max-height: none; overflow: visible; /* as tall as its rows: a scroll box would only clip their focus ring */ }
 .tag-member-list--flat li + li { border-top: 0; }
 .tag-member-list--flat button { min-height: var(--ac-control-md); padding: 0; display: flex; align-items: center; }
 @media (pointer: coarse) {

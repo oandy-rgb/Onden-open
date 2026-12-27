@@ -30,7 +30,6 @@ const EXCEPTIONS: Record<string, string> = {
   "routes/mcpSessions.ts": "an in-connection wait for a message; no database access",
   "services/agentRuntime/api/liveRun.ts": "forgets an in-memory run record; no database access",
   "services/bodySideEffects.ts": "afterCommit only calls queueDispatcher, which registers",
-  "services/media.ts": "afterCommit deletes a file from disk; no database access, errors are logged",
   "services/realtime.ts": "coalesces ticks and a heartbeat to in-memory listeners; no database access",
   "services/workspaceTime.ts": "afterCommit only swaps the in-memory clock; its periodic reload runs as a periodic job",
   "spine/txHooks.ts": "the afterCommit mechanism itself; each callback is reviewed where it is registered",

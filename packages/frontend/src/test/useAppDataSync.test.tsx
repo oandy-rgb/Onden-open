@@ -5,6 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup } from "@testing-library/react";
 import { createHash } from "node:crypto";
+import { fakeCaches } from "./helpers/fakeCaches";
+import { KEPT_PDF_CACHE } from "../lib/keptPdfSpace";
 
 const calls: string[] = [];
 const setLastEventId = vi.fn(async (...args: unknown[]) => { calls.push(`cursor:${args[0]}`); });
@@ -335,6 +337,25 @@ describe("membership display gate (Step D fail-closed)", () => {
     expect(setLastEventId.mock.calls.map((call) => call[0])).toEqual(["500", "1000", "1014"]);
     expect(getAppState().membershipGated).toBe(false);
   });
+
+  it.each([["something this device held is no longer readable", ["gone"], 0], ["nothing is taken away", [], 1]] as const)(
+    "the PDFs kept on the device: %s", async (_name, held, left) => {
+      const store = fakeCaches();
+      vi.stubGlobal("caches", store.api);
+      await (await store.api.open(KEPT_PDF_CACHE)).put("https://onden.invalid/pdf/a/w/a.pdf", new Response("%PDF"));
+      bootQuiet();
+      vi.mocked(getAllMembershipIds).mockResolvedValue([...held]);
+      const { result } = renderHook(() => useAppData());
+      apiMock.mockImplementation(async (path: string) => {
+        if (path.startsWith("/api/sync/membership")) return { ids: [], next_cursor: null, epoch: 5, event_cursor: "100" };
+        if (path.startsWith("/api/sync/nodes")) return { nodes: [], attributes: { upsert: [], delete: [] }, edges: [], tasks: [] };
+        if (path.startsWith("/api/sync")) return { ...EMPTY(100), membership_epoch: 5 };
+        if (path.startsWith("/api/canvases")) return [];
+        throw new Error("unexpected " + path);
+      });
+      await act(async () => { await result.current.sync(); });
+      expect(store.kept()).toHaveLength(left);
+    });
 
   it("CLEARS the gate when a reconcile converges", async () => {
     bootQuiet();

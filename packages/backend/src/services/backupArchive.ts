@@ -55,6 +55,7 @@ import { sql } from "kysely";
 import { PLACEHOLDER_TITLES } from "./history/index.js";
 import { isWorkspaceOwner } from "../spine/authority.js";
 import { collectExtras } from "./backupExtras.js";
+import { sidecarRuns, stickersPath } from "./backupSidecars.js";
 import { BACKUP_VERSION_WITH_HISTORY, historyEntryPath, measureHistory, writeHistoryFile } from "./backupHistory.js";
 import type { BackupHistoryInfo, BackupManifest } from "@onden/contract";
 import { tagNodeSql } from "../spine/nodeSql.js";
@@ -470,7 +471,10 @@ async function readBackupFiles(actor: ActorCtx, workspaceId: string, scratch: st
   counts.spaces = spaces.length;
   await out.addText(SPACES_PATH, JSON.stringify(spaces, null, 2));
   const extras = await collectExtras(workspaceId, actor.id, await isWorkspaceOwner(actor), inBackup, spaces.map((sp) => sp.id));
-  await out.addText(EXTRAS_PATH, JSON.stringify(extras));
+  // Stickers are the part with no bound on how many: what does not fit extras.json goes in further files (backupSidecars.ts).
+  const [first = [], ...further] = sidecarRuns(extras.stickers, JSON.stringify({ ...extras, stickers: [] }));
+  await out.addText(EXTRAS_PATH, JSON.stringify({ ...extras, stickers: first }));
+  for (const [at, stickers] of further.entries()) await out.addText(stickersPath(at + 1), JSON.stringify({ stickers }));
   // the files of the person's stickers' pictures, beside the notes' (one entry per file, whoever names it)
   const carried = new Set(files.flatMap((f) => (f.kind === "media" ? [f.mediaName] : [])));
   for (const file of extras.stickers.flatMap((st) => st.files)) {

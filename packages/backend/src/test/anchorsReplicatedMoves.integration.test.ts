@@ -6,7 +6,7 @@ import { onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, capture, fillFrom, makeCaller, openNode } from "./helpers/stampedWorld.js";
 import { keepShownVersion } from "../services/noteConflicts.js";
 import type { ActorCtx } from "../types.js";
-import { admit, exchange, peerOf, purgeAsOwner, resendAll, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, peerOf, purgeAsOwner, resendAll, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { applyJoinPage, finishJoin, joinProgress, startJoin } from "../services/stampedJoin.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -572,7 +572,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await exchange(a, b);
     // A makes a task again under the same id (a node may: the id is free), a new generation with nothing of the old one
     await onNode(a.node, () => a.call("POST", "/api/nodes", { id: t, title: "send the draft", markdown: "", space_id: a.space }));
-    for (let r = 0; r < 2; r++) { await exchange(a, b); await exchange(b, a); }
+    await settleOver(bothWays(a, b));
     for (const x of [a, b]) {
       expect(await taskLineOf(x, note), x.name).toEqual([{ stored: t, shown: t }]);
       expect(await taskStatus(x, t), `${x.name}: the done state was the old generation's`).not.toBe("done");
@@ -590,7 +590,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     expect(await placeOf(b, k), "B, while the day is gone").toEqual({ stored: day, shown: null });
     const remade = await onNode(a.node, async () => (await a.call("POST", "/api/nodes", { id: day, title: "2026-12-03", markdown: "", space_id: a.space })).id as string);
     expect(remade).toBe(day);
-    for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     const tagsOf = (x: Peer) => onNode(x.node, async () => (await q<{ t: string }>(`SELECT tag_id::text AS t FROM node_tags WHERE node_id = $1`, [day])).rows.map((r) => r.t));
     for (const x of [a, b]) {
       expect(await placeOf(x, k), `${x.name}: K named the day's first generation`).toEqual({ stored: day, shown: null });

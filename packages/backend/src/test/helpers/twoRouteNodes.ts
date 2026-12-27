@@ -2,7 +2,7 @@
 import { Hono } from "hono";
 import { RealNode, onNode } from "./distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./stampedWorld.js";
-import { admit, exchange, markWorld, peerOf, type Peer } from "./stampedBundleWorld.js";
+import { admit, markWorld, peerOf, type Peer, settleBoth } from "./stampedBundleWorld.js";
 import { setModulesOn } from "./setModulesOn.js";
 import { awaitAllDispatchers } from "../../services/dispatcherQueue.js";
 import { apiOnError } from "../../httpError.js";
@@ -49,14 +49,6 @@ export function routesOf(p: Peer) {
     await awaitAllDispatchers();
     return res.json();
   });
-}
-
-export async function settleBoth(a: Peer, b: Peer): Promise<void> {
-  for (let round = 0; round < 6; round++) {
-    const stored = (await exchange(a, b)).stored + (await exchange(b, a)).stored;
-    if (stored === 0) return;
-  }
-  throw new Error("still storing after 6 rounds");
 }
 
 export type TwoNodes = Awaited<ReturnType<typeof twoNodes>>;

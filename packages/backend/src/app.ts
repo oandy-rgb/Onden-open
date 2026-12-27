@@ -14,6 +14,7 @@ import { IdempotentReplay, spendIdempotencyKey } from "./spine/idempotency.js";
 import { apiOnError, offerSignIn } from "./httpError.js";
 import { readJsonBody } from "./routes/params.js";
 import { log } from "./logger.js";
+import { requestLog } from "./accessLog.js";
 import { config, isProduction, isTest } from "./config.js";
 import { nativeBypassEnabled } from "./nativeBypass.js";
 import { auth, configuredSocialProviders } from "./auth.js";
@@ -57,6 +58,7 @@ import { eventActorType } from "./types.js";
 import { resolveBearerActor, parseBearer } from "./services/agentTokens.js";
 import { actorForSession } from "./services/actors.js";
 import { readTemporarySessionBody, resolveTemporarySessionActor } from "./services/participantSessions.js";
+import { personWriteLimit, preSignInSizeLimit, requestSizeLimit } from "./services/requestLimits.js";
 import { peerTransportOn, resolvePeerCredential } from "./services/peerAdmission.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./spine/systemActor.js";
 import { isTemporarySessionActor, recordedDeviceId } from "./spine/authority.js";
@@ -142,7 +144,7 @@ app.use(
       return corsAllowedSet.has(origin) ? origin : "";
     },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    exposeHeaders: ["X-Onden-Build", SERVER_PROTOCOL_HEADER, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER, SERVER_RESTORED_HEADER],
+    exposeHeaders: ["ETag", "X-Onden-Build", SERVER_PROTOCOL_HEADER, EVENT_POSITION_HEADER, READ_HEAD_HEADER, READ_SERVER_HEADER, SERVER_RESTORED_HEADER],
     credentials: true,
   }),
 );
@@ -154,23 +156,12 @@ app.use("*", serverProtocolHeader());
 // (the idempotency replay below answers with no event, so with no header).
 app.use("*", eventPositionHeader());
 // ── Request log ──────────────────────────────────────────────────────────
-// One line per completed request — method, path, status, duration — with the
-// same bracket prefix the rest of the server logs use ([outbox], [auth], …).
-// Enough to answer "what was the server doing when X happened". Routed
-// through the shared logger so LOG_LEVEL/LOG_FORMAT apply; the line stays a
-// single msg string (not per-part fields) so the default human output is
-// byte-identical to what it always was. /health is skipped (a readiness
-// probe every few seconds would drown the signal); the suite is skipped too
-// (app.request() driving hundreds of requests would bury vitest output).
-if (!isTest()) {
-  app.use("*", async (c, next) => {
-    if (c.req.path === "/health" || c.req.method === "OPTIONS") return next();
-    const start = Date.now();
-    await next();
-    const ms = Date.now() - start;
-    log.info("http", `${c.req.method} ${c.req.path} ${c.res.status} ${ms}ms`);
-  });
-}
+// accessLog.ts says what one line holds. Skipped in the suite (app.request() driving hundreds of requests would bury
+// vitest output).
+if (!isTest()) app.use("*", requestLog);
+
+// Body size where a body is taken before the sign-in guard (services/requestLimits.ts).
+app.use("*", preSignInSizeLimit);
 
 // A device whose copy still counts in this server's identity from before a restore: nothing is done with its request
 // (before every handler, the idempotency replay included) until it has kept the words the backup lacks.
@@ -349,6 +340,12 @@ app.use("*", async (c, next) => {
   // The session rides the request (requestContext.ts) so a fresh-proof ticket is bound to the session it was handed to.
   return signedIn?.sessionId ? withRequestSession(signedIn.sessionId, next) : next();
 });
+
+// Body size for everything that passed the guard (services/requestLimits.ts): a refused caller's body was never read.
+app.use("*", requestSizeLimit);
+
+// A ceiling on one person's writes (services/requestLimits.ts): before the replay check below, so a refused write spends no key.
+app.use("*", personWriteLimit);
 
 // Which device a write came from (X-Onden-Device-Id) rides the request so the event it appends records it (db.ts).
 // A missing or malformed value is simply "no device": it never refuses a request. A temporary session records none (spine/authority.ts recordedDeviceId).

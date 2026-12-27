@@ -16,6 +16,7 @@ import { app } from "../app.js";
 import { auth } from "../auth.js";
 import { getWorkspaceId, migrate, onHeldConnection, pglite, pool, useDatabaseFilesystem, useDatabaseSnapshot } from "../db.js";
 import { listMigrations } from "../dbMigrations.js";
+import { finishPendingMediaRemovals } from "../services/media.js";
 import { loadWorkspaceClock, startWorkspaceClockReload } from "../services/workspaceTime.js";
 import { MODULES, backfillModuleImports, startModuleBackground } from "../modules/index.js";
 import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
@@ -146,6 +147,7 @@ async function boot() {
   useMediaFiles(media.files);
   useImageCodec(canvasImageCodec);
   await media.files.sweepIncomplete();
+  await finishPendingMediaRemovals();
   // Not awaited: catalog rows from before migration 344 get their hash from the stored file (services/mediaHashBackfill.ts).
   void backfillMediaHashes().catch(() => { /* tried again at the next start */ });
 

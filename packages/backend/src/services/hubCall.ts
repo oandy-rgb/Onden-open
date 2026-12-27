@@ -7,6 +7,7 @@
 // Not services/safeFetch.ts: that one is for addresses a person pastes into a note (bookmarks, feeds) and refuses private and CGNAT ranges, which is exactly
 // where the owner's tailnet puts the centre. This one never takes an address from content: only from the owner's own pairing, and only that one.
 import { CodedStatusError } from "../statusError.js";
+import { failureCode, log } from "../logger.js";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -79,7 +80,8 @@ export async function callHub(hubUrl: string, path: string, init: { method: "GET
       method: init.method, headers, redirect: "manual", signal: AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : init.body !== undefined ? { body: init.body } : {}),
     });
-  } catch {
+  } catch (e) {
+    log.warn("outbound", "call to the server failed", { reason: failureCode(e) });
     throw new HubUnreachable(503, "peer_unreachable", "the server did not answer");
   }
   if (response.status >= 300 && response.status < 400) throw new HubUnreachable(503, "peer_unreachable", "the server answered with a redirect");

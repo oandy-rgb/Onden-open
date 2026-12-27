@@ -33,3 +33,8 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-switch, .ui-switch-thumb { transition: none; }
 }
+/* Forced colours paint the track and the thumb in the page colour: give both system colours, or an off switch is not there at all. */
+@media (forced-colors: active) {
+  .ui-switch { border: var(--ac-border-thin) solid CanvasText; }
+  .ui-switch-thumb { top: 2px; left: 2px; background: CanvasText; }
+}

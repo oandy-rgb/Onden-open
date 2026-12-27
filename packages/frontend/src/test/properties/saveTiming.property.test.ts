@@ -458,7 +458,7 @@ class Editor {
 
   /** A captured answer reaches the device now, however much happened since. It takes the road a /api/sync
    *  delta takes in syncEngine.applyAndShow: the queued writes of this device are laid over its notes
-   *  (the worker's projectPendingNoteText), then the store applies the rows (applySyncDelta, whole-row
+   *  (the worker's projectPendingNotes), then the store applies the rows (applySyncDelta, whole-row
    *  replaces, no version check). The editor effect then offers the row to applyRemoteNode. */
   syncAnswer(index: number): void {
     const open = this.asked.filter((a) => !a.delivered);

@@ -4,7 +4,8 @@ import type { PendingWrite } from "./localDb";
 // worker, and the root pulls in micromark, whose browser build touches
 // `document` on load and kills the worker (test/workerImports.test.ts).
 import { slugify } from "@onden/markdown/slug";
-import { targetIds, targetsEntity } from "./pendingWriteTargets";
+import { INK_PAGE_ATTRS, PAGE_PICTURE_ATTRS, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { attributeKeyOf, targetIds, targetsEntity, writeTargets } from "./pendingWriteTargets";
 
 /** The note a write changes, creates or deletes as a whole (not one of its
  *  parts: attributes, tasks, tags …), or null. */
@@ -20,11 +21,47 @@ function bodyOf(write: PendingWrite): Record<string, unknown> | null {
   } catch { return null; } // Invalid input stays queued for the server to classify.
 }
 
-/** Project still-pending node text onto a read-policy-filtered response.
- * Only supplied nodes remain visible; request references never grant access.
- * Input must be active pending rows in replay order. This does not replay
- * structural changes, attributes or other domains' operations. */
-export function projectPendingNoteText(nodes: ContentNode[], writes: PendingWrite[]): ContentNode[] {
+/** Attributes a note list does not carry (drawings, placed stickers and a PDF's text): their hosts read them on open and merge them
+ *  themselves, so a queued save of one is not laid over an answer. Other merged keys (page_text, page_images,
+ *  note_pages) are listed and laid over: their queued save carries its own base for the server's merge, and hosts
+ *  hear of another device's change from the delta as received. */
+export const UNLISTED_ATTRS: readonly string[] = [...INK_PAGE_ATTRS, PAGE_PICTURE_ATTRS[1], "pdf_annotations", PDF_TEXT_ATTR, PDF_LINES_ATTR];
+
+/** node id → key → the body of its queued save, later ones over earlier (null: a queued removal). */
+function queuedAttributes(writes: PendingWrite[]) {
+  const byNode = new Map<string, Map<string, Record<string, unknown> | null>>();
+  for (const write of writes) {
+    const body = write.method === "PUT" ? bodyOf(write) : null;
+    if (write.method !== "DELETE" && typeof body?.value !== "string") continue;
+    for (const target of writeTargets(write)) {
+      const id = target.id;
+      const key = attributeKeyOf(target);
+      if (!key || UNLISTED_ATTRS.includes(key)) continue;
+      const keys = byNode.get(id) ?? new Map<string, Record<string, unknown> | null>();
+      byNode.set(id, keys.set(key, body && { ...keys.get(key), ...body }));
+    }
+  }
+  return byNode;
+}
+
+/** A note's attribute map with the queued saves over it; the map itself when nothing differs. */
+function attrsOver(attrs: Record<string, string>, queued: Map<string, Record<string, unknown> | null>): Record<string, string> {
+  const next = new Map(Object.entries(attrs));
+  let changed = false;
+  for (const [key, body] of queued) {
+    if (body ? next.get(key) === body.value : !next.has(key)) continue;
+    changed = true;
+    if (body) next.set(key, body.value as string); else next.delete(key);
+  }
+  // fromEntries defines its keys, so one named `__proto__` stays data.
+  return changed ? Object.fromEntries(next) : attrs;
+}
+
+/** Project still-pending node text and attribute values onto a read-policy-filtered response.
+ * Only supplied nodes remain visible; request references never grant access. A row that carries no attribute map
+ * gets none. Input must be active pending rows in replay order. This does not replay structural changes or other
+ * domains' operations. */
+export function projectPendingNotes(nodes: ContentNode[], writes: PendingWrite[]): ContentNode[] {
   const textById = new Map<string, Partial<Pick<ContentNode, "title" | "markdown">>>();
   for (const write of writes) {
     if (write.method !== "PATCH") continue;
@@ -37,12 +74,59 @@ export function projectPendingNoteText(nodes: ContentNode[], writes: PendingWrit
     if (typeof body.markdown === "string") text.markdown = body.markdown;
     textById.set(id, text);
   }
+  const attributes = queuedAttributes(writes);
   return nodes.map(node => {
     const text = textById.get(node.id);
-    return text ? { ...node, ...text,
-      ...(text.markdown !== undefined ? { body_len: text.markdown.length } : {}),
-    } : node;
+    const queued = attributes.get(node.id);
+    const attrs = node.attrs && queued ? attrsOver(node.attrs, queued) : node.attrs;
+    if (!text && attrs === node.attrs) return node;
+    return { ...node, ...text,
+      ...(text?.markdown !== undefined ? { body_len: text.markdown.length } : {}),
+      ...(attrs !== node.attrs ? { attrs } : {}),
+    };
   });
+}
+
+type AttributeRow = { node_id: string; key: string; value: string; value_type?: string; is_inheritable?: boolean; source?: string };
+type AttributeRows<R> = { upsert: R[]; delete: Array<{ node_id: string; key: string }> };
+
+/** The same rule over the attribute rows a sync delta carries: a queued value replaces the server's, a queued removal
+ *  stays removed, and the server's removal does not take a queued value away. Rows the delta does not mention are
+ *  left out. `held`: the notes a row was changed for. */
+export function projectPendingAttributeRows<R extends AttributeRow>(rows: AttributeRows<R>, writes: PendingWrite[]): AttributeRows<R> & { held: string[] } {
+  const queued = queuedAttributes(writes);
+  const held = new Set<string>();
+  const upsert: R[] = [];
+  const removed = rows.delete.filter(row => {
+    if (!queued.get(row.node_id)?.get(row.key)) return true;
+    held.add(row.node_id);
+    return false;
+  });
+  for (const row of rows.upsert) {
+    const mine = queued.get(row.node_id)?.get(row.key);
+    if (mine === undefined || mine?.value === row.value) { upsert.push(row); continue; }
+    held.add(row.node_id);
+    if (mine) upsert.push({ ...row, value: mine.value as string });
+    else removed.push({ node_id: row.node_id, key: row.key });
+  }
+  return { upsert, delete: removed, held: [...held] };
+}
+
+/** The same rule over a bootstrap's attribute rows, which list everything each note in `nodes` has: a queued value
+ *  the server does not have yet is added. */
+export function projectPendingAttributeList<R extends AttributeRow>(rows: R[], nodes: Pick<ContentNode, "id">[], writes: PendingWrite[]): R[] {
+  const queued = queuedAttributes(writes);
+  if (!queued.size) return rows;
+  const listed = projectPendingAttributeRows({ upsert: rows, delete: [] }, writes).upsert;
+  const present = new Set(listed.map(row => `${row.node_id} ${row.key}`));
+  for (const node of nodes) {
+    for (const [key, mine] of queued.get(node.id) ?? []) {
+      if (!mine || present.has(`${node.id} ${key}`)) continue;
+      // The defaults propertyWriter sends for a value it names no type or flag for.
+      listed.push({ node_id: node.id, key, value: mine.value, value_type: mine.value_type ?? "text", is_inheritable: mine.is_inheritable ?? false, source: "ui" } as AttributeRow as R);
+    }
+  }
+  return listed;
 }
 
 /** Reconstruct absent, still-pending notes from the user's durable create input.

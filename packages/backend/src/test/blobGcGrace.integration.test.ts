@@ -86,4 +86,26 @@ describe.skipIf(!isTestDb)("blob GC grace (DB)", () => {
     await t1; await t2;
     expect(winner).toBe("t2 done");
   });
+
+  it("a body is stored under the SHA-256 of its bytes, with its size in bytes", async () => {
+    const body = `筆記 ${randomUUID()}`;
+    const hash = await putBlob(body);
+    expect(hash).toBe(sha256Hex(body));
+    expect((await q<{ content: string; size_bytes: number }>(`SELECT content, size_bytes::int AS size_bytes FROM blobs WHERE hash = $1`, [hash])).rows)
+      .toEqual([{ content: body, size_bytes: Buffer.byteLength(body, "utf8") }]);
+  });
+
+  it("putting a body again within the hour leaves its row alone; after that it is refreshed", async () => {
+    const body = `hot ${randomUUID()}`;
+    const hash = await putBlob(body);
+    const putAt = async () => (await q<{ at: string }>(`SELECT created_at::text AS at FROM blobs WHERE hash = $1`, [hash])).rows[0]!.at;
+    await age(hash, "30 minutes");
+    const recent = await putAt();
+    await putBlob(body);
+    expect(await putAt()).toBe(recent);
+    await age(hash, "90 minutes");
+    const older = await putAt();
+    await putBlob(body);
+    expect(await putAt()).not.toBe(older);
+  });
 });

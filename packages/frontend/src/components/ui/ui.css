@@ -417,8 +417,9 @@
   width: 6px;
   cursor: col-resize;
   touch-action: none;
-  outline: none;
 }
+/* The handle runs the whole height at the edge of its pane: its focus ring is drawn inside it. */
+.pane-resizer:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 .pane-resizer--sidebar { right: 0; }
 .pane-resizer-preview { display: none; }
 .pane-resizer[data-preview] > .pane-resizer-preview {

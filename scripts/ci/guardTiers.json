@@ -355,6 +355,10 @@
       "tier": "block",
       "reason": "含非同步權限判斷漏 await 的樣式（權限邊界）"
     },
+    "packages/backend/src/test/guards/settleRounds.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "同步測試不寫死交換幾輪：掃文字規則，不保護資料或權限"
+    },
     "packages/backend/src/test/guards/dupSweep.guard.test.ts": {
       "tier": "must-fix",
       "reason": "重複程式清掃的主人規則"
@@ -754,6 +758,10 @@
     "packages/frontend/src/test/guards/history.guard.test.ts": {
       "tier": "must-fix",
       "reason": "歷史畫面各說一次：重複程式"
+    },
+    "packages/frontend/src/test/guards/hasThenAnything.guard.test.ts": {
+      "tier": "must-fix",
+      "reason": "會讓整份重算樣式的 :has() 寫法：樣式規則（效能）"
     },
     "packages/frontend/src/test/guards/hover-with-pointer.guard.test.ts": {
       "tier": "must-fix",

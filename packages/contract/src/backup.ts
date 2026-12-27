@@ -42,6 +42,9 @@ export type RestoreReport = {
     /** Sidebar shortcuts to a note that could not be put back (one already there, or a refused write). Absent in a report written by a
      *  server from before shortcuts were in backups. */
     pointers?: number;
+    /** Titles of notes left out because their text cannot be stored (characters a database does not keep). Absent when
+     *  none was, and in a report written by a server from before. */
+    notes?: string[];
     /** Attachments over the size a file of its type may have. */
     attachments_too_large: number;
     /** Attachments of a type that is not allowed, or whose bytes are damaged. */

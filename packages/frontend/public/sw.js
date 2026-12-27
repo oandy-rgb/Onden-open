@@ -84,6 +84,8 @@ const PENDING_SHELL = "/?pending-shell";
 // (src/lib/share/shareInbox.ts, INBOX_CACHE — keep the names in sync).
 const SHARE_INBOX = "onden-share-inbox";
 const SHARE_ACTION = "/share-target";
+// Copies of viewed PDFs (src/lib/keptPdfSpace.ts, KEPT_PDF_CACHE — keep the names in sync).
+const KEPT_PDFS = "onden-pdf-v1";
 const PRECACHE = ["/sql.js/sql-wasm-browser.wasm", "/manifest.webmanifest", "/favicon.svg"];
 // Hashed files from older builds pile up across deploys; past this many the
 // oldest are dropped (Cache Storage keeps insertion order). One session loads
@@ -211,12 +213,22 @@ self.addEventListener("activate", (event) => {
 // capture with it — after the login gate if the share cold-started the app.
 // 303 so the browser follows with a GET. A form that cannot be read still
 // opens capture (empty) rather than an error page.
+// Entry by entry, then the cache: Chromium frees no room for a deleted cache while a page holds a handle to it
+// (as dropKeptPdfs in src/lib/keptPdfSpace.ts).
+async function dropKeptPdfs() {
+  const kept = await caches.open(KEPT_PDFS);
+  await Promise.all((await kept.keys()).map((request) => kept.delete(request)));
+  await caches.delete(KEPT_PDFS);
+}
+
 async function receiveShare(request) {
   try {
     const form = await request.formData();
     const cache = await caches.open(SHARE_INBOX);
     const key = new URL(`${SHARE_ACTION}/${Date.now()}-${Math.random().toString(36).slice(2)}`, self.location.origin);
-    await cache.put(new Request(key.href), new Response(form));
+    const keep = () => cache.put(new Request(key.href), new Response(form));
+    // Out of room: the kept PDFs are copies, what was shared exists nowhere else.
+    await keep().catch(async () => { await dropKeptPdfs(); await keep(); });
   } catch {
     // fall through to the capture sheet
   }

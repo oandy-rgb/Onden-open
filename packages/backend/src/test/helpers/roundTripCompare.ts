@@ -60,11 +60,13 @@ export const liveNotes = (snapshot: WorldSnapshot) => snapshot.notes.filter((n) 
 /** Frontmatter that changes on every trip by design: the importer drops the
  *  exported `id:` and `updated_at:` (modules/importers/markdown/note.ts), and the order
  *  of `tags:` is the order they were applied in, which a set of tags has none
- *  of (notes tagged in one import are applied in one transaction). */
+ *  of (notes tagged in one import are applied in one transaction). The list of
+ *  standalone tasks says when it was written (`exported_at:`). */
 export function withoutVolatileLines(text: string): string {
   const front = readFrontmatter(text);
   if (!front) return text;
-  const keep = front.entries.filter((e) => e.key !== "id" && e.key !== "updated_at").map((e) => {
+  const taskList = front.entries.some((e) => e.key === "onden_export");
+  const keep = front.entries.filter((e) => e.key !== "id" && e.key !== "updated_at" && !(taskList && e.key === "exported_at")).map((e) => {
     const value = e.key === "tags" ? entryValue(e) : undefined;
     return Array.isArray(value) ? entryFor("tags", [...value].sort()) : e;
   });
@@ -131,6 +133,25 @@ export const tagPageTitles = (zip: Zip) => noteFiles(zip).filter(([name]) => /(^
 
 const valuesOf = (attributes: Record<string, { value: string }>) => Object.fromEntries(Object.entries(attributes).map(([k, v]) => [k, v.value]));
 
+/** The name (sans `.md`) of the file the export wrote `title` to. */
+function fileNameOf(title: string, zip: Zip): string | undefined {
+  const own = noteFiles(zip).find(([, data]) => fileTitle(data.toString("utf8")) === title);
+  return own ? posix.basename(own[0], ".md") : undefined;
+}
+
+/** `got` (a JSON list of aliases) as `want` when all it adds is `fileName`, the name of a file that is not the title. */
+function withoutFileNameAlias(got: string, want: string, fileName: string | undefined, title: string): string {
+  if (fileName === undefined || fileName === title) return got;
+  try {
+    const [gotList, wantList] = [JSON.parse(got) as unknown, JSON.parse(want) as unknown];
+    if (!Array.isArray(gotList) || !Array.isArray(wantList)) return got;
+    const rest = gotList.filter((a) => a !== fileName);
+    return rest.length === gotList.length - 1 && JSON.stringify(rest) === JSON.stringify(wantList) ? want : got;
+  } catch {
+    return got;
+  }
+}
+
 /** What a Markdown trip must keep of every live note of `before`: it exists in
  *  `after` with the same parent, body (importedBody), tags, links, block
  *  references and attribute values, and the tag hierarchy is the one the live
@@ -151,9 +172,11 @@ export function expectNotesSurvive(before: WorldSnapshot, after: WorldSnapshot, 
     // The export writes each paragraph's ` ^id` (Obsidian's block id) and the import makes the anchor of it again.
     expect(got.blockRefs, `block refs of ${want.title}`).toEqual(want.blockRefs);
     // Values survive exactly; a text value may come back typed (7 → number).
-    // An export names a file in the note's `aliases` when it is not the title (`:`, a duplicate title).
+    // An export names a file in the note's `aliases` when it is not the title (`:`, a reserved name, a cut, a duplicate
+    // title: services/vaultPath.ts), after the aliases the note had.
     const gotValues = valuesOf(got.attributes);
     if (!("aliases" in want.attributes)) delete gotValues.aliases;
+    else if (gotValues.aliases !== undefined) gotValues.aliases = withoutFileNameAlias(gotValues.aliases, want.attributes.aliases!.value, fileNameOf(want.title, zip), want.title);
     expect(gotValues, `attributes of ${want.title}`).toEqual(valuesOf(want.attributes));
     for (const [key, attr] of Object.entries(want.attributes)) {
       if (attr.type !== "text") expect(got.attributes[key]!.type, `type of ${want.title}.${key}`).toBe(attr.type);

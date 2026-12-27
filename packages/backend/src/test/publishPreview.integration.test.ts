@@ -17,6 +17,7 @@ import { apiOnError } from "../httpError.js";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import publishRouter from "../modules/website/routes.js";
+import { buildPublishPreview } from "../modules/website/publishing/preview.js";
 import { STATIC_FILE_MAX_BYTES } from "../modules/website/publishing/fileLimit.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import type { ActorCtx } from "../types.js";
@@ -128,6 +129,36 @@ describe.skipIf(!isTestDb)("publish preview + hash confirmation (DB)", () => {
     expect(nodes.map((n) => n.id)).not.toContain(secret);
     expect(nodes.find((n) => n.id === home)!.markdown).not.toContain("Secret plans");
     expect(await snapshotCount()).toBe(0); // the preview stores nothing
+  });
+
+  it("says which publish is live: none before the first, then that snapshot and when it was made", async () => {
+    const first = await preview();
+    expect(first.live).toBeNull();
+    expect((await post("/api/publish", { title: "Site", preview_hash: first.hash })).status).toBe(201);
+    const made = (await q<{ id: string; at: string }>(`SELECT id::text AS id, to_json(created_at)#>>'{}' AS at FROM publish_snapshots WHERE workspace_id = $1`, [WS])).rows[0]!;
+    expect((await preview()).live).toEqual({ snapshot_id: made.id, published_at: new Date(made.at).toISOString() });
+  });
+
+  it("a file of exactly the static copy's limit is not named too large", async () => {
+    const exact = `w38b${stamp}hhhhhhhhhhhhhhhhhhhhhhhhhh.mp4`;
+    try {
+      await writeFile(join(MEDIA_DIR, exact), "v");
+      await truncate(join(MEDIA_DIR, exact), STATIC_FILE_MAX_BYTES);
+      await seedUpload(exact, WS, admin.id, home);
+      await seedQ(`UPDATE content_nodes SET markdown = markdown || $2 WHERE id = $1`, [home, `\n![exact](/api/media/${exact})`]);
+      const p = await preview();
+      expect(p.new_media.map((m) => m.filename)).toContain(exact);
+      expect(p.large_files).toEqual([]);
+    } finally {
+      await rm(join(MEDIA_DIR, exact), { force: true });
+    }
+  });
+
+  it("can be built with nobody as the publisher: it lists the same pages and names no left-out notes", async () => {
+    const mine = await preview();
+    const anonymous = await buildPublishPreview(WS, { title: "Site", actor: null });
+    expect(anonymous.diff.added.map((n) => n.id).sort()).toEqual(mine.diff.added.map((n) => n.id).sort());
+    expect(anonymous.left_out).toEqual([]);
   });
 
   it("the same content previews to the same hash; publishing with it stores that candidate", async () => {

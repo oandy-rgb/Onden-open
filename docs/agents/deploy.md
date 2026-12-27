@@ -347,6 +347,15 @@
   工作區建置與隔離服務通過不等於 Docker 已更新，回報時核對實際提供的前端版本與部署是否已套用。
   本次來源拒絕及部署權限限制見 [手機登入診斷](../archive/mobile-login-origin-2026-09-15.md)。
 
+## 伺服器記錄
+
+- 後端寫到標準輸出（`docker compose logs backend`），每筆一行：`UTC 時間 [標籤] 訊息 key=value`（`LOG_FORMAT=json` 改成一行一個 JSON）。
+  每個請求一行 `[http]`（方法、路徑、狀態碼、耗時、`ip`、`actor`／`token_id`／`session_id`）；被拒的（401、403、429）是警告。
+  帳號建立、登入、登入狀態結束是 `[auth]`；登入失敗看 `[http] POST /api/auth/…` 的警告。對外連線失敗是 `[outbound]`／`[outbox]`，只寫代碼不寫網址。
+- nginx 的存取記錄用 `$onden_client_ip`（經附的 Caddy 時是瀏覽器的位址），不寫查詢字串。
+- 時間一律 UTC 或帶時差；各容器用同一台主機的時鐘，主機要開校時（`timedatectl` 看到 `System clock synchronized: yes`）。
+- 記錄裡不放密碼、權杖、筆記內容、email（記錄器會遮掉 email 與權杖；新的記錄行不要自己帶使用者輸入的文字）。
+
 ## `ONDEN_SECRET_KEY` 與備份分管（API 跑法）
 
 使用者的 Anthropic API 金鑰存在資料庫 `ai_credentials`，只存 AES-256-GCM 密文；解密用的 `ONDEN_SECRET_KEY`（32 位元組，64 個十六進位字元或 base64）

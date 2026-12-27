@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { restoreEvent } from "../services/eventRestore/restore.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, resendAll, threePeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -55,7 +55,7 @@ describe.skipIf(!isTestDb)("a value removed and set again replaces the value the
   };
   /** Every pair exchanges until nothing moves; then everything sent again stores nothing. What each node shows and holds. */
   const settle = async ({ a, b, c, note }: Three) => {
-    for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair([a, b, c]));
     await assertCanonicalStores([a, b, c] as unknown as Peer[], { label: "remade" });
     for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) {
       const all = await resendAll(x, y);

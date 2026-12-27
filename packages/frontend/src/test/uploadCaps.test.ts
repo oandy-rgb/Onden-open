@@ -73,11 +73,20 @@ describe("upload size caps — one owner (D65)", () => {
     expect((error as Error).message).toBe("檔案超過 200 MB 的上傳上限。");
   });
 
+  const refusedByServer = (maxBytes: number) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    error: "file_too_large", detail: "file exceeds the limit", max_bytes: maxBytes,
+  }), { status: 413 })));
+
   it("uses the server's max_bytes from its file_too_large refusal", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
-      error: "file_too_large", detail: "file exceeds 2 MB limit", max_bytes: 2 * MB,
-    }), { status: 413 })));
+    refusedByServer(1 * MB);
     await expect(uploadMedia(new Blob(["<svg/>"]), "logo.svg"))
-      .rejects.toThrow("The file is larger than the 2 MB upload limit.");
+      .rejects.toThrow("The file is larger than the 1 MB upload limit.");
+  });
+
+  // the server holds the stored bytes to the cap too: cleaning an SVG can make a file within the cap longer
+  it("says it is over after processing when the file sent was within the cap", async () => {
+    refusedByServer(2 * MB);
+    await expect(uploadMedia(new Blob(["<svg/>"]), "logo.svg"))
+      .rejects.toThrow("After processing, the file is larger than the 2 MB upload limit.");
   });
 });

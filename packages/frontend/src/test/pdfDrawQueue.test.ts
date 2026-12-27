@@ -1,6 +1,6 @@
 // One picture is drawn at a time per PDF, the most wanted first, and a more wanted one takes over (components/pdf/drawQueue.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDrawQueue, drawRank, NOT_NOW } from "../components/pdf/drawQueue";
+import { createDrawQueue, drawRank, NOT_NOW, PREVIEW_ON_SCREEN_RANK } from "../components/pdf/drawQueue";
 
 /** A draw that ends when the test says so (or is cancelled). */
 function draw(log: string[], name: string) {
@@ -173,12 +173,12 @@ describe("a request that must not start now", () => {
 describe("how much the queue wants a page", () => {
   it("puts a page that shows nothing before the same page showing a picture, and the screen before near before far", () => {
     const order = [
-      drawRank("onScreen", true, false), // blank, on the screen
-      drawRank("onScreen", true, true), // on the screen, its picture being made sharp
-      drawRank("near", true, false),
-      drawRank("near", true, true),
-      drawRank("far", false, false),
-      drawRank("far", false, true),
+      drawRank("onScreen", true, false, 0), // blank, on the screen
+      drawRank("onScreen", true, true, 0), // on the screen, its picture being made sharp
+      drawRank("near", true, false, 0),
+      drawRank("near", true, true, 0),
+      drawRank("far", false, false, 0),
+      drawRank("far", false, true, 0),
     ];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(new Set(order).size).toBe(order.length);
@@ -188,9 +188,9 @@ describe("how much the queue wants a page", () => {
     const log: string[] = [];
     const queue = createDrawQueue();
     const sharpen = draw(log, "sharpen the page on the screen"), fresh = draw(log, "a new page out of reach");
-    queue.enqueue(() => drawRank("onScreen", true, true), sharpen.start);
+    queue.enqueue(() => drawRank("onScreen", true, true, 0), sharpen.start);
     await tick();
-    queue.enqueue(() => drawRank("far", false, false), fresh.start);
+    queue.enqueue(() => drawRank("far", false, false, 0), fresh.start);
     await tick();
     expect(log).toEqual(["start sharpen the page on the screen"]); // not cancelled and started over
     sharpen.finish(); await tick();
@@ -201,10 +201,49 @@ describe("how much the queue wants a page", () => {
     const log: string[] = [];
     const queue = createDrawQueue();
     const sharpen = draw(log, "sharpen"), blank = draw(log, "blank page on the screen");
-    queue.enqueue(() => drawRank("near", true, true), sharpen.start);
+    queue.enqueue(() => drawRank("near", true, true, 0), sharpen.start);
     await tick();
-    queue.enqueue(() => drawRank("onScreen", true, false), blank.start);
+    queue.enqueue(() => drawRank("onScreen", true, false, 0), blank.start);
     await tick();
     expect(log).toEqual(["start sharpen", "cancel sharpen", "start blank page on the screen"]);
+  });
+});
+
+describe("the pages on the screen come first", () => {
+  it("a missing preview does not cancel the sharp picture of a page on the screen", async () => {
+    const log: string[] = [];
+    const queue = createDrawQueue();
+    const sharp = draw(log, "sharp"), preview = draw(log, "preview");
+    queue.enqueue(() => drawRank("onScreen", true, false, 0.3), sharp.start);
+    await tick();
+    queue.enqueue(() => PREVIEW_ON_SCREEN_RANK, preview.start);
+    await tick();
+    expect(log).toEqual(["start sharp"]);
+  });
+
+  it("starts the one nearest the middle first, and a page that only came nearer cancels nothing", async () => {
+    const log: string[] = [];
+    const queue = createDrawQueue();
+    const far = draw(log, "far"), middle = draw(log, "middle"), nearer = draw(log, "nearer");
+    queue.enqueue(() => drawRank("onScreen", true, false, 0.6), far.start);
+    queue.enqueue(() => drawRank("onScreen", true, false, 0.1), middle.start);
+    await tick();
+    queue.enqueue(() => drawRank("onScreen", true, false, 0), nearer.start);
+    await tick();
+    expect(log).toEqual(["start middle"]);
+    middle.finish(); await tick();
+    expect(log).toEqual(["start middle", "start nearer"]);
+  });
+});
+
+describe("whoever waits for the queue is told", () => {
+  it("when the draw it waits for turns out to have nothing to draw", async () => {
+    const queue = createDrawQueue();
+    const told: boolean[] = [];
+    queue.subscribe(() => told.push(queue.ahead(1)));
+    queue.enqueue(() => 0, () => null);
+    expect(queue.ahead(1)).toBe(true);
+    await tick();
+    expect(told).toEqual([false]);
   });
 });

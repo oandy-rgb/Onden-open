@@ -12,7 +12,6 @@ import { onBeforePoolEnd } from "../../dbClose.js";
 import { ROOM_LIMITS } from "./limits.js";
 import { wireOf } from "./room.js";
 
-const HEARTBEAT_MS = 25_000;
 const RECHECK_TICK_MS = 5_000;
 
 /** The streams open now, by the function that ends each. */
@@ -47,7 +46,9 @@ export function serveStream(c: Context, held: MemberInRoom, workspaceId: string,
       write({ kind: "closed", reason: "replaced" }); // the room cannot place it any more: not a removal
       return;
     }
-    const stopHeartbeat = startTicker(HEARTBEAT_MS, () => write({ kind: "heartbeat" }));
+    // (one at once: the page answers it, so the room knows from the start that this editor answers)
+    write({ kind: "heartbeat" });
+    const stopHeartbeat = startTicker(collabRooms.timing.heartbeatMs, () => write({ kind: "heartbeat" }));
     const stopRecheck = startTicker(RECHECK_TICK_MS, () => { void collabRooms.recheck(held.entry, noteId).catch(() => {}); });
     open.add(close);
     onClose(() => { open.delete(close); stopHeartbeat(); stopRecheck(); collabRooms.dropped(workspaceId, noteId, clientId, live); });

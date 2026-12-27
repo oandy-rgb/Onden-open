@@ -53,7 +53,14 @@ type Mods = {
 };
 
 export type WriteStatus = "started" | "accepted" | "queued" | "refused" | "storage-error" | "failed";
-export type WriteRecord = { n: number; note: NoteId; tab: string; owner: Tab; status: WriteStatus; keepalive: boolean; leftUnanswered?: boolean; done?: Promise<unknown> };
+export type WriteRecord = { n: number; note: NoteId; tab: string; owner: Tab; status: WriteStatus; keepalive: boolean; leftUnanswered?: boolean; done?: Promise<unknown>;
+  /** IndexedDB was failing at some point while this save was on its way: its queue row may never have been written. */
+  storageFailed?: boolean;
+  /** IndexedDB failed at some point after this save was made (or as it was): what happened to its row since, "sent" among
+   *  it, may not be on disk. */
+  rowUnsure?: boolean;
+  /** Web Storage was full while this save was on its way: a recovery entry of it may be in the page's memory only. */
+  memoryOnly?: boolean };
 
 export class Tab {
   dead = false;
@@ -276,11 +283,15 @@ class MemoryArea implements Area {
 
 /** One page's view of a storage area. A dead page runs nothing, yet code of its can still go on (a promise that
  *  settles late); through this view it reads nothing and writes nowhere, so it cannot reach what live pages keep. */
-function storageView(area: Area, alive: () => boolean): Storage {
+function storageView(area: Area, alive: () => boolean, full: () => boolean): Storage {
   const keys = () => (alive() ? Array.from({ length: area.length }, (_, i) => area.key(i)!) : []);
   const methods: Record<string, unknown> = {
     getItem: (key: string) => (alive() ? area.getItem(key) : null),
-    setItem: (key: string, value: string) => { if (alive()) area.setItem(key, value); },
+    setItem: (key: string, value: string) => {
+      if (!alive()) return;
+      if (full()) throw new DOMException("the quota is used up", "QuotaExceededError");
+      area.setItem(key, value);
+    },
     removeItem: (key: string) => { if (alive()) area.removeItem(key); },
     clear: () => { if (alive()) area.clear(); },
     key: (index: number) => (alive() ? area.key(index) : null),
@@ -310,6 +321,8 @@ export class World {
   server = new Server();
   tabs: Tab[] = [];
   writes: WriteRecord[] = [];
+  /** The browser's Web Storage quota is used up: every setItem of a page throws (IndexedDB has its own switch, idb.full). */
+  webStorageFull = false;
   private lockHeld = new Map<string, Tab>();
   private lockQueue = new Map<string, Array<{ tab: Tab; run: () => Promise<unknown>; resolve(v: unknown): void; reject(e: unknown): void }>>();
   private uuid = 0;
@@ -344,6 +357,7 @@ export class World {
     this.idb.onRead = (tab, database, store, key) => {
       if (tab && database === "onden-storage" && store === "sqlite" && typeof key === "string" && !key.endsWith(":generation")) (tab as Tab).snapshotReads++;
     };
+    this.webStorageFull = false;
     this.server.reset(); this.tabs = []; this.writes = []; this.lockHeld.clear(); this.lockQueue.clear(); this.lockGate = null; this.lockRefused = null; this.uuid = 0; this.pick = 0;
     this.sendDelayMs = Number(process.env.PROPS_API_DELAY ?? 0); this.onTheWay.clear();
     // Timers belong to the tab that set them; a closed tab's never fire. Intervals too, and on the world's clock: a real
@@ -528,8 +542,8 @@ export class World {
   /** A new tab: fresh module registry, worker, listeners. It has not booted yet. */
   async createTab(name: string, account = "u"): Promise<Tab> {
     const tab = new Tab(name, account);
-    tab.sessionStorage = storageView(tab.session, () => !tab.dead);
-    tab.localStorage = storageView(this.sharedLocal!, () => !tab.dead);
+    tab.sessionStorage = storageView(tab.session, () => !tab.dead, () => this.webStorageFull);
+    tab.localStorage = storageView(this.sharedLocal!, () => !tab.dead, () => this.webStorageFull);
     this.tabs.push(tab);
     vi.resetModules();
     // Imported outside the tab's context: a promise that carries the context is kept alive by the module it

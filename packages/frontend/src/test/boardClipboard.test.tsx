@@ -64,7 +64,7 @@ function setup(selected: string[] = ["a", "b"]) {
     enabled: props.enabled, boardId: "c1", panelRef: { current: panel }, rfInstance, history: history.result.current,
     inkRef: { current: inkHandle }, ops, layout: () => LAYOUT, notes: () => NOTES,
     edges: () => [edge("e-ab", "a", "b"), edge("e-bc", "b", "c"), edge("e-wiki", "a", "b", { origin: "wikilink" })],
-    selectedCardIds: () => selected, onPasted,
+    selectedCardIds: () => selected, beginPaste: () => onPasted,
   }), { initialProps: { enabled: true } });
   return { ops, panel, engine, history, created, placed, trashed, connects, onPasted, view, setInk: (s: typeof inkSelection) => { inkSelection = s; } };
 }

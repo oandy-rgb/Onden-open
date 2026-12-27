@@ -4,9 +4,13 @@
 export { createAutosave } from "./autosave";
 export type { AutosaveStatus } from "./autosave";
 export { backgroundWrite, runBackgroundWrite } from "./backgroundWrite";
+export { onIdle } from "./syncIdle";
 export { backupRestore } from "./backupRestore";
 export { backupLimits, sizeLabel } from "./backupLimits";
 export { freshProof } from "./freshProof";
+/** hydrateNode for many notes, with few changes of the store: loaded on use, out of the boot JS.
+ *    await (await loadHydrateNodes()).hydrateNodes(ids) */
+export const loadHydrateNodes = () => import("./hydrateNodes");
 export { deviceFileHistory } from "./deviceFileHistory";
 export { aiSignIn } from "./aiSignIn";
 export { joinScreenHere, peerPairing, useJoinScreenHere, useServerCopy } from "./peerPairing";

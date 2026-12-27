@@ -18,8 +18,7 @@ const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 
 // The reverse proxy caps request bodies before they reach the backend. The room itself applies requestBytes through the
 // decoded batch and engine limits, returning collab_behind so an oversized paste falls back to ordinary saving. This route
-// deliberately does not add a Hono bodyLimit, because backend body limits are reserved for the upload, CSP report and device-push
-// routes and a direct backend request follows the same route contract as the rest of the API.
+// adds no Hono bodyLimit of its own: a direct backend request is held to the one general limit (services/requestLimits.ts).
 
 const clientId = z.string().min(1).max(64);
 const position = z.number().int().min(0).max(100_000_000);
@@ -34,7 +33,11 @@ export const handBackBody = z.object({
   version: z.number().int().min(0),
   updates: z.array(z.object({ changes: z.unknown() })).max(HANDBACK_MAX_UPDATES),
 });
-export const cursorBody = z.object({ client_id: clientId, version: z.number().int().min(0), anchor: position, head: position });
+// (with no position at all: the answer to a heartbeat. Strict, so a bad position is refused rather than read as that)
+export const cursorBody = z.union([
+  z.object({ client_id: clientId, version: z.number().int().min(0), anchor: position, head: position }),
+  z.object({ client_id: clientId }).strict(),
+]);
 export const leaveBody = z.object({ client_id: clientId });
 const joinBody = z.object({ engines: z.array(z.string().max(32)).max(8).optional() });
 export const streamQuery = z.object({ client_id: clientId, since: z.coerce.number().int().min(0).optional() });
@@ -93,10 +96,11 @@ const editorRequest = <B>(schema: z.ZodType<B>, act: (actor: ActorCtx, workspace
     return c.json(await act(actor, await getWorkspaceId(), noteId, body));
   };
 
-// POST /api/collab/notes/:nodeId/cursor — where your caret is. Never an edit; ignored when it cannot be placed.
+// POST /api/collab/notes/:nodeId/cursor — where your caret is, or with only client_id that you are still here. Never an edit; a caret that cannot be
+// placed is ignored.
 router.post("/notes/:nodeId/cursor", editorRequest(cursorBody, (actor, ws, noteId, body) => collabRooms.cursor(actor, ws, noteId, body)));
 
-// POST /api/collab/notes/:nodeId/leave — also sent as a beacon when the page closes.
+// POST /api/collab/notes/:nodeId/leave — the editor is done with the room. (A tab that is closed sends nothing: its stream breaking says it.)
 router.post("/notes/:nodeId/leave", editorRequest(leaveBody, (actor, ws, noteId, body) => collabRooms.leaveAsMember(actor, ws, noteId, body.client_id)));
 
 export default router;

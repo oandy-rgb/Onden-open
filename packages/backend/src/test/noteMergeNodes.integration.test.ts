@@ -11,8 +11,12 @@ import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
 import { MERGE_NOTE_TEXT, kindOn, loaded, on, saidOn, savedFrom, exchangeAll, views, mergeWorld } from "./helpers/noteMergeWorld.js";
-import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, type Peer } from "./helpers/stampedBundleWorld.js";
+import { stopKeepingEarlierVersions } from "./helpers/noteMergeWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { capture, fillHistoryFrom } from "./helpers/stampedWorld.js";
+import { beginHistoryRefill, readJoinProgress } from "../spine/stampedImport.js";
+import { BLOB_REFERENCED_SQL } from "../services/contentReferences.js";
 
 const build = vi.hoisted(() => ({ rule: 5 }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
@@ -33,6 +37,8 @@ const edit = (rng: Rng, word: string) => (text: string) => {
   else parts.splice(i, 0, word);
   return parts.join("\n\n") + "\n";
 };
+
+const kept = (p: Peer, id: string) => on(p, async () => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM note_versions WHERE note_id = $1 AND unit = 'body'`, [id])).rows[0]!.n);
 
 const LINE = "- [ ] milk";
 const BASE_PARAGRAPHS = ["First paragraph.", "Second paragraph.", "Third paragraph.", "Fourth paragraph."];
@@ -71,6 +77,129 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     const want = { text: MERGE_NOTE_TEXT.replace("First paragraph.", "First, by A, twice.").replace("Third paragraph.", "Third, by B, twice."), kind: "merged" };
     expect(await views(peers, id)).toEqual([want, want]);
   }, 600_000);
+
+  for (const rule of [5, 6]) {
+    for (const [what, second, kind] of [["paragraphs of their own", "Third paragraph.", "merged"], ["one paragraph", "First paragraph.", "conflict"]] as const) {
+      it(`rule ${rule}, three saves on each of two devices, the third without the earlier versions, ${what}: all three show the same`, async () => {
+        build.rule = rule;
+        const { peers, id } = await mergeWorld(open, 3);
+        const [a, b, c] = peers as [Peer, Peer, Peer];
+        await stopKeepingEarlierVersions(c);
+        for (const [p, start, word] of [[a, "First paragraph.", "a"], [b, second, "b"]] as const) {
+          let was: string = start;
+          for (let i = 1; i <= 3; i++) {
+            const now = `${was} ${word}${i}x`;
+            await savedFrom(p, id, (t) => t.replace(was, now));
+            was = now;
+          }
+        }
+        await exchangeAll(peers);
+        const seen = await views(peers, id);
+        expect(seen[0]!.kind).toBe(kind);
+        expect(seen[1]).toEqual(seen[0]);
+        expect(seen[2]).toEqual(seen[0]);
+      }, 600_000);
+    }
+  }
+
+  it("the device without the earlier versions writes too, and hears of the other side only afterwards: merged on all three", async () => {
+    const { peers, id } = await mergeWorld(open, 3);
+    const [a, b, c] = peers as [Peer, Peer, Peer];
+    await stopKeepingEarlierVersions(c);
+    await savedFrom(a, id, (t) => t.replace("Fourth paragraph.", "Fourth, by A."));
+    await exchange(a, c); // a single head: C keeps the version it will write over
+    for (const [p, start, word] of [[a, "First paragraph.", "a"], [c, "Third paragraph.", "c"]] as const) {
+      let was: string = start;
+      for (let i = 1; i <= 3; i++) {
+        const now = `${was} ${word}${i}x`;
+        await savedFrom(p, id, (t) => t.replace(was, now));
+        was = now;
+      }
+    }
+    await exchangeAll(peers);
+    const seen = await views(peers, id);
+    expect(seen[0]!.kind).toBe("merged");
+    expect(seen).toEqual([seen[0], seen[0], seen[0]]);
+  }, 600_000);
+
+  it("a device without the earlier versions, after it took those of the heads, still takes them all from a file of the same source", async () => {
+    const { peers, id } = await mergeWorld(open, 3);
+    const [a, b, c] = peers as [Peer, Peer, Peer];
+    await stopKeepingEarlierVersions(c);
+    await savedFrom(a, id, (t) => t.replace("First paragraph.", "First, by A."));
+    await savedFrom(a, id, (t) => t.replace("First, by A.", "First, by A, twice."));
+    await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
+    await exchangeAll(peers);
+    expect(await kept(c, id)).toBeGreaterThan(0);
+    const cap = await capture(a.node, { ws: a.ws, owner: a.owner });
+    await on(c, () => beginHistoryRefill(c.owner, c.ws, cap.summary));
+    expect(await kept(c, id)).toBe(0);
+    await fillHistoryFrom(c.node, c, cap.history!);
+    expect(await on(c, () => readJoinProgress(c.ws))).toMatchObject({ historyState: "done" });
+    await exchangeAll(peers);
+    expect(await kept(c, id)).toBe(await kept(a, id));
+  }, 600_000);
+
+  // Restored from a backup, a device has a new id; the versions it wrote before are still its own (sync_origins 'self-restore'), and a refill takes nothing
+  // of them away: the source's file holds only those it was sent. Each case refills from A and must keep every version C wrote, and reach done.
+  for (const [what, sentFirst] of [["none of them sent", 0], ["three sent, two not", 3]] as const) {
+    it(`a device restored from a backup refills its earlier versions and keeps its own (${what})`, async () => {
+      const { peers, id } = await mergeWorld(open, 3);
+      const [a, , c] = peers as [Peer, Peer, Peer];
+      await stopKeepingEarlierVersions(c);
+      let was = "Third paragraph.";
+      const saveOnC = async (n: number) => {
+        for (let i = 0; i < n; i++) { const now = `${was} c${i}x`; await savedFrom(c, id, (t) => t.replace(was, now)); was = now; }
+      };
+      await saveOnC(sentFirst || 3);
+      if (sentFirst) { await exchange(c, a); await saveOnC(2); }
+      const ownKeys = () => on(c, async () => (await q<{ k: string }>(
+        `SELECT version_key AS k FROM note_versions v WHERE note_id = $1 AND unit = 'body'
+            AND recorded_by IN (SELECT node_id FROM sync_node UNION SELECT origin FROM sync_origins WHERE vouched_by = 'self-restore') ORDER BY 1`, [id])).rows.map((r) => r.k));
+      const before = await ownKeys();
+      expect(before.length).toBeGreaterThanOrEqual(3);
+      await on(c, () => q(`SELECT * FROM sync_renew_node_id()`));
+      for (const p of peers) if (p !== c) await admit(p, c); // the renewed C is a sender by its new id: the pairing step admits it
+      const cap = await capture(a.node, { ws: a.ws, owner: a.owner });
+      await on(c, () => beginHistoryRefill(c.owner, c.ws, cap.summary));
+      expect(await ownKeys()).toEqual(before);
+      await fillHistoryFrom(c.node, c, cap.history!);
+      expect(await on(c, () => readJoinProgress(c.ws))).toMatchObject({ historyState: "done" });
+      expect(await ownKeys()).toEqual(before);
+    }, 600_000);
+  }
+
+  // A full sender offers every version in every bundle: what this device does not keep a version of, it does not keep the text of either, however the bundle
+  // is paged (a text and the version naming it may come on different pages).
+  for (const [how, pageBytes] of [["in one page", undefined], ["a text and its version on different pages", 1]] as const) {
+    it(`a device without the earlier versions keeps no text that no version of it names (${how})`, async () => {
+      const { peers, id } = await mergeWorld(open, 3);
+      const [a, b, c] = peers as [Peer, Peer, Peer];
+      await stopKeepingEarlierVersions(c);
+      const receiveOnC = async (from: Peer) => {
+        const have = await on(c, () => readHave(c.ws));
+        const pages = JSON.parse(JSON.stringify(await on(from, () => readChangeBundle(from.owner, from.ws, have, { realign: [], to: null, before: null, pageBytes })))) as Awaited<ReturnType<typeof readChangeBundle>>;
+        await on(c, () => receiveChangeBundle(c.ws, pages));
+      };
+      const unnamed = async (texts: string[]) => on(c, async () => (await q<{ text: string }>(
+        `SELECT b.content AS text FROM blobs b WHERE b.content = ANY($1::text[]) AND NOT ${BLOB_REFERENCED_SQL}`, [texts])).rows.map((r) => r.text));
+      const written: string[] = [];
+      for (let i = 1; i <= 4; i++) { await savedFrom(a, id, (t) => t.replace("First paragraph.", `First paragraph. a${i}x`)); written.push(await loaded(a, id)); }
+      await receiveOnC(a);
+      expect(await unnamed(written)).toEqual([]);
+      expect(await loaded(c, id)).toBe(await loaded(a, id));
+      // two heads: every version of the note is kept now, so each text has one naming it, and the view is the others'
+      await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third, by B."));
+      await savedFrom(b, id, (t) => t.replace("Third, by B.", "Third, by B, twice."));
+      await exchange(b, a);
+      await receiveOnC(a);
+      expect(await unnamed(written)).toEqual([]);
+      expect(await views([a, c], id)).toEqual([(await views([a], id))[0], (await views([a], id))[0]]);
+      expect((await views([c], id))[0]!.kind).toBe("merged");
+      // and says it holds none of the history, so the sender goes on offering it
+      expect(await on(c, async () => (await q(`SELECT 1 FROM sync_origins o, jsonb_each_text(o.have) h WHERE h.key LIKE 'note_versions%' AND h.value::bigint > 0`)).rows)).toEqual([]);
+    }, 600_000);
+  }
 
   it("the merged text is one the received versions hold: taken at once (on PostgreSQL the bundle would wait for its own transaction)", async () => {
     const { peers, id } = await mergeWorld(open, 2);

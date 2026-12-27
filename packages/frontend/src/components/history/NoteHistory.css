@@ -56,8 +56,9 @@
 /* In the take-back boxes the text ends the box; on the paper the paragraphs keep the note's spacing. */
 .nh .nh-take .obsidian-preview > :last-child { margin-bottom: 0; }
 .nh-p--pick { cursor: pointer; }
-.nh-p--pick:hover, .nh-p--pick:focus-visible { outline: 1px solid var(--ac-line); }
-.nh-p--open { outline: 2px solid var(--ac-accent); }
+/* Neither mark may replace the focus ring of the paragraph the keyboard is on. */
+.nh-p--pick:hover:not(:focus-visible) { outline: 1px solid var(--ac-line); }
+.nh-p--open:not(:focus-visible) { outline: 2px solid var(--ac-accent); }
 .nh-p--added { background: color-mix(in srgb, var(--ac-success) 16%, transparent); }
 .nh-p--changed { background: color-mix(in srgb, var(--ac-warning) 18%, transparent); }
 .nh-p--removed { color: var(--ac-muted); text-decoration: line-through; background: var(--ac-overlay-subtle); }

@@ -2,7 +2,7 @@
 // kind or place, shows where the text will go as one line, and sends to the
 // inbox unless the account's setting — or a pick for this one capture — says
 // otherwise. Words in the text may name a #tag or a [[note.
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -24,7 +24,7 @@ import "../modules";
 import { QuickCapture, openQuickCapture } from "../modules/capture";
 import { captureDestinationPref } from "../modules/capture/captureDestination";
 import { bindAccountStorage } from "../lib/accountStorage";
-import type { ContentNode, Tag } from "../lib/api";
+import { ApiError, type ContentNode, type Tag } from "../lib/api";
 import { reads } from "../lib/data";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { PREFS, removePref } from "../lib/prefs";
@@ -239,5 +239,156 @@ describe("other kinds and 「更多…」", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     act(() => openQuickCapture());
     expect(await screen.findByRole("textbox")).toHaveValue("half a thought");
+  });
+});
+
+describe("the day the words were read as", () => {
+  const taskWrites = () => sendOrQueue.mock.calls.filter(([, path]) => String(path).startsWith("/api/tasks"))
+    .map(([method, path, body]) => ({ method, path, body: JSON.parse(body as string) as Record<string, unknown> }));
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-31T10:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is shown with its weekday before sending, with the year when it is not this one, and can be changed", async () => {
+    renderClosed();
+    await userEvent.type(await screen.findByRole("textbox"), "tomorrow call dentist");
+    await userEvent.click(screen.getByRole("button", { name: "Fri, 1/1/2027" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Today" }));
+    expect(screen.getByRole("button", { name: "Thu, 12/31" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(taskWrites()).toHaveLength(1));
+    expect(taskWrites()[0]!.body).toMatchObject({ title: "tomorrow call dentist", when_date: "2026-12-31" });
+  });
+
+  it("is shown after sending, with the cursor back in the box, and changing it moves the saved task", async () => {
+    renderClosed();
+    await userEvent.type(await screen.findByRole("textbox"), "tomorrow call dentist");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved as a task"));
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Fri, 1/1/2027" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Today" }));
+    expect(await screen.findByRole("button", { name: "Thu, 12/31" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    const [made, moved] = taskWrites();
+    expect(moved).toMatchObject({ method: "PATCH", path: `/api/tasks/${made!.body.id as string}`, body: { when_date: "2026-12-31" } });
+  });
+
+  it("shows a deadline beside the day, and the next words read their own day", async () => {
+    renderClosed();
+    const box = await screen.findByRole("textbox");
+    await userEvent.type(box, "tomorrow report due 1/8");
+    await userEvent.click(screen.getByRole("button", { name: "Fri, 1/1/2027" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Today" }));
+    expect(screen.getByRole("button", { name: "Due Fri, 1/8/2027" })).toBeInTheDocument();
+    await userEvent.clear(box);
+    await userEvent.type(box, "today water plants");
+    expect(screen.getByRole("button", { name: "Thu, 12/31" })).toBeInTheDocument();
+  });
+
+  const pickTodayFor = async (text: string) => {
+    await userEvent.type(screen.getByRole("textbox"), text);
+    await userEvent.click(screen.getByRole("button", { name: "Fri, 1/1/2027" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Today" }));
+  };
+
+  it("drops a picked day once the draft it was picked for is emptied", async () => {
+    renderClosed();
+    await screen.findByRole("textbox");
+    await pickTodayFor("tomorrow call dentist");
+    await userEvent.clear(screen.getByRole("textbox"));
+    await userEvent.type(screen.getByRole("textbox"), "tomorrow water plants");
+    expect(screen.getByRole("button", { name: "Fri, 1/1/2027" })).toBeInTheDocument();
+  });
+
+  it("drops a picked day when a share is added or another kind is made", async () => {
+    const props = captureProps({ nodes: NOTES, create: vi.fn(async () => "made-3") });
+    const view = render(<QuickCapture {...props} />);
+    act(() => openQuickCapture());
+    await screen.findByRole("textbox");
+    await pickTodayFor("tomorrow call dentist");
+    view.rerender(<QuickCapture {...props} share={{ id: 1, url: null, bookmarkUrl: null, draft: "shared words", images: [], skipped: [] }} />);
+    await userEvent.clear(screen.getByRole("textbox"));
+    await pickTodayFor("tomorrow call dentist");
+    await userEvent.click(screen.getByRole("button", { name: "Handwriting" }));
+    act(() => openQuickCapture());
+    expect(await screen.findByRole("button", { name: "Fri, 1/1/2027" })).toBeInTheDocument();
+  });
+
+  it("drops a picked day when a picture is shared into the draft", async () => {
+    const props = captureProps({ nodes: NOTES });
+    const view = render(<QuickCapture {...props} />);
+    act(() => openQuickCapture());
+    await screen.findByRole("textbox");
+    await pickTodayFor("tomorrow call dentist");
+    view.rerender(<QuickCapture {...props} share={{ id: 1, url: null, bookmarkUrl: null, draft: "", images: [new File(["x"], "a.png", { type: "image/png" })], skipped: [] }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove image a.png" }));
+    expect(screen.getByRole("button", { name: "Fri, 1/1/2027" })).toBeInTheDocument();
+  });
+
+  it("drops the last send's line when anything new comes into the box", async () => {
+    const props = captureProps({ nodes: NOTES });
+    const view = render(<QuickCapture {...props} />);
+    act(() => openQuickCapture());
+    await userEvent.type(await screen.findByRole("textbox"), "tomorrow call dentist");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved as a task"));
+    view.rerender(<QuickCapture {...props} share={{ id: 1, url: null, bookmarkUrl: null, draft: "shared words", images: [], skipped: [] }} />);
+    expect(screen.queryByText("Saved as a task")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fri, 1/1/2027" })).toBeNull();
+  });
+
+  /** Sends, then changes the day after sending with the task's change failing as `failure`; resolves to the refuse step. */
+  const moveSentDayFailingWith = async (failure: Error) => {
+    renderClosed();
+    await userEvent.type(await screen.findByRole("textbox"), "tomorrow call dentist");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Saved as a task"));
+    let fail = () => {};
+    sendOrQueue.mockImplementation(() => new Promise<void>((_, reject) => { fail = () => reject(failure); }));
+    await userEvent.click(screen.getByRole("button", { name: "Fri, 1/1/2027" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Today" }));
+    expect(screen.getByRole("button", { name: "Thu, 12/31" })).toBeInTheDocument();
+    await act(async () => fail());
+  };
+
+  it("shows a day changed after sending at once, and puts the old one back if the server refuses it", async () => {
+    await moveSentDayFailingWith(new ApiError(422, JSON.stringify({ error: "validation_failed" })));
+    expect(await screen.findByRole("button", { name: "Fri, 1/1/2027" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Thu, 12/31" })).toBeNull();
+  });
+
+  // The writer keeps the new day in the task list and the queue for these; the line must not say the old one.
+  it.each([
+    ["the connection fails", () => new TypeError("Failed to fetch")],
+    ["the sign-in has run out", () => new ApiError(401, JSON.stringify({ error: "unauthorized" }))],
+    ["the server answers 503", () => new ApiError(503, "")],
+  ])("keeps a day changed after sending when %s", async (_, failure) => {
+    await moveSentDayFailingWith(failure());
+    expect(await screen.findByRole("button", { name: "Thu, 12/31" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fri, 1/1/2027" })).toBeNull();
+  });
+
+  it("returns the cursor to the box when the picker is closed with Escape after sending", async () => {
+    renderClosed();
+    await userEvent.type(await screen.findByRole("textbox"), "tomorrow call dentist");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Fri, 1/1/2027" }));
+    await screen.findByRole("button", { name: "Today" });
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Today" })).toBeNull();
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  // A browser takes the cursor out of a disabled field (and a phone closes its keyboard); the test DOM does not.
+  it("does not disable the box while it sends, so the cursor stays", async () => {
+    let answer = () => {};
+    sendOrQueue.mockImplementation(() => new Promise<void>((resolve) => { answer = resolve; }));
+    renderClosed();
+    await typeAndSend("buy milk");
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(screen.getByRole("textbox")).not.toBeDisabled();
+    expect(screen.getByRole("textbox")).toHaveAttribute("readonly");
+    await act(async () => answer());
   });
 });

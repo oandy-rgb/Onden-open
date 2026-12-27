@@ -66,6 +66,8 @@ export const PREFS = {
   welcomeDismissed: { key: "onden.welcomeDismissed", scope: "device" },
   /** The build whose main screens this device fetched for offline use (lib/offlineWarmup). */
   offlineWarmBuild: { key: "onden.offlineWarmBuild", scope: "device" },
+  /** Whether PDFs of recently opened notes are fetched before they are asked for: "auto" (absent too) | "always" | "never" (lib/pdfAhead). */
+  pdfAhead: { key: "onden.pdfAhead", scope: "device" },
   exampleSeeded: { key: "onden.exampleSeeded", scope: "device" },
   /** The trial version's backup habit (lib/browserAppBackup): when the last backup was made (epoch ms), how many saves since, when it was first opened. */
   trialBackupAt: { key: "onden.trial.backupAt", scope: "device" },

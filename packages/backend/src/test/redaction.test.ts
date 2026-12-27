@@ -5,9 +5,12 @@
 // payload is frozen into site.json / the static zip. Pure unit tests: the
 // functions touch no DB.
 import { describe, it, expect } from "vitest";
+import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 import {
+  keepServedQueryRows,
   typedTextForReaders,
   redactPayloadNodes,
+  scrubUnpublishedParents,
 } from "../modules/website/publishing/redaction.js";
 
 describe("typedTextForReaders — no private title leaks via wikilinks", () => {
@@ -86,5 +89,70 @@ describe("redactPayloadNodes — aliases", () => {
     expect(nodes[0].markdown).toBe("read the [[Guide]]");
     // The aliases are read beside the payload, never written into it.
     expect(nodes[1]).not.toHaveProperty("aliases");
+  });
+});
+
+describe("an alias with spaces around it", () => {
+  it("is shown without them, and one that is only spaces shows the placeholder", () => {
+    expect(typedTextForReaders("a [[Secret|  see notes  ]] b [[Other|   ]]", [], "(private)")).toBe("a see notes b (private)");
+  });
+});
+
+describe("a quoted area of a drawing named by id", () => {
+  const id = "3f2a1b4c-0000-4000-8000-00000000abcd";
+  const embed = (target: string) => `before ![[${target}|ink=page@0,0,400,300]] after`;
+  const redacted = (markdown: string, slug?: string) => {
+    const nodes = [{ id: "host", title: "Host", slug: "host", markdown }, ...(slug === undefined ? [] : [{ id, title: "Sketch", slug, markdown: "" }])];
+    redactPayloadNodes(nodes, "(private)", undefined, undefined);
+    return nodes[0]!.markdown;
+  };
+
+  it("names a published note by its address instead, whatever case the id is written in", () => {
+    for (const written of [id, id.toUpperCase()]) {
+      expect(redacted(`${embed(`onden://node/${written}`)} and ${embed(`onden://node/${written}`)}`, "my-sketch"))
+        .toBe(`${embed("my-sketch")} and ${embed("my-sketch")}`);
+    }
+  });
+
+  it("of a note that is not on the site, or whose address cannot be written in a link, shows nothing of it", () => {
+    for (const slug of [undefined, "a|b", "a#b", "a]b"]) {
+      const out = redacted(embed(`onden://node/${id}`), slug);
+      expect(out).toMatch(/^before .* after$/);
+      expect(out).not.toMatch(/onden:|ink=|3f2a1b4c|Sketch|!\[\[/);
+    }
+  });
+
+  itFailsBecause(/expected 'before ✎ after' to be 'before \(private\) after'/)("FINDING #3643: an area of a note that is not on the site reads as any private link does", () => {
+    expect(redacted(embed(`onden://node/${id}`))).toBe("before (private) after");
+  });
+});
+
+describe("a frozen list on a served page", () => {
+  const served = () => [
+    { id: "p", title: "Public", slug: "public", query_blocks: [{ rows: [
+      { id: "p", note: "block-1", title: "see [[Secret]]", values: ["[[Secret|the plan]]", "[[Public]]", 3, null] },
+      { id: "p", title: "A note's own [[title]]" },
+      { id: "gone", title: "Secret" },
+    ] }] as unknown },
+    { id: "q", title: "No lists", slug: "q" },
+  ];
+
+  it("drops rows of pages no longer served and makes the typed text inert again", () => {
+    const nodes = served();
+    keepServedQueryRows(nodes, "(private)");
+    expect(nodes[0]!.query_blocks).toEqual([{ rows: [
+      { id: "p", note: "block-1", title: "see (private)", values: ["the plan", "[[Public]]", 3, null] },
+      // A note row's title is that page's own title, not typed text.
+      { id: "p", title: "A note's own [[title]]" },
+    ] }]);
+    expect(nodes[1]).toEqual({ id: "q", title: "No lists", slug: "q" });
+  });
+});
+
+describe("a page's parent", () => {
+  it("stays when the parent is on the site and is removed when it is not", () => {
+    const nodes = [{ id: "a", parent_id: null }, { id: "b", parent_id: "a" }, { id: "c", parent_id: "private" }];
+    scrubUnpublishedParents(nodes);
+    expect(nodes.map((n) => n.parent_id)).toEqual([null, "a", null]);
   });
 });

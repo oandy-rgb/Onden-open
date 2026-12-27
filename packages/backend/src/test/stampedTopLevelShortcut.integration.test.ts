@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { bundleFor, exchange, resendAll, take, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { bundleFor, exchange, resendAll, take, threePeers, writeAsOwner, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { snapshotSpec } from "../spine/snapshotTables.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
@@ -62,7 +62,7 @@ describe.skipIf(!isTestDb)("a shortcut at the top travels to the nodes whose ope
     expect(await stampsOn(c, hiddenId), "C, from A itself").toEqual([]);
 
     await onNode(c.node, () => c.call("DELETE", `/api/pointers/${id}`));
-    for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair([a, b, c]));
     for (const p of [a, b, c]) expect((await shortcutsOn(p, [id])), `${p.name}: removed`).toEqual([]);
     expect(await stampsOn(b, id)).toEqual(await stampsOn(a, id));
     expect(await stampsOn(c, id)).toEqual(await stampsOn(a, id));
@@ -80,7 +80,7 @@ describe.skipIf(!isTestDb)("a shortcut at the top travels to the nodes whose ope
     const fromA = await pointAtTop(a, na, "from A"), fromB = await pointAtTop(b, nb, "from B");
     const ids = [fromA, fromB];
     await asBefore42(async () => {
-      for (let r = 0; r < 2; r++) for (const [x, y] of [[a, b], [b, a], [b, c], [c, b]] as const) await exchange(x, y);
+      await settleOver([[a, b], [b, a], [b, c], [c, b]]);
       expect((await shortcutsOn(a, ids)).map((s) => s.id), "control: missed").toEqual([fromA]);
       expect((await shortcutsOn(b, ids)).map((s) => s.id), "control: missed").toEqual([fromB]);
       expect(await shortcutsOn(c, ids), "control: missed").toEqual([]);
@@ -150,7 +150,7 @@ describe.skipIf(!isTestDb)("a shortcut at the top travels to the nodes whose ope
 
     await exchange(c, a);
     expect(await shortcutsOn(a, [id]), "A, after C's removal arrives").toEqual(pinned);
-    for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair([a, b, c]));
     for (const p of [a, b, c]) expect(await shortcutsOn(p, [id]), p.name).toEqual(pinned);
     await assertCanonicalStores(peers, { label: "pinned again" });
     for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) {
@@ -167,7 +167,7 @@ describe.skipIf(!isTestDb)("a shortcut at the top travels to the nodes whose ope
     const id = await pointAtTop(a, note, "v1");
     await exchange(a, b);
     await exchange(a, c);
-    const everywhere = async () => { for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y); };
+    const everywhere = async () => { await settleOver(everyPair([a, b, c])); };
     await onNode(a.node, () => a.call("DELETE", `/api/nodes/${note}`));
     await onNode(a.node, async () => {
       const plan = await a.call("GET", `/api/nodes/${note}/purge-preview`);
@@ -204,7 +204,7 @@ describe.skipIf(!isTestDb)("a shortcut at the top travels to the nodes whose ope
     await pin(b, "again on B");
     const later = await makeNote(b);
 
-    for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair([a, b, c]));
     const shown = await shortcutsOn(b, [id]);
     expect(shown.map((r) => r.id)).toEqual([id]);
     for (const p of [a, c]) {

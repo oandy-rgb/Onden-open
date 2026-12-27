@@ -60,7 +60,7 @@ export const SERVER_ERROR_MESSAGES: Record<string, string> = {
   derived_edge: DERIVED_ARROW_HINT,
   // The note size caps (@onden/markdown noteLimits.ts); lib/data/noteWriter.ts
   // shows the same words when it refuses a write before queueing it.
-  too_large: "This note is over the 2,000,000-character limit and can't be saved. Split it or shorten it.",
+  too_large: "This note is too long (the limit is 2,000,000 characters). Delete some of it, then save again.",
   title_too_long: "A note title can't be longer than 500 characters.",
   contains_nul: "The text contains a character that can't be saved (U+0000). Remove it and try again.",
   invalid_text: "The text contains a broken character that can't be saved. Remove it and try again.",

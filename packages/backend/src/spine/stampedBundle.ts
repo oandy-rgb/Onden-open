@@ -39,7 +39,7 @@ import { carriedKeys, readCarriedRows, readStampsOf, snapshotRows, type BundleIt
 import { goneOutOfScopeSql, wholeWorkspace, everyBundleKeysSql } from "./snapshotTables.js";
 import type { HistoryScope } from "./historyLayer.js";
 import { CARRIED_LABELS, GENESIS_STAMP_ORIGIN, UNIT_SOURCES, labelsOf, quote, rowMatchOf, unitTextsSql } from "./stampedMerge/index.js";
-import { HISTORY_LABEL, TEXT_HISTORY_LABEL, heldHistory, readBundleHistory, seenParentsOf, waitingFloor, type HistoryItem } from "./historyLayer.js";
+import { HISTORY_LABEL, TEXT_HISTORY_LABEL, heldHistory, readBundleHistory, seenParentsOf, splitBodyNotes, waitingFloor, type HistoryItem } from "./historyLayer.js";
 
 /** What a bundle speaks about: every label in CARRIED_LABELS, read at one cut. */
 export const BUNDLE_SCOPE = "stamped" as const;
@@ -145,13 +145,16 @@ export async function historyAskedOf(workspaceId: string, rows: readonly { origi
 }
 
 /** Which versions this node takes from a change bundle (the history label, proposal §3.3): every one (`all`), the texts only (`body`: the browser version that keeps the
- *  text history only, §10 question 4), or none (`null`) while a snapshot's history part is arriving, or after it was given up or never came (`missing`): those
- *  compare what they received with the snapshot's digest, and a version a bundle brought would make it differ. Only `all` moves the history label: a node that
- *  leaves the drawings out never holds them, so it never says it does (`body` moves TEXT_HISTORY_LABEL instead). */
-export async function historyTaken(workspaceId: string): Promise<HistoryScope | null> {
+ *  text history only, §10 question 4), none (`null`) while a snapshot's history part is arriving, or, after it was given up or never came (`missing`), only the
+ *  versions that go with the heads (`heads`: spine/historyLayer.ts). A history part arriving compares what it received with the snapshot's digest, and a version a
+ *  bundle brought would make it differ. Only `all` moves the history label: a node that
+ *  leaves the drawings out never holds them, so it never says it does (`body` moves TEXT_HISTORY_LABEL instead), and `heads` moves neither. */
+export async function historyTaken(workspaceId: string): Promise<HistoryScope | "heads" | null> {
   const join = await db.selectFrom("sync_join").select(["state", "history_state", "history_scope"]).where("workspace_id", "=", workspaceId).executeTakeFirst();
   if (!join) return "all"; // the root of the workspace's history: it was never joined
-  return join.state === "done" && join.history_state === "done" ? (join.history_scope as HistoryScope) : null;
+  if (join.state !== "done") return null;
+  if (join.history_state === "done") return join.history_scope as HistoryScope;
+  return join.history_state === "missing" || join.history_state === "given_up" ? "heads" : null;
 }
 
 /**
@@ -352,8 +355,7 @@ export async function readBundlePages(workspaceId: string, have: Have, scopeOf: 
 
 /** The notes this reader may read whose body holds two heads here: their views are worked out from the versions' records (historyLayer.ts seenParentsOf). */
 async function splitNotes(workspaceId: string, scopeOf: ScopeFactory): Promise<string[]> {
-  const split = (await snapshotRows<{ row_key: string }>(
-    `SELECT DISTINCT row_key FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'body'`, [workspaceId])).rows.map((r) => r.row_key);
+  const split = await splitBodyNotes(workspaceId);
   const notes = UNIT_SOURCES.find((u) => u.table === "content_nodes")!;
   return split.length === 0 ? [] : [...await carriedKeys("content_nodes", workspaceId, rowMatchOf(notes, split), scopeOf)];
 }

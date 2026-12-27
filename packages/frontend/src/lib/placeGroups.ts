@@ -7,7 +7,8 @@
 //   • a new note offers every writable space (lib/newNoteTarget);
 //   • a tag has one group with no space (tags are global);
 //   • the path line's 「移到…」 stays in the note's own space (moving spaces is 「移動到…」's);
-//   • a pin, a saved article and a day-note parent have their own rules below.
+//   • a pin, a saved article and a day-note parent have their own rules below;
+//   • what the AI may be told to read is chosen among everything the person sees.
 // Which space a pick lands in is the group's, so a pick is `{ spaceId, parentId }`.
 import type { ContentNode } from "./api";
 import type { Capabilities } from "./capabilities";
@@ -31,7 +32,7 @@ export type PlaceEntry = {
   parentTitle?: string;
 };
 /** `space` null: no space to name (a tag, or spaces not loaded yet). */
-export type PlaceGroup = { space: Space | null; entries: PlaceEntry[] };
+export type PlaceGroup = { space: Space | null; entries: PlaceEntry[]; /** A heading of its own, for a group no space names. */ label?: string };
 /** `parentId` null: the group's top level. */
 export type PlaceChoice = { spaceId: string | null; parentId: string | null };
 
@@ -118,6 +119,11 @@ export function pinPlaceGroups(node: ContentNode, nodes: readonly ContentNode[],
 /** A note to file something new under or add text to (a saved article, a quote): notes only, any space. */
 export function noteChoiceGroups(nodes: readonly ContentNode[], spaces: readonly Space[], caps: Capabilities): PlaceGroup[] {
   return groupsBySpace(placementCandidates(undefined, nodes.filter(listsAsNote), { canEdit: caps.canEdit }), spaces);
+}
+
+/** Notes the AI may be told to read, under their spaces: reading needs no right to edit, so the caller's list is offered whole. */
+export function readChoiceGroups(notes: readonly ContentNode[], spaces: readonly Space[]): PlaceGroup[] {
+  return groupsBySpace(notes, spaces);
 }
 
 /** The note new day notes go under: your own space's notes, never a day note. */

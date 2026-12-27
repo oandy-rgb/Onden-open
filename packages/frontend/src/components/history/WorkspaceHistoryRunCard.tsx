@@ -43,6 +43,7 @@ export default function WorkspaceHistoryRunCard({ run, online, onOpenNoteHistory
     confirm: (n) => t("Undo changes to {n} notes", { n }),
     undoneLine: (_undone, outcome) => outcome ? t("Undone · {n} notes are back to how they were before {time}", { n: outcome.undone, time: when }) : t("Undone"),
     keptLine: (n) => t("In {n} notes, lines changed by someone else while {agent} was working were left as they are", { n, agent }),
+    mixedLine: (n) => t("In {n} notes, {agent}'s paragraphs are mixed with your changes, so they were not undone", { n, agent }),
     undoneNotice: (n) => t("Undid {agent}'s changes to {n} notes", { agent, n }),
     redoButton: t("Bring back {agent}'s changes", { agent }),
     redoneNotice: (n) => t("Brought back {agent}'s changes to {n} notes", { agent, n }),

@@ -9,6 +9,8 @@ export default {
   vitest: { configFile: "vitest.mutation.changedLines.config.ts" },
   mutate: [],
   coverageAnalysis: "perTest",
+  concurrency: 4,
+  timeoutMS: 10000, // the same allowance as the other two packages (packages/backend/stryker.changedLines.config.mjs)
   // fresh run each time: the gate's answer must not depend on an earlier incremental file
   incremental: false,
   reporters: ["clear-text", "json"],

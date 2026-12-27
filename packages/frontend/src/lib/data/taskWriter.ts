@@ -88,7 +88,7 @@ export function makeTaskWriter(ctx: DataCtx) {
       },
       rejected: () => ctx.setData((state) => ({ ...state, tasks: state.tasks.filter((row) => row.id !== id) })),
     });
-    return result;
+    return { ...result, id: storedId };
   }
 
   /** A task under a note (the note's Tasks list, a line, quick capture). */

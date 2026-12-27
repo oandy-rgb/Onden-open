@@ -2,7 +2,8 @@
 // its page, blurred, instead of nothing. A sheet only says where its preview goes and where it is (`PreviewSheet`); which
 // previews are drawn, when, and which are let go is decided here.
 //
-// - A page on the screen with no preview is drawn before anything else, moving or not (a preview is cheap).
+// - A page on the screen with no preview is drawn at once, moving or not (a preview is cheap); only the sharp pictures of
+//   the pages on the screen go before it (drawQueue.ts).
 // - The other pages that have a sheet are filled in outward from the screen, one at a time with a gap between, only while
 //   the view is still: a move takes back the draw in hand.
 // - A sharp picture already drawn becomes the preview by being scaled down; the page is not drawn a second time.
@@ -17,7 +18,7 @@ import { onAppResume } from "../../lib/appResume";
 import { PREVIEW_FILL_RANK, PREVIEW_ON_SCREEN_RANK, type DrawQueue } from "./drawQueue";
 import type { PdfDocument, PdfPage } from "./usePdfDocument";
 import type { ViewMotion } from "./viewMotion";
-import { releaseCanvas } from "./releaseCanvas";
+import { pixelsLost, releaseCanvas } from "./releaseCanvas";
 
 /** Canvas pixels across a preview: about half a canvas pixel per CSS pixel of a page on a phone. */
 const PREVIEW_WIDTH = 200;
@@ -134,7 +135,7 @@ export function createPagePreviews(doc: Pick<PdfDocument, "getPage">, draws: Dra
     show(page);
     // Back in the app: a canvas whose pixels went while it was away may never have said so.
     stopResume ??= onAppResume(() => {
-      for (const [n, c] of held) if (c.getContext("2d")?.isContextLost?.()) forget(n);
+      for (const [n, c] of held) if (pixelsLost(c)) forget(n);
       soon();
     });
     while (pixels() > PREVIEW_BUDGET_PIXELS) {

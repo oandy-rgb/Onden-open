@@ -12,7 +12,7 @@ import { ChangeSet } from "@codemirror/state";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, markWorld, peerOf, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, markWorld, peerOf, type Peer, settleBoth } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { collabRooms } from "../modules/collab/rooms.js";
@@ -45,16 +45,8 @@ async function world(): Promise<{ a: Peer; b: Peer; id: string }> {
   await admit(a, b);
   const id = randomUUID();
   await onNode(a.node, () => a.call("POST", "/api/nodes", { id, title: "Shared note", markdown: START, space_id: a.space }));
-  await settle(a, b);
+  await settleBoth(a, b);
   return { a, b, id };
-}
-
-/** Both ways, until a round stores nothing. */
-async function settle(a: Peer, b: Peer): Promise<void> {
-  for (let round = 0; round < 6; round++) {
-    if ((await exchange(a, b)).stored + (await exchange(b, a)).stored === 0) return;
-  }
-  throw new Error("still storing after 6 rounds");
 }
 
 /** What a node holds of the note: the text it shows, the kind of its two-version view (null: one version) and every other version it keeps. */
@@ -118,7 +110,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     const { a, b, id } = await world();
     const page = await pageInRoom(a, b, id);
     for (const step of STEPS) await run[step](page);
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) expect(await holds(p, id)).toEqual({ shown: `${START} one two`, kind: null, others: [] });
   });
 
@@ -136,7 +128,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
         await page.store();
         await exchange(a, b);
         await save(b, id, text, (await holds(a, id)).shown);
-        await settle(a, b);
+        await settleBoth(a, b);
         for (const p of [a, b]) expect(await holds(p, id)).toEqual({ shown: text, kind: null, others: [] });
       });
     }
@@ -152,7 +144,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
       if (order === "before") await page.store();
       await save(b, id, `${START} one`, page.synced);
       if (order === "after") await page.store();
-      await settle(a, b);
+      await settleBoth(a, b);
       for (const p of [a, b]) expect(await holds(p, id)).toMatchObject({ shown: `${START} oen one`, kind: "merged" });
     });
   }
@@ -178,7 +170,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
       await page.leave();
       await page.take(`${START} one`);
       await save(b, id, `${page.synced} after`, page.synced);
-      await settle(a, b);
+      await settleBoth(a, b);
       for (const p of [a, b]) expect(await holds(p, id)).toMatchObject({ shown: `${START} one after`, kind: null });
     });
   }
@@ -192,7 +184,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
       for (const step of STEPS.slice(0, after === "joined" ? 0 : STEPS.indexOf(after) + 1)) await run[step](page);
       const text = page.text.replace(/\S+$/, "changed");
       await save(b, id, text, page.synced);
-      await settle(a, b);
+      await settleBoth(a, b);
       for (const p of [a, b]) expect(await holds(p, id)).toEqual({ shown: text, kind: null, others: [] });
     });
   }
@@ -200,11 +192,11 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
   it("different paragraphs, but the server saved twice since the device last took the note: both versions are kept and the person is asked", async () => {
     const { a, b, id } = await world();
     await save(a, id, "one\n\ntwo\n\nthree", START);
-    await settle(a, b);
+    await settleBoth(a, b);
     await save(a, id, "ONE\n\ntwo\n\nthree", "one\n\ntwo\n\nthree");
     await save(a, id, "ONE\n\nTWO\n\nthree", "ONE\n\ntwo\n\nthree");
     await save(b, id, "one\n\ntwo\n\nTHREE", "one\n\ntwo\n\nthree");
-    await settle(a, b);
+    await settleBoth(a, b);
     expect(await holds(a, id)).toEqual({ shown: "one\n\ntwo\n\nTHREE", kind: "needs-decision", others: ["ONE\n\nTWO\n\nthree"] });
   });
 
@@ -216,7 +208,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     await page.type(" two");
     await page.store();
     await save(b, id, `${page.text} off`, page.synced);
-    await settle(a, b);
+    await settleBoth(a, b);
     const onA = await holds(a, id);
     expect(await holds(b, id)).toEqual(onA);
     expect(onA).toEqual({ shown: `${START} one two off`, kind: "needs-decision", others: [`${START} one two`] });
@@ -227,7 +219,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     const roomText = `${START}\n\nfrom the room`;
     await save(a, id, roomText, START);
     await save(b, id, `${roomText}\n\nmine`, roomText);
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) expect(await holds(p, id)).toEqual({ shown: `${START}\n\nmine`, kind: "needs-decision", others: [roomText] });
   });
 
@@ -236,7 +228,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     const roomText = `${START}\n\nfrom the room`;
     await save(a, id, roomText, START);
     await save(b, id, `${roomText}\n\nmine`, START);
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) {
       const at = await holds(p, id);
       expect(at.kind).toBe("merged");

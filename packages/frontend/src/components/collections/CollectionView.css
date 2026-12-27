@@ -298,7 +298,6 @@
   background: var(--ac-surface);
   border: var(--ac-border-thin) solid var(--ac-accent);
   border-radius: var(--ac-radius-sm);
-  outline: none;
 }
 .cv-table-cell-error { margin: var(--ac-space-4) var(--ac-space-5); }
 .cv-table tfoot td.cv-table-foot {
@@ -720,6 +719,11 @@
 .cv-quickadd-input-wrap:focus-within {
   border-style: solid;
   border-color: var(--ac-accent);
+}
+/* The box wears the focus ring for the field in it (the field's own is off below). */
+.cv-quickadd-input-wrap:has(.cv-quickadd-input:focus-visible) {
+  outline: var(--ac-focus-outline);
+  outline-offset: var(--ac-focus-inset);
 }
 .cv-quickadd-icon {
   color: var(--ac-muted);

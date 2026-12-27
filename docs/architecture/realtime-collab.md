@@ -47,11 +47,11 @@
 | 上 | `POST /api/collab/notes/:id/join` | → `{ client_id, version, doc, can_edit, participants[] }`；`client_id` 由伺服器發，對應到登入的人 |
 | 下 | `GET /api/collab/notes/:id/stream?client_id=&since=` | SSE。`Last-Event-ID`（瀏覽器重連自動帶）優先於 `since`；`updates` 的 SSE `id` ＝套用後的房間版本 |
 | 上 | `POST /api/collab/notes/:id/updates` | `{ client_id, version, updates:[{changes}] }`，帶 `Idempotency-Key`（一批一個鑰）→ `{ version }` |
-| 上 | `POST /api/collab/notes/:id/cursor` | `{ client_id, version, anchor, head }`，位置是 `version` 那一版的字；超出範圍 → `{ placed:false }` |
-| 上 | `POST /api/collab/notes/:id/leave` | `{ client_id }`，冪等；頁面關閉時也用 keepalive 送 |
+| 上 | `POST /api/collab/notes/:id/cursor` | `{ client_id, version, anchor, head }`，位置是 `version` 那一版的字；超出範圍 → `{ placed:false }`。只帶 `{ client_id }` ＝回心跳「我還在」（§4 第 4 點） |
+| 上 | `POST /api/collab/notes/:id/leave` | `{ client_id }`，冪等；編輯器離開房間時用 keepalive 送（直接關分頁不送，靠串流斷線，§4 第 3 點） |
 | 上 | `POST /api/collab/notes/:id/handback` | `{ client_id, version, updates:[{changes}] }`：離開房間的頁面交回房間沒確認過的修改（§9.1）→ `{ stored }`；`false` ＝這裡沒有房間知道。冪等：房間丟掉已收過的 |
 
-串流的訊框（`CollabFrame`）：`updates`（`from` 版本＋一串 `{client_id, changes}`，**客戶端一個一個套**）、`cursors`、`participants`、`saved`（版本 N 以前已存進筆記）、`closed`（原因碼，客戶端用白話講）、`heartbeat`（每 25 秒）。
+串流的訊框（`CollabFrame`）：`updates`（`from` 版本＋一串 `{client_id, changes}`，**客戶端一個一個套**）、`cursors`、`participants`、`saved`（版本 N 以前已存進筆記）、`closed`（原因碼，客戶端用白話講）、`heartbeat`（每 15 秒，串流一開就送一個；頁面收到就回一次 `cursor`，不帶位置）。
 
 路徑參數叫 `:nodeId`（和其他筆記路由同名，權限矩陣與掃描才填得到）。
 
@@ -67,11 +67,12 @@
 3. 加入後 20 秒內沒有開串流的人（分頁關了、斷網）也會被移除。串流各有自己的識別：重連後舊連線晚到的關閉**只能卸掉它自己**，不會把新串流靜音。
    **一個編輯器同時只有一條串流**：同一個 client_id 再開一條，前一條立刻結束（`Room.attach`），開著不關的連線不會在同一個 client_id 後面越堆越多。每人每秒最多 40 個修改請求、15 個游標請求（超過的修改回 `collab_behind`，游標直接忽略）。
 3. 最後一個人離開（或串流斷了超過 20 秒）→ 房間先把還沒存的字存完，再等 15 秒（讓重新整理接得上）才關。
-4. 房間因存檔被拒、被取代而結束時，通知所有人 `closed`，各編輯器退回一般儲存。
+4. **不出聲的人先從名單拿掉，不趕出房間**：網路整條不見（或代理站替它撐著連線）時什麼都不會關閉，伺服器的心跳寫得出去、收不到任何錯誤。所以頁面收到心跳就回一次（`cursor` 只帶 `client_id`；收到訊息就回、不用計時器，背景分頁也不會被瀏覽器拖慢）。**回過一次**的編輯器超過 40 秒沒再回，別人就看不到它的名字與游標（`Room.setShown`）；它仍是成員，回來時下一個回覆就讓它重新出現，不用重新加入、也不用重打。從沒回過的（更早載入的頁面）只看串流斷不斷。被藏起來的人仍占房間名額，直到串流真的斷掉。代價：被藏起來的成員仍收得到房間的內容（讀取權限沒變），所以停止回覆的用戶端可以在看的同時不出現在名單上。
+5. 房間因存檔被拒、被取代而結束時，通知所有人 `closed`，各編輯器退回一般儲存。
    **筆記被丟進垃圾桶**（這台的刪除、白板或標籤合併、或收到別台的修改包）：模組的 `lifecycleCommitted` 節點 hook 在交易提交後關房間，`closed(gone)`，提示「這則筆記被移到垃圾桶，一起編輯結束了」；
    還沒存的字**不寫進**垃圾桶裡的筆記，留在各編輯器（之後的一般儲存會被拒，走既有的拒絕輸入保留）。永久刪除只收已在垃圾桶的筆記，所以碰不到開著的房間；房間也不會在垃圾桶裡的筆記上開（`loadSource` 只讀 live 列）。
-5. 計時：`modules/collab/rooms.ts` 的 `collabTiming`（`closeGraceMs 15 s`、`reconnectGraceMs 20 s`、`recheckMs 2 s`），存檔計時 `ROOM_TIMING`（沒有新修改 **1.5 秒**存一次，持續打字最久 **5 秒**）。
-6. 身分：串流不用通用的身分守望（`holdOpenStream` 的 `ownsIdentity`），成員身分由房間每 5 秒自己複查，被移除的人收到 `closed`（`removed`）訊框。
+6. 計時：`modules/collab/rooms.ts` 的 `collabTiming`（`closeGraceMs 15 s`、`reconnectGraceMs 20 s`、`heartbeatMs 15 s`、`silentMs 40 s`、`recheckMs 2 s`），存檔計時 `ROOM_TIMING`（沒有新修改 **1.5 秒**存一次，持續打字最久 **5 秒**）。
+7. 身分：串流不用通用的身分守望（`holdOpenStream` 的 `ownsIdentity`），成員身分由房間每 5 秒自己複查，被移除的人收到 `closed`（`removed`）訊框。
 
 ## 5. 存進筆記：按作者分段，走 `updateNode`
 
@@ -93,6 +94,7 @@
 
 1. 用事件 id 排序（領域事件 id 依提交順序遞增）：id 不大於房間已經讀過的就忽略（自己存的、或已經在一次存檔的合併結果裡）。
 2. 算出「已存的字 → 新的字」的 ChangeSet（優先用寫入者附的 ChangeSet，驗證過才信；否則 `deriveChangeSet`：行差異再字差異），
+   自己算時兩處改動之間沒改的字保持原樣（`joinNear: false`），否則房裡同時刪掉的字會回來。
    一段一段地和房間裡還沒存的修改互相 rebase（`seg.map(外部,false)`、`外部.map(seg,true)`），最後的外部修改變成房間的一筆 `external` 更新推給所有人。
 3. 還沒存的修改被 rebase 到新的基底上，所以**房間下一次存檔從這次外部寫入的結果出發，不會蓋掉它**。
 4. 存檔時才發現資料庫有房間不知道的改動（通知還沒到）：`updateNode` 的三方合併處理；同一行兩邊都改＝衝突，內文留寫入者的版本、另一邊進收件匣問擁有者（現有規則，不默默混合）；合併後的結果再當成一筆外部更新進房間。

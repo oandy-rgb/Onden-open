@@ -296,7 +296,7 @@ export async function importSnapshotStream(actor: ActorCtx, body: ReadableStream
         if (refill) {
           const { workspaceId } = join, from = refill;
           refill = null;
-          const refused = await historyStep(() => startHistoryRefill(workspaceId, from));
+          const refused = await historyStep(() => startHistoryRefill(actor, workspaceId, from));
           if (refused) { historyRefused = refused; rowsDone = true; break; }
         } else if (!notesHere) await finishJoin({ workspaceId: join.workspaceId, pages: message.pages, digest: message.digest, localLogin: login });
         rowsDone = true;

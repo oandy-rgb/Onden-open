@@ -12,7 +12,7 @@ import { stickerPictureHref } from "../services/stickerPictures.js";
 import { storeMedia } from "../services/media.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, exchange, expectSame, peerOf, resendAll, take, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, exchange, expectSame, peerOf, resendAll, take, withClockAhead, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 let ownWorkspace = "";
@@ -52,7 +52,7 @@ const IMPORTED: Shown = { name: "from file", set_name: "library", favourite: fal
 
 /** A and B exchange both ways, then C takes and gives, until all three hold the same; a further round and a full resend store nothing. */
 async function settle(peers: Peer[], label: string): Promise<void> {
-  for (let round = 0; round < 2; round++) for (const from of peers) for (const to of peers) if (from !== to) await exchange(from, to);
+  await settleOver(everyPair(peers));
   const [first, ...rest] = peers;
   for (const other of rest) {
     await expectSame(first!, other, label);

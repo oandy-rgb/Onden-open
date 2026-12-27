@@ -12,7 +12,7 @@ import { callTool, mcpSafeError } from "../services/agentTools/index.js";
 import { claimSession, configureRunner, finish, insertReplyAsSuggestion, setRunnerEnabled, startSession } from "../services/agentSessions.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, peerOf, take, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, peerOf, type Peer, settleBoth } from "./helpers/stampedBundleWorld.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { sessionActor } from "./helpers/agentSessionFixture.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
@@ -22,15 +22,6 @@ import type { ActorCtx } from "../types.js";
 registerShippedModules();
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
-
-async function settle(x: Peer, y: Peer): Promise<void> {
-  for (let round = 0; round < 6; round++) {
-    let stored = 0;
-    for (const [from, to] of [[x, y], [y, x]] as const) stored += (await take(to, await bundleFor(from, to))).stored;
-    if (stored === 0) return;
-  }
-  throw new Error("the exchange did not settle");
-}
 
 type World = { a: Peer; ws: string; agent: ActorCtx; handle: string; titled: string; mentioned: string; mention: string };
 
@@ -60,7 +51,7 @@ async function inConflict(run: (world: World) => Promise<void>): Promise<void> {
     await new Promise((r) => setTimeout(r, 5));
     await onNode(nb, () => b.call("PATCH", `/api/nodes/${made.titled}`, { title: "Plan from B" }));
     await onNode(nb, () => b.call("PATCH", `/api/nodes/${made.mentioned}`, { markdown: `${mention}\n\nline from B` }));
-    await settle(a, b);
+    await settleBoth(a, b);
     await onNode(na, () => run({ a, ws: source.ws, handle, mention, ...made }));
   } finally { for (const n of open) await n.close().catch(() => undefined); }
 }

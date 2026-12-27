@@ -156,14 +156,12 @@
   --z-drawer: 4000;
   --z-gate: 9999;         /* login and membership gate */
 
-  /* ── Focus ring: a gap in the page colour, then the focus colour, so it
-     shows on filled and on transparent controls alike. :focus-visible only. */
+  /* ── Focus ring ── */
   /* The one outline for keyboard focus (and "selected" rings): outline: var(--ac-focus-outline);
      outline-offset: var(--ac-focus-offset) outside the box, var(--ac-focus-inset) for rows that clip. */
   --ac-focus-outline: 2px solid var(--ac-focus);
   --ac-focus-offset: 2px;
   --ac-focus-inset: -2px;
-  --ac-focus-ring: 0 0 0 2px var(--ac-bg), 0 0 0 4px var(--ac-focus);
 
   /* ── Derived colours (follow the palette below in both themes) ─────────── */
   --ac-overlay-hover:    color-mix(in srgb, var(--ac-ink) 5%, transparent);

@@ -574,9 +574,9 @@ export default function PdfNodeView({
             reloadKey={docEpoch}
             onReady={setBook}
             t={t}
-            background={(record, { box, near, tier }) => {
+            background={(record, { box, near, tier, fromCentre }) => {
               const pageNumber = pdfPageOfKey(record.key);
-              return pdf && pageNumber !== null ? <PdfPageBackground pdf={pdf} pageNumber={pageNumber} box={box} near={near} tier={tier} onGoToPage={goToPage} /> : null;
+              return pdf && pageNumber !== null ? <PdfPageBackground pdf={pdf} pageNumber={pageNumber} box={box} near={near} tier={tier} fromCentre={fromCentre} onGoToPage={goToPage} /> : null;
             }}
             layers={pageLayers}
           />

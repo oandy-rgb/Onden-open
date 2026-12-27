@@ -38,7 +38,7 @@ import { Octokit } from "@octokit/rest";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore — package ships no types, plugin returns runtime methods on the Octokit instance
 import { CreateOrUpdateFiles } from "octokit-commit-multiple-files";
-import { log } from "../logger.js";
+import { failureCode, log } from "../logger.js";
 import { config } from "../config.js";
 import { isUuid } from "@onden/markdown";
 import { gitBlobSha } from "../utils.js";
@@ -197,7 +197,8 @@ export async function pushNoteToBackup(
     // retry/surface machinery. Swallowing the error would silently mark the
     // backup `done`, the data-loss footgun this fix closes.
     const detail = err instanceof Error ? err.message : String(err);
-    log.error("backup", `push failed for ${filePath}`, { err });
-    throw new Error(`github backup push failed for ${filePath}: ${detail}`);
+    // Not the path or the message: a file is named after its note's title. Both stay in the row's last_error.
+    log.error("backup", "push failed", { reason: failureCode(err), status: (err as { status?: unknown } | null)?.status });
+    throw new Error(`github backup push failed for ${filePath}: ${detail}`, { cause: err });
   }
 }

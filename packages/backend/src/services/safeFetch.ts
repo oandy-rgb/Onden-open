@@ -22,6 +22,7 @@ import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 import { config, isProduction } from "../config.js";
 import { declaredText } from "./declaredText.js";
+import { failureCode, log } from "../logger.js";
 
 /** True when the ip must never be dialled from a server-side fetch. */
 export function isForbiddenAddress(ip: string): boolean {
@@ -130,7 +131,18 @@ export type SafeResponse = {
   text: string;
 };
 
+/** A fetch that fails (refused address, TLS, no answer, too large) is recorded here, once for every caller: the code only,
+ *  never the address, which can hold a private feed's or calendar's key. */
 export async function safeFetch(rawUrl: string, opts: SafeFetchOptions = {}): Promise<SafeResponse> {
+  try {
+    return await followFetch(rawUrl, opts);
+  } catch (e) {
+    log.warn("outbound", "fetch failed", { reason: failureCode(e) });
+    throw e;
+  }
+}
+
+async function followFetch(rawUrl: string, opts: SafeFetchOptions): Promise<SafeResponse> {
   // TEST ENVIRONMENTS ONLY: integration suites serve fixtures from 127.0.0.1,
   // and the full-stack e2e stack fetches feeds from the internal `nginx`/
   // `backend` Docker hosts. The opt-in flag governs, but PRODUCTION never
@@ -230,7 +242,7 @@ function requestOnce(url: URL, opts: SafeFetchOptions, timeoutMs: number, maxByt
     req.on("error", (e) => reject(
       e instanceof SafeFetchError ? e
         : deadline.aborted ? new SafeFetchError("timeout", "timeout")
-        : new SafeFetchError((e as Error).message, "network"),
+        : Object.assign(new SafeFetchError((e as Error).message, "network"), { cause: e }),
     ));
     req.end();
   });

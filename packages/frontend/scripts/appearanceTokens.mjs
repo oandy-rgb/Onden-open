@@ -37,7 +37,7 @@ const BY_NAME = [
   [/^--(onden-motion-|ac-duration-)/, "transition-ms"],
   [/^--ac-focus-(outline|offset|inset)$/, "focus-ring"],
   [/^--ac-icon-/, "icon"],
-  [/^--(ac-shadow-|ac-ring|ac-inset-ring|ac-bar-|ac-edge-|ac-focus-ring$|onden-shadow|shadow$|onden-focus-ring$)/, "shadow"],
+  [/^--(ac-shadow-|ac-ring|ac-inset-ring|ac-bar-|ac-edge-|onden-shadow|shadow$)/, "shadow"],
 ];
 const COLOUR_VALUE = /#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\(|\b(transparent|currentcolor)\b/i;
 

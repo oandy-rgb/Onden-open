@@ -20,6 +20,8 @@
 //     modules     which built-in modules are on or off
 //     site        the latest publish snapshot (the published site as it was)
 //
+// Stickers have no bound on how many: what does not fit one file goes on in `.onden/stickers-<n>.json` (backupSidecars.ts).
+//
 // An ordinary restore ignores the file. A workspace move (backupWorkspaceMove.ts)
 // writes it into the new workspace, with note and space ids mapped. NOT in it, and
 // told to the person after a move: version history and the operation log,
@@ -154,6 +156,12 @@ const extrasSchema = z.object({
   site: z.object({ title: z.string(), home_node_id: z.string().nullable(), payload: z.unknown(), artifact_ref: z.string().nullable(), created_at: z.string() }).nullable().catch(null),
 });
 
+/** A further file of stickers (backupSidecars.ts) as an upload gave it, or null when it is not one. */
+export function parseStickers(raw: unknown): BackupExtras["stickers"] | null {
+  const parsed = z.object({ stickers: extrasSchema.shape.stickers }).safeParse(raw);
+  return parsed.success ? parsed.data.stickers as BackupExtras["stickers"] : null;
+}
+
 /** The file as an upload gave it, or null when it is not an extras file. A row
  *  of a shape this code does not know is dropped, not the whole file. */
 export function parseExtras(raw: unknown): BackupExtras | null {
@@ -215,6 +223,7 @@ export async function importExtras(
   workspaceId: string, by: ActorCtx, extras: BackupExtras, ids: Map<string, string>, spaces: Map<string, string>, owner: boolean,
   rssIds: ReadonlyMap<string, string>, anchorRemap: ReadonlyMap<string, string>,
   attachment?: (filename: string) => Promise<{ stream: Readable; size: number } | null>,
+  stickerRuns: AsyncIterable<BackupExtras["stickers"]> | Iterable<BackupExtras["stickers"]> = [extras.stickers],
 ): Promise<ExtrasImport> {
   // `actorId` keys the restorer's own personal rows (whose they are); a carried "who did this" column records carriedActorId(by) (spine/authority.ts).
   const actorId = by.id;
@@ -271,9 +280,12 @@ export async function importExtras(
       .onConflict((c) => c.columns(["actor_id", "tag_id"]).doUpdateSet({ settings, updated_at: new Date().toISOString() })).execute();
     done.moduleSettings++;
   }
-  const stickers = await restoreBackupStickers(workspaceId, by, extras.stickers, attachment);
-  done.stickers = stickers.written;
-  done.stickerPicturesLeftOut = stickers.picturesLeftOut;
+  // a run at a time, so that stickers from several files are never all held
+  for await (const run of stickerRuns) {
+    const stickers = await restoreBackupStickers(workspaceId, by, run, attachment);
+    done.stickers += stickers.written;
+    done.stickerPicturesLeftOut += stickers.picturesLeftOut;
+  }
   done.functionsLeftOut = (await importFunctionRefs(workspaceId, by, extras.functionRefs, ids, spaces, null)).left_out;
   if (owner && extras.modules) {
     await db.updateTable("workspaces").set({

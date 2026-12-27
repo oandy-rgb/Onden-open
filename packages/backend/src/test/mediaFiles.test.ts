@@ -9,6 +9,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { diskMediaFiles, type MediaFiles } from "../services/mediaFiles.js";
 import { createIndexedDbMediaFiles, memoryMediaFiles } from "../browser/mediaStorage.js";
 
+// statfs answers as the machine does unless a test says otherwise (for one call).
+const statfsSpy = vi.hoisted(() => vi.fn());
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  statfsSpy.mockImplementation(real.statfs);
+  return { ...real, statfs: statfsSpy };
+});
+
 const NAME = "0123456789abcdef0123456789abcdef.png";
 const OTHER = "fedcba9876543210fedcba9876543210.webp";
 const bytes = (...values: number[]) => Buffer.from(values);
@@ -121,5 +129,16 @@ describe("files on disk", () => {
       expect([...(await files.read(NAME))!]).toEqual([...bytes(1)]);
       expect(readdirSync(sub)).toEqual([NAME]);
     } finally { vi.doUnmock("node:fs/promises"); vi.resetModules(); }
+  });
+});
+
+describe("room on disk", () => {
+  // Some mounts (network and FUSE file systems) report no size at all: that says nothing about room, so nothing is refused for it.
+  it("a file system that reports no blocks is not taken for a full one; one that reports no free blocks is", async () => {
+    const files = diskMediaFiles(mkdtempSync(join(dir, "s-")));
+    statfsSpy.mockResolvedValueOnce({ blocks: 0, bavail: 0, bsize: 4096 });
+    await expect(files.assertRoom(10)).resolves.toBeUndefined();
+    statfsSpy.mockResolvedValueOnce({ blocks: 1000, bavail: 0, bsize: 4096 });
+    await expect(files.assertRoom(10)).rejects.toThrow("not enough room");
   });
 });

@@ -33,7 +33,6 @@
 .star-rating button.star:hover,
 .star-rating button.star:focus-visible {
   transform: scale(1.15);
-  outline: none;
 }
 
 .star-clear {

@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, expectSame, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, threePeers, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 const open: RealNode[] = [];
@@ -41,7 +41,7 @@ describe.skipIf(!isTestDatabase())("two deletes of one note for good, a row on i
       if (cDeletes) await purge(c!, N);
       await exchange(c!, b!);
       await exchange(b!, a!);
-      for (let r = 0; r < 2; r++) for (const [x, y] of [[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]] as const) await exchange(x, y);
+      await settleOver([[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]]);
       for (const p of [a!, b!, c!]) expect(await valueKept(p), `${p.name}: C's value`).toBe(cDeletes ? 0 : 1);
       await expectSame(a!, b!, "A and B");
       await expectSame(a!, c!, "A and C");

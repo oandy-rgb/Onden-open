@@ -15,7 +15,7 @@ import { Hono } from "hono";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, exchange, markWorld, peerOf, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, markWorld, peerOf, type Peer, settleBoth } from "./helpers/stampedBundleWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -75,28 +75,19 @@ const taskOf = (p: Peer, note: string) => onNode(p.node, async () => (await q<{ 
 const editorText = async (p: Peer, id: string) => (await routesOf(p)("GET", `/api/nodes/${id}`)).markdown as string;
 /** What every reader shows of the note's text (the editor's lines, the export, the website): services/taskLineDisplay.ts. */
 const shown = (p: Peer, id: string) => onNode(p.node, async () => taskLinesShown(p.ws, id, await editorText(p, id)));
-/** Both ways, until a round stores nothing. */
-async function settle(a: Peer, b: Peer): Promise<void> {
-  for (let round = 0; round < 6; round++) {
-    const stored = (await exchange(a, b)).stored + (await exchange(b, a)).stored;
-    if (stored === 0) return;
-  }
-  throw new Error("still storing after 6 rounds");
-}
-
 describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the truth (§2.14 甲)", () => {
   it("T1: A reopens the task, B edits another paragraph without having seen it: the task stays open on both, also after a later save on either node", async () => {
     const { a, b } = await pair();
     const [onA, onB] = [routesOf(a), routesOf(b)];
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Groceries", markdown: "- [x] milk {task}\n\nfirst paragraph\n", space_id: a.space })).id as string;
-    await settle(a, b);
+    await settleBoth(a, b);
     const task = (await taskOf(a, host)).id;
     expect((await taskOf(b, host)).status).toBe("done");
 
     await onA("PATCH", `/api/tasks/${task}`, { status: "todo" }); // the phone: back to open (its line is unticked on A)
     const bEditor = (await editorText(b, host)).replace("first paragraph", "first paragraph, edited on B");
     await onB("PATCH", `/api/nodes/${host}`, { markdown: bEditor }); // the desktop
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) {
       expect((await taskOf(p, host)).status, `${p.name}: the task A reopened`).toBe("todo");
       expect(await shown(p, host), `${p.name}: what readers show`).toMatch(/^- \[ \] milk \{task\}/);
@@ -106,7 +97,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     // B's editor still holds the text it saved before the exchange (the old ticked box): it saves another paragraph with that text as its base, as the
     // client does (base_markdown). B still has not seen A's reopening on screen; the save merges over what the note shows and keeps the task open
     await onB("PATCH", `/api/nodes/${host}`, { markdown: bEditor.replace("edited on B", "edited on B, stale editor"), base_markdown: bEditor });
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) {
       expect((await taskOf(p, host)).status, `${p.name}: after B's save from its editor's old text`).toBe("todo");
       expect(await shown(p, host)).toMatch(/^- \[ \] milk \{task\}\n\nfirst paragraph, edited on B, stale editor\n/);
@@ -115,7 +106,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     // a later save of the note on each node, of another paragraph: the line's old box never writes the task back
     await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("edited on B", "edited on B again") });
     await onA("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(a, host)) + "\nlast paragraph on A\n" });
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) {
       expect((await taskOf(p, host)).status, `${p.name}: after later saves`).toBe("todo");
       expect(await shown(p, host)).toMatch(/^- \[ \] milk \{task\}/);
@@ -126,10 +117,10 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     const { a, b } = await pair();
     const [onA, onB] = [routesOf(a), routesOf(b)];
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Chores", markdown: "- [ ] water plants {task}\n\nnotes\n", space_id: a.space })).id as string;
-    await settle(a, b);
+    await settleBoth(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "done" }); // ticked: the editor's box writes the task
     await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("water plants", "water the plants") }); // renamed in the text
-    await settle(a, b);
+    await settleBoth(a, b);
     const [ta, tb] = [await taskOf(a, host), await taskOf(b, host)];
     expect(tb).toEqual(ta);
     expect(ta.status, "A's tick").toBe("done");
@@ -140,7 +131,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     }
     // and a later save of another paragraph on B keeps both
     await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("notes", "more notes") });
-    await settle(a, b);
+    await settleBoth(a, b);
     for (const p of [a, b]) expect(await taskOf(p, host), p.name).toEqual(ta);
   }, 600_000);
 
@@ -149,10 +140,10 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     const [onA, onB] = [routesOf(a), routesOf(b)];
     await onNode(a.node, async () => { await a.call("PATCH", `/api/spaces/${a.space}`, { capabilities: { publish: true } }); await awaitAllDispatchers(); });
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Errands", markdown: "- [x] post the letter {task}\n\nsecond\n", space_id: a.space })).id as string;
-    await settle(a, b);
+    await settleBoth(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "todo" });
     await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("second", "second, on B") });
-    await settle(a, b);
+    await settleBoth(a, b);
     const results: Record<string, unknown>[] = [];
     for (const p of [a, b]) {
       const md = await stored(p, host);
@@ -173,10 +164,10 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
     const [onA, onB] = [routesOf(a), routesOf(b)];
     await onNode(a.node, async () => { await a.call("PATCH", `/api/spaces/${a.space}`, { capabilities: { external_ai: true } }); await awaitAllDispatchers(); });
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Parcels", markdown: "- [x] collect the parcel {task}\n\nsecond\n", space_id: a.space })).id as string;
-    await settle(a, b);
+    await settleBoth(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "todo" });
     await onB("PATCH", `/api/nodes/${host}`, { markdown: (await editorText(b, host)).replace("second", "second, on B") });
-    await settle(a, b);
+    await settleBoth(a, b);
     const box = (s: string) => /- \[([ x])\] collect the parcel/.exec(s)?.[1];
     const results: Record<string, unknown>[] = [];
     for (const p of [a, b]) {

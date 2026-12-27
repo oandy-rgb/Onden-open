@@ -7,7 +7,6 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  outline: none;
 }
 
 /* The pen's toolbar is docked at the bottom on every host (board, note, PDF). */

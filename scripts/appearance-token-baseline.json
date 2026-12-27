@@ -187,7 +187,6 @@
     "--ac-bar-start-thin",
     "--ac-bar-top",
     "--ac-edge-up",
-    "--ac-focus-ring",
     "--ac-inset-ring",
     "--ac-inset-ring-drop",
     "--ac-inset-ring-thin",
@@ -213,7 +212,6 @@
     "--ac-shadow-swatch-gloss",
     "--ac-shadow-swatch-rim",
     "--ac-shadow-thumb",
-    "--onden-focus-ring",
     "--shadow"
   ],
   "spacing": [

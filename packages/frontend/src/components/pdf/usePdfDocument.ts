@@ -12,14 +12,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { loadPdfCore, type PdfJsCore } from "../../lib/pdf";
+import { attachmentContent } from "../../lib/pdfCopies";
 import { isPageHidden } from "../../lib/documentAccess";
 import { createDrawQueue, type DrawQueue } from "./drawQueue";
 import { createTextQueue, type TextQueue } from "./textQueue";
 import { createPagePreviews, type PagePreviews } from "./pagePreviews";
+import { createSharpPictures, type SharpPictures } from "./sharpPictures";
 import { watchViewMotion, type ViewMotion } from "./viewMotion";
 
 export type PdfDocument = Awaited<ReturnType<PdfJsCore["getDocument"]>["promise"]>;
 export type PdfPage = Awaited<ReturnType<PdfDocument["getPage"]>>;
+
+/** One for every document: a notebook of many PDFs stays inside one budget. */
+const sharpPictures = createSharpPictures();
 
 export interface LoadedPdf {
   core: PdfJsCore;
@@ -28,10 +33,12 @@ export interface LoadedPdf {
   draws: DrawQueue;
   /** Their selectable text is laid here: when the view is still, a slice at a time. */
   text: TextQueue;
-  /** Whether the view is moving: sharp pictures wait until it is not. */
+  /** Whether the view is moving, and fast: sharp pictures wait out a fast one. */
   motion: ViewMotion;
   /** A small picture of each page, kept for the sheets that have no sharp one. */
   previews: PagePreviews;
+  /** Where its pages' sharp pictures go (one for all documents): which outlive their page's going out of reach. */
+  pictures: SharpPictures;
 }
 
 /** Opens `url` — a file's address, or a file on this device (one the person just picked, not uploaded yet); null until it is open.
@@ -41,23 +48,29 @@ export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; err
   useEffect(() => {
     let disposed = false;
     let task: { destroy(): Promise<void> } | null = null;
+    let release = () => {};
     let close = () => {};
     void (async () => {
       try {
         const core = await loadPdfCore();
         if (disposed) return;
+        const content = typeof url === "string" ? await attachmentContent(url) : { source: url, release, keep: async () => {} };
+        if (disposed) { content.release(); return; }
+        release = content.release;
         // pdfjs 5+ dropped the bare-string overload — params object only.
-        const opened = core.getDocument(typeof url === "string" ? { url } : { data: await url.arrayBuffer() });
+        const { source } = content;
+        const opened = core.getDocument(typeof source === "string" ? { url: source } : { data: await source.arrayBuffer() });
         if (disposed) { void opened.destroy().catch(() => null); return; }
         task = opened;
         const doc = await opened.promise;
         if (disposed) return;
+        void content.keep(() => doc.getData()); // a file opened by its address is kept once it is all here (lib/pdfCopies)
         const draws = createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden);
         const motion = watchViewMotion();
         motion.subscribe(draws.reconsider);
         const previews = createPagePreviews(doc, draws, motion);
         close = () => { motion.stop(); previews.destroy(); };
-        setState({ url, pdf: { core, doc, draws, motion, previews, text: createTextQueue(core) }, error: null });
+        setState({ url, pdf: { core, doc, draws, motion, previews, text: createTextQueue(core, draws), pictures: sharpPictures }, error: null });
       } catch (err) {
         if (!disposed) setState({ url, pdf: null, error: err instanceof Error ? err : new Error(String(err)) });
       }
@@ -66,6 +79,7 @@ export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; err
       disposed = true;
       close();
       void task?.destroy().catch(() => null);
+      release();
     };
   }, [url]);
   // A state left over from the previous url is not this url's.

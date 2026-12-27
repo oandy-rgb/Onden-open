@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { attributeValues, entryFor, isListValue, writeFrontmatter, type FrontmatterEntry } from "@onden/markdown";
-import { titleIdentity, type NoteSpec, type WorldSpec } from "./roundTripArb.js";
+import { uniqueTitles, type NoteSpec, type WorldSpec } from "./roundTripArb.js";
 import type { ImportFile } from "./roundTripApi.js";
 import { renderBody } from "./roundTripRender.js";
 
@@ -35,14 +35,7 @@ export type Vault = {
 
 /** The vault of `spec`: live notes only, no canvas, no odd attribute keys. */
 export async function vaultOf(spec: WorldSpec): Promise<Vault> {
-  const names: string[] = [];
-  const seen = new Set<string>();
-  spec.notes.forEach((note, i) => {
-    let name = fileNameFor(note.title);
-    while (seen.has(titleIdentity(name))) name = `${name} ${i}`;
-    seen.add(titleIdentity(name));
-    names.push(name);
-  });
+  const names = uniqueTitles(spec.notes.map((note) => fileNameFor(note.title)));
   // Links name files, so the bodies are rendered against the file names, and
   // as [[wikilinks]]: Obsidian has no other note link.
   const asFiles: NoteSpec[] = spec.notes.map((note, i) => ({

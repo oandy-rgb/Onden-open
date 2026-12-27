@@ -35,6 +35,23 @@ export function prefersSavedData(): boolean {
   return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
 }
 
+/** The kind of connection the browser says it is on ("wifi", "cellular", …); undefined where it does not say (most desktop
+ *  browsers, and every browser on an iPhone). */
+export function connectionType(): string | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return (navigator as Navigator & { connection?: { type?: string } }).connection?.type;
+}
+
+/** Run `run` when the browser says the network changed: online or offline, and another kind of connection or Data Saver
+ *  where it says those (Chromium; not an iPhone). Returns the undo. */
+export function onConnectionChange(run: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const connection = (navigator as Navigator & { connection?: Partial<EventTarget> }).connection;
+  const sources: [Partial<EventTarget> | undefined, string][] = [[window, "online"], [window, "offline"], [connection, "change"]];
+  for (const [source, type] of sources) source?.addEventListener?.(type, run);
+  return () => { for (const [source, type] of sources) source?.removeEventListener?.(type, run); };
+}
+
 /** The browser's name and major version ("Chrome 130"), for a report the person copies; never the full identification string. */
 export function browserSummary(): string {
   if (typeof navigator === "undefined") return "unknown";

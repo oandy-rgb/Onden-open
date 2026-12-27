@@ -62,7 +62,7 @@ describe("B6 — the note size caps are said by serverErrors.ts, with numbers fr
   it("the dictionary has them only in the two serverErrors sentences", () => {
     expect(keys.filter((key) => /2,000,000|\b500 characters/.test(key)).sort()).toEqual([
       "A note title can't be longer than 500 characters.",
-      "This note is over the 2,000,000-character limit and can't be saved. Split it or shorten it.",
+      "This note is too long (the limit is 2,000,000 characters). Delete some of it, then save again.",
     ].sort());
   });
   // Still two codes for one condition (U+0000 "contains_nul" and a broken character "invalid_text"):

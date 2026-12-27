@@ -1,7 +1,7 @@
 import { confirmDialog } from "./ConfirmDialog";
 import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { lazyWithReload } from "../lib/lazyWithReload";
+import { lazyWithReload, markWorkspaceShown } from "../lib/lazyWithReload";
 import BoardControllerLoader from "./BoardControllerLoader";
 import BoardScreen from "./BoardScreen";
 import { useCardAudienceReview } from "../lib/cardAudienceGate";
@@ -325,6 +325,10 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // 「畫完停住自動修成形狀」 is also changed on the Handwriting settings page.
   inkAutoShapePref.useKeepInSync();
   const { landed } = useLandingNote({ initialLocation, ui: uiMode, openNote, openDailyNote });
+  // While the first read's screens are up, nothing has been typed or taken in yet (the overlays that take a shared
+  // text mount with the workspace): the one stretch in which a page may reload by itself for a lost file.
+  const booting = firstRead === "loading" || (firstRead === "failed" && !accessRevoked && !membershipGated);
+  useEffect(() => { if (!booting) markWorkspaceShown(); }, [booting]);
 
   const handleOpenMembers = useStableCallback(() => openSpacesAndMembers());
   // What the top bar opens (desktop, and the phone's avatar sheet).
@@ -342,7 +346,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // selected note: opening its attributes is independent of the board and
   // inspector downloads warmed by useWorkspaceChunks.
   if (firstRead === "loading") return <BootScreen />;
-  if (firstRead === "failed" && !accessRevoked && !membershipGated) return <BootScreen failed />;
+  if (booting) return <BootScreen failed />;
 
   // The single node inspector (doc 09: one lens-stable pane). Same element used
   // in notes mode (inside the obsidian inner grid) and in every other lens (as a

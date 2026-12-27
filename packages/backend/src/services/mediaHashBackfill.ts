@@ -9,7 +9,7 @@
 import { sql } from "kysely";
 import { withTransaction } from "../db.js";
 import { db } from "../dbKysely.js";
-import { hashing, type StoredBytes } from "./mediaCatalog.js";
+import { BEING_REMOVED, hashing, type StoredBytes } from "./mediaCatalog.js";
 import { mediaFiles } from "./mediaFiles.js";
 
 type HashBackfillResult = {
@@ -52,7 +52,8 @@ export async function backfillMediaHashes(opts: { stop?: () => boolean } = {}): 
   // Files found missing or unreadable in this run are not asked again, so a run ends.
   const skipped: string[] = [];
   for (;;) {
-    let pending = db.selectFrom("media_files").select(["workspace_id", "filename"]).where("sha256", "is", null);
+    // a removal mark is not a file to hash, and hashing would record this node as holding it
+    let pending = db.selectFrom("media_files").select(["workspace_id", "filename"]).where("sha256", "is", null).where("uploader_actor_id", "!=", BEING_REMOVED);
     if (skipped.length > 0) pending = pending.where("filename", "not in", skipped);
     const rows = await pending.orderBy("created_at").orderBy("filename").limit(BATCH).execute();
     if (rows.length === 0) return result;

@@ -70,8 +70,8 @@ vi.mock("../../lib/api", async (original) => {
   return { ...await original<typeof import("../../lib/api")>(), api: tabApi };
 });
 
-import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
-import { NOTES, Tab, dataCtx, theWorld, type NoteId, type Outcome, type WriteRecord } from "../helpers/tabWorld";
+import { INCLUDE_KNOWN, PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { NOTES, Tab, dataCtx, tabContext, theWorld, type NoteId, type Outcome, type WriteRecord } from "../helpers/tabWorld";
 import { strandedTexts } from "../helpers/strandedText";
 
 const w = theWorld;
@@ -99,7 +99,9 @@ function begin(run: Run, tab: Tab, fn: () => Promise<unknown>): void {
 async function openTab(run: Run, name: Slot, wait: boolean): Promise<Tab> {
   const tab = await w.createTab(name);
   run.slots[name] = tab;
-  run.stranded.push(...(await strandedTexts(w, tab)).map((problem) => `#5 tab ${name} opened with ${problem}`));
+  // A save whose queue row could not be written is held by the page still sending it: stranded only once that page is gone.
+  const stillSent = (problem: string) => w.writes.some((rec) => rec.storageFailed && !rec.owner.dead && rec.status === "started" && rec.n === versionNamed(problem));
+  run.stranded.push(...(await strandedTexts(w, tab)).filter((problem) => !stillSent(problem)).map((problem) => `#5 tab ${name} opened with ${problem}`));
   const booting = w.start(tab, () => tab.mods.syncEngine.boot());
   run.ops.push({ tab, done: booting });
   if (wait) { await w.drive(booting); expectLoaded(tab); }
@@ -129,6 +131,9 @@ async function reconnectLikeTheApp(tab: Tab): Promise<void> {
   await tab.mods.syncEngine.refreshIfStale();
 }
 
+/** The first version a problem names ("n0=v3", "holds v3", "(v3)"). */
+const versionNamed = (problem: string): number => Number(/\bv(\d+)\b/.exec(problem)?.[1]);
+
 // ── commands ─────────────────────────────────────────────────────────────────
 
 type Cmd = fc.AsyncCommand<object, Run>;
@@ -148,12 +153,12 @@ function cmd<A extends unknown[]>(name: (...a: A) => string, exec: (run: Run, ..
 const alive = (run: Run, s: Slot): Tab | null => run.slots[s].dead ? null : run.slots[s];
 
 /** The user types a new text into a note: the real noteWriter save, started and left running. */
-function startTyping(run: Run | null, tab: Tab, id: NoteId, keepalive: boolean): WriteRecord {
-  const rec: WriteRecord = { n: w.server.nextN++, note: id, tab: tab.name, owner: tab, status: "started", keepalive };
+function startTyping(run: Run | null, tab: Tab, id: NoteId, keepalive: boolean, ctx = dataCtx(tab)): WriteRecord {
+  const rec: WriteRecord = { n: w.server.nextN++, note: id, tab: tab.name, owner: tab, status: "started", keepalive, storageFailed: w.idb.full || w.webStorageFull || w.idb.abortCommits > 0, rowUnsure: w.idb.full || w.idb.abortCommits > 0, memoryOnly: w.webStorageFull };
   w.writes.push(rec);
   const saving = w.start(tab, async () => {
     try {
-      const result = await tab.mods.noteWriter.makeNoteWriter(dataCtx(tab)).patch(id, { markdown: `v${rec.n}` }, { keepalive });
+      const result = await tab.mods.noteWriter.makeNoteWriter(ctx).patch(id, { markdown: `v${rec.n}` }, { keepalive });
       rec.status = result.status;
     } catch (error) {
       rec.status = error instanceof tab.mods.api.ApiError ? "refused" : error instanceof Error && error.name === "WriteStorageError" ? "storage-error" : "failed";
@@ -215,6 +220,12 @@ const Pump = cmd((k: number, sd: number) => `pump(${k},${sd})`, async (_run, k, 
 const Advance = cmd((ms: number) => `advance(${ms}ms)`, async (_run, ms) => { await w.advance(ms); });
 const Remote = cmd((id: NoteId) => `otherDevice edits ${id}`, async (_run, id) => { w.server.remoteEdit(id); });
 
+/** In a storage-fault history, a page that dies with its storage rolled back is one more way the "sent" record of a
+ *  write is lost, so the same key is offered again. */
+function rowsUnsure(run: Run): void {
+  if ("told" in run) for (const rec of w.writes) rec.rowUnsure = true;
+}
+
 /** pagehide, a moment for the unload flush, then the tab is gone. */
 async function leave(run: Run, tab: Tab, waitSteps: number, sd: number, commitStorage: boolean, deliverKeepalive: boolean): Promise<Record<NoteId, number[]>> {
   const unsent = unsentWrites();
@@ -224,6 +235,7 @@ async function leave(run: Run, tab: Tab, waitSteps: number, sd: number, commitSt
   tab.fire("pagehide");
   await w.pump(waitSteps, sd);
   w.kill(tab, commitStorage, deliverKeepalive);
+  if (!commitStorage) rowsUnsure(run);
   return unsent;
 }
 const Reload = cmd((s: Slot, steps: number, sd: number, commit: boolean, keepalive: boolean) => `reload(${s}) flushPump(${steps},${sd})${commit ? " commit" : " rollback"}${keepalive ? " keepalive-arrives" : ""}`, async (run, s, steps, sd, commit, keepalive) => {
@@ -245,6 +257,7 @@ const Crash = cmd((s: Slot, steps: number, sd: number, commit: boolean) => `cras
   if (!tab) return;
   await w.pump(steps, sd);
   w.kill(tab, commit, false); // its sessionStorage goes with it: each tab of this world has its own
+  if (!commit) rowsUnsure(run);
   // An edit on the wire when the page died had been queued before it was sent: it must survive the crash.
   for (const rec of w.writes) {
     if (rec.owner !== tab || rec.status !== "started") continue;
@@ -313,6 +326,8 @@ async function settle(run: Run): Promise<void> {
 const versionsIn = (bodies: Array<string | null>): number[] =>
   bodies.flatMap((body) => { try { const n = Number((/^v(\d+)$/.exec((JSON.parse(body ?? "{}") as { markdown?: string }).markdown ?? "") ?? [])[1]); return Number.isFinite(n) ? [n] : []; } catch { return []; } });
 
+/** A write the browser's storage failed under (`storageFailed`) is owed only if the page said it has it (accepted,
+ *  queued); every other write of the same run keeps the whole rules. */
 async function check(run: Run): Promise<string[]> {
   const problems: string[] = [...run.stranded];
   const live = w.live();
@@ -327,14 +342,17 @@ async function check(run: Run): Promise<string[]> {
 
   // 1 no acknowledged write is lost
   for (const rec of w.writes) {
-    const acknowledged = rec.status === "accepted" || rec.status === "queued" || rec.status === "refused" || rec.status === "storage-error";
-    const protectedAtExit = rec.keepalive || rec.leftUnanswered === true;
+    const acknowledged = rec.status === "accepted" || rec.status === "queued" || (!rec.storageFailed && (rec.status === "refused" || rec.status === "storage-error"));
+    const protectedAtExit = !rec.storageFailed && (rec.keepalive || rec.leftUnanswered === true);
     if (!acknowledged && !protectedAtExit) continue;
     if (w.server.appliedNs.has(rec.n) || recovered.has(rec.n)) continue;
     problems.push(`#1 write v${rec.n} (${rec.note}, tab ${rec.tab}, ${rec.status}${rec.keepalive ? ", keepalive" : ""}) is neither on the server nor in recovery`);
   }
   // 2 no duplicate sends
-  for (const violation of w.server.violations) problems.push(`#2 ${violation}`);
+  // Storage that could not record "sent" offers the write again after a reload: the same key, which the server answers from
+  // its record (the fake server applies it once). Only that is excused; one write on the wire from two tabs is not.
+  const offeredAgain = (violation: string) => violation.includes("after a success was already delivered") && w.writes.some((rec) => rec.rowUnsure && rec.n === versionNamed(violation));
+  for (const violation of w.server.violations) if (!offeredAgain(violation)) problems.push(`#2 ${violation}`);
   // 3 the same content everywhere, no leftover queue. A note with a write that
   // only recovery holds (the page hid before the answer) shows that text on purpose.
   const heldBack = new Set(w.writes.filter((x) => recovered.has(x.n) && !w.server.appliedNs.has(x.n)).map((x) => x.note));
@@ -387,6 +405,14 @@ async function execute(commands: Iterable<Cmd>): Promise<void> {
   expect(await runCommands(commands)).toEqual([]);
 }
 
+/** A tab that is open and has loaded the workspace. */
+async function bare(name: string): Promise<Tab> {
+  const tab = await w.createTab(name);
+  await w.drive(w.start(tab, () => tab.mods.syncEngine.boot()));
+  expectLoaded(tab);
+  return tab;
+}
+
 describe("two tabs over one local database", () => {
   it("random interleavings keep every acknowledged write and converge", async () => {
     await fc.assert(
@@ -395,15 +421,18 @@ describe("two tabs over one local database", () => {
     );
   }, Number(process.env.PROPS_TIMEOUT ?? 120_000));
 
-  // ── minimal reproductions of what the property found ──
+  // A first load that hangs past its deadline while a refresh lands the workspace: the general property above
+  // seldom lines these up, so here every history has a reload, a refresh and an answer before the deadline.
+  it("random histories around a first load that hangs keep what a refresh landed meanwhile", async () => {
+    const some = fc.commands(commandArbs, { maxCommands: 4 });
+    await fc.assert(
+      fc.asyncProperty(some, some, fc.constantFrom<Slot>("A", "B"), fc.nat(12), (before, after, slot, answered) =>
+        execute([Reload(slot, 0, 0, false, false), ...before, Refresh(slot, 0, 0), Respond(answered, "deliver", 0, 0), ...after, Advance(16_000)])),
+      { seed: PROPS_SEED, numRuns: Math.ceil(PROPS_RUNS / 10), verbose: 0 },
+    );
+  }, Number(process.env.PROPS_TIMEOUT ?? 120_000));
 
-  /** A tab that is open and has loaded the workspace. */
-  async function bare(name: string): Promise<Tab> {
-    const tab = await w.createTab(name);
-    await w.drive(w.start(tab, () => tab.mods.syncEngine.boot()));
-    expectLoaded(tab);
-    return tab;
-  }
+  // ── minimal reproductions of what the property found ──
 
   // Root cause guess: the journal of one queue is replayed in (seq, session) order, but every session
   // counts seq from its own start, so one tab's "sent" record (pw.del) can sort before the other tab's
@@ -602,4 +631,161 @@ describe("nightly findings 2026-11-16", () => {
 it("a write refused between a reload and its first paint is not asked of that paint", async () => {
   expect(await runCommands([GoOffline("A"), Type("A", "n1", false, 0, 0), Type("B", "n0", false, 3, 170949), Reload("A", 0, 41434, false, false), Respond(0, "refuse", 0, 0), Respond(0, "deliver", 0, 0)]))
     .toEqual([]);
+});
+
+// ── the same histories while the browser's storage fails ─────────────────────
+
+// Disk full (every IndexedDB put: the snapshot and the journal), Web Storage quota used up (the recovery copies), and a
+// transaction the browser aborts, switched on and off at random between the commands above; pages reload, close and crash
+// under them. Storage that fails cannot keep what was typed, so the rules are about what the page SAID:
+//   - a save told "queued" or accepted reaches the server or recovery, whatever the storage does later or the page dies;
+//   - a save the page could not keep fails as such (it is never called queued), and says so to the person; while that
+//     page lives, its text is on screen, in recovery or on the server;
+//   - once storage works again everything converges, with nothing sent twice and nothing left queued.
+type Faulted = Run & { told: Map<number, number> };
+
+const Fault = cmd((kind: "disk" | "web" | "abort", on: boolean, k: number, sd: number) => `${kind}(${on}) pump(${k},${sd})`, async (run, kind, on, k, sd) => {
+  if (kind === "disk") w.idb.full = on;
+  else if (kind === "web") w.webStorageFull = on;
+  else w.idb.abortCommits = on ? 1 + (sd % 3) : 0;
+  if (on) for (const rec of w.writes) {
+    if (rec.status === "started") rec.storageFailed = true;
+    if (kind !== "web") rec.rowUnsure = true;
+    else if (rec.status === "started") rec.memoryOnly = true;
+  }
+  await w.pump(k, sd);
+});
+/** A save whose message to the person is counted. */
+const TypeTold = cmd((s: Slot, n: NoteId, keepalive: boolean, k: number, sd: number) => `typeTold(${s}, ${n}${keepalive ? ", keepalive" : ""}) pump(${k},${sd})`, async (run, s, id, keepalive, k, sd) => {
+  const tab = alive(run, s);
+  if (!tab || tab.display(id) < 0) return;
+  const state = run as Faulted;
+  let messages = 0;
+  const rec = startTyping(run, tab, id, keepalive, Object.assign(dataCtx(tab), { addToast: () => { messages++; } }));
+  state.told.set(rec.n, 0);
+  void rec.done!.then(() => { state.told.set(rec.n, messages); });
+  await w.pump(k, sd);
+});
+
+const faultArbs = weighted([
+  { weight: 9, arbitrary: fc.tuple(slot, note, fc.boolean(), pumps, seed).map(([a, b, c, d, e]) => TypeTold(a, b, c, d, e)) },
+  { weight: 5, arbitrary: fc.tuple(fc.constantFrom("disk" as const, "web" as const, "abort" as const), fc.boolean(), pumps, seed).map(([a, b, c, d]) => Fault(a, b, c, d)) },
+]);
+
+/** `includeKnown`: report the known defects too (each has its own case below). */
+async function runFaulted(commands: Iterable<Cmd>, includeKnown = INCLUDE_KNOWN): Promise<string[]> {
+  w.install();
+  // the worker reports each save a full disk refuses
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const run: Faulted = { slots: {} as Run["slots"], ops: [], reloads: [], stranded: [], told: new Map() };
+    await openTab(run, "A", true);
+    await openTab(run, "B", true);
+    await fc.asyncModelRun(() => ({ model: {}, real: run as Run }), commands as never);
+    w.idb.full = false; w.webStorageFull = false; w.idb.abortCommits = 0;
+    await settle(run);
+    const problems: string[] = [];
+    for (const rec of w.writes) {
+      if (rec.status !== "storage-error" && rec.status !== "failed") continue;
+      if (run.told.get(rec.n) === 0 && !rec.owner.dead) problems.push(`#6 save v${rec.n} failed (${rec.status}) and the page said nothing`);
+      if (rec.owner.dead || w.server.appliedNs.has(rec.n) || rec.owner.display(rec.note) === rec.n) continue;
+      const kept = versionsIn(rec.owner.mods.writeRecovery.getRecoveryWrites().map((x) => x.body));
+      // a newer text of the note has taken its place, on the server or on screen
+      // #3699: an entry only the page's memory holds is dropped when the stored list changes (its own case below)
+      if (rec.memoryOnly && !includeKnown) continue;
+      if (!kept.includes(rec.n) && rec.owner.display(rec.note) < rec.n && w.server.notes.get(rec.note)!.n < rec.n) problems.push(`#7 save v${rec.n} failed and its text is nowhere the live page has it`);
+    }
+    // #3674: a save whose queue row could not be written is in the local copy all the same; a page that dies before the
+    // answer (or after saying it failed, where Web Storage could not keep it either) then shows it for good though
+    // nothing will send it. Kept below as its own case. PROPS_INCLUDE_KNOWN=1 reports
+    // it here: PROPS_INCLUDE_KNOWN=1 PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/multiTab.property.test.ts -t "storage faults"
+    const known = (problem: string) => /^#(3|5) /.test(problem)
+      && w.writes.some((rec) => rec.storageFailed && rec.owner.dead && (rec.status === "started" || rec.status === "storage-error") && rec.n === versionNamed(problem));
+    // #3706: around a save made while IndexedDB was failing, a local copy can be left on an older text with its sync cursor
+    // already past the newer one the server holds (the older row sent again, or the newer text never stored): pages that
+    // load that copy show the older text from then on. Either of the two versions is such a save.
+    const staleCopy = (problem: string) => {
+      const shown = /^#3 tab \w+ shows n\d=v(\d+) but the server has v(\d+)$/.exec(problem);
+      return !!shown && Number(shown[1]) < Number(shown[2]) && w.writes.some((rec) => (rec.n === Number(shown[1]) || rec.n === Number(shown[2])) && rec.rowUnsure);
+    };
+    return [...problems, ...(await check(run)).filter((problem) => includeKnown || !(known(problem) || staleCopy(problem)))];
+  } finally {
+    w.uninstall();
+  }
+}
+
+/** Fewer runs than the histories above: the file stays within its time; PROPS_RUNS asks for more. */
+const FAULT_RUNS = process.env.PROPS_RUNS ? Math.min(PROPS_RUNS, 200) : 20;
+/** Room for those runs and for shrinking a counterexample (a few minutes on a loaded machine). */
+const FAULT_TIMEOUT = Number(process.env.PROPS_TIMEOUT ?? 900_000);
+
+describe("two tabs while the browser's storage fails", () => {
+  it("random storage faults never lose a save the page said it had, and a save it could not keep says so", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.commands([...commandArbs, ...faultArbs], { maxCommands: 40, size: "max" }), async (commands) => { expect(await runFaulted(commands)).toEqual([]); }),
+      { seed: PROPS_SEED, numRuns: FAULT_RUNS, verbose: 0 },
+    );
+  }, FAULT_TIMEOUT);
+
+  // the one history the random ones must not be left to find by chance: typing on a full disk with no network
+  it("a save typed offline on a full disk is not called queued, and the person is told", async () => {
+    expect(await runFaulted([Fault("disk", true, 0, 0), GoOffline("A"), TypeTold("A", "n0", false, 9, 0)])).toEqual([]);
+    expect(w.writes.map((rec) => rec.status)).toEqual(["storage-error"]);
+  });
+
+  itFailsBecause(/expected 1 to be \+?0/)("KNOWN #3674: typed on a full disk, the disk recovers, the tab crashes before the answer: the reopened tab shows text nothing will send", async () => {
+    w.install();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const a = await bare("A");
+      w.idb.full = true;
+      startTyping(null, a, "n0", false); // on the wire, never answered
+      await w.pump(60, 1);
+      w.idb.full = false;
+      await w.drive(w.start(a, () => a.mods.localDb.flushLocalDbSync()), null);
+      await w.drainStorage();
+      w.kill(a, true, false); // a crash: no pagehide, no recovery copy
+      const reopened = await bare("A");
+      // everything it can still send or take in has had its turn
+      await w.drive(w.start(reopened, () => reopened.mods.writeQueue.flushPendingWrites()), "deliver");
+      await w.drive(w.start(reopened, () => reopened.mods.syncEngine.sync()), "deliver");
+      await w.advance(30_000);
+      await w.drainStorage();
+      expect(reopened.display("n0")).toBe(w.server.notes.get("n0")!.n);
+    } finally { w.uninstall(); }
+  });
+
+  itFailsBecause(/to include 1/)("KNOWN #3699: a failed save held only in memory survives another tab writing recovery", async () => {
+    w.install();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const a = await bare("A");
+      const b = await bare("B");
+      w.idb.full = true;
+      w.webStorageFull = true;
+      a.goOffline();
+      const typed = startTyping(null, a, "n0", false);
+      await w.drive(typed.done as Promise<unknown>, null);
+      expect(typed.status).toBe("storage-error");
+      const kept = () => tabContext.run(a, () => versionsIn(a.mods.writeRecovery.getRecoveryWrites().map((x) => x.body)));
+      expect(kept()).toContain(typed.n);
+      w.webStorageFull = false;
+      tabContext.run(b, () => b.mods.writeRecovery.rememberUnconfirmedWrite({ method: "PATCH", path: "/api/nodes/n1", body: JSON.stringify({ markdown: "v99" }), idemKey: "another-tab" }));
+      expect(kept()).toContain(typed.n);
+    } finally { w.uninstall(); }
+  });
+
+  const staleHistories: Array<[string, () => Cmd[]]> = [
+    ["the older save is sent again", () => [TypeTold("A", "n0", false, 1, 0), Fault("disk", true, 6, 0), Respond(0, "deliver", 0, 0), Advance(500), Type("A", "n0", false, 0, 0)]],
+    ["nothing is sent again", () => [Advance(500), Fault("disk", true, 0, 0), TypeTold("A", "n0", false, 10, 0), Respond(11, "deliver", 0, 0), Type("A", "n0", false, 0, 0), GoOnline("A", 1, 121921)]],
+    ["the newer version is another device's", () => [Fault("disk", true, 0, 0), TypeTold("A", "n0", false, 10, 0), Advance(500), Respond(0, "deliver", 1, 0), Remote("n0")]],
+    ["the older version is another device's", () => [TypeTold("B", "n0", false, 1, 0), Fault("disk", false, 5, 58869), Advance(500), Remote("n0"), Fault("disk", true, 0, 0), Respond(0, "deliver", 0, 0), TypeTold("B", "n0", false, 0, 0), Drain("A", 9, 0)]],
+  ];
+  for (const [how, history] of staleHistories) {
+    itFailsBecause(/not to contain 'but the server has'/)(`KNOWN #3706: text saved on a full disk stays on later pages after a newer version (${how})`, async () => {
+      expect((await runFaulted(history(), true)).join("; ")).not.toContain("but the server has");
+    });
+  }
 });

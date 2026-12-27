@@ -80,6 +80,13 @@ describe("\"this note's edits go first\" is draftActions' settleNoteSaves", () =
   });
 });
 
+describe("saying who gains and loses sight of moved notes is components/MovePreviewSummary's", () => {
+  // Two move confirmations each listed this their own way, and only one named the notes that move.
+  it("no other screen lists the people of a move preview", () => {
+    expect(findUses(files, /\b(?:lose|gain|gaining|gainingPeople)\.map\(/, ["components/MovePreviewSummary.tsx"])).toEqual([]);
+  });
+});
+
 describe("what an autosave's status says on screen is lib/data's useShownSaveStatus", () => {
   // "queued" is how a save ended; only the queue knows whether it still waits.
   it("every file that reads an autosave's status passes it through", () => {

@@ -7,6 +7,17 @@ import { writeErrors } from "./data";
 import { t, tn } from "./i18n";
 import { loadedSpaces, refreshSpaces, spaceApi, spaceLabel, type MovePreviewNumericEpoch } from "./spaces";
 
+/** What a move changes: one spaceApi.previewMove, or several of them merged. */
+export type MoveEffect = Pick<MovePreviewNumericEpoch, "to" | "moved" | "gain" | "lose">;
+
+/** The one question for moving several notes into one space: every note and person once;
+ *  everything else is the first preview's. `previews` is not empty. */
+export function mergeMovePreviews<P extends MoveEffect>(previews: readonly P[]): P {
+  const union = <T extends { id: string }>(pick: (p: P) => T[]) =>
+    [...new Map(previews.flatMap(pick).map((item) => [item.id, item])).values()];
+  return { ...previews[0]!, moved: union((p) => p.moved), gain: union((p) => p.gain), lose: union((p) => p.lose) };
+}
+
 export type MoveOutcome = {
   /** How many notes are in the new space now. */
   moved: number;

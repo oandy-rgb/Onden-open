@@ -23,6 +23,7 @@ import {
   getAppState, setAppState,
   setData, setOnline, setBootstrapped, setMembershipGated, setAccessRevoked, getNode } from "../appStore";
 import { forgetVerifiedAccount } from "../accountStorage";
+import { dropKeptPdfs } from "../keptPdfSpace";
 import type { AccessRefusal } from "../accessRevoked";
 import { canvasList } from "../canvasList";
 import { targetIds, targetsEntity, withoutPendingCreates, type TargetedWrite } from "../pendingWriteTargets";
@@ -552,7 +553,12 @@ async function releaseHeldNotes(): Promise<void> {
   }
 }
 
-export async function hydrateNode(id: string): Promise<void> {
+export function hydrateNode(id: string): Promise<void> {
+  return hydrateInto(id, adoptBody);
+}
+
+/** hydrateNode, putting what it reads into the store through `adopt` (hydrateNodes.ts batches it). */
+export async function hydrateInto(id: string, adopt: AdoptBody): Promise<void> {
   // Local first: show the body this device already stored (downloaded for
   // offline use or opened before) at once, then confirm with the server. A
   // newer server body replaces it — the editor adopts it while it has no unsaved
@@ -560,10 +566,10 @@ export async function hydrateNode(id: string): Promise<void> {
   // shown text. Offline, the stored body is all there is.
   const before = getNode(id)?.markdown;
   const stored = await getStoredBody(id).catch(() => null);
-  if (stored !== null) adoptBody(id, (row) => nodeNeedsBody(row), { markdown: stored });
+  if (stored !== null) adopt(id, (row) => nodeNeedsBody(row), { markdown: stored });
   // The server's row, through the one door (serverTruth.ts readNoteFromServer, which also keeps a field with an edit
   // still waiting for its answer: storeOps.serverCopyOver). Not loaded (offline): the stored body stays.
-  await (await serverTruthOrTell())?.readNoteFromServer(id, before, stored, adoptBody);
+  await (await serverTruthOrTell())?.readNoteFromServer(id, before, stored, adopt);
 }
 
 /** Put a body (or a full server row) into the store for one note, keeping the
@@ -572,19 +578,27 @@ export async function hydrateNode(id: string): Promise<void> {
  *  turns the row back into a slim one (markdown "" + that body_len). */
 export type AdoptBody = (id: string, when: (row: ContentNode) => boolean, fields: Partial<ContentNode>, slimLength?: number) => void;
 
+export type Adoption = { id: string; when: (row: ContentNode) => boolean; fields: Partial<ContentNode>; slimLength?: number };
+
 function adoptBody(id: string, when: (row: ContentNode) => boolean, fields: Partial<ContentNode>, slimLength?: number): void {
-  hydratedLru.delete(id);
-  hydratedLru.add(id);
+  adoptBodies([{ id, when, fields, slimLength }]);
+}
+
+/** adoptBody for several answers in one change of the store; answers for one note apply in the order given. */
+export function adoptBodies(adoptions: readonly Adoption[]): void {
+  if (adoptions.length === 0) return;
+  const byId = new Map<string, Adoption[]>();
+  for (const a of adoptions) {
+    hydratedLru.delete(a.id);
+    hydratedLru.add(a.id);
+    byId.set(a.id, [...(byId.get(a.id) ?? []), a]);
+  }
   setData((prev) => ({
     ...prev,
-    nodes: prev.nodes.map((n) => {
-      if (n.id !== id || !when(n)) return n;
-      return slimLength !== undefined
-        ? { ...n, ...fields, body_len: slimLength }
-        : { ...n, ...fields, body_len: fields.markdown?.length ?? 0 };
-    }),
+    nodes: prev.nodes.map((n) => (byId.get(n.id) ?? []).reduce((row, { when, fields, slimLength }) =>
+      when(row) ? { ...row, ...fields, body_len: slimLength ?? fields.markdown?.length ?? 0 } : row, n)),
   }));
-  keepBodiesWithinBudget(id);
+  keepBodiesWithinBudget(adoptions[adoptions.length - 1]!.id);
 }
 
 /** Return the bodies used longest ago to their slim shape until the rest fit HYDRATED_BODY_BUDGET. Sizes are read
@@ -806,6 +820,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
     // A create still in the queue is unknown to the server, not revoked: keep its local rows until the POST lands.
     isolateRevoked: async (revoked, version) => {
       const doomed = withoutPendingCreates(revoked, await getPendingWrites());
+      if (doomed.length) void dropKeptPdfs(); // which files those notes embed is not asked: every kept PDF goes
       if (doomed.length) await applyNodes({ upsert: [], delete: doomed }, version.event_cursor);
     },
     // Grant = the FULL projection (review #3): nodes + attributes + edges + tasks,
@@ -1558,6 +1573,7 @@ export function wentOffline(): void {
 export function holdWorkspaceBack(why: AccessRefusal): void {
   wholeBootstrapGeneration++; // a whole copy still being read must not put the workspace back
   setAccessRevoked(why);
+  void dropKeptPdfs();
   setMembershipGated(false);
   setAppState({ data: noWorkspaceData, cachedRelationsPending: false, cachedRelationsUnreadable: false });
 }

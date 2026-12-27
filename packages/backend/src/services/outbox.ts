@@ -4,7 +4,7 @@ import { db } from "../dbKysely.js";
 import { mutate } from "../spine/mutate.js";
 import type { ActorCtx } from "../types.js";
 import { onBeforePoolEnd } from "../dbClose.js";
-import { log } from "../logger.js";
+import { failureCode, log } from "../logger.js";
 import { startPeriodicJob, startAfterRequest } from "../backgroundJobs.js";
 import { writeAndCommit } from "../git.js";
 import { afterCommit } from "../spine/txHooks.js";
@@ -721,6 +721,8 @@ async function runDrain(
         // newer payload reset its retry budget; neither backoff nor exhaustion
         // of the old attempt may settle that new work.
         const attempts = row.attempts + 1;
+        // The row's last_error keeps the message for the person; the log gets the code only (an address can hold a key).
+        log.warn("outbox", "effect failed", { id: row.id, kind: row.effect_kind, attempt: attempts, reason: failureCode(e) });
         let marked: { rowCount: number | null; rows: Array<{ xmin: string }> };
         if (attempts >= row.max_attempts || e instanceof PermanentOutboxFailure) {
           marked = await pool.query<{ xmin: string }>(

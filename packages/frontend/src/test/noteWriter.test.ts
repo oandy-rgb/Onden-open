@@ -418,9 +418,9 @@ describe("note write lifecycle", () => {
 
   it("refuses a note over a size cap before showing or queueing it (D67)", async () => {
     const h = harness(false);
-    await expect(h.writer.patch(note.id, { markdown: "x".repeat(2_000_001) })).rejects.toThrow("2,000,000-character limit");
+    await expect(h.writer.patch(note.id, { markdown: "x".repeat(2_000_001) })).rejects.toThrow("the limit is 2,000,000 characters");
     await expect(h.writer.patch(note.id, { title: "t".repeat(501) })).rejects.toThrow("500 characters");
-    await expect(h.writer.create({ title: "New", markdown: "x".repeat(2_000_001) })).rejects.toThrow("2,000,000-character limit");
+    await expect(h.writer.create({ title: "New", markdown: "x".repeat(2_000_001) })).rejects.toThrow("the limit is 2,000,000 characters");
     expect(h.get().nodes).toEqual([note]);
     expect(mocks.api).not.toHaveBeenCalled();
     expect(queue.rows).toEqual([]);
@@ -431,6 +431,19 @@ describe("note write lifecycle", () => {
     // At the caps exactly, the write goes ahead.
     mocks.api.mockResolvedValueOnce({ ...note, title: "t".repeat(500) });
     await expect(harness().writer.patch(note.id, { title: "t".repeat(500) })).resolves.toMatchObject({ status: "accepted" });
+  });
+
+  it("sends a save of a note already over the cap that does not make it longer, and refuses one that does", async () => {
+    const h = harness();
+    const over = "x".repeat(2_000_010);
+    h.ctx.setData((state) => ({ ...state, nodes: [{ ...note, markdown: over }] }));
+    mocks.api.mockResolvedValue({ ...note, markdown: over.slice(1) });
+    await expect(h.writer.patch(note.id, { markdown: over.slice(1) }, { baseMarkdown: over })).resolves.toMatchObject({ status: "accepted" });
+    expect(h.writer.patchRequest(note.id, { markdown: over.slice(2) }, { baseMarkdown: over.slice(1) })).not.toBeNull();
+    mocks.api.mockClear();
+    await expect(h.writer.patch(note.id, { markdown: `${over}!` }, { baseMarkdown: over.slice(1) })).rejects.toThrow("the limit is 2,000,000 characters");
+    expect(mocks.api).not.toHaveBeenCalled();
+    expect(h.writer.patchRequest(note.id, { markdown: `${over}!` })).toBeNull();
   });
 
   it("reports unavailable notes through the same user-facing error boundary", async () => {

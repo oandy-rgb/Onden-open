@@ -13,7 +13,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, expectSame, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, threePeers, writeAsOwner, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 const open: RealNode[] = [];
@@ -65,7 +65,7 @@ describe.skipIf(!isTestDatabase())("a delete that comes with the note made again
         expect(await onNode(c!.node, async () => (await q(`SELECT 1 FROM node_attributes WHERE node_id = $1 AND key = 'status'`, [N])).rows.length), "C's value on the live N").toBe(1);
       }
       if (bDeletes) expect(await cardStamps(c!), "C, right after B's delete arrived").toBe(0);
-      for (let r = 0; r < 2; r++) for (const [x, y] of [[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]] as const) await exchange(x, y);
+      await settleOver([[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]]);
       for (const p of [a!, b!, c!]) expect(await cardStamps(p) > 0, `${p.name}: B's card kept`).toBe(!bDeletes);
       await expectSame(a!, b!, "A and B");
       await expectSame(a!, c!, "A and C");
@@ -89,7 +89,7 @@ describe.skipIf(!isTestDatabase())("a delete that comes with the note made again
     expect(report.events.filter((e) => e.address.table === "node_tags"), "no event of the tag on the live N").toEqual([]);
     expect(await rowStamps(c!, "node_tags", `${N}/%`), "the tag's record on the live N").toBe(before);
     expect(await cardStamps(c!), "B's first-generation card ended on C").toBe(0);
-    for (let r = 0; r < 2; r++) for (const [x, y] of [[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]] as const) await exchange(x, y);
+    await settleOver([[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]]);
     await expectSame(a!, b!, "A and B");
     await expectSame(a!, c!, "A and C");
   }, 600_000);
@@ -108,7 +108,7 @@ describe.skipIf(!isTestDatabase())("a delete that comes with the note made again
     await purge(b!, N); await makeN(b!, "B again");
     await exchange(b!, c!);
     expect(await firstGenCard(c!), "C, right after B's delete arrived").toBe(0);
-    for (let r = 0; r < 2; r++) for (const [x, y] of [[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]] as const) await exchange(x, y);
+    await settleOver([[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]]);
     for (const p of [a!, b!, c!]) expect(await firstGenCard(p), `${p.name}: B's first-generation card`).toBe(0);
     expect(await onNode(c!.node, async () => (await q(`SELECT 1 FROM node_positions WHERE node_id = $1`, [N])).rows.length), "C's own card").toBe(1);
     await expectSame(a!, b!, "A and B");
@@ -134,7 +134,7 @@ describe.skipIf(!isTestDatabase())("a delete that comes with the note made again
     expect(await cardStamps(b!), "B, right after C's set-aside arrived").toBe(0);
     expect(report.hanging.filter((h) => h.table === "node_attributes"), "no value of the live N reported as gone with it").toEqual([]);
     expect(await onNode(b!.node, async () => (await q(`SELECT 1 FROM node_attributes WHERE node_id = $1 AND key = 'status'`, [N])).rows.length), "B's value on the live N").toBe(1);
-    for (let r = 0; r < 2; r++) for (const [x, y] of [[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]] as const) await exchange(x, y);
+    await settleOver([[a!, b!], [b!, c!], [c!, a!], [b!, a!], [c!, b!], [a!, c!]]);
     for (const p of [a!, b!, c!]) expect(await cardStamps(p), `${p.name}: B's set-aside card`).toBe(0);
     await expectSame(a!, b!, "A and B");
     await expectSame(a!, c!, "A and C");

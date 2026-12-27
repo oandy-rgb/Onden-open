@@ -46,6 +46,8 @@
   user-select: none;
   -webkit-touch-callout: none;
 }
+/* The list scrolls and clips: the tab's focus ring is drawn inside it. */
+.view-tab:focus-visible { outline-offset: var(--ac-focus-inset); }
 .view-tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .view-tab-via { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .view-tab:hover:not(:disabled) { color: var(--ac-ink); background: var(--ac-overlay-hover); }

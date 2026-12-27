@@ -176,6 +176,8 @@ describe.skipIf(!isTestDatabase())("the warming before a huge note is saved (mig
       const at = pick(Array.from({ length: 997 }, (_, i) => i)) * 13 % (text.length - 20);
       const cut = text.slice(at, at + 1 + pick([1, 2, 3, 4, 6, 9])).trim();
       if (cut) queries.add(cut);
+      // and two whole words of the notes, which the index always finds: a cut in the middle of an English word mostly finds nothing
+      for (const from of [at, text.length - 1 - at]) queries.add(text.slice(text.lastIndexOf("\n", from) + 1).split(/[\s，]+/, 1)[0]!);
       queries.add(pick([pick(english), run(2), `${run(2)} ${pick(english)}`, `${s}${pick(["a", "b"])}${letters(`000${pick([1, 2, 3])}${pick([0, 5])}0`)}`]));
     }
     const answers = async (ws: string) => withTransaction(async () => {

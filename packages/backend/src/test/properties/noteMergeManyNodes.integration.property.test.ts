@@ -1,4 +1,4 @@
-// FOUR TO SIX NODES, THE PARAGRAPH MERGE SWITCHED ON, ONE OF THEM NOT UPGRADED YET: saves from a fresh or an older text, nodes cut off, bundles that wait,
+// FOUR TO SIX NODES, THE PARAGRAPH MERGE SWITCHED ON, ONE OF THEM NOT UPGRADED YET, ANOTHER WITHOUT THE EARLIER VERSIONS (it stopped waiting for them): saves from a fresh or an older text, nodes cut off, bundles that wait,
 // arrive in another order, twice or never, a process that dies while taking a bundle and starts again, and one device on the version before (its
 // merge rule and data shape), which the others refuse whole until it is upgraded. The pieces are the ones the other multi-node tests use: a database per
 // node (helpers/distSim/realNode.ts), the misbehaving network (distSim/network.ts), the real write routes and change bundles, and the checks of
@@ -35,7 +35,7 @@ import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import { mergeWholeBlocks } from "../../services/paragraphUnion.js";
 import { INCLUDE_KNOWN, PROPS_RUNS, seedFrom } from "../helpers/propsConfig.js";
 import { stampNumberClashes } from "../helpers/stampInvariant.js";
-import { MERGE_NOTE_TEXT, asks, kindOn, loaded, mergeWorld, on, saidOn, textsKept } from "../helpers/noteMergeWorld.js";
+import { MERGE_NOTE_TEXT, asks, kindOn, loaded, mergeWorld, on, saidOn, stopKeepingEarlierVersions, textsKept } from "../helpers/noteMergeWorld.js";
 import { expectSame, movedBy, resendAll, settleOver, type Peer } from "../helpers/stampedBundleWorld.js";
 import { endedByTheTest } from "../helpers/stampedEnding.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
@@ -157,6 +157,10 @@ async function run(story: Story) {
   const { peers, id } = await mergeWorld(open, story.nodes);
   // the note with the paragraphs that may be deleted, on every node
   await on(peers[0]!, () => peers[0]!.call("PATCH", `/api/nodes/${id}`, { markdown: BASE, base_markdown: MERGE_NOTE_TEXT }));
+  await settleStar(peers);
+  // not the first node, which everyone's last exchanges go through, and not the old one; drawn from nothing, so a seed still tells its story
+  const bare = peers.find((_, i) => i > 0 && i !== story.old)!;
+  await stopKeepingEarlierVersions(bare);
   await settleStar(peers);
   version.old = peers[story.old]!.node;
 
@@ -323,7 +327,8 @@ async function run(story: Story) {
   for (const p of peers) {
     expect(await on(p, () => stampNumberClashes(p.ws)), `${where}: ${p.name} holds one write's stamps with two authors, devices or times`).toEqual([]);
     const kept = await textsKept(p, id);
-    for (const s of sent) {
+    // the one without the earlier versions keeps those of the heads only
+    for (const s of p === bare ? [] : sent) {
       if (kept.has(s.text)) continue;
       // the one save that stores nothing: a stale one whose whole change the node's text already held
       const added = typed.filter((w) => s.text.includes(w) && !s.base.includes(w));
@@ -422,7 +427,7 @@ async function writeApart(peers: Peer[], id: string, where: string): Promise<voi
 }
 
 /** Everyone to the first node and back out, until a whole round stores nothing. */
-const settleStar = (peers: Peer[]) => settleOver(peers, [...peers.slice(1).map((p) => [p, peers[0]!] as const), ...peers.slice(1).map((p) => [peers[0]!, p] as const)]);
+const settleStar = (peers: Peer[]) => settleOver([...peers.slice(1).map((p) => [p, peers[0]!] as const), ...peers.slice(1).map((p) => [peers[0]!, p] as const)]);
 
 const TRACE_DIR = resolve(fileURLToPath(import.meta.url), "../../../../../../test-results/traces");
 /** The story, so it can be run again after the generator changes. */

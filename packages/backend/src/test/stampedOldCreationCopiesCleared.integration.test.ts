@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, makeRng, peerStateOf, resendAll, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, makeRng, peerStateOf, resendAll, threePeers, writeAsOwner, type Peer, settleOver, everyPair, bothWays } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -65,7 +65,7 @@ const newNote = async (peers: Peer[], title: string) => {
   return note;
 };
 const settle = async (peers: Peer[], order: Peer[] = peers) => {
-  for (let round = 0; round < 3; round++) for (const x of order) for (const y of order) if (x !== y) await exchange(x, y);
+  await settleOver(everyPair(order));
 };
 const sameAndQuiet = async (peers: Peer[], label: string) => {
   await assertCanonicalStores(peers, { label });
@@ -151,7 +151,7 @@ describe.skipIf(!isTestDb)("338 removes the copies an older rule left", () => {
     await unset(c, note);
     await exchange(c, b); // and C goes offline
     const later = await newNote([a, b], "unrelated");
-    for (let i = 0; i < 4; i++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     expect(await onNode(a.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [later])).rows.length), "A has B's new note").toBe(1);
     await settle(peers);
     await sameAndQuiet(peers, "removed after the upgrade");
@@ -174,7 +174,7 @@ describe.skipIf(!isTestDb)("338 removes the copies an older rule left", () => {
     for (const p of peers) await upgrade(p);
     await takeOff(c);
     await exchange(c, b);
-    for (let i = 0; i < 4; i++) { await exchange(b, a); await exchange(a, b); }
+    await settleOver(bothWays(b, a));
     await settle(peers);
     await sameAndQuiet(peers, "card");
   }, 600_000);
@@ -206,7 +206,7 @@ describe.skipIf(!isTestDb)("338 removes the copies an older rule left", () => {
     await exchange(b, c); // and B goes offline
     const later = randomUUID();
     await onNode(c.node, () => c.call("POST", "/api/nodes", { id: later, title: "unrelated", markdown: "x", space_id: c.space }));
-    for (let i = 0; i < 3; i++) { await exchange(c, a); await exchange(a, c); }
+    await settleOver(bothWays(c, a));
     expect(await onNode(a.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = $1`, [later])).rows.length), "A has C's new note").toBe(1);
     await settle(peers);
     await sameAndQuiet(peers, "deleted for good, B offline");

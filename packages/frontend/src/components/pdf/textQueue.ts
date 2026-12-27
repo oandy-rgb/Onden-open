@@ -3,6 +3,7 @@
 // export of Chinese text: thousands of runs) is seconds of main-thread work, so:
 //
 // - nothing is built while the view moves, only once it is still (viewMotion.ts);
+// - nor while a sharp picture of a page on the screen is still to be drawn (drawQueue.ts TEXT_RANK);
 // - one page at a time, the most wanted first (`priority`), a slice of runs per task: pdf.js reads the page's text from a
 //   stream, and the slices are fed to it one by one;
 // - the layer is built in a detached element. In the document, every span added made the next `ctx.font` restyle the
@@ -16,6 +17,7 @@
 import { createElement, currentSelection, onSelectionChange } from "../../lib/documentAccess";
 import { onDocument, onWindow } from "../../lib/globalEvents";
 import { watchViewMotion, type ViewMotion } from "./viewMotion";
+import { TEXT_RANK, type DrawQueue } from "./drawQueue";
 import type { PdfJsCore } from "../../lib/pdf";
 import type { PdfPage } from "./usePdfDocument";
 
@@ -77,7 +79,7 @@ function bindSelecting(container: HTMLElement): () => void {
   };
 }
 
-export function createTextQueue(core: Pick<PdfJsCore, "TextLayer">): TextQueue {
+export function createTextQueue(core: Pick<PdfJsCore, "TextLayer">, draws: Pick<DrawQueue, "ahead" | "subscribe">): TextQueue {
   const waiting: Job[] = [];
   /** Given up, but a selection still touches them. */
   const held = new Set<Job>();
@@ -99,12 +101,15 @@ export function createTextQueue(core: Pick<PdfJsCore, "TextLayer">): TextQueue {
     }
   };
 
+  /** Whether something else has the main thread. */
+  const busy = () => motion?.moving() || draws.ahead(TEXT_RANK);
+
   const pump = () => {
     watch();
-    if (next !== undefined || motion?.moving() || !waiting.some(ready)) return;
+    if (next !== undefined || !waiting.some(ready) || busy()) return;
     next = setTimeout(() => {
       next = undefined;
-      if (!motion?.moving()) step();
+      if (!busy()) step();
       pump();
     }, 0);
   };
@@ -195,6 +200,8 @@ export function createTextQueue(core: Pick<PdfJsCore, "TextLayer">): TextQueue {
     }
     pump();
   };
+
+  draws.subscribe(pump);
 
   return {
     lay(request) {

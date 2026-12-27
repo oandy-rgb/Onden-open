@@ -459,6 +459,8 @@ B 那邊每條也種了真的東西，名字放進清單（`NAME.deletedNote`、
 
 ## 6. 一般登入沒有請求本文上限（只寫進文件、測試釘住）
 
+> 2026-12-26 已加（#2053）：伺服器後端自己擋超過 `MAX_REQUEST_BYTES` 的本文（413 `body_too_large`），媒體上傳、備份上傳、快照與裝置路由照各自的上限；桌面版與瀏覽器版（自己的電腦）不限。見 `packages/backend/src/services/requestLimits.ts`。以下是當時的紀錄。
+
 **發現**（第 3 輪已提）：後端自己沒有本文上限，只有 nginx 有（`docker/nginx/nginx.conf`：`/api/` 20m、`/api/media` 501m）。
 **【查過】** 直接打到後端（不經 nginx）、登入的人：`PUT /api/me/prefs/hintsSeen` 送 21 MiB 的 JSON（過了 nginx 的 20 MiB）→ 後端整個讀進來、解析、用形狀不對回 **400 `invalid_pref`**，不是 413。
 `grep -rn "bodyLimit(" packages/backend/src` 只有 `routes/media.ts`（2026-11-29 起另有 `routes/cspReport.ts`：不用登入的內容安全政策回報，上限 16 KB，不是一般寫入路由）。意思：任何直接連到後端的人（沒有那層代理、設定錯的代理、同一台機器上的別的行程）可以送任意大小到任何寫入路由，伺服器在回答之前先讀完。

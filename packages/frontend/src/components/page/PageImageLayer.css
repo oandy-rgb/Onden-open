@@ -58,7 +58,6 @@
   transform: rotate(var(--pi-rot));
   box-sizing: border-box;
   border: var(--ac-border-thin) solid transparent;
-  outline: none;
   pointer-events: auto;
   /* A press on a picture moves it, with a pen, a finger or a mouse. */
   touch-action: none;
@@ -71,8 +70,8 @@
 /* Only an unselected box: a tap on a phone leaves :hover behind, which must not fade the selection outline. */
 .page-image-box:not(.page-image-box--selected):hover { border-color: color-mix(in srgb, var(--ac-pure-black) 30%, transparent); }
 /* The paper stays light in both themes, so the outline is darkened: the dark theme's pale focus colour vanishes on it. */
-.page-image-box--selected,
-.page-image-box:focus-visible { border: var(--ac-border-medium) solid color-mix(in srgb, var(--ac-focus) 60%, var(--ac-pure-black)); }
+.page-image-box--selected { border: var(--ac-border-medium) solid color-mix(in srgb, var(--ac-focus) 60%, var(--ac-pure-black)); }
+.page-image-box:focus-visible { outline-color: color-mix(in srgb, var(--ac-focus) 60%, var(--ac-pure-black)); }
 
 /* A corner handle: a small dot with a finger-sized touch area around it. */
 .page-image-handle {

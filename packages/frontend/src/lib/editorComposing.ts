@@ -4,7 +4,10 @@ import { type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate } f
 import { isImeComposing } from "./keys";
 
 // Whether an IME is composing, as editor state. A transaction filter or a
-// decoration field has no view to ask, so the view tells the state. While it
+// decoration field has no view to ask, so the view tells the state: the DOM's
+// composition events, or, where CodeMirror reads input through an EditContext
+// (Chrome on Android), the edit that starts a composition and the context's
+// own end event, which never reach the editor's DOM. While it
 // is true nothing the editor draws (a widget, a decoration) is added, removed
 // or replaced and no hidden mark is moved: the composed text is the browser's
 // until the candidate is chosen. Every extension that draws over the text
@@ -16,14 +19,48 @@ export const composingField = StateField.define<boolean>({
   create: () => false,
   update(on, tr) {
     for (const e of tr.effects) if (e.is(setComposing)) return e.value;
-    return on;
+    // CodeMirror marks a composition's first edit this way however the input arrived, and only its first: once it
+    // ends nothing is marked `.start` again, so this cannot turn it back on after the end.
+    return on || tr.isUserEvent("input.type.compose.start");
   },
 });
 
-export const trackComposing = EditorView.domEventHandlers({
+const domComposing = EditorView.domEventHandlers({
   compositionstart(_event, view) { view.dispatch({ effects: setComposing.of(true) }); return false; },
   compositionend(_event, view) { view.dispatch({ effects: setComposing.of(false) }); return false; },
 });
+
+/** Where input comes through an EditContext, its end event; and when CodeMirror decides a composition is over without
+ *  one (it does for some deletes), the next update after that. */
+const editContextComposing = ViewPlugin.fromClass(class {
+  context: EventTarget | null = null;
+  ending = false;
+  constructor(readonly view: EditorView) { this.bind(); }
+  readonly onEnd = () => this.end();
+  bind() {
+    const context = (this.view.contentDOM as { editContext?: EventTarget | null }).editContext ?? null;
+    if (context === this.context) return;
+    this.context?.removeEventListener("compositionend", this.onEnd);
+    context?.addEventListener("compositionend", this.onEnd);
+    this.context = context;
+  }
+  end() {
+    if (this.ending || !this.view.state.field(composingField, false)) return;
+    this.ending = true;
+    // Not inside an update: the context's events and this plugin's own check both can come during one.
+    queueMicrotask(() => {
+      this.ending = false;
+      if (this.view.state.field(composingField, false) && !this.view.compositionStarted) this.view.dispatch({ effects: setComposing.of(false) });
+    });
+  }
+  update() {
+    this.bind();
+    if (this.context && !this.view.compositionStarted) this.end();
+  }
+  destroy() { this.context?.removeEventListener("compositionend", this.onEnd); }
+});
+
+export const trackComposing: Extension = [domComposing, editContextComposing];
 
 /** The composition has just ended in this update: whatever was held back is drawn now. */
 export function composingEnded(update: ViewUpdate): boolean {

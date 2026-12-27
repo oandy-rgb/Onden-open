@@ -6,7 +6,7 @@ import { readTagCatalog } from "../../services/tagCatalog.js";
 import { tagIdForWrittenName } from "../../services/tagHierarchy.js";
 import { assertCanonicalStores } from "./canonicalStore.js";
 import { onNode } from "./distSim/realNode.js";
-import { exchange, peerStateOf, resendAll, type Peer, type Peers } from "./stampedBundleWorld.js";
+import { everyPair, exchange, peerStateOf, resendAll, settleOver, type Peer, type Peers } from "./stampedBundleWorld.js";
 
 /** Every carried stamp and head of the workspace the owner's scope holds, with its saw and meta, byte for byte (stampedBundleWorld peerStateOf: the rows of spaces the
  *  owner is not a member of never travel). The values are compared by the ending (helpers/stampedEnding.ts), the parents a note shows by `parentsOf`. */
@@ -36,7 +36,7 @@ const tagNamesOf = (p: Peer) => onNode(p.node, async () => {
  */
 async function saw(peers: Peers, label: string): Promise<void> {
   // settle: every pair, both ways, until nothing moves
-  for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+  await settleOver(everyPair(peers));
   // on each node, storing every unit again as it reads changes nothing: the stored form is a function of what is held (helpers/canonicalStore.ts, #2767)
   await assertCanonicalStores(peers, { label });
   // how many units hold an id a foreign key emptied (kept on the stamp), and how many local writes were made over such a unit: printed, so a run shows it tried

@@ -1,6 +1,6 @@
 // The door's checks of what a package's stamps say of their write: its count of parts (migration 260) and its generations (migration 262). Pure, over the package alone, shared by a snapshot page and a change bundle
 // (spine/stampedImport.ts calls it before anything is written).
-import { GENESIS_STAMP_ORIGIN, notesHungOn } from "./stampedMerge/index.js";
+import { GENESIS_STAMP_ORIGIN, notesHungOn, sameGeneration } from "./stampedMerge/index.js";
 import type { WireStamp } from "./snapshotSql.js";
 
 /**
@@ -13,7 +13,9 @@ import type { WireStamp } from "./snapshotSql.js";
  * package; a row's stamps are never split between two packages: a row item carries them all, and a snapshot page does not end between the stamps of a row that is
  * not in its table, services/stampedSnapshot.ts readStampedPages): a node keeps such a copy beside a head (dbUnits.ts storeUnit) and the creation counts once. A field written in the creation's transaction looks the same
  * and is not counted either, so the count can only say too few, never refuse an honest package. The count is a column of type integer: above its range is "shape",
- * not the database's own error at the write. What this node already holds of the same write, in any unit, is stampedImport.ts `storedPartsClash`.
+ * not the database's own error at the write.
+ * Nor is a copy whose creation a `*` of another generation of its row in the package has seen: the merge of a row that hangs on two notes used to drop such a
+ * creation and keep its copies, and a node that stored them sends them still; refusing its package would stop everything it writes afterwards. What this node already holds of the same write, in any unit, is stampedImport.ts `storedPartsClash`.
  */
 /** The largest count of parts a stamp can store (the column of the count, migration 260, is a PostgreSQL integer). */
 const MAX_PARTS = 2_147_483_647;
@@ -21,8 +23,14 @@ export function partsProblem(stamps: Iterable<WireStamp>): { kind: "shape" | "cl
   const said = new Map<string, number>();
   const units = new Map<string, Set<string>>();
   const stars = new Set<string>();
+  const starsOfRow = new Map<string, WireStamp["heads"][number][]>();
   const all = [...stamps];
-  for (const s of all) for (const w of [s, ...s.heads]) if (s.field === "*" && w.origin !== GENESIS_STAMP_ORIGIN) stars.add(`${w.origin}:${w.seq}|${s.label}|${s.rowKey}`);
+  for (const s of all) for (const w of [s, ...s.heads]) if (s.field === "*") {
+    if (w.origin !== GENESIS_STAMP_ORIGIN) stars.add(`${w.origin}:${w.seq}|${s.label}|${s.rowKey}`);
+    const row = `${s.label}|${s.rowKey}`;
+    (starsOfRow.get(row) ?? starsOfRow.set(row, []).get(row)!).push(w as WireStamp["heads"][number]);
+  }
+  const generationsOf = (w: unknown) => { const { gen, gen_other: other } = w as { gen?: number; gen_other?: number | null }; return { gen, genOther: other ?? undefined }; };
   for (const s of all) for (const w of [s, ...s.heads]) {
     const parts = (w as { parts?: unknown }).parts;
     if (w.origin === GENESIS_STAMP_ORIGIN) {
@@ -34,7 +42,8 @@ export function partsProblem(stamps: Iterable<WireStamp>): { kind: "shape" | "cl
     const was = said.get(dot);
     if (was !== undefined && was !== parts) return { kind: "clash", why: `one write (${dot}) says it wrote ${was} parts and ${String(parts)} parts` };
     said.set(dot, parts as number);
-    const copy = s.field !== "*" && Object.keys(w.saw ?? {}).length === 0 && (w.meta === null || w.meta === undefined) && stars.has(`${dot}|${s.label}|${s.rowKey}`);
+    const copy = s.field !== "*" && Object.keys(w.saw ?? {}).length === 0 && (w.meta === null || w.meta === undefined) && (stars.has(`${dot}|${s.label}|${s.rowKey}`)
+      || (starsOfRow.get(`${s.label}|${s.rowKey}`) ?? []).some((star) => !sameGeneration(generationsOf(star), generationsOf(w)) && ((star.saw ?? {})[w.origin] ?? -1) >= w.seq));
     if (!copy) (units.get(dot) ?? units.set(dot, new Set()).get(dot)!).add(`${s.label}\u0001${s.rowKey}\u0001${s.field}`);
   }
   for (const [dot, set] of units) if (set.size > said.get(dot)!) return { kind: "shape", why: `one write (${dot}) says it wrote ${said.get(dot)!} parts and the package holds ${set.size}` };

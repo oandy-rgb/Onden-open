@@ -52,7 +52,7 @@
 }
 .tk-sheet-top { display: flex; gap: var(--ac-space-4); align-items: center; }
 .tk-sheet-title { flex: 1; min-width: 0; min-height: 44px; font: inherit; --onden-input-size: 1.1em; font-size: var(--onden-input-size); font-weight: var(--ac-fw-semibold); padding: 0 var(--ac-space-4); border: var(--ac-border-thin) solid transparent; border-radius: var(--ac-radius-md); background: none; color: inherit; }
-.tk-sheet-title:focus { border-color: var(--ac-accent); outline: none; }
+.tk-sheet-title:focus { border-color: var(--ac-accent); }
 .tk-sheet-title--static { display: flex; align-items: center; overflow-wrap: anywhere; }
 /* Where a note's task was written: a link to that line. */
 .tk-sheet-from { display: inline-flex; align-items: center; gap: var(--ac-space-1); min-height: 44px; margin: 0 var(--ac-space-4) var(--ac-space-2); padding: 0; border: 0; background: none; font: inherit; font-size: var(--ac-fs-caption); color: var(--ac-accent); cursor: pointer; }

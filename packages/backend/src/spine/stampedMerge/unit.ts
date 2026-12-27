@@ -42,7 +42,7 @@ export type Cell<V extends Json = Json> = { stamp: Stamp; saw: Saw; deleted: boo
  * (a cell of a pure store made without one). On the database path every stamp carries it (migration 262): a row of its own its own generation, a row that hangs on
  * a note its NOTE's (the owner's Q10: such a row is a unit of its note in the model, §2.11 `Unit`). A write only ever covers writes of its own generation (`covers`),
  * so a `saw` never reaches across a permanent delete.
- * `genOther`: only on the database path, for a row that hangs on two notes (a link, a note's tag): the second note's generation. The pure core never reads it; the
+ * `genOther`: only on the database path, for a row that hangs on two notes (a link, a note's tag): the second note's generation. The pure core of one note never sets it; the
  * database merge shows such a row only while both notes are in the generations its writes carry (dbRows.ts). Part of the write's identity like `gen`.
  */
 export const cellGeneration = (c: Pick<Cell, "gen">): number => c.gen ?? 1;
@@ -101,9 +101,12 @@ export function sawHolds(saw: Saw, b: Cell): boolean {
 }
 
 /** `a` had seen `b` when it was written. A genesis value is seen only by a write made on top of that same value: a real write made over a different genesis value had not seen this one.
- *  Only within one generation of the row: what a write saw of an earlier generation is not in its `saw` (life.ts). */
+ *  Only within one generation of the row: what a write saw of an earlier generation is not in its `saw` (life.ts). A row that hangs on two notes
+ *  has a pair of them, as the database's own writes replace heads (SQL sync_stamp_put_over); a write that states no second one (the pure core of one note) is
+ *  judged by the first. */
 export function covers(a: Cell, b: Cell): boolean {
   if (isGenesis(a) || cellGeneration(a) !== cellGeneration(b)) return false;
+  if (a.genOther !== undefined && b.genOther !== undefined && a.genOther !== b.genOther) return false;
   return sawHolds(a.saw, b);
 }
 

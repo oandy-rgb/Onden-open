@@ -18,8 +18,9 @@ import { dateIdAt, daysBetween, workspaceTimeZone } from "./localDate";
  *  - dateTime       "10/5/2026, 3:04:05 PM"
  *  - month          "Oct" (zh-TW "10月")
  *  - weekdayShort   "Fri" (zh-TW "週五")
- *  - dayOnly        "5" (zh-TW "5日") */
-export type DateStyle = "short" | "medium" | "long" | "numeric" | "shortDateTime" | "dateTime" | "month" | "weekdayShort" | "dayOnly" | "monthDay";
+ *  - dayOnly        "5" (zh-TW "5日")
+ *  - weekdayDay     "Mon, 10/5" (zh-TW "10/5（週一）"); weekdayNumeric adds the year */
+export type DateStyle = "short" | "medium" | "long" | "numeric" | "shortDateTime" | "dateTime" | "month" | "weekdayShort" | "dayOnly" | "monthDay" | "weekdayDay" | "weekdayNumeric";
 
 const STYLES: Record<DateStyle | "time" | "weekday" | "clock" | "monthDay", Intl.DateTimeFormatOptions> = {
   short: { month: "short", day: "numeric" },
@@ -35,6 +36,8 @@ const STYLES: Record<DateStyle | "time" | "weekday" | "clock" | "monthDay", Intl
   weekday: { weekday: "long" },
   clock: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
   monthDay: { month: "numeric", day: "numeric" },
+  weekdayDay: { month: "numeric", day: "numeric", weekday: "short" },
+  weekdayNumeric: { year: "numeric", month: "numeric", day: "numeric", weekday: "short" },
 };
 
 // Long lists (event log, timeline) format hundreds of rows; a formatter per
@@ -106,10 +109,16 @@ export function dayIdLabel(date: string, style: DateStyle = "medium"): string {
   return dateLabel(`${date}T12:00:00Z`, style, "UTC");
 }
 
+const sameYear = (date: string, today: string) => date.split("-", 1)[0] === today.split("-", 1)[0];
+
 /** A calendar day id as a short date for a list: 「11/5」, with the year only when it is not `today`'s year. */
 export function nearDayLabel(date: string, today: string): string {
-  const year = (dayId: string) => dayId.split("-", 1)[0];
-  return dayIdLabel(date, year(date) === year(today) ? "monthDay" : "numeric");
+  return dayIdLabel(date, sameYear(date, today) ? "monthDay" : "numeric");
+}
+
+/** nearDayLabel with its weekday: 「11/5（週四）」. */
+export function nearWeekdayLabel(date: string, today: string): string {
+  return dayIdLabel(date, sameYear(date, today) ? "weekdayDay" : "weekdayNumeric");
 }
 
 /** "October 2026" for a calendar month (0-based `month`). A calendar cell,

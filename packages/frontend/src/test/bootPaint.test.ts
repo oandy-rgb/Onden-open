@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import type { Bootstrap, ContentNode } from "../lib/api";
 import type { PendingWrite } from "../lib/localDb";
 import { projectBootstrapForPaint, reconcilePersistedBootstrap } from "../lib/data/bootPaint";
-import { missingPendingNoteCreations, projectPendingNoteText } from "../lib/pendingNoteProjection";
+import { missingPendingNoteCreations, projectPendingNotes } from "../lib/pendingNoteProjection";
 
 const note = (id: string, title: string, markdown: string): ContentNode => ({
   id, title, slug: id, markdown, body_len: markdown.length, node_type: "content", source_type: "manual", parent_id: null, hidden: false, order_key: "a0",
@@ -49,7 +49,7 @@ describe("projectBootstrapForPaint", () => {
     const next = boot([note("a", "A", "x")]);
     const writes = [patch("a", { markdown: "m1" }, 1), patch("a", { markdown: "" }, 2), create("c", { title: "C" }, 3)];
     expect(projectBootstrapForPaint(next, writes).nodes)
-      .toEqual([...projectPendingNoteText(next.nodes, writes), ...missingPendingNoteCreations(next.nodes, writes)]);
+      .toEqual([...projectPendingNotes(next.nodes, writes), ...missingPendingNoteCreations(next.nodes, writes)]);
   });
 });
 

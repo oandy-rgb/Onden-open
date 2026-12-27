@@ -14,9 +14,10 @@ import { holdAnchored } from "./helpers/anchoredText";
 import { replaceAllAnchors, replaceAllBindings, type NoteAnchor } from "../lib/blockAnchorStore";
 import { partLinkHref, partLinkWords, readPartLink } from "../lib/blockLinks";
 import { loadPartLinks } from "../lib/partLinkModule";
-import { blockLinkWriter } from "../lib/data";
+import { blockLinkWriter, loadHydrateNodes } from "../lib/data";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
-import { resetAppState, setAppState } from "../lib/appStore";
+import { getNode, resetAppState, setAppState, useAllNodes } from "../lib/appStore";
+import { refreshEmbeds } from "../lib/editorEmbeds";
 import { setLocalePref } from "../lib/i18n";
 
 vi.mock("../lib/capabilities", () => ({ useCapabilities: () => ({ canEdit: (n: { space_id?: string }) => n.space_id !== "ro" }) }));
@@ -42,6 +43,127 @@ function read(nodes: ContentNode[], text = source.markdown, onNavigate = vi.fn()
   const utils = render(<MarkdownRenderer nodes={nodes} from={source} onNavigate={onNavigate}>{text}</MarkdownRenderer>);
   return { ...utils, onNavigate };
 }
+
+// A large workspace starts without the notes' text (bodies=none): a link that needs a note's text reads it the way opening the
+// note does (syncEngine.hydrateNode), and is then read like any other.
+describe("a target whose text is not downloaded", () => {
+  const bodies = new Map<string, string>();
+  let asked: string[] = [];
+  const serve = () => vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+    const id = /\/api\/nodes\/([^/?]+)$/.exec(String(input))?.[1];
+    if (!id || !bodies.has(id)) throw new TypeError("offline");
+    asked.push(id);
+    return new Response(JSON.stringify(node(id, "吃飯紀錄", bodies.get(id)!)), { headers: { "content-type": "application/json" } });
+  });
+  beforeEach(() => { asked = []; bodies.clear(); });
+
+  const unread = (id: string) => node(id, "吃飯紀錄", "", { body_len: 40 });
+  function Page({ text }: { text: string }) {
+    return <MarkdownRenderer nodes={useAllNodes() as ContentNode[]} from={source} onNavigate={vi.fn()}>{text}</MarkdownRenderer>;
+  }
+  const open = (id: string, text = source.markdown) => {
+    setAppState({ data: { ...noWorkspaceData, bodies: "none", nodes: [unread(id), source] } });
+    return render(<Page text={text} />);
+  };
+  // The anchor as the server leaves it after words were typed at the end of the paragraph: the quote stops before them.
+  const stale = (id: string, quote: string) => {
+    replaceAllAnchors([anchor({ note_id: id, from: 0, to: quote.length, quote })]); bind();
+  };
+
+  it.each([
+    ["words typed at the end of a paragraph", "n-para", "交期 3/15\n", "交期 3/1", "吃飯紀錄 › 交期 3/15"],
+    ["words typed at the end of a heading", "n-head", "# 週五聚餐（取消）\n", "# 週五聚餐", "吃飯紀錄 › 週五聚餐（取消）"],
+  ])("shows the note as it is now, not the anchor's older words: %s", async (_what, id, body, quote, words) => {
+    bodies.set(id, body); serve(); stale(id, quote);
+    open(id);
+    expect(await screen.findByRole("button", { name: words })).toBeTruthy();
+  });
+
+  it("reads the same words before and after the download: an inline comment stays hidden", async () => {
+    const body = "開會<!-- 私下備註 -->在三樓\n";
+    bodies.set("n-note", body); serve(); stale("n-note", body.trim());
+    open("n-note");
+    const loaded = partLinkWords("吃飯紀錄/舊的開頭", { nodes: [node("n-note", "吃飯紀錄", body), source], from: source })!;
+    expect(await screen.findByRole("button", { name: loaded })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("私下備註");
+  });
+
+  it("asks for one note once, however many links name it", async () => {
+    bodies.set("n-once", MEAL); serve();
+    open("n-once", "[[吃飯紀錄/17:45]]、[[吃飯紀錄/下次]]、[[吃飯紀錄/晚餐]]");
+    expect(await screen.findByRole("button", { name: "吃飯紀錄 › 下次少點一道菜。" })).toBeTruthy();
+    expect(asked).toEqual(["n-once"]);
+  });
+
+  // Every change of the notes redraws the page, and each redraw reads every link against every note.
+  it("many different notes not downloaded yet: the notes change only a few times as their text arrives", async () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `n-many-${i}`);
+    for (const id of ids) bodies.set(id, `內文 ${id}\n`);
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const id = /\/api\/nodes\/([^/?]+)$/.exec(String(input))?.[1];
+      if (!id || !bodies.has(id)) throw new TypeError("offline");
+      // Answers come one after another, as over a network.
+      await new Promise((r) => setTimeout(r, ids.indexOf(id) * 3));
+      return new Response(JSON.stringify(node(id, `目標${id}`, bodies.get(id)!)), { headers: { "content-type": "application/json" } });
+    });
+    const text = ids.map((id) => `[[目標${id}/內文]]`).join("\n\n");
+    setAppState({ data: { ...noWorkspaceData, bodies: "none", nodes: [...ids.map((id) => node(id, `目標${id}`, "", { body_len: 40 })), source] } });
+    const versions = new Set<unknown>();
+    function Counted() {
+      const nodes = useAllNodes() as ContentNode[];
+      versions.add(nodes);
+      return <MarkdownRenderer nodes={nodes} from={source} onNavigate={vi.fn()}>{text}</MarkdownRenderer>;
+    }
+    render(<Counted />);
+    await waitFor(() => expect(ids.every((id) => getNode(id)?.markdown)).toBe(true), { timeout: 4000 });
+    await screen.findByRole("button", { name: "目標n-many-39 › 內文 n-many-39" });
+    expect(versions.size).toBeLessThanOrEqual(3); // as opened, plus at most two batches
+  });
+
+  it("one answer that never comes does not hold the others back, and a note changed while they waited keeps the change", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async (input) => {
+      const id = /\/api\/nodes\/([^/?]+)$/.exec(String(input))?.[1];
+      if (id === "n-fast") return new Response(JSON.stringify(node(id, "舊名", "快的\n")), { headers: { "content-type": "application/json" } });
+      if (id === "n-second") return new Response(JSON.stringify(node(id, "另一則", "第二\n")), { headers: { "content-type": "application/json" } });
+      return new Promise<Response>(() => {});
+    });
+    const slim = (id: string, title: string) => node(id, title, "", { body_len: 40 });
+    setAppState({ data: { ...noWorkspaceData, bodies: "none", nodes: [slim("n-fast", "舊名"), slim("n-second", "另一則"), slim("n-stuck", "沒回應")] } });
+    const { hydrateNodes } = await loadHydrateNodes();
+    void hydrateNodes(["n-fast", "n-second", "n-stuck"]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(getNode("n-second")?.markdown).toBe(""); // still waiting for the batch
+    setAppState((s) => ({ data: { ...s.data, nodes: s.data.nodes.map((n) => (n.id === "n-fast" ? { ...n, title: "新名" } : n)) } }));
+    await waitFor(() => expect(getNode("n-second")?.markdown).toBe("第二\n"), { timeout: 2000 });
+    expect(getNode("n-fast")?.title).toBe("新名");
+  });
+
+  it("offline with no stored text: the note's name, and no asking again and again", async () => {
+    const fetched = serve(); stale("n-off", "交期");
+    const view = open("n-off");
+    await waitFor(() => expect(fetched).toHaveBeenCalled());
+    const calls = fetched.mock.calls.length;
+    view.rerender(<Page text={`${source.markdown} 再看一次`} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByRole("button", { name: "吃飯紀錄" })).toBeTruthy();
+    expect(fetched.mock.calls.length).toBe(calls);
+  });
+
+  it("the editor shows the words once the text is here", async () => {
+    bodies.set("n-edit", MEAL); serve(); replaceAllAnchors([anchor({ note_id: "n-edit" })]); bind();
+    let nodes = [unread("n-edit"), source];
+    setAppState({ data: { ...noWorkspaceData, bodies: "none", nodes } });
+    const view = new EditorView({
+      state: EditorState.create({ doc: source.markdown, extensions: [editorPartLinks(() => ({ nodes, from: source }))] }),
+      parent: document.body,
+    });
+    await waitFor(() => expect(getNode("n-edit")?.markdown).toBe(MEAL));
+    nodes = [getNode("n-edit")!, source];
+    act(() => view.dispatch({ effects: refreshEmbeds.of(null) })); // what MarkdownEditor sends when its notes change
+    expect(view.dom.textContent).toContain("17:45–21:15 吃飯，很久。");
+    view.destroy();
+  });
+});
 
 describe("the reading view", () => {
   it("shows 「筆記 › 開頭」 from the paragraph as it is now, though the link was written with other words", () => {
@@ -136,10 +258,11 @@ describe("the reading view", () => {
     expect(document.body.textContent).not.toContain("17:45");
   });
 
-  it("a note whose text is not downloaded yet reads as its name, never as deleted", () => {
+  it("a hand-typed link to a note not downloaded yet reads as its name, never as deleted", async () => {
     const slim = node("n1", "吃飯紀錄", "", { body_len: 400 });
-    replaceAllAnchors([anchor()]); bind();
+    const fetched = vi.spyOn(window, "fetch").mockRejectedValue(new TypeError("offline"));
     read([slim, source]);
+    await waitFor(() => expect(fetched).toHaveBeenCalled()); // its text is asked for, while this test's answer stands
     expect(screen.getByRole("button", { name: "吃飯紀錄" })).toBeTruthy();
     expect(document.body.textContent).not.toContain("已刪除");
   });

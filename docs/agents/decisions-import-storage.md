@@ -170,6 +170,8 @@
   新增要搬的資料放進 `backupExtras.ts`，不要在 `backupRestore.ts` 再加分支。
 - 貼紙（2026-12-06，貼紙第 1 批）也在 extras：圖片依雜湊重新存，存完雜湊對不上或缺檔的，`importExtras` 回 `stickerPicturesLeftOut`，
   還原報告記進 `skipped.attachments_unreadable`，使用者看得到少了幾張。
+- 大小上限與還原：貼紙超過一個 extras.json 的量時分到 `.onden/stickers-<n>.json`；超過長度上限的筆記（含獨立任務，
+  `createStandaloneTask` 的 `held`）照原樣放回。細節見 [backup-move.md](../architecture/backup-move.md) 的「大小上限」。
 
 ## 備份還原的缺口補齊（2026-11-14，`fix/backup-restore-gaps`）
 

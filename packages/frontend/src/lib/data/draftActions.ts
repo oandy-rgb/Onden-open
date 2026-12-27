@@ -488,7 +488,7 @@ function journalRequest(d: Draft, hasRow: boolean): WriteRequest | null | false 
   if (!sendsTitle && (pending.roomTitle || pending.draft === baseMarkdown) && !(hasRow && saves.busy(d.id))) return null;
   // Text the app itself refuses must not sit in the queue, where the next page would send it: it cannot be kept until
   // its save puts it in recovery.
-  if (noteSizeProblem(changes)) return false;
+  if (noteSizeProblem(changes, { markdown: baseMarkdown })) return false;
   return noteWriter.patchRequest(d.id, changes, options) ?? false;
 }
 

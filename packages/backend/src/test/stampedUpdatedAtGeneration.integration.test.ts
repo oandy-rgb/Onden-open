@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { exchange, expectSame, threePeers, withClockAhead, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, threePeers, withClockAhead, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const open: RealNode[] = [];
@@ -39,7 +39,7 @@ describe.skipIf(!isTestDatabase())("a note's updated_at is of the generation it 
     const time = await updatedAt(a!, x);
     await exchange(c!, a!); // A takes C's rename alone
     await exchange(a!, b!); // B takes it together with A's rename of the note as it is
-    for (let round = 0; round < 2; round++) for (const [s, r] of [[a, c], [c, a], [b, a], [a, b]] as const) await exchange(s!, r!);
+    await settleOver([[a, c], [c, a], [b, a], [a, b]]);
     for (const p of [a!, b!, c!]) {
       const heads = await titleHeads(p, x);
       // control: C's rename is kept on every node, and its clock is later than every write of the note as it is

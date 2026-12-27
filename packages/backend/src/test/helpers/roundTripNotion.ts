@@ -63,7 +63,7 @@ export function notionSpec(collision: Collision): fc.Arbitrary<NotionSpec> {
 export type NotionPage = { token: string; path: string; db: string | null; rowStatus: string | null; title: string };
 
 const hex = (k: number) => k.toString(16).padStart(32, "0");
-const csvCell = (s: string) => `"${s.replace(/"/g, '""')}"`;
+export const csvCell = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 /** The files of `spec`, and the pages in them by token. */
 export function notionFiles(spec: NotionSpec): { files: ImportFile[]; pages: NotionPage[] } {

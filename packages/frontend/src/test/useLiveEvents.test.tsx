@@ -8,6 +8,7 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { subscribeLiveTicks, isLiveConnected, _resetLiveEventsForTests } from "../lib/liveEvents";
 import { ECHO_MS, noteLocalWrite, register, _resetLiveInvalidationForTests } from "../lib/liveInvalidation";
 import { useLiveEventLog } from "../hooks/useLiveEventLog";
+import { useAiSuggestions } from "../hooks/useAiSuggestions";
 
 // ── Fake EventSource ─────────────────────────────────────────────────────────
 class FakeEventSource {
@@ -278,5 +279,96 @@ describe("useLiveEventLog over SSE ticks", () => {
     act(() => FakeEventSource.last().fail());
     const before = fetchMock.mock.calls.length;
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before), { timeout: 2_000 });
+  });
+});
+
+// An open stream holds one of the six connections an HTTP/1.1 server gives a browser per address: a hidden page holds none.
+describe("the stream follows whether the page is shown", () => {
+  let shown: "visible" | "hidden" = "visible";
+  const show = (next: "visible" | "hidden") => { shown = next; act(() => { document.dispatchEvent(new Event("visibilitychange")); }); };
+  beforeEach(() => {
+    shown = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("lets the stream go when hidden, and opens one again when shown", () => {
+    const up = vi.fn();
+    subscribeLiveTicks(vi.fn(), up);
+    const first = FakeEventSource.last();
+    act(() => first.open());
+    show("hidden");
+    expect(first.closed).toBe(true);
+    expect(isLiveConnected()).toBe(false);
+    show("visible");
+    expect(FakeEventSource.instances).toHaveLength(2);
+    act(() => FakeEventSource.last().open());
+    expect(up.mock.calls.map(([v]) => v)).toEqual([false, true, false, true]);
+  });
+
+  it("opens none for a page that starts hidden, and none while it stays hidden", () => {
+    vi.useFakeTimers();
+    shown = "hidden";
+    subscribeLiveTicks(vi.fn());
+    act(() => { vi.advanceTimersByTime(120_000); });
+    expect(FakeEventSource.instances).toHaveLength(0);
+    show("visible");
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it("a reconnect that was waiting does not open a stream for a hidden page", () => {
+    vi.useFakeTimers();
+    subscribeLiveTicks(vi.fn());
+    act(() => FakeEventSource.last().fail());
+    show("hidden");
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+
+  it("with no subscriber left, being shown opens nothing", () => {
+    const off = subscribeLiveTicks(vi.fn());
+    off();
+    show("hidden"); show("visible");
+    expect(FakeEventSource.instances).toHaveLength(1);
+  });
+});
+
+describe("a page that was hidden", () => {
+  let shown: "visible" | "hidden" = "visible";
+  const show = (next: "visible" | "hidden") => { shown = next; act(() => { document.dispatchEvent(new Event("visibilitychange")); }); };
+  beforeEach(() => {
+    shown = "visible";
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("reads an AI's suggestions again: one filed while the page was hidden sent its signal to nobody", async () => {
+    vi.useRealTimers();
+    const asked = vi.fn(async (_url: string) => new Response(JSON.stringify({ suggestions: [], can_decide: true }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", asked);
+    const forNote = () => asked.mock.calls.filter(([url]) => String(url).includes("/api/ai-suggestions?node_id=n1")).length;
+    renderHook(() => useAiSuggestions({ nodeId: "n1", markdown: "", canEdit: true, online: true }));
+    act(() => FakeEventSource.last().open());
+    await waitFor(() => expect(forNote()).toBeGreaterThan(0));
+    await flush();
+    const before = forNote();
+    show("hidden");
+    show("visible");
+    act(() => FakeEventSource.last().open());
+    await waitFor(() => expect(forNote()).toBeGreaterThan(before));
+  });
+
+  it("does not poll while hidden, and catches up once when shown", async () => {
+    const changed = vi.fn();
+    register("changed", changed, { pollMs: 1_000 });
+    act(() => FakeEventSource.last().open());
+    changed.mockClear();
+    show("hidden");
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(changed).not.toHaveBeenCalled();
+    show("visible");
+    act(() => FakeEventSource.last().open());
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });

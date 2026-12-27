@@ -9,6 +9,18 @@ describe("note size caps (D67)", () => {
     expect(noteSizeProblem({})).toBeNull();
   });
 
+  it("lets a note already over a cap be written while it does not get longer", () => {
+    const over = "m".repeat(NODE_MARKDOWN_MAX + 5);
+    expect(noteSizeProblem({ markdown: over }, { markdown: over })).toBeNull();
+    expect(noteSizeProblem({ markdown: over.slice(1) }, { markdown: over })).toBeNull();
+    expect(noteSizeProblem({ markdown: `${over}!` }, { markdown: over })).toBe("too_large");
+    // under the cap before, over it now: what was there gives no room
+    expect(noteSizeProblem({ markdown: over }, { markdown: "short" })).toBe("too_large");
+    const title = "t".repeat(NODE_TITLE_MAX + 5);
+    expect(noteSizeProblem({ title }, { title })).toBeNull();
+    expect(noteSizeProblem({ title: `${title}!` }, { title })).toBe("title_too_long");
+  });
+
   it("cuts a derived title to the cap without splitting a surrogate pair", () => {
     expect(clampNoteTitle("short")).toBe("short");
     expect(clampNoteTitle("x".repeat(600))).toBe("x".repeat(500));

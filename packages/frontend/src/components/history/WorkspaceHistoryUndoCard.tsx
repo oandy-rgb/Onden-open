@@ -24,8 +24,8 @@ export type UndoCardNote = {
 };
 
 /** What an undo or redo reports: the notes it changed and, when relevant, the ones it could not. */
-export type UndoReport = { undone: string[]; conflicts?: string[]; kept?: string[]; skipped?: string[] };
-export type UndoOutcome = { undone: number; conflicts: number; kept: number; skipped: number };
+export type UndoReport = { undone: string[]; conflicts?: string[]; kept?: string[]; skipped?: string[]; mixed?: string[] };
+export type UndoOutcome = { undone: number; conflicts: number; kept: number; skipped: number; mixed: number };
 
 export type UndoCardText = {
   /** Heading line over the card's tag and time: the tag (agent name / 「Restore」) and the time. */
@@ -45,6 +45,8 @@ export type UndoCardText = {
   undoneLine: (undone: boolean, outcome: UndoOutcome | null) => string;
   /** The line for notes changed again after the original action, when that applies. */
   keptLine?: (n: number) => string;
+  /** The line for notes not undone at all: what was done there is mixed with later edits. */
+  mixedLine?: (n: number) => string;
   /** The toast after an undo / a redo. */
   undoneNotice: (n: number) => string;
   redoneNotice?: (n: number) => string;
@@ -117,10 +119,10 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
       const answered = await props.undo(chosen);
       const report = answered ?? { undone: chosen };
       setSheetOpen(false);
-      setOutcome({ undone: report.undone.length, conflicts: report.conflicts?.length ?? 0, kept: report.kept?.length ?? 0, skipped: report.skipped?.length ?? 0 });
+      setOutcome({ undone: report.undone.length, conflicts: report.conflicts?.length ?? 0, kept: report.kept?.length ?? 0, skipped: report.skipped?.length ?? 0, mixed: report.mixed?.length ?? 0 });
       setReverted(report.undone);
       setUndone(props.isFullyUndone(report, chosen, allIds));
-      if (answered) onNotice(text.undoneNotice(report.undone.length));
+      if (answered && report.undone.length > 0) onNotice(text.undoneNotice(report.undone.length));
       onChanged?.();
     });
   };
@@ -176,7 +178,8 @@ export default function WorkspaceHistoryUndoCard(props: Props) {
 
       {undone || outcome ? (
         <div className="wh-run-undone" role="status">
-          <p>{text.undoneLine(undone, outcome)}</p>
+          {(undone || !outcome || outcome.undone > 0 || outcome.mixed === 0) && <p>{text.undoneLine(undone, outcome)}</p>}
+          {outcome && outcome.mixed > 0 && text.mixedLine && <p>{text.mixedLine(outcome.mixed)}</p>}
           {outcome && outcome.conflicts > 0 && (
             <p>
               {t("{n} notes have paragraphs both of you changed. They wait in your inbox.", { n: outcome.conflicts })}

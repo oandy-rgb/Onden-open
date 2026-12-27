@@ -9,7 +9,7 @@ import { wordsIn, writeBody } from "./helpers/bodySaveModel.js";
 import { readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
 import type { Unit } from "../spine/stampedMerge/unit.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { admit, exchange, settleOver, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, settleOver, threePeers, type Peer, everyPair } from "./helpers/stampedBundleWorld.js";
 import { shownBodiesOf } from "../services/shownBody.js";
 import { updateNode } from "../services/nodeUpdate.js";
 import { NO_INVERSE_PATCH, rebuildPreEventBody } from "../services/eventLog/index.js";
@@ -60,8 +60,7 @@ async function world(): Promise<{ peers: Three; id: string }> {
   await exchange(a, c);
   return { peers, id };
 }
-const everyPair = ([a, b, c]: [Peer, Peer, Peer]): [Peer, Peer][] => [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]];
-const settle = (peers: [Peer, Peer, Peer]) => settleOver(peers, everyPair(peers));
+const settle = (peers: [Peer, Peer, Peer]) => settleOver(everyPair(peers));
 /** Every node shows one text, holds the same versions, and lists the note (or not) alike. */
 async function agreed(peers: [Peer, Peer, Peer], id: string): Promise<{ text: string; versions: string[]; listed: boolean }> {
   const [a, ...rest] = peers;
@@ -380,7 +379,7 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     for (const word of ["Awthird", "Bwthird", "Bx2"]) expect(holds(kept, word), word).toBe(true);
     // the old node saves over the same state: as before 325, it replaces every version, and the new nodes take that
     await save(c, id, prefix("Second", "Cold"));
-    await settleOver(peers, everyPair(peers).reverse());
+    await settleOver([...everyPair(peers)].reverse());
     const after = await agreed(peers, id);
     expect(after.versions).toEqual([after.text]);
     expect(after.listed).toBe(false);
@@ -480,7 +479,7 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     await undo(b);
     await exchange(a, b);
     await undo(b);
-    for (let i = 0; i < 3; i++) await settle(peers);
+    await settle(peers);
     await agreed(peers, id);
   }, 600_000);
 

@@ -4,7 +4,7 @@
 // so a note's text and its anchors' positions commit or roll back together. Nothing else moves anchors
 // (src/test/guards/bodyAnchors.guard.test.ts).
 
-import { cutToUnits, parseBlocks, blockSpans, excerptBlockSpans, type ParsedBlock } from "@onden/markdown";
+import { NODE_MARKDOWN_MAX, cutToUnits, parseBlocks, blockSpans, excerptBlockSpans, type ParsedBlock } from "@onden/markdown";
 import { q, event } from "../../db.js";
 import { madeBlockId } from "../madeIds.js";
 import { sql } from "kysely";
@@ -19,6 +19,10 @@ import { enqueueAnchorRecovery } from "./recoverIntent.js";
 import type { AnchorStatus } from "@onden/contract";
 import { anchorStateOfFact } from "./mapping.js";
 import type { AnchorFact } from "../../spine/stampedMerge/index.js";
+
+/** No place is written past NODE_MARKDOWN_MAX: a body can be longer (a note stored or restored over the cap), but another device takes no anchor past it
+ *  (spine/stampedMerge/anchorUnit.ts) and would refuse the whole bundle, unrelated notes included. Every write of a place below asks this. */
+const placeable = (span: Span) => span.to <= NODE_MARKDOWN_MAX;
 
 type AnchorRow = {
   anchor_id: string; note_id: string; from_utf16: number; to_utf16: number; at_body_hash: string;
@@ -72,8 +76,8 @@ export async function adoptAnchorsInto(
     const known = adopt.at !== undefined && markdown.startsWith(adopt.text, adopt.at) ? adopt.at : -1;
     const found = markdown.indexOf(adopt.text);
     const at = known !== -1 ? known : found !== -1 && markdown.indexOf(adopt.text, found + 1) === -1 ? found : -1;
-    if (at === -1) { left.push(adopt.anchorId); continue; }
     const span = { from: at, to: at + adopt.text.length };
+    if (at === -1 || !placeable(span)) { left.push(adopt.anchorId); continue; }
     if (adopt.kind === "return" || adopt.kind === "carry") {
       if (!(await rehomeAnchor(workspaceId, adopt.anchorId, noteId, markdown, span))) { left.push(adopt.anchorId); continue; }
       // The row follows its anchor; its parent (a block of the note it left) is read again by the note's block sync.
@@ -147,7 +151,7 @@ export async function anchorExcerpts(workspaceId: string, noteId: string, markdo
   const covered = new Set(stored.flatMap((a) => (a.status === "valid" ? [indent(a.span.from)] : a.candidate ? [indent(a.candidate.from)] : [])));
   let made = 0;
   for (const span of spans) {
-    if (covered.has(indent(span.from))) continue;
+    if (!placeable(span) || covered.has(indent(span.from))) continue;
     await insertAnchor(workspaceId, noteId, markdown, span, cause, undefined);
     made++;
   }
@@ -256,7 +260,7 @@ export async function ensureBlockAnchor(
   const stored = await db.selectFrom("content_nodes").select("markdown").where("workspace_id", "=", workspaceId).where("id", "=", noteId).executeTakeFirst();
   if (stored?.markdown !== markdown) throw new Error("ensureBlockAnchor: the body given is not the note's stored body (read it after the workspace's write lock)");
   const span = partSpanAt(markdown, at);
-  if (span === null) return null;
+  if (span === null || !placeable(span)) return null;
   const existing = (await listNoteAnchors(workspaceId, noteId)).find(
     (a) => a.status === "valid" && a.span.from === span.from && a.span.to === span.to,
   );
@@ -322,6 +326,7 @@ export async function insertAnchors(
  * wrote `markdown`. Returns false when the anchor does not exist.
  */
 export async function rehomeAnchor(workspaceId: string, anchorId: string, noteId: string, markdown: string, span: Span): Promise<boolean> {
+  if (!placeable(span)) return false;
   const quote = quoteAt(markdown, span);
   const r = await db.updateTable("block_anchors").set({
     note_id: noteId, from_utf16: span.from, to_utf16: span.to, at_body_hash: sha256Hex(markdown), quote: quote.text,
@@ -346,7 +351,7 @@ export async function confirmAnchorCandidate(
   )).rows[0];
   if (!row || row.status === "valid" || row.candidate_from_utf16 === null || row.candidate_to_utf16 === null) return false;
   const span = lineAlign(markdown, { from: row.candidate_from_utf16, to: row.candidate_to_utf16 });
-  if (span.from < 0 || span.to > markdown.length || span.from >= span.to) return false;
+  if (span.from < 0 || span.to > markdown.length || span.from >= span.to || !placeable(span)) return false;
   const quote = quoteAt(markdown, span);
   const hash = sha256Hex(markdown);
   await q(
@@ -508,7 +513,11 @@ export async function moveAnchorsForBodyChange(move: BodyMove): Promise<BodyMove
     before, after, editorChanges, carried: move.bodyChange?.carried,
     trusted: (id) => placed.has(id) || (beforeHash !== null && hashOf.get(id) === beforeHash),
     settled: (id) => !placed.has(id) && hashOf.get(id) === afterHash,
-  }).map((m) => (placed.has(m.anchorId) ? { ...m, changed: true } : m));
+  }).map((m) => (placed.has(m.anchorId) ? { ...m, changed: true } : m)).map((m) => {
+    // moved past the cap: it stands nowhere (and is not looked up again for this body)
+    if (m.status === "valid" ? placeable(m.span) : m.candidate === null || placeable(m.candidate)) return m;
+    return { ...m, status: "lost" as const, span: NO_POSITION, candidate: null, recoveryPending: false, changed: true };
+  });
 
   const statusBefore = new Map(rows.rows.map((r) => [r.anchor_id, r.status]));
   const changed = moved.filter((m) => m.changed);
@@ -612,7 +621,7 @@ export async function restoreBackupAnchors(
   workspaceId: string, noteId: string, markdown: string, rows: readonly AnchorBackupRow[],
 ): Promise<number> {
   const hash = sha256Hex(markdown);
-  const fit = rows.filter((a) => a.from >= 0 && a.from < a.to && a.to <= markdown.length);
+  const fit = rows.filter((a) => a.from >= 0 && a.from < a.to && a.to <= markdown.length && placeable(a));
   if (!fit.length) return 0;
   // one statement for the note's anchors (insertAnchors: the unit is written once)
   const r = await q(

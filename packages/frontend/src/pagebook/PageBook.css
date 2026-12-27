@@ -24,6 +24,8 @@
   border-radius: var(--ac-radius-md);
   background: var(--ac-bg);
 }
+/* A scroll box is a Tab stop of the browser's own: give it the app's ring, inside, where nothing clips it. */
+.pagebook-scroll:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 
 /* As wide as the widest sheet (so a zoomed-in book scrolls to its left edge too), at least the view. */
 .pagebook-pages {

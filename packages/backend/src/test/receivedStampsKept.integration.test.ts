@@ -19,7 +19,7 @@ import { q } from "../db.js";
 import type { BundleItem, ChangeBundle, WireStamp } from "../spine/snapshotSql.js";
 import { readHave } from "../spine/stampedBundle.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { bundleFor, exchange, expectSame, makeRng, nodeIdOf, settleOver, take, threePeers, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { bundleFor, exchange, expectSame, makeRng, nodeIdOf, settleOver, take, threePeers, writeFor, type Peer, everyPair } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
 const nodes: RealNode[] = [];
@@ -132,7 +132,6 @@ async function setUp(seed: number) {
   return { a: a!, b: b!, c: c!, a2, writers: [ob, oc] as const, before, seqBefore, haveBefore };
 }
 
-const EVERY_PAIR = (a: Peer, b: Peer, c: Peer) => [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const;
 
 /** The setting is what it says: both origins number from 1 (the same numbers under two origins), their clock readings alternate, and some unit holds both (concurrent writes). */
 function expectInterleaved(carried: Stamp[], writers: readonly string[]): void {
@@ -157,7 +156,7 @@ describe.skipIf(!isTestDatabase())("a received change bundle keeps the stamps it
     await take(a2, fromB); await take(a2, fromC);
     await expectSame(a, a2, "shuffled C-then-B against in-order B-then-C");
     // and once everyone has exchanged (A's own writes, its modules switched on, have not reached B and C yet), every node holds the same stamps
-    await settleOver([a, b, c], EVERY_PAIR(a, b, c));
+    await settleOver(everyPair([a, b, c]));
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
   }, 400_000);
 
@@ -171,7 +170,7 @@ describe.skipIf(!isTestDatabase())("a received change bundle keeps the stamps it
     expect(await checkKept(a, before, seqBefore, haveBefore, [delivered], writers)).toEqual([]);
     await take(a2, relayed);
     await expectSame(a, a2, "shuffled against in order");
-    await settleOver([a, b, c], EVERY_PAIR(a, b, c));
+    await settleOver(everyPair([a, b, c]));
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
   }, 400_000);
 

@@ -24,6 +24,7 @@ import { ConflictChanged } from "./services/noteConflicts.js";
 import type { Context } from "hono";
 import { z } from "zod";
 import { log } from "./logger.js";
+import { linePath } from "./accessLog.js";
 import { isUnstorableText } from "./dbErrors.js";
 import { spineErrorStatus, IdempotentReplay, AuthorityError } from "./spine/mutate.js";
 import { ScopeError } from "./spine/toolScope.js";
@@ -183,6 +184,6 @@ function logActorGone(c: Context): void {
   if (!actor) return;
   log.warn("auth", "refused: the actor or its credential is gone since this request signed in", {
     ...(actor.tokenScope ? { token_id: actor.tokenScope.tokenId } : {}),
-    method: c.req.method, path: c.req.path, status: 401,
+    method: c.req.method, path: linePath(c.req.path), status: 401,
   });
 }

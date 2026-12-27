@@ -13,6 +13,9 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pool, q } from "../db.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { openAs, standardWorld } from "./helpers/sessionWorld.js";
@@ -20,7 +23,7 @@ import { resolveTemporarySessionActor } from "../services/participantSessions.js
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import { restoreEvent } from "../services/eventRestore/index.js";
 import { storeMedia } from "../services/media.js";
-import { mediaFiles } from "../services/mediaFiles.js";
+import { diskMediaFiles, mediaFiles, useMediaFiles } from "../services/mediaFiles.js";
 import { sha256Hex } from "../utils.js";
 import { UNIT_SOURCES } from "../spine/stampedMerge/dbUnits.js";
 import { apiOnError } from "../httpError.js";
@@ -253,6 +256,29 @@ describe.skipIf(!isTestDatabase())("a person's stickers (migration 259)", () => 
     const done = await runCascade({ actor: w.owner.ctx, workspaceId: w.ws, authority: { kind: "own_personal" }, causeEventId: undefined }, () => importExtras(w.ws, w.owner.ctx, extras, new Map(), new Map(), true, new Map(), new Map(), attachment));
     expect(done).toMatchObject({ stickers: 3, stickerPicturesLeftOut: 2 });
     expect((await rows()).map((r) => r.name).sort()).toEqual(["another file", "comes across", "no file"].sort());
+  });
+
+  // The restore asked for room for the notes' files before it wrote anything (backupRestore.ts); a sticker's picture comes near its end, where a
+  // refusal would take the whole restore back. So it is not held to the margin an upload leaves free (#2053).
+  it("restoring a sticker's picture does not stop at the room uploads must leave free", async () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const scratch = await standardWorld("stickers-room-hash");
+    const kept = await storeMedia(png, ".png", { actor: scratch.owner.ctx, workspaceId: scratch.ws, origin: "import", spaceId: null });
+    if (!kept.ok) throw new Error(kept.reason);
+    const hash = sha256Hex((await mediaFiles().read(kept.filename))!);
+    const w = await world("restore-room");
+    const extras = parseExtras({ version: 2, stickers: [{
+      id: randomUUID(), name: "kept", set_name: "", content: { ...content(), images: [{ x: 0, y: 0, w: 5, h: 5, hash, type: "image/png", alt: "" }] },
+      source: "drawn", origin: null, author: "", licence: "", favourite: false, deleted_at: null, created_at: new Date().toISOString(),
+      files: [{ hash, filename: "attachments/p.png" }],
+    }] })!;
+    const attachment = async () => ({ stream: Readable.from([png]), size: png.length });
+    const dir = mkdtempSync(join(tmpdir(), "onden-sticker-room-"));
+    try {
+      useMediaFiles(diskMediaFiles(dir, async () => 0));
+      const done = await runCascade({ actor: w.owner.ctx, workspaceId: w.ws, authority: { kind: "own_personal" }, causeEventId: undefined }, () => importExtras(w.ws, w.owner.ctx, extras, new Map(), new Map(), true, new Map(), new Map(), attachment));
+      expect(done).toMatchObject({ stickers: 1, stickerPicturesLeftOut: 0 });
+    } finally { useMediaFiles(diskMediaFiles()); rmSync(dir, { recursive: true, force: true }); }
   });
 
   it.each([

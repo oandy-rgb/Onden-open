@@ -293,6 +293,8 @@ async function writeShownBody(actor: ActorCtx, workspaceId: string, noteId: stri
     workspaceId, nodeId: noteId, title: updated.title as string,
     ...("placed" in body.anchors ? { previousMarkdown: body.markdown, anchorsOnPrevious: body.anchors.placed } : { previousMarkdown: body.stored }),
     markdown: body.markdown, eventId, actor, renamed: false, holds: await body.holds(),
+    // the text the note showed: a note over the body cap once merged keeps it whichever body the anchors move from (noteSize.ts)
+    shownBefore: body.markdown,
     cascadeLabel: "sync.conflict.keep_shown.cascade", backupPrefix: "NODE_VERSION_CHOSEN",
   });
 }

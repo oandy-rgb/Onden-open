@@ -625,6 +625,12 @@ export const BODY_BASES_SQL = `(
    WHERE h.meta->>'base' ~ '^[0-9a-f]{64}$'
      AND sync_row_life(h.workspace_id, 'content_nodes', h.row_key) = 2 * h.gen - 1
 )`;
+/** The write (its number and time) each of `notes` shows as its body: the winning stamp's. */
+export async function readBodyWrites(workspaceId: string, notes: readonly string[]): Promise<{ note: string; origin: string; seq: string; wall: string; counter: number }[]> {
+  return (await snapshotRows<{ note: string; origin: string; seq: string; wall: string; counter: number }>(
+    `SELECT row_key AS note, origin, seq::text, hlc_wall::text AS wall, hlc_counter AS counter FROM sync_stamps
+      WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'body' AND row_key = ANY($2::text[])`, [workspaceId, notes])).rows;
+}
 export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export const STAR_PRESENT: Json = {};
 

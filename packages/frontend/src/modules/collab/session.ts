@@ -25,6 +25,7 @@ export interface CollabTransport {
   send(noteId: string, clientId: string, version: number, changes: unknown[], key: string, init?: { keepalive?: boolean }): Promise<{ version: number }>;
   cursor(noteId: string, clientId: string, version: number, anchor: number, head: number): Promise<{ placed: boolean }>;
   leave(noteId: string, clientId: string): void;
+  here(noteId: string, clientId: string): Promise<unknown>;
   openStream(noteId: string, clientId: string, since: number, handlers: { frame: (frame: CollabFrame) => void; down: () => void; up: () => void }): () => void;
   newBatchKey(): string;
   failure(error: unknown): "behind" | "refused" | "gone" | "offline";
@@ -52,7 +53,7 @@ type CollabTiming = {
   cursorMs: number;
   /** No room for this long (stream down, or sends failing) ends the session. */
   troubleMs: number;
-  /** No frame at all for this long (the room sends a heartbeat every 25 s) means the stream is dead: open it again. */
+  /** No frame at all for this long (the room sends a heartbeat every 15 s) means the stream is dead: open it again. */
   silenceMs: number;
   /** Leaving, signing out: how long to wait for the room to store this editor's text. */
   settleMs: number;
@@ -234,7 +235,8 @@ export class CollabSession {
     this.lastFrameAt = Date.now();
     if (this.phase === "handoff") { this.handoffFrame(frame); return; }
     if (this.phase !== "live") return;
-    if (frame.kind === "heartbeat") return;
+    // Answered at once, composing or not: it is how the room knows this page is still here, and a timer of a page in the background would be late.
+    if (frame.kind === "heartbeat") { void this.o.transport.here(this.o.noteId, this.clientId).catch(() => {}); return; }
     // An IME is composing: whatever the room says waits, in order, and is taken the moment the composition ends.
     if (this.composing()) { this.queue.push(frame); return; }
     this.handle(frame);

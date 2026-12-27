@@ -1,4 +1,4 @@
-// The changed-lines mutation gate runs only the tests its two vitest configs list. A test that guards a protected file
+// The changed-lines mutation gate runs only the tests its packages' vitest configs list. A test that guards a protected file
 // (scripts/mutation-hot-files.json) and is not listed does not run there, so the gate reports the lines it guards as untested.
 // Rule: a test that imports a protected file of its own package is in that package's list, unless it needs a database
 // (named *.integration / *.lean / *.fuzz) or is named below as too slow. An import through a helper is not followed.
@@ -11,7 +11,7 @@ import { globToRegExp } from "../../../../../scripts/mutationGateLib.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const CONFIG = "vitest.mutation.changedLines.config.ts";
-const PACKAGES = ["packages/backend", "packages/markdown"];
+const PACKAGES = ["packages/backend", "packages/frontend", "packages/markdown"];
 const hot: RegExp[] = (JSON.parse(readFileSync(join(ROOT, "scripts/mutation-hot-files.json"), "utf8")) as { entries: { pattern: string }[] })
   .entries.map((e) => globToRegExp(e.pattern));
 
@@ -34,17 +34,17 @@ function hotImports(path: string, source: string): string[] {
     if (ts.isImportDeclaration(st) ? clause?.isTypeOnly || named?.every((e) => e.isTypeOnly) : st.isTypeOnly) return [];
     const spec = st.moduleSpecifier.text;
     if (!spec.startsWith(".")) return [];
-    const target = `${posix.join(posix.dirname(path), spec).replace(/\.js$/, "")}.ts`;
+    const target = `${posix.join(posix.dirname(path), spec).replace(/\.js$/, "")}.ts`; // the frontend imports without an extension
     return hot.some((re) => re.test(target)) ? [target] : [];
   });
 }
 
 const testFiles = (dir: string): string[] => readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? (e.name === "node_modules" ? [] : testFiles(`${dir}/${e.name}`))
-    : /\.test\.ts$/.test(e.name) && !/\.(integration|lean|fuzz)\.test\.ts$/.test(e.name) ? [`${dir}/${e.name}`] : []);
+    : /\.test\.tsx?$/.test(e.name) && !/\.(integration|lean|fuzz)\.test\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []);
 
 /** The test paths of the config's `include`, from the repository root. */
-const listedIn = (pkg: string) => [...readFileSync(join(ROOT, pkg, CONFIG), "utf8").matchAll(/^\s*"(src\/[^"]+\.test\.ts)",/gm)].map((m) => `${pkg}/${m[1]}`);
+const listedIn = (pkg: string) => [...readFileSync(join(ROOT, pkg, CONFIG), "utf8").matchAll(/^\s*"(src\/[^"]+\.test\.tsx?)",/gm)].map((m) => `${pkg}/${m[1]}`);
 
 const guardsHot = (file: string) => hotImports(file, readFileSync(join(ROOT, file), "utf8"));
 
@@ -59,8 +59,9 @@ describe("the mutation gate lists the tests of the protected files", () => {
   for (const pkg of PACKAGES) {
     it(`${pkg}: every database-free test that imports a protected file is listed`, () => {
       const listed = new Set(listedIn(pkg));
-      const missing = testFiles(`${pkg}/src`).filter((f) => !listed.has(f) && !TOO_SLOW.includes(f) && guardsHot(f).length > 0)
-        .map((f) => `${f} imports ${guardsHot(f).join(", ")}: add "${f.slice(pkg.length + 1)}" to \`include\` in ${pkg}/${CONFIG}`);
+      const ownHot = (f: string) => guardsHot(f).filter((t) => t.startsWith(`${pkg}/`));
+      const missing = testFiles(`${pkg}/src`).filter((f) => !listed.has(f) && !TOO_SLOW.includes(f) && ownHot(f).length > 0)
+        .map((f) => `${f} imports ${ownHot(f).join(", ")}: add "${f.slice(pkg.length + 1)}" to \`include\` in ${pkg}/${CONFIG}`);
       expect(missing, "the mutation gate would report the lines these tests guard as untested (a test that needs a database is named *.integration.test.ts)").toEqual([]);
     });
 

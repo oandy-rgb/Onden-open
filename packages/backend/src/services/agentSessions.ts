@@ -919,8 +919,14 @@ async function revertSuggestions(session: SessionView, actor: ActorCtx): Promise
   const lastEvent = new Map(accepted.rows.map((e) => [e.target_id, e.id]));
   return {
     reverted: outcome.undone.length,
-    skipped: [...outcome.skipped, ...outcome.conflicts].map((nodeId) => ({
-      event_id: lastEvent.get(nodeId)!, code: "state_conflict", detail: "the note was edited after the accepted suggestion; those edits were kept",
-    })),
+    skipped: [
+      ...[...outcome.skipped, ...outcome.conflicts].map((nodeId) => ({
+        event_id: lastEvent.get(nodeId)!, code: "state_conflict", detail: "the note was edited after the accepted suggestion; those edits were kept",
+      })),
+      // nothing was taken back, so the answer must not read as "nothing to take back"
+      ...outcome.mixed.map((nodeId) => ({
+        event_id: lastEvent.get(nodeId)!, code: "agent_run_mixed", detail: "each paragraph the accepted suggestion changed was edited again after it; the note was left as it is",
+      })),
+    ],
   };
 }

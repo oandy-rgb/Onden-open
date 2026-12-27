@@ -3,6 +3,7 @@
 // selection (components/pdf/textQueue.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTextQueue, type TextContent, type TextQueue } from "../components/pdf/textQueue";
+import { createDrawQueue, drawRank } from "../components/pdf/drawQueue";
 
 type TextRequest = Parameters<TextQueue["lay"]>[0];
 
@@ -23,7 +24,7 @@ class FakeTextLayer {
   cancel() { void this.reader?.cancel(); }
 }
 
-const queueOf = () => createTextQueue({ TextLayer: FakeTextLayer as never });
+const queueOf = (draws = createDrawQueue()) => createTextQueue({ TextLayer: FakeTextLayer as never }, draws);
 function request(name: string, more: Partial<TextRequest> & { runs?: number } = {}): TextRequest {
   const host = document.createElement("div");
   host.dataset.name = name;
@@ -44,6 +45,28 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 afterEach(() => { vi.useRealTimers(); document.getSelection()!.removeAllRanges(); document.body.replaceChildren(); });
 
 describe("the text queue", () => {
+  it("lays nothing while a page on the screen still wants its sharp picture, and lays it once that is drawn", async () => {
+    const draws = createDrawQueue();
+    let done = () => {};
+    draws.enqueue(() => drawRank("onScreen", true, false, 0.2), () => ({ promise: new Promise<void>((resolve) => { done = resolve; }), cancel: () => {} }));
+    const a = request("a");
+    queueOf(draws).lay(a);
+    await run();
+    expect(spans(a)).toBe(0);
+    done();
+    await run();
+    expect(spans(a)).toBe(1);
+  });
+
+  it("does not wait for a picture of a page off the screen", async () => {
+    const draws = createDrawQueue();
+    draws.enqueue(() => drawRank("near", true, false, 0.5), () => ({ promise: new Promise<void>(() => {}), cancel: () => {} }));
+    const a = request("a");
+    queueOf(draws).lay(a);
+    await run();
+    expect(spans(a)).toBe(1);
+  });
+
   it("lays nothing while the view moves, and lays it once it is still", async () => {
     const a = request("a");
     queueOf().lay(a);

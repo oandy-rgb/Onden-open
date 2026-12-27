@@ -281,6 +281,7 @@ export class Page {
         return { version: r.version };
       }),
       cursor: async () => ({ placed: true }),
+      here: async () => {},
       leave: (_n, clientId) => { if (this.online && !this.dead) room.leave(clientId); },
       openStream: (_n, clientId, since, handlers) => {
         this.down = handlers.down;

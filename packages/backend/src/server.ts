@@ -10,6 +10,7 @@ import { runBodyShadow } from "./services/bodyShadow/index.js";
 import { config, isTest } from "./config.js";
 import { plainHttpWarning } from "./plainHttp.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
+import { finishPendingMediaRemovals } from "./services/media.js";
 import { hubScheduleDeps, isDesktopBackend } from "./services/peerJoin.js";
 import { startPeerSchedule } from "./services/peerSchedule.js";
 import { startOutboxReconciler } from "./services/outbox.js";
@@ -129,6 +130,8 @@ if (!isTest()) {
       log.error("agent-sessions", "timeout sweep failed", { err: e });
     }
   };
+  // A deleted file the disk refused to give up, or whose removal a stopped process left behind (services/media.ts).
+  startPeriodicJob({ name: "finish-media-removals", everyMs: 60 * 60 * 1000, runFirstAfterMs: 0, exclusive: true }, finishPendingMediaRemovals);
   startPeriodicJob({ name: "sweep-agent-sessions", everyMs: 60 * 1000, runFirstAfterMs: 0 }, sweepAgentSessions);
   // The Eg-walker shadow mode (services/bodyShadow): checks the edit log and replays the saves' merges, only to count; a few at a time.
   startPeriodicJob({ name: "body-shadow", everyMs: 60 * 1000, exclusive: true }, runBodyShadow);

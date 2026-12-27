@@ -11,7 +11,7 @@ import { PUBLISHED_ATTR } from "./publishBlocker";
 import { useT } from "../../lib/i18n";
 import { openSpacesAndMembers } from "../../lib/settingsRequest";
 import { spaceLabel } from "../../lib/spaces";
-import PublishMoveConfirm from "./PublishMoveConfirm";
+import MovePreviewSummary from "../../components/MovePreviewSummary";
 import { usePublishMove } from "./usePublishMove";
 import { displayTitle } from "../../lib/noteLabel";
 import type { LeftOutNote } from "@onden/contract";
@@ -82,7 +82,18 @@ export default function PublishLeftOut({ items, online, busy, onChanged, onClose
           ))}
         </div>
       )}
-      {mover.plan && <PublishMoveConfirm mover={mover} />}
+      {mover.plan && (
+        <div className="publish-left-out-confirm" role="group" aria-label={t("Move to “{space}”", { space: mover.destinationName })}>
+          {mover.changed && <p className="publish-review-hint" role="status">{t("This changed since you looked. Check it again before moving.")}</p>}
+          <p>{t("Move to “{space}” so they can be published?", { space: mover.destinationName })}</p>
+          <MovePreviewSummary preview={mover.plan} onManageSpace={(id) => { onClose(); openSpacesAndMembers(id); }} />
+          <p className="publish-review-hint">{t("Notes under the ones you marked move too and can go on the site at the next publish.")}</p>
+          <div className="publish-left-out-actions">
+            <Button variant="primary" disabled={mover.working} onClick={() => void mover.move()}>{mover.working ? t("Moving…") : t("Move")}</Button>
+            <Button variant="ghost" disabled={mover.working} onClick={mover.cancel}>{t("Cancel")}</Button>
+          </div>
+        </div>
+      )}
     </section>
     )}
     </>

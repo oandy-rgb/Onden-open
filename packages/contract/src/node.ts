@@ -8,7 +8,7 @@
 // Not covered yet (later cuts): tags' schema, canvases, tasks, edges.
 
 import { z } from "zod";
-import { NODE_MARKDOWN_MAX, NODE_TITLE_MAX } from "@onden/markdown";
+import { NODE_TITLE_MAX } from "@onden/markdown";
 import { isValidOrderKey } from "@onden/markdown/contract";
 
 /** A string Postgres can store: U+0000 is refused with a 400 instead of
@@ -30,7 +30,8 @@ export const DuplicateNoteRequest = z.object({
 export const DraftNode = z.object({
   id: z.string().uuid().optional(),
   title: noNul(z.string().min(1).max(NODE_TITLE_MAX)),
-  markdown: noNul(z.string().max(NODE_MARKDOWN_MAX)).default(""),
+  // no length cap here: whether a body is too long depends on the one it replaces (backend services/noteSize.ts)
+  markdown: noNul(z.string()).default(""),
   node_type: z.enum(["content"]).default("content"),
   source_type: z.enum(["manual", "rss", "ai"]).default("manual"),
   parent_id: z.string().uuid().nullable().optional(),

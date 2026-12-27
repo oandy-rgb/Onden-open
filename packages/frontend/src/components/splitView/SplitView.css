@@ -48,6 +48,8 @@
 }
 .split-inspector { flex: 0 0 var(--onden-inspector-width); min-width: 0; position: sticky; }
 .split-divider:hover, .split-divider:focus-visible { background: var(--ac-overlay-hover); }
+/* As tall as the window: its focus ring is drawn inside it. */
+.split-divider:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 
 .split-pane {
   flex: 1 1 0;

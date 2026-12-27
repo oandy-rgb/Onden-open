@@ -74,7 +74,7 @@ describe("what stays on this device", () => {
 
   it("is these settings and no others", () => {
     expect([...SETTINGS, ...MODULE_SETTINGS].filter(isOnThisDevice).map((def) => def.id).sort()).toEqual([
-      "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location",
+      "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location", "data.pdf_ahead",
       "handwriting.finger", "handwriting.pen", "home.landing", "language.app", "note.fluid_text", "note.font", "note.measure",
       "note.text_size", "notes.preview", "notes.shortcuts", "notifications.push", "server.url", "shortcuts.keys", "theme.colors",
       "theme.mode", "theme.motion", "theme.ui_size",
@@ -108,6 +108,7 @@ const SETTINGS_BEFORE = [
   "data.location|custom||",
   "data.my_devices|custom||",
   "data.note_conflicts|custom||",
+  "data.pdf_ahead|enum|onden.pdfAhead|auto",
   "handwriting.auto_shape|boolean||true",
   "handwriting.finger|enum||toolbar",
   "handwriting.pen|enum||draws",

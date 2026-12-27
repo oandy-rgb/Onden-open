@@ -11,6 +11,7 @@ import { ROOM_LIMITS } from "./limits.js";
 import type { CollabEngineKind } from "../../services/collabFlag.js";
 import { ChangeSet, Text } from "@codemirror/state";
 import { liveEditOf, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
+import { grewPastCap } from "@onden/markdown/contract";
 import { bodyEditOpsAreWellFormed } from "../../spine/bodyEditOps.js";
 
 /** `clientID` of an update nobody in the room typed: a save from another path (an AI edit, a ticked task). */
@@ -175,7 +176,7 @@ export function createCollabEngine(initial: string, { maxLength }: { maxLength: 
       let text = doc, cost = 0;
       for (const u of rebased) {
         if (u.length !== text.length) return { ok: false, reason: "bad_changes" };
-        if (u.newLength > maxLength) return { ok: false, reason: "too_large" };
+        if (grewPastCap(u.newLength, doc.length, maxLength)) return { ok: false, reason: "too_large" };
         cost += costOfApplying(u, text);
         if (cost > ROOM_LIMITS.batchLineChars) return { ok: false, reason: "too_large" };
         text = u.apply(text);
@@ -280,7 +281,7 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
         accept: (ops, kept) => {
           const changes = changeSetOf(ops, text.length);
           cost += costOfApplying(changes, text);
-          if (changes.newLength > maxLength || cost > ROOM_LIMITS.batchLineChars) { tooLarge = true; return false; }
+          if (grewPastCap(changes.newLength, doc.length, maxLength) || cost > ROOM_LIMITS.batchLineChars) { tooLarge = true; return false; }
           text = changes.apply(text);
           const update = { clientID, changes, wire: kept };
           firstSent.set(update, held.get(kept.id)!);

@@ -14,28 +14,12 @@ import { ApiError, type ContentNode } from "./api";
 import { addToast, getNode } from "./appStore";
 import { publishCardAudienceReview, type AudienceChoice } from "./cardAudienceGate";
 import { t } from "./i18n";
+import { mergeMovePreviews } from "./moveToSpace";
 import { ensureWordingFor, serverErrorMessage } from "./serverErrors";
 import { loadedSpaces, spaceApi, spaceLabel, type MovePreviewNumericEpoch } from "./spaces";
 
 /** The server's refusal of such a card (services/boardWrites.ts BoardSpaceError), worded the same here. */
 const BOARD_SPACE_MISMATCH = "board_space_mismatch";
-
-function mergePreviews(previews: MovePreviewNumericEpoch[]): MovePreviewNumericEpoch {
-  const [first] = previews;
-  if (previews.length === 1) return first!;
-  const union = (pick: (p: MovePreviewNumericEpoch) => MovePreviewNumericEpoch["gain"]) => {
-    const seen = new Map<string, MovePreviewNumericEpoch["gain"][number]>();
-    for (const p of previews) for (const m of pick(p)) seen.set(m.id, m);
-    return [...seen.values()];
-  };
-  return {
-    ...first!,
-    // The summary reads 「this note and N under it」: N counts the notes under the cards, not the cards.
-    notes: 1 + previews.reduce((sum, p) => sum + p.notes - 1, 0),
-    gain: union((p) => p.gain),
-    lose: union((p) => p.lose),
-  };
-}
 
 // One reminder at a time: a second placement waits for the first answer, so two slow previews never
 // replace each other's screen (the first promise would never settle).
@@ -91,7 +75,7 @@ async function review(boardId: string, nodeIds: readonly string[]): Promise<stri
     publishCardAudienceReview({
       to,
       hidden: hidden.map(({ node, preview }) => ({ node, from: fromLabel(preview.from), mustMove: mustMove.has(node.id) })),
-      preview: mergePreviews(hidden.map((look) => look.preview)),
+      preview: mergeMovePreviews(hidden.map((look) => look.preview)),
       answer: (picked, movedCount = 0) => { publishCardAudienceReview(null); resolve({ choice: picked, moved: movedCount }); },
     });
   });

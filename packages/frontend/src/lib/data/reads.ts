@@ -102,6 +102,10 @@ const notes = {
       return response.ok ? await response.blob() : null;
     } catch { return null; }
   },
+  /** What the server says about a stored media file, for a caller that keeps its own copy (lib/pdfCopies): with `etag` the answer
+   *  is 304 when that copy still is the file. HEAD: the headers only. GET: for the reason of a refusal. */
+  askMedia: (id: string, method: "HEAD" | "GET", etag: string | null, signal: AbortSignal) =>
+    apiFetch(`/api/media/${enc(id)}`, { method, cache: "no-store", signal, headers: etag ? { "If-None-Match": etag } : {} }),
   versions: (id: string) => timely<NoteVersion[]>(`/api/nodes/${id}/versions`),
   /** One row per save, newest first, at most 50 (the grouped feed above merges saves into sessions). */
   rawVersions: (id: string) => timely<NoteVersion[]>(`/api/nodes/${enc(id)}/versions?raw=1`),

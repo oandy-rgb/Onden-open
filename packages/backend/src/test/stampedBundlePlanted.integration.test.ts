@@ -20,7 +20,7 @@ vi.mock("../spine/stampedMerge/dbUnits.js", async (original) => {
 import { NODE_TITLE_MAX } from "../utils.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, expectSame, exchange, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, expectSame, exchange, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, take, writeFor, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 import type { ChangeBundle } from "../spine/snapshotSql.js";
 import { q } from "../db.js";
 
@@ -55,10 +55,9 @@ async function writeAndExchange(seed: number): Promise<string | null> {
   try {
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 25); await writeFor(b, rng, 25);
-      // a node that took a note made again over a delete it had not seen sends what it holds on it again (README 「筆記以同一個 id 重建時」): when A did so while
-      // taking B's bundle, its re-send goes to B in one more leg
-      const ab = await exchange(a, b), ba = await exchange(b, a);
-      if (ab.rejected.length || ba.rejected.length) return `round ${round}: a write was rejected`;
+      let rejected = 0;
+      await settleOver(bothWays(a, b), { send: async (x, y) => { const r = await exchange(x, y); rejected += r.rejected.length; return r; } });
+      if (rejected) return `round ${round}: a write was rejected`;
       await expectSame(a, b, `round ${round}`);
     }
     return null;
@@ -180,7 +179,7 @@ describe.skipIf(!isTestDb)("a note purged and made again under its id on A, afte
     await admit(a, b);
     const x = randomUUID();
     const refused: string[] = [];
-    const swap = async (from: Peer, to: Peer, step: string) => { const r = await exchange(from, to); if (r.rejected.length) refused.push(`${step}: ${r.rejected.length}`); };
+    const swap = async (from: Peer, to: Peer, step: string) => { const r = await exchange(from, to); if (r.rejected.length) refused.push(`${step}: ${r.rejected.length}`); return r; };
     await onNode(a.node, () => a.call("POST", "/api/nodes", { id: x, title: "X", markdown: "first", space_id: a.space }));
     await swap(a, b, "X made");
     await onNode(a.node, () => a.call("DELETE", `/api/nodes/${x}`));
@@ -195,7 +194,7 @@ describe.skipIf(!isTestDb)("a note purged and made again under its id on A, afte
       await a.call("POST", `/api/nodes/${x}/purge`, { expected_ids: (preview.ids ?? preview.notes?.map((n: { id: string }) => n.id) ?? [x]) as string[] });
       await a.call("POST", "/api/nodes", { id: x, title: "X again", markdown: "again", space_id: a.space });
     });
-    for (let round = 0; round < 2; round++) { await swap(a, b, `round ${round} A to B`); await swap(b, a, `round ${round} B to A`); }
+    await settleOver(bothWays(a, b), { send: (from, to) => swap(from, to, `made again, ${from.name} to ${to.name}`) });
     return { a, b, x, refused, conflictBefore, deletedHeads: { a: await deletedHeadsOf(a, x), b: await deletedHeadsOf(b, x) } };
   }
   let conflictBefore = 0;

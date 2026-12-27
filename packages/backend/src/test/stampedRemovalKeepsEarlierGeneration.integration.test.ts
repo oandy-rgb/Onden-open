@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, nodeIdOf, peerStateOf, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, nodeIdOf, peerStateOf, threePeers, writeAsOwner, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -64,7 +64,7 @@ describe.skipIf(!isTestDb)("a removal on a note made again, while the node keeps
     await hang(b!, tag, "B's colour", 22);
     await end(b!, tag);
     expect(await firstGenerationOn(b!, names), "B saw none of generation 1's writes when it removed them").toEqual(rescue);
-    for (let r = 0; r < 2; r++) { await exchange(b!, a!); await exchange(a!, b!); }
+    await settleOver(bothWays(b!, a!));
     expect(await firstGenerationOn(a!, names), "A keeps the same").toEqual(rescue);
     expect(await stateOf(a!), "A and B hold the same stamps and heads").toEqual(await stateOf(b!));
   }, 600_000);

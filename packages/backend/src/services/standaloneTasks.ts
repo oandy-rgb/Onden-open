@@ -16,6 +16,7 @@ import { freeFormType } from "@onden/markdown";
 import { q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { createNote } from "./noteCreate.js";
+import type { HeldNote } from "./noteSize.js";
 import { isTaskSql } from "../spine/taskIdentity.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
 import { addTaskRefTx } from "./tasksStore.js";
@@ -79,6 +80,8 @@ export type NewStandaloneTask = {
   id?: string;
   title: string;
   markdown?: string;
+  /** See createNote's `held`. */
+  held?: HeldNote;
   /** Its `_task_*` attributes; a missing status is "todo". */
   fields: Record<string, string>;
   /** The space it lands in; default the creator's personal space. */
@@ -97,7 +100,7 @@ export async function createStandaloneTask(input: NewStandaloneTask): Promise<st
   const attributes = { ...fields, [STATUS_KEY]: fields[STATUS_KEY] || "todo" };
   const id = input.id ?? randomUUID();
   const created = await createNote({
-    actor, workspaceId, id, slug: `task-${id}`, title: input.title, markdown: input.markdown ?? "",
+    actor, workspaceId, id, slug: `task-${id}`, title: input.title, markdown: input.markdown ?? "", held: input.held,
     parentId: null, spaceId: input.spaceId, hidden: true, index: false,
     event: { uiContext: input.uiContext, payload: { task: true, standalone: true, ...input.payload }, txMeta: input.txMeta },
     within: async ({ nodeId }) => {

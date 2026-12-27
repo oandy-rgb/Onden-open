@@ -197,6 +197,132 @@ describe.skipIf(!isTestDb)("live-editing routes (DB)", () => {
     expect((await call("ann", "POST", "/join")).status).toBe(200); // someone else still gets in
   });
 
+  /** Every frame of a stream as it arrives, for a test that looks at it over several steps. */
+  function listening(res: Response): { frames: CollabFrame[]; stop: () => void } {
+    const reader = res.body!.getReader();
+    const frames: CollabFrame[] = [];
+    void (async () => {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        const blocks = (buffer + decoder.decode(value)).split("\n\n");
+        buffer = blocks.pop()!;
+        for (const block of blocks) {
+          const data = block.split("\n").find((l) => l.startsWith("data:"));
+          if (data) frames.push(JSON.parse(data.slice(5)) as CollabFrame);
+        }
+      }
+    })().catch(() => {});
+    return { frames, stop: () => void reader.cancel().catch(() => {}) };
+  }
+  const namesSeen = (frames: CollabFrame[]) => frames.filter((f) => f.kind === "participants").at(-1)?.participants.map((p) => p.name).sort();
+  const caretsSeen = (frames: CollabFrame[]) => frames.filter((f) => f.kind === "cursors").at(-1)?.cursors.map((c) => c.client_id);
+
+  // A network that vanishes (or a proxy that holds its side open) closes nothing: the stream stays open on the server. Only the editor's
+  // answers to the heartbeat say it is still there.
+  it("an editor that stops answering leaves the names and carets while its stream is still open, and is back as itself when heard again: its typing is not put in twice", async () => {
+    await newNote("hello");
+    const silentMs = collabTiming.silentMs;
+    collabTiming.silentMs = 1000;
+    const streams: { stop: () => void }[] = [];
+    try {
+      const a: CollabJoin = await (await call("ann", "POST", "/join")).json();
+      const b: CollabJoin = await (await call("bo", "POST", "/join")).json();
+      const open = async (who: string, j: CollabJoin) => {
+        const s = listening(await call(who, "GET", `/stream?client_id=${j.client_id}&since=0`));
+        streams.push(s);
+        return s;
+      };
+      const seenByAnn = await open("ann", a);
+      const seenByBo = await open("bo", b);
+      // the first heartbeat comes as the stream opens, so an editor answers before anything can happen to it
+      await vi.waitFor(() => expect(seenByBo.frames.some((f) => f.kind === "heartbeat")).toBe(true));
+      await call("bo", "POST", "/cursor", { client_id: b.client_id });
+      await call("bo", "POST", "/cursor", { client_id: b.client_id, version: 0, anchor: 5, head: 5 });
+      const batch = { client_id: b.client_id, version: 0, updates: [insert(5, 5, " bo")] };
+      const key = randomUUID();
+      expect((await call("bo", "POST", "/updates", batch, { "Idempotency-Key": key })).status).toBe(200);
+      await vi.waitFor(() => expect(caretsSeen(seenByAnn.frames)).toContain(b.client_id));
+
+      // nothing more from bo
+      await vi.waitFor(() => expect(namesSeen(seenByAnn.frames)).toEqual(["ann"]), { timeout: 3000 });
+      expect(caretsSeen(seenByAnn.frames)).toEqual([]);
+      const late: CollabJoin = await (await call("rd", "POST", "/join")).json();
+      expect(late.participants.map((p) => p.name).sort()).toEqual(["ann", "rd"]);
+
+      // the network is back: the answer to the lost request is asked for again, then the next heartbeat is answered
+      expect(await (await call("bo", "POST", "/updates", batch, { "Idempotency-Key": key })).json()).toEqual({ version: 1 });
+      await call("bo", "POST", "/cursor", { client_id: b.client_id });
+      await vi.waitFor(() => expect(namesSeen(seenByAnn.frames)).toEqual(["ann", "bo", "rd"]));
+      const more = await call("bo", "POST", "/updates", { client_id: b.client_id, version: 1, updates: [insert(8, 8, "!")] }, { "Idempotency-Key": randomUUID() });
+      expect(await more.json()).toEqual({ version: 2 });
+      const seen: CollabJoin = await (await call("ann", "POST", "/join")).json();
+      expect(seen.doc).toBe("hello bo!");
+    } finally {
+      for (const s of streams) s.stop();
+      collabTiming.silentMs = silentMs;
+    }
+  });
+
+  // The other side of the line above: an editor that keeps answering is never taken off, not even for a moment. Each answer
+  // must put the wait back to the start, or a person at work would blink off the names every `silentMs`.
+  it("an editor that keeps answering the heartbeat stays on the names and carets the whole time", async () => {
+    await newNote("still here");
+    const silentMs = collabTiming.silentMs;
+    collabTiming.silentMs = 300;
+    const streams: { stop: () => void }[] = [];
+    try {
+      const a: CollabJoin = await (await call("ann", "POST", "/join")).json();
+      const b: CollabJoin = await (await call("bo", "POST", "/join")).json();
+      const seenByAnn = listening(await call("ann", "GET", `/stream?client_id=${a.client_id}&since=0`));
+      streams.push(seenByAnn);
+      const seenByBo = listening(await call("bo", "GET", `/stream?client_id=${b.client_id}&since=0`));
+      streams.push(seenByBo);
+      await vi.waitFor(() => expect(seenByBo.frames.some((f) => f.kind === "heartbeat")).toBe(true));
+      await call("bo", "POST", "/cursor", { client_id: b.client_id });
+      await call("bo", "POST", "/cursor", { client_id: b.client_id, version: 0, anchor: 3, head: 3 });
+      await vi.waitFor(() => expect(caretsSeen(seenByAnn.frames)).toContain(b.client_id));
+      const from = seenByAnn.frames.length;
+
+      // answered every 100 ms for four times as long as the wait
+      const until = Date.now() + 1200;
+      while (Date.now() < until) {
+        await call("bo", "POST", "/cursor", { client_id: b.client_id });
+        await new Promise((ok) => setTimeout(ok, 100));
+      }
+
+      const after = seenByAnn.frames.slice(from);
+      for (const f of after) {
+        if (f.kind === "participants") expect(f.participants.map((p) => p.name).sort()).toEqual(["ann", "bo"]);
+        if (f.kind === "cursors") expect(f.cursors.map((c) => c.client_id)).toContain(b.client_id);
+      }
+      expect(namesSeen(seenByAnn.frames)).toEqual(["ann", "bo"]);
+      expect(caretsSeen(seenByAnn.frames)).toContain(b.client_id);
+      const late: CollabJoin = await (await call("rd", "POST", "/join")).json();
+      expect(late.participants.map((p) => p.name).sort()).toEqual(["ann", "bo", "rd"]);
+    } finally {
+      for (const s of streams) s.stop();
+      collabTiming.silentMs = silentMs;
+    }
+  });
+
+  // A page loaded before the answer existed sends none: it is judged by its stream alone, as before.
+  it("an editor that never answered a heartbeat is not taken off the names for being quiet", async () => {
+    await newNote("old page");
+    const silentMs = collabTiming.silentMs;
+    collabTiming.silentMs = 50;
+    try {
+      const a: CollabJoin = await (await call("ann", "POST", "/join")).json();
+      const stream = listening(await call("ann", "GET", `/stream?client_id=${a.client_id}&since=0`));
+      await new Promise((ok) => setTimeout(ok, 200));
+      const b: CollabJoin = await (await call("bo", "POST", "/join")).json();
+      expect(b.participants.map((p) => p.name).sort()).toEqual(["ann", "bo"]);
+      stream.stop();
+    } finally { collabTiming.silentMs = silentMs; }
+  });
+
   it("leaving is idempotent, and a note you cannot see has no room for you", async () => {
     await newNote("abc");
     const a: CollabJoin = await (await call("ann", "POST", "/join")).json();

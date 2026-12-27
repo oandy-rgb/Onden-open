@@ -35,6 +35,9 @@ export const collabChannel = {
   cursor: (noteId: string, clientId: string, version: number, anchor: number, head: number) =>
     post<{ placed: boolean }>(noteId, "/cursor", { client_id: clientId, version, anchor, head }),
 
+  /** Still here: the answer to the stream's heartbeat, without which the others stop being shown this editor. */
+  here: (noteId: string, clientId: string) => post<unknown>(noteId, "/cursor", { client_id: clientId }),
+
   /** What an editor still had when it lost the room: true once the note holds it all, false when no room can tell. */
   handBack: async (noteId: string, clientId: string, version: number, changes: unknown[]): Promise<boolean> =>
     (await post<{ stored?: boolean }>(noteId, "/handback", { client_id: clientId, version, updates: changes.map((c) => ({ changes: c })) })).stored === true,

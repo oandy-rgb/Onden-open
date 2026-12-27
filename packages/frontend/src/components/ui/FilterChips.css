@@ -3,6 +3,8 @@
 .ui-filter-chips__row {
   display: flex; gap: var(--ac-space-4); flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
   --chips-fade: 24px;
+  /* It scrolls, so it clips: room for a chip's focus ring inside, taken back outside. */
+  padding: var(--ac-space-2); margin: calc(-1 * var(--ac-space-2));
 }
 .ui-filter-chips__row::-webkit-scrollbar { display: none; }
 /* More behind an edge: that edge fades out, so a cut tag reads as "scroll for more". */

@@ -18,6 +18,7 @@
 // replays exactly the records the snapshot lacks.
 
 import type { BindParams, QueryExecResult } from "sql.js";
+import { writeWithRoomFromKeptPdfs } from "./keptPdfSpace";
 
 export type JournalRow = {
   id: number;
@@ -116,7 +117,8 @@ async function inTransaction<T>(mode: IDBTransactionMode, body: (store: IDBObjec
     const tx = durability ? db.transaction(STORE, mode, { durability }) : db.transaction(STORE, mode);
     let result: T | (() => T);
     tx.oncomplete = () => resolve(typeof result === "function" ? (result as () => T)() : result);
-    tx.onerror = () => reject(tx.error);
+    // A failed request fires here first with tx.error still null: left to onabort, which says why (a full disk).
+    tx.onerror = () => { if (tx.error) reject(tx.error); };
     tx.onabort = () => reject(tx.error ?? new DOMException("Local journal transaction aborted", "AbortError"));
     result = body(tx.objectStore(STORE));
   });
@@ -125,7 +127,8 @@ async function inTransaction<T>(mode: IDBTransactionMode, body: (store: IDBObjec
 /** Resolves once the record is committed: only then is the change durable. `strict`: on the disk, not only handed to
  *  the operating system (measured in Chromium, 2026-11-18: 0.7 ms median, 4 ms p95 for a 2 KB record, against 0.2 ms). */
 export function journalAppend(scopeKey: string, entry: JournalEntry, durability?: "strict"): Promise<void> {
-  return inTransaction("readwrite", (store) => { store.put(entry, [scopeKey, entry.session, entry.seq]); }, durability);
+  return writeWithRoomFromKeptPdfs(() =>
+    inTransaction("readwrite", (store) => { store.put(entry, [scopeKey, entry.session, entry.seq]); }, durability));
 }
 
 /** Every record of this snapshot key, in key order (by session, then seq).

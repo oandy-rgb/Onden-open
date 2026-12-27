@@ -80,6 +80,8 @@ type Member = {
   person: Person;
   slot: number;
   canEdit: boolean;
+  /** Whether the others are shown this editor's name and caret (`setShown`). */
+  shown: boolean;
   /** Where the member's caret is, in the room's text at the room's current version (moved over every update since). */
   cursor: { anchor: number; head: number } | null;
   push: (frame: CollabFrame) => void;
@@ -162,7 +164,7 @@ export class Room {
     if (slot >= ROOM_LIMITS.colours) slot = this.members.size % ROOM_LIMITS.colours;
     // The same person in a second tab keeps their colour: one person, one colour.
     for (const m of this.members.values()) if (m.person.actorId === person.actorId) { slot = m.slot; break; }
-    const member: Member = { clientId, person, slot, canEdit, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
+    const member: Member = { clientId, person, slot, canEdit, shown: true, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
     this.members.set(clientId, member);
     this.authors.set(clientId, person);
     const view = this.describe(member);
@@ -225,8 +227,23 @@ export class Room {
     return ++m.window[kind] <= ROOM_LIMITS.perSecond[kind];
   }
 
+  /** The people here, as the others are told of them. */
   participants(): CollabParticipant[] {
-    return [...this.members.values()].map((m) => this.describe(m));
+    return this.shownMembers().map((m) => this.describe(m));
+  }
+
+  private shownMembers(): Member[] {
+    return [...this.members.values()].filter((m) => m.shown);
+  }
+
+  /** Takes an editor's name and caret off the others' screens, or puts them back. It is a member all the while: it hears everything and may
+   *  type, so one that was only out of reach for a while goes on as the editor it was (rooms.ts decides who is out of reach). */
+  setShown(clientId: string, shown: boolean): void {
+    const m = this.members.get(clientId);
+    if (!m || m.shown === shown || this.closed) return;
+    m.shown = shown;
+    this.broadcast({ kind: "participants", participants: this.participants() });
+    this.broadcast({ kind: "cursors", cursors: this.cursors() });
   }
 
   private describe(m: Member): CollabParticipant {
@@ -356,7 +373,7 @@ export class Room {
   }
 
   cursors(): CollabCursor[] {
-    return [...this.members.values()].filter((m) => m.cursor).map((m) => ({ client_id: m.clientId, version: this.engine.version, anchor: m.cursor!.anchor, head: m.cursor!.head }));
+    return this.shownMembers().filter((m) => m.cursor).map((m) => ({ client_id: m.clientId, version: this.engine.version, anchor: m.cursor!.anchor, head: m.cursor!.head }));
   }
 
   // ── a save from another path ─────────────────────────────────────────────
@@ -410,7 +427,8 @@ export class Room {
     }
     const before = this.savedText;
     const given = hint && hint.before === before ? verifiedEditorChanges(hint.json, before, markdown) : null;
-    let outside = given ?? deriveChangeSet(before, markdown);
+    // without the edit itself, keep nearby edits apart: a joined stretch would hand untouched characters a new identity, undoing a pending deletion of them
+    let outside = given ?? deriveChangeSet(before, markdown, { joinNear: false });
     // `outside` starts from the stored text; each pending segment starts from the text the one before it left.
     // Moving them over each other one at a time ends with `outside` ready to apply to the room's current text.
     for (const seg of this.segments) {

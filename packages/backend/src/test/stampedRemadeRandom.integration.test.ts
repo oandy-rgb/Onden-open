@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { restoreEvent } from "../services/eventRestore/restore.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { bundleFor, exchange, makeRng, resendAll, take, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { bundleFor, exchange, makeRng, resendAll, take, threePeers, writeAsOwner, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -115,7 +115,7 @@ describe.skipIf(!isTestDb)("a row removed and made again at random on three node
     await sentThenRemoved();
 
     const order = rng.chance(0.5) ? peers : [...peers].reverse();
-    for (let round = 0; round < 3; round++) for (const x of order) for (const y of order) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair(order));
     const end = await Promise.all(peers.map((p) => look(p, r)));
     const story = `seed ${seed} (${r.kind}): ${log.join(" ")}`;
     expect(new Set(end.map((e) => e.text)).size, `the three nodes hold the same — ${story}`).toBe(1);
@@ -127,7 +127,7 @@ describe.skipIf(!isTestDb)("a row removed and made again at random on three node
 
   it("then everything sent again stores nothing, and every node stores its rows the same way", async () => {
     // the tests run in any order: when this one runs first, the three have not exchanged the note each history starts with
-    for (let round = 0; round < 3; round++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair(peers));
     await assertCanonicalStores(peers, { label: "remade at random" });
     for (const x of peers) for (const y of peers) if (x !== y) {
       const all = await resendAll(x, y);

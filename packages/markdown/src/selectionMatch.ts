@@ -1,11 +1,11 @@
 // Where a selected piece of text sits in a note: the one check "hand to AI" runs before it spends
 // a model call (backend selectionActions) and again when the answer arrives (backend selectionDelivery).
 
+import { escapeRegExp } from "./escapeRegExp.js";
+
 export type SelectionMatch =
   | { found: "one"; /** UTF-16 offset in the note */ at: number; /** the note's own length of the match (CRLF counts two) */ length: number }
   | { found: "none" | "several" };
-
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Find `selected` in `markdown`, requiring exactly one place (matches may overlap, as with `indexOf`).
  *  The editor hands over line breaks as `\n`; a note saved with `\r\n` still matches a multi-line selection,

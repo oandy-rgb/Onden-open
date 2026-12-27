@@ -89,7 +89,7 @@ describe("long mode", () => {
     // difference here must not leave the sizes unread week after week. A difference is a finding all the same (open an issue with the report).
     const differences: string[] = [];
     const agrees = async (what: string, fn: () => Promise<unknown>) => { try { await fn(); } catch (error) { differences.push(`${what}: ${(error as Error).message.slice(0, 600)}`); } };
-    await agrees("settling", () => settleOver(peers, [[b, a], [c, a], [a, b], [a, c]], { judgeRounds: false }));
+    await agrees("settling", () => settleOver([[b, a], [c, a], [a, b], [a, c]], { judge: () => {} }));
     await agrees("A and B", () => expectSame(a, b, "A and B"));
     await agrees("A and C", () => expectSame(a, c, "A and C"));
 

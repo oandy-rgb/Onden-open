@@ -1,3 +1,4 @@
+import { writeWithRoomFromKeptPdfs } from "./keptPdfSpace";
 import { randomUUID } from "./uuid";
 const IDB_NAME = "onden-storage";
 const STORE = "sqlite";
@@ -74,7 +75,8 @@ function runSnapshotTx(
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    // A failed request fires here first with tx.error still null: left to onabort, which says why (a full disk).
+    tx.onerror = () => { if (tx.error) reject(tx.error); };
     tx.onabort = () => reject(tx.error ?? new DOMException("Local snapshot transaction aborted", "AbortError"));
     body(tx.objectStore(STORE), tx, reject);
   });
@@ -89,7 +91,7 @@ export async function idbSave(buffer: ArrayBuffer, scope: string | null = null, 
   try {
     const db = await openIdb();
     try {
-      await runSnapshotTx(db, (store, tx, reject) => {
+      await writeWithRoomFromKeptPdfs(() => runSnapshotTx(db, (store, tx, reject) => {
         const write = () => { store.put(buffer, key); store.put(next, generationKey(scope)); };
         if (replace || !knownGeneration.has(key)) return write();
         const stored = store.get(generationKey(scope));
@@ -97,7 +99,7 @@ export async function idbSave(buffer: ArrayBuffer, scope: string | null = null, 
           if (((stored.result as string | undefined) ?? null) === knownGeneration.get(key)) write();
           else { reject(new SnapshotStaleError("Local snapshot changed in another tab")); tx.abort(); }
         };
-      });
+      }));
     } finally { db.close(); }
     knownGeneration.set(key, next);
   } catch (err) {

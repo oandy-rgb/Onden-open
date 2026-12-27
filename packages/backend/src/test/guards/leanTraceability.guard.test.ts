@@ -203,3 +203,14 @@ describe(`${DOC}: every theorem has a row, every merge-core property test has a 
     });
   });
 });
+
+// 段落合併的對拍比的是 services/noteMerge：只改那裡的改動也要跑 Lean 那個工作，不能只等每週那一輪。
+describe("scripts/ci/leanTouched.sh: a change to the paragraph merge runs the Lean job", () => {
+  it("every file of services/noteMerge is one of its paths", () => {
+    const script = readFileSync(join(TEST_DIR, "../../../../scripts/ci/leanTouched.sh"), "utf8");
+    const paths = new RegExp(/^PATHS='([^']+)'$/m.exec(script)![1]!);
+    const files = readdirSync(join(TEST_DIR, "../services/noteMerge")).map((f) => `packages/backend/src/services/noteMerge/${f}`);
+    expect(files.length).toBeGreaterThan(0);
+    expect(files.filter((f) => !paths.test(f))).toEqual([]);
+  });
+});

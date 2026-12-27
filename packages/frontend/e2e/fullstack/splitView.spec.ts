@@ -5,7 +5,7 @@
 // top bar use HTML5 drag, which Playwright's mouse drives too).
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import { ready, dragDividerTo, H, closeSideBySide, scrollToSidebarRow } from "./helpers";
+import { ready, dragDividerTo, H, closeSideBySide, scrollToSidebarRow, expectTitleFitted } from "./helpers";
 import { rng } from "./faults/randomSyncKit";
 import { runSeed } from "../runSeed";
 import { keysSeen, startIme } from "./imeHelpers";
@@ -802,8 +802,17 @@ for (const { close, swapped } of [{ close: "A", swapped: false }, { close: "A", 
     const state = (side: "A" | "B") => host(side).locator(".cm-content").evaluate((el) => {
       const view = (el as unknown as { cmTile: { root: { view: { state: { selection: { main: { anchor: number; head: number } }; doc: { toString(): string } } } } } }).cmTile.root.view;
       const { anchor, head } = view.state.selection.main;
-      return { anchor, head, text: view.state.doc.toString(), y: Math.round(el.closest(".note-document")!.scrollTop) };
+      const note = el.closest(".note-document")!;
+      const title = note.querySelector(".obsidian-title-input")!.getBoundingClientRect().height;
+      return { anchor, head, text: view.state.doc.toString(), y: note.scrollTop, title };
     });
+    // Where the reader was. A page that stays mounted (the workspace's, when B closes) widens in place: its title then
+    // takes more or fewer lines and the browser moves the scroll by exactly that, so the line read stays where it was.
+    // A page that moves into the workspace's side (A closed) is mounted again at the same scroll.
+    const place = async (side: "A" | "B") => {
+      const { title, y, ...rest } = await state(side);
+      return { ...rest, y: Math.round(close === "B" ? y - title : y) };
+    };
     try {
       await ready(page, `/?view=notes&node=${ids.A}&right=note:${ids.B}:content`);
       for (const side of ["A", "B"] as const) {
@@ -815,10 +824,12 @@ for (const { close, swapped } of [{ close: "A", swapped: false }, { close: "A", 
       if (swapped) await page.locator("[data-pane-swap]").click();
       await host(keep).locator(".note-document").evaluate((el) => { el.scrollTop = 400; });
       await host(close).locator(".split-pane-name").click();
-      const before = await state(keep);
+      const before = await place(keep);
       await page.getByRole("button", { name: new RegExp(`^Close Close ${close} `) }).click();
       await expect(host("B")).toHaveCount(0);
-      await expect.poll(() => state("A")).toEqual(before);
+      // Compared only once the wider title is measured again: until then the old scroll and height still agree.
+      await expectTitleFitted(host("A").locator(".obsidian-title-input"));
+      await expect.poll(() => place("A")).toEqual(before);
       await host("A").locator(".cm-content").focus();
       await page.keyboard.press("ControlOrMeta+z");
       await expect.poll(async () => (await state("A")).text).not.toContain(`typed in ${keep}`);

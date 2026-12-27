@@ -1,6 +1,6 @@
 // The sticker panel (components/stickers/StickerPanel.tsx): tabs, search, a tap places and the panel stays open, the menu (rename, move, favourite, delete),
 // recently deleted (put back, delete for good), the keyboard, and that a refused write keeps what was typed. The server is the mocked stickerWriter.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sticker } from "@onden/contract";
@@ -79,6 +79,40 @@ describe("the sticker panel", () => {
     expect(mocks.remember).toHaveBeenCalledTimes(3);
     expect(mocks.remember).toHaveBeenCalledWith("cat");
     expect(screen.getByRole("dialog", { name: "Stickers" })).toBeTruthy();
+  });
+
+  it.each([["panel", false], ["phone sheet", true]])("Esc while a sticker is carried puts it back and leaves the %s open", async (_name, phone) => {
+    const onClose = vi.fn(), onPlace = vi.fn(() => true);
+    render(<Harness onPlace={onPlace} phone={phone} onClose={onClose} />);
+    document.elementFromPoint = () => document.body;
+    const mouse = { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse" };
+    fireEvent.pointerDown(await screen.findByRole("button", { name: "貓" }), { ...mouse, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { ...mouse, clientX: 90, clientY: 90 });
+    expect(screen.getByText("Bring it back here to cancel")).toBeTruthy();
+    const dialog = screen.getByRole("dialog", { name: "Stickers" });
+    if (phone) fireEvent(dialog, new Event("cancel", { cancelable: true })); else fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByText("Bring it back here to cancel")).toBeNull();
+    fireEvent.pointerUp(window, { ...mouse, clientX: 90, clientY: 90 });
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    Reflect.deleteProperty(document, "elementFromPoint");
+  });
+
+  it("Esc while the pictures of a dropped sticker are still going up does not close the panel", async () => {
+    const onClose = vi.fn();
+    let done = (_ok: boolean) => {};
+    render(<Harness onPlace={(() => new Promise<boolean>((resolve) => { done = resolve; })) as never} onClose={onClose} />);
+    document.elementFromPoint = () => document.body;
+    const mouse = { pointerId: 1, isPrimary: true, button: 0, pointerType: "mouse" };
+    fireEvent.pointerDown(await screen.findByRole("button", { name: "貓" }), { ...mouse, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { ...mouse, clientX: 90, clientY: 90 });
+    fireEvent.pointerUp(window, { ...mouse, clientX: 90, clientY: 90 });
+    expect(await screen.findByText("Placing…")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Stickers" }), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    done(true);
+    await waitFor(() => expect(screen.queryByText("Placing…")).toBeNull());
+    Reflect.deleteProperty(document, "elementFromPoint");
   });
 
   it("on a phone the sheet closes after a tap, and opening again shows the tab it was on", async () => {

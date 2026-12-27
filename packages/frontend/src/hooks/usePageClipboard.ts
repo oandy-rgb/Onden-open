@@ -185,8 +185,11 @@ export function usePageClipboard(options: PageClipboardOptions) {
    *  placed items stay selected. False, with a hint, when nothing was placed. */
   const placeClip = useCallback((build: (pageWidth: number) => BoardClip | null, at?: { x: number; y: number }): boolean => {
     const { mainVisiblePage, pageSize, pageAtPoint } = o.current;
-    const dropped = at ? pageAtPoint?.(at.x, at.y) ?? null : null;
-    if (at && !dropped) { addToast(t("Let go on a page to place the sticker."), "info"); return false; }
+    // Only the part of a page that can be seen takes one: pages run on under the toolbar and past the window.
+    const view = at ? mainVisiblePage()?.view : null;
+    const seen = at && view && at.x >= view.left && at.x <= view.right && at.y >= view.top && at.y <= view.bottom;
+    const dropped = seen ? pageAtPoint?.(at.x, at.y) ?? null : null;
+    if (at && !dropped) { addToast(t("Let go on a page to place the sticker."), "info", undefined, { inDialog: true }); return false; }
     const key = dropped?.key ?? mainVisiblePage()?.key;
     const size = key ? pageSize(key) : null;
     const clip = size ? build(size.width) : null;

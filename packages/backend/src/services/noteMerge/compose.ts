@@ -216,9 +216,9 @@ function apart(units: readonly Unit[], inputs: ReadonlyArray<readonly Unit[]>): 
 
 const stood = (a: Unit, b: Unit) => JSON.stringify([a.key, a.gap, b.key]);
 /** Every two paragraphs some writer had standing together, with the gap between them. */
-export const stoodIn = (inputs: ReadonlyArray<readonly Unit[]>): Set<string> => new Set(inputs.flatMap((text) => text.slice(1).map((b, k) => stood(text[k]!, b))));
+const stoodIn = (inputs: ReadonlyArray<readonly Unit[]>): Set<string> => new Set(inputs.flatMap((text) => text.slice(1).map((b, k) => stood(text[k]!, b))));
 /** Whether `b` right after `a` may be read as part of it: no writer had them standing so, no blank line, and not two list items. */
-export const needsBlankLine = (a: Unit, b: Unit, written: ReadonlySet<string>): boolean =>
+const needsBlankLine = (a: Unit, b: Unit, written: ReadonlySet<string>): boolean =>
   !/\n[ \t]*\r?\n/.test(a.gap) && !written.has(stood(a, b)) && !(a.kind === "list" && b.kind === "list");
 
 /** The whole text as one conflict: the first side's shown, every other one offered. */

@@ -208,6 +208,25 @@ function piecesOf(base: readonly Unit[], stretch: Stretch): Placed[] {
 const nothingWas = (p: Piece) => p.was.length === 0;
 
 /**
+ * `side` with the paragraphs another side added at the edge of a replaced piece, and this one holds there too, cut off it: typing beside a paragraph the
+ * screen already showed is that paragraph and an edit, not another version of the two. `lineUp` cuts there too where the edited paragraph is told by its
+ * text; one of a few characters is not.
+ */
+function cutAtShared(side: readonly Placed[], others: ReadonlyArray<ReadonlyMap<number, readonly Placed[]>>): Placed[] {
+  return side.flatMap((piece) => {
+    const { was, now, from } = piece, to = from + was.length;
+    if (!was.length || now.length <= was.length) return [piece];
+    const added = (at: number) => others.map((other) => (other.get(at) ?? []).filter(nothingWas).flatMap((p) => p.now)).filter((units) => units.length);
+    const same = (units: readonly Unit[], at: number) => units.every((u, k) => now[at + k]?.key === u.key);
+    const longest = (runs: readonly Unit[][]) => Math.max(0, ...runs.map((units) => units.length).filter((n) => n < now.length));
+    const head = longest(added(from).filter((units) => same(units, 0)));
+    const tail = longest(added(to).filter((units) => units.length < now.length - head && same(units, now.length - units.length)));
+    return [{ was: [], now: now.slice(0, head), from }, { was, now: now.slice(head, now.length - tail), from }, { was: [], now: now.slice(now.length - tail), from: to }]
+      .filter((p) => p.was.length || p.now.length);
+  });
+}
+
+/**
  * `side`, a piece that holds all another side wrote for the same paragraphs, as it stands there, and more before or after it, cut as that side is with
  * the rest added around it: a save of the same typing one paragraph later is that typing and one more paragraph, not another version of it.
  */
@@ -357,7 +376,10 @@ function movedBetween(base: readonly Unit[], pieces: ReadonlyArray<readonly Plac
 export function cutStretches(base: readonly Unit[], sides: ReadonlyArray<readonly Stretch[]>): { stretches: Stretch[][]; boundAround: Unit[] } {
   const lined = sides.map((stretches) => stretches.map((s) => piecesOf(base, s)));
   const places = lined.map((side) => byPlace(side.flat()));
-  const pieces = lined.map((side, k) => side.map((stretch) => cutAsHeld(stretch, places.filter((_, o) => o !== k))));
+  const pieces = lined.map((side, k) => side.map((stretch) => {
+    const others = places.filter((_, o) => o !== k);
+    return cutAsHeld(cutAtShared(stretch, others), others);
+  }));
   const changed = pieces.map((side) => side.flat().flatMap((p) => p.was.flatMap((u, i) => (p.now.length === 1 && p.was.length === 1 && p.now[0]!.key === u.key ? [] : [p.from + i]))));
   const moved = movedBetween(base, pieces.map((side) => side.flat()));
   const boundAround: Unit[] = [];

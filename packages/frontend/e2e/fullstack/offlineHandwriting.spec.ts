@@ -234,13 +234,16 @@ test("split handwriting: phone width hides the offline paper and widening restor
   };
   try {
     await ready(page, `/?view=notes&node=${a.id}&lens=editor&right=${right}`);
-    const origin = await page.evaluate(() => performance.timeOrigin);
+    // A mark only this document holds, gone after a reload. WebKit's performance.timeOrigin can move by a millisecond.
+    await page.evaluate(() => Object.assign(window, { sameDocument: true }));
     await checkSplit();
     await expectNoPending(page);
     await goOffline(page, context);
     await draw("B", 0.2);
     await expect.poll(() => painted("B", 0.2)).toBe(true);
     await expectPending(page);
+    const paperWidth = async () => (await surface("B").boundingBox())?.width;
+    const wide = await paperWidth();
 
     for (const width of [900, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -254,6 +257,8 @@ test("split handwriting: phone width hides the offline paper and widening restor
       await checkSplit();
       await expect.poll(() => painted("B", 0.2)).toBe(true);
     }
+    // The paper refits a moment after the window widens; a stroke aimed by the narrow box lands higher on the grown page.
+    await expect.poll(paperWidth).toBeCloseTo(wide!, 0);
     await draw("B", 0.4);
     await expect.poll(() => painted("B", 0.4)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("writing-restored.png") });
@@ -265,7 +270,7 @@ test("split handwriting: phone width hides the offline paper and widening restor
     expect(strokes).toHaveLength(2);
     expect(strokes![0]!.id).not.toBe(strokes![1]!.id);
     expect(await fetchInkDoc(page, a.id, "note_ink")).toBeNull();
-    expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
+    expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
   } finally {
     await context.setOffline(false);
     await closeSideBySide(page.request, context);

@@ -5,7 +5,8 @@
 // Contract:
 //   paragraphUnion(shown, other)          → `shown` with each paragraph only `other` has placed where it stands in `other`, after what `shown` has there.
 //                                           `shown` comes back unchanged when `other` has none of its own. No three-way merge: nothing is taken out.
-//   mergeWholeBlocks(base, incoming, current) → the body merge, a code or formula block taken whole, blank lines between blocks one at a time.
+//   mergeWholeBlocks(base, incoming, current) → `incoming` as the note would read with it: its text where both changed something, or whole where that would tear
+//                                           a paragraph. A code or formula block is taken whole, blank lines between blocks one at a time.
 //   wordsOfBoth(shown, versions)          → what "keep both" writes: where one side changed something that change, where both did both; one frontmatter
 //                                           block, `shown`'s value where both gave a key another.
 //   withoutRepeats(text, versions)        → `text` with no paragraph more often than the one of `versions` holding it most (once where none holds it).
@@ -78,7 +79,7 @@ export function mergeWholeBlocks(base: string, incoming: string, current: string
     }
     return [...out, ...open].join("\n"); // a block never closed stays as its lines
   };
-  const merged = mergeSavedText(hide(base), hide(incoming), hide(current), { by: "restore" }).merged;
+  const merged = mergeSavedText(hide(base), hide(incoming), hide(current), { by: "person" }).merged;
   // a block stands on its own lines, also where the merge set its stand-in beside other characters
   return merged.replace(PRIVATE_USE, (mark, at: number) => {
     const block = blocks.get(mark);

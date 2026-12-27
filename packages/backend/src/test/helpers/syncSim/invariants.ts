@@ -117,7 +117,8 @@ export async function checkInvariants(world: World, workspaceId: string, checks:
     const body = splitBody(s.markdown);
     const inBody = new Map<string, number>();
     body.forEach((l) => inBody.set(l, (inBody.get(l) ?? 0) + 1));
-    for (const [line, count] of inBody) if (count > 1) problems.push(`${L(id)}: line "${line}" appears ${count} times in the final body (duplicated text)`);
+    // a blank line is what a merge puts between two paragraphs, not something anybody saved
+    for (const [line, count] of inBody) if (count > 1 && line !== "") problems.push(`${L(id)}: line "${line}" appears ${count} times in the final body (duplicated text)`);
     const missing = [...lines].filter((l) => !inBody.has(l) && !world.removedLines.has(l));
     if (missing.length) {
       const kept = new Set(await conflictText(workspaceId, id));

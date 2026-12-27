@@ -92,9 +92,11 @@ describe("placing a sticker on a page", () => {
 
   it("a drag let go on the page puts its middle there; off the page nothing is placed", () => {
     const { hook, placed } = setup();
-    act(() => { expect(hook.result.current.placeClip(asClip(sticker(200)), { x: 300, y: 900 })).toBe(true); });
-    expect(placed[0]!.ink.strokes[0]!.points[0]).toEqual([200, 855]);
-    act(() => { expect(hook.result.current.placeClip(asClip(sticker(200)), { x: 5000, y: 900 })).toBe(false); });
+    act(() => { expect(hook.result.current.placeClip(asClip(sticker(200)), { x: 300, y: 700 })).toBe(true); });
+    expect(placed[0]!.ink.strokes[0]!.points[0]).toEqual([200, 655]);
+    act(() => { expect(hook.result.current.placeClip(asClip(sticker(200)), { x: 5000, y: 700 })).toBe(false); });
+    // On the page, but on a part of it that is out of sight.
+    act(() => { expect(hook.result.current.placeClip(asClip(sticker(200)), { x: 300, y: 900 })).toBe(false); });
     expect(placed).toHaveLength(1);
   });
 

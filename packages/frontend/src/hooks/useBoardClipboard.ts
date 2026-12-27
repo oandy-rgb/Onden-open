@@ -144,6 +144,10 @@ export function useBoardClipboard(options: Options) {
     const { rfInstance, panelRef } = o.current;
     const wrap = panelRef.current?.querySelector(".kw-canvas-wrap")?.getBoundingClientRect();
     if (!rfInstance || !wrap) return false;
+    if (at && !(at.x >= wrap.left && at.x <= wrap.right && at.y >= wrap.top && at.y <= wrap.bottom)) {
+      addToast(t("Let go on the board to place the sticker."), "info", undefined, { inDialog: true });
+      return false;
+    }
     const clip = build(wrap.width / Math.max(rfInstance.getZoom(), 0.01));
     if (!clip) return false;
     const target = at ? rfInstance.screenToFlowPosition(at) : anchor(true);

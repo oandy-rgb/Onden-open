@@ -20,18 +20,23 @@ const TOOL_NAMES: Record<InkPreset["tool"], string> = { pen: "Pen", highlighter:
 
 type CurrentPen = { tool: string; color: string; sizeId: string };
 
-export default function InkPresetButton({ pen, onApply }: {
+export default function InkPresetButton({ pen, onApply, from }: {
   /** What the pen is now: it is what 「把目前的存成預設」 saves, and which row is current. */
   pen: CurrentPen;
   /** Bring this preset's tool, colour and thickness back. */
   onApply: (preset: InkPreset) => void;
+  /** The panel alone, opened by something else (「⋯」 on a phone): there is no button of its own, and the panel stands
+   *  by `anchor`'s element. */
+  from?: { open: boolean; onClose: () => void; anchor: () => HTMLElement | null };
 }) {
   const t = useT();
   const { presets, add, rename, remove, full } = useInkPresets();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOpen] = useState(false);
+  const open = from ? from.open : ownOpen;
   const [editing, setEditing] = useState<string | null>(null);
-  const close = () => { setOpen(false); setEditing(null); };
+  const close = () => { setOpen(false); setEditing(null); from?.onClose(); };
   const pop = usePopover<HTMLElement>({ open, onClose: close });
+  if (from) (pop.anchor as React.MutableRefObject<HTMLElement | null>).current = from.anchor();
   const label = t("Pen presets");
   // Eraser, Hand and Shape have no colour and thickness of their own: the preset
   // saved then is the pen the person would go back to.
@@ -42,7 +47,7 @@ export default function InkPresetButton({ pen, onApply }: {
   };
   return (
     <>
-      <Pressable
+      {!from && <Pressable
         ref={pop.anchor as React.RefObject<HTMLButtonElement>}
         type="button"
         className={open ? "ink-tool-btn active" : "ink-tool-btn"}
@@ -52,7 +57,7 @@ export default function InkPresetButton({ pen, onApply }: {
         aria-label={label}
         title={label}
         data-ink-presets=""
-      ><Bookmark size={16} /></Pressable>
+      ><Bookmark size={16} /></Pressable>}
       {open && (
         <Popover popover={pop} label={label} className="ink-preset-panel">
           {presets.length === 0 && <EmptyState size="inline" title={t("No presets yet. Set up a pen, then save it here.")} />}

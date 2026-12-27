@@ -155,6 +155,21 @@ button:disabled {
   font-family: var(--ac-font-ui);
 }
 
+/* The app's code did not arrive (appShell/bootFailureBoot.js): a sentence and a button. */
+#app-initial-loading.boot-failed {
+  flex-direction: column;
+  padding: var(--ac-space-5);
+  text-align: center;
+}
+
+#app-initial-loading.boot-failed button {
+  min-height: var(--ac-tap);
+  padding: 0 var(--ac-space-8);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  color: var(--ac-ink);
+}
+
 #app-initial-loading svg {
   animation: spin 1s linear infinite;
   color: var(--ac-muted);

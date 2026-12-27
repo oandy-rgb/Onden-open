@@ -16,7 +16,7 @@ import { usePageTextController, type PageTextSource } from "../lib/pageText";
 import { centeredIn, insertedSize, usePageImagesController, visiblePageBand, type PageImagesSource } from "../lib/pageImages";
 import { useImageUpload } from "../hooks/useImageUpload";
 import { canRedoAny, canUndoAny, redoNext, undoNewest, type OrderedStack } from "../lib/editOrder";
-import { InkRegionLayer, PageClipboardButtons, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, SelectionActions, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
+import { InkRegionLayer, PageImageLayer, QUOTE_TOOL, SELECT_TOOL, SelectionActions, TextBoxLayer, TEXT_TOOL, type CopyNotice } from "./page";
 import { usePageClipboard } from "../hooks/usePageClipboard";
 import { useStickerPlacing } from "../hooks/useStickerPlacing";
 import { StickerPanelButton } from "./stickers";
@@ -412,6 +412,8 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
         <span role="status">{readOnlyNotice ?? inkReadOnlyMessage()}</span>
         <ExpandPaneButton {...pane} />
       </div> : <InkToolbar
+        docked
+        paste={{ selecting, onPaste: clip.paste }}
         tool={tool}
         onToolChange={setTool}
         {...pen.toolbar}
@@ -422,7 +424,6 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
         onUndo={undo}
         onRedo={redo}
         trailing={<>
-          {selecting && <PageClipboardButtons onPaste={clip.paste} />}
           <StickerPanelButton surface={pics ? "page" : "ink-only"} onPlace={(build, at, sticker, covered) => (pics ? stickers.place(sticker, at, covered) : clip.placeClip(build, at))} />
           <PageMoreMenu
             fingerDraws={!input.stylusOnly}

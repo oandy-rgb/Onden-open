@@ -5,7 +5,7 @@
 // PR 怎麼接」, PR #2320).
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { q } from "../db.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, makeCaller, openNode } from "./helpers/stampedWorld.js";
@@ -77,6 +77,16 @@ describe.skipIf(!isTestDb)("notes with two versions: the list, and keeping the o
 });
 
 const open: RealNode[] = [];
+/** `lost`: what two heads share cannot be traced through the edit log (services/bodyLineage.ts), so heads with no base this node holds still ask for a
+ *  decision, where the paragraph merge would otherwise find their common version and merge them. */
+const trace = vi.hoisted(() => ({ lost: false }));
+vi.mock("../services/bodyLineage.js", async (original) => {
+  const real = await original<typeof import("../services/bodyLineage.js")>();
+  return { ...real, mergeByHistory: async (...args: Parameters<typeof real.mergeByHistory>) => (trace.lost ? { reason: "chain_broken" as const } : real.mergeByHistory(...args)) };
+});
+// reset before, not after: the ending every test gets (helpers/stampedEnding.ts) has to run as the test did
+beforeEach(() => { trace.lost = false; });
+
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 const BASE = "# Plan\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n";
@@ -169,6 +179,7 @@ describe.skipIf(!isTestDb)("a body the note shows merged: the list and keeping t
   }, 600_000);
 
   it("needs-decision (no base both were written from): listed; keeping it shows the same text after", async () => {
+    trace.lost = true;
     const { a, b, id } = await twoHeads((t) => t.replace("Second paragraph.", "Second, by B."), (t) => t.replace("First paragraph.", "First, by A."), false);
     for (const p of [a, b]) {
       expect(await kindOf(p, id), p.name).toBe("needs-decision");

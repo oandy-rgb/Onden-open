@@ -1,6 +1,6 @@
 // The paragraph merge (services/noteMerge/compose.ts, eg-walker-step3-2026-12-24 §2) on random writers, and the two switches while off.
 // Replay a red run: NOTE_MERGE_SEED=<n>.
-import { describe, expect, it } from "vitest";
+import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { composeParagraphs } from "../services/noteMerge/compose.js";
 import { mergeHeads, mergeSavedText, notesHistoryMayChange } from "../services/noteMerge/index.js";
 import { SAVE_MERGES_BY_PARAGRAPH } from "../services/noteMerge/switches.js";
@@ -13,6 +13,17 @@ import { makeRng, type Rng } from "./helpers/distSim/rng.js";
 import { seedFrom } from "./helpers/propsConfig.js";
 
 type MergeSide = Parameters<typeof composeParagraphs>[1][number];
+/** The build that went back to lines (eg-walker-step3 §6): the next rule, and saves switched off. As shipped otherwise. */
+const back = vi.hoisted(() => ({ on: false }));
+vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
+  const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return back.on ? 7 : real.CURRENT_BODY_MERGE_RULE; } };
+});
+vi.mock("../services/noteMerge/switches.js", async (original) => {
+  const real = await original<typeof import("../services/noteMerge/switches.js")>();
+  return { ...real, get SAVE_MERGES_BY_PARAGRAPH() { return !back.on && real.SAVE_MERGES_BY_PARAGRAPH; } };
+});
+
 const SEED = seedFrom("NOTE_MERGE_SEED");
 const RUNS = 1500;
 
@@ -272,6 +283,9 @@ describe("the paragraph merge", () => {
 });
 
 describe("switched off, a save merges exactly as before", () => {
+  beforeAll(() => { back.on = true; });
+  afterAll(() => { back.on = false; });
+
   it("is off, and every save merge is mergeBody's, both ways round", () => {
     expect(notesHistoryMayChange(["a note"])).toEqual([]);
     expect(SAVE_MERGES_BY_PARAGRAPH).toBe(false);

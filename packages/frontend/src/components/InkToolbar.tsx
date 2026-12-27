@@ -1,5 +1,5 @@
 import { INK_SIZES } from "../lib/inkSizes";
-import { Eraser, Hand, Highlighter, Pen, Pipette, Redo2, Ellipsis, Undo2 } from "lucide-react";
+import { Bookmark, ClipboardPaste, Eraser, Hand, Highlighter, Pen, Pipette, Redo2, Ellipsis, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DEFAULT_QUICK_COLORS, type InkActiveTool, type InkPaletteState, type InkPreset, type InkShapeFill, type InkShapeKind } from "../lib/ink";
@@ -11,9 +11,14 @@ import InkColorPanel, { ColorSwatch } from "./InkColorPanel";
 import InkInsertButton from "./InkInsertButton";
 import InkPresetButton from "./InkPresetButton";
 import InkShapeButton from "./InkShapePicker";
+import { PageClipboardButtons } from "./page";
+import { ToolbarMoreContext, type ToolbarMoreItem } from "./toolbarMore";
 import { Popover, Pressable, layerClass, surfaceHost, usePopover } from "./ui";
 import "./InkToolbar.css";
 import { observeSize } from "../lib/observeSize";
+import { useStickyFootClearance } from "../hooks/useStickyFootClearance";
+import { classNames } from "../lib/utils";
+import { BREAKPOINT_PX, isCoarsePointer } from "../lib/mediaQuery";
 
 // Shared ink toolbar: tool / color / size / history. Extracted from
 // InkNodeView so the knowledge-canvas pen mode (CanvasInkLayer) reuses the
@@ -39,6 +44,10 @@ const TOOLS: Array<InkToolEntry<InkActiveTool>> = [
   { id: "eraser", label: "Eraser", icon: <Eraser size={16} /> },
   { id: "hand", label: "Hand", icon: <Hand size={16} /> },
 ];
+
+/** On a phone the bar is two rows: these drawing tools, then colour, insert, undo, redo, stickers, more and enlarge. Every
+ *  other tool a host adds, the pen presets and 「貼上」 are in 「⋯」 there instead. This is the one place that says so. */
+const TOOLS_ON_THE_PHONE_BAR: ReadonlySet<string> = new Set(["pen", "highlighter", "eraser", "shape", "hand", "text", "select"]);
 
 /** A tool the host adds to the shared group (the PDF's Select and shapes).
  *  `label` and `hint` are English source strings, translated here. */
@@ -81,12 +90,25 @@ type Props<Extra extends string> = {
    *  PDF) pass none and the toolbar has no such button. */
   insert?: { onFiles: (files: File[]) => void; busy?: boolean };
   className?: string;
+  /** 「貼上」 of a page that takes a paste: beside undo while the Select tool is in hand, and always in 「⋯」 on a phone. */
+  paste?: { selecting: boolean; onPaste: () => void };
+  /** Docked under a page (a handwriting note, a PDF). On a touch screen where one row would cut a button off,
+   *  the buttons then wrap into rows, all of them in view; otherwise, and on the board's floating bar, they are
+   *  one row whose tools scroll. */
+  docked?: boolean;
 };
+
+/** How much short of one more button the row is, 0 where it has the room or already holds 「貼上」. */
+function pasteShortfall(root: HTMLElement, scroll: HTMLElement): number {
+  const last = scroll.lastElementChild, button = scroll.querySelector<HTMLElement>(".ink-tool-btn");
+  if (!last || !button || root.querySelector("[data-page-paste]")) return 0;
+  return Math.max(0, button.offsetWidth - (scroll.getBoundingClientRect().right - last.getBoundingClientRect().right));
+}
 
 export default function InkToolbar<Extra extends string = never>({
   tool, onToolChange, leadingTools = [], trailingTools = [], trailing, readOnly = false,
   color, onColorChange, sizeId, onSizeChange,
-  canUndo, canRedo, onUndo, onRedo, shape, insert, className,
+  canUndo, canRedo, onUndo, onRedo, shape, insert, className, docked = false, paste,
 }: Props<Extra>) {
   const t = useT();
   const colors = useInkPalette();
@@ -107,38 +129,77 @@ export default function InkToolbar<Extra extends string = never>({
     if (size) onSizeChange(size);
   };
   const rootRef = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
+  useStickyFootClearance(rootRef);
+  const [overflows, setOverflows] = useState(false);
+  // The bar's width while its buttons are in rows, null while they are one row.
+  const [wrappedWidth, setWrappedWidth] = useState<number | null>(null);
+  const wraps = wrappedWidth !== null;
+  // A phone's width: the rows are then fixed groups, so switching tools moves nothing.
+  const narrow = wraps && wrappedWidth <= BREAKPOINT_PX.phone;
+  const [presetsFromMore, setPresetsFromMore] = useState(false);
+  // Wrapped rows keep colour and size as one button.
+  const compact = wraps || overflows;
   const [panelOpen, setPanelOpen] = useState(false);
   const pop = usePopover<HTMLElement>({ open: compact && panelOpen, onClose: () => setPanelOpen(false) });
   // Width the scrolling part needs with colour and size inline. Only the
   // expanded layout can measure it, so it is kept for deciding when to expand.
   const fullWidth = useRef<number | null>(null);
+  // Likewise the width one row with everything needs, for deciding when wrapped rows can become one again.
+  const rowWidth = useRef(0);
   const builtIn: Array<InkToolEntry<InkActiveTool>> = readOnly ? TOOLS.filter((entry) => entry.id === "hand") : TOOLS;
   const entries: Array<InkToolEntry<InkActiveTool | Extra>> = [...leadingTools, ...builtIn, ...trailingTools];
 
+  // Only where there is a 「⋯」 to hold them (`trailing`): nothing leaves the bar without a way to it.
+  const tucks = narrow && !!trailing;
+  const inMore = (id: string) => tucks && !TOOLS_ON_THE_PHONE_BAR.has(id);
+  const moreItems: ToolbarMoreItem[] = !tucks ? [] : [
+    ...(readOnly ? [] : [{ id: "preset", label: t("Pen presets…"), icon: <Bookmark size={16} aria-hidden="true" />, onSelect: () => setPresetsFromMore(true) }]),
+    ...(paste ? [{ id: "paste", label: t("Paste"), icon: <ClipboardPaste size={16} aria-hidden="true" />, onSelect: paste.onPaste }] : []),
+    ...entries.filter((entry) => inMore(entry.id)).map((entry) => ({ id: entry.id, label: t(entry.label), icon: entry.icon, checked: tool === entry.id, dataAttr: entry.dataAttr ?? "data-ink-tool", onSelect: () => onToolChange(entry.id) })),
+  ];
+
   // Collapse colour and size into one button when the tools row would
   // overflow; measured from the real width, not guessed from the device.
-  useLayoutEffect(() => { fullWidth.current = null; setCompact(false); }, [entries.length, readOnly, hasShape, hasInsert]);
+  useLayoutEffect(() => { fullWidth.current = null; setOverflows(false); setWrappedWidth(null); }, [entries.length, readOnly, hasShape, hasInsert]);
   useLayoutEffect(() => {
-    const scroll = rootRef.current?.querySelector<HTMLElement>(".ink-toolbar-scroll");
-    if (!scroll || readOnly) return;
+    const root = rootRef.current;
+    const scroll = root?.querySelector<HTMLElement>(".ink-toolbar-scroll");
+    if (!root || !scroll) return;
+    if (wraps) {
+      // The scrolling part has no box of its own here: the bar's width is what changes.
+      const resize = () => {
+        // A panel opened from 「⋯」 does not outlast the phone's width (a turn of the phone).
+        if (root.clientWidth > BREAKPOINT_PX.phone) setPresetsFromMore(false);
+        if (root.clientWidth < rowWidth.current) return setWrappedWidth(root.clientWidth);
+        setWrappedWidth(null);
+        setOverflows(false);
+      };
+      return observeSize(root, resize);
+    }
     const measure = () => {
-      if (!compact) {
-        fullWidth.current = scroll.scrollWidth;
-        if (scroll.scrollWidth > scroll.clientWidth) setCompact(true);
+      let over = scroll.scrollWidth - scroll.clientWidth;
+      // On a docked touch bar the room for 「貼上」, which comes with the Select tool, is counted before it is there:
+      // choosing that tool then does not change the bar's shape.
+      if (over <= 0 && docked && !readOnly && isCoarsePointer()) over = pasteShortfall(root, scroll);
+      if (!overflows && !readOnly) {
+        fullWidth.current = over > 0 ? scroll.clientWidth + over : scroll.scrollWidth;
+        if (over > 0) setOverflows(true);
+      } else if (over > 0 && docked && isCoarsePointer()) {
+        rowWidth.current = root.clientWidth + over;
+        setWrappedWidth(root.clientWidth);
       } else if (fullWidth.current !== null && scroll.clientWidth >= fullWidth.current) {
-        setCompact(false);
+        setOverflows(false);
       }
     };
     measure();
     return observeSize(scroll, measure);
-  }, [compact, readOnly, entries.length, hasShape, hasInsert]);
+  }, [docked, wraps, overflows, readOnly, entries.length, hasShape, hasInsert]);
 
   return (
-    <div ref={rootRef} className={className ? `ink-note-toolbar ${className}` : "ink-note-toolbar"}>
+    <div ref={rootRef} className={classNames("ink-note-toolbar", wraps && "ink-note-toolbar--wrap", narrow && "ink-note-toolbar--narrow", className)}>
       <div className="ink-toolbar-scroll">
       <div className="ink-toolbar-group" role="group" aria-label={t("Tool")}>
-        {entries.map((entry) => {
+        {entries.filter((entry) => !inMore(entry.id)).map((entry) => {
           const name = entry.hint ? `${t(entry.label)} — ${t(entry.hint)}` : t(entry.label);
           const shapeButton = hasShape && entry.id === "hand" ? (
             <InkShapeButton
@@ -197,9 +258,11 @@ export default function InkToolbar<Extra extends string = never>({
         <InkColorGroup color={color} palette={colors.palette} onQuick={onColorChange} onPalette={pickFromPalette} onLive={onColorChange} onCustom={pickCustom} onQuickSlot={(slot) => colors.setQuickSlot(slot, color)} onEyedropper={() => setPicking(true)} />
         <InkSizeGroup sizeId={sizeId} onPick={onSizeChange} />
       </>}
-      <div className="ink-toolbar-group">
-        <InkPresetButton pen={{ tool, color, sizeId }} onApply={applyPreset} />
-      </div>
+      {!tucks && (
+        <div className="ink-toolbar-group">
+          <InkPresetButton pen={{ tool, color, sizeId }} onApply={applyPreset} />
+        </div>
+      )}
       </>}
       </div>
       {compact && panelOpen && (
@@ -224,7 +287,18 @@ export default function InkToolbar<Extra extends string = never>({
         ><Redo2 size={16} /></Pressable>
       </div>
       )}
-      {trailing && <div className="ink-toolbar-group ink-toolbar-group--trailing">{trailing}</div>}
+      {trailing && (
+        <ToolbarMoreContext.Provider value={{ items: moreItems, active: moreItems.some((item) => item.checked), onOpen: () => setPresetsFromMore(false) }}>
+          <div className="ink-toolbar-group ink-toolbar-group--trailing">
+            {paste?.selecting && !tucks && <PageClipboardButtons onPaste={paste.onPaste} />}
+            {trailing}
+          </div>
+        </ToolbarMoreContext.Provider>
+      )}
+      {tucks && !readOnly && (
+        <InkPresetButton pen={{ tool, color, sizeId }} onApply={applyPreset}
+          from={{ open: presetsFromMore, onClose: () => setPresetsFromMore(false), anchor: () => rootRef.current?.querySelector<HTMLElement>("[data-pdf-more]") ?? null }} />
+      )}
       {picking && !readOnly && createPortal(
         <div className={`${layerClass.fixed} ink-eyedropper-hint ui-surface--float`} role="status" data-ink-eyedropper-ui="" data-ink-eyedropper-missed={missed ? "" : undefined}>
           <Pressable

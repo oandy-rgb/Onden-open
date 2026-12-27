@@ -4,6 +4,7 @@
 // script (CDP has no pen touch), the touch is CDP's own trusted one, so whether a click follows is Chromium's decision.
 // This is an emulation: it does not prove what a real S Pen on the owner's phone sends. Exit code 1 when a check fails.
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
+import { pressInk } from "./lib/inkBar.mjs";
 
 const dir = process.argv.includes("--dir") ? process.argv[process.argv.indexOf("--dir") + 1] : undefined;
 const failures = [];
@@ -67,7 +68,7 @@ for (const vp of [VIEWPORTS.find((v) => v.id === "pixel5"), VIEWPORTS.find((v) =
   const press = pressWith(penTapper(page, cdp));
   // The tools are switched and the views reset by script: what is under test is the controls on the page.
   const tool = async (id) => {
-    await page.locator(`[data-ink-tool="${id}"]`).first().dispatchEvent("click");
+    await pressInk(page, id, (button) => button.dispatchEvent("click"));
     await page.evaluate(() => { for (const el of document.querySelectorAll("*")) if (el.scrollTop) el.scrollTop = 0; });
     await page.waitForTimeout(300);
   };

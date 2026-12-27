@@ -241,6 +241,8 @@ describe.skipIf(!isTestDb)("an attribute the text gives follows the chosen text"
     await saveTwice(b, id, text("s2"));
     await tick();
     await saveTwice(a, id, text("s1", "Alpha has another one."));
+    // the record of the edits is gone, so nothing says what both came from: with it these two are merged, field and paragraph, and there is nothing to choose
+    for (const p of [a, b]) await onNode(p.node, () => q(`DELETE FROM note_body_edits WHERE note_id = $1`, [id]));
     await spread(peers);
     expect(await loaded(a, id), "A shows its own text").toContain("stage: s1");
     await keep(a, id);

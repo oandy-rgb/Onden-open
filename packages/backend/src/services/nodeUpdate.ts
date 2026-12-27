@@ -13,7 +13,7 @@ import { q, event } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
 import type { ActorCtx } from "../types.js";
 import type { DraftNode, SavedTasks, ServerNodeRow } from "@onden/contract";
-import { sha256Hex } from "../utils.js";
+import { sha256Hex, wellFormed } from "../utils.js";
 import { assertNoteSize, type HeldNote } from "./noteSize.js";
 import { normalizeText, cutToUnits } from "@onden/markdown";
 import { mutate } from "../spine/mutate.js";
@@ -42,7 +42,7 @@ import { claimUploadedMedia, presentationText } from "./mediaOwners.js";
 import { retypeGoverned } from "./attributeChange.js";
 import { resolvePatched } from "./patchedValue.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
-import { storableText, TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 
 export class NodeUpdateError extends Error {
   /** `code`: the stable reason when the refusal came from a coded error (a move's
@@ -503,7 +503,11 @@ async function saveNodeChange(
     const oldRow: StoredNode = { ...stored, markdown: replaced.shown };
     const { viewText } = replaced;
     await assertAuthority(actor, writeAuthority);
-    const { input: planned, baseMarkdown, ...record } = await plan(oldRow);
+    const { input: sent, baseMarkdown: sentBase, ...record } = await plan(oldRow);
+    // Half a character pair is stored as U+FFFD: the sent text and its base are made so here, before anything compares them with what is stored (a merge would
+    // otherwise read the writer's own stored line as another's change and repeat it).
+    const planned = typeof sent.markdown === "string" ? { ...sent, markdown: wellFormed(sent.markdown) } : sent;
+    const baseMarkdown = sentBase === undefined ? undefined : wellFormed(sentBase);
     // Titles are stored in NFC (D58), as createNote stores them.
     const named = planned.title != null ? { ...planned, title: normalizeText(planned.title) } : planned;
     // A note's source (manual / rss / ai / system) is written only when the note is made, and its creation carries it to the person's other devices
@@ -588,8 +592,8 @@ async function saveNodeChange(
     // An undo or redo of an AI run that would change nothing, every paragraph of it being mixed with what the note holds, is no undo: refused, so it
     // is not recorded as one (which a redo would then put back over the text still there).
     if (record.agentRunRevert && bodyConflicts.length > 0 && newBody === oldBody) throw new NodeUpdateError("the run's change is mixed with later edits", 409, "agent_run_mixed");
-    // asked here too, not only as the body is stored: a dry run stores nothing. Asked of the text as it will be stored: half a character pair is kept as U+FFFD.
-    if ("markdown" in nodeInput) assertNoteSize({ markdown: storableText(newBody) }, record.held ?? { markdown: oldBody });
+    // asked here too, not only as the body is stored: a dry run stores nothing
+    if ("markdown" in nodeInput) assertNoteSize({ markdown: newBody }, record.held ?? { markdown: oldBody });
     // The base the EVENT names, which is what lets two heads be joined without asking: the base sent, but not where what is stored does not carry every
     // line of it the writer kept (services/bodyLineage.ts mayNameBase; a cleanly merged view shows both versions): then the event names the note's last body
     // event instead (db.ts) and the two versions just stay two. The change record below is told the base sent, as it is: it says which versions the writer

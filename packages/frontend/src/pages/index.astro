@@ -19,6 +19,10 @@ import "../components/OndenQueryBlock.css";
 // when the workspace has not loaded (the sign-in page).
 import "../components/AppErrorBoundary.css";
 import "../components/ServerSetup.css";
+
+// The build id lazyWithReload compares with (astro.config.mjs defines it per build).
+declare const __ONDEN_BUILD_ID__: string | undefined;
+const buildId = typeof __ONDEN_BUILD_ID__ === "string" ? __ONDEN_BUILD_ID__ : "dev";
 ---
 
 <!doctype html>
@@ -65,7 +69,7 @@ import "../components/ServerSetup.css";
     </script>
   </head>
   <body>
-    <div id="app-initial-loading">
+    <div id="app-initial-loading" data-build={buildId}>
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10" opacity="0.25"/>
         <path d="M12 2a10 10 0 0 1 10 10" stroke-width="2.5"/>

@@ -96,16 +96,21 @@ export function contrastRatio(a: string, b: string): number {
   return contrastLinear(linearOfHex(a), linearOfHex(b));
 }
 
-/** Moves the lightness from `from` in direction `dir` until `chroma`'s colour reaches `target` contrast on `bg`. */
-function solveLightness(from: number, chroma: number, H: number, bg: Rgb, target: number, dir: 1 | -1, stride = 0.005): number {
+/** Moves the lightness from `from` in direction `dir`, a stride at a time, until `chroma`'s colour passes
+ *  (or the lightness runs out). */
+function walkLightness(from: number, chroma: number, H: number, passes: (colour: Rgb) => boolean, dir: 1 | -1, stride: number): number {
   let x = from;
   for (let i = 0; i < 1000; i++) {
-    if (contrastLinear(fit(x, chroma, H), bg) >= target) break;
+    if (passes(fit(x, chroma, H))) break;
     x += dir * stride;
     if (x <= 0.02 || x >= 0.99) break;
   }
   return x;
 }
+
+/** The lightness, from `from` in direction `dir`, at which `chroma`'s colour reaches `target` contrast on `bg`. */
+const solveLightness = (from: number, chroma: number, H: number, bg: Rgb, target: number, dir: 1 | -1, stride = 0.005): number =>
+  walkLightness(from, chroma, H, (colour) => contrastLinear(colour, bg) >= target, dir, stride);
 
 // Lightness and chroma (as a share of the accent's chroma) of the 12 steps.
 // Steps 1–2 backgrounds, 3–5 interactive fills, 6–8 borders, 9–10 solid,
@@ -125,6 +130,7 @@ const FINE_STRIDE = 0.001; // the app's text colours land close to their target 
 const LABEL_CONTRAST = 4.7; // the button's label on the button (promise 4.5, a margin for 8-bit rounding)
 const MAX_CONTRAST = 21; // white against black, the most two colours can have
 const BUTTON_TEXT_INK: Oklch = { L: 0.2, C: 0.02, H: 0 };
+const PROMISED_CONTRAST = 4.5; // what a published page's button label is held to
 
 /** The colours of `accent` in one scheme. `tint` (0..~2.5) scales how much of the
  *  accent's hue the page's greys carry (a paper-like warmth for 紙本). */
@@ -149,9 +155,13 @@ export function schemeColors(accent: string, mode: SchemeMode, tint: number): Sc
   const mutedL = solveLightness(Ls[10]!, greyChroma, H, bg, MUTED_CONTRAST, dir);
   const greys = Ls.map((l, i) => fit(i === 11 ? textL : i === 10 ? mutedL : l, greyChroma, H));
 
-  const button = steps[8]!;
   const ink = fit(BUTTON_TEXT_INK.L, BUTTON_TEXT_INK.C, H);
-  const buttonText = contrastLinear(button, WHITE) >= contrastLinear(button, ink) ? WHITE : ink;
+  const buttonText = contrastLinear(steps[8]!, WHITE) >= contrastLinear(steps[8]!, ink) ? WHITE : ink;
+  // A middling accent reads with neither label: the button then moves along its lightness, away from the label.
+  // Judged on the colours as written (8 bits a channel), so a button that already reads is left exactly as it is.
+  const labelReads = (fill: Rgb) => contrastRatio(toHex(buttonText), toHex(fill)) >= PROMISED_CONTRAST;
+  const buttonL = walkLightness(solidL, C * Cf[8]!, H, labelReads, buttonText === WHITE ? -1 : 1, FINE_STRIDE);
+  const button = fit(buttonL, C * Cf[8]!, H);
   return {
     bg: toHex(bg), surface: toHex(greys[1]!), border: toHex(greys[4]!), text: toHex(greys[11]!), muted: toHex(greys[10]!),
     link: toHex(steps[10]!), chipBg: toHex(steps[2]!), chipText: toHex(steps[10]!),

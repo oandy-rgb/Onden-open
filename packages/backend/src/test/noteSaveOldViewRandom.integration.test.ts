@@ -3,12 +3,13 @@
 // in a conflict a save left for the inbox (BODY_CONFLICT: a paragraph removed in a window that never saw a word typed into it), or gone because a person
 // removed the paragraph holding it. Each run also reports how many devices end up asking (a version beside the shown one), the
 // count a change to when a save names its base (services/bodyLineage.ts mayNameBase) is measured by.
-// OLDVIEW_SEED=<n> replays one run of histories; OLDVIEW_RUNS=<n> runs that many (default 200, in groups of GROUP on one set of devices).
+// OLDVIEW_SEED=<n> replays one run of histories; OLDVIEW_RUNS=<n> runs that many (default 200 in the daily run and 40 in the others, about 12 seconds each; in
+// groups of GROUP on one set of devices).
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import type { RealNode } from "./helpers/distSim/realNode.js";
 import { exchangeAll, kindOn, loaded, on } from "./helpers/noteMergeWorld.js";
-import { seedFrom } from "./helpers/propsConfig.js";
+import { dailyOr, seedFrom } from "./helpers/propsConfig.js";
 import { exchange, manyPeers, type Peer } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -18,7 +19,7 @@ const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 const rngOf = (a: number) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-const RUNS = Number(process.env.OLDVIEW_RUNS ?? "") || 200;
+const RUNS = Number(process.env.OLDVIEW_RUNS ?? "") || dailyOr(200, 40);
 const GROUP = 25;
 const STEPS = 10;
 const FIRST = "P1.\n\nP2.\n\nP3.\n\nP4.\n";

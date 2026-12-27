@@ -65,10 +65,14 @@ const FLAT_SVG = new RegExp(String.raw`^\s*<svg${FLAT_ATTRS}>\s*(?:<(?:path|circ
 const FLAT_ATTR = /\s([A-Za-z-]+)="([^"]*)"/g;
 const FLAT_ATTR_NAMES = new Set(["d", "fill", "fill-rule", "clip-rule", "opacity", "fill-opacity", "transform", "viewBox", "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry"]);
 
-/** Whether an `art.svg` is one `<svg>` of plain filled shapes: no reference, style, filter, text, script or declaration, so drawing it
- *  reads nothing else and costs what its length says. */
+/** The largest shipped drawing is about 2,000 characters. Plain shapes can still be slow to paint when there are very many (400,000 characters
+ *  of one crossing path took the server 50 s). */
+const FLAT_SVG_MAX_CHARS = 16_000;
+
+/** Whether an `art.svg` is one short `<svg>` of plain filled shapes: no reference, style, filter, text, script or declaration, so drawing it
+ *  reads nothing else. */
 const isFlatDrawing = (svg: string): boolean =>
-  FLAT_SVG.test(svg) && [...svg.matchAll(FLAT_ATTR)].every(([, name, value]) =>
+  svg.length <= FLAT_SVG_MAX_CHARS && FLAT_SVG.test(svg) && [...svg.matchAll(FLAT_ATTR)].every(([, name, value]) =>
     (name === "xmlns" ? value === "http://www.w3.org/2000/svg" : FLAT_ATTR_NAMES.has(name!) && !/url|[:\\]/i.test(value!)));
 
 /** A stored `art`, checked; null when this version cannot draw it. */

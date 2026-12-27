@@ -35,4 +35,22 @@ describe("mergeWholeBlocks", () => {
     const note = (changed: Record<number, string> = {}) => `\uE000 mine \uE001\n\n${Array.from({ length: 12 }, (_, i) => block(changed[i] ?? `run(${i});`)).join("\n\n")}\n`;
     expect(mergeWholeBlocks(note(), note({ 1: "b();" }), note({ 1: "a();", 5: "c();" }))).toBe(note({ 1: "b();", 5: "c();" }));
   });
+
+  // #3623: a paragraph nobody deleted was missing from the version offered, or stood there twice in two spellings
+  it("a version that cannot be put beside the shown text is offered as it was written", () => {
+    const crossed: Array<[base: string, incoming: string, current: string]> = [
+      ["First paragraph.\n\nOld list.\n", "w10n1x First paragraph.\n\nOld list.\n\nw1n1x\n", "w9n2x\n\nFirst paragraph. w17n3x\n\nw1n1x\n"],
+      ["Third paragraph.\n\nFourth paragraph.\n", "w1n2x\n\nw10n2x Third paragraph.\n\nFourth paragraph. w12n2x\n", "w1n2x\n\nThird paragraph. w5n3x\n\nFourth paragraph. w6n3x\n"],
+      ["Milk.\n\nRent.\n", "Rent. a0\n\nMilk. a1\n", "Rent.\n\nb5 Milk.\n"],
+    ];
+    for (const [base, incoming, current] of crossed) expect(mergeWholeBlocks(base, incoming, current)).toBe(incoming);
+  });
+
+  it("where only some paragraphs differ, the others stand as the note shows them", () => {
+    expect(mergeWholeBlocks(
+      "First paragraph.\n\nOld list.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph.\n\nFourth paragraph.\n",
+      "w6n1x\n\nFirst paragraph.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph. w4n1x\n\nFourth paragraph.\n",
+      "w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w14n3x w10n3x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n",
+    )).toBe("w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w4n1x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n");
+  });
 });

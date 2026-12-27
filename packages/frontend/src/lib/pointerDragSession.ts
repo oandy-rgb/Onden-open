@@ -29,10 +29,11 @@ export type PointerDragRun = { cancel: () => void };
  *    lift cancels, the lift vibrates, and nothing scrolls under the finger afterwards.
  *  While dragging, `scroller` (if given) is scrolled when the pointer nears its edge, and
  *  `onDrag` is called again with the same pointer so the thing follows the scrolled content.
+ *  `guard`: the caller's, when the thing also has a contextmenu of its own (the finger's is then swallowed with it).
  *  A drag swallows the click that follows it. Returns null when the press is not ours. */
 export function trackPointerDrag(
   event: React.PointerEvent<Element>,
-  { hold, scroller, ...callbacks }: PointerDragCallbacks & { hold: boolean; scroller?: () => HTMLElement | null },
+  { hold, scroller, guard = createTouchPressGuard(), ...callbacks }: PointerDragCallbacks & { hold: boolean; scroller?: () => HTMLElement | null; guard?: ReturnType<typeof createTouchPressGuard> },
 ): PointerDragRun | null {
   if (event.button !== 0 || !event.isPrimary) return null;
   let active = true;
@@ -41,7 +42,6 @@ export function trackPointerDrag(
   const stop = () => { active = false; auto.stop(); };
 
   if (hold && isHoldPointer(event.pointerType)) {
-    const guard = createTouchPressGuard();
     const took = beginTouchHold(event, guard, {
       onLift: () => callbacks.onLift?.(),
       onDrag: follow,

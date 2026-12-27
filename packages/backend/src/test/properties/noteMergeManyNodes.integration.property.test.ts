@@ -4,10 +4,6 @@
 // node (helpers/distSim/realNode.ts), the misbehaving network (distSim/network.ts), the real write routes and change bundles, and the checks of
 // noteMergeChaos (helpers/noteMergeWorld.ts).
 //
-// The versions offered beside a note can lose a paragraph nobody deleted and show another twice (issue #3623: the three-way merge that builds them takes the
-// text of a line merge that reported conflicts). A version made of such a merge's paragraphs that is broken in that way is counted (`known3623`) and not
-// picked, and "keep both" is not picked where there was such a merge; PROPS_INCLUDE_KNOWN=1 takes none of that back. The fixed case at the end pins it.
-//
 // After the last delivery, over every node:
 //   the same text, the same kind of view, the same rows, stamps and heads;
 //   no typed word twice and no token nobody typed; no typed word missing unless a conflict said it or a version offered for a decision holds it;
@@ -31,9 +27,8 @@ import { RealNode, currentNode } from "../helpers/distSim/realNode.js";
 import { MemoryNetwork } from "../helpers/distSim/network.js";
 import { makeRng } from "../helpers/distSim/rng.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import { mergeWholeBlocks } from "../../services/paragraphUnion.js";
-import { INCLUDE_KNOWN, PROPS_RUNS, seedFrom } from "../helpers/propsConfig.js";
+import { PROPS_RUNS, seedFrom } from "../helpers/propsConfig.js";
 import { stampNumberClashes } from "../helpers/stampInvariant.js";
 import { MERGE_NOTE_TEXT, asks, kindOn, loaded, mergeWorld, on, saidOn, stopKeepingEarlierVersions, textsKept } from "../helpers/noteMergeWorld.js";
 import { expectSame, movedBy, resendAll, settleOver, type Peer } from "../helpers/stampedBundleWorld.js";
@@ -42,26 +37,13 @@ import { isTestDatabase } from "../helpers/testDatabase.js";
 
 /** Which node runs the version before: its rule, its switches and its data shape are read through the getters below every time they are used. */
 const version = vi.hoisted(() => ({ old: null as object | null, current: (): object | null => null }));
-/** The texts of the three-way merges for an offered version that reported conflicts and were used all the same (issue #3623). */
-const lineMerge = vi.hoisted(() => ({ conflicted: [] as string[] }));
 const isOld = () => version.old !== null && version.current() === version.old;
 
-vi.mock("../../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../../services/eventLog/bodyMerge.js")>()),
-  get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : 7; },
-}));
-vi.mock("../../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, get SAVE_MERGES_BY_PARAGRAPH() { return !isOld(); } }));
-vi.mock("../../services/noteMerge/index.js", async (original) => {
-  const real = await original<typeof import("../../services/noteMerge/index.js")>();
-  return {
-    ...real,
-    mergeSavedText: (...args: Parameters<typeof real.mergeSavedText>) => {
-      const out = real.mergeSavedText(...args);
-      if (args[3].by === "restore" && !out.clean) lineMerge.conflicted.push(out.merged);
-      return out;
-    },
-  };
+vi.mock("../../services/eventLog/bodyMerge.js", async (original) => {
+  const real = await original<typeof import("../../services/eventLog/bodyMerge.js")>();
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : real.CURRENT_BODY_MERGE_RULE; } };
 });
+vi.mock("../../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, get SAVE_MERGES_BY_PARAGRAPH() { return !isOld(); } }));
 vi.mock("../../spine/syncDataShape.js", async (original) => {
   const real = await original<typeof import("../../spine/syncDataShape.js")>();
   return { ...real, get SYNC_DATA_SHAPE_VERSION() { return isOld() ? real.SYNC_DATA_SHAPE_VERSION - 1 : real.SYNC_DATA_SHAPE_VERSION; } };
@@ -143,17 +125,13 @@ function storyOf(seed: number, nodes: number, perNode: number): Story {
   return { seed, nodes, old, steps: [...first, ...middle, ...last] };
 }
 
-const paragraphsOf = (text: string) => [...new Set(text.split(/\n{2,}/).map((t) => t.trim()).filter(Boolean))].sort().join("\n\n");
-/** Whether `text` is what a line merge with conflicts gave (issue #3623), repeats taken out or not. */
-const known = (text: string) => !INCLUDE_KNOWN && lineMerge.conflicted.some((c) => paragraphsOf(c) === paragraphsOf(text));
-
 type Pages = Awaited<ReturnType<typeof readChangeBundle>>;
 type Message = { from: string; to: string; pages: Pages };
 class Killed extends Error {}
 
 async function run(story: Story) {
   const where = `MANY_NODES_SEED=${story.seed} (${story.nodes} nodes, node ${"ABCDEF"[story.old]} is the old one)`;
-  const tally = { saves: 0, stale: 0, offLineSaves: 0, deletes: 0, delivered: 0, late: 0, twice: 0, refusedOld: 0, killed: 0, halfWay: 0, restarted: 0, asked: 0, known3623: 0 };
+  const tally = { saves: 0, stale: 0, offLineSaves: 0, deletes: 0, delivered: 0, late: 0, twice: 0, refusedOld: 0, killed: 0, halfWay: 0, restarted: 0, asked: 0 };
   const { peers, id } = await mergeWorld(open, story.nodes);
   // the note with the paragraphs that may be deleted, on every node
   await on(peers[0]!, () => peers[0]!.call("PATCH", `/api/nodes/${id}`, { markdown: BASE, base_markdown: MERGE_NOTE_TEXT }));
@@ -316,13 +294,10 @@ async function run(story: Story) {
 
   // a word the note does not show is in a version a person is offered beside it, or a save conflict said it
   const said = (await Promise.all(peers.map((p) => saidOn(p, id)))).join("");
-  lineMerge.conflicted = [];
   const beside = asks(kind) ? (await on(peers[0]!, () => peers[0]!.call("GET", `/api/sync/conflicts/${id}`)) as NoteConflictView).versions.map((v) => v.text ?? "") : [];
   const reachable = `${text}${said}${beside.join("\n")}`;
   const gone = typed.filter((w) => !reachable.includes(w));
-  // a version that lost a paragraph to the known defect may have lost typed words with it
-  if (gone.length > 0 && beside.some((v) => known(v) && EDITED.some((mark) => !v.includes(mark)))) tally.known3623++;
-  else expect(gone, `${where}: typed words gone without a word said\n${text}`).toEqual([]);
+  expect(gone, `${where}: typed words gone without a word said\n${text}`).toEqual([]);
 
   for (const p of peers) {
     expect(await on(p, () => stampNumberClashes(p.ws)), `${where}: ${p.name} holds one write's stamps with two authors, devices or times`).toEqual([]);
@@ -341,7 +316,7 @@ async function run(story: Story) {
 
   if (asks(kind)) {
     tally.asked++;
-    tally.known3623 += await settleByPerson(peers, id, story, typed, undeleted, where);
+    await settleByPerson(peers, id, story, typed, undeleted, where);
   }
   await writeApart(peers, id, where);
   tally.delivered += net.stats.delivered;
@@ -356,7 +331,7 @@ async function run(story: Story) {
 
 /** A conflict left at the end is said and can be settled: every node lists the note and offers the same versions; a typed word that the choice takes away
  *  is named by what the screen says the choice leaves out; after one person has chosen, every node shows that and lists nothing. */
-async function settleByPerson(peers: Peer[], id: string, story: Story, typed: readonly string[], undeleted: readonly string[], where: string): Promise<number> {
+async function settleByPerson(peers: Peer[], id: string, story: Story, typed: readonly string[], undeleted: readonly string[], where: string): Promise<void> {
   const get = (p: Peer, path: string) => on(p, () => p.call("GET", `/api/sync/conflicts${path}`));
   const offers = await Promise.all(peers.map(async (p) => {
     const view = await get(p, `/${id}`) as NoteConflictView;
@@ -368,28 +343,21 @@ async function settleByPerson(peers: Peer[], id: string, story: Story, typed: re
   expect(offered.versions.length, `${where}: a decision asked with nothing to choose between`).toBeGreaterThan(0);
 
   const chooser = peers[story.seed % peers.length]!;
-  lineMerge.conflicted = [];
   const view = await get(chooser, `/${id}`) as NoteConflictView;
   // by what they say, not in the order they come: that follows ids, which are new in every run
   const versions = [...view.versions].sort((x, y) => ((x.text ?? "") < (y.text ?? "") ? -1 : 1));
   const version = versions[story.seed % versions.length]!;
-  let known3623 = 0;
   /** `text` holds every paragraph nobody deleted, and none twice; `one`: it reads the note one way, so an edited paragraph stands once in it. */
-  const whole = (text: string, one: boolean, what: string): boolean => {
+  const whole = (text: string, one: boolean, what: string): void => {
     const missing = [...EDITED, ...undeleted].filter((kept) => !text.includes(kept));
     const paragraphs = text.trimEnd().split("\n\n");
     const twice = one ? [...EDITED, ...DOOMED].filter((mark) => paragraphs.filter((t) => t.includes(mark)).length > 1)
       : paragraphs.filter((t, i) => paragraphs.indexOf(t) !== i);
-    if (missing.length === 0 && twice.length === 0) return true;
-    if (known(text)) { known3623++; return false; }
     expect({ missing, twice }, `${where}: ${what}\n${text}`).toEqual({ missing: [], twice: [] });
-    return false;
   };
   whole(view.current.text, true, "the text shown");
-  const sound = new Set(versions.filter((v) => whole(v.text ?? view.current.text, true, "a version offered")));
-  let pick = (["keep", "both", "use"] as const)[Math.floor(story.seed / 7) % 3]!;
-  if (pick === "use" && !sound.has(version)) pick = "keep";
-  if (pick === "both" && !INCLUDE_KNOWN && lineMerge.conflicted.length > 0) pick = "keep";
+  for (const v of versions) whole(v.text ?? view.current.text, true, "a version offered");
+  const pick = (["keep", "both", "use"] as const)[Math.floor(story.seed / 7) % 3]!;
   const choice = pick === "use" ? { use: version.id } : pick;
   await on(chooser, () => chooser.call("POST", `/api/sync/conflicts/${id}/resolve`, { token: view.token, choice }));
   const chosen = await loaded(chooser, id);
@@ -402,7 +370,6 @@ async function settleByPerson(peers: Peer[], id: string, story: Story, typed: re
     expect(await loaded(p, id), `${where}: the choice (${pick}), on ${p.name}`).toBe(chosen);
     expect(((await get(p, "")) as { notes: { note_id: string }[] }).notes.map((c) => c.note_id), `${where}: ${p.name} still lists it after the choice`).not.toContain(id);
   }
-  return known3623;
 }
 
 /** Then, on the settled note, up to four nodes write apart, each in a paragraph of its own: nobody is asked anything and every word is on every node. */
@@ -466,7 +433,7 @@ describe.skipIf(!isTestDatabase())("four to six nodes, cut off, killed half way,
 });
 
 describe("a version offered beside the note (issue #3623)", () => {
-  itFailsBecause(/a paragraph nobody deleted is gone/)("keeps every paragraph nobody deleted, once", () => {
+  it("keeps every paragraph nobody deleted, once", () => {
     const base = "First paragraph.\n\nOld list.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph.\n\nFourth paragraph.\n";
     const incoming = "w6n1x\n\nFirst paragraph.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph. w4n1x\n\nFourth paragraph.\n";
     const current = "w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w14n3x w10n3x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n";

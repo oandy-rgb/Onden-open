@@ -93,6 +93,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("board copy and paste", () => {
+  it("a sticker let go outside the board is not placed on a part of it nobody sees", () => {
+    const t = setup();
+    const build = vi.fn(() => null);
+    expect(t.view.result.current.placeClip(build, { x: 300, y: 401 })).toBe(false);
+    expect(build).not.toHaveBeenCalled();
+  });
+
   it("two linked cards and three strokes: paste makes 2 notes, 1 arrow, 3 strokes, same relative layout, one undo step", async () => {
     const t = setup();
     const store: Record<string, string> = {};

@@ -13,7 +13,7 @@ const isOld = () => build.old !== null && build.current() === build.old;
 
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
   const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : build.back ? 8 : real.CURRENT_BODY_MERGE_RULE; } };
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : build.back ? real.CURRENT_BODY_MERGE_RULE + 1 : real.CURRENT_BODY_MERGE_RULE; } };
 });
 vi.mock("../services/noteMerge/switches.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/switches.js")>();

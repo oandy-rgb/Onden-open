@@ -108,4 +108,26 @@ describe.skipIf(!isTestDatabase())("what was dragged is read from the records", 
     await exchangeAll(peers);
     expect(await views(peers, id)).toEqual([{ text: ALONG, kind: "merged" }, { text: ALONG, kind: "merged" }]);
   }, 600_000);
+
+  // Each device wrote one paragraph, so both show a text that is no version of the note; the drag is made on it. `later`: the drag's writer had typed there first.
+  it.each([false, true])("dragged on the view of two versions: what the other wrote at the section's end goes along (typed first: %s)", async (later) => {
+    const { peers, id } = await world(2);
+    const [a, b] = peers as [Peer, Peer];
+    await savedFrom(a, id, (t) => t.replace("# One", "# One, by A"));
+    await savedFrom(b, id, (t) => t.replace("Three ends here.", "Three ends here, by B."));
+    await exchangeAll(peers);
+    const both = (t: string) => t.replace("# One", "# One, by A").replace("Three ends here.", "Three ends here, by B.");
+    expect(await views(peers, id)).toEqual([{ text: both(BASE), kind: "merged" }, { text: both(BASE), kind: "merged" }]);
+    const typed = (t: string) => (later ? t.replace("Three begins here.", "Three begins here and now.") : t);
+    if (later) await savedFrom(a, id, typed);
+    const from = typed(both(BASE)), to = typed(both(DRAGGED));
+    expect(await loaded(a, id)).toBe(from);
+    await on(a, () => a.call("PATCH", `/api/nodes/${id}`, {
+      markdown: to, base_markdown: from, body_change: { changes: [], device: "test-device", moves: [{ from: from.indexOf(TWO), len: TWO.length, at: to.indexOf(TWO), kind: "section" }] },
+    }));
+    await savedFrom(b, id, addAtEnd);
+    await exchangeAll(peers);
+    const want = { text: typed(both(ALONG)), kind: "merged" };
+    expect(await views(peers, id)).toEqual([want, want]);
+  }, 600_000);
 });

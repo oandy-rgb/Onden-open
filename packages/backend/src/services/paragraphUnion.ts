@@ -78,7 +78,7 @@ export function mergeWholeBlocks(base: string, incoming: string, current: string
     }
     return [...out, ...open].join("\n"); // a block never closed stays as its lines
   };
-  const merged = mergeSavedText(hide(base), hide(incoming), hide(current), { by: "restore" }).merged;
+  const merged = mergeSavedText(hide(base), hide(incoming), hide(current), { by: "person" }).merged;
   // a block stands on its own lines, also where the merge set its stand-in beside other characters
   return merged.replace(PRIVATE_USE, (mark, at: number) => {
     const block = blocks.get(mark);

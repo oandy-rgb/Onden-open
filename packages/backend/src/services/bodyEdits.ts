@@ -111,6 +111,16 @@ async function writeInSavepoint(facts: BodyEditFacts): Promise<void> {
 
 type Edit = Pick<Row, "source" | "lands" | "ops" | "moves">;
 
+/** The blocks the writer moved, when `to` is the text it sent: the records' places are in the text it started from and in that one. A text that is not the
+ *  parent's (a view of several versions, no version itself) is named in each record. */
+function movesOf(f: BodyEditFacts, parentText: string, to: string, writersOwn: boolean): BlockMoveRecord[] {
+  if (f.base === undefined || f.bodyChange?.moves === undefined) return [];
+  if (f.base === parentText) return writersOwn ? verifiedMoves(f.base, to, f.bodyChange.moves, Date.now()) : [];
+  if (to !== f.stored || (f.intended ?? f.stored) !== f.stored || f.overNewer) return []; // the server merged it
+  const on = sha256Hex(f.base);
+  return verifiedMoves(f.base, to, f.bodyChange.moves, Date.now()).map((m) => ({ ...m, on }));
+}
+
 /** The edit of a version whose text is `target`, made on `parentText`. The writer's own edit (`writersOwn`: the version of the text it sent, made on the
  *  text it said it started from) runs to the text it sent, landed as sent or merged on the server with newer text, typed when its ChangeSet says exactly
  *  that; any other is worked out from the parent's text to the version's. Null when no edit turns the one into the other (it would not be stored). */
@@ -122,8 +132,7 @@ function editOf(f: BodyEditFacts, parentText: string, target: string, writersOwn
   let source: Row["source"] = typed ? "typed" : worked;
   if (applyBodyEditOps(parentText, ops) !== to) { ops = deriveBodyEditOps(parentText, to); source = worked; }
   if (applyBodyEditOps(parentText, ops) !== to) return null;
-  // only the writer's edit on the very text it started from can say what it moved: the records' places are in that text and in the one it sent
-  const moves = writersOwn && f.base === parentText && f.bodyChange?.moves !== undefined ? verifiedMoves(parentText, to, f.bodyChange.moves, Date.now()) : [];
+  const moves = movesOf(f, parentText, to, writersOwn);
   // only the stored text's version is the merge's: the writer's own text, when it is a version too, is just what was made on the base
   return { ops, source, lands: to === target && !(writersOwn && f.overNewer && target === f.stored) ? "exact" : "merged", ...(moves.length > 0 ? { moves } : {}) };
 }

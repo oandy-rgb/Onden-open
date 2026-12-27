@@ -45,7 +45,8 @@ import { nodeVisibilityCommitted } from "../../spine/nodeHooks.js";
 import { enqueueBackup } from "../outbox.js";
 import { duplicateNote, NoteDuplicateError } from "../noteDuplicate.js";
 import { putBlob } from "../blobs.js";
-import { makeInversePatch, NO_INVERSE_PATCH, rebuildPreEventBody, rebuildFromUnchangedBody, mergeBody } from "../eventLog/index.js";
+import { makeInversePatch, NO_INVERSE_PATCH, rebuildPreEventBody, rebuildFromUnchangedBody } from "../eventLog/index.js";
+import { mergeSavedText, movesOfSave } from "../noteMerge/index.js";
 import { assertAuthority, AuthorityError } from "../../spine/authority.js";
 import { canReadRetainedNode } from "../readPolicy.js";
 import type { ActorCtx } from "../../types.js";
@@ -156,7 +157,8 @@ async function revertedBody(
   if (pre === null) {
     return historyIncomplete("historical body cannot be reconstructed");
   }
-  const { merged, conflicts } = mergeBody(post, pre, currentBody);
+  const moves = await movesOfSave(row.target_id, post, pre, currentBody, undefined);
+  const { merged, conflicts } = mergeSavedText(post, pre, currentBody, { by: "person", moves });
   return { body: merged, conflicts: conflicts.length };
 }
 

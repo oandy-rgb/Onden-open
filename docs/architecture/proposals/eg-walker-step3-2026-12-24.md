@@ -69,9 +69,9 @@
 | 順序 | 地方 | 開關 |
 | --- | --- | --- |
 | 1 | 兩個頭的檢視（`services/shownBody.ts`，含段落錨點） | `CURRENT_BODY_MERGE_RULE` 是 5 或 6 |
-| 2 | 存檔合併（`services/nodeUpdate.ts`，只有人的一般存檔） | `SAVE_MERGES_BY_PARAGRAPH` |
+| 2 | 存檔合併（`services/nodeUpdate.ts`）、復原一次修改（`services/eventRestore`）、二選一（`services/paragraphUnion.ts`） | `SAVE_MERGES_BY_PARAGRAPH` |
 
-兩個開關在同一個檔（`services/noteMerge/switches.ts`），都是開的。沒有環境變數。還原、復原、即時共編房間內部不換。
+兩個開關在同一個檔（`services/noteMerge/switches.ts`），都是開的。沒有環境變數。還原、復原、二選一都跟存檔用同一個合併（2026-12-27 起）；即時共編房間內部不換。
 
 ## 4. 算不出來時
 

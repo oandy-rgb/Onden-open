@@ -183,7 +183,9 @@
 // 48 (body merge rule 8, migration 357). Two writers that dragged one paragraph to different places are merged: whoever dragged it last keeps their place
 //     (services/noteMerge/moveClash.ts). The edit of a version travels with what its merge did not do as one side had it (historyLayer.ts THE EDITS
 //     `moveNotes`): a node of version 47 asks about such a paragraph, and takes no edit with a field it does not know.
-export const SYNC_DATA_SHAPE_VERSION = 48;
+// 49 (body merge rule 9, no migration). The record of a block dragged while the note showed a view of several versions names that view (spine/bodyEditMoves.ts
+//     `on`), and the merge reads it (services/bodyLineage.ts movesBetween): a node of version 48 takes no record with a field it does not know.
+export const SYNC_DATA_SHAPE_VERSION = 49;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,
@@ -194,7 +196,7 @@ export const SYNC_DATA_SHAPE_VERSION = 48;
  *  the first shape no build of which merged by rule 3; a node below 17 cannot exchange with one of this shape anyway.
  *  Read through bodyMergeRuleAt. Guard: test/guards/bodyMergeRuleGate.guard.test.ts (the rule is here and its shape bumped; mergeBody's output on a fixed
  *  corpus is pinned per rule). */
-const BODY_MERGE_RULE_SINCE_SHAPE: Readonly<Record<number, number>> = { 4: 17, 6: 45, 7: 47, 8: 48 };
+const BODY_MERGE_RULE_SINCE_SHAPE: Readonly<Record<number, number>> = { 4: 17, 6: 45, 7: 47, 8: 48, 9: 49 };
 
 /** The body merge rule every node of data shape `shape` computes shown bodies with, and the shape it began at; null below the first shape of the table,
  *  above this node's own shape (a newer node may have taken a rule this table does not have yet), or for what is not a shape.

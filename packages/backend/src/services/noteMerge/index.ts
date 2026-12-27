@@ -39,9 +39,9 @@ export const storedViewsRule = (): number | null => ((CURRENT_BODY_MERGE_RULE as
 export const notesHistoryMayChange = (notes: readonly string[]): readonly string[] => (headsMergeByParagraph() ? notes : []);
 
 type Save = {
-  /** A person's edit; a restore, an undo or a choice between two versions putting a text that was there before back (which merges by lines);
-   *  or the undo or redo of an AI run, which takes its change back paragraph by paragraph (undo.ts) and always keeps what the note held. */
-  by: "person" | "restore" | "run";
+  /** A person's edit, a restore, or a choice between two versions; or the undo or redo of an AI run, which takes its change back paragraph by
+   *  paragraph (undo.ts) and always keeps what the note held. */
+  by: "person" | "run";
   /** Which side keeps what both changed: the writer's (default), or what the note held (an undo must not overwrite). */
   keep?: "current" | "incoming";
   /** What each side is known to have dragged (movesOfSave); without it, that is told by the order of the paragraphs. */
@@ -94,7 +94,7 @@ export function mergeSavedText(base: string, sent: string, held: string, { by, k
   if (by === "run") return mergeUndo(base, sent, held);
   const lines = () => (keep === "current" ? mergeBody(base, held, sent) : mergeBody(base, sent, held));
   // a save that changed no text (a title only) just keeps what is held, which the line merge does
-  if (!SAVE_MERGES_BY_PARAGRAPH || by === "restore" || sent === base) return lines();
+  if (!SAVE_MERGES_BY_PARAGRAPH || sent === base) return lines();
   return savedByParagraphs(base, sent, held, { keep, moves }, carriesMoves()).merge;
 }
 

@@ -47,17 +47,23 @@ function deletedAndEdited(base: readonly Unit[], sides: readonly Doc[], gone: Re
   return base.some((u) => added.some(({ keys, units }, k) => !keys.has(u.key) && units.some((v) => edited(u, v)) && sides.some((_, j) => j !== k && gone(j)(u))));
 }
 
-/** base paragraph → where it stands in `text`: those found once in both, then the edited ones that have just one candidate. */
-function placesIn(base: readonly Unit[], text: readonly Unit[]): Map<number, number> {
+/** Whether some side wrote `v` and kept `u` as it was beside it: `v` is then another paragraph, however alike (`Week 1.0`, `Week 1.2`). */
+function writtenBeside(sides: readonly Doc[]): (u: Unit, v: Unit) => boolean {
+  const written = sides.map((d) => new Set(d.units.map((u) => u.key)));
+  return (u, v) => written.some((keys) => keys.has(u.key) && keys.has(v.key));
+}
+
+/** base paragraph → where it stands in `text`, made of what `sides` wrote: those found once in both, then the edited ones that have just one candidate. */
+function placesIn(base: readonly Unit[], text: readonly Unit[], sides: readonly Doc[]): Map<number, number> {
   const [inBase, inText] = [keyCounts(base), keyCounts(text)];
   const at = new Map(text.map((u, j) => [u.key, j])), edited = rewriteOf();
   const out = new Map<number, number>();
   base.forEach((u, i) => {
     if (inBase.get(u.key) === 1 && inText.get(u.key) === 1) out.set(i, at.get(u.key)!);
   });
-  const used = new Set(out.values());
+  const used = new Set(out.values()), beside = writtenBeside(sides);
   const free = text.flatMap((v, j) => (used.has(j) || inBase.has(v.key) ? [] : [j]));
-  const found = base.flatMap((u, i) => (out.has(i) || inText.has(u.key) ? [] : [{ i, js: free.filter((j) => edited(u, text[j]!)) }]));
+  const found = base.flatMap((u, i) => (out.has(i) || inText.has(u.key) ? [] : [{ i, js: free.filter((j) => edited(u, text[j]!) && !beside(u, text[j]!)) }]));
   const wanted = tally(found.flatMap((f) => f.js));
   for (const { i, js } of found) if (js.length === 1 && wanted.get(js[0]!) === 1) out.set(i, js[0]!);
   return out;
@@ -87,9 +93,9 @@ function onceShingles(units: readonly Unit[]): Map<string, number> {
 
 /** By paragraph, and by runs of letters for the paragraphs that cannot be told (joined, split, half rewritten). */
 function orderLost(base: readonly Unit[], sides: readonly Doc[], merged: Doc): boolean {
-  const indices = base.map((_, i) => i), shown = placesIn(base, merged.units);
+  const indices = base.map((_, i) => i), shown = placesIn(base, merged.units, sides);
   const grams = [...onceShingles(base).keys()], shownGrams = onceShingles(merged.units);
-  return sides.some((d) => swappedAway(indices, placesIn(base, d.units), shown) || swappedAway(grams, onceShingles(d.units), shownGrams));
+  return sides.some((d) => swappedAway(indices, placesIn(base, d.units, [d]), shown) || swappedAway(grams, onceShingles(d.units), shownGrams));
 }
 
 /** A side cut one paragraph into two new neighbours: both are shown, and not next to each other. */
@@ -137,10 +143,10 @@ function mostClauses(u: Unit, v: Unit): boolean {
 
 /**
  * Where each base paragraph stands in `text`, by its words: they are all there once, ticked or not, or in the one new paragraph that still holds
- * most of its clauses. Not by likeness: among lines of one pattern a new line reads as any removed one.
+ * most of its clauses. Not by likeness: among lines of one pattern a new line reads as any removed one. `text` is made of what `sides` wrote.
  */
-function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: ReadonlyMap<string, number>, text: readonly Unit[]): Map<number, number> {
-  const its = text.map((u) => stripLineMarker(u.key));
+function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: ReadonlyMap<string, number>, text: readonly Unit[], sides: readonly Doc[]): Map<number, number> {
+  const its = text.map((u) => stripLineMarker(u.key)), beside = writtenBeside(sides);
   const inText = tally(its), at = new Map(its.map((w, j) => [w, j]));
   const fresh = its.flatMap((w, j) => (inBase.has(w) ? [] : [j]));
   const out = new Map<number, number>(), grown: Array<{ i: number; js: number[] }> = [];
@@ -148,7 +154,7 @@ function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: Read
     const words = said[i]!;
     if (inBase.get(words) !== 1) return;
     if (inText.get(words) === 1) out.set(i, at.get(words)!);
-    else if (!inText.has(words) && named(u).length) grown.push({ i, js: fresh.filter((j) => text[j]!.kind === u.kind && mostClauses(u, text[j]!)) });
+    else if (!inText.has(words) && named(u).length) grown.push({ i, js: fresh.filter((j) => text[j]!.kind === u.kind && mostClauses(u, text[j]!) && !beside(u, text[j]!)) });
   });
   const wanted = tally(grown.flatMap((g) => g.js));
   for (const { i, js } of grown) if (js.length === 1 && wanted.get(js[0]!) === 1) out.set(i, js[0]!);
@@ -161,7 +167,7 @@ function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: Read
  */
 function reversedUnasked(base: readonly Unit[], sides: readonly Doc[], merged: Doc, dragged: ReadonlySet<number>): boolean {
   const said = base.map((u) => stripLineMarker(u.key)), inBase = tally(said);
-  const places = [merged, ...sides].map((d) => wordPlaces(base, said, inBase, d.units));
+  const places = [merged, ...sides].map((d) => wordPlaces(base, said, inBase, d.units, d === merged ? sides : [d]));
   // where each base paragraph the answer shows stands there and in each version, -1 where it is not
   const shown = base.flatMap((_, i) => (places[0]!.has(i) ? [i] : [])), rows = shown.map((i) => places.map((p) => p.get(i) ?? -1));
   // a version that holds every one of them in the order shown leaves no such pair

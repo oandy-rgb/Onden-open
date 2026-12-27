@@ -126,6 +126,27 @@ describe.skipIf(!isTestDb)("undoing a body edit after later edits (D79)", () => 
     expect(await body(id)).toBe("第一行\n第二行（改）\n第三行，另一人補充\n");
   });
 
+  // Dragged paragraphs: the undo follows them, and one it cannot simply take out is told, not left standing while the undo says it worked.
+  const LONG = "週末要把線性代數的作業寫完再出門。";
+  it("the words of a paragraph dragged elsewhere since are taken back where it stands now", async () => {
+    const id = await note("undo after a drag", `買牛奶。\n\n${LONG}\n\n倒垃圾。\n\n打電話。\n`);
+    const a = await edit(id, `買牛奶。\n\n${LONG}星期一交。\n\n倒垃圾。\n\n打電話。\n`);
+    await edit(id, `買牛奶。\n\n倒垃圾。\n\n打電話。\n\n${LONG}星期一交。\n`);
+    expect((await restore(a)).status).toBe(200);
+    expect(await body(id)).toBe(`買牛奶。\n\n倒垃圾。\n\n打電話。\n\n${LONG}\n`);
+  });
+
+  it("a paragraph the edit added and someone dragged since: asked first, and with force it is gone", async () => {
+    const id = await note("undo of a dragged addition", "買牛奶。\n\n倒垃圾。\n\n打電話。\n");
+    const a = await edit(id, `買牛奶。\n\n${LONG}\n\n倒垃圾。\n\n打電話。\n`);
+    const dragged = `買牛奶。\n\n倒垃圾。\n\n打電話。\n\n${LONG}\n`;
+    await edit(id, dragged);
+    expect((await restore(a)).status).toBe(409);
+    expect(await body(id)).toBe(dragged);
+    expect((await restore(a, { force: true })).status).toBe(200);
+    expect(await body(id)).toBe("買牛奶。\n\n倒垃圾。\n\n打電話。\n");
+  });
+
   it("an event with no later edits reverts exactly", async () => {
     const id = await note("d79 plain", "alpha\nbeta\n");
     const a = await edit(id, "alpha\nbeta gamma\n");

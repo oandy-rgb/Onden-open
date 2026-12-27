@@ -32,17 +32,22 @@ describe("a save's merge with the switch on", () => {
     expect(mergeSavedText(BASE, mine, theirs, { by: "person", keep: "incoming" }).merged).toBe(mine);
   });
 
-  it("falls back to the lines' answer where paragraphs cannot answer, and for a restore", () => {
+  it("falls back to the lines' answer where paragraphs cannot answer", () => {
     const held = BASE.replace("倒垃圾。", "倒回收。");
     expect(mergeSavedTextByParagraphs(BASE, moved, held, undefined).path).toBe("moved"); // with the moves carried it is answered
     expect(mergeSavedText(BASE, moved, held, { by: "person" })).toEqual(mergeBody(BASE, moved, held));
     expect(mergeSavedText(BASE, moved, held, { by: "person", keep: "current" })).toEqual(mergeBody(BASE, held, moved));
-    expect(mergeSavedText(BASE, mine, theirs, { by: "restore" })).toEqual(mergeBody(BASE, mine, theirs));
-    // one paragraph of three lines, edited on its first and its last: the lines merge cleanly where paragraphs would ask
-    const para = "第一行。\n第二行。\n第三行。\n";
-    const [top, bottom] = [para.replace("第一行", "頭一行"), para.replace("第三行", "末一行")];
-    expect(mergeSavedTextByParagraphs(para, top, bottom, undefined)).not.toEqual(mergeBody(para, top, bottom));
-    expect(mergeSavedText(para, top, bottom, { by: "restore" })).toEqual(mergeBody(para, top, bottom));
+  });
+
+  // `Week 1.0` taken out by one, `Week 1.2` typed by the other, who kept `Week 1.0`: the new line is no rewrite of the removed one, so nothing is asked.
+  it.each([["paragraphs", "\n\n"], ["lines of one paragraph", "\n"]])("among %s of one pattern, one added is not taken for the one another side removed", (_, between) => {
+    const text = (...lines: string[]) => `${lines.join(between)}\n`;
+    const base = text("Week 1.0", "Week 1.1", "Week 1.3"), added = text("Week 1.0", "Week 1.1", "Week 1.2", "Week 1.3"), removed = text("Week 1.1", "Week 1.3");
+    const want = { merge: text("Week 1.1", "Week 1.2", "Week 1.3"), clean: true };
+    for (const [one, other] of [[added, removed], [removed, added]] as const) {
+      const { merged, clean } = mergeSavedTextByParagraphs(base, one, other, undefined);
+      expect({ merge: merged, clean }).toEqual(want);
+    }
   });
 
   it("a save that changed no text keeps what the note holds", () => {
@@ -60,7 +65,7 @@ const held = async (hash: string) => (hash === sha256Hex(BASE) ? BASE : null);
 
 describe("the view of two heads with the paragraph rule", () => {
   it("is asked again for the stored views and for notes whose history arrives", () => {
-    expect(storedViewsRule()).toBe(8);
+    expect(storedViewsRule()).toBe(9);
     expect(notesHistoryMayChange(["甲", "乙"])).toEqual(["甲", "乙"]);
   });
 

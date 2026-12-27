@@ -20,6 +20,7 @@ import { serverTruth } from "./serverTruthLoad";
 import { nodeIndexOf } from "../nodeIndex";
 import { settleSiteMarks } from "./siteMarks";
 import { historyWriterFor } from "./onlineWriters";
+import type { EditorBodyChange } from "../editorChangeLog";
 import { makeOnlineOperation } from "./onlineWrite";
 
 export type NotePatch = Partial<Pick<ContentNode, "title" | "markdown" | "parent_id" | "hidden" | "slug" | "presentation" | "order_key">>;
@@ -28,7 +29,7 @@ type NoteWriteOptions = { cursorState?: CursorState; baseMarkdown?: string; keep
   /** The version of the note's text `baseMarkdown` is, when the caller knows it (the editor's base: lib/data/bodyVersions.ts); sent as `based_on_version`. */
   basedOnVersion?: string;
   /** The editor's own edits since the base (lib/editorChangeLog.ts); the server uses them to move block anchors. */
-  bodyChange?: { changes: unknown; device: string };
+  bodyChange?: EditorBodyChange;
   /** The patch's queue row, written while it waited (keptWrites.ts): it is sent under that row's key. */
   kept?: KeptWrite };
 /** A note's first value for one attribute, written with the note itself. */

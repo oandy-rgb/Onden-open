@@ -54,6 +54,8 @@ export default defineConfig({
       "src/test/bodyMergeStrandedBase.test.ts",
       "src/test/noteMerge.test.ts",
       "src/test/noteMergeStretch.test.ts",
+      "src/test/noteMergeLines.test.ts",
+      "src/test/noteMergeSaveBudget.test.ts",
       "src/test/noteMergeHidden.test.ts",
       "src/test/noteMergeChecks.test.ts",
       "src/test/noteMergeMovedRule.test.ts",

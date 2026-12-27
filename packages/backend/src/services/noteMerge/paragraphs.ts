@@ -4,8 +4,10 @@
 //   answerByParagraphs(base, sides) the same with which of the two answered
 //
 // Every "merged" answer passes the check of lineCheck.ts, and a note too large to compare is asked about whole. Only the texts decide.
+import { gainsUntyped } from "./check.js";
 import { composeWithWhole, wholeConflict, type MergeSide } from "./compose.js";
 import { losesAChange } from "./lineCheck.js";
+import { agreeOnLines } from "./lines.js";
 import { composeMoved } from "./moved.js";
 import { splitUnits, type BodyMerge } from "../eventLog/index.js";
 
@@ -23,14 +25,27 @@ function tooMany(base: string, sides: readonly MergeSide[]): boolean {
   return gone * held.reduce((n, units) => n + units.filter((u) => !inBase.has(u.key)).length, 0) > MAX_PARAGRAPH_PAIRS;
 }
 
-export function answerByParagraphs(base: string, sides: readonly MergeSide[]): { merge: BodyMerge; path: "paragraphs" | "moved" } | null {
-  const changed = sides.filter((s, i) => s.text !== base && sides.findIndex((o) => o.text === s.text) === i);
-  if (changed.length > 1 && tooMany(base, changed)) return { merge: wholeConflict(base, changed), path: "paragraphs" };
+type Answer = { merge: BodyMerge; path: "paragraphs" | "moved" };
+
+const differing = (base: string, of: readonly MergeSide[]) => of.filter((s, i) => s.text !== base && of.findIndex((o) => o.text === s.text) === i);
+
+function answerOver(base: string, sides: readonly MergeSide[]): Answer | null {
   const composed = composeWithWhole(base, sides)?.answer;
   const merge = composed ?? composeMoved(base, sides);
   if (!merge) return null;
+  const changed = differing(base, sides);
   const lost = changed.length > 1 && merge.clean && losesAChange(splitUnits(base), changed.map((s) => splitUnits(s.text)), splitUnits(merge.merged));
   return { merge: lost ? wholeConflict(base, changed) : merge, path: composed ? "paragraphs" : "moved" };
+}
+
+export function answerByParagraphs(base: string, versions: readonly MergeSide[]): Answer | null {
+  const written = differing(base, versions);
+  if (written.length > 1 && tooMany(base, written)) return { merge: wholeConflict(base, written), path: "paragraphs" };
+  const sides = agreeOnLines(base, written, mergeParagraphs), answer = answerOver(base, sides);
+  if (!answer || sides === written) return answer;
+  // the lines one side was given may stand in the answer beside the paragraph they came from: then the lines are not merged
+  const was = splitUnits(base).units;
+  return gainsUntyped(was, was, splitUnits(answer.merge.merged).units, written.map((s) => splitUnits(s.text).units)) ? answerOver(base, written) : answer;
 }
 
 export const mergeParagraphs = (base: string, sides: readonly MergeSide[]): BodyMerge | null => answerByParagraphs(base, sides)?.merge ?? null;

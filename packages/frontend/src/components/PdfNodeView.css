@@ -28,6 +28,11 @@
   border-top: var(--ac-border-thin) solid color-mix(in srgb, var(--ac-line) 70%, transparent);
 }
 
+/* A toolbar in rows is tall: the bar gives the page back what padding it can. */
+.pdf-node-bar:has(.ink-note-toolbar--wrap) { padding-block: var(--ac-space-1); }
+/* On a phone, seven 44px buttons to a row need nearly the whole width. */
+.pdf-node-bar:has(.ink-note-toolbar--narrow) { padding-inline: var(--ac-space-1); }
+
 .pdf-node-ink-toolbar {
   flex: 1 1 auto;
   min-width: 0;

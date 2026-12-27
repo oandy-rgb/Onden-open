@@ -192,9 +192,11 @@ describe.skipIf(!isTestDb)("split a large note (DB)", () => {
     expect(trashed.markdown).toContain("後來加的");
   });
   // Why the app never sends a save made from the text a split cut (frontend lib/data/queuedSplit.ts): the server
-  // merges it like any save from an older text, the later write winning where both changed the same lines, and a
-  // split changed every line. So a line edited inside the text brings the whole text back, beside the child notes
-  // that now hold the same parts. (Only text added after the last line merges cleanly, below the contents list.)
+  // merges it like any save from an older text, the later write winning where both changed the same paragraphs, and a
+  // split changed every one. So a line edited inside the text brings the whole text back, beside the child notes
+  // that now hold the same parts, and the contents list is asked about. (Only text added after the last line merges
+  // cleanly, below the contents list.) The first heading may stay the contents list's link: it is that heading
+  // rewritten, which the late save did not touch.
   it("a save made from the text before the split brings the whole text back beside the children", async () => {
     const tag = randomUUID().slice(0, 6);
     const md = bigNote(4_000, tag);
@@ -205,7 +207,12 @@ describe.skipIf(!isTestDb)("split a large note (DB)", () => {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markdown: typed, base_markdown: md }),
     });
     expect(res.status).toBe(200);
-    expect((await row(source)).markdown).toBe(typed);
+    const lines = (text: string) => text.split("\n").filter(Boolean);
+    const [first, ...rest] = lines((await row(source)).markdown);
+    expect([`## 分類 ${tag} 0`, `- [[分類 ${tag} 0]]`]).toContain(first);
+    expect(rest).toEqual(lines(typed).slice(1));
+    const asked = await q(`SELECT 1 FROM domain_events WHERE target_id=$1 AND event_type='BODY_CONFLICT'`, [source]);
+    expect(asked.rows).toHaveLength(1);
     expect((await liveChildren(source)).map((c) => c.id)).toEqual(done.child_ids);
   });
 

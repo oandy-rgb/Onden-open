@@ -546,6 +546,17 @@ export function inkRegionToSvg(ink: string | null | undefined, region: InkRegion
   };
 }
 
+/** The rectangle each written line of a text box takes, as textMarkup sets them (their widths estimated, as its wrapping is). */
+export function textLineBoxes(box: InkOverlayText): Array<{ x: number; y: number; w: number; h: number }> {
+  const size = Number.isFinite(box.size) && box.size > 0 ? box.size : 22;
+  return wrapText(box.text, Math.max(1, box.w), size).flatMap((line, i) => {
+    const w = [...line.trimEnd()].reduce((sum, ch) => sum + charEm(ch) * size, 0);
+    if (w === 0) return [];
+    const x = box.align === "center" ? box.x + (box.w - w) / 2 : box.align === "right" ? box.x + box.w - w : box.x;
+    return [{ x, y: box.y + i * size * 1.3 + size * 0.1, w, h: size }];
+  });
+}
+
 /** A text box's extent on the page (its height is its lines', as textMarkup sets them). */
 function textBounds(box: InkOverlayText): Bounds {
   const size = Number.isFinite(box.size) && box.size > 0 ? box.size : 22;

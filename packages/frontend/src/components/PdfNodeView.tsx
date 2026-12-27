@@ -3,6 +3,7 @@ import { useTransientFlag } from "../hooks/useTransientFlag";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useDismiss } from "../hooks/useEscapeKey";
 import { useExpandedPane } from "../hooks/useExpandedPane";
+import { useStickyFootClearance } from "../hooks/useStickyFootClearance";
 import ExpandPaneButton from "./ExpandPaneButton";
 import "./PdfNodeView.css";
 
@@ -522,12 +523,15 @@ export default function PdfNodeView({
   };
 
   const pane = useExpandedPane(nodeId);
+  const barRef = useRef<HTMLDivElement>(null);
+  useStickyFootClearance(barRef);
 
   return (
     <div className={pane.expanded ? `pdf-node pane--expanded ${layerClass.fill}` : "pdf-node"}>
-      <div className="pdf-node-bar">
+      <div ref={barRef} className="pdf-node-bar">
         <InkToolbar
           className="pdf-node-ink-toolbar"
+          docked
           tool={activeTool}
           onToolChange={selectTool}
           leadingTools={SELECT_TOOLS}

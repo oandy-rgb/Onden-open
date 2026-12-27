@@ -6,7 +6,7 @@
 import { stripLineMarker } from "@onden/markdown";
 import { breaksTheTexts, keyCounts, tally } from "./check.js";
 import { needsBlankLine, stoodIn, wholeConflict, type MergeSide } from "./compose.js";
-import { holding, letters } from "./cut.js";
+import { holding, letters, oncePer } from "./cut.js";
 import { sameParagraph } from "./same.js";
 import { movedParagraphs } from "../blockMoves/index.js";
 import { splitUnits, type BodyMerge, type Doc, type Unit } from "../eventLog/index.js";
@@ -18,7 +18,7 @@ function rewriteOf(): (u: Unit, v: Unit) => boolean {
 }
 
 /** Words with a letter in them: a list number and the marks of a table or a quote are not. */
-export const named = (u: Unit) => u.key.match(/[\p{L}\p{N}]*\p{L}[\p{L}\p{N}]*/gu) ?? [];
+export const named = oncePer((u): readonly string[] => u.key.match(/[\p{L}\p{N}]*\p{L}[\p{L}\p{N}]*/gu) ?? []);
 
 /** Whether a side removed a base paragraph altogether: it holds nothing recognisably it, and not one word only that paragraph had. */
 function goneIn(base: readonly Unit[], side: readonly Unit[]): (u: Unit) => boolean {

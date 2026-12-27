@@ -728,6 +728,7 @@ export interface NoteBlockRefs {
 export interface NoteBodyEdits {
   gen: Generated<number>;
   lands: string;
+  moves: Json | null;
   note_id: string;
   ops: Json;
   parent_by: string;

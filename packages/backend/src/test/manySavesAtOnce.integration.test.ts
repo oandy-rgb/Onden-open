@@ -21,7 +21,8 @@ import { seedQ } from "./helpers/seedQ.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const POOL = pool.options?.max ?? 20;
-const BASE = "one\ntwo\nthree\n";
+// three paragraphs, so what the two writers add stands in different ones: one paragraph both changed would be a conflict, not the merge measured here
+const BASE = "one\n\ntwo\n\nthree\n";
 
 describe.skipIf(!isTestDb)("more saves at once than the pool has connections", () => {
   let ws = "";
@@ -51,7 +52,7 @@ describe.skipIf(!isTestDb)("more saves at once than the pool has connections", (
   async function note(): Promise<string> {
     const created = await send("/api/nodes", "POST", { title: `MANY ${stamp} ${serial++}`, markdown: BASE, space_id: space });
     const { id } = await created.json() as { id: string };
-    expect((await send(`/api/nodes/${id}`, "PATCH", { markdown: `server\n${BASE}`, base_markdown: BASE })).status).toBe(200);
+    expect((await send(`/api/nodes/${id}`, "PATCH", { markdown: `server\n\n${BASE}`, base_markdown: BASE })).status).toBe(200);
     await awaitNodeDispatcher(id);
     return id;
   }
@@ -81,10 +82,10 @@ describe.skipIf(!isTestDb)("more saves at once than the pool has connections", (
       const ids: string[] = [];
       for (let i = 0; i < POOL * 2; i++) ids.push(await note());
       const statuses = await behindTheLock(Math.min(POOL, ids.length), () =>
-        Promise.all(ids.map(async (id) => (await send(`/api/nodes/${id}`, "PATCH", { markdown: `${BASE}mine\n`, ...extra })).status)));
+        Promise.all(ids.map(async (id) => (await send(`/api/nodes/${id}`, "PATCH", { markdown: `${BASE}\nmine\n`, ...extra })).status)));
       expect(statuses).toEqual(ids.map(() => 200));
       const stored = await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = ANY($1::uuid[])`, [ids]);
-      const want = "base_markdown" in extra ? `server\n${BASE}mine\n` : `${BASE}mine\n`;
+      const want = "base_markdown" in extra ? `server\n\n${BASE}\nmine\n` : `${BASE}\nmine\n`;
       expect(stored.rows.map((r) => r.markdown)).toEqual(ids.map(() => want));
       await Promise.all(ids.map((id) => awaitNodeDispatcher(id)));
     }, 60_000);

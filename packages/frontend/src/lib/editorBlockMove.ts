@@ -15,13 +15,14 @@
 // The marks are boxes over the text, not decorations: they also cover a drawn table or picture, and write nothing
 // into the content (no DOM selection, no IME disturbance).
 
-import { EditorSelection, Prec, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { Annotation, EditorSelection, Prec, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { foldEffect, foldedRanges } from "@codemirror/language";
 import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import { dropPlaces, movableBlockAt, moveBlockTo, moveBlockStep, type BlockMoveResult, type MovableBlock } from "@onden/markdown/movable-blocks";
 import { docString } from "./editorDocText";
 import { movedAnchors } from "./editorAnchors";
+import type { BlockMove } from "./editorChangeLog";
 import { selectPicture } from "./editorEmbeds";
 import { isCoarsePointer } from "./mediaQuery";
 import { scrollerAt } from "./scrollerAt";
@@ -30,6 +31,9 @@ import { t } from "./i18n";
 import "./editorBlockMove.css";
 
 type Span = { from: number; to: number };
+
+/** On a move's transaction: the block moved, for the change log the save sends (lib/editorChangeLog). */
+export const blockMoved = Annotation.define<BlockMove>();
 
 /** Folds that moved with their blocks, so that undo can fold them where they were. */
 const foldsMoved = StateEffect.define<{ now: readonly Span[]; was: readonly Span[] }>({
@@ -51,7 +55,7 @@ function unfolded(state: EditorState, at: number): boolean {
   return open;
 }
 
-function apply(view: EditorView, moved: BlockMoveResult): void {
+function apply(view: EditorView, block: MovableBlock, moved: BlockMoveResult): void {
   const { state } = view;
   const changes = state.changes(moved.changes);
   const runOf = (pos: number) => moved.shifted.find((r) => pos >= r.from && pos <= r.to);
@@ -72,7 +76,7 @@ function apply(view: EditorView, moved: BlockMoveResult): void {
       ...(was.length > 0 ? [foldsMoved.of({ now, was }), ...now.map((s) => foldEffect.of(s))] : []),
       EditorView.scrollIntoView(moved.shifted[0]!.at, { y: "nearest" }),
     ],
-    annotations: isolateHistory.of("full"),
+    annotations: [isolateHistory.of("full"), blockMoved.of({ ...moved.shifted[0]!, kind: block.kind === "heading" ? "section" : "block" })],
     userEvent: "move.block",
   });
 }
@@ -81,8 +85,8 @@ function apply(view: EditorView, moved: BlockMoveResult): void {
 function stepBlock(view: EditorView, pos: number, direction: -1 | 1): number | null {
   const block = view.composing ? null : movableAt(view, pos);
   const moved = block && moveBlockStep(docString(view.state.doc), block, direction, (at) => unfolded(view.state, at));
-  if (!moved) return null;
-  apply(view, moved);
+  if (!block || !moved) return null;
+  apply(view, block, moved);
   return moved.shifted[0]!.at;
 }
 
@@ -380,7 +384,7 @@ const overlay = ViewPlugin.fromClass(class {
     const drop = () => {
       const chosen = target;
       end();
-      if (chosen && !view.state.readOnly) apply(view, chosen);
+      if (chosen && !view.state.readOnly) apply(view, block, chosen);
     };
     doc.addEventListener("pointermove", move);
     doc.addEventListener("pointerup", drop);

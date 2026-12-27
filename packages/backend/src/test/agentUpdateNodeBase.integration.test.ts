@@ -142,14 +142,17 @@ describe.skipIf(!isTestDb)("agent updateNode sends its base (D87)", () => {
     expect(conflict.rows[0]!.payload).toMatchObject({ overridden_preview: "A user\n\nB\n", incoming_actor_id: agent.id });
   });
 
-  it("text the person and the agent both added at one point is kept twice over", async () => {
+  it("text the person and the agent both added in one paragraph is one paragraph both changed: the agent's stands, the person's goes to the inbox", async () => {
     const id = await note("both-add", "A\n\nB\n");
     const seen = await read(id);
     await userSaves(id, "A-user\n\nB\n", "A\n\nB\n");
     const saved = await callTool("updateNode", { id, markdown: "A-agent\n\nB\n", base_markdown: seen },
       { actor: agent, workspaceId: ws }) as Saved;
-    expect(await body(id)).toBe("A-agent-user\n\nB\n");
-    expect(saved.conflicts ?? []).toHaveLength(0);
+    expect(await body(id)).toBe("A-agent\n\nB\n");
+    expect(saved.conflicts).toHaveLength(1);
+    const conflict = await q<{ payload: { overridden_preview: string } }>(
+      `SELECT payload FROM domain_events WHERE event_type = 'BODY_CONFLICT' AND target_id = $1`, [id]);
+    expect(conflict.rows[0]!.payload.overridden_preview).toBe("A-user\n\nB\n");
   });
 
   it("a dry run previews the merge and its conflicts without writing", async () => {

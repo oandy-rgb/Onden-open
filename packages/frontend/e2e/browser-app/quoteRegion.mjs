@@ -63,11 +63,15 @@ try {
   await page.locator(".pagebook path, .pagebook canvas").first().waitFor({ timeout: 20_000 }); // the stored stroke is drawn (an SVG, or the pen surface's canvas)
   await shot("1-source");
   const tool = page.locator('button.ink-tool-btn[aria-label^="引用"]').first();
-  check("the toolbar has an 「引用」 tool", await tool.isVisible().catch(() => false));
-  // On a phone the toolbar sits under the page (the note scrolls as a whole): bring it up, then use it.
-  await tool.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  await tool.click();
-  check("the tool is on", (await tool.getAttribute("aria-pressed")) === "true");
+  const moreButton = page.locator(".ink-note-toolbar [data-pdf-more]");
+  // On a phone the toolbar sits under the page (the note scrolls as a whole): bring it up, then use it. The 「引用」
+  // tool is in 「⋯」 there, and 「⋯」 shows as chosen while it is in hand.
+  await moreButton.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const inBar = await tool.isVisible().catch(() => false);
+  if (!inBar) await moreButton.click();
+  check("the toolbar has an 「引用」 tool", await page.locator('[data-ink-tool="quote"]').isVisible().catch(() => false));
+  await page.locator('[data-ink-tool="quote"]').click();
+  check("the tool is on", (await (inBar ? tool : moreButton).getAttribute("aria-pressed")) === "true");
   await sheet().evaluate((el) => el.scrollIntoView({ block: "start" }));
   await drag([100, 300], [500, 460]);
   const copy = page.locator(".ink-region-copy");

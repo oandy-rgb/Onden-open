@@ -203,7 +203,7 @@ async function members(spaceId: string): Promise<Array<{ id: string; name: strin
   return r.rows;
 }
 
-async function membershipEpoch(workspaceId: string): Promise<string> {
+export async function membershipEpoch(workspaceId: string): Promise<string> {
   const r = await q<{ e: string }>(`SELECT membership_epoch::text AS e FROM workspaces WHERE id = $1`, [workspaceId]);
   return r.rows[0]?.e ?? "0";
 }

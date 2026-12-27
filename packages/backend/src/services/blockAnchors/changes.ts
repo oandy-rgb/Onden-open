@@ -14,8 +14,9 @@ import type { CarriedAnchor } from "./mapping.js";
 
 /** What an editor save says about how the text changed (PATCH `body_change`): its ChangeSet, unverified,
  *  which device made the edit (recorded on the anchor events, proposal §3.1), and where it says it moved anchors to
- *  (`carried_anchors`, a hint: mapping.ts decides what to believe). */
-export type EditorBodyChange = { changes: unknown; device: string | null; carried?: CarriedAnchor[] };
+ *  (`carried_anchors`, a hint: mapping.ts decides what to believe), and which blocks it moved (`moves`, unverified:
+ *  services/blockMoves/verified.ts). */
+export type EditorBodyChange = { changes: unknown; device: string | null; carried?: CarriedAnchor[]; moves?: unknown };
 
 /** The request's `body_change`, or undefined when absent or not shaped like one. */
 export function readEditorBodyChange(raw: unknown): EditorBodyChange | undefined {
@@ -25,6 +26,7 @@ export function readEditorBodyChange(raw: unknown): EditorBodyChange | undefined
   return {
     changes: (raw as { changes: unknown }).changes, device: typeof device === "string" && device.length > 0 && device.length <= 64 ? device : null,
     ...(carried.length > 0 ? { carried } : {}),
+    ...("moves" in raw ? { moves: raw.moves } : {}),
   };
 }
 

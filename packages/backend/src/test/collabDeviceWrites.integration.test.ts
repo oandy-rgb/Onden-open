@@ -3,7 +3,8 @@
 // ordinary save (node B, the device), and pin what the merge does with each order of events. The "page" here is a few lines of this file, not the editor.
 //
 // The rule: while in the room the device writes nothing. After a lost connection (or a closed page) it first learns what the server stored from the room,
-// takes it with one exchange, and writes its own text over exactly that. Writing at once instead can put a corrected word in the note twice (pinned below).
+// takes it with one exchange, and writes its own text over exactly that. Writing at once instead makes two versions of a paragraph to decide between
+// (pinned below; the merge by lines before rule 6 put a corrected word in the note twice and asked nobody).
 //
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { afterEach, describe, expect, it } from "vitest";
@@ -134,10 +135,10 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     }
   }
 
-  // What the rule is for. The room holds a word the person then corrects offline: written at once, over the last text the page counted saved, the note
-  // ends with both words, the merge counts it clean and nobody is asked. The same happens on one server with no device (the second test).
+  // What the rule is for. The room holds a word the person then corrects offline: written at once, over the last text the page counted saved, the
+  // paragraph has two versions and the person is asked. One server with no device keeps the later word and says so (the second test).
   for (const order of ["before", "after"] as const) {
-    it(`writing at once, the room storing ${order} that write, over a sent word that was then corrected: the note has both`, async () => {
+    it(`writing at once, the room storing ${order} that write, over a sent word that was then corrected: both are kept and the person is asked`, async () => {
       const { a, b, id } = await world();
       const page = await pageInRoom(a, b, id);
       await page.type(" oen");
@@ -145,15 +146,25 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
       await save(b, id, `${START} one`, page.synced);
       if (order === "after") await page.store();
       await settleBoth(a, b);
-      for (const p of [a, b]) expect(await holds(p, id)).toMatchObject({ shown: `${START} oen one`, kind: "merged" });
+      for (const p of [a, b]) {
+        const held = await holds(p, id);
+        expect(held.kind).toBe("conflict");
+        // one paragraph changed on both sides: one reading is shown, never the two words run together, and the other is kept beside it
+        expect(held.shown).toBe(order === "before" ? `${START} one` : `${START} oen`);
+        expect(held.others).toContain(order === "before" ? `${START} oen` : `${START} one`);
+      }
     });
   }
 
-  it("the same on the server alone: a save over the text from before the room's own store keeps both words", async () => {
+  it("the same on the server alone: a save over the text from before the room's own store wins the paragraph, says so, and the other stays in history", async () => {
     const { a, id } = await world();
     await save(a, id, `${START} oen`, START);
     await save(a, id, `${START} one`, START);
-    expect((await holds(a, id)).shown).toBe(`${START} oen one`);
+    expect((await holds(a, id)).shown).toBe(`${START} one`);
+    const kept = await onNode(a.node, async () => (await q<{ text: string }>(
+      `SELECT b.content AS text FROM note_versions v JOIN blobs b ON b.hash = v.content_hash WHERE v.note_id = $1 AND v.unit = 'body'`, [id])).rows.map((r) => r.text));
+    expect(kept).toContain(`${START} oen`);
+    expect((await onNode(a.node, () => q(`SELECT 1 FROM domain_events WHERE event_type = 'BODY_CONFLICT' AND target_id = $1`, [id]))).rowCount).toBe(1);
   });
 
   // The person leaves the note. The page keeps holding it until the device has taken the room's last text, whichever comes first.
@@ -189,7 +200,7 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     });
   }
 
-  it("different paragraphs, but the server saved twice since the device last took the note: both versions are kept and the person is asked", async () => {
+  it("different paragraphs, though the server saved twice since the device last took the note: merged, every change in it", async () => {
     const { a, b, id } = await world();
     await save(a, id, "one\n\ntwo\n\nthree", START);
     await settleBoth(a, b);
@@ -197,7 +208,8 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     await save(a, id, "ONE\n\nTWO\n\nthree", "ONE\n\ntwo\n\nthree");
     await save(b, id, "one\n\ntwo\n\nTHREE", "one\n\ntwo\n\nthree");
     await settleBoth(a, b);
-    expect(await holds(a, id)).toEqual({ shown: "one\n\ntwo\n\nTHREE", kind: "needs-decision", others: ["ONE\n\nTWO\n\nthree"] });
+    // the common version is traced through the server's two saves, and each paragraph has one side's change
+    expect(await holds(a, id)).toMatchObject({ shown: "ONE\n\nTWO\n\nTHREE", kind: "merged" });
   });
 
   it("a device that did not take two of the room's saves before the cut: both versions are kept, the newer is shown, and the person is asked", async () => {
@@ -211,16 +223,21 @@ describe.skipIf(!isTestDatabase())("a device's page in a server's room: who writ
     await settleBoth(a, b);
     const onA = await holds(a, id);
     expect(await holds(b, id)).toEqual(onA);
-    expect(onA).toEqual({ shown: `${START} one two off`, kind: "needs-decision", others: [`${START} one two`] });
+    expect(onA).toEqual({ shown: `${START} one two off`, kind: "conflict", others: [`${START} one two`] });
   });
 
-  it("why the base must be a text the device holds: written over the room's text before it arrived, the other person's paragraph leaves the note", async () => {
+  it("written over the room's text before it arrived: the common version is traced, and the other person's paragraph stays in the note", async () => {
     const { a, b, id } = await world();
     const roomText = `${START}\n\nfrom the room`;
     await save(a, id, roomText, START);
     await save(b, id, `${roomText}\n\nmine`, roomText);
     await settleBoth(a, b);
-    for (const p of [a, b]) expect(await holds(p, id)).toEqual({ shown: `${START}\n\nmine`, kind: "needs-decision", others: [roomText] });
+    // before rule 6 the base it named was one this node did not hold, so the newer text alone was shown and the other person's paragraph left the note
+    const onA = await holds(a, id);
+    expect(await holds(b, id)).toEqual(onA);
+    // the two paragraphs stand at one place, in the order of the devices' ids (docs/decisions/body-insert-order.md), which are new each run
+    expect(onA.kind).toBe("merged");
+    expect([`${START}\n\nmine\n\nfrom the room`, `${START}\n\nfrom the room\n\nmine`]).toContain(onA.shown);
   });
 
   it("the same order with the device's own held text as the base keeps every paragraph once", async () => {

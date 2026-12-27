@@ -6,6 +6,7 @@ import { changedSpan } from "../lib/changedSpan";
 import { changeOrigin, ExternalSync } from "../lib/editorChangeOrigin";
 import { composingEnded, composingField } from "../lib/editorComposing";
 import { carriedInUpdate } from "../lib/editorAnchors";
+import { blockMoved } from "../lib/editorBlockMove";
 import { recordEditorUpdate, resetEditorChanges } from "../lib/editorChangeLog";
 import { docString } from "../lib/editorDocText";
 import { revealFirstMatch, revealRange } from "../lib/editorFind";
@@ -90,7 +91,11 @@ export function useEditorNoteText({ viewRef, nodeKeyRef, nodeKey, value, onChang
         if (composingEnded(update) && outsideWaiting.current) setCompositionEnds((n) => n + 1);
         const origin = changeOrigin(update);
         const external = origin === "sync";
-        if (update.docChanged && nodeKeyRef.current) recordEditorUpdate(nodeKeyRef.current, update.changes, { external, carried: carriedInUpdate(update) });
+        if (update.docChanged && nodeKeyRef.current) {
+          // A move is one transaction of its own (lib/editorBlockMove).
+          const move = update.transactions.length === 1 ? update.transactions[0]!.annotation(blockMoved) : undefined;
+          recordEditorUpdate(nodeKeyRef.current, update.changes, { external, carried: carriedInUpdate(update), move });
+        }
         if (update.docChanged && !external) {
           // The person typed: the caret is theirs. An empty note (a new one) had nothing to restore a caret into,
           // so the restore was still waiting for "the body" — and took the first key for it: it put the caret

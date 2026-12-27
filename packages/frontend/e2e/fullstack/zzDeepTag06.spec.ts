@@ -134,7 +134,7 @@ test("TAG-06: inheritance, overrides, rollup, sources, revoked access", async ({
   // The rollup of a note they can read is readable (R is in the default space).
   expect(await roll(R, hp)).toEqual(["total=5", "kids=3"]); // r4 is still a child, only its value was removed
   await ready(hp, `/?view=notes&node=${OC}`);
-  await expect(hp.getByText("It no longer exists, or you can't see it.")).toBeVisible();
+  await expect(hp.getByText("It no longer exists, or you can't see it.").filter({ visible: true })).toHaveCount(1); // a second copy waits in the empty pane, for when the list is folded
   const editorBody = await hp.locator("body").innerText();
   expect(editorBody).not.toContain("99999");
   expect(editorBody).not.toContain(`SecretParent ${stamp}`);

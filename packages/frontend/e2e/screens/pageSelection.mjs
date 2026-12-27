@@ -1,6 +1,8 @@
 // The Select tool on a handwriting page, zoomed to about 200%: select, paste, drag the copy away, pull a corner, and the
 // bar at each edge of the view. On a touch screen the drags are fingers, with 「手指只捲動」 on (the owner's phone after a
 // pen was seen). Each step checks what it shows. Also run over tablet and dark by e2e/browser-app/pageSelection.mjs.
+import { pressInk } from "../browser-app/lib/inkBar.mjs";
+
 const NOTE = "00000000-0000-4000-8000-0000000e0004";
 const line = (id, y, x0 = 330, x1 = 520) => ({ id, color: "#15130d", size: 5, toolId: "pen", points: Array.from({ length: 13 }, (_, i) => [x0 + ((x1 - x0) * i) / 12, y + (i % 4) * 9, 0.5]) });
 // Two handwritten-looking lines to select, and other writing under them that must stay where it is.
@@ -113,7 +115,7 @@ export default {
     ["複製再貼上：複本在原件旁", async (page) => {
       const before = await frameBox(page);
       await page.locator(".ink-region-bar [data-page-copy]").click();
-      await page.locator(".ink-note-toolbar [data-page-paste]").click();
+      await pressInk(page, "paste");
       await page.waitForTimeout(1600);
       const after = await frameBox(page);
       const clear = after.x >= before.x + before.width || after.x + after.width <= before.x || after.y >= before.y + before.height || after.y + after.height <= before.y;

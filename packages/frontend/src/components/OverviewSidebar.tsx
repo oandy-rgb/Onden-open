@@ -5,6 +5,7 @@ import React, { Suspense, memo, useState, useMemo, useRef, useEffect, useId, use
 import { Layers, MoreHorizontal, Pin, Plus, Search, Trash2 } from "lucide-react";
 import { holdSurface } from "../lib/touchHold";
 import "./OverviewSidebar.css";
+import MissingNoteNotice from "./MissingNoteNotice";
 import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
 import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
@@ -600,6 +601,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
         />
       )}
       {showToolbar && !mobileLayout && <div className="sidebar-sort-bar">{toolbar}</div>}
+      <MissingNoteNotice />
       <div
         ref={pageListEl}
         className="obsidian-page-list"

@@ -36,6 +36,7 @@ describe.skipIf(!isTestDb)("concurrent saves of one line", () => {
   const save = (markdown: string) =>
     req(`/api/nodes/${nodeId}`, { markdown, base_markdown: base }, "PATCH");
   const body = async () => (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [nodeId])).rows[0]!.markdown;
+  const kept = async () => ((await (await req(`/api/nodes/${nodeId}/versions`)).json()) as Array<{ markdown: string }>).map((v) => v.markdown);
   const conflicts = async () => (await q(`SELECT 1 FROM domain_events WHERE target_id = $1 AND event_type = 'BODY_CONFLICT'`, [nodeId])).rows.length;
 
   beforeEach(async () => {
@@ -46,11 +47,14 @@ describe.skipIf(!isTestDb)("concurrent saves of one line", () => {
     nodeId = ((await created.json()) as { id: string }).id;
   });
 
-  it("typing at the same place in the line keeps both texts and records no conflict", async () => {
+  // Merged by paragraphs, one line is one writer's or the other's: two sentences typed into it are never mixed word by word (what the owner
+  // accepted on #3211). Lines of their own in one paragraph both stay (noteMergeLines.test.ts).
+  it("typing at the same place in the line keeps the later save, asks, and the other text is its own version", async () => {
     expect((await save("# 標題\n\n第二段 beta [A同段]\n")).status).toBe(200);
     expect((await save("# 標題\n\n第二段 beta [B同段]\n")).status).toBe(200);
-    expect(await body()).toBe("# 標題\n\n第二段 beta [A同段] [B同段]\n");
-    expect(await conflicts()).toBe(0);
+    expect(await body()).toBe("# 標題\n\n第二段 beta [B同段]\n");
+    expect(await conflicts()).toBe(1);
+    expect(await kept()).toContain("# 標題\n\n第二段 beta [A同段]\n");
   });
 
   it("rewriting the same words keeps the later save, and the overridden body is its own version", async () => {
@@ -58,8 +62,8 @@ describe.skipIf(!isTestDb)("concurrent saves of one line", () => {
     await save("# 標題\n\n第二段 gamma\n");
     expect(await body()).toBe("# 標題\n\n第二段 gamma\n");
     expect(await conflicts()).toBe(1);
-    const versions = (await (await req(`/api/nodes/${nodeId}/versions`)).json()) as Array<{ markdown: string }>;
-    expect(versions.map((v) => v.markdown)).toContain("# 標題\n\n第二段 alpha\n");
-    expect(versions[0]!.markdown).toBe("# 標題\n\n第二段 gamma\n");
+    const versions = await kept();
+    expect(versions).toContain("# 標題\n\n第二段 alpha\n");
+    expect(versions[0]).toBe("# 標題\n\n第二段 gamma\n");
   });
 });

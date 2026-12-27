@@ -28,6 +28,10 @@ const body = (distinct: boolean, count = LINES) =>
 const first = (text: string) => `typed first\n${text}`;
 const last = (text: string) => `${text}typed last\n`;
 
+/** What a save stores when both writers changed the note. The note has no blank line, so it is one paragraph; each writer added a line of their own to
+ *  it, so both lines are there (services/noteMerge/lines.ts), whichever way the lines repeat. The merge once overflowed the stack here (120,000 lines). */
+const storedBySave = (base: string) => first(last(base));
+
 /** What the merge stores when both writers changed the note. With every line different there is no line diff
  *  (bodyMerge.ts lineHunks), so the whole body is one conflict: the later save is kept and the earlier one stays in
  *  version history. */
@@ -92,7 +96,7 @@ describe.skipIf(!isTestDb)("a save that needs the merge on a very large note", (
       expect(merged.status).toBe(200);
       await awaitNodeDispatcher(id);
       const stored = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown;
-      expect(stored === expected(base, distinct)).toBe(true);
+      expect(stored === storedBySave(base)).toBe(true);
       // The first writer's text is still a version of the note, whether or not the merged body holds it.
       const versions = await q<{ n: string }>(
         `SELECT count(*)::text AS n FROM note_versions v JOIN blobs b ON b.hash = v.content_hash

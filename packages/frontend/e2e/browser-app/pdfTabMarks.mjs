@@ -11,6 +11,7 @@
 //   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/pdfTabMarks.mjs [chromium|mobile-chrome] [--dir dist-browser]
 // The pointer is a mouse (Playwright's mouse events), on the phone size too: a finger or a pen is not tested here.
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
+import { pressInk } from "./lib/inkBar.mjs";
 
 const engine = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "chromium";
 const vp = VIEWPORTS.find((v) => v.id === (engine === "mobile-chrome" ? "pixel5" : "1280"));
@@ -73,7 +74,7 @@ try {
     await page.locator(".pdf-text-layer span", { hasText: "Mitochondria" }).first().waitFor({ timeout: 30_000 });
     await page.waitForTimeout(500);
   };
-  const tool = async (id) => { await page.locator(`[data-ink-tool="${id}"]`).first().click(); await page.waitForTimeout(200); };
+  const tool = async (id) => { await pressInk(page, id); await page.waitForTimeout(200); };
   /** A drag across the words on the page, from the start of "Mitochondria" to the end of "energy". */
   const dragOverWords = async () => {
     const span = await page.locator(".pdf-text-layer span", { hasText: "Mitochondria" }).first().boundingBox();

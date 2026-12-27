@@ -9,7 +9,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { describe, it, expect, beforeAll, vi } from "vitest";
-import { q, getWorkspaceId } from "../db.js";
+import { q, getWorkspaceId, withTransaction } from "../db.js";
 import { joinDefaultSpace } from "./helpers/spaceFixtures.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -94,10 +94,12 @@ describe.skipIf(!isTestDb)("undoing a body edit after later edits (D79)", () => 
 
   it("an edit that recorded no inverse patch is history_incomplete, not a restore that does nothing", async () => {
     const id = await note("d79 no inverse", "before\n");
-    // A lone surrogate (possible through a JSON \\uD800 escape) has no encodable patch.
-    const a = await edit(id, "after \uD800\n");
-    const stored = (await q<{ p: string }>(`SELECT tx_meta->>'inverse_patch' AS p FROM domain_events WHERE id = $1::bigint`, [a])).rows[0]!.p;
-    expect(stored).toBe("no-inverse-patch");
+    const a = await edit(id, "after\n");
+    // An event stored before half a character pair was replaced on the way in may hold no encodable patch.
+    await withTransaction(async () => {
+      await q("SET LOCAL session_replication_role = replica"); // domain_events is append-only
+      await q(`UPDATE domain_events SET tx_meta = jsonb_set(tx_meta, '{inverse_patch}', '"no-inverse-patch"') WHERE id = $1::bigint`, [a]);
+    });
     const written = await body(id);
     const refused = await restore(a);
     expect(refused.status).toBe(409);
@@ -130,5 +132,18 @@ describe.skipIf(!isTestDb)("undoing a body edit after later edits (D79)", () => 
     expect(await preview(a)).toMatchObject({ can_apply_cleanly: true, restored_body: "alpha\nbeta\n" });
     expect((await restore(a)).status).toBe(200);
     expect(await body(id)).toBe("alpha\nbeta\n");
+  });
+
+  // Half a character pair is stored as U+FFFD; a device that sends the original half again must compare as the stored text does.
+  it.each([
+    ["an earlier base, the same words again", "one"],
+    ["a base that holds the half character", "one \ud800"],
+  ])("a save with %s does not repeat the words after it", async (label, base) => {
+    const id = await note(`half ${label}`, "one");
+    const save = async (json: Record<string, unknown>) => { const res = await req(`/api/nodes/${id}`, { method: "PATCH", json }); expect([res.status, res.status === 200 ? "" : await res.text()]).toEqual([200, ""]); };
+    if (base !== "one") await save({ markdown: base });
+    else await save({ markdown: "one \ud800 two", base_markdown: base });
+    await save({ markdown: "one \ud800 two", base_markdown: base });
+    expect(await body(id)).toBe("one \ufffd two");
   });
 });

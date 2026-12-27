@@ -25,6 +25,7 @@ const ZERO_EDGE_OK: Record<string, string> = {
   "components/siteFrame/siteReading.css .s-space-panel": "the published site's wide reading layout: sticks to the top of the page in a browser window. A published page's viewport has no viewport-fit=cover (packages/markdown/src/siteHead.test.ts pins it), so the browser keeps the content clear of the status bar and notch itself and env(safe-area-inset-top) is 0; the narrow layout is not sticky",
   "components/ui/ui.css .pane-resizer--inspector": "zero-height handle at the top of the pane; its strip is --ac-workspace-height tall",
   "components/ui/ui.css .ui-sheet-backdrop": "fills the window as a scrim; nothing in it is pressed",
+  "components/viewTabs/ViewTabs.css .overview-workspace .obsidian-tiptap-wrap--media .pdf-node > .pdf-node-bar": "the pen bar under a note's page, stuck to the bottom of the note column's own scroller, which the workspace height already ends above the bottom nav and the inset",
   "lib/editorFind.css .note-find": "sticks at the top of the note's scroller (a phone's note strip, which already yields, is above it)",
   "modules/daily/day/day.css .tg-head": "head of the timeline's own scroller",
   "modules/daily/day/external/external.css .ext-allday": "inside the timeline's own scroller",

@@ -12,15 +12,17 @@
 //   - `images` are pictures of the note (`/api/media/<id>`, nothing else), drawn under the lines.
 //   - `svg` (no version writes it yet; for stickers shipped with the app) is one coloured SVG drawing filling the box. It is only ever shown as an
 //     image (`data:` URL), where a browser runs no script and loads nothing outside it.
-//   - `rot` turns it about its middle (degrees); `fx` is reserved for an effect and only kept.
+//   - `rot` turns it about its middle (degrees). `fx` holds effects: `{ edge: "white" }` is the white edge of a cut-out sticker (stickerEdge.ts),
+//     drawn around what the art shows, never stored as a picture; anything else in `fx` is only kept.
 //   - `requires` names what a reader must understand; an art this version cannot read (a newer `v`, an unknown name, over the limits) is drawn as a
 //     grey box and kept as stored.
 //
 // Stickers placed before this was built are ordinary strokes and stay so.
 
 import { asShape, asStroke, isRecord, type InkShape, type InkStroke } from "./inkFormat.js";
-import { drawDocument, textMarkup, turnedAttr, type InkUnder } from "./inkSvg.js";
+import { drawDocument, textLineBoxes, textMarkup, turnedAttr, type InkUnder } from "./inkSvg.js";
 import { inkShapePolylines } from "./inkShapes.js";
+import { STICKER_EDGE_SHADOW, STICKER_EDGE_WIDTH, stickerEdgeMarkup, stickerEdgeOutline, type EdgeOutline, type EdgeShape, type PictureCover } from "./stickerEdge.js";
 import { MEDIA_URL_PREFIX } from "./mediaRefs.js";
 import { decodePageImages, isPageImageSrc, isPageSticker, turnedBounds, PAGE_IMAGE_MIN_SIDE, type PageImage, type PageImagesDoc } from "./pageImages.js";
 import { PAGE_TEXT_SIZES, readTextBoxFields, type PageTextBox } from "./pageText.js";
@@ -121,12 +123,16 @@ const GREY_BOX = (x: number, y: number, w: number, h: number) => `<path d="M${n1
 const image = (href: string, x: number, y: number, w: number, h: number) =>
   `<image href="${escapeAttr(href)}" x="${n1(x)}" y="${n1(y)}" width="${n1(w)}" height="${n1(h)}" preserveAspectRatio="xMidYMid meet"/>`;
 
-/** How a picture's stored address is reached from where the drawing is shown; null: it cannot be, and a grey box stands for it. */
-export type PictureHref = (src: string) => string | null;
+/** How a picture's stored address is reached from where the drawing is shown; null: it cannot be, and a grey box stands for it. `cover`, where the
+ *  host can decode pictures, says which of a picture's pixels are opaque, so a white edge can follow them (without it: around its rectangle). */
+export type PictureHref = ((src: string) => string | null) & { cover?: PictureCoverOf };
+export type PictureCoverOf = (src: string) => PictureCover | null;
 type DrawOptions = { href?: PictureHref; color?: (color: string) => string };
 
 // A drawing the server keeps (a published page, a picture carried by an embed) holds no picture's bytes: who may see a picture
 // changes after it is drawn. It names the file instead, and fillPendingPictures puts it in, or a grey box, each time it is served.
+// It has no `cover` for the same reason: a white edge drawn along the picture would keep its outline after the picture is taken back,
+// so there the edge goes around the picture's rectangle.
 const PENDING = "onden-sticker:";
 export const pendingPictureHref: PictureHref = (src) => (isPageImageSrc(src) ? src.replace(MEDIA_URL_PREFIX, PENDING) : null);
 const PENDING_IMAGE = /<image href="onden-sticker:([^"]+)" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" preserveAspectRatio="xMidYMid meet"\/>/g;
@@ -139,9 +145,74 @@ export const fillPendingPictures = (svg: string, urlOf: (filename: string) => st
     return url ? image(url, Number(x), Number(y), Number(w), Number(h)) : GREY_BOX(Number(x), Number(y), Number(w), Number(h));
   });
 
+/** The address of the art's own SVG drawing (`art.svg`), as an image shows it. */
+const svgArtHref = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+// ── The white edge ───────────────────────────────────────────────────────────
+
+export const stickerHasEdge = (entry: { fx?: unknown }): boolean => isRecord(entry.fx) && entry.fx.edge === "white";
+
+/** `fx` with the white edge on or off, other effects kept; undefined when nothing is left. */
+export function withStickerEdge(fx: unknown, on: boolean): unknown {
+  const { edge: _edge, ...rest } = isRecord(fx) ? fx : {};
+  const next = on ? { ...rest, edge: "white" } : rest;
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/** What a placed sticker of `size` (page units) shows, as the edge needs it, from its own top-left corner. */
+function edgeShape(art: StickerArt, size: { w: number; h: number }, cover: PictureCoverOf): EdgeShape {
+  const k = Math.min(size.w / art.box.w, size.h / art.box.h);
+  const left = (size.w - art.box.w * k) / 2, top = (size.h - art.box.h * k) / 2;
+  const at = (x: number, y: number): [number, number] => [left + x * k, top + y * k];
+  const shape: EdgeShape = { lines: [], covers: [] };
+  const outline = (x: number, y: number, w: number, h: number) =>
+    shape.lines.push({ points: [at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h), at(x, y)], radius: 0 });
+  // A picture keeps its own proportions inside its box ("meet"), as it is drawn.
+  const picture = (src: string, x: number, y: number, w: number, h: number) => {
+    const known = cover(src);
+    if (!known) return outline(x, y, w, h);
+    const fit = Math.min(w / known.w, h / known.h);
+    const [px, py] = at(x + (w - known.w * fit) / 2, y + (h - known.h * fit) / 2);
+    shape.covers.push({ x: px, y: py, w: known.w * fit * k, h: known.h * fit * k, cover: known });
+  };
+  if (art.svg) {
+    picture(svgArtHref(art.svg), 0, 0, art.box.w, art.box.h);
+    return shape;
+  }
+  for (const p of art.images) picture(p.src, p.x, p.y, p.w, p.h);
+  for (const stroke of art.ink.strokes) shape.lines.push({ points: stroke.points.map((p) => at(p[0], p[1])), radius: (stroke.size * k) / 2 });
+  for (const drawn of art.ink.shapes) {
+    for (const line of inkShapePolylines(drawn) ?? []) shape.lines.push({ points: line.map(([x, y]) => at(x, y)), radius: (drawn.size * k) / 2 });
+  }
+  for (const box of art.texts) for (const line of textLineBoxes(box)) outline(line.x, line.y, line.w, line.h);
+  return shape;
+}
+
+const noCover: PictureCoverOf = () => null;
+
+function edgeOutline(art: StickerArt, size: { w: number; h: number }, cover: PictureCoverOf = noCover): EdgeOutline | null {
+  return stickerEdgeOutline(edgeShape(art, size, cover));
+}
+
+/** The white edge of a placed sticker of `size` as a picture of its own, to lie under the art (which keeps its proportions, centred, in that size):
+ *  `left`, `top`, `width`, `height` say where, as fractions of the art's box. Null when there is nothing to go around. */
+export function stickerEdgePicture(art: StickerArt, size: { w: number; h: number }, cover?: PictureCoverOf): { svg: string; left: number; top: number; width: number; height: number } | null {
+  const edge = edgeOutline(art, size, cover);
+  if (!edge) return null;
+  const k = Math.min(size.w / art.box.w, size.h / art.box.h);
+  const x = edge.minX - STICKER_EDGE_SHADOW, y = edge.minY - STICKER_EDGE_SHADOW;
+  const w = edge.maxX - edge.minX + 2 * STICKER_EDGE_SHADOW, h = edge.maxY - edge.minY + 2 * STICKER_EDGE_SHADOW;
+  const artLeft = (size.w - art.box.w * k) / 2, artTop = (size.h - art.box.h * k) / 2;
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${n1(w)}" height="${n1(h)}" viewBox="${n1(x)} ${n1(y)} ${n1(w)} ${n1(h)}" preserveAspectRatio="none">${stickerEdgeMarkup(edge.d, 1)}</svg>`,
+    left: (x - artLeft) / (art.box.w * k), top: (y - artTop) / (art.box.h * k), width: w / (art.box.w * k), height: h / (art.box.h * k),
+  };
+}
+
+
 /** The art's content in its own coordinates: pictures, then lines, then words (the order of a page). */
 function artMarkup(art: StickerArt, { href = (src) => src, color = (c) => c }: DrawOptions): string {
-  if (art.svg) return image(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(art.svg)}`, 0, 0, art.box.w, art.box.h);
+  if (art.svg) return image(svgArtHref(art.svg), 0, 0, art.box.w, art.box.h);
   const pictures = art.images.map((p) => { const url = href(p.src); return url ? image(url, p.x, p.y, p.w, p.h) : GREY_BOX(p.x, p.y, p.w, p.h); }).join("");
   const drawn = drawDocument({
     version: 1, erased: {}, page: { width: art.box.w },
@@ -160,8 +231,11 @@ export function stickerArtSvg(art: StickerArt, options: DrawOptions = {}): strin
 /** One placed sticker as markup in page coordinates (turned as it is); a grey box when its art cannot be read. */
 export function placedStickerMarkup(entry: PageImage, href?: PictureHref): string {
   const art = readStickerArt(entry.art);
+  // The edge is in page units from the entry's corner; the art in its own, centred by "meet".
+  const edge = art && stickerHasEdge(entry) ? edgeOutline(art, entry, href?.cover) : null;
   const body = art
-    ? `<svg x="${n1(entry.x)}" y="${n1(entry.y)}" width="${n1(entry.w)}" height="${n1(entry.h)}" viewBox="0 0 ${n1(art.box.w)} ${n1(art.box.h)}" preserveAspectRatio="xMidYMid meet" overflow="visible">${artMarkup(art, { href })}</svg>`
+    ? (edge ? `<g transform="translate(${n1(entry.x)} ${n1(entry.y)})">${stickerEdgeMarkup(edge.d, 1)}</g>` : "")
+      + `<svg x="${n1(entry.x)}" y="${n1(entry.y)}" width="${n1(entry.w)}" height="${n1(entry.h)}" viewBox="0 0 ${n1(art.box.w)} ${n1(art.box.h)}" preserveAspectRatio="xMidYMid meet" overflow="visible">${artMarkup(art, { href })}</svg>`
     : GREY_BOX(entry.x, entry.y, entry.w, entry.h);
   const turned = turnedAttr(entry);
   return turned ? `<g${turned}>${body}</g>` : body;
@@ -173,7 +247,9 @@ export function placedStickersUnder(stored: string | PageImagesDoc | null | unde
   return (pageKey) => {
     const stickers = (doc.pages[pageKey]?.images ?? []).filter(isPageSticker);
     if (stickers.length === 0) return null;
-    const boxes = stickers.map(turnedBounds);
+    // A white edge reaches past the sticker's own box.
+    const around = STICKER_EDGE_WIDTH + STICKER_EDGE_SHADOW;
+    const boxes = stickers.map((s) => turnedBounds(stickerHasEdge(s) ? { x: s.x - around, y: s.y - around, w: s.w + 2 * around, h: s.h + 2 * around, rot: s.rot } : s));
     return {
       body: stickers.map((s) => placedStickerMarkup(s, href)).join(""),
       bounds: boxes.reduce((a, b) => ({ minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) })),

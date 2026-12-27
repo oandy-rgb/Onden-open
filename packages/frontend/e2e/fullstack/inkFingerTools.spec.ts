@@ -168,28 +168,22 @@ test.describe("handwriting page tools (phone, 390×844, touch)", () => {
     expect(await strokeCount(page, nodeId)).toBe(0); // a pinch never leaves a stroke
   });
 
-  test("toolbar: one row, tools first, Hand is a tool, no finger toggle, undo/redo reachable", async ({ page }) => {
+  test("toolbar on a phone: two rows, tools first, Hand is a tool, no finger toggle, quote in More", async ({ page }) => {
     const nodeId = await seedNote(page, `InkFinger bar ${Date.now()}`);
     await openInk(page, nodeId);
     await expect(page.locator("[data-ink-finger]")).toHaveCount(0);
 
     const bar = page.locator(".ink-note-toolbar");
-    const rows = await bar.evaluate((el) => {
-      const ys = [...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().top));
-      return { distinct: [...new Set(ys)].length, firstTool: (el.querySelector("[data-ink-tool]") as HTMLElement | null)?.dataset.inkTool };
-    });
-    expect(rows.distinct).toBe(1); // every button on the same line
-    expect(rows.firstTool).toBe("pen");
+    await expect.poll(() => bar.evaluate((el) => new Set([...el.querySelectorAll("button")].map((b) => Math.round(b.getBoundingClientRect().top))).size)).toBe(2);
 
-    // The tools are one group — the four ink tools plus Shape (0422ea6e), Text, Select and Quote
-    // (InkNodeView trailing tools; Select = #2400, "drag a frame, then copy it"; Quote = 9d6ec4483, "quote an area as an embed")
-    // — exactly one pressed.
-    const tools = await page.locator("[data-ink-tool]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-ink-tool"), e.getAttribute("aria-pressed")]));
-    expect(tools).toEqual([["pen", "true"], ["highlighter", "false"], ["eraser", "false"], ["shape", "false"], ["hand", "false"], ["text", "false"], ["select", "false"], ["quote", "false"]]);
+    // The first row is the drawing tools (Shape 0422ea6e, Text, Select #2400), exactly one pressed.
+    const tools = await bar.locator("[data-ink-tool]").evaluateAll((els) => els.map((e) => [e.getAttribute("data-ink-tool"), e.getAttribute("aria-pressed")]));
+    expect(tools).toEqual([["pen", "true"], ["highlighter", "false"], ["eraser", "false"], ["shape", "false"], ["hand", "false"], ["text", "false"], ["select", "false"]]);
 
-    // Undo is on screen (pinned right) even though the row scrolls sideways.
-    const undo = page.getByRole("button", { name: /^Undo|復原/ }).first();
-    await expect(undo).toBeInViewport();
+    await expect(page.getByRole("button", { name: /^Undo|復原/ }).first()).toBeInViewport();
+    // Quote (9d6ec4483, "quote an area as an embed") is in 「⋯」 on a phone.
+    await bar.locator("[data-pdf-more]").click();
+    await expect(page.locator('[data-ink-more-item="quote"]')).toBeVisible();
   });
 
   test("finger setting (More menu, explicit): a drawing tool's finger then only scrolls; on → draws again", async ({ page }) => {

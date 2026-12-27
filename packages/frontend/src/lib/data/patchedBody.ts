@@ -2,6 +2,7 @@ import { ApiError } from "../api";
 import { makePatch, MAX_REQUEST_BYTES, UUID_SOURCE, INK_PAGE_ATTRS } from "@onden/markdown";
 import { PAGE_LAYER_ATTRS } from "@onden/markdown/contract";
 import { registerModuleState } from "../moduleState";
+import { parseJsonObject } from "../pendingWriteTargets";
 
 // The one place a write that carries a whole value plus the value it was made
 // from (its merge base) is turned into a patch (docs/architecture/patch-writes.md).
@@ -44,11 +45,7 @@ export const routeOf = (method: string | undefined, path: string): PatchRoute | 
 
 export type Fields = Record<string, unknown>;
 export function parseFields(body: BodyInit | null | undefined): Fields | null {
-  if (typeof body !== "string") return null;
-  try {
-    const parsed = JSON.parse(body) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Fields : null;
-  } catch { return null; }
+  return typeof body === "string" ? parseJsonObject(body) : null;
 }
 
 /** The request body to send for `body`, with the value and its base replaced by

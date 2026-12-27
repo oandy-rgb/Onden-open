@@ -18,12 +18,13 @@ export type AppCspMode = "report-only" | "enforce";
 export const APP_CSP_REPORT_PATH = "/api/csp-report";
 
 /** The sha256 of each inline <script> in the built app pages (packages/frontend/dist/client/index.html and 404.html):
- *  the status-bar rule of appShell/statusBarBoot.js, the theme-before-paint script of index.astro, Astro's two island loaders, and the theme script of 404.astro.
+ *  the status-bar rule of appShell/statusBarBoot.js, the theme-before-paint script and the boot failure script of index.astro, Astro's two island loaders, and the theme script of 404.astro.
  *  `npm run build` (packages/frontend/scripts/check-app-csp.mjs) fails when a page has an inline script not listed here,
  *  or when a listed one is in no page; its message gives the hash to put here. */
 export const APP_INLINE_SCRIPT_HASHES: readonly string[] = [
   "sha256-1Xq2aOcHLBI/udMk+DK8ovp2nDkb7ePqYRdZwEP7tQs=", // appShell/statusBarBoot.js: the status-bar rule, in the head
   "sha256-Oq0JriVY4cqxwtlT/17ZbHiC+bF7NWFxaJvJVlRifsA=", // index.astro: theme before the first paint
+  "sha256-Fm/fGGvk+gMe9brt8wHbyj9wupZ8ACB9U9l2SdNqklA=", // appShell/bootFailureBoot.js: the loading screen's answer to code that did not arrive
   "sha256-eIXWvAmxkr251LJZkjniEK5LcPF3NkapbJepohwYRIc=", // Astro: client:only loader
   "sha256-SaCkFfPruIdTXT8/97JArQmGxiJAL2o4bBDvSgJ5y3Q=", // Astro: <astro-island> element
   "sha256-Lhb4+xBRA7iCmKj6kDF1J8NLHwnAdmi745vvO9SGAxQ=", // 404.astro: theme

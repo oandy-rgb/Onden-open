@@ -13,7 +13,7 @@ vi.mock("../services/bodyLineage.js", async (original) => ({ ...(await original<
 const BASE = "買牛奶。\n\n寫作業。\n\n倒垃圾。\n";
 const mine = BASE.replace("買牛奶。", "買豆漿。");
 const theirs = BASE.replace("買牛奶。", "買咖啡。");
-/** A paragraph moved: the paragraph rule without moves does not answer this, the line merge does. */
+/** A paragraph moved. */
 const moved = "寫作業。\n\n買牛奶。\n\n倒垃圾。\n";
 
 describe("a save's merge with the switch on", () => {
@@ -32,17 +32,26 @@ describe("a save's merge with the switch on", () => {
     expect(mergeSavedText(BASE, mine, theirs, { by: "person", keep: "incoming" }).merged).toBe(mine);
   });
 
-  it("falls back to the lines' answer where paragraphs cannot answer, and for a restore", () => {
+  it("carries a paragraph one side moved, and asks about the whole text where it cannot answer", () => {
     const held = BASE.replace("倒垃圾。", "倒回收。");
-    expect(mergeSavedTextByParagraphs(BASE, moved, held, undefined).path).toBe("moved"); // with the moves carried it is answered
-    expect(mergeSavedText(BASE, moved, held, { by: "person" })).toEqual(mergeBody(BASE, moved, held));
-    expect(mergeSavedText(BASE, moved, held, { by: "person", keep: "current" })).toEqual(mergeBody(BASE, held, moved));
-    expect(mergeSavedText(BASE, mine, theirs, { by: "restore" })).toEqual(mergeBody(BASE, mine, theirs));
-    // one paragraph of three lines, edited on its first and its last: the lines merge cleanly where paragraphs would ask
-    const para = "第一行。\n第二行。\n第三行。\n";
-    const [top, bottom] = [para.replace("第一行", "頭一行"), para.replace("第三行", "末一行")];
-    expect(mergeSavedTextByParagraphs(para, top, bottom, undefined)).not.toEqual(mergeBody(para, top, bottom));
-    expect(mergeSavedText(para, top, bottom, { by: "restore" })).toEqual(mergeBody(para, top, bottom));
+    expect(mergeSavedTextByParagraphs(BASE, moved, held, undefined)).toMatchObject({ path: "moved", clean: true, merged: "寫作業。\n\n買牛奶。\n\n倒回收。\n" });
+    // one side has a paragraph twice that the other took to another place: no version holds it as often as an answer would
+    const [base, copied, gone] = ["- 清單二\n\n- 清單一\n", "- 清單一\n\n- 清單一\n\n- 清單二\n", "- 清單二\n"];
+    expect(mergeSavedTextByParagraphs(base, copied, gone, undefined)).toEqual({
+      path: "whole", merged: copied, clean: false, conflicts: [{ base, incoming: copied, current: gone, before: "", after: "" }],
+    });
+    expect(mergeSavedText(base, copied, gone, { by: "person", keep: "current" }).merged).toBe(gone);
+  });
+
+  // `Week 1.0` taken out by one, `Week 1.2` typed by the other, who kept `Week 1.0`: the new line is no rewrite of the removed one, so nothing is asked.
+  it.each([["paragraphs", "\n\n"], ["lines of one paragraph", "\n"]])("among %s of one pattern, one added is not taken for the one another side removed", (_, between) => {
+    const text = (...lines: string[]) => `${lines.join(between)}\n`;
+    const base = text("Week 1.0", "Week 1.1", "Week 1.3"), added = text("Week 1.0", "Week 1.1", "Week 1.2", "Week 1.3"), removed = text("Week 1.1", "Week 1.3");
+    const want = { merge: text("Week 1.1", "Week 1.2", "Week 1.3"), clean: true };
+    for (const [one, other] of [[added, removed], [removed, added]] as const) {
+      const { merged, clean } = mergeSavedTextByParagraphs(base, one, other, undefined);
+      expect({ merge: merged, clean }).toEqual(want);
+    }
   });
 
   it("a save that changed no text keeps what the note holds", () => {
@@ -60,7 +69,7 @@ const held = async (hash: string) => (hash === sha256Hex(BASE) ? BASE : null);
 
 describe("the view of two heads with the paragraph rule", () => {
   it("is asked again for the stored views and for notes whose history arrives", () => {
-    expect(storedViewsRule()).toBe(8);
+    expect(storedViewsRule()).toBe(10);
     expect(notesHistoryMayChange(["甲", "乙"])).toEqual(["甲", "乙"]);
   });
 
@@ -94,7 +103,7 @@ describe("the view of two heads with the paragraph rule", () => {
     expect((got.resolution as { offered: { value: string }[] }).offered.map((h) => h.value)).toEqual([theirs]);
   });
 
-  it("is what it was before where paragraphs cannot answer (a moved paragraph)", async () => {
+  it("carries a paragraph one head moved", async () => {
     const got = await mergeHeads("note", unit({ text: moved, wall: 2 }, { text: BASE.replace("倒垃圾。", "倒回收。"), wall: 1 }), held);
     expect(got.base).toBe(BASE);
     expect(got.resolution.kind).toBe("merged");
@@ -103,9 +112,9 @@ describe("the view of two heads with the paragraph rule", () => {
 
   it("the shadow comparison gets the same text and base, newest write first, and how it was reached", async () => {
     const heads = [{ text: theirs, stamp: { wall: 1, counter: 0, origin: "b", seq: 1 } }, { text: mine, stamp: { wall: 2, counter: 0, origin: "a", seq: 1 } }];
-    const answer = await mergeHeadsByParagraphs("note", heads, BASE, false);
+    const answer = await mergeHeadsByParagraphs("note", heads, BASE);
     expect(answer).toMatchObject({ base: BASE, merge: { merged: mine, clean: false } });
-    expect(await mergeHeadsByParagraphs("note", [{ ...heads[0]!, text: moved }, { ...heads[1]!, text: BASE.replace("倒垃圾。", "倒回收。") }], BASE, false))
-      .toMatchObject({ base: BASE, path: "lines", merge: { merged: "寫作業。\n\n買牛奶。\n\n倒回收。\n" } });
+    expect(await mergeHeadsByParagraphs("note", [{ ...heads[0]!, text: moved }, { ...heads[1]!, text: BASE.replace("倒垃圾。", "倒回收。") }], BASE))
+      .toMatchObject({ base: BASE, path: "moved", merge: { merged: "寫作業。\n\n買牛奶。\n\n倒回收。\n" } });
   });
 });

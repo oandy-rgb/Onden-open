@@ -5,7 +5,8 @@
 // Contract:
 //   paragraphUnion(shown, other)          → `shown` with each paragraph only `other` has placed where it stands in `other`, after what `shown` has there.
 //                                           `shown` comes back unchanged when `other` has none of its own. No three-way merge: nothing is taken out.
-//   mergeWholeBlocks(base, incoming, current) → the body merge, a code or formula block taken whole, blank lines between blocks one at a time.
+//   mergeWholeBlocks(base, incoming, current) → `incoming` as the note would read with it (noteMerge versionBeside), a code or formula block taken whole,
+//                                           blank lines between blocks one at a time.
 //   wordsOfBoth(shown, versions)          → what "keep both" writes: where one side changed something that change, where both did both; one frontmatter
 //                                           block, `shown`'s value where both gave a key another.
 //   withoutRepeats(text, versions)        → `text` with no paragraph more often than the one of `versions` holding it most (once where none holds it).
@@ -15,7 +16,7 @@
 // Example: paragraphUnion("a\n\nb1\n", "a\n\nb2\n") === "a\n\nb1\n\nb2\n"
 import { fenceScanner, readFrontmatter, writeFrontmatter, type FrontmatterEntry } from "@onden/markdown";
 import { lineHunks } from "./eventLog/index.js";
-import { mergeSavedText } from "./noteMerge/index.js";
+import { versionBeside } from "./noteMerge/index.js";
 
 const PRIVATE_USE = /[\ue000-\uf8ff]/g;
 const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
@@ -39,7 +40,7 @@ function piecesOf(markdown: string): Piece[] {
   return pieces;
 }
 
-/** The body merge's three-way merge with each closed code or formula block as one line: a blank line inside a block then never lines up with one outside
+/** `incoming` beside `current` (noteMerge versionBeside) with each closed code or formula block as one line: a blank line inside a block then never lines up with one outside
  *  it, so a block is taken whole or left whole. A block stands in as ONE private-use character none of the three texts holds: the merge also joins two
  *  lines character by character, which can set two stand-ins side by side but cannot make a third out of them. Several blank lines in a row come out as
  *  one (inside a block they stay). */
@@ -78,7 +79,7 @@ export function mergeWholeBlocks(base: string, incoming: string, current: string
     }
     return [...out, ...open].join("\n"); // a block never closed stays as its lines
   };
-  const merged = mergeSavedText(hide(base), hide(incoming), hide(current), { by: "restore" }).merged;
+  const merged = versionBeside(hide(base), hide(incoming), hide(current));
   // a block stands on its own lines, also where the merge set its stand-in beside other characters
   return merged.replace(PRIVATE_USE, (mark, at: number) => {
     const block = blocks.get(mark);

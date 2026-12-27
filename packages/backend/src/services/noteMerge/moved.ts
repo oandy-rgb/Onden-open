@@ -9,6 +9,7 @@ import { keyCounts, words } from "./check.js";
 import { composeWithWhole, keptPairs, type MergeSide } from "./compose.js";
 import { holding, letters } from "./cut.js";
 import { named, surelyMoved, type ByRecord } from "./lineCheck.js";
+import { sameByLines } from "./lines.js";
 import { laterMoveStands, moveBeatsJoin, overruledNotes, putElsewhere } from "./moveClash.js";
 import { headingLevel, recordedMoves, recordsFor } from "./recorded.js";
 import { sameParagraph } from "./same.js";
@@ -219,12 +220,19 @@ function movedOrder(n: number, reads: readonly Read[], movedBy: ReadonlyMap<numb
   return fits && order.length === n ? order : null;
 }
 
+/** Whether `units` are `was` cut into several: each holds nothing but its text, and together they still hold half of it. */
+function cutOf(): (was: Unit, units: readonly Unit[]) => boolean {
+  const holds = holding();
+  return (was, units) => units.length > 1 && units.every((u) => !!letters(u) && holds([was], letters(u)))
+    && 2 * units.reduce((n, u) => n + letters(u).length, 0) >= letters(was).length;
+}
+
 /** Steps 5 and 6: a side laid out in the new order, or null when what it changed runs against the others' moves. `sections`: those the others dragged. */
 function laidOut(B: readonly Unit[], r: Read, sections: Read["sections"], order: readonly number[], at: ReadonlyMap<number, number>, movedBy: ReadonlyMap<number, number>): string | null {
-  const S = r.doc.units;
+  const S = r.doc.units, isCut = cutOf();
   const others = (i: number) => movedBy.has(i) && !r.moved.has(i);
   const sOf = new Map([...r.baseOf].map(([j, i]) => [i, j]));
-  for (const [i, j] of sOf) if (others(i) && S[j]!.key !== B[i]!.key && !sameParagraph(B[i]!, S[j]!)) return null;
+  for (const [i, j] of sOf) if (others(i) && S[j]!.key !== B[i]!.key && !sameByLines(B[i]!, S[j]!)) return null;
   const after = new Map<number, Unit[]>(); // the side's insertions, after this base paragraph (-1: at the start)
   const whole = new Map<number, Unit[]>(); // a stretch that does not pair, at its first base paragraph
   const inside = new Set<number>();
@@ -235,7 +243,8 @@ function laidOut(B: readonly Unit[], r: Read, sections: Read["sections"], order:
     const units = run.map((j) => own(S, j));
     const ids = s.inBase;
     if (ids.length) {
-      if (ids.some(others) && units.length) return null;
+      // a paragraph this side cut in pieces goes where another side dragged it, as one it edited does
+      if (ids.some(others) && units.length && !(ids.length === 1 && isCut(B[ids[0]!]!, units))) return null;
       if (units.length && ids.some((i, k) => k > 0 && at.get(i) !== at.get(ids[k - 1]!)! + 1)) return null;
       whole.set(ids[0]!, units);
       for (const i of ids) inside.add(i);

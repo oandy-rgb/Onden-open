@@ -45,7 +45,8 @@ import { nodeVisibilityCommitted } from "../../spine/nodeHooks.js";
 import { enqueueBackup } from "../outbox.js";
 import { duplicateNote, NoteDuplicateError } from "../noteDuplicate.js";
 import { putBlob } from "../blobs.js";
-import { makeInversePatch, NO_INVERSE_PATCH, rebuildPreEventBody, rebuildFromUnchangedBody, mergeBody } from "../eventLog/index.js";
+import { makeInversePatch, NO_INVERSE_PATCH, rebuildPreEventBody, rebuildFromUnchangedBody } from "../eventLog/index.js";
+import { mergeSavedText, movesOfSave } from "../noteMerge/index.js";
 import { assertAuthority, AuthorityError } from "../../spine/authority.js";
 import { canReadRetainedNode } from "../readPolicy.js";
 import type { ActorCtx } from "../../types.js";
@@ -82,8 +83,9 @@ import { isTag } from "@onden/markdown/contract";
 interface RestoreOptions {
   /** NODE_UPDATED only: explicitly overwrite conflicting scalar fields and
    *  body lines later edited differently (the undo's text wins there; later
-   *  edits elsewhere still stay). It never bypasses current access or tree
-   *  rules, nor a missing pre-event body (history_incomplete). */
+   *  edits elsewhere still stay, unless the refusal says the whole body is
+   *  replaced). It never bypasses current access or tree rules, nor a missing
+   *  pre-event body (history_incomplete). */
   force?: boolean;
   /** When true, also restore the triggered_by_event_id descendants, newest
    *  first. A deleted root is revived first so children can return beneath it;
@@ -143,7 +145,7 @@ const noInversePatch: RestoreError = historyIncomplete("this edit did not record
  */
 async function revertedBody(
   row: EventRow, currentBody: string, inversePatch: string,
-): Promise<{ body: string; conflicts: number } | RestoreError> {
+): Promise<{ body: string; conflicts: number; whole?: boolean } | RestoreError> {
   const hash = row.payload.body_hash;
   const post = typeof hash === "string" && hash
     ? (await db.selectFrom("blobs").select("content").where("hash", "=", hash).executeTakeFirst())?.content
@@ -156,8 +158,10 @@ async function revertedBody(
   if (pre === null) {
     return historyIncomplete("historical body cannot be reconstructed");
   }
-  const { merged, conflicts } = mergeBody(post, pre, currentBody);
-  return { body: merged, conflicts: conflicts.length };
+  const moves = await movesOfSave(row.target_id, post, pre, currentBody, undefined);
+  const { merged, conflicts } = mergeSavedText(post, pre, currentBody, { by: "person", moves });
+  // a conflict over the whole text: no later edit can be told apart from the event's, and force puts the old text back as it was
+  return { body: merged, conflicts: conflicts.length, whole: conflicts.some((c) => c.base === post) };
 }
 
 /** An undo of a note edit that would leave the note as it is: a later edit
@@ -747,7 +751,9 @@ async function restoreNodeUpdated(
       return {
         code: "patch_conflict",
         status: 409,
-        detail: `${reverted.conflicts} part(s) of the body were edited again after this event; pass force=true to overwrite them with the pre-event text`,
+        detail: reverted.whole
+          ? "this event cannot be taken back apart from the edits made after it; pass force=true to replace the whole body with the pre-event text"
+          : `${reverted.conflicts} part(s) of the body were edited again after this event; pass force=true to overwrite them with the pre-event text`,
         force_available: true,
       };
     }

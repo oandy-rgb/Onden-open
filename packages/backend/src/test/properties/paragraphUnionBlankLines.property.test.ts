@@ -1,11 +1,11 @@
-// mergeWholeBlocks (the merge behind choosing a version): paragraphs a blank line apart stay apart, however the two
+// noteWith (the merge behind choosing a version): paragraphs a blank line apart stay apart, however the two
 // sides thinned out the blank lines between them. Blank lines are compared as lines, so two sides each taking out another
 // one of two used to leave none, and the paragraphs came out as one.
 //
 //   PROPS_SEED=<seed> npx vitest run src/test/properties/paragraphUnionBlankLines.property.test.ts
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { mergeWholeBlocks } from "../../services/paragraphUnion.js";
+import { noteWith } from "../../services/paragraphUnion.js";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig.js";
 
 const WORDS = ["甲段", "乙段", "丙段", "丁段"];
@@ -29,7 +29,7 @@ describe("blank lines between paragraphs, thinned out by two sides", () => {
     fc.assert(
       fc.property(history, ({ gaps, mine, theirs }) => {
         const side = (chosen: number[][]) => text(gaps.map((g, i) => chosen[i]!.map((at) => g[at]!)));
-        const merged = mergeWholeBlocks(text(gaps), side(mine), side(theirs));
+        const merged = noteWith(text(gaps), side(mine), side(theirs));
         expect(merged.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean)).toEqual(WORDS.slice(0, gaps.length + 1));
       }),
       { seed: PROPS_SEED, numRuns: PROPS_RUNS },

@@ -5,7 +5,9 @@
 // Contract:
 //   paragraphUnion(shown, other)          → `shown` with each paragraph only `other` has placed where it stands in `other`, after what `shown` has there.
 //                                           `shown` comes back unchanged when `other` has none of its own. No three-way merge: nothing is taken out.
-//   mergeWholeBlocks(base, incoming, current) → the body merge, a code or formula block taken whole, blank lines between blocks one at a time.
+//   noteWith(base, version, shown)        → `shown` with what `version` changed since `base`: `version`'s text where both changed something, or `version`
+//                                           as it is where that would tear a paragraph. A code or formula block is taken whole, and what `shown`
+//                                           removed in one go with a paragraph `version` changed is there as `version` has it.
 //   wordsOfBoth(shown, versions)          → what "keep both" writes: where one side changed something that change, where both did both; one frontmatter
 //                                           block, `shown`'s value where both gave a key another.
 //   withoutRepeats(text, versions)        → `text` with no paragraph more often than the one of `versions` holding it most (once where none holds it).
@@ -13,80 +15,39 @@
 //   leftOut(result, screens)              → the paragraphs and frontmatter entries `result` has fewer of than one of `screens` does, each once per copy
 //                                           it is short: what a choice says.
 // Example: paragraphUnion("a\n\nb1\n", "a\n\nb2\n") === "a\n\nb1\n\nb2\n"
-import { fenceScanner, readFrontmatter, writeFrontmatter, type FrontmatterEntry } from "@onden/markdown";
-import { lineHunks } from "./eventLog/index.js";
-import { mergeSavedText } from "./noteMerge/index.js";
+import { readFrontmatter, writeFrontmatter, type FrontmatterEntry } from "@onden/markdown";
+import { lineHunks, splitUnits } from "./eventLog/index.js";
+import { mergeSavedText, withRemovedTogether } from "./noteMerge/index.js";
 
-const PRIVATE_USE = /[\ue000-\uf8ff]/g;
 const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 
 /** A paragraph, whether a blank line stood before it (list items of one list have none), and the lines it stands on: [from, to). */
 type Piece = { text: string; spaced: boolean; from: number; to: number };
 
+const breaksIn = (text: string) => text.split("\n").length - 1;
+
+/** The merge's units, those no blank line parts put together, except at a top-level list item. */
 function piecesOf(markdown: string): Piece[] {
-  const pieces: Piece[] = [];
-  const inFence = fenceScanner({ math: true });
-  let open: string[] = [], spaced = false, blank = false, from = 0;
-  const close = () => { if (open.length) pieces.push({ text: open.join("\n"), spaced, from, to: from + open.length }); open = []; };
-  for (const [at, line] of markdown.split("\n").entries()) {
-    const fenced = inFence(line) !== "outside";
-    if (!fenced && line.trim() === "") { close(); blank = true; continue; }
-    if (!fenced && LIST_ITEM.test(line)) close();
-    if (open.length === 0) { from = at; spaced = blank; blank = false; }
-    open.push(line);
+  const { lead, units } = splitUnits(markdown);
+  const runs: Array<{ raw: string; spaced: boolean; from: number }> = [];
+  let at = breaksIn(lead), before = lead ? 2 : 0; // the line the next unit begins on, the line breaks before it
+  for (const u of units) {
+    if (runs.length === 0 || before > 1 || LIST_ITEM.test(u.text)) runs.push({ raw: "", spaced: before > 1, from: at });
+    runs.at(-1)!.raw += u.text + u.gap;
+    before = breaksIn(u.gap);
+    at += breaksIn(u.text) + before;
   }
-  close();
-  return pieces;
+  return runs.map(({ raw, spaced, from }) => {
+    const text = raw.replace(/(?:\r?\n[ \t]*)+$/, "");
+    return { text, spaced, from, to: from + breaksIn(text) + 1 };
+  });
 }
 
-/** The body merge's three-way merge with each closed code or formula block as one line: a blank line inside a block then never lines up with one outside
- *  it, so a block is taken whole or left whole. A block stands in as ONE private-use character none of the three texts holds: the merge also joins two
- *  lines character by character, which can set two stand-ins side by side but cannot make a third out of them. Several blank lines in a row come out as
- *  one (inside a block they stay). */
-export function mergeWholeBlocks(base: string, incoming: string, current: string): string {
-  const blocks = new Map<string, string>(); // stand-in → block
-  const standIns = new Map<string, string>(); // block → stand-in
-  const held = new Set([base, incoming, current].flatMap((text) => text.match(PRIVATE_USE) ?? []));
-  let next = 0xe000;
-  const standIn = (block: string): string | null => {
-    let mark = standIns.get(block);
-    if (mark !== undefined) return mark;
-    while (next <= 0xf8ff && held.has(String.fromCharCode(next))) next++;
-    if (next > 0xf8ff) return null; // none left: the block is merged as its lines
-    mark = String.fromCharCode(next++);
-    standIns.set(block, mark);
-    blocks.set(mark, block);
-    return mark;
-  };
-  const hide = (text: string): string => {
-    const inBlock = fenceScanner({ math: true });
-    const out: string[] = [];
-    let open: string[] = [], blank = false;
-    for (const line of text.split("\n")) {
-      const state = inBlock(line);
-      // a run of blank lines outside a block counts as one: compared line by line, each side taking out another one of two would leave none
-      const repeated = state === "outside" && blank && line.trim() === "";
-      blank = state === "outside" && line.trim() === "";
-      if (repeated) continue;
-      if (state === "outside") out.push(line);
-      else open.push(line);
-      if (state !== "close") continue;
-      const mark = standIn(open.join("\n"));
-      if (mark === null) out.push(...open);
-      else out.push(mark);
-      open = [];
-    }
-    return [...out, ...open].join("\n"); // a block never closed stays as its lines
-  };
-  const merged = mergeSavedText(hide(base), hide(incoming), hide(current), { by: "restore" }).merged;
-  // a block stands on its own lines, also where the merge set its stand-in beside other characters
-  return merged.replace(PRIVATE_USE, (mark, at: number) => {
-    const block = blocks.get(mark);
-    if (block === undefined) return mark; // the note's own character
-    const before = at > 0 && merged[at - 1] !== "\n" ? "\n" : "";
-    const after = at + 1 < merged.length && merged[at + 1] !== "\n" ? "\n" : "";
-    return `${before}${block}${after}`;
-  });
+export function noteWith(base: string, version: string, shown: string): string {
+  const { merged, clean } = mergeSavedText(base, version, shown, { by: "person" });
+  if (clean) return merged;
+  const { top, body } = apart(merged), [was, its, now] = [base, version, shown].map((text) => apart(text).body);
+  return top + withRemovedTogether(was!, its!, now!, body);
 }
 
 export function paragraphUnion(shown: string, other: string): string {
@@ -152,7 +113,7 @@ export function wordsOfBoth(shown: string, versions: readonly Side[]): string {
       kept = paragraphUnion(kept, theirs.body);
     } else {
       entries = mergeEntries(entries, theirs.entries, base.entries);
-      kept = paragraphUnion(mergeWholeBlocks(base.body, kept, theirs.body), mergeWholeBlocks(base.body, theirs.body, kept));
+      kept = paragraphUnion(noteWith(base.body, kept, theirs.body), noteWith(base.body, theirs.body, kept));
     }
   }
   const same = entries.length === start.entries.length && entries.every((e, i) => e === start.entries[i]);

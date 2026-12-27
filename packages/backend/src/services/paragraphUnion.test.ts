@@ -2,7 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { mergeWholeBlocks, paragraphUnion } from "./paragraphUnion.js";
+import { mergeSavedTextByParagraphs } from "./noteMerge/index.js";
+import { noteWith, paragraphUnion, wordsOfBoth } from "./paragraphUnion.js";
 
 const HEAP_MB = 256;
 
@@ -16,7 +17,7 @@ describe("paragraphUnion", () => {
   // a table of paragraphs × paragraphs does not fit: 40,000 items are 1.6 billion cells. Judged by a heap cap, not by time
   it(`joins two 40,000-item lists within a ${HEAP_MB} MB heap`, () => {
     const script = `
-      import { mergeWholeBlocks, paragraphUnion } from ${JSON.stringify(fileURLToPath(new URL("./paragraphUnion.ts", import.meta.url)))};
+      import { noteWith, paragraphUnion } from ${JSON.stringify(fileURLToPath(new URL("./paragraphUnion.ts", import.meta.url)))};
       const items = Array.from({ length: 40000 }, (_, i) => "- item " + i);
       const shown = items.join("\\n");
       // the first and last item differ too, so the common head and tail cover nothing
@@ -29,10 +30,97 @@ describe("paragraphUnion", () => {
   }, 120_000);
 });
 
-describe("mergeWholeBlocks", () => {
+describe("noteWith", () => {
   it("keeps the note's own private-use characters and every block, with many blocks both sides touched", () => {
     const block = (s: string) => `\`\`\`\n${s}\n\`\`\``;
     const note = (changed: Record<number, string> = {}) => `\uE000 mine \uE001\n\n${Array.from({ length: 12 }, (_, i) => block(changed[i] ?? `run(${i});`)).join("\n\n")}\n`;
-    expect(mergeWholeBlocks(note(), note({ 1: "b();" }), note({ 1: "a();", 5: "c();" }))).toBe(note({ 1: "b();", 5: "c();" }));
+    expect(noteWith(note(), note({ 1: "b();" }), note({ 1: "a();", 5: "c();" }))).toBe(note({ 1: "b();", 5: "c();" }));
+  });
+
+  // #3623: a paragraph nobody deleted was missing from the version offered, or stood there twice in two spellings
+  it("a version that cannot be put beside the shown text is offered as it was written", () => {
+    const crossed: Array<[base: string, incoming: string, current: string]> = [
+      ["First paragraph.\n\nOld list.\n", "w10n1x First paragraph.\n\nOld list.\n\nw1n1x\n", "w9n2x\n\nFirst paragraph. w17n3x\n\nw1n1x\n"],
+      ["Third paragraph.\n\nFourth paragraph.\n", "w1n2x\n\nw10n2x Third paragraph.\n\nFourth paragraph. w12n2x\n", "w1n2x\n\nThird paragraph. w5n3x\n\nFourth paragraph. w6n3x\n"],
+      ["Milk.\n\nRent.\n", "Rent. a0\n\nMilk. a1\n", "Rent.\n\nb5 Milk.\n"],
+      // two that read alike, changed over and edited: which is which is told by their words, not by their places
+      ["記得問老師作業\n\n買牛奶\n\n記得問老師考試\n", "記得問老師作業 a1\n\n買牛奶\n\n記得問老師考試\n", "記得問老師考試 b1\n\n買牛奶\n\n記得問老師作業 b2\n"],
+    ];
+    for (const [base, incoming, current] of crossed) expect(noteWith(base, incoming, current)).toBe(incoming);
+  });
+
+  it("a code block both hold is there once, however the two edited and dragged it", () => {
+    const note = (...parts: string[]) => `${parts.map((p) => (p.includes("=") || p.includes("(") ? `\`\`\`\n${p}\n\`\`\`` : p)).join("\n\n")}\n`;
+    const [total, print] = ["total = price * count", "print(total)"];
+    const mine = note("Reading", total);
+    expect(noteWith(note("Reading", total, print), mine, note("Reading", `${print} # x`, `${total} + tax`))).toBe(mine);
+    const edited = note("Reading", "Notes here", "total = 1 # mine");
+    expect(noteWith(note("Reading", "Notes here", "total = 1"), edited, note("total = 1 # theirs", "Reading", "Notes here"))).toBe(edited);
+  });
+
+  it("a formula stays whole, whatever its lines look like: one edited it, the other deleted it", () => {
+    for (const inside of ["- 1", "\nz = 1"]) {
+      const note = (first: string | null) => `上課筆記\n\n${first === null ? "" : `$$\n${first}\n${inside}\n$$\n\n`}記得複習\n`;
+      const [base, edited, deleted] = [note("y = x"), note("y = x + a"), note(null)];
+      expect(noteWith(base, edited, deleted)).toBe(edited);
+      expect(noteWith(base, deleted, edited)).toBe(deleted);
+      expect(wordsOfBoth(deleted, [{ text: edited, body: edited, base }])).toBe(edited);
+    }
+  });
+
+  it("a formula or code block in a list item stays with the item: one edited either of them, the other deleted the item", () => {
+    for (const mark of ["$$", "```"]) for (const inside of ["", "\n\n  z = 1"]) {
+      const note = (item: string | null, block = "y = x") => `作業\n\n- 帶計算機\n${item === null ? "" : `- ${item}\n  ${mark}\n  ${block}${inside}\n  ${mark}\n`}- 第二題 積分\n`;
+      const base = note("第一題 極限"), deleted = note(null);
+      for (const edited of [note("第一題 極限（要交）"), note("第一題 極限", "y = x + a")]) {
+        expect(noteWith(base, edited, deleted)).toBe(edited);
+        expect(noteWith(base, deleted, edited)).toBe(deleted);
+        expect(wordsOfBoth(deleted, [{ text: edited, body: edited, base }])).toBe(edited);
+      }
+    }
+  });
+
+  it("what the other removed in one go with a paragraph this one rewrote is in the version offered", () => {
+    for (const under of ["\n\n說明在課本第五章", "\n$$\ny = x\n$$", "\n\n  $$\n  y = x\n\n  z = 1\n  $$", "\n  - 用夾擠定理"]) for (const mark of ["", "- "]) {
+      const note = (first: string | null) => `作業\n\n${first === null ? "" : `${mark}${first}${under}\n\n`}記得複習\n`;
+      const [base, edited, deleted] = [note("第一題求極限"), note("第一題求極限（要交）"), note(null)];
+      expect(noteWith(base, edited, deleted)).toBe(edited);
+      expect(noteWith(base, deleted, edited)).toBe(deleted);
+      expect(wordsOfBoth(deleted, [{ text: edited, body: edited, base }])).toBe(edited);
+    }
+  });
+
+  // `\r` hid the block behind the list mark: the item was merged line by line, each time with twice the blank lines, until the memory was gone
+  it("a code block in a list item of a note with Windows line breaks: two saves that each change a line of it are asked about", () => {
+    const note = (a: number, b: number) => `作業\n\n- \`\`\`js\n  let a = ${a}\n  let b = ${b}\n  \`\`\`\n- 記得複習\n`.replaceAll("\n", "\r\n");
+    const got = mergeSavedTextByParagraphs(note(1, 2), note(10, 2), note(1, 20), undefined);
+    expect([got.merged, got.conflicts.length]).toEqual([note(10, 2), 1]);
+  });
+
+  it("a block deeper in a list stays whole where both changed it and both are kept", () => {
+    const note = (a: number, b: number) => `- 作業\n  - 小項\n    \`\`\`\n    let a = ${a}\n\n    let b = ${b}\n    \`\`\`\n- 記得複習\n`;
+    const both = wordsOfBoth(note(10, 2), [{ text: note(1, 20), body: note(1, 20), base: note(1, 2) }]);
+    expect(both.split("```").length - 1).toBe(4);
+    expect(both.split("let b").length - 1).toBe(2);
+  });
+
+  it("a formula being typed, not closed yet, does not make one paragraph of what stands after it", () => {
+    const note = (first: string, last: string) => `${first}上課筆記\n\n記得複習\n\n${last}\n`;
+    expect(mergeSavedTextByParagraphs(note("", "買牛奶"), note("$$\n\n", "買牛奶"), note("", "買牛奶和蛋"), undefined))
+      .toMatchObject({ merged: note("$$\n\n", "買牛奶和蛋"), conflicts: [] });
+  });
+
+  it("a formula not closed yet in a list item does not take in the items after it", () => {
+    const note = (first: string, last: string) => `- 第一題\n${first}- 第二題\n  $$\n  b\n  $$\n- ${last}\n`;
+    expect(mergeSavedTextByParagraphs(note("", "第三題"), note("  $$\n", "第三題"), note("", "第三題（要交）"), undefined))
+      .toMatchObject({ merged: note("  $$\n", "第三題（要交）"), conflicts: [] });
+  });
+
+  it("where only some paragraphs differ, the others stand as the note shows them", () => {
+    expect(noteWith(
+      "First paragraph.\n\nOld list.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph.\n\nFourth paragraph.\n",
+      "w6n1x\n\nFirst paragraph.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph. w4n1x\n\nFourth paragraph.\n",
+      "w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w14n3x w10n3x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n",
+    )).toBe("w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w4n1x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n");
   });
 });

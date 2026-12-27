@@ -18,16 +18,15 @@ import { capture, fillHistoryFrom } from "./helpers/stampedWorld.js";
 import { beginHistoryRefill, readJoinProgress } from "../spine/stampedImport.js";
 import { BLOB_REFERENCED_SQL } from "../services/contentReferences.js";
 
-const build = vi.hoisted(() => ({ rule: 5 }));
+const build = vi.hoisted(() => ({ rule: 6 }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
   ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), get CURRENT_BODY_MERGE_RULE() { return build.rule; },
 }));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 
 registerShippedModules();
 
 const open: RealNode[] = [];
-afterEach(async () => { build.rule = 5; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+afterEach(async () => { build.rule = 6; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 /** One save: a new word into a paragraph, or a new paragraph of its own. Nothing is ever deleted, so every word must survive or be said. */
 const edit = (rng: Rng, word: string) => (text: string) => {

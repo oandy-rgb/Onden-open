@@ -62,7 +62,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     expect(before.map((r) => r.kind)).toEqual(ids.map(() => "needs-decision"));
     const written = await history(a);
 
-    build.rule = 5;
+    build.rule = 6;
     class Killed extends Error {}
     await expect(recompute(a, { pageSize: 1, afterNote: async (done: number) => { if (done === 2) throw new Killed("stopped"); } })).rejects.toThrow(Killed);
     const half = await rows(a);
@@ -104,7 +104,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     });
     await start();
     expect((await rows(a))[0]!.kind).toBe("needs-decision");
-    build.rule = 5;
+    build.rule = 6;
     await start();
     expect((await rows(a))[0]).toMatchObject({ kind: "merged", markdown: merged });
     // noted as done: a later start does not go through the notes again, so a row nothing else wrote stays as it is

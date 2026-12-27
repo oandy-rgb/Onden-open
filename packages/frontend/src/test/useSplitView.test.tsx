@@ -18,7 +18,7 @@ import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 const toasts = vi.hoisted(() => [] as string[]);
 vi.mock("../lib/appStore", async (original) => ({ ...(await original<typeof import("../lib/appStore")>()), addToast: (message: string) => { toasts.push(message); } }));
 const dayNotes = vi.hoisted(() => ({ openToday: vi.fn(async () => null as { node: { id: string } } | null) }));
-vi.mock("../lib/data", async (original) => ({ ...(await original<typeof import("../lib/data")>()), dayNotes }));
+vi.mock("../lib/data", async (original) => ({ ...(await original<typeof import("../lib/data")>()), dayNotes, useLeaveMissingNote: () => {} }));
 
 const workspace = { ...noWorkspaceData.workspace, id: "ws" };
 const node = (id: string, over: Partial<ContentNode> = {}): ContentNode =>

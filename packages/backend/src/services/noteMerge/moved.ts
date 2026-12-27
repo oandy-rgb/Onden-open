@@ -252,9 +252,9 @@ function laidOut(B: readonly Unit[], r: Read, order: readonly number[], at: Read
   const out: Unit[] = [...(after.get(-1) ?? [])];
   for (const i of order) {
     const j = sOf.get(i);
-    if (inside.has(i)) out.push(...(whole.get(i) ?? []));
+    if (inside.has(i)) for (const u of whole.get(i) ?? []) out.push(u);
     else if (j !== undefined) out.push(own(S, j));
-    out.push(...(after.get(i) ?? []));
+    for (const u of after.get(i) ?? []) out.push(u);
   }
   return joined(r.doc.lead, out, ending(r.doc));
 }

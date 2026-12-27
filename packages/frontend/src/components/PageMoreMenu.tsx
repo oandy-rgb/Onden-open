@@ -1,8 +1,9 @@
 import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useT } from "../lib/i18n";
 import { Button, Menu, MenuItem, MenuSeparator, usePopover } from "./ui";
 import { openSettings } from "../lib/settingsRequest";
+import { ToolbarMoreContext } from "./toolbarMore";
 
 /** The "⋯" of every page toolbar (handwriting note, PDF): the finger switch
  *  (always there), the zoom items a host has, and — when the page can be edited
@@ -33,6 +34,7 @@ export default function PageMoreMenu({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const more = useContext(ToolbarMoreContext);
   const pop = usePopover<HTMLButtonElement>({ open, onClose: () => setOpen(false) });
   const hasZoom = onZoomIn !== undefined || onZoomOut !== undefined || onFitWidth !== undefined;
   return (
@@ -41,16 +43,23 @@ export default function PageMoreMenu({
         ref={pop.anchor}
         variant="ghost"
         size="sm"
-        className="ink-tool-btn"
+        className={more.active ? "ink-tool-btn active" : "ink-tool-btn"}
+        aria-pressed={more.active || undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("More")}
         title={t("More")}
         data-pdf-more
-        onClick={() => setOpen((cur) => !cur)}
+        onClick={() => { if (!open) more.onOpen?.(); setOpen(!open); }}
       ><MoreHorizontal size={16} /></Button>
       {open && (
         <Menu popover={pop} label={t("More")}>
+          {more.items.map((item) => (
+            <MenuItem key={item.id} checked={item.checked} onSelect={item.onSelect} data-ink-more-item={item.id} {...(item.dataAttr ? { [item.dataAttr]: item.id } : {})}>
+              {item.icon}{item.label}
+            </MenuItem>
+          ))}
+          {more.items.length > 0 && <MenuSeparator />}
           <MenuItem checked={fingerDraws} keepOpen data-ink-finger-draws={fingerDraws ? "on" : "off"} onSelect={onToggleFingerDraws}>
             {t("Finger draws too")}
           </MenuItem>

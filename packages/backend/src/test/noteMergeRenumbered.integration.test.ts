@@ -1,6 +1,6 @@
 // A version a save left standing is written again under a new number (migration 325), its time and text unchanged: a write that ends it later still finds it,
 // so it is recorded as a parent. And what a save over a conflict ends is recorded too, or the next versions have no common one to be merged from.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import type { RealNode } from "./helpers/distSim/realNode.js";
 import { kindOn, mergeWorld, on, savedFrom } from "./helpers/noteMergeWorld.js";
@@ -8,10 +8,6 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 registerShippedModules();
 
 const open: RealNode[] = [];

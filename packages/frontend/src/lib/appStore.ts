@@ -480,18 +480,22 @@ function workspaceChecked(s: AppState): boolean {
 /** The workspace is loaded and checked and has neither a note nor a tag with this id: it was deleted, or access to it was
  *  removed, and nothing is on its way. False while that cannot be told yet (a cold boot, a gated membership). */
 export function isNoteGone(id: string): boolean {
-  return workspaceChecked(state) && !getNode(id) && !state.data.tags?.some((tag) => tag.id === id);
+  return workspaceChecked(state) && !hasNoteOrTag(id);
+}
+
+/** The store holds a note or a tag with this id. */
+function hasNoteOrTag(id: string): boolean {
+  return !!getNode(id) || !!state.data.tags?.some((tag) => tag.id === id);
+}
+
+export function useHasNoteOrTag(id: string | null): boolean {
+  return useAppSelector(() => id !== null && hasNoteOrTag(id));
 }
 
 /** Subscribe to the same answer Back uses, including changes to the tag
  *  catalog or membership check that leave the note rows untouched. */
 export function useNoteGone(id: string | null): boolean {
   return useAppSelector(() => id !== null && isNoteGone(id));
-}
-
-/** The workspace's notes are loaded and the membership check is done: a note id that is not among them is not on its way. */
-export function useWorkspaceChecked(): boolean {
-  return useAppSelector(workspaceChecked);
 }
 
 /** Permission checks hide the rows. A partial list can already contain a local edit

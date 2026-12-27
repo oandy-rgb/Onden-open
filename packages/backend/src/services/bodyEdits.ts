@@ -9,6 +9,7 @@
 //                `latest` (that text is no version: the note's latest version, and the ops from its text), `editor` (the writer named the version: the editor's PATCH `based_on_version`, a collaboration room).
 //   source       `typed` (the editor's ChangeSet, verified), `derived` (worked out from the two texts), `system` (a system job's write, worked out).
 //   lands        `exact` (the parent's text with the ops is this version's text) or `merged` (the writer's edit, which the server merged with newer text).
+//   moves        the blocks the writer's edit moved (spine/bodyEditMoves.ts), only those the two texts bear out; null for none. No merge reads it yet.
 //
 // Recording the log never fails the save it is part of: what goes wrong in it (an edit that cannot be worked out, a row the database refuses) is
 // rolled back to a savepoint and leaves the version without its row, which the commit check counts (sync_clock.body_edit_misses, countBodyEditMisses;
@@ -28,6 +29,8 @@ import { verifiedEditorChanges, type EditorBodyChange } from "./blockAnchors/ind
 import { applyBodyEditOps, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { parentKeys, type Holds } from "../spine/bodyParents.js";
 import { bodyEditOpsOf, deriveBodyEditOps } from "./bodyEditOps.js";
+import { verifiedMoves } from "./blockMoves/index.js";
+import type { BlockMoveRecord } from "../spine/bodyEditMoves.js";
 
 /** What a write that changed a note's title or text knows about how its text came to be. */
 type BodyEditFacts = {
@@ -57,7 +60,7 @@ type BodyEditFacts = {
 };
 
 type Pending = { version_key: string; kind: string; gen: number; content_hash: string; content: string | null };
-type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "hash" | "latest"; source: "typed" | "derived" | "system"; lands: "exact" | "merged"; ops: BodyEditOp[] };
+type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "hash" | "latest"; source: "typed" | "derived" | "system"; lands: "exact" | "merged"; ops: BodyEditOp[]; moves?: BlockMoveRecord[] };
 
 
 /**
@@ -102,7 +105,7 @@ async function writeInSavepoint(facts: BodyEditFacts): Promise<void> {
   }
 }
 
-type Edit = Pick<Row, "source" | "lands" | "ops">;
+type Edit = Pick<Row, "source" | "lands" | "ops" | "moves">;
 
 /** The edit of a version whose text is `target`, made on `parentText`. The writer's own edit (`writersOwn`: the version of the text it sent, made on the
  *  text it said it started from) runs to the text it sent, landed as sent or merged on the server with newer text, typed when its ChangeSet says exactly
@@ -115,8 +118,10 @@ function editOf(f: BodyEditFacts, parentText: string, target: string, writersOwn
   let source: Row["source"] = typed ? "typed" : worked;
   if (applyBodyEditOps(parentText, ops) !== to) { ops = deriveBodyEditOps(parentText, to); source = worked; }
   if (applyBodyEditOps(parentText, ops) !== to) return null;
+  // only the writer's edit on the very text it started from can say what it moved: the records' places are in that text and in the one it sent
+  const moves = writersOwn && f.base === parentText && f.bodyChange?.moves !== undefined ? verifiedMoves(parentText, to, f.bodyChange.moves, Date.now()) : [];
   // only the stored text's version is the merge's: the writer's own text, when it is a version too, is just what was made on the base
-  return { ops, source, lands: to === target && !(writersOwn && f.overNewer && target === f.stored) ? "exact" : "merged" };
+  return { ops, source, lands: to === target && !(writersOwn && f.overNewer && target === f.stored) ? "exact" : "merged", ...(moves.length > 0 ? { moves } : {}) };
 }
 
 /** The text the version is based on: what the writer said it started from, else what the note held. */
@@ -194,9 +199,9 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
   }
   if (rows.length === 0) return;
   await sql`
-    INSERT INTO note_body_edits (workspace_id, note_id, version_key, parent_keys, parent_by, source, lands, ops)
-    SELECT ${f.workspaceId}::uuid, ${f.noteId}::uuid, r.version_key, r.parent_keys, r.parent_by, r.source, r.lands, r.ops
-      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(version_key text, parent_keys text[], parent_by text, source text, lands text, ops jsonb)`.execute(db);
+    INSERT INTO note_body_edits (workspace_id, note_id, version_key, parent_keys, parent_by, source, lands, ops, moves)
+    SELECT ${f.workspaceId}::uuid, ${f.noteId}::uuid, r.version_key, r.parent_keys, r.parent_by, r.source, r.lands, r.ops, r.moves
+      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(version_key text, parent_keys text[], parent_by text, source text, lands text, ops jsonb, moves jsonb)`.execute(db);
 }
 
 /** The note's latest version of its text in this generation, besides `exclude` (this write's own), with its text; null when none is stored. */

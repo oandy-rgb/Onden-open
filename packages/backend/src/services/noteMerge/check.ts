@@ -14,8 +14,8 @@ export const keyCounts = (units: readonly Unit[]) => tally(units.map((u) => u.ke
 // a list mark and a checkbox are not text: ticking a box writes no `x`
 const counted = (units: readonly Unit[], what: RegExp) => tally(units.flatMap((u) => stripLineMarker(u.key).match(what) ?? []));
 
-/** Letters, digits and symbols, one by one: finer than words, since a cut may go through one. */
-export const marks = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}\p{S}]/gu);
+/** Letters, digits and symbols (\p{Co}: an icon font's letters), one by one: finer than words, since a cut may go through one. */
+export const marks = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}\p{S}\p{Co}]/gu);
 /**
  * What a cut and paste from `base` can be followed by: a Latin word or a number, two neighbouring characters of a script written without spaces, a
  * symbol, and a single character that stands only once in `base` (or alone as a word). A list mark and a checkbox are not text. A character the note
@@ -24,7 +24,7 @@ export const marks = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}\p{S
 export function travellersOf(base: readonly Unit[]): (units: readonly Unit[]) => Map<string, number> {
   let often: Map<string, number> | undefined;
   return (units) => tally(units.flatMap((u) =>
-    (stripLineMarker(u.key).match(/[\p{Script=Latin}\p{M}\p{N}]+|(?:(?![\p{Script=Latin}\p{N}])\p{L})+|\p{S}/gu) ?? []).flatMap((run) => {
+    (stripLineMarker(u.key).match(/[\p{Script=Latin}\p{M}\p{N}]+|(?:(?![\p{Script=Latin}\p{N}])[\p{L}\p{Co}])+|\p{S}/gu) ?? []).flatMap((run) => {
       const chars = /^[\p{Script=Latin}\p{N}]/u.test(run) ? [run] : [...run];
       if (chars.length < 2) return chars;
       const counts = (often ??= marks(base));
@@ -33,7 +33,7 @@ export function travellersOf(base: readonly Unit[]): (units: readonly Unit[]) =>
 }
 
 /** Runs of letters and digits, and each symbol: a word put twice is seen here when the deletion of another word hides its letters in marks. */
-export const words = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}]+|\p{S}/gu);
+export const words = (units: readonly Unit[]) => counted(units, /[\p{L}\p{N}\p{Co}]+|\p{S}/gu);
 
 /** The paragraphs of `text` that `base` does not have, and those of `base` it does not, copy for copy. */
 function apartFrom(base: readonly Unit[], text: readonly Unit[]): { only: Unit[]; missing: Unit[] } {
@@ -70,20 +70,28 @@ export function breaksTheTexts(base: readonly Unit[], sides: ReadonlyArray<reado
   }
   if (offered !== null) return false;
   // a text holds more of something than the base does only by the paragraphs it does not share with it, so only those are read
-  const differing = [...sides, merged].map((text) => apartFrom(base, text));
-  return [marks, words].some((count) => {
-    const more = differing.map(({ only, missing }) => {
-      const counts = count(only);
-      for (const [one, n] of count(missing)) counts.set(one, (counts.get(one) ?? 0) - n);
-      return counts;
-    });
-    const shownMore = more.pop()!;
-    const gained = new Map<string, number>();
-    for (const side of more) for (const [one, n] of side) {
-      if (n > 0) gained.set(one, (gained.get(one) ?? 0) + n);
-    }
-    return [...shownMore].some(([one, n]) => n > (gained.get(one) ?? 0));
-  });
+  return [marks, words].some((count) => exceeds(moreIn(base, merged, count), sides.map((side) => moreIn(base, side, count))));
+}
+
+/** Whether `now`, what `before` became as the others' typing on `base` was written into it, holds a word more often than they typed it: one of two
+ *  paragraphs that were joined stands in the other as well, or a line `before` had removed is back. */
+export function gainsUntyped(base: readonly Unit[], before: readonly Unit[], now: readonly Unit[], others: ReadonlyArray<readonly Unit[]>): boolean {
+  const count = travellersOf(base);
+  return exceeds(moreIn(before, now, count), others.map((side) => moreIn(base, side, count)));
+}
+
+/** How many more of each thing `text` holds than `from`. */
+function moreIn(from: readonly Unit[], text: readonly Unit[], count: (units: readonly Unit[]) => Map<string, number>): Map<string, number> {
+  const { only, missing } = apartFrom(from, text), more = count(only);
+  for (const [one, n] of count(missing)) more.set(one, (more.get(one) ?? 0) - n);
+  return more;
+}
+
+/** Whether `more` holds more of anything than all of `gains` together. */
+function exceeds(more: ReadonlyMap<string, number>, gains: ReadonlyArray<ReadonlyMap<string, number>>): boolean {
+  const gained = new Map<string, number>();
+  for (const side of gains) for (const [one, n] of side) if (n > 0) gained.set(one, (gained.get(one) ?? 0) + n);
+  return [...more].some(([one, n]) => n > (gained.get(one) ?? 0));
 }
 
 /** What can be moved by itself: a sentence, or a line. */

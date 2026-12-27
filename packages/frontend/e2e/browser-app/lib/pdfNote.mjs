@@ -3,6 +3,8 @@
 // dragging across a span of the page's text layer. Used by scanOcr.mjs and regionQuoteText.mjs.
 
 /** `call(method, path, body)`: the app's API from inside the page (its session, its origin); throws on a status of 300 or more. */
+import { pressInk } from "./inkBar.mjs";
+
 export const apiOf = (page) => (method, path, body) => page.evaluate(async ({ method, path, body }) => {
   const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (r.status >= 300) throw new Error(`${method} ${path} → ${r.status}`);
@@ -44,7 +46,7 @@ export async function openPagesTab(page, site, { id, tab }) {
 
 /** Picks a tool of the toolbar (`mark` 「劃線」, `quote` 「引用」…). */
 export async function pickTool(page, id) {
-  await page.locator(`[data-ink-tool="${id}"]`).first().click();
+  await pressInk(page, id);
   await page.waitForTimeout(200);
 }
 

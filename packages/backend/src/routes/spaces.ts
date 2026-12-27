@@ -4,7 +4,7 @@ import { requireActor } from "../spine/mutate.js";
 import { isPerson, isWorkspaceOwner } from "../spine/authority.js";
 import { z } from "zod";
 import {
-  createSharedSpace, deleteSpace, isCapabilityKey, listMembers, memberCandidates, moveToSpace, previewMove, previewSpaceDelete, setMember,
+  createSharedSpace, deleteSpace, isCapabilityKey, listMembers, memberCandidates, membershipEpoch, moveToSpace, previewMove, previewSpaceDelete, setMember,
   spacesForActor, updateSpace,
 } from "../services/spaces.js";
 import type { ActorCtx } from "../types.js";
@@ -20,11 +20,14 @@ import { parseBody, uuidParam, uuidQuery } from "./params.js";
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 
 // GET /api/spaces — the caller's spaces and their permission in each, and
-// whether the caller is the workspace owner.
+// whether the caller is the workspace owner. membership_epoch: the list is at
+// least as new as this version of the permissions (the sync reports the same
+// number), so a page can tell that its list is an older one.
 router.get("/", async (c) => {
   const actor = requireActor(c.get("actor"));
   const workspaceId = await getWorkspaceId();
-  return c.json({ spaces: await spacesForActor(actor, workspaceId), is_owner: await isWorkspaceOwner(actor) });
+  const epoch = Number(await membershipEpoch(workspaceId)); // before the list: a change in between leaves the number too low, never too high
+  return c.json({ spaces: await spacesForActor(actor, workspaceId), is_owner: await isWorkspaceOwner(actor), membership_epoch: epoch });
 });
 
 // GET /api/spaces/overview — the owner's view of every shared space: members,

@@ -159,6 +159,9 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
     const storing: Promise<void>[] = [];
     const failures: string[] = [];
     let sawConflict = false;
+    /** The conflicts seen after an earlier step, and the words that stand twice since one of them. */
+    let conflictsSeen = 0;
+    let undecidedTwice = new Set<string>();
 
     const conflictCount = async () => (await q<{ n: number }>(
       `SELECT count(*)::int AS n FROM domain_events WHERE target_id = $1 AND event_type = 'BODY_CONFLICT'`, [note])).rows[0]!.n;
@@ -172,6 +175,13 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
         aside: new Set(all.flatMap((c) => wordsIn(c.current))),
         contested: new Set(all.flatMap((c) => wordsIn(c.base + c.incoming + c.current))),
       };
+    }
+    const twiceIn = (words: string[]) => words.filter((w, i) => words.indexOf(w) !== i);
+    /** The note and its conflicts, oldest first, read at one moment. */
+    async function noteWithConflicts(): Promise<{ body: string; said: { incoming: string; current: string }[][] }> {
+      return (await q<{ body: string; said: { incoming: string; current: string }[][] }>(
+        `SELECT markdown AS body, COALESCE((SELECT jsonb_agg(e.payload->'conflicts' ORDER BY e.id) FROM domain_events e
+            WHERE e.target_id = $1::text AND e.event_type = 'BODY_CONFLICT'), '[]') AS said FROM content_nodes WHERE id = $1::uuid`, [note])).rows[0]!;
     }
     /** Where a word may be found: the note, or the text a conflict kept aside. */
     const keptNow = async () => { const body = await bodyNow(); return new Set([...wordsIn(body), ...(await conflicts()).aside]); };
@@ -261,7 +271,9 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       ed.status = "live";
       if (welcome) {
         await waitFor(`${NAMES[ed.person]}'s reconnect is answered`, () => stream.frames.some((f) => f.kind === "participants" || f.kind === "closed"));
-        expect(stream.frames.filter((f) => f.kind === "closed"), `stays: ${NAMES[ed.person]} reconnected to an open room and was told it is over`).toEqual([]);
+        // (the room may have ended since: what somebody taken off had typed is refused by the save, on a timer of its own)
+        if (!ed.room.isClosed) expect(stream.frames.filter((f) => f.kind === "closed"), `stays: ${NAMES[ed.person]} reconnected to an open room and was told it is over`).toEqual([]);
+        else count("room ended while reconnecting");
       }
       return true;
     }
@@ -384,11 +396,24 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       }
       expect(failures.join("; ")).toBe("");
       for (const fate of fates.values()) if (fate.reason === "save_refused" && !fate.forgotten) { fate.forgotten = true; count("room failed"); await forgetUnstored(); }
-      const body = await bodyNow();
+      const { body, said } = await noteWithConflicts();
       const found = wordsIn(body);
       const set = new Set(found);
-      expect(found.length, `once: a word is in the note twice: ${show(body)}`).toBe(set.size);
       const { aside, contested } = await conflicts();
+      // A word may come to stand twice only where it is asked about: a short line split, both halves written in, beside the line as somebody else changed it.
+      // In no version offered does a whole line stand again beside itself, or inside another: nobody wrote that.
+      const fresh = said.slice(conflictsSeen).flat();
+      conflictsSeen = said.length;
+      for (const c of fresh) for (const version of [c.incoming, c.current]) {
+        const lines = version.split("\n").map((l) => wordsIn(l)).filter((l) => l.length > 0 && !l.some((w) => undecidedTwice.has(w)));
+        const again = lines.filter((l, i) => lines.some((o, k) => k !== i && l.every((w) => o.includes(w))));
+        expect(again.map((l) => show(l.join(""))), `once: a version offered has a line twice: ${show(version)}`).toEqual([]);
+      }
+      const asked = new Set(fresh.flatMap((c) => wordsIn(c.incoming + c.current)));
+      const twice = twiceIn(found);
+      expect(twice.filter((w) => !undecidedTwice.has(w) && !asked.has(w)).map(show), `once: a word is in the note twice: ${show(body)}`).toEqual([]);
+      undecidedTwice = new Set(twice);
+      if (twice.length) count("undecided word twice");
       for (const w of set) {
         expect(typed.has(w), `once: a word nobody typed: ${show(w)}`).toBe(true);
         if (!contested.has(w)) expect(gone.has(w), `once: a deleted word came back: ${show(w)} in ${show(body)}`).toBe(false);

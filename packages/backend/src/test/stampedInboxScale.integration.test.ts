@@ -3,7 +3,7 @@
 //   5   a bundle of new notes (each with an attribute and a tag): the received rows' checks and the writes, per row;
 //   21  a bundle that moves a subtree of 1,000 notes to another space: one group (every note names its parent), so one segment, and its slugs;
 //   6   a bundle that deletes for good the notes of the first: its tombstones;
-// at 1,000 and at 5,000 notes. What is asserted is counted, not timed: the statements of the largest transaction while a bundle is taken in segments do not grow with the
+// at 1,000 notes and at LARGE times that. What is asserted is counted, not timed: the statements of the largest transaction while a bundle is taken in segments do not grow with the
 // bundle (the bound: a segment is at most SEGMENT_LIMITS rows, or one group; the finishing step is O(origins)), while in one piece they do; and the result is the same
 // as in one piece. Times are printed for the PR (`[segments]` lines), not asserted.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
@@ -23,8 +23,11 @@ import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { transactionsOf, type Tx } from "./helpers/transactionsOf.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
+import { dailyOr } from "./helpers/propsConfig.js";
 import { admit, expectSame, peerOf, type Peer } from "./helpers/stampedBundleWorld.js";
 
+/** The larger bundle, in thousands of notes: twice the smaller one is enough to see a transaction grow; five times takes 35 minutes. */
+const LARGE = dailyOr(5, 2);
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
@@ -136,12 +139,12 @@ async function threeBundles(n: number): Promise<Record<"new" | "subtree" | "dele
 }
 
 describe.runIf(isTestDb)("taking a bundle in segments: no transaction grows with the bundle", () => {
-  it("1,000 and 5,000 new notes, a moved subtree of 1,000, and the deletes, on a receiver of the owner's size: the largest transaction in segments stays the same size, in one piece it grows", async () => {
+  it(`1,000 and ${LARGE},000 new notes, a moved subtree of 1,000, and the deletes, on a receiver of the owner's size: the largest transaction in segments stays the same size, in one piece it grows`, async () => {
     const small = await threeBundles(1_000);
-    const large = await threeBundles(5_000);
+    const large = await threeBundles(LARGE * 1_000);
     for (const kind of ["new", "deleted"] as const) {
-      // one piece: five times the notes, about five times the statements in its one transaction
-      expect(large[kind].whole.statements, kind).toBeGreaterThan(3 * small[kind].whole.statements);
+      // one piece: LARGE times the notes, about LARGE times the statements in its one transaction
+      expect(large[kind].whole.statements, kind).toBeGreaterThan(0.6 * LARGE * small[kind].whole.statements);
       // in segments: the largest transaction is the same size (a segment holds SEGMENT_LIMITS rows at most; none of these bundles has a larger group)
       expect(large[kind].largest.statements, kind).toBeLessThanOrEqual(1.25 * small[kind].largest.statements);
       expect(large[kind].segments, kind).toBeGreaterThan(small[kind].segments);

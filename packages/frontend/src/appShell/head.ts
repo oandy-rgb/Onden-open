@@ -7,6 +7,7 @@
 // Anything that differs per shell is an option below with its reason; shell-specific scripts and boot paint stay in the shell.
 // The Vite configs load this file: it imports nothing but the head's own dependency-free boot script.
 import { assumedStatusBar, watchStatusBar } from "./statusBarBoot.js";
+import { watchBootFailure } from "./bootFailureBoot.js";
 
 export type AppShell = "web" | "capacitor" | "browser";
 
@@ -98,6 +99,8 @@ export function appHeadEntries(shell: AppShell, themeColorLight?: string): HeadE
   if (o.appleTitle) entries.push({ tag: "meta", attrs: { name: "apple-mobile-web-app-title", content: o.appleTitle } });
   // After the viewport meta: the window's size is read at once.
   entries.push({ tag: "script", text: statusBarScript() });
+  // Only the web page has the island loader and the loading screen this answers on (pages/index.astro).
+  if (shell === "web") entries.push({ tag: "script", text: `(${watchBootFailure.toString()})()` });
   return entries;
 }
 

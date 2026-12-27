@@ -4,7 +4,7 @@
 
 import { useCallback, useRef } from "react";
 import { mediaRefs, mediaUrl } from "@onden/markdown";
-import { canSplitSticker, decodeSticker, readStickerArt, splitSticker, stickerArtOf, stickerPlaceRect, type StickerArt } from "@onden/markdown/ink";
+import { canSplitSticker, decodeSticker, readStickerArt, splitSticker, stickerArtOf, stickerPlaceRect, withStickerEdge, type StickerArt } from "@onden/markdown/ink";
 import type { Sticker } from "@onden/contract";
 import { addToast } from "../lib/appStore";
 import { downloadMedia, uploadMedia, writeErrors } from "../lib/data";
@@ -12,6 +12,7 @@ import { t } from "../lib/i18n";
 import { stickerPictureSrc, type InkPageSession } from "../lib/ink";
 import { visiblePageRect, type PageImagesController } from "../lib/pageImages";
 import type { PageTextController } from "../lib/pageText";
+import { rememberStickerEdge, stickerEdgeChosen } from "../lib/stickerRecent";
 import { randomUUID } from "../lib/uuid";
 import type { EditOrder } from "../lib/editOrder";
 
@@ -85,7 +86,7 @@ export function useStickerPlacing(options: Options) {
       const unit = size.width / rect.width;
       visible = { ...visible, x: (at.x - rect.left) * unit - visible.w / 2, y: (at.y - rect.top) * unit - visible.h / 2 };
     }
-    const added = pics.addImage(key, { ...stickerPlaceRect(art.box, visible, size, at ? [] : pics.images(key)), src: "", alt: sticker.name || t("Sticker"), art });
+    const added = pics.addImage(key, { ...stickerPlaceRect(art.box, visible, size, at ? [] : pics.images(key)), src: "", alt: sticker.name || t("Sticker"), art, ...(stickerEdgeChosen() ? { fx: withStickerEdge(undefined, true) } : {}) });
     if (!added) { addToast(t("This page cannot take more stickers."), "info", undefined, { inDialog: true }); return false; }
     pics.hold(key, added.id);
     if (made.missing > 0) addToast(t("A picture of this sticker is not on this device yet, so only the rest was placed."), "info");
@@ -112,5 +113,14 @@ export function useStickerPlacing(options: Options) {
     pics.clearSelection();
   }, []);
 
-  return { place, split };
+  /** Turns a placed sticker's white edge on or off, as one undo step, and remembers the choice for the next one placed. */
+  const setEdge = useCallback((pageKey: string, id: string, on: boolean): void => {
+    const { pics, readOnly } = o.current;
+    const entry = pics?.image(pageKey, id);
+    if (readOnly || !pics || !entry) return;
+    pics.setEffect(pageKey, id, withStickerEdge(entry.fx, on));
+    rememberStickerEdge(on);
+  }, []);
+
+  return { place, split, setEdge };
 }

@@ -4,7 +4,7 @@
 > 涵蓋：packages/backend/src/spine/mutate.ts, packages/backend/src/spine/authority.ts, packages/backend/src/services/eventRestore/restore.ts, packages/backend/src/services/eventLog/bodyMerge.ts, packages/frontend/src/lib/data/syncEngine.ts, packages/frontend/src/lib/data/writeQueue.ts
 
 結論：Onden 是「筆記樹＋事件紀錄」的離線優先 PWA。**所有寫入都過後端同一道閘門**，所有改動都留事件，
-前端有本機副本、靠增量同步；內文衝突用逐行三方合併；功能以可關閉的模組掛上去。
+前端有本機副本、靠增量同步；內文衝突按段落三方合併；功能以可關閉的模組掛上去。
 每一段末尾的檔案路徑以 repo 根目錄為準，細節請進對應的專文。
 
 ## 套件
@@ -50,10 +50,10 @@
 
 ## 4. 內文三方合併
 
-兩台裝置改同一篇時，伺服器用「寫入端載入時的基準／寫入端現在送的／伺服器現有的」做逐行 diff3；
-同一行兩邊改得不同才算衝突，不做模糊比對；兩邊都只加字時逐字合併，但只在配好的同一行裡（合併規則 3）；一行舊的能配到兩行時，配「在一處插入一段字」就得到的那一行，看不出來就要兩種配法合出一樣的結果（合併規則 4）。寫入只送差異（`textPatch`）。
+兩台裝置改同一篇時，伺服器用「寫入端載入時的基準／寫入端現在送的／伺服器現有的」按段落合併（2026-12-27 起；算不出來才退回逐行 diff3）；
+不同段、同一段裡不同的行，兩邊都留；同一行、同一張表、同一個程式碼區塊兩邊改得不同是衝突，較晚存的留著，另一邊進歷史與收件匣。寫入只送差異（`textPatch`）。
 
-- 位置：`packages/backend/src/services/eventLog/bodyMerge.ts`、`bodyPatch.ts`；`packages/markdown/src/textPatch.ts`
+- 位置：`packages/backend/src/services/noteMerge/`（入口 `index.ts`）、逐行的 `services/eventLog/bodyMerge.ts`、`bodyPatch.ts`；`packages/markdown/src/textPatch.ts`
 - 專文：[只送差異的寫入](patch-writes.md)
 
 ## 5. 模組

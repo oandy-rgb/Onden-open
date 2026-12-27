@@ -5,4 +5,4 @@
 export { useIncomingShare, type IncomingShare } from "./shareInbox";
 /** For lib/offlineWarmup: the code a share is taken with. */
 export const loadShareArrivals = () => import("./shareArrivals");
-export { bareHttpUrl, type RawShare, type SharedCapture } from "./sharePayload";
+export { bareHttpUrl, parseSharePayload, type RawShare, type SharedCapture } from "./sharePayload";

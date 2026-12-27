@@ -2,7 +2,7 @@
 // The browser app's smoke test in every engine this machine has: Chromium (desktop), Chromium with a phone window,
 // WebKit (desktop Safari's engine) and WebKit with an iPhone window (Playwright's projects `webkit` and `mobile-safari`),
 // then handwritingTab.mjs (the note's 「手寫」 tab; skipped where Chromium cannot start).
-//   node e2e/browser-app/run-all.mjs [--dir dist-browser] [--store indexeddb]
+//   node e2e/browser-app/run-all.mjs [--dir dist-browser] [--store indexeddb] [--part 2/3]   (every third script, from the second)
 // After that, the feature scripts listed in FEATURES below. Then e2e/browser-app/quoteRegion.mjs (quoting an area of a handwriting page) in Chromium and its phone window.
 // An engine that cannot be started (smoke.mjs exits 2) is reported as SKIPPED, never as a pass; the exit code is 1
 // if any engine that ran failed. WebKit cannot be downloaded in some sandboxes (docs/architecture/browser-app.md §15).
@@ -10,138 +10,83 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
-const smoke = join(dirname(fileURLToPath(import.meta.url)), "smoke.mjs");
-const passthrough = process.argv.slice(2).filter((arg) => arg !== "--require-engines");
-const summary = [];
-for (const engine of ["chromium", "mobile-chrome", "webkit", "mobile-safari"]) {
-  const run = spawnSync(process.execPath, [smoke, engine, ...passthrough], { stdio: "inherit" });
-  summary.push([engine, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
+const here = dirname(fileURLToPath(import.meta.url));
+const { values: { part, ...given } } = parseArgs({ options: { dir: { type: "string" }, store: { type: "string" }, part: { type: "string", default: "1/1" }, "require-engines": { type: "boolean", default: false } } });
+const requireEngines = given["require-engines"];
+const dirArgs = given.dir ? ["--dir", given.dir] : [];
+const passthrough = [...dirArgs, ...(given.store ? ["--store", given.store] : [])];
+const [mine, parts] = part.split("/").map(Number);
+if (!(Number.isInteger(mine) && Number.isInteger(parts) && mine >= 1 && mine <= parts)) throw new Error(`--part takes k/n with 1 <= k <= n, not ${part}`);
+const WINDOWS = ["chromium", "mobile-chrome"];
+/** A script that hangs is a failure of its own and not the end of the job (which then names nothing). */
+const LONGEST = 20 * 60_000;
+
+const summary = [], took = [];
+let turn = 0;
+/** Runs one script, when it falls in this part, and notes how it ended under `label`. `mayBeMissing`: exit 2 says its browser cannot start here. */
+function run(label, script, args, { mayBeMissing = false } = {}) {
+  if (turn++ % parts !== mine - 1) return;
+  const from = Date.now();
+  const { status } = spawnSync(process.execPath, [join(here, script), ...args], { stdio: "inherit", timeout: LONGEST });
+  took.push([label, Math.round((Date.now() - from) / 1000)]);
+  summary.push([label, status === 0 ? "passed" : mayBeMissing && status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
 }
+
+for (const engine of ["chromium", "mobile-chrome", "webkit", "mobile-safari"]) run(engine, "smoke.mjs", [engine, ...passthrough], { mayBeMissing: true });
 // The scripts that drive one feature end to end (Chromium and Chromium with a phone window); they take no engine
 // they cannot run on, and a failure is a failure.
-const quote = join(dirname(smoke), "quoteRegion.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [quote, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`quote ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`quote ${engine}`, "quoteRegion.mjs", [engine, ...dirArgs]);
 // A PDF scrolled page by page on a tablet-sized window (CPU slowed): no blank sheet at rest, the next page drawn before it arrives,
 // the canvas pixels inside their budget (pdfScrollPicture.mjs; Chromium and its phone window — emulation, not a device).
-const pdfScroll = join(dirname(smoke), "pdfScrollPicture.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [pdfScroll, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`pdf scroll ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`pdf scroll ${engine}`, "pdfScrollPicture.mjs", [engine, ...dirArgs]);
 // The browser takes the pixels of every canvas (a switch to another app and back; Chromium: Browser.crashGpuProcess): PDF pages and a
 // handwriting note's strokes are drawn again with no scroll and no zoom (pdfContextLost.mjs, inkContextLost.mjs).
-const lostArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "pdfContextLost.mjs"), engine, ...lostArgs], { stdio: "inherit" });
-  summary.push([`pdf context lost ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
-{
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "inkContextLost.mjs"), ...lostArgs], { stdio: "inherit" });
-  summary.push(["ink context lost chromium", run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`pdf context lost ${engine}`, "pdfContextLost.mjs", [engine, ...dirArgs]);
+run("ink context lost chromium", "inkContextLost.mjs", dirArgs);
 // 「列印／另存 PDF」 calls print() on the note, and a print that fails is said (printNote.mjs; Chromium and its phone window).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "printNote.mjs"), engine, ...lostArgs], { stdio: "inherit" });
-  summary.push([`print ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`print ${engine}`, "printNote.mjs", [engine, ...dirArgs]);
 // A table, a picture line and a formula typed by hand on a computer, with the browser's own focus: saved as typed, no stray tag.
-{
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "typeByHand.mjs"), ...lostArgs], { stdio: "inherit" });
-  summary.push(["type by hand chromium", run.status === 0 ? "passed" : "FAILED"]);
-}
+run("type by hand chromium", "typeByHand.mjs", dirArgs);
 // A note whose pages are listed in note_pages (blank pages and the pages of a PDF): shown in order, drawn on, kept across a reload; the notes made before look as they did.
-const pages = join(dirname(smoke), "notePages.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [pages, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`note pages ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`note pages ${engine}`, "notePages.mjs", [engine, ...dirArgs]);
 // In such a note's 「手寫」 tab: a blank page added after the page on screen, a page deleted and brought back with 「復原」,
 // and pages picked from two PDFs (notePagesAddDelete.mjs; Chromium and its phone window).
-const pagesAddDelete = join(dirname(smoke), "notePagesAddDelete.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [pagesAddDelete, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`note pages add/delete ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`note pages add/delete ${engine}`, "notePagesAddDelete.mjs", [engine, ...dirArgs]);
 // On those PDF pages: 「劃線」 writes an excerpt into the note's own text (the 「內容」 tab comes back), 「移除」 and its 「復原」, 「→ 卡片」 keeps
 // the mark, and a quoted area is added to 「內容」 as a picture (pdfTabMarks.mjs; Chromium and its phone window).
-const pdfMarks = join(dirname(smoke), "pdfTabMarks.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [pdfMarks, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`pdf tab marks ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`pdf tab marks ${engine}`, "pdfTabMarks.mjs", [engine, ...dirArgs]);
 // A restore the browser cannot store is not said to be done, and a reload agrees with the screen (restoreNotKept.mjs; Chromium, its quota taken away).
-{
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "restoreNotKept.mjs"), ...lostArgs], { stdio: "inherit" });
-  summary.push(["restore not kept chromium", run.status === 0 ? "passed" : "FAILED"]);
-}
+run("restore not kept chromium", "restoreNotKept.mjs", dirArgs);
 // Text typed into an attribute box and a table cell survives the page being hidden and closed without a blur
 // (Chromium, and Chromium with a Pixel 5 window, which is an emulation, not a phone).
-const leave = join(dirname(smoke), "unsavedTextOnLeave.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [leave, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`leave ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`leave ${engine}`, "unsavedTextOnLeave.mjs", [engine, ...dirArgs], { mayBeMissing: true });
 // A save the app itself refuses (a 501-character title) keeps the typed body in the recovery panel across a reload and another note.
-const refused = join(dirname(smoke), "refusedSaveKeepsText.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [refused, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`refused save ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`refused save ${engine}`, "refusedSaveKeepsText.mjs", [engine, ...dirArgs], { mayBeMissing: true });
 // The map page (mapPage.mjs): two notes get a place → two pins → a pin's card → 「打開」 → the place taken off → one pin; and WebGL
 // taken away draws again. A desktop, a tablet and a phone window in one run (emulation, not devices).
-{
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "mapPage.mjs"), ...lostArgs], { stdio: "inherit" });
-  summary.push(["map page desktop + tablet + phone", run.status === 0 ? "passed" : "FAILED"]);
-}
+run("map page desktop + tablet + phone", "mapPage.mjs", dirArgs);
 // Back closes the newest surface and leaves the page (backClosesSurfaces.mjs; Chromium and its phone window).
-const back = join(dirname(smoke), "backClosesSurfaces.mjs");
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [back, engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`back ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`back ${engine}`, "backClosesSurfaces.mjs", [engine, ...dirArgs]);
 // The note-level view tests that drive the real app after the smoke test (one Chromium run each; they open their own
 // desktop and phone windows). The handwriting tab: add it, draw, add a page, type in 內容, reload, take the tab away and add it back.
 // Chromium is the engine they use: where smoke.mjs could not start it they are skipped too, never failed for it.
 // A link to a task that is no note's line opens the task's sheet (desktop and phone window).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "standaloneTaskLink.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`task link ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`task link ${engine}`, "standaloneTaskLink.mjs", [engine, ...dirArgs]);
 // Taking my notes to another device through one file: two fresh browser copies, a 2,000-note file, a page killed half way (addDeviceFile.mjs).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "addDeviceFile.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`add device ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`add device ${engine}`, "addDeviceFile.mjs", [engine, ...dirArgs], { mayBeMissing: true });
 // This device's copy in the browser version: its file's name, and no restore that cannot bring notes back (deviceCopy.mjs; two fresh copies).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "deviceCopy.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`device copy ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`device copy ${engine}`, "deviceCopy.mjs", [engine, ...dirArgs], { mayBeMissing: true });
 // A full backup downloaded and restored into a second, empty profile, and the restore screen itself (fullBackupRestore.mjs).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "fullBackupRestore.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`full backup ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`full backup ${engine}`, "fullBackupRestore.mjs", [engine, ...dirArgs], { mayBeMissing: true });
 // The background damage check: a sound copy of ~400 notes is called sound without holding requests, and a copy damaged on purpose is
 // found, said in plain words and not written again (integrityCheck.mjs; about three minutes each: the first check waits a minute).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "integrityCheck.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`integrity ${engine}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`integrity ${engine}`, "integrityCheck.mjs", [engine, ...dirArgs]);
 // A file whose earlier versions did not all come: the screens that say so, the way back from Settings, the same file again, stopping waiting (historyArrives.mjs).
-for (const engine of ["chromium", "mobile-chrome"]) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "historyArrives.mjs"), engine, ...passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir")], { stdio: "inherit" });
-  summary.push([`history arrives ${engine}`, run.status === 0 ? "passed" : run.status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
-}
+for (const engine of WINDOWS) run(`history arrives ${engine}`, "historyArrives.mjs", [engine, ...dirArgs], { mayBeMissing: true });
 const chromiumRan = !summary.some(([engine, result]) => engine === "chromium" && result.startsWith("SKIPPED"));
-for (const script of chromiumRan ? ["handwritingTab.mjs"] : []) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), script), ...passthrough], { stdio: "inherit" });
-  summary.push([script.replace(/\.mjs$/, ""), run.status === 0 ? "passed" : "FAILED"]);
-}
+if (chromiumRan) run("handwritingTab", "handwritingTab.mjs", passthrough);
 // The feature scripts that were written one at a time and listed by no runner (2026-11-14 audit: they could rot
 // unseen). Each is one Chromium run, with the window its usage line names; all pass against dist-browser today.
 // Left out on purpose, because they fail against today's UI (checked again 2026-11-22; named with the reason in
@@ -154,7 +99,7 @@ const FEATURES = [
   // The notes stay where they are when a start cannot see them (no OPFS, a failed probe write, killed before the first save; storeStays.mjs).
   ["storeStays.mjs"],
   ["boardMotion.mjs"], ["boardCardUrl.mjs"], ["boardPhoneFull.mjs"], ["caretClearOfBar.mjs"], ["deleteLineTask.mjs"], ["imeTaskLine.mjs"], ["multilineTask.mjs"], ["multilineTask.mjs", "mobile-chrome"], ["caretClearOfBar.mjs", "tablet"], ["caretKeyboardMatrix.mjs"], ["caretClearOfBar.mjs", "ios"], ["caretClearOfBar.mjs", "tablet-desktop-site"], ["typeAtTheEnd.mjs"], ["tapBelowLastLine.mjs"], ["tapBelowLastBlock.mjs"], ["shortTypingLayout.mjs", "tablet"], ["shortTypingLayout.mjs", "mobile-chrome"], ["keyboardBarTabletLandscape.mjs"], ["typingShortMotion.mjs"], ["typingShortAnticipate.mjs"], ["endRoomNoJump.mjs"], ["imageTap.mjs"], ["imageTap.mjs", "mobile-chrome"], ["expandedPaneFillsWindow.mjs"], ["expandedPaneFillsWindow.mjs", "mobile-chrome"],
-  ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["keyboardScrollNoJitter.mjs"], ["noteScrollSteady.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["pageSelection.mjs"], ["penControls.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"], ["embedSelect.mjs"], ["embedSelect.mjs", "mobile-chrome"],
+  ["handwritingFillsHeight.mjs"], ["inkToolbarInView.mjs"], ["inkToolbarPhone.mjs"], ["pageTurnKeepsPlace.mjs"], ["keyboardScrollNoJitter.mjs"], ["noteScrollSteady.mjs"], ["pageClipboard.mjs"], ["pageFrameMove.mjs"], ["pageSelection.mjs"], ["penControls.mjs"], ["saveSticker.mjs"], ["stickerPanel.mjs"], ["embedSelect.mjs"], ["embedSelect.mjs", "mobile-chrome"],
   ["listBackNoJump.mjs", "mobile-chrome"], ["partLinks.mjs"], ["linkHoverPreview.mjs"], ["pdfNoteText.mjs"], ["phoneBackList.mjs"], ["scrollJitter.mjs"],
   ["sidebarSpringOpen.mjs"], ["textStylePopover.mjs"], ["touchFocusCaret.mjs"], ["journalWrite.mjs", "tablet"], ["journalWrite.mjs", "phone"], ["touchSelection.mjs"],
   // A block moved within a note: drag, undo, a linked paragraph still linked after a reload; a tapped picture's arrows.
@@ -217,26 +162,19 @@ const FEATURES = [
   // A note whose text arrives after the person has already moved (wheel on a desktop, finger in a 390px window) stays where they left it.
   ["loadingScroll.mjs"], ["loadingScroll.mjs", "mobile-chrome"],
 ];
-const dirArgs = passthrough.filter((arg, i, all) => arg === "--dir" || all[i - 1] === "--dir");
 for (const [script, ...args] of chromiumRan ? FEATURES : []) {
   // --dir is passed only to the scripts that read it (the others take an engine as their first argument)
-  const takesDir = readFileSync(join(dirname(smoke), script), "utf8").includes('"--dir"');
-  const run = spawnSync(process.execPath, [join(dirname(smoke), script), ...args, ...(takesDir ? dirArgs : [])], { stdio: "inherit" });
-  summary.push([[script.replace(/\.mjs$/, ""), ...args].join(" "), run.status === 0 ? "passed" : "FAILED"]);
+  const takesDir = readFileSync(join(here, script), "utf8").includes('"--dir"');
+  run([script.replace(/\.mjs$/, ""), ...args].join(" "), script, [...args, ...(takesDir ? dirArgs : [])]);
 }
 // A student's day as ONE continuous session (dayWalk.mjs; steps in walk/steps.mjs): desktop 1280×800 and the owner's tablet
 // (layout-audit/env.mjs TABLET_PROFILES "tablet-1204": 1204×714, 2 device pixels, touch). Needs Chromium like the feature scripts.
 // The third run serves the folder from a sub-path (as a preview address does): the PDF worker once asked for the host's root.
-for (const [profile, ...extra] of chromiumRan ? [["1280"], ["tablet-1204"], ["1280", "--prefix", "/onden/"]] : []) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "dayWalk.mjs"), profile, ...extra, ...dirArgs], { stdio: "inherit" });
-  summary.push([`dayWalk ${profile}${extra.length ? ` ${extra.join(" ")}` : ""}`, run.status === 0 ? "passed" : "FAILED"]);
-}
+for (const args of chromiumRan ? [["1280"], ["tablet-1204"], ["1280", "--prefix", "/onden/"]] : []) run(`dayWalk ${args.join(" ")}`, "dayWalk.mjs", [...args, ...dirArgs]);
 // The same walk for a student with a new space, on the tablet with both side panes open (dayWalkTablet.mjs; steps in walk/tabletSteps.mjs).
-if (chromiumRan) {
-  const run = spawnSync(process.execPath, [join(dirname(smoke), "dayWalkTablet.mjs"), ...dirArgs], { stdio: "inherit" });
-  summary.push(["dayWalkTablet", run.status === 0 ? "passed" : "FAILED"]);
-}
-console.log("\n" + summary.map(([engine, result]) => `${engine.padEnd(14)} ${result}`).join("\n"));
+if (chromiumRan) run("dayWalkTablet", "dayWalkTablet.mjs", dirArgs);
+
+console.log(`\nseconds: ${took.sort(([, a], [, b]) => b - a).map(([label, s]) => `${label} ${s}`).join(", ")}`);
+console.log("\n" + summary.map(([label, result]) => `${label.padEnd(14)} ${result}`).join("\n"));
 // --require-engines (the scheduled CI job): a SKIPPED engine fails too, so a runner without the browsers is not a green night.
-const requireEngines = process.argv.includes("--require-engines");
 process.exit(summary.some(([, result]) => result === "FAILED" || (requireEngines && result.startsWith("SKIPPED"))) ? 1 : 0);

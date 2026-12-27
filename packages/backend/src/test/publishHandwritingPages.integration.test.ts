@@ -18,6 +18,7 @@ import { deck as reviewDeck } from "../modules/review/service.js";
 import { apiOnError } from "../httpError.js";
 import { pool, q } from "../db.js";
 import mediaRouter from "../routes/media.js";
+import { awaitMediaRemovals } from "../services/media.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
 import { buildAndEnqueueSnapshot, buildCandidate, warmHandwritingPages } from "../modules/website/publishing/snapshot.js";
 import { noteSiteState } from "../modules/website/publishing/noteSiteState.js";
@@ -232,7 +233,8 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
       await buildAndEnqueueSnapshot(ws, { id: actor.id, type: "human" }, { title: "Site", expectedHash: undefined });
       const after = mediaOf((await served()).find((n) => n.id === hand)!.markdown)[0]!.file;
       expect(after).not.toBe(before);
-      await vi.waitFor(() => expect(existsSync(join(MEDIA_DIR, before))).toBe(false));
+      await awaitMediaRemovals(); // the record goes just after the file
+      expect(existsSync(join(MEDIA_DIR, before))).toBe(false);
       expect(await uploadRecorded(before)).toBe(false);
       expect(existsSync(join(MEDIA_DIR, after))).toBe(true);
       expect((await app.request(`/api/media/${after}`)).status).toBe(200);
@@ -246,7 +248,8 @@ describe.skipIf(!isTestDb)("a published handwriting note draws its own pages (DB
       expect(existsSync(join(MEDIA_DIR, file))).toBe(true);
       await trashNode(actor, ws, gone);
       await purgeDeleted(actor, ws, gone, { expected: null });
-      await vi.waitFor(() => expect(existsSync(join(MEDIA_DIR, file))).toBe(false));
+      await awaitMediaRemovals(); // the record goes just after the file
+      expect(existsSync(join(MEDIA_DIR, file))).toBe(false);
       expect(await uploadRecorded(file)).toBe(false);
       expect(JSON.stringify((await loadServedSite(ws)).payload)).not.toContain(file);
       expect(existsSync(join(MEDIA_DIR, keep))).toBe(true);

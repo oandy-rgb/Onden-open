@@ -115,9 +115,9 @@ export function applyUrlRight(value: string | PaneTarget | null, initial = false
   // A phone shows only the left note: `right=` is ignored there, and never written.
   if (!canSplit()) return;
   const named = typeof value === "string" ? decodeRight(value) : value;
-  // The same rule as the left side's address (useUrlSync): a note that is gone is not shown for ever as "no longer
-  // available"; the pane is closed instead.
-  const right = named?.kind === "note" && isNoteGone(named.id) ? null : named;
+  // The same rule as the left side's address (useUrlSync): Back or Forward onto a note that is gone closes the pane.
+  // The address the app opened on is left to useSplitView, which says why it closes it.
+  const right = !initial && named?.kind === "note" && isNoteGone(named.id) ? null : named;
   if (initial) restore = right ? "ratio" : "both";
   if (!samePane(right, state.right) || state.swappedRight) set({ right, swappedRight: undefined });
 }

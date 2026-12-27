@@ -170,7 +170,15 @@
 //   - services/blockAnchors: where a paragraph anchor lands when two heads of a note are shown merged (mapping.ts moveAnchorFacts): a paragraph swapped, moved or
 //     re-tagged is taken by its own words, and a change at the end of a line is no longer one edit with the lines added under it. A node of version 43 places the
 //     anchors of the same heads elsewhere. The edit log (joinNear: false) is derived as before, so stored records read the same.
-export const SYNC_DATA_SHAPE_VERSION = 44;
+// 45 (body merge rule 6, no migration). Two things that have to reach every node together:
+//   - the views of a note with two heads, and the merge of a save, are by paragraphs with one side's moves (services/noteMerge): a node of version 44 shows
+//     the line merge of the same heads, with nothing refused. A build that reaches the rule works its stored views out once more
+//     (services/receivedDerivation.ts recomputeShownViews).
+//   - a node that gave up the earlier versions, or joined without them, keeps those the merge of the heads reads (historyLayer.ts "THE VERSIONS THAT GO WITH
+//     THE HEADS"). A node of version 44 drops them, and would show "needs a decision" where the others show a merge.
+// 46 (move records, migration 356). The edit of a version travels with the blocks it moved (historyLayer.ts THE EDITS `moves`). A node of
+//     version 45 takes no edit with a field it does not know, and would refuse the whole transfer without saying to update.
+export const SYNC_DATA_SHAPE_VERSION = 46;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,
@@ -181,7 +189,7 @@ export const SYNC_DATA_SHAPE_VERSION = 44;
  *  the first shape no build of which merged by rule 3; a node below 17 cannot exchange with one of this shape anyway.
  *  Read through bodyMergeRuleAt. Guard: test/guards/bodyMergeRuleGate.guard.test.ts (the rule is here and its shape bumped; mergeBody's output on a fixed
  *  corpus is pinned per rule). */
-const BODY_MERGE_RULE_SINCE_SHAPE: Readonly<Record<number, number>> = { 4: 17 };
+const BODY_MERGE_RULE_SINCE_SHAPE: Readonly<Record<number, number>> = { 4: 17, 6: 45 };
 
 /** The body merge rule every node of data shape `shape` computes shown bodies with, and the shape it began at; null below the first shape of the table,
  *  above this node's own shape (a newer node may have taken a rule this table does not have yet), or for what is not a shape.

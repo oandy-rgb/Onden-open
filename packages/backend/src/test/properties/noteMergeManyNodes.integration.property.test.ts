@@ -48,7 +48,7 @@ const isOld = () => version.old !== null && version.current() === version.old;
 
 vi.mock("../../services/eventLog/bodyMerge.js", async (original) => ({
   ...(await original<typeof import("../../services/eventLog/bodyMerge.js")>()),
-  get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : 5; },
+  get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : 6; },
 }));
 vi.mock("../../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, get SAVE_MERGES_BY_PARAGRAPH() { return !isOld(); } }));
 vi.mock("../../services/noteMerge/index.js", async (original) => {

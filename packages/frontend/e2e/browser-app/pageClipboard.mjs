@@ -4,6 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
+import { pressInk } from "./lib/inkBar.mjs";
 
 const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -85,9 +86,9 @@ for (const { name, vp } of RUNS) {
   const sourceIds = await strokeIds(A);
   await goTo(B);
   await tool("select");
-  await page.locator(".ink-note-toolbar [data-page-paste]").click();
+  await pressInk(page, "paste");
   await page.waitForTimeout(500);
-  await page.locator(".ink-note-toolbar [data-page-paste]").click();
+  await pressInk(page, "paste");
   check(await until(async () => (await strokeIds(B)).length === 2), "pasting twice saves two strokes in the other note", JSON.stringify(await strokeIds(B)));
   const pasted = await strokeIds(B);
   check(new Set(pasted).size === 2 && pasted.every((id) => !sourceIds.includes(id)), "the pasted strokes have new, different ids");
@@ -95,7 +96,7 @@ for (const { name, vp } of RUNS) {
   await waitSaved(page);
 
   // One more paste, then one undo takes that whole paste away; after a reload what was kept is still there.
-  await page.locator(".ink-note-toolbar [data-page-paste]").click();
+  await pressInk(page, "paste");
   check(await until(async () => (await strokeIds(B)).length === 3), "a third paste adds one more");
   await page.keyboard.press("Control+z");
   check(await until(async () => (await strokeIds(B)).length === 2), "one undo takes the whole last paste away");

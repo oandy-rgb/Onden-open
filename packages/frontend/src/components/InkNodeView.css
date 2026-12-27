@@ -15,6 +15,9 @@
   margin-top: var(--ac-space-5);
 }
 
+/* In rows the bar is tall: it gives the page back what padding it can. */
+.ink-note .ink-note-toolbar--wrap { padding-block: var(--ac-space-1); }
+
 /* The sheets, their scrolling and the zoom chip are the page book's (pagebook/PageBook.css); the
    cursor over a sheet follows the tool in hand. */
 .ink-note--eraser .page-ink-surface { cursor: cell; }

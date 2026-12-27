@@ -471,6 +471,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This screen is an old version. Reload it before you edit; what you just typed is still here.": "這個畫面是舊版，請重新載入後再編輯；你剛打的內容還在。",
   "You don't have permission to do that.": "你沒有權限這樣做。",
   "It no longer exists, or you can't see it.": "它已經不存在，或你沒有權限看到。",
+  "This note has been deleted.": "這篇已經刪除",
+  "Dismiss": "關閉",
   "Too many requests. Try again in a moment.": "操作太頻繁，請稍後再試。",
   "Onden is still opening. Try again in a moment; nothing was lost.": "Onden 還在開啟，請稍後再試；沒有遺失任何東西。",
   "Other changes are being saved right now. Yours will be tried again automatically in a moment.": "現在有其他修改正在儲存，你的修改稍後會自動再試。",

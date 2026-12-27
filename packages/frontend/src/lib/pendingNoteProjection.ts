@@ -5,20 +5,12 @@ import type { PendingWrite } from "./localDb";
 // `document` on load and kills the worker (test/workerImports.test.ts).
 import { slugify } from "@onden/markdown/slug";
 import { INK_PAGE_ATTRS, PAGE_PICTURE_ATTRS, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
-import { attributeKeyOf, targetIds, targetsEntity, writeTargets } from "./pendingWriteTargets";
+import { parseJsonObject, queuedFieldWrites, targetIds, targetsEntity, type QueuedFieldWrite } from "./pendingWriteTargets";
 
 /** The note a write changes, creates or deletes as a whole (not one of its
  *  parts: attributes, tasks, tags …), or null. */
 function wholeNote(write: PendingWrite): string | null {
   return targetIds(write, "node").find(id => targetsEntity(write, "node", id)) ?? null;
-}
-
-function bodyOf(write: PendingWrite): Record<string, unknown> | null {
-  if (!write.body) return null;
-  try {
-    const body: unknown = JSON.parse(write.body);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
-  } catch { return null; } // Invalid input stays queued for the server to classify.
 }
 
 /** Attributes a note list does not carry (drawings, placed stickers and a PDF's text): their hosts read them on open and merge them
@@ -29,29 +21,25 @@ export const UNLISTED_ATTRS: readonly string[] = [...INK_PAGE_ATTRS, PAGE_PICTUR
 
 /** node id → key → the body of its queued save, later ones over earlier (null: a queued removal). */
 function queuedAttributes(writes: PendingWrite[]) {
-  const byNode = new Map<string, Map<string, Record<string, unknown> | null>>();
+  const byNode = new Map<string, Map<string, QueuedFieldWrite["saved"]>>();
   for (const write of writes) {
-    const body = write.method === "PUT" ? bodyOf(write) : null;
-    if (write.method !== "DELETE" && typeof body?.value !== "string") continue;
-    for (const target of writeTargets(write)) {
-      const id = target.id;
-      const key = attributeKeyOf(target);
+    for (const { id, key, saved } of queuedFieldWrites(write)) {
       if (!key || UNLISTED_ATTRS.includes(key)) continue;
-      const keys = byNode.get(id) ?? new Map<string, Record<string, unknown> | null>();
-      byNode.set(id, keys.set(key, body && { ...keys.get(key), ...body }));
+      const keys = byNode.get(id) ?? new Map<string, QueuedFieldWrite["saved"]>();
+      byNode.set(id, keys.set(key, saved && { ...keys.get(key), ...saved }));
     }
   }
   return byNode;
 }
 
 /** A note's attribute map with the queued saves over it; the map itself when nothing differs. */
-function attrsOver(attrs: Record<string, string>, queued: Map<string, Record<string, unknown> | null>): Record<string, string> {
+function attrsOver(attrs: Record<string, string>, queued: Map<string, QueuedFieldWrite["saved"]>): Record<string, string> {
   const next = new Map(Object.entries(attrs));
   let changed = false;
   for (const [key, body] of queued) {
     if (body ? next.get(key) === body.value : !next.has(key)) continue;
     changed = true;
-    if (body) next.set(key, body.value as string); else next.delete(key);
+    if (body) next.set(key, body.value); else next.delete(key);
   }
   // fromEntries defines its keys, so one named `__proto__` stays data.
   return changed ? Object.fromEntries(next) : attrs;
@@ -67,7 +55,7 @@ export function projectPendingNotes(nodes: ContentNode[], writes: PendingWrite[]
     if (write.method !== "PATCH") continue;
     const id = wholeNote(write);
     if (id === null) continue;
-    const body = bodyOf(write);
+    const body = parseJsonObject(write.body);
     if (!body) continue;
     const text = textById.get(id) ?? {};
     if (typeof body.title === "string") text.title = body.title;
@@ -106,7 +94,7 @@ export function projectPendingAttributeRows<R extends AttributeRow>(rows: Attrib
     const mine = queued.get(row.node_id)?.get(row.key);
     if (mine === undefined || mine?.value === row.value) { upsert.push(row); continue; }
     held.add(row.node_id);
-    if (mine) upsert.push({ ...row, value: mine.value as string });
+    if (mine) upsert.push({ ...row, value: mine.value });
     else removed.push({ node_id: row.node_id, key: row.key });
   }
   return { upsert, delete: removed, held: [...held] };
@@ -137,7 +125,7 @@ export function projectPendingAttributeList<R extends AttributeRow>(rows: R[], n
 export function missingPendingNoteCreations(nodes: Pick<ContentNode, "id">[], writes: PendingWrite[]): ContentNode[] {
   const created = new Map<string, ContentNode>();
   for (const write of writes) {
-    const body = bodyOf(write);
+    const body = parseJsonObject(write.body);
     const id = wholeNote(write);
     if (id === null) continue;
     if (write.method === "POST") {

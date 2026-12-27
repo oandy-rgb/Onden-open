@@ -22,7 +22,7 @@ import { log } from "../logger.js";
 import { announceBodyCommitted } from "./bodyCommitted.js";
 import { systemJobOf } from "../spine/systemJobs.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
-import { assertNoteSize } from "./noteSize.js";
+import { assertNoteSize, type HeldNote } from "./noteSize.js";
 import { moveAnchorsForBodyChange, linkBlockNodeAnchors, adoptAnchorsInto, anchorExcerpts, type AdoptAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AnchorFact } from "../spine/stampedMerge/index.js";
 import { refreshShownBodies, shownBlocksOf } from "./shownBody.js";
@@ -38,6 +38,11 @@ export type BodyChange = {
    *  this body unless the write left a merged view standing (see applyBodyChange). */
   title: string;
   markdown: string;
+  /** See createNote's `held`: set by a restore of a backup. Without it the write is measured against what it replaced. */
+  held?: HeldNote;
+  /** The text the note showed before this write, when that is not `previousMarkdown` (two heads shown merged): what the
+   *  body cap counts as replaced. */
+  shownBefore?: string;
   /** The body this write replaced, or null if the caller does not have it. Block anchors move from it to
    *  `markdown`; without it they are found again by their quoted text (services/blockAnchors/mapping.ts). */
   previousMarkdown: string | null;
@@ -95,7 +100,9 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   const { workspaceId, nodeId, title, markdown, eventId, actor, cascadeLabel, backupPrefix } = change;
   // No path stores a note REST would refuse (services/noteSize.ts); thrown
   // inside the write transaction, so the UPDATE rolls back with it.
-  assertNoteSize({ title, markdown });
+  // A write that makes nothing longer passes: the title it did not change and the body it replaced count as held (noteSize.ts),
+  // so a note already over a cap can still be written back, by an undo too.
+  assertNoteSize({ title, markdown }, change.held ?? { title: change.renamed ? null : title, markdown: change.shownBefore ?? change.previousMarkdown });
   // How the text of this write's version came to be (services/bodyEdits.ts): never fails the save.
   await recordBodyEdits({
     workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown, overNewer: change.overNewer,

@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, exchange, purgeAsOwner, writeAsOwner, expectSame, peerOf, peerStateOf, resendAll, settleOver, take, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, exchange, purgeAsOwner, writeAsOwner, expectSame, peerOf, peerStateOf, resendAll, settleOver, take, type Peer, everyPair } from "./helpers/stampedBundleWorld.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { adoptReservedTag, RESERVED_TAGS } from "../services/reservedTags.js";
@@ -102,8 +102,8 @@ async function twoClaims(peers: Peer[], afterB?: (b: Peer, x: string) => Promise
 
 /** Every pair exchanges until quiet; every two peers hold the same; one more round and a full resend each way store nothing. */
 async function settledAlike(peers: Peer[], label: string): Promise<void> {
-  const pairs = peers.flatMap((p) => peers.filter((o) => o !== p).map((o) => [p, o] as const));
-  await settleOver(peers, pairs, { judgeRounds: false });
+  const pairs = everyPair(peers);
+  await settleOver(pairs, { judge: () => {} });
   for (const p of peers.slice(1)) await expectSame(peers[0]!, p, label);
   for (const [p, o] of pairs) expect((await resendAll(p, o)).stored, `${label}: a full resend ${p.name} → ${o.name}`).toBe(0);
 }

@@ -24,7 +24,7 @@ function stub(gain: unknown[] = []) {
     const u = String(url);
     const body = u.endsWith("/api/spaces") ? { spaces }
       : u.includes("/members") ? { members: [{ id: "me", name: "Me", type: "human", permission: "edit" }, { id: "prof", name: "Prof", type: "human", permission: "view" }] }
-      : u.includes("/move-preview") ? { node_id: "n1", from: spaces[0], to: spaces[1], notes: 1, gain, lose: [{ id: "prof", name: "Prof" }], membership_epoch: "7" }
+      : u.includes("/move-preview") ? { node_id: "n1", from: spaces[0], to: spaces[1], notes: 1, moved: [{ id: "n1", title: "N", trashed: false }], gain, lose: [{ id: "prof", name: "Prof" }], membership_epoch: "7" }
       : u.endsWith("/api/spaces/move") ? { moved: 1 } : {};
     return new Response(JSON.stringify(body));
   }));

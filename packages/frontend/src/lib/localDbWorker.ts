@@ -29,7 +29,7 @@ import { SLIM_MODE_NODE_THRESHOLD } from "./slimMode";
 import { persistBootstrapInto, persistBootstrapMetaInto, fillAttributesInto, planDrawingDownload, replaceStaleCopiesInto, drawingCopyKey, type DrawingIndexEntry, type LocalDrawingCopy, persistTagCatalogInto, slimBootstrapNodeDrops, dropNodeFromMirror, applyCanvasMembershipChangeInto, putGraphPositionInto, applyNoteAnchorDeltaInto, NOTE_ANCHORS_SELECT, applyLinkBindingDeltaInto, NOTE_LINK_BINDINGS_SELECT } from "./localDbPersist";
 import { installUuidPolyfill, randomUUID } from "./uuid";
 import { webCryptoSha256 } from "./hex";
-import { projectPendingNoteText, missingPendingNoteCreations } from "./pendingNoteProjection";
+import { projectPendingNotes, projectPendingAttributeRows, projectPendingAttributeList, missingPendingNoteCreations, UNLISTED_ATTRS } from "./pendingNoteProjection";
 import { withoutTypedRows } from "./typingMarks";
 import { queuedTaskIds, writeTargets, targetIds, parseStoredTargets, type WriteTarget } from "./pendingWriteTargets";
 import type { QueuedTaskEdits } from "./pendingTaskProjection";
@@ -44,14 +44,13 @@ import { LOCAL_INDEX_LIMIT } from "./noteSearch";
 import { queryTerms } from "@onden/markdown/snippet";
 import type { LocalSearchHit } from "./localSearchSnippets";
 import { pageTextPlain } from "@onden/markdown/page-text";
-import { INK_PAGE_ATTRS } from "@onden/markdown/ink";
 import type { CanvasMembership } from "@onden/contract";
-import { isTag, PAGE_PICTURE_ATTRS, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { isTag } from "@onden/markdown/contract";
 
 // Drawings and placed stickers stay out of the in-memory attribute map (their readers load them on open); the keys of bootstrap.ts's lean bootstrap.
 // `pdf_text` (the text of a PDF's pages, up to ~60,000 characters a note) and `pdf_lines` (the same text with where it is) stay out for the
 // same reason; the server's search reads the text, this device's does not.
-const DRAWING_KEYS_SQL = [...INK_PAGE_ATTRS, PAGE_PICTURE_ATTRS[1], "pdf_annotations", PDF_TEXT_ATTR, PDF_LINES_ATTR].map((k) => `'${k}'`).join(", ");
+const DRAWING_KEYS_SQL = UNLISTED_ATTRS.map((k) => `'${k}'`).join(", ");
 
 // A Worker has its own `crypto` realm separate from the main thread, so the
 // secure-context randomUUID fallback (insecure LAN-IP HTTP self-host) must be
@@ -695,7 +694,7 @@ async function loadBootstrapCore(listOnly: boolean): Promise<(Bootstrap & { queu
     }
   }
   const shown = await withoutTypedRows(pending);
-  const restoredNodes = [...projectPendingNoteText(nodes.map((n) => ({
+  const restoredNodes = [...projectPendingNotes(nodes.map((n) => ({
       ...n,
       hidden: Boolean(n.hidden),
       presentation: storedJson(n.presentation, null),
@@ -794,8 +793,9 @@ async function persistBootstrap(data: Bootstrap): Promise<Bootstrap & { queued?:
     new Set(data.nodes.map(n => n.id)), qry<{ id: string }>("SELECT id FROM nodes").map(row => row.id),
   ) : [];
   const served = data.nodes;
-  data = { ...data, nodes: [...projectPendingNoteText(data.nodes, shown), ...missingPendingNoteCreations(data.nodes, shown)] };
-  noteHeldText(served, data.nodes);
+  data = { ...data, nodes: [...projectPendingNotes(data.nodes, shown), ...missingPendingNoteCreations(data.nodes, shown)] };
+  if (data.attributes) data = { ...data, attributes: projectPendingAttributeList(data.attributes, data.nodes, shown) };
+  noteHeldText(served, data.nodes, queuedNoteIds(shown));
   // The remote readable set decides which old mirrors to clear. Only durable
   // creation input supplies missing local notes; never retain the old metadata.
   const withoutText = missingTextCount();
@@ -889,14 +889,17 @@ async function persistRemoteNode(node: ContentNode, head?: string, serverId?: st
     if (!held.has(node.id)) { held.add(node.id); writeHeldText(held); }
     return { ...node, answer_stale: true, answer_watermark: watermark(), answer_server: knownServerId() };
   }
-  const [projected] = projectPendingNoteText([node], await withoutTypedRows(await getPendingWrites()));
+  const pending = await withoutTypedRows(await getPendingWrites());
+  const [projected] = projectPendingNotes([node], pending);
   await upsertNode(projected);
+  // The read a held note waited for: no later delta brings these values again, so the copy takes them here.
+  if (projected.attrs && heldNoteIds().has(node.id)) replaceListedAttributes(node.id, projected.attrs);
   if (head !== undefined) await raiseWatermark(head);
-  noteHeldText([node], [projected]);
+  noteHeldText([node], [projected], queuedNoteIds(pending));
   return projected;
 }
 
-// Notes whose stored text is queued text kept over a NEWER server row (a bootstrap, a delta or a single read that
+// Notes whose stored text or attribute values are queued ones kept over a NEWER server row (a bootstrap, a delta or a single read that
 // came while a write of the note was queued: pendingNoteProjection). The cursor moved past the server's version, so
 // no later delta brings it again: once nothing is queued for the note, the page reads it again
 // (syncEngine.releaseHeldNotes). Kept in the copy (sync_state), so it goes with the snapshot to the next page load and
@@ -910,14 +913,28 @@ function writeHeldText(held: Set<string>): void {
   putSyncState(getDb(), HELD_TEXT, JSON.stringify([...held]));
   scheduleSave();
 }
-/** `stored[i]` is what the copy now holds for the server's `served[i]`. */
-function noteHeldText(served: ContentNode[], stored: ContentNode[]): void {
+/** The copy's listed attributes of one note become `attrs`; a row that stays keeps its type, flag and source. */
+function replaceListedAttributes(nodeId: string, attrs: Record<string, string>): void {
+  const d = getDb();
+  const rows = qry<{ key: string; value: string }>(`SELECT key, value FROM node_attributes WHERE node_id = ? AND key NOT IN (${DRAWING_KEYS_SQL})`, [nodeId]);
+  const stored = new Map(rows.map((row) => [row.key, row.value]));
+  for (const key of stored.keys()) if (!Object.hasOwn(attrs, key)) run("DELETE FROM node_attributes WHERE node_id = ? AND key = ?", [nodeId, key]);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (UNLISTED_ATTRS.includes(key) || stored.get(key) === value) continue;
+    if (stored.has(key)) run("UPDATE node_attributes SET value = ? WHERE node_id = ? AND key = ?", [value, nodeId, key]);
+    else upsertAttributeInto(d, { node_id: nodeId, key, value });
+  }
+}
+
+/** `stored[i]` is what the copy now holds for the server's `served[i]`. A note with a write still queued stays held: an
+ *  answer that does not carry what was kept says nothing about it. */
+function noteHeldText(served: ContentNode[], stored: ContentNode[], queued: Set<string>): void {
   const held = heldNoteIds();
   let changed = false;
   served.forEach((row, i) => {
-    const kept = stored[i] && (stored[i]!.title !== row.title || stored[i]!.markdown !== row.markdown);
+    const kept = stored[i] && (stored[i]!.title !== row.title || stored[i]!.markdown !== row.markdown || stored[i]!.attrs !== row.attrs);
     if (kept && !held.has(row.id)) { held.add(row.id); changed = true; }
-    else if (!kept && held.delete(row.id)) changed = true;
+    else if (!kept && !queued.has(row.id) && held.delete(row.id)) changed = true;
   });
   if (changed) writeHeldText(held);
 }
@@ -1076,10 +1093,14 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
     const stored = syncValue("tags_json");
     previousTags = stored === undefined ? (await loadBootstrap())?.tags : restoreTagCatalog(stored, []);
   }
-  const projected = projectPendingNoteText(delta.nodes.upsert, await withoutTypedRows(pending));
-  noteHeldText(delta.nodes.upsert, projected);
-  const heldText = projected.filter((node, i) => node.title !== delta.nodes.upsert[i]!.title || node.markdown !== delta.nodes.upsert[i]!.markdown).map((node) => node.id);
+  const shown = await withoutTypedRows(pending);
+  const projected = projectPendingNotes(delta.nodes.upsert, shown);
+  noteHeldText(delta.nodes.upsert, projected, queuedNoteIds(shown));
+  const { held: heldValues, ...attributes } = projectPendingAttributeRows(delta.attributes ?? { upsert: [], delete: [] }, shown);
+  if (heldValues.length) writeHeldText(new Set([...heldNoteIds(), ...heldValues]));
+  const heldText = [...new Set([...projected.filter((node, i) => node.title !== delta.nodes.upsert[i]!.title || node.markdown !== delta.nodes.upsert[i]!.markdown).map((node) => node.id), ...heldValues])];
   delta = { ...delta, nodes: { ...delta.nodes, upsert: projected },
+    ...(delta.attributes ? { attributes } : {}),
     edges: replaceTouchingEdges(delta.edges, pending),
     ...(delta.pointers ? { pointers: replaceTouchingPointers(delta.pointers) } : {}),
     ...(delta.canvas_memberships ? { canvas_memberships: replaceTouchingMemberships(delta.canvas_memberships) } : {}) };

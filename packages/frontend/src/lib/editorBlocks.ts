@@ -20,7 +20,10 @@ import { composingField, trackComposing } from "./editorComposing";
 //     the line end. Its text shows only while the selection touches the `{…}`
 //     (not the whole line), and a Backspace/Delete that would take just one
 //     brace first selects the whole `{…}`, because removing the tag trashes
-//     the task (backend modules/tasks/blockTasks.ts);
+//     the task (backend modules/tasks/blockTasks.ts). Words typed after it, or
+//     on the line under it, would leave it mid-text with the same result, so
+//     the editor keeps it at the end of its item (keepTaskTag), and does not
+//     join a line onto it (keepTaskLineBreak);
 //   - range: while the cursor is inside a block node, a line marks how far
 //     the block reaches;
 //   - a note too long to read (BLOCK_PARSE_MAX) gets a notice when it uses
@@ -272,6 +275,136 @@ const boxWithTaskTag = EditorState.transactionFilter.of((tr) => {
   return changes.length === 0 ? tr : [tr, { changes, sequential: true }];
 });
 
+/** The `{…}` with a task tag ending where the text before `pos` (blank space aside) ends, while it tags a list item. */
+function taskTagBefore(state: EditorState, pos: number): Span | null {
+  let to = pos;
+  while (to > 0 && /\s/.test(state.sliceDoc(to - 1, to))) to--;
+  if (state.sliceDoc(to - 1, to) !== "}") return null;
+  const line = state.doc.lineAt(to - 1);
+  const upTo = line.text.slice(0, to - line.from);
+  if (!endsWithTaskTag(state, upTo)) return null; // almost every edit ends here, before any parse
+  const from = line.from + upTo.lastIndexOf("{");
+  const slot = blockTagSlot(state.doc.toString(), from);
+  return slot?.kind === "listItem" && slot.braces?.from === from && slot.braces.to === to ? { from, to } : null;
+}
+
+type MarkdownChange = { from: number; to: number; insert: string };
+/** A task tag held while an IME composes; `broke`: the composition took the line break after it (keepTaskLineBreak). */
+type HeldTag = Span & { broke?: boolean };
+
+/** What makes the task tag at `tag`, which tagged its list item before this edit, tag it again; null when it still
+ *  does, or nothing safe would. The tag stays on its line: words typed after it go before it, and a line under it that
+ *  has become part of the item's text is set apart by a blank line. */
+function keepTagged(markdown: string, tag: HeldTag): MarkdownChange[] | null {
+  const tagged = (text: string, at: number) => {
+    const slot = blockTagSlot(text, at);
+    return slot?.kind === "listItem" && slot.braces?.from === at;
+  };
+  if (tagged(markdown, tag.from)) return null;
+  const endOfLine = (from: number) => { const nl = markdown.indexOf("\n", from); return nl === -1 ? markdown.length : nl; };
+  const eol = endOfLine(tag.to);
+  const below = eol < markdown.length ? markdown.slice(eol + 1, endOfLine(eol + 1)) : "";
+  const trailing = markdown.slice(tag.to, eol).trim() !== "";
+  const keeps = (changes: MarkdownChange[], at: number) => {
+    let after = markdown;
+    for (let i = changes.length - 1; i >= 0; i--) after = after.slice(0, changes[i]!.from) + changes[i]!.insert + after.slice(changes[i]!.to);
+    return tagged(after, at) ? changes : null;
+  };
+  const apart = { from: eol, to: eol, insert: "\n" };
+  if (!trailing) return below.trim() === "" ? null : keeps([apart], tag.from);
+  // What keepTaskLineBreak would have done had it not waited for the IME: the line break back after the tag.
+  if (tag.broke) return keeps([{ from: tag.to, to: tag.to, insert: "\n" }], tag.from) ?? keeps([{ from: tag.to, to: tag.to, insert: "\n\n" }], tag.from);
+  let from = tag.from;
+  while (markdown[from - 1] === " " || markdown[from - 1] === "\t") from--;
+  const end = markdown.slice(0, eol).trimEnd().length;
+  const move = [{ from, to: tag.to, insert: "" }, { from: end, to: end, insert: ` ${markdown.slice(tag.from, tag.to)}` }];
+  const at = end - (tag.to - from) + 1;
+  // Words after the tag AND a line under it (one paste): move the one, set the other apart.
+  return keeps(move, at) ?? (below.trim() !== "" ? keeps([...move, apart], at) : null);
+}
+
+/** A line is not joined onto a task line: the save cannot tell that the task before and after is the same one once
+ *  the tag has moved past a deleted line break (backend blockAnchors/mapping.ts), so the task and its date would go
+ *  to the trash behind a line that still looks like a task. The first line break after the tag stays; the rest of the
+ *  edit (whole lines it selected included) happens under it, and with nothing left to do the caret goes to the end of
+ *  the task line. While an IME composes the edit goes through as it is (changing it under the IME garbles what it
+ *  writes) and the tag is held with its line break taken: keepTaskTag puts the break back when the composition ends. */
+const keepTaskLineBreak = EditorState.transactionFilter.of((tr) => {
+  const event = tr.annotation(Transaction.userEvent);
+  if (!tr.docChanged || !event || !["input", "delete"].some((e) => tr.isUserEvent(e)) || tr.startState.facet(blockTaskWords).length === 0) return tr;
+  const changes: MarkdownChange[] = [];
+  const broken: Span[] = [];
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    let from = fromA;
+    const firstBreak = tr.startState.sliceDoc(fromA, toA).indexOf("\n");
+    const tag = firstBreak < 0 ? null : taskTagBefore(tr.startState, fromA);
+    if (tag && fromA >= tag.to) {
+      const end = tr.changes.mapPos(tag.to, -1);
+      const line = tr.newDoc.lineAt(end);
+      if (line.text.slice(end - line.from).trim() !== "") {
+        from = fromA + firstBreak + 1;
+        broken.push(tag);
+      }
+    }
+    changes.push({ from, to: toA, insert: inserted.toString() });
+  });
+  const tag = broken[0];
+  if (!tag) return tr;
+  if (tr.state.field(composingField, false)) {
+    const now = broken.map((t) => ({ from: tr.changes.mapPos(t.from, 1), to: tr.changes.mapPos(t.to, -1) }));
+    return [tr, { effects: taskLineBroken.of(now), sequential: true }];
+  }
+  const left = changes.filter((c) => c.from !== c.to || c.insert !== "");
+  if (left.length === 0) return { selection: { anchor: tag.to }, scrollIntoView: true };
+  const set = tr.startState.changes(left);
+  // The caret follows what was typed, now under the line break.
+  const typed = left.find((c) => c.insert !== "");
+  const head = typed ? set.mapPos(typed.to, 1) : set.mapPos(tag.to, -1);
+  return { changes: set, selection: { anchor: head }, userEvent: event, scrollIntoView: true };
+});
+
+const holdTaskTags = StateEffect.define<readonly HeldTag[]>();
+/** Task tags (after the edit) whose line break an edit during a composition took. */
+const taskLineBroken = StateEffect.define<readonly Span[]>();
+const NO_TAGS: readonly HeldTag[] = [];
+
+/** Task tags the person's edits have left mid-text while an IME composes: nothing moves until it ends. */
+const heldTaskTags = StateField.define<readonly HeldTag[]>({
+  create: () => NO_TAGS,
+  update(held, tr) {
+    for (const e of tr.effects) if (e.is(holdTaskTags)) return e.value;
+    return tr.docChanged && held.length ? held.map((tag) => ({ ...tag, ...mapSpan(tag, tr)! })) : held;
+  },
+});
+
+/** A task line stays a task while the person writes around its tag, which only counts at the end of its item
+ *  (keepTagged), in the same transaction as their edit. Only their own edits, and only a tag that was in place. */
+const keepTaskTag = EditorState.transactionFilter.of((tr) => {
+  const taskWords = tr.startState.facet(blockTaskWords);
+  const own = ["input", "delete", "move"].some((e) => tr.isUserEvent(e));
+  if (taskWords.length === 0 || (tr.docChanged && !own)) return tr;
+  const held: HeldTag[] = tr.startState.field(heldTaskTags).map((tag) => ({ ...tag, ...mapSpan(tag, tr)! }));
+  const broke = tr.effects.flatMap((e) => (e.is(taskLineBroken) ? e.value : []));
+  tr.changes.iterChanges((fromA) => {
+    // Right after the tag, or further along the line under it (whose first marks may have changed nothing yet).
+    const tag = taskTagBefore(tr.startState, fromA) ?? taskTagBefore(tr.startState, tr.startState.doc.lineAt(fromA).from);
+    if (!tag) return;
+    const now = { from: tr.changes.mapPos(tag.from, 1), to: tr.changes.mapPos(tag.to, -1) };
+    if (held.some((h) => h.from === now.from) || tr.newDoc.sliceString(now.from, now.to) !== tr.startState.sliceDoc(tag.from, tag.to)) return;
+    held.push(now);
+  });
+  for (const b of broke) {
+    const h = held.find((t) => t.from === b.from);
+    if (h) h.broke = true;
+  }
+  if (held.length === 0) return tr;
+  if (tr.state.field(composingField, false)) return [tr, { effects: holdTaskTags.of(held), sequential: true }];
+  const doc = tr.newDoc.toString();
+  // A tag edited into something else is no longer the one that was held.
+  const changes = held.flatMap((tag) => (endsWithTaskTag(tr.state, doc.slice(tag.from, tag.to)) ? keepTagged(doc, tag) ?? [] : []));
+  return [tr, { changes, effects: holdTaskTags.of(NO_TAGS), sequential: true }];
+});
+
 const tooLongPanel = showPanel.compute([blockScanField], (state) => {
   if (!state.field(blockScanField).tooLong) return null;
   return () => {
@@ -297,5 +430,5 @@ const blockTheme = EditorView.baseTheme({
 
 /** The block-node display for the note editor. */
 export const editorBlocks: Extension = [
-  blockScanField, composingField, trackComposing, reparseAfterPause, blockDecorations, protectTaskTag, boxWithTaskTag, tooLongPanel, blockTheme,
+  blockScanField, composingField, trackComposing, reparseAfterPause, blockDecorations, protectTaskTag, boxWithTaskTag, heldTaskTags, keepTaskTag, keepTaskLineBreak, tooLongPanel, blockTheme,
 ];

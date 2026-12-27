@@ -3,10 +3,12 @@
 //
 //   checkedLines(base, sides, answer)   the line merge's answer, or the whole text as one conflict where it is wrong
 //   losesAChange(base, sides, merged)   an order a side set is gone, the halves of its split are apart, or what it edited was removed
+import { stripLineMarker } from "@onden/markdown";
 import { breaksTheTexts, keyCounts, tally } from "./check.js";
 import { needsBlankLine, stoodIn, wholeConflict, type MergeSide } from "./compose.js";
 import { holding, letters } from "./cut.js";
 import { sameParagraph } from "./same.js";
+import { movedParagraphs } from "../blockMoves/index.js";
 import { splitUnits, type BodyMerge, type Doc, type Unit } from "../eventLog/index.js";
 
 /** `u`, edited: recognisably the same paragraph, or the same kind still holding half of it. */
@@ -28,11 +30,21 @@ function goneIn(base: readonly Unit[], side: readonly Unit[]): (u: Unit) => bool
     && !rewritten.some((v) => sameParagraph(u, v) || (u.kind === v.kind && letters(v).includes(letters(u))));
 }
 
-function deletedAndEdited(base: readonly Unit[], sides: readonly Doc[]): boolean {
-  const inBase = new Set(base.map((u) => u.key)), edited = rewriteOf();
-  const gone = sides.map((d) => goneIn(base, d.units));
+/** Characters from which a new paragraph found whole inside a base one is a piece cut off it. */
+const PIECE = 8;
+
+/** goneIn of each side, worked out when first asked. */
+function removedBy(base: readonly Unit[], sides: readonly Doc[]): (side: number) => (u: Unit) => boolean {
+  const known: Array<((u: Unit) => boolean) | undefined> = [];
+  return (side) => (known[side] ??= goneIn(base, sides[side]!.units));
+}
+
+function deletedAndEdited(base: readonly Unit[], sides: readonly Doc[], gone: ReturnType<typeof removedBy>): boolean {
+  const inBase = new Set(base.map((u) => u.key)), rewrite = rewriteOf();
+  const edited = (u: Unit, v: Unit) => rewrite(u, v) || (u.kind === v.kind && letters(v).length >= PIECE && letters(u).includes(letters(v)));
   const added = sides.map((d) => ({ keys: new Set(d.units.map((v) => v.key)), units: d.units.filter((v) => !inBase.has(v.key)) }));
-  return base.some((u) => added.some(({ keys, units }) => !keys.has(u.key) && units.some((v) => edited(u, v))) && gone.some((g) => g(u)));
+  // by two sides: one that rewrote a line past recognising is not at odds with itself
+  return base.some((u) => added.some(({ keys, units }, k) => !keys.has(u.key) && units.some((v) => edited(u, v)) && sides.some((_, j) => j !== k && gone(j)(u))));
 }
 
 /** base paragraph → where it stands in `text`: those found once in both, then the edited ones that have just one candidate. */
@@ -95,8 +107,80 @@ function splitApart(base: readonly Unit[], sides: readonly Doc[], merged: Doc): 
   });
 }
 
-export const losesAChange = (base: Doc, sides: readonly Doc[], merged: Doc): boolean =>
-  orderLost(base.units, sides, merged) || splitApart(base.units, sides, merged) || deletedAndEdited(base.units, sides);
+/**
+ * The base paragraphs `side` moved whichever way the two texts are read. Of two neighbours that changed places either may be the one that moved: that
+ * says nothing about one of them.
+ */
+export function surelyMoved(base: readonly Unit[], side: readonly Unit[]): number[] {
+  const back = new Set(movedParagraphs([...base].reverse(), [...side].reverse()).map(([i]) => base.length - 1 - i));
+  return movedParagraphs(base, side).flatMap(([i]) => (back.has(i) ? [i] : []));
+}
+
+/** A side moved a paragraph another side removed, and the answer shows it nowhere: the move is dropped unsaid. */
+function deletedAndMoved(base: readonly Unit[], sides: readonly Doc[], merged: Doc, gone: ReturnType<typeof removedBy>): boolean {
+  const shown = new Set(merged.units.map((u) => u.key));
+  const missing = base.flatMap((u, i) => (shown.has(u.key) ? [] : [i]));
+  return sides.some((d, k) => {
+    const removed = new Set(missing.filter((i) => sides.some((_, j) => j !== k && gone(j)(base[i]!))));
+    return removed.size > 0 && surelyMoved(base, d.units).some((i) => removed.has(i));
+  });
+}
+
+/** How many paragraphs standing out of the base's order are compared with all the others; past them the order is taken as lost. */
+const REORDERED_COMPARED = 256;
+
+/** Whether `v` still holds more than half of the clauses of `u`, whole. */
+function mostClauses(u: Unit, v: Unit): boolean {
+  const clauses = named(u);
+  return 2 * clauses.filter((c) => v.key.includes(c)).length > clauses.length;
+}
+
+/**
+ * Where each base paragraph stands in `text`, by its words: they are all there once, ticked or not, or in the one new paragraph that still holds
+ * most of its clauses. Not by likeness: among lines of one pattern a new line reads as any removed one.
+ */
+function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: ReadonlyMap<string, number>, text: readonly Unit[]): Map<number, number> {
+  const its = text.map((u) => stripLineMarker(u.key));
+  const inText = tally(its), at = new Map(its.map((w, j) => [w, j]));
+  const fresh = its.flatMap((w, j) => (inBase.has(w) ? [] : [j]));
+  const out = new Map<number, number>(), grown: Array<{ i: number; js: number[] }> = [];
+  base.forEach((u, i) => {
+    const words = said[i]!;
+    if (inBase.get(words) !== 1) return;
+    if (inText.get(words) === 1) out.set(i, at.get(words)!);
+    else if (!inText.has(words) && named(u).length) grown.push({ i, js: fresh.filter((j) => text[j]!.kind === u.kind && mostClauses(u, text[j]!)) });
+  });
+  const wanted = tally(grown.flatMap((g) => g.js));
+  for (const { i, js } of grown) if (js.length === 1 && wanted.get(js[0]!) === 1) out.set(i, js[0]!);
+  return out;
+}
+
+/**
+ * Two paragraphs the base and every version that holds both have in one order, shown the other way round. Only a paragraph the answer took out of the
+ * base's order can be one of such a pair, so each of those is compared with all the others.
+ */
+function reversedUnasked(base: readonly Unit[], sides: readonly Doc[], merged: Doc): boolean {
+  const said = base.map((u) => stripLineMarker(u.key)), inBase = tally(said);
+  const places = [merged, ...sides].map((d) => wordPlaces(base, said, inBase, d.units));
+  // where each base paragraph the answer shows stands there and in each version, -1 where it is not
+  const rows = base.flatMap((_, i) => (places[0]!.has(i) ? [places.map((p) => p.get(i) ?? -1)] : []));
+  // a version that holds every one of them in the order shown leaves no such pair
+  const shownOrder = rows.map((_, n) => n).sort((a, b) => rows[a]![0]! - rows[b]![0]!);
+  if (places.slice(1).some((_, k) => shownOrder.every((n, at) => rows[n]![k + 1]! >= 0 && (at === 0 || rows[shownOrder[at - 1]!]![k + 1]! < rows[n]![k + 1]!)))) return false;
+  const numbered = (ns: readonly number[]) => ns.map((n) => ({ key: String(n) })) as unknown as Unit[];
+  const moved = movedParagraphs(numbered(rows.map((_, n) => n)), numbered(shownOrder));
+  if (moved.length > REORDERED_COMPARED) return true;
+  return moved.some(([n]) => rows.some((other, m) => {
+    const [first, second] = m < n ? [other, rows[n]!] : [rows[n]!, other];
+    return first[0]! > second[0]! && first.every((p, k) => k === 0 || p < 0 || second[k]! < 0 || p < second[k]!);
+  }));
+}
+
+export function losesAChange(base: Doc, sides: readonly Doc[], merged: Doc): boolean {
+  const gone = removedBy(base.units, sides);
+  return orderLost(base.units, sides, merged) || reversedUnasked(base.units, sides, merged) || splitApart(base.units, sides, merged)
+    || deletedAndEdited(base.units, sides, gone) || deletedAndMoved(base.units, sides, merged, gone);
+}
 
 /** The paragraphs with a key in `keys`, in order, each copy told apart. */
 function items(units: readonly Unit[], keys: ReadonlySet<string>): string {

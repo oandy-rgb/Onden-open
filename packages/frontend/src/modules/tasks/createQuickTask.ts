@@ -36,8 +36,8 @@ export type QuickTaskFields = {
  *  backend took it in a browser that has not promised to keep it (writeErrors.notKeptMessage). */
 export type QuickTaskSaved = "saved" | "queued" | "notKept";
 
-/** Where the line went: the note's title (empty for an untitled one). */
-export type QuickTaskResult = { saved: QuickTaskSaved; noteTitle: string };
+/** The task's id (to change it afterwards), and where the line went: the note's title (empty for an untitled one). */
+export type QuickTaskResult = { id: string; saved: QuickTaskSaved; noteTitle: string };
 
 /** The note a task with no named note is written into (dayNotes.openTaskHome:
  *  personal space → today's diary or its 任務 note; a shared space → its 任務
@@ -77,5 +77,5 @@ export function createQuickTaskUnder(nodeId: string, fields: QuickTaskFields) {
 export async function createQuickTask(fields: QuickTaskFields): Promise<QuickTaskResult> {
   const note = fields.note ?? await defaultNote(fields.spaceId);
   const result = await taskWriter.createStandaloneTask(fields.title, { ...writerFields(fields), into: note.id });
-  return { saved: savedFor(result) ? "saved" : result.status === "queued" ? "queued" : "notKept", noteTitle: note.title };
+  return { id: result.id, saved: savedFor(result) ? "saved" : result.status === "queued" ? "queued" : "notKept", noteTitle: note.title };
 }

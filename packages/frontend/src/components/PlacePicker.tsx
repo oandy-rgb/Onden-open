@@ -21,6 +21,7 @@ import EmptyState from "./EmptyState";
 // reported as { spaceId, parentId } and the caller decides what it writes.
 //   • "here"   (Move to…): `current` is where the note is now — marked, not pickable;
 //   • "chosen" (放在…):    `current` is the choice so far — checked, and may be picked again.
+// A caller that adds several (the AI's reach) names those already in `checked`: checked, and not pickable.
 // ↑/↓ move, ←/→ close and open a branch, Enter picks, Esc closes.
 
 const SEARCH_LIMIT = 50;
@@ -60,6 +61,12 @@ type Props = {
   /** What each group's top row is called (default 「最上層」): quick capture calls it 收件匣.
    *  null: the choice is a note, so there is no top row. */
   topLabel?: string | null;
+  /** Ids already added: checked, and not pickable. */
+  checked?: ReadonlySet<string>;
+  /** Accessible name of the list (default: where it can go). */
+  listLabel?: string;
+  /** What is said when nothing matches (default: no places match). */
+  emptyText?: string;
   onPick: (choice: PlaceChoice) => void;
   onClose: () => void;
 };
@@ -91,12 +98,16 @@ function visibleEntries(entries: readonly PlaceEntry[], isOpen: (id: string) => 
   return out;
 }
 
+/** A group's React key and row-key prefix. Two groups can both lack a space (the notes of a lone space, and a
+ *  labelled group such as the tags): the label keeps them apart, or React keeps the earlier section on screen. */
+const placeGroupKey = (group: PlaceGroup) => `${group.space?.id ?? "none"}${group.label ? `:${group.label}` : ""}`;
+
 /** The places whose title matches `q`, under their group, the group with the best match first.
  *  A space's top level is found by the space's name, as 「空間 › 最上層」. */
 function searchPlaces(groups: readonly PlaceGroup[], q: string, top: string | null): { found: Map<PlaceGroup, Row[]>; truncated: boolean } {
   const candidates = groups.flatMap((group) => {
     const spaceId = group.space?.id ?? null;
-    const key = spaceId ?? "none";
+    const key = placeGroupKey(group);
     const rows: Array<{ group: PlaceGroup; name: string; row: Row }> = group.entries.map((e) => ({
       group, name: e.title, row: { key: `${key}:${e.parentId}`, spaceId, parentId: e.parentId, title: e.title, hint: e.parentTitle },
     }));
@@ -130,7 +141,7 @@ function numberSiblings(rows: Row[]): Row[] {
   return rows;
 }
 
-export function PlacePicker({ groups, current, currentMark, searchLabel, where, topLabel, onPick, onClose }: Props) {
+export function PlacePicker({ groups, current, currentMark, searchLabel, where, topLabel, checked, listLabel, emptyText, onPick, onClose }: Props) {
   const t = useT();
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
@@ -172,7 +183,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
     after--;
     const space = group.space;
     const spaceId = space?.id ?? null;
-    const key = spaceId ?? "none";
+    const key = placeGroupKey(group);
     let rows = search?.found.get(group);
     if (!rows) {
       const visible = visibleEntries(group.entries, (id) => toggled.get(id) ?? openByDefault.has(id));
@@ -185,7 +196,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
       numberSiblings(rows);
     }
     if (rows.length === 0) continue;
-    const label = space ? spaceLabel(space) : sections.length > 0 && !searching ? t("All places") : "";
+    const label = group.label ?? (space ? spaceLabel(space) : sections.length > 0 && !searching ? t("All places") : "");
     sections.push({ key, label: groups.length > 1 || sections.length > 0 ? label : "", icon: space ? spaceIcon(space) : undefined, rows });
   }
   const options = sections.flatMap((s) => s.rows);
@@ -194,8 +205,9 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
 
   // The current place is marked wherever it shows, in the recent list and in the tree alike.
   const isCurrent = (row: Row) => current !== null && current.parentId === row.parentId && current.spaceId === row.spaceId;
+  const isAdded = (row: Row) => row.parentId !== null && !!checked?.has(row.parentId);
   const choose = (row: Row) => {
-    if (isCurrent(row) && currentMark === "here") return;
+    if (isAdded(row) || (isCurrent(row) && currentMark === "here")) return;
     if (row.parentId) rememberPlace(row.parentId);
     onPick({ spaceId: row.spaceId, parentId: row.parentId });
   };
@@ -227,6 +239,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
   const renderRow = (row: Row): ReactNode => {
     const i = at++;
     const isHere = isCurrent(row);
+    const added = isAdded(row);
     return (
       <li key={row.key} id={`${listId}-${i}`} data-index={i} role={searching ? "option" : "treeitem"}
         aria-selected={i === index}
@@ -235,7 +248,8 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
         aria-posinset={row.position}
         aria-expanded={row.open}
         aria-current={isHere ? "location" : undefined}
-        aria-disabled={isHere && currentMark === "here" ? true : undefined}
+        aria-checked={added || undefined}
+        aria-disabled={added || (isHere && currentMark === "here") ? true : undefined}
         // Named by its title and notes, not by the arrow inside it.
         aria-labelledby={`${listId}-${i}-text`}
         className={["place-picker-row", row.level && "in-tree", i === index && "active", isHere && currentMark === "here" && "is-here"].filter(Boolean).join(" ")}
@@ -258,7 +272,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
           {row.hint && <span className="place-picker-hint">{row.hint}</span>}
         </span>
         {isHere && currentMark === "here" && <Chip>{t("Current place")}</Chip>}
-        {isHere && currentMark === "chosen" && <Check size={16} aria-hidden="true" />}
+        {(added || (isHere && currentMark === "chosen")) && <Check size={16} aria-hidden="true" />}
       </li>
     );
   };
@@ -285,7 +299,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
       {where && <p className="place-picker-where">{where}</p>}
       {options.length > 0 ? (
         // Not a Tab stop (a browser makes a scrolling list one): the arrows move from the search field.
-        <ul ref={listRef} id={listId} tabIndex={-1} className="place-picker-options" role={searching ? "listbox" : "tree"} aria-label={t("Where it can go")}>
+        <ul ref={listRef} id={listId} tabIndex={-1} className="place-picker-options" role={searching ? "listbox" : "tree"} aria-label={listLabel ?? t("Where it can go")}>
           {sections.map((section) => section.label ? (
             <li key={section.key} role="group" aria-label={section.label}>
               <div className="place-picker-heading" aria-hidden="true" onMouseDown={keepFocus}>
@@ -296,7 +310,7 @@ export function PlacePicker({ groups, current, currentMark, searchLabel, where, 
           ) : section.rows.map(renderRow))}
         </ul>
       ) : (
-        <EmptyState size="inline" role="status" title={t("No places match")} />
+        <EmptyState size="inline" role="status" title={emptyText ?? t("No places match")} />
       )}
       {truncated && <p className="place-picker-more">{t("Type to narrow the list")}</p>}
     </div>

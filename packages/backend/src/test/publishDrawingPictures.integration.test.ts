@@ -202,6 +202,13 @@ describe.skipIf(!isTestDb)("pictures of embedded drawings from spaces that do no
     expect(JSON.stringify(left)).not.toContain(drawing.id);
   });
 
+  it("the preview shows the pictures this publish will make public", async () => {
+    const preview = await buildPublishPreview(WS, { title: "Site", actor: owner });
+    const shown = nodesOf(preview.site.payload).find((n) => n.id === embedder)!.markdown;
+    expect(shown).toContain("](data:image/svg+xml;base64,");
+    expect(svgOf(shown)).toBe(inkToSvg(doc([NEAR, FAR])));
+  });
+
   it("a drawing marked 「不發布」 before the publish is never carried", async () => {
     await attr(drawing.id, "_published", "false", "bool");
     const { c, stored } = await publish();

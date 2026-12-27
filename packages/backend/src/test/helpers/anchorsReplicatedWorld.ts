@@ -4,7 +4,7 @@ import { expect } from "vitest";
 import { q } from "../../db.js";
 import { RealNode, onNode } from "./distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, openNode } from "./stampedWorld.js";
-import { admit, exchange, makeRng, markWorld, peerOf, resendAll, writeFor, type Peer } from "./stampedBundleWorld.js";
+import { admit, exchange, makeRng, markWorld, peerOf, resendAll, writeFor, type Peer, settleOver, bothWays } from "./stampedBundleWorld.js";
 import { setModulesOn } from "./setModulesOn.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { stampTransaction } from "../../spine/stamps.js";
@@ -92,7 +92,7 @@ export const SERIES: string[] = [
 // the stamps of the three tables are the same on both (`goneStamps`).
 const settle = async (a: Peer, b: Peer, order: "A first" | "B first") => {
   const pairs = order === "A first" ? [[a, b], [b, a]] as const : [[b, a], [a, b]] as const;
-  for (let k = 0; k < 3; k++) for (const [x, y] of pairs) await exchange(x, y);
+  await settleOver(pairs);
   await quiet(pairs);
 };
 /** P3 (review of PR #1853, round 8): nodes that exchanged to the end exchange one more round and nothing changes (no unit stored, no row made or removed, no event),
@@ -181,7 +181,7 @@ export const paragraphOf = async (p: Peer, id: string) => onNode(p.node, async (
 // ever. Now H's write travels with T1, and the two task writes are a conflict like any other: the same winner, the same heads, on all three. Both orders of H's sends.
 export const star = async (h: Peer, a: Peer, d: Peer, first: "A" | "D") => {
   const pairs = (first === "A" ? [[h, a], [h, d], [a, h], [d, h]] : [[h, d], [h, a], [d, h], [a, h]]) as ReadonlyArray<readonly [Peer, Peer]>;
-  for (let k = 0; k < 3; k++) for (const [x, y] of pairs) await exchange(x, y);
+  await settleOver(pairs);
   await quiet(pairs);
 };
 /** X's paragraph row in a child note on all three, with a task both A and D (and H) hold. */
@@ -241,7 +241,7 @@ export const emptiedThenMadeAgain = async () => {
   await purge(a, p);
   await exchange(a, b);
   await newNote(a, p, "The same day again");
-  for (let r = 0; r < 3; r++) { await exchange(b, a); await exchange(a, b); }
+  await settleOver(bothWays(b, a));
   return { a, b, k, p };
 };
 
@@ -260,7 +260,7 @@ export const emptiedOnTwoMadeAgainOnThird = async () => {
   await exchange(b, a);
   await newNote(c, p, "The same day again");
   await exchange(b, c);
-  for (let r = 0; r < 3; r++) for (const [x, y] of [[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]] as const) await exchange(x, y);
+  await settleOver([[a, b], [a, c], [b, a], [b, c], [c, a], [c, b]]);
   return { a, b, c, k, p };
 };
 

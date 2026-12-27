@@ -14,7 +14,7 @@ import { sha256Hex } from "../utils.js";
 import { derivedId } from "../services/derivedIds.js";
 import { derivedIdName } from "@onden/markdown";
 import { onNode } from "./helpers/distSim/realNode.js";
-import { admit, exchange, peerOf, resendAll, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, everyPair, exchange, peerOf, resendAll, settleOver, type Peer } from "./helpers/stampedBundleWorld.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -590,7 +590,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     "after removing $what, the row reads the same on every node, and putting the line back $where keeps the task's new name", async ({ where, what }) => {
     const { a, b, c } = await threeNodes(2);
     const note = await newNote(a, "2b2b2b2b-2b2b-4b2b-8b2b-2b2b2b2b2b2b", "Errands");
-    const all = async () => { for (let k = 0; k < 2; k++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a], [b, c], [c, b]] as const) await exchange(x, y); };
+    const all = () => settleOver([[a, b], [a, c], [b, a], [c, a], [b, c], [c, b]]);
     await all();
     await write(a, note, "intro\n\n- [ ] buy milk and bread {task}\n\ntail\n");
     await all();
@@ -620,7 +620,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
   it("a paragraph whose {tag} was taken out and typed back after the tag was renamed keeps the renamed tag", async () => {
     const { a, b, c } = await threeNodes(3);
     const note = await newNote(a, "3c3c3c3c-3c3c-4c3c-8c3c-3c3c3c3c3c3c", "Reading");
-    const all = async () => { for (let k = 0; k < 2; k++) for (const [x, y] of [[a, b], [a, c], [b, a], [c, a], [b, c], [c, b]] as const) await exchange(x, y); };
+    const all = () => settleOver([[a, b], [a, c], [b, a], [c, a], [b, c], [c, b]]);
     await write(a, note, "a chapter to read {plan}\n");
     await all();
     const marked = await body(a, note);
@@ -642,7 +642,7 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     const { a, b, c, world } = await threeNodes(4);
     const note = await newNote(a, "4d4d4d4d-4d4d-4d4d-8d4d-4d4d4d4d4d4d", "Reading");
     let nodes: Peer[] = [a, b, c];
-    const all = async () => { for (let k = 0; k < 2; k++) for (const x of nodes) for (const y of nodes) if (x !== y) await exchange(x, y); };
+    const all = () => settleOver(everyPair(nodes));
     await write(a, note, "a chapter to read {plan}\n");
     const marked = await body(a, note);
     await write(a, note, marked.replace(" {plan}", ""));

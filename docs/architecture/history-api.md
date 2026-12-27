@@ -1,6 +1,6 @@
 # 整個工作區的「歷史」API
 
-> 狀態：現行（最後確認 2026-11-22）
+> 狀態：現行（最後確認 2026-12-26）
 > 涵蓋：packages/backend/src/services/history/**, packages/backend/src/routes/history.ts
 
 何時讀：改 `routes/history.ts`、`services/history/*`，或前端「歷史」畫面（`components/history/`）時。
@@ -26,7 +26,7 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 | `POST /api/history/rescues/:id/put-back-into-day`（沒有 body） | `{ day }`：「放回 <那一天> 的日記」：伺服器自己讀這一行救回的內文，接在那一天的日記後面（那天已重開就接在後面；沒有就以同一個 id 建下一代），只把**放回去的**處理掉：內文，加上日記現在的值和救回的值一樣的筆記欄位（標題、網址代稱就是那一天、新筆記本來就有的值）；另一台改的標題這類日記沒寫的，和掛在筆記上的標籤、屬性等，都留在清單上，同一筆交易。權限同「不要了」（403 先於其他檢查）；這一行不是呼叫者某一天的日記、或已沒有內文 409 `not_a_day_note`；那天沒有日記又關了日記功能 409 `no_day_note`（什麼都不寫）；404 同上 |
 | `POST /api/history/rescues/:id/save`，body `{ default_title }` | `{ note_id }`：「存成新筆記」：用救回的標題（救回沒留標題時用畫面送來的 `default_title`，已是使用者語言；缺或空 400）、內文在原空間建一則新筆記，套上還存在的救回標籤，再把這一行處理掉（同一筆交易）。沒有這一行或讀不到 404 `rescue_not_found` |
 | `POST /api/history/rescues/:id/dismiss` | `{ set_aside }`：「不要了」：這一行的修改（連同掛在筆記上的列）在每一台都處理掉。只有人能按（權限 irreversible），404 同上 |
-| `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, kept, skipped }`（皆為筆記 id 陣列） |
+| `POST /api/history/agent-runs/:runId/undo` body `{ node_ids }` | `{ undone, conflicts, kept, skipped, mixed }`（皆為筆記 id 陣列） |
 | `POST /api/history/agent-runs/:runId/redo` | 同上 |
 | `GET /api/history/at?t=<ISO>&space=` | 見〈回到某個時間點〉：`{ at, counts, notes }` |
 | `GET /api/history/at/:id?t=&space=` | 一篇筆記當時與現在：`{ id, status, title_then, markdown_then, title_now, markdown_now, deleted }`；讀不到或不在清單內 404 |
@@ -60,8 +60,10 @@ AI 執行只列該空間的筆記，一篇都不在該空間的執行不出現�
 - **`summary`**：session 的提示文字（空白壓成一格、超過 80 字截短加「…」）；沒有 session 的舊紀錄為空字串。
 - **`added/changed/removed`**：該次執行前後內文的行數差（一行被改成另一行算 `changed`，其餘為新增或刪除）。
 - **`undone`**：這次執行裡「可以回去的筆記」（非本次建立、有執行前內文）全都已撤銷且之後沒有取消。
-- 撤回只拿掉這次執行自己寫的：別人在它兩次寫入之間打的字會留下（每一段連續的 AI 寫入各自反向合併）。兩邊改過同幾行時留別人的字，筆記列在 `kept`（也在 `undone`）。
+- 撤回只拿掉這次執行自己寫的：別人在它兩次寫入之間打的字會留下（每一段連續的 AI 寫入各自反向合併）。以段落為單位比對（`services/noteMerge/undo.ts`）：人沒改過的段落回到執行前、執行新增的段落拿掉，人改過的那一段才可能衝突。兩邊改過同幾行時留別人的字，筆記列在 `kept`（也在 `undone`）。
 - 沒有權限寫入的筆記、不在這次執行裡的筆記、本次執行建立的筆記（沒有「之前」）、內容已被清除的筆記：不動，放進 `skipped`。
+- 執行改的每一段都和人後來的修改混在一起、撤回（或取消撤回）什麼都拿不掉的筆記：不存檔、不記成已撤回、不進收件匣，放進 `mixed`（不在 `undone`）。
+  沒有撤回標記，所以也沒有取消撤回可做（`updateNode` 對這種存檔丟 409 `agent_run_mixed`，`agentRunUndo` 接住）。
   有重疊行而進收件匣的筆記同時在 `undone` 與 `conflicts`。重送同一個動作（回應遺失後重試）不再寫入，仍回報在 `undone`。
 - 找不到該次執行（或其中沒有讀得到的筆記）回 404。
 
@@ -189,8 +191,11 @@ Migration `136` 只加兩個 partial index（`tx_meta ? 'rewind_id'`／`'undoes_
 每篇筆記，`pre` = 執行第一次寫這篇之前的內文（該筆記更早的最後一個內文事件）、`end` = 執行最後一次寫之後的內文、
 `now` = 現在：
 
-- 撤銷：`threeWayMergeBody(base = end, ours = now, theirs = pre)`，之後人類自己改的行保留。
-- 取消撤銷：`base = pre, theirs = end, ours = now`（同一個變更再套一次）。
+- 撤銷：`base = end, ours = now, theirs = pre` 的逐段合併（`mergeSavedText` 的 `by: "run"`），之後人類自己改的段落保留。
+  段落被搬動或字完全相同而分不出是哪一段、且沒有任何配對通過出口檢查（人寫的段落都在、沒有段落、詞或字多出一份、人刪掉的字沒有回來、三份都有的字沒有變少）時，筆記原樣保留，即上面的 `mixed`。
+- 取消撤銷：`base = 撤回存下的內文, theirs = 撤回取代的內文, ours = now`，同一個逐段合併：只放回撤回真正拿掉的；人在撤回前後刪掉的段落不放回，筆記裡已經有的字不再放一份。撤回之後沒人改過時，剛好回到撤回之前。
+  「撤回取代的內文」是那次撤回存檔自己的事實：用它存下的內文和它的 `inverse_patch` 還原（`rebuildPreEventBody`），不從事件順序再推。兩台各自改過時筆記顯示的是合起來的檢視，不是任何一次存檔的內文，讀撤回前最後一個事件只會拿到勝出那台的，另一台的字會被取回拿掉。還原不出來的筆記跳過（`skipped`）。
+  已知例外：撤回之後，人自己把 AI 那段打在別的位置，取回會有兩份（字不同位置，認不出是同一段）。
 - 同一段兩邊都改過：筆記保留 `now`，另一邊的文字進 `BODY_CONFLICT`（收件匣），不覆蓋任何人寫的字。
   做法是 `updateNode(..., { baseMarkdown, keepOnConflict: "current" })`，合併在事件鎖內、依目前寫入權限進行。
 - 每篇一個一般的 `NODE_UPDATED`，操作者是按下的人，`tx_meta.undoes_agent_run = runId`、

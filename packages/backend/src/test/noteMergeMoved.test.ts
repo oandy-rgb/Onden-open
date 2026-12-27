@@ -18,6 +18,8 @@ const 長 = "今天下午去圖書館還書順便借新的小說然後回家";
 const call = "Call mom today", report = "Write the report today", milk = "Buy milk today", eggs = "Buy milk and eggs today", gym = "Go to the gym today";
 const [車, 報, 宿] = ["## 作車", "## 晚報", "## 考宿"];
 const quote = "> 引言第一行\n> 引言第二行";
+const [圖, 交, 驗, 影, 光, 奶, 蛋] = ["圖書館借到了統計學。", "下週以前要交報告。", "記得要先完成實驗。", "晚上一起去看電影。", "老師上課提到光合作用。", "- [ ] 要買牛奶", "- [ ] 要買牛奶和雞蛋"];
+const 換 = ["今天下雨所以沒出門。", "整個下午都在宿舍看書。"];
 
 /** `clean`: said merged, and then the same text whichever side is first. A conflict shows the first side. `text` null: only that it asks. */
 type Row = [no: number | string, base: string, x: string, y: string, text: string | null, clean: boolean];
@@ -26,10 +28,12 @@ const rows: Row[] = [
   [2, ABC, P(乙, 丙, 甲), P(`${甲}改`, 乙, 丙), P(乙, 丙, `${甲}改`), true],
   [3, ABC, P(乙, 丙, 甲), P(甲, 新, 乙, 丙), P(新, 乙, 丙, 甲), true],
   [4, ABC, P(丙, 甲, 乙), P(甲, 新, 乙, 丙), P(丙, 甲, 新, 乙), true],
-  [5, ABC, P(乙, 丙, 甲), P(乙, 丙), P(乙, 丙), true],
+  // one side removed what the other only moved: asked, the removal shown
+  [5, ABC, P(乙, 丙, 甲), P(乙, 丙), P(乙, 丙), false],
   [6, ABC, P(乙, 丙, 甲), P(甲, 丙), P(丙, 甲), true],
   [7, ABC, P(乙, 丙, 甲), P(`${甲}\n${乙}`, 丙), null, false],
-  [8, ABC, P(乙, 丙, 甲), P(丙, 甲, 乙), null, false],
+  // each moved another paragraph: both moves fit one order
+  [8, ABC, P(乙, 丙, 甲), P(丙, 甲, 乙), P(丙, 乙, 甲), true],
   [9, P(甲, 乙, 甲), P(乙, 甲, 甲), P(甲, `${乙}改`, 甲), P(`${乙}改`, 甲, 甲), true],
   [10, ABC, P(乙, 丙, `${甲}改`), P(甲, `${乙}改`, 丙), P(`${乙}改`, 丙, `${甲}改`), true],
   [11, ABC, P(乙, 甲, 丙), P(甲, 乙, `${丙}改`), P(乙, 甲, `${丙}改`), true],
@@ -61,6 +65,9 @@ const rows: Row[] = [
   [37, P(車, 報, 宿, "啡舍今天開門，告示明天再貼。", quote), P(車, 宿, 報, "啡舍今天開門，告示明天再貼。", quote), P(車, 報, "啡舍今天開門", "告示明天再貼。", quote), null, false],
   ["move one, join two", P(甲, 乙, 丙, 丁), P(甲, 丙, 丁, 乙), P(`${甲}\n${乙}`, 丙, 丁), null, false],
   ["both move one paragraph elsewhere", ABC, P(乙, 甲, 丙), P(甲, 丙, 乙), null, false],
+  // a moved paragraph that follows one the mover cut in two stays after both halves
+  ["move behind a paragraph cut in two", P(圖 + 交, 驗 + 影, 光, 奶), P(圖 + 交, 驗 + 影, 光, 蛋), P(圖, 交, 奶, 驗 + 影, 光), P(圖, 交, 蛋, 驗 + 影, 光), true],
+  ["move behind a paragraph rewritten as two", P(圖 + 交, 驗 + 影, 光, 奶), P(圖 + 交, 驗 + 影, 光, 蛋), P(...換, 奶, 驗 + 影, 光), P(...換, 蛋, 驗 + 影, 光), true],
 ];
 
 const check = ([, base, x, y, text, clean]: Row) => {
@@ -92,7 +99,7 @@ describe("what each step decides", () => {
     ["the moved paragraph leaves its old place, and a stretch is cut", P("- 清單一", "> 引言一行"), P("> 引言一行", "- 清單一"), "- 清單一他", "moved", true],
     ["no word more often than the sides gained it", P(甲, 丁, "## 標題"), P(`${甲}改`, 丁, "## 標題"), P("## 標題", `${甲}他`, 丁), "lines", false],
     ["each paragraph as many times as the sides changed it", P("- 清單二", "- 清單一"), "- 清單二", P("- 清單一", "- 清單一", "- 清單二"), "lines", false],
-    ["two sides may not have set different orders", P(丁, 乙, 丙), P(丙, 乙, 丁), P(丙, 丁, 乙), "lines", false],
+    ["moves of different paragraphs fit one order", P(丁, 乙, 丙), P(丙, 乙, 丁), P(丙, 丁, 乙), "moved", true],
     ["a paragraph that changed places is not gone", P("## 標題", "- 清單一"), P("- 清單一", "## 標題"), "## \n\n標題\n\n\n\n- 清單一", "lines", false],
     ["nothing is glued to the paragraph before it", P(丁, 丁, "## 標題"), P("丁段寫", "回家作業。", 丁, "## 標題改"), `${丁}\n## 標題\n\n${丁}`, "lines", false],
   ] as const)("%s", (_name, base, x, y, path, clean) => {

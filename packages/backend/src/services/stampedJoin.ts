@@ -185,8 +185,8 @@ export async function historyByBundles(workspaceId: string): Promise<boolean> {
 }
 
 /** A device without the earlier versions of its notes takes only the history part of a file of the same source (spine/stampedImport.ts beginHistoryRefill). */
-export const startHistoryRefill = (workspaceId: string, file: { source: string; cut: number; former?: Record<string, number>; brought?: Record<string, Record<string, number>> }): Promise<void> =>
-  beginHistoryRefill(workspaceId, file);
+export const startHistoryRefill = (actor: ActorCtx, workspaceId: string, file: { source: string; cut: number; former?: Record<string, number>; brought?: Record<string, Record<string, number>> }): Promise<void> =>
+  beginHistoryRefill(actor, workspaceId, file);
 
 /** The person stops waiting for the earlier versions (what had arrived of them is removed; the notes stay): spine/stampedImport.ts giveUpHistory. */
 export const stopWaitingForHistory = (actor: ActorCtx, workspaceId: string): Promise<{ removed: number }> => giveUpHistory(actor, workspaceId);

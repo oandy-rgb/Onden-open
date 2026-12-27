@@ -36,6 +36,14 @@
 // (spine/stampedImport.ts takeBundleHistory), so the shown bodies worked out from the rows find them. The same rule keeps them on this node: a blob a live head names as its
 // base is never cleaned up (services/maintenance/prune.ts), and compaction keeps it (formal/lean/README.md).
 //
+// THE VERSIONS THAT GO WITH THE HEADS (the same reason as THE BASES, where the two heads name no common text): the merge and the comparison of two heads walk
+// back through the versions' records (services/bodyLineage.ts), so a device without the earlier versions (history_state `missing` / `given_up`: it takes no
+// history, spine/stampedBundle.ts historyTaken `heads`) would show something else than the others. It takes from a bundle, of the TEXT versions with their edits
+// and the texts they name only (versionsForHeads): every one of a note whose body holds two heads here, and of any other note the one its head's write made, so that its own saves name what
+// they were made on. Its history numbers do not move, so a full sender offers them all in every bundle, and a bundle that came before a note split is made good
+// by the next one. It does not hand them on (its numbers claim none of another origin). Its refill from a file drops them first (spine/stampedImport.ts
+// beginHistoryRefill): the file's digest is over exactly what the file brought.
+//
 // THE EDITS (docs/architecture/proposals/eg-walker-step1-2026-12-13.md §2.6, its batch 3): a text version may carry how it was made, the row of
 // note_body_edits its minting node recorded for it (services/bodyEdits.ts): the version it was made on and the edits from that version's text. It rides INSIDE
 // its version (`edit`), so it goes wherever the version goes, by the same numbers, pages, segments and resends, with no label and no number of its own; a version
@@ -63,7 +71,7 @@ import { assertUndoableBy } from "./authority.js";
 import { currentCascadeActor } from "./mutate.js";
 import { applyBodyEditOps, bodyEditOpsAreWellFormed, type BodyEditOp } from "./bodyEditOps.js";
 import { baselineVersionKey, contentMatchesHash, isImportedAt, legacyVersionKey } from "./versionIdentity.js";
-import { BODY_BASES_SQL } from "./stampedMerge/index.js";
+import { BODY_BASES_SQL, readBodyWrites } from "./stampedMerge/index.js";
 import { MAX_SEEN_PER_PAGE, seenParentsAreWellFormed, type SeenParents } from "./bodyParents.js";
 import { snapshotRows, type ScopeFactory } from "./snapshotSql.js";
 import { sealedVersionProblem, type OuterSealing } from "./spaceSealing.js";
@@ -321,6 +329,61 @@ export async function tieBases(workspaceId: string, ties: readonly { note: strin
   await db.insertInto("note_base_links").values(ties.map((t) => ({ workspace_id: workspaceId, note_id: t.note, hash: t.hash }))).onConflict((oc) => oc.doNothing()).execute();
 }
 
+// ── Split notes ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The notes of `workspaceId` (of `among`, when given) whose body holds two heads here. Ids only, whoever may read them. */
+export async function splitBodyNotes(workspaceId: string, among: readonly string[] | null = null): Promise<string[]> {
+  return (await snapshotRows<{ row_key: string }>(
+    `SELECT DISTINCT row_key FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND field = 'body' AND ($2::text[] IS NULL OR row_key = ANY($2::text[]))`,
+    [workspaceId, among])).rows.map((r) => r.row_key);
+}
+
+/** What a device without the earlier versions takes of a checked bundle's history (THE VERSIONS THAT GO WITH THE HEADS), after the bundle's rows: those text
+ *  versions, and of the content items only the texts they name. A full sender offers its whole history every time, so any other text would be stored again by
+ *  every bundle, which keeps the cleanup from ever taking it. Empty when no version is wanted, so nothing at all is written. */
+export async function versionsForHeads(workspaceId: string, items: readonly HistoryItem[]): Promise<HistoryItem[]> {
+  const texts = items.flatMap((i) => (i.kind === "version" && i.version.unit === "body" ? [i.version] : []));
+  const named = [...new Set(texts.map((v) => v.noteId))];
+  if (named.length === 0) return [];
+  const split = new Set(await splitBodyNotes(workspaceId, named));
+  // a head's version is the one its write made, known by the write's number or its time (services/bodyLineage.ts versionOfWrite)
+  const heads = await readBodyWrites(workspaceId, named);
+  const bySeq = new Set(heads.map((h) => `${h.note}/s:${h.origin}:${h.seq}`)), byTime = new Set(heads.map((h) => `${h.note}/${h.wall}/${h.counter}`));
+  const wanted = (v: WireVersion) => split.has(v.noteId) || byTime.has(`${v.noteId}/${v.wall}/${v.counter}`) || bySeq.has(`${v.noteId}/${v.key.slice(0, v.key.lastIndexOf(":"))}`);
+  const versions = texts.filter(wanted);
+  if (versions.length === 0) return [];
+  const taken = new Set(versions), hashes = new Set(versions.map((v) => v.contentHash));
+  return items.filter((i) => (i.kind === "blob" ? hashes.has(i.hash) : i.kind === "version" && taken.has(i.version)));
+}
+
+/** The history of a bundle taken page by page, as versionsForHeads needs it: a text and the version naming it may come on different pages, so the text versions
+ *  are regrouped into rows that each hold them with the texts they name (at most `maxChars` of text, or one version), and what is kept of a row is decided from
+ *  that row alone. The bases go in the first row, where the receiver ties them to their notes. Nothing else is left out: every other item (a drawing's version,
+ *  its chunks and manifest, a text only drawings name) follows in its own page, in the page's order, since whether this node keeps them is decided when the row
+ *  is taken (spine/stampedImport.ts takeBundleHistory), and by then it may keep every version. */
+export function versionsWithTheirTexts(pages: readonly (readonly HistoryItem[])[], maxChars = 4 * 1024 * 1024): HistoryItem[][] {
+  const history = pages.flat();
+  const texts = new Map(history.flatMap((i) => (i.kind === "blob" ? [[i.hash, i] as const] : [])));
+  const isTextVersion = (i: HistoryItem) => i.kind === "version" && i.version.unit === "body";
+  const regrouped = new Set<HistoryItem>(history.filter((i) => i.kind === "blob" && i.base === true));
+  const rows: HistoryItem[][] = [];
+  let row: HistoryItem[] = [...regrouped], chars = 0, inRow = new Set<string>();
+  for (const item of history) {
+    if (item.kind !== "version" || !isTextVersion(item)) continue;
+    const text = item.version.contentHash ? texts.get(item.version.contentHash) : undefined;
+    const size = text && !inRow.has(text.hash) ? text.content.length : 0;
+    if (chars > 0 && chars + size > maxChars) { rows.push(row); row = []; chars = 0; inRow = new Set(); }
+    if (text && !inRow.has(text.hash)) { row.push(text); inRow.add(text.hash); chars += text.content.length; regrouped.add(text); }
+    row.push(item);
+  }
+  if (row.length) rows.push(row);
+  for (const page of pages) {
+    const rest = page.filter((i) => !isTextVersion(i) && !regrouped.has(i));
+    if (rest.length) rows.push(rest);
+  }
+  return rows;
+}
+
 // ── Export ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The items of the history part, in the order a receiver takes them (content, then versions), each with its layer. Fetched by key from the plan, a chunk at a time,
@@ -416,28 +479,46 @@ export async function sentHistoryDigests(plan: HistoryPlan): Promise<HistoryDige
   return digestsOf(rows, plan.leftOut, plan.bases);
 }
 
-/** What this node received: every version with a position that is not this node's own, with those positions, and the versions it skipped (`skipped`, kept by
- *  the import). Its own versions (written here since the notes arrived: the workspace is in use while the history part comes) are not in it. `leftOut`: what the
- *  source said it left out (a receiver cannot count it). `bases`: the bases its pages brought (sync_join.history_bases: each checked against its hash when it came,
- *  so counted whether or not a cleanup took it since). */
-export async function receivedHistoryDigests(workspaceId: string, local: string, skipped: readonly SkippedVersion[], leftOut: { all: number; body: number }, bases: readonly string[]): Promise<HistoryDigests> {
-  return digestsOf([...skipped, ...await receivedHistoryRows(workspaceId, local)], leftOut, bases);
+/** A position `p` (of note_versions `v`) this node wrote itself: by its id now (`local`), or by an id it had before a restore gave it a new one (sync_origins
+ *  vouched 'self-restore', migration 213) past what a file's source holds of that id (`heldBySource`, jsonb origin → number; the source sends the versions
+ *  up to there, so those come again with its file). The one rule of what this node received and what is its own: removeReceivedVersions
+ *  (spine/stampedImport.ts) keeps a version with any own position (no file: `'{}'`, so every version of a former id is kept), and receivedHistoryDigests
+ *  counts one with any position that is not (the file's header: what the file brings back of a former id is counted, what it never had is not). */
+export const ownPositionSql = (local: string, heldBySource: string): string => `(p.origin = ${local} OR (p.seq > COALESCE((${heldBySource} ->> p.origin)::bigint, 0)
+  AND EXISTS (SELECT 1 FROM sync_origins o WHERE o.workspace_id = v.workspace_id AND o.origin = p.origin AND o.vouched_by = 'self-restore')))`;
+
+/** How far a file's source holds each origin, by its header's `brought` (label → origin → number; it names the rows' labels, not the versions'): the most
+ *  under any label, as boundOf vouches a page's positions. A source that holds an origin's rows further than its versions sends fewer than this counts, and
+ *  the refill is refused (join_history_digest_mismatch), with nothing removed. */
+export function heldHistoryOf(brought: Record<string, Record<string, number>>): Record<string, number> {
+  const held: Record<string, number> = {};
+  for (const of of Object.values(brought)) for (const [origin, n] of Object.entries(of)) held[origin] = Math.max(held[origin] ?? 0, n);
+  return held;
+}
+
+/** What this node received: every version with a position that is not this node's own (ownPositionSql, `heldBySource` from the file's header), with those
+ *  positions, and the versions it skipped (`skipped`, kept by the import). Its own versions (written here since the notes arrived: the workspace is in use while
+ *  the history part comes; or before a restore renewed its id, and never sent to the source) are not in it. `leftOut`: what the source said it left out (a
+ *  receiver cannot count it). `bases`: the bases its pages brought (sync_join.history_bases: each checked against its hash when it came, so counted whether or
+ *  not a cleanup took it since). */
+export async function receivedHistoryDigests(workspaceId: string, local: string, skipped: readonly SkippedVersion[], leftOut: { all: number; body: number }, bases: readonly string[], heldBySource: Record<string, number> = {}): Promise<HistoryDigests> {
+  return digestsOf([...skipped, ...await receivedHistoryRows(workspaceId, local, heldBySource)], leftOut, bases);
 }
 
 /** Each version this node received (a position that is not its own), as the digest sees it: what receivedHistoryDigests adds up, and what the join dry run
  *  compares one by one (scripts/joinDryRun.ts: `k` its address, `h` its own digest). */
-export const receivedHistoryEntries = async (workspaceId: string, local: string): Promise<{ k: string; h: string }[]> =>
-  (await receivedHistoryRows(workspaceId, local)).map((r) => ({ k: r.k, h: r.h }));
+export const receivedHistoryEntries = async (workspaceId: string, local: string, heldBySource: Record<string, number> = {}): Promise<{ k: string; h: string }[]> =>
+  (await receivedHistoryRows(workspaceId, local, heldBySource)).map((r) => ({ k: r.k, h: r.h }));
 
-async function receivedHistoryRows(workspaceId: string, local: string): Promise<DigestRow[]> {
+async function receivedHistoryRows(workspaceId: string, local: string, heldBySource: Record<string, number>): Promise<DigestRow[]> {
   const rows: DigestRow[] = [];
   for (let after: string[] | null = null; ;) {
-    const params: unknown[] = [workspaceId, local];
+    const params: unknown[] = [workspaceId, local, JSON.stringify(heldBySource)];
     const cursor: string = after ? ` AND (v.note_id, v.unit COLLATE "C", v.version_key COLLATE "C") > ($${params.push(after[0])}::uuid, $${params.push(after[1])}::text, $${params.push(after[2])}::text)` : "";
     const got: (Omit<DigestRow, "c"> & { note: string; key: string; hash: string | null; held: boolean })[] = (await snapshotRows<Omit<DigestRow, "c"> & { note: string; key: string; hash: string | null; held: boolean }>(
       `SELECT ${digestRowSql("p.origin <> $2")}, v.note_id::text AS note, v.version_key AS key, v.content_hash AS hash, (v.content_hash IS NOT NULL AND ${contentHeldSql}) AS held
          FROM note_versions v
-        WHERE v.workspace_id = $1 AND EXISTS (SELECT 1 FROM note_version_positions p WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND p.origin <> $2)${cursor}
+        WHERE v.workspace_id = $1 AND EXISTS (SELECT 1 FROM note_version_positions p WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND NOT ${ownPositionSql("$2", "$3::jsonb")})${cursor}
         ORDER BY v.note_id, v.unit COLLATE "C", v.version_key COLLATE "C" LIMIT 1000`, params)).rows;
     for (const r of got) rows.push({ k: r.k, nu: r.nu, h: r.h, unit: r.unit, restoredFrom: r.restoredFrom, c: r.held ? contentKey(r.unit, r.note, r.hash!) : null });
     if (got.length < 1000) break;

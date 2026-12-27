@@ -10,6 +10,8 @@ import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { mediaFiles } from "../services/mediaFiles.js";
 import { sha256Hex } from "../utils.js";
+import { STICKER_LIMITS } from "@onden/markdown/ink";
+import { MAX_JSON_BYTES } from "../services/backupFile.js";
 import { q } from "../db.js";
 
 let current = "";
@@ -275,6 +277,24 @@ describe.skipIf(!enabled)("moving a whole workspace", () => {
     expect(file).toBeDefined();
     expect(sha256Hex((await mediaFiles().read(file!.filename))!)).toBe(hash);
   });
+
+  it("more stickers than one extras.json takes travel in several files, and every one arrives", async () => {
+    const many = await newWorkspace("stickerful");
+    const points = Array.from({ length: 180 }, (_, i) => [100.25 + i, 200.5 + i, 0.52]);
+    const strokes = Array.from({ length: 60 }, (_, n) => ({ id: `s${n}`, tool: "pen", color: "#111111", size: 2, points }));
+    const content = JSON.stringify({ v: 1, box: { w: 400, h: 400 }, ink: { strokes, shapes: [] }, texts: [], images: [] });
+    expect(Buffer.byteLength(content)).toBeLessThanOrEqual(STICKER_LIMITS.contentBytes);
+    const count = Math.ceil(MAX_JSON_BYTES / Buffer.byteLength(content)) + 2;
+    await seedQ(`INSERT INTO stickers (id, workspace_id, actor_id, name, content) SELECT gen_random_uuid(), $1, $2, 'sticker ' || n, $3::jsonb FROM generate_series(1, $4::int) n`,
+      [many.ws, many.owner.id, content, count]);
+    current = many.ws;
+    const zip = await download(many.owner);
+    const target = await newWorkspace("stickerful-target");
+    const moved = await move(target.owner, target.personal, zip);
+    expect(moved.job?.status, JSON.stringify(moved.job?.error ?? moved.error)).toBe("done");
+    expect((await q<{ n: number; names: number }>(`SELECT count(*)::int AS n, count(DISTINCT name)::int AS names FROM stickers WHERE workspace_id = $1`, [target.ws])).rows[0])
+      .toEqual({ n: count, names: count });
+  }, 300_000);
 
   it("a note that is a review card is still a card after a move, and a plain note is not", async () => {
     const cardTitles = async (ws: string) => (await q<{ title: string }>(

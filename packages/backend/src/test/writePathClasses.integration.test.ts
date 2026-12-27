@@ -73,6 +73,8 @@ import { expireOverdue } from "../services/agentSessions.js";
 import { noteSaveMerge, runBodyShadow } from "../services/bodyShadow/index.js";
 import { failInterruptedApiSessions } from "../services/agentRuntime/index.js";
 import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
+import { awaitMediaRemovals, finishPendingMediaRemovals } from "../services/media.js";
+import { BEING_REMOVED } from "../services/mediaCatalog.js";
 import { mediaFiles } from "../services/mediaFiles.js";
 import { backfillMediaHashes } from "../services/mediaHashBackfill.js";
 import { enqueueDueRssFetches, sweepRssStaging } from "../modules/rss/fetch.js";
@@ -479,6 +481,21 @@ const RUNS: Run[] = [
            FROM media_files f WHERE f.workspace_id = $1 AND f.filename = $2`, [side.ws, data.filename])).rows[0]!;
       await mediaFiles().remove(data.filename as string);
       return row.sha256 && row.held ? null : `hash ${row.sha256}, held ${row.held}`;
+    },
+  },
+  { // a removal the disk refused (its mark is still there, its bytes too): the retry deletes both
+    keys: ["job:finish-media-removals", "boot:finishPendingMediaRemovals", "browserBoot:finishPendingMediaRemovals"],
+    prepare: async ({ side }) => {
+      const filename = `${randomUUID().replace(/-/g, "")}.pdf`;
+      await mediaFiles().write(filename, Buffer.from("bytes a refused removal left"));
+      await seedQ(`INSERT INTO media_files (workspace_id, filename, extension, uploader_actor_id, origin, released_at) VALUES ($1, $2, '.pdf', $3, 'upload', now())`, [side.ws, filename, BEING_REMOVED]);
+      return { filename };
+    },
+    run: async () => { await finishPendingMediaRemovals(); await awaitMediaRemovals(); },
+    verify: async ({ side, data }) => {
+      const marked = (await q(`SELECT 1 FROM media_files WHERE workspace_id = $1 AND filename = $2`, [side.ws, data.filename])).rows.length > 0;
+      const bytes = await mediaFiles().info(data.filename as string);
+      return !marked && !bytes ? null : `mark ${marked ? "still there" : "gone"}, bytes ${bytes ? "still there" : "gone"}`;
     },
   },
   { // a subscription due now: the sweep files the fetch, the effect performs it against a stand-in feed, the retention sweep follows

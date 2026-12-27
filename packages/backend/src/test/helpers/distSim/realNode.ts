@@ -11,6 +11,7 @@ import { dbDriver, pglite, pool } from "../../../db.js";
 import { describeOutstanding, outstanding, trackConnections } from "./connectionLedger.js";
 import { awaitAllDispatchers } from "../../../services/dispatcherQueue.js";
 import { awaitVersionStatistics } from "../../../services/history/storedVersions.js";
+import { awaitMediaRemovals } from "../../../services/media.js";
 import { collabRooms } from "../../../modules/collab/rooms.js";
 import { openPglite } from "../../../dbPglite.js";
 import { baseUrl, urlOfDatabase } from "./nodeDatabaseNames.js";
@@ -84,11 +85,12 @@ export class RealNode {
 
 /** The work a request starts and does not wait for: the dispatcher queue's cascades (after commit), the version statistics refresh a History
  *  read triggers (services/history/storedVersions.ts), and what an open live-editing room does when a save or a permission change commits
- *  (modules/collab/rooms.ts). Each is also registered with onBeforePoolEnd (dbClose.ts), which only closing runs. */
+ *  (modules/collab/rooms.ts), the files a commit marked for removal (services/media.ts). Each is also registered with onBeforePoolEnd (dbClose.ts), which only closing runs. */
 async function awaitNodeWork(): Promise<void> {
   await awaitAllDispatchers();
   await awaitVersionStatistics();
   await collabRooms.reactionsSettled();
+  await awaitMediaRemovals();
 }
 
 const OPEN_NODES = new Set<RealNode>();

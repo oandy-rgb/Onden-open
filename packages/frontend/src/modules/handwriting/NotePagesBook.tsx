@@ -234,12 +234,12 @@ export default function NotePagesBook({ nodeId, book: shared, pageList, readOnly
           pageTool={pageTool}
           quoteAs={{ title: marks.title, nodes: marks.nodes }}
           quoteInto={readOnly ? undefined : marks.addRegion}
-          background={(record, { box, near, tier }) => {
+          background={(record, { box, near, tier, fromCentre }) => {
             const pdf = bookRef.current.entries.get(record.key)?.pdf;
             if (bookRef.current.unlisted.has(record.key)) return <p className="handwriting-unlisted-note">{t("This page is not in the note's page list.")}</p>;
             const open = pdf && opened[pdf.file]?.pdf;
             if (!pdf || !open) return null;
-            return <PdfPageBackground pdf={open} pageNumber={pdf.page} box={box} near={near} tier={tier} scanLines={scans.scanLines[record.key]} onGoToPage={(n) => {
+            return <PdfPageBackground pdf={open} pageNumber={pdf.page} box={box} near={near} tier={tier} fromCentre={fromCentre} scanLines={scans.scanLines[record.key]} onGoToPage={(n) => {
               const target = [...bookRef.current.entries.values()].find((e) => e.pdf?.file === pdf.file && e.pdf.page === n);
               if (target) bookApi.current?.scrollToPage(target.key);
             }} />;

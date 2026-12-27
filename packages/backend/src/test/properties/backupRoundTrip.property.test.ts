@@ -33,6 +33,8 @@ import { seedQ } from "../helpers/seedQ.js";
 import { q } from "../../db.js";
 import { readApp, appDifferences, APP_PARTS, type AppPart } from "../helpers/roundTripRich.js";
 import { RICH_LOSSES, inkValue, minimalWorld, type RichLoss } from "../helpers/roundTripRichSpec.js";
+import { hostileWorld } from "../helpers/roundTripHostile.js";
+import { twiceRuns } from "../helpers/roundTripTwice.js";
 import { registerShippedModules } from "../helpers/registerShippedModules.js";
 import { workspaceSwitch } from "../helpers/workspaceSwitch.js";
 import { stageBackupUpload } from "../../services/backupFile.js";
@@ -363,4 +365,28 @@ describe.skipIf(!enabled)("backup → restore into an empty workspace", () => {
     // `Inside` is among the restored notes and the backup recorded no link to it: gone. `Outside` is not: kept.
     expect(await outsideLinks(a.ws, ["Source"])).toEqual(["Source → Outside"]);
   }, 120_000);
+});
+
+// Backup → restore, then a backup of what was restored → restore again: the second round changes nothing, and the first loses
+// only what helpers/exportKinds.ts lists for a full backup.
+describe.skipIf(!enabled)("backup → restore, twice", () => {
+  /** Back `from` up and restore it into an empty workspace of its own. */
+  async function restoreTrip(from: { ws: string; actor: Awaited<ReturnType<typeof freshWorkspace>>["actor"] }) {
+    const zip = await fullBackup(from.ws, from.actor);
+    const to = await freshWorkspace("rt-backup-twice");
+    await restoreBackup(to.ws, to.actor, zip, await makeSpace(to.ws, "Restore target", [{ id: to.actor.id, permission: "edit" }]));
+    return to;
+  }
+
+  it("awkward notes come back the same both times", async () => {
+    await fc.assert(fc.asyncProperty(hostileWorld({ maxNotes: 3, trashed: true, media: true, standaloneTasks: 2, ink: true, canvas: true, tagFunctions: true }), async (spec) => {
+      const a = await freshWorkspace("rt-backup-twice-a");
+      await buildWorld(spec, a);
+      const b = await restoreTrip(a);
+      const first = await snapshotWorkspace(b.ws);
+      // Version history is all a full backup is listed as not carrying, and a snapshot holds none.
+      expect(first).toEqual(await snapshotWorkspace(a.ws));
+      expect(await snapshotWorkspace((await restoreTrip(b)).ws)).toEqual(first);
+    }), twiceRuns(2));
+  }, 600_000);
 });

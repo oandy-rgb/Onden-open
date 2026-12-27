@@ -155,7 +155,8 @@ export const EYES = `(() => {
           if (added.tagName === "CANVAS" && r.target.classList?.contains("pdf-page-canvas")) {
             const n = sheetOf(r.target), s = sheet(n);
             s.pictureAt.push(now()); s.pixels = added.width * added.height; (s.pics ??= []).push({ t: now(), pixels: s.pixels });
-            if (born.has(added)) { s.drawMs = now() - born.get(added); eyes.drawn.push({ page: Number(n), ms: s.drawMs, pixels: s.pixels }); }
+            // Once per canvas: a kept one put back on its sheet is not a draw.
+            if (born.has(added)) { s.drawMs = now() - born.get(added); born.delete(added); eyes.drawn.push({ page: Number(n), ms: s.drawMs, pixels: s.pixels }); }
             eyes.peakPixels = Math.max(eyes.peakPixels, pixelsAlive());
           }
         }

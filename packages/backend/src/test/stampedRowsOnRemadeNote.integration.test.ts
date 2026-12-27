@@ -16,7 +16,7 @@ import { FIND_BUDGET, recoverAnchors } from "../services/blockAnchors/index.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { exchange, expectSame, peerStateOf, resendAll, threePeers, purgeAsOwner, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, expectSame, peerStateOf, resendAll, threePeers, purgeAsOwner, writeAsOwner, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { DERIVED_PER_NODE_COLUMNS, SNAPSHOT_SPECS } from "../spine/snapshotTables.js";
 import { asCompared } from "./helpers/stampedWorld.js";
 import { UNIT_SOURCES, labelsOf, rowMatchOf } from "../spine/stampedMerge/index.js";
@@ -103,7 +103,7 @@ const purge = (p: Peer, note: string) => onNode(p.node, async () => {
 });
 /** Every pair, both ways, three times. */
 async function settle(peers: Peer[]): Promise<void> {
-  for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await exchange(x, y);
+  await settleOver(everyPair(peers));
 }
 /** The property: the rows on `notes` and their units the same on every peer, the whole workspace the same, one more round and a full resend change nothing. */
 async function expectSettled(peers: Peer[], notes: string[]): Promise<OnNote> {

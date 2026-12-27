@@ -106,7 +106,7 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   ] : []);
 
   return (
-    <section className="tasks-mode tasks-page">
+    <section className={`tasks-mode tasks-page${tasksOn ? "" : " tasks-mode--list"}`}>
       {/* A phone has no header row: the note below shows only while narrowed to one space.
           A computer's calendar has its own top bar for these buttons; the plain list (module off) keeps the title row. */}
       {phone ? (

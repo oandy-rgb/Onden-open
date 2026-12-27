@@ -296,8 +296,8 @@ describe("the question box", () => {
     await box();
     // This note alone: the box already says what is asked about, so there is no row.
     expect(screen.queryByRole("list", { name: "What the AI will read" })).toBeNull();
-    await type("看看 @專案");
-    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("button", { name: /專案計畫/ }));
+    await type("看看 @");
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Notes and tags for the AI to read" })).getByRole("treeitem", { name: "專案計畫" }));
     const list = await screen.findByRole("list", { name: "What the AI will read" });
     expect(within(list).getByText("今天")).toBeInTheDocument();
     expect(within(list).getAllByRole("button")).toHaveLength(1);

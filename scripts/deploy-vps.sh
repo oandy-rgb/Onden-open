@@ -55,9 +55,9 @@ FN
 )
 
 # Runs on the VPS (sent ahead of the build and the switch scripts): keep the $1 newest rollback images per service that
-# differ from what now runs, newest by when their release arrived; untag the rest. A tag on the running image costs
-# nothing and stays. A release arrived when its REVISION was written (at the upload, never again): not the folder's own time,
-# which a file put in or taken out changes (KEEP.txt). A tag whose release has no readable REVISION is left and takes no place.
+# differ from what now runs, newest by when their release was last switched to; untag the rest. A tag on the running image costs
+# nothing and stays. That time is its BUILD_ID's, written at every switch: not the upload's (releases are not always switched to in
+# the order they arrived) nor the folder's own, which KEEP.txt changes. A tag with no readable BUILD_ID is left and takes no place.
 #   before a build: 1 (owner, 2026-11-17: 「只留最新一組」 — a build needs up to 12% of the disk at its peak, and asking
 #     him which set to delete had become a step of every deploy);
 #   after a switch: 2 (owner, 2026-11-15) — the one just made and the one the build kept.
@@ -67,7 +67,7 @@ keep_rollback() {
   for svc in backend frontend; do
     live=$(docker image inspect -f '{{.Id}}' "onden-vps-$svc:latest")
     for t in $(docker images "onden-vps-$svc" --format '{{.Tag}}' | grep '^before-' || true); do
-      at=$(stat -c %Y "/srv/onden/releases/${t#before-}"*/REVISION 2> /dev/null | sed -n 1p) || true
+      at=$(stat -c %Y "/srv/onden/releases/${t#before-}"*/BUILD_ID 2> /dev/null | sed -n 1p) || true
       [ -z "$at" ] || echo "$at $(docker image inspect -f '{{.Id}}' "onden-vps-$svc:$t") $t"
     done | sort -rn | awk -v live="$live" -v keep="$keep" '$2 != live && !($2 in seen) { seen[$2] = 1; n++ } $2 != live && n > keep { print $3 }' |
       sed "s|^|onden-vps-$svc:|" | xargs -r docker rmi > /dev/null || true

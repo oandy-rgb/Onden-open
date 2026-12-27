@@ -1,6 +1,9 @@
 import { cutToGraphemes, blockExcerpt, blockLinkShown, linkPathReadings, splitBlockLink, readBlockLink, splitWikilink, type BlockLinkEnv, type BlockLinkRead, type LinkNote } from "@onden/markdown";
 import { t } from "./i18n";
 import { nodeNeedsBody, type ContentNode } from "./api";
+import { isBrowserOnline } from "./browserNetwork";
+import { loadHydrateNodes } from "./data";
+import { registerModuleState } from "./moduleState";
 import { anchorsVersion, anchorSpansOf, heldAnchors, heldBindings, type NoteAnchor } from "./blockAnchorStore";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "./wikilinks";
 import { nodeIndexOf } from "./nodeIndex";
@@ -9,6 +12,8 @@ import { nodeIndexOf } from "./nodeIndex";
 // reading view, backlinks, the embeds and the export preview all call `readPartLink` / `partLinkWords`, so none of
 // them decides alone what a link points at or what it says. This file only supplies where the facts are: the
 // notes the reader holds, the anchors and link bindings the sync brought (lib/blockAnchorStore), the space rule.
+// A link into a note whose text is not here yet (a large workspace starts without it) reads as the note's name and asks
+// for the text the way opening the note does (those of one draw together); once it is in the store the link is read like any other.
 
 /** What a link is read against: the notes the reader holds and the note the link is written in (its space scopes names). */
 export type PartLinkContext = {
@@ -31,11 +36,22 @@ function anchorById(anchorId: string): NoteAnchor | null {
 
 const asNote = (n: HeldNode): LinkNote => ({ id: n.id, title: n.title, markdown: nodeNeedsBody(n) ? null : n.markdown ?? "" });
 
+// The note each written name opened, for the latest `nodes` array only (the store replaces the array on every change).
+// One drawn link asks for its name several times, each a walk over every note: a page of many links would stall.
+let opened: { nodes: readonly HeldNode[]; byName: Map<string, HeldNode | null> } | null = null;
+function noteNamed(name: string, from: WikilinkSource | null, nodes: readonly HeldNode[]): HeldNode | null {
+  if (opened?.nodes !== nodes) opened = { nodes, byName: new Map() };
+  const key = JSON.stringify([name, from?.id, from?.space_id]);
+  let n = opened.byName.get(key);
+  if (n === undefined) opened.byName.set(key, n = resolveWikilink(name, from, nodes));
+  return n;
+}
+
 export function partLinkEnv(ctx: PartLinkContext): BlockLinkEnv {
   const nodes = ctx.nodes ?? [];
   return {
     findNote: (name) => {
-      const n = resolveWikilink(name, ctx.from, nodes);
+      const n = noteNamed(name, ctx.from, nodes);
       return n && !n.deleted_at ? asNote(n) : null;
     },
     note: (id) => {
@@ -56,9 +72,30 @@ export function partLinkEnv(ctx: PartLinkContext): BlockLinkEnv {
 }
 
 
+// When each note's text was last asked for, and whether the app was online then. Asked again only after the connection
+// state changes or RE_ASK_MS: a screen redraws often, a read may fail, and the store lets old texts go again (its cap), so
+// a page naming more notes than it keeps must not fetch them in a circle.
+const RE_ASK_MS = 60_000;
+const asked = new Map<string, { at: number; online: boolean }>();
+registerModuleState({ name: "partLinks", scope: "workspace", clear: () => { asked.clear(); indexed = null; opened = null; } });
+
+// The notes one draw asks for, read together (lib/data hydrateNodes): a redraw per note would freeze a page of many links.
+let wanted: string[] = [];
+
+function wantBody(noteId: string): void {
+  const online = isBrowserOnline();
+  const last = asked.get(noteId);
+  if (last && last.online === online && Date.now() - last.at < RE_ASK_MS) return;
+  asked.set(noteId, { at: Date.now(), online });
+  // After the draw this reading is part of: the answer changes the store.
+  if (wanted.push(noteId) === 1) queueMicrotask(() => { const ids = wanted.splice(0); void loadHydrateNodes().then((m) => m.hydrateNodes(ids)).catch(() => {}); });
+}
+
 /** How the link `target` (the part of `[[…]]` before `|`) written in `ctx.from` reads. */
 export function readPartLink(target: string, ctx: PartLinkContext): BlockLinkRead {
-  return readBlockLink(partLinkEnv(ctx), ctx.from?.id ?? null, target);
+  const read = readBlockLink(partLinkEnv(ctx), ctx.from?.id ?? null, target);
+  if (read.kind === "pending") wantBody(read.noteId);
+  return read;
 }
 
 /** The words a part link shows, or null when `body` is not a part link (the caller shows it as it always did). An alias wins. */
@@ -139,7 +176,10 @@ export function legacyBlockWords(body: string, ctx: PartLinkContext & { selfMark
     noteId = note.id;
     title = link.target;
   }
-  if (markdown === null) return title;
+  if (markdown === null) {
+    if (noteId) wantBody(noteId);
+    return title;
+  }
   const excerpt = blockExcerpt(markdown, link.blockId, noteId ? anchorSpansOf(noteId, markdown) : []);
   if (excerpt === null) return title === null ? t("Deleted paragraph") : `${title} › ${t("Deleted paragraph")}`;
   if (excerpt === "") return title ?? t("This note");

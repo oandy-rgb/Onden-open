@@ -5,19 +5,24 @@
 //
 //   undo   three-way merge, base = end, theirs = without, ours = now:
 //          what the agent changed goes back, what a person wrote since stays.
-//   redo   base = without, theirs = end, ours = now (the same change, applied again).
+//   redo   base = the body the undo saved, theirs = the body it replaced, ours = now: what the undo took out goes back, and nothing
+//          else (a paragraph the person deleted before or after the undo stays deleted, text still in the note is not put in again).
+//          "The body it replaced" is the undo save's own fact, rebuilt from its inverse patch: while two devices' writes are joined the
+//          note shows a text no save holds, and the body of the event before the undo is only one of them (the other device's words
+//          would go). Not rebuilt: the note is skipped.
 //
 // `without` is not the body before the run's first write: someone else may have written between two of its writes. Each unbroken
 // stretch of the run's writes is taken out on its own, newest first. Where the run and someone else changed the same lines, theirs
 // stay and the note is reported (`kept`).
 //
-// A line both sides changed keeps `now` in the note and the other side goes to
-// the inbox as BODY_CONFLICT (updateNode keepOnConflict: "current"), so
-// nothing a person wrote is overwritten. The merge runs inside updateNode,
+// Each of those merges takes the paragraph as the conflict unit (services/noteMerge/undo.ts): a paragraph the person left alone goes
+// back, one the run added goes, and only one both changed can conflict. Lines both changed keep `now` in the note and the other side goes
+// to the inbox as BODY_CONFLICT (updateNode keepOnConflict: "current"), so nothing a person wrote is overwritten. The merge runs inside updateNode,
 // under the workspace event lock and the current write policy; one note's
 // refusal leaves the others alone. Each save is a normal NODE_UPDATED whose
 // tx_meta names the run (undoes_agent_run + agent_run_action), which is also
-// how a run knows it is undone.
+// how a run knows it is undone. An undo that would take nothing out, every paragraph of the run being mixed with
+// what a person wrote, saves nothing and is no undo (`mixed`): there is nothing for a redo to put back.
 //
 // Only the body goes back. A note the run created has no earlier body and is
 // skipped; a title the agent changed stays.
@@ -33,6 +38,7 @@ import { bodyHashesBefore, findAgentRun, type AgentRun } from "./agentRuns.js";
 import { mergeSavedText } from "../noteMerge/index.js";
 import { bodiesByHash } from "./bodyEvents.js";
 import { StatusError } from "../../statusError.js";
+import { NO_INVERSE_PATCH, rebuildPreEventBody } from "../eventLog/index.js";
 
 export class AgentRunError extends StatusError {
   constructor(message: string, status: 404 | 409) {
@@ -50,6 +56,8 @@ export type RunRevertResult = {
   kept: string[];
   /** Notes left untouched: not in the run, nothing to go back to, no write permission. */
   skipped: string[];
+  /** Notes left untouched because each paragraph the run changed was changed again by someone: nothing could go back alone. Not in `undone`. */
+  mixed: string[];
 };
 
 /** A marker only counts while the run has not written the note again: a later
@@ -58,17 +66,19 @@ function markerStillHolds(marker: Marker | undefined, note: { lastEventId: strin
   return marker && BigInt(marker.eventId) > BigInt(note.lastEventId) ? marker : undefined;
 }
 
-type Marker = { action: "undo" | "redo"; eventId: string };
+/** `bodyHash`: the body the undo or redo saved; `inversePatch`: its way back to the text it replaced. */
+type Marker = { action: "undo" | "redo"; eventId: string; bodyHash: string | null; inversePatch: string | null };
 
 /** Per note, the latest undo/redo of this run. */
 export async function runMarkers(workspaceId: string, runId: string): Promise<Map<string, Marker>> {
-  const r = await sql<{ target_id: string; action: "undo" | "redo"; event_id: string }>`
-    SELECT DISTINCT ON (e.target_id) e.target_id, e.tx_meta->>'agent_run_action' AS action, e.id::text AS event_id
+  const r = await sql<{ target_id: string; action: "undo" | "redo"; event_id: string; body_hash: string | null; inverse_patch: string | null }>`
+    SELECT DISTINCT ON (e.target_id) e.target_id, e.tx_meta->>'agent_run_action' AS action, e.id::text AS event_id, e.payload->>'body_hash' AS body_hash,
+           e.tx_meta->>'inverse_patch' AS inverse_patch
        FROM domain_events e
       WHERE e.workspace_id = ${workspaceId} AND e.event_type = 'NODE_UPDATED'
         AND e.tx_meta->>'undoes_agent_run' = ${runId}
       ORDER BY e.target_id, e.id DESC`.execute(db);
-  return new Map(r.rows.map((m) => [m.target_id, { action: m.action, eventId: m.event_id }]));
+  return new Map(r.rows.map((m) => [m.target_id, { action: m.action, eventId: m.event_id, bodyHash: m.body_hash, inversePatch: m.inverse_patch }]));
 }
 
 /** Whether every note of the run that can go back has been sent back. */
@@ -101,19 +111,24 @@ async function revertRun(
   const markers = await runMarkers(workspaceId, runId);
   const notes = new Map(run.notes.map((n) => [n.nodeId, n]));
   const before = await bodyHashesBefore(workspaceId, run.notes.flatMap((n) => n.writes.map((w) => ({ node: n.nodeId, before: w.eventId }))));
-  const bodies = await bodiesByHash([...run.notes.flatMap((n) => n.writes.map((w) => w.hash)), ...[...before.values()].flatMap((h) => (h ? [h] : []))]);
+  const bodies = await bodiesByHash([
+    ...run.notes.flatMap((n) => n.writes.map((w) => w.hash)), ...[...markers.values()].flatMap((m) => (m.bodyHash ? [m.bodyHash] : [])),
+    ...[...before.values()].flatMap((h) => (h ? [h] : [])),
+  ]);
+  const bodyOf = (hash: string | null | undefined) => (hash ? bodies.get(hash) : undefined);
 
-  const result: RunRevertResult = { undone: [], conflicts: [], kept: [], skipped: [] };
+  const result: RunRevertResult = { undone: [], conflicts: [], kept: [], skipped: [], mixed: [] };
   for (const nodeId of new Set(nodeIds)) {
     const note = notes.get(nodeId);
     const marker = note ? markerStillHolds(markers.get(nodeId), note) : undefined;
-    // undo takes the agent's change out (end → without); redo puts the same change
-    // back (without → end). A redo needs an undo before it.
+    // undo takes the agent's change out (end → without); redo puts back what the undo took out (its save, backwards). A redo needs an undo before it.
     const end = note ? bodies.get(note.endHash) : undefined;
-    const taken = note && !note.created ? withoutRun(note, before, bodies) : null;
-    const targetBody = action === "undo" ? taken?.body : end;
-    const baseBody = action === "undo" ? end : taken?.body;
-    if (!note || targetBody === undefined || baseBody === undefined || (action === "redo" && marker?.action !== "undo")) {
+    const taken = note && !note.created && action === "undo" ? withoutRun(note, before, bodies) : null;
+    const undid = action === "redo" && marker?.action === "undo" ? marker : undefined;
+    // a redo reads the undo's save: the body it made, and the one it replaced rebuilt from it
+    const baseBody = action === "undo" ? end : undid && bodyOf(undid.bodyHash);
+    const targetBody = action === "undo" ? taken?.body : undid && baseBody !== undefined ? replacedBy(undid, baseBody) : undefined;
+    if (!note || targetBody === undefined || baseBody === undefined) {
       result.skipped.push(nodeId);
       continue;
     }
@@ -128,6 +143,7 @@ async function revertRun(
         actor,
         baseMarkdown: baseBody,
         keepOnConflict: "current",
+        agentRunRevert: true,
         event: {
           uiContext: `history.agent_run.${action}`,
           txMeta: { undoes_agent_run: runId, agent_run_action: action },
@@ -139,6 +155,10 @@ async function revertRun(
       if (action === "undo" && taken!.kept) result.kept.push(nodeId);
       if (saved.bodyConflicts.length > 0) result.conflicts.push(nodeId);
     } catch (error) {
+      if (error instanceof NodeUpdateError && error.code === "agent_run_mixed") {
+        result.mixed.push(nodeId);
+        continue;
+      }
       if (error instanceof AuthorityError || error instanceof ScopeError || (error instanceof NodeUpdateError && error.status === 404)) {
         result.skipped.push(nodeId);
         continue;
@@ -147,6 +167,12 @@ async function revertRun(
     }
   }
   return result;
+}
+
+/** The text the undo's save replaced (what the note showed then), from the body it saved and its inverse patch; undefined when that cannot be rebuilt. */
+function replacedBy(undo: Marker, saved: string): string | undefined {
+  if (undo.inversePatch === null || undo.inversePatch === NO_INVERSE_PATCH) return undefined;
+  return rebuildPreEventBody(saved, undo.inversePatch) ?? undefined;
 }
 
 /** The body after the run's last write with the run's own changes taken out (see the header); null when a version it needs is gone.
@@ -165,7 +191,7 @@ function withoutRun(note: AgentRun["notes"][number], before: ReadonlyMap<string,
     const was = from ? bodies.get(from) : undefined;
     const became = bodies.get(to);
     if (body === undefined || was === undefined || became === undefined) return null;
-    const merge = mergeSavedText(became, was, body, { by: "restore", keep: "current" });
+    const merge = mergeSavedText(became, was, body, { by: "run" });
     body = merge.merged;
     kept ||= merge.conflicts.length > 0;
   }

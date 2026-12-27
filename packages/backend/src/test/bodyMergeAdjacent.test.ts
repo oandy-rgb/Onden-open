@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { threeWayMergeBody } from "../services/eventLog/bodyMerge.js";
+import { TIMING_SLACK } from "./helpers/timingSlack.js";
 
 // Two writers add something at the same point (incoming = the later save,
 // current = the server body). Found while reviewing the AI suggestion path:
@@ -82,7 +83,7 @@ describe("typing that continues the other side's typing is not a conflict", () =
     const shared = Array.from({ length: 8000 }, (_, i) => `line ${i}\n`).join("");
     const t0 = performance.now();
     threeWayMergeBody("a\n", `a\n\n\`\`\`\nx\n${shared}`, `a\n\n\`\`\`\ny\n${shared}`);
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(performance.now() - t0).toBeLessThan(500 * TIMING_SLACK);
   });
 });
 

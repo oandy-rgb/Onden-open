@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, makeCaller, openNode } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, exchange, expectSame, peerOf, resendAll, take, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, expectSame, peerOf, resendAll, threePeers, type Peer, settleBoth } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { sha256Hex } from "../utils.js";
 
@@ -21,15 +21,6 @@ const conflicts = (p: Peer) => onNode(p.node, () => p.call("GET", "/api/sync/con
 const titleHeads = (p: Peer, id: string) => onNode(p.node, async () => Number((await q<{ n: string }>(
   `SELECT count(*)::text AS n FROM sync_stamp_heads WHERE workspace_id = $1 AND table_name = 'content_nodes' AND row_key = $2 AND field = 'title'`, [p.ws, id])).rows[0]!.n));
 const titleOf = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE id = $1`, [id])).rows[0]!.title);
-
-async function settle(x: Peer, y: Peer): Promise<void> {
-  for (let round = 0; round < 6; round++) {
-    let stored = 0;
-    for (const [from, to] of [[x, y], [y, x]] as const) stored += (await take(to, await bundleFor(from, to))).stored;
-    if (stored === 0) return;
-  }
-  throw new Error("the exchange did not settle");
-}
 
 /** The mark of the versions listed, which keeping sends back. */
 const MARK = expect.stringMatching(/^[0-9a-f]{64}$/);
@@ -53,7 +44,7 @@ describe.skipIf(!isTestDb)("notes with two versions: the list, and keeping the o
         await new Promise((r) => setTimeout(r, 5));
         await onNode(nb, () => b.call("PATCH", `/api/nodes/${note}`, { title: `${title} from B` }));
       }
-      await settle(a, b);
+      await settleBoth(a, b);
       const shown = await titleOf(a, id);
       const hiddenShown = await titleOf(a, hidden);
       expect(await titleOf(b, id)).toBe(shown);
@@ -70,7 +61,7 @@ describe.skipIf(!isTestDb)("notes with two versions: the list, and keeping the o
       await onNode(nb, () => b.call("POST", `/api/sync/conflicts/${hidden}/keep-shown`, {}));
       expect(await conflicts(b)).toEqual([]);
       expect(await titleHeads(b, id)).toBe(0);
-      await settle(a, b);
+      await settleBoth(a, b);
       for (const p of [a, b]) {
         expect(await conflicts(p), p.name).toEqual([]);
         expect(await titleHeads(p, id), p.name).toBe(0);

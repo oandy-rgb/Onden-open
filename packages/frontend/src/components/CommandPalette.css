@@ -141,6 +141,8 @@
   flex-wrap: wrap;
 }
 button.palette-hint { width: 100%; border-width: var(--ac-border-thin) 0 0; font: inherit; font-size: var(--ac-fs-xs); text-align: left; cursor: pointer; }
+/* As wide as the dialog, which clips: the focus ring is drawn inside. */
+button.palette-footer:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset); }
 .palette-footer-sep {
   width: 1px;
   height: 12px;

@@ -15,7 +15,7 @@ import { makeCaller, openNode } from "./helpers/stampedWorld.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { bundleFor, exchange, resendAll, take, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { bundleFor, exchange, resendAll, take, threePeers, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -59,7 +59,7 @@ describe.skipIf(!isTestDb)("a row on two notes that a node keeps as stamps only 
 
   it("after both ways, a full resend stores nothing either way", async () => {
     const { a, b } = await pointerKeptThenHeld();
-    for (let r = 0; r < 2; r++) { await exchange(a, b); await exchange(b, a); }
+    await settleOver(bothWays(a, b));
     for (const [from, to] of [[b, a], [a, b]] as const) {
       const all = await resendAll(from, to);
       expect(all.stored, `${from.name} to ${to.name}, everything again`).toBe(0);

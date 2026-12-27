@@ -6,21 +6,16 @@ import { useState } from "react";
 import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
 import { useCapabilities } from "../../lib/capabilities";
-import { moveToSpace } from "../../lib/moveToSpace";
+import { mergeMovePreviews, moveToSpace, type MoveEffect } from "../../lib/moveToSpace";
 import { spaceApi, spaceLabel, useSpaces, type MovePreviewNumericEpoch, type Space } from "../../lib/spaces";
 
 /** A note to move. */
 export type MoveCandidate = { nodeId: string };
 
 /** What moving the candidates does: the server moves a note with everything
- *  under it, so only the topmost candidates (`top`) are moved and `notes` is
- *  everything that goes with them. */
-export type MovePlan = {
-  top: string[];
-  notes: MovePreviewNumericEpoch["moved"];
-  gain: MovePreviewNumericEpoch["gain"];
-  lose: MovePreviewNumericEpoch["lose"];
-};
+ *  under it, so only the topmost candidates (`top`) are moved; the rest of the
+ *  plan is what MovePreviewSummary shows, `moved` being everything that goes. */
+export type MovePlan = MoveEffect & { top: string[] };
 
 async function planMove(candidates: readonly MoveCandidate[], spaceId: string): Promise<MovePlan> {
   const tops = new Map<string, MovePreviewNumericEpoch>();
@@ -31,14 +26,12 @@ async function planMove(candidates: readonly MoveCandidate[], spaceId: string): 
     for (const id of tops.keys()) if (under(preview, id)) tops.delete(id);
     tops.set(nodeId, preview);
   }
-  const union = <T extends { id: string }>(pick: (p: MovePreviewNumericEpoch) => T[]) =>
-    [...new Map([...tops.values()].flatMap(pick).map((item) => [item.id, item])).values()];
-  return { top: [...tops.keys()], notes: union((p) => p.moved), gain: union((p) => p.gain), lose: union((p) => p.lose) };
+  return { ...mergeMovePreviews([...tops.values()]), top: [...tops.keys()] };
 }
 
 /** Whether two plans move the same notes and change sight for the same people. */
 function sameEffect(a: MovePlan, b: MovePlan): boolean {
-  const key = (plan: MovePlan) => [plan.notes, plan.gain, plan.lose].map((list) => list.map((x) => x.id).sort().join()).join("|");
+  const key = (plan: MovePlan) => [plan.moved, plan.gain, plan.lose].map((list) => list.map((x) => x.id).sort().join()).join("|");
   return key(a) === key(b);
 }
 

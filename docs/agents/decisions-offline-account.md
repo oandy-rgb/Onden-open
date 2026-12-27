@@ -1,7 +1,7 @@
 # 邊界決定：離線佇列、登入與帳號隔離、啟動（第 16、18–21、24、25 批，2026-09-13～15）
 
 > 狀態：現行（最後確認 2026-11-18）
-> 涵蓋：packages/frontend/src/lib/accountStorage.ts, packages/frontend/src/lib/indexedDbStorage.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/data/writeQueue.ts, packages/frontend/src/lib/data/writeRecovery.ts, packages/frontend/src/components/AccountSessionBoundary.tsx, packages/frontend/src/components/MembershipGate.tsx
+> 涵蓋：packages/frontend/src/lib/accountStorage.ts, packages/frontend/src/lib/indexedDbStorage.ts, packages/frontend/src/lib/pendingNoteProjection.ts, packages/frontend/src/lib/data/writeQueue.ts, packages/frontend/src/lib/data/writeRecovery.ts, packages/frontend/src/components/AccountSessionBoundary.tsx, packages/frontend/src/components/MembershipGate.tsx, packages/frontend/src/lib/pdfCopies.ts, packages/frontend/src/lib/keptPdfSpace.ts
 
 何時讀：改離線佇列、拒絕輸入保留、登入檢查、帳號本機副本分區、手機帳號入口或啟動位置之前。
 原文自 2026-10-22 之前的 AGENTS.md 逐字搬入，只調整相對連結與標題層級。
@@ -247,3 +247,23 @@ GAP-22 的手機入口與狀態可見性已修；320／390px、1440px、503 及�
   `itFailsBecause`（重新載入可能畫出比分頁更舊的字）同一族；那一個仍開著（快照存檔失敗時丟掉的是分頁自己套用過的資料，不是游標）。
 - **測試**：`src/test/saveSurvivesKill.test.ts`、`multiTab.property.test.ts`（第 5 條：打開時本機副本沒有無人負責的內文）。
 
+## 看過的 PDF 留在裝置上（2026-12-26）
+
+- **入口**：`lib/pdfCopies.ts` 的 `attachmentContent(網址)`。看 PDF 的一端拿到 `Blob`（裝置上的複本）或原網址，不知道檔案從哪裡來；模組自己不下載檔案。回 `Blob` 不回 `ArrayBuffer`：pdf.js 會把 buffer 交給 worker，同一個不能用第二次。
+- **第一次打開**：照舊把網址交給 pdf.js（邊到邊畫），整份到齊後用 `keep` 交回模組存；存之前再以 `HEAD` 問一次伺服器，被拒絕、版本大小對不上、或檢視先關掉了就不存。
+- **有複本且連線時**：先用帶 `If-None-Match` 的 `HEAD` 問伺服器，回答之前不顯示。304 用複本；404／403 刪那一份、不顯示；401（含換了帳號）與尚未走邀請的 409 整批刪；換了版本就刪掉舊複本、照第一次打開。刪一則筆記不直接刪複本：同一個檔可能被別則引用。
+- **問不到時**（離線、等了 8 秒沒回應、5xx、408、429）：打開目前伺服器＋工作區＋帳號存下的複本。**離線期間被收回讀取權，裝置無從得知，下一次連得到伺服器時才擋下並刪掉。**
+- **整批清掉**：登出、伺服器說沒有人登入、被移出工作區、成員核對發現有筆記或任務被收走、以另一個帳號或伺服器開啟這台。
+- **存的同時被拒絕**：404／403 會在複本旁留一個記號；同一個檔正在存的那一份，存下後看到記號變了就自己拿掉（跨分頁也算）。
+- **引用 PDF 某一塊的圖片**走同一個入口：有複本就用；沒有就照舊由 pdf.js 只拿需要的部分，不為了引用圖存整份。
+- **容量**：200 MB，超過先丟最久沒看的；這一頁正在看的不丟（另一個分頁正在看的沒有保護；已打開的文件在記憶體裡，不受影響）。本機資料庫的快照、日誌或「分享到 Onden」因空間不足寫不進去時，複本整批讓出後重試。
+- **不存的情況**：瀏覽器版與自己的裝置頁（檔案本來就在本機）、暫時使用（沒有 Cache Storage）、沒有登入帳號的公開頁。
+- **為什麼用 Cache Storage**：比過 IndexedDB（一個倉庫放檔、一個放大小與最後使用時間）。Cache Storage 的 key 順序就是最後放入順序，不必另外維護索引。
+- **整批清掉的順序**（`dropKeptPdfs` 與 `public/sw.js` 兩處）：先逐筆 `delete`，再 `caches.delete`。只刪 cache 的話，Chromium 在還有把手時不釋放容量；最後那一步讓先前打開的 handle 寫不回去。真瀏覽器檢查：`node e2e/probes/keptPdfRoom.mjs`（不在 CI）。
+- **最近開過的筆記先抓好 PDF**（`lib/pdfAhead.ts` 決定抓不抓、抓哪些；下載仍在 `pdfCopies` 的 `keepInAdvance`）：
+  - 能不能用目前的連線只在 `mayFetchAhead` 一處決定：「自動」時電腦直接抓（瀏覽器明說是行動網路、藍牙才不抓），手機與平板只有明說是 Wi-Fi 或網路線才抓，開省流量一律不抓；「一律」「不要」照字面。設定是這台裝置自己的（設定 › 資料與備份），瀏覽器版不顯示。
+  - 抓這台裝置最近開過的 5 則筆記的頁面 PDF（`note_pages`／`pdf_url`），畫面與成員資格確認過、閒下來後一次一個，每次開 app 一輪。開 app 時連線不符合、之後連線改變而符合時補開這一輪（瀏覽器給得出事件的才做），一次開啟最多一輪。
+  - 單檔超過 50 MB 不抓；**不為了預抓丟掉任何一份既有複本**（200 MB 內有空位才抓）。
+  - 有人開 PDF 就中止正在下載的那一份，那份檔案下載完（或畫面關掉）後再繼續：停在一則 PDF 筆記上不擋其他幾則。「正在看的不清」與「占線」是兩件事。
+  - 下載到一半條件不成立（換成行動網路、設定改成「不要」）或複本被整批清掉（登出、撤權、空間讓位），那一份中止、不留，這一輪結束（`stopKeepInAdvance`）。
+  - 抓之前與抓完各問一次伺服器，清除走和看過的複本同一套。

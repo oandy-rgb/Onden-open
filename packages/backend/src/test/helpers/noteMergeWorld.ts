@@ -1,9 +1,10 @@
 // The small world the paragraph-merge tests write in: two to four nodes (each a database) holding one note of four paragraphs, written through the real routes
 // and exchanged by change bundles (noteMergeNodes, noteMergeParents), and what the randomized runs read back from a node (noteMergeChaos, noteMergeManyNodes).
 import { q } from "../../db.js";
+import { stopWaitingForHistory } from "../../services/stampedJoin.js";
 import { applyBodyEditOps, type BodyEditOp } from "../../spine/bodyEditOps.js";
 import { onNode, type RealNode } from "./distSim/realNode.js";
-import { exchange, manyPeers, type Peer } from "./stampedBundleWorld.js";
+import { exchange, manyPeers, type Peer, settleOver, everyPair } from "./stampedBundleWorld.js";
 
 export const MERGE_NOTE_TEXT = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph.\n";
 export const on = <T>(p: Peer, fn: () => Promise<T>) => onNode(p.node, fn);
@@ -25,7 +26,7 @@ export async function mergeWorld(open: RealNode[], count: number): Promise<{ pee
   return { peers, id };
 }
 export async function exchangeAll(peers: Peer[]): Promise<void> {
-  for (let pass = 0; pass < 2; pass++) for (const from of peers) for (const to of peers) if (from !== to) await exchange(from, to);
+  await settleOver(everyPair(peers));
 }
 export const views = (peers: Peer[], id: string) => Promise.all(peers.map(async (p) => ({ text: await loaded(p, id), kind: await kindOn(p, id) })));
 
@@ -46,3 +47,11 @@ export async function textsKept(p: Peer, id: string): Promise<Set<string>> {
     return kept;
   });
 }
+
+/** `p` as a device that joined by snapshot and whose person stopped waiting for the earlier versions, by the real call. The world's devices took the
+ *  history part, so the join is put back to "arriving" and the history numbers it raised are taken away first. */
+export const stopKeepingEarlierVersions = (p: Peer) => on(p, async () => {
+  await q(`UPDATE sync_join SET history_state = 'arriving' WHERE workspace_id = $1`, [p.ws]);
+  await q(`UPDATE sync_origins SET have = have - 'note_versions' WHERE workspace_id = $1`, [p.ws]);
+  await stopWaitingForHistory(p.owner, p.ws);
+});

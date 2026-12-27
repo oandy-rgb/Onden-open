@@ -212,7 +212,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 | `float` | 選單、浮層、懸浮面板 | `--ac-shadow-float`、`--shadow`→float |
 | `modal` | 對話框 | `--ac-shadow-modal` |
 | `sheet` | 手機底部面板 | `--ac-shadow-sheet` |
-| 狀態標記 | `--ac-ring`（選取）、`--ac-focus-ring`、`--ac-bar-start`（提示框左線 3px）、`--ac-bar-bottom`（分頁底線 2px）、`--ac-edge-up` | 其餘 `--ac-ring-*`、`--ac-inset-ring*`、`--ac-bar-top`、`--ac-shadow-swatch-*`、`--ac-shadow-picker-thumb`（取色器專用，不算介面陰影，歸「使用者內容」）取消或併入 |
+| 狀態標記 | `--ac-ring`（選取）、`--ac-bar-start`（提示框左線 3px）、`--ac-bar-bottom`（分頁底線 2px）、`--ac-edge-up` | 其餘 `--ac-ring-*`、`--ac-inset-ring*`、`--ac-bar-top`、`--ac-shadow-swatch-*`、`--ac-shadow-picker-thumb`（取色器專用，不算介面陰影，歸「使用者內容」）取消或併入 |
 
 **打開的東西的外框（第三十三批）**：每一種只留一種，寫在 `components/ui/ui.css`，各處不再自己畫底、框、圓角、陰影：
 
@@ -315,7 +315,9 @@ A 幾乎沒有陰影：層次靠留白與細線。
 ### 4.17 焦點框 `focus-ring`
 
 只有一種：`outline: var(--ac-focus-outline)`（2px 實線，焦點色），外距 `--ac-focus-offset`（2px）；會被裁切的列用 `--ac-focus-inset`（-2px）。
-今天有 `--ac-focus-ring`（陰影形的光圈）與 `--ac-ring-focus` 兩種並存；A 只留 outline 一種，光圈只給無法用 outline 的圓形元件。
+全站鍵盤焦點的預設在 `styles/global.css`（按鈕、連結、欄位、`[tabindex]`），元件不用自己寫。**焦點不用 `box-shadow`**：高對比模式（forced-colors）會拿掉陰影。
+欄位外面有框的（搜尋框、看板的快速新增）由框畫 `outline`、欄位自己 `outline: none`；**不要只為了「滑鼠點了不要框」寫 `outline: none`**，那會連鍵盤的框一起關掉。
+版面檢查 R19 在真的瀏覽器裡按 Tab 走每個畫面，停到的元素不是剛好一圈就失敗。取色器還用陰影環（`--ac-ring-focus`），等手寫工具列那批改。
 
 **只能由普查看到**：瀏覽器預設的焦點框（沒寫任何規則的元素）、元件庫（CodeMirror、xyflow）自己畫的焦點、`outline` 以外的焦點指示（背景色變化）、`:focus` 規則以外的元素實際有沒有看得見的焦點。
 
@@ -422,7 +424,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 - `opacity`（2）：`--ac-opacity-dim`、`--ac-opacity-disabled`
 - `other`（11）：`--ac-hint-style`、`--ac-page-gutter`、`--ac-panel-w`、`--ac-phone-gutter`、`--ac-topbar-h`、`--ac-tree-w`、`--onden-note-font`、`--onden-note-font-min`、`--onden-note-title-scale`、`--onden-ui-density-row-pad`、`--onden-ui-density-scale`
 - `radius`（4）：`--ac-radius-full`、`--ac-radius-lg`、`--ac-radius-md`、`--ac-radius-sm`
-- `shadow`（33）：`--ac-bar-bottom`、`--ac-bar-start`、`--ac-bar-start-thin`、`--ac-bar-top`、`--ac-edge-up`、`--ac-focus-ring`、`--ac-inset-ring`、`--ac-inset-ring-drop`、`--ac-inset-ring-thin`、`--ac-ring`、`--ac-ring-focus`、`--ac-ring-halo`、`--ac-ring-halo-wide`、`--ac-ring-soft`、`--ac-ring-thin`、`--ac-ring-wide`、`--ac-shadow-bar-up`、`--ac-shadow-card-editing`、`--ac-shadow-card-hover`、`--ac-shadow-card-lifted`、`--ac-shadow-card-selected`、`--ac-shadow-float`、`--ac-shadow-modal`、`--ac-shadow-picker-thumb`、`--ac-shadow-sheet`、`--ac-shadow-sm`、`--ac-shadow-swatch-chosen`、`--ac-shadow-swatch-chosen-panel`、`--ac-shadow-swatch-gloss`、`--ac-shadow-swatch-rim`、`--ac-shadow-thumb`、`--onden-focus-ring`、`--shadow`
+- `shadow`（31）：`--ac-bar-bottom`、`--ac-bar-start`、`--ac-bar-start-thin`、`--ac-bar-top`、`--ac-edge-up`、`--ac-inset-ring`、`--ac-inset-ring-drop`、`--ac-inset-ring-thin`、`--ac-ring`、`--ac-ring-focus`、`--ac-ring-halo`、`--ac-ring-halo-wide`、`--ac-ring-soft`、`--ac-ring-thin`、`--ac-ring-wide`、`--ac-shadow-bar-up`、`--ac-shadow-card-editing`、`--ac-shadow-card-hover`、`--ac-shadow-card-lifted`、`--ac-shadow-card-selected`、`--ac-shadow-float`、`--ac-shadow-modal`、`--ac-shadow-picker-thumb`、`--ac-shadow-sheet`、`--ac-shadow-sm`、`--ac-shadow-swatch-chosen`、`--ac-shadow-swatch-chosen-panel`、`--ac-shadow-swatch-gloss`、`--ac-shadow-swatch-rim`、`--ac-shadow-thumb`、`--shadow`
 - `spacing`（8）：`--ac-space-1`、`--ac-space-10`、`--ac-space-2`、`--ac-space-4`、`--ac-space-5`、`--ac-space-6`、`--ac-space-8`、`--ac-space-9`
 - `transition-ms`（4）：`--ac-duration-panel`、`--onden-motion-base`、`--onden-motion-fast`、`--onden-motion-instant`
 - `z-index`（28）：`--z-backdrop`、`--z-bar`、`--z-bar-over-dock`、`--z-base`、`--z-board-menu`、`--z-bubble`、`--z-drawer`、`--z-dropdown`、`--z-floating-panel`、`--z-gate`、`--z-kb-toolbar`、`--z-local-1`、`--z-local-2`、`--z-local-3`、`--z-local-4`、`--z-local-5`、`--z-local-6`、`--z-local-7`、`--z-notice-low`、`--z-notice-top`、`--z-pane-expand`、`--z-pane-float`、`--z-pane-overlay`、`--z-pane-top`、`--z-popover`、`--z-raised`、`--z-sticky`、`--z-toast`

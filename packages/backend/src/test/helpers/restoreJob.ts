@@ -20,9 +20,9 @@ export async function waitForJob(app: Pick<Hono, "request">, job: RestoreJob, ti
   return job;
 }
 
-export async function applyAndWait(app: Pick<Hono, "request">, uploadId: string, space: string, mode: "empty" | "merge"): Promise<Response> {
+export async function applyAndWait(app: Pick<Hono, "request">, uploadId: string, space: string, mode: "empty" | "merge", parent?: { id: string; title: string }): Promise<Response> {
   const started = await app.request(`/api/backup/restore/${uploadId}/apply`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: space, mode }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: space, mode, ...(parent ? { parent_id: parent.id, parent_title: parent.title } : {}) }),
   });
   if (started.status !== 202 && started.status !== 200) return started;
   const job = await waitForJob(app, ((await started.json()) as { job: RestoreJob }).job);

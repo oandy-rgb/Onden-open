@@ -41,12 +41,16 @@ const collabTiming = {
   closeGraceMs: 15_000,
   /** A stream that dropped keeps its place this long; a reconnect inside it carries on, after it the editor is out. */
   reconnectGraceMs: 20_000,
+  /** How often an open stream says it is there; the page answers each time (`editorAnswered`). */
+  heartbeatMs: 15_000,
+  /** An editor that answered before and has not for this long (two answers missed) is no longer shown to the others. */
+  silentMs: 40_000,
   /** Members are checked against the note's permissions at most this often when text is pushed. */
   recheckMs: 2_000,
   flush: ROOM_TIMING as RoomTiming,
 };
 
-type Entry = { room: Room; workspaceId: string; recheckedAt: number; /** the membership epoch the members were last checked under */ checkedEpoch: string | null; /** the check of the members that is running, if one is */ checking: Promise<void> | null; emptyTimer: ReturnType<typeof setTimeout> | null; detach: Map<string, ReturnType<typeof setTimeout>> };
+type Entry = { room: Room; workspaceId: string; recheckedAt: number; /** the membership epoch the members were last checked under */ checkedEpoch: string | null; /** the check of the members that is running, if one is */ checking: Promise<void> | null; emptyTimer: ReturnType<typeof setTimeout> | null; detach: Map<string, ReturnType<typeof setTimeout>>; silent: Map<string, ReturnType<typeof setTimeout>> };
 const entries = new Map<string, Entry>();
 const opening = new Map<string, Promise<Entry>>();
 /** Rooms that closed with everything stored, newest last: an editor cut off from one can still hand back what it had. */
@@ -138,7 +142,7 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
     if (!source) throw new StatusError(404, "note not found");
     const engine = createRoomEngine(collabEngineKind(), source.markdown, { maxLength: NODE_MARKDOWN_MAX });
     const room = new Room(noteId, source.markdown, source.latestEventId, storeFor(workspaceId, noteId), collabTiming.flush, NODE_MARKDOWN_MAX, engine);
-    const entry: Entry = { room, workspaceId, recheckedAt: 0, checkedEpoch: null, checking: null, emptyTimer: null, detach: new Map() };
+    const entry: Entry = { room, workspaceId, recheckedAt: 0, checkedEpoch: null, checking: null, emptyTimer: null, detach: new Map(), silent: new Map() };
     room.beforeMergedText = async () => {
       try { await recheckMembers(entry, noteId); }
       catch (error) {
@@ -157,7 +161,7 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
         if (retired.length > RETIRED_ROOMS) retired.shift();
       }
       if (entry.emptyTimer) clearTimeout(entry.emptyTimer);
-      for (const t of entry.detach.values()) clearTimeout(t);
+      for (const t of [...entry.detach.values(), ...entry.silent.values()]) clearTimeout(t);
       if (entries.get(key) === entry) entries.delete(key);
     };
     room.onStoreFailed = (error) => {
@@ -243,6 +247,18 @@ function scheduleLeave(entry: Entry, clientId: string): void {
   const timer = setTimeout(() => { entry.detach.delete(clientId); entry.room.leave(clientId); }, collabTiming.reconnectGraceMs);
   timer.unref?.();
   entry.detach.set(clientId, timer);
+}
+
+/** The editor answered a heartbeat. From its first answer on the others see it only while answers keep coming: a network that vanishes, or a
+ *  proxy that holds its side of a stream open, closes nothing this server could notice. It stays a member, so a page that was asleep or out of
+ *  reach comes back as the editor it was, with nothing to type again. An editor that never answered (a page loaded before pages did) is judged
+ *  by its stream alone. */
+function editorAnswered(entry: Entry, clientId: string): void {
+  entry.room.setShown(clientId, true);
+  clearTimeout(entry.silent.get(clientId));
+  const timer = setTimeout(() => { entry.silent.delete(clientId); entry.room.setShown(clientId, false); }, collabTiming.silentMs);
+  timer.unref?.();
+  entry.silent.set(clientId, timer);
 }
 
 export type MemberInRoom = { entry: Entry; room: Room; person: { actorId: string; name: string }; canEdit: boolean };
@@ -464,11 +480,13 @@ async function leaveAsMember(actor: Caller, workspaceId: string, noteId: string,
   return { left: true };
 }
 
-/** Where the editor's caret is; `placed` false when the room drops the hint (too many, or it cannot be placed). */
+/** Where the editor's caret is; `placed` false when the room drops the hint (too many, or it cannot be placed). Without a position it is the
+ *  editor's answer to a heartbeat (`editorAnswered`). */
 async function moveCursor(
-  actor: Caller, workspaceId: string, noteId: string, at: { client_id: string; version: number; anchor: number; head: number },
+  actor: Caller, workspaceId: string, noteId: string, at: { client_id: string } | { client_id: string; version: number; anchor: number; head: number },
 ): Promise<{ placed: boolean }> {
   const held = await memberRoomOrRefuse(actor, workspaceId, noteId, at.client_id);
+  if (!("version" in at)) { editorAnswered(held.entry, at.client_id); return { placed: false }; }
   if (!held.room.allow(at.client_id, "cursor")) return { placed: false };
   return { placed: held.room.setCursor(at.client_id, at.version, at.anchor, at.head) };
 }

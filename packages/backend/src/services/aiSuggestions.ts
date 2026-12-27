@@ -40,6 +40,7 @@ import { CodedStatusError } from "../statusError.js";
 import { sha256Hex } from "../utils.js";
 import { canReadNode } from "./readPolicy.js";
 import { updateNode } from "./nodeUpdate.js";
+import { assertNoteSize } from "./noteSize.js";
 import { replyAnchorFor } from "./agentReplyBlock.js";
 import {
   applyItems, decodeUnit, judgeOnNote, MAX_ITEMS, proposeItems, type ItemChange, type ItemDraft,
@@ -102,6 +103,10 @@ export async function createSuggestions(workspaceId: string, input: CreateInput)
     const actor = await resolveCurrentActor(input.actor, workspaceId);
     const note = await noteToSuggestOn(workspaceId, actor, input.nodeId, true);
     const authority = { kind: "node", nodeId: input.nodeId, op: "write_node" } as const;
+    // The note's caps (noteSize.ts), against the text it shows: a proposal that could not be saved is not filed. What the agent says it read is no text the
+    // app holds: it is held to the same cap, since it is stored with the suggestion and sent to the person's other devices.
+    assertNoteSize({ title: input.proposedTitle, markdown: input.proposedMarkdown }, note);
+    assertNoteSize({ markdown: input.baseMarkdown }, note);
 
     const baseMarkdown = input.baseMarkdown ?? note.markdown;
     const baseTitle = input.baseTitle ?? note.title;

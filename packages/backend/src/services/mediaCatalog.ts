@@ -13,6 +13,11 @@ import { sha256Hex, sha256HexStream } from "../utils.js";
 import { db } from "../dbKysely.js";
 import { isGeneratedMedia } from "./mediaStore.js";
 
+/** The uploader of a record that marks a file being removed (media.ts removeMediaFiles): no actor's id. Such a record, in
+ *  media_files (released) or generated_media (no note), gives the file to nobody, so no read or claim rule asks for it by
+ *  name; it goes once the bytes are gone. */
+export const BEING_REMOVED = "";
+
 /** How a catalogued file came: an upload or a file a backup restore put back is owned by the first note that claims it
  *  (mediaOwners.ts); an import by its oldest referencing note (mediaAccess.ts). */
 type MediaOrigin = "upload" | "import" | "restore";
@@ -109,5 +114,31 @@ async function heldBy(filename: string, op: "=" | "!=", workspaceId: string): Pr
   const held = (table: "media_files" | "imported_media" | "generated_media") => db.selectFrom(table).select("filename")
     .where("filename", "=", filename).where("workspace_id", op, workspaceId).limit(1).executeTakeFirst();
   for (const table of ["media_files", "imported_media", "generated_media"] as const) if (await held(table)) return true;
+  return false;
+}
+
+/** Whether `filename` is marked for removal here: deleted, its bytes maybe still there. */
+export async function beingRemoved(workspaceId: string, filename: string): Promise<boolean> {
+  for (const table of ["media_files", "generated_media"] as const) {
+    if (await db.selectFrom(table).select("filename").where("workspace_id", "=", workspaceId).where("filename", "=", filename)
+      .where("uploader_actor_id", "=", BEING_REMOVED).executeTakeFirst()) return true;
+  }
+  return false;
+}
+
+/** Every removal still marked, in any workspace. */
+export async function markedRemovals(): Promise<Array<{ workspace_id: string; filename: string }>> {
+  return db.selectFrom("media_files").select(["workspace_id", "filename"]).where("uploader_actor_id", "=", BEING_REMOVED)
+    .unionAll(db.selectFrom("generated_media").select(["workspace_id", "filename"]).where("uploader_actor_id", "=", BEING_REMOVED))
+    .execute();
+}
+
+/** Whether a record that is not a removal mark, of any workspace, names `filename`: its bytes are still someone's. */
+export async function namedByARecord(filename: string): Promise<boolean> {
+  if (await db.selectFrom("imported_media").select("filename").where("filename", "=", filename).limit(1).executeTakeFirst()) return true;
+  for (const table of ["media_files", "generated_media"] as const) {
+    if (await db.selectFrom(table).select("filename").where("filename", "=", filename)
+      .where("uploader_actor_id", "!=", BEING_REMOVED).limit(1).executeTakeFirst()) return true;
+  }
   return false;
 }

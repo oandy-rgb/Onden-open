@@ -13,6 +13,7 @@
 //
 // Additive to roundTripWorld.ts: a world with no `rich` part builds and reads exactly as before.
 
+import { INK_PAGE_ATTRS } from "@onden/markdown/contract";
 import { isUuid, legacyIdsIn } from "@onden/markdown";
 import { q } from "../../db.js";
 import type { ActorCtx } from "../../types.js";
@@ -238,7 +239,7 @@ export const APP_PARTS = [
   "tagViews", "noteViews", "noteTabs", "reviewCards", "tagFunctions", "tagExtends", "pointers", "graph", "anchors", "blockTags", "attributes", "ink",
 ] as const;
 export type AppPart = typeof APP_PARTS[number];
-const INK_KEYS = new Set(["ink_data", "board_ink", "note_ink"]);
+const INK_KEYS = new Set<string>(INK_PAGE_ATTRS);
 const NOTE_TAB_LAYOUTS = new Set(["canvas", "handwriting"]);
 
 /** Each part of `a` as a value two workspaces can be compared by. */

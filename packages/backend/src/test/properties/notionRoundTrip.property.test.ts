@@ -22,10 +22,13 @@ import fc from "fast-check";
 import { q } from "../../db.js";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { roundTripRuns } from "../helpers/roundTripArb.js";
-import { freshWorkspace } from "../helpers/roundTripWorld.js";
+import { freshWorkspace, snapshotWorkspace } from "../helpers/roundTripWorld.js";
 import { importFiles } from "../helpers/roundTripApi.js";
-import { notionFiles, notionSpec, type NotionSpec } from "../helpers/roundTripNotion.js";
-import { titleIdentity } from "../helpers/roundTripArb.js";
+import { csvCell, notionFiles, notionSpec, type NotionSpec } from "../helpers/roundTripNotion.js";
+import { titleIdentity, uniqueTitles } from "../helpers/roundTripArb.js";
+import { fileNameFor } from "../helpers/roundTripVault.js";
+import { awkwardMarkdown, awkwardTitle, awkwardValue } from "../helpers/roundTripHostile.js";
+import { expectFirstTripKeeps, expectSecondTripChangesNothing, markdownTrip, twiceRuns } from "../helpers/roundTripTwice.js";
 
 vi.mock("../../db.js", async (original) => {
   const { workspaceSwitch } = await import("../helpers/workspaceSwitch.js");
@@ -143,4 +146,47 @@ describe.skipIf(!enabled)("Notion database CSV + pages → import", () => {
     const again = await importFiles(w.ws, w.actor, files);
     expect(databaseConflicts(again)).toEqual([{ path: "Books.csv", reason: "database_unavailable" }]);
   }, 120_000);
+
+  // A Notion import, then the app's own Markdown export: out and in twice. The pages carry awkward blocks and the database a
+  // column of values YAML could read as something else.
+  it("an imported Notion export goes out and in twice, and the second trip changes nothing", async () => {
+    // Some rows and pages take awkward titles, as a Notion file name can hold them (a repeat is a case of its own above).
+    const awkwardSpec = fc.tuple(notionSpec("none"), fc.array(fc.option(awkwardTitle.map(fileNameFor), { freq: 2, nil: null }), { minLength: 12, maxLength: 12 })).map(([spec, titles]): NotionSpec => {
+      const named = [...spec.databases.flatMap((db) => db.rows), ...spec.loose];
+      const unique = uniqueTitles([...spec.databases.map((db) => db.name), ...named.map((n, i) => titles[i % titles.length] ?? n.title)]).slice(spec.databases.length);
+      let next = 0;
+      return {
+        databases: spec.databases.map((db) => ({ ...db, rows: db.rows.map((row) => ({ ...row, title: unique[next++]! })) })),
+        loose: spec.loose.map((page) => ({ ...page, title: unique[next++]! })),
+      };
+    });
+    const exportWithBlocks = awkwardSpec.chain((spec) => {
+      const { files, pages } = notionFiles(spec);
+      return fc.record({
+        blocks: fc.array(awkwardMarkdown(pages.map((p) => p.title)), { minLength: pages.length, maxLength: pages.length }),
+        column: fc.array(awkwardValue, { minLength: 1, maxLength: 4 }),
+      }).map(({ blocks, column }) => ({
+        pages,
+        files: files.map((f) => {
+          if (!("content" in f)) return f;
+          const at = pages.findIndex((p) => p.path === f.path);
+          if (at >= 0) return { ...f, content: `${f.content}\n${blocks[at]}\n` };
+          const [head, ...rows] = f.content.trimEnd().split("\n");
+          return { ...f, content: `${[`${head},Extra`, ...rows.map((row, i) => `${row},${csvCell(column[i % column.length]!)}`)].join("\n")}\n` };
+        }),
+      }));
+    });
+    await fc.assert(fc.asyncProperty(exportWithBlocks, async ({ files, pages }) => {
+      const a = await freshWorkspace("rt-notion-twice");
+      const report = await importFiles(a.ws, a.actor, files);
+      expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
+      const before = await snapshotWorkspace(a.ws);
+      const b = await markdownTrip(a);
+      expect(b.report.skipped, JSON.stringify(b.report.conflicts)).toBe(0);
+      const after = await snapshotWorkspace(b.ws);
+      expectFirstTripKeeps(before, after, b.zip);
+      for (const page of pages) expect(after.notes.filter((n) => n.body.includes(page.token)), `notes holding ${page.path}`).toHaveLength(1);
+      await expectSecondTripChangesNothing(b);
+    }), twiceRuns(2));
+  }, 600_000);
 });

@@ -24,7 +24,6 @@
   border-radius: var(--ac-radius-md);
   background: var(--ac-bg);
   color: var(--ac-ink);
-  outline: none;
   box-sizing: border-box;
 }
 .server-setup-input:focus {

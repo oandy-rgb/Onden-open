@@ -82,7 +82,7 @@ export async function closeDatabase(endPool: () => Promise<void>): Promise<void>
         const file = /src\/test\/([^:)\s]+)/.exec(caller)?.[1] ?? "an unknown test file";
         const jobs = [...outcome.values()].reduce((a, b) => a + b, 0);
         const byName = [...outcome].map(([name, n]) => `${name}: ${n}`).join(", ");
-        log.warn("tests", `pool.end() waited for ${jobs} background job(s) in ${file} [${byName}]; await them in the test with each one's own wait (dispatcher: awaitAllDispatchers, outbox: awaitOutboxDrains, version-statistics: awaitVersionStatistics)`);
+        log.warn("tests", `pool.end() waited for ${jobs} background job(s) in ${file} [${byName}]; await them in the test with each one's own wait (dispatcher: awaitAllDispatchers, outbox: awaitOutboxDrains, version-statistics: awaitVersionStatistics, media-removals: awaitMediaRemovals)`);
       }
     } else {
       const waiting = [...registered].map(([name, d]) => [name, d.pending()] as const).filter(([, n]) => n > 0);

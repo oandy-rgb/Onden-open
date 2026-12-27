@@ -42,4 +42,12 @@ describe("the count of parts at the door", () => {
     expect(partsProblem([copy, { ...copy, field: "body" }])?.kind, "control: without the creation beside them they are two units of a write of one").toBe("shape");
     expect(partsProblem([st("*", "A", 1, 1), { ...copy, meta: { from: null } }])?.kind, "control: a write that says what it knew is a write").toBe("shape");
   });
+  it("a copy whose creation a `*` of another generation of its row has seen is not counted; one of the same generation, or one nothing has seen, is", () => {
+    const at = (field: string, parts: number, gen_other: number, saw: Record<string, number> = {}, origin = "A", seq = 1) =>
+      st(field, origin, seq, parts, { saw, gen: 1, gen_other } as Partial<WireStamp>);
+    const copies = [at("prefix", 1, 1), at("sort", 1, 1)];
+    expect(partsProblem([at("*", 3, 2, { A: 2 }, "A", 3), ...copies])).toBeNull();
+    expect(partsProblem([at("*", 3, 1, { A: 2 }, "A", 3), ...copies])?.kind, "control: the same generation").toBe("shape");
+    expect(partsProblem([at("*", 3, 2, { B: 9 }, "B", 3), ...copies])?.kind, "control: it has not seen the creation").toBe("shape");
+  });
 });

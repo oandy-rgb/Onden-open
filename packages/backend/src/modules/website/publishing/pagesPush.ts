@@ -46,7 +46,7 @@ export async function performPagesPush(payload: { snapshotId: string; workspaceI
   } catch (e) {
     // The renderer being down is a deployment problem; the outbox retries
     // (and eventually buries the job) with this message.
-    throw new Error(`pages_push: ${e instanceof Error ? e.message : String(e)} — check SITE_SSR_URL`);
+    throw new Error(`pages_push: ${e instanceof Error ? e.message : String(e)} — check SITE_SSR_URL`, { cause: e });
   }
 
   // In-UI custom domain: emit a CNAME from the LIVE siteConfig so the binding

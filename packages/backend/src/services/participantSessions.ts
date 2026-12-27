@@ -30,7 +30,8 @@ import { UnauthorizedError } from "../spine/actor.js";
 import { CodedStatusError } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
-import { MAX_MEDIA_REQUEST_BYTES, MAX_REQUEST_BYTES } from "@onden/markdown";
+import { MAX_REQUEST_BYTES } from "@onden/markdown";
+import { requestBodyCap } from "./requestBodyCap.js";
 
 /** A session's `actors.name`: no text. A name in the database is in one language and reads as a person's; a session is worded by the screen from its
  *  kind, in the reader's language (as history readers do: services/authorName.ts sends the kind 'session' and no name). Never a device or a place.
@@ -226,12 +227,6 @@ export async function resolveTemporarySessionActor(rawCredential: string, worksp
   }
 }
 
-/** The most one request body of a temporary session may hold: what nginx lets any person's request carry on the same path (docker/nginx/nginx.conf:
- *  MAX_MEDIA_REQUEST_BYTES on the upload route, the general MAX_REQUEST_BYTES elsewhere), so a session is never given a bigger body than its person. */
-function temporarySessionBodyCap(path: string): number {
-  return path === "/api/media" ? MAX_MEDIA_REQUEST_BYTES : MAX_REQUEST_BYTES;
-}
-
 /** The body of a write by session `sessionId`, read into memory and counted AS IT IS READ, never trusting a header, so the server holds at most
  *  min(the request cap, what the session has left) bytes (+ one chunk) however large the body is declared or streamed:
  *    - a declared length (Content-Length) over the request cap is refused 413 `body_too_large`, over what the session has left 403
@@ -241,7 +236,8 @@ function temporarySessionBodyCap(path: string): number {
  *  The limit is exact: a session never overshoots (it used to by one body). Response size is not metered. */
 export async function readTemporarySessionBody(request: Request, sessionId: string, path: string): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!request.body) return null;
-  const cap = temporarySessionBodyCap(path);
+  // never more than its person may send on the path (requestBodyCap); a whole-workspace route, which a session may not use, gets the general size
+  const cap = requestBodyCap(path, request.method) ?? MAX_REQUEST_BYTES;
   const left = await sql<{ left: string }>`SELECT (max_bytes - byte_count)::text AS left FROM participant_sessions WHERE id = ${sessionId}::uuid`.execute(db);
   const remaining = Number(left.rows[0]?.left ?? 0);
   const refuse = (read: number) => {

@@ -85,7 +85,6 @@
   color: var(--ac-ink);
   background: transparent;
   border: none;
-  outline: none;
   min-width: 80px;
   max-width: 220px;
 }

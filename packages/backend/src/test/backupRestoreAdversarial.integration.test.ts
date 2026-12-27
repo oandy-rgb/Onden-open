@@ -24,7 +24,6 @@ import { RESTORE_BATCH } from "../services/backupRestore.js";
 import { failInterruptedRestoreJobs, getRestoreJob } from "../services/backupRestoreJobs.js";
 import type { RestoreJob } from "@onden/contract";
 import { STORE } from "../git.js";
-import { NODE_TITLE_MAX } from "@onden/markdown";
 import { createNote } from "../services/noteCreate.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -342,10 +341,10 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
   it("a batch failing after earlier ones committed undoes the restore", async () => {
     const target = await makeSpace(ws, `Half ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
     const fine = Array.from({ length: RESTORE_BATCH + 1 }, (_, i) => sidecar({ title: `Fine ${i} ${stamp}` }));
-    // Refused by the note size cap in the second batch, not by a single
-    // write's rule: the restore stops there.
-    const tooLong = sidecar({ title: "x".repeat(NODE_TITLE_MAX + 1) });
-    const id = await uploaded(mallory, craft([...fine, tooLong]));
+    // A write the database itself rejects in the second batch (a slug with a NUL), not a rule's refusal or a
+    // note's text (those are counted or named and the rest goes on): the restore stops there.
+    const broken = sidecar({ title: `Broken ${stamp}`, slug: "a\u0000b" });
+    const id = await uploaded(mallory, craft([...fine, broken]));
     const res = await apply(mallory, id, target, "empty");
     expect(res.status).toBe(500);
     const { job } = await res.json() as { job: RestoreJob };

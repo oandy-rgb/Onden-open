@@ -13,9 +13,15 @@ const MAX_PIXELS = 16_000_000;
  *  the page's size in units; null when the file or the page cannot be read. */
 export async function pdfRegionPicture(file: string, pageNumber: number, area: { x: number; y: number; w: number; h: number }, unitsWide = 1000): Promise<{ href: string; page: { width: number; height: number } } | null> {
   let task: { destroy(): Promise<void> } | null = null;
+  let release = () => {};
   try {
     const core = await loadPdfCore();
-    const opened = core.getDocument({ url: file });
+    // The copy kept on this device when there is one, after the server's say (lib/pdfCopies); a refusal draws nothing.
+    const { attachmentContent } = await import("../pdfCopies");
+    const content = await attachmentContent(file);
+    release = content.release;
+    const { source } = content;
+    const opened = core.getDocument(typeof source === "string" ? { url: source } : { data: await source.arrayBuffer() });
     task = opened;
     const doc = await opened.promise;
     const page = await doc.getPage(pageNumber);
@@ -41,5 +47,6 @@ export async function pdfRegionPicture(file: string, pageNumber: number, area: {
     return null;
   } finally {
     void task?.destroy().catch(() => null);
+    release();
   }
 }

@@ -4,7 +4,7 @@
 //
 //   onScreen  touches the view                            → sharp picture (cappedPixelRatio)
 //   near      within half a view of it                    → sharp picture
-//   far       everything else                             → none (pixels released)
+//   far       everything else                             → none begun (components/pdf/sharpPictures.ts says which stay)
 
 import { cappedPixelRatio } from "./pageZoom";
 

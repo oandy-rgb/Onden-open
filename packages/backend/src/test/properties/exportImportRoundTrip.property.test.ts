@@ -12,12 +12,14 @@
 // A test marked `it.fails` pins a loss that exists today and goes red once it
 // is fixed, which is the cue to drop the `.fails`.
 
+import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { isTestDatabase } from "../helpers/testDatabase.js";
 import { roundTripRuns, worldSpec, type WorldSpec } from "../helpers/roundTripArb.js";
 import { buildWorld, freshWorkspace, snapshotWorkspace } from "../helpers/roundTripWorld.js";
-import { exportMarkdown, fullBackup, importFiles, zipFiles } from "../helpers/roundTripApi.js";
+import { createStandaloneTask } from "../../services/standaloneTasks.js";
+import { exportMarkdown, fullBackup, importFiles } from "../helpers/roundTripApi.js";
 import { danglingAttachments, unportableEntries, danglingLinks, expectNotesSurvive, expectSameExport, fileTitle, liveNotes, noteFiles } from "../helpers/roundTripCompare.js";
 import { seedQ } from "../helpers/seedQ.js";
 import { zipEntries } from "../helpers/zipEntries.js";
@@ -31,6 +33,8 @@ import { workspaceSwitch } from "../helpers/workspaceSwitch.js";
 import type { ActorCtx } from "../../types.js";
 import { join } from "node:path";
 import { fixedCase } from "../helpers/propsConfig.js";
+import { hostileWorld } from "../helpers/roundTripHostile.js";
+import { expectFirstTripKeeps, expectSecondTripChangesNothing, markdownTrip, twiceRuns } from "../helpers/roundTripTwice.js";
 
 
 vi.mock("../../db.js", async (original) => {
@@ -45,11 +49,8 @@ async function trip(spec: WorldSpec) {
   const a = await freshWorkspace("rt-a");
   const built = await buildWorld(spec, a);
   const before = await snapshotWorkspace(a.ws);
-  const zip = await exportMarkdown(a.ws, a.actor);
-  const b = await freshWorkspace("rt-b");
-  // A world whose notes are all in the trash exports nothing; the import
-  // refuses an empty file list, so there is nothing to bring back.
-  const report = zip.size > 0 ? await importFiles(b.ws, b.actor, zipFiles(zip)) : { imported: 0, skipped: 0, conflicts: [] };
+  const b = await markdownTrip(a);
+  const { zip, report } = b;
   const after = await snapshotWorkspace(b.ws);
   return { a, b, built, before, zip, report, after };
 }
@@ -125,6 +126,25 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
     expect(from.body).toContain(own);
     expect(from.body).toContain("[[Q: A]] ![[q: a#Part]] `[[Q A|Q: A]]`");
   }, 120_000);
+
+  // FINDING (issue #3682): the export writes a link to a title no file can be named by with a bare `|`, also inside a table,
+  // where it splits the cell. Turns red when fixed.
+  itFailsBecause(/the bar of the link in the table: .*expected false to be true/)("FINDING table-link-pipe: a link in a table to a note whose title no file can have keeps its cell", async () => {
+    const spec: WorldSpec = {
+      tags: [],
+      notes: [
+        { title: "週一:計畫", parent: null, blocks: [], tags: [], attrs: [], trashed: false, media: false },
+        { title: "CON", parent: null, blocks: [], tags: [], attrs: [], trashed: false, media: false },
+        // With a label, without one, and to a Windows reserved name (its file is `CON note`).
+        { title: "from", parent: null, blocks: [{ kind: "raw", markdown: "| 連結 | 重要 |\n| --- | --- |\n| [[週一:計畫\\|看]] | 不能不見 |\n| [[週一:計畫]] | 沒別名 |\n| [[CON\\|看]] | 保留名 |" }], tags: [], attrs: [], trashed: false, media: false },
+      ],
+      canvas: null,
+    };
+    const { report, after } = await trip(spec);
+    expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
+    const rows = after.notes.find((n) => n.title === "from")!.body.split("\n").slice(2, 5);
+    for (const row of rows) expect(row.includes("\\|"), `the bar of the link in the table: ${row}`).toBe(true);
+  }, 300_000);
 
   it("a second export equals the first, apart from the id and updated_at lines", async () => {
     await fc.assert(fc.asyncProperty(worldSpec({ trashed: true, media: true }), async (spec) => {
@@ -285,5 +305,75 @@ describe.skipIf(!enabled)("Markdown export → import into an empty workspace", 
     const res = await hono.request("/api/export/markdown.zip");
     expect(res.headers.get("cache-control")).toBe("no-store");
     await res.arrayBuffer();
+  }, 120_000);
+});
+
+// A second trip must change nothing: the first may lose only what helpers/exportKinds.ts lists, and the workspace it made goes
+// out and comes back exactly as it is (helpers/roundTripTwice.ts).
+describe.skipIf(!enabled)("Markdown export → import, twice", () => {
+  it("awkward notes keep everything but the listed losses, and the second trip changes nothing", async () => {
+    await fc.assert(fc.asyncProperty(hostileWorld({ maxNotes: 3, trashed: true, media: true, standaloneTasks: 2, ink: true, canvas: true, tagFunctions: true }), async (spec) => {
+      const a = await freshWorkspace("rt-twice-a");
+      await buildWorld(spec, a);
+      const before = await snapshotWorkspace(a.ws);
+      const b = await markdownTrip(a);
+      expect(b.report.skipped, JSON.stringify(b.report.conflicts)).toBe(0);
+      expectFirstTripKeeps(before, await snapshotWorkspace(b.ws), b.zip);
+      await expectSecondTripChangesNothing(b);
+    }), twiceRuns(3));
+  }, 600_000);
+
+  it("a finished task keeps the day it was done (fixed case)", async () => {
+    const a = await freshWorkspace("rt-twice-done");
+    await createStandaloneTask({ actor: a.actor, workspaceId: a.ws, title: "交報告", fields: { _task_status: "done", _task_done_at: "2025-03-04T10:30:00.000Z" }, uiContext: "test.roundtrip" });
+    const b = await markdownTrip(await markdownTrip(a));
+    const [task] = (await snapshotWorkspace(b.ws)).tasks;
+    expect(task!.attributes._task_done_at?.slice(0, 10)).toBe("2025-03-04");
+  }, 120_000);
+
+  /** One note `T` (plus `tags`) through one Markdown trip: the workspace before and after. */
+  async function oneNoteTrip(body: string, tags: WorldSpec["tags"] = [], carried: number[] = []) {
+    const a = await freshWorkspace("rt-twice-pin");
+    const spec: WorldSpec = { tags, canvas: null, notes: [{ title: "T", parent: null, blocks: body ? [{ kind: "raw", markdown: body }] : [], tags: carried, attrs: [], trashed: false, media: false }] };
+    const built = await buildWorld(spec, a);
+    const trip = async () => ({ before: await snapshotWorkspace(a.ws), after: await snapshotWorkspace((await markdownTrip(a)).ws) });
+    return { built, trip };
+  }
+
+  // FINDING (issue #3579): a `---` block a person typed at the start of a note is read as frontmatter, and the export writes its
+  // own `title:` and `tags:` over what they wrote; an empty one (two rules) goes away altogether. Turn red when fixed.
+  itFailsBecause(/the typed frontmatter keys: expected \{\} to deeply equal \{ tags: /)("FINDING leading-frontmatter: `tags:` typed in a leading block comes back", async () => {
+    const { before, after } = await (await oneNoteTrip("---\ntags: [x]\n---\n\nbody")).trip();
+    expect(valuesOf(after.notes[0]!.attributes), "the typed frontmatter keys").toEqual(valuesOf(before.notes[0]!.attributes));
+  }, 120_000);
+
+  itFailsBecause(/the typed frontmatter keys: expected \{\} to deeply equal \{ title: /)("FINDING leading-frontmatter-title: `title:` typed in a leading block comes back", async () => {
+    const { before, after } = await (await oneNoteTrip("---\ntitle: 舊標題\n---\n\nbody")).trip();
+    expect(valuesOf(after.notes[0]!.attributes), "the typed frontmatter keys").toEqual(valuesOf(before.notes[0]!.attributes));
+  }, 120_000);
+
+  itFailsBecause(/the typed body: expected 'text\\n' to be '---/)("FINDING leading-rules: two rules at the start of a note come back", async () => {
+    const { before, after } = await (await oneNoteTrip("---\n\n---\n\ntext")).trip();
+    expect(after.notes[0]!.body, "the typed body").toBe(before.notes[0]!.body);
+  }, 120_000);
+
+  // FINDING (issue #3580): what a Markdown trip loses of a tag and helpers/exportKinds.ts has no row for (the archive's
+  // left-out report does speak of colours and descriptions). Turn red when the export carries it.
+  const redTag: WorldSpec["tags"] = [{ name: "red", parent: null, functions: true }];
+  itFailsBecause(/the tag's colour: expected '#888888' to be '#ff0000'/)("FINDING tag-colour: a tag keeps the colour a person gave it", async () => {
+    const { built, trip } = await oneNoteTrip("", redTag, [0]);
+    await seedQ(`UPDATE content_nodes SET tag_color = '#ff0000' WHERE id = $1`, [built.tagIds[0]]);
+    const { after } = await trip();
+    expect(after.tags[0]!.color, "the tag's colour").toBe("#ff0000");
+  }, 120_000);
+
+  itFailsBecause(/the tag's description: expected null to be 'functions of red'/)("FINDING tag-schema-description: a tag keeps its description", async () => {
+    const { after } = await (await oneNoteTrip("", redTag, [0])).trip();
+    expect(after.tags[0]!.description, "the tag's description").toBe("functions of red");
+  }, 120_000);
+
+  itFailsBecause(/the unused tag: expected \[\] to deeply equal \[ 'red' \]/)("FINDING unused-tag: a tag no note has on it comes back", async () => {
+    const { after } = await (await oneNoteTrip("", redTag)).trip();
+    expect(after.tags.map((t) => t.path), "the unused tag").toEqual(["red"]);
   }, 120_000);
 });

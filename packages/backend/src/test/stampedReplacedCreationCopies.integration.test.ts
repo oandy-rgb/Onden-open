@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, peerStateOf, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, peerStateOf, resendAll, threePeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -38,7 +38,7 @@ describe.skipIf(!isTestDb)("a creation's copied values travel with their creatio
     await set(c, "made again");
     // before: BundleRefused, one write says it wrote 1 parts and the package holds 4
     expect(await exchange(c, a).then(() => "taken", (e: Error) => e.message), "C's bundle after it made the row again").toBe("taken");
-    for (let r = 0; r < 2; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair([a, b, c]));
     for (const p of [a, b, c]) {
       expect(await valueOn(p, note), p.name).toBe("made again");
       expect(await keptOn(p, note), p.name).toEqual(["from B"]);

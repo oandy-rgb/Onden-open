@@ -16,6 +16,8 @@ import { freshWorkspace, snapshotWorkspace } from "../helpers/roundTripWorld.js"
 import { exportMarkdown, importFiles, zipFiles } from "../helpers/roundTripApi.js";
 import { vaultOf } from "../helpers/roundTripVault.js";
 import { expectNotesSurvive, expectSameExport, liveNotes } from "../helpers/roundTripCompare.js";
+import { hostileWorld } from "../helpers/roundTripHostile.js";
+import { expectFirstTripKeeps, expectSecondTripChangesNothing, markdownTrip, twiceRuns } from "../helpers/roundTripTwice.js";
 
 vi.mock("../../db.js", async (original) => {
   const { workspaceSwitch } = await import("../helpers/workspaceSwitch.js");
@@ -52,4 +54,17 @@ describe.skipIf(!enabled)("Obsidian vault → import → export → import", () 
       expectSameExport(zip, await exportMarkdown(b.ws, b.actor));
     }), roundTripRuns());
   }, 300_000);
+
+  it("a vault of awkward notes goes out and in twice, and the second trip changes nothing", async () => {
+    await fc.assert(fc.asyncProperty(hostileWorld({ maxNotes: 3, media: true }), async (spec) => {
+      const a = await freshWorkspace("rt-vault-twice");
+      const report = await importFiles(a.ws, a.actor, (await vaultOf(spec)).files);
+      expect(report.skipped, JSON.stringify(report.conflicts)).toBe(0);
+      const before = await snapshotWorkspace(a.ws);
+      const b = await markdownTrip(a);
+      expect(b.report.skipped, JSON.stringify(b.report.conflicts)).toBe(0);
+      expectFirstTripKeeps(before, await snapshotWorkspace(b.ws), b.zip);
+      await expectSecondTripChangesNothing(b);
+    }), twiceRuns(2));
+  }, 600_000);
 });

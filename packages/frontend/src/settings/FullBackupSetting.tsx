@@ -263,7 +263,9 @@ function RestoreResult({ report }: { report: RestoreReport }) {
     [skipped.tag_settings, tr("Tag settings (colour, fields, text) that were not brought back: {n}", { n: skipped.tag_settings })],
   ];
   const shown = (rows: Array<[number, string]>) => rows.filter(([n]) => n > 0).map(([, text]) => <li key={text}>{text}</li>);
+  const named = skipped.notes ?? [];
   const left = shown(leftOut);
+  if (named.length > 0) left.push(<li key="notes">{tr("Notes left out because their title or text cannot be stored: {names}", { names: named.map((title) => title || tr("Untitled")).join(tr(", ")) })}</li>);
   return (
     <div role="status" aria-label={tr("Restore result")}>
       <p className="settings-hint">{tr("Restored. Undo it from History if needed.")}</p>

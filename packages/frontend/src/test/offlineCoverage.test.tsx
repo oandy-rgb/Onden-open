@@ -95,9 +95,10 @@ describe("domain writer offline coverage", () => {
       get data() { return store.get(); }, setData: store.setData as never, online: false,
       addToast: vi.fn(), scheduleUserFolderSync: () => {}, refresh: async () => {},
     });
-    await expect(m.tasks.create("n1", "buy milk")).resolves.toEqual({ status: "queued" });
+    const created = await m.tasks.create("n1", "buy milk");
     expect(store.get().tasks).toHaveLength(1);
     const task = store.get().tasks[0]!;
+    expect(created).toEqual({ status: "queued", id: task.id });
     expect(task.title).toBe("buy milk");
     // The queued POST carries the SAME client-minted id as the optimistic task,
     // and reuses it as the idempotency key — so the drain + the next /api/sync

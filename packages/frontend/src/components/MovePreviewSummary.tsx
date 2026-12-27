@@ -1,19 +1,25 @@
 import { useT } from "../lib/i18n";
 import { memberLabel } from "../lib/actorLabel";
-import type { MovePreviewNumericEpoch } from "../lib/spaces";
+import { displayTitle } from "../lib/noteLabel";
+import type { MoveEffect } from "../lib/moveToSpace";
 import { Button } from "./ui";
 
-// What moving a note to another space changes, from spaceApi.previewMove: how
-// many notes go, who gains and loses sight of them, and that the version
-// history goes along. Shown before the move in both places that make one — the
-// space chip's dialog and the note menu's "Move to…" (MoveToDialog).
-export default function MovePreviewSummary({ preview, onManageSpace }: { preview: MovePreviewNumericEpoch; onManageSpace: (spaceId: string) => void }) {
+// What moving notes to another space changes: every note that goes, who gains
+// and loses sight of them, and that the version history goes along. The one place
+// that words it, for every confirmation before such a move (MoveToSpaceConfirm
+// and the publish dialog's 「移到發布空間」).
+export default function MovePreviewSummary({ preview, onManageSpace }: { preview: MoveEffect; onManageSpace: (spaceId: string) => void }) {
   const t = useT();
   // People only: the built-in System account is an agent actor and is no one to tell about.
   const gainingPeople = preview.gain.filter((m) => m.type !== "agent");
   return (
     <div className="space-dialog-preview" role="status">
-      <p>{t(preview.notes === 1 ? "This note moves." : "This note and {n} notes under it move.", { n: preview.notes - 1 })}</p>
+      <p>{t(preview.moved.length === 1 ? "This note moves." : "These {n} notes move:", { n: preview.moved.length })}</p>
+      {(preview.moved.length > 1 || preview.moved[0]?.trashed) && (
+        <ul className="space-dialog-notes">
+          {preview.moved.map((n) => <li key={n.id}>{displayTitle(n.title)}{n.trashed && <span> · {t("in the trash")}</span>}</li>)}
+        </ul>
+      )}
       {gainingPeople.length > 0 && <p>{t("Will be able to see it: {names}", { names: gainingPeople.map((m) => m.name).join("、") })}</p>}
       {preview.lose.length > 0 && <p>{t("Will no longer see it: {names}", { names: preview.lose.map((m) => memberLabel(m)).join("、") })}</p>}
       {preview.lose.length > 0 && preview.to.kind === "shared" && (

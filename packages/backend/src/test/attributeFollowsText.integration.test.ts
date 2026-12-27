@@ -7,7 +7,7 @@ import { callTool } from "../services/agentTools/index.js";
 import { awaitAllDispatchers, runDispatcherCatchup } from "../services/dispatcherQueue.js";
 import { bodyAttributes } from "../services/nodes.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
-import { exchange, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, threePeers, type Peer, settleOver } from "./helpers/stampedBundleWorld.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { sha256Hex } from "../utils.js";
@@ -61,12 +61,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 
 /** Every pair both ways, in `order`, until a round stores nothing. */
 async function spread(peers: Peer[], order: readonly (readonly [number, number])[] = [[0, 1], [1, 2], [2, 0], [1, 0], [2, 1], [0, 2]]): Promise<void> {
-  for (let round = 0; round < 8; round++) {
-    let stored = 0;
-    for (const [from, to] of order) stored += (await exchange(peers[from]!, peers[to]!)).stored;
-    if (stored === 0) return;
-  }
-  throw new Error("the exchange did not settle");
+  await settleOver(order.map(([from, to]) => [peers[from]!, peers[to]!] as const));
 }
 
 /** Three devices holding one note with BASE, its `stage` derived. */

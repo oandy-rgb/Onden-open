@@ -125,7 +125,7 @@ describe.each(["ot", "eg-walker"] as const)("convergence, engine %s", (of) => {
   beforeEach(() => { kind = of; });
 
   it("random typing, late and repeated sends, lost answers and outside saves end in one text, equal to the note's", async () => {
-    const count = Number(process.env.SEEDS ?? 150);
+    const count = Number(process.env.CONVERGENCE_SEEDS ?? process.env.SEEDS ?? 150); // CONVERGENCE_SEEDS: the mutation gate draws fewer, for this file only
     for (let i = 0; i < count; i++) await simulate(PROPS_SEED + i);
   }, 120_000);
 

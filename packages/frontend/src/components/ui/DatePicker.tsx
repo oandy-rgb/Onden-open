@@ -51,6 +51,10 @@ export type DatePickerProps = {
   /** What the closed button says in place of the chosen day (a calendar's title, 「12月21日 – 27日」); it is
    *  then drawn as a title rather than a field. */
   text?: ReactNode;
+  /** What the closed button says for the chosen day instead of its date; still a field, named by these words. */
+  dayText?: string;
+  /** The closed button cannot be pressed. */
+  disabled?: boolean;
   className?: string;
 };
 
@@ -63,12 +67,12 @@ export function DatePicker(props: DatePickerProps) {
   const choose = (date: string | null) => { props.onChange(date); setOpen(false); };
   return (
     <>
-      <button ref={pop.anchor} type="button" className={buttonClass(props.text ? "ghost" : "secondary", "sm", classNames("ui-datepicker-trigger", props.className))}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={props.text ? undefined : props.label} title={props.text ? props.label : undefined}
+      <button ref={pop.anchor} type="button" disabled={props.disabled} className={buttonClass(props.text ? "ghost" : "secondary", "sm", classNames("ui-datepicker-trigger", props.className))}
+        aria-haspopup="dialog" aria-expanded={open} aria-label={props.text || props.dayText ? undefined : props.label} title={props.text || props.dayText ? props.label : undefined}
         onClick={() => { void loadDateReader(); setOpen((o) => !o); }}>
         {props.text ?? <>
           <CalendarDays size={16} aria-hidden="true" />
-          <span>{props.value ? dayIdLabel(props.value) : t("Pick a date…")}</span>
+          <span>{props.dayText ?? (props.value ? dayIdLabel(props.value) : t("Pick a date…"))}</span>
         </>}
       </button>
       {open && (

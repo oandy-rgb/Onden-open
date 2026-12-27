@@ -53,6 +53,7 @@
 .note-ai-composer { flex-shrink: 0; padding: var(--ac-space-2) 0 calc(var(--ac-space-2) + var(--onden-safe-bottom)); background: inherit; }
 .note-ai-box { position: relative; display: flex; flex-direction: column; gap: var(--ac-space-4); }
 .note-ai-scope-list { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); margin: 0; padding: 0; list-style: none; }
+.note-ai-scope-list > li { min-width: 0; max-width: 100%; }
 .note-ai-scope-item { display: inline-flex; align-items: center; gap: var(--ac-space-2); max-width: 100%; }
 .note-ai-scope-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note-ai-scope-x { display: inline-flex; align-items: center; padding: var(--ac-space-1); border-radius: var(--ac-radius-lg); }
@@ -84,6 +85,8 @@
 .note-ai-pick-row:hover { background: var(--ac-overlay-hover); }
 .note-ai-pick-kind { flex: none; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .note-ai-pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-ai-pick [aria-selected=true] > .note-ai-pick-row { background: var(--ac-selected); }
+.note-ai-pick-parent { flex: none; max-width: 40%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 
 /* The desktop frame: the AI tab fills the info panel (the thread scrolls, the box stays at the bottom). */
 .info-panel--ai { display: flex; flex-direction: column; overflow: hidden; }

@@ -10,7 +10,7 @@ import { appendFileSync } from "node:fs";
 import type { NoteConflictView } from "@onden/contract";
 import { q } from "../db.js";
 import { onNode, type RealNode } from "./helpers/distSim/realNode.js";
-import { exchange, manyPeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, manyPeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 registerShippedModules();
 const open: RealNode[] = [];
@@ -108,8 +108,8 @@ describe.skipIf(!isTestDb)("random histories of two versions", () => {
       const made = (await call(p, "POST", "/api/nodes", { title: `N${k}`, markdown: base, space_id: p.space })) as { id: string };
       notes.push({ id: made.id, base, know: peers.map(() => new Set()), gone: peers.map(() => new Set()), trace: [`made by ${p.name}`], open: [] });
     }
-    const sync = async (f: number, t: number) => { await exchange(peers[f]!, peers[t]!); for (const s of notes) { s.know[f]!.forEach((x) => s.know[t]!.add(x)); s.gone[f]!.forEach((x) => s.gone[t]!.add(x)); s.trace.push(`${peers[f]!.name}→${peers[t]!.name}`); } };
-    const all = async () => { for (let i = 0; i < 2; i++) for (let f = 0; f < DEV; f++) for (let t = 0; t < DEV; t++) if (f !== t) await sync(f, t); };
+    const exchangeNotes = async (f: number, t: number) => { const report = await exchange(peers[f]!, peers[t]!); for (const s of notes) { s.know[f]!.forEach((x) => s.know[t]!.add(x)); s.gone[f]!.forEach((x) => s.gone[t]!.add(x)); s.trace.push(`${peers[f]!.name}→${peers[t]!.name}`); } return report; };
+    const all = () => settleOver(everyPair(peers), { send: (x, y) => exchangeNotes(peers.indexOf(x), peers.indexOf(y)) });
     await all(); for (const s of notes) s.trace = [s.trace[0]!];
     const broken: string[] = [], noticed: Record<string, number> = {};
     const report = (s: S, kind: string, more: object) => { found++; noticed[kind] = (noticed[kind] ?? 0) + 1; if (BROKEN.has(kind)) broken.push(`${kind} note ${notes.indexOf(s)} ${JSON.stringify(more)} ${s.trace.join(", ")}`); log({ seed, dev: DEV, kind, note: notes.indexOf(s), ...more, base: s.base, trace: s.trace }); };
@@ -139,7 +139,7 @@ describe.skipIf(!isTestDb)("random histories of two versions", () => {
         if (r() < 0.25) s.open.push({ d, text: (await loaded(peers[d]!, s.id)).markdown });
         if (r() < (i === 0 ? 0.8 : 0.45)) await type(s, d, r() < 0.12);
       }
-      for (let e = 0; e < 1 + Math.floor(r() * DEV); e++) { const f = Math.floor(r() * DEV); await sync(f, (f + 1 + Math.floor(r() * (DEV - 1))) % DEV); }
+      for (let e = 0; e < 1 + Math.floor(r() * DEV); e++) { const f = Math.floor(r() * DEV); await exchangeNotes(f, (f + 1 + Math.floor(r() * (DEV - 1))) % DEV); }
     }
     for (let round = 0; round < 4; round++) {
       let left = 0;

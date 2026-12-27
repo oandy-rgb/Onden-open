@@ -1071,6 +1071,11 @@
    "seen": "static",
    "note": "reloads the workspace's calendar clock into memory; writes nothing",
    "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
+  "finish-media-removals": {
+   "class": "none",
+   "seen": "derived",
+   "note": "retries the media removals still marked (services/media.ts finishPendingMediaRemovals): deletes the bytes and the removal mark in media_files or generated_media (separate and node-local, syncClasses.json, not carried yet); no event, no stamp"
   }
  },
  "outbox": {
@@ -1373,6 +1378,11 @@
    "seen": "static",
    "note": "puts the finishing step of applyChangeBundle (spine/stampedImport.ts) in its slot when it loads: it writes nothing itself; the derived rows it works out are written when a change bundle is taken (routes POST /api/peer/push, jobs peer-exchange), whose events are services/receivedEvents.ts RECEIVED_EVENTS",
    "notRun": "a load-time install with no write of its own; its work happens inside applyChangeBundle, which needs a bundle from a second node"
+  },
+  "finishPendingMediaRemovals": {
+   "class": "none",
+   "seen": "derived",
+   "note": "called once at start through the periodic job finish-media-removals (jobs, runFirstAfterMs 0): the removals a stopped process left marked"
   }
  },
  "browserBoot": {
@@ -1817,6 +1827,11 @@
    "seen": "static",
    "note": "the browser worker's first import: sets the environment values config.ts and db.ts read at import time and a UUID polyfill; no database row",
    "notRun": "nothing to run: sets environment values and a polyfill when it loads; it writes nothing"
+  },
+  "finishPendingMediaRemovals": {
+   "class": "none",
+   "seen": "derived",
+   "note": "awaited at the browser worker's start: the removals a closed tab left marked; the same function as the job finish-media-removals"
   }
  },
  "desktopBoot": {

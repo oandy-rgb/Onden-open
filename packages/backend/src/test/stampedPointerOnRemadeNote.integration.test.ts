@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { exchange, resendAll, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, resendAll, threePeers, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 const open: RealNode[] = [];
@@ -37,7 +37,7 @@ async function pointerOnRemadeNote(): Promise<{ a: Peer; b: Peer; note: string; 
   await onNode(b!.node, () => b!.call("POST", "/api/nodes", { id: note, title: "N again", markdown: "again", space_id: b!.space }));
   await exchange(b!, a!);
   // 5. settle
-  for (let r = 0; r < 3; r++) { await exchange(a!, b!); await exchange(b!, a!); }
+  await settleOver(bothWays(a!, b!));
   return { a: a!, b: b!, note, pointer };
 }
 

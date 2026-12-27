@@ -52,12 +52,14 @@ describe("every media file written is recorded", () => {
   });
 
   it("each function of media.ts that writes bytes records them", () => {
-    const writing = [...functions("services/media.ts")].filter(([, body]) => MEDIA_WRITE.test(body));
+    // writeNewMedia is storeMedia's write (the room check, then the bytes): a call of it is a write of the caller's, which records it.
+    const WRITES = /\b(?:mediaFiles\(\)|files)\.write(?:IfAbsent)?\(|\bwriteNewMedia\(/;
+    const writing = [...functions("services/media.ts")].filter(([name, body]) => name !== "writeNewMedia" && WRITES.test(body));
     expect(writing.map(([name]) => name).sort()).toEqual(["restoreMediaFile", "storeGeneratedMedia", "storeMedia"]);
     for (const [name, body] of writing) {
       if (name === "storeGeneratedMedia") expect(body, name).toContain('insertInto("generated_media")');
       else if (name === "restoreMediaFile") expect(body, name).toMatch(/kind: "written", bytes: /);
-      else expect(body.split(MEDIA_WRITE).length - 1, `${name}: one recordMediaFile per write`).toBeLessThanOrEqual(body.split("recordMediaFile(").length - 1);
+      else expect(body.split(WRITES).length - 1, `${name}: one recordMediaFile per write`).toBeLessThanOrEqual(body.split("recordMediaFile(").length - 1);
     }
   });
 

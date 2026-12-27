@@ -68,7 +68,7 @@
   background: var(--ac-raised);
   color: var(--ac-ink);
 }
-.sidebar-tag-new-input:focus { outline: none; border-color: var(--ac-accent); }
+.sidebar-tag-new-input:focus { border-color: var(--ac-accent); }
 .sidebar-sort-bar {
   display: flex;
   align-items: center;

@@ -105,7 +105,8 @@ NEXT=$(git rev-parse HEAD); TREE=$(git rev-parse 'HEAD^{tree}' | cut -c1-12)
 OLD=$(printf 'a%.0s' {1..40}) NEW=$(printf 'b%.0s' {1..40}) BEFORE=before-aaaaaaa
 export PATH="$T/bin:$PATH" SRV FAKE CALLS RESTORED=$T/restored ONDEN_VPS_HOST=testhost
 
-arrived() { touch -d "$1" "$SRV/releases/$2/REVISION" "$SRV/releases/$2"; } # <date> <sha>: when that release was uploaded
+arrived() { touch -d "$1" "$SRV/releases/$2/REVISION" "$SRV/releases/$2/BUILD_ID" "$SRV/releases/$2"; } # <date> <sha>: uploaded and switched to then
+switched_on() { touch -d "$1" "$SRV/releases/$2/BUILD_ID"; } # <date> <sha>: switched to later than it was uploaded
 release() { # <sha> <migration>…
   local d=$SRV/releases/$1 m; shift
   mkdir -p "$d/packages/backend/db/migrations" "$d/docker/nginx" "$d/scripts"
@@ -503,7 +504,7 @@ many; rm "$SRV/releases/$GONE1/REVISION"; run switch "$NEXT" --backend
 check "it stays" there "$GONE1"
 check "the other old one is gone" test ! -e "$SRV/releases/$GONE2"
 
-# The rollback images are ranked by the same upload time. A build keeps one set besides what runs.
+# The rollback images are ranked by when their release was last switched to. A build keeps one set besides what runs.
 tags() { # KEPT is the older release and GONE1 the newer, each with its own rollback image
   uploaded; release "$KEPT" 001_a; release "$GONE1" 001_a; arrived 2026-01-01 "$KEPT"; arrived 2026-01-02 "$GONE1"
   local svc; for svc in backend frontend; do
@@ -520,8 +521,21 @@ check "exit 0" test "$rc" -eq 0
 check "the newer tag stays" tagged before-eeeeeee
 check "the older one goes" untagged before-ddddddd
 
-echo "a rollback tag whose upload time cannot be read is left, and takes no place"
-tags; release "$GONE2" 001_a; rm "$SRV/releases/$GONE2/REVISION"
+echo "uploaded first but switched to last: that one keeps the rollback tag"
+tags; switched_on 2026-01-04 "$KEPT"; switched_on 2026-01-03 "$GONE1"; DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
+check "the one switched to last stays" tagged before-ddddddd
+check "the other goes" untagged before-eeeeeee
+
+echo "switch: the release just left keeps its tag and folder though it was uploaded before the other rollback sets"
+tags; arrived 2025-12-01 "$NEW"; switched_on 2026-01-05 "$NEW"
+echo "echo manual-20260104000000" > "$SRV/shared/backup.sh"
+for svc in backend frontend; do echo new > "$FAKE/images/onden-vps-$svc/pre-$TREE-$NEXT"; echo old > "$FAKE/images/onden-vps-$svc/latest"; done
+run switch "$NEXT" --backend
+check "its tag stays" tagged before-bbbbbbb
+check "and its release" test -d "$SRV/releases/$NEW"
+
+echo "a rollback tag whose switch time cannot be read is left, and takes no place"
+tags; release "$GONE2" 001_a; rm "$SRV/releases/$GONE2/BUILD_ID"
 for svc in backend frontend; do echo undated > "$FAKE/images/onden-vps-$svc/before-fffffff"; echo gone > "$FAKE/images/onden-vps-$svc/before-1234567"; done
 DEPLOY_WITHOUT_MIRROR=1 run build "$NEXT" --backend
 check "exit 0" test "$rc" -eq 0

@@ -59,8 +59,10 @@ type Options = {
   edges: () => readonly NodeEdge[];
   /** The selected cards, ids of notes on the board. */
   selectedCardIds: () => readonly string[];
-  /** Called with the new cards once pasted, so the board selects them (and the pasted ink, which the layer selects itself). */
-  onPasted: (cardIds: string[]) => void;
+  /** Called when a paste starts; what it returns is called with the new cards once they are placed, so the board selects
+   *  them (and the pasted ink, which the layer selects itself). A paste waits for its writes, so the board can see at the
+   *  end what changed since it began. */
+  beginPaste: () => (cardIds: string[]) => void;
 };
 
 const TEXT_INPUT = "input, textarea, select, [contenteditable=''], [contenteditable='true'], .cm-editor";
@@ -103,6 +105,7 @@ export function useBoardClipboard(options: Options) {
     const { ops, history, inkRef, boardId } = o.current;
     if (pasting.current) return;
     pasting.current = true;
+    const pasted = o.current.beginPaste();
     try {
       const fresh = new Map<string, string>(); // original note id → its copy
       const placed: Array<{ nodeId: string; x: number; y: number; width?: number }> = [];
@@ -128,7 +131,7 @@ export function useBoardClipboard(options: Options) {
         }
         if (placed.length) history.push(pasteStep(placed, arrows, ops));
       });
-      o.current.onPasted(placed.map((card) => card.nodeId));
+      pasted(placed.map((card) => card.nodeId));
     } finally {
       pasting.current = false;
     }
@@ -165,13 +168,14 @@ export function useBoardClipboard(options: Options) {
     const at = anchor();
     if (!card || !at) return;
     const { ops, history, boardId } = o.current;
+    const pasted = o.current.beginPaste();
     const note = await ops.createNote(card.title, card.markdown);
     if (!note) return;
     const place = { x: Math.round(at.x), y: Math.round(at.y) };
     await ops.placeCard(note.id, place);
     if (o.current.boardId !== boardId) return;
     history.push(pasteStep([{ nodeId: note.id, ...place }], [], ops));
-    o.current.onPasted([note.id]);
+    pasted([note.id]);
   });
 
   const duplicate = (cardIds: readonly string[], withInk: boolean) => {

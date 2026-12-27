@@ -13,7 +13,7 @@ import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { asCompared, buildSourceWorld, capture, fillFrom, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
 import { inSeedOrder } from "./helpers/distSim/rng.js";
-import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, settleOver, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, pinAgainAfterTwoRemovals, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, admit, bundleFor, expectSame, exchange, heldAt, settleOver, bothWays, makeRng, markWorld, nodeIdOf, peerOf, peerStateOf, pinAgainAfterTwoRemovals, take, withClockAhead, withOriginAt, writeEachOp, writeEachRowKind, writeFor, type Peer, takenWhole } from "./helpers/stampedBundleWorld.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 import { withTransaction } from "../db.js";
 import { addFunction } from "../services/functionRefs.js";
@@ -60,11 +60,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
     const rng = makeRng(fixedCase(11, HAND));
     for (let round = 0; round < 2; round++) {
       await writeFor(a, rng, 30); await writeFor(b, rng, 30);
-      // a node that took a note made again over a delete it had not seen sends what it holds on it again (README of stampedMerge 「筆記以同一個 id 重建時」): when A
-      // did so while taking B's bundle, the re-send goes to B in one more leg
-      const ab = await exchange(a, b), ba = await exchange(b, a);
-      expect(ab.rejected).toEqual([]);
-      expect(ba.rejected).toEqual([]);
+      await settleOver(bothWays(a, b), { send: takenWhole });
       await expectSame(a, b, `round ${round}`);
     }
     const before = await peerStateOf(b);
@@ -108,7 +104,7 @@ describe.skipIf(!isTestDb)("change bundles between two nodes", () => {
       for (const [x, y] of star) await exchange(x, y);
     }
     // until a round stores nothing: a re-send written in a round reaches the node it came from only in the next (helpers/stampedBundleWorld.ts settleOver)
-    await settleOver([a, b, c], star);
+    await settleOver(star);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
     await assertCanonicalStores([a, b, c]);
     expect(heldAt(await onNode(c.node, () => readHave(c.ws)), await nodeIdOf(b))).toBeGreaterThan(0); // C came to know B's origin through A, which vouches for it
@@ -352,8 +348,7 @@ describe.skipIf(!isTestDb)("the rules of the merge, on a database", () => {
     const { id } = await shared(a);
     await purgeAndRemake(b, id, "made again by B"); // B deletes without anyone's edit
     await edit(c, id, "edited by C meanwhile"); // C writes the title without having seen the delete
-    await exchange(b, a); await exchange(c, a); await exchange(a, b); await exchange(a, c);
-    await exchange(c, a); await exchange(a, b);
+    await settleOver([[b, a], [c, a], [a, b], [a, c]]);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
     for (const p of [a, b, c]) {
       expect(await titleOf(p, id)).toBe("made again by B");
@@ -710,8 +705,7 @@ describe.skipIf(!isTestDb)("every stamped table travels (batch 2b-2a: attributes
     for (const p of [a, b, c]) expect(await writeEachRowKind(p, rng), `${p.name}: kinds that wrote nothing`).toEqual([]);
     // and one of each write through a route whose table the check below names (the random rounds reach them most of the time, not always)
     for (const p of [a, b, c]) expect(await writeEachOp(p, rng, ["attr", "tag", "point", "schemaKey"], undefined, { mustWrite: true }), p.name).toEqual({ attr: 1, tag: 1, point: 1, schemaKey: 1 });
-    for (const r of [await exchange(b, a), await exchange(c, a), await exchange(a, b), await exchange(a, c)]) expect(r.rejected).toEqual([]);
-    await exchange(a, b); await exchange(a, c);
+    await settleOver([[b, a], [c, a], [a, b], [a, c]], { send: takenWhole });
     for (const atTop of [true, false]) await pinAgainAfterTwoRemovals([a, b, c], rng, atTop);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
     const kinds = [...(await latest())].filter(([t, w]) => w > (startOfRun.get(t) ?? "")).map(([t]) => t).sort();
@@ -960,9 +954,7 @@ describe.skipIf(!isTestDb)("a note's place is one write (rules/place.ts, migrati
     const sibKey = await onNode(b.node, async () => (await q<{ k: string }>(`SELECT order_key AS k FROM content_nodes WHERE id = $1`, [sib])).rows[0]!.k);
     await onNode(b.node, () => b.call("PATCH", `/api/nodes/${n}`, { order_key: keyBetween(sibKey, null) })); // a reorder under p0, made later than A's move
     await onNode(c.node, () => c.call("PATCH", `/api/nodes/${n}`, { parent_id: p2 }));
-    await exchange(b, a); await exchange(c, a); await exchange(a, b); await exchange(a, c);
-    // C held the note alive and had not seen the delete: it sends the note again (README of stampedMerge 「筆記以同一個 id 重建時」), to A and through A to B
-    await exchange(c, a); await exchange(a, b);
+    await settleOver([[b, a], [c, a], [a, b], [a, c]]);
     await expectSame(a, b, "A and B"); await expectSame(a, c, "A and C");
     for (const x of [a, b, c]) expect(oneWrite(await placeOf(x, n)), x.name).toBe(true);
   }, 400_000);

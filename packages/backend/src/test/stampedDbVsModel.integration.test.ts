@@ -5,7 +5,7 @@
 // A fresh seed each run (ONDEN_STEPWISE_SEED replays one); a red from a new seed is a finding, never a flake: do not run it again to get a green.
 import { afterEach, beforeEach, describe, it } from "vitest";
 import { RealNode } from "./helpers/distSim/realNode.js";
-import { ALL_TABLES, makeRng, resetRowTurns, threePeers, writeFor, type Peer } from "./helpers/stampedBundleWorld.js";
+import { ALL_TABLES, makeRng, resetRowTurns, threePeers, writeFor, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { Lockstep } from "./helpers/stampedDbVsModel.js";
 import { assertCanonicalStores } from "./helpers/canonicalStore.js";
 
@@ -31,7 +31,7 @@ async function runHistory(seed: number, steps = STEPS): Promise<void> {
     if (rng.chance(0.75)) await writeOn(x);
     else await l.exchange(x, rng.pick(peers.filter((p) => p !== x)));
   }
-  for (let r = 0; r < 3; r++) for (const x of peers) for (const y of peers) if (x !== y) await l.exchange(x, y);
+  await settleOver(everyPair(peers), { send: (x, y) => l.exchange(x, y) });
   // on each node, storing every unit again as it reads changes nothing (helpers/canonicalStore.ts, #2767); every step above already compared the stored rows of
   // the rows two nodes' models held alike (Lockstep.check)
   await assertCanonicalStores(peers, { label: `seed ${seed}` });

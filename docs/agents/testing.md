@@ -66,6 +66,7 @@
 | 契約（contract） | `packages/contract`；`backend/src/test/apiContract.integration.test.ts`、`nodeContract.integration.test.ts`、`e2e/fullstack/hostContract.ts` | 後端 `npm test`；`npm run parity` | 前後端、三個宿主對同一支 API 的形狀與語意一致 | 畫面 |
 | 同步模擬（syncSimulator） | `backend/src/test/syncSimulator.integration.test.ts`＋`helpers/syncSim/`；`syncSimulatorMembers`；前端 `syncFaultSimulation.integration.property.test.ts` | `cd packages/backend && npm run test:pglite -- src/test/syncSimulator.integration.test.ts`；`SYNC_SIM_SEED`、`SYNC_SIM_RUNS`（兩台打字的 property 是 `SYNC_SIM_TYPING_RUNS`）、`SYNC_SIM_REPLAY`；失敗訊息印出的 `SYNC_SIM_PATH` 只重放縮小後的那一個案例 | 多台裝置（含離線、回應遺失、延遲）對同一個空間寫入後，內容一致、不掉資料；「同時」＝兩個以同一個 base 出發的保存 | 真的用戶端程式（syncEngine、本機資料庫 worker）；畫面有沒有把別台的變動畫出來 |
 | 資料庫故障（dbFaults） | `backend/src/test/dbFaults.integration.test.ts`＋`helpers/dbFaults/`（真 Postgres；PGlite 上具名跳過） | `cd packages/backend && npm run test:db-faults`（`DATABASE_URL` 指向 `_test`）；`FAULT_SEED`、`FAULT_RUNS`、`FAULT_STEPS`、`FAULT_DEVICES`；`FAULT_PG_CONTAINER=<容器>` 時重啟那個 Postgres 容器（沒設就改成拒絕連線一下）；失敗訊息印出重跑指令。每晚 `scheduled-db-faults` 跑 3 輪 × 40 步，真 Postgres 完整套件帶 1 輪 × 8 步 | 後端行程在 Postgres 斷掉交易中的連線、leader lock 與 LISTEN 的連線、整台重啟、行程在交易中被殺之後：行程還活著、確認過的寫入都在、沒做完的寫入沒留下半套、同一個冪等鍵不重做、背景工作恢復，加入的裝置交換到安靜後一致 | 斷線發生在哪個微秒（同一個種子重跑的是同一個故事，不是同一個時序）；瀏覽器、前端離線佇列 |
+| 寫到一半出錯（每一條寫入路由＋瀏覽器儲存） | `backend/src/test/properties/writeFault.property.integration.test.ts`（真 Postgres 與 PGlite）；前端 `properties/multiTab.property.test.ts` 的 storage faults | 一般測試帶；`PROPS_SEED`、`WRITE_FAULT_ROUTE="POST /api/…"` 只重放一條路由；`PROPS_RUNS`（`test:props:long`）跑全部路由 | 請求的某一個寫入敘述遇到磁碟滿、逾時、連線被砍、回應遺失：要嘛全寫、要嘛全沒寫，重送只寫一次；瀏覽器磁碟滿、配額用完、交易中止時，說過已保存或已排隊的字不掉，存不下的有說 | 請求回應之後的背景工作（那是 dbFaults）；真瀏覽器的配額行為 |
 | 三宿主對照（parity） | `packages/frontend/e2e/parity/` | `npm run parity`（`--hosts node,desktop,browser`） | 同一份劇本在伺服器、桌面版、瀏覽器版的回應一致 | 畫面；多台裝置 |
 | 桌面版（desktop） | `packages/desktop/test`、`scripts/desktopCheck.mjs` | `npm run desktop:check` | 打包漏檔、桌面版啟動 | 版面 |
 | 全端 e2e | `packages/frontend/e2e/fullstack/*.spec.ts`（Playwright，兩個瀏覽器環境＝兩台裝置） | `npm run e2e:cloud-stack -- --run …`（見下節） | 真的伺服器＋真的前端、多台裝置、SSE 即時更新、真手指／筆事件 | 慢；PGlite 版抓不到真 Postgres 才有的差異 |
@@ -380,6 +381,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   | `DS_SEED` | `distributedSyncSimulator` | 單一種子；整組是 `PROPS_SEED`、`PROPS_SEED+1`…（`DS_SEEDS` 個） |
   | `PROPS_SEED` ＋ `STAMPED_SIM_SEEDS=1` | `stampedMergeSim` | 每個情境的種子是 `PROPS_SEED`、`+1`… |
   | `PROPS_SEED` ＋ `DS_REAL_SEEDS=1` | `distributedSyncRealSim.integration` | star = mesh 的計畫也用它 |
+  | `COLLAB_ROOM_SEED` | `collabRoomsRandom.integration` | 共編房間的隨機來去（兩種合併引擎輪流，第 i 回合的種子是它 +i）；紅燈印出整串步驟，`COLLAB_ROOM_TRACE=<那串 JSON 或檔案路徑>`（加 `COLLAB_ROOM_ENGINE=ot` 或 `eg-walker`）不經產生器重放 |
   | `ONDEN_SAW_SEED` | `stampedSawThreeNodes.integration` | 起點；測 `BASE`、`+1`、`+2` |
   | `MERGE_INVARIANT_SEED` | `mergeCrossFieldSim` | |
   | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |
@@ -465,7 +467,9 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 不算整體分數、不做分數棘輪（分數隨重構跳動）；單位是「你改的那一行上、沒有測試殺掉、又沒有被解釋的變異」。
 
 - 受保護的檔案只在 [scripts/mutation-hot-files.json](../../scripts/mutation-hot-files.json)：「改錯了會靜默弄壞資料」的檔
-  （合併核心 `spine/stampedMerge` 的純函式部分、三方內文合併 `eventLog/body*.ts`、`aiSuggestionBlocks.ts`、markdown 的 `orderKey.ts`／`childOrder.ts`／`jsonMerge.ts`），
+  （合併核心 `spine/stampedMerge` 的純函式部分、三方內文合併 `eventLog/body*.ts`、段落合併 `noteMerge`、段落錨點的移動 `blockAnchors`、即時共編 `collab/engine.ts`、
+  重複任務 `tasks/recurrence.ts`、`aiSuggestionBlocks.ts`；前端待送與被拒寫入的 `writeRecovery.ts`／`pendingNoteProjection.ts`／`pendingWriteTargets.ts`；
+  markdown 的排序鍵、頁面格式合併、區塊解析 `blocks.ts`、存檔修補 `textPatch.ts`、任務句子與日期 `taskParse.ts`／`dateParse.ts`），
   每個條目寫理由。`excluded` 是範圍內但不做變異測試的檔（理由：殺它的測試要資料庫，這個 job 不啟動 Postgres）。
   範圍內新增的檔既不在 `entries` 也不在 `excluded` 就失敗，清單裡的路徑找不到檔也失敗（改名不會讓清單悄悄變成「沒東西要測」）。
 - 執行：`npm run mutation:gate`（對 `git merge-base HEAD origin/main`；找不到 origin/main 就失敗）。`-- --plan` 只印會 mutate 哪些行；
@@ -478,8 +482,14 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
 - 處理存活變異：先寫一個變異版會失敗的測試。真的是等價變異（改了不改變任何行為）才進
   [scripts/mutation-exceptions-baseline.json](../../scripts/mutation-exceptions-baseline.json)：鍵是 `檔 | 變異器 | 原程式 => 變異後`（不含行號），值寫為什麼等價。
   這份清單走 `npm run ratchet:check`，只准減少；加條目要擁有者在 PR 說明寫明並用 `ratchet-override`。不為了過閘門而加。
+- 這些設定固定種子（`PROPS_SEED=1`）、隨機測試跑得比 `npm test` 少，Stryker 的逾時寬限是 10 秒：一個變異要重跑碰到它的測試，測試多大、
+  會不會卡住的變異等多久，就是閘門的時間。固定種子只讓隨機測試每次抽到一樣的內容；逾時和計時仍看機器快慢。新加的大型隨機測試要能用
+  環境變數縮小，並在那份設定裡縮小。插樁下程式慢很多，看時間的斷言寫成乘上 `TIMING_SLACK`
+  （`packages/backend/src/test/helpers/timingSlack.ts`；閘門放寬 10 倍，所以閘門裡這類斷言抓得比 `npm test` 少）。
 - CI：`mutation-gate` job（`.github/workflows/ci.yml`）和其他重型 job 一樣，推到公開庫的分支（不含 main）與手動啟動都會跑；沒改到清單內的檔幾秒就略過。15 分鐘上限。
   它**不在**綠燈判定的必要工作裡（`greenRunLib`）：15 分鐘上限與每個變異約 2.4 秒的耗時還沒在 GitHub runner 上實測過，要不要擋合併由擁有者決定。
+  本機量過：改動小的幾秒到十分鐘（含試跑）；前端整檔改 `pendingNoteProjection`＋`pendingWriteTargets`（299 個變異）在很忙的機器上 644 秒，
+  整批合併分支（235 個變異）1705 秒，超過上限。公開 CI 的機器上還沒量。
   超過上限時縮小「一個變異重跑哪些測試」（改那份 vitest 設定），不要縮小檔案清單。
 - 閘門自己的負向對照：`npm run mutation:gate:selftest`（`scripts/mutationGate.selftest.mjs`，用 `scripts/mutationGateFixture` 的小套件跑真的 Stryker）：
   改了條件沒有測試 → 失敗；同一改動加殺它的測試 → 通過；清單外的改動 → 略過；例外清單只放行那一個變異；範圍內新檔未登記 → 失敗；清單路徑改名 → 失敗。

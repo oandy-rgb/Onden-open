@@ -204,7 +204,7 @@ const { value: tasks, status } = useTasksRead({ noteId: node.id });
 | 任務列由 `node_id` 篩選、只算未完成 | `packages/frontend/src/modules/tasks/noteFunctionRows.ts` |
 | `useTaskRows` 取 `s.data.tasks`；`newVersionAvailable` | `packages/frontend/src/lib/appStore.ts` |
 | 廣播主題與回聲合併 | `packages/frontend/src/lib/liveInvalidation.ts`（`LiveTopic`、`ECHO_MS = 1_500`、`noteLocalWrite`、`useLiveRefetch`） |
-| 部署後分塊載入失敗的處理 | `packages/frontend/src/lib/lazyWithReload.ts`（`vite:preloadError`、`fileIsGoneFromServer`、`canAutoReload`） |
+| 部署後分塊載入失敗的處理 | `packages/frontend/src/lib/lazyWithReload.ts`（`vite:preloadError`、`probeFile`、`canAutoReload`） |
 | 新版本提示 | `packages/frontend/src/components/DeviceNotices.tsx` |
 | 就地 store 選擇器的守門 | `packages/frontend/src/test/guards/allowlist/fileRules.ts`（`fe-store-inline-selector`）、`scripts/allowlist-baseline.json` |
 | 佇列項目記錄動到什麼（含 `task`） | `packages/frontend/src/lib/pendingWriteTargets.ts`、`lib/data/writeQueue.ts` |

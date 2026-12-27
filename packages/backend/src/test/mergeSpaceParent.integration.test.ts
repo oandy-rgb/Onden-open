@@ -5,7 +5,7 @@
 // Proposal and the table of every such relation: docs/architecture/proposals/merge-cross-field-invariants-2026-11-19.md.
 //
 // Each scenario: A holds the world and the scenario's notes, B joins by snapshot (helpers/stampedWorld.ts), each writes on its own, then both are copied so that the
-// exchange runs in both arrival orders (A's bundle first; B's first), each until nothing more is stored (at most 4 rounds). Per scenario two tests:
+// exchange runs in both arrival orders (A's bundle first; B's first), each until nothing more is stored (settleOver). Per scenario two tests:
 //   "today: …"   what happens now, asserted exactly (the refusal and its text, or the state both end in), so a change of behaviour is seen;
 //   "desired"    both nodes identical, no bundle refused, the constraint holds on both, every write a person made is still held (its stamp is in sync_stamps or
 //                sync_stamp_heads on both nodes: shown, or kept as a conflict head), and the end state does not depend on the order of arrival.
@@ -19,7 +19,7 @@ import { q } from "../db.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { buildSourceWorld, capture, fillFrom, makeCaller, openNode, type SourceWorld } from "./helpers/stampedWorld.js";
-import { admit, bundleFor, expectSame, heldAt, leastAt, nodeIdOf, peerOf, resendAll, take, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, bundleFor, expectSame, heldAt, leastAt, nodeIdOf, peerOf, resendAll, take, type Peer, settleOver, bothWays } from "./helpers/stampedBundleWorld.js";
 import { readHave } from "../spine/stampedBundle.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? ""); // both engines: a node is a PGlite, or a database of the real server (helpers/distSim/postgresNodes.ts)
@@ -102,24 +102,20 @@ async function pair(setup: Scenario["setup"]) {
   return { a, b, ids, world, nodes: [na, nb] };
 }
 
-/** Exchange until neither direction stores anything (or 4 rounds), `first` sending first. A refusal is recorded, not thrown. */
+/** Exchange until neither direction stores anything, `first` sending first. A refusal is recorded, not thrown. */
 async function settle(first: Peer, second: Peer): Promise<{ refusals: Refusal[]; rounds: number; lateEdits: string[] }> {
   const refusals: Refusal[] = [], lateEdits: string[] = [];
-  let rounds = 0;
-  for (; rounds < 4; rounds++) {
-    let stored = 0;
-    for (const [from, to] of [[first, second], [second, first]] as const) {
-      try {
-        const r = await take(to, await bundleFor(from, to));
-        stored += r.stored;
-        for (const e of r.rescued ?? []) lateEdits.push(`${to.name} got a late edit of ${JSON.stringify(e).slice(0, 80)}`);
-      } catch (e) {
-        const err = e as { code?: string; status?: number; message?: string };
-        refusals.push({ direction: `${from.name}→${to.name}`, code: err.code, status: err.status, message: String(err.message) });
-      }
+  const { rounds } = await settleOver(bothWays(first, second), { send: async (from, to) => {
+    try {
+      const r = await take(to, await bundleFor(from, to));
+      for (const e of r.rescued ?? []) lateEdits.push(`${to.name} got a late edit of ${JSON.stringify(e).slice(0, 80)}`);
+      return r;
+    } catch (e) {
+      const err = e as { code?: string; status?: number; message?: string };
+      refusals.push({ direction: `${from.name}→${to.name}`, code: err.code, status: err.status, message: String(err.message) });
+      return undefined;
     }
-    if (stored === 0) break;
-  }
+  } });
   return { refusals, rounds, lateEdits };
 }
 
@@ -925,7 +921,7 @@ describe.skipIf(!isTestDb)("a note's space follows its tree (migration 218)", ()
       await admit(a, c);
       await onNode(a.node, () => reparent(a, "A: C under P", ids.c!, ids.p!));
       await onNode(b.node, () => moveToSpace(b, "B: P to S2", ids.p!, world.spaceB));
-      for (let round = 0; round < 4; round++) for (const [x, y] of [[a, b], [a, c]] as const) expect((await settle(x, y)).refusals).toEqual([]);
+      await settleOver([...bothWays(a, b), ...bothWays(a, c)]); // a refused bundle throws
       const want = { p: "under - in S2", q: "under p in S2", c: "under p in S2" };
       for (const p of [a, b, c]) expect(await shows(p, ids, world), p.name).toEqual(want);
       await expectSame(a, b); await expectSame(a, c);

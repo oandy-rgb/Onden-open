@@ -85,11 +85,6 @@
   /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover);
 }
 
-.onden-empty-state-cta:focus-visible {
-  outline: none;
-  box-shadow: var(--onden-focus-ring);
-}
-
 .onden-empty-state-cta:disabled {
   opacity: var(--ac-opacity-disabled);
   cursor: default;

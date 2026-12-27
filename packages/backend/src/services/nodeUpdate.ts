@@ -13,7 +13,8 @@ import { q, event } from "../db.js";
 import { sqlIdentifier } from "../sqlText.js";
 import type { ActorCtx } from "../types.js";
 import type { DraftNode, SavedTasks, ServerNodeRow } from "@onden/contract";
-import { NODE_MARKDOWN_MAX, sha256Hex } from "../utils.js";
+import { sha256Hex } from "../utils.js";
+import { assertNoteSize, type HeldNote } from "./noteSize.js";
 import { normalizeText, cutToUnits } from "@onden/markdown";
 import { mutate } from "../spine/mutate.js";
 import { assertAuthority, assertKeepsReaders, recordedDeviceId } from "../spine/authority.js";
@@ -41,7 +42,7 @@ import { claimUploadedMedia, presentationText } from "./mediaOwners.js";
 import { retypeGoverned } from "./attributeChange.js";
 import { resolvePatched } from "./patchedValue.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
-import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+import { storableText, TAG_NODE_TYPE } from "@onden/markdown/contract";
 
 export class NodeUpdateError extends Error {
   /** `code`: the stable reason when the refusal came from a coded error (a move's
@@ -96,7 +97,7 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within }: {
+  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, agentRunRevert, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, held }: {
     actor: ActorCtx;
     returnTasks?: boolean;
     baseMarkdown?: string;
@@ -105,6 +106,7 @@ export async function updateNode(
      *  the merge base. Resolved under the lock (services/patchedValue.ts). */
     markdownPatch?: unknown;
     keepOnConflict?: NodeChangePlan["keepOnConflict"];
+    agentRunRevert?: NodeChangePlan["agentRunRevert"];
     onConflict?: "refuse";
     cursorState?: { anchor: number; head: number };
     /** The editor's CodeMirror ChangeSet (toJSON) for this save and its device: block anchors move with the
@@ -128,6 +130,8 @@ export async function updateNode(
     /** The save is housekeeping, not an edit: the note keeps its `updated_at`, so "recent" lists do not move. */
     keepUpdatedAt?: boolean;
     within?: NodeChangePlan["within"];
+    /** See createNote's `held`. */
+    held?: HeldNote;
   },
 ): Promise<NodeSaveResult> {
   input = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
@@ -139,12 +143,13 @@ export async function updateNode(
     let planned = { input, baseMarkdown };
     if (markdownPatch !== undefined) {
       if ("markdown" in input || baseMarkdown !== undefined) throw new NodeUpdateError("markdown_patch_with_markdown", 400);
-      const { incoming, base } = await resolvePatched(workspaceId, id, current.markdown, markdownPatch, { maxLength: NODE_MARKDOWN_MAX });
+      const { incoming, base } = await resolvePatched(workspaceId, id, current.markdown, markdownPatch);
       planned = { input: { ...input, markdown: incoming }, baseMarkdown: base };
     }
     return {
       ...planned,
       keepOnConflict,
+      agentRunRevert,
       onConflict,
       eventType: "NODE_UPDATED",
       // title is always carried (resolved, not just when changed) so a
@@ -167,6 +172,7 @@ export async function updateNode(
       adoptAnchors,
       retireAnchors,
       within,
+      held,
     };
   });
 }
@@ -300,6 +306,9 @@ type NodeChangePlan = {
    *  the saved text is what BODY_CONFLICT keeps (an undo must not overwrite
    *  what a person wrote since). */
   keepOnConflict?: "incoming" | "current";
+  /** The undo or redo of an AI run: baseMarkdown merges paragraph by paragraph (noteMerge/undo.ts), keeping what the note holds. One that would
+   *  change nothing but conflicts throws NodeUpdateError 409 `agent_run_mixed`. */
+  agentRunRevert?: boolean;
   /** "refuse": a conflicting merge throws BodyConflictError instead of choosing a side. */
   onConflict?: "refuse";
   eventType: "NODE_UPDATED" | "NODE_RESTORED";
@@ -325,6 +334,8 @@ type NodeChangePlan = {
   /** The caller's own writes in this event's transaction, after the node's
    *  row and before its body's derived state. */
   within?: (ctx: { nodeId: string; eventId: string }) => Promise<void>;
+  /** See createNote's `held`. */
+  held?: HeldNote;
 };
 
 /** The columns of a note's row that a save or an undo writes (the column
@@ -433,7 +444,7 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
            *  (services/bodySideEffects.ts), with what it records and moves the anchors from. */
           async settle({ body, derive, retireAnchors }: {
             body: string; retireAnchors?: readonly string[];
-            derive: ((made: Pick<BodyChange, "previousMarkdown" | "anchorsOnPrevious" | "baseMarkdown" | "holds">) => Promise<void>) | null;
+            derive: ((made: Pick<BodyChange, "previousMarkdown" | "shownBefore" | "anchorsOnPrevious" | "baseMarkdown" | "holds">) => Promise<void>) | null;
           }): Promise<void> {
             // A write over a merged view whose text is exactly the stored body (the winning head's: the person took out what only the other head had) writes a value
             // already stored, so no stamp: the body unit is written again by this write, so its heads end as any write over the view ends them (before the body's
@@ -450,6 +461,7 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
               ...(onShown !== null && "placed" in onShown
                 ? { previousMarkdown: shown, anchorsOnPrevious: onShown.placed.filter((a) => !retired.has(a.anchorId)) }
                 : { previousMarkdown: stored }),
+              shownBefore: shown,
               ...(madeFrom !== undefined ? { baseMarkdown: madeFrom } : {}),
               ...(holds ? { holds } : {}),
             });
@@ -561,11 +573,11 @@ async function saveNodeChange(
       "markdown" in nodeInput && baseMarkdown !== undefined &&
       oldBody !== baseMarkdown && oldBody !== newBody
     ) {
-      const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED";
+      const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED" && !record.agentRunRevert;
       // incoming === base (a title-only save re-sends the body it started
       // from) merges to the server's body: skipping it wrote the stale body back.
       const { merged, conflicts } = mergeSavedText(baseMarkdown, newBody, oldBody,
-        { by: record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict });
+        { by: record.agentRunRevert ? "run" : record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict });
       if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
       if (merged !== newBody) writerSent = newBody;
       newBody = merged;
@@ -573,6 +585,11 @@ async function saveNodeChange(
       bodyConflicts = conflicts;
       if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
     }
+    // An undo or redo of an AI run that would change nothing, every paragraph of it being mixed with what the note holds, is no undo: refused, so it
+    // is not recorded as one (which a redo would then put back over the text still there).
+    if (record.agentRunRevert && bodyConflicts.length > 0 && newBody === oldBody) throw new NodeUpdateError("the run's change is mixed with later edits", 409, "agent_run_mixed");
+    // asked here too, not only as the body is stored: a dry run stores nothing. Asked of the text as it will be stored: half a character pair is kept as U+FFFD.
+    if ("markdown" in nodeInput) assertNoteSize({ markdown: storableText(newBody) }, record.held ?? { markdown: oldBody });
     // The base the EVENT names, which is what lets two heads be joined without asking: the base sent, but not where what is stored does not carry every
     // line of it the writer kept (services/bodyLineage.ts mayNameBase; a cleanly merged view shows both versions): then the event names the note's last body
     // event instead (db.ts) and the two versions just stay two. The change record below is told the base sent, as it is: it says which versions the writer
@@ -708,7 +725,7 @@ async function saveNodeChange(
           body: next.markdown as string, retireAnchors: record.retireAnchors,
           derive: !isContentUpdate ? null : (made) => applyBodyChange({
             ...made, workspaceId, nodeId: updated.id as string, title: updated.title as string,
-            markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, eventId, actor,
+            markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, held: record.held, eventId, actor,
             // the edit log (services/bodyEdits.ts): the text the editor started from, and what it sent when the merge above stored another text
             ...("markdown" in nodeInput && baseMarkdown !== undefined && record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}),
             ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),

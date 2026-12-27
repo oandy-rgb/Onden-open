@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PendingWrite } from "../lib/localDb";
-import { seedFrom } from "./helpers/propsConfig";
+import fc from "fast-check";
+import { PROPS_RUNS, seedFrom } from "./helpers/propsConfig";
 import { threeWayMergeBody } from "../../../backend/src/services/eventLog/bodyMerge";
 
 // A queued draft the person moves to recovery because it was stuck left the queue without reaching the server, so the
@@ -731,4 +732,40 @@ describe("in any order of offline, retry, reload, refusal and the other device's
     }
     expect(failures).toEqual([]);
   }, 120_000);
+});
+
+// The same shape as "more was typed on a retry that was still waiting to be sent" above, over how many lines the other
+// device has and how many saves are typed on the waiting retry: whatever the counts, each typed line arrives once.
+describe("saves typed on a retry that is still waiting to be sent", () => {
+  it("add each line once", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 3 }), fc.integer({ min: 1, max: 3 }), async (others, later) => {
+        localStorage.clear(); bindAccountStorage("unit-test-account", "");
+        disk.rows = []; disk.next = 1; await refreshRecoveryWrites(); setPending(0);
+        __resetDraftStateForTests();
+        resetAppState({ data: { ...noWorkspaceData, nodes: [note] }, selectedId: "a", online: true });
+        resetDraftForNode(note);
+
+        const theirs = Array.from({ length: others }, (_, i) => `theirs ${i}`);
+        await queueDraft("before\nT0x");
+        applyRemoteNode(arrives([...theirs, "before", "T0x"].join("\n")));
+        let text = [...theirs, "before", "T0x", "T1x"].join("\n");
+        await moveStuck(text);
+        await saveDraft("a"); // the server is still down: the retry waits in the queue
+        const typed = ["T1x"];
+        for (let n = 2; n < 2 + later; n++) {
+          typed.push(`T${n}x`);
+          text += `\nT${n}x`;
+          typeIntoDraft("a", { markdown: text });
+          await saveDraft("a");
+        }
+        const held = server([...theirs, "before"].join("\n"));
+        await flushPendingWrites();
+        await flushPendingWrites();
+        const lines = held.markdown.split("\n");
+        for (const line of [...theirs, ...typed]) expect({ line, times: lines.filter((each) => each === line).length, text: held.markdown }).toEqual({ line, times: 1, text: held.markdown });
+      }),
+      { seed: seedFrom("WAITING_RETRY_SEED"), numRuns: Math.ceil(PROPS_RUNS / 10) },
+    );
+  }, process.env.PROPS_RUNS ? 600_000 : undefined);
 });

@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
-import { admit, exchange, nodeIdOf, peerOf, peerStateOf, resendAll, threePeers, writeAsOwner, type Peer } from "./helpers/stampedBundleWorld.js";
+import { admit, exchange, nodeIdOf, peerOf, peerStateOf, resendAll, threePeers, writeAsOwner, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 
@@ -69,7 +69,7 @@ const keptValues = (p: Peer, note: string) => onNode(p.node, async () => (await 
 
 /** Every pair, both ways, three times. */
 async function settle(a: Peer, b: Peer, c: Peer): Promise<void> {
-  for (let r = 0; r < 3; r++) for (const x of [a, b, c]) for (const y of [a, b, c]) if (x !== y) await exchange(x, y);
+  await settleOver(everyPair([a, b, c]));
 }
 /** The card's units on A, B and C: the same on all three, its `*` and its fields each with a value (the note's rescue), and no node holds the card. */
 async function expectTheRescue(a: Peer, b: Peer, c: Peer, note: string, names: Map<string, string>): Promise<string[]> {
@@ -196,7 +196,7 @@ describe.skipIf(!isTestDb)("a card two nodes placed on their own, on a note a th
     expect(await cardUnits(d, note, names), "D, from C's snapshot: the card's stamps as C holds them").toEqual(await cardUnits(c, note, names));
     expect(await cardRow(d, note), "D, from C's snapshot: no card").toEqual([]);
     await onNode(b.node, () => writeAsOwner(b, `INSERT INTO node_positions (node_id, surface, x, y, workspace_id) VALUES ($1, $2, 600, 95, $3)`, [note, BOARD, b.ws]));
-    for (let r = 0; r < 3; r++) for (const x of [a, b, c, d]) for (const y of [a, b, c, d]) if (x !== y) await exchange(x, y);
+    await settleOver(everyPair([a, b, c, d]));
     const ub = await cardUnits(b, note, names);
     for (const p of [a, c, d]) {
       expect(await cardRow(p, note), `${p.name}: the card B placed on the second generation`).toEqual([{ x: 600, y: 95 }]);

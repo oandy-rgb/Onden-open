@@ -131,8 +131,8 @@ test("TAG-05: multi-value, relation, media, stale options, failures", async ({ p
   await row(page, "s_sel").getByRole("group", { name: "s_sel", exact: true }).getByRole("button", { name: "b", exact: true }).click();
   await expect.poll(() => syncLabel(page)).toContain("1 change waiting to sync");
   expect((await attrs(N)).s_sel).toBe("a|text");
-  // pinned: today's behaviour, no written rule (docs/agents/decisions-core-sync.md 「屬性…的樂觀投影…另批處理」: the chips still show the stored "a" while "b" waits)
-  expect(await chosen(row(page, "s_sel"))).toEqual(["a"]);
+  // A queued attribute is laid over what the server answers, as queued text is (lib/pendingNoteProjection): the chips keep "b".
+  expect(await chosen(row(page, "s_sel"))).toEqual(["b"]);
   await page.unroute(`**/api/nodes/${N}/attributes/s_sel`);
   await ready(page, `/?view=notes&node=${N}`);
   await openPanel(page);

@@ -1,10 +1,16 @@
 // ── Structured leveled logger ────────────────────────────────────────────
-// Zero-dependency adapter over console — NOT a logging framework. The server
-// has always logged `[tag] message` lines straight to stdout/stderr and every
-// operational habit (docker logs, grep, the request-log middleware) is built
-// around that shape, so the default "human" format keeps it byte-for-byte:
-// `[outbox] reap failed` still reads as `[outbox] reap failed`. What the
-// adapter adds is the two knobs a deployment actually needs:
+// Zero-dependency adapter over console — NOT a logging framework. The default
+// "human" format is one line per record, `<UTC time> [tag] message key=value`:
+// operational habits (docker logs, grep) are built around `[tag] message`.
+//
+// What every record keeps to, in both formats (the one owner of these rules):
+//   - its time, in UTC;
+//   - it cannot start another record: line breaks and control characters in
+//     what was passed in are written as escapes, and the lines of an Error's
+//     stack continue indented;
+//   - no email address, Onden token, Bearer credential or password in a URL.
+//
+// The two knobs a deployment needs:
 //
 //   LOG_LEVEL  = debug|info|warn|error (default "info") — severity floor.
 //   LOG_FORMAT = json — one JSON object per line ({ts, level, tag, msg,
@@ -38,25 +44,61 @@ function parseLevel(raw: string | undefined): LogLevel {
   return raw === "debug" || raw === "info" || raw === "warn" || raw === "error" ? raw : "info";
 }
 
-// Error → plain object. `stack` already begins with "Name: message", but we
-// keep `message` as its own key so JSON consumers can filter on it without
-// parsing the stack string.
-function errorToPlain(e: Error): Record<string, unknown> {
-  return { message: e.message, ...(e.stack ? { stack: e.stack } : {}) };
+// What never reaches a log, whoever passed it in. Applied to the values themselves, before either format writes them
+// (written first, a line break or a space would be `\n` or `%20`, and a pattern would read past it). A token is its prefix
+// and a random part, with further parts after dots (ondr_<family>.<secret>).
+const SECRETS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\/\/[^/\s:@"']*:[^/\s@"']+@/g, "//[redacted]@"],
+  [/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, "[email]"],
+  [/(ond[a-z]_)[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*/g, "$1[redacted]"],
+  [/Bearer(?:\s|%20)+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [redacted]"],
+];
+const scrub = (text: string): string => SECRETS.reduce((out, [pattern, by]) => out.replace(pattern, by), text);
+
+// Line breaks and control characters (a tab stays) as visible escapes: a value from a request must not look like a line of
+// its own, or move a terminal's cursor over another one.
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/g;
+const escapeControl = (text: string): string => text.replace(CONTROL, (c) =>
+  c === "\n" ? "\\n" : c === "\r" ? "\\r" : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+/** What a failure was, without its message: the code Node or our own error class names, else the error's name. A message
+ *  can quote an address with a key in it, or a note's words; a code cannot. */
+export function failureCode(e: unknown): string {
+  const of = (v: unknown): string | null => {
+    const code = (v as { code?: unknown } | null | undefined)?.code;
+    return typeof code === "string" ? code : null;
+  };
+  const cause = (e as { cause?: unknown } | null | undefined)?.cause;
+  const codes = [of(e), of(cause)].filter((c) => c !== null);
+  return codes.length ? codes.join("/") : e instanceof Error ? e.name : "error";
 }
 
-// Human rendering of a field value. Strings pass through unquoted (the human
-// format optimizes for eyeballs, not parsers); Errors render their stack (the
-// same thing `console.error(msg, e)` printed before); everything else goes
-// through JSON.stringify with a String() fallback for circular structures.
-function humanValue(v: unknown): string {
-  if (v instanceof Error) return v.stack ?? `${v.name}: ${v.message}`;
-  if (typeof v === "string") return v;
-  try {
-    return JSON.stringify(v) ?? String(v);
-  } catch {
-    return String(v);
+// A field as either format may write it: every string in it scrubbed, an Error as its message and stack (raw, it
+// JSON.stringifies to `{}`), a cycle cut.
+function clean(v: unknown, above: Set<object> = new Set()): unknown {
+  if (typeof v === "string") return scrub(v);
+  if (typeof v === "bigint") return String(v);
+  if (typeof v !== "object" || v === null) return v;
+  if (above.has(v)) return "[circular]";
+  above.add(v);
+  const own = v instanceof Error
+    ? { message: v.message, ...(v.stack ? { stack: v.stack } : {}) }
+    : typeof (v as { toJSON?: unknown }).toJSON === "function" ? (v as { toJSON(): unknown }).toJSON() : v;
+  const out = typeof own !== "object" || own === null ? clean(own, above)
+    : Array.isArray(own) ? own.map((item) => clean(item, above))
+    : Object.fromEntries(Object.entries(own).map(([k, item]) => [scrub(k), clean(item, above)]));
+  above.delete(v);
+  return out;
+}
+
+// Human rendering of a cleaned field. Strings pass through unquoted (the human format optimizes for eyeballs, not
+// parsers); an Error renders its stack, the further lines indented; everything else is its JSON.
+function humanValue(original: unknown, value: unknown): string {
+  if (original instanceof Error) {
+    const { message, stack } = value as { message: string; stack?: string };
+    return (stack ?? `${original.name}: ${message}`).split("\n").map(escapeControl).join("\n    ");
   }
+  return escapeControl(typeof value === "string" ? value : JSON.stringify(value) ?? String(value));
 }
 
 export interface LoggerOptions {
@@ -92,34 +134,20 @@ export function createLogger(opts: LoggerOptions = {}): Logger {
     if (RANK[level] < RANK[floor]) return;
 
     const format = opts.format ?? config.str("LOG_FORMAT");
+    const entries = Object.entries(fields ?? {}).map(([k, v]) => [scrub(k), v, clean(v)] as const);
     if (format === "json") {
-      const record: Record<string, unknown> = {
-        ts: new Date().toISOString(),
-        level,
-        tag,
-        msg,
-      };
-      for (const [k, v] of Object.entries(fields ?? {})) {
-        record[k] = v instanceof Error ? errorToPlain(v) : v;
-      }
-      let line: string;
-      try {
-        line = JSON.stringify(record);
-      } catch {
-        // Circular field values must not take the whole log line down — coerce
-        // every field to a string and keep the envelope intact.
-        for (const k of Object.keys(record)) record[k] = String(record[k]);
-        line = JSON.stringify(record);
-      }
-      sink(level, line);
+      const record: Record<string, unknown> = { ts: new Date().toISOString(), level, tag: scrub(tag), msg: scrub(msg) };
+      for (const [k, , value] of entries) record[k] = value;
+      // JSON escapes the C0 controls itself; the rest (C1, U+2028, U+2029) can only be inside its strings.
+      sink(level, escapeControl(JSON.stringify(record)));
       return;
     }
 
-    // Human format: the historical `[tag] message` line, with any structured
-    // fields appended as ` key=value` so nothing passed to the logger is lost.
-    let line = `[${tag}] ${msg}`;
-    for (const [k, v] of Object.entries(fields ?? {})) {
-      line += ` ${k}=${humanValue(v)}`;
+    // Human format: `[tag] message` after the time, with any structured fields
+    // appended as ` key=value` so nothing passed to the logger is lost.
+    let line = `${new Date().toISOString()} [${escapeControl(scrub(tag))}] ${escapeControl(scrub(msg))}`;
+    for (const [k, original, value] of entries) {
+      line += ` ${escapeControl(k)}=${humanValue(original, value)}`;
     }
     sink(level, line);
   };

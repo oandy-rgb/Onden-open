@@ -85,7 +85,7 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
   it.each([false, true])("separately delivered body heads agree on the text and conflict list (C saw the earlier merge: %s)", async (sawMerge) => {
     const { peers, id, heads, versions } = await separateEdits(sawMerge, "Second by B.");
     const [a, b, c] = peers;
-    await settleOver(peers, [[a, c], [b, c], [c, a], [c, b]]);
+    await settleOver([[a, c], [b, c], [c, a], [c, b]]);
     const check = async (p: Peer) => {
       const actual = await versions(p);
       expect(actual, p.name).toHaveLength(2);

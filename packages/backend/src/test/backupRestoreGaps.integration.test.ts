@@ -141,6 +141,9 @@ for (const format of [2, 3] as const) describe.skipIf(!enabled)(`restoring a bac
   const taskOf = (views: Map<string, NoteView>, space: string, title: string) => inSpace(views, space).find((n) => n.hidden && n.title === title)!;
 
   describe("gap 1: a task keeps its content", () => {
+    it("each task comes back once: the line's task is the one its line makes, not a second one beside it", () => {
+      for (const title of ["加的任務", "行任務"]) expect([title, inSpace(restored, `B ${stamp}`).filter((n) => n.hidden && n.title === title).length]).toEqual([title, 1]);
+    });
     for (const title of ["加的任務", "行任務"]) {
       const pair = () => [taskOf(source, `A ${stamp}`, title), taskOf(restored, `B ${stamp}`, title)] as const;
       it(`${title}: its body`, () => {

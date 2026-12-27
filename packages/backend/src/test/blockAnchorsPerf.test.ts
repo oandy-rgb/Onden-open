@@ -10,6 +10,7 @@ import { quoteAt } from "../services/blockAnchors/similarity.js";
 import { verifiedEditorChanges } from "../services/blockAnchors/changes.js";
 import { ChangeSet } from "@codemirror/state";
 import { typicalMs } from "../../../markdown/src/linearTiming.testing.js";
+import { TIMING_SLACK } from "./helpers/timingSlack.js";
 
 const PARAGRAPH = (i: number) => `第${i}段：這是一段用來量效能的中文筆記內容，包含一些數字 ${i * 7919} 和關鍵字 alpha${i}，長度大約一百個字元上下。`;
 const doc = (n: number) => Array.from({ length: n }, (_, i) => PARAGRAPH(i)).join("\n\n");
@@ -45,7 +46,7 @@ describe("moving anchors after a small edit of a 175k-character note", () => {
     const ms = typicalMs(run);
     const moved = run();
     expect(moved.every((m) => m.status === "valid")).toBe(true);
-    expect(ms, `${ms.toFixed(2)} ms of CPU`).toBeLessThan(5);
+    expect(ms, `${ms.toFixed(2)} ms of CPU`).toBeLessThan(5 * TIMING_SLACK);
   });
 
   it("with the editor's own ChangeSet: under 5 ms including the check that it turns the old text into the new", () => {
@@ -53,6 +54,6 @@ describe("moving anchors after a small edit of a 175k-character note", () => {
     const run = () => moveAnchors(anchors, { before, after, editorChanges: verifiedEditorChanges(changes, before, after), trusted: () => true, carried: undefined });
     const ms = typicalMs(run);
     expect(run().every((m) => m.status === "valid")).toBe(true);
-    expect(ms, `${ms.toFixed(2)} ms of CPU`).toBeLessThan(5);
+    expect(ms, `${ms.toFixed(2)} ms of CPU`).toBeLessThan(5 * TIMING_SLACK);
   });
 });

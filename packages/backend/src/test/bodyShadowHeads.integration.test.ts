@@ -13,7 +13,7 @@ import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { fixedCase, seedFrom } from "./helpers/propsConfig.js";
-import { exchange, threePeers, type Peer } from "./helpers/stampedBundleWorld.js";
+import { exchange, threePeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { sha256Hex } from "../utils.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
@@ -189,7 +189,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is set beside what the
           if (rng.chance(0.5)) await shadow(rng.pick(peers));
         }
       }
-      for (let pass = 0; pass < 2; pass++) for (const from of peers) for (const to of peers) if (from !== to) await exchange(from, to);
+      await settleOver(everyPair(peers));
       for (const p of peers) await shadow(p);
       const found = await sameAnswerEverywhere(peers, w.id);
       computed += found.computed;

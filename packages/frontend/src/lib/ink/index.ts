@@ -40,6 +40,7 @@ export { extractInkClip, inkClipBounds, isEmptyInkClip, placeInkClip, type InkCl
 export { stickerContentOf, withStickersSplit, type StickerClipContent } from "./stickerClip";
 export { stickerThumbUrl } from "./stickerThumb";
 export { stickerFitScale, stickerPictureSrc, stickerPlaceability, stickerPlacement, STICKER_FIT_RATIO, type Placeability, type PlaceSurface, type StickerPlacement } from "./stickerPlace";
+export { placeableSticker, type PlaceableSticker } from "./stickerPlace";
 export {
   InkInputPolicy,
   fingerDraws,

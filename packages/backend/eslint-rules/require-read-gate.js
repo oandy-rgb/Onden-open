@@ -225,6 +225,10 @@ const DEFERRED = {
 
 // relative path → { callers: files (relative to src/) that use the store and judge the note before they do, why }
 const STORES = {
+  "services/moveNotes.ts": {
+    callers: ["services/sync/delta.ts"],
+    why: "what merges did not do as one side had it (how a paragraph starts), of the notes in the set it is given: delta.ts passes the reader's readableNodeIdSet",
+  },
   "services/backupHistory.ts": {
     callers: ["services/backupArchive.ts", "services/backupRestore.ts"],
     why: "versions of the notes a backup holds: backupArchive passes ids from vaultIndex (the actor's read scope pushed into SQL, inside withActorReadSnapshot); backupRestore writes history into the notes this restore made, as the owner",

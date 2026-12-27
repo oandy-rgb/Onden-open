@@ -115,6 +115,7 @@
 
 ## 筆記與標籤頁的視角分頁
 
+- **只有「PDF」或「手寫」分頁的筆記，頁面上方不放筆記名字**（擁有者 2026-12-27：「為啥有標題」「都拿掉」）。名字在筆記清單，改名也從那裡（右鍵或長按 → 重新命名）；加回「內容」分頁的筆記，標題照舊在那一頁。
 - 填滿筆記欄的分頁用分頁列下方的剩餘高度，讓內容自己捲動。平板鍵盤開啟時也要保留整列手寫工具。
 - 觸控裝置上，手寫／PDF 頁下方的工具列（`InkToolbar docked`）一行會切掉按鈕時換成多行的格子：每顆按鈕都在畫面裡、至少 44px，復原和重做在同一行，顏色與粗細收成一顆。手機寬（工具列 ≤600px）固定兩行、每行最多七顆（業主在 PR #3331 選的）：第一行是繪圖工具（筆、螢光筆、橡皮擦、形狀、手、文字、選取），第二行是顏色、插入、復原、重做、貼紙、更多、放大；其他工具（引用、劃線……）、「預設筆…」與「貼上」在「更多」裡（圖示加文字，貼上只要能編輯就在），用著收起的工具時「更多」顯示選取、選單打勾。哪些收起只由 `InkToolbar` 的 `TOOLS_ON_THE_PHONE_BAR` 決定，沒有「⋯」的工具列不收。選中的底色畫在 44px 裡面，不貼工具列邊緣。橫放（>600px）與白板全部留在列上；手機版面（≤900px）筆記欄鎖在一屏；標題＋頁面＋工具列放不下時（不分直橫，只看可用高度）頁面區保有 380px（欄本身更矮就佔滿整欄），筆記欄改為可捲、標題捲得走，工具列黏在欄底（`ViewTabs.css`）。電腦版與白板的浮動工具列維持一行、工具左右捲。檢查 `inkToolbarPhone.mjs`。
 
@@ -238,7 +239,7 @@
   逐格檢查：`e2e/browser-app/phoneEveryPanel.mjs`（新面板加進它的清單）。
   手機面板開著時，需要立即顯示的通知在同一個對話框內排在卡片上方，通知和卡片各自可捲動，避免關閉或復原按鈕遮住輸入框。
 - **Android 鍵盤讓版面縮小**：viewport 帶 `interactive-widget=resizes-content`（`appShell/head.ts` 的 `KEYBOARD_RULE`，每個 shell 都有）。游標只被**人造成的交易**捲進畫面，視窗縮放、
-  鍵盤高度變化、visual viewport 平移永不捲動；擁有者是 `lib/editorKeyboard.ts`（編輯器端）與 `hooks/useEditorKeyboard.ts`（React 端）。沒有 resizes-content 的（iOS Safari、平板 Chrome 的「桌面版網站」，不看 user agent，看「版面沒縮但 visual viewport 縮了」＝inset ＞ 0）visualViewport 用來擺工具列，也算進游標的底邊距：筆記欄的底還在視窗底、被鍵盤蓋住，所以邊距＝筆記欄底到工具列頂（含鍵盤高度）＋間隙（`barClearancePx`）；兩種瀏覽器都保證游標落在工具列上方。Chrome 在人打字後自己平移 visual viewport、工具列跟著升起時，只在「平移緊接在 `beforeinput` 之後、靜止 6 個影格、游標行在工具列下」才補一次「nearest」（每次輸入一次）；單純的平移（手捲）仍永不捲動。檢查 `typeAtTheEnd.mjs` 的 panning 情境（實機 Tab S9 補測抓到）。
+  鍵盤高度變化、visual viewport 平移永不捲動；擁有者是 `lib/editorKeyboard.ts`（編輯器端）與 `hooks/useEditorKeyboard.ts`（React 端）。沒有 resizes-content 的（iOS Safari、平板 Chrome 的「桌面版網站」，不看 user agent，看「版面沒縮但 visual viewport 縮了」＝inset ＞ 0）visualViewport 用來擺工具列，也算進游標的底邊距：筆記欄的底還在視窗底、被鍵盤蓋住，所以邊距＝筆記欄底到工具列頂（含鍵盤高度）＋間隙（`barClearancePx`）；整頁捲動（手機寬度）時 CodeMirror 從視窗底部量邊距（不是從可視區底部），所以工具列與最後一行下面舒適空白的邊距都含鍵盤高度。兩種瀏覽器都保證游標落在工具列上方。Chrome 在人打字後自己平移 visual viewport、工具列跟著升起時，只在「平移緊接在 `beforeinput` 之後、靜止 6 個影格、游標行在工具列下」才補一次「nearest」（每次輸入一次）；單純的平移（手捲）仍永不捲動。檢查 `typeAtTheEnd.mjs` 的 panning 情境（實機 Tab S9 補測抓到）。
 - **程式把焦點還給寫字的欄位一律走 `lib/documentAccess` 的 `focusKeepingCaret`**（現在只有成員資格檢查結束時的 `GateTypingBuffer`）：編輯器自己接手，照它記得的游標
   （期間的遠端修改已算進去）拿回焦點；直接 `focus()` 會讓瀏覽器把游標放到筆記開頭，打到一半的句子就落在那裡（2026-12-24）。
 - **焦點、游標落點、捲動都歸編輯器**（`lib/editorTouch.ts` 管落點）：附在編輯器旁的浮層按下去不拿走焦點，共用層做一次（`usePopover` 的 `keepFocus`，表面外的按鈕用 `components/ui` 的 `keepFocus`）。

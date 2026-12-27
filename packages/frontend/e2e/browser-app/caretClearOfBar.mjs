@@ -169,9 +169,15 @@ try {
     const n = await api("/api/nodes", "POST", { title: `Enter ${Date.now()}`, markdown: `${body}\n\n${lastLine}` });
     await open(n.json.id);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const idx = await page.locator(".md-editor-cm .cm-line").count() - 1;
-    await page.locator(".md-editor-cm .cm-line").nth(idx).scrollIntoViewIfNeeded();
-    const b = await lineIndexAt(idx).boundingBox();
+    // Scrolled from inside the page until it is there to be tapped: CodeMirror redraws lines as it scrolls (a Playwright
+    // handle on the old one fails with "Element is not attached to the DOM"), and the page's height still settles after
+    // the note opens, which can leave a single scroll short of the last line.
+    let b = null;
+    for (let i = 0; i < 20 && !(b && b.y >= 0 && b.y + b.height <= FULL - 56); i++) {
+      await page.evaluate(() => [...document.querySelectorAll(".md-editor-cm .cm-line")].at(-1).scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(300);
+      b = await page.locator(".md-editor-cm .cm-line").last().boundingBox();
+    }
     // The right end of the line: the left end of a checkbox item is its checkbox.
     await page.touchscreen.tap(b.x + b.width - 20, b.y + b.height / 2);
     await page.waitForTimeout(300);

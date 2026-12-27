@@ -7,6 +7,7 @@
 // nodes, search embeddings and inline attributes kept describing the
 // text the user had just taken back.
 
+import type { MoveNote } from "@onden/contract";
 import { startAfterRequest } from "../backgroundJobs.js";
 import type { ActorCtx } from "../types.js";
 import { notGivenBy, relinkTarget, syncAuthorizedNodeAttributes, syncQueuedNodeAttributes } from "./nodes.js";
@@ -60,6 +61,8 @@ export type BodyChange = {
   intendedMarkdown?: string;
   /** The versions this write ended, when it is known (services/bodyLineage.ts watchHeldVersions). */
   holds?: Holds;
+  /** What the merge `markdown` comes from did not do as one of its sides had it (services/bodyEdits.ts). */
+  moveNotes?: readonly MoveNote[];
   /** The server held another text than `baseMarkdown` when it stored this write (services/bodyEdits.ts `overNewer`). */
   overNewer?: boolean;
   /** Anchors that move INTO this note with this change (a child note taken back as a paragraph): each goes on the
@@ -106,7 +109,7 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   // How the text of this write's version came to be (services/bodyEdits.ts): never fails the save.
   await recordBodyEdits({
     workspaceId, noteId: nodeId, stored: markdown, previous: change.previousMarkdown, base: change.baseMarkdown, basedOn: change.basedOnVersion, intended: change.intendedMarkdown, overNewer: change.overNewer,
-    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null, holds: change.holds,
+    bodyChange: change.bodyChange, system: systemJobOf(actor) !== null, holds: change.holds, moveNotes: change.moveNotes,
   });
   if (change.renamed) await relinkTarget(workspaceId, [nodeId]);
   // What the note shows now, through the one answer (services/shownBody.ts). A write of the body ends every other head of it, so after one the note shows

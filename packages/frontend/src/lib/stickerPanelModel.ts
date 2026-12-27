@@ -1,22 +1,28 @@
 // What the sticker panel lists (proposal stickers-2026-12-06 §5.3), as pure functions over the person's stickers: the tabs (最近用過, 收藏, each set with
-// 「未分類」 last, 最近刪除的貼紙 always last), what a tab shows, and the search over names and set names. No screen, no saving.
+// 「未分類」 last, 內建 always, 最近刪除的貼紙 always last), what a tab shows, and the search over names and set names. No screen, no saving. The pictures
+// that come with the app are only known here by their ids: their data (lib/builtinStickers) loads on use.
 
 import type { Sticker } from "@onden/contract";
 import { isUuid } from "@onden/markdown";
 import { displayTitle } from "./noteLabel";
 
-export type StickerTabId = "recent" | "favourites" | "deleted" | `set:${string}`;
-type StickerTab = { id: StickerTabId; kind: "recent" | "favourites" | "set" | "deleted"; /** The set's name (empty: 「未分類」); only for a set. */ setName?: string; count: number };
+export type StickerTabId = "recent" | "favourites" | "builtin" | "deleted" | `set:${string}`;
+type StickerTab = { id: StickerTabId; kind: "recent" | "favourites" | "set" | "builtin" | "deleted"; /** The set's name (empty: 「未分類」); only for a set. */ setName?: string; count: number };
 
 const collator = new Intl.Collator("zh-Hant", { numeric: true, sensitivity: "base" });
 
 export const setTabId = (setName: string): StickerTabId => `set:${setName}`;
 
-/** The tabs: 最近用過 and 收藏 when they hold something, each set by name (「未分類」 last), then 最近刪除的貼紙 (always, so a way back is always in reach).
+/** A built-in's id is a fixed uuid: 「最近用過」 stores only uuids (the server refuses others), and a version without that picture skips the id. */
+const BUILTIN_ID_PREFIX = "b0117a10-0000-4000-8000-";
+export const builtinStickerId = (number: number): string => `${BUILTIN_ID_PREFIX}${String(number).padStart(12, "0")}`;
+export const isBuiltinStickerId = (id: string): boolean => id.startsWith(BUILTIN_ID_PREFIX);
+
+/** The tabs: 最近用過 and 收藏 when they hold something, each set by name (「未分類」 last), 內建, then 最近刪除的貼紙 (both always there).
  *  `recentIds`: the placed-lately ids, newest first; the ones with no live sticker are not counted. */
 export function stickerTabs(live: readonly Sticker[], deleted: readonly Sticker[], recentIds: readonly string[]): StickerTab[] {
   const tabs: StickerTab[] = [];
-  const recent = recentStickers(live, recentIds).length;
+  const recent = recentStickers(live, recentIds).length + recentIds.filter(isBuiltinStickerId).length;
   if (recent > 0) tabs.push({ id: "recent", kind: "recent", count: recent });
   const favourites = live.filter((s) => s.favourite).length;
   if (favourites > 0) tabs.push({ id: "favourites", kind: "favourites", count: favourites });
@@ -24,12 +30,14 @@ export function stickerTabs(live: readonly Sticker[], deleted: readonly Sticker[
   for (const s of live) sets.set(s.set_name, (sets.get(s.set_name) ?? 0) + 1);
   const named = [...sets.keys()].filter((name) => name !== "").sort(collator.compare);
   for (const name of sets.has("") ? [...named, ""] : named) tabs.push({ id: setTabId(name), kind: "set", setName: name, count: sets.get(name)! });
+  // Never counted as empty, so someone with no stickers of their own opens on it. The panel does not show its count.
+  tabs.push({ id: "builtin", kind: "builtin", count: 1 });
   tabs.push({ id: "deleted", kind: "deleted", count: deleted.length });
   return tabs;
 }
 
 /** The live stickers placed lately, in the order they were placed (an id with no live sticker is skipped). */
-export function recentStickers(live: readonly Sticker[], recentIds: readonly string[]): Sticker[] {
+export function recentStickers<T extends { id: string }>(live: readonly T[], recentIds: readonly string[]): T[] {
   const byId = new Map(live.map((s) => [s.id, s]));
   return recentIds.flatMap((id) => { const s = byId.get(id); return s ? [s] : []; });
 }

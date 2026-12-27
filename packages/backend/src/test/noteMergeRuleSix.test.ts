@@ -1,7 +1,10 @@
 // What the paragraph merge with moves (rule 6, services/noteMerge) may not do: say "merged" over a change nobody sees, or ask where every change
 // fits. The cases are the shortest ones the random histories of scripts/measure-paragraph-merge-rules.mts found.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mergeHeadsByParagraphs } from "../services/noteMerge/index.js";
+
+// no database here: no history says what was dragged
+vi.mock("../services/bodyLineage.js", async (original) => ({ ...(await original<typeof import("../services/bodyLineage.js")>()), movesBetween: async () => [] }));
 
 /** The view of `texts` (newest first) over `base`, with moves. */
 async function merged(base: string, texts: readonly string[]) {

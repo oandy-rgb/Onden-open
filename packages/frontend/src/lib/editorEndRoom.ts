@@ -116,6 +116,13 @@ export function endRoomMargin(view: EditorView): number {
   return textEnd - block.bottom <= cfg.px ? Math.min(cfg.px, comfort) : 0;
 }
 
+/** Where the note's text ends on the screen. The last line's own block does not say: CodeMirror counts the room under it
+ *  as part of that block, and a tap in the room is a tap below the text. */
+export function textEndY(view: EditorView): number {
+  const room = view.state.field(roomOn, false) ? view.state.facet(roomConfig)?.px ?? 0 : 0;
+  return view.documentTop + view.lineBlockAt(view.state.doc.length).bottom - room;
+}
+
 export function endRoom(px: number, bottomEdge: () => number, atOnce = false): Extension {
   if (px <= 0) return [];
   return [

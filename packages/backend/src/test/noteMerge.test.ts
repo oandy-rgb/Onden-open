@@ -17,7 +17,7 @@ type MergeSide = Parameters<typeof composeParagraphs>[1][number];
 const back = vi.hoisted(() => ({ on: false }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
   const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return back.on ? 7 : real.CURRENT_BODY_MERGE_RULE; } };
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return real.CURRENT_BODY_MERGE_RULE + (back.on ? 1 : 0); } };
 });
 vi.mock("../services/noteMerge/switches.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/switches.js")>();

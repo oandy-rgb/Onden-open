@@ -21,7 +21,7 @@ const earlier = vi.hoisted(() => ({ build: false }));
 const composed = vi.hoisted(() => ({ n: 0 }));
 vi.mock("../services/noteMerge/compose.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/compose.js")>();
-  // the merge with moves (rule 6, paragraphs.ts) asks composeWithWhole, once a merge
+  // the merge with moves (rule 8, paragraphs.ts) asks composeWithWhole, once a merge
   return { ...real, composeWithWhole: (...args: Parameters<typeof real.composeWithWhole>) => { composed.n++; return real.composeWithWhole(...args); } };
 });
 

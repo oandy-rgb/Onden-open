@@ -53,6 +53,7 @@ import { editorSelectionTools } from "../lib/editorSelectionTools";
 import { bindEditorNote } from "../lib/editorParagraphActions";
 import { blockHistoryPreview } from "../lib/blockHistoryPreview";
 import { paragraphFrame } from "../lib/editorParagraphFrame";
+import { useMoveMarks } from "./moveNotes";
 import { blockMove } from "../lib/editorBlockMove";
 import { dispatchUserEdit } from "../lib/editorFormat";
 import type { BlockCitationRow } from "@onden/contract";
@@ -440,6 +441,7 @@ function MarkdownEditor({
             linkedParagraphsExtension,
             mentionCards,
             suggestionPlaces,
+            moveMarks,
             linkFollow.extension,
             emptyDocHint(placeholder ?? ""),
             editorFind,
@@ -476,6 +478,7 @@ function MarkdownEditor({
   // Called after the effect that creates the view: its effects need one.
   const text = useEditorNoteText({ viewRef, nodeKeyRef, nodeKey, value, onChange, onComposingChange });
   const { enterRoom } = text;
+  const moveMarks = useMoveMarks(viewRef, nodeKey);
 
   // The bars and menus over the text. After the view too: the keyboard watch needs one.
   const toolbars = useEditorToolbars({

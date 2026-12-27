@@ -1,6 +1,6 @@
 // Journey [offline-handwriting] — ink drawn with no network is queued and kept, never lost.
 //
-//   1. offline → a handwritten note → DRAW two strokes → TYPE a title → the writes are pending → reconnect → the server
+//   1. offline → a handwritten note → DRAW two strokes → RENAME it → the writes are pending → reconnect → the server
 //      has both strokes and the title. A new note is also MADE offline here (「＋」 → 「筆記 · 手寫」) and reopens on 「手寫」.
 //   2. offline → draw → switch to another note and back STILL OFFLINE → the stroke is still there (read from this device's
 //      mirror, not a network GET) → draw again → reconnect → the server has two.
@@ -13,7 +13,7 @@
 // use page.request (honours setOffline) and only run after reconnect.
 import { test, expect, type Page } from "@playwright/test";
 import { onePagePdf } from "./onePagePdf";
-import { SHAPES, drawStroke, makeOlderNote, newFromCreateSheet, newFromPalette, openedInk, storedInk, strokeCount } from "./handwritingFixtures";
+import { SHAPES, drawStroke, makeOlderNote, newFromCreateSheet, newFromPalette, openNoteRow, openedInk, renameOpenNote, storedInk, strokeCount } from "./handwritingFixtures";
 import { H, PAGE, clearRecoveryCopies, closeSideBySide, pendingCount, ready, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending } from "./helpers";
 
 type Attr = { key: string; value: string };
@@ -75,8 +75,7 @@ for (const shape of SHAPES) {
       await drawStroke(page, [[x + 120, y + 180], [x + 260, y + 200], [x + 380, y + 170]]);
 
       const title = `Offline sketch ${shape} ${stamp}`;
-      await page.locator(".obsidian-title-input").fill(title);
-      await page.locator(".obsidian-title-input").blur(); // leaving the field ends the rename
+      await renameOpenNote(page, title);
 
       // Both the ink save (debounced ~800ms) and the title PATCH are QUEUED, not
       // sent — the sync chip surfaces a pending count > 0.
@@ -102,7 +101,7 @@ for (const shape of SHAPES) {
       }
       await page.reload();
       await openedInk(page, shape);
-      await expect(page.locator(".obsidian-title-input")).toHaveValue(title);
+      await expect(openNoteRow(page)).toContainText(title);
     } finally {
       await context.setOffline(false);
       if (nodeId) await page.request.delete(`/api/nodes/${nodeId}`, H);
@@ -127,8 +126,7 @@ for (const shape of SHAPES) {
       await expectNoPending(page);
       if (shape === "new") nodeId = await newFromPalette(page);
       else await openedInk(page, shape);
-      await page.locator(".obsidian-title-input").fill(`Offline cold-start ${stamp}`);
-      await page.locator(".obsidian-title-input").blur();
+      await renameOpenNote(page, `Offline cold-start ${stamp}`);
       await expectNoPending(page);
 
       await goOffline(page, context);

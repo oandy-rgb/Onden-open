@@ -399,7 +399,7 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     await onNode(a.node, () => seedQ(`INSERT INTO sync_origins (workspace_id, origin, vouched_by, have) VALUES ($1, $2, 'admitted', $3::jsonb)`, [a.ws, bId, JSON.stringify(row.have)]));
     expect(await refusalOfA()).toBeNull();
     // more other origins than a snapshot may name
-    await onNode(a.node, async () => { for (let i = 0; i < 32; i++) await seedQ(`INSERT INTO sync_origins (workspace_id, origin, vouched_by, have) VALUES ($1, $2, 'admitted', $3::jsonb)`, [a.ws, crypto.randomUUID(), JSON.stringify(haveOfAll(0))]); });
+    await onNode(a.node, async () => { for (let i = 0; i < 32; i++) await seedQ(`INSERT INTO sync_origins (workspace_id, origin, vouched_by, have) VALUES ($1, $2, 'admitted', $3::jsonb)`, [a.ws, crypto.randomUUID(), JSON.stringify(haveOfAll(1))]); });
     expect(await refusalOfA()).toBe("snapshot_too_many_origins");
     await onNode(a.node, () => seedQ(`DELETE FROM sync_origins WHERE workspace_id = $1 AND origin <> $2`, [a.ws, bId]));
     expect(await refusalOfA()).toBeNull();
@@ -459,6 +459,20 @@ describe.skipIf(!isTestDb)("a node that holds other nodes' writes is the source 
     await expectSame(a, c, "A and C");
     expect((await resendAll(a, c)).stored).toBe(0);
   }, 900_000);
+
+  it("a device admitted but not yet joined, while another device exchanges, still joins: the snapshot names no origin it holds nothing of", async () => {
+    const { world, a, b } = await hub(SEED + 45);
+    const x = track(await openNode("x"));
+    const xId = await nodeIdOf(peerOf("X", x, world));
+    // the owner confirmed X on the centre; X's join has not finished (its connection dropped)
+    await admit(a, peerOf("X", x, world));
+    // the other device syncs both ways meanwhile: the centre's bundle names X at 0, and the other device's own bundle names it back
+    await exchange(a, b);
+    await exchange(b, a);
+    const cap = await capture(a.node, world, 12_000);
+    expect(Object.values(cap.summary.brought).flatMap((of) => Object.keys(of))).not.toContain(xId);
+    await fillFrom(x, world, cap);
+  }, 600_000);
 
   it("P5: every malformed or over-cap origin list, a page that names other origins, a stamp past its origin's number and a stamp nobody vouched for are refused; the shell is as before and joins after", async () => {
     const { world, a, b } = await hub(SEED + 50);

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { endRoom } from "../lib/editorEndRoom";
 import { editorTouch, placeCaretForTap } from "../lib/editorTouch";
 import { TAP_MAX_MS, TAP_SLOP_PX } from "../lib/ink";
 
@@ -58,6 +59,16 @@ describe("a tap that is not on text", () => {
     room.className = "cm-end-room";
     tap(room, 340);
     expect(changes).toEqual([v.state.doc.length]);
+  });
+
+  // CodeMirror's block for the last line includes the room under it (lib/editorEndRoom): a tap there is below the text.
+  it("in the room under the last line, which CodeMirror counts into the last line's block, still opens a new line", async () => {
+    const { v } = setup();
+    v.dispatch({ effects: StateEffect.appendConfig.of(endRoom(120, () => 1000, true)) });
+    await vi.waitFor(() => expect(v.dom.querySelector(".cm-end-room")).not.toBeNull());
+    v.lineBlockAt = ((pos: number) => ({ bottom: pos >= v.state.doc.length ? TOPS[2]! + 29 + 120 : TOPS[0]! + 29, top: TOPS[0]! })) as never;
+    tap(v.contentDOM, TOPS[2]! + 29 + 40);
+    expect(v.state.doc.toString()).toBe("one\ntwo\nthree\n");
   });
 
   it("beside a line it picks the nearest line by CodeMirror's own mapping, above the first line the start", () => {

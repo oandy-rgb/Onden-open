@@ -411,7 +411,8 @@ export const CENSUS_SCREENS = [
   { id: "phone-more-sheet", name: "手機：底部列的「更多」面板", async go(h) {
     if (!h.phone) skip("只有手機版面有底部列");
     await open(h, note(IDS.long));
-    await click(h.page.getByRole("button", { name: /^(更多|More)$/ }), "更多"); await settle(h);
+    // The long note has a 「更多」 of its own above the bar's.
+    await click(h.page.locator(".mobile-bottom-nav").getByRole("button", { name: /^(更多|More)$/ }), "更多"); await settle(h);
   } },
   { id: "tasks-sheet", name: "任務：打開一則任務", async go(h) {
     await open(h, "?view=tasks");

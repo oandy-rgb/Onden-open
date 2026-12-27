@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodePageImages, encodePageImages, mergePageImages, type PageImage } from "./pageImages.js";
-import { fillPendingPictures, pendingPictureHref, placedStickerMarkup, placedStickersUnder, stickerEdgePicture, stickerHasEdge, withStickerEdge, type PictureHref, type StickerArt } from "./placedSticker.js";
+import { fillPendingPictures, pendingPictureHref, placedStickerMarkup, placedStickersUnder, stickerEdgePicture, stickerEdgePictures, stickerHasEdge, withStickerEdge, type PictureHref, type StickerArt } from "./placedSticker.js";
 import { STICKER_EDGE_WIDTH, stickerEdgeOutline, type PictureCover } from "./stickerEdge.js";
 
 const loops = (d: string) => d.split("Z").filter(Boolean).map((part) => part.slice(1).split("L").map((p) => p.split(" ").map(Number) as [number, number]));
@@ -61,6 +61,14 @@ describe("the white edge of a sticker", () => {
     const edge = stickerEdgeOutline({ lines: [{ points: [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]], radius: 0 }], covers: [] })!;
     const nearest = Math.min(...loops(edge.d)[0]!.map(([x, y]) => Math.hypot(x - edge.minX, y - edge.minY)));
     expect(nearest).toBeGreaterThan(STICKER_EDGE_WIDTH * 0.35);
+  });
+
+  it("follows a drawing shipped with the app, under the address a host is told to decode", () => {
+    const drawn = art({ svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M8 8h8v8H8Z"/></svg>' });
+    const dot: PictureCover = { w: 10, h: 10, alpha: Uint8Array.from({ length: 100 }, (_, i) => ([44, 45, 54, 55].includes(i) ? 255 : 0)) };
+    const [address, ...more] = stickerEdgePictures(drawn);
+    expect(more).toEqual([]);
+    expect(stickerEdgePicture(drawn, { w: 200, h: 200 }, (src) => (src === address ? dot : null))!.width).toBeLessThan(0.6);
   });
 
   it("goes around the rectangle in a drawing the server keeps, whether or not the reader may see the picture", () => {

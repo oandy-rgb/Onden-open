@@ -4,12 +4,11 @@
 
 import { useCallback, useRef } from "react";
 import { mediaRefs, mediaUrl } from "@onden/markdown";
-import { canSplitSticker, decodeSticker, readStickerArt, splitSticker, stickerArtOf, stickerPlaceRect, withStickerEdge, type StickerArt } from "@onden/markdown/ink";
-import type { Sticker } from "@onden/contract";
+import { canSplitSticker, readStickerArt, splitSticker, stickerPlaceRect, withStickerEdge, type StickerArt } from "@onden/markdown/ink";
 import { addToast } from "../lib/appStore";
 import { downloadMedia, uploadMedia, writeErrors } from "../lib/data";
 import { t } from "../lib/i18n";
-import { stickerPictureSrc, type InkPageSession } from "../lib/ink";
+import type { InkPageSession, PlaceableSticker } from "../lib/ink";
 import { visiblePageRect, type PageImagesController } from "../lib/pageImages";
 import type { PageTextController } from "../lib/pageText";
 import { rememberStickerEdge, stickerEdgeChosen } from "../lib/stickerRecent";
@@ -62,10 +61,9 @@ export function useStickerPlacing(options: Options) {
 
   /** `at`: the point of the window a drag was let go at, instead of the middle of what is on screen. `covered`: the panel staying over the page,
    *  which a tapped sticker lands clear of. False when nothing was placed. */
-  const place = useCallback(async (sticker: Sticker, at?: { x: number; y: number }, covered?: Box): Promise<boolean> => {
+  const place = useCallback(async (sticker: PlaceableSticker, at?: { x: number; y: number }, covered?: Box): Promise<boolean> => {
     const { pics, book, pageSize, readOnly } = o.current;
-    const content = decodeSticker(sticker.content);
-    const made = content && stickerArtOf(content, stickerPictureSrc);
+    const made = sticker.made();
     if (readOnly || !pics || !made) return false;
     const api = book();
     const main = api?.mainVisiblePage();

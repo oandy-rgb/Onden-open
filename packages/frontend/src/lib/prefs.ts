@@ -276,6 +276,10 @@ export const PREFS = {
   recentBlocks: { key: "onden.recentBlocks", scope: "account" },
   /** The notes that hold two versions (lib/data/noteConflictMarks), as the last sync answer listed them: the line above them shows offline too. */
   noteConflictMarks: { key: "onden.noteConflicts", scope: "account" },
+  /** What merges did not do as one side had it (lib/data/moveNotes), as the last sync answer listed it. */
+  moveNotes: { key: "onden.moveNotes", scope: "account" },
+  /** This device's copy of which of them this account has read (lib/moveNotesSeen): the server keeps the account's. */
+  moveNotesSeen: { key: "onden.moveNotesSeen", scope: "account" },
   /** This device's copy of the stickers placed lately (lib/stickerRecent): the server keeps the account's. */
   recentStickers: { key: "onden.recentStickers", scope: "account" },
   /** The sticker set used last on this browser: where 「存成貼紙」 puts the next one. */

@@ -72,8 +72,8 @@ describe("the panel's tabs and search", () => {
   const live = [sticker("cat", { name: "貓", set_name: "動物", favourite: true }), sticker("dog", { name: "狗", set_name: "動物" }), sticker("star", { name: "星星" }), sticker("tree", { name: "樹", set_name: "植物" })];
   const gone = [sticker("old", { name: "舊的", deleted_at: "2026-12-05T00:00:00Z" })];
   it("lists recent and favourites when they hold something, the sets with 「未分類」 last, and recently deleted last of all", () => {
-    expect(stickerTabs(live, gone, ["tree", "missing"]).map((x) => x.id)).toEqual(["recent", "favourites", "set:動物", "set:植物", "set:", "deleted"]);
-    expect(stickerTabs(live, [], []).map((x) => x.id)).toEqual(["favourites", "set:動物", "set:植物", "set:", "deleted"]);
+    expect(stickerTabs(live, gone, ["tree", "missing"]).map((x) => x.id)).toEqual(["recent", "favourites", "set:動物", "set:植物", "set:", "builtin", "deleted"]);
+    expect(stickerTabs(live, [], []).map((x) => x.id)).toEqual(["favourites", "set:動物", "set:植物", "set:", "builtin", "deleted"]);
   });
   it("recent keeps the order they were placed in and skips what no longer exists", () => {
     expect(stickersOfTab("recent", live, gone, ["tree", "missing", "cat"]).map((s) => s.id)).toEqual(["tree", "cat"]);
@@ -81,7 +81,7 @@ describe("the panel's tabs and search", () => {
   it("opens on the first tab that holds something", () => {
     expect(defaultStickerTab(stickerTabs(live, gone, ["tree"]))).toBe("recent");
     expect(defaultStickerTab(stickerTabs(live, gone, []))).toBe("favourites");
-    expect(defaultStickerTab(stickerTabs([], gone, []))).toBe("deleted");
+    expect(defaultStickerTab(stickerTabs([], gone, []))).toBe("builtin"); // no stickers of their own: the ones that come with the app
   });
   it("searches names and set names, every word, any case", () => {
     const labels = { unnamed: "Untitled", unsorted: "Unsorted" };

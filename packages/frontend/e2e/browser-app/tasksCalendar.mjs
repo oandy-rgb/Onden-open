@@ -488,7 +488,8 @@ try {
       // Opened sideways, the week shows as much above now as where the whole bar sticks (120px, less just after
       // midnight): what a day holds above its hours is scrolled past, not counted as part of the 120.
       await page.getByRole("button", { name: "下一週" }).click();
-      await page.getByRole("button", { name: "上一週" }).click();
+      // Back to today's week, not to the one left: on a Sunday that one is next week (it holds tomorrow) and has no line at now.
+      await page.getByRole("button", { name: "回到今天" }).click();
       await page.waitForTimeout(800);
       const opened = await grid.evaluate((box) => {
         const dates = box.querySelector(".tg-head-dates").getBoundingClientRect(), body = box.querySelector(".tg-body");

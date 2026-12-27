@@ -76,7 +76,7 @@ export {
 // A sticker placed on a page (placedSticker.ts).
 export {
   readStickerArt, stickerArtOf, stickerArtSvg, placedStickerMarkup, placedStickersUnder, pendingPictureHref, pendingPicturesIn, fillPendingPictures, stickerPlaceRect, splitSticker, canSplitSticker, turnedBounds,
-  stickerHasEdge, withStickerEdge, stickerEdgePicture,
+  stickerHasEdge, stickerEdgePictures, withStickerEdge, stickerEdgePicture,
   type StickerArt, type PictureHref, type PictureCoverOf,
 } from "./placedSticker.js";
 export type { PictureCover } from "./stickerEdge.js";

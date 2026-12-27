@@ -1,5 +1,6 @@
 // The one-time recomputation that goes with the merge rule (services/receivedDerivation.ts recomputeShownViews): views stored by the old rule are worked
 // out again, stopped half way and run again it ends the same, it writes no history, and a restarted server runs it.
+import { MOVED_MERGE_RULE } from "../services/noteMerge/paragraphs.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -62,7 +63,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     expect(before.map((r) => r.kind)).toEqual(ids.map(() => "needs-decision"));
     const written = await history(a);
 
-    build.rule = 6;
+    build.rule = MOVED_MERGE_RULE;
     class Killed extends Error {}
     await expect(recompute(a, { pageSize: 1, afterNote: async (done: number) => { if (done === 2) throw new Killed("stopped"); } })).rejects.toThrow(Killed);
     const half = await rows(a);
@@ -85,7 +86,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     expect(Number(links)).toBe(3);
 
     // the way back: a rule above the paragraph ones that merges by lines
-    build.rule = 7;
+    build.rule = MOVED_MERGE_RULE + 1;
     expect(await recompute(a)).toEqual({ notes: 3, changed: 3, failed: 0 });
     expect((await rows(a)).map((r) => [r.kind, r.markdown])).toEqual(before.map((r) => [r.kind, r.markdown]));
     expect(await history(a)).toEqual(written);
@@ -104,7 +105,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     });
     await start();
     expect((await rows(a))[0]!.kind).toBe("needs-decision");
-    build.rule = 6;
+    build.rule = MOVED_MERGE_RULE;
     await start();
     expect((await rows(a))[0]).toMatchObject({ kind: "merged", markdown: merged });
     // noted as done: a later start does not go through the notes again, so a row nothing else wrote stays as it is
@@ -112,7 +113,7 @@ describe.skipIf(!isTestDatabase())("stored views worked out again for a new merg
     await start();
     expect((await rows(a))[0]).toMatchObject({ markdown: "left alone" });
     // another rule is another pass
-    build.rule = 7;
+    build.rule = MOVED_MERGE_RULE + 1;
     await start();
     expect((await rows(a))[0]).toMatchObject({ kind: "needs-decision" });
   }, 900_000);

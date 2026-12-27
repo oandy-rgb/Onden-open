@@ -4,7 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEditorKeyboard } from "../hooks/useEditorKeyboard";
 import { forgetOpenKeyboard } from "../hooks/useVirtualKeyboard";
-import { barClearancePx, baseRoomPx, editorKeyboard, roomSlot } from "./editorKeyboard";
+import { barClearancePx, barClearance, baseRoomPx, editorKeyboard, roomSlot } from "./editorKeyboard";
 
 // A fake visualViewport that pans and shrinks like a phone's does while the keyboard is up.
 function installViewport(height: number) {
@@ -123,7 +123,8 @@ describe("editor keyboard owner", () => {
     const height = room(view)?.style.height;
     expect(height).toBeTruthy();
     for (let typed = 0; typed < 10; typed++) { view.dispatch({ changes: { from: view.state.doc.length, insert: "\nx" } }); frames(10); await Promise.resolve(); expect(room(view)?.style.height).toBe(height); }
-    expect(bottomMargin(view)).toBeLessThanOrEqual(baseRoomPx(500)); // the room's size is not the caret's margin
+    // The room's size is not the caret's margin: the margin is the comfort room above what can be seen, plus the keyboard's part.
+    expect(bottomMargin(view)).toBeLessThanOrEqual(baseRoomPx(500) + 300);
   });
 
   it("where the browser shrinks the layout for the keyboard (Android: the inset stays 0) there is no room under the last line at any time", () => {
@@ -377,6 +378,23 @@ describe("editor keyboard owner", () => {
     Object.defineProperty(window, "innerHeight", { value: 500, configurable: true });
     vv.move({ height: 500 });
     expect(result.current.barInset).toBe("0px");
+  });
+
+  // CodeMirror 6.44 subtracts a margin from the window's bottom when the page scrolls, not from the visual viewport's (iOS, and
+  // Chrome in desktop mode on a tablet, shrink only that one): a margin sized against what can be seen lands under the bar.
+  it("when the page scrolls and only the visual viewport shrank for the keyboard, the margins are measured from the window's bottom", async () => {
+    vi.useFakeTimers();
+    const vv = installViewport(664);
+    const { view, viewRef, barRef } = mount();
+    barRef.current.getBoundingClientRect = () => ({ top: 303, height: 61 }) as DOMRect;
+    const margin = () => Math.max(0, ...view.state.facet(EditorView.scrollMargins).map((of) => of(view)?.bottom ?? 0));
+    renderHook(() => useEditorKeyboard({ viewRef, barRef, barUp: true, writing: true, onKeyboardClosed: () => {} }));
+    vv.move({ height: 364 });
+    await settle(30);
+    expect(view.state.field(barClearance).px).toBe(664 - 303 + 8);
+    // The room under the last line asks for a distance above what can be seen (a third of it, more than the bar takes):
+    // the keyboard's part is added to it too.
+    expect(margin()).toBe(Math.round(364 * 0.3) + 300);
   });
 
   it("an inner scroller (the note column) measures its margin from its own foot, so the keyboard's height is in it when the layout did not shrink", () => {

@@ -4,7 +4,7 @@ import { savedTasksForNote } from "./savedTasks.js";
 import { planTagMatches } from "./blockNodes.js";
 import { db } from "../dbKysely.js";
 import { withViews } from "./functionRefs.js";
-import { anchorsForSaveOver, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
+import { moveNotesOfView, anchorsForSaveOver, shownBodiesOf, shownBodyKinds } from "./shownBody.js";
 import { appendOrderKey, assertOrderKey, respaceIfTooLong, translateLegacySortOrder } from "./orderKeys.js";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "kysely";
@@ -24,7 +24,8 @@ import { withIdempotencyClaim } from "../spine/idempotency.js";
 import { canReadNode } from "./readPolicy.js";
 import { slugForTitle } from "./nodes.js";
 import { makeInversePatch, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
-import { mergeSavedText } from "./noteMerge/index.js";
+import { mergeSavedText, movesOfSave } from "./noteMerge/index.js";
+import type { MoveNote } from "@onden/contract";
 import { putBlob } from "./blobs.js";
 import { bodyTextNotInHistory, eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
 import { endHeadsOverStoredValue } from "../spine/noteConflicts.js";
@@ -421,6 +422,8 @@ type ShownWrite = { body: string | null; editor?: { base: string | undefined; co
 export async function replaceShownBody(workspaceId: string, id: string, stored: string) {
   const viewText = (await shownBodiesOf(workspaceId, [id])).get(id); // set while the body holds two heads
   const shown = viewText ?? stored;
+  // a save over the view stores its merge: what that did not do as one side had it goes with the version
+  const viewNotes = viewText === undefined ? [] : await moveNotesOfView(id);
   return {
     viewText,
     /** The body the write replaces: what the merge base, the no-op test and the undo patch compare against. */
@@ -444,7 +447,7 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
            *  (services/bodySideEffects.ts), with what it records and moves the anchors from. */
           async settle({ body, derive, retireAnchors }: {
             body: string; retireAnchors?: readonly string[];
-            derive: ((made: Pick<BodyChange, "previousMarkdown" | "shownBefore" | "anchorsOnPrevious" | "baseMarkdown" | "holds">) => Promise<void>) | null;
+            derive: ((made: Pick<BodyChange, "previousMarkdown" | "shownBefore" | "anchorsOnPrevious" | "baseMarkdown" | "holds" | "moveNotes">) => Promise<void>) | null;
           }): Promise<void> {
             // A write over a merged view whose text is exactly the stored body (the winning head's: the person took out what only the other head had) writes a value
             // already stored, so no stamp: the body unit is written again by this write, so its heads end as any write over the view ends them (before the body's
@@ -464,6 +467,7 @@ export async function replaceShownBody(workspaceId: string, id: string, stored: 
               shownBefore: shown,
               ...(madeFrom !== undefined ? { baseMarkdown: madeFrom } : {}),
               ...(holds ? { holds } : {}),
+              ...(sent !== null && viewNotes.length > 0 ? { moveNotes: viewNotes } : {}),
             });
             for (const anchorId of retired) await retireAnchor(workspaceId, id, anchorId);
             // Over a merged view the anchors move from the shown text onto the written one; when that lands on exactly the places already stored, the move writes
@@ -567,6 +571,7 @@ async function saveNodeChange(
     // writer's text there, and BODY_CONFLICT keeps the other writer's text so
     // the inbox can offer it back.
     let bodyConflicts: BodyConflict[] = [];
+    let mergeNotes: readonly MoveNote[] = [];
     // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
     let writerSent: string | undefined;
     // The server held newer text than the writer's base: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole).
@@ -580,13 +585,15 @@ async function saveNodeChange(
       const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED" && !record.agentRunRevert;
       // incoming === base (a title-only save re-sends the body it started
       // from) merges to the server's body: skipping it wrote the stale body back.
-      const { merged, conflicts } = mergeSavedText(baseMarkdown, newBody, oldBody,
-        { by: record.agentRunRevert ? "run" : record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict });
+      const { merged, conflicts, moveNotes = [] } = mergeSavedText(baseMarkdown, newBody, oldBody,
+        { by: record.agentRunRevert ? "run" : record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict,
+          moves: bothWrote ? await movesOfSave(id, baseMarkdown, newBody, oldBody, record.bodyChange?.moves) : undefined });
       if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
       if (merged !== newBody) writerSent = newBody;
       newBody = merged;
       next.markdown = merged;
       bodyConflicts = conflicts;
+      mergeNotes = moveNotes;
       if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
     }
     // An undo or redo of an AI run that would change nothing, every paragraph of it being mixed with what the note holds, is no undo: refused, so it
@@ -734,6 +741,7 @@ async function saveNodeChange(
             ...("markdown" in nodeInput && baseMarkdown !== undefined && record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}),
             ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
             ...(overNewer ? { overNewer } : {}),
+            moveNotes: [...made.moveNotes ?? [], ...mergeNotes],
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
           }),

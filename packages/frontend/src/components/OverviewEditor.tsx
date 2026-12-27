@@ -34,6 +34,7 @@ import MarkdownEditor, { type InsertPageKind, type MarkdownEditorHandle } from "
 import FeaturedFields from "./FeaturedFields";
 import NoteDecisions from "./NoteDecisions";
 import { NoteTwoVersions } from "./noteConflicts";
+import { MoveNotes } from "./moveNotes";
 import InlineProps from "./InlineProps";
 import type { Tag } from "../lib/api";
 import "./OverviewEditor.css";
@@ -749,6 +750,7 @@ export default function OverviewEditor({
 
           <NoteDecisions nodeId={node.id} onOpenNode={onSelectNode} />
           <NoteTwoVersions nodeId={node.id} />
+          <MoveNotes nodeId={node.id} />
           {showsText && canEdit && draft.length >= NOTE_SPLIT_SUGGEST_CHARS && <Suspense fallback={null}><NoteSplitHint node={node} size={draft.length} /></Suspense>}
           {showsText && <Suspense fallback={null}><NoteEdgeOutline nodeId={node.id} markdown={settledDraft} /></Suspense>}
 

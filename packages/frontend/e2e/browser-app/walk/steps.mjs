@@ -170,7 +170,8 @@ export const uploadsPdf = ({ makePdf, fileName }) => step("4 上傳 PDF", async 
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), w.press(panel.getByRole("button", { name: "建立", exact: true }))]);
   await chooser.setFiles({ name: fileName, mimeType: "application/pdf", buffer: makePdf() });
   const stem = fileName.replace(/\.pdf$/, "");
-  await page.waitForFunction((t) => document.querySelector(".obsidian-title-input")?.value === t, stem, WAIT);
+  // A PDF note shows no name over its pages; the list's open row says which note is open.
+  await sidebar(w).locator(".obsidian-page-button.active", { hasText: stem }).first().waitFor({ state: "attached", timeout: WAIT.timeout });
   report.check(true, `開了以檔名命名的筆記「${stem}」`);
   // The page is drawn, or the viewer says it could not load: either ends the wait; then what a person sees is checked.
   const failed = page.getByText("無法載入這份 PDF");

@@ -7,6 +7,7 @@ import type { Sticker } from "@onden/contract";
 import PageImageLayer from "../components/page/PageImageLayer";
 import { usePageClipboard } from "../hooks/usePageClipboard";
 import { useStickerPlacing } from "../hooks/useStickerPlacing";
+import { placeableSticker } from "../lib/ink";
 import { EditOrder, redoNext, undoNewest } from "../lib/editOrder";
 import { stackedEngine } from "./helpers/pageStacks";
 import { PageImagesController, resizedTurned, turnToward, visiblePageRect } from "../lib/pageImages";
@@ -48,14 +49,14 @@ function Controls({ pics, onSplit, onEdge }: { pics: PageImagesController; onSpl
 describe("placing a sticker on a page", () => {
   it("is one object in the middle of what is visible, sized to it, selected, and one undo takes it away", async () => {
     const { hook, pics, pasted, stacks } = setup();
-    await act(async () => { expect(await hook.result.current.stickers.place(sticker)).toBe(true); });
+    await act(async () => { expect(await hook.result.current.stickers.place(placeableSticker(sticker))).toBe(true); });
     const [placed] = pics.images("page");
     // Visible: x 250–750, y 250–1250 (page units). Between 25% (125) and 60% (300) of 500: the sticker keeps its own size, 200 × 100 grown by the
     // 4-wide line that runs corner to corner.
     expect(placed).toMatchObject({ x: 398, y: 698, w: 204, h: 104, alt: "貓", src: "" });
     expect(pasted).toEqual([]);
     expect(pics.isHeld()).toBe(true);
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     expect(pics.images("page")[1]!.x).not.toBe(400);
     act(() => { expect(undoNewest(stacks)).toBe(true); });
     expect(pics.images("page")).toHaveLength(1);
@@ -67,7 +68,7 @@ describe("placing a sticker on a page", () => {
     const { hook, pics } = setup();
     render(<Controls pics={pics} />);
     expect(screen.queryByRole("group")).toBeNull();
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     expect(screen.getByRole("group", { name: "貓" })).toBeTruthy();
     expect(document.querySelectorAll("[data-page-image-handle]")).toHaveLength(4);
     expect(document.querySelector("[data-page-image-turn]")).not.toBeNull();
@@ -77,7 +78,7 @@ describe("placing a sticker on a page", () => {
 
   it("「拆成筆跡」 turns it into ink where it lies, as one step", async () => {
     const { hook, pics, pasted, stacks } = setup();
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     act(() => { hook.result.current.stickers.split("page", pics.images("page")[0]!.id); });
     expect(pics.images("page")).toHaveLength(0);
     expect(pasted[0]!.ink.strokes[0]!.points).toEqual([[400, 700], [600, 800]]);
@@ -89,7 +90,7 @@ describe("placing a sticker on a page", () => {
 describe("a sticker's white edge", () => {
   it("is turned on from the small menu as one undo step, and the next sticker placed gets it", async () => {
     const { hook, pics, saved, stacks } = setup();
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     expect(pics.images("page")[0]!.fx).toBeUndefined();
     const first = pics.images("page")[0]!.id;
     const view = render(<Controls pics={pics} onEdge={hook.result.current.stickers.setEdge} />);
@@ -103,16 +104,16 @@ describe("a sticker's white edge", () => {
     expect(pics.images("page")).toHaveLength(1);
     act(() => { expect(redoNext(stacks)).toBe(true); });
     expect(pics.image("page", first)!.fx).toEqual({ edge: "white" });
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     expect(pics.images("page")[1]!.fx).toEqual({ edge: "white" });
     act(() => { hook.result.current.stickers.setEdge("page", first, false); });
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     expect(pics.images("page")[2]!.fx).toBeUndefined();
   });
 
   it("is drawn under the art on the page", async () => {
     const { hook, pics } = setup();
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     act(() => { hook.result.current.stickers.setEdge("page", pics.images("page")[0]!.id, true); });
     function Art() {
       const doc = useSyncExternalStore(pics.subscribe, pics.getSnapshot);
@@ -130,7 +131,7 @@ describe("a selection that holds a sticker", () => {
     const { hook, pics, stacks } = setup();
     const engine = stacks[0] as ReturnType<typeof stackedEngine>;
     engine.pasteClip({ strokes: [{ id: "w", points: [[300, 300, 0.5], [340, 340, 0.5]], color: "#15130d", size: 4, toolId: "pen" }], shapes: [] }, 0, 0);
-    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    await act(async () => { await hook.result.current.stickers.place(placeableSticker(sticker)); });
     // A deleted stroke stays in the drawing as an erased one, so ask what is there to pick up.
     const held = () => [engine.itemsInRect({ x1: 0, y1: 0, x2: 1000, y2: 2000 }).strokeIds.length, pics.images("page").length];
     act(() => hook.result.current.clip.setFrame({ page: "page", x: 0, y: 0, w: 1000, h: 2000 }));

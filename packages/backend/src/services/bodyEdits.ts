@@ -9,7 +9,8 @@
 //                `latest` (that text is no version: the note's latest version, and the ops from its text), `editor` (the writer named the version: the editor's PATCH `based_on_version`, a collaboration room).
 //   source       `typed` (the editor's ChangeSet, verified), `derived` (worked out from the two texts), `system` (a system job's write, worked out).
 //   lands        `exact` (the parent's text with the ops is this version's text) or `merged` (the writer's edit, which the server merged with newer text).
-//   moves        the blocks the writer's edit moved (spine/bodyEditMoves.ts), only those the two texts bear out; null for none. No merge reads it yet.
+//   moves        the blocks the writer's edit moved (spine/bodyEditMoves.ts), only those the two texts bear out; null for none. The merge reads them (services/noteMerge/recorded.ts).
+//   move_notes   what the merge this version stores did not do as one side had it (spine/bodyEditMoves.ts MoveNote); null for none. services/moveNotes.ts lists them.
 //
 // Recording the log never fails the save it is part of: what goes wrong in it (an edit that cannot be worked out, a row the database refuses) is
 // rolled back to a savepoint and leaves the version without its row, which the commit check counts (sync_clock.body_edit_misses, countBodyEditMisses;
@@ -30,7 +31,8 @@ import { applyBodyEditOps, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { parentKeys, type Holds } from "../spine/bodyParents.js";
 import { bodyEditOpsOf, deriveBodyEditOps } from "./bodyEditOps.js";
 import { verifiedMoves } from "./blockMoves/index.js";
-import type { BlockMoveRecord } from "../spine/bodyEditMoves.js";
+import { MAX_BLOCK_MOVES, type BlockMoveRecord } from "../spine/bodyEditMoves.js";
+import type { MoveNote } from "@onden/contract";
 
 /** What a write that changed a note's title or text knows about how its text came to be. */
 type BodyEditFacts = {
@@ -57,10 +59,12 @@ type BodyEditFacts = {
   /** The versions the write ended (services/bodyLineage.ts watchHeldVersions; spine/bodyParents.ts). Given and naming none: the write was over a view of
    *  several versions and what it ended is not known, so its parent is not to be believed. Absent: an ordinary write. */
   holds?: Holds;
+  /** What the merge this write stores did not do as one of its sides had it: the server's merge of it, or of the view it was saved over. */
+  moveNotes?: readonly MoveNote[];
 };
 
 type Pending = { version_key: string; kind: string; gen: number; content_hash: string; content: string | null };
-type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "hash" | "latest"; source: "typed" | "derived" | "system"; lands: "exact" | "merged"; ops: BodyEditOp[]; moves?: BlockMoveRecord[] };
+type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "hash" | "latest"; source: "typed" | "derived" | "system"; lands: "exact" | "merged"; ops: BodyEditOp[]; moves?: BlockMoveRecord[]; move_notes?: readonly MoveNote[] };
 
 
 /**
@@ -69,7 +73,7 @@ type Row = { version_key: string; parent_keys: string[]; parent_by: "editor" | "
  * unchanged). A transaction that minted no such version (a received bundle, a system note) records nothing. Throws only what ends the transaction anyway (the header).
  */
 export async function recordBodyEdits(facts: BodyEditFacts): Promise<void> {
-  if (facts.holds) return writeInSavepoint(facts); // the usual save's one statement writes one parent
+  if (facts.holds || facts.moveNotes?.length) return writeInSavepoint(facts); // the usual save's one statement writes one parent and no notes
   let candidates: ReturnType<typeof usualCandidates>;
   try {
     candidates = usualCandidates(facts);
@@ -193,15 +197,16 @@ async function writeBodyEdits(f: BodyEditFacts): Promise<void> {
     const edit = editOf(f, parent.text, target, p.kind !== "set_aside" && (target === f.stored || sentAside) && parent.text === (f.base ?? parent.text));
     if (edit === null) return;
     const holds = p.kind !== "set_aside" && target === f.stored ? f.holds : undefined;
-    rows.push({ version_key: p.version_key, parent_keys: parentKeys(parent.key, holds), parent_by: parent.by, ...edit });
+    const told = p.kind !== "set_aside" && target === f.stored && f.moveNotes?.length ? { move_notes: f.moveNotes.filter((_, i) => i < MAX_BLOCK_MOVES) } : {};
+    rows.push({ version_key: p.version_key, parent_keys: parentKeys(parent.key, holds), parent_by: parent.by, ...edit, ...told });
     // the next version of the same write is based on this one (a text set aside is content the note never had: nothing is based on it)
     if (p.kind !== "set_aside" && !sentAside) parent = { key: p.version_key, text: target, by: "hash" };
   }
   if (rows.length === 0) return;
   await sql`
-    INSERT INTO note_body_edits (workspace_id, note_id, version_key, parent_keys, parent_by, source, lands, ops, moves)
-    SELECT ${f.workspaceId}::uuid, ${f.noteId}::uuid, r.version_key, r.parent_keys, r.parent_by, r.source, r.lands, r.ops, r.moves
-      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(version_key text, parent_keys text[], parent_by text, source text, lands text, ops jsonb, moves jsonb)`.execute(db);
+    INSERT INTO note_body_edits (workspace_id, note_id, version_key, parent_keys, parent_by, source, lands, ops, moves, move_notes)
+    SELECT ${f.workspaceId}::uuid, ${f.noteId}::uuid, r.version_key, r.parent_keys, r.parent_by, r.source, r.lands, r.ops, r.moves, r.move_notes
+      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(version_key text, parent_keys text[], parent_by text, source text, lands text, ops jsonb, moves jsonb, move_notes jsonb)`.execute(db);
 }
 
 /** The note's latest version of its text in this generation, besides `exclude` (this write's own), with its text; null when none is stored. */

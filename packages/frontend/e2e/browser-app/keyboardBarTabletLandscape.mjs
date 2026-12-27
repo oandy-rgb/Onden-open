@@ -75,6 +75,9 @@ try {
     const context = await browser.newContext({ ...sc.device, locale: "zh-TW" });
     await context.addInitScript(([pointer, anyCoarse, resizes]) => {
       const answers = { "(pointer: coarse)": pointer === "coarse", "(pointer: fine)": pointer === "fine", "(any-pointer: coarse)": anyCoarse, "(display-mode: standalone)": true };
+      // Playwright's setViewportSize shrinks `screen` with the window; a device's screen does not shrink for its keyboard. Kept as at the
+      // load, or the app takes the shrunk window for one lying under the status bar (appShell/statusBarBoot.js) and adds 24 px.
+      for (const side of ["width", "height"]) { const value = window.screen[side]; Object.defineProperty(window.screen, side, { get: () => value, configurable: true }); }
       const real = window.matchMedia.bind(window);
       window.matchMedia = (q) => {
         const list = real(q);

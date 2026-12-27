@@ -61,7 +61,7 @@ describe("the sticker panel", () => {
   it("opens on the favourites, lists each set, and 「未分類」 comes last before recently deleted", async () => {
     render(<Harness onPlace={() => true} />);
     await screen.findByRole("tab", { name: "Favourites" });
-    expect(screen.getAllByRole("tab").map((x) => x.textContent)).toEqual(["Favourites", "動物", "Unsorted", "Recently deleted stickers"]);
+    expect(screen.getAllByRole("tab").map((x) => x.textContent)).toEqual(["Favourites", "動物", "Unsorted", "Built-in", "Recently deleted stickers"]);
     expect(tiles().map((x) => x.getAttribute("aria-label"))).toEqual(["貓"]);
   });
 
@@ -144,12 +144,15 @@ describe("the sticker panel", () => {
     expect(tiles().map((x) => x.getAttribute("aria-label"))).toEqual(["貓", "狗"]);
     await user.clear(screen.getByRole("searchbox", { name: "Search stickers" }));
     await user.type(screen.getByRole("searchbox", { name: "Search stickers" }), "沒有這個");
-    expect(screen.getByText("No sticker matches.")).toBeTruthy();
+    expect(await screen.findByText("No sticker matches.")).toBeTruthy(); // said once the built-ins have been searched too
   });
 
-  it("says what to do when there are no stickers at all", async () => {
+  it("someone with no stickers opens on 內建, which still says how to make their own", async () => {
     live = [];
     render(<Harness onPlace={() => true} />);
+    expect((await screen.findByRole("tab", { name: "Built-in" })).getAttribute("aria-selected")).toBe("true");
+    await screen.findByRole("button", { name: "Cat" });
+    expect(tiles()).toHaveLength(60);
     expect((await screen.findByText(/No stickers yet/)).textContent).toContain("Save as sticker");
   });
 

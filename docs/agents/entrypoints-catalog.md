@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（70）
+## 介面零件（71）
 
 ### 手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級
 
@@ -445,6 +445,14 @@ outline-offset: var(--ac-focus-offset);`
 - 入口：`frontend/src/components/PlacePicker.tsx`（`PlacePicker`）；`frontend/src/components/PlaceSheet.tsx`（`default`）；`frontend/src/lib/placeGroups.ts`（`movePlaceGroups`、`newNotePlaceGroups`、`parentPlaceGroups`、`noteChoiceGroups`）　項目 `place-picker`
 - 寫法：`import { PlacePicker } from "./components/PlacePicker";`
 - 為什麼：讓使用者選位置（移到…、新筆記放哪）用它，選單內容和誰看得到的提示才一致。
+
+### 要用 App 內建的貼紙（清單、分組、搜尋、它的圖）
+
+- 入口：`frontend/src/hooks/useBuiltinStickers.ts`（`useBuiltinStickers`）　項目 `builtin-stickers`
+- 寫法：`import { useBuiltinStickers } from "./hooks/useBuiltinStickers";
+export const useNames = () => useBuiltinStickers(true).module?.BUILTIN_STICKERS.map((s) => s.name) ?? [];`
+- 取代：直接 import src/vendor/fluent-emoji 或 lib/builtinStickers（會把圖帶進開機 JS）
+- 為什麼：圖只在用到時才載入；放下的是自帶圖的複本，清單改了不影響已經放上的。
 
 ### 要知道手寫頁上放的貼紙是什麼：讀它、畫它（畫面、匯出、發布）、算放在哪、拆回筆跡
 

@@ -32,6 +32,7 @@ import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
 import { presentNoteIdSql } from "../../spine/taskIdentity.js";
 import { serverIdentityField } from "../../spine/stamps.js";
 import { noteConflictIds } from "../noteConflictMarks.js";
+import { moveNotesOf } from "../moveNotes.js";
 import type { RespacedGroup } from "../orderKeys.js";
 
 // Bound the POST payload so a client can't ask the server to diff an unbounded
@@ -502,6 +503,7 @@ export async function buildSyncDelta(
       ...(await serverIdentityField()),
       membership_epoch: membershipEpoch,
       note_conflicts: await noteConflictIds(workspaceId, readableSet),
+      move_notes: await moveNotesOf(workspaceId, readableSet),
       nodes: { upsert: nodesUpsert, delete: [...nodeDelete].filter(couldHold) },
       edges: { upsert: edgesUpsert, delete: [...edgeDelete], replace_for: edgeReplaceFor },
       pointers: { upsert: pointersUpsert, delete: [], replace_for: edgeReplaceFor },

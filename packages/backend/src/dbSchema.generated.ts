@@ -728,6 +728,7 @@ export interface NoteBlockRefs {
 export interface NoteBodyEdits {
   gen: Generated<number>;
   lands: string;
+  move_notes: Json | null;
   moves: Json | null;
   note_id: string;
   ops: Json;
@@ -775,6 +776,7 @@ export interface NoteShownBodies {
   head_table: Generated<string>;
   kind: string;
   markdown: string;
+  move_notes: Json | null;
   node_id: string;
   workspace_id: string;
 }

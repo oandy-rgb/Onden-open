@@ -108,7 +108,7 @@ describe("what travels with a moved block", () => {
     press("up");
     const taken = takeEditorChanges("n1", md.length, text().length)!;
     expect(taken.body.carried_anchors).toEqual(expect.arrayContaining([{ id: "b", from: 0, to: 4 }, { id: "a", from: 6, to: 11 }]));
-    expect(taken.taken.apply(view.state.toText(md)).toString()).toBe("beta\n\nalpha");
+    expect(taken.taken.composed.apply(view.state.toText(md)).toString()).toBe("beta\n\nalpha");
   });
 
   it("a folded heading stays folded, also after undo, and nothing is put inside its section", () => {

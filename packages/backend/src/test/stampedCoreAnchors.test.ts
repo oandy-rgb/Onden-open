@@ -43,6 +43,19 @@ describe("the anchors of a text made of two versions", () => {
     for (const order of [tie, [...tie].reverse()]) expect(mergeAnchors({ base, heads: order, merged: "合併後的內文" }, keepPlaces)[0]).toMatchObject({ status: "maybe", candidate: { from: 3, to: 5 } });
   });
 
+  // found by blockTagsTwoNodes: one device rewrote the paragraph, the other only another one; its guess hid the paragraph's row, and its tags with it
+  it("a writer whose own words stand in the merged text knows where the paragraph is; the one that never touched it only guesses", () => {
+    const merged = "整段改寫過了\n\n乙改的";
+    const guess = fact("a1", 0, 0, "甲", { status: "maybe" });
+    const move: MoveAnchorsFn = (anchors, from) => (from.startsWith("甲") ? anchors.map(() => guess) : anchors.map((a) => ({ ...a })));
+    const heads = [head("整段改寫過了\n\n乙", fact("a1", 0, 6, "整段改寫過了")), head("甲\n\n乙改的", fact("a1", 0, 1, "甲"))];
+    for (const order of [heads, [...heads].reverse()]) expect(mergeAnchors({ base, heads: order, merged }, move)).toEqual([fact("a1", 0, 6, "整段改寫過了")]);
+    // two that both find their own words, at two places: still nobody's to decide
+    const twice = "x\n\nx";
+    const both = [head("x\n\n甲", fact("a1", 0, 1, "x")), head("甲\n\nx", fact("a1", 3, 4, "x"))];
+    expect(mergeAnchors({ base, heads: both, merged: twice }, keepPlaces)[0]).toMatchObject({ status: "maybe", candidate: { from: 0, to: 1 } });
+  });
+
   it("an anchor that is waiting to be looked up in one version does not stay waiting once the versions disagree", () => {
     const heads = [head("甲版", fact("a1", 0, 0, "x", { status: "lost", recoveryPending: true })), head("乙版", fact("a1", 2, 3, "x"))];
     expect(mergeAnchors({ base, heads, merged: "合併後" }, keepPlaces)[0]).toMatchObject({ status: "maybe", recoveryPending: false });

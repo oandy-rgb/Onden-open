@@ -5,7 +5,7 @@
 //   in a view that asks for one (`conflict`, `needs-decision`), a typed word not shown is in one of the heads it offers, or a conflict said it.
 // A "person" here never saves over a view that asks for a decision: that save IS the decision, and drops what it leaves out.
 // Each node is a database of its own. Replay a red run: NOTE_CHAOS_SEED=<n>.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { readHave } from "../spine/stampedBundle.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
@@ -19,10 +19,6 @@ import { asks, textsKept } from "./helpers/noteMergeWorld.js";
 import { exchange, manyPeers, type Peer, settleOver, everyPair } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 
 registerShippedModules();
 

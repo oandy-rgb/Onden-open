@@ -2,6 +2,7 @@ export function pinRunSeed(): number;
 export const PROPS_SEED: number;
 export function seedFrom(name: string, knownClass?: string): number;
 export const ALL_FRESH: boolean;
+export const dailyOr: (full: number, everyday: number) => number;
 export const KNOWN_CLASSES: Record<string, { file: string; issues: number[]; pins: string[]; seed: string }>;
 export function knownClassSeed(name: string): number;
 export function fixedCase(seed: number, reason: string): number;

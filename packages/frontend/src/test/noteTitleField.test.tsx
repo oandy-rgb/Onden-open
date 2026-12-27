@@ -66,6 +66,31 @@ describe("a new note's title", () => {
   });
 });
 
+describe("the title's height", () => {
+  it("is measured again when its pane gets narrower, though the title is the same", async () => {
+    vi.mocked(apiFetch).mockImplementation(async () => new Response("[]", { status: 200 }));
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private tell: () => void) {}
+      observe(el: Element) { watched.set(el, this.tell); }
+      disconnect() {}
+    });
+    let [width, height] = [600, 40];
+    vi.spyOn(HTMLTextAreaElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(() => height);
+    try {
+      await act(async () => { render(editor("標題很長很長很長")); });
+      expect(title().style.height).toBe("40px");
+      [width, height] = [300, 80];
+      await act(async () => { watched.get(title())!(); await new Promise((done) => requestAnimationFrame(done)); });
+      expect(title().style.height).toBe("80px");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+});
+
 describe("a note nobody named", () => {
   it("is 「未命名」 in lists, whether its title is blank or the placeholder", () => {
     expect(isPlaceholderTitle("Untitled")).toBe(true);

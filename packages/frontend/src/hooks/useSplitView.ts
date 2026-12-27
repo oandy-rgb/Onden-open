@@ -3,8 +3,8 @@ import { useStableCallback } from "./useStableCallback";
 import { functionPageTarget, navigate, setGraphFocus, stepPaneEntry, useGraphFocus } from "./useUrlLocation";
 import { onPaneDelete } from "../lib/historyIntent";
 import { neighborAfterDelete } from "../lib/childOrder";
-import { addToast, isNoteGone, setOverviewView, setSelectedId, useAllNodes, useNoteGone } from "../lib/appStore";
-import { dayNotes } from "../lib/data";
+import { addToast, isNoteGone, setOverviewView, setSelectedId, useAllNodes, useHasNoteOrTag, useNoteGone } from "../lib/appStore";
+import { dayNotes, useLeaveMissingNote } from "../lib/data";
 import { t } from "../lib/i18n";
 import { CONTENT_TAB, activeTabKey } from "../lib/viewTabs";
 import { defaultRightNote, isModClick, notePress, samePane, type PaneTarget, type Side } from "../lib/splitView";
@@ -222,12 +222,33 @@ export function useSplitView({ mode, setMode, selectedId, notesView, viewTab, op
   // kept until the pane changes, for its position only: the note can vanish well before the workspace check says it is gone.
   const rightId = split.right?.kind === "note" ? split.right.id : null;
   const gone = useNoteGone(rightId);
-  const previous = useRef<{ id: string | null; row: (typeof nodes)[number] | undefined }>({ id: null, row: undefined });
+  const present = useHasNoteOrTag(rightId);
+  const previous = useRef<{ id: string | null; row: (typeof nodes)[number] | undefined; shown: boolean }>({ id: null, row: undefined, shown: false });
+  const shownBefore = previous.current.id === rightId && previous.current.shown;
   useEffect(() => {
-    const prior = previous.current.id === rightId ? previous.current.row : undefined;
-    previous.current = { id: rightId, row: (rightId ? nodeIndexOf(nodes).get(rightId) : undefined) ?? prior };
-    if (gone && rightId) handOffDeletedPane(rightId, () => prior ? neighborAfterDelete([...nodes, prior], rightId) : null);
-  }, [gone, nodes, rightId]);
+    const same = previous.current.id === rightId;
+    const prior = same ? previous.current.row : undefined;
+    const row = rightId ? nodeIndexOf(nodes).get(rightId) : undefined;
+    const shown = (same && previous.current.shown) || present;
+    previous.current = { id: rightId, row: row ?? prior, shown };
+    if (gone && rightId && shown) handOffDeletedPane(rightId, () => prior ? neighborAfterDelete([...nodes, prior], rightId) : null);
+  }, [gone, nodes, present, rightId]);
+
+  // A side whose address (or saved pane) names a note this workspace does not have gives its place to the list, which
+  // says why (lib/data/missingNote). The left side in any of its tabs; the right one only for a note it never showed.
+  const missingRight = gone && !shownBefore ? rightId : null;
+  useLeaveMissingNote(missingRight,
+    () => navigate(() => setRight(null), { history: "replace" }),
+    () => { if (split.right) setRight(split.right); });
+  const leftGone = useNoteGone(mode === "notes" ? selectedId : null);
+  const missingLeft = leftGone ? selectedId : null;
+  useLeaveMissingNote(missingLeft,
+    () => navigate(() => {
+      // A board (or saved view) of no note is not the list.
+      if (notesView !== "editor" || viewTab) selectTab(CONTENT_TAB);
+      setSelectedId(null);
+    }, { history: "replace" }),
+    () => { if (missingLeft) setSelectedId(missingLeft); });
 
   // A drop decides here, for every source.
   useEffect(() => onSplitDrop((target, side, from) => {

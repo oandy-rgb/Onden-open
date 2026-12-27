@@ -232,6 +232,41 @@ describe("side by side: a function dragged from the bar", () => {
     expect(drops).toEqual([[{ kind: "page", mode: "tasks" }, "right", "menu"]]);
   });
 
+  describe("an entry in 更多", () => {
+    const openMore = () => {
+      fireEvent.click(button("More"));
+      return within(screen.getByRole("menu", { name: "More" })).getByRole("menuitem", { name: "Workspace changes" });
+    };
+
+    it("has the same menu: 「開在右邊」 opens it there and puts both menus away", () => {
+      const { props } = renderNavigation();
+      expect(fireEvent.contextMenu(openMore())).toBe(false); // the browser's own menu stays away
+      const menu = screen.getByRole("menu", { name: "Workspace changes" });
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open on the right", "Pin to navigation bar", "Customize navigation bar…"]);
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Open on the right" }));
+      expect(drops).toEqual([[{ kind: "page", mode: "timeline" }, "right", "menu"]]);
+      expect(props.setMode).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("「釘到導覽列」 puts it on the bar", () => {
+      renderNavigation();
+      fireEvent.contextMenu(openMore());
+      fireEvent.click(screen.getByRole("menuitem", { name: "Pin to navigation bar" }));
+      expect(labels()).toContain("Workspace changes");
+    });
+
+    it("can be dragged to the right half", () => {
+      renderNavigation();
+      const item = openMore();
+      fireEvent.dragStart(item, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+      act(() => { splitDrag.drop(1000); });
+      fireEvent.dragEnd(item);
+      expect(drops).toEqual([[{ kind: "page", mode: "timeline" }, "right", "function"]]);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+  });
+
   it("a phone's right-click menu has no 「開在右邊」 (no side by side there)", () => {
     setPhoneLayout(true);
     try {

@@ -59,6 +59,17 @@ async function settle(page, { quietMs = 400, maxMs = 6_000 } = {}) {
   }), { quietMs, maxMs }).catch(() => {});
 }
 
+/** Have the whole page drawn again. What Chromium drew while the page was still laying itself out it keeps, so the edge of an icon (the tab's page icon
+ *  beside 「內容」, 6 pixels, up to 25 steps) differed between two runs of one build. An opacity on the root for two frames throws all of it away. */
+async function drawAfresh(page) {
+  await page.evaluate(() => new Promise((done) => {
+    const root = document.documentElement.style;
+    const frames = (then) => requestAnimationFrame(() => requestAnimationFrame(then));
+    root.setProperty("opacity", "0.999");
+    frames(() => { root.removeProperty("opacity"); frames(done); });
+  })).catch(() => {});
+}
+
 const firstLine = (e) => String(e?.message ?? e).split("\n").find((l) => l.trim())?.trim().slice(0, 240) ?? "（沒有訊息）";
 const slug = (name) => name.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 40) || "step";
 
@@ -77,6 +88,7 @@ async function walk(browser, site, script, width, out, extraCss, judge, result) 
   let previous = null;
   const shoot = async (i, name, still) => {
     await settle(page);
+    await drawAfresh(page);
     const file = join(dir, `${String(i).padStart(2, "0")}-${slug(name)}.png`);
     const png = await page.screenshot({ path: file, animations: "disabled", caret: "hide" });
     const step = { i, name, file: relative(out, file), ok: true, why: null, still };

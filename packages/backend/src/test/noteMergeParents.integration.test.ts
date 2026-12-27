@@ -21,13 +21,10 @@ const earlier = vi.hoisted(() => ({ build: false }));
 const composed = vi.hoisted(() => ({ n: 0 }));
 vi.mock("../services/noteMerge/compose.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/compose.js")>();
-  return { composeParagraphs: (...args: Parameters<typeof real.composeParagraphs>) => { composed.n++; return real.composeParagraphs(...args); } };
+  // the merge with moves (rule 6, paragraphs.ts) asks composeWithWhole, once a merge
+  return { ...real, composeWithWhole: (...args: Parameters<typeof real.composeWithWhole>) => { composed.n++; return real.composeWithWhole(...args); } };
 });
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 vi.mock("../services/bodyLineage.js", async (original) => {
   const real = await original<typeof import("../services/bodyLineage.js")>();
   const nothing = () => Promise.resolve(undefined);
@@ -103,7 +100,7 @@ describe.skipIf(!isTestDatabase())("the change record keeps both parents of a me
   it("a person keeps the shown text of a conflict: that stands for the side left out too, so a node still writing from it does not bring the conflict back", async () => {
     const { peers, id } = await mergeWorld(open, 3);
     const [a, b, c] = peers as [Peer, Peer, Peer];
-    // the side left out changed another paragraph too, so what is kept is a text of its own (a choice that keeps the newer head as it is writes no version)
+    // the side left out changed another paragraph too, so what is kept is a text of its own (the next test keeps the newer head as it is)
     await savedFrom(a, id, (t) => t.replace("First paragraph.", "Opening paragraph.").replace("Fourth paragraph.", "Fourth paragraph. a0x"));
     await exchange(a, c); // C goes on from the side that will be left out
     await savedFrom(b, id, (t) => t.replace("First paragraph.", "First section."));
@@ -120,6 +117,31 @@ describe.skipIf(!isTestDatabase())("the change record keeps both parents of a me
     await exchangeAll(peers);
     await expectAllShown(peers, id, ["a0x", "a1x", "c1x", "First section."]);
     expect(await loaded(c, id)).not.toContain("Opening paragraph.");
+  }, 600_000);
+
+  it("a person keeps the newer version as it is: a paragraph the other version had removed is theirs to keep, and is not lost when that version goes on", async () => {
+    const { peers, id } = await mergeWorld(open, 2);
+    const [a, b] = peers as [Peer, Peer];
+    await savedFrom(b, id, (t) => t.replace("\n\nFourth paragraph.", "").replace("Second paragraph.", "Second, by B."));
+    await savedFrom(a, id, (t) => t.replace("Second paragraph.", "Second, by A."));
+    // A's record says it may hold more than it names (typed over a view of two versions), and its write names no base: the view may not merge it, a choice may read it
+    await on(a, () => q(`UPDATE note_body_edits SET parent_keys = ARRAY[parent_keys[1], parent_keys[1], 'b:' || repeat('0', 64)] WHERE note_id = $1`, [id]));
+    await on(a, () => q(`UPDATE sync_stamps SET meta = NULL WHERE row_key = $1 AND table_name = 'content_nodes' AND field = 'body'`, [id]));
+    await exchange(b, a);
+    expect(await kindOn(a, id)).toBe("needs-decision");
+    const view = (await on(a, () => a.call("GET", `/api/sync/conflicts/${id}`))) as { token: string };
+    await on(a, () => a.call("POST", `/api/sync/conflicts/${id}/resolve`, { token: view.token, choice: "keep" }));
+    // A goes on as the editor does, naming the version it has open; B goes on from the version A chose over
+    const shown = (await on(a, () => a.call("GET", `/api/nodes/${id}`))) as { markdown: string; body_version: string };
+    expect(shown.markdown).toContain("Fourth paragraph.");
+    await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown: shown.markdown.replace("First paragraph.", "First paragraph. a1x"), base_markdown: shown.markdown, based_on_version: shown.body_version }));
+    await savedFrom(b, id, (t) => t.replace("Third paragraph.", "Third paragraph. b1x"));
+    await both(a, b);
+    for (const p of peers) {
+      const now = (await on(p, () => p.call("GET", `/api/sync/conflicts/${id}`))) as { current: { text: string }; versions: Array<{ text: string | null }> };
+      const onScreen = [now.current.text, ...now.versions.map((v) => v.text ?? "")].join("\n");
+      for (const words of ["Fourth paragraph.", "a1x", "b1x", "Second, by A."]) expect(onScreen, `${p.name}: ${words}`).toContain(words);
+    }
   }, 600_000);
 
   it("a bundle twice, and a process that dies while taking one: the same record, merged", async () => {

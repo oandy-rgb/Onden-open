@@ -1283,13 +1283,15 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.extended == 'daily'
     timeout-minutes: ${{ matrix.timeout }}
     # Two halves on two runners: run-all.mjs alone takes ~50 minutes (main, 2026-11-22), and in one job the layout audit
-    # behind it was cut off by the time limit. The feature scripts took 47, 49 and over 58 minutes on three runs (a slower
-    # runner: the 2000-note workspace took 89 s instead of 67 s), so their half has 90.
+    # behind it was cut off by the time limit. The feature scripts outgrew the 90 minutes they were then given (cut off on 2026-12-26 and
+    # 2026-12-27 with no summary at all), so they run in three parts.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: features, name: "feature scripts", timeout: 90 }
+          - { part: features, scripts: 1/3, name: "feature scripts 1/3", timeout: 60 }
+          - { part: features, scripts: 2/3, name: "feature scripts 2/3", timeout: 60 }
+          - { part: features, scripts: 3/3, name: "feature scripts 3/3", timeout: 60 }
           - { part: pages, name: "slides · touch · layout audit · diagrams", timeout: 60 }
     steps:
       - uses: actions/checkout@v7
@@ -1318,7 +1320,7 @@ jobs:
         if: matrix.part == 'features'
         working-directory: packages/frontend
         # --require-engines: an engine that cannot start fails the step (on a developer's machine it is a skip).
-        run: node e2e/browser-app/run-all.mjs --require-engines
+        run: node e2e/browser-app/run-all.mjs --require-engines --part ${{ matrix.scripts }}
       - name: The screens gate's self-test (e2e/screens/tool/selftest.mjs)
         if: matrix.part == 'pages' && (success() || failure())
         working-directory: packages/frontend

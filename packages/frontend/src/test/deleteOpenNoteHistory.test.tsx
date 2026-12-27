@@ -1,8 +1,8 @@
 // Deleting the note that is open moves the focus to its neighbour by itself. That move replaces the deleted note's
 // history entry, so Back goes to the page before it and never to the address of a note that no longer exists.
-// A note that is not in the workspace (an old link, deleted elsewhere) says so and offers a way out, not a loading pane.
+// A note that is not in the workspace (an old link, deleted elsewhere) gives its place to the list (missingNoteAddress.test.tsx).
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, renderHook, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { useUrlSync } from "../hooks/useUrlLocation";
 import OverviewEditorHost from "../components/OverviewEditorHost";
 import { nodeActions } from "../lib/data";
@@ -82,29 +82,9 @@ describe("a note that is not in the workspace", () => {
     expect(getAppState().selectedId).toBe("a");
   });
 
-  it("only reports a missing note once an actual workspace has been read and checked", () => {
-    resetAppState({ online: false, bootstrapped: true, selectedId: "a", data: noWorkspaceData });
-    host();
-    const missing = () => screen.queryByText("It no longer exists, or you can't see it.");
-    expect(missing()).toBeNull();
-    act(() => setAppState({ membershipGated: true, data: { ...noWorkspaceData, workspace } }));
-    expect(missing()).toBeNull();
-    act(() => setAppState({ membershipGated: false }));
-    expect(missing()).toBeTruthy();
-  });
-
-  it("says it no longer exists and the button leaves the address", async () => {
-    resetAppState({ online: true, bootstrapped: true, selectedId: "gone", data: { ...noWorkspaceData, workspace, nodes: [node("a", 1)], tags: [] } });
-    host();
-    expect(screen.getByText("It no longer exists, or you can't see it.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back to notes list" }));
-    expect(getAppState().selectedId).toBeNull();
-  });
-
   it("while the workspace has not loaded yet it is still the loading pane (a cold boot's URL note is on its way)", () => {
     resetAppState({ online: true, bootstrapped: false, selectedId: "gone", data: { ...noWorkspaceData, nodes: [], tags: [] } });
     const { container } = host();
-    expect(screen.queryByText("It no longer exists, or you can't see it.")).toBeNull();
     expect(container.querySelector(".lazy-loading-pane")).not.toBeNull();
   });
 });

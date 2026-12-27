@@ -1,15 +1,11 @@
 // What the two callers of the paragraph merge (services/noteMerge) get with its switches on, database-free: the save's merge, the view of a note's
 // heads, and the shadow comparison's version of both. The integration tests reach these only through Postgres.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mergeHeads, mergeHeadsByParagraphs, mergeSavedText, mergeSavedTextByParagraphs, notesHistoryMayChange, storedViewsRule } from "../services/noteMerge/index.js";
 import type { Unit } from "../spine/stampedMerge/unit.js";
 import { sha256Hex } from "../utils.js";
 import { mergeBody } from "../services/eventLog/index.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 
 const BASE = "買牛奶。\n\n寫作業。\n\n倒垃圾。\n";
 const mine = BASE.replace("買牛奶。", "買豆漿。");
@@ -61,7 +57,7 @@ const held = async (hash: string) => (hash === sha256Hex(BASE) ? BASE : null);
 
 describe("the view of two heads with the paragraph rule", () => {
   it("is asked again for the stored views and for notes whose history arrives", () => {
-    expect(storedViewsRule()).toBe(5);
+    expect(storedViewsRule()).toBe(6);
     expect(notesHistoryMayChange(["甲", "乙"])).toEqual(["甲", "乙"]);
   });
 

@@ -49,10 +49,10 @@ test("HIST-05: preview target stable across merged saves and offline", async ({ 
   expect(await page.locator(".nh-versions .nh-row").count(), "the list is kept offline").toBe(rowsAtOpen);
   await expect(page.locator(".nh-actions .ui-btn--primary"), "Restore is not offered offline").toBeDisabled();
   await page.context().setOffline(false);
-  // Back online the window is still open, and the typed draft reached the server beside the saves that landed meanwhile: two sides that
-  // only added text to the same line both stay (docs/decisions/body-three-way-merge.md, exception of 2026-11-17).
+  // Back online the window is still open, and the typed draft reached the server. It is on the line the other saves wrote on too, so it is shown and their
+  // text is kept in the conflict to choose from (docs/decisions/body-three-way-merge.md, merge rule 6 of 2026-12-27; before it both were put on the line).
   await expect(page.locator(".nh")).toHaveCount(1);
   await expect.poll(async () => (await (await page.request.get(`/api/nodes/${n.id}`, H)).json()).markdown as string, { timeout: 30_000 }).toContain("draft-typed");
-  const server = (await (await page.request.get(`/api/nodes/${n.id}`, H)).json()).markdown as string;
-  expect(server, "and the saves that landed meanwhile are kept").toContain("more3");
+  const kept = await (await page.request.get(`/api/events?event_type=BODY_CONFLICT&target_id=${n.id}&limit=10`, H)).text();
+  expect(kept, "and the saves that landed meanwhile are kept").toContain("more3");
 });

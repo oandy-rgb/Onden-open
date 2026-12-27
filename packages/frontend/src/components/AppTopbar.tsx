@@ -1,5 +1,5 @@
-import { ChevronDown, PanelLeft, PanelRight, PinOff, Search, Settings, SlidersHorizontal } from "lucide-react";
-import { Suspense, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, PanelLeft, PanelRight, Pin, PinOff, Search, Settings, SlidersHorizontal } from "lucide-react";
+import { Suspense, memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { useAccountSession } from "../lib/accountSession";
 import SyncStatus, { useSyncTrouble, type SyncAction } from "./SyncStatus";
 import ShellDialog from "./ShellDialog";
@@ -49,7 +49,7 @@ type NavigationProps = {
  * entries fold into 「更多 ▾」 when the bar runs out of width (never wrapping
  * or scrolling); core pages never fold. 「更多 ▾」 also holds the destinations
  * not pinned, and 「自訂導覽列…」 (Settings › 導覽列). A right click on an
- * entry offers 「從導覽列移除」. */
+ * entry, on the bar or in 更多, offers 「開在右邊」 and 「從導覽列移除」 or 「釘到導覽列」. */
 export function AppNavigation(props: NavigationProps) {
   return <NavigationBar {...props} />;
 }
@@ -125,28 +125,41 @@ function NavigationBar(props: Partial<NavigationProps> & { preview?: boolean; on
   const onFoldedChange = props.onFoldedChange;
   useEffect(() => { onFoldedChange?.(foldedKey ? foldedKey.split("|") : []); }, [foldedKey, onFoldedChange]);
   const foldedCurrent = !preview && inMore.some((d) => d.current);
-  // A function can be dragged to the right half (lib/splitViewStore): the click still loads the left.
-  const button = ({ id, label, Icon, open, current: here, indicators, view }: NavDestination) => {
+  // On the bar and in 更多 alike, a function can be dragged to the right half (lib/splitViewStore) and has a menu: the click still loads the left.
+  const gestures = ({ id, label, view }: NavDestination) => (preview || id === "notes" ? {} : {
+    ...(view && {
+      draggable: true,
+      onDragStart: (event: DragEvent) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", t(label)); splitDrag.begin({ kind: "page", mode: view }, "function"); },
+      onDragEnd: () => { splitDrag.cancel(); setMoreOpen(false); },
+    }),
+    onContextMenu: (event: MouseEvent) => { event.preventDefault(); setEntryMenu({ id, x: event.clientX, y: event.clientY }); },
+  });
+  const button = (destination: NavDestination) => {
+    const { id, label, Icon, open, current: here, indicators } = destination;
     const current = here && !preview;
     return (
     <Pressable key={id} type="button" className={classNames("topbar-mode-btn", current && "active")}
       data-destination={id} aria-current={current ? "page" : undefined} onClick={preview ? undefined : open}
-      draggable={!preview && id !== "notes" && !!view || undefined}
-      onDragStart={!preview && id !== "notes" && view ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", t(label)); splitDrag.begin({ kind: "page", mode: view }, "function"); } : undefined}
-      onDragEnd={!preview && id !== "notes" && view ? () => { splitDrag.cancel(); } : undefined}
-      onContextMenu={preview || id === "notes" ? undefined : (event) => { event.preventDefault(); setEntryMenu({ id, x: event.clientX, y: event.clientY }); }}>
+      {...gestures(destination)}>
       <Icon size={16} aria-hidden="true" /><span>{t(label)}</span>
       <NavMarks indicators={indicators} />
     </Pressable>
     );
   };
-  const menuItem = ({ id, label, Icon, open, current, indicators }: NavDestination) => (
+  const menuItem = (destination: NavDestination) => {
+    const { id, label, Icon, open, current, indicators } = destination;
+    return (
     <MenuItem key={id} onSelect={open} data-destination={id} aria-current={current ? "page" : undefined}
-      className="topbar-more-item">
+      className="topbar-more-item" {...gestures(destination)}>
       <Icon size={16} aria-hidden="true" /><span>{t(label)}</span>
       <NavMarks indicators={indicators} />
     </MenuItem>
-  );
+    );
+  };
+  const entryOf = entryMenu && nav.candidates.find((d) => d.id === entryMenu.id);
+  const entryView = canSplitHere ? entryOf?.view : undefined;
+  // Something chosen in an entry's menu also puts away the 更多 it was opened from.
+  const choose = (act: () => void) => () => { act(); setMoreOpen(false); };
 
   return (
     <nav ref={navRef} className={classNames("app-primary-nav", preview ? "app-primary-nav--preview" : "topbar-desktop-only")}
@@ -173,16 +186,22 @@ function NavigationBar(props: Partial<NavigationProps> & { preview?: boolean; on
         </Menu>
       )}
       {entryMenu && (
-        <Menu popover={entry} label={t(nav.candidates.find((d) => d.id === entryMenu.id)?.label ?? "")}>
-          {canSplitHere && nav.candidates.find((d) => d.id === entryMenu.id)?.view && (
-            <MenuItem onSelect={() => { const view = nav.candidates.find((d) => d.id === entryMenu.id)?.view; if (view) requestSplitOpen({ kind: "page", mode: view }, "right"); }}>
+        <Menu popover={entry} label={t(entryOf?.label ?? "")}>
+          {entryView && (
+            <MenuItem onSelect={choose(() => requestSplitOpen({ kind: "page", mode: entryView }, "right"))}>
               <span>{t("Open on the right")}</span>
             </MenuItem>
           )}
-          <MenuItem onSelect={() => nav.unpin(entryMenu.id, "desktop")}>
-            <PinOff size={16} aria-hidden="true" /><span>{t("Remove from navigation bar")}</span>
-          </MenuItem>
-          <MenuItem onSelect={() => openSettings("navigation")}>
+          {nav.unpinned.some((d) => d.id === entryMenu.id) ? (
+            <MenuItem onSelect={choose(() => { nav.pin(entryMenu.id, "desktop"); })}>
+              <Pin size={16} aria-hidden="true" /><span>{t("Pin to navigation bar")}</span>
+            </MenuItem>
+          ) : (
+            <MenuItem onSelect={choose(() => nav.unpin(entryMenu.id, "desktop"))}>
+              <PinOff size={16} aria-hidden="true" /><span>{t("Remove from navigation bar")}</span>
+            </MenuItem>
+          )}
+          <MenuItem onSelect={choose(() => openSettings("navigation"))}>
             <SlidersHorizontal size={16} aria-hidden="true" /><span>{t("Customize navigation bar…")}</span>
           </MenuItem>
         </Menu>

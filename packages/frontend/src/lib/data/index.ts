@@ -107,6 +107,7 @@ export { sendOrQueue, moveStuckWritesToRecovery, flushPendingWrites, savedFor, w
 export const loadKeptWrites = () => import("./keptWrites");
 export { stopAllSendingHere } from "./sendingHere";
 export { dataSync, localCopy, recovery } from "./sync";
+export { dismissMissingNote, useLeaveMissingNote, useMissingNote } from "./missingNote";
 export type { OfflineQueueFailedDetail } from "./writeQueue";
 export type { LostWrite } from "./writeRecovery";
 export type { ViewChanges, ViewInput } from "./viewWriter";

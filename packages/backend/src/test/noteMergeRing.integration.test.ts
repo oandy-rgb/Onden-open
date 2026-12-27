@@ -1,6 +1,6 @@
 // A damaged change record in which versions name each other as parents, in a ring: there is no newest common version to name, so the merge by history
 // answers that it cannot (services/bodyLineage.ts), and does not pick one of the versions the ring leaves over.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { mergeByHistory } from "../services/bodyLineage.js";
 import { composeParagraphs } from "../services/noteMerge/compose.js";
@@ -12,10 +12,6 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 registerShippedModules();
 
 const open: RealNode[] = [];

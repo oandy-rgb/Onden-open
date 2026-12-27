@@ -14,15 +14,13 @@ import { PaneCommandsActive, TOGGLE_PANE_VIEW } from "../lib/paneCommands";
 import { authorKindOf } from "../lib/history";
 import { OPEN_NOTE_HISTORY_EVENT } from "../hooks/usePaletteState";
 import OverviewEditor from "./OverviewEditor";
-import EmptyState from "./EmptyState";
 import { PaneReading } from "../hooks/usePageScrollRestore";
-import { navigate } from "../lib/historyIntent";
 import type { NoteDisplayRow } from "./NoteActions";
 import { WiredNoteActions, type NoteActionsWiring } from "./WiredNoteActions";
 import NoteRelations from "./NoteRelations";
 import type { OpenNoteHistory } from "./NoteEditedLine";
 import { useVersionHistoryDialog, type NodeVersion } from "./NoteVersionHistory";
-import { addToast, setSelectedId, setOverviewView, useWorkspaceChecked, useOnline, useTagRows, useSelectedId, useAllNodes, useOverviewSelectedNode, useOverviewView } from "../lib/appStore";
+import { addToast, setSelectedId, setOverviewView, useOnline, useTagRows, useSelectedId, useAllNodes, useOverviewSelectedNode, useOverviewView } from "../lib/appStore";
 import { nodeNeedsBody } from "../lib/api";
 import type { ContentNode, Tag } from "../lib/api";
 import { t } from "../lib/i18n";
@@ -80,7 +78,6 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
   const view = paneNode ? paneView : storedView;
   const online = useOnline();
   const nodes = useAllNodes();
-  const workspaceChecked = useWorkspaceChecked();
   const allTags = useTagRows();
   // The same compare/restore dialog as the timeline's recent saves.
   const history = useVersionHistoryDialog({ node: node ?? null, nodeVersions, onSelectNode: onFollowLink ?? setSelectedId, acceptRequests: !paneNode });
@@ -110,17 +107,6 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
       : [],
     [node, allTags],
   );
-
-  // The address names a note this workspace does not have: deleted (here, on another device), an old link, access
-  // removed. Once the workspace is loaded and checked (a cold boot's URL note has not reached the store before that)
-  // there is nothing on its way: say so and give a way out, instead of a loading pane that never ends.
-  const noteMissing = selectedId !== null && node?.id !== selectedId && workspaceChecked;
-  if (noteMissing) {
-    return (
-      <EmptyState variant="notFound" size="page" title={t("It no longer exists, or you can't see it.")}
-        ctaLabel={t("Back to notes list")} onCta={() => navigate(() => setSelectedId(null), { history: "replace" })} />
-    );
-  }
 
   // Two not-ready states share the pane: (1) a slim-bootstrap row whose body
   // is still on the server (nodeNeedsBody — hydrateNode is fetching it), and

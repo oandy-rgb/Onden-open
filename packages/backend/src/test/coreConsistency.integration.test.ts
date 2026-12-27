@@ -179,14 +179,14 @@ describe.skipIf(!isTestDb)("core consistency under concurrent writes", () => {
     assert.equal((await patch(id, { markdown: "清單 v2\n買豆漿\n\n結尾\n", base_markdown: base })).status, 200);
     await awaitAllDispatchers();
     const row = (await q("SELECT markdown FROM content_nodes WHERE id=$1", [id])).rows[0];
-    // "清單" and "買牛奶" are one changed run on the second writer's side, so
-    // both lines are one conflict; the second writer's text is kept.
+    // Both wrote the second line: the second writer's stands and the first's is offered. The first line only the
+    // second writer typed in, so it is in both versions (services/noteMerge/lines.ts).
     assert.equal(row.markdown, "清單 v2\n買豆漿\n\n結尾\n");
     type Conflicts = { payload: { conflicts: Array<{ current: string }> } };
     const events = (await q<Conflicts>("SELECT payload FROM domain_events WHERE target_id=$1 AND event_type='BODY_CONFLICT'", [id])).rows;
     assert.equal(events.length, 1);
     assert.deepEqual(events[0].payload.conflicts, [{
-      base: "清單\n買牛奶\n", incoming: "清單 v2\n買豆漿\n", current: "清單\n買咖啡\n", before: "", after: "\n",
+      base: "清單\n買牛奶\n", incoming: "清單 v2\n買豆漿\n", current: "清單 v2\n買咖啡\n", before: "", after: "\n",
     }]);
 
     // Both rewrite the middle line (an addition at one point would merge, #672).

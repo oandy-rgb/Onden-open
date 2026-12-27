@@ -58,7 +58,7 @@
   - **基底要有來歷才送**：頭的 `meta.base` 是寫的那台自己填的；這台只把和那則筆記有來歷的字當基底送出（`spine/historyLayer.ts` TIED TO ITS NOTE）。
   - **長度**：舊版本與基底的內文不受一則筆記的長度限制（合起來的字、編輯器送的基底、上限之前的筆記都可能更長，誠實的節點握得住），只受每段內容的上限 `MAX_HISTORY_VALUE_CHARS`。
   - 測試：`bundleHistory`「each check」與「a version whose content is a text this node holds for someone else」（一次收、分段收）、`snapshotHistory`「a page that breaks a rule」、`bodyShownView`「a head whose base names an unrelated text」。
-  自己的裝置之間的交換第 2 批（2026-11-22，migration 222）起：快照的來源可以握有別台的修改，第一行與每一頁帶「來源握有的其他來源」（`brought`：每個標籤、每個來源握有到第幾號，最多 32 個來源，和舊編號同一個上限），
+  自己的裝置之間的交換第 2 批（2026-11-22，migration 222）起：快照的來源可以握有別台的修改，第一行與每一頁帶「來源握有的其他來源」（`brought`：每個標籤、每個來源握有到第幾號，最多 32 個來源，和舊編號同一個上限）；握有到 0 的不列，一筆都沒握有的來源整個不出現，
   每一頁要和第一行相同、節點編號只收小寫、不得含來源自己、舊編號或 genesis（含這台自己：`join_origin_is_this_node`）、舊的「每個來源一個數字」形狀不被讀成標籤（`join_bad_brought`、`join_wrong_brought`），帶來的來源的標記不得超過它那個標籤報的號碼（`join_stamp_beyond_brought`），
   來源自己的標記不得超過切點（`join_stamp_beyond_cut`）；來源那一端在讀之前先確認自己擔保得了握有的每一個標記（`snapshot_foreign_origin`、`snapshot_source_unsettled`、`snapshot_source_joining`、`snapshot_too_many_origins`；2026-12-14 起也查一筆寫入〔同一個來源與序號〕的標記與頭說的是同一個時鐘、作者與裝置，說兩種的回 `snapshot_stamp_conflict`，和加入最後一步的 `join_stamp_conflict` 同一條規則 `spine/stamps.ts` `STAMP_NUMBER_CLASH_SQL`）；收件匣裡還有一包沒收完時先回 `peer_busy`（分段收的中途，標記已收、`have` 還沒推進），收完或放棄後照常。收過一包「對這台的讀者扣住某筆寫入（讀者不在那個空間），又帶了同一來源同一標籤之後的寫入」的節點，握有的標記本來就超過 `have`：在那筆寫入送到之前，它一樣以 `snapshot_source_unsettled` 拒絕當來源，一次收完與分段收相同（`stampedInbox.integration.test.ts` 的種子 1178496157）。自己的裝置之間的交換在第一階段不會送出這種包：工作區有業主讀不到的列就整個拒絕交換（`services/peerExchange.ts` 的 A1）。
   `have` 與包頭的 `base`／`upTo`／`holds` 改成每個標籤一個，舊形狀以 `bundle_have_per_origin` 拒收。每一種拒絕在 `snapshotBrought.integration.test.ts` 有測試，拒絕後資料庫沒有變。

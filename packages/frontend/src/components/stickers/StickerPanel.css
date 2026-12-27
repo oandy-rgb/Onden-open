@@ -11,6 +11,8 @@
 .sticker-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .sticker-note { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); padding: var(--ac-space-2) var(--ac-space-1); }
 .sticker-bar { display: flex; justify-content: flex-end; }
+.sticker-group { display: flex; flex-direction: column; gap: var(--ac-space-1); }
+.sticker-group-name { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); }
 .sticker-popover .sticker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .sticker-pickbar { display: flex; align-items: center; gap: var(--ac-space-2); flex: none; }
 .sticker-pickbar-count { flex: 1 1 auto; color: var(--ac-muted); font-size: var(--ac-fs-small); }

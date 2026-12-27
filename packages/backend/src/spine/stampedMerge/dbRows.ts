@@ -57,6 +57,9 @@ const STRUCTURE_FIELDS = ["parent", "deleted"];
 
 export type RowsReport = {
   events: StoreEvent[];
+  /** Notes whose body's heads were written again, also where no event says so (a second writer's head with the winner's text): the row of note_shown_bodies
+   *  hangs on a head and went with it, so what the note shows has to be worked out again (services/shownBody.ts refreshShownBodies). */
+  bodiesStored: string[];
   rejected: { row: string; reason: Rejection; unit?: string; table?: string }[];
   /** Notes that no longer exist here, each with the writes to it its delete had not held and nobody set aside (dbRescue.ts): the rescue list of what arrived. */
   rescued: { row: string; writes: FieldCell[] }[];
@@ -250,7 +253,7 @@ const keptKeyCells = (u: Unit): Unit | undefined => {
 };
 /** The same cells, whatever order each side lists them in. */
 const sameCells = (a: readonly Cell[], b: readonly Cell[]): boolean => canonical(inWinnerOrder(a)) === canonical(inWinnerOrder(b));
-const emptyReport = (): RowsReport => ({ events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
+const emptyReport = (): RowsReport => ({ events: [], bodiesStored: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [], created: 0, removed: 0, stored: 0, structureLines: 0 });
 /** What the notes' table hands to the step after every table is in: the notes whose space is derived again, those made here, the notes whose slug is given again, and
  *  the names those notes wanted before the bundle (their old groups are settled again too: the note that held a name may have left it). */
 type TreeWork = { seeds: string[]; made: Set<string>; slugs: Set<string>; names: Set<string> };
@@ -281,7 +284,7 @@ export async function storeMergedRows(workspaceId: string, items: readonly Bundl
       if (code && MALFORMED_CODES.has(code)) throw bundleRefused("bundle_malformed", `a row of ${src.label} has a value this database does not hold`, 422);
       throw e;
     });
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices"] as const) appendAll(report[k] as unknown[], r[k]);
+    for (const k of ["events", "bodiesStored", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices"] as const) appendAll(report[k] as unknown[], r[k]);
     for (const k of ["created", "removed", "stored", "structureLines"] as const) report[k] += r[k];
   }
   // the parent each note shows: the one its write named, unless the generation it named has ended here (migration 297 content_nodes_show_parents), for every
@@ -1198,6 +1201,7 @@ async function storeTable(workspaceId: string, src: RowSource, given: readonly M
           // the shown generation's heads first: storeUnit writes the column from the first (and orders by the row's life again, for a caller that does not)
           // (a field with no head of the shown generation, only others': no column is written from them, their values stay on their stamps)
           await storeUnit(workspaceId, a, [...(shape(after) ?? []), ...(shape(other) ?? [])], creation, fresh, keeps || !after); report.stored++;
+          if (notes && f === "body") report.bodiesStored.push(i.row);
           if (after && counts(f, after, prior)) counted = true;
         }
       }

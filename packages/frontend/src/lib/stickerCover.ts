@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { MEDIA_URL_PREFIX } from "@onden/markdown";
 import type { PictureCover, PictureCoverOf, StickerArt } from "@onden/markdown/ink";
 import { decodePageImages, isPageSticker } from "@onden/markdown/page-images";
-import { readStickerArt, stickerHasEdge } from "@onden/markdown/ink";
+import { readStickerArt, stickerEdgePictures, stickerHasEdge } from "@onden/markdown/ink";
 import { downloadMedia } from "./data";
 import { registerModuleState } from "./moduleState";
 
@@ -22,7 +22,8 @@ async function decode(src: string): Promise<PictureCover | null> {
     const image = new Image();
     image.src = url;
     await image.decode();
-    const k = Math.min(1, COVER_PX / Math.max(image.naturalWidth, image.naturalHeight));
+    // Up as well as down: a drawing (SVG) that calls itself 32 wide is still sharp at this size.
+    const k = COVER_PX / Math.max(image.naturalWidth, image.naturalHeight);
     const w = Math.max(1, Math.round(image.naturalWidth * k)), h = Math.max(1, Math.round(image.naturalHeight * k));
     const canvas = document.createElement("canvas");
     canvas.width = w;
@@ -52,13 +53,11 @@ function loadStickerCovers(srcs: readonly string[]): Promise<unknown> {
   }));
 }
 
-const picturesOf = (art: StickerArt): string[] => art.images.map((picture) => picture.src);
-
 /** The pictures of every edged sticker in a stored `page_stickers` value (or the joined one), decoded (before an SVG of the page is built). */
 export function loadEdgeCovers(stored: string | null | undefined): Promise<unknown> {
   const srcs = Object.values(decodePageImages(stored).pages)
     .flatMap((page) => page.images.filter((image) => isPageSticker(image) && stickerHasEdge(image)))
-    .flatMap((image) => { const art = readStickerArt(image.art); return art ? picturesOf(art) : []; });
+    .flatMap((image) => { const art = readStickerArt(image.art); return art ? stickerEdgePictures(art) : []; });
   return loadStickerCovers(srcs);
 }
 
@@ -66,9 +65,10 @@ export function loadEdgeCovers(stored: string | null | undefined): Promise<unkno
 export function useStickerCovers(art: StickerArt | null, wanted: boolean): PictureCoverOf {
   const [cover, setCover] = useState<{ of: PictureCoverOf }>({ of: stickerCoverOf });
   useEffect(() => {
-    if (!wanted || !art || art.images.length === 0) return;
+    const pictures = wanted && art ? stickerEdgePictures(art) : [];
+    if (pictures.length === 0) return;
     let live = true;
-    void loadStickerCovers(picturesOf(art)).then(() => { if (live) setCover({ of: (src) => stickerCoverOf(src) }); });
+    void loadStickerCovers(pictures).then(() => { if (live) setCover({ of: (src) => stickerCoverOf(src) }); });
     return () => { live = false; };
   }, [art, wanted]);
   return cover.of;

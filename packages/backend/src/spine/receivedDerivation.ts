@@ -17,6 +17,8 @@ export type ReceivedBundle = {
   workspaceId: string;
   /** Every unit the merge changed on a row this node holds (dbRows.ts RowsReport.events): its label, row key and field. */
   units: RowsReport["events"];
+  /** Notes whose body's heads were written again, whether or not a unit of theirs changed (dbRows.ts RowsReport.bodiesStored). */
+  bodiesStored: readonly string[];
   /** Notes whose space changed because their tree did (dbRows.ts RowsReport.followedSpaces). */
   followedSpaces: readonly { note: string; from: string | null; to: string | null }[];
 };

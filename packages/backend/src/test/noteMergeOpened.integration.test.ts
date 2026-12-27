@@ -1,4 +1,4 @@
-// The paragraph merge as it shipped (rule 6, data shape 45): a device on the version before, and the way back to lines
+// The paragraph merge as it shipped (rule 6, data shape 45) and since: a device on the version before, and the way back to lines
 // (docs/architecture/proposals/eg-walker-step3-2026-12-24.md §5 and §6). A database per node; the real write routes and change bundles.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RealNode, currentNode } from "./helpers/distSim/realNode.js";
@@ -13,7 +13,7 @@ const isOld = () => build.old !== null && build.current() === build.old;
 
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
   const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : build.back ? 7 : real.CURRENT_BODY_MERGE_RULE; } };
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return isOld() ? 4 : build.back ? 8 : real.CURRENT_BODY_MERGE_RULE; } };
 });
 vi.mock("../services/noteMerge/switches.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/switches.js")>();

@@ -13,7 +13,7 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 const merge = vi.hoisted(() => ({ on: true }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
   const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? real.CURRENT_BODY_MERGE_RULE : 7; } };
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? real.CURRENT_BODY_MERGE_RULE : 8; } };
 });
 vi.mock("../services/noteMerge/switches.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/switches.js")>();
@@ -101,5 +101,19 @@ describe.skipIf(!isTestDatabase())("a save that carries part of a version it lea
     const [a] = peers;
     await savedFrom(a, id, h.saves[0]!);
     expect(await lastIsIncomplete(a, id)).toBe(true);
+  }, 600_000);
+
+  // Each save ends the version it was made over and leaves the other standing; the two saves have one text, so hearing the second changes nothing the note
+  // holds, but its versions are written again, and the stored view goes with them (NOTE_MERGE_SEED=1383059718 of noteMergeNodes).
+  it("the same text saved on both devices while a version is left standing: each still shows what waits for a decision", async () => {
+    const { peers: [a, b], id } = await parted(HISTORIES[0]!);
+    for (const p of [a, b]) await savedFrom(p, id, putBack);
+    const waits = await kindOn(a, id);
+    expect(waits).not.toBe("single");
+    await exchange(b, a);
+    expect(await kindOn(a, id)).toBe(waits);
+    await exchange(a, b);
+    expect(await kindOn(b, id)).toBe(waits);
+    expect(await loaded(b, id)).toBe(await loaded(a, id));
   }, 600_000);
 });

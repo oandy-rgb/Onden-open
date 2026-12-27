@@ -70,7 +70,8 @@ import { sha256Hex } from "../utils.js";
 import { assertUndoableBy } from "./authority.js";
 import { currentCascadeActor } from "./mutate.js";
 import { applyBodyEditOps, bodyEditOpsAreWellFormed, type BodyEditOp } from "./bodyEditOps.js";
-import { BLOCK_MOVE_FIELDS, MAX_BLOCK_MOVES, asBlockMoveRecord, type BlockMoveRecord } from "./bodyEditMoves.js";
+import { asBlockMoveRecord, asMoveNote, BLOCK_MOVE_FIELDS, MAX_BLOCK_MOVES, MOVE_NOTE_FIELDS, type BlockMoveRecord } from "./bodyEditMoves.js";
+import type { MoveNote } from "@onden/contract";
 import { baselineVersionKey, contentMatchesHash, isImportedAt, legacyVersionKey } from "./versionIdentity.js";
 import { BODY_BASES_SQL, readBodyWrites } from "./stampedMerge/index.js";
 import { MAX_SEEN_PER_PAGE, seenParentsAreWellFormed, type SeenParents } from "./bodyParents.js";
@@ -87,8 +88,8 @@ const refuse = (side: HistorySide, codes: Readonly<Record<HistorySide, string>>,
 
 /** How a text version was made, as it travels with it (THE EDITS; a row of note_body_edits): `parents` the version it was made on (one, at this data shape),
  *  `by` how the minting node knew it, `ops` the edits in UTF-16 code units of that version's text (spine/bodyEditOps.ts), `moves` the blocks the edit moved
- *  (spine/bodyEditMoves.ts; absent when none). */
-type WireEdit = { parents: string[]; by: string; source: string; lands: string; ops: BodyEditOp[]; moves?: BlockMoveRecord[] };
+ *  (spine/bodyEditMoves.ts; absent when none), `moveNotes` what the merge it stores did not do as one side had it (the same file; absent when none). */
+type WireEdit = { parents: string[]; by: string; source: string; lands: string; ops: BodyEditOp[]; moves?: BlockMoveRecord[]; moveNotes?: MoveNote[] };
 
 /** A version as it travels: every field of note_versions a copy keeps (§2.3), with its positions. `recordedBy` is the minting node (this node's record, §2.5:
  *  kept as the first copy said it, never compared); the others are its identity and are compared with a copy already held (`join_history_clash`). */
@@ -162,7 +163,7 @@ const ITEM_FIELDS: Record<string, readonly string[]> = {
   blob: ["kind", "hash", "content", "inkOnly", "base"], ink_chunk: ["kind", "noteId", "hash", "content"], ink_manifest: ["kind", "noteId", "hash", "chunks"], version: ["kind", "version"],
 };
 const VERSION_FIELDS = ["noteId", "unit", "key", "kind", "title", "contentHash", "at", "wall", "counter", "ordinal", "recordedBy", "authorKind", "authorId", "restoredFrom", "sourceName", "positions", "gen", "edit"];
-const EDIT_FIELDS = ["parents", "by", "source", "lands", "ops", "moves"];
+const EDIT_FIELDS = ["parents", "by", "source", "lands", "ops", "moves", "moveNotes"];
 /** The kinds of version a node records an edit for (services/bodyEdits.ts; migration 307's commit check names the same three). */
 const KINDS_WITH_EDIT = ["updated", "restored", "set_aside"];
 const EDIT_BY = ["editor", "hash", "latest"], EDIT_SOURCES = ["typed", "derived", "system"], EDIT_LANDS = ["exact", "merged"];
@@ -170,6 +171,7 @@ const EDIT_BY = ["editor", "hash", "latest"], EDIT_SOURCES = ["typed", "derived"
 /** SQL: the edit of version `v` as it travels (THE EDITS), null when it has none. */
 const wireEditSql = `(SELECT jsonb_build_object('parents', to_jsonb(e.parent_keys[1:1]), 'by', e.parent_by, 'source', e.source, 'lands', e.lands, 'ops', e.ops)
      || CASE WHEN e.moves IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('moves', e.moves) END
+     || CASE WHEN e.move_notes IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('moveNotes', e.move_notes) END
    FROM note_body_edits e WHERE v.unit = 'body' AND e.note_id = v.note_id AND e.version_key = v.version_key)`;
 /** A version read with wireEditSql as `edit`, as it travels: one with no edit has no such field. */
 const asWire = (row: WireVersion & { edit?: WireEdit | null }): WireVersion => {
@@ -570,9 +572,12 @@ function keyFits(v: WireVersion): boolean {
 const movesFit = (moves: unknown): boolean => Array.isArray(moves) && moves.length > 0 && moves.length <= MAX_BLOCK_MOVES
   && moves.every((m) => isObject(m) && onlyFields(m, BLOCK_MOVE_FIELDS) && asBlockMoveRecord(m) !== null);
 
+const moveNotesFit = (notes: unknown): boolean => Array.isArray(notes) && notes.length > 0 && notes.length <= MAX_BLOCK_MOVES
+  && notes.every((n) => isObject(n) && onlyFields(n, MOVE_NOTE_FIELDS) && asMoveNote(n) !== null);
+
 /** Whether the `edit` of version `v` (already of the right form itself) is an edit of the format (THE EDITS): only a written text version (an `s:` key, a kind a
  *  node records an edit for) has one; it names one other version by a key, says how it was found, worked out and landed in the format's words, and its ops are
- *  well formed and insert no more than a value can hold, and its moves, if any, are records. Whether they fit the text they are made on is asked with that
+ *  well formed and insert no more than a value can hold, and its moves and notes, if any, are records. Whether they fit the text they are made on is asked with that
  *  text (storeEdits); the records are what the minting node checked, and are kept as sent. */
 function editFits(v: WireVersion & { edit: unknown }): boolean {
   const e = v.edit;
@@ -584,6 +589,7 @@ function editFits(v: WireVersion & { edit: unknown }): boolean {
   if (typeof e.by !== "string" || !EDIT_BY.includes(e.by) || typeof e.source !== "string" || !EDIT_SOURCES.includes(e.source) || typeof e.lands !== "string" || !EDIT_LANDS.includes(e.lands)) return false;
   if (!Array.isArray(e.ops) || e.ops.length > MAX_EDIT_OPS || !bodyEditOpsAreWellFormed(e.ops)) return false;
   if (e.moves !== undefined && !movesFit(e.moves)) return false;
+  if (e.moveNotes !== undefined && !moveNotesFit(e.moveNotes)) return false;
   let inserted = 0;
   for (const op of e.ops) { inserted += op[2].length; if (inserted > MAX_HISTORY_VALUE_CHARS) return false; }
   return true;
@@ -899,9 +905,9 @@ async function storeEdits(workspaceId: string, versions: readonly WireVersion[],
   const withEdit = versions.filter((v): v is WireVersion & { edit: WireEdit } => v.edit !== undefined);
   if (withEdit.length === 0) return 0;
   const rowsOf = (list: readonly (WireVersion & { edit: WireEdit })[]) =>
-    JSON.stringify(list.map((v) => ({ noteId: v.noteId, key: v.key, parent: v.edit.parents[0], gen: v.gen, by: v.edit.by, source: v.edit.source, lands: v.edit.lands, ops: v.edit.ops, moves: v.edit.moves })));
+    JSON.stringify(list.map((v) => ({ noteId: v.noteId, key: v.key, parent: v.edit.parents[0], gen: v.gen, by: v.edit.by, source: v.edit.source, lands: v.edit.lands, ops: v.edit.ops, moves: v.edit.moves, move_notes: v.edit.moveNotes })));
   const json = rowsOf(withEdit);
-  const cols = `w("noteId" uuid, key text, parent text, gen int, by text, source text, lands text, ops jsonb, moves jsonb)`;
+  const cols = `w("noteId" uuid, key text, parent text, gen int, by text, source text, lands text, ops jsonb, moves jsonb, move_notes jsonb)`;
   // New edits and potential clashes, each with the hash and size of its parent's text when this node holds that version and its text
   const fresh = (await snapshotRows<{ note: string; key: string; hash: string | null; size: number | null; clash: boolean }>(
     `SELECT w."noteId"::text AS note, w.key, pb.hash, pb.n AS size, e.version_key IS NOT NULL AS clash
@@ -909,8 +915,8 @@ async function storeEdits(workspaceId: string, versions: readonly WireVersion[],
        LEFT JOIN note_body_edits e ON e.note_id = w."noteId" AND e.version_key = w.key
        LEFT JOIN LATERAL (SELECT b.hash, char_length(b.content) AS n FROM note_versions pv JOIN blobs b ON b.hash = pv.content_hash
                            WHERE pv.note_id = w."noteId" AND pv.unit = 'body' AND pv.version_key = w.parent AND pv.gen = w.gen LIMIT 1) pb ON true
-      WHERE e.version_key IS NULL OR (e.parent_keys[1:1], e.parent_by, e.source, e.lands, e.ops, e.moves)
-            IS DISTINCT FROM (ARRAY[w.parent], w.by, w.source, w.lands, w.ops, w.moves)`, [json])).rows;
+      WHERE e.version_key IS NULL OR (e.parent_keys[1:1], e.parent_by, e.source, e.lands, e.ops, e.moves, e.move_notes)
+            IS DISTINCT FROM (ARRAY[w.parent], w.by, w.source, w.lands, w.ops, w.moves, w.move_notes)`, [json])).rows;
   if (fresh.length === 0) return 0;
   const byAddr = new Map(withEdit.map((v) => [`${v.noteId}/${v.key}`, v] as const));
   const checks: Replay[] = [];
@@ -927,8 +933,8 @@ async function storeEdits(workspaceId: string, versions: readonly WireVersion[],
   const clash = fresh.some((r) => r.clash && wanted.has(`${r.note}/${r.key}`));
   if (clash) throw refuse(side, { join: "join_history_clash", bundle: "bundle_history_clash" }, "a version this device holds came again with another edit: one of the two devices was restored or copied", 409);
   return (await snapshotRows<{ n: number }>(
-    `WITH ins AS (INSERT INTO note_body_edits (workspace_id, note_id, version_key, gen, parent_keys, parent_by, source, lands, ops, moves)
-     SELECT $1::uuid, v.note_id, v.version_key, v.gen, ARRAY[w.parent], w.by, w.source, w.lands, w.ops, w.moves
+    `WITH ins AS (INSERT INTO note_body_edits (workspace_id, note_id, version_key, gen, parent_keys, parent_by, source, lands, ops, moves, move_notes)
+     SELECT $1::uuid, v.note_id, v.version_key, v.gen, ARRAY[w.parent], w.by, w.source, w.lands, w.ops, w.moves, w.move_notes
        FROM jsonb_to_recordset($2::jsonb) AS ${cols} JOIN note_versions v ON v.note_id = w."noteId" AND v.unit = 'body' AND v.version_key = w.key
      ON CONFLICT (note_id, version_key) DO NOTHING RETURNING 1) SELECT count(*)::int AS n FROM ins`,
     [workspaceId, rowsOf(accepted)])).rows[0]!.n;

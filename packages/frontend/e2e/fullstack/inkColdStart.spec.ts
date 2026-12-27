@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { SHAPES, drawStroke, makeOlderNote, newFromPalette, openedInk, storedInk, strokeCount } from "./handwritingFixtures";
+import { SHAPES, drawStroke, makeOlderNote, newFromPalette, openedInk, renameOpenNote, storedInk, strokeCount } from "./handwritingFixtures";
 import { ready, reloadColdStart, expectOffline, expectOnline, expectPending } from "./helpers";
 
 // Handwriting DURABILITY across a real worker/OPFS restart (code-review #6).
@@ -25,8 +25,7 @@ for (const shape of SHAPES) {
     await ready(page, shape === "older" ? `/?view=notes&node=${nodeId}` : "/?view=notes");
     if (shape === "new") nodeId = await newFromPalette(page);
     else await openedInk(page, shape);
-    await page.locator(".obsidian-title-input").fill(`InkColdStart ${stamp}`);
-    await page.locator(".obsidian-title-input").blur();
+    await renameOpenNote(page, `InkColdStart ${stamp}`);
 
     // ── Draw two strokes → engine debounce (~800ms) PUTs the drawing ──────────────
     const box = await page.locator(".pagebook-page").first().boundingBox();

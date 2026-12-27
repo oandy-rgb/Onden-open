@@ -1267,7 +1267,7 @@ async function mergeBundleItems(workspaceId: string, items: readonly BundleItem[
   const report = await storeMergedRows(workspaceId, items, sender);
   if (report.rejected.length) throw refusalOf(report.rejected);
   // links, paragraph rows, trash and purge, spaces, types, the site, the epoch (batch 4a), once every row of `items` is in, in the same transaction
-  await deriving("the finishing step", [], () => derivation.after(prepared, { workspaceId, units: report.events, followedSpaces: report.followedSpaces }));
+  await deriving("the finishing step", [], () => derivation.after(prepared, { workspaceId, units: report.events, bodiesStored: report.bodiesStored, followedSpaces: report.followedSpaces }));
   return report;
 }
 
@@ -1631,7 +1631,7 @@ async function planInbox(workspaceId: string, limits?: SegmentLimits, afterPlanS
 
 /** Step 3 of receiveChangeBundle: every segment still in the inbox, then the finishing step. */
 async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Promise<SegmentedReport> {
-  const total: SegmentedReport = { events: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [],
+  const total: SegmentedReport = { events: [], bodiesStored: [], rejected: [], rescued: [], orphaned: [], hanging: [], duplicateRefs: [], duplicateRows: [], notices: [], followedSpaces: [], keptSpaces: [],
     created: 0, removed: 0, stored: 0, structureLines: 0, sender: "", segments: 0, advanced: {}, history: { ...NO_HISTORY } };
   if (!receivedDerivation()) throw new Error(noDerivation().message);
   for (;;) {
@@ -1685,7 +1685,7 @@ async function takeInbox(workspaceId: string, options: SegmentOptions = {}): Pro
       continue;
     }
     if (!step.report) continue;
-    for (const k of ["events", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) appendAll(total[k] as unknown[], step.report[k]);
+    for (const k of ["events", "bodiesStored", "rescued", "orphaned", "hanging", "duplicateRefs", "duplicateRows", "notices", "followedSpaces"] as const) appendAll(total[k] as unknown[], step.report[k]);
     total.keptSpaces = step.report.keptSpaces.length ? step.report.keptSpaces : total.keptSpaces;
     for (const k of ["created", "removed", "stored", "structureLines"] as const) total[k] += step.report[k];
     total.segments++;

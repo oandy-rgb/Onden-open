@@ -106,7 +106,9 @@ export function useEditorKeyboard({ viewRef, barRef, barUp: barWanted, watchScre
     if (!view) return;
     const apply = () => {
       const px = barUp && bar ? barClearancePx(view, bar.getBoundingClientRect().top, visibleViewportBottom(), insetRef.current) : 0;
-      if (view.state.field(barClearance, false) !== px) view.dispatch({ effects: setBarClearance.of(px) });
+      const hidden = barUp ? insetRef.current : 0;
+      const now = view.state.field(barClearance, false);
+      if (now?.px !== px || now.hidden !== hidden) view.dispatch({ effects: setBarClearance.of({ px, hidden }) });
     };
     apply();
     // The editor's own size too: a note that fits has the page as its scroller until the room under its last line (or typing) makes the

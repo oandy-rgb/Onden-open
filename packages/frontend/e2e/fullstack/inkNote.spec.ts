@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { SHAPES, drawStroke, makeOlderNote, newFromPalette, openedInk, storedInk, strokeCount } from "./handwritingFixtures";
+import { SHAPES, drawStroke, makeOlderNote, newFromPalette, openNoteRow, openedInk, renameOpenNote, storedInk, strokeCount } from "./handwritingFixtures";
 import { H, ready } from "./helpers";
 
 // Handwriting note (lib/ink + InkNodeView) — the full user journey:
@@ -19,8 +19,7 @@ for (const shape of SHAPES) {
 
     // Timestamp the title so reruns never collide on lookups.
     const title = `Handwritten ${stamp}`;
-    await page.locator(".obsidian-title-input").fill(title);
-    await page.locator(".obsidian-title-input").blur();
+    await renameOpenNote(page, title);
     await expect.poll(async () => ((await (await page.request.get(`/api/nodes/${nodeId}`)).json()) as { title: string }).title).toBe(title);
 
     // ── Draw two strokes with mouse drags ─────────────────────────────────────
@@ -44,7 +43,7 @@ for (const shape of SHAPES) {
     await page.reload({ waitUntil: "load" });
     await expect(page.locator(".ink-note")).toBeVisible({ timeout: 15_000 });
     expect(await strokeCount(page, nodeId, shape)).toBe(2);
-    await expect(page.locator(".obsidian-title-input")).toHaveValue(title);
+    await expect(openNoteRow(page)).toContainText(title);
 
     // ── Eraser drag across the first stroke → erasedIntervals non-empty ──────
     await page.locator(".ink-tool-btn[title='Eraser']").click();

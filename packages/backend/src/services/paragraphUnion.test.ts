@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { mergeWholeBlocks, paragraphUnion } from "./paragraphUnion.js";
+import { noteWith, paragraphUnion, wordsOfBoth } from "./paragraphUnion.js";
 
 const HEAP_MB = 256;
 
@@ -16,7 +16,7 @@ describe("paragraphUnion", () => {
   // a table of paragraphs × paragraphs does not fit: 40,000 items are 1.6 billion cells. Judged by a heap cap, not by time
   it(`joins two 40,000-item lists within a ${HEAP_MB} MB heap`, () => {
     const script = `
-      import { mergeWholeBlocks, paragraphUnion } from ${JSON.stringify(fileURLToPath(new URL("./paragraphUnion.ts", import.meta.url)))};
+      import { noteWith, paragraphUnion } from ${JSON.stringify(fileURLToPath(new URL("./paragraphUnion.ts", import.meta.url)))};
       const items = Array.from({ length: 40000 }, (_, i) => "- item " + i);
       const shown = items.join("\\n");
       // the first and last item differ too, so the common head and tail cover nothing
@@ -29,10 +29,49 @@ describe("paragraphUnion", () => {
   }, 120_000);
 });
 
-describe("mergeWholeBlocks", () => {
+describe("noteWith", () => {
   it("keeps the note's own private-use characters and every block, with many blocks both sides touched", () => {
     const block = (s: string) => `\`\`\`\n${s}\n\`\`\``;
     const note = (changed: Record<number, string> = {}) => `\uE000 mine \uE001\n\n${Array.from({ length: 12 }, (_, i) => block(changed[i] ?? `run(${i});`)).join("\n\n")}\n`;
-    expect(mergeWholeBlocks(note(), note({ 1: "b();" }), note({ 1: "a();", 5: "c();" }))).toBe(note({ 1: "b();", 5: "c();" }));
+    expect(noteWith(note(), note({ 1: "b();" }), note({ 1: "a();", 5: "c();" }))).toBe(note({ 1: "b();", 5: "c();" }));
+  });
+
+  // #3623: a paragraph nobody deleted was missing from the version offered, or stood there twice in two spellings
+  it("a version that cannot be put beside the shown text is offered as it was written", () => {
+    const crossed: Array<[base: string, incoming: string, current: string]> = [
+      ["First paragraph.\n\nOld list.\n", "w10n1x First paragraph.\n\nOld list.\n\nw1n1x\n", "w9n2x\n\nFirst paragraph. w17n3x\n\nw1n1x\n"],
+      ["Third paragraph.\n\nFourth paragraph.\n", "w1n2x\n\nw10n2x Third paragraph.\n\nFourth paragraph. w12n2x\n", "w1n2x\n\nThird paragraph. w5n3x\n\nFourth paragraph. w6n3x\n"],
+      ["Milk.\n\nRent.\n", "Rent. a0\n\nMilk. a1\n", "Rent.\n\nb5 Milk.\n"],
+      // two that read alike, changed over and edited: which is which is told by their words, not by their places
+      ["記得問老師作業\n\n買牛奶\n\n記得問老師考試\n", "記得問老師作業 a1\n\n買牛奶\n\n記得問老師考試\n", "記得問老師考試 b1\n\n買牛奶\n\n記得問老師作業 b2\n"],
+    ];
+    for (const [base, incoming, current] of crossed) expect(noteWith(base, incoming, current)).toBe(incoming);
+  });
+
+  it("a code block both hold is there once, however the two edited and dragged it", () => {
+    const note = (...parts: string[]) => `${parts.map((p) => (p.includes("=") || p.includes("(") ? `\`\`\`\n${p}\n\`\`\`` : p)).join("\n\n")}\n`;
+    const [total, print] = ["total = price * count", "print(total)"];
+    const mine = note("Reading", total);
+    expect(noteWith(note("Reading", total, print), mine, note("Reading", `${print} # x`, `${total} + tax`))).toBe(mine);
+    const edited = note("Reading", "Notes here", "total = 1 # mine");
+    expect(noteWith(note("Reading", "Notes here", "total = 1"), edited, note("total = 1 # theirs", "Reading", "Notes here"))).toBe(edited);
+  });
+
+  it("a formula stays whole, whatever its lines look like: one edited it, the other deleted it", () => {
+    for (const inside of ["- 1", "\nz = 1"]) {
+      const note = (first: string | null) => `上課筆記\n\n${first === null ? "" : `$$\n${first}\n${inside}\n$$\n\n`}記得複習\n`;
+      const [base, edited, deleted] = [note("y = x"), note("y = x + a"), note(null)];
+      expect(noteWith(base, edited, deleted)).toBe(edited);
+      expect(noteWith(base, deleted, edited)).toBe(deleted);
+      expect(wordsOfBoth(deleted, [{ text: edited, body: edited, base }])).toBe(edited);
+    }
+  });
+
+  it("where only some paragraphs differ, the others stand as the note shows them", () => {
+    expect(noteWith(
+      "First paragraph.\n\nOld list.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph.\n\nFourth paragraph.\n",
+      "w6n1x\n\nFirst paragraph.\n\nSecond paragraph.\n\nOld plan.\n\nThird paragraph. w4n1x\n\nFourth paragraph.\n",
+      "w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w14n3x w10n3x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n",
+    )).toBe("w6n1x\n\nFirst paragraph. w12n3x w17n3x\n\nw3n3x Second paragraph.\n\nOld plan.\n\nw11n2x\n\nThird paragraph. w4n1x\n\nw2n4x Fourth paragraph. w13n3x w18n4x\n");
   });
 });

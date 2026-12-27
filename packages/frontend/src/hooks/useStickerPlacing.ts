@@ -34,6 +34,11 @@ type Options = {
 
 type Box = { top: number; bottom: number; left: number; right: number };
 
+const within = (p: { x: number; y: number }, box: Box): boolean => p.x >= box.left && p.x <= box.right && p.y >= box.top && p.y <= box.bottom;
+
+/** What a carried sticker is sized by: the whole view, however little of the page is on screen, so it lands as large as it was carried. */
+const carriedView = (view: Box, page: { left: number; width: number }, pageWidth: number) => visiblePageRect(view, { ...page, top: view.top, bottom: view.bottom }, pageWidth);
+
 /** The largest part of `view` beside, above or below `covered`; all of it when they do not meet or almost nothing would be left. */
 function clearOf(view: Box, covered: Box): Box {
   if (covered.left >= view.right || covered.right <= view.left || covered.top >= view.bottom || covered.bottom <= view.top) return view;
@@ -67,8 +72,9 @@ export function useStickerPlacing(options: Options) {
     if (readOnly || !pics || !made) return false;
     const api = book();
     const main = api?.mainVisiblePage();
-    const hit = at ? api?.pageAt(at.x, at.y) : null;
-    if (at && !hit) { addToast(t("Let go on a page to place the sticker."), "info"); return false; }
+    // Pages run on under the toolbar and past the window: only the part that can be seen takes a sticker.
+    const hit = at && main && within(at, main.view) ? api?.pageAt(at.x, at.y) : null;
+    if (at && !hit) { addToast(t("Let go on a page to place the sticker."), "info", undefined, { inDialog: true }); return false; }
     const key = hit?.key ?? main?.key;
     const size = key ? pageSize(key) : null;
     if (!key || !size || !main) return false;
@@ -82,6 +88,7 @@ export function useStickerPlacing(options: Options) {
     let visible = visiblePageRect(at || !covered ? main.view : clearOf(main.view, covered), sheet, size.width);
     if (at && rect && rect.width > 0) {
       const unit = size.width / rect.width;
+      visible = carriedView(main.view, sheet, size.width);
       visible = { ...visible, x: (at.x - rect.left) * unit - visible.w / 2, y: (at.y - rect.top) * unit - visible.h / 2 };
     }
     const added = pics.addImage(key, { ...stickerPlaceRect(art.box, visible, size, at ? [] : pics.images(key)), src: "", alt: sticker.name || t("Sticker"), art, ...(stickerEdgeChosen() ? { fx: withStickerEdge(undefined, true) } : {}) });
@@ -89,6 +96,16 @@ export function useStickerPlacing(options: Options) {
     pics.hold(key, added.id);
     if (made.missing > 0) addToast(t("A picture of this sticker is not on this device yet, so only the rest was placed."), "info");
     return true;
+  }, []);
+
+  /** How large a sticker carried onto the page on screen will be there, in screen px. */
+  const landingSize = useCallback((art: StickerArt): { w: number; h: number } | null => {
+    const main = o.current.book()?.mainVisiblePage();
+    const size = main ? o.current.pageSize(main.key) : null;
+    if (!main || !size) return null;
+    const { w, h } = stickerPlaceRect(art.box, carriedView(main.view, main.page, size.width), size);
+    const unit = main.page.width / size.width;
+    return { w: w * unit, h: h * unit };
   }, []);
 
   /** 「拆成筆跡」: the placed sticker becomes strokes, shapes, text boxes (and pictures) where it lies, as one undo step. */
@@ -120,5 +137,5 @@ export function useStickerPlacing(options: Options) {
     rememberStickerEdge(on);
   }, []);
 
-  return { place, split, setEdge };
+  return { place, landingSize, split, setEdge };
 }

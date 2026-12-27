@@ -54,9 +54,9 @@ const LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const HEADING = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
 const bare = (line: string) => line.replace(/\r?\n$/, "");
 const blank = (line: string) => bare(line).trim() === "";
-const opensFence = (line: string): boolean => fenceScanner()(line) === "open";
+const opensFence = (line: string): boolean => fenceScanner({ math: true })(line) === "open";
 
-/** The text as units. A unit's `gap` is the line break and blank lines after it, so joining text+gap gives the text back. */
+/** The text as units; a fenced code block and a `$$` block are one each, whatever stands inside. A unit's `gap` is the line break and blank lines after it, so joining text+gap gives the text back. */
 export function splitUnits(text: string, mode: UnitMode = "block"): Doc {
   const lines = splitLines(text);
   const units: Unit[] = [];
@@ -68,7 +68,7 @@ export function splitUnits(text: string, mode: UnitMode = "block"): Doc {
     const first = bare(lines[i]!);
     let end = i + 1;
     let kind: UnitKind = "para";
-    const scan = fenceScanner();
+    const scan = fenceScanner({ math: true });
     if (mode === "line") kind = LIST.test(first) ? "list" : HEADING.test(first) ? "heading" : "para";
     else if (scan(first) === "open") {
       kind = "code";

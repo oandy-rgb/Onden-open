@@ -7,3 +7,5 @@ import Onden.Counterexample
 import Onden.Compaction
 import Onden.Partial
 import Onden.Acks
+import Onden.ParagraphMerge
+import Onden.ParagraphProofs

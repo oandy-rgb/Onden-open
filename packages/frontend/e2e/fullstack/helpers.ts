@@ -1125,3 +1125,17 @@ export async function openNoteDecisions(page: Page, noteTitle: string): Promise<
   await expect(page.locator(".inbox-review-item").first()).toBeVisible();
   return row;
 }
+
+/** Waits until a note's title is as tall as its text at the width it has now. It is measured again a frame after its
+ *  pane changes width, so what is read below it straight away may still be the old layout. */
+export async function expectTitleFitted(title: Locator): Promise<void> {
+  await expect.poll(() => title.evaluate((el) => {
+    const field = el as HTMLTextAreaElement;
+    const kept = field.style.height, shown = field.offsetHeight;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+    const fitted = field.offsetHeight;
+    field.style.height = kept;
+    return fitted - shown;
+  }), { message: "the title is as tall as its text" }).toBe(0);
+}

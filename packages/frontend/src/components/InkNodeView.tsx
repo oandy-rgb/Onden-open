@@ -424,7 +424,7 @@ export default function InkNodeView({ notebook, initialPages, onPagesChange, onA
         onUndo={undo}
         onRedo={redo}
         trailing={<>
-          <StickerPanelButton surface={pics ? "page" : "ink-only"} onPlace={(build, at, sticker, covered) => (pics ? stickers.place(sticker, at, covered) : clip.placeClip(build, at))} />
+          <StickerPanelButton surface={pics ? "page" : "ink-only"} landingSize={pics ? stickers.landingSize : undefined} onPlace={(build, at, sticker, covered) => (pics ? stickers.place(sticker, at, covered) : clip.placeClip(build, at))} />
           <PageMoreMenu
             fingerDraws={!input.stylusOnly}
             onToggleFingerDraws={input.toggleFingerDraws}

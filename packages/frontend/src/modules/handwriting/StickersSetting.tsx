@@ -23,7 +23,7 @@ export default function StickersSetting() {
       {list.map((s) => (
         <li key={s.id} data-sticker-row={s.deleted_at === null ? "" : undefined} data-sticker-deleted={s.deleted_at === null ? undefined : ""}>
           <SavedStickerTile sticker={s} blocked={null} picking={false} picked={false} draggable={false} tapMenu
-            onTap={() => {}} onMenu={(at) => openMenu(s, at)} onDrop={() => {}} onDragging={() => {}} />
+            onTap={() => {}} onMenu={(at) => openMenu(s, at)} />
         </li>
       ))}
     </ul>

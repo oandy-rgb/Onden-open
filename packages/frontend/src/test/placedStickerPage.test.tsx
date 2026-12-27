@@ -1,6 +1,6 @@
 // A sticker on a handwriting page (hooks/useStickerPlacing, components/page/PageImageLayer): one object that is selected as it lands and can be dragged,
 // turned and deleted under the pen; one undo takes it away; 「拆成筆跡」 makes it ink again where it lies.
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { Sticker } from "@onden/contract";
@@ -40,9 +40,9 @@ function setup() {
   return { hook, pics, pasted: engine.pasted, saved, stacks: [engine, texts, pics] };
 }
 
-function Controls({ pics, onSplit }: { pics: PageImagesController; onSplit?: (page: string, id: string) => void }) {
+function Controls({ pics, onSplit, onEdge }: { pics: PageImagesController; onSplit?: (page: string, id: string) => void; onEdge?: (page: string, id: string, on: boolean) => void }) {
   const doc = useSyncExternalStore(pics.subscribe, pics.getSnapshot);
-  return <PageImageLayer controller={pics} doc={doc} pageKey="page" pageWidth={1000} part="controls" mode="view" scale={1} onSplit={onSplit} />;
+  return <PageImageLayer controller={pics} doc={doc} pageKey="page" pageWidth={1000} part="controls" mode="view" scale={1} onSplit={onSplit} onEdge={onEdge} />;
 }
 
 describe("placing a sticker on a page", () => {
@@ -83,6 +83,45 @@ describe("placing a sticker on a page", () => {
     expect(pasted[0]!.ink.strokes[0]!.points).toEqual([[400, 700], [600, 800]]);
     act(() => { expect(undoNewest(stacks)).toBe(true); });
     expect(pics.images("page")).toHaveLength(1);
+  });
+});
+
+describe("a sticker's white edge", () => {
+  it("is turned on from the small menu as one undo step, and the next sticker placed gets it", async () => {
+    const { hook, pics, saved, stacks } = setup();
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    expect(pics.images("page")[0]!.fx).toBeUndefined();
+    const first = pics.images("page")[0]!.id;
+    const view = render(<Controls pics={pics} onEdge={hook.result.current.stickers.setEdge} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "White edge" }));
+    view.unmount();
+    expect(pics.image("page", first)!.fx).toEqual({ edge: "white" });
+    expect(saved.at(-1)).toContain('"fx":{"edge":"white"}');
+    act(() => { expect(undoNewest(stacks)).toBe(true); });
+    expect(pics.image("page", first)!.fx).toBeUndefined();
+    expect(pics.images("page")).toHaveLength(1);
+    act(() => { expect(redoNext(stacks)).toBe(true); });
+    expect(pics.image("page", first)!.fx).toEqual({ edge: "white" });
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    expect(pics.images("page")[1]!.fx).toEqual({ edge: "white" });
+    act(() => { hook.result.current.stickers.setEdge("page", first, false); });
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    expect(pics.images("page")[2]!.fx).toBeUndefined();
+  });
+
+  it("is drawn under the art on the page", async () => {
+    const { hook, pics } = setup();
+    await act(async () => { await hook.result.current.stickers.place(sticker); });
+    act(() => { hook.result.current.stickers.setEdge("page", pics.images("page")[0]!.id, true); });
+    function Art() {
+      const doc = useSyncExternalStore(pics.subscribe, pics.getSnapshot);
+      return <PageImageLayer controller={pics} doc={doc} pageKey="page" pageWidth={1000} part="art" scale={1} />;
+    }
+    const { container } = render(<Art />);
+    await waitFor(() => expect(container.querySelector(".sticker-art-edge")).not.toBeNull());
+    act(() => { hook.result.current.stickers.setEdge("page", pics.images("page")[0]!.id, false); });
+    expect(container.querySelector(".sticker-art-edge")).toBeNull();
   });
 });
 

@@ -18,6 +18,8 @@ export const SESSION_KEYS = {
   /** The server build the person already reloaded for. */
   buildNotice: "onden.buildNotice",
   inviteToken: "onden.inviteToken",
+  /** Words shared in the address (`?capture=1&text=`, lib/captureArrival.ts), until the capture box has them. */
+  sharedArrival: "onden.sharedArrival",
   /** The request to add a device that a scanned QR code opened (`?pair=`, lib/pairLink.ts), until the owner answers it. */
   pairRequest: "onden.pairRequest",
   /** The AI program waiting on the consent page (`?connect=`, lib/connectLink.ts), until the owner answers it. */

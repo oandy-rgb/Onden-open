@@ -8,10 +8,6 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { bundleFor, exchange, take, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 vi.mock("../spine/bodyParents.js", async (original) => ({ ...(await original<typeof import("../spine/bodyParents.js")>()), MAX_SEEN_PER_PAGE: 1 }));
 
 registerShippedModules();

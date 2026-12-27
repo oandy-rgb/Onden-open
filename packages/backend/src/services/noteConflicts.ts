@@ -43,6 +43,7 @@ import { splitUnits } from "./eventLog/index.js";
 import { watchHeldVersions } from "./bodyLineage.js";
 import type { Holds } from "../spine/bodyParents.js";
 import { putBlob } from "./blobs.js";
+import { recordBodyEdits } from "./bodyEdits.js";
 
 /** The readable live notes that hold two versions nobody has chosen between, by title (then id, so the order is stable). */
 export async function listNoteConflicts(actor: ActorCtx, workspaceId: string): Promise<NoteConflict[]> {
@@ -100,8 +101,15 @@ class NothingToChoose extends StatusError {
 /** The person keeps the version of `noteId` this device shows: every conflicted unit of the note is written again with it, as their write. Whether there is a
  *  conflict, and in which parts, is read under the workspace's write lock (withEventTransaction, held through the write), so the event says what was written;
  *  with nothing to choose there is no event (two requests at once, or an exchange that ended the conflict in between). */
-export async function keepShownVersion(actor: ActorCtx, workspaceId: string, noteId: string, shown?: string,
-  { before }: { before?: () => Promise<void> } = {}): Promise<{ kept: number }> {
+export async function keepShownVersion(actor: ActorCtx, workspaceId: string, noteId: string, shown?: string): Promise<{ kept: number }> {
+  const { kept } = await keepShown(actor, workspaceId, noteId, shown);
+  return { kept };
+}
+
+/** keepShownVersion, with `before` run inside its write, and the version of the text it made (null: the text was not in conflict): what a save that follows
+ *  in the same transaction is made from. Its change record says which versions the person chose over. */
+async function keepShown(actor: ActorCtx, workspaceId: string, noteId: string, shown?: string,
+  { before }: { before?: () => Promise<void> } = {}): Promise<{ kept: number; version: string | null }> {
   requirePerson(actor, "choose between two versions of a note");
   try {
     return await withEventTransaction(workspaceId, async () => {
@@ -128,18 +136,21 @@ export async function keepShownVersion(actor: ActorCtx, workspaceId: string, not
           if (listed && shown !== await headsMark(workspaceId, noteId)) throw new ConflictChanged(await otherParagraphs(workspaceId, noteId));
           // first, before anything is written: the attributes the text decides, written as the text being kept gives them
           const followed = await attributesFollowText({ workspaceId, noteId, actor, causeEventId: eventId, choosing: true });
-          const body = await shownBodyToKeep(workspaceId, noteId, listed);
+          const holds = await versionsChosenOver(workspaceId, noteId, listed);
+          const body = await shownBodyToKeep(workspaceId, noteId);
+          let version: string | null = null;
           const done = await keepShownVersions(workspaceId, noteId, {
             mergedBodies: merged,
-            ...(body ? { keepBody: () => writeShownBody(actor, workspaceId, noteId, body, eventId) } : {}),
+            ...(body ? { keepBody: async () => { version = await writeShownBody(actor, workspaceId, noteId, body, eventId, holds); } } : {}),
           });
+          if (!body && parts.includes("text")) version = await recordKeptBody(actor, workspaceId, noteId, holds);
           await retryWorkWaitingForAChoice(workspaceId);
-          return { kept: done.kept + followed };
+          return { kept: done.kept + followed, version };
         },
       });
     });
   } catch (error) {
-    if (error instanceof NothingToChoose) return { kept: 0 };
+    if (error instanceof NothingToChoose) return { kept: 0, version: null };
     throw error;
   }
 }
@@ -251,7 +262,7 @@ export async function resolveNoteConflict(actor: ActorCtx, workspaceId: string, 
     }
     const waiting = await versionsWaiting(workspaceId, noteId, { mergedBodies: await mergedBodies(workspaceId, [noteId]) });
     // the view they chose from showed every version, so what is written now is chosen over all of them
-    await keepShownVersion(actor, workspaceId, noteId, await headsMark(workspaceId, noteId), {
+    const { version } = await keepShown(actor, workspaceId, noteId, await headsMark(workspaceId, noteId), {
       before: () => keepInHistory(workspaceId, noteId, current.title, [current.text, ...waiting.flatMap((v) => (v.body === undefined ? [] : [v.body]))]),
     });
     const changes = {
@@ -260,7 +271,7 @@ export async function resolveNoteConflict(actor: ActorCtx, workspaceId: string, 
     };
     if (Object.keys(changes).length === 0) return { resolved: true, undo_event_id: null };
     const saved = writtenSave(await updateNode(workspaceId, noteId, changes, {
-      actor, ...(changes.markdown !== undefined ? { baseMarkdown: current.text } : {}),
+      actor, ...(changes.markdown !== undefined ? { baseMarkdown: current.text, ...(version ? { basedOnVersion: version } : {}) } : {}),
     }));
     // keeping wrote the attributes of the shown text; they follow the text saved last (an ordinary save takes no attribute away)
     if (changes.markdown !== undefined) await attributesFollowText({ workspaceId, noteId, actor, causeEventId: saved.eventId, choosing: true });
@@ -272,29 +283,45 @@ export async function resolveNoteConflict(actor: ActorCtx, workspaceId: string, 
  *  stored body (one head, or a 'needs-decision' view, which shows the newer head): the body unit is then written again with the winning head (spine). The
  *  shown text is stored first (its version names it), and where its anchors stand is worked out while the heads still stand (anchorsForSaveOver: refuses
  *  rather than lose an anchor). */
-async function shownBodyToKeep(workspaceId: string, noteId: string, listed: boolean): Promise<{ markdown: string; stored: string; hash: string; anchors: Awaited<ReturnType<typeof anchorsForSaveOver>>; holds: () => Promise<Holds | undefined> } | null> {
+async function shownBodyToKeep(workspaceId: string, noteId: string): Promise<{ markdown: string; stored: string; hash: string; anchors: Awaited<ReturnType<typeof anchorsForSaveOver>> } | null> {
   const view = await shownOverStored(workspaceId, noteId);
   if (!view) return null;
   const anchors = await anchorsForSaveOver(workspaceId, noteId, view.shown);
-  // chosen over the versions the person was shown, what it leaves out included; a request that does not say which it was shown records none of them
-  const holds = listed
-    ? await watchHeldVersions(workspaceId, noteId, { base: view.shown, replaced: view.shown, stored: view.shown, overView: true, conflicted: false })
-    : async () => ({ versions: [], incomplete: false });
-  return { markdown: view.shown, stored: view.stored, hash: await putBlob(view.shown), anchors, holds };
+  return { markdown: view.shown, stored: view.stored, hash: await putBlob(view.shown), anchors };
+}
+
+type ChosenOver = () => Promise<Holds | undefined>;
+
+/** The versions a choice ends, for its change record: those the person was shown, what the kept text leaves out included; a request that does not say which
+ *  it was shown (`listed`) names none, so nothing is concluded from it. Call before the write, and what it returns after (watchHeldVersions). Without it the
+ *  record says only which text was kept, and words of it that a version chosen over had removed read later as nobody's: they leave the note unasked. */
+async function versionsChosenOver(workspaceId: string, noteId: string, listed: boolean): Promise<ChosenOver> {
+  if (!listed) return async () => ({ versions: [], incomplete: false });
+  const shown = (await shownTextOf(workspaceId, noteId)) ?? "";
+  return watchHeldVersions(workspaceId, noteId, { base: shown, replaced: shown, stored: shown, overView: true, conflicted: false });
+}
+
+/** The version of a kept text that is the stored body already: nothing of the note changes, but the choice is one to be known by (versionsChosenOver). */
+async function recordKeptBody(actor: ActorCtx, workspaceId: string, noteId: string, holds: ChosenOver): Promise<string | null> {
+  const { title, text } = await shownNote(actor, workspaceId, noteId); // every version has ended, so it shows its stored body
+  const version = await recordVersion({ workspaceId, noteId, unit: "body", contentHash: await putBlob(text), kind: "updated", title });
+  await recordBodyEdits({ workspaceId, noteId, stored: text, previous: text, base: text, system: false, holds: await holds() }); // a person's (requirePerson)
+  return version;
 }
 
 /** The person's save of the shown text, as an edit's save writes a body (applyNodeColumns, its version, applyBodyChange): the body's other heads end, and the
  *  anchors are written where they stand on that text, so the anchors unit's heads end with it. */
-async function writeShownBody(actor: ActorCtx, workspaceId: string, noteId: string, body: NonNullable<Awaited<ReturnType<typeof shownBodyToKeep>>>, eventId: string): Promise<void> {
+async function writeShownBody(actor: ActorCtx, workspaceId: string, noteId: string, body: NonNullable<Awaited<ReturnType<typeof shownBodyToKeep>>>, eventId: string, holds: ChosenOver): Promise<string | null> {
   // `before` is read only when the save moves the note (parent_id): this writes the text alone
   const updated = await applyNodeColumns(workspaceId, noteId, { markdown: body.markdown }, { before: { isTag: false, parentId: null }, touchUpdatedAt: true, actor });
-  await recordVersion({ workspaceId, noteId, unit: "body", contentHash: body.hash, kind: "updated", title: updated.title as string });
+  const version = await recordVersion({ workspaceId, noteId, unit: "body", contentHash: body.hash, kind: "updated", title: updated.title as string });
   await applyBodyChange({
     workspaceId, nodeId: noteId, title: updated.title as string,
     ...("placed" in body.anchors ? { previousMarkdown: body.markdown, anchorsOnPrevious: body.anchors.placed } : { previousMarkdown: body.stored }),
-    markdown: body.markdown, eventId, actor, renamed: false, holds: await body.holds(),
+    markdown: body.markdown, eventId, actor, renamed: false, holds: await holds(),
     // the text the note showed: a note over the body cap once merged keeps it whichever body the anchors move from (noteSize.ts)
     shownBefore: body.markdown,
     cascadeLabel: "sync.conflict.keep_shown.cascade", backupPrefix: "NODE_VERSION_CHOSEN",
   });
+  return version;
 }

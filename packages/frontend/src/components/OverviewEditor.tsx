@@ -50,6 +50,7 @@ import { BUILT_IN_MODULES, slashInsertsOf, type BuiltInModule, type NoteEditorCo
 import { activeWords } from "../lib/lineWords";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
+import MissingNoteNotice from "./MissingNoteNotice";
 import type { CreateOptions } from "../hooks/useNodeCreation";
 import { useZenMode } from "../hooks/useZenMode";
 import { useTitleRename } from "../hooks/useTitleRename";
@@ -878,6 +879,7 @@ export default function OverviewEditor({
         </>
       ) : (
         <div className="obsidian-empty">
+          <MissingNoteNotice inPane />
           <EmptyState
             size="page"
             variant="empty"

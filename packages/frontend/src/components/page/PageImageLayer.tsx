@@ -5,7 +5,7 @@ import {
 } from "react";
 import { mediaSrc } from "@onden/markdown";
 import { isPageSticker, type PageImage, type PageImagesDoc } from "@onden/markdown/page-images";
-import { canSplitSticker, readStickerArt } from "@onden/markdown/ink";
+import { canSplitSticker, readStickerArt, stickerHasEdge } from "@onden/markdown/ink";
 import { getApiBase } from "../../lib/api";
 import { isEscapeKey, isImeComposing } from "../../lib/keys";
 import { useT } from "../../lib/i18n";
@@ -53,6 +53,8 @@ type Props = {
   scale?: number;
   /** Turns a placed sticker into strokes (「拆成筆跡」); absent: not offered. */
   onSplit?: (pageKey: string, id: string) => void;
+  /** Turns a placed sticker's white edge on or off; absent: not offered. */
+  onEdge?: (pageKey: string, id: string, on: boolean) => void;
 };
 
 const px = (n: number) => `${n}px`;
@@ -77,7 +79,7 @@ function useScale(rootRef: React.RefObject<HTMLElement | null>, pageWidth: numbe
   return fixed === undefined ? measured : { scale: fixed, pageHeight: Infinity };
 }
 
-export default function PageImageLayer({ controller, doc, pageKey, pageWidth, part, mode = "view", scale: scaleProp, onSplit }: Props) {
+export default function PageImageLayer({ controller, doc, pageKey, pageWidth, part, mode = "view", scale: scaleProp, onSplit, onEdge }: Props) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { scale, pageHeight } = useScale(rootRef, pageWidth, scaleProp);
   const images = doc.pages[pageKey]?.images ?? [];
@@ -105,6 +107,7 @@ export default function PageImageLayer({ controller, doc, pageKey, pageWidth, pa
             selected={selection?.pageKey === pageKey && selection.id === image.id}
             controller={controller}
             onSplit={onSplit}
+            onEdge={onEdge}
           />
         ))}
     </div>
@@ -123,7 +126,7 @@ function PictureView({ image, scale }: { image: PageImage; scale: number }) {
     <div className={classNames("page-image", missing && "page-image--missing")} style={{ "--pi-left": px(image.x * scale), "--pi-top": px(image.y * scale), "--pi-width": px(image.w * scale), "--pi-height": px(image.h * scale), "--pi-rot": `${image.rot ?? 0}deg` } as CSSProperties} data-page-image={image.id} data-page-sticker={sticker || undefined}>
       {missing
         ? <span className="page-image-missing"><ImageOff size={20} aria-hidden="true" /><span>{image.alt || t("Picture")}</span></span>
-        : art ? <span className="page-image-sticker" role="img" aria-label={image.alt || t("Sticker")}><StickerArtView art={art} /></span>
+        : art ? <span className="page-image-sticker" role="img" aria-label={image.alt || t("Sticker")}><StickerArtView art={art} edge={stickerHasEdge(image) ? { w: image.w, h: image.h } : undefined} /></span>
           : <Img src={src} alt={image.alt} draggable={false} onError={() => setFailed(true)} />}
     </div>
   );
@@ -136,9 +139,10 @@ type Press =
 
 /** Under this many px on a side, the corner handles sit further out, so the middle can still be taken hold of. */
 const SMALL_ON_SCREEN = 96;
-function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected, controller, onSplit }: {
+function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected, controller, onSplit, onEdge }: {
   image: PageImage; pageKey: string; pageWidth: number; pageHeight: number; scale: number; selected: boolean; controller: PageImagesController;
   onSplit?: (pageKey: string, id: string) => void;
+  onEdge?: (pageKey: string, id: string, on: boolean) => void;
 }) {
   const t = useT();
   const press = useRef<Press | null>(null);
@@ -197,7 +201,10 @@ function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected
 
   const sticker = isPageSticker(image);
   const label = image.alt || (sticker ? t("Sticker") : t("Picture"));
-  const art = onSplit && selected && sticker ? readStickerArt(image.art) : null;
+  const art = selected && sticker ? readStickerArt(image.art) : null;
+  const split = onSplit && art && canSplitSticker(art) ? () => onSplit(pageKey, image.id) : undefined;
+  const edged = stickerHasEdge(image);
+  const edge = onEdge && art ? () => onEdge(pageKey, image.id, !edged) : undefined;
   const small = Math.min(image.w, image.h) * scale < SMALL_ON_SCREEN;
   const laid = { x: image.x * scale, y: image.y * scale, w: image.w * scale, h: image.h * scale, rot: image.rot };
   const actions = actionsPlace(laid, small, pageWidth * scale);
@@ -249,7 +256,7 @@ function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected
       {selected && (
         // Beside the box, not in it: the buttons stay upright and the press never starts a move.
         <div className="page-image-actions" style={{ "--pi-actions-right": px(actions.right), "--pi-actions-top": px(actions.top) } as CSSProperties} onPointerDown={(e) => e.stopPropagation()}>
-          {art && canSplitSticker(art) && <StickerMenu onSplit={() => onSplit!(pageKey, image.id)} />}
+          {(split || edge) && <StickerMenu edged={edged} onEdge={edge} onSplit={split} />}
           <Pressable
             type="button"
             className="page-image-action page-image-delete"
@@ -264,7 +271,7 @@ function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected
 }
 
 /** A placed sticker's small menu. */
-function StickerMenu({ onSplit }: { onSplit: () => void }) {
+function StickerMenu({ edged, onEdge, onSplit }: { edged: boolean; onEdge?: () => void; onSplit?: () => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const pop = usePopover<HTMLButtonElement>({ open, onClose: () => setOpen(false) });
@@ -275,7 +282,8 @@ function StickerMenu({ onSplit }: { onSplit: () => void }) {
       </Pressable>
       {open && (
         <Menu popover={pop as PopoverState<HTMLElement>} label={t("Sticker")} sheet={false}>
-          <MenuItem onSelect={() => { setOpen(false); onSplit(); }}>{t("Turn into strokes")}</MenuItem>
+          {onEdge && <MenuItem checked={edged} data-page-sticker-edge onSelect={() => { setOpen(false); onEdge(); }}>{t("White edge")}</MenuItem>}
+          {onSplit && <MenuItem onSelect={() => { setOpen(false); onSplit(); }}>{t("Turn into strokes")}</MenuItem>}
         </Menu>
       )}
     </>

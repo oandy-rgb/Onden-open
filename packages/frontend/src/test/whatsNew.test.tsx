@@ -210,7 +210,7 @@ describe("useUnseenChanges", () => {
   });
 });
 
-// 設定 › 關於 Onden shows the newest update, and opening it counts as having read them (settings/AboutVersion.tsx). On a new desktop offering 「加入我的裝置」
+// 設定 › 關於 Onden shows the day of the newest update, and opening it counts as having read them (settings/AboutVersion.tsx). On a new desktop offering 「加入我的裝置」
 // that mark was the person's first write, so the join was refused (owner report 2026-12-14: join_not_empty, kind person_writes, after opening 關於 Onden).
 describe("the updates (設定 › 關於 Onden)", () => {
   it("更新紀錄, one step further, lists every change", () => {
@@ -218,12 +218,13 @@ describe("the updates (設定 › 關於 Onden)", () => {
     expect(screen.getAllByRole("listitem").length).toBe(CHANGES.length);
   });
 
-  it("opened while the database waits for another device's notes: the update is shown and nothing is saved", async () => {
+  it("opened while the database waits for another device's notes: only its day is shown and nothing is saved", async () => {
     waitingForJoin = true;
     createdAt = new Date().toISOString();
     sendWrite.mockClear();
     render(<AboutVersion />);
-    expect(screen.getByText(changeText(CHANGES[0]!, "en"))).toBeInTheDocument();
+    expect(screen.getByText(/^Updated /)).toBeInTheDocument();
+    expect(screen.queryByText(changeText(CHANGES[0]!, "en"))).toBeNull();
     await waitFor(() => expect(reads.workspace.waitingForJoin).toHaveBeenCalled());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(sendWrite).not.toHaveBeenCalled();

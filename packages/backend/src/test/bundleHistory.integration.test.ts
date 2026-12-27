@@ -20,6 +20,7 @@ import { q, withTransaction } from "../db.js";
 import { INK_CHUNK_THRESHOLD } from "../services/inkChunks.js";
 import { historyChunksWanted as wantedHistoryChunks, readChangeBundle, readHistoryChunks, takeHistoryChunks as applyHistoryChunks } from "../services/stampedBundle.js";
 import { HISTORY_LABEL, type HistoryItem } from "../spine/historyLayer.js";
+import { SYNC_DATA_SHAPE_VERSION } from "../spine/syncDataShape.js";
 type WireVersion = Extract<HistoryItem, { kind: "version" }>["version"];
 import { bundleOf, readHave, type Have } from "../spine/stampedBundle.js";
 import { applyChangeBundle } from "../spine/stampedImport.js";
@@ -107,7 +108,7 @@ const everything = (p: Peer): Promise<string[]> => onNode(p.node, async () => (a
 
 /** Every edit of the workspace on `p` (note_body_edits), each as one text, in a fixed order: what two nodes compare. */
 const editsOf = (p: Peer): Promise<string[]> => onNode(p.node, async () => (await q<{ r: string }>(
-  `SELECT concat_ws('|', e.note_id, e.version_key, e.gen, array_to_string(e.parent_keys, ','), e.parent_by, e.source, e.lands, e.ops::text) AS r
+  `SELECT concat_ws('|', e.note_id, e.version_key, e.gen, array_to_string(e.parent_keys, ','), e.parent_by, e.source, e.lands, e.ops::text, e.moves::text) AS r
      FROM note_body_edits e WHERE e.workspace_id = $1 ORDER BY 1`, [p.ws])).rows.map((r) => r.r));
 /** The edits on `p` that do NOT make their version's text from their parent's (each `exact` one must; a `merged` one must at least fit): empty on a sound node. */
 const editsThatDoNotReplay = (p: Peer): Promise<string[]> => onNode(p.node, async () => (await q<{ k: string; lands: string; ops: BodyEditOp[]; parent: string | null; made: string }>(
@@ -512,6 +513,27 @@ describe.skipIf(!isTestDb)("a text version carries how it was made (THE EDITS; E
     await take(d!, through(await onNode(c!.node, () => readChangeBundle(c!.owner, c!.ws, {}, { realign: [], to: null, before: null })).then(bundleOf)));
     expect(await editsOf(d!)).toEqual(minted);
   }, 300_000);
+
+  it("an edit's move records travel with it; a record not of the format is refused, and so is a bundle of the data shape before them", async () => {
+    const { a, others: [b] } = await peers(["B"]);
+    const base = "alpha\n\nbravo";
+    const id = await noteWithSaves(a, "Moves", 0);
+    await callOn(a, "PATCH", `/api/nodes/${id}`, { markdown: base, base_markdown: "Moves 0" });
+    const moved = { from: 7, len: 5, at: 0, kind: "block", movedAt: 1000 };
+    await callOn(a, "PATCH", `/api/nodes/${id}`, { markdown: "bravo\n\nalpha", base_markdown: base, body_change: { changes: null, moves: [moved] } });
+    const bundle = await bundleFor(a, b!);
+    const carrying = (x: ChangeBundle) => versionItems(x).filter((v) => v.edit?.moves);
+    expect(carrying(bundle).map((v) => v.edit!.moves)).toEqual([[moved]]);
+    expect(await codeOf(take(b!, { ...bundle, dataShape: SYNC_DATA_SHAPE_VERSION - 1 }))).toBe("bundle_data_shape");
+    const spoiled = through(bundle);
+    Object.assign(carrying(spoiled)[0]!.edit!.moves![0]!, { note: "x" });
+    expect(await codeOf(take(b!, spoiled))).toBe("bundle_history_shape");
+    await take(b!, bundle);
+    expect(await editsOf(b!)).toEqual(await editsOf(a));
+    expect((await editsOf(b!)).some((e) => e.includes('"movedAt": 1000'))).toBe(true);
+    await take(b!, bundle); // again: the same records are no clash
+    expect(await editsOf(b!)).toEqual(await editsOf(a));
+  }, 240_000);
 
   it("a snapshot's history part carries them: a node that joins holds the edits its source held", async () => {
     const na = await openNode("a");

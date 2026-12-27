@@ -10,7 +10,7 @@
 //   mergeSavedTextByParagraphs, mergeHeadsByParagraphs   the same two answers with the switches on, whatever they are: what the shadow mode reports.
 //
 // An AI run's undo and redo merge by paragraphs whatever the switches say (undo.ts). Otherwise two algorithms: by lines (mergeBody, what there was) and by paragraphs (paragraphs.ts, over the version the edit log traces the heads back to), each
-// behind its switch (switches.ts), both off. Where the paragraph merge cannot answer, the answer is the line merge's, held to lineCheck.ts. All are
+// behind its switch (switches.ts), both on. Where the paragraph merge cannot answer, the answer is the line merge's, held to lineCheck.ts. All are
 // pure functions of the synced state: the versions, their edits and the heads' stamps.
 import { shownBodyOf, bodyBaseHashOf, compareStamps, shownHeadsOf, type BodyMergeFn, type BodyResolution, type Stamp, type Unit } from "../../spine/stampedMerge/index.js";
 import { sha256Hex } from "../../utils.js";

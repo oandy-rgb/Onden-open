@@ -295,7 +295,7 @@ const people = {
   myPref: <T>(key: string) => api<{ value: T | null }>(`/api/me/prefs/${enc(key)}`),
   actorStats: <T>(actorId: string) => api<T>(`/api/actors/${actorId}/stats`),
   actorTokens: <T>(actorId: string) => api<T[]>(`/api/actors/${actorId}/tokens`),
-  spaces: <T>() => timely<{ spaces: T[] }>("/api/spaces"),
+  spaces: <T>() => timely<{ spaces: T[]; membership_epoch?: number }>("/api/spaces"),
   spaceOverview: <T>() => api<T>("/api/spaces/overview"),
   spaceMembers: <T>(spaceId: string) => api<{ members: T[] }>(`/api/spaces/${spaceId}/members`),
   /** What deleting a shared space meets: live notes and deleted ones. */

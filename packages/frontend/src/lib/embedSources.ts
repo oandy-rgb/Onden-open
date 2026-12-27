@@ -2,6 +2,7 @@
 // one read for a slim note, the local mirror while a save is queued). Split
 // from lib/embeds.ts, which is pure resolution and also loaded by the
 // published site; only embedDom (the app) imports this file.
+import { loadEdgeCovers, stickerCoverOf } from "./stickerCover";
 import { formatInkRegion, inkRegionToSvg, noteHandwriting, pageHandwriting, placedStickerMarkup, placedStickersUnder, wholeInkToSvg, type InkRegion, type InkRegionPicture, type NoteHandwritingSource } from "@onden/markdown/ink";
 import { INK_DATA_ATTR, NOTE_INK_ATTR, NOTE_PAGES_ATTR, PAGE_LAYER_ATTRS } from "@onden/markdown/contract";
 import { joinPagePictures } from "@onden/markdown/page-images";
@@ -81,12 +82,13 @@ function drawingValues(nodeId: string): Promise<DrawingValues> {
 /** The note's handwriting as an SVG string; null when the note has none
  *  (@onden/markdown noteHandwriting), or nothing is drawn on it. */
 export function drawingSvg(nodeId: string): Promise<string | null> {
-  return drawingValues(nodeId).then(({ stored, images }) => {
+  return drawingValues(nodeId).then(async ({ stored, images }) => {
     const ink = noteHandwriting(stored);
     const raw = ink === null ? null : `${ink}\u0000${images}`;
     const cached = drawn.get(nodeId);
     if (cached && cached.raw === raw) return cached.svg;
-    const svg = ink ? wholeInkToSvg(ink, placedStickersUnder(images)) : null;
+    if (ink) await loadEdgeCovers(images);
+    const svg = ink ? wholeInkToSvg(ink, placedStickersUnder(images, Object.assign((src: string) => src, { cover: stickerCoverOf }))) : null;
     drawn.set(nodeId, { raw, svg });
     return svg;
   });
@@ -102,8 +104,10 @@ export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkReg
     const version = `${ink}\u0000${text}\u0000${images}\u0000${pdf ? `${pages}\u0000${pagesInk}` : ""}`;
     const cached = regions.get(key);
     if (cached && cached.version === version) return cached.picture;
+    await loadEdgeCovers(images);
     const imageSrc = (src: string) => mediaSrc(src, { apiBase: getApiBase() });
-    const layers = { text, images, withImages: true, imageSrc, sticker: (s: PageImage) => placedStickerMarkup(s, imageSrc) };
+    const stickerSrc = Object.assign((src: string) => imageSrc(src), { cover: stickerCoverOf });
+    const layers = { text, images, withImages: true, imageSrc, sticker: (s: PageImage) => placedStickerMarkup(s, stickerSrc) };
     let picture: InkRegionPicture;
     if (pdf) {
       // A PDF page of the note: the page's own picture of the area, its strokes (note_ink) over it.

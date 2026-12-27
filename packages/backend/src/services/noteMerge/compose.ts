@@ -44,7 +44,7 @@ export function keptPairs(base: readonly Unit[], side: readonly Unit[]): Array<[
         else places.set(u.key, [j + k]);
       });
       const here = x.flatMap((u, k): Array<[number, number]> => (places.has(u.key) ? [[i + k, places.get(u.key)!.shift()!]] : []));
-      if (here.every(([, at], k) => k === 0 || here[k - 1]![1] < at)) pairs.push(...here);
+      if (here.every(([, at], k) => k === 0 || here[k - 1]![1] < at)) for (const pair of here) pairs.push(pair); // no spread into a call: a body of 120,000 lines overflows the stack
     }
     if (ai < base.length) pairs.push([ai, aj]);
     [i, j] = [ai + 1, aj + 1];
@@ -135,7 +135,7 @@ function sideOfSpan(base: Doc, side: Changes, span: Span, mine: readonly Stretch
   };
   for (const s of mine) {
     keepTo(s.from);
-    out.push(...s.units);
+    for (const u of s.units) out.push(u);
     i = s.to;
   }
   keepTo(span.to);
@@ -349,7 +349,7 @@ export function composeWithWhole(base: string, sides: readonly MergeSide[], askR
         if (askRemoved.has(gone.key) && !winner!.some((u) => u.key === gone.key)) found.push({ at: out.length, count: 0, was: [gone], other: [gone] });
       }
     }
-    out.push(...winner!);
+    for (const u of winner!) out.push(u);
     i = span.to;
   }
   const texts = changes.map((c) => c.doc.units);

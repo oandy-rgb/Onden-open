@@ -10,8 +10,8 @@
 //   - `box` is the art's own coordinate space; the entry's x/y/w/h (page units) say where and how big it is.
 //   - `ink` and `texts` are the handwriting page's records, as a sticker of the library stores them (sticker.ts).
 //   - `images` are pictures of the note (`/api/media/<id>`, nothing else), drawn under the lines.
-//   - `svg` (no version writes it yet; for stickers shipped with the app) is one coloured SVG drawing filling the box. It is only ever shown as an
-//     image (`data:` URL), where a browser runs no script and loads nothing outside it.
+//   - `svg` (the stickers shipped with the app) is one coloured SVG drawing filling the box, shown as an image (`data:` URL). It is note content,
+//     which anyone who can edit the note can write, and the server rasterizes it: only flat shapes are read (isFlatDrawing).
 //   - `rot` turns it about its middle (degrees). `fx` holds effects: `{ edge: "white" }` is the white edge of a cut-out sticker (stickerEdge.ts),
 //     drawn around what the art shows, never stored as a picture; anything else in `fx` is only kept.
 //   - `requires` names what a reader must understand; an art this version cannot read (a newer `v`, an unknown name, over the limits) is drawn as a
@@ -60,12 +60,24 @@ function readPicture(raw: unknown): ArtPicture | null {
   return { x: raw.x as number, y: raw.y as number, w: raw.w as number, h: raw.h as number, src: raw.src, alt: typeof raw.alt === "string" ? raw.alt : "" };
 }
 
+const FLAT_ATTRS = String.raw`(?:\s+[A-Za-z-]+="[^"<>&]*")*\s*`;
+const FLAT_SVG = new RegExp(String.raw`^\s*<svg${FLAT_ATTRS}>\s*(?:<(?:path|circle|ellipse|rect)${FLAT_ATTRS}/>\s*)*</svg>\s*$`);
+const FLAT_ATTR = /\s([A-Za-z-]+)="([^"]*)"/g;
+const FLAT_ATTR_NAMES = new Set(["d", "fill", "fill-rule", "clip-rule", "opacity", "fill-opacity", "transform", "viewBox", "x", "y", "width", "height", "cx", "cy", "r", "rx", "ry"]);
+
+/** Whether an `art.svg` is one `<svg>` of plain filled shapes: no reference, style, filter, text, script or declaration, so drawing it
+ *  reads nothing else and costs what its length says. */
+const isFlatDrawing = (svg: string): boolean =>
+  FLAT_SVG.test(svg) && [...svg.matchAll(FLAT_ATTR)].every(([, name, value]) =>
+    (name === "xmlns" ? value === "http://www.w3.org/2000/svg" : FLAT_ATTR_NAMES.has(name!) && !/url|[:\\]/i.test(value!)));
+
 /** A stored `art`, checked; null when this version cannot draw it. */
 export function readStickerArt(raw: unknown): StickerArt | null {
   if (!isRecord(raw) || !isRecord(raw.box) || !finite(raw.box.w) || !finite(raw.box.h) || !(raw.box.w > 0) || !(raw.box.h > 0)) return null;
   if (!finite(raw.v) || raw.v > STICKER_ART_VERSION || list(raw.requires).length > 0) return null;
   const ink = isRecord(raw.ink) ? raw.ink : {};
   if (list(ink.strokes).length + list(ink.shapes).length > STICKER_LIMITS.strokes || JSON.stringify(raw).length > STICKER_ART_MAX_CHARS) return null;
+  if (raw.svg !== undefined && !(typeof raw.svg === "string" && isFlatDrawing(raw.svg))) return null;
   return {
     v: raw.v,
     box: { w: raw.box.w, h: raw.box.h },
@@ -75,7 +87,7 @@ export function readStickerArt(raw: unknown): StickerArt | null {
     },
     texts: list(raw.texts).filter(isRecord).map((t) => readTextBoxFields(t)),
     images: list(raw.images).map(readPicture).filter((p): p is ArtPicture => p !== null),
-    ...(typeof raw.svg === "string" && raw.svg.trimStart().startsWith("<svg") ? { svg: raw.svg } : {}),
+    ...(typeof raw.svg === "string" ? { svg: raw.svg } : {}),
   };
 }
 
@@ -158,6 +170,9 @@ export function withStickerEdge(fx: unknown, on: boolean): unknown {
   const next = on ? { ...rest, edge: "white" } : rest;
   return Object.keys(next).length > 0 ? next : undefined;
 }
+
+/** The addresses `cover` is asked about for this art's white edge: what a host decodes beforehand. */
+export const stickerEdgePictures = (art: StickerArt): string[] => (art.svg ? [svgArtHref(art.svg)] : art.images.map((p) => p.src));
 
 /** What a placed sticker of `size` (page units) shows, as the edge needs it, from its own top-left corner. */
 function edgeShape(art: StickerArt, size: { w: number; h: number }, cover: PictureCoverOf): EdgeShape {

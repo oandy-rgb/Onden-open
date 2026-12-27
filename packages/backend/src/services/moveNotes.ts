@@ -1,0 +1,31 @@
+// What merges did not do as one side had it (spine/bodyEditMoves.ts MoveNote), for the line above a note: sent with every sync answer (services/sync/delta.ts),
+// so a note says so without a request of its own, and every reader of it is told. Who has read which is the account's own (frontend/src/lib/moveNotesSeen.ts).
+//
+// Contract: moveNotesOf(ws, readable) → the notes among `readable` that have some, by id, each note once: of the merge the note shows now, and of the merges
+// saved in the last 30 days. Two queries over partial indexes; no note has any on most days.
+// Example: delta.move_notes = await moveNotesOf(workspaceId, readableSet);
+import { sql } from "kysely";
+import type { MoveNote, NoteMoveNotes } from "@onden/contract";
+import { db } from "../dbKysely.js";
+import { moveNotesOfViews } from "./shownBody.js";
+
+/** How long a saved merge is still told of. */
+const TOLD_FOR_MS = 30 * 24 * 3_600_000;
+
+export async function moveNotesOf(workspaceId: string, readable: ReadonlySet<string>): Promise<NoteMoveNotes[]> {
+  // a version's time is text of one shape (spine/versionIdentity.ts), so text order is time order
+  const since = new Date(Date.now() - TOLD_FOR_MS).toISOString();
+  const saved = (await sql<{ note_id: string; notes: MoveNote[] }>`
+    SELECT e.note_id::text, e.move_notes AS notes FROM note_body_edits e JOIN note_versions v ON v.note_id = e.note_id AND v.unit = 'body' AND v.version_key = e.version_key
+     WHERE e.workspace_id = ${workspaceId}::uuid AND e.move_notes IS NOT NULL AND v.at > ${since}
+     ORDER BY e.note_id, v.at DESC, v.version_key`.execute(db)).rows;
+  const rows = [...await moveNotesOfViews(workspaceId), ...saved];
+  const byNote = new Map<string, Map<string, MoveNote>>();
+  for (const { note_id, notes } of rows) {
+    if (!readable.has(note_id)) continue;
+    const of = byNote.get(note_id) ?? new Map<string, MoveNote>();
+    for (const n of notes) if (!of.has(n.key)) of.set(n.key, n);
+    byNote.set(note_id, of);
+  }
+  return [...byNote].map(([note_id, of]) => ({ note_id, notes: [...of.values()] }));
+}

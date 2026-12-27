@@ -59,6 +59,8 @@ export default defineConfig({
       "src/test/noteMergeHidden.test.ts",
       "src/test/noteMergeChecks.test.ts",
       "src/test/noteMergeMovedRule.test.ts",
+      "src/test/noteMergeMoveClash.test.ts",
+      "src/test/noteMergeRecorded.test.ts",
       "src/test/noteMergeMoved.test.ts",
       "src/test/noteMergeRuleSix.test.ts",
       "src/test/noteMergeSwitchedOn.test.ts",

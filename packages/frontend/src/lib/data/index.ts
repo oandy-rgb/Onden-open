@@ -54,6 +54,7 @@ export { notePurge } from "./notePurge";
 export { lazyNoteRescues as noteRescues } from "./onlineWriters";
 export { noteConflicts, useNoteConflicts } from "./noteConflicts";
 export { useHasTwoVersions } from "./noteConflictMarks";
+export { useMoveNotes } from "./moveNotes";
 export { canPlaceUnder, placementCandidates, placementRefusal } from "./placement";
 export type { PlacementChild, PlacementContext, PlacementRefusal } from "./placement";
 export { PURGE_BATCH_MAX } from "./notePurge";

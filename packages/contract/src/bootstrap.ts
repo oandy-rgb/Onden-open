@@ -1,6 +1,7 @@
 // The cold-start payload (GET /api/bootstrap) and the rows it carries: edges, tasks, suggestions, events, pointers, attributes.
 // Pure types: the app imports them with `import type`, so nothing here may run.
 
+import type { NoteMoveNotes } from "./moveNotes.js";
 import type { TaskStatus } from "@onden/markdown";
 import type { LinkBinding, NoteAnchor, CanvasMembership } from "./blocks.js";
 import type { ContentNode, ServerNode } from "./node.js";
@@ -238,6 +239,8 @@ export type AttributeDelta = {
 export type SyncDelta = {
   /** Every note this reader may read that holds two versions nobody has chosen between (GET /api/sync/conflicts/:id). Absent from an older server. */
   note_conflicts?: string[];
+  /** The notes this reader may read of which a merge of the last weeks did not do everything as one side had it. Absent from an older server. */
+  move_notes?: NoteMoveNotes[];
   resync_required?: true;
   /** The last event this page scanned, or the request's `since` when it scanned none: a decimal string, like every event id on this wire (the database's
    *  ids are bigint). An older server answered a number for an empty page, so a client accepts both. */

@@ -2,7 +2,7 @@
 // at the bottom. Pressing one opens its menu (改名、搬到別集、刪除; 放回、永久刪除), the same as on a page's sticker panel (components/stickers).
 // Needs the server: the list is read when the page opens.
 import type { Sticker } from "@onden/contract";
-import { StickerTile, useStickerActions } from "../../components/stickers";
+import { SavedStickerTile, useStickerActions } from "../../components/stickers";
 import { useStickerLibrary } from "../../hooks/useStickerLibrary";
 import { useT } from "../../lib/i18n";
 import { stickersOfTab, stickerTabs } from "../../lib/stickerPanelModel";
@@ -22,7 +22,7 @@ export default function StickersSetting() {
     <ul className="sticker-grid stickers-setting-grid" aria-label={label}>
       {list.map((s) => (
         <li key={s.id} data-sticker-row={s.deleted_at === null ? "" : undefined} data-sticker-deleted={s.deleted_at === null ? undefined : ""}>
-          <StickerTile sticker={s} blocked={null} picking={false} picked={false} draggable={false} tapMenu
+          <SavedStickerTile sticker={s} blocked={null} picking={false} picked={false} draggable={false} tapMenu
             onTap={() => {}} onMenu={(at) => openMenu(s, at)} onDrop={() => {}} onDragging={() => {}} />
         </li>
       ))}

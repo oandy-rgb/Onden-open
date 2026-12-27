@@ -2683,6 +2683,23 @@
       "why": "頁面本子只認得頁面信封（InkPages），背景（PDF 頁的畫面、空白紙）、文字框與圖片層、存檔、翻譯、裝置設定都由外殼用 props／插槽傳入，所以手寫筆記、PDF 與之後的簡報用同一份：原生捲動、縮放（0.5×–4×）、兩指縮放、只有畫面附近的頁才建引擎，頁的大小改變時畫面上那一點不動。頁框（[data-page-key]）沒有邊框與內距，就是頁面框。PDF 與手寫的縮放、捲動、兩指、甩動只能有這一份。邊界守門：eslint.boundaries.config.js 的 pagebook。"
     },
     {
+      "id": "builtin-stickers",
+      "need": "要用 App 內建的貼紙（清單、分組、搜尋、它的圖）",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/hooks/useBuiltinStickers.ts",
+          "exports": [
+            "useBuiltinStickers"
+          ]
+        }
+      ],
+      "use": "import { useBuiltinStickers } from \"./hooks/useBuiltinStickers\";\nexport const useNames = () => useBuiltinStickers(true).module?.BUILTIN_STICKERS.map((s) => s.name) ?? [];",
+      "replaces": "直接 import src/vendor/fluent-emoji 或 lib/builtinStickers（會把圖帶進開機 JS）",
+      "rules": [],
+      "why": "圖只在用到時才載入；放下的是自帶圖的複本，清單改了不影響已經放上的。"
+    },
+    {
       "id": "placed-sticker",
       "use": "import { readStickerArt, placedStickersUnder } from \"@onden/markdown/ink\";",
       "useLang": "ts",

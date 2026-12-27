@@ -87,6 +87,8 @@ for (const { name, vp } of RUNS) {
   check(paper.drawn > 0 && paper.lightest < 90, `the stroke on the paper is near-black (${name})`, JSON.stringify(paper));
   check(await until(async () => (await inkOf(NOTE, "note_ink")).strokes >= 1), "a stroke is saved in the note's note_ink");
   await page.getByRole("button", { name: "＋ 新增一頁" }).click();
+  // The button opens the sheet that asks what to add (a blank page, or PDF pages).
+  await page.locator('[data-add-page-kind="blank"]').click();
   await page.waitForTimeout(600);
   check(await page.locator(".page-ink-surface").count() >= 2, "a second page is added");
   await draw(1);

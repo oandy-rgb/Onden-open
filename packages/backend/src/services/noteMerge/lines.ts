@@ -30,10 +30,12 @@ function halfTypedOn(was: readonly string[], now: readonly string[]): boolean {
   return told.length > 0 && 2 * told.filter((line) => now.some((l) => l.startsWith(line) || l.endsWith(line))).length >= was.length;
 }
 
+const heldByLines = (was: readonly string[], now: readonly string[]) => halfHeld(was, now) || halfTypedOn(was, now);
+
 /** The same paragraph, edited by lines: recognisably it, or still holding half of the lines of the shorter one as they were, or of its own typed on. */
 function sameByLines(was: Unit, now: Unit): boolean {
   const [before, after] = [linesOf(was), linesOf(now)];
-  return sameParagraph(was, now) || halfHeld(before, after) || halfTypedOn(before, after);
+  return sameParagraph(was, now) || heldByLines(before, after);
 }
 
 /** Whether a text is one paragraph of `kind` when read again. */
@@ -57,6 +59,10 @@ const runsOn = (u: Unit) => /^\r?\n$/.test(u.gap);
 const madeSeveral = (was: readonly Unit[], run: readonly Unit[]) => was.length === 1 && run.length > 1 && ofLines(was[0]!)
   && run.every((u) => u.kind === was[0]!.kind) && run.slice(0, -1).every(runsOn) && halfHeld(linesOf(was[0]!), run.flatMap(linesOf));
 
+/** Whether one paragraph was cut by blank lines: what stands there now begins as the same kind and still has half of its lines. */
+const cutApart = (was: readonly Unit[], run: readonly Unit[]) => was.length === 1 && run.length > 1 && run.every((u) => ofLines(u) && u.kind !== "heading")
+  && run[0]!.kind === was[0]!.kind && linesOf(was[0]!).length > 1 && heldByLines(linesOf(was[0]!), run.flatMap(linesOf));
+
 /** More paragraphs than this between two kept ones, on either side, is a text written anew: nobody looks which is which. */
 const LOOKED_THROUGH = 60;
 
@@ -77,7 +83,7 @@ function rewrites(base: readonly Unit[], side: readonly Unit[]): Map<number, Rew
   let i = 0, j = 0;
   for (const [bi, sj] of [...kept, [base.length, side.length] as const]) {
     const was = base.slice(i, bi), run = side.slice(j, sj);
-    if (madeSeveral(was, run)) {
+    if (madeSeveral(was, run) || cutApart(was, run)) {
       found.set(i, { at: j, count: run.length });
     } else {
       const pairs = was.length !== run.length ? toldApart(was, run)
@@ -137,5 +143,5 @@ export function agreeOnLines(base: string, sides: readonly MergeSide[], merge: (
     const others = written.filter((_, o) => o !== k);
     return !gainsUntyped(was, written[k]!, units, others) && !losesUntouched(was, written[k]!, units, others);
   };
-  return read.every((units, k) => readsAs(units, wanted[k]!.flat()) && theirs(units, k)) ? sides.map((s, k) => ({ writer: s.writer, text: texts[k]! })) : sides;
+  return read.every((units, k) => readsAs(units, wanted[k]!.flat()) && theirs(units, k)) ? sides.map((s, k) => (texts[k] === s.text ? s : { writer: s.writer, text: texts[k]! })) : sides;
 }

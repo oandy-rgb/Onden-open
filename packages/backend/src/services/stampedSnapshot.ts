@@ -155,13 +155,14 @@ export async function snapshotSourceNode(workspaceId: string): Promise<string> {
 const originRows = async (workspaceId: string): Promise<OriginRow[]> =>
   (await snapshotRows<OriginRow>(`SELECT origin, vouched_by, have FROM sync_origins WHERE workspace_id = $1 ORDER BY origin`, [workspaceId])).rows;
 
-/** Every other origin of `rows` (not a former id), per carried label, as far as this node holds it: what a page names as `brought`. A label an origin's row does not
- *  name is left out (it is 0, and the joiner reads it so). */
+/** Every other origin of `rows` (not a former id), per carried label, as far as this node holds it: what a page names as `brought`. A label held to 0, named or not,
+ *  is left out (the joiner reads an absent one as 0), and an origin held to nothing with it: a device this node admitted whose join has not finished is such a row
+ *  once a bundle named it at 0, and a snapshot naming it would have that device refuse it as holding its own writes. */
 function broughtOf(rows: readonly OriginRow[]): Have {
   const out: Record<string, Record<string, number>> = {};
   for (const r of rows) {
     if (r.vouched_by === "self-restore") continue;
-    for (const label of CARRIED_LABELS) if (Object.hasOwn(r.have, label)) (out[label] ??= {})[r.origin] = r.have[label]!;
+    for (const label of CARRIED_LABELS) if (r.have[label]) (out[label] ??= {})[r.origin] = r.have[label];
   }
   return out;
 }

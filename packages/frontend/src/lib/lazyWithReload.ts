@@ -13,8 +13,9 @@
 // screen ahead (a lazy part that failed stays failed for the life of the page), so a server that answers is enough:
 // see markWorkspaceShown. The guard (sessionStorage) keeps it from looping: at most one automatic reload
 // per build of the app, and none within RELOAD_WINDOW_MS of the previous one.
-// When the guard says no, or the draft could not be saved, the import error
-// reaches the error boundary as before, with its 重新載入 button.
+// When the page is not reloading (the file is still served in a shown workspace, the guard says no, the draft could
+// not be saved), the file is asked for once more, so one lost request does not leave a screen failed for the life of
+// the page; if that fails too, the import error reaches the error boundary, with its 重新載入 button.
 //
 // Every code-split component goes through lazyWithReload (raw `lazy(` is
 // forbidden elsewhere: src/test/lazyWithReload.test.tsx).
@@ -171,6 +172,26 @@ async function probeFile(failure: unknown): Promise<"gone" | "served" | "silent"
   }
 }
 
+/** Stylesheets that did not load. Vite asks for each one once per page: importing the screen again would
+ *  succeed without its stylesheet, so asking again has to link it here first. */
+const lostStyles = new Set<string>();
+
+function noteLostStyle(failure: unknown): void {
+  const file = failedFileUrl(failure);
+  if (file?.split("?")[0]?.endsWith(".css")) lostStyles.add(file);
+}
+
+async function restoreLostStyles(): Promise<void> {
+  await Promise.all([...lostStyles].map((href) => new Promise<void>((resolve, reject) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    link.onload = () => { lostStyles.delete(href); resolve(); };
+    link.onerror = () => { link.remove(); reject(new Error(`Unable to preload CSS for ${href}`)); };
+    document.head.appendChild(link);
+  })));
+}
+
 let reloading: Promise<boolean> | null = null;
 
 /** Reload once for a chunk that did not load. Resolves true when the page is reloading
@@ -282,22 +303,37 @@ export function lazyWithReload<T extends ComponentType<any>>(
   { warm = true }: { warm?: boolean } = {},
 ): LazyExoticComponent<T> {
   if (warm) unwarmed.add(factory);
+  const load = async () => {
+    // The screen's wording is registered before it first renders (lib/i18n dictionariesReady).
+    const [mod] = await Promise.all([factory(), dictionariesReady()]);
+    // Vite resolves the import to undefined when a vite:preloadError
+    // listener (below) took the failure over.
+    return mod?.default ? mod : null;
+  };
   return lazy(async () => {
+    let failure: unknown = new Error("Failed to fetch dynamically imported module (resolved empty)");
     try {
-      // The screen's wording is registered before it first renders (lib/i18n dictionariesReady).
-      const [mod] = await Promise.all([factory(), dictionariesReady()]);
-      // Vite resolves the import to undefined when a vite:preloadError
-      // listener (below) took the failure over.
-      if (mod && mod.default) return mod;
+      const mod = await load();
+      if (mod) return mod;
     } catch (error) {
       if (!isChunkLoadError(error)) throw error;
+      noteLostStyle(error);
       if (await reloadForStaleChunk(error)) return NEVER;
-      throw error;
+      failure = error;
     }
     // Vite already probed the named file. A second, nameless probe of /
     // could turn a transient failure into a spurious reload.
     if (await reloading) return NEVER;
-    throw new Error("Failed to fetch dynamically imported module (resolved empty)");
+    // The page stays, so ask once more: a browser that keeps a failed import answers the same again.
+    try {
+      await restoreLostStyles();
+      const mod = await load();
+      if (mod) return mod;
+    } catch (error) {
+      if (!isChunkLoadError(error)) throw error;
+    }
+    if (await reloading) return NEVER;
+    throw failure;
   });
 }
 
@@ -309,6 +345,7 @@ let installed: (() => void) | null = null;
 export function installChunkReloadHandler(target: Window = window): () => void {
   if (installed) return installed;
   const onPreloadError = (event: Event) => {
+    noteLostStyle((event as Event & { payload?: unknown }).payload);
     if (!canAutoReload()) return;
     event.preventDefault();
     console.warn("[chunk] a code-split file is missing (new deploy?): reloading once", (event as Event & { payload?: unknown }).payload);
@@ -326,5 +363,6 @@ export function installChunkReloadHandler(target: Window = window): () => void {
 export function resetChunkReloadForTests(): void {
   workspaceShown = false;
   reloading = null;
+  lostStyles.clear();
   beforeReload = async () => SAFE;
 }

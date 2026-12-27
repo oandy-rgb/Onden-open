@@ -1,7 +1,14 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { TextArea } from "./ui";
 import { useT } from "../lib/i18n";
 import { isPlaceholderTitle, untitledTitle } from "../lib/noteLabel";
+import { observeSize } from "../lib/observeSize";
+
+/** As tall as its text, so no line of it is hidden. */
+function fitHeight(el: HTMLTextAreaElement): void {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight}px`;
+}
 
 /** A note's title as a field: it wraps onto more lines as it grows (never one clipped line) and takes no line breaks.
  *  Saving is the host's (lib/data drafts); the host also ends the rename when focus leaves (useTitleRename `settled`). */
@@ -21,12 +28,21 @@ export default function NoteTitleField({ fieldRef, noteId, layout, value, readOn
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = fieldRef ?? own;
   const shown = isPlaceholderTitle(value) ? "" : value;
-  useLayoutEffect(() => {
+  useLayoutEffect(() => { if (ref.current) fitHeight(ref.current); }, [ref, shown, layout]);
+  // The same title takes other lines when its pane gets narrower or wider (a panel opened, a split dragged). A frame later: the height
+  // set here is a resize of its own, and one made inside the observer's call is reported as an error of the page.
+  useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [ref, shown, layout]);
+    let width = el.clientWidth, frame = 0;
+    const stop = observeSize(el, () => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitHeight(el));
+    });
+    return () => { stop(); cancelAnimationFrame(frame); };
+  }, [ref]);
   return (
     <TextArea ref={ref} data-note-id={noteId} className="obsidian-title-input" rows={1} value={shown} readOnly={readOnly}
       onChange={(event) => onType(event.target.value.replace(/[\r\n]+/g, " "))}

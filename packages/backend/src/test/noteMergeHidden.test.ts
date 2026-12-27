@@ -81,11 +81,13 @@ describe("a deleted part that the other writer kept", () => {
     for (const order of orders([paras("去還書。", "尾巴"), paras("買牛奶明天。", "去還書。", "尾巴")])) expect(writers(base, order).clean).toBe(false);
   });
 
-  // a known limit, written down so that a change is seen: one short word of a removed paragraph cannot be told from that word typed again
-  it("one word of a removed paragraph left in the other's join: said merged", () => {
+  it("one word of a removed paragraph left in the other's join: asked, with both texts whole", () => {
     const base = paras("買牛奶雞蛋", "去圖書館還書", "尾巴");
-    for (const order of orders([paras("去圖書館還書", "尾巴"), paras("雞蛋去圖書館還書", "尾巴")])) {
-      expect(writers(base, order)).toEqual({ merged: paras("雞蛋去圖書館還書", "尾巴"), clean: true, conflicts: [] });
+    const [without, joined] = [paras("去圖書館還書", "尾巴"), paras("雞蛋去圖書館還書", "尾巴")];
+    for (const order of orders([without, joined])) {
+      const said = writers(base, order);
+      expect(said.clean).toBe(false);
+      expect([said.merged, said.merged.replace(said.conflicts[0]!.incoming, () => said.conflicts[0]!.current)]).toEqual(order);
     }
   });
 });

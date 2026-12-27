@@ -3,6 +3,7 @@
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { encodeInk, inkPages, placedStickersUnder, type StickerArt } from "@onden/markdown/ink";
 import { decodePageImages, encodePageImages } from "@onden/markdown/page-images";
 import { getWorkspaceId } from "../db.js";
@@ -61,6 +62,30 @@ describe("a placed sticker in an export", () => {
     expect(allowed("/api/media/sticker-pic.png")).toBe(`data:image/png;base64,${Buffer.from("png-bytes").toString("base64")}`);
     expect(noteInkFiles(note, attributes, new Set(), allowed)[0]!.svg).toContain("data:image/png;base64,");
     expect((await stickerPictureHref([stuck], async () => false))("/api/media/sticker-pic.png")).toBeNull();
+  });
+});
+
+describe("a placed sticker with a white edge in an export", () => {
+  const sharpPng = async () => sharp({ create: { width: 40, height: 40, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: { create: { width: 10, height: 10, channels: 4, background: "#f00" } }, left: 15, top: 15 }]).png().toBuffer();
+  const picture: StickerArt = { v: 1, box: { w: 200, h: 200 }, ink: { strokes: [], shapes: [] }, texts: [], images: [{ x: 0, y: 0, w: 200, h: 200, src: "/api/media/clear-pic.png", alt: "" }] };
+  const value = (fx?: unknown) => encodePageImages({ v: 1, pages: { page: { images: [{ id: "k", x: 100, y: 100, w: 200, h: 200, src: "", alt: "", updated_at: "", art: picture, ...(fx ? { fx } : {}) }] } } });
+  const note = { id: randomUUID(), node_type: "content", collection_views: null };
+  const draw = (stored: string, href: Awaited<ReturnType<typeof stickerPictureHref>>) =>
+    noteInkFiles(note, [{ key: "ink_data", value: noStrokes }, { key: "page_stickers", value: stored }], new Set(), href)[0]!.svg;
+  const edgeWidth = (svg: string) => {
+    const xs = [...svg.match(/<path d="(M[^"]+Z)" fill="#fff"/)![1]!.matchAll(/[ML]([\d.-]+) /g)].map((m) => Number(m[1]));
+    return Math.max(...xs) - Math.min(...xs);
+  };
+
+  it("follows the picture's opaque pixels, not its rectangle", async () => {
+    await mediaFiles().write("clear-pic.png", await sharpPng());
+    const stored = value({ edge: "white" });
+    const width = edgeWidth(draw(stored, await stickerPictureHref([stored], async () => true)));
+    // The opaque middle is 50 of the sticker's 200; the edge adds its own width on both sides.
+    expect(width).toBeGreaterThan(60);
+    expect(width).toBeLessThan(85);
+    expect(draw(value(), await stickerPictureHref([value()], async () => true))).not.toContain('fill="#fff" stroke="#000"');
   });
 });
 

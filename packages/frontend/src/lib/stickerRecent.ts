@@ -25,3 +25,7 @@ export const rememberPlacedSticker = (id: string): void => recentStickersStore.s
 /** The set used last on this browser (saved into, placed from or moved to): where 「存成貼紙」 puts the next one without asking. */
 export const lastStickerSet = (): string => getPref(PREFS.stickerSet) ?? "";
 export const rememberStickerSet = (setName: string): void => { setPref(PREFS.stickerSet, setName); };
+
+/** Whether the next sticker placed gets a white edge: as last chosen on this browser; off at first. */
+export const stickerEdgeChosen = (): boolean => getPref(PREFS.stickerEdge) === "white";
+export const rememberStickerEdge = (on: boolean): void => { setPref(PREFS.stickerEdge, on ? "white" : "none"); };

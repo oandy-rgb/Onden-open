@@ -26,6 +26,37 @@ function notOwnText(r: { conflicts: ReadonlyArray<{ incoming: string; current: s
   ]);
 }
 
+describe("one side holds all the other wrote, and more around it", () => {
+  // a save whose answer was lost is sent again with what was typed since: the same typing, not another version of it
+  it.each([
+    ["a paragraph after it", paras("a", "b"), paras("a", "b typed"), paras("a", "b typed", "c")],
+    ["a short one", paras("好"), paras("好的"), paras("好的", "打電話")],
+    ["a list item", "- 蛋\n", "- 雞蛋一盒\n", "- 雞蛋一盒\n- 米\n"],
+    ["a paragraph before it", paras("好"), paras("好的"), paras("打電話", "好的")],
+    ["two rewritten, one more after", paras("x", "y"), paras("P", "Q"), paras("P", "Q", "R")],
+  ])("%s: the more is taken, whoever is first, and nothing is asked", (_, base, less, more) => {
+    expect(two(base, less, more)).toMatchObject({ clean: true, merged: more });
+    expect(two(base, more, less)).toMatchObject({ clean: true, merged: more });
+  });
+
+  it.each([
+    ["the more is text the other took out", paras("hello world"), paras("hello"), paras("hello", "world")],
+    ["the other left fewer paragraphs than there were", paras("x", "y"), paras("P"), paras("P", "Q")],
+  ])("%s: asked", (_, base, less, more) => {
+    expect(two(base, less, more)).toMatchObject({ clean: false });
+    expect(two(base, more, less)).toMatchObject({ clean: false });
+  });
+});
+
+describe("two sides wrote the same paragraphs over other paragraphs", () => {
+  // the one rewrote the first two, the other the last two: as many paragraphs, not the same ones
+  it("a paragraph one side replaced does not come back with nothing asked", () => {
+    const base = paras("蘋果樹", "河岸邊", "山頂上"), same = ["斑馬在跑", "小提琴聲", "十根蠟燭", "一顆彈珠"];
+    const first = paras("木琴", "雨傘", ...same, "山頂上"), last = paras("蘋果樹", ...same);
+    for (const [mine, other] of [[first, last], [last, first]] as const) expect(two(base, mine, other)).toMatchObject({ clean: false, merged: mine });
+  });
+});
+
 describe("the paragraph merge: what review found", () => {
   it.each([
     ["one copy of a paragraph held twice deleted on each side", paras("買牛奶", "買牛奶", "明天"), paras("買牛奶", "明天"), paras("買牛奶", "明天交作業")],

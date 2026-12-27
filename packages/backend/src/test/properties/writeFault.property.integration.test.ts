@@ -73,9 +73,10 @@ const asList = <T,>(x: T | T[]): T[] => (Array.isArray(x) ? x : [x]);
 /** Routes that write outside `mutate`, so their key is spent by the boundary after the write (app.ts), not inside it: a
  *  failure between the two leaves the whole write and a free key, and a retry runs it again. None of them is a person's
  *  words: an upload is then a file nothing points at, a registration or sign-in request one more that expires unused,
+ *  a pairing request takes the place of the one before it (services/peerAdmission.ts requestPairing),
  *  pairing, removing a device, stopping and cancelling are already done. */
 const SPENDS_KEY_AFTERWARDS = [
-  "/api/media", "/api/peer/pair/collect", "/api/peer/pair/:requestId/confirm", "/api/peer/devices/:id", "/api/snapshot/history/stop",
+  "/api/media", "/api/peer/pair/request", "/api/peer/pair/collect", "/api/peer/pair/:requestId/confirm", "/api/peer/devices/:id", "/api/snapshot/history/stop",
   "/api/oauth/register", "/api/oauth/device_authorization", "/api/oauth/requests/read", "/api/oauth/requests/answer", "/api/agent-sessions/:id/cancel",
 ];
 /** Answers that say the one thing the request used can be used once: a proof of who is asking is spent by the attempt

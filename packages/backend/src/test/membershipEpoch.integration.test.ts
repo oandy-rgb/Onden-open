@@ -103,6 +103,13 @@ describe.skipIf(!isTestDb)("membership_epoch bump invariant (DB)", () => {
   it("adding a space member bumps", () =>
     expectBump(() => req(`/api/spaces/${spaceId}/members/${actorId}`, { method: "PUT", body: JSON.stringify({ permission: "view" }) }), true, "space member add"));
 
+  it("the list of spaces says which version it was read at", async () => {
+    const said = async () => (await (await req("/api/spaces")).json() as { membership_epoch: number }).membership_epoch;
+    expect(await said()).toBe(await epoch());
+    await req(`/api/spaces/${spaceId}/members/${actorId}`, { method: "PUT", body: JSON.stringify({ permission: "edit" }) });
+    expect(await said()).toBe(await epoch());
+  });
+
   it("removing a space member bumps", () =>
     expectBump(() => req(`/api/spaces/${spaceId}/members/${actorId}`, { method: "DELETE" }), true, "space member remove"));
 

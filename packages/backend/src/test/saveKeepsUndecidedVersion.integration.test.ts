@@ -3,7 +3,7 @@
 // Red before 325: every save over a note with two versions ended both, so the version the screen did not show was in no node's text and no list named it.
 // SAFETY: databases made from the migrated template; nothing shared is touched.
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { q } from "../db.js";
 import { wordsIn, writeBody } from "./helpers/bodySaveModel.js";
 import { readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
@@ -22,9 +22,19 @@ import { capture, fillFrom, openNode } from "./helpers/stampedWorld.js";
 import { makeRng } from "./helpers/distSim/rng.js";
 import { seedFrom } from "./helpers/propsConfig.js";
 
+/** `lost`: what two heads share cannot be traced through the edit log (a version or its record missing, services/bodyLineage.ts), on every node: the
+ *  one way two versions that changed different paragraphs still stand unmerged, asking for a decision. */
+const trace = vi.hoisted(() => ({ lost: false }));
+vi.mock("../services/bodyLineage.js", async (original) => {
+  const real = await original<typeof import("../services/bodyLineage.js")>();
+  return { ...real, mergeByHistory: async (...args: Parameters<typeof real.mergeByHistory>) => (trace.lost ? { reason: "chain_broken" as const } : real.mergeByHistory(...args)) };
+});
+
 registerShippedModules();
 
 const open: RealNode[] = [];
+// reset before, not after: the ending every test gets (helpers/stampedEnding.ts) has to run as the test did
+beforeEach(() => { trace.lost = false; });
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 const BASE = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph.\n";
@@ -108,6 +118,7 @@ const viewKind = (p: Peer, id: string) => on(p, async () => (await q<{ kind: str
 
 describe.skipIf(!isTestDatabase())("a save ends only the versions whose words the writer had in front of them", () => {
   it("history B: two writes of one side, then a save over the view that asks for a decision: the other side's words stay, and the note keeps asking", async () => {
+    trace.lost = true;
     const { peers, id } = await world();
     const [a, , c] = peers;
     await save(a, id, prefix("Fourth", "Aw"));
@@ -144,7 +155,7 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     expect(state.listed).toBe(true);
   }, 600_000);
 
-  it("history A as written: by lines both words are in the text, and nothing is left to decide", async () => {
+  it("history A as written: one paragraph changed by both, so one side is shown, the other kept, and the note asks", async () => {
     const { peers, id } = await world();
     const [, b, c] = peers;
     await save(c, id, prefix("Third", "Cw"));
@@ -153,12 +164,29 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     await save(b, id, prefix("First", "Bx"));
     await settle(peers);
     const state = await agreed(peers, id);
-    expect(state.text).toContain("Cw");
     expect(state.text).toContain("Bw");
+    expect(state.text).toContain("Bx");
+    expect(state.text).not.toContain("Cw");
+    expect(holds(state, "Cw")).toBe(true);
+    expect(state.listed).toBe(true);
+  }, 600_000);
+
+  it("two writes of each side in different paragraphs: merged by paragraphs, every word in the one text and nothing to decide", async () => {
+    const { peers, id } = await world();
+    const [a, , c] = peers;
+    await save(a, id, prefix("Fourth", "Aw"));
+    await save(c, id, prefix("Second", "Cw1"));
+    await save(c, id, prefix("First", "Cw2"));
+    await exchange(a, c);
+    await save(c, id, prefix("Third", "Cw3"));
+    await settle(peers);
+    const state = await agreed(peers, id);
+    for (const word of ["Aw", "Cw1", "Cw2", "Cw3"]) expect(state.text, word).toContain(word);
     expect(state.listed).toBe(false);
   }, 600_000);
 
   it("the writer's own version is the one not shown: it stays through several saves, and the versions do not pile up", async () => {
+    trace.lost = true;
     const { peers, id } = await world();
     const [a, b] = peers;
     await save(a, id, prefix("Fourth", "Aw"));
@@ -581,6 +609,7 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     }, 600_000);
 
     it("needs a decision: undo and its cancel leave both versions", async () => {
+      trace.lost = true;
       const { peers, id } = await world();
       const [a, b, c] = peers;
       await save(a, id, prefix("Fourth", "Aw"));
@@ -607,6 +636,7 @@ describe.skipIf(!isTestDatabase())("a save ends only the versions whose words th
     // Restoring an old version is a replacement of the whole text the person is looking at: over a merged view it replaces the others' paragraphs as it does on
     // one device, and their own versions stay in history. A version that was not on the screen stays beside it.
     it.each([["merged"], ["conflict"], ["needs-decision"]] as const)("%s: restoring an old version drops no words silently", async (kind) => {
+      trace.lost = kind === "needs-decision";
       const { peers, id } = await world();
       const [a, b, c] = peers;
       const change = (para: Para, word: string) => kind === "conflict" ? (t: string) => t.replace(`${para} paragraph.`, `${word} paragraph.`) : prefix(para, word);

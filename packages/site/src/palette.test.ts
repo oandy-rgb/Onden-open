@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ACCENT_SWATCHES } from "./style.js";
 import { APP_COLOR_PRESETS, DEFAULT_APP_SEED, appTokens, contrastRatio, hexToOklch, schemeColors, type AppSeed, type SchemeMode } from "./palette.js";
-import { PROPS_SEED, knownClassSeed } from "../../../scripts/lib/testSeed.mjs";
-import { itFailsBecause } from "../../../scripts/lib/expectedFailure.mjs";
+import { PROPS_SEED } from "../../../scripts/lib/testSeed.mjs";
 
-// Random accents from the known-class list's seed in a PR run, the run's fresh seed in the daily run (PROPS_ALL_FRESH=1
-// PROPS_SEED replays them); a failing accent is named in the test's title.
+// Accents and seeds new with every run (PROPS_SEED replays them); a failing one is named in the test's title.
 function randomAccents(count: number): string[] {
-  let seed = knownClassSeed("site palette: random accents");
+  let seed = PROPS_SEED >>> 0;
   const next = () => { seed = (seed * 1664525 + 1013904223) % 2 ** 32; return seed / 2 ** 32; };
   return Array.from({ length: count }, () => `#${[next(), next(), next()].map((v) => Math.floor(v * 256).toString(16).padStart(2, "0")).join("")}`);
 }
@@ -16,14 +14,6 @@ const TINTS = [0.6, 1, 1.6, 2.2];
 const MODES: SchemeMode[] = ["light", "dark"];
 
 describe("schemeColors: contrast promises", () => {
-  // FINDING (issue #2149), found by fresh random accents (PROPS_SEED=1087495052): at tint 0.6 the button label on two accents is under
-  // the 4.5 promised (#2c74f9 light 4.29, #ab17cc dark 4.43). Turns red when the palette keeps the promise: then make it an `it`.
-  for (const [accent, mode] of [["#2c74f9", "light"], ["#ab17cc", "dark"]] as const) {
-    itFailsBecause(/expected 4\.\d+ to be greater than or equal to 4\.5/)(`FINDING button-label-contrast: ${accent} ${mode} at tint 0.6 keeps the button label at 4.5`, () => {
-      const c = schemeColors(accent, mode, 0.6);
-      expect(contrastRatio(c.buttonText, c.button)).toBeGreaterThanOrEqual(4.5);
-    });
-  }
   for (const accent of ACCENTS) {
     for (const mode of MODES) {
       it(`${accent} ${mode}: text ≥ 7, link ≥ 4.5, button label ≥ 4.5 (all tints)`, () => {
@@ -38,6 +28,28 @@ describe("schemeColors: contrast promises", () => {
       });
     }
   }
+  // Random accents miss thin bands of the gamut, so it is also walked evenly. The named accents are ones
+  // random runs found with a button label under 4.5.
+  it("keeps every promise across the whole gamut, both schemes, every tint", { timeout: 60_000 }, () => {
+    const levels = Array.from({ length: 18 }, (_, i) => (i * 15).toString(16).padStart(2, "0"));
+    const gamut = levels.flatMap((r) => levels.flatMap((g) => levels.map((b) => `#${r}${g}${b}`)));
+    const found = ["#cc4982", "#9260eb", "#2c74f9", "#ab17cc", "#957374", "#4d8705", "#7d6db9"];
+    const broken: string[] = [];
+    for (const accent of [...found, ...gamut]) {
+      for (const mode of MODES) {
+        for (const tint of TINTS) {
+          const c = schemeColors(accent, mode, tint);
+          const under = [
+            ["text", contrastRatio(c.text, c.bg), 7], ["muted", contrastRatio(c.muted, c.bg), 4.5],
+            ["link", contrastRatio(c.link, c.bg), 4.5], ["chip", contrastRatio(c.chipText, c.chipBg), 4.5],
+            ["button", contrastRatio(c.buttonText, c.button), 4.5],
+          ].filter(([, got, want]) => (got as number) < (want as number));
+          broken.push(...under.map(([name, got]) => `${accent} ${mode} ${tint} ${name} ${(got as number).toFixed(3)}`));
+        }
+      }
+    }
+    expect(broken.slice(0, 10), `${broken.length} under their promise`).toEqual([]);
+  });
   it("is light on a light page and dark on a dark one", () => {
     const light = schemeColors("#2a5bd7", "light", 1);
     const dark = schemeColors("#2a5bd7", "dark", 1);

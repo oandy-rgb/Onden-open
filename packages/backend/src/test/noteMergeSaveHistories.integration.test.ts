@@ -1,16 +1,12 @@
 // Random histories of three nodes that also save over conflict views (helpers/noteSaveHistories.ts), with the paragraph merge switched ON: nothing typed
 // is hidden, no paragraph stands twice, every node shows the same, whatever should be asked about is asked. How often a person is asked is measured, not asserted.
 // The seeds are fixed, and at least one of them leaves two versions of a paragraph to be asked about. Another one: NOTE_HISTORY_SEED=<n>.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { RealNode } from "./helpers/distSim/realNode.js";
 import { runSaveHistory, type Writing } from "./helpers/noteSaveHistories.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 
 registerShippedModules();
 

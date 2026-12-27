@@ -41,7 +41,7 @@ import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { SimServer } from "./helpers/syncSim/server.js";
 import { World, SIM_KINDS, SIM_SWARM, opArbitraryOf, runOp, splitBody as splitLines, type Op } from "./helpers/syncSim/ops.js";
 import { plain, failureContext, resetReviewData } from "./helpers/syncSim/harness.js";
-import { checkInvariants, serverNotes, type Checks } from "./helpers/syncSim/invariants.js";
+import { checkInvariants, conflictText, serverNotes, type Checks } from "./helpers/syncSim/invariants.js";
 import { REGRESSIONS } from "./helpers/syncSim/regressions.js";
 import { ensureConfigNode } from "./helpers/siteConfigFixture.js";
 import type { Fate } from "./helpers/syncSim/server.js";
@@ -136,10 +136,10 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
     if (numRuns >= 100 && !process.env.SYNC_SIM_PATH) tally.assertTouched(SIM_STATES, `SYNC_SIM_SEED=${seed} SYNC_SIM_RUNS=${numRuns}`);
   }, 75 * 60_000);
 
-  // The server documents (decisions-core-sync.md, "同一行並行輸入 F03／F04"): two additive edits at the same point both stay,
-  // ordered by their text, "與先後存檔無關" — the result does not depend on which device's save arrives first.
-  it("two additive edits at the same point end the same whichever device reconnects first", async () => {
-    const bodyWhen = async (first: 0 | 1): Promise<string> => {
+  // Two lines typed at one point both stay, once, in the order their saves arrived: the server merges them once and every device takes its answer
+  // (services/noteMerge savedByParagraphs).
+  it("two lines typed at the same point both stay, in the order the devices reconnected", async () => {
+    const bodyWhen = async (first: 0 | 1): Promise<string[]> => {
       const world = await play([
         { kind: "offline", client: 0 }, { kind: "offline", client: 1 },
         { kind: "edit", client: 0, note: 1, how: "insert", at: 0, fate: "deliver" },
@@ -147,14 +147,17 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
         { kind: "online", client: first, fates: [] }, { kind: "online", client: first === 0 ? 1 : 0, fates: [] },
       ]);
       const id = [...world.ordinal].find(([, n]) => n === 2)![0]; // the second note created: "visible note #1"
-      return (await serverNotes(WS, [id])).get(id)!.markdown;
+      return splitLines((await serverNotes(WS, [id])).get(id)!.markdown);
     };
-    expect(await bodyWhen(0)).toBe(await bodyWhen(1));
+    const [aFirst, bFirst] = [await bodyWhen(0), await bodyWhen(1)];
+    expect(aFirst.map((l) => l[0])).toEqual(["A", "B", "A"]);
+    expect(bFirst).toEqual([aFirst[1], aFirst[0], aFirst[2]]);
   }, 180_000); // after the random run the database is large and each step is slower
 
   // TWO PEOPLE TYPING INTO ONE NOTE (owner's tablet and laptop, 2026-11-17). Typing is a whole-draft save with the base it grew from;
   // "at the same time" is two saves that grew from the same base. What the owner saw by hand, pinned here:
-  // whatever is typed stays, once, whole, and every device ends on what the server holds.
+  // whatever is typed stays, once, whole, and every device ends on what the server holds. A line two devices typed in is one's or the other's since the
+  // merge by paragraphs (accepted by the owner on #3211): the later save's stays, and the other text is in the conflict the person is asked about.
   describe("two devices typing into one note", () => {
     const BASE = "第一行 alpha\n第二行 beta\n第三行 gamma";
 
@@ -170,6 +173,8 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       const server = (await serverNotes(WS, [id])).get(id)!.markdown;
       return { w, id, server, shown: w.clients.map((c) => c.view().get(id)!.markdown) };
     }
+    /** Whether the person is asked about a text that holds `typed`. */
+    const askedAbout = async (id: string, typed: string) => (await conflictText(WS, id)).some((line) => line.includes(typed));
     const agree = (r: { server: string; shown: string[] }) => { for (const text of r.shown) expect(text).toBe(r.server); };
 
     // A1
@@ -187,24 +192,21 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
     }, 60_000);
 
     // A2
-    it("typing at the end of the SAME line: both texts stay whole, not interleaved, and the order does not depend on who saved first", async () => {
-      const bodies: string[] = [];
+    it("typing at the end of the SAME line: the later save's line stays whole, and the person is asked about the other", async () => {
+      const typed = ["【平板：一二三四五】", "【電腦：甲乙丙丁戊】"] as const;
       for (const firstDevice of [0, 1] as const) {
         const r = await twoDevices(async (w, id) => {
-          await typeInto(w.clients[firstDevice]!, id, { line: 1, at: "end" }, "【平板：一二三四五】");
-          await typeInto(w.clients[1 - firstDevice]!, id, { line: 1, at: "end" }, "【電腦：甲乙丙丁戊】");
+          for (const k of [firstDevice, 1 - firstDevice]) await typeInto(w.clients[k]!, id, { line: 1, at: "end" }, typed[k]!);
         });
-        expect(countOf(r.server, "【平板：一二三四五】")).toBe(1);
-        expect(countOf(r.server, "【電腦：甲乙丙丁戊】")).toBe(1);
-        expect(splitLines(r.server)[1]).toMatch(/^第二行 beta/); // still the same line, nothing moved
+        expect(splitLines(r.server)[1]).toBe(`第二行 beta${typed[1 - firstDevice]}`);
+        expect(countOf(r.server, typed[firstDevice])).toBe(0);
+        expect(await askedAbout(r.id, typed[firstDevice])).toBe(true);
         agree(r);
-        bodies.push(r.server);
       }
-      expect(bodies[0]).toBe(bodies[1]);
     }, 60_000);
 
     // A3
-    it("one device offline typing, the other changing the same line and another line: after reconnecting all three texts are there", async () => {
+    it("one device offline typing, the other changing the same line and another line: after reconnecting the other line is there, and the same line asks", async () => {
       const r = await twoDevices(async (w, id) => {
         const [tablet, laptop] = [w.clients[0]!, w.clients[1]!];
         tablet.goOffline();
@@ -213,7 +215,9 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
         await typeInto(laptop, id, { line: 2, at: "end" }, "【電腦另一行】");
         await tablet.comeOnline([]);
       });
-      for (const part of ["【離線打的】", "【電腦同一行】", "【電腦另一行】"]) expect(countOf(r.server, part)).toBe(1);
+      for (const part of ["【離線打的】", "【電腦另一行】"]) expect(countOf(r.server, part)).toBe(1);
+      expect(countOf(r.server, "【電腦同一行】")).toBe(0);
+      expect(await askedAbout(r.id, "【電腦同一行】")).toBe(true);
       agree(r);
     }, 60_000);
 
@@ -244,7 +248,7 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       fate: fc.constantFrom<Fate>("deliver", "deliver", "deliver", "lose_response", "lose_request", "delay"),
       goOffline: fc.boolean(), comeOnline: fc.boolean(),
     });
-    /** Plays `bursts` (each: maybe go offline / come back, then type a numbered token) and checks every token is there once. */
+    /** Plays `bursts` (each: maybe go offline / come back, then type a numbered token) and checks every token is there once, or asked about. */
     async function playBursts(bursts: Burst[]): Promise<void> {
       const tokens: string[] = [];
       const r = await twoDevices(async (w, id) => {
@@ -257,7 +261,11 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
           await typeInto(c, id, { line: b.line, at: b.at }, token, b.fate);
         }
       });
-      for (const token of tokens) expect(countOf(r.server, token), `${token} in ${JSON.stringify(r.server)}`).toBe(1);
+      for (const token of tokens) {
+        const times = countOf(r.server, token), said = `${token} in ${JSON.stringify(r.server)}`;
+        expect(times, said).toBeLessThanOrEqual(1);
+        if (!times) expect(await askedAbout(r.id, token), `${said}: not there, and not asked about`).toBe(true);
+      }
       for (const base of splitLines(BASE)) expect(r.server).toContain(base.slice(0, 3)); // what was already there is still there
       agree(r);
     }
@@ -273,7 +281,7 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       ]);
     }, 60_000);
     // The same, with the offline device's queued save also typing on the line the online device appended to.
-    it("a save queued offline that types on a line the other device also typed on keeps both", async () => {
+    it("a save queued offline that types on a line the other device also typed on: nothing typed is lost unasked", async () => {
       await playBursts([
         typing(0, 1, "newLine"), typing(0, 0, "end"), typing(0, 2, "newLine"),
         typing(1, 0, "end", { comeOnline: true }), typing(1, 2, "end", { goOffline: true }),
@@ -281,7 +289,7 @@ describe.skipIf(!isTestDatabase())("multi-device sync simulator (DB)", () => {
       ]);
     }, 60_000);
 
-    it("property: any interleaving of two devices typing (offline stretches, lost replies) ends equal everywhere with every typed text once and whole", async () => {
+    it("property: any interleaving of two devices typing (offline stretches, lost replies) ends equal everywhere with every typed text once and whole, or asked about", async () => {
       const runs = Number(process.env.SYNC_SIM_TYPING_RUNS ?? 25);
       // The run's seed (scripts/lib/testSeed.mjs); a failure prints it, and SYNC_SIM_SEED replays it.
       const seed = seedFrom("SYNC_SIM_SEED");

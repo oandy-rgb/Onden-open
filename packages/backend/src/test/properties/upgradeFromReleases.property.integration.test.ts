@@ -104,6 +104,10 @@ const DECLARED_COLUMNS: Record<string, [string, string]> = {
   "note-titles": ["content_nodes", "title"],
 };
 
+/** Columns the first start of a new program writes by itself, to note work it did: the views of notes with two versions are worked out once under a new
+ *  merge rule, and the rule noted (migration 327). The views it changes are not rows of this comparison: the workspaces filled here have none. */
+const NOTED_BY_A_START: ReadonlyArray<readonly [string, string]> = [["sync_node", "shown_views_rule"]];
+
 /** A table a migration took apart, read back out of the tables its rows went to: it is compared like the rest, row by row. */
 const TAKEN_APART: Record<string, { by: string; from: (after: Held) => Record<string, string>[] }> = {
   // 344: an upload is a media_files row with its note as the one claim, a page the server made is a generated_media row
@@ -126,7 +130,7 @@ function expectUpgradedAsDeclared(before: Held, after: Held): void {
   const allowed = [...declarations(join(backendDir, "db/migrations"), applied).keys()].map((name) => DECLARED_COLUMNS[name]).filter(Boolean);
   const tables = [...before.keys()].filter((t) => !OPERATIONAL.has(t));
   const readBack = Object.entries(TAKEN_APART).filter(([, { by }]) => applied.includes(by)).map(([table, { from }]) => [table, from(after)] as const);
-  expect(changes(before, new Map([...after, ...readBack]), tables, (table, column) => allowed.some(([t, c]) => t === table && c === column)), `upgraded with ${applied.join(", ") || "no migration"}`).toEqual([]);
+  expect(changes(before, new Map([...after, ...readBack]), tables, (table, column) => [...allowed, ...NOTED_BY_A_START].some(([t, c]) => t === table && c === column)), `upgraded with ${applied.join(", ") || "no migration"}`).toEqual([]);
 }
 
 /** The live notes whose links a start has still to work out. It does that without being waited for (server.ts, deriveStaleNoteLinks), so a database is compared

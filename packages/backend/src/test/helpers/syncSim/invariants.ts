@@ -26,7 +26,7 @@ export async function serverNotes(workspaceId: string, ids: string[]): Promise<M
 }
 
 /** Text of every BODY_CONFLICT the server recorded for a note (the inbox entry). */
-async function conflictText(workspaceId: string, noteId: string): Promise<string[]> {
+export async function conflictText(workspaceId: string, noteId: string): Promise<string[]> {
   const rows = await q<{ payload: unknown }>(
     `SELECT payload FROM domain_events WHERE workspace_id = $1 AND event_type = 'BODY_CONFLICT' AND target_id = $2`, [workspaceId, noteId]);
   const lines: string[] = [];
@@ -127,11 +127,14 @@ export async function checkInvariants(world: World, workspaceId: string, checks:
   }
 
   // ── History keeps every word: each accepted body is its own version, whatever the merge made of the note ──
+  // but for one that says it changed nothing since a text the server refused (the device's base moved on when it queued that save): nothing in it was typed
+  // since, and the refused text is in the device's recovery, as above
+  const saysNothingNew = (body: Record<string, unknown>) => body.markdown === body.base_markdown && splitBody(String(body.markdown)).some((l) => inRecovery.has(l));
   const kept = new AcceptedTexts();
   for (const h of world.server.handled) {
     if (h.status >= 300 || typeof h.body?.markdown !== "string") continue;
     const id = h.method === "POST" && h.path === "/api/nodes" ? (h.body.id as string) : NOTE_PATH.test(h.path) ? noteIdOf(h.path) : null;
-    if (id) kept.accept(id, h.body.markdown, `device ${h.client} (request ${h.seq})`);
+    if (id && !saysNothingNew(h.body)) kept.accept(id, h.body.markdown, `device ${h.client} (request ${h.seq})`);
   }
   problems.push(...await kept.unreadable());
 

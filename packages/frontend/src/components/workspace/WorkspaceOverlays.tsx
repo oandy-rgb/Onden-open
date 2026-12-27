@@ -6,6 +6,7 @@ import type { PaletteWiring } from "./PaletteHost";
 import type { CreateFn } from "../../hooks/useNodeCreation";
 import type { useSettingsDialog } from "../../hooks/useSettingsDialog";
 import FailedWriteRecovery from "../FailedWriteRecovery";
+import OptionalPartBoundary from "../OptionalPartBoundary";
 import { FocusHost, QuickAddTask, QuickCapture, TaskSheetHost } from "../../modules";
 import { useIncomingShare, type RawShare } from "../../lib/share";
 import { loadShortcutsCheatsheet, loadTimeZoneAsk } from "../lateShell";
@@ -60,11 +61,11 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
       <ToastStack />
 
       {/* 旅行時詢問: the owner's device is in another time zone (a quiet card). */}
-      <Suspense fallback={null}><TimeZoneAsk /></Suspense>
+      <OptionalPartBoundary part="TimeZoneAsk"><Suspense fallback={null}><TimeZoneAsk /></Suspense></OptionalPartBoundary>
 
       {/* Keyboard cheatsheet — self-managed overlay; owns its open state via a
           window "?" listener (lib/shortcuts), so it just needs to be mounted. */}
-      <Suspense fallback={null}><ShortcutsCheatsheet /></Suspense>
+      <OptionalPartBoundary part="ShortcutsCheatsheet"><Suspense fallback={null}><ShortcutsCheatsheet /></Suspense></OptionalPartBoundary>
 
       {/* Persistent recovery for writes the offline queue couldn't persist —
           keeps the lost content visible + retryable instead of a toast that

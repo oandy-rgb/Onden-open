@@ -6,14 +6,16 @@
 // paragraphs the side surely kept (keptPairs). Stretches of two sides that share a base paragraph are answered together by one version, so no base
 // paragraph is ever answered by two and no text has to be guessed to have moved from one paragraph to another. The replay only decides the order of the
 // paragraphs writers inserted at one point (docs/decisions/body-insert-order.md), each writer's run as one unsplittable item.
+import type { Drag } from "../blockMoves/index.js";
 import { joinUnits, splitUnits, type BodyConflict, type BodyMerge, type Doc, type Unit } from "../eventLog/index.js";
 import { replayMerge } from "../bodyReplay/index.js";
 import { breaksTheTexts, keyCounts, removedYetShown, travellersOf } from "./check.js";
 import { cutStretches, type Stretch } from "./cut.js";
 import { sameFrame, sameParagraph } from "./same.js";
 
-/** One writer's version of the text, and who the writer is when two inserted at one point. `changes` may later be more than a text (a move). */
-export type MergeSide = { writer: { origin: string; seq: number }; text: string };
+/** One writer's version of the text, and who the writer is when two inserted at one point. `moves`: the blocks it is known to have moved to get
+ *  from the base to `text` (recorded.ts). */
+export type MergeSide = { writer: { origin: string; seq: number }; text: string; moves?: readonly Drag[] };
 
 /** What one side did to the base. `gap`: the gap it left after a base paragraph it kept, where that differs. */
 type Changes = { doc: Doc; stretches: Stretch[]; gap: Map<number, string> };
@@ -350,6 +352,9 @@ export function composeWithWhole(base: string, sides: readonly MergeSide[], askR
       }
     }
     for (const u of winner!) out.push(u);
+    // a blank line put or taken after the last of them by a side that left its text alone stands, as after a paragraph nobody wrote in
+    const last = span.to - 1, spaced = winner!.length ? changes.find((c) => c.gap.has(last)) : undefined;
+    if (spaced && out.at(-1)!.gap === doc.units[last]!.gap) out[out.length - 1] = { ...out.at(-1)!, gap: spaced.gap.get(last)! };
     i = span.to;
   }
   const texts = changes.map((c) => c.doc.units);

@@ -38,6 +38,7 @@
 //
 // Which reader reads which text: stampedMerge/README 「內文的頭合起來是檢視」 (誰讀哪一份); the files that read the stored body itself, each with its
 // reason, are guards/shownBodyNeverTravels READS_THE_UNIT.
+import { isDeepStrictEqual } from "node:util";
 import { sql, type RawBuilder } from "kysely";
 import { CodedStatusError } from "../statusError.js";
 import { parseBlocks, type ParsedBlock } from "@onden/markdown";
@@ -51,6 +52,7 @@ import { putBlob } from "./blobs.js";
 import { linkShownText } from "../spine/historyLayer.js";
 import { noteViewMerge } from "./bodyShadow/index.js";
 import { notesWithIds } from "./wikilinkEdges.js";
+import type { MoveNote } from "@onden/contract";
 
 type ShownBodyKind = "merged" | "conflict" | "needs-decision";
 
@@ -70,6 +72,12 @@ export async function shownBodyKinds(workspaceId: string, noteIds?: readonly str
   if (noteIds) query = query.where("node_id", "in", [...new Set(noteIds)]);
   const rows = await query.execute();
   return new Map(rows.map((r) => [r.node_id, r.kind as ShownBodyKind] as const));
+}
+
+/** What the merge the note shows did not do as one of its versions had it (services/moveNotes.ts); empty for a note that shows its stored body. */
+export async function moveNotesOfView(noteId: string): Promise<MoveNote[]> {
+  const row = await db.selectFrom("note_shown_bodies").select(["move_notes"]).where("node_id", "=", noteId).executeTakeFirst();
+  return (row?.move_notes ?? []) as MoveNote[];
 }
 
 /** The projection of each of `noteIds` that has one: what it shows while its body holds two heads. A note left out shows its stored body (the caller holds
@@ -145,9 +153,10 @@ export async function refreshShownBodies(workspaceId: string, noteIds?: readonly
     const shownHash = await putBlob(shown.text);
     await linkShownText(workspaceId, id, shownHash);
     const values = { node_id: id, workspace_id: workspaceId, markdown: shown.text, kind: shown.row.kind, head_row: id,
-      head_origin: shown.row.head.origin, head_seq: String(shown.row.head.seq), head_content_hash: shown.row.head.contentHash };
+      head_origin: shown.row.head.origin, head_seq: String(shown.row.head.seq), head_content_hash: shown.row.head.contentHash,
+      move_notes: shown.row.moveNotes ? JSON.stringify(shown.row.moveNotes) : null };
     await db.insertInto("note_shown_bodies").values(values).onConflict((oc) => oc.column("node_id").doUpdateSet({
-      markdown: values.markdown, kind: values.kind, head_origin: values.head_origin, head_seq: values.head_seq, head_content_hash: values.head_content_hash,
+      markdown: values.markdown, kind: values.kind, head_origin: values.head_origin, head_seq: values.head_seq, head_content_hash: values.head_content_hash, move_notes: values.move_notes,
     })).execute();
     // counted beside it, compared later (the shadow mode); a view that did not merge the heads has no merged text to compare with
     const { kind, of } = shown.row;
@@ -158,13 +167,13 @@ export async function refreshShownBodies(workspaceId: string, noteIds?: readonly
 
 /** Whether the note's stored row is already this one. */
 async function rowHolds(noteId: string, text: string, row: NonNullable<WorkedOut["row"]>): Promise<boolean> {
-  const held = await db.selectFrom("note_shown_bodies").select(["markdown", "kind", "head_origin", "head_seq", "head_content_hash"]).where("node_id", "=", noteId).executeTakeFirst();
+  const held = await db.selectFrom("note_shown_bodies").select(["markdown", "kind", "head_origin", "head_seq", "head_content_hash", "move_notes"]).where("node_id", "=", noteId).executeTakeFirst();
   return !!held && held.markdown === text && held.kind === row.kind && held.head_origin === row.head.origin && String(held.head_seq) === String(row.head.seq)
-    && held.head_content_hash === row.head.contentHash;
+    && held.head_content_hash === row.head.contentHash && isDeepStrictEqual(held.move_notes, row.moveNotes ?? null);
 }
 
 /** What one note shows and, when it has a row, what the row holds. */
-type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string }; of: ShownOf } | null };
+type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string }; of: ShownOf; moveNotes?: MoveNote[] } | null };
 /** The heads the text was made of, as noteViewMerge takes them. */
 type ShownOf = Pick<Parameters<typeof noteViewMerge>[1], "heads" | "baseHash" | "headHash">;
 
@@ -176,7 +185,7 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
   const heads = shownHeadsOf(unit);
   if (new Set(heads.map((h) => h.value as string)).size < 2) return { text: stored, row: null };
   const baseHash = bodyBaseHashOf(heads);
-  const { resolution: r } = await mergeHeads(noteId, unit, baseTextOf);
+  const { resolution: r, moveNotes } = await mergeHeads(noteId, unit, baseTextOf);
   if (r.kind === "single") return { text: r.text, row: null };
   // the row hangs on one of the other heads (the winner has no row there): the first of them, by the order the unit holds them
   const other = heads[1]!;
@@ -189,7 +198,7 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
   const of = {
     baseHash, headHash: sha256Hex(stored), heads: [...written].map(([text, s]) => ({ origin: s.origin, seq: s.seq, hash: sha256Hex(text) })),
   };
-  return { text: r.text, row: { kind: r.kind, head: { origin: other.stamp.origin, seq: other.stamp.seq, contentHash: stamp.content_hash }, of } };
+  return { text: r.text, row: { kind: r.kind, head: { origin: other.stamp.origin, seq: other.stamp.seq, contentHash: stamp.content_hash }, of, moveNotes } };
 }
 
 /**

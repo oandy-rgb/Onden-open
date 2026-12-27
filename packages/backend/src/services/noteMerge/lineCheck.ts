@@ -159,11 +159,11 @@ function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: Read
  * Two paragraphs the base and every version that holds both have in one order, shown the other way round. Only a paragraph the answer took out of the
  * base's order can be one of such a pair, so each of those is compared with all the others.
  */
-function reversedUnasked(base: readonly Unit[], sides: readonly Doc[], merged: Doc): boolean {
+function reversedUnasked(base: readonly Unit[], sides: readonly Doc[], merged: Doc, dragged: ReadonlySet<number>): boolean {
   const said = base.map((u) => stripLineMarker(u.key)), inBase = tally(said);
   const places = [merged, ...sides].map((d) => wordPlaces(base, said, inBase, d.units));
   // where each base paragraph the answer shows stands there and in each version, -1 where it is not
-  const rows = base.flatMap((_, i) => (places[0]!.has(i) ? [places.map((p) => p.get(i) ?? -1)] : []));
+  const shown = base.flatMap((_, i) => (places[0]!.has(i) ? [i] : [])), rows = shown.map((i) => places.map((p) => p.get(i) ?? -1));
   // a version that holds every one of them in the order shown leaves no such pair
   const shownOrder = rows.map((_, n) => n).sort((a, b) => rows[a]![0]! - rows[b]![0]!);
   if (places.slice(1).some((_, k) => shownOrder.every((n, at) => rows[n]![k + 1]! >= 0 && (at === 0 || rows[shownOrder[at - 1]!]![k + 1]! < rows[n]![k + 1]!)))) return false;
@@ -171,14 +171,19 @@ function reversedUnasked(base: readonly Unit[], sides: readonly Doc[], merged: D
   const moved = movedParagraphs(numbered(rows.map((_, n) => n)), numbered(shownOrder));
   if (moved.length > REORDERED_COMPARED) return true;
   return moved.some(([n]) => rows.some((other, m) => {
+    if (dragged.has(shown[n]!) && dragged.has(shown[m]!)) return false;
     const [first, second] = m < n ? [other, rows[n]!] : [rows[n]!, other];
     return first[0]! > second[0]! && first.every((p, k) => k === 0 || p < 0 || second[k]! < 0 || p < second[k]!);
   }));
 }
 
-export function losesAChange(base: Doc, sides: readonly Doc[], merged: Doc): boolean {
+/** What the sides' own records say of the order, each drag done as its record has it. `placed`: the sides without the paragraphs that another one dragged,
+ *  whose place they say nothing of. `dragged`: the base paragraphs some side dragged; two of them may end up either way round. */
+export type ByRecord = { placed: readonly Doc[]; dragged: ReadonlySet<number> };
+
+export function losesAChange(base: Doc, sides: readonly Doc[], merged: Doc, { placed, dragged }: ByRecord = { placed: sides, dragged: new Set() }): boolean {
   const gone = removedBy(base.units, sides);
-  return orderLost(base.units, sides, merged) || reversedUnasked(base.units, sides, merged) || splitApart(base.units, sides, merged)
+  return orderLost(base.units, placed, merged) || reversedUnasked(base.units, sides, merged, dragged) || splitApart(base.units, sides, merged)
     || deletedAndEdited(base.units, sides, gone) || deletedAndMoved(base.units, sides, merged, gone);
 }
 

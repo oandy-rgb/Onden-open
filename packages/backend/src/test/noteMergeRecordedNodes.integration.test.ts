@@ -1,0 +1,94 @@
+// The moves an editor recorded, read by the merge of a save and by the view of two devices' versions (services/noteMerge movesOfSave and withMoves,
+// services/bodyLineage.ts movesBetween): a dragged section takes along what the other wrote at its end, which its text alone does not tell.
+// realPostgresAlso: the history is read by a recursive query
+import { afterEach, describe, expect, it } from "vitest";
+import { movableBlockAt } from "@onden/markdown/movable-blocks";
+import { readHave } from "../spine/stampedBundle.js";
+import { readChangeBundle } from "../services/stampedBundle.js";
+import { receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
+import type { RealNode } from "./helpers/distSim/realNode.js";
+import { registerShippedModules } from "./helpers/registerShippedModules.js";
+import { exchangeAll, loaded, mergeWorld, on, savedFrom, views } from "./helpers/noteMergeWorld.js";
+import type { Peer } from "./helpers/stampedBundleWorld.js";
+import { isTestDatabase } from "./helpers/testDatabase.js";
+
+registerShippedModules();
+
+const open: RealNode[] = [];
+afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+
+const TWO = "# Two\n\nThe only line of two.", THREE = "# Three\n\nThree begins here.\n\nThree ends here.";
+const BASE = `# One\n\n${TWO}\n\n${THREE}\n`, DRAGGED = `# One\n\n${THREE}\n\n${TWO}\n`;
+const ADDED = "Written at the end of two.";
+const addAtEnd = (text: string) => text.replace(TWO, `${TWO}\n\n${ADDED}`);
+const ALONG = addAtEnd(DRAGGED), LEFT = `# One\n\n${ADDED}\n\n${THREE}\n\n${TWO}\n`;
+
+/** The section `# Two` dragged to the end by `p`, as the editor sends it. */
+async function dragTwo(p: Peer, id: string, recorded = true) {
+  const at = BASE.indexOf(TWO), record = { from: at, len: TWO.length, at: DRAGGED.indexOf(TWO), kind: "section" };
+  expect(movableBlockAt(BASE, at)).toMatchObject({ from: at, to: at + TWO.length });
+  await on(p, () => p.call("PATCH", `/api/nodes/${id}`, {
+    markdown: DRAGGED, base_markdown: BASE, ...(recorded && { body_change: { changes: [], device: "test-device", moves: [record] } }),
+  }));
+}
+async function world(count: number): Promise<{ peers: Peer[]; id: string }> {
+  const { peers, id } = await mergeWorld(open, count);
+  await savedFrom(peers[0]!, id, () => BASE);
+  await exchangeAll(peers);
+  return { peers, id };
+}
+
+describe.skipIf(!isTestDatabase())("what was dragged is read from the records", () => {
+  it("by a save: the sender's own, and those of what the note holds, also when the drag was several saves ago", async () => {
+    const { peers, id } = await world(1);
+    const [a] = peers as [Peer];
+    const save = (markdown: string) => on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown, base_markdown: BASE }));
+    const again = async () => { const now = await loaded(a, id); await on(a, () => a.call("PATCH", `/api/nodes/${id}`, { markdown: BASE, base_markdown: now })); };
+
+    await save(addAtEnd(BASE));
+    await dragTwo(a, id);
+    expect(await loaded(a, id)).toBe(ALONG);
+
+    await again();
+    await dragTwo(a, id);
+    await savedFrom(a, id, (t) => t.replace("# One", "# One, edited"));
+    await savedFrom(a, id, (t) => t.replace("Three begins here.", "Three begins here and now."));
+    await save(addAtEnd(BASE));
+    expect(await loaded(a, id)).toBe(ALONG.replace("# One", "# One, edited").replace("begins here.", "begins here and now."));
+
+    // without a record nothing says that the whole section was dragged
+    await again();
+    await dragTwo(a, id, false);
+    await save(addAtEnd(BASE));
+    expect(await loaded(a, id)).toBe(LEFT);
+  }, 600_000);
+
+  it("by the view of two devices, the same on both, whichever text the heads name", async () => {
+    for (const twice of [false, true]) {
+      const { peers, id } = await world(2);
+      const [a, b] = peers as [Peer, Peer];
+      await dragTwo(a, id);
+      if (twice) await savedFrom(a, id, (t) => t.replace("Three ends here.", "Three ends here, by A.")); // the heads name two texts: the history says which they share
+      await savedFrom(b, id, addAtEnd);
+      await exchangeAll(peers);
+      const want = { text: twice ? ALONG.replace("ends here.", "ends here, by A.") : ALONG, kind: "merged" };
+      expect(await views(peers, id), `twice: ${twice}`).toEqual([want, want]);
+    }
+  }, 600_000);
+
+  it("the history comes after the texts: the same view once it is in, and nothing typed on the way is lost", async () => {
+    const { peers, id } = await world(2);
+    const [a, b] = peers as [Peer, Peer];
+    for (let i = 0; i < 3; i++) await on(a, () => a.call("POST", "/api/nodes", { title: `Other ${i}`, markdown: "x", space_id: a.space }));
+    await dragTwo(a, id);
+    await savedFrom(b, id, addAtEnd);
+    const have = await on(b, () => readHave(b.ws));
+    const bundle = JSON.parse(JSON.stringify(await on(a, () => readChangeBundle(a.owner, a.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    class Cut extends Error {}
+    await on(b, () => receiveChangeBundle(b.ws, bundle, { limits: { rows: 1, bytes: 4 * 1024 * 1024 }, afterSegment: async () => { throw new Cut("cut"); } }))
+      .catch((e) => { if (!(e instanceof Cut)) throw e; });
+    await on(b, () => resumeChangeBundles({ startup: true }));
+    await exchangeAll(peers);
+    expect(await views(peers, id)).toEqual([{ text: ALONG, kind: "merged" }, { text: ALONG, kind: "merged" }]);
+  }, 600_000);
+});

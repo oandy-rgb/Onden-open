@@ -18,7 +18,7 @@ import { capture, fillHistoryFrom } from "./helpers/stampedWorld.js";
 import { beginHistoryRefill, readJoinProgress } from "../spine/stampedImport.js";
 import { BLOB_REFERENCED_SQL } from "../services/contentReferences.js";
 
-const build = vi.hoisted(() => ({ rule: 6 }));
+const build = vi.hoisted(() => ({ rule: 8 }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
   ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), get CURRENT_BODY_MERGE_RULE() { return build.rule; },
 }));
@@ -26,7 +26,7 @@ vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
 registerShippedModules();
 
 const open: RealNode[] = [];
-afterEach(async () => { build.rule = 6; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+afterEach(async () => { build.rule = 8; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 /** One save: a new word into a paragraph, or a new paragraph of its own. Nothing is ever deleted, so every word must survive or be said. */
 const edit = (rng: Rng, word: string) => (text: string) => {
@@ -77,7 +77,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     expect(await views(peers, id)).toEqual([want, want]);
   }, 600_000);
 
-  for (const rule of [5, 6]) {
+  for (const rule of [5, 7]) {
     for (const [what, second, kind] of [["paragraphs of their own", "Third paragraph.", "merged"], ["one paragraph", "First paragraph.", "conflict"]] as const) {
       it(`rule ${rule}, three saves on each of two devices, the third without the earlier versions, ${what}: all three show the same`, async () => {
         build.rule = rule;
@@ -255,8 +255,8 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     expect((await loaded(c, id)).split("Added-by-A").length, await loaded(c, id)).toBeLessThanOrEqual(2);
   }, 600_000);
 
-  it("rule 6: one side moves a paragraph, the other edits it: merged where it was moved to, the same on both", async () => {
-    build.rule = 6;
+  it("rule 8: one side moves a paragraph, the other edits it: merged where it was moved to, the same on both", async () => {
+    build.rule = 8;
     const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
     await savedFrom(a, id, (t) => t.replace("\n\nFourth paragraph.", "").replace("First paragraph.", "Fourth paragraph.\n\nFirst paragraph."));

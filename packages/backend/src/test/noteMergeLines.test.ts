@@ -131,16 +131,29 @@ describe("two writers in one paragraph", () => {
     }
   });
 
-  it("cut in two by one, a line typed in by the other: both versions offered hold every line nobody removed", () => {
-    for (const [base, cut, typed, offered = typed] of [
-      ["- [ ] 健身房\n  複習期中考\n", "- [ ] 健身房\n\n複習期中考\n", "- [ ] 健身房七點\n  複習期中考\n"],
-      ["> 洗衣服\n> 整理房間\n", "> 洗衣服\n\n整理房間明天\n", "> 下午洗衣服\n> 整理房間\n"],
-      ["- [ ] 健身房\n  複習期中考\n", "- [ ] 健身房六點\n\n複習期中考\n", "- [ ] 健身房\n  複習期中考第三章\n", "- [ ] 健身房六點\n  複習期中考第三章\n"],
+  it("cut by a blank line by one, another line typed in by the other: both, and the blank line", () => {
+    const base = "早上去看牙醫\n下午去超市\n", cut = "早上去看牙醫\n\n下午去超市\n";
+    for (const [was, one, other, both] of [
+      [base, cut, base.replace("早上", "早上十點"), cut.replace("早上", "早上十點")],
+      [base, cut, base.replace("超市", "超市買水果"), cut.replace("超市", "超市買水果")],
+      [base, cut.replace("超市", "超市買水果"), base.replace("早上", "早上十點"), "早上十點去看牙醫\n\n下午去超市買水果\n"],
+      [base, "早上去看牙醫\n\n中間一段\n\n下午去超市\n", base.replace("早上", "早上十點"), "早上十點去看牙醫\n\n中間一段\n\n下午去超市\n"],
+      [`${base}晚上回家\n`, `${cut}晚上回家\n`, "早上去看牙醫\n下午去超市\n\n晚上回家煮飯\n", "早上去看牙醫\n\n下午去超市\n\n晚上回家煮飯\n"],
+      ["> 洗衣服\n> 整理房間\n", "> 洗衣服\n\n> 整理房間\n", "> 下午洗衣服\n> 整理房間\n", "> 下午洗衣服\n\n> 整理房間\n"],
+      ["- [ ] 健身房\n  複習期中考\n", "- [ ] 健身房\n\n複習期中考\n", "- [ ] 健身房七點\n  複習期中考\n", "- [ ] 健身房七點\n\n複習期中考\n"],
+    ] as const) for (const [first, second] of [[one, other], [other, one]] as const) {
+      expect(merge(`前\n\n${was}\n後\n`, `前\n\n${first}\n後\n`, `前\n\n${second}\n後\n`), JSON.stringify([first, second])).toEqual(clean(`前\n\n${both}\n後\n`));
+    }
+  });
+
+  it("cut in two by one, the same line typed in by both: both versions offered hold every line nobody removed", () => {
+    for (const [base, cut, typed] of [
+      ["早上去看牙醫\n下午去超市\n", "早上去看牙醫九點\n\n下午去超市\n", "早上十點去看牙醫\n下午去超市\n"],
       ["- [ ] 健身房\n  複習期中考\n", "- [ ] 健身房六點\n\n複習期中考\n", "- [ ] 健身房七點\n  複習期中考\n"],
-    ]) for (const [first, second, versions] of [[cut!, typed!, [cut, offered]], [typed!, cut!, [offered, cut]]] as const) {
-      const said = merge(base!, first, second), where = JSON.stringify([first, second, said]);
-      expect(said.merged, where).toBe(versions[0]);
-      expect(said.conflicts.map((c) => [c.incoming, c.current]), where).toEqual([versions]);
+    ] as const) for (const [first, second] of [[cut, typed], [typed, cut]] as const) {
+      const said = merge(base, first, second), where = JSON.stringify([first, second, said]);
+      expect(said.merged, where).toBe(first);
+      expect(said.conflicts.map((c) => [c.incoming, c.current]), where).toEqual([[first, second]]);
     }
   });
 

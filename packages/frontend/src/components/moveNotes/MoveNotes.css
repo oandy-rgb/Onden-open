@@ -1,0 +1,9 @@
+/* The line above a note a merge placed something in, and its list (MoveNotes.tsx): quiet, wraps on a narrow note. */
+.move-notes { margin: 0 0 var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
+.move-notes-line { display: inline-flex; align-items: center; gap: var(--ac-space-2); min-height: 28px; font: inherit; color: inherit; }
+.move-notes-chev { transform: rotate(-90deg); transition: transform var(--onden-motion-fast); }
+.move-notes-line[aria-expanded="true"] .move-notes-chev { transform: none; }
+.move-notes-list { margin: var(--ac-space-2) 0 0; padding: 0; list-style: none; }
+.move-notes-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); padding: var(--ac-space-5) 0; border-top: var(--ac-border-thin) solid var(--ac-line); }
+.move-notes-text { display: grid; gap: var(--ac-space-1); min-width: 0; }
+.move-notes-text strong { color: var(--ac-ink); font-weight: var(--ac-fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

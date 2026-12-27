@@ -13,7 +13,7 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 const merge = vi.hoisted(() => ({ on: true }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
   const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? real.CURRENT_BODY_MERGE_RULE : 7; } };
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? real.CURRENT_BODY_MERGE_RULE : 8; } };
 });
 vi.mock("../services/noteMerge/switches.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/switches.js")>();

@@ -23,6 +23,8 @@ const openTodo = async () => {
   await todo.waitFor({ timeout: 30_000 });
   const fold = todo.locator(".cal-todo-bar");
   if (await fold.isVisible()) await fold.click();
+  // `all()` does not wait: the groups come after the panel does, and a 「看全部」 not there yet would never be opened.
+  await todo.locator(".tk-row").first().waitFor({ timeout: 30_000 });
   for (const more of await todo.locator(".tk-group-all[aria-expanded=false]").all()) await more.click();
 };
 if (shots) mkdirSync(shots, { recursive: true });
@@ -52,7 +54,8 @@ try {
   check("no task yet", (await myTasks()).length === 0);
   await until(async () => { const st = (await call("GET", "/api/browser-app/state")).body; return !st.unsaved && st.lastSavedAt !== null; }, 60);
   await page.goto(`${site.base}?view=notes&node=${NOTE}`);
-  const editor = page.locator(".cm-content").first();
+  // The note can be on screen read-only until the workspace grants editing; what is typed then goes nowhere.
+  const editor = page.locator(".cm-content[contenteditable='true']").first();
   await editor.waitFor({ timeout: 60_000 });
   await page.getByText("交報告").first().waitFor({ timeout: 30_000 });
   await shot("1-note");

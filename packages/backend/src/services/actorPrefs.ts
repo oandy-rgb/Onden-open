@@ -72,6 +72,9 @@ const PREF_SCHEMAS = {
    *  every device. Ids are the frontend's; the server only bounds their number
    *  and size. A hint never changes a note or who can see it. */
   hintsSeen: z.array(z.string().min(1).max(64)).max(100),
+  /** Which notes about a merge (services/moveNotes.ts) the person has read
+   *  (frontend lib/moveNotesSeen): their keys. Reading one changes no note. */
+  moveNotesSeen: z.array(z.string().min(1).max(64)).max(500),
   /** How far into the 「這次更新」 list (frontend lib/whatsNew, the repo's
    *  changes/ folder) the person has read: the id of the newest change seen,
    *  which starts with its day (`2026-10-29-add-view`). Only moves forward

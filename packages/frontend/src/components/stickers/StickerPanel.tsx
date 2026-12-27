@@ -1,10 +1,11 @@
 // The sticker panel (proposal stickers-2026-12-06 §5.1–5.5), opened from the 「貼紙」 button of a handwriting page's or a board's toolbar. On a phone it is a
 // bottom sheet (half the screen, or all of it), which gets out of the way after a tap; on a tablet or desktop a panel beside the toolbar, which stays. Tabs: 最近用過, 收藏, each set, 最近刪除的貼紙; a search over
-// names and set names. A tap places the sticker in the middle of what is on screen; on a desktop a sticker can also be
+// names and set names. 內建 holds the pictures that come with the app (lib/builtinStickers, fetched when that tab or a
+// search first needs it; no menu, not in 「選取」), and is where someone with no stickers of their own starts. A tap places the sticker in the middle of what is on screen; on a desktop a sticker can also be
 // dragged onto the page. A long press or right click opens a menu (改名, 搬到別集, 收藏, 刪除); 「選取」 does the same to several at once.
 //
 // The panel only says 「place this one」 (`onPlace`): what a placed sticker is belongs to the host (hooks/useStickerPlacing on a page, the board's paste).
-// What is placed is a copy with no link to the sticker. The list is read from the server when the panel opens
+// What is placed is a copy with no link to the sticker. The person's list is read from the server when the panel opens
 // and after each write; every write goes through lib/data stickerWriter (saved once the server or the write queue has it, the input kept when it fails).
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { decodeSticker, STICKER_LIMITS } from "@onden/markdown/ink";
@@ -15,10 +16,12 @@ import { useImageUpload } from "../../hooks/useImageUpload";
 import { BREAKPOINT_PX } from "../../lib/mediaQuery";
 import { useT } from "../../lib/i18n";
 import type { BoardClip } from "../../lib/boardClipboard";
-import { stickerPlaceability, stickerPlacement, type Placeability, type PlaceSurface } from "../../lib/ink";
+import { placeableSticker, stickerPlaceability, stickerPlacement, type Placeability, type PlaceableSticker, type PlaceSurface } from "../../lib/ink";
+import type { BuiltinSticker } from "../../lib/builtinStickers";
+import { useBuiltinStickers } from "../../hooks/useBuiltinStickers";
 import { lastStickerSet, rememberPlacedSticker, rememberStickerSet, useRecentStickers } from "../../lib/stickerRecent";
 import { takeStickerSetToShow } from "../../lib/stickerPanelRequest";
-import { defaultStickerTab, searchStickers, setTabId, stickersOfTab, stickerTabs, type StickerTabId } from "../../lib/stickerPanelModel";
+import { defaultStickerTab, isBuiltinStickerId, recentStickers, searchStickers, setTabId, stickersOfTab, stickerTabs, type StickerTabId } from "../../lib/stickerPanelModel";
 import { untitledTitle } from "../../lib/noteLabel";
 import { closestAtPoint } from "../../lib/pointerDragSession";
 import { classNames } from "../../lib/utils";
@@ -27,13 +30,13 @@ import { stickerWriter } from "../../lib/data";
 import StickerLibraryImport, { useStickerLibraryImport } from "./StickerLibraryImport";
 import { Button, FileInput, Popover, SearchField, Sheet, SheetHeader, Tab, TabList, TabPanel, usePopover } from "../ui";
 import { useStickerActions } from "./useStickerActions";
-import StickerTile, { type ClientPoint } from "./StickerTile";
+import StickerTile, { SavedStickerTile, type ClientPoint } from "./StickerTile";
 import { useStickerLibrary } from "../../hooks/useStickerLibrary";
 import "./StickerPanel.css";
 
 /** How the host places a sticker. `build`: it as a clip for a paste, by the width of the page it lands on (a board's way); `at`: where a drag was let go
  *  (viewport point), none for a tap; `covered`: where the panel stays over the page (none on a phone, where it closes). True when something was placed. */
-export type PlaceSticker = (build: (visibleWidth: number) => BoardClip | null, at: ClientPoint | undefined, sticker: Sticker, covered?: DOMRect) => boolean | Promise<boolean>;
+export type PlaceSticker = (build: (visibleWidth: number) => BoardClip | null, at: ClientPoint | undefined, sticker: PlaceableSticker, covered?: DOMRect) => boolean | Promise<boolean>;
 
 /** The sticker's content as the clip a page or board pastes, scaled to the page it lands on; `inkOnly`: for a page with no layer for its words. */
 const clipOf = (raw: unknown, inkOnly: boolean) => (visibleWidth: number): BoardClip | null => {
@@ -89,10 +92,12 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
   const library = useStickerLibraryImport((set) => { setTab(setTabId(set)); setQuery(""); }, load);
 
   const tabs = useMemo(() => stickerTabs(live ?? [], deleted, recent), [live, deleted, recent]);
-  useEffect(() => { if (live && openedOn === null) setOpenedOn(defaultStickerTab(tabs)); }, [live, openedOn, tabs]);
+  // With no list to read (no server), it opens on 內建.
+  const listed = live !== null || loadError !== null;
+  useEffect(() => { if (listed && openedOn === null) setOpenedOn(defaultStickerTab(tabs)); }, [listed, openedOn, tabs]);
   const wanted = tab ?? openedOn;
   const shownTab: StickerTabId = wanted && tabs.some((x) => x.id === wanted) ? wanted : defaultStickerTab(tabs);
-  useEffect(() => { if (live) tabMemory.current = shownTab; }, [live, shownTab, tabMemory]);
+  useEffect(() => { if (listed) tabMemory.current = shownTab; }, [listed, shownTab, tabMemory]);
   const searching = query.trim() !== "";
   const labels = { unnamed: untitledTitle(), unsorted: t("Unsorted") };
   const shown = useMemo(
@@ -100,6 +105,13 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
     [searching, query, live, deleted, recent, shownTab], // eslint-disable-line react-hooks/exhaustive-deps -- labels follow the locale
   );
   const inDeleted = !searching && shownTab === "deleted";
+  const inBuiltin = !searching && shownTab === "builtin" && (tab !== null || listed);
+  const builtin = useBuiltinStickers(searching || inBuiltin || (shownTab === "recent" && recent.some(isBuiltinStickerId)));
+  const found = searching && builtin.module ? builtin.module.searchBuiltinStickers(query) : [];
+  // What the grid lists: the person's own, plus built-ins that were found or placed lately.
+  const entries: Array<Sticker | BuiltinSticker> = searching ? [...shown, ...found]
+    : shownTab === "recent" ? recentStickers<Sticker | BuiltinSticker>([...(live ?? []), ...(builtin.module?.BUILTIN_STICKERS ?? [])], recent)
+      : shown;
   const setNames = useMemo(() => [...new Set((live ?? []).map((s) => s.set_name).filter(Boolean))], [live]);
 
   const blockedWords = (reason: Placeability): string | null => reason === "ok" ? null
@@ -108,24 +120,34 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
       : reason === "only-pictures" ? t("A board cannot hold pictures.")
         : reason === "picture-not-here" ? t("The picture of this sticker is not on this device yet.")
         : t("A board only takes handwriting, and this sticker has none.");
+  const builtinBlocked = surface === "board" ? blockedWords("only-pictures") : surface === "ink-only" ? t("This note cannot hold pictures.") : null;
   const blockedOf = (s: Sticker): string | null => {
     const content = decodeSticker(s.content);
     return content ? blockedWords(stickerPlaceability(content, surface)) : t("This sticker could not be read.");
   };
 
+  const send = async (sticker: PlaceableSticker, build: (visibleWidth: number) => BoardClip | null, at?: ClientPoint): Promise<boolean> => {
+    if (!await onPlace(build, at, sticker, phone ? undefined : pop.popup.current?.getBoundingClientRect())) return false;
+    rememberPlacedSticker(sticker.id);
+    if (phone) onClose(); // the sheet covers half the page: out of the way, so what was placed can be seen and dragged
+    return true;
+  };
   const place = async (s: Sticker, at?: ClientPoint) => {
     const blocked = blockedOf(s);
     // On a phone the panel is a sheet: an answer to a press in it shows now, not after it closes.
     if (blocked) { addToast(blocked, "info", undefined, { inDialog: true }); return; }
-    if (!await onPlace(clipOf(s.content, surface === "ink-only"), at, s, phone ? undefined : pop.popup.current?.getBoundingClientRect())) return;
+    if (!await send(placeableSticker(s), clipOf(s.content, surface === "ink-only"), at)) return;
     // What this surface has no place for is said, never dropped in silence. (A board's paste says so for text boxes itself.)
     const content = decodeSticker(s.content);
     if (surface === "ink-only" && content && content.images.length + content.texts.length > 0) addToast(t("Only the handwriting was placed: this page cannot hold pictures or text boxes."), "info");
     else if (surface === "board" && content && content.images.length > 0) addToast(t("Only the handwriting was placed: a board cannot hold pictures."), "info");
-    rememberPlacedSticker(s.id);
     rememberStickerSet(s.set_name);
-    if (phone) onClose(); // the sheet covers half the page: out of the way, so what was placed can be seen and dragged
   };
+  const placeBuiltin = (s: BuiltinSticker, at?: ClientPoint) => {
+    if (builtinBlocked) { addToast(builtinBlocked, "info", undefined, { inDialog: true }); return; }
+    void send({ id: s.id, name: t(s.name), made: () => ({ art: s.art, missing: 0 }) }, () => null, at);
+  };
+  const drop = (at: ClientPoint, then: () => void) => { if (!closestAtPoint(at.x, at.y, "[data-sticker-panel]")) then(); };
 
   const stopPicking = () => { setPicking(false); setPicked(new Set()); };
   const { busy, attempt, remove, purge, move, openMenu, overlayOpen, dialogOpen, overlays } = useStickerActions({ reload: load, setNames, onBatchDone: stopPicking });
@@ -153,6 +175,36 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
   const pickedStickers = shown.filter((s) => picked.has(s.id));
 
 
+  const ownTile = (s: Sticker) => (
+    <SavedStickerTile
+      key={s.id}
+      sticker={s}
+      blocked={inDeleted ? null : blockedOf(s)}
+      picking={picking}
+      picked={picked.has(s.id)}
+      draggable={!phone && !inDeleted && !picking && blockedOf(s) === null}
+      tapMenu={inDeleted}
+      onTap={() => { if (picking) pick(s.id); else void place(s); }}
+      onMenu={(at) => openMenu(s, at)}
+      onDrop={(at) => drop(at, () => void place(s, at))}
+      onDragging={setDragging}
+    />
+  );
+  const builtinTile = (s: BuiltinSticker) => (
+    <StickerTile
+      key={s.id}
+      label={t(s.name)}
+      art={s.art}
+      blocked={builtinBlocked}
+      picking={false}
+      picked={false}
+      draggable={!phone && !picking && !builtinBlocked}
+      onTap={() => { if (!picking) placeBuiltin(s); }}
+      onDrop={(at) => drop(at, () => placeBuiltin(s, at))}
+      onDragging={setDragging}
+    />
+  );
+
   const body = (
     <div className="sticker-panel" data-sticker-panel data-dragging={dragging || undefined} {...library.drop.handlers} data-file-over={library.drop.over || undefined}>
       <SheetHeader
@@ -161,7 +213,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
         actions={<>
           {library.button}
           {phone && <Button variant="ghost" onClick={() => setExpanded((on) => !on)} aria-pressed={expanded}>{expanded ? t("Smaller") : t("Fill screen")}</Button>}
-          {!inDeleted && (live?.length ?? 0) > 0 && <Button variant="ghost" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}>{picking ? t("Done selecting") : t("Select")}</Button>}
+          {!inDeleted && !inBuiltin && (live?.length ?? 0) > 0 && <Button variant="ghost" onClick={() => (picking ? stopPicking() : setPicking(true))} aria-pressed={picking}>{picking ? t("Done selecting") : t("Select")}</Button>}
         </>}
       />
       {library.notice}
@@ -174,17 +226,27 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
         <TabList label={t("Sticker groups")} className="sticker-tabs">
           {tabs.map((x) => (
             <Tab key={x.id} id={`sticker-tab-${x.id}`} className={classNames("sticker-tab", x.id === shownTab && "sticker-tab--on")} selected={x.id === shownTab} controls="sticker-grid" onClick={() => { setTab(x.id); stopPicking(); }}>
-              {x.kind === "recent" ? t("Recent") : x.kind === "favourites" ? t("Favourites") : x.kind === "deleted" ? t("Recently deleted stickers") : x.setName || t("Unsorted")}
+              {x.kind === "recent" ? t("Recent") : x.kind === "favourites" ? t("Favourites") : x.kind === "builtin" ? t("Built-in") : x.kind === "deleted" ? t("Recently deleted stickers") : x.setName || t("Unsorted")}
             </Tab>
           ))}
         </TabList>
       )}
       <TabPanel id="sticker-grid" labelledBy={searching ? undefined : `sticker-tab-${shownTab}`} className="sticker-body">
-        {loadError ? <p className="sticker-note" role="alert">{loadError}</p>
-          : !live ? <p className="sticker-note">{t("Loading…")}</p>
-            : shown.length === 0 ? (
+        {inBuiltin ? (
+          <>
+            {builtin.module ? builtin.module.BUILTIN_GROUPS.map((group) => (
+              <section key={group.id} className="sticker-group" aria-label={t(group.name)}>
+                <h3 className="sticker-group-name">{t(group.name)}</h3>
+                <div className="sticker-grid">{group.stickers.map(builtinTile)}</div>
+              </section>
+            )) : <p className="sticker-note" role={builtin.failed ? "alert" : undefined}>{builtin.failed ? t("Could not load the built-in stickers.") : t("Loading…")}</p>}
+            {live?.length === 0 && <p className="sticker-note" data-sticker-none>{t("No stickers yet. Select an area on a page and press 「Save as sticker」, or import a library.")}</p>}
+          </>
+        ) : loadError && !(searching && found.length > 0) && !(shownTab === "recent" && entries.length > 0) ? <p className="sticker-note" role="alert">{loadError}</p>
+          : !listed || (searching && entries.length === 0 && !builtin.module && !builtin.failed) ? <p className="sticker-note">{t("Loading…")}</p>
+            : entries.length === 0 ? (
               <p className="sticker-note" data-sticker-none>
-                {searching ? t("No sticker matches.") : live.length === 0 && deleted.length === 0 ? t("No stickers yet. Select an area on a page and press 「Save as sticker」, or import a library.") : inDeleted ? t("Nothing was deleted.") : t("Nothing here yet.")}
+                {searching ? t("No sticker matches.") : live?.length === 0 && deleted.length === 0 ? t("No stickers yet. Select an area on a page and press 「Save as sticker」, or import a library.") : inDeleted ? t("Nothing was deleted.") : t("Nothing here yet.")}
               </p>
             ) : (
               <>
@@ -192,21 +254,7 @@ export default function StickerPanel({ surface, anchor, onClose, onPlace, tabMem
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => void purge(shown)}>{t("Empty")}</Button>
                 </div>}
                 <div className="sticker-grid">
-                  {shown.map((s) => (
-                    <StickerTile
-                      key={s.id}
-                      sticker={s}
-                      blocked={inDeleted ? null : blockedOf(s)}
-                      picking={picking}
-                      picked={picked.has(s.id)}
-                      draggable={!phone && !inDeleted && !picking && blockedOf(s) === null}
-                      tapMenu={inDeleted}
-                      onTap={() => { if (picking) pick(s.id); else void place(s); }}
-                      onMenu={(at) => openMenu(s, at)}
-                      onDrop={(at) => { if (!closestAtPoint(at.x, at.y, "[data-sticker-panel]")) void place(s, at); }}
-                      onDragging={setDragging}
-                    />
-                  ))}
+                  {entries.map((entry) => ("art" in entry ? builtinTile(entry) : ownTile(entry)))}
                 </div>
               </>
             )}

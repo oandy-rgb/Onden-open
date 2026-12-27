@@ -2,7 +2,8 @@
 // page, with new ids when pasted. Pure: no screen, no saving. On a handwriting page with a picture layer a sticker is placed as ONE object instead
 // (@onden/markdown placedSticker.ts, hooks/useStickerPlacing).
 
-import { canPlaceSticker, decodeSticker, type StickerContent } from "@onden/markdown/ink";
+import { canPlaceSticker, decodeSticker, stickerArtOf, type StickerArt, type StickerContent } from "@onden/markdown/ink";
+import type { Sticker } from "@onden/contract";
 import { isPageImageSrc } from "@onden/markdown/page-images";
 import type { InkClip } from "./clip";
 import { frameScale, mapShape, mapStrokePoint, mapTextBox, type FrameMap } from "./frameTransform";
@@ -15,6 +16,15 @@ export const STICKER_FIT_RATIO = 0.8;
 export type PlaceSurface = "page" | "board" | "ink-only";
 /** Why a sticker cannot be placed here, or "ok". */
 export type Placeability = "ok" | "needs-newer-version" | "only-pictures" | "needs-handwriting" | "needs-ink" | "picture-not-here";
+
+/** What a page places as one object: the name and, when this version can draw it here, what it is made of (`missing`: pictures not on this device). */
+export type PlaceableSticker = { id: string; name: string; made: () => { art: StickerArt; missing: number } | null };
+
+/** One of the person's own stickers as that. */
+export const placeableSticker = (sticker: Sticker): PlaceableSticker => ({
+  id: sticker.id, name: sticker.name,
+  made: () => { const content = decodeSticker(sticker.content); return content && stickerArtOf(content, stickerPictureSrc); },
+});
 
 export type StickerPlacement = { ink: InkClip | null; layers: PageClipLayers | null; skippedPictures: number; scale: number };
 

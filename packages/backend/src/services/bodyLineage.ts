@@ -9,12 +9,14 @@ import { PARENT_KEYS_SQL, parentsOfRow, type Holds } from "../spine/bodyParents.
 import { versionsBeside } from "../spine/noteConflicts.js";
 import { compareStamps, readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
 import { sha256Hex } from "../utils.js";
+import type { BlockMoveRecord } from "../spine/bodyEditMoves.js";
 import type { BodyEditOp } from "../spine/bodyEditOps.js";
+import { movesAcross, type Drag } from "./blockMoves/index.js";
 import { REPLAY_BUDGET } from "./bodyReplay/index.js";
 
 /** Why a run of edits cannot be followed (services/bodyShadow/compare.ts says what each means). */
 export type Unreplayable = "chain_broken" | "merged_on_path" | "parent_latest" | "parent_guessed" | "too_large";
-export type Edit = { version_key: string; parent: string; parent_by: string; source: "typed" | "derived" | "system"; lands: string; ops: BodyEditOp[]; guessed: boolean };
+export type Edit = { version_key: string; parent: string; parent_by: string; source: "typed" | "derived" | "system"; lands: string; ops: BodyEditOp[]; moves: BlockMoveRecord[] | null; guessed: boolean };
 
 /** The edits from `from` back towards `to`, newest first: the walk stops at `to`, at a version with no edit, after a merged one (nothing behind it can be
  *  replayed), or after `steps` more rows than the first.
@@ -22,14 +24,14 @@ export type Edit = { version_key: string; parent: string; parent_by: string; sou
 export async function editsBack(noteId: string, from: string, to: string, steps: number): Promise<Edit[]> {
   return (await sql<Edit>`
     WITH RECURSIVE walk AS (
-      SELECT e.version_key, e.parent_keys[1] AS parent, e.parent_by, e.source, e.lands, e.ops, e.gen, 1 AS depth
+      SELECT e.version_key, e.parent_keys[1] AS parent, e.parent_by, e.source, e.lands, e.ops, e.moves, e.gen, 1 AS depth
         FROM note_body_edits e WHERE e.note_id = ${noteId}::uuid AND e.version_key = ${from} AND ${from} <> ${to}
       UNION ALL
-      SELECT e.version_key, e.parent_keys[1], e.parent_by, e.source, e.lands, e.ops, e.gen, w.depth + 1
+      SELECT e.version_key, e.parent_keys[1], e.parent_by, e.source, e.lands, e.ops, e.moves, e.gen, w.depth + 1
         FROM walk w JOIN note_body_edits e ON e.note_id = ${noteId}::uuid AND e.version_key = w.parent
        WHERE w.parent <> ${to} AND w.depth <= ${steps} AND w.lands <> 'merged'
     )
-    SELECT w.version_key, w.parent, w.parent_by, w.source, w.lands, w.ops,
+    SELECT w.version_key, w.parent, w.parent_by, w.source, w.lands, w.ops, w.moves,
            w.parent_by = 'hash' AND EXISTS (
              SELECT 1 FROM note_versions p JOIN note_versions o ON o.note_id = p.note_id AND o.unit = 'body' AND o.content_hash = p.content_hash
                     AND o.gen = w.gen AND o.kind <> 'set_aside' AND o.version_key NOT IN (p.version_key, w.version_key)
@@ -45,6 +47,35 @@ export async function versionText(noteId: string, key: string): Promise<{ text: 
   return (await sql<{ text: string; hash: string }>`
     SELECT b.content AS text, v.content_hash AS hash FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
      WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.version_key = ${key}`.execute(db)).rows[0] ?? null;
+}
+
+/** The write that made a version, by its key and clock. */
+function writeOf({ key, wall, counter }: { key: string; wall: string | null; counter: number | null }) {
+  const [, origin = key, seq = "0"] = /^s:([^:]+):(\d+):/.exec(key) ?? [];
+  return { wall: Number(wall ?? 0), counter: counter ?? 0, origin, seq: Number(seq) };
+}
+
+/** How many edits back the moves of a text are looked for. */
+const MOVES_WITHIN = 200;
+
+/** The blocks this note's writers dragged on the way from `base` to `text`, as their edits recorded it (movesAcross); none where the edits do not lead
+ *  there: a version is missing, or the server merged one on the way. */
+export async function movesBetween(noteId: string, base: string, text: string): Promise<Drag[]> {
+  const tip = (await sql<{ key: string }>`
+    SELECT version_key AS key FROM note_versions WHERE note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ${sha256Hex(text)} AND kind <> 'set_aside'
+     ORDER BY COALESCE(clock_wall, 0) DESC, COALESCE(clock_counter, 0) DESC, version_key DESC LIMIT 1`.execute(db)).rows[0]?.key;
+  if (tip === undefined) return [];
+  const back = await editsBack(noteId, tip, "", MOVES_WITHIN);
+  if (!back.some((e) => e.moves?.length)) return [];
+  const holdsBase = new Set((await sql<{ key: string }>`
+    SELECT version_key AS key FROM note_versions WHERE note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ${sha256Hex(base)}
+       AND version_key = ANY(${back.map((e) => e.parent)}::text[])`.execute(db)).rows.map((r) => r.key));
+  const path = back.slice(0, back.findIndex((e) => holdsBase.has(e.parent)) + 1);
+  if (path.some((e) => e.lands === "merged")) return [];
+  const by = new Map((await sql<{ key: string; wall: string | null; counter: number | null }>`
+    SELECT version_key AS key, clock_wall AS wall, clock_counter AS counter FROM note_versions
+     WHERE note_id = ${noteId}::uuid AND unit = 'body' AND version_key = ANY(${path.map((e) => e.version_key)}::text[])`.execute(db)).rows.map((r) => [r.key, writeOf(r)]));
+  return movesAcross(path.reverse().map((e) => ({ ...e, by: by.get(e.version_key)! })));
 }
 
 /** One head of a note's body, as the write that made it: stamp and text hash. */
@@ -247,7 +278,7 @@ type Side = { writer: Writer; text: string };
 /** One version as a side of a merge: its text and who wrote it. */
 type Held = Side & { key: string };
 /** How several writers' texts over `base` become one, the side that wins a conflict first; null when it cannot answer (services/noteMerge). */
-type Combine = (base: string, sides: Side[]) => BodyMerge | null;
+type Combine = (base: string, sides: Side[]) => BodyMerge | null | Promise<BodyMerge | null>;
 /** What merging by history gives: the merge and the text of the version all the sides come from, or why there is none. */
 type ByHistory = { merge: BodyMerge; base: string } | { reason: Unreplayable | "by_lines" };
 type Found = { text: string } | { reason: Unreplayable | "by_lines" };
@@ -259,8 +290,8 @@ async function sidesOf(noteId: string, keys: readonly string[]): Promise<Held[] 
      WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.version_key = ANY(${[...keys]}::text[])`.execute(db)).rows;
   if (rows.length !== keys.length) return null;
   return rows.map((r) => {
-    const [, origin = r.key, seq = "0"] = /^s:([^:]+):(\d+):/.exec(r.key) ?? [];
-    return { key: r.key, text: r.text, writer: { origin, seq: Number(seq) }, stamp: { wall: Number(r.wall ?? 0), counter: r.counter ?? 0, origin, seq: Number(seq), author: "", device: "" } };
+    const by = writeOf(r);
+    return { key: r.key, text: r.text, writer: { origin: by.origin, seq: by.seq }, stamp: { ...by, author: "", device: "" } };
   }).sort((a, b) => compareStamps(b.stamp, a.stamp)).map(({ stamp: _order, ...side }) => side);
 }
 
@@ -304,14 +335,14 @@ async function mergeKeys(noteId: string, graph: ReadonlyMap<string, Node>, sides
     steps.push({ keys: keys as string[], text: found.text, side: sides[i]! });
   }
   if (steps.every((step) => step.keys.join() === (all as string[]).join())) {
-    const merge = combine(base.text, [...sides]);
+    const merge = await combine(base.text, [...sides]);
     return merge ? { merge, base: base.text } : { reason: "by_lines" };
   }
   let merge: BodyMerge = { merged: sides[0]!.text, clean: true, conflicts: [] };
   for (const { text, side } of steps) {
-    const next = combine(text, [{ writer: sides[0]!.writer, text: merge.merged }, side]);
+    const next = await combine(text, [{ writer: sides[0]!.writer, text: merge.merged }, side]);
     if (!next) return { reason: "by_lines" };
-    merge = { merged: next.merged, clean: merge.clean && next.clean, conflicts: [...merge.conflicts, ...next.conflicts] };
+    merge = { merged: next.merged, clean: merge.clean && next.clean, conflicts: [...merge.conflicts, ...next.conflicts], moveNotes: [...merge.moveNotes ?? [], ...next.moveNotes ?? []] };
   }
   return { merge, base: base.text };
 }

@@ -46,10 +46,14 @@ export const TYPING_SHORT_ATTR = "data-typing-short";
 const ROOM_MIN_PX = 64;
 const ROOM_MAX_PX = 220;
 
-export const setBarClearance = StateEffect.define<number>();
-export const barClearance = StateField.define<number>({
-  create: () => 0,
-  update(px, tr) { for (const e of tr.effects) if (e.is(setBarClearance)) return e.value; return px; },
+/** `px`: the bar's margin from the foot (barClearancePx). `hidden`: how much of the window's foot is behind the keyboard
+ *  (the inset; 0 where the layout shrank). */
+interface BarClearance { readonly px: number; readonly hidden: number }
+const NO_CLEARANCE: BarClearance = { px: 0, hidden: 0 };
+export const setBarClearance = StateEffect.define<BarClearance>();
+export const barClearance = StateField.define<BarClearance>({
+  create: () => NO_CLEARANCE,
+  update(now, tr) { for (const e of tr.effects) if (e.is(setBarClearance)) return e.value; return now; },
 });
 export const roomSlot = new Compartment();
 
@@ -76,7 +80,11 @@ export function editorKeyboard(): Extension {
     // After the others: a tap that a handler of its own claims (a link follows, a widget acts) is not placed here as well.
     Prec.low(editorTouch()),
     EditorView.scrollMargins.of((view) => {
-      const bottom = Math.max(view.state.field(barClearance), endRoomMargin(view));
+      // The room's margin is meant above what can be seen. CodeMirror measures from the window's bottom when the page scrolls
+      // (not from the visual viewport's), so there it carries the keyboard's part too.
+      const { px, hidden } = view.state.field(barClearance);
+      const room = endRoomMargin(view);
+      const bottom = Math.max(px, room > 0 ? room + (hidden > 0 && isPage(scrollerOf(view)) ? hidden : 0) : 0);
       return bottom > 0 ? { bottom } : null;
     }),
   ];
@@ -127,24 +135,20 @@ export function scrollerOf(view: EditorView): Element {
   return scrollerAt(view.dom.parentElement);
 }
 
-/** The margin below the foot of a scroller that keeps a caret clear of a bar whose top is `barTop`: CodeMirror measures it from
- *  the scroller's own bottom edge, so the foot is what counts, not what of the page can be seen. */
-function clearanceBelow(footBottom: number, barTop: number): number {
-  return Math.max(0, Math.round(footBottom - barTop)) + BAR_GAP_PX;
-}
-
-/** The margin the caret keeps from the foot of what scrolls the editor: what of that foot the bar covers, plus the gap.
- *  - The page scrolls (a phone): CodeMirror's frame for it is the visual viewport, so the foot is `pageBottom` (what the person can see).
- *  - An inner scroller (the note column on a wide screen) is measured from its own bottom edge. Where the browser shrank the layout for
- *    the keyboard (resizes-content) that edge is already the bar's and only the gap is left. Where only the visual viewport shrank
- *    (iOS, Chrome in desktop mode on a tablet) the edge is still the window's bottom, behind the keyboard: the margin then also
- *    carries the keyboard's height (the inset), or the caret rests under the bar. It is read from where the scroller and the bar
- *    are, never from a browser's name. `inset` is what the keyboard hides below `pageBottom` (0 where the layout shrank), so `pageBottom + inset` is the window's bottom:
- *  a scroller taller than the window counts only up to there. */
+/** The margin below the foot of what scrolls the editor that keeps the caret clear of a bar whose top is `barTop`: what of that
+ *  foot the bar and whatever is under it cover, plus the gap. CodeMirror measures the margin from the window's bottom when the page
+ *  scrolls (a phone), and from the scroller's own bottom edge for an inner one (the note column on a wide screen), never from the
+ *  visual viewport's: where only that shrank (iOS, Chrome in desktop mode on a tablet) the keyboard is part of the margin.
+ *  `pageBottom` is the bottom of what the person can see and `inset` what the keyboard hides below it (0 where the layout shrank),
+ *  so `pageBottom + inset` is the window's bottom. A scroller taller than the window counts only up to there. */
 export function barClearancePx(view: EditorView, barTop: number, pageBottom: number, inset: number): number {
   const scroller = scrollerOf(view);
-  const isPage = scroller === document.scrollingElement || scroller === document.documentElement;
-  return clearanceBelow(isPage ? pageBottom : Math.min(pageBottom + inset, scroller.getBoundingClientRect().bottom), barTop);
+  const foot = isPage(scroller) ? pageBottom + inset : Math.min(pageBottom + inset, scroller.getBoundingClientRect().bottom);
+  return Math.max(0, Math.round(foot - barTop)) + BAR_GAP_PX;
+}
+
+function isPage(scroller: Element): boolean {
+  return scroller === document.scrollingElement || scroller === document.documentElement;
 }
 
 /** Runs `run` now, or when the IME composition that is going on ends (decorations stay still meanwhile). */

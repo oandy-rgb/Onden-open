@@ -1,4 +1,15 @@
 {
   "說明": "MUST-FIX 帳本（只有合併閘門 scripts/ci/mergeGate.sh 會加）。每筆：check（守門通道步驟「guard lane › <步驟>」、測試檔路徑，或「<CI 工作> › <步驟>」）、prs（帶著它合進來的 PR）、detail、issue、added、due（added 加 3 天）。任何一筆過了 due，閘門停掉所有合併，只收在它的 run 裡讓那個檢查通過的 PR。檢查在 main 通過時由閘門刪掉；修的 PR 也可以自己刪（守門通道會確認那個檢查在這棵樹上真的過了）。分級：scripts/ci/guardTiers.json。",
-  "entries": []
+  "entries": [
+    {
+      "check": "guard lane › docs covered by changes",
+      "prs": [
+        3713
+      ],
+      "detail": "    packages/markdown/src/sharedContract.ts\n  docs/self-host/ai-client-on-a-machine.md（涵蓋：packages/ai-answerer/src/**）\n    packages/ai-answerer/src/loop.mjs\n    packages/ai-answerer/src/service.mjs\n\n讀一遍那份文件、改掉說錯的地方。確實不需要（只改內部、文件說的仍然成立）時，在 PR 說明或 commit 訊息寫一行「文件不需要更新：<原因>」——這個聲明會被印出來，由查證者對照 diff。",
+      "issue": "https://github.com/oandy-rgb/Onden/issues/3714",
+      "added": "2026-12-27",
+      "due": "2026-12-30"
+    }
+  ]
 }

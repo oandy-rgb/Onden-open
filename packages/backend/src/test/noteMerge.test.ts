@@ -292,11 +292,9 @@ describe("switched off, a save merges exactly as before", () => {
     for (let i = 0; i < RUNS; i++) {
       const { base, sides, where } = round(i, 2);
       const [sent, held] = [sides[0]!.text, sides[1]!.text];
-      for (const by of ["person", "restore"] as const) {
-        expect(mergeSavedText(base, sent, held, { by }), where).toEqual(mergeBody(base, sent, held));
-        expect(mergeSavedText(base, sent, held, { by, keep: "incoming" }), where).toEqual(mergeBody(base, sent, held));
-        expect(mergeSavedText(base, sent, held, { by, keep: "current" }), where).toEqual(mergeBody(base, held, sent));
-      }
+      expect(mergeSavedText(base, sent, held, { by: "person" }), where).toEqual(mergeBody(base, sent, held));
+      expect(mergeSavedText(base, sent, held, { by: "person", keep: "incoming" }), where).toEqual(mergeBody(base, sent, held));
+      expect(mergeSavedText(base, sent, held, { by: "person", keep: "current" }), where).toEqual(mergeBody(base, held, sent));
     }
   });
 

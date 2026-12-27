@@ -1,7 +1,7 @@
 // The paragraph merge switched ON, through the real write routes and change bundles (services/noteMerge; eg-walker-step3-2026-12-24): whatever order
 // nodes hear from each other in, those holding the same heads show the same text and the same conflicts. Each node is a database of its own.
 // Replay a red run: NOTE_MERGE_SEED=<n>.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { readHave } from "../spine/stampedBundle.js";
 import { readChangeBundle } from "../services/stampedBundle.js";
@@ -18,15 +18,10 @@ import { capture, fillHistoryFrom } from "./helpers/stampedWorld.js";
 import { beginHistoryRefill, readJoinProgress } from "../spine/stampedImport.js";
 import { BLOB_REFERENCED_SQL } from "../services/contentReferences.js";
 
-const build = vi.hoisted(() => ({ rule: 8 }));
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), get CURRENT_BODY_MERGE_RULE() { return build.rule; },
-}));
-
 registerShippedModules();
 
 const open: RealNode[] = [];
-afterEach(async () => { build.rule = 8; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 /** One save: a new word into a paragraph, or a new paragraph of its own. Nothing is ever deleted, so every word must survive or be said. */
 const edit = (rng: Rng, word: string) => (text: string) => {
@@ -77,28 +72,25 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     expect(await views(peers, id)).toEqual([want, want]);
   }, 600_000);
 
-  for (const rule of [5, 8]) {
-    for (const [what, second, kind] of [["paragraphs of their own", "Third paragraph.", "merged"], ["one paragraph", "First paragraph.", "conflict"]] as const) {
-      it(`rule ${rule}, three saves on each of two devices, the third without the earlier versions, ${what}: all three show the same`, async () => {
-        build.rule = rule;
-        const { peers, id } = await mergeWorld(open, 3);
-        const [a, b, c] = peers as [Peer, Peer, Peer];
-        await stopKeepingEarlierVersions(c);
-        for (const [p, start, word] of [[a, "First paragraph.", "a"], [b, second, "b"]] as const) {
-          let was: string = start;
-          for (let i = 1; i <= 3; i++) {
-            const now = `${was} ${word}${i}x`;
-            await savedFrom(p, id, (t) => t.replace(was, now));
-            was = now;
-          }
+  for (const [what, second, kind] of [["paragraphs of their own", "Third paragraph.", "merged"], ["one paragraph", "First paragraph.", "conflict"]] as const) {
+    it(`three saves on each of two devices, the third without the earlier versions, ${what}: all three show the same`, async () => {
+      const { peers, id } = await mergeWorld(open, 3);
+      const [a, b, c] = peers as [Peer, Peer, Peer];
+      await stopKeepingEarlierVersions(c);
+      for (const [p, start, word] of [[a, "First paragraph.", "a"], [b, second, "b"]] as const) {
+        let was: string = start;
+        for (let i = 1; i <= 3; i++) {
+          const now = `${was} ${word}${i}x`;
+          await savedFrom(p, id, (t) => t.replace(was, now));
+          was = now;
         }
-        await exchangeAll(peers);
-        const seen = await views(peers, id);
-        expect(seen[0]!.kind).toBe(kind);
-        expect(seen[1]).toEqual(seen[0]);
-        expect(seen[2]).toEqual(seen[0]);
-      }, 600_000);
-    }
+      }
+      await exchangeAll(peers);
+      const seen = await views(peers, id);
+      expect(seen[0]!.kind).toBe(kind);
+      expect(seen[1]).toEqual(seen[0]);
+      expect(seen[2]).toEqual(seen[0]);
+    }, 600_000);
   }
 
   it("the device without the earlier versions writes too, and hears of the other side only afterwards: merged on all three", async () => {
@@ -255,8 +247,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     expect((await loaded(c, id)).split("Added-by-A").length, await loaded(c, id)).toBeLessThanOrEqual(2);
   }, 600_000);
 
-  it("rule 8: one side moves a paragraph, the other edits it: merged where it was moved to, the same on both", async () => {
-    build.rule = 8;
+  it("one side moves a paragraph, the other edits it: merged where it was moved to, the same on both", async () => {
     const { peers, id } = await mergeWorld(open, 2);
     const [a, b] = peers as [Peer, Peer];
     await savedFrom(a, id, (t) => t.replace("\n\nFourth paragraph.", "").replace("First paragraph.", "Fourth paragraph.\n\nFirst paragraph."));

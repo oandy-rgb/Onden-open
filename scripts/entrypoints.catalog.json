@@ -6413,7 +6413,7 @@
       "use": "import { mergeSavedText } from \"./services/noteMerge/index.js\";\ndeclare const base: string, sent: string, held: string;\nconst { merged, conflicts } = mergeSavedText(base, sent, held, { by: \"person\" });\nvoid merged; void conflicts;",
       "replaces": "各入口直接呼叫 mergeBody 或自己判斷用哪一種合併",
       "rules": [],
-      "why": "用哪一種演算法、共同版本怎麼找、什麼時候退回逐行合併只在這裡決定；段落合併的兩個開關目前都是關的。"
+      "why": "用哪一種演算法、共同版本怎麼找、什麼時候退回逐行合併只在這裡決定；段落合併的兩個開關目前都是開的。"
     },
     {
       "id": "note-body-edit-record",

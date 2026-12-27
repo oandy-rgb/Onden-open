@@ -4,26 +4,35 @@
 // (that imports this entry).
 
 import type { Space } from "../spacesState";
-import { forgetSpaces, publishSpaces, spacesNow } from "../spacesState";
+import { forgetSpaces, publishSpaces, spacesHeardFromServer, spacesNow } from "../spacesState";
 import { reads } from "./reads";
 import { localCopy } from "./sync";
 import { registerModuleState } from "../moduleState";
 
 let inFlight: Promise<void> | null = null;
+/** The newest membership epoch a sync reported, and the one the list was read at (unknown: the kept copy, or an older
+ *  server that does not say and was asked before any sync had answered). */
 let seenEpoch: number | undefined;
+let listEpoch: number | undefined;
 
 /** (Re)load the caller's spaces and keep the answer in the local copy.
  *  Failures keep the last list. */
 export function refreshSpaces(): Promise<void> {
+  const known = seenEpoch;
   inFlight ??= reads.people.spaces<Space>()
     .then((r) => {
       if (!Array.isArray(r?.spaces)) return;
+      listEpoch = r.membership_epoch ?? known;
       publishSpaces(r.spaces, { fromServer: true });
       // No local copy (memory-only device) or a failed save: the next start asks the server again.
       void localCopy.keepSpaces(r.spaces).catch(() => {});
     })
     .catch(() => { /* offline or older server: keep what we have */ })
-    .finally(() => { inFlight = null; });
+    .finally(() => {
+      inFlight = null;
+      // The permissions changed while this was on its way: the answer may have been read before that.
+      if (seenEpoch !== known) reloadOlderList();
+    });
   return inFlight;
 }
 
@@ -41,22 +50,31 @@ export async function restoreSpaces(): Promise<void> {
   publishSpaces(kept, { fromServer: false });
 }
 
-/** The membership epoch from a sync: when it moves (someone was added to or
- *  removed from a space, a space changed its switches), reload the spaces so
- *  the chips, read-only state and Settings follow without a page reload. */
+function reloadOlderList(): void {
+  if (!inFlight && spacesNow().loaded && listEpoch !== seenEpoch) void refreshSpaces();
+}
+
+/** The membership epoch from a sync: when the list was read at another one (someone was added to or removed from a
+ *  space, a space changed its switches), reload the spaces so the chips, read-only state and Settings follow without a
+ *  page reload. A reload that failed is asked for again by the next sync. */
 export function noteMembershipEpoch(epoch: number | undefined): void {
-  if (epoch === undefined || epoch === seenEpoch) return;
-  const first = seenEpoch === undefined;
+  if (epoch === undefined) return;
+  // An older server's list, asked for before any sync had answered: taken as current; only a later move is noticed.
+  if (!inFlight && spacesHeardFromServer()) listEpoch ??= epoch;
   seenEpoch = epoch;
-  if (!first && spacesNow().loaded) void refreshSpaces();
+  reloadOlderList();
+}
+
+function forgetWaiting(): void {
+  inFlight = null;
+  seenEpoch = listEpoch = undefined;
 }
 
 /** For tests: forget the cached list and everything waiting on it. */
 export function resetSpacesForTest(): void {
   forgetSpaces();
-  inFlight = null;
-  seenEpoch = undefined;
+  forgetWaiting();
 }
 
 // The list itself is registered by lib/spacesState; this is what loading it waits on.
-registerModuleState({ name: "spaceList", scope: "workspace", clear: () => { inFlight = null; seenEpoch = undefined; } });
+registerModuleState({ name: "spaceList", scope: "workspace", clear: forgetWaiting });

@@ -44,7 +44,9 @@ async function world(text = BASE): Promise<{ a: Peer; b: Peer; c: Peer; id: stri
   return { a, b, c, id };
 }
 
-/** Every computed row of one set of heads says the same, on whichever node; returns how many sets were computed on more than one node. */
+/** Every computed row of one set of heads says the same paragraph merge, on whichever node; returns how many sets were computed on more than one node.
+ *  What the note SHOWED is not compared here: a row keeps the view as it was first worked out, and since the paragraph merge is the product's (rule 6) that
+ *  may be before the earlier versions arrived, which come after the rows. What is shown once they are here is compared by the caller (shownAlike). */
 async function sameAnswerEverywhere(peers: Peer[], id: string): Promise<{ computed: number; shared: number; reasons: string[] }> {
   const bySet = new Map<string, Row[]>();
   const reasons: string[] = [];
@@ -56,10 +58,13 @@ async function sameAnswerEverywhere(peers: Peer[], id: string): Promise<{ comput
     }
   }
   for (const [heads, rows] of bySet) {
-    expect([...new Set(rows.map((r) => `${r.jia_hash} ${r.yi_hash}`))], `seed/heads ${heads}`).toHaveLength(1);
+    expect([...new Set(rows.map((r) => r.yi_hash))], `seed/heads ${heads}`).toHaveLength(1);
   }
   return { computed: bySet.size, shared: [...bySet.values()].filter((r) => r.length > 1).length, reasons };
 }
+
+const shownAlike = async (peers: Peer[], id: string, where: string) =>
+  expect(new Set(await Promise.all(peers.map((p) => loaded(p, id)))).size, where).toBe(1);
 
 describe.skipIf(!isTestDatabase())("the view of two heads is set beside what the paragraph merge would give", () => {
   it("edits of different paragraphs: both nodes get the same text as the view, in either order", async () => {
@@ -190,6 +195,7 @@ describe.skipIf(!isTestDatabase())("the view of two heads is set beside what the
         }
       }
       await settleOver(everyPair(peers));
+      await shownAlike(peers, w.id, `SHADOW_HEADS_SEED=${seed}`);
       for (const p of peers) await shadow(p);
       const found = await sameAnswerEverywhere(peers, w.id);
       computed += found.computed;

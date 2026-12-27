@@ -9,18 +9,15 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-/** The paragraph merge switches, on unless a case turns them off (as the product ships). */
+/** The paragraph merge as shipped, unless a case goes back to lines (eg-walker-step3 §6). */
 const merge = vi.hoisted(() => ({ on: true }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => {
   const real = await original<typeof import("../services/eventLog/bodyMerge.js")>();
-  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? 5 : real.CURRENT_BODY_MERGE_RULE; } };
+  return { ...real, get CURRENT_BODY_MERGE_RULE() { return merge.on ? real.CURRENT_BODY_MERGE_RULE : 7; } };
 });
 vi.mock("../services/noteMerge/switches.js", async (original) => {
   const real = await original<typeof import("../services/noteMerge/switches.js")>();
-  return {
-    get PARAGRAPH_MERGE_RULE() { return merge.on ? 5 : real.PARAGRAPH_MERGE_RULE; },
-    get SAVE_MERGES_BY_PARAGRAPH() { return merge.on || real.SAVE_MERGES_BY_PARAGRAPH; },
-  };
+  return { ...real, get SAVE_MERGES_BY_PARAGRAPH() { return merge.on && real.SAVE_MERGES_BY_PARAGRAPH; } };
 });
 registerShippedModules();
 
@@ -83,7 +80,7 @@ const lastIsIncomplete = (p: Peer, id: string) => on(p, async () => (await q<{ m
     WHERE e.note_id = $1 ORDER BY v.clock_wall DESC, v.clock_counter DESC LIMIT 1`, [id, INCOMPLETE_HOLD])).rows[0]!.marked);
 
 describe.skipIf(!isTestDatabase())("a save that carries part of a version it leaves standing records it as incomplete", () => {
-  it.each(HISTORIES)("merge on: $name, nothing is lost or doubled", async (h) => {
+  it.each(HISTORIES)("by paragraphs: $name, nothing is lost or doubled", async (h) => {
     const { peers, id } = await parted(h);
     const [a] = peers;
     for (const [i, change] of h.saves.entries()) {
@@ -98,7 +95,7 @@ describe.skipIf(!isTestDatabase())("a save that carries part of a version it lea
     }
   }, 600_000);
 
-  it.each(HISTORIES)("merge off: $name, the save over the conflict records an incomplete record", async (h) => {
+  it.each(HISTORIES)("back to lines: $name, the save over the conflict records an incomplete record", async (h) => {
     merge.on = false;
     const { peers, id } = await parted(h);
     const [a] = peers;

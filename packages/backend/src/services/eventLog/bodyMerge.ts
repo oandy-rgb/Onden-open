@@ -292,13 +292,14 @@ function mergeChars(base: string, incoming: string, current: string): string | n
  *  3 changes how a conflicting region of several lines is merged character by character (`mergeLineByLine`) and what
  *  mergeBody does with a line held twice (bodyMergeMoves.ts); 4 merges a base line whose pairing is ambiguous under
  *  each reading and keeps the text only when every reading gives the same one (`pairedReadings`), where 3 made the
- *  whole region a conflict. */
-export type BodyMergeRule = 1 | 2 | 3 | 4;
+ *  whole region a conflict. 5 and 6 are the paragraph merge (services/noteMerge: 5 alone, 6 with one side's moves; 6 is the
+ *  first of the two that shipped); what mergeBody, the line merge, returns under them is what it returns under 4. */
+export type BodyMergeRule = 1 | 2 | 3 | 4 | 5 | 6;
 /** The rule writes, restore and sync use now. Nodes on different rules compute different bodies, so changing what mergeBody
  *  returns adds one here, and a new rule takes a new sync data shape (spine/syncDataShape.ts BODY_MERGE_RULE_SINCE_SHAPE):
  *  nodes exchange only on an equal shape, so two nodes on different rules refuse each other's bundles instead of merging.
  *  Nothing in sync reads this number at run time; the shape carries it. Guard: test/guards/bodyMergeRuleGate.guard.test.ts. */
-export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 4;
+export const CURRENT_BODY_MERGE_RULE: BodyMergeRule = 6;
 
 /** Rule 3's character merge of a conflicting region of whole lines. Rules 1–2 diffed the region as one string of
  *  characters, and that diff may match a base line's characters to a line the other writer newly wrote (the "。" of

@@ -1,6 +1,6 @@
 // Redo of an undone AI run on a note two devices both changed: the note shows their writes joined (services/shownBody.ts), which is no save's body. What
 // the redo puts back is measured against what the undo really replaced, rebuilt from the undo's own inverse patch, so neither device's words go.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { redoAgentRun, undoAgentRun } from "../services/history/agentRunUndo.js";
 import { updateNode } from "../services/nodeUpdate.js";
@@ -11,10 +11,6 @@ import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
-vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
-}));
-vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 registerShippedModules();
 
 const open: RealNode[] = [];

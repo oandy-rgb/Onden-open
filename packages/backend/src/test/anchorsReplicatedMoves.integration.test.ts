@@ -391,8 +391,9 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     }
   }, 600_000);
 
-  // Twins are in ONE paragraph. Two nodes write the same words in two paragraphs: both lines stay after the exchange, and when one is then taken out (while
-  // the anchors unit still has the two heads), its task goes to the trash and the other task reads nothing of it.
+  // Twins are in ONE paragraph. Two nodes write the same words in two paragraphs: one text cannot say whether that is one line put at two places, so it is
+  // asked; the line not shown is hidden and its task kept. A person keeps both, and when one is then taken out, its task goes to the trash and the other
+  // task reads nothing of it.
   it("9, two paragraphs: the same words added in two places on two nodes, then one taken out: no pair", async () => {
     const { a, b } = await threeNodes(13);
     const note = await newNote(a, "bdbdbdbd-2222-4dbd-8dbd-bdbdbdbdbdbd", "Two places");
@@ -401,8 +402,14 @@ describe.skipIf(!isTestDb)("a body write's anchors, paragraph rows and task note
     await write(a, note, "- [ ] same words {task}\n\nOne\n\nTwo\n");
     await write(b, note, "One\n\nTwo\n\n- [ ] same words {task}\n");
     await exchange(a, b); await exchange(b, a);
-    const rows = await taskRows(a, note);
-    expect(rows.map((r) => r.hidden)).toEqual([false, false]); // both lines are in the text both nodes show
+    for (const p of [a, b]) {
+      const rows = await taskRows(p, note);
+      expect(rows.map((r) => r.hidden).sort(), p.name).toEqual([false, true]);
+      expect(rows.some((r) => r.trashed), p.name).toBe(false);
+    }
+    await write(a, note, "- [ ] same words {task}\n\nOne\n\nTwo\n\n- [ ] same words {task}\n"); // both kept
+    await exchange(a, b);
+    expect((await taskRows(b, note)).map((r) => r.hidden)).toEqual([false, false]);
     const tasks = await onNode(a.node, async () => new Map((await q<{ id: string; mine: boolean }>(
       `SELECT b.task_id::text AS id, EXISTS (SELECT 1 FROM sync_stamps s WHERE s.table_name = 'block_anchors' AND s.row_key = b.anchor_id AND s.field = '*' AND s.origin = (SELECT node_id FROM sync_node LIMIT 1)) AS mine
          FROM block_nodes b WHERE b.note_id = $1 AND b.task_id IS NOT NULL`, [note])).rows.map((r) => [r.mine ? "A" : "B", r.id] as const)));

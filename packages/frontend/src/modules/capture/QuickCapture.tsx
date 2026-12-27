@@ -67,6 +67,7 @@ import { dictate, readCapture, withoutLink, type Dictated } from "./captureText"
 import { CAPTURED_ATTRIBUTE, ensureInboxTagId, inboxTagId } from "./inbox";
 import { OPEN_QUICK_CAPTURE_EVENT } from "./openQuickCapture";
 import "./QuickCapture.css";
+import { forgetSharedArrival } from "../../lib/captureArrival";
 import { displayTitle } from "../../lib/noteLabel";
 import { onWindow } from "../../lib/globalEvents";
 import { windowGlobal } from "../../lib/pageEnvironment";
@@ -81,8 +82,9 @@ function loadDraft(): string {
   return getPref(PREFS.quickCaptureDraft) ?? "";
 }
 
-function storeDraft(text: string): void {
-  if (text.trim()) setPref(PREFS.quickCaptureDraft, text); else removePref(PREFS.quickCaptureDraft);
+/** False when the draft did not land. */
+function storeDraft(text: string): boolean {
+  return text.trim() ? setPref(PREFS.quickCaptureDraft, text) : removePref(PREFS.quickCaptureDraft);
 }
 
 export type QuickCaptureProps = {
@@ -230,7 +232,10 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     if (!initialDraft?.trim()) return saved || (initialDraft ?? "");
     return saved.trim() ? `${saved}\n\n${initialDraft}` : initialDraft;
   });
-  useEffect(() => { storeDraft(text); }, [text]);
+  // A share is in `text` from the render that sets this: once that text is stored,
+  // the copy kept for a reload would only put the words in twice.
+  const [sharePut, setSharePut] = useState(false);
+  useEffect(() => { if (storeDraft(text) && sharePut) forgetSharedArrival(); }, [text, sharePut]);
   const [busy, setBusy] = useState(false);
   // Images attached by a share. They upload on send (uploads are online-only:
   // a file is too large for the offline write queue, lib/data/media.ts), and
@@ -253,6 +258,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
       sharedLinkRef.current = share.bookmarkUrl ? { url: share.bookmarkUrl, drafts: [share.draft, ...(share.titledDraft ? [share.titledDraft] : [])] } : null;
       // Like the GET hand-off: a share never replaces what is in the box.
       if (draft) setText((current) => current.trim() ? `${current}\n\n${draft}` : draft);
+      setSharePut(true);
       if (share.images.length) setImages((current) => [...current, ...share.images]);
       setSkipped(share.skipped);
       setOpen(true);

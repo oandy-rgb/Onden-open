@@ -151,6 +151,7 @@
 - **引用一塊帶得出框裡的字**（#2497 PR B）：規則只有一份，`@onden/markdown` 的 `pdfAreaText`（行的高度至少一半在框內才算、字的中點在框內才取）；伺服器讀法集中在 `services/regionQuotes.ts`，
   getNode 的 `region_quotes`、AI 筆記區塊的「引用內容：…」、搜尋（引用它的筆記也找得到，PDF 文字命中帶 `pdf_hit` 頁與行）、Markdown 匯出與發布網站的引用行都從那裡來；只取讀者（AI 則是可送出）讀得到的筆記。
 - 引用框與已引用區域的底色是半透明，框裡看得到底下的頁面與劃線。
+- 觸控裝置上，手寫頁與 PDF 的停靠工具列一行放不下時換成多行（`InkToolbar docked`，見 [decisions-ui.md](decisions-ui.md)）；白板的浮動工具列不換行。
 - **PDF 只有一條工具列**（共用 `InkToolbar`，PDF 以 `leadingTools`／`trailingTools` 加「選取」「文字」與 `PageMoreMenu`）；`PdfNodeView` 的 `selectTool` 是唯一換工具入口，離開繪圖工具前先 `commitDrawSession()`；
   Esc 回選取並保留已畫的；復原／重做：文字工具作用在文字框，手形在文字框有步驟時也是，其他工具作用在筆跡。
   清除全部標註先經 `confirmDialog`。「放大畫面」是共用的 `ExpandPaneButton`＋`useExpandedPane`。
@@ -227,7 +228,7 @@
   只出去嵌入的那一張圖（區域外的筆畫、其他頁、標題、名字都不出去），手寫本身沒有頁面也沒有連結。手寫自己標「不發布」、被刪、在別人的個人空間、發布者讀不到，就不帶圖，
   由 `redaction.ts` 變 label 或網站語言的佔位字（中文網站「（未公開）」），區域參數不當成 label。規則與下架見 [網站的呈現模型](../architecture/site-render-model.md)〈嵌入的圖跟著筆記走〉（`drawingEmbeds.ts`）。
   純文字讀法（摘要、搜尋片段、反向連結前後文、閱讀時間、AI 面板）一律不顯示區域參數（`splitWikilink`、`blankInkRegionSyntax`）。
-- 本機存檔與別台同步來的變化（`announceDrawingChangesOf`）都讓區域嵌入重畫；同一來源被引用多次共用一次讀取（`drawingChangeSerial`）。手寫頁工具列的「引用」是 `QUOTE_TOOL`。
+- 本機存檔與別台同步來的變化（`announceDrawingChangesOf`）都讓區域嵌入重畫；同一來源被引用多次共用一次讀取（`drawingChangeSerial`）。手寫頁工具列的「引用」是 `QUOTE_TOOL`（手機直向在「更多」裡）。
 
 ## 手寫頁的「選取」與複製貼上（業主 2026-12-05 破例）
 
@@ -248,7 +249,7 @@
 - **貼上**：放在目前**真的看得到**的範圍中央（含放大後的水平位置）、不超出頁面；原件還在複製的位置、會蓋到它時改放在旁邊。筆跡 `engine.pasteClip`（新 id，走一般存檔），文字框 `addBox`、圖片 `addImage`（控制器換新 id、各自存檔）。貼完選到的就是貼上的那些。
 - **復原**：一次貼上、搬移／縮放或刪除寫到筆跡、文字框、圖片三份時用同一個順序號（`hooks/usePageClipboard.ts`），照「復原順序只有一份」整次退回。
 - **存成貼紙**（貼紙第 1 批，[設計](../architecture/proposals/stickers-2026-12-06.md)）：框下方的列（手寫頁與白板）多「存成貼紙」，用同一個框取的內容（`usePageClipboard` 的 `take`，不另寫取框）；存檔走 `lib/data` 的貼紙 writer，對話框在失敗時留著輸入。
-- **入口**：工具列在選取工具時多「貼上」按鈕（觸控不靠鍵盤），其餘動作在框下的列；桌機 ⌘/Ctrl+C、V 走頁面的 copy／paste 事件，焦點在文字框或輸入框時屬於文字。
+- **入口**：工具列在選取工具時多「貼上」按鈕（觸控不靠鍵盤；手機直向在「更多」裡，任何工具下都在，貼上後切到選取），其餘動作在框下的列；桌機 ⌘/Ctrl+C、V 走頁面的 copy／paste 事件，焦點在文字框或輸入框時屬於文字。
 - **搬移與縮放（貼紙第 2 批，業主 2026-12-06）**：選到的筆跡、形狀、文字框、圖片一起走；拉四個角等比例縮放。算法只有一份：`lib/ink/frameTransform.ts`（舊框對應到新框），手寫頁與白板共用（白板角落縮放在 `hooks/useInkSelectionScale.ts`，只動筆跡、不動卡片）。一次拖動或縮放是一個復原步驟；縮放記下前後的點（`InkModel.reshapeItems`），不靠反運算，所以復原不會累積誤差。
 - **貼紙面板（貼紙第 3 批，業主 2026-12-06）**：手寫頁與白板的工具列各一個看得到的「貼紙」按鈕（`components/stickers/StickerPanelButton`，不在 ⋯ 裡），桌面指令面板有「插入貼紙…」（`lib/stickerPanelRequest`）。面板本體 `StickerPanel` 第一次按才載入：窄於手機（頁面自己的寬度 ≤ 600px，不看視窗）是底部抽屜，否則是按鈕旁約 320px 的彈出面板。分頁：最近用過（帳號偏好 `recentStickers`，最多 24 個 id，`lib/stickerRecent`）、收藏、各貼紙集（「未分類」最後）、最近刪除的貼紙（放回、永久刪除、全部清空，不自動清）；搜尋在本機比名稱與集名。**點一下＝放下**：白板走既有的貼上（`useBoardClipboard.placeClip`，只放筆跡與形狀）；手寫頁放成一張圖片，見下一點。桌面可從面板拖到頁面（手機不做拖曳）。長按（觸控）或右鍵（滑鼠）開選單：改名、搬到別集、收藏、刪除；「選取」可多張一起搬或刪。**這批還沒做**：「刪一整集」是逐張移到最近刪除（沒有伺服器端的整集一次操作與一次復原）；內建分頁（第 5 批）。
 - **放上手寫頁的貼紙是一張圖片**（業主 2026-12-24：「目前貼紙很難用」「貼紙應該是圖片吧」「目前貼紙比較像重新寫一遍」「貼紙我認為可以開始強化了」；以下是做這件事時的解讀，[提案 §8.4](../architecture/proposals/stickers-2026-12-06.md)）：

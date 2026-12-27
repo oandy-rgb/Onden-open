@@ -13,6 +13,8 @@ export type Stretch = { from: number; to: number; units: Unit[] };
 
 /** `was` paragraphs of the base replaced by `now`, one of a run of such pieces that cover the stretch in order. */
 type Piece = { was: readonly Unit[]; now: readonly Unit[] };
+/** With the base paragraph it begins at. */
+type Placed = Piece & { from: number };
 
 /** How far ahead a paragraph's other version is looked for, paragraphs of both texts together. */
 const REACH = 8;
@@ -88,11 +90,21 @@ function lineUp(was: readonly Unit[], now: readonly Unit[]): Piece[] {
   return out;
 }
 
-/** Runs of letters and digits (a clause or a word): what a split, a join or a cut and paste carries from one paragraph to another. */
-const carried = (units: readonly Unit[]) => tally(units.flatMap((u) => bare(u).match(/[\p{L}\p{N}]+/gu) ?? []));
+/** Runs of letters and digits (a clause or a word; \p{Co} is an icon font's letters): what a split, a join or a cut and paste carries from one paragraph to another. */
+const carried = (units: readonly Unit[]) => tally(units.flatMap((u) => bare(u).match(/[\p{L}\p{N}\p{Co}]+/gu) ?? []));
+
+/** `read`, worked out once per paragraph: a check compares each changed paragraph with every other. */
+export function oncePer<T>(read: (u: Unit) => T): (u: Unit) => T {
+  const known = new WeakMap<Unit, { value: T }>();
+  return (u) => {
+    let found = known.get(u);
+    if (!found) known.set(u, (found = { value: read(u) }));
+    return found.value;
+  };
+}
 
 /** A paragraph's letters, digits and pictures alone: a join or a split may add punctuation, or none. */
-export const letters = (u: Unit) => bare(u).replace(/[^\p{L}\p{N}\p{So}]/gu, "");
+export const letters = oncePer((u) => bare(u).replace(/[^\p{L}\p{N}\p{So}\p{Co}]/gu, ""));
 /** Character pairs from which half of a text found in another paragraph is taken as that text: it was joined or split, and edited on the way. */
 const PART_FROM = 6, PART = 0.5;
 
@@ -184,18 +196,57 @@ function copiesUntold(was: readonly Unit[], now: readonly Unit[]): boolean {
 }
 
 /** The pieces of one side's replaced stretch, with where each stands in the base. */
-function piecesOf(base: readonly Unit[], stretch: Stretch): Array<Piece & { from: number }> {
+function piecesOf(base: readonly Unit[], stretch: Stretch): Placed[] {
   const was = base.slice(stretch.from, stretch.to);
   if (copiesUntold(was, stretch.units)) return [{ was, now: stretch.units, from: stretch.from }];
   let from = stretch.from;
   return lineUp(was, stretch.units).map((p) => ({ ...p, from: (from += p.was.length) - p.was.length }));
 }
 
+const nothingWas = (p: Piece) => p.was.length === 0;
+
+/**
+ * `side`, a piece that holds all another side wrote for the same paragraphs, as it stands there, and more before or after it, cut as that side is with
+ * the rest added around it: a save of the same typing one paragraph later is that typing and one more paragraph, not another version of it.
+ */
+function cutAsHeld(side: readonly Placed[], others: ReadonlyArray<ReadonlyMap<number, readonly Placed[]>>): Placed[] {
+  return side.flatMap((piece) => {
+    const { was, now, from } = piece, to = from + was.length;
+    if (!was.length || now.length <= was.length) return [piece];
+    for (const other of others) {
+      const theirs: Placed[] = [];
+      for (let i = from; i < to; i++) theirs.push(...(other.get(i) ?? []).filter((p) => i > from || !nothingWas(p)));
+      let covered = from; // theirs must be cut out of exactly these paragraphs: one that begins later or runs past the end speaks of others
+      for (const p of theirs) covered = p.from === covered ? covered + p.was.length : NaN;
+      if (covered !== to) continue;
+      const wrote = theirs.flatMap((p) => p.now);
+      if (wrote.length < was.length || wrote.length >= now.length) continue;
+      const at = now.findIndex((_, i) => wrote.every((u, k) => now[i + k]?.key === u.key));
+      if (at < 0) continue;
+      let next = at; // its own paragraphs, cut where the other's are: the gaps after them are its own
+      const alike = theirs.map((p) => ({ ...p, now: now.slice(next, (next += p.now.length)) }));
+      return [{ was: [], now: now.slice(0, at), from }, ...alike, { was: [], now: now.slice(next), from: to }].filter((p) => p.was.length || p.now.length);
+    }
+    return [piece];
+  });
+}
+
+/** The pieces of one side by the base paragraph they begin at. */
+function byPlace(side: readonly Placed[]): Map<number, Placed[]> {
+  const at = new Map<number, Placed[]>();
+  for (const p of side) {
+    const here = at.get(p.from);
+    if (here) here.push(p);
+    else at.set(p.from, [p]);
+  }
+  return at;
+}
+
 /** `pieces`, those words travelled between made one. A split (words into a new paragraph right beside) always, so nothing lands between its halves.
  *  A join or a cut and paste where `others` changed where the words left or arrived: taken apart, what they changed there would stand beside the
  *  travelled words. Also where another side moved a paragraph in between the two (`movedIn`): taken apart, its move would be said done around a text
  *  that is one paragraph now. Other changes only in between bind nothing. */
-function bound(pieces: ReadonlyArray<Piece & { from: number }>, others: ReadonlySet<number>, movedIn: (from: number, to: number) => readonly Unit[], boundAround: Unit[]): Stretch[] {
+function bound(pieces: readonly Placed[], others: ReadonlySet<number>, movedIn: (from: number, to: number) => readonly Unit[], boundAround: Unit[]): Stretch[] {
   const lost = new Map<string, number[]>(), came = new Map<string, number[]>(); // the pieces, in order
   const note = (at: Map<string, number[]>, word: string, k: number) => {
     const list = at.get(word);
@@ -239,7 +290,7 @@ function bound(pieces: ReadonlyArray<Piece & { from: number }>, others: Readonly
 const TELLING = 32;
 
 /** For each side, what it inserted strictly inside the base paragraphs [from, to) that it moved there from outside them, edited. */
-function movedBetween(base: readonly Unit[], pieces: ReadonlyArray<ReadonlyArray<Piece & { from: number }>>): Array<(from: number, to: number) => Unit[]> {
+function movedBetween(base: readonly Unit[], pieces: ReadonlyArray<readonly Placed[]>): Array<(from: number, to: number) => Unit[]> {
   const inBase = new Set(base.map((u) => u.key));
   return pieces.map((side) => {
     const inserted = side.filter((p) => !p.was.length);
@@ -276,7 +327,9 @@ function movedBetween(base: readonly Unit[], pieces: ReadonlyArray<ReadonlyArray
  * one of them or moved a paragraph in between (`boundAround`: those moved paragraphs, which the answer must show or offer the whole text).
  */
 export function cutStretches(base: readonly Unit[], sides: ReadonlyArray<readonly Stretch[]>): { stretches: Stretch[][]; boundAround: Unit[] } {
-  const pieces = sides.map((stretches) => stretches.map((s) => piecesOf(base, s)));
+  const lined = sides.map((stretches) => stretches.map((s) => piecesOf(base, s)));
+  const places = lined.map((side) => byPlace(side.flat()));
+  const pieces = lined.map((side, k) => side.map((stretch) => cutAsHeld(stretch, places.filter((_, o) => o !== k))));
   const changed = pieces.map((side) => side.flat().flatMap((p) => p.was.flatMap((u, i) => (p.now.length === 1 && p.was.length === 1 && p.now[0]!.key === u.key ? [] : [p.from + i]))));
   const moved = movedBetween(base, pieces.map((side) => side.flat()));
   const boundAround: Unit[] = [];

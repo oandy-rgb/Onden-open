@@ -15,7 +15,7 @@ import type { WireStamp } from "./snapshotSql.js";
  * and is not counted either, so the count can only say too few, never refuse an honest package. The count is a column of type integer: above its range is "shape",
  * not the database's own error at the write.
  * Nor is a copy whose creation a `*` of another generation of its row in the package has seen: the merge of a row that hangs on two notes used to drop such a
- * creation and keep its copies, and a node that stored them sends them still; refusing its package would stop everything it writes afterwards. What this node already holds of the same write, in any unit, is stampedImport.ts `storedPartsClash`.
+ * creation and keep its copies, and a node that stored them sends them still; refusing its package would stop everything it writes afterwards. This is only for what is already stored: no write stores a copy without its creation (merge: rows.ts copyEnded; local writes: migration 355). What this node already holds of the same write, in any unit, is stampedImport.ts `storedPartsClash`.
  */
 /** The largest count of parts a stamp can store (the column of the count, migration 260, is a PostgreSQL integer). */
 const MAX_PARTS = 2_147_483_647;

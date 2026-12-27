@@ -2,6 +2,7 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 // One definition of a tap for finger input (how long, how far it may move), shared with the handwriting engine.
 import { TAP_MAX_MS, TAP_SLOP_PX } from "./ink";
 import { openParagraphAtEnd } from "./editorAfterBlock";
+import { textEndY } from "./editorEndRoom";
 import { currentSelection } from "./documentAccess";
 import { pressedOnScreen } from "./touchHold";
 
@@ -63,7 +64,7 @@ function onPlainText(target: Element): boolean {
 /** Where a tap at viewport point (x, y) puts the caret when it is not on text: the nearest line, below the last line its end. */
 export function caretPosForTap(view: EditorView, x: number, y: number): number {
   const doc = view.state.doc;
-  if (y > view.documentTop + view.lineBlockAt(doc.length).bottom) return doc.length;
+  if (y > textEndY(view)) return doc.length;
   if (y < view.documentTop + view.lineBlockAt(0).top) return 0;
   return view.posAtCoords({ x, y }, false);
 }
@@ -75,7 +76,7 @@ export function placeCaretForTap(view: EditorView, event: MouseEvent, msSinceTou
   event.preventDefault();
   const head = caretPosForTap(view, event.clientX, event.clientY);
   if (!view.hasFocus) view.focus();
-  if (event.clientY > view.documentTop + view.lineBlockAt(view.state.doc.length).bottom) openParagraphAtEnd(view);
+  if (event.clientY > textEndY(view)) openParagraphAtEnd(view);
   else view.dispatch({ selection: { anchor: head }, scrollIntoView: true, userEvent: "select.pointer" });
   return true;
 }
@@ -139,7 +140,7 @@ function isBlankBelowLastLine(view: EditorView, target: EventTarget | null, x: n
   if (target.matches(INTERACTIVE)) return false;
   const box = view.dom.getBoundingClientRect();
   if (x < box.left || x > box.right) return false;
-  if (y <= view.documentTop + view.lineBlockAt(view.state.doc.length).bottom) return false;
+  if (y <= textEndY(view)) return false;
   // Another editor in the same column (below this one, overlapping its width) owns the blank around it; editors in other panes do not matter.
   return ![...target.querySelectorAll(".cm-editor")].some((other) => {
     const r = other.getBoundingClientRect();

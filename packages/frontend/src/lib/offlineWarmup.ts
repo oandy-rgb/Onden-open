@@ -85,6 +85,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => loadTypoRows(),
   // Importing a JSON Canvas file (hooks/useCanvasActions) parses it with this.
   () => import("./jsonCanvas"),
+  // The stickers that come with the app (hooks/useBuiltinStickers), so 內建 works offline before it was ever opened.
+  () => import("./builtinStickers"),
   // The board's 「整理」 (hooks/useCanvasActions) loads its layout code on first use.
   () => import("./boardTidy"),
   // Note export expands excerpt embeds with this when a note has one.

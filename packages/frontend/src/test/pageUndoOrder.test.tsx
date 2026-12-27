@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Sticker } from "@onden/contract";
 import InkNodeView from "../components/InkNodeView";
-import { InkNotebook } from "../lib/ink";
+import { InkNotebook, placeableSticker, type PlaceableSticker } from "../lib/ink";
 import { PageImagesController } from "../lib/pageImages/controller";
 import { scrollNear, stubPagesNearScreen } from "./helpers/nearScreen";
 
@@ -15,7 +15,7 @@ const sticker = { id: "k", name: "貓", set_name: "", content } as unknown as St
 // The panel has its own tests: here it is one button that places a sticker.
 vi.mock("../components/stickers", () => ({
   SaveStickerButton: () => null,
-  StickerPanelButton: ({ onPlace }: { onPlace: (build: () => null, at: undefined, s: Sticker) => unknown }) => <button type="button" onClick={() => void onPlace(() => null, undefined, sticker)}>place sticker</button>,
+  StickerPanelButton: ({ onPlace }: { onPlace: (build: () => null, at: undefined, s: PlaceableSticker) => unknown }) => <button type="button" onClick={() => void onPlace(() => null, undefined, placeableSticker(sticker))}>place sticker</button>,
 }));
 
 beforeEach(() => {

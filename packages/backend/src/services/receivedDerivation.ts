@@ -189,7 +189,8 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
 
   // 0b. what each note whose body unit changed shows now: its heads merged as a view (shownBody.ts, the one writer of that projection; no unit is written)
   const bodyChanged = new Set([...of(NOTES, "body"), ...of(NOTES, "*")]);
-  const shownNow = await step("what the notes whose text changed show", idsOf([...bodyChanged, ...made]), () => refreshShownBodies(workspaceId, idsOf([...bodyChanged, ...made]).filter((id) => now.has(id))));
+  const shows = idsOf([...bodyChanged, ...bundle.bodiesStored, ...made]);
+  const shownNow = await step("what the notes whose text changed show", shows, () => refreshShownBodies(workspaceId, shows.filter((id) => now.has(id))));
   // the merged texts were stored as blobs (the base of the next writes made over them): a permanent delete below keeps them, as it keeps the texts above
   for (const w of shownNow.values()) if (w.row) texts.add(sha256Hex(w.text));
 

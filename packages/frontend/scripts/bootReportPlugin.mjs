@@ -52,6 +52,7 @@ export function bootReport(bundle) {
   let rawTotal = 0;
   let gzipTotal = 0;
   const packages = new Set();
+  const sources = new Set();
   /** @type {Record<string, number>} */
   const files = {};
   /** @type {Record<string, {gzip: number, top: Array<{file: string, gzip: number}>}>} */
@@ -76,13 +77,14 @@ export function bootReport(bundle) {
       row.gzip += gz * share;
       const file = id.replaceAll("\\", "/").replace(/^.*?\/(?=src\/|node_modules\/)/, "").replace(/\?.*$/, "");
       files[file] = (files[file] ?? 0) + gz * share;
+      sources.add(file);
       (chunkTop[name] ??= { gzip: gz, top: [] }).top.push({ file, gzip: Math.round(gz * share) });
     }
   }
   for (const entry of Object.values(chunkTop)) entry.top = entry.top.sort((a, b) => b.gzip - a.gzip).slice(0, TOP_PER_CHUNK);
   const topFiles = Object.entries(files).sort((a, b) => b[1] - a[1]).slice(0, TOP_FILES).map(([file, gzip]) => ({ file, gzip: Math.round(gzip) }));
   for (const row of Object.values(modules)) { row.raw = Math.round(row.raw); row.gzip = Math.round(row.gzip); }
-  return { chunks: [...boot].sort(), rawTotal, gzipTotal, modules, packages: [...packages].sort(), topFiles, chunkTop };
+  return { chunks: [...boot].sort(), rawTotal, gzipTotal, modules, packages: [...packages].sort(), sources: [...sources].sort(), topFiles, chunkTop };
 }
 
 const LATE_DICTIONARY = new URL("../src/lib/i18n.zh-TW.late.ts", import.meta.url);

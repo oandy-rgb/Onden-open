@@ -75,6 +75,18 @@ export async function newFromCreateSheet(page: Page): Promise<string> {
   return openedInk(page, "new");
 }
 
+/** The open note's row in the sidebar: the name a handwritten note shows (its page has no title above it). */
+export const openNoteRow = (page: Page) => page.locator(".obsidian-sidebar .obsidian-page-button.active").first();
+
+/** Renames the open note from its row in the sidebar. */
+export async function renameOpenNote(page: Page, title: string) {
+  await openNoteRow(page).click({ button: "right" });
+  await page.locator(".ctx-menu").getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page.locator(".sb-rename-input").fill(title);
+  await page.locator(".sb-rename-input").press("Enter");
+  await expect(openNoteRow(page)).toContainText(title);
+}
+
 /** Drag a polyline with the mouse (pointerType "mouse" → simulated pressure). */
 export async function drawStroke(page: Page, points: Array<[number, number]>) {
   await page.mouse.move(points[0][0], points[0][1]);

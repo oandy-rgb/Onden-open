@@ -132,9 +132,12 @@ await shot("0-board");
   const at = { x: c.x + c.w / 2, y: c.y + c.h / 2 };
   await tap(at); await sleep(90); await tap(at); await sleep(900);
   check((await cards()).length === before, "tap: a quick double tap on a small card (zoomed far out) adds no card", `${before} → ${(await cards()).length}, card ${c.w.toFixed(0)}×${c.h.toFixed(0)}px`);
-  const edge = { x: c.x + c.w + 4, y: c.y + c.h / 2 };
+  // Zoomed out again: the tap above brought the camera to the card, so the spot beside the small one is now ON the card (a double tap there
+  // opens its note, and everything after this would run on another board).
+  const beside = await card(await openAtZoom(0.35));
+  const edge = { x: beside.x + beside.w + 4, y: beside.y + beside.h / 2 };
   await tap(edge); await sleep(90); await tap(edge); await sleep(900);
-  check((await cards()).length === before, "tap: a quick double tap just beside a small card adds no card", `${before} → ${(await cards()).length}`);
+  check(beside.w < 150 && (await cards()).length === before, "tap: a quick double tap just beside a small card adds no card", `${before} → ${(await cards()).length}, card ${beside.w.toFixed(0)}px wide`);
 }
 
 // ── follow ───────────────────────────────────────────────────────────────────

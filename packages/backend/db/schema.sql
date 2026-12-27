@@ -13275,4 +13275,10 @@ $$ LANGUAGE plpgsql SET enable_seqscan = off;
 
 INSERT INTO schema_migrations (version) VALUES ('356_note_body_edit_moves') ON CONFLICT (version) DO NOTHING;
 
+-- 357: what a merge did not do as one side had it (db/migrations/357_move_notes.sql)
+ALTER TABLE note_body_edits ADD COLUMN IF NOT EXISTS move_notes jsonb;
+ALTER TABLE note_shown_bodies ADD COLUMN IF NOT EXISTS move_notes jsonb;
+CREATE INDEX IF NOT EXISTS note_body_edits_move_notes_idx ON note_body_edits (workspace_id, note_id) WHERE move_notes IS NOT NULL;
+INSERT INTO schema_migrations (version) VALUES ('357_move_notes') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

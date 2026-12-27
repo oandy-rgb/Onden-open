@@ -3069,6 +3069,9 @@
         "head_event_id": "string",
         "last_event_id": "string",
         "membership_epoch": "number",
+        "move_notes": [
+          "unknown"
+        ],
         "nodes": {
           "delete": [
             "string"
@@ -4037,6 +4040,9 @@
         "head_event_id": "string",
         "last_event_id": "string",
         "membership_epoch": "number",
+        "move_notes": [
+          "unknown"
+        ],
         "nodes": {
           "delete": [
             "string"

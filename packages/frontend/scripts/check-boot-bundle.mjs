@@ -116,6 +116,9 @@ export const BOOT_GROWTH_NOTE = 1_024;
 export const FORBIDDEN_BOOT_PACKAGES = [/^@xyflow\//, /^d3-/, /^(unified|micromark|mdast-util-from-markdown|remark-parse|vfile)$/,
   // The sign-in form's client; the boot reads the session with lib/sessionStore.
   /^(better-auth|@better-auth\/|@better-fetch\/)/];
+// Data only one screen needs, which must never be in the boot JS however small:
+// the drawings of the stickers that come with the app (the sticker panel's 內建).
+export const FORBIDDEN_BOOT_SOURCES = [/^src\/vendor\/fluent-emoji\//, /^src\/lib\/builtinStickers\./];
 // What one module directory (src/modules/<id>/) may bring into the boot JS, gzip,
 // estimated from each file's share of its chunk. A module not listed gets the
 // default, so a new module cannot bring a screen in without this check noticing.
@@ -143,6 +146,11 @@ export function checkBootReport(report, { total = BOOT_BUDGET_GZIP, caps = MODUL
   if (forbidden.length) {
     problems.push(`the boot JS holds ${forbidden.join(", ")}, which only a screen loaded on use needs: ` +
       `import its types with \`import type\` (write an enum's value as its string) or load the screen on use`);
+  }
+  const data = (report.sources ?? []).filter((file) => FORBIDDEN_BOOT_SOURCES.some((rule) => rule.test(file)));
+  if (data.length) {
+    problems.push(`the boot JS holds ${data.slice(0, 3).join(", ")}${data.length > 3 ? ` and ${data.length - 3} more` : ""}: ` +
+      `the built-in stickers load when the panel needs them (hooks/useBuiltinStickers); import lib/builtinStickers only as a type`);
   }
   if (report.gzipTotal > total) {
     const biggest = Object.entries(report.modules).filter(([id]) => id !== "core").sort((a, b) => b[1].gzip - a[1].gzip).slice(0, 3)

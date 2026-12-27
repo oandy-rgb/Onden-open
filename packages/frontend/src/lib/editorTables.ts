@@ -5,6 +5,7 @@ import { composingField, trackComposing } from "./editorComposing";
 import { editorFocused, type EmbedContext } from "./editorEmbeds";
 import { redrawRegions, regionsToRedo } from "./editorRegions";
 import { openParagraphAtEnd } from "./editorAfterBlock";
+import { textEndY } from "./editorEndRoom";
 import { mountNoteText } from "./embedDom";
 import { t } from "./i18n";
 import { isImeComposing } from "./keys";
@@ -334,7 +335,7 @@ export function editorTables(context: () => EmbedContext): Extension {
       if (event.button !== 0 || event.detail > 1 || view.composing || view.state.readOnly || !view.state.facet(EditorView.editable)) return false;
       if (event.target !== view.contentDOM && event.target !== view.scrollDOM && event.target !== view.dom) return false;
       const end = view.state.doc.length;
-      if (event.clientY <= view.documentTop + view.lineBlockAt(end).bottom) return false;
+      if (event.clientY <= textEndY(view)) return false;
       if (!tableRanges(view.state, end, end).some((table) => table.to === end)) return false;
       event.preventDefault();
       // This handler runs before editorTouch. Preventing the native click also cancels its focus.

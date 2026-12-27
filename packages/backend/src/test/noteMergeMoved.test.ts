@@ -31,7 +31,8 @@ const rows: Row[] = [
   // one side removed what the other only moved: asked, the removal shown
   [5, ABC, P(乙, 丙, 甲), P(乙, 丙), P(乙, 丙), false],
   [6, ABC, P(乙, 丙, 甲), P(甲, 丙), P(丙, 甲), true],
-  [7, ABC, P(乙, 丙, 甲), P(`${甲}\n${乙}`, 丙), null, false],
+  // one side joined what the other dragged apart: the drag stands (noteMergeMoveClash.test.ts)
+  [7, ABC, P(乙, 丙, 甲), P(`${甲}\n${乙}`, 丙), P(乙, 丙, 甲), true],
   // each moved another paragraph: both moves fit one order
   [8, ABC, P(乙, 丙, 甲), P(丙, 甲, 乙), P(丙, 乙, 甲), true],
   [9, P(甲, 乙, 甲), P(乙, 甲, 甲), P(甲, `${乙}改`, 甲), P(`${乙}改`, 甲, 甲), true],
@@ -51,7 +52,7 @@ const rows: Row[] = [
   [23, `${ABC}\n`, P(乙, 丙, 甲), `${P(甲, `${乙}改`, 丙)}\n`, P(`${乙}改`, 丙, 甲), true],
   [24, ABC, P(甲, 丙, 乙), P(甲, `${乙}改`, 丙), P(甲, 丙, `${乙}改`), true],
   [25, ABC, P(乙, 丙, 甲), `${P(甲, 乙, 丙, 丁)}\n`, `${P(乙, 丙, 丁, 甲)}\n`, true],
-  [26, ABC, P(甲, 丙, 乙), P(`${甲}\n${乙}`, 新, 丙), null, false],
+  [26, ABC, P(甲, 丙, 乙), P(`${甲}\n${乙}`, 新, 丙), P(甲, 新, 丙, 乙), true],
   [27, P(甲, 乙), P(乙, 甲), P(甲, `${乙}改`), P(`${乙}改`, 甲), true],
   [28, ABC, P(乙, 丙, `${甲}改`), P(乙, 丙), P(乙, 丙, `${甲}改`), false],
   [29, P(L, T(), 丙), P("- 清單二\n- 清單一", T(), 丙), P("- 清單二", T(), 丙), P("- 清單二", T(), 丙), true],
@@ -63,7 +64,7 @@ const rows: Row[] = [
   [35, P(甲, 乙, 丙, 丁, 戊), P(甲, 乙, 丙, 戊, `${丁}我`), P(甲, 丙, 戊, `${丁}你`, 乙), null, false],
   [36, P(call, report, milk, gym), P(call, gym, report, eggs), P(call, gym, report), null, false],
   [37, P(車, 報, 宿, "啡舍今天開門，告示明天再貼。", quote), P(車, 宿, 報, "啡舍今天開門，告示明天再貼。", quote), P(車, 報, "啡舍今天開門", "告示明天再貼。", quote), null, false],
-  ["move one, join two", P(甲, 乙, 丙, 丁), P(甲, 丙, 丁, 乙), P(`${甲}\n${乙}`, 丙, 丁), null, false],
+  ["move one, join two", P(甲, 乙, 丙, 丁), P(甲, 丙, 丁, 乙), P(`${甲}\n${乙}`, 丙, 丁), P(甲, 丙, 丁, 乙), true],
   ["both move one paragraph elsewhere", ABC, P(乙, 甲, 丙), P(甲, 丙, 乙), null, false],
   // a moved paragraph that follows one the mover cut in two stays after both halves
   ["move behind a paragraph cut in two", P(圖 + 交, 驗 + 影, 光, 奶), P(圖 + 交, 驗 + 影, 光, 蛋), P(圖, 交, 奶, 驗 + 影, 光), P(圖, 交, 蛋, 驗 + 影, 光), true],

@@ -332,6 +332,14 @@ const merge = mergeParagraphs(base, sides) ?? checkedLines(base, sides, lines())
 
 ### 4.3 第二張的規格（記下搬移，拖整節的新段跟著走）
 
+**實作時和下面不同的地方**（程式：`packages/backend/src/services/noteMerge/recorded.ts`、`services/blockMoves/across.ts`、`services/bodyLineage.ts` 的 `movesBetween`）：
+
+- 分兩次升號：紀錄的欄位和同步是資料形狀 46，合併讀它是規則 7、形狀 47。
+- 沿路每一筆紀錄合成一筆（`movesAcross`）是純函式，在 `blockMoves/across.ts`；`movesBetween(noteId, base, text)` 用文字找版本，不收版本號：存檔時手上只有兩份文字。
+- 只有段落順序變了的那一邊才去讀歷史，一般的存檔和檢視不多花時間。
+- 影子模式比對存檔時不讀紀錄，照段落順序猜。
+- 被拖的那一節，最後的同級或更高級標題之前新增的都跟著走，包括新增在節裡的小節。
+
 **開工前提**：第一張已合併；區塊搬移 [#3230](https://github.com/oandy-rgb/Onden/pull/3230)（`lib/editorBlockMove.ts`）已合併。本節沒有寫原型。
 
 **存什麼**
@@ -395,7 +403,7 @@ const merge = mergeParagraphs(base, sides) ?? checkedLines(base, sides, lines())
 
 ### 4.4 第三張的規格（兩邊都搬、併段對上搬移、告訴每個人）
 
-**開工前提**：第二張已合併。本節沒有寫原型。
+**已做**（2026-12-27，規則 8、資料形狀 48、migration 357）。下面是做出來的樣子；和原稿不同的地方在各段註明。
 
 **誰算最後搬的**
 
@@ -424,8 +432,8 @@ Y 的某一段**逐字等於**底稿連續幾段用換行接起來（純併段�
 
 **存什麼**
 
-- `BodyMerge` 加 `moveNotes: { key, kind: "moved_twice" | "join_lost", preview }[]`。`preview`＝那一段第一行，最多 80 個 UTF-16 單位。`key`＝兩個版本的 `version_key`＋序號，每台算出來相同。
-- 合併結果**被寫下來**時（伺服器合併的存檔、或有人在合起來的檢視上存檔），把 `moveNotes` 寫進那個版本的 `note_body_edits.move_notes`（新欄位，跟著歷史同步；和版本同一交易）。多頭檢視沒寫下來時現算，不另外存。
+- `BodyMerge` 加 `moveNotes: { key, kind: "moved_twice" | "join_lost", preview }[]`。`preview`＝那一段第一行，最多 80 個 UTF-16 單位。`key`＝底稿與兩邊文字（排序後）的雜湊前 16 字＋序號（原稿寫 `version_key`；純函式只看得到文字），每台算出來相同，合起來的檢視被存下後也不變。
+- 合併結果**被寫下來**時（伺服器合併的存檔、或有人在合起來的檢視上存檔），把 `moveNotes` 寫進那個版本的 `note_body_edits.move_notes`（新欄位，跟著歷史同步；和版本同一交易）。多頭檢視的說明跟著投影存在 `note_shown_bodies.move_notes`（原稿寫現算；和檢視的文字同一次算出、同一交易寫，列出時就不必重算合併）。
 - 看過了：帳號偏好 `moveNotesSeen`（`createAccountPref`，存 `key`，留最近 500 個）。
 - 列出的範圍：現算的，加上最近 30 天版本裡寫下的，扣掉看過的。「30 天」是代理挑的數字。
 - 欄位進傳輸：資料形狀下一號、規則 8。
@@ -436,16 +444,16 @@ Y 的某一段**逐字等於**底稿連續幾段用換行接起來（純併段�
 |---|---|
 | `backend/src/services/noteMerge/moved.ts`、`paragraphs.ts`、`index.ts` | 上面兩條規則，回傳 `moveNotes` |
 | `backend/src/services/bodyEdits.ts`、migration、`spine/historyLayer.ts`、`services/nodeUpdate.ts` | 寫與傳 `move_notes` |
-| `backend/src/services/moveNotes.ts`（新）、`routes/nodes.ts` 的 `GET /api/nodes/:id/move-notes` | 列出；讀取權限走 `services/readPolicy.ts` |
+| `backend/src/services/moveNotes.ts`、`services/sync/delta.ts` | 列出；跟著每次同步回應送（`move_notes`，原稿寫另開一個 GET；和 `note_conflicts` 同一種做法，畫面不多要一次資料），只給這個人讀得到的筆記 |
 | `packages/contract/src/moveNotes.ts`（新） | 線上型別 |
-| `frontend/src/lib/data/moveNotes.ts`（新）、`components/MoveNotes.tsx`（放在 `NoteDecisions` 同一位置）、`lib/editorMoveMarks.ts`（新） | 畫面；延後載入 |
+| `frontend/src/lib/data/moveNotes.ts`、`lib/moveNotesSeen.ts`、`components/moveNotes/`（放在 `NoteDecisions` 同一位置）、`lib/editorMoveMarks.ts` | 畫面 |
 
 **畫面**
 
 - 筆記頂端一行：「有 N 處搬動照較晚的一次放」。點開是清單，每則：那一段的開頭字、一句話、「知道了」。
   - `moved_twice`：「這一段在兩台裝置上被搬到不同地方，照較晚搬的放。」
   - `join_lost`：「另一台把兩行併起來，但其中一行同時被搬走了，所以沒有併。」
-- 那一段左邊一個小記號：不跳視窗、不擋打字，點它打開清單。段落被改到找不到時只留清單。
+- 那一段左邊一個小記號：不跳視窗、不擋打字，點它打開清單。段落被改到找不到、或有兩段開頭一樣時只留清單；閱讀模式沒有記號。
 - 按「知道了」後這個帳號的每台裝置都消失。能讀這篇筆記的每個人各自看到一次。
 - 不顯示版本號、id、時間戳。併段那一筆仍在歷史裡。
 - `e2e/screens/moveNotes.mjs`、`changes/` 一則；手機和平板要各看一次。
@@ -457,7 +465,7 @@ Y 的某一段**逐字等於**底稿連續幾段用換行接起來（純併段�
   - 底稿 甲／`# 二`／乙／丙／`# 三`／丁；X 把第二節拖到最後，Y 把丙拖到最前面。Y 較晚 → 丙／甲／`# 三`／丁／`# 二`／乙；X 較晚 → 甲／`# 三`／丁／`# 二`／乙／丙。
   - 搬乙、併甲乙 → 甲／丙／丁／乙，已合併，一則 `join_lost`；併段同時打字 → 衝突；一邊沒紀錄 → 衝突。
 - `noteMergeNodes.integration.test.ts`：兩台交換後文字和 `key` 相同；其中一台在合起來的檢視上打字存檔，另一台收到後仍列得出那一則。
-- `moveNotes.integration.test.ts`：沒有讀權限的人 404；看過的不再列。
+- `moveNotes.integration.test.ts`：沒有讀權限的人拿不到；30 天前的不再列。
 - `frontend/src/test/moveNotes.test.tsx`：兩句話照上面、不含 id；按「知道了」寫偏好、那一行消失。
 
 ## 5. 換引擎之前必須先定的

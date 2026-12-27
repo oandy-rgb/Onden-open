@@ -8,9 +8,13 @@
 import { keyCounts, words } from "./check.js";
 import { composeWithWhole, keptPairs, type MergeSide } from "./compose.js";
 import { holding, letters } from "./cut.js";
-import { named, surelyMoved } from "./lineCheck.js";
+import { named, surelyMoved, type ByRecord } from "./lineCheck.js";
+import { laterMoveStands, moveBeatsJoin, overruledNotes, putElsewhere } from "./moveClash.js";
+import { headingLevel, recordedMoves, recordsFor } from "./recorded.js";
 import { sameParagraph } from "./same.js";
-import { movedParagraphs } from "../blockMoves/index.js";
+import { movedParagraphs, type Drag } from "../blockMoves/index.js";
+import { MAX_BLOCK_MOVES } from "../../spine/bodyEditMoves.js";
+import { sha256Hex } from "../../utils.js";
 import { joinUnits, splitUnits, unitDice, type BodyMerge, type Doc, type Unit } from "../eventLog/index.js";
 
 /** Below this Dice another paragraph of a stretch says nothing about a pair cut out of it. */
@@ -46,7 +50,7 @@ function joined(lead: string, units: readonly Unit[], finalGap: string): string 
 
 /** Step 3: the pairs inside stretches of Y that can be told on their own, so that editing two paragraphs in a row does not give up the whole
  *  stretch. `b` recognisably `y`, with no other paragraph anywhere that could be part of either; a stretch whose pairs cross is not cut. */
-function cutApart(B: readonly Unit[], Y: readonly Unit[], stretches: readonly Stretch[]): Array<[number, number]> {
+function pairsToldApart(B: readonly Unit[], Y: readonly Unit[], stretches: readonly Stretch[]): Array<[number, number]> {
   const holds = holding();
   const within = (u: Unit, part: Unit) => !!letters(part) && holds([u], letters(part));
   const wordsIn = (units: readonly Unit[]) => {
@@ -95,24 +99,29 @@ const ending = (d: Doc) => d.units.at(-1)?.gap ?? d.lead;
 type Read = {
   doc: Doc;
   moved: Set<number>;
+  /** what dragged them, where its records say */
+  drags: ReadonlyMap<number, Drag>;
   /** side index → base index, for the paragraphs told one for one */
   baseOf: Map<number, number>;
   /** the side's paragraphs that stand for base paragraphs [bFrom, bTo) without pairing, or were added (bFrom = bTo), in the text's order */
   rest: Array<Stretch & { inBase: number[] }>;
   /** the base paragraphs in the side's order: a stretch that kept some text stands for its base paragraphs where it starts, one with none for none */
   sequence: number[];
+  /** the sections it dragged whole, by its records: what another side added at the end of one goes with it */
+  sections: ReadonlyArray<{ from: number; to: number; level: number }>;
 };
 
 /** Step 3: what a side moved, and its other paragraphs paired with the base's other ones. Null when they cannot be paired. */
-function readSide(B: readonly Unit[], text: string): Read | null {
-  const doc = splitUnits(text), S = doc.units;
-  const moves = movedParagraphs(B, S);
+function readSide(base: Doc, doc: Doc, drags: readonly Drag[] | undefined): Read | null {
+  const B = base.units, S = doc.units;
+  const recorded = recordedMoves(base, doc, drags);
+  const moves = recorded?.moves ?? movedParagraphs(B, S);
   const movedB = new Set(moves.map(([i]) => i)), movedS = new Set(moves.map(([, j]) => j));
   const keepB = B.map((_, i) => i).filter((i) => !movedB.has(i)), keepS = S.map((_, j) => j).filter((j) => !movedS.has(j));
   const [restB, restS] = [keepB.map((i) => B[i]!), keepS.map((j) => S[j]!)];
   const kept = keptPairs(restB, restS);
   if (!kept) return null;
-  const pairs = [...kept, ...cutApart(restB, restS, stretchesBetween(kept, restB.length, restS.length))].sort((a, b) => a[0] - b[0]);
+  const pairs = [...kept, ...pairsToldApart(restB, restS, stretchesBetween(kept, restB.length, restS.length))].sort((a, b) => a[0] - b[0]);
   const baseOf = new Map<number, number>(moves.map(([i, j]) => [j, i]));
   for (const [i, j] of pairs) baseOf.set(keepS[j]!, keepB[i]!);
   const rest: Read["rest"] = [];
@@ -122,7 +131,7 @@ function readSide(B: readonly Unit[], text: string): Read | null {
   }
   const startsAt = new Map(rest.filter((x) => x.sTo > x.sFrom).map((x) => [x.sFrom, x.inBase]));
   const sequence = S.flatMap((_, j) => [...(startsAt.get(j) ?? []), ...(baseOf.has(j) ? [baseOf.get(j)!] : [])]);
-  return { doc, moved: movedB, baseOf, rest, sequence };
+  return { doc, moved: movedB, baseOf, rest, sequence, sections: recorded?.sections ?? [], drags: recorded?.drags ?? new Map() };
 }
 
 /** An order of base indices that one is taken out of and put back into at once, however long it is: each has a number that grows along it. */
@@ -210,8 +219,8 @@ function movedOrder(n: number, reads: readonly Read[], movedBy: ReadonlyMap<numb
   return fits && order.length === n ? order : null;
 }
 
-/** Steps 5 and 6: a side laid out in the new order, or null when what it changed runs against the others' moves. */
-function laidOut(B: readonly Unit[], r: Read, order: readonly number[], at: ReadonlyMap<number, number>, movedBy: ReadonlyMap<number, number>): string | null {
+/** Steps 5 and 6: a side laid out in the new order, or null when what it changed runs against the others' moves. `sections`: those the others dragged. */
+function laidOut(B: readonly Unit[], r: Read, sections: Read["sections"], order: readonly number[], at: ReadonlyMap<number, number>, movedBy: ReadonlyMap<number, number>): string | null {
   const S = r.doc.units;
   const others = (i: number) => movedBy.has(i) && !r.moved.has(i);
   const sOf = new Map([...r.baseOf].map(([j, i]) => [i, j]));
@@ -239,6 +248,15 @@ function laidOut(B: readonly Unit[], r: Read, order: readonly number[], at: Read
     let j = run.at(-1)! + 1;
     while (j < S.length && r.baseOf.get(j) === undefined) j++;
     const next = j < S.length ? r.baseOf.get(j)! : -1;
+    // added at the end of a section another side dragged: it goes along, up to a heading that ends the section
+    const holds = (part: Read["sections"][number], i: number) => i >= part.from && i < part.to;
+    const section = sections.filter((part) => holds(part, key) && !holds(part, next)).sort((a, b) => a.level - b.level)[0];
+    if (section) {
+      const ends = units.findIndex((u) => headingLevel(u) > 0 && headingLevel(u) <= section.level);
+      const along = units.splice(0, ends < 0 ? units.length : ends);
+      after.set(key, [...(after.get(key) ?? []), ...along]);
+      if (!units.length) continue;
+    }
     // between two paragraphs another side moved together it stays; otherwise it stays with what stood before them
     if (!(others(key) && others(next) && at.get(next) === at.get(key)! + 1)) {
       while (key >= 0 && others(key)) {
@@ -259,23 +277,40 @@ function laidOut(B: readonly Unit[], r: Read, order: readonly number[], at: Read
   return joined(r.doc.lead, out, ending(r.doc));
 }
 
-export function composeMoved(base: string, sides: readonly MergeSide[]): BodyMerge | null {
+/** The merge, the sides it was made from (in the order given, without the ones that say the base or what another says; a join that a move undid is
+ *  undone in them), and what their records say of the order. */
+type Moved = { merge: BodyMerge; sides: Doc[]; byRecord: ByRecord };
+
+export function composeMoved(base: string, sides: readonly MergeSide[]): Moved | null {
   const changed = sides.filter((s, i) => s.text !== base && sides.findIndex((o) => o.text === s.text) === i);
   if (changed.length < 2) return null;
   const doc = splitUnits(base), B = doc.units;
   // the moves are put together in an order that does not depend on which side is first
   const fixed = [...changed].sort((a, b) => (a.text < b.text ? -1 : 1));
-  const reads = fixed.map((s) => readSide(B, s.text));
+  const written = fixed.map((s) => splitUnits(s.text)), first = written.map((d, k) => readSide(doc, d, fixed[k]!.moves));
+  if (first.some((r) => !r)) return null;
+  const { units, notes } = moveBeatsJoin(doc, written, first as Read[]);
+  const reads = written.map((d, k) => {
+    if (units[k]!.length === d.units.length) return first[k]!;
+    const text = joined(d.lead, units[k]!, ending(d));
+    if (text === null) return null;
+    const undone = splitUnits(text);
+    return readSide(doc, undone, recordsFor(fixed[k]!.moves, d, units[k]!, undone));
+  });
   if (reads.some((r) => !r)) return null;
-  const read = reads as Read[];
+  const read = reads as Read[], lost = laterMoveStands(read);
+  for (const [k, r] of read.entries()) if (lost[k]!.size) r.sections = r.sections.filter((s) => !lost[k]!.has(s.from));
   const movedBy = new Map(read.flatMap((r, k) => [...r.moved].map((i) => [i, k] as const)));
   if (!movedBy.size) return null;
   const order = movedOrder(B.length, read, movedBy);
   if (!order) return null;
   const at = new Map(order.map((i, k) => [i, k]));
+  const elsewhere = read.map((r, k) => putElsewhere(read, r, lost[k]!, order));
+  // where both had put it: what a side added beside it stays there
+  read.forEach((r, k) => lost[k]!.forEach((i) => { if (!elsewhere[k]!.has(i)) r.moved.add(i); }));
 
   const basePrimeText = joined(doc.lead, order.map((i) => own(B, i)), ending(doc));
-  const laid = read.map((r) => laidOut(B, r, order, at, movedBy));
+  const laid = read.map((r) => laidOut(B, r, read.flatMap((o) => (o === r ? [] : o.sections)), order, at, movedBy));
   if (basePrimeText === null || laid.some((t) => t === null)) return null;
 
   // a paragraph one side moved and another removed is asked about, the removal shown. Removed: paired with none of the side's paragraphs and in no
@@ -291,5 +326,20 @@ export function composeMoved(base: string, sides: readonly MergeSide[]): BodyMer
   if (!one || !two || one.whole || two.whole) return null;
   if (one.answer.clean !== two.answer.clean || (one.answer.clean && one.answer.merged !== two.answer.merged)) return null;
   const texts = read.map((r) => r.doc.units);
-  return countsHold(B, texts, one.answer) && countsHold(B, texts, two.answer) ? one.answer : null;
+  if (!countsHold(B, texts, one.answer) || !countsHold(B, texts, two.answer)) return null;
+  const told = [...notes, ...read.flatMap((r, k) => overruledNotes(B, r, elsewhere[k]!))];
+  const of = sha256Hex(JSON.stringify([base, ...fixed.map((s) => s.text)])).slice(0, 16);
+  const moveNotes = told.slice(0, MAX_BLOCK_MOVES).map((n, k) => ({ key: `${of}:${k}`, ...n }));
+  const asGiven = changed.map((s) => fixed.indexOf(s));
+  const dragged = new Set(read.flatMap((r) => [...r.moved].filter((i) => r.drags.has(i))));
+  const placed = asGiven.map((k) => {
+    const { doc: held, moved, baseOf } = read[k]!;
+    const another = (i: number) => elsewhere[k]!.has(i) || (dragged.has(i) && !moved.has(i));
+    return { ...held, units: held.units.filter((_, j) => !another(baseOf.get(j) ?? -1)) };
+  });
+  return {
+    merge: moveNotes.length ? { ...one.answer, moveNotes } : one.answer,
+    sides: asGiven.map((k) => read[k]!.doc),
+    byRecord: { placed, dragged },
+  };
 }

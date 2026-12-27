@@ -78,9 +78,26 @@ describe("drawing a placed sticker", () => {
   });
 
   it("shows a shipped SVG only as an image", () => {
-    const svg = stickerArtSvg(readStickerArt({ ...art, svg: '<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>' })!);
+    const svg = stickerArtSvg(readStickerArt({ ...art, svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#F92F60" d="M8 8h8v8H8Z"/></svg>' })!);
     expect(svg).toContain('href="data:image/svg+xml');
-    expect(svg).not.toContain("<script>");
+    expect(svg).not.toContain("<path fill=");
+  });
+
+  it("reads an SVG of flat shapes only: anyone who can edit the note can write it, and the server rasterizes it", () => {
+    const of = (inside: string, attrs = "") => readStickerArt({ ...art, svg: `<svg xmlns="http://www.w3.org/2000/svg"${attrs}>${inside}</svg>` });
+    expect(of('<ellipse cx="1" cy="1" rx="1" ry="2" transform="rotate(30 23.48 12.6)"/> <path fill="none" d="M0 0h1"/>')).not.toBeNull();
+    for (const inside of [
+      "<script>x()</script>", "<style>*{}</style>", "text", "&a;", "<!-- x -->",
+      '<image href="file:///etc/passwd"/>', '<use href="#a"/>', '<filter id="f"><feTurbulence numOctaves="200"/></filter>',
+      '<g filter="url(#f)"/>', '<rect filter="url(#f)"/>', '<rect fill="url(#f)"/>', '<rect style="fill:red"/>', '<rect onload="x()"/>', "<rect width='1'/>",
+      "<svg></svg>", '<rect width="1">',
+    ]) expect(of(inside), inside).toBeNull();
+    expect(of("", ' onload="x()"')).toBeNull();
+    expect(readStickerArt({ ...art, svg: '<!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>' })).toBeNull();
+    // Refused at once, however it is padded.
+    const from = performance.now();
+    for (const pad of [" ".repeat(400_000), '<rect x="1"/>'.repeat(30_000), ' x="1"'.repeat(60_000)]) expect(of(`${pad}<`)).toBeNull();
+    expect(performance.now() - from).toBeLessThan(2000);
   });
 
   it("is on the exported page of a handwriting note, turned, also when the page has no strokes", () => {

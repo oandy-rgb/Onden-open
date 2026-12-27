@@ -1,15 +1,15 @@
-// What no "merged" answer may do, whichever way it was worked out, and the line merge's answer held to it
+// What no answer may do, whichever way it was worked out
 // (docs/architecture/proposals/blocks-moves-conflicts-2026-12-24.md §4.2). Read off the texts alone; nothing here is timed.
 //
-//   checkedLines(base, sides, answer)   the line merge's answer, or the whole text as one conflict where it is wrong
-//   losesAChange(base, sides, merged)   an order a side set is gone, the halves of its split are apart, or what it edited was removed
+//   losesAChange(base, sides, merged)     an order a side set is gone, the halves of its split are apart, or what it edited was removed
+//   tearsAParagraph(base, sides, merged)  a base paragraph every side holds is gone, or stands more often than in any side (as it was, or edited)
 import { stripLineMarker } from "@onden/markdown";
-import { breaksTheTexts, keyCounts, tally } from "./check.js";
-import { needsBlankLine, stoodIn, wholeConflict, type MergeSide } from "./compose.js";
+import { keyCounts, tally } from "./check.js";
+import { editedFrom } from "./compose.js";
 import { holding, letters, oncePer } from "./cut.js";
 import { sameParagraph } from "./same.js";
 import { movedParagraphs } from "../blockMoves/index.js";
-import { splitUnits, type BodyMerge, type Doc, type Unit } from "../eventLog/index.js";
+import type { Doc, Unit } from "../eventLog/index.js";
 
 /** `u`, edited: recognisably the same paragraph, or the same kind still holding half of it. */
 function rewriteOf(): (u: Unit, v: Unit) => boolean {
@@ -47,17 +47,23 @@ function deletedAndEdited(base: readonly Unit[], sides: readonly Doc[], gone: Re
   return base.some((u) => added.some(({ keys, units }, k) => !keys.has(u.key) && units.some((v) => edited(u, v)) && sides.some((_, j) => j !== k && gone(j)(u))));
 }
 
-/** base paragraph → where it stands in `text`: those found once in both, then the edited ones that have just one candidate. */
-function placesIn(base: readonly Unit[], text: readonly Unit[]): Map<number, number> {
+/** Whether some side wrote `v` and kept `u` as it was beside it: `v` is then another paragraph, however alike (`Week 1.0`, `Week 1.2`). */
+function writtenBeside(sides: readonly Doc[]): (u: Unit, v: Unit) => boolean {
+  const written = sides.map((d) => new Set(d.units.map((u) => u.key)));
+  return (u, v) => written.some((keys) => keys.has(u.key) && keys.has(v.key));
+}
+
+/** base paragraph → where it stands in `text`, made of what `sides` wrote: those found once in both, then the edited ones that have just one candidate. */
+function placesIn(base: readonly Unit[], text: readonly Unit[], sides: readonly Doc[]): Map<number, number> {
   const [inBase, inText] = [keyCounts(base), keyCounts(text)];
   const at = new Map(text.map((u, j) => [u.key, j])), edited = rewriteOf();
   const out = new Map<number, number>();
   base.forEach((u, i) => {
     if (inBase.get(u.key) === 1 && inText.get(u.key) === 1) out.set(i, at.get(u.key)!);
   });
-  const used = new Set(out.values());
+  const used = new Set(out.values()), beside = writtenBeside(sides);
   const free = text.flatMap((v, j) => (used.has(j) || inBase.has(v.key) ? [] : [j]));
-  const found = base.flatMap((u, i) => (out.has(i) || inText.has(u.key) ? [] : [{ i, js: free.filter((j) => edited(u, text[j]!)) }]));
+  const found = base.flatMap((u, i) => (out.has(i) || inText.has(u.key) ? [] : [{ i, js: free.filter((j) => edited(u, text[j]!) && !beside(u, text[j]!)) }]));
   const wanted = tally(found.flatMap((f) => f.js));
   for (const { i, js } of found) if (js.length === 1 && wanted.get(js[0]!) === 1) out.set(i, js[0]!);
   return out;
@@ -87,9 +93,9 @@ function onceShingles(units: readonly Unit[]): Map<string, number> {
 
 /** By paragraph, and by runs of letters for the paragraphs that cannot be told (joined, split, half rewritten). */
 function orderLost(base: readonly Unit[], sides: readonly Doc[], merged: Doc): boolean {
-  const indices = base.map((_, i) => i), shown = placesIn(base, merged.units);
+  const indices = base.map((_, i) => i), shown = placesIn(base, merged.units, sides);
   const grams = [...onceShingles(base).keys()], shownGrams = onceShingles(merged.units);
-  return sides.some((d) => swappedAway(indices, placesIn(base, d.units), shown) || swappedAway(grams, onceShingles(d.units), shownGrams));
+  return sides.some((d) => swappedAway(indices, placesIn(base, d.units, [d]), shown) || swappedAway(grams, onceShingles(d.units), shownGrams));
 }
 
 /** A side cut one paragraph into two new neighbours: both are shown, and not next to each other. */
@@ -137,10 +143,10 @@ function mostClauses(u: Unit, v: Unit): boolean {
 
 /**
  * Where each base paragraph stands in `text`, by its words: they are all there once, ticked or not, or in the one new paragraph that still holds
- * most of its clauses. Not by likeness: among lines of one pattern a new line reads as any removed one.
+ * most of its clauses. Not by likeness: among lines of one pattern a new line reads as any removed one. `text` is made of what `sides` wrote.
  */
-function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: ReadonlyMap<string, number>, text: readonly Unit[]): Map<number, number> {
-  const its = text.map((u) => stripLineMarker(u.key));
+function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: ReadonlyMap<string, number>, text: readonly Unit[], sides: readonly Doc[]): Map<number, number> {
+  const its = text.map((u) => stripLineMarker(u.key)), beside = writtenBeside(sides);
   const inText = tally(its), at = new Map(its.map((w, j) => [w, j]));
   const fresh = its.flatMap((w, j) => (inBase.has(w) ? [] : [j]));
   const out = new Map<number, number>(), grown: Array<{ i: number; js: number[] }> = [];
@@ -148,7 +154,7 @@ function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: Read
     const words = said[i]!;
     if (inBase.get(words) !== 1) return;
     if (inText.get(words) === 1) out.set(i, at.get(words)!);
-    else if (!inText.has(words) && named(u).length) grown.push({ i, js: fresh.filter((j) => text[j]!.kind === u.kind && mostClauses(u, text[j]!)) });
+    else if (!inText.has(words) && named(u).length) grown.push({ i, js: fresh.filter((j) => text[j]!.kind === u.kind && mostClauses(u, text[j]!) && !beside(u, text[j]!)) });
   });
   const wanted = tally(grown.flatMap((g) => g.js));
   for (const { i, js } of grown) if (js.length === 1 && wanted.get(js[0]!) === 1) out.set(i, js[0]!);
@@ -161,7 +167,7 @@ function wordPlaces(base: readonly Unit[], said: readonly string[], inBase: Read
  */
 function reversedUnasked(base: readonly Unit[], sides: readonly Doc[], merged: Doc, dragged: ReadonlySet<number>): boolean {
   const said = base.map((u) => stripLineMarker(u.key)), inBase = tally(said);
-  const places = [merged, ...sides].map((d) => wordPlaces(base, said, inBase, d.units));
+  const places = [merged, ...sides].map((d) => wordPlaces(base, said, inBase, d.units, d === merged ? sides : [d]));
   // where each base paragraph the answer shows stands there and in each version, -1 where it is not
   const shown = base.flatMap((_, i) => (places[0]!.has(i) ? [i] : [])), rows = shown.map((i) => places.map((p) => p.get(i) ?? -1));
   // a version that holds every one of them in the order shown leaves no such pair
@@ -187,62 +193,33 @@ export function losesAChange(base: Doc, sides: readonly Doc[], merged: Doc, { pl
     || deletedAndEdited(base.units, sides, gone) || deletedAndMoved(base.units, sides, merged, gone);
 }
 
-/** The paragraphs with a key in `keys`, in order, each copy told apart. */
-function items(units: readonly Unit[], keys: ReadonlySet<string>): string {
-  const seen = new Map<string, number>();
-  return JSON.stringify(units.filter((u) => keys.has(u.key)).map((u) => {
-    const k = (seen.get(u.key) ?? 0) + 1;
-    seen.set(u.key, k);
-    return [u.key, k];
-  }));
-}
-
-/** The paragraphs a side put the other way round with some other one (of those found once in both). One pass each way. */
-function swapped(base: readonly Unit[], side: readonly Unit[]): string[] {
-  const [inBase, inSide] = [keyCounts(base), keyCounts(side)];
-  const baseAt = new Map(base.map((u, i) => [u.key, i]));
-  const at = side.filter((u) => inBase.get(u.key) === 1 && inSide.get(u.key) === 1).map((u) => baseAt.get(u.key)!);
-  const minAfter = [...at];
-  for (let k = at.length - 2; k >= 0; k--) minAfter[k] = Math.min(at[k]!, minAfter[k + 1]!);
-  let max = -1;
-  return at.flatMap((i, k) => {
-    const out = max > i || (minAfter[k + 1] ?? Infinity) < i;
-    max = Math.max(max, i);
-    return out ? [base[i]!.key] : [];
+/**
+ * The base paragraphs a side's new paragraph was written from. The one the merge reads it as the edited version of (editedFrom), where the two are
+ * recognisably one: those that look like nothing are only paired by their order. Any other is looked for among the base paragraphs the side has nowhere:
+ * those whose whole text it holds, or else those it is like. Among all of them a new line reads as any other line of the same pattern.
+ */
+function writtenFrom(base: Doc, sides: readonly Doc[]): (v: Unit) => readonly number[] {
+  const rewrite = rewriteOf(), from = new Map<string, readonly number[]>();
+  editedFrom(base, sides).forEach((edited, k) => {
+    const units = sides[k]!.units, held = new Set(units.map((u) => u.key));
+    const own = new Map(units.flatMap((v) => { const i = edited.get(v.key); return i !== undefined && rewrite(base.units[i]!, v) ? [[v.key, i] as const] : []; }));
+    const placed = new Set(own.values()), left = base.units.flatMap((u, i) => (held.has(u.key) || placed.has(i) ? [] : [i]));
+    for (const v of units) {
+      if (from.has(v.key)) continue;
+      const whole = left.filter((i) => !!letters(base.units[i]!) && letters(v).includes(letters(base.units[i]!)));
+      from.set(v.key, own.has(v.key) ? [own.get(v.key)!, ...whole] : whole.length ? whole : left.filter((i) => rewrite(base.units[i]!, v)));
+    }
   });
+  return (v) => from.get(v.key) ?? [];
 }
 
-/** Whether a line merge's answer that says merged is wrong. */
-function lineAnswerWrong(base: Doc, sides: readonly Doc[], merged: Doc): boolean {
-  const was = keyCounts(base.units), held = sides.map((d) => keyCounts(d.units)), got = keyCounts(merged.units);
-  const keys = new Set([was, got, ...held].flatMap((m) => [...m.keys()]));
-  // copies: the same change by two sides counts once
-  for (const key of keys) {
-    const n = was.get(key) ?? 0, deltas = held.map((h) => (h.get(key) ?? 0) - n);
-    if ((got.get(key) ?? 0) !== n + Math.max(0, ...deltas) + Math.min(0, ...deltas)) return true;
-  }
-  // and words: where two sides edited one paragraph, counting whole paragraphs does not see a word put twice
-  if (breaksTheTexts(base.units, sides.map((d) => d.units), merged.units, null) || losesAChange(base, sides, merged)) return true;
-  // the order of the paragraphs nothing added or removed
-  const same = new Set([...keys].filter((key) => [got, ...held].every((h) => h.get(key) === was.get(key))));
-  const baseOrder = items(base.units, same);
-  const reordered = new Set(sides.map((d) => items(d.units, same)).filter((o) => o !== baseOrder));
-  if (reordered.size > 1 || items(merged.units, same) !== (reordered.size ? [...reordered][0] : baseOrder)) return true;
-  // a paragraph that changed places may not be gone, unless a side removed it altogether
-  const gone = sides.map((d) => goneIn(base.units, d.units));
-  const inBase = new Set(was.keys()), rewritten = merged.units.filter((v) => !inBase.has(v.key)), edited = rewriteOf();
-  const byKey = new Map(base.units.map((u) => [u.key, u]));
-  const missing = (key: string) => !got.has(key) && !gone.some((g) => g(byKey.get(key)!)) && !rewritten.some((v) => edited(byKey.get(key)!, v));
-  if (sides.some((d) => swapped(base.units, d.units).some(missing))) return true;
-  // glued to the paragraph after it
-  const written = stoodIn([base, ...sides].map((d) => d.units));
-  return merged.units.some((u, k) => k < merged.units.length - 1 && needsBlankLine(u, merged.units[k + 1]!, written));
-}
-
-export function checkedLines(base: string, sides: readonly MergeSide[], answer: BodyMerge): BodyMerge {
-  const doc = splitUnits(base), docs = sides.map((s) => splitUnits(s.text)), merged = splitUnits(answer.merged);
-  const wrong = answer.clean
-    ? lineAnswerWrong(doc, docs, merged)
-    : breaksTheTexts(doc.units, docs.map((d) => d.units), merged.units, answer.conflicts.flatMap((c) => splitUnits(c.current).units));
-  return wrong ? wholeConflict(base, sides) : answer;
+export function tearsAParagraph(base: Doc, sides: readonly Doc[], merged: Doc): boolean {
+  const inBase = keyCounts(base.units), from = writtenFrom(base, sides);
+  /** How often each base paragraph stands in `d`, as it was or edited. */
+  const held = (d: Doc) => {
+    const same = keyCounts(d.units), edited = tally(d.units.filter((v) => !inBase.has(v.key)).flatMap(from));
+    return base.units.map((u, i) => (same.get(u.key) ?? 0) + (edited.get(i) ?? 0));
+  };
+  const each = sides.map(held);
+  return held(merged).some((n, i) => n > Math.max(1, ...each.map((h) => h[i]!)) || (n === 0 && each.every((h) => h[i]! > 0)));
 }

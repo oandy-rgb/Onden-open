@@ -56,8 +56,7 @@ export function keptPairs(base: readonly Unit[], side: readonly Unit[]): Array<[
 
 /** Null when the side moved a paragraph, told by the very same text only: two that stand once changed order, or one stretch holds fewer of a text
  *  and another more. A paragraph moved and edited reads as removed here and added there. */
-function paragraphChanges(base: Doc, text: string): Changes | null {
-  const doc = splitUnits(text);
+function paragraphChanges(base: Doc, doc: Doc): Changes | null {
   const kept = keptPairs(base.units, doc.units);
   if (!kept) return null;
   const changes: Changes = { doc, stretches: [], gap: new Map() };
@@ -85,13 +84,20 @@ function paragraphChanges(base: Doc, text: string): Changes | null {
 function readChanges(base: Doc, sides: readonly MergeSide[]): { changes: Changes[]; boundAround: Unit[] } | null {
   const changes: Changes[] = [];
   for (const side of sides) {
-    const c = paragraphChanges(base, side.text);
+    const c = paragraphChanges(base, splitUnits(side.text));
     if (!c) return null;
     changes.push(c);
   }
   const cut = cutStretches(base.units, changes.map((c) => c.stretches));
   cut.stretches.forEach((stretches, k) => (changes[k]!.stretches = stretches));
   return { changes, boundAround: cut.boundAround };
+}
+
+/** For each side, the base paragraph (by index) that each of its new ones is the edited version of, one for one, as the merge reads them; empty for a
+ *  side that moved a paragraph. */
+export function editedFrom(base: Doc, sides: readonly Doc[]): Array<ReadonlyMap<string, number>> {
+  const { stretches } = cutStretches(base.units, sides.map((d) => paragraphChanges(base, d)?.stretches ?? []));
+  return stretches.map((side) => new Map(side.flatMap((s) => (s.to === s.from + 1 && s.units.length === 1 ? [[s.units[0]!.key, s.from] as const] : []))));
 }
 
 /** Base paragraphs [from, to) that one or more sides replaced, their replaced stretches overlapping, and what each of those sides did inside it, in order. */
@@ -216,9 +222,9 @@ function apart(units: readonly Unit[], inputs: ReadonlyArray<readonly Unit[]>): 
 
 const stood = (a: Unit, b: Unit) => JSON.stringify([a.key, a.gap, b.key]);
 /** Every two paragraphs some writer had standing together, with the gap between them. */
-export const stoodIn = (inputs: ReadonlyArray<readonly Unit[]>): Set<string> => new Set(inputs.flatMap((text) => text.slice(1).map((b, k) => stood(text[k]!, b))));
+const stoodIn = (inputs: ReadonlyArray<readonly Unit[]>): Set<string> => new Set(inputs.flatMap((text) => text.slice(1).map((b, k) => stood(text[k]!, b))));
 /** Whether `b` right after `a` may be read as part of it: no writer had them standing so, no blank line, and not two list items. */
-export const needsBlankLine = (a: Unit, b: Unit, written: ReadonlySet<string>): boolean =>
+const needsBlankLine = (a: Unit, b: Unit, written: ReadonlySet<string>): boolean =>
   !/\n[ \t]*\r?\n/.test(a.gap) && !written.has(stood(a, b)) && !(a.kind === "list" && b.kind === "list");
 
 /** The whole text as one conflict: the first side's shown, every other one offered. */

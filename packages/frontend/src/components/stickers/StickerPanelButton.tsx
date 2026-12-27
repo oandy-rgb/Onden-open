@@ -9,14 +9,14 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 import { registerStickerPanelOpener, registerStickerRenamer, type StickerRename } from "../../lib/stickerPanelRequest";
 import type { PlaceSurface } from "../../lib/ink";
 import { Pressable } from "../ui";
-import type { PlaceSticker } from "./StickerPanel";
+import type { LandingSize, PlaceSticker } from "./StickerPanel";
 
 const StickerPanel = lazyWithReload(() => import("./StickerPanel"));
 const StickerRenameDialog = lazyWithReload(() => import("./StickerRenameDialog"));
 
-type Props = { surface: PlaceSurface; onPlace: PlaceSticker; className?: string };
+type Props = { surface: PlaceSurface; onPlace: PlaceSticker; landingSize?: LandingSize; className?: string };
 
-export default function StickerPanelButton({ surface, onPlace, className = "ink-tool-btn" }: Props) {
+export default function StickerPanelButton({ surface, onPlace, landingSize, className = "ink-tool-btn" }: Props) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -39,7 +39,7 @@ export default function StickerPanelButton({ surface, onPlace, className = "ink-
       </Pressable>
       {open && (
         <Suspense fallback={null}>
-          <StickerPanel surface={surface} anchor={anchor} onClose={() => setOpen(false)} onPlace={onPlace} tabMemory={tab} />
+          <StickerPanel surface={surface} anchor={anchor} onClose={() => setOpen(false)} onPlace={onPlace} landingSize={landingSize} tabMemory={tab} />
         </Suspense>
       )}
       {rename && (

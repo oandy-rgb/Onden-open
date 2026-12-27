@@ -33,7 +33,7 @@ function halfTypedOn(was: readonly string[], now: readonly string[]): boolean {
 const heldByLines = (was: readonly string[], now: readonly string[]) => halfHeld(was, now) || halfTypedOn(was, now);
 
 /** The same paragraph, edited by lines: recognisably it, or still holding half of the lines of the shorter one as they were, or of its own typed on. */
-function sameByLines(was: Unit, now: Unit): boolean {
+export function sameByLines(was: Unit, now: Unit): boolean {
   const [before, after] = [linesOf(was), linesOf(now)];
   return sameParagraph(was, now) || heldByLines(before, after);
 }

@@ -86,3 +86,15 @@ proved Onden.goodFrontier_join
 proved Onden.goodFrontier_sub
 proved Onden.unsafe_ack_breaks_compaction
 proved Onden.drop_by_bare_keeps_value
+# 段落合併（Onden/ParagraphProofs.lean）：同一答案、切段仍切開（含舊寫法反例）、已合併不漏、要問不丟、不多寫
+proved Onden.ParagraphMerge.same_inputs_same_answer
+proved Onden.ParagraphMerge.cutAsHeld_covers
+proved Onden.ParagraphMerge.cutPieces_covers
+proved Onden.ParagraphMerge.groupAll_covers
+proved Onden.ParagraphMerge.by_count_loses_cover
+proved Onden.ParagraphMerge.tiled_keeps_piece
+proved Onden.ParagraphMerge.written_is_shown_or_offered
+proved Onden.ParagraphMerge.clean_shows_all_written
+proved Onden.ParagraphMerge.clean_follows_every_side
+proved Onden.ParagraphMerge.every_replacement_is_answered
+proved Onden.ParagraphMerge.shown_no_more_than_written

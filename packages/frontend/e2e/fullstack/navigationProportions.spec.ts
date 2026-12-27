@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { expectOfflineReady, ready, reloadColdStart, renderSettled, openNoteHistory, openNavDestination, openDisplayMenu, switchNoteView, BASE, sidebarSearch, closeSideBySide, scrollToSidebarRow, H } from "./helpers";
+import { expectOfflineReady, ready, reloadColdStart, renderSettled, openNoteHistory, openNavDestination, openDisplayMenu, switchNoteView, BASE, sidebarSearch, closeSideBySide, scrollToSidebarRow, expectTitleFitted, H } from "./helpers";
 import { makeOlderNote } from "./handwritingFixtures";
 import { onePagePdf } from "./onePagePdf";
 
@@ -281,6 +281,7 @@ test("note header keeps word count and actions readable from phone to wide deskt
           }
         }
         // Top row, title, grey line, then the text: in that order down the page.
+        await expectTitleFitted(title);
         const meta = (await noteDocument.locator(".note-meta-line").boundingBox())!;
         const titleBox = (await title.boundingBox())!;
         const text = (await noteDocument.locator(".cm-content").boundingBox())!;
@@ -300,9 +301,8 @@ test("note header keeps word count and actions readable from phone to wide deskt
             }
           }
         }
-        const heading = (await title.boundingBox())!;
-        const content = (await noteDocument.locator(".cm-content").boundingBox())!;
-        expect(content.y - heading.y, "the note body is close enough to its heading to read as one document").toBeLessThanOrEqual(width > 900 ? 200 : 260);
+        // From the title's bottom: a long title wraps onto as many lines as its pane needs, and that is not distance.
+        expect(text.y - (titleBox.y + titleBox.height), "the note body is close enough to its heading to read as one document").toBeLessThanOrEqual(64);
         if (width > 900) {
           const infoToggle = (await page.locator(".notes-inspector-toggle").boundingBox())!;
           expect(infoToggle.x).toBeGreaterThanOrEqual(0);

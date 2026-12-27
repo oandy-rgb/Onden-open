@@ -1,5 +1,5 @@
-// One side's moves are merge rule 8 (services/noteMerge/paragraphs.ts MOVED_MERGE_RULE): carried by a save and by the view of two
-// heads under it, and by neither under rule 5.
+// One side's moves are carried by a save and by the view of two heads under the merge rule services/noteMerge/paragraphs.ts names (MOVED_MERGE_RULE), and
+// not by the view under a later one, which is the way back to lines.
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { mergeHeads, mergeSavedText } from "../services/noteMerge/index.js";
@@ -9,7 +9,7 @@ import type { Unit } from "../spine/stampedMerge/index.js";
 // no database here: no history says what was dragged
 vi.mock("../services/bodyLineage.js", async (original) => ({ ...(await original<typeof import("../services/bodyLineage.js")>()), movesBetween: async () => [] }));
 
-const build = vi.hoisted(() => ({ rule: 5 }));
+const build = vi.hoisted(() => ({ rule: 0 }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
   ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), get CURRENT_BODY_MERGE_RULE() { return build.rule; },
 }));
@@ -28,9 +28,10 @@ const view = () => mergeHeads("note", unit, async () => BASE);
 
 describe("the rule that carries one side's moves", () => {
   it("keeps the move under it, where the lines said merged and glued two paragraphs", async () => {
-    build.rule = 5;
-    expect(mergeSavedText(BASE, JOINED, MOVED, { by: "person" }).clean).toBe(true);
-    expect((await view()).resolution.kind).toBe("merged");
+    build.rule = MOVED_MERGE_RULE + 1;
+    const byLines = (await view()).resolution;
+    expect(byLines.kind).toBe("merged");
+    expect(byLines).not.toMatchObject({ text: MOVED });
     build.rule = MOVED_MERGE_RULE;
     expect(mergeSavedText(BASE, JOINED, MOVED, { by: "person" })).toMatchObject({ clean: true, merged: MOVED });
     expect((await view()).resolution).toMatchObject({ kind: "merged", text: MOVED });

@@ -54,6 +54,33 @@ describe("lazyWithReload", () => {
     expect(mark.build).toBe(BUILD_ID);
   });
 
+  it("asks once more when the file is still there, instead of an error screen", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("export {}", { status: 200, headers: { "content-type": "text/javascript" } })));
+    const factory = vi.fn<() => Promise<{ default: () => React.ReactElement }>>()
+      .mockRejectedValueOnce(chunkError())
+      .mockResolvedValue({ default: () => <div>feature ready</div> });
+    mount(lazyWithReload(factory));
+    expect(await screen.findByText("feature ready")).toBeTruthy();
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("links a lost stylesheet again before asking for the screen", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 200, headers: { "content-type": "text/css" } })));
+    const factory = vi.fn<() => Promise<{ default: () => React.ReactElement }>>()
+      .mockRejectedValueOnce(new Error("Unable to preload CSS for /_astro/Foo.abc123.css"))
+      .mockResolvedValue({ default: () => <div>styled</div> });
+    // Not attached: happy-dom would fetch it for real; the test answers for the browser.
+    const linked = vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+    mount(lazyWithReload(factory));
+    await waitFor(() => expect(linked).toHaveBeenCalled());
+    const link = linked.mock.calls[0]![0] as HTMLLinkElement;
+    expect(link.href).toMatch(/\/_astro\/Foo\.abc123\.css$/);
+    expect(factory).toHaveBeenCalledTimes(1);
+    act(() => { link.onload!(new Event("load")); });
+    expect(await screen.findByText("styled")).toBeTruthy();
+  });
+
   it("offline, a failed import is not a deploy: no reload, the error screen shows", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     expect(canAutoReload()).toBe(false);
@@ -210,7 +237,7 @@ describe("lazyWithReload", () => {
   });
 
   it("a healthy file after a Vite error does not trigger a second probe of the homepage", async () => {
-    const probe = vi.fn(async () => new Response("", { status: 200 }));
+    const probe = vi.fn(async (_url: unknown) => new Response("", { status: 200 }));
     vi.stubGlobal("fetch", probe);
     const uninstall = installChunkReloadHandler(window);
     try {
@@ -220,7 +247,8 @@ describe("lazyWithReload", () => {
         return undefined as unknown as { default: React.ComponentType };
       }));
       await screen.findByRole("alert");
-      expect(probe).toHaveBeenCalledTimes(1);
+      // One probe for each of the two times the screen was asked for, always of the named file, never of "/".
+      expect(probe.mock.calls.map(([url]) => String(url))).toEqual(Array(2).fill("https://x/_astro/Foo.abc123.js"));
       expect(screen.queryByText("Onden was updated")).toBeNull();
       expect(reload).not.toHaveBeenCalled();
     } finally { uninstall(); }

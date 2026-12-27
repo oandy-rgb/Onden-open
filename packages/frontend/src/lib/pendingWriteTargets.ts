@@ -23,11 +23,36 @@ export function writeTargets(write: TargetedWrite): WriteTarget[] {
   return write.targets ?? decodeWriteTargets(write);
 }
 
-/** The attribute a target names, or undefined. The key is everything after `attributes/`: a field's name may hold
- *  "/" (an imported column such as `Cost/Unit`). */
-export function attributeKeyOf(target: WriteTarget): string | undefined {
+/** One field a queued write sets (`saved`: what it sends for that field) or removes (`saved: null`). */
+export type QueuedFieldWrite = { id: string; key: string; saved: (Record<string, unknown> & { value: string }) | null };
+
+/** Which fields a queued write sets or removes, for laying it over a server answer. A write of one field names it in its path: the key is
+ *  everything after `attributes/`, as a field's name may hold "/" (an imported column such as `Cost/Unit`). A write
+ *  of several at once (pageLayerWriter.savePageLayers) names them in `body.attributes`. */
+export function queuedFieldWrites(write: TargetedWrite): QueuedFieldWrite[] {
+  const removes = write.method === "DELETE";
+  if (!removes && write.method !== "PUT") return [];
   const prefix = "attributes/";
-  return target.kind === "node" && target.part?.startsWith(prefix) ? target.part.slice(prefix.length) : undefined;
+  return writeTargets(write).flatMap(({ kind, id, part }) => {
+    if (kind !== "node") return [];
+    const sent: Array<[string, unknown]> = part?.startsWith(prefix) ? [[part.slice(prefix.length), removes ? null : parseJsonObject(write.body)]]
+      : part === "attributes" && !removes ? Object.entries(parseJsonObject(parseJsonObject(write.body)?.attributes) ?? {}) : [];
+    return sent.flatMap(([key, field]): QueuedFieldWrite[] => {
+      if (removes) return [{ id, key, saved: null }];
+      const saved = parseJsonObject(field);
+      return typeof saved?.value === "string" ? [{ id, key, saved: saved as QueuedFieldWrite["saved"] }] : [];
+    });
+  });
+}
+
+/** A request body, or a part of one, as an object; null for anything else. Invalid input stays queued for the server
+ *  to classify. */
+export function parseJsonObject(value: unknown): Record<string, unknown> | null {
+  let parsed = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value); } catch { return null; }
+  }
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
 }
 
 /** Ids of every `kind` entity the write acts on, itself or a part of it. */
@@ -116,19 +141,11 @@ function decodeWriteTargets(write: TargetedWrite): WriteTarget[] {
 }
 
 function intoNoteId(body: string | null | undefined): string | null {
-  if (!body) return null;
-  try {
-    const into: unknown = (JSON.parse(body) as Record<string, unknown> | null)?.into;
-    const noteId = into && typeof into === "object" ? (into as Record<string, unknown>).note_id : undefined;
-    return typeof noteId === "string" && noteId ? noteId : null;
-  } catch { return null; }
+  const noteId = parseJsonObject(parseJsonObject(body)?.into)?.note_id;
+  return typeof noteId === "string" && noteId ? noteId : null;
 }
 
 function bodyId(body: string | null | undefined, field: string): string | null {
-  if (!body) return null;
-  try {
-    const parsed: unknown = JSON.parse(body);
-    const value = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>)[field] : undefined;
-    return typeof value === "string" && value ? value : null;
-  } catch { return null; } // Invalid input stays queued for the server to classify.
+  const value = parseJsonObject(body)?.[field];
+  return typeof value === "string" && value ? value : null;
 }

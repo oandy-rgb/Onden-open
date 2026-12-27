@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { saveLocalCopyNow } from "../localDb";
 import { randomUUID } from "../uuid";
 import { recordWrite, submitWrite, type WriteRequest, type WriteResult } from "./writeQueue";
 import { classifyWriteFailure, isHandledNoteExists, reportWriteFailure } from "./writeErrors";
@@ -26,6 +27,15 @@ const pending = new Map<string, Promise<unknown>>();
 const unsent = new Map<Promise<void>, string>();
 /** A deletion still waiting for writes of what it takes: later writes go to the send lane after it. */
 let ahead: Promise<void> | undefined;
+
+/** The mirror's rows reach disk with the whole-copy save, 2 s after the last change, and a save made while a request
+ *  was out holds its value. Refused, that value would be shown for good by a page reloaded before the next save (no
+ *  sync brings the row again: the server never changed it). Not waited for: neither the report of the refusal nor the
+ *  next write depends on it. */
+async function saveRolledBackCopy(): Promise<void> {
+  try { await saveLocalCopyNow(); }
+  catch { /* a copy that cannot be saved says so itself (the snapshot-save notice) */ }
+}
 
 /** A write of this note is being made or is still in its lane, which includes the time before its queue row is durable
  *  (the queue itself says nothing about it yet). */
@@ -83,6 +93,7 @@ export function makeWriteLifecycle(ctx: Context) {
         } else effects.unconfirmed?.();
         if (!isHandledNoteExists(prepared, error)) reportWriteFailure(error, ctx.addToast);
         if (mirrorFailed) ctx.addToast(t("The local copy could not be updated. Keep your changes and retry."), "error");
+        if (!effects.destructive && classifyWriteFailure(error) === "rejected") void saveRolledBackCopy();
         throw error;
       }
       // After acknowledgement, reconciliation/cache errors cannot turn a

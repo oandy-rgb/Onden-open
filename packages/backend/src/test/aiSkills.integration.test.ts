@@ -219,7 +219,7 @@ describe.skipIf(!isTestDb)("skills the AI picks by itself (DB)", () => {
     async function mcpActor(): Promise<ActorCtx> {
       const agent = await persistActor(WS, { id: `ai-skill-agent-${randomUUID().slice(0, 6)}`, name: "Desktop", role: "editor", type: "agent" });
       await joinDefaultSpace(WS, agent.id);
-      const token = await createToken(agent.id, { issuedBy: me.id });
+      const token = await createToken(agent.id, { issuedBy: me.id, allowedTools: null, expiresAt: null, sessionId: null });
       return resolveCurrentActor({ id: agent.id, tokenScope: { tokenId: token.id } }, WS);
     }
     const rpc = (actor: ActorCtx, method: string, params?: unknown) =>

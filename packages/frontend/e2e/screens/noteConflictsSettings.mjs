@@ -6,7 +6,7 @@ export default {
   steps: [
     ["離開打開著的筆記（手機回列表，桌面切到任務）", async (page, { phone }) => {
       if (phone) await page.getByRole("button", { name: "筆記列表" }).click();
-      else await page.locator(".app-topbar").getByRole("button", { name: "任務" }).click();
+      else await page.locator(".app-topbar").getByRole("button", { name: "日程" }).click();
     }],
     ["打開設定", async (page, { phone }) => {
       if (!phone) await page.locator(".app-topbar .topbar-settings").click();

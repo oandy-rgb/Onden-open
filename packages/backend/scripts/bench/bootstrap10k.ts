@@ -177,7 +177,7 @@ async function measure() {
   ];
   const only = process.env.BENCH_SHAPE;
   for (const [who, id] of [["owner", ws.owner_actor_id], ["member", editor]] as const) {
-    const actor = await resolveCurrentActor({ id }, ws.id);
+    const actor = await resolveCurrentActor({ id, tokenScope: undefined }, ws.id);
     for (const shape of shapes) {
       if (only && !shape.name.startsWith(only)) continue;
       const runs: number[] = [];

@@ -457,7 +457,9 @@ export async function unsentRowsOf(workspaceId: string, own: string, held: Have)
  * which is not part of this batch. Today only `clock_ahead` can be worked out here: the node's own stamps whose clock reading is past the bound a receiver accepts. `restored` (a receiver holds more of this
  * node than it made: `bundle_sender_restored`) and `gap` (the receiver's `have` is behind what this node keeps: `bundle_gap`) are known only when a peer refuses, and nothing keeps that answer yet.
  */
-export type Unsendable = { reason: "clock_ahead" | "restored" | "gap"; writes: number; aheadMs?: number };
+type Unsendable = { reason: "clock_ahead" | "restored" | "gap"; writes: number;
+  /** `clock_ahead`: the time (ms) from which a receiver takes them, by the receiver's own clock: the latest reading less the bound. */
+  takenFrom?: number };
 export async function readUnsendable(workspaceId: string, nowWall: number = Date.now()): Promise<Unsendable[]> {
   const node = (await snapshotRows<{ node_id: string }>(`SELECT node_id FROM sync_node WHERE singleton`)).rows[0]?.node_id;
   if (!node) return [];
@@ -465,5 +467,5 @@ export async function readUnsendable(workspaceId: string, nowWall: number = Date
     `SELECT count(DISTINCT seq)::text AS n, max(hlc_wall)::text AS top FROM (
        SELECT seq, hlc_wall FROM sync_stamps WHERE workspace_id = $1 AND origin = $2 AND hlc_wall > $3
        UNION ALL SELECT seq, hlc_wall FROM sync_stamp_heads WHERE workspace_id = $1 AND origin = $2 AND hlc_wall > $3) x`, [workspaceId, node, nowWall + FOREIGN_CLOCK_BOUND_MS])).rows[0]!;
-  return Number(r.n) > 0 ? [{ reason: "clock_ahead", writes: Number(r.n), aheadMs: Number(r.top) - nowWall }] : [];
+  return Number(r.n) > 0 ? [{ reason: "clock_ahead", writes: Number(r.n), takenFrom: Number(r.top) - FOREIGN_CLOCK_BOUND_MS }] : [];
 }

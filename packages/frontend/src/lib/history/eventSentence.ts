@@ -1,6 +1,7 @@
 // One readable sentence per history event ("編輯了「書籤 新」"), built from the
 // event's type and payload. The event log's compact rows and their grouped
 // form use it; the raw type name stays in the row's expanded details.
+import { PAGE_PICTURE_ATTRS } from "@onden/markdown/contract";
 import { KEPT_OFF_BY_PARENT_ATTR_KEY, PUBLISHED_ATTR_KEY, SLIDES_DATA_ATTR } from "@onden/markdown";
 import { isPdfTextAttr, PLACE_ATTR } from "@onden/markdown/contract";
 import { t } from "../i18n";
@@ -84,7 +85,7 @@ function changeSentence(e: LiveEvent, ctx: SentenceContext): string {
     if (e.event_type === "ATTRIBUTE_SET" && p.key === PLACE_ATTR) return t("Set where {title} was written", { title: quoted });
     if (e.event_type === "ATTRIBUTE_DELETED" && p.key === PLACE_ATTR) return t("Removed the place of {title}", { title: quoted });
     // The pictures on a page (page_images): the same.
-    if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && p.key === "page_images") {
+    if ((e.event_type === "ATTRIBUTE_SET" || e.event_type === "ATTRIBUTE_DELETED") && (PAGE_PICTURE_ATTRS as readonly unknown[]).includes(p.key)) {
       return t("Changed the pictures on the pages of {title}", { title: quoted });
     }
     // The note's place on the site: never by key. Made under a note kept off the site, it starts off too (backend siteDefault.ts).

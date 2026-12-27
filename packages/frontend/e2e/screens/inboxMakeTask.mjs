@@ -1,4 +1,4 @@
-// 收件匣「變成任務」：字裡的時間、重複、截止日跟著任務走。兩行的記一筆先留在收件匣，按下後到任務頁看那一列。
+// 收件匣「變成任務」：字裡的時間、重複、截止日跟著任務走。兩行的記一筆先留在收件匣，按下後到日程頁看那一列。
 import { IDS } from "../layout-audit/seed.mjs";
 
 export default {
@@ -17,6 +17,6 @@ export default {
       await page.getByRole("button", { name: "收件匣" }).or(page.getByRole("tab", { name: "收件匣" })).first().click();
     }],
     ["把這一筆變成任務", (page) => page.getByRole("button", { name: /每天下午3點.*任務/ }).click()],
-    ["到任務頁看它", (page) => page.getByRole("button", { name: "任務", exact: true }).or(page.getByRole("link", { name: "任務", exact: true })).first().click()],
+    ["到日程頁看它", (page) => page.getByRole("button", { name: "日程", exact: true }).or(page.getByRole("link", { name: "日程", exact: true })).first().click()],
   ],
 };

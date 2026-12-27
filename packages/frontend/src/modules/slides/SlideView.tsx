@@ -4,19 +4,19 @@
 // what is played. The words come from the page; `render` draws Markdown (the
 // caller decides which notes its [[links]] resolve to).
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DECK_CANVAS, DECK_MIN_BODY_PX } from "@onden/site/look";
 import { observeSize } from "../../lib/observeSize";
-import { growLevel, hasTable, splitStat, splitStep, itemsOf, sidesOf } from "./layouts";
+import { arrangeSlide } from "./arrange";
+import { growLevel, hasTable, splitStat, splitStep, itemsOf } from "./layouts";
+import { notShown, overflowsWide, type NotShown } from "./fit";
 import type { LayoutId, Page } from "./pages";
-import { emLength, isFigure, type SlideBlock } from "./analyze";
+import { emLength, type SlideBlock } from "./analyze";
 import "./slideView.css";
 
-export type SlideFit = {
+export type SlideFit = NotShown & {
   /** The body went one level smaller to fit (step one). */
   shrunk: boolean;
-  /** It does not fit even then. */
-  overflow: boolean;
 };
 
 type Props = {
@@ -36,83 +36,70 @@ const SHORT_CELL_EM = 16;
 const lowestLevel = (table: boolean) => (table ? -2 : -1);
 
 type Relax = 0 | 1 | 2;
-/** True when the element's content runs past its width. */
-const overflowsWide = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1;
-
-const joined = (blocks: readonly SlideBlock[]) => blocks.map((block) => block.markdown).join("\n\n");
+/** A formula written on one line is drawn like a fenced one (centred, full size), not as a few inline characters. */
+const drawnMarkdown = ({ kind, markdown }: SlideBlock) => (kind === "math" ? markdown.replace(/^\$\$[ \t]*([^\n]+?)[ \t]*\$\$$/, "$$$$\n$1\n$$$$") : markdown);
+const joined = (blocks: readonly SlideBlock[]) => blocks.map(drawnMarkdown).join("\n\n");
 
 function Title({ page, tag: Tag = "h2" }: { page: Page; tag?: "h1" | "h2" }) {
   return page.parts.heading ? <Tag className="sv-title">{page.parts.heading}</Tag> : null;
 }
 
-/** The layout's content. Any layout takes any page: what a layout needs and the page lacks is made from what it has. */
+/** The layout's content. Any layout takes any page: what a layout needs and the page lacks is made from what it has,
+ *  and what it has no place for is what arrangeSlide answers as left off. */
 function Layout({ page, layout, grow, render }: { page: Page; layout: LayoutId; grow: number; render: Props["render"] }) {
   const { parts } = page;
-  const first = (kind: SlideBlock["kind"]) => parts.body.find((block) => block.kind === kind);
-  // A picture or an embed (a drawing, a note, a task list): drawn as it is in the note.
-  const firstFigure = () => parts.body.find(isFigure);
-  const bigLine = parts.statement ?? parts.subtitle;
+  const { lead, figure, main, blocks, items, sides } = arrangeSlide(layout, parts);
   // A slide with little on it grows its words and centres them (growLevel); 0 draws as before.
   const grown = grow > 0 ? ` sv-grow sv-grow-${grow}` : "";
   switch (layout) {
     case "cover":
-      return <div className="sv-center sv-fit"><Title page={page} tag="h1" />{bigLine && <div className="sv-sub">{render(bigLine)}</div>}</div>;
+      return <div className="sv-center sv-fit"><Title page={page} tag="h1" />{lead && <div className="sv-sub">{render(lead)}</div>}</div>;
     case "section":
       return (
         <div className="sv-center sv-fit">
           {parts.statement
             ? <>{parts.heading && <h2 className="sv-kicker">{parts.heading}</h2>}<div className="sv-statement">{render(parts.statement)}</div></>
-            : <><Title page={page} tag="h1" />{parts.subtitle && <div className="sv-sub">{render(parts.subtitle)}</div>}</>}
+            : <><Title page={page} tag="h1" />{lead && <div className="sv-sub">{render(lead)}</div>}</>}
         </div>
       );
-    case "fullImage": {
-      const image = firstFigure();
+    case "fullImage":
       return (
         <>
-          {image && <div className="sv-bleed">{render(image.markdown)}</div>}
-          <div className="sv-over"><Title page={page} tag="h1" />{!parts.heading && bigLine && <div className="sv-sub">{render(bigLine)}</div>}</div>
+          {figure && <div className="sv-bleed">{render(figure.markdown)}</div>}
+          <div className="sv-over"><Title page={page} tag="h1" />{lead && <div className="sv-sub">{render(lead)}</div>}</div>
         </>
       );
-    }
     case "media": {
-      const image = firstFigure();
-      const rest = parts.body.filter((block) => block !== image);
-      const alone = !bigLine && rest.length === 0;
+      const alone = !lead && blocks.length === 0;
       return (
         <>
           <Title page={page} />
           <div className={`sv-media${alone ? " sv-media-alone" : ""}`}>
-            {image && <figure className="sv-figure">{render(image.markdown)}</figure>}
-            {!alone && <div className="sv-body sv-fit">{bigLine && render(bigLine)}{rest.length > 0 && render(joined(rest))}</div>}
+            {figure && <figure className="sv-figure">{render(figure.markdown)}</figure>}
+            {!alone && <div className="sv-body sv-fit">{lead && render(lead)}{blocks.length > 0 && render(joined(blocks))}</div>}
           </div>
         </>
       );
     }
-    case "quote": {
-      const quote = first("quote");
-      const rest = parts.body.filter((block) => block !== quote);
+    case "quote":
       return (
         <div className="sv-center sv-quote">
           {parts.heading && <h2 className="sv-kicker">{parts.heading}</h2>}
-          <div className="sv-quote-text sv-fit">{render(quote?.markdown ?? (joined(parts.body) || bigLine || ""))}</div>
-          {rest.length > 0 && <div className="sv-attribution">{render(joined(rest))}</div>}
+          <div className="sv-quote-text sv-fit">{render(main?.markdown ?? (joined(parts.body) || lead || ""))}</div>
+          {blocks.length > 0 && <div className="sv-attribution">{render(joined(blocks))}</div>}
         </div>
       );
-    }
-    case "compare": {
-      const [left, right] = sidesOf(parts.body);
+    case "compare":
       return (
         <>
           <Title page={page} />
           <div className={`sv-cols sv-fit${grown}`}>
-            <div className="sv-col">{render(joined(left))}</div>
-            <div className="sv-col">{render(joined(right))}</div>
+            <div className="sv-col">{render(joined(sides[0]))}</div>
+            <div className="sv-col">{render(joined(sides[1]))}</div>
           </div>
         </>
       );
-    }
-    case "three": {
-      const items = itemsOf(parts.body, 3);
+    case "three":
       return (
         <>
           <Title page={page} />
@@ -121,71 +108,60 @@ function Layout({ page, layout, grow, render }: { page: Page; layout: LayoutId; 
           </div>
         </>
       );
-    }
-    case "stat": {
-      const items = itemsOf(parts.body, 3);
+    case "stat":
       return (
         <>
           <Title page={page} />
           <div className="sv-stats sv-fit">
             {items.map((item, i) => {
-              const { figure, caption } = splitStat(item);
-              return <div className={`sv-stat${figure ? "" : " sv-stat-solo"}`} key={i}>{figure && <div className="sv-figure-big">{figure}</div>}<div className="sv-stat-caption">{caption}</div></div>;
+              const { figure: number, caption } = splitStat(item);
+              return <div className={`sv-stat${number ? "" : " sv-stat-solo"}`} key={i}>{number && <div className="sv-figure-big">{number}</div>}<div className="sv-stat-caption">{caption}</div></div>;
             })}
           </div>
         </>
       );
-    }
-    case "timeline": {
-      const steps = itemsOf(parts.body, 6);
+    case "timeline":
       return (
         <>
           <Title page={page} />
           <ol className="sv-steps sv-fit">
-            {steps.map((item, i) => {
+            {items.map((item, i) => {
               const { when, what } = splitStep(item);
               return <li key={i}><span className="sv-when">{when || i + 1}</span><span className="sv-what">{what}</span></li>;
             })}
           </ol>
         </>
       );
-    }
-    case "codeMath": {
-      const main = parts.body.find((block) => block.kind === "code" || block.kind === "math") ?? parts.body[0];
-      const caption = parts.body.filter((block) => block !== main);
+    case "codeMath":
       return (
         <>
           <Title page={page} />
-          <div className="sv-code sv-fit">{main ? render(main.markdown) : bigLine && render(bigLine)}</div>
-          {caption.length > 0 && <div className="sv-caption">{render(joined(caption))}</div>}
+          <div className="sv-code sv-fit">{main ? render(drawnMarkdown(main)) : lead && render(lead)}</div>
+          {blocks.length > 0 && <div className="sv-caption">{render(joined(blocks))}</div>}
         </>
       );
-    }
     case "bullets":
     case "text":
     default: {
       const table = hasTable(parts);
       // A table is never cut into two columns, and takes the slide's whole width, not a paragraph's line length.
-      const long = layout === "bullets" && !table && itemsOf(parts.body).length > 6;
+      const long = layout === "bullets" && !table && itemsOf(blocks).length > 6;
       // 條列 always shows its items as a list: a page of plain lines gets one bullet per line, its marks (bold, links) kept.
-      const asList = layout === "bullets" && parts.body.length > 0 && parts.body.every((block) => block.kind === "paragraph");
+      const asList = layout === "bullets" && blocks.length > 0 && blocks.every((block) => block.kind === "paragraph");
       const bodyMarkdown = asList
-        ? parts.body.flatMap((block) => block.markdown.split("\n")).map((line) => line.trim()).filter(Boolean).map((line) => `- ${line}`).join("\n")
-        : joined(parts.body);
+        ? blocks.flatMap((block) => block.markdown.split("\n")).map((line) => line.trim()).filter(Boolean).map((line) => `- ${line}`).join("\n")
+        : joined(blocks);
       return (
         <>
           <Title page={page} />
           <div className={`sv-body sv-fit${long ? " sv-two" : ""}${layout === "text" && !table ? " sv-measure" : ""}${table ? " sv-has-table" : ""}${grown}`}>
-            {bigLine && render(bigLine)}{parts.body.length > 0 && render(bodyMarkdown)}
+            {lead && render(lead)}{blocks.length > 0 && render(bodyMarkdown)}
           </div>
         </>
       );
     }
   }
 }
-
-/** True when the element's content runs past its box (a canvas is laid out at full size, so the page's zoom does not matter). */
-const overflows = (el: HTMLElement) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
 
 export default function SlideView({ page, layout, vars, render, onFit, className }: Props) {
   const frame = useRef<HTMLDivElement>(null);
@@ -225,24 +201,49 @@ export default function SlideView({ page, layout, vars, render, onFit, className
     host.style.setProperty("--sv-min-body", `${DECK_MIN_BODY_PX}px`);
   }, [vars, scale]);
 
+  // A picture, a diagram or a font that arrives after the first measuring changes the sizes: measure again then.
+  const [arrived, setArrived] = useState(0);
+  const reported = useRef("");
+  useEffect(() => {
+    const host = canvas.current;
+    if (!host) return;
+    let live = true;
+    const again = () => { if (live) setArrived((n) => n + 1); };
+    host.addEventListener("load", again, true); // `load` does not bubble
+    const watch = new MutationObserver(again);
+    watch.observe(host, { childList: true, subtree: true });
+    void host.ownerDocument.fonts?.ready.then(again);
+    return () => { live = false; host.removeEventListener("load", again, true); watch.disconnect(); };
+  }, []);
+
   useLayoutEffect(() => {
     const host = canvas.current;
     if (!host) return;
     for (const cell of host.querySelectorAll<HTMLElement>("th, td")) cell.classList.toggle("sv-nowrap", relax === 0 && emLength(cell.textContent ?? "") <= SHORT_CELL_EM);
-    const crowded = [...host.querySelectorAll<HTMLElement>(".sv-fit")].some(overflows);
+    const missed = notShown(host, page.parts);
+    const crowded = missed.overflow;
     if (crowded && level > lowestLevel(table)) { setSized({ drawn, level: level - 1, relax }); return; }
     // At the smallest size and still too wide: wrapping the short cells may be what makes it fit (4 columns of 14
     // characters), then breaking an address (nothing else gives it a place to break).
     if (table && relax < 2 && [...host.querySelectorAll<HTMLElement>(".sv-fit")].some(overflowsWide)) { setSized({ drawn, level, relax: (relax + 1) as Relax }); return; }
-    onFit?.({ shrunk, overflow: crowded });
+    // Said only when the answer changed: the caller draws again on every report.
+    const fit = { shrunk, ...missed };
+    const said = JSON.stringify(fit);
+    if (said === reported.current) return;
+    reported.current = said;
+    onFit?.(fit);
   // render is a new function each time its caller renders; what is drawn is `drawn`.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawn, level, relax, vars, shown]);
+  }, [drawn, level, relax, vars, shown, arrived]);
+
+  // Kept while only the measuring changes: a new `render` result remounts a diagram, which would change the canvas,
+  // which would be measured again, for ever.
+  const content = useMemo(() => <Layout page={page} layout={layout} grow={Math.max(level, 0)} render={render} />, [page, layout, level, render]);
 
   return (
     <div ref={frame} className={`sv-frame${className ? ` ${className}` : ""}`}>
       <div ref={canvas} className={`sv-canvas sv-l-${layout}${shrunk ? " sv-shrunk" : ""}${level <= -2 ? " sv-shrunk-2" : ""}`} data-layout={layout} data-relax={relax || undefined}>
-        <Layout page={page} layout={layout} grow={Math.max(level, 0)} render={render} />
+        {content}
       </div>
     </div>
   );

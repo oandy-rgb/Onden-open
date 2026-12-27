@@ -7,6 +7,15 @@ export function readUrlParams(): URLSearchParams {
   return new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
 }
 
+/** Take `#name=value` from the address bar (once) and drop the fragment. A browser never sends the fragment to a
+ *  server, so a link that carries a secret puts it there. */
+export function takeFragmentParam(name: string): string | null {
+  const hash = typeof window === "undefined" ? "" : window.location.hash;
+  if (!hash.startsWith(`#${name}=`)) return null;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  return new URLSearchParams(hash.slice(1)).get(name);
+}
+
 /** Open this same page again with a different query (`"?temp=1"`): a new page load, not a change inside the app. */
 export function reopenWithQuery(search: string): void {
   window.location.assign(window.location.pathname + search);

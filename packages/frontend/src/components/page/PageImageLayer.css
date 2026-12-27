@@ -20,8 +20,10 @@
   top: var(--pi-top);
   width: var(--pi-width);
   height: var(--pi-height);
+  transform: rotate(var(--pi-rot));
 }
-.page-image img {
+.page-image-sticker { display: block; width: 100%; height: 100%; }
+.page-image > img {
   display: block;
   width: 100%;
   height: 100%;
@@ -53,6 +55,7 @@
   top: var(--pi-top);
   width: var(--pi-width);
   height: var(--pi-height);
+  transform: rotate(var(--pi-rot));
   box-sizing: border-box;
   border: var(--ac-border-thin) solid transparent;
   outline: none;
@@ -65,15 +68,19 @@
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-.page-image-box:hover { border-color: color-mix(in srgb, var(--ac-ink) 30%, transparent); }
+/* Only an unselected box: a tap on a phone leaves :hover behind, which must not fade the selection outline. */
+.page-image-box:not(.page-image-box--selected):hover { border-color: color-mix(in srgb, var(--ac-pure-black) 30%, transparent); }
+/* The paper stays light in both themes, so the outline is darkened: the dark theme's pale focus colour vanishes on it. */
 .page-image-box--selected,
-.page-image-box:focus-visible { border: var(--ac-border-medium) solid var(--ac-focus); }
+.page-image-box:focus-visible { border: var(--ac-border-medium) solid color-mix(in srgb, var(--ac-focus) 60%, var(--ac-pure-black)); }
 
 /* A corner handle: a small dot with a finger-sized touch area around it. */
 .page-image-handle {
   position: absolute;
   width: 44px;
   height: 44px;
+  /* Set by the component for a handle that would hang off the page (lib/pageImages handleShifts). */
+  translate: var(--pi-handle-x, 0px) var(--pi-handle-y, 0px);
   touch-action: none;
 }
 .page-image-handle::before {
@@ -92,11 +99,47 @@
 .page-image-handle--ne { right: -22px; top: -22px; cursor: nesw-resize; }
 .page-image-handle--sw { left: -22px; bottom: -22px; cursor: nesw-resize; }
 .page-image-handle--se { right: -22px; bottom: -22px; cursor: nwse-resize; }
+.page-image-box--small > .page-image-handle--nw { left: -36px; top: -36px; }
+.page-image-box--small > .page-image-handle--ne { right: -36px; top: -36px; }
+.page-image-box--small > .page-image-handle--sw { left: -36px; bottom: -36px; }
+.page-image-box--small > .page-image-handle--se { right: -36px; bottom: -36px; }
+.page-image-box--small > .page-image-turn { top: calc(100% + var(--ac-space-8)); }
 
-.page-image-delete {
+/* The turn handle, on a short stem under the box. */
+.page-image-turn {
   position: absolute;
-  top: -46px;
-  right: 0;
+  left: 50%;
+  top: calc(100% + var(--ac-space-4));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  translate: calc(-50% + var(--pi-handle-x, 0px)) var(--pi-handle-y, 0px);
+  color: var(--ac-focus);
+  cursor: grab;
+  touch-action: none;
+}
+.page-image-turn::before {
+  content: "";
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border: var(--ac-border-medium) solid var(--ac-focus);
+  border-radius: var(--ac-radius-full);
+  background: var(--ac-surface);
+}
+.page-image-turn > svg { position: relative; }
+
+.page-image-actions {
+  position: absolute;
+  right: var(--pi-actions-right);
+  top: var(--pi-actions-top);
+  display: flex;
+  gap: var(--ac-space-2);
+  pointer-events: auto;
+}
+.page-image-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -110,9 +153,7 @@
   cursor: pointer;
 }
 .page-image-delete:hover { color: var(--ac-danger); }
-/* A picture at the very top has no room above it for the button. */
-.page-image-delete--inside { top: 6px; right: 6px; }
 
 @media (pointer: coarse) {
-  .page-image-delete { width: 44px; height: 44px; top: -52px; }
+  .page-image-action { width: 44px; height: 44px; }
 }

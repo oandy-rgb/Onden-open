@@ -158,7 +158,19 @@
 //   Also 43: an anchor whose quote stands in the merged text as whole lines exactly once is placed there before any look-alike is searched for
 //   (services/blockAnchors/mapping.ts moveAnchorFacts). A node of version 42 can place the anchors of the same heads on other paragraphs, so a task or a
 //   paragraph's tags would sit on different lines, with nothing refused.
-export const SYNC_DATA_SHAPE_VERSION = 43;
+// 44 (merge rules changed after a build of 43 was in use; no migration). A node of version 43 differs with nothing refused in each:
+//   - the stamp of a note's `body` may carry `meta.tag_rewrite: true`: the save only rewrote a tag's name (or undid one), so it is nobody's word on the text
+//     (harness/noteSkills.ts). A node of version 43 keeps the key without reading it and takes the save as its writer's, which can offer to the AI a skill
+//     whose words that person never saved.
+//   - stampedMerge/rows.ts and dbUnits.ts shownGenerationFirst: a row that hangs on notes keeps, when its notes' deletes ended every `*` and other units are
+//     left, the `*` heads of the nodes that wrote those units or whose writes they had seen (issue #3471; rows.ts mergeRow `carriers`); its columns are written from the
+//     generation its notes are in, not from its latest `*` write; and a note two nodes made again takes the creation columns (created_at) of the creation
+//     shown, also when a later delete of an earlier generation is the latest `*` write. A node of version 43 keeps different `*` heads, shows the earlier
+//     generation's value of such a row, or keeps the other creation's time.
+//   - services/blockAnchors: where a paragraph anchor lands when two heads of a note are shown merged (mapping.ts moveAnchorFacts): a paragraph swapped, moved or
+//     re-tagged is taken by its own words, and a change at the end of a line is no longer one edit with the lines added under it. A node of version 43 places the
+//     anchors of the same heads elsewhere. The edit log (joinNear: false) is derived as before, so stored records read the same.
+export const SYNC_DATA_SHAPE_VERSION = 44;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

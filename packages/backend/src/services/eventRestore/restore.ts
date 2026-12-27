@@ -76,6 +76,7 @@ import { applyBodyChange } from "../bodySideEffects.js";
 import { slugForTitle } from "../nodes.js";
 import { ReservedTagError } from "../reservedTags.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
+import { markBodyStampAsTagRewrite } from "../../spine/stamps.js";
 import { isTag } from "@onden/markdown/contract";
 
 interface RestoreOptions {
@@ -753,6 +754,8 @@ async function restoreNodeUpdated(
     nextBody = reverted.body;
     overwroteLaterEdits = reverted.conflicts > 0;
   }
+  // Taking a tag's rewrite back (or taking that back) confirms nothing either; forced over later edits it is a save like any other.
+  const takesBackRewrite = Boolean(inversePatch) && (txMeta.ui_context === "tag.follow" || txMeta.tag_rewrite === true);
   const unchanged = nodeUpdateChangesNothing(row, { ...node, markdown: currentBody }, nextBody);
   if (unchanged) return unchanged;
 
@@ -838,6 +841,7 @@ async function restoreNodeUpdated(
         inverse_patch: inversePatch ? makeInversePatch(currentBody, nextBody) : "",
         prev_field_values: { ...Object.fromEntries(Object.keys(prevFields).map((field) => [field, node[field as NodeScalarField]])), ...keptKey },
         ...(overwroteLaterEdits ? { overwrote_later_edits: true } : {}),
+        ...(takesBackRewrite ? { tag_rewrite: true } : {}),
       },
     },
     apply: async ({ eventId }) => {
@@ -888,6 +892,7 @@ async function restoreNodeUpdated(
           message: `RESTORE NODE_UPDATED: ${nextTitle}`, triggeredByEventId: eventId,
         });
       }
+      if (takesBackRewrite && !overwroteLaterEdits) await markBodyStampAsTagRewrite(row.workspace_id, row.target_id);
       return eventId;
     },
   });

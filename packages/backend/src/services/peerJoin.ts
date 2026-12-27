@@ -33,6 +33,7 @@ import { log } from "../logger.js";
 import { requireOwnerPerson } from "../spine/authority.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { localNodeId } from "../spine/stamps.js";
+import { readUnsendable } from "../spine/stampedBundle.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
@@ -41,7 +42,7 @@ import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js"
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { exchangeWithHub, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
 import { deviceThrough, eachThrough, straight, type StepRunner } from "./peerSteps.js";
-import { heldOfOwn, hubSyncOf, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
+import { heldOfOwn, hubSyncOf, keptRefusalCode, OWN_STAMPS_AHEAD, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
 import type { HistoryItem } from "../spine/historyLayer.js";
 import type { WirePage } from "../spine/bundlePieces.js";
@@ -134,8 +135,10 @@ export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState>
     // the notes only while the last refusal is the derivation's: a later refusal of another kind is what the line says then
     const stuckOn = sync.refusal === "bundle_derivation_failed" ? await stuckTitles(actor, link.workspaceId, row.stuck_bundle as StuckBundle | null) : null;
     const unsent = await unsentOf(link.workspaceId, row.last_peer_have);
+    const takenFrom = sync.refusal === OWN_STAMPS_AHEAD ? (await readUnsendable(link.workspaceId))[0]?.takenFrom : undefined;
+    const waitUntil = takenFrom === undefined ? null : new Date(takenFrom).toISOString();
     const media = mediaSyncStatus(link.workspaceId);
-    return { state: "joined", hubUrl: link.hubUrl, sync: { ...sync, stuckOn, unsent, mediaPending: media.pending, mediaDiffering: media.differing, mediaError: media.lastError } };
+    return { state: "joined", hubUrl: link.hubUrl, sync: { ...sync, stuckOn, unsent, waitUntil, mediaPending: media.pending, mediaDiffering: media.differing, mediaError: media.lastError } };
   }
   if (link) return { state: "added", hubUrl: link.hubUrl };
   return { state: "none" };
@@ -401,7 +404,7 @@ async function noteOnHubRow(workspaceId: string, outcome: ExchangeOutcome | null
     // a success keeps how far the centre now holds this device's own writes (for what is not sent yet: services/peerSchedule.ts unsentOf)
     const result = outcome?.done
       ? { last_success_at: now, last_peer_have: JSON.stringify(heldOfOwn(outcome.centreHolds, await localNodeId())) }
-      : { last_refusal_code: outcome?.code ?? "peer_unreachable", last_refusal_at: now };
+      : { last_refusal_code: outcome ? keptRefusalCode(outcome) : "peer_unreachable", last_refusal_at: now };
     await db.updateTable("sync_peers").set({ last_attempt_at: now, ...result, next_try_at: next.nextTryAt, failures: next.failures }).where("peer_role", "=", "hub").execute();
   });
 }

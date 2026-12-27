@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, Lock, Users } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useActiveCanvasId, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
 import { boardSpaceId } from "../lib/boardLayout";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
@@ -7,6 +7,7 @@ import { createKindsFor, type CreateKind, type NoteStart } from "../lib/createKi
 import { initialNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces, type NewNoteTarget } from "../lib/newNoteTarget";
 import { newNotePlaceGroups, tagPlaceGroup, type PlaceChoice } from "../lib/placeGroups";
 import { spaceLabel, useSpaces } from "../lib/spaces";
+import { spaceIcon } from "./spaceIcon";
 import { splitTagSections } from "../lib/tagTree";
 import { useT } from "../lib/i18n";
 import { classNames } from "../lib/utils";
@@ -90,6 +91,7 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
   const space = !named && writable.length > 1
     ? writable.find((s) => s.id === chosenNote?.space_id) ?? topLevelSpace(spaces, noteTarget)
     : null;
+  const PlaceIcon = space ? spaceIcon(space) : undefined;
   const caps = useCapabilities(online);
   const groups = useMemo(() => {
     if (named) {
@@ -201,7 +203,7 @@ function Body({ create, request, presentation, view, onClose }: { create: Create
         <Button className="create-sheet-place" disabled={busy} onClick={() => setPicking(true)}>
           <span className="create-sheet-place-label">{t("Put it in")}</span>
           <span className="create-sheet-place-name">
-            {space && (space.kind === "personal" ? <Lock size={16} aria-hidden="true" /> : <Users size={16} aria-hidden="true" />)}
+            {PlaceIcon && <PlaceIcon size={16} aria-hidden="true" />}
             {space && <>{spaceLabel(space)} › </>}
             <span className="create-sheet-place-title">{current?.title ?? t("Top level")}</span>
           </span>

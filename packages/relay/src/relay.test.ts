@@ -383,4 +383,12 @@ describe("CORS and headers", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     expect(res.headers.get("content-type")).toBe("application/json");
   });
+  it("sends the security headers on a preflight and on an error", async () => {
+    const relay = createMemoryRelay();
+    for (const res of [await call(relay, `${sid(1)}/o/c.a.0`, { method: "OPTIONS" }), await call(relay, `${sid(1)}/o`, { token: READ })]) {
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+      expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    }
+  });
 });

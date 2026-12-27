@@ -13,7 +13,7 @@ import { log } from "../../logger.js";
 import { StatusError } from "../../statusError.js";
 import { NODE_MARKDOWN_MAX } from "../../utils.js";
 import { assertAuthority, AuthorityError, isPerson } from "../../spine/authority.js";
-import { credentialKey, resolveCurrentActor } from "../../spine/currentActor.js";
+import { credentialKey, resolveCurrentActor, type ActorIdentity } from "../../spine/currentActor.js";
 import { canReadNode } from "../../services/readPolicy.js";
 import { updateNode } from "../../services/nodeUpdate.js";
 import { workspaceHead } from "../../services/sync/index.js";
@@ -61,8 +61,8 @@ const keyOf = (workspaceId: string, noteId: string) => `${workspaceId}:${noteId}
 
 /** What this person may do in the note right now: edit it, only read it, or nothing (the note may not even exist for them).
  *  Reads the current policy; an ActorCtx held from before is not used as a grant. */
-async function accessTo(identity: { id: string; tokenScope?: { tokenId: string } }, workspaceId: string, noteId: string): Promise<"edit" | "view" | null> {
-  const current = await resolveCurrentActor({ id: identity.id, ...(identity.tokenScope ? { tokenScope: { tokenId: identity.tokenScope.tokenId } } : {}) }, workspaceId);
+async function accessTo(identity: ActorIdentity, workspaceId: string, noteId: string): Promise<"edit" | "view" | null> {
+  const current = await resolveCurrentActor({ id: identity.id, tokenScope: identity.tokenScope ? { tokenId: identity.tokenScope.tokenId } : undefined }, workspaceId);
   if (!(await canReadNode(current, noteId))) return null;
   // An agent works through suggestions, which a person decides on: in a room it only watches.
   if (!isPerson(current)) return "view";
@@ -81,7 +81,7 @@ async function accessOfMember(person: Person, workspaceId: string, noteId: strin
   try {
     // a device also has to stand as it did when it came in (removed, a second person in the workspace, …)
     if (person.peerNode) await assertDeviceMayCoedit({ workspaceId, peerNode: person.peerNode }, { full: false });
-    return await accessTo({ id: person.actorId, ...(person.tokenId ? { tokenScope: { tokenId: person.tokenId } } : {}) }, workspaceId, noteId);
+    return await accessTo({ id: person.actorId, tokenScope: person.tokenId ? { tokenId: person.tokenId } : undefined }, workspaceId, noteId);
   } catch (error) {
     if (error instanceof StatusError || (error as { name?: string }).name === "UnauthorizedError") return null;
     throw error;
@@ -94,7 +94,7 @@ function storeFor(workspaceId: string, noteId: string): RoomStore {
   return {
     async write({ author, base, text, changes }) {
       // The author may have lost the note since they typed: then this throws and the room ends (their editor keeps the text).
-      const actor = await resolveCurrentActor({ id: author.actorId }, workspaceId);
+      const actor = await resolveCurrentActor({ id: author.actorId, tokenScope: author.tokenId ? { tokenId: author.tokenId } : undefined }, workspaceId);
       const save = () => updateNode(workspaceId, noteId, { markdown: text }, {
         actor, baseMarkdown: base, bodyChange: { changes: changes.toJSON(), device: "collab-room" },
       });
@@ -178,7 +178,7 @@ async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): P
 async function joinRoom(
   actor: Caller, workspaceId: string, noteId: string, push: (frame: CollabFrame) => void,
   /** `follows`: the engines this page can follow besides A (an older page says none). `admit`: see above. */
-  { follows = [], admit }: { follows?: readonly string[]; admit?: () => Promise<void> } = {},
+  { follows = [], admit }: { follows?: readonly string[]; admit: (() => Promise<void>) | null },
 ): Promise<CollabJoin> {
   // Joining hands over the whole text: a person may do it so many times in ten seconds, and not while their typing has used their share of the
   // server's time (both refused before anything is read for them; the editor goes on with ordinary saving).
@@ -197,7 +197,7 @@ async function joinRoom(
   if (collabWork.spentBy(actor.id) >= ROOM_LIMITS.workMsPerSecond) throw new StatusError(409, "room_full");
   const started = performance.now();
   try {
-    joined = entry.room.join({ actorId: actor.id, name: actor.name, ...(actor.tokenScope ? { tokenId: actor.tokenScope.tokenId } : {}), ...(actor.peerNode ? { peerNode: actor.peerNode } : {}) }, access === "edit", push);
+    joined = entry.room.join({ actorId: actor.id, name: actor.name, tokenId: actor.tokenScope?.tokenId, ...(actor.peerNode ? { peerNode: actor.peerNode } : {}) }, access === "edit", push);
   } catch (error) {
     if (error instanceof RoomClosedError) throw new StatusError(409, "room_closed");
     throw error;
@@ -547,7 +547,7 @@ function rereadRoomOfNote(workspaceId: string, noteId: string): void {
         const key = who ? credentialKey(who.actorId, who.tokenId) : "";
         if (!who || tried.has(key)) continue;
         tried.add(key);
-        const reader = await resolveCurrentActor({ id: who.actorId, ...(who.tokenId ? { tokenScope: { tokenId: who.tokenId } } : {}) }, workspaceId).catch(() => null);
+        const reader = await resolveCurrentActor({ id: who.actorId, tokenScope: who.tokenId ? { tokenId: who.tokenId } : undefined }, workspaceId).catch(() => null);
         const source = reader ? await loadSource(reader, workspaceId, noteId) : null;
         if (source) { await entry.room.reread(source.markdown, source.latestEventId); return; }
         // (the members were checked above, before anything is read for them: the bundle may have taken the note from some of them)

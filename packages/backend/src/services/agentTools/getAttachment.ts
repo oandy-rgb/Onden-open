@@ -26,7 +26,7 @@ const DIRECT_IMAGE_MIMES = new Set([".jpg", ".png", ".gif", ".webp"].map((ext) =
 const RESIZABLE_MIMES = new Set([...DIRECT_IMAGE_MIMES, MEDIA_TYPES[".avif"]!.mime]);
 
 const Args = z.object({
-  nodeId: z.string().uuid(),
+  nodeId: z.string().uuid().describe("The id of the note that shows the file."),
   ref: z.string().min(1).max(2000).describe(
     "A media reference as it appears in the note's markdown: /api/media/<id> (any origin), " +
     "![[<id>]], or the bare id. getNode's `attachments[].ref` lists them.",

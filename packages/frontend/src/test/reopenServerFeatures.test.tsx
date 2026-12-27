@@ -1,8 +1,8 @@
-// An ordinary reload (a local copy and a cursor) must still know whether the server has paragraph anchors on: the flag
-// used to be set only by the whole bootstrap, which a reopen does not fetch (it reads ?nodes=none, or nothing offline).
+// An ordinary reload (a local copy and a cursor) must still know what the server offers (paragraph anchors, live editing):
+// a reopen does not fetch the whole bootstrap (it reads ?nodes=none, or nothing offline).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { getAppState } from "../lib/appStore";
+import { getAppState, setAppState } from "../lib/appStore";
 import { getLastFullRefresh } from "../lib/localDb";
 import { blockAnchorsEnabled, setBlockAnchorsEnabled, applyServerFeatures } from "../lib/blockAnchorStore";
 import { bindAccountStorage } from "../lib/accountStorage";
@@ -63,12 +63,37 @@ beforeEach(() => {
   bindAccountStorage("u", "");
   localStorage.clear();
   setBlockAnchorsEnabled(false);
+  setAppState({ liveEditingOffered: false });
   apiMock.mockReset();
   vi.mocked(getLastFullRefresh).mockResolvedValue(Date.now() - 60_000); // refreshed today: a reopen reads only ?nodes=none
   (globalThis as Record<string, unknown>).requestIdleCallback = (cb: () => void) => { cb(); return 1; };
 });
 
+/** The server answers a reopen: the meta read carries `features`, the delta is empty. */
+function serverAnswers(features: Record<string, boolean>) {
+  apiMock.mockImplementation(async (path: string) => {
+    const p = String(path);
+    if (p === "/api/bootstrap?nodes=none") return structuredClone({ ...meta, features });
+    if (p.startsWith("/api/canvases")) return [];
+    if (p.startsWith("/api/sync")) return structuredClone(emptyDelta);
+    throw new Error("unexpected " + p);
+  });
+}
+
 describe("reopening with a local copy", () => {
+  it("the meta read turns live editing on, so a reloaded note joins its room", async () => {
+    serverAnswers({ realtime_collab: true });
+    renderHook(() => useAppData());
+    await waitFor(() => expect(getAppState().liveEditingOffered).toBe(true));
+  });
+
+  it("the meta read turns live editing off again when the server no longer offers it", async () => {
+    setAppState({ liveEditingOffered: true });
+    serverAnswers({});
+    renderHook(() => useAppData());
+    await waitFor(() => expect(getAppState().liveEditingOffered).toBe(false));
+  });
+
   it("the meta read turns paragraph anchors on", async () => {
     apiMock.mockImplementation(async (path: string) => {
       const p = String(path);

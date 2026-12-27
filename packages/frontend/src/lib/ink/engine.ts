@@ -14,6 +14,7 @@
 // the engine applies its actions: it draws itself and hands pan / zoom to
 // the host through `gestures`.
 
+import type { EditOrder } from "../editOrder";
 import { inkShapeIsDrawable } from "@onden/markdown/ink";
 import { Canvas2dCommittedRenderer, type CommittedView, type ICommittedRenderer } from "./committed";
 import { eraseStrokeWithTrail } from "./erase";
@@ -436,10 +437,20 @@ export class InkEngine {
 
   canUndo(): boolean { return this.model.canUndo(); }
   canRedo(): boolean { return this.model.canRedo(); }
-  /** Unequal to an earlier reading: this page's history changed since (lib/ink/model historyVersion). */
-  historyVersion(): number { return this.model.historyVersion(); }
 
   /** False when there was nothing to undo. */
+  /** Number this page's steps in `order` (the notebook's), so undo can walk them with its other stacks. */
+  numberStepsIn(order: EditOrder): void { this.model.order = order; }
+  /** The page's document with its history, which the session keeps while no engine draws the page. */
+  history(): InkModel { return this.model; }
+  /** Draw `kept` (the same drawing this engine loaded) instead, its history included. */
+  resume(kept: InkModel): void {
+    kept.onRecord = this.model.onRecord;
+    this.model = kept;
+    this.notifyHistory();
+  }
+  undoSeq(): number | null { return this.model.undoSeq(); }
+  redoSeq(): number | null { return this.model.redoSeq(); }
   undo(): boolean { return this.afterHistoryStep(this.model.undo()); }
 
   redo(): boolean { return this.afterHistoryStep(this.model.redo()); }

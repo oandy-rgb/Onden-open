@@ -23,7 +23,7 @@ import "../modules";
 import InboxScreen from "../modules/capture/InboxScreen";
 import CaptureNavIndicator from "../modules/capture/CaptureNavIndicator";
 import { bindAccountStorage } from "../lib/accountStorage";
-import { noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
+import { ApiError, noWorkspaceData, type ContentNode, type Tag } from "../lib/api";
 import { getAppState, resetAppState, setBootstrapped, setData } from "../lib/appStore";
 import { INBOX_TAG, INBOX_TAG_ID } from "./helpers/captureProps";
 
@@ -136,6 +136,57 @@ describe("the inbox page", () => {
     await waitFor(() => expect(writes()).toContain("PUT /api/nodes/new/tags/t-school"));
     expect(writes().some((w) => w.startsWith("DELETE") && w.includes("/tags/"))).toBe(false);
     expect(titles()).toEqual(["Newest thought", "Older thought"]);
+  });
+
+  it("keeps one as it is: it only loses the inbox tag, and undo puts it back", async () => {
+    await load();
+    render(<InboxScreen {...screenProps} />);
+    await userEvent.click(screen.getByRole("button", { name: "Keep “Newest thought” here" }));
+    await waitFor(() => expect(titles()).toEqual(["Older thought"]));
+    // Nothing moves it and nothing else is written.
+    expect(writes()).toEqual([`DELETE /api/nodes/new/tags/${INBOX_TAG_ID}`]);
+    const kept = getAppState().data.nodes.find((n) => n.id === "new")!;
+    expect(kept).toMatchObject({ created_at: "2026-10-29T09:00:00Z", attrs: { _captured: "true" }, class_tag_ids: [] });
+    expect(kept.parent_id ?? null).toBeNull();
+
+    const toast = getAppState().toasts.find((x) => x.action)!;
+    expect(toast).toMatchObject({ message: "Kept “Newest thought” here", action: { label: "Undo" } });
+    await act(async () => { toast.action!.onClick(); });
+    await waitFor(() => expect(titles()).toEqual(["Newest thought", "Older thought"]));
+    expect(writes()).toContain(`PUT /api/nodes/new/tags/${INBOX_TAG_ID}`);
+  });
+
+  it("undo after it was filed elsewhere since changes nothing and says so", async () => {
+    await load();
+    render(<InboxScreen {...screenProps} />);
+    await userEvent.click(screen.getByRole("button", { name: "Keep “Newest thought” here" }));
+    await waitFor(() => expect(titles()).toEqual(["Older thought"]));
+    act(() => { setData((data) => ({ ...data, nodes: data.nodes.map((n) => n.id === "new" ? { ...n, parent_id: "n-reading" } : n) })); });
+    const before = writes();
+    await act(async () => { getAppState().toasts.find((x) => x.action)!.action!.onClick(); });
+    expect(writes()).toEqual(before);
+    expect(getAppState().data.nodes.find((n) => n.id === "new")!.class_tag_ids).toEqual([]);
+    expect(getAppState().toasts.map((x) => x.message)).toContain("The note was changed since, so this was not undone.");
+  });
+
+  it("another one can be kept while the first is still being sent", async () => {
+    await load();
+    let answer!: () => void;
+    sendOrQueue.mockImplementationOnce(() => new Promise<undefined>((done) => { answer = () => done(undefined); }));
+    render(<InboxScreen {...screenProps} />);
+    await userEvent.click(screen.getByRole("button", { name: "Keep “Newest thought” here" }));
+    await userEvent.click(screen.getByRole("button", { name: "Keep “Older thought” here" }));
+    await waitFor(() => expect(writes()).toContain(`DELETE /api/nodes/old/tags/${INBOX_TAG_ID}`));
+    await act(async () => answer());
+  });
+
+  it("a refused keep leaves it waiting and does not say it was kept", async () => {
+    await load();
+    sendOrQueue.mockRejectedValue(new ApiError(403, "forbidden"));
+    render(<InboxScreen {...screenProps} />);
+    await userEvent.click(screen.getByRole("button", { name: "Keep “Newest thought” here" }));
+    await waitFor(() => expect(titles()).toEqual(["Newest thought", "Older thought"]));
+    expect(getAppState().toasts.map((x) => x.message)).not.toContain("Kept “Newest thought” here");
   });
 
   it("deletes a capture", async () => {

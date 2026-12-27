@@ -753,6 +753,11 @@
    "seen": "derived",
    "note": "drops the earlier versions of a snapshot that are still arriving (note_versions is class `separate`, not stamped); the notes stay. The sweep's world has nothing arriving (removed 0): what it removes is read from spine/stampedImport.ts giveUpHistory, not run"
   },
+  "POST /api/site/take-down": {
+   "class": "event-only",
+   "seen": "derived",
+   "note": "publish_snapshots is node-local (syncClasses.json): each node takes its own site down"
+  },
   "POST /api/snapshots/:snapshotId/remove": {
    "class": "event-only",
    "seen": "derived",
@@ -875,6 +880,10 @@
    "class": "stamp-only",
    "seen": "derived",
    "note": "a person's preference (actor_prefs), read by /api/me/prefs. RECEIVED_EVENTS[actor_prefs]: its readers use their own routes, not /api/sync"
+  },
+  "PUT /api/nodes/:id/attributes": {
+   "class": "event+stamp",
+   "seen": "derived"
   },
   "PUT /api/nodes/:id/attributes/:key": {
    "class": "event+stamp",
@@ -1125,6 +1134,12 @@
   }
  },
  "boot": {
+  "plainHttpWarning": {
+   "class": "none",
+   "seen": "static",
+   "note": "a pure function of one setting (plainHttp.ts): the sentence the start prints when the App's address is plain http; it reads and writes no database",
+   "notRun": "it takes no database"
+  },
   "runBodyShadow": {
    "class": "none",
    "seen": "derived",
@@ -1361,6 +1376,12 @@
   }
  },
  "browserBoot": {
+  "mayBeSaidDone": {
+   "class": "none",
+   "seen": "static",
+   "note": "a pure question about the state of the last save (browser/saveLoop.ts): whether the screen may say that a taken-in file is stored; it reads and writes no database",
+   "notRun": "it takes no database"
+  },
   "openDatabaseFiles": {
    "class": "none",
    "seen": "static",
@@ -1386,12 +1407,6 @@
    "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
   },
   "openNotesHome": {
-   "class": "none",
-   "seen": "static",
-   "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",
-   "notRun": "needs a real browser (its file and database storage, image codec); the test runs in Node"
-  },
-  "memoryIsStored": {
    "class": "none",
    "seen": "static",
    "note": "a host adapter of the browser app (copy storage, files, save loop): holds the database's files or the app's pages in the browser's storage; writes no row of the workspace",

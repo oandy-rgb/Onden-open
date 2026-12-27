@@ -201,7 +201,7 @@ describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
        VALUES ($1, 'Matrix Agent', 'agent', $2) RETURNING id`,
       [WS, `pm-agent-${STAMP}`],
     );
-    const tok = await createToken(agent.rows[0]!.id, { name: "pm-empty-scope", access: "read" });
+    const tok = await createToken(agent.rows[0]!.id, { name: "pm-empty-scope", access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     bearer = tok.plaintext;
 
     // open node — also the substitution target for every :id

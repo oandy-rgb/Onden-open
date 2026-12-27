@@ -14,15 +14,16 @@ import { MERGE_NOTE_TEXT, kindOn, loaded, on, saidOn, savedFrom, exchangeAll, vi
 import { exchange, type Peer } from "./helpers/stampedBundleWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 
+const build = vi.hoisted(() => ({ rule: 5 }));
 vi.mock("../services/eventLog/bodyMerge.js", async (original) => ({
-  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), CURRENT_BODY_MERGE_RULE: 5,
+  ...(await original<typeof import("../services/eventLog/bodyMerge.js")>()), get CURRENT_BODY_MERGE_RULE() { return build.rule; },
 }));
 vi.mock("../services/noteMerge/switches.js", () => ({ PARAGRAPH_MERGE_RULE: 5, SAVE_MERGES_BY_PARAGRAPH: true }));
 
 registerShippedModules();
 
 const open: RealNode[] = [];
-afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
+afterEach(async () => { build.rule = 5; for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 /** One save: a new word into a paragraph, or a new paragraph of its own. Nothing is ever deleted, so every word must survive or be said. */
 const edit = (rng: Rng, word: string) => (text: string) => {
@@ -124,6 +125,19 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
     await exchange(a, c);
     await exchange(b, c);
     expect((await loaded(c, id)).split("Added-by-A").length, await loaded(c, id)).toBeLessThanOrEqual(2);
+  }, 600_000);
+
+  it("rule 6: one side moves a paragraph, the other edits it: merged where it was moved to, the same on both", async () => {
+    build.rule = 6;
+    const { peers, id } = await mergeWorld(open, 2);
+    const [a, b] = peers as [Peer, Peer];
+    await savedFrom(a, id, (t) => t.replace("\n\nFourth paragraph.", "").replace("First paragraph.", "Fourth paragraph.\n\nFirst paragraph."));
+    await savedFrom(b, id, (t) => t.replace("Fourth paragraph.", "Fourth paragraph, by B."));
+    await exchange(a, b);
+    await exchange(b, a);
+    const moved = "Fourth paragraph, by B.\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n";
+    expect(MERGE_NOTE_TEXT).toBe("First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph.\n");
+    expect(await views(peers, id)).toEqual([{ text: moved, kind: "merged" }, { text: moved, kind: "merged" }]);
   }, 600_000);
 
   it("one paragraph on both: a conflict shown, the newer side's paragraph, the rest merged", async () => {

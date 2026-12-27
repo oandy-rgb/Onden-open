@@ -100,7 +100,7 @@ describe("canvas selection owns the editable board", () => {
   it("does not leave the previous board editable after the new board is denied", async () => {
     const { ctx, writer } = fixture();
     mocks.api.mockRejectedValueOnce(new ApiError(403, JSON.stringify({ error: "forbidden", detail: "denied" })));
-    await expect(writer.select("other")).rejects.toThrow("denied");
+    await expect(writer.select("other")).rejects.toThrow("You don't have permission to do that.");
     expect(ctx.activeCanvas).toBeNull();
     expect(ids(ctx.canvases)).toEqual(["board"]);
     expect(db.removeCanvas).not.toHaveBeenCalled();

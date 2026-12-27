@@ -285,7 +285,7 @@ describe("publish preview dialog", () => {
     expect(screen.getByText(/No space publishes yet/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/inspector/i);
 
-    const personal = { id: "sp1", kind: "personal", is_default: false, name: "me", capabilities: { publish: false } } as unknown as Space;
+    const personal = { id: "sp1", kind: "personal", is_default: false, name: "personal", capabilities: { publish: false } } as unknown as Space;
     spaceState.spaces = [personal];
     const secret = { id: "s1", title: "Private plan", slug: "p", markdown: "", node_type: "content", source_type: "manual", space_id: "sp1", attrs: { _published: "true" } } as ContentNode;
     resetAppState({ data: { ...noWorkspaceData, nodes: [secret] }, online: true });
@@ -298,7 +298,7 @@ describe("publish preview dialog", () => {
   });
 
   it("a note left out is explained even when the site is not empty", () => {
-    const personal = { id: "sp1", kind: "personal", is_default: false, name: "me", capabilities: { publish: false } } as unknown as Space;
+    const personal = { id: "sp1", kind: "personal", is_default: false, name: "personal", capabilities: { publish: false } } as unknown as Space;
     spaceState.spaces = [personal];
     const secret = { id: "s1", title: "Private plan", slug: "p", markdown: "", node_type: "content", source_type: "manual", space_id: "sp1", attrs: { _published: "true" } } as ContentNode;
     resetAppState({ data: { ...noWorkspaceData, nodes: [secret] }, online: true });
@@ -310,7 +310,7 @@ describe("publish preview dialog", () => {
     const everyone = { id: "sp-all", kind: "shared", is_default: true, name: "共用", capabilities: { publish: true } } as unknown as Space;
     const emptyWith = (left_out: PublishPreview["left_out"]) =>
       pending({ ...base, live: null, site: { ...base.site, payload: { nodes: [] } }, left_out });
-    const mine = { node_id: "a", title: "My page", reason: "space_not_published" as const, space: { id: "sp1", kind: "personal" as const, is_default: false, name: "me" } };
+    const mine = { node_id: "a", title: "My page", reason: "space_not_published" as const, space: { id: "sp1", kind: "personal" as const, is_default: false, name: "personal" } };
 
     it("names the note, the space in plain words and the way out, without asking 'is anything marked'", () => {
       spaceState.spaces = [everyone];

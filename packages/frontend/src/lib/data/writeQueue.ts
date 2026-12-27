@@ -14,7 +14,7 @@ import { isSendingHere, sendingElsewhere, startSendingHere, stopSendingHere, whe
 import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailureMessage, reportWriteFailure, isHandledNoteExists, notKeptWriteMessage } from "./writeErrors";
 import { onProtocolBlockChange } from "../protocolGate";
 import { refusedWriteOwed, refusedWriteStep, storageStep } from "./storageSteps";
-import { patchedBody, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
+import { patchedBody, parseFields, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
 import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, keepsRefusal, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave, keepRefusedBase } from "./writeRecovery";
 import { handedAt } from "../saveOrder";
 import { PREFS, getPref, prefsAvailable } from "../prefs";
@@ -215,6 +215,7 @@ async function adoptUnconfirmedWrites(): Promise<void> {
   // (sendHere); any other failure leaves it, and what is after it, for the next page or the person's retry.
   if (hostCan("deviceSync")) {
     for (const write of left) {
+      handedAt(write.idemKey!, write.handed_at); // it was handed over by the page that left it, not now
       try { await sendHere({ method: write.method, path: write.path, body: write.body }, write.idemKey!); }
       catch (error) { if (classifyWriteFailure(error) === "rejected") continue; return; }
       confirmRecoveredWrite(write.idemKey!);
@@ -717,8 +718,7 @@ async function drain(): Promise<void> {
           // Preserve the exact input durably outside replay. Never delete it
           // just because the server has refused permission or validation.
           await holdPlaces(refusedDrawings(write));
-          const field = refusedField(write);
-          if (field) unsettledFields.set(write.path, field);
+          for (const field of refusedFields(write)) unsettledFields.set(`${write.path}#${field.key}`, field);
           await holdTaskEdits([write]);
           if (keepsRefusal(error, write.body)) {
             await preserveRejectedWrite(write, writeFailureMessage(error));
@@ -811,11 +811,12 @@ function noteShowingRefused(write: PendingWrite, error: unknown): string | undef
   return id && write.method === "PATCH" && write.path === `/api/nodes/${id}` && error instanceof ApiError && error.status === 403 ? id : undefined;
 }
 
-/** The field a refused write would have set (not a drawing: the list does not hold those). */
-function refusedField(write: PendingWrite): { id: string; key: string } | undefined {
-  const path = /^\/api\/nodes\/([^/]+)\/attributes\/([^/?]+)$/.exec(write.path);
-  const key = path && decodeURIComponent(path[2]);
-  return key && !isInkPageAttr(key) ? { id: path![1], key } : undefined;
+/** The fields a refused write would have set (not a drawing: the list does not hold those). */
+function refusedFields(write: PendingWrite): Array<{ id: string; key: string }> {
+  const path = /^\/api\/nodes\/([^/]+)\/attributes(?:\/([^/?]+))?$/.exec(write.path);
+  if (!path || write.method !== "PUT" && path[2] === undefined) return [];
+  const keys = path[2] !== undefined ? [decodeURIComponent(path[2])] : Object.keys(parseFields(write.body)?.attributes ?? {});
+  return keys.filter((key) => !isInkPageAttr(key)).map((key) => ({ id: path[1]!, key }));
 }
 
 /** Before the refused write leaves the queue: the copy remembers that these notes are drawn in a place the server did

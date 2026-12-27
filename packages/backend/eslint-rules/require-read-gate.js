@@ -67,6 +67,7 @@ const GATED = {
   "services/tagViews.ts": /executeView\(|canSeeTag/, // saved views: rows from executeView (read scope in its SQL); view config via canSeeTag
   "services/noteViews.ts": /readableScopeSql|canReadNode/, // a note's saved views: rows from executeView, child fields cut by the read scope in SQL; the note via canReadNode
   "services/tagMerge.ts": /readableScopeSql|canSeeTag/,  // merge preview counts readable members; both tags via canSeeTag
+  "services/tagNameFollow.ts": /readableScopeSql/,         // a tag merge or rename rewrites what names the tag, in notes the actor reads and may write
   "services/tagPacks.ts": /canSeeTag/,                   // pack export of a tag the caller can see (install reads are write-path)
   "services/tagCatalog.ts": /spaceScopeSql\(/,           // tag definitions are global; member counts follow the space read rule
   "services/legacyTagFunctionWrites.ts": /canSeeTag\(/,   // current principal gate, then visible-tag check before any change
@@ -395,6 +396,7 @@ const EVENT_READS = {
   "services/history/systemTidies.ts": "lists the system tidy passes between two instants (the saves a pass wrote); each pass keeps only the notes the actor can read (readableAmong), titles only",
   "services/agentSessionGuard.ts": "counts the agent writes in one session's own chain against a limit; serves a number",
   "services/agentSessions.ts": "reply-only check: existence probe over the session's own chain; serves nothing",
+  "spine/aiPause.ts": "asks only whether the last AGENT_RUNNER_TOGGLED of one AI switched it off; answers yes or no, serves no event row",
   "services/backupRestoreUndo.ts": "undo check of a backup restore: counts its NODE_CREATED descendants still live; serves a number, never the rows",
   "services/patchedValue.ts": "finds a text kept for ONE note by hash, only among that note's own events, to rebuild a writer's patch base; serves nothing but the writer's own merge input",
   "services/eventChain.ts": "triggered_by chain ids only (D25); callers read the rows and apply event visibility",

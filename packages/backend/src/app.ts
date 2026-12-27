@@ -5,6 +5,7 @@ import { wasServerBeforeRestore } from "./spine/stamps.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { buildHeader } from "./buildHeader.js";
+import { responseHeaders } from "./responseHeaders.js";
 import { eventPositionHeader } from "./eventPositionHeader.js";
 import { noteReplayedPosition } from "./spine/eventPosition.js";
 import { getWorkspaceId, pool } from "./db.js";
@@ -16,6 +17,7 @@ import { log } from "./logger.js";
 import { config, isProduction, isTest } from "./config.js";
 import { nativeBypassEnabled } from "./nativeBypass.js";
 import { auth, configuredSocialProviders } from "./auth.js";
+import { withoutSessionTokens } from "./authSession.js";
 // Every restore inverse registered before the first request (eventRestore also
 // loads it lazily, so a restore never depends on this line).
 import "./services/restoreHandlers.js";
@@ -127,6 +129,11 @@ if (!isTest() && corsAllowedSet === null) {
   log.warn("cors", "WARNING: CORS_ORIGIN=\"*\" combined with credentials:true. Browsers reject this pair, but non-browser clients do not — session credentials are at risk if the API is reachable beyond trusted networks. Set CORS_ORIGIN to an explicit list of origins.");
 }
 
+// Cache-Control: no-store and the security headers. Besides privacy, no-store keeps a cache from replaying an answer
+// that says where it was read (sync, bootstrap, a note): an old copy would read as the server having gone back
+// (frontend lib/data/writePositions.ts serverWentBack).
+app.use("*", responseHeaders());
+
 app.use(
   "*",
   cors({
@@ -146,13 +153,6 @@ app.use("*", serverProtocolHeader());
 // A write's place in the event order (EVENT_POSITION_HEADER), outside every middleware that can answer a write itself
 // (the idempotency replay below answers with no event, so with no header).
 app.use("*", eventPositionHeader());
-// Answers that say where they were read (a sync delta, a bootstrap, a membership page, a single note read): never kept by
-// any cache in between. The app judges an answer read below what it already knew as the server having gone back
-// (frontend lib/data/writePositions.ts serverWentBack); an old copy replayed by a cache would read as that.
-for (const path of ["/api/bootstrap", "/api/bootstrap/*", "/api/sync", "/api/sync/*", "/api/nodes/:id"]) {
-  app.use(path, async (c, next) => { await next(); c.res.headers.set("Cache-Control", "no-store"); });
-}
-
 // ── Request log ──────────────────────────────────────────────────────────
 // One line per completed request — method, path, status, duration — with the
 // same bracket prefix the rest of the server logs use ([outbox], [auth], …).
@@ -246,7 +246,7 @@ app.use("*", async (c, next) => {
 // only. Registered BEFORE the /api/auth/* wildcard so it wins (Hono matches in
 // declaration order); it's an anonymous-OK read (the guard allowlists /api/auth/*).
 app.get("/api/auth/providers", (c) => c.json({ providers: configuredSocialProviders }));
-app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+app.on(["GET", "POST"], "/api/auth/*", async (c) => withoutSessionTokens(await auth.handler(c.req.raw)));
 
 // The two documents a program reads to find out how to sign in (RFC 9728, RFC 8414): public, and absent where sign-in is off.
 app.route("/.well-known", wellKnownRouter);

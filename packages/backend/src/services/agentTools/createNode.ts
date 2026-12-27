@@ -19,11 +19,11 @@ import type { AgentTool } from "./types.js";
 // apply-then-review like every other agent write — no approve-before-apply gate.
 
 const Args = z.object({
-  title: z.string().min(1).max(NODE_TITLE_MAX),
-  markdown: z.string().max(NODE_MARKDOWN_MAX).optional(),
-  parent_id: z.string().uuid().optional(),
+  title: z.string().min(1).max(NODE_TITLE_MAX).describe("The new note's title."),
+  markdown: z.string().max(NODE_MARKDOWN_MAX).optional().describe("The body, in Markdown."),
+  parent_id: z.string().uuid().optional().describe("Put the note under this note. It takes the parent's space."),
   // Before tag_ids existed the tool took one tag; still accepted.
-  tag_id: z.string().uuid().optional(),
+  tag_id: z.string().uuid().optional().describe("One tag id. tag_ids takes several."),
   ...newNoteExtrasSchema.shape,
 });
 
@@ -31,6 +31,8 @@ type CreateNodeResult = {
   id: string;
   slug: string;
   title: string;
+  /** The space the note is in: under a parent_id, the parent's. Absent for a dry run. */
+  space_id?: string;
   event_id: string;
   /** Present when the body marks a review card that has no answer: what to change (see cardAdvice.ts). */
   card_notes?: string[];
@@ -41,8 +43,9 @@ export const createNode: AgentTool<z.infer<typeof Args>, CreateNodeResult> = {
   access: "write",
   description:
     "Create a new note, optionally tagged (tag_ids), with attributes, and nested " +
-    "under a parent_id you can write. A top-level note goes into space_id, or the " +
-    "only space you may write. Returns the new id + slug.",
+    "under a parent_id you can write. A note under a parent is in the parent's space " +
+    "(a different space_id is refused). A top-level note goes into space_id, or the " +
+    "only space you may write. Returns the new id, slug and space_id.",
   inputSchema: Args,
   async handler(args, { actor, workspaceId, dryRun }) {
     const tagIds = [...new Set([...(args.tag_id ? [args.tag_id] : []), ...(args.tag_ids ?? [])])];
@@ -64,6 +67,7 @@ export const createNode: AgentTool<z.infer<typeof Args>, CreateNodeResult> = {
       return {
         ...(cardNotes.length ? { card_notes: cardNotes } : {}),
         id: dryRun ? "(dry-run)" : node.id as string, slug: node.slug as string, title: node.title as string, event_id: eventId,
+        ...("space_id" in node ? { space_id: node.space_id as string } : {}),
       };
     } catch (error) {
       if (error instanceof NoteCreateError) throw new AuthorityError("workspace", "parent is not available in this workspace");

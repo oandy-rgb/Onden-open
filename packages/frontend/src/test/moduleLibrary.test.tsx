@@ -326,3 +326,64 @@ describe("a feature's page", () => {
   });
 });
 
+
+describe("turning off Website while the site is public", () => {
+  const sent: string[] = [];
+  const bodies: string[] = [];
+  function useSite(up: boolean, refuse = false) {
+    sent.length = 0;
+    bodies.length = 0;
+    vi.mocked(api).mockImplementation(async (path, init) => {
+      if (path === "/api/site/up") return { edition: up ? "e1" : null } as never;
+      if (init?.method === "POST") {
+        sent.push(path);
+        bodies.push(String(init.body));
+        if (refuse) throw new Error("offline");
+      }
+      return {} as never;
+    });
+    useWorkspace(["website"]);
+    setAppState({ online: true });
+    vi.mocked(workspaceWriter.setModuleImported).mockResolvedValue({ modules: [], moduleTagId: null });
+    render(<ModuleLibrary online />);
+    fireEvent.click(within(rowOf("Website")).getByRole("switch", { name: "Website" }));
+  }
+  const turnedOff = () => vi.mocked(workspaceWriter.setModuleImported).mock.calls.length;
+
+  it("asks, and takes the site down before turning the feature off", async () => {
+    useSite(true);
+    await screen.findByText("Take the website down too?");
+    fireEvent.click(screen.getByRole("button", { name: "Take it down and turn off" }));
+    await waitFor(() => expect(turnedOff()).toBe(1));
+    expect(sent).toEqual(["/api/site/take-down"]);
+    expect(bodies).toEqual([JSON.stringify({ edition: "e1" })]);
+  });
+  it("brings the question into view when it appears", async () => {
+    const seen: Element[] = [];
+    const had = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this); };
+    try {
+      useSite(true);
+      const question = await screen.findByText("Take the website down too?");
+      expect(seen.some((el) => el.contains(question))).toBe(true);
+    } finally { Element.prototype.scrollIntoView = had; }
+  });
+  it("keeping it public takes nothing down", async () => {
+    useSite(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off, keep it public" }));
+    await waitFor(() => expect(turnedOff()).toBe(1));
+    expect(sent).toEqual([]);
+  });
+  it("a refused take-down leaves the feature on and the question there", async () => {
+    useSite(true, true);
+    fireEvent.click(await screen.findByRole("button", { name: "Take it down and turn off" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Take it down and turn off" })).toBeEnabled());
+    expect(turnedOff()).toBe(0);
+  });
+  it("with no public site it is the ordinary question", async () => {
+    useSite(false);
+    await screen.findByRole("button", { name: "Turn off" });
+    expect(screen.queryByText("Take the website down too?")).toBeNull();
+  });
+});

@@ -40,6 +40,8 @@ export type ReceivedEvent = {
   /** A body event whose writer's base is known (services/receivedEvents.ts decides when): the SHA-256 hex of the text it was made from, or null for none (a
    *  first version). Absent: not known. */
   writerBase?: { base: string | null };
+  /** A body save whose stamp says it only rewrote a tag's name: nobody's word on the text (harness/noteSkills.ts). */
+  tagRewrite?: boolean;
 };
 
 /** Append `events` (in the bundle's transaction, after its rows and their derivation), each marked as received. Returns how many were written. */
@@ -60,6 +62,7 @@ export async function appendReceivedEvents(workspaceId: string, events: readonly
         txMeta: {
           received: true, written_at: new Date(e.stamp.wall).toISOString(), origin: e.stamp.origin,
           ...(body ? { inverse_patch: NO_INVERSE_PATCH, ...(e.writerBase ? {} : { base_unknown: true }) } : {}),
+          ...(body && e.tagRewrite ? { tag_rewrite: true } : {}),
         },
         // a known base is recorded as the writer recorded it; an unknown one as none (baseHash null: never this node's previous body)
         ...(body ? (e.writerBase?.base ? { baseHash: e.writerBase.base } : { baseHash: null }) : {}),

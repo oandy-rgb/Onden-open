@@ -4,6 +4,8 @@
 // Per anchor:
 //   0. the editor said where it moved the anchor (ctx.carried) and the new text bears that out (borneOut): it stands there.
 //      This is what tells apart paragraphs that read alike, which 1 and 2 cannot.
+//   With no ChangeSet from the editor, a write can swap paragraphs, and its derived changes follow whatever text two of them share: a block
+//      that stands elsewhere word for word (ownWords.ts) is taken there before positions are followed.
 //   1. positions are trusted (they were measured on `before`): move them with the ChangeSet
 //      (start assoc 1, end assoc -1, TrackDel: typing at a boundary does not widen the block),
 //      then check the text there still resembles the quote. Position kept but text replaced → find again.
@@ -25,8 +27,9 @@
 import { MapMode, type ChangeSet } from "@codemirror/state";
 import { cutParagraphAt, dice, findCutParagraph, findQuote, onlyExactLines, KEEP_MOVED, lineAlign, lineTable, quoteAt, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
 import { deriveChangeSet } from "./changes.js";
+import { bodyPair, sameWords } from "./ownWords.js";
 import type { AnchorStatus } from "@onden/contract";
-import { splitAnchorSpan } from "@onden/markdown";
+import { blockSpans, splitAnchorSpan } from "@onden/markdown";
 import type { AnchorFact, MoveAnchorsFn } from "../../spine/stampedMerge/index.js";
 
 export const FIND_BUDGET = 5;
@@ -84,6 +87,16 @@ export function moveAnchors(anchors: AnchorState[], ctx: MoveContext): MovedAnch
   return moveByHintPositionQuote(anchors, ctx, borneOut(anchors, ctx)).map(onlyValidHasPosition);
 }
 
+/** Whether a block starts at `at`, read from that line alone: `blockSpans` reads nothing from a body over BLOCK_PARSE_MAX. */
+function startsBlockOfItsLine(text: string, at: number): boolean {
+  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
+  const end = text.indexOf("\n", at);
+  const line = text.slice(lineStart, end === -1 ? text.length : end);
+  const indent = line.length - line.trimStart().length;
+  const inLine = at - lineStart - indent;
+  return inLine <= 0 || blockSpans(line.slice(indent)).some((s) => s.start === inLine);
+}
+
 /** The hints to believe, by anchor id: at that place the new text has whole lines that read what the anchor recorded, and no
  *  other hint wants the place (or sends the same anchor elsewhere). A hint that fails is as if it had not been sent. */
 function borneOut(anchors: AnchorState[], ctx: MoveContext): Map<string, Span> {
@@ -116,6 +129,23 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   };
   let table: LineTable | null = null;
   const quoteInAfter = (span: Span): Quote => quoteAt(ctx.after, span, (table ??= lineTable(ctx.after)));
+  /** Where the positions of this write lead an anchor measured on `before`. */
+  const byPosition = (span: Span): { from: number | null; to: number | null } => {
+    const cs = changes();
+    const mapped = cs.mapPos(span.from, 1, MapMode.TrackDel);
+    // A list marker (and task box) put in front of the block — the task tag does it, so does the person typing `- ` —
+    // is not text typed into the block: it still starts where it did, the new list item.
+    const before = cs.mapPos(span.from, -1, MapMode.TrackDel);
+    const from = mapped !== null && before !== null && mapped > before && startsListItem(ctx.after.slice(before, mapped)) ? before : mapped;
+    return { from, to: cs.mapPos(span.to, -1, MapMode.TrackDel) };
+  };
+  const measured = (a: AnchorState) => a.status === "valid" && ctx.before !== null && ctx.trusted(a.anchorId);
+  const pair = ctx.before === null ? null : bodyPair(ctx.before, ctx.after);
+  /** Places taken by a block's words. */
+  const moved: Span[] = [];
+  /** A place positions lead to that another block's words took, and that does not say this anchor's words. */
+  const takenByAnother = (a: AnchorState, span: Span) =>
+    moved.some((c) => span.from < c.to && c.from < span.to) && !sameWords(a.quote.text, ctx.after.slice(span.from, span.to));
   // 1. Where an anchor stands without a lookup: undefined means its quote has to be looked up. The answer is the anchor's own.
   const keptByPosition = (a: AnchorState): MovedAnchor | undefined => {
     // Already looked up on this very body and not waiting for a lookup: the answer cannot change.
@@ -123,26 +153,25 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
       return { ...a, how: "unchanged", changed: false };
     }
     // 1. Follow the text by position.
-    if (a.status === "valid" && ctx.before !== null && ctx.trusted(a.anchorId)) {
-      const cs = changes();
-      const mapped = cs.mapPos(a.span.from, 1, MapMode.TrackDel);
-      // A list marker (and task box) put in front of the block — the task tag does it, so does the person typing `- ` —
-      // is not text typed into the block: it still starts where it did, the new list item.
-      const before = cs.mapPos(a.span.from, -1, MapMode.TrackDel);
-      const from = mapped !== null && before !== null && mapped > before && startsListItem(ctx.after.slice(before, mapped)) ? before : mapped;
-      const to = cs.mapPos(a.span.to, -1, MapMode.TrackDel);
+    if (measured(a)) {
+      const { from, to } = byPosition(a.span);
       // A paragraph cut in two by this edit: the identity goes to the half with the `{…}` (業主 2026-11-08; the editor
       // applies the same rule as the person types). A line diff maps the span onto the first half only, so the cut is
       // looked for where the paragraph starts, whichever way the change was derived.
       const cutSpan = from === null || ctx.after.startsWith(a.quote.text, from) ? null : cutParagraphAt(a.quote.text, ctx.after, from);
-      if (cutSpan) {
+      if (cutSpan && !takenByAnother(a, cutSpan)) {
         return { ...a, span: cutSpan, quote: quoteInAfter(cutSpan), candidate: null, recoveryPending: false, how, changed: true };
       }
       if (from !== null && to !== null && to > from) {
         const text = ctx.after.slice(from, to);
-        if (dice(a.quote.text, text) >= KEEP_MOVED) {
+        if (dice(a.quote.text, text) >= KEEP_MOVED || sameWords(a.quote.text, text)) {
           const cut = splitAnchorSpan(a.quote.text, text);
           const span = cut ? { from: from + cut.from, to: from + cut.to } : { from, to };
+          if (takenByAnother(a, span)) return undefined;
+          // A one-line block spreads over two lines only from where a block starts (after `> ` or a list marker too): elsewhere the character diff
+          // led into another block's tag. Looked up instead.
+          if (!a.quote.text.includes("\n") && ctx.after.slice(span.from, span.to).includes("\n")
+            && !startsBlockOfItsLine(ctx.after, span.from)) return undefined;
           const unchanged = sameSpan(span, a.span) && ctx.after.slice(span.from, span.to) === a.quote.text;
           return {
             ...a, span, quote: unchanged ? a.quote : quoteInAfter(span),
@@ -160,12 +189,25 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   let budget = ctx.findBudget ?? FIND_BUDGET;
   const out: Array<MovedAnchor | undefined> = anchors.map(() => undefined);
 
+  // Blocks found by their words claim their place first. With the editor's own ChangeSet nothing is: it says what moved.
+  if (pair && !ctx.editorChanges) {
+    anchors.forEach((a, index) => {
+      if (!measured(a)) return;
+      const { from, to } = byPosition(a.span);
+      const span = pair.sameBlock(a.quote.text, a.span, from !== null && to !== null && to > from ? ctx.after.slice(from, to) : null);
+      if (!span) return;
+      moved.push(span);
+      out[index] = { ...a, span, quote: quoteInAfter(span), candidate: null, recoveryPending: false, how: "found", changed: true };
+    });
+  }
+
   // A hint that puts an anchor where another one stays by its position claims a taken place: dropped, and that anchor is placed
   // by position like any without a hint — which may take the place of a further hint. All are dropped before any lookup.
   const hintedAt = new Map<string, number>();
   const unhinted: number[] = [];
   const at = (span: Span) => `${span.from}:${span.to}`;
   anchors.forEach((a, index) => {
+    if (out[index]) return;
     const hinted = hints.get(a.anchorId);
     if (hinted) hintedAt.set(at(hinted), index); else unhinted.push(index);
   });
@@ -205,7 +247,8 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   // First every quote that is intact, then the scans: what a scan may take never depends on how many the budget let run.
   const scans = lookups.filter((index) => {
     const { text } = anchors[index]!.quote;
-    const span = findCutParagraph(text, ctx.after, claimed) ?? onlyExactLines(text, ctx.after, claimed);
+    const span = findCutParagraph(text, ctx.after, claimed) ?? onlyExactLines(text, ctx.after, claimed)
+      ?? (measured(anchors[index]!) ? pair!.sameBlock(text, anchors[index]!.span, null, claimed) ?? pair!.editedTaskLine(text, claimed) : null);
     if (span) take(index, span);
     return !span;
   });

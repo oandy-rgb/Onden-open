@@ -49,4 +49,31 @@ describe("slash menu keys", () => {
     await waitFor(() => expect(screen.queryByRole("group", { name: /Suggestions|候選項目/ })).toBeNull());
     expect(view.state.doc.toString()).toBe("/");
   });
+
+  it("Tab picks the highlighted item, as Enter does, instead of indenting", async () => {
+    const { view, onChange } = setup();
+    await screen.findByRole("group", { name: /Suggestions|候選項目/ });
+    key(view, "ArrowDown");
+    key(view, "Tab");
+    await waitFor(() => expect(screen.queryByRole("group", { name: /Suggestions|候選項目/ })).toBeNull());
+    expect(onChange).toHaveBeenCalled();
+    expect(view.state.doc.toString()).toBe("# ");
+  });
+
+  it("Tab picks a note in the `[[` list", async () => {
+    const { container } = render(<MarkdownEditor value="" onChange={vi.fn()} nodes={[{ id: "a", title: "Alpha" }] as never} onMediaInsert={vi.fn(async () => null)} />);
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+    view.focus();
+    view.dispatch({ changes: { from: 0, insert: "[[Al" }, selection: { anchor: 4 }, userEvent: "input.type" });
+    await screen.findByRole("group", { name: /Suggestions|候選項目/ });
+    key(view, "Tab");
+    expect(view.state.doc.toString()).toBe("[[Alpha]]");
+  });
+
+  it("Tab still indents when no list is open", () => {
+    const { view } = setup();
+    key(view, "Escape");
+    key(view, "Tab");
+    expect(view.state.doc.toString()).toContain("  ");
+  });
 });

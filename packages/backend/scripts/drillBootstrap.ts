@@ -26,7 +26,7 @@ try {
   const { resolveCurrentActor } = await src("spine/currentActor.ts") as typeof import("../src/spine/currentActor.js");
   const ws = (await db.pool.query<{ id: string; owner_actor_id: string | null }>(`SELECT id, owner_actor_id FROM workspaces ORDER BY created_at LIMIT 1`)).rows[0];
   if (!ws?.owner_actor_id) throw new Error("no-owner");
-  const owner = await resolveCurrentActor({ id: ws.owner_actor_id }, ws.id);
+  const owner = await resolveCurrentActor({ id: ws.owner_actor_id, tokenScope: undefined }, ws.id);
   const boot = await buildBootstrap(owner, ws.id, { slimBodies: false }) as unknown as Record<string, unknown>;
   const nodes = boot.nodes;
   const n = Array.isArray(nodes) ? nodes.length : nodes && typeof nodes === "object" ? Object.keys(nodes).length : -1;

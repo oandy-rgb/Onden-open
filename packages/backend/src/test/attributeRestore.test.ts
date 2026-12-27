@@ -270,6 +270,42 @@ describe("later edits and uncertain history are preserved", () => {
   });
 });
 
+// A recorded state that cannot be read back whole is never guessed at: the undo is refused and today's value stays.
+describe("damaged history is refused, not guessed", () => {
+  const damaged = (snapshot: unknown): EventRow => {
+    const row = change();
+    row.tx_meta.prev_field_values = snapshot;
+    return row;
+  };
+  it.each<[string, EventRow]>([
+    ["a previous state that is not a record", damaged("1")],
+    ["a previous state that is a list", damaged([before])],
+    ["a value type no attribute has", damaged({ ...before, value_type: "colour" })],
+    ["an inheritance flag that is not a yes or no", damaged({ ...before, is_inheritable: "yes" })],
+    ["a source no writer has", damaged({ ...before, source: "guess" })],
+    ["a previous state with no value", damaged({ ...before, value: undefined })],
+    ["a previous state with a value and a different one behind its hash", damaged({ ...before, value: "1", value_ref: "h" })],
+    ["a set event whose result says nothing was there", { ...change(), payload: { key: "score", value: null } }],
+    ["a removal that says it left something", { ...change(null), tx_meta: { inverse_op: "attribute.deleted", prev_field_values: before } }],
+    ["no key", { ...change(), payload: { ...after } }],
+    ["an event that is not about a note", { ...change(), target_type: "tag" }],
+    ["an event that is not an attribute change", { ...change(), event_type: "NODE_UPDATED" }],
+  ])("%s", async (_what, row) => {
+    state.blobs.set("h", "something else");
+    expect(await restoreAttribute(row)).toMatchObject({ code: "history_incomplete", force_available: false });
+    expect(state.current).toEqual(after);
+    expect(mutations()).toHaveLength(0);
+    expect(state.events).toHaveLength(0);
+  });
+
+  it("a property a module owns is not undone on its own", async () => {
+    const row = change();
+    row.payload = { ...row.payload, key: "_rss_url" };
+    expect(await restoreAttribute(row)).toMatchObject({ code: "unsupported", status: 422 });
+    expect(mutations()).toHaveLength(0);
+  });
+});
+
 describe("ink history and preview", () => {
   it("round-trips ink via blob pointers without embedding drawing bodies in events", async () => {
     const prior = { ...before, value: '{"strokes":[1]}', value_type: "text" };

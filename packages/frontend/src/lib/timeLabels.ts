@@ -152,6 +152,21 @@ export function agoLabel(iso: string | null | undefined, now: number = Date.now(
   return dateLabel(iso, "medium");
 }
 
+/** agoLabel's counterpart for a time to come: "in 3 minutes", "in 2 hours" (zh-TW: "3 分鐘後"). Rounded up, never less than a minute (also for a time that
+ *  has just passed); past a day, days. Empty when there is no time. A wait, so no zone applies.
+ *    fromNowLabel("2026-12-20T10:50:00Z", Date.parse("2026-12-20T10:00:00Z"))   // "in 50 minutes" */
+export function fromNowLabel(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime() - now;
+  if (Number.isNaN(ms)) return "";
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "always" });
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) return rtf.format(minutes, "minute");
+  const hours = Math.ceil(minutes / 60);
+  if (hours <= 24) return rtf.format(hours, "hour");
+  return rtf.format(Math.ceil(hours / 24), "day");
+}
+
 /** The browser's own name for a zone in `locale` ("台北時間"), or null. */
 export function zoneGenericName(timeZone: string, locale: string): string | null {
   try {

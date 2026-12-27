@@ -52,6 +52,42 @@ export type EditableEmbed = Exclude<Shown, { kind: "part" }>;
 /** Controls inside an embed that act on their own when tapped. */
 const OWN_ACTION = "a, button, input, summary, [role=button]";
 
+/** The one press on an embed whose browser default is wanted: a plain primary
+ *  mouse press on the excerpt's own text (or a scrollbar in it) starts a
+ *  selection. The editor cancels every other press (lib/editorEmbeds).
+ *  The default also moves the focus to the excerpt, so it is let through only
+ *  where the excerpt can take it (`tabindex`) and nobody is typing: taking the
+ *  focus from the note's editor redraws the lines its caret keeps as text (the
+ *  embed moves from under the pointer) and leaves later typing nowhere. Touch
+ *  and pen are never let through: their press is a tap, and it would open the
+ *  keyboard. Controls and pictures act without the default, or would be
+ *  dragged out of the embed by it. */
+export function pressSelectsExcerpt(e: MouseEvent, pointerType: string): boolean {
+  if (pointerType !== "mouse" || e.button !== 0 || e.shiftKey || !(e.target instanceof Element)) return false;
+  if (e.target.ownerDocument.activeElement?.matches("input, textarea, [contenteditable=true]")) return false;
+  return !!e.target.closest(".md-transclusion-body[tabindex]") && !e.target.closest(`${OWN_ACTION}, img`);
+}
+
+/** A click on `box` opens the source's editor, unless it ends a drag that
+ *  selected text in `body`: the reader is copying. Each primary press first
+ *  drops the selection left in the box; the browser would keep it through a
+ *  press on the selected words, and their click would never open the editor. */
+function editOnClick(box: Element, body: Element, edit: () => void) {
+  const selectedIn = (el: Element) => {
+    const selection = el.ownerDocument.getSelection();
+    return selection && !selection.isCollapsed && el.contains(selection.anchorNode) ? selection : null;
+  };
+  box.addEventListener("mousedown", (e) => {
+    const { button, shiftKey } = e as MouseEvent;
+    if (button === 0 && !shiftKey) selectedIn(box)?.removeAllRanges();
+  });
+  box.addEventListener("click", (e) => {
+    if (e.target instanceof Element && e.target.closest(OWN_ACTION)) return;
+    // A shift press is cancelled and leaves the selection where it was: its click still edits.
+    if ((e as MouseEvent).shiftKey || !selectedIn(body)) edit();
+  });
+}
+
 /** Start rendering at most this far below the fold. */
 const LOOKAHEAD = "400px";
 
@@ -161,6 +197,10 @@ function renderExcerpt(el: HTMLElement, excerpt: EmbedExcerpt, embed: Shown, hos
   box.className = "md-transclusion";
   const body = document.createElement("div");
   body.className = "md-transclusion-body";
+  // In the editor the excerpt sits inside its editable text: focusable, so a press that selects here focuses the
+  // excerpt and not the editor, which would put its caret on this line and turn the embed back into `![[…]]`.
+  // `pressSelectsExcerpt` lets a press through only for an excerpt made focusable here.
+  if (host.onEdit) body.tabIndex = -1;
   const footer = document.createElement("div");
   footer.className = "md-transclusion-footer";
   const blockId = embed.kind === "block" ? embed.blockId : undefined;
@@ -170,10 +210,7 @@ function renderExcerpt(el: HTMLElement, excerpt: EmbedExcerpt, embed: Shown, hos
   box.append(body, footer);
   if (host.onEdit && embed.kind !== "drawing" && embed.kind !== "part") {
     box.classList.add("md-transclusion--editable");
-    box.addEventListener("click", (e) => {
-      if (e.target instanceof Element && e.target.closest(OWN_ACTION)) return;
-      host.onEdit!(embed);
-    });
+    editOnClick(box, body, () => host.onEdit!(embed));
   }
   el.replaceChildren(box);
   el.dataset.embedState = embed.kind === "block" ? "block" : embed.kind === "part" ? "part" : embed.heading ? "section" : "note";

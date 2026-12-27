@@ -1,4 +1,4 @@
-import { setEmbeddedTaskDone } from "../lib/embedTasks";
+import { setEmbeddedTaskDone, setLineTaskDone } from "../lib/embedTasks";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { copyText } from "../lib/clipboard";
 import { useTransientFlag } from "../hooks/useTransientFlag";
@@ -723,7 +723,7 @@ export default function MarkdownRenderer({
           onClick={(e) => {
             e.preventDefault(); e.stopPropagation();
             const taskId = boxTasks.current[myIndex];
-            if (taskId) setEmbeddedTaskDone(taskId, !checked); else onToggleTask(myIndex);
+            if (taskId) setLineTaskDone(taskId, !checked); else onToggleTask(myIndex);
           }}
         />
       );

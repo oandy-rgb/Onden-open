@@ -112,7 +112,8 @@ describe("note timeline state", () => {
     const days = buildTimeline([noon("v4", "2026-09-05"), noon("v3", "2026-09-03"), noon("v2", "2026-09-03"), noon("v1", "2026-09-01")], "now", "");
     expect(initialIndex(days, undefined, "2026-09-03")).toBe(2);
     expect(initialIndex(days, undefined, "2026-09-04")).toBe(2);
-    expect(initialIndex(days, undefined, "2026-08-30")).toBe(3);
+    // older than every version: the oldest is the closest there is, never the newest
+    expect(initialIndex(days, undefined, "2026-08-30")).toBe(0);
     expect(initialIndex(days, "v1", "2026-09-03")).toBe(0);
   });
   it("clamps seeks and steps, and any move releases a hold", () => {

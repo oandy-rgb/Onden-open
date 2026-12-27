@@ -11,10 +11,11 @@
 // names it whether it was stored whole (`blobs`, every value before migration 203 and every small one) or as chunks.
 // readInkValues reads both. Writes run on the caller's transaction (db is Kysely over q()), so a rolled-back save leaves no chunks behind.
 
-import { sql } from "kysely";
+import { sql, type RawBuilder } from "kysely";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
 import { chunkInk } from "./inkChunker.js";
+import { MAX_INK_CHUNK_CHARS } from "../spine/historyLayer.js";
 
 /** Values shorter than this (UTF-16 units) stay one `blobs` row: a handwriting page is small and splitting it saves nothing. */
 export const INK_CHUNK_THRESHOLD = 192 * 1024;
@@ -87,4 +88,45 @@ export async function readInkValue(workspaceId: string, nodeId: string, hash: st
   const whole = await db.selectFrom("blobs").select("content").where("hash", "=", hash).executeTakeFirst();
   if (whole) return whole.content;
   return (await readChunkedValues(workspaceId, nodeId, [hash])).get(hash) ?? null;
+}
+
+// ── Which media files the chunks name ────────────────────────────────────────
+// A page's placed stickers name their pictures (`/api/media/<name>`) inside the value, so a kept value in chunks still needs those
+// files. Asked here because only this file knows how a value is cut and put back together. The chunks are read once however many
+// files are in question: reading them once per file makes a permanent delete outlast its statement timeout on a large history.
+
+/** A media name after `media/`, by the grammar of @onden/markdown mediaRefs (no trailing full stop). */
+const NAME_AFTER_MEDIA = "media/([A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?)";
+/** Characters taken from each side of a cut: far longer than a name with its `/api/media/`. */
+const SEAM = 512;
+
+/** The names written in the chunks `of` accepts (a test on the row's `node_id`), whole or across a cut. */
+async function namesInChunks(workspaceId: string, of: (node: RawBuilder<unknown>) => RawBuilder<boolean>): Promise<string[]> {
+  // Chunks end after a "}," except where a run of text without one reaches the limit: only such a chunk can end inside a name.
+  // Its size in bytes is never less than the UTF-16 length it was cut by (PostgreSQL's char_length can be).
+  const found = await sql<{ name: string }>`
+    SELECT hit[1] AS name FROM ink_chunks c, regexp_matches(c.content, ${NAME_AFTER_MEDIA}, 'g') AS hit
+     WHERE c.workspace_id = ${workspaceId} AND ${of(sql`c.node_id`)} AND c.content LIKE '%media/%'
+    UNION
+    SELECT hit[1] FROM ink_chunks cut
+      JOIN ink_manifests m ON m.node_id = cut.node_id AND position(decode(cut.hash, 'hex') IN m.chunks) > 0
+      CROSS JOIN LATERAL generate_series(0, octet_length(m.chunks) / 32 - 2) AS at(i)
+      JOIN ink_chunks after ON after.node_id = cut.node_id AND after.hash = encode(substring(m.chunks FROM at.i * 32 + 33 FOR 32), 'hex')
+      CROSS JOIN LATERAL regexp_matches(right(cut.content, ${SEAM}) || left(after.content, ${SEAM}), ${NAME_AFTER_MEDIA}, 'g') AS hit
+     WHERE cut.workspace_id = ${workspaceId} AND ${of(sql`cut.node_id`)} AND cut.size_bytes >= ${MAX_INK_CHUNK_CHARS - 1}
+       AND substring(m.chunks FROM at.i * 32 + 1 FOR 32) = decode(cut.hash, 'hex')`.execute(db);
+  return found.rows.map((row) => row.name);
+}
+
+/** Of `files`, those a chunk of a note of `workspaceId` other than `exceptNotes` names. */
+export async function filesNamedInChunks(workspaceId: string, files: readonly string[], exceptNotes: readonly string[]): Promise<Set<string>> {
+  if (files.length === 0) return new Set();
+  const named = new Set(await namesInChunks(workspaceId, (node) => sql<boolean>`${node} <> ALL(${[...exceptNotes]}::uuid[])`));
+  return new Set(files.filter((file) => named.has(file)));
+}
+
+/** Every media name the chunks of the notes `noteIds` hold (what a permanent delete of them may leave unused). */
+export async function mediaNamedByChunksOf(workspaceId: string, noteIds: readonly string[]): Promise<string[]> {
+  if (noteIds.length === 0) return [];
+  return namesInChunks(workspaceId, (node) => sql<boolean>`${node} = ANY(${[...noteIds]}::uuid[])`);
 }

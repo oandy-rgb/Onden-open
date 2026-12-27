@@ -40,17 +40,18 @@ import { LocalDbError, copyTooNewError, type LocalDbErrorCode } from "./localDbE
 import { IN_JSON_LIST, PUT_SYNC_STATE, putSyncState } from "./mirrorSql";
 // The subpath, not the package root: the root pulls in the markdown pipeline,
 // which needs a DOM a worker lacks (test/workerImports.test.ts).
+import { LOCAL_INDEX_LIMIT } from "./noteSearch";
 import { queryTerms } from "@onden/markdown/snippet";
 import type { LocalSearchHit } from "./localSearchSnippets";
 import { pageTextPlain } from "@onden/markdown/page-text";
 import { INK_PAGE_ATTRS } from "@onden/markdown/ink";
 import type { CanvasMembership } from "@onden/contract";
-import { isTag, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
+import { isTag, PAGE_PICTURE_ATTRS, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 
-// Drawings stay out of the in-memory attribute map (their readers load them on open); the keys of bootstrap.ts's lean bootstrap.
+// Drawings and placed stickers stay out of the in-memory attribute map (their readers load them on open); the keys of bootstrap.ts's lean bootstrap.
 // `pdf_text` (the text of a PDF's pages, up to ~60,000 characters a note) and `pdf_lines` (the same text with where it is) stay out for the
 // same reason; the server's search reads the text, this device's does not.
-const DRAWING_KEYS_SQL = [...INK_PAGE_ATTRS, "pdf_annotations", PDF_TEXT_ATTR, PDF_LINES_ATTR].map((k) => `'${k}'`).join(", ");
+const DRAWING_KEYS_SQL = [...INK_PAGE_ATTRS, PAGE_PICTURE_ATTRS[1], "pdf_annotations", PDF_TEXT_ATTR, PDF_LINES_ATTR].map((k) => `'${k}'`).join(", ");
 
 // A Worker has its own `crypto` realm separate from the main thread, so the
 // secure-context randomUUID fallback (insecure LAN-IP HTTP self-host) must be
@@ -552,6 +553,10 @@ function recordingRun(d: Database): { run(sql: string, params?: BindParams): voi
 async function flushLocalDbSync(): Promise<void> {
   if (!db) return;
   if (persist.isDirty() || (!journalOn && compact.isDirty())) await saveSnapshot();
+}
+
+async function saveLocalCopyNow(): Promise<void> {
+  persist.flushSync(); // queues the save behind this call; its disk write is outside the database lane
 }
 
 function qry<T extends object>(sql: string, params: unknown[] = []): T[] {
@@ -1871,7 +1876,7 @@ async function searchNodes(query: string, ids?: readonly string[] | null): Promi
   const forms = [...new Set([query, query.normalize("NFC"), query.normalize("NFD")])];
   if (forms.length === 1) return searchOneForm(query, within);
   const merged = new Map<string, LocalSearchHit>();
-  for (const form of forms) for (const hit of await searchOneForm(form, within)) if (merged.size < 50 && !merged.has(hit.id)) merged.set(hit.id, hit);
+  for (const form of forms) for (const hit of await searchOneForm(form, within)) if (merged.size < LOCAL_INDEX_LIMIT && !merged.has(hit.id)) merged.set(hit.id, hit);
   return [...merged.values()];
 }
 
@@ -1882,7 +1887,7 @@ async function searchOneForm(query: string, within: Within): Promise<LocalSearch
   const seen = new Set(found.map((hit) => hit.id));
   const terms = queryTerms(q);
   const more = pageTextHits(terms.length ? terms : [q], within).filter((hit) => !seen.has(hit.id));
-  return more.length === 0 ? found : [...found, ...more].slice(0, 50);
+  return more.length === 0 ? found : [...found, ...more].slice(0, LOCAL_INDEX_LIMIT);
 }
 
 async function searchTitlesAndBodies(query: string, within: Within): Promise<LocalSearchHit[]> {
@@ -1903,7 +1908,7 @@ async function searchTitlesAndBodies(query: string, within: Within): Promise<Loc
   let ranked: Array<{ id: string; markdown: string | null }> = [];
   try {
     ranked = qry<{ id: string; markdown: string | null }>(
-      `SELECT id, markdown FROM nodes_fts WHERE nodes_fts MATCH ?${within.and("id")} ORDER BY ${titleFirst}, rank LIMIT 50`,
+      `SELECT id, markdown FROM nodes_fts WHERE nodes_fts MATCH ?${within.and("id")} ORDER BY ${titleFirst}, rank LIMIT ${LOCAL_INDEX_LIMIT}`,
       [ftsQuery, ...within.params, q, q, q]
     );
   } catch { /* FTS is best-effort; ignore when the virtual table is unavailable */ }
@@ -1912,13 +1917,12 @@ async function searchTitlesAndBodies(query: string, within: Within): Promise<Loc
   const words = (terms.length ? terms : [q]).slice(0, 16);
   const likes = words.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   const rows = qry<{ id: string; markdown: string | null }>(
-    `SELECT id, markdown FROM nodes WHERE ${likes.map(() => "(title LIKE ? ESCAPE '\\' OR markdown LIKE ? ESCAPE '\\')").join(" AND ")}${within.and("id")} ORDER BY ${titleFirst} LIMIT 50`,
+    `SELECT id, markdown FROM nodes WHERE ${likes.map(() => "(title LIKE ? ESCAPE '\\' OR markdown LIKE ? ESCAPE '\\')").join(" AND ")}${within.and("id")} ORDER BY ${titleFirst} LIMIT ${LOCAL_INDEX_LIMIT}`,
     [...likes.flatMap((like) => [like, like]), ...within.params, q, q, q]
   );
-  const merged = [...ranked];
-  const seen = new Set(ranked.map((row) => row.id));
-  for (const row of rows) if (merged.length < 50 && !seen.has(row.id)) merged.push(row);
-  return merged.map((r) => ({ id: r.id, text: r.markdown, terms }));
+  const merged = new Map(ranked.map((row) => [row.id, row]));
+  for (const row of rows) if (merged.size < LOCAL_INDEX_LIMIT && !merged.has(row.id)) merged.set(row.id, row);
+  return [...merged.values()].map((r) => ({ id: r.id, text: r.markdown, terms }));
 }
 
 // The export returns the raw bytes; the main-thread shim wraps them in a File
@@ -2097,6 +2101,7 @@ const ops = {
   exportDatabase,
   importDatabase,
   flushLocalDbSync,
+  saveLocalCopyNow,
   retrySnapshotSave,
   catchUpWithOtherTabs,
   wipeWorkspaceMirror,

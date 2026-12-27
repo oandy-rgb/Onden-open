@@ -66,7 +66,7 @@ type InviteRow = {
  *  asks across all (accounts are server-wide). Reads through q(), so inside
  *  a transaction it sees that transaction (and `forUpdate` locks the row). */
 export async function checkInviteToken(
-  rawToken: unknown, rawEmail: unknown, opts: { workspaceId?: string; forUpdate?: boolean } = {},
+  rawToken: unknown, rawEmail: unknown, opts: { workspaceId: string | null; forUpdate: boolean },
 ): Promise<{ ok: true; invite: InviteRow } | { ok: false; refusal: InviteRefusal; invite?: InviteRow }> {
   if (typeof rawToken !== "string" || !rawToken.startsWith(INVITE_PREFIX)) return { ok: false, refusal: "invite_invalid" };
   const r = await q<InviteRow>(
@@ -74,7 +74,7 @@ export async function checkInviteToken(
        FROM actors
       WHERE invite_token_hash = $1 AND type = 'human' AND ($2::uuid IS NULL OR workspace_id = $2::uuid)
       ${opts.forUpdate ? "FOR UPDATE" : ""}`,
-    [hashInviteToken(rawToken), opts.workspaceId ?? null],
+    [hashInviteToken(rawToken), opts.workspaceId],
   );
   const invite = r.rows[0];
   if (!invite) return { ok: false, refusal: "invite_invalid" };
@@ -93,7 +93,7 @@ export function inviteRefusal(refusal: InviteRefusal): InviteError {
  *  whose email is the one signing up? (Any workspace.) null = no link. */
 export async function signupInviteAnswer(rawToken: unknown, rawEmail: unknown): Promise<"admitted" | InviteRefusal | null> {
   if (!rawToken) return null;
-  const check = await checkInviteToken(rawToken, rawEmail);
+  const check = await checkInviteToken(rawToken, rawEmail, { workspaceId: null, forUpdate: false });
   return check.ok ? "admitted" : check.refusal;
 }
 

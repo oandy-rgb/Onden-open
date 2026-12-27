@@ -17,7 +17,7 @@ import { enqueueSiteOutput } from "../../../services/outbox.js";
 import { lastContentEdits } from "../../../services/history/index.js";
 import { staticSiteUrl } from "./cname.js";
 import { overlaySiteConfig, publishedNodeIds, uniquePublishedSlugs } from "./publishedSet.js";
-import { scrubUnpublishedParents, attachPublishedTags, linkAliasesBySlug, publishedAliases, publishedNames, redactPayloadNodes } from "./redaction.js";
+import { scrubUnpublishedParents, attachPublishedTags, linkAliasesBySlug, publishedAliases, publishedNames, redactPayloadNodes, keepReaderText } from "./redaction.js";
 import { nodesOf, readerHash, type PayloadEdge, type PayloadNode } from "./siteDiff.js";
 import { carryReleaseIds, latestAppLook } from "./latestSnapshot.js";
 import { db } from "../../../dbKysely.js";
@@ -30,6 +30,7 @@ import { scrubNavLinks } from "./siteRows.js";
 import { freezeQueryBlocks } from "./queryBlocks.js";
 import { snapshotRedirects } from "./siteRedirects.js";
 import { expandPublishedExcerpts } from "./excerptEmbeds.js";
+import { siteState } from "./takenDown.js";
 import { cleanAppLook, defaultDesign } from "@onden/site";
 import { freezeDesign, savedDesign, type UnpublishedRef } from "./frozenDesign.js";
 import type { Manifest } from "./types.js";
@@ -176,6 +177,8 @@ async function frozenPublishedNodes(
   // marks for the length of this function and read back out at the end (publishedBlockMarks), leaving the page's text
   // without them and the anchors' places in the text as it is published.
   const marked = await markReferencedBlocks(workspaceId, nodes.rows);
+  // Before anything reads the text for what travels with it: a commented-out embed or query block takes nothing along.
+  for (const node of nodes.rows as Array<{ markdown?: unknown }>) keepReaderText(node);
   // ![[note#^id]] of an excerpt becomes the excerpt (quote + source link) —
   // before redaction, which would make an embed of an unpublished note inert.
   await expandPublishedExcerpts(workspaceId, nodes.rows, actor);
@@ -323,7 +326,7 @@ export async function buildAndEnqueueSnapshot(
   // and ownership transfer. A route check before rendering cannot cover that wait.
   return withIdempotencyClaim(workspaceId, claim => withEventTransaction(workspaceId, async () => {
     await claim();
-    const current = await resolveCurrentActor(actor, workspaceId);
+    const current = await resolveCurrentActor({ id: actor.id, tokenScope: actor.tokenScope }, workspaceId);
     await assertAuthority(current, { kind: "principal_admin" });
     const candidate = await buildCandidate(workspaceId, { ...opts, actor: current });
     if (opts.expectedHash !== undefined && candidateHash(candidate) !== opts.expectedHash) throw new PublishPreviewStale();
@@ -401,7 +404,8 @@ export async function listSnapshots(workspaceId: string) {
   );
   // The link is the address the site is at now: a custom domain set or cleared since a publish
   // changes where the static copy lives, and the stored value (made at publish) would not follow.
-  const address = (await staticSiteUrl(workspaceId)) ?? "/site/";
+  // Taken down as a whole there is no site to link to.
+  const address = (await siteState(workspaceId)) === "down" ? null : (await staticSiteUrl(workspaceId)) ?? "/site/";
   return result.rows.map((row) => ({ ...row, artifact_ref: address }));
 }
 

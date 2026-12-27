@@ -111,7 +111,7 @@ describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a ta
   });
 
   it("a frozen onden-base cell does not keep the title of a note taken down since", async () => {
-    // Fix direction: freezeQueryBlocks (queryBlocks.ts frozenBase) runs each cell through inertUnpublishedWikilinks
+    // Fix direction: freezeQueryBlocks (queryBlocks.ts frozenBase) runs each cell through typedTextForReaders
     // at freeze time, and keepServedQueryRows re-runs it against the served pages at serve time.
     const target = await note(`Cell target ${stamp}`, "x", { published: true });
     await note(`Cell row ${stamp}`, "row", { published: true, tagged: true, attrs: { related: `see [[Cell target ${stamp}]]` } });
@@ -135,7 +135,7 @@ describe.skipIf(!isTestDb)("what a snapshot freezes beside note text, after a ta
 
   it("a frozen onden-query row for a tagged block does not carry the raw label, wikilinks to unpublished notes included", async () => {
     // Fix direction: frozenQuery (queryBlocks.ts) builds the row label from the redacted text, or runs it
-    // through inertUnpublishedWikilinks like the other frozen text; keepServedQueryRows re-runs it at serve time.
+    // through typedTextForReaders like the other frozen text; keepServedQueryRows re-runs it at serve time.
     await note(`Secret block ${stamp}`, "private", { published: false });
     const holder = await note(`Block holder ${stamp}`, "Thought on [[Secret block " + stamp + "]]", { published: true });
     const blockId = (await seedQ<{ id: string }>(

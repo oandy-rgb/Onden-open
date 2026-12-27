@@ -33,7 +33,7 @@ on:
         type: string
         default: ""
       extended:
-        description: "Also run the scheduled set: daily (fuzz, browser version, layout audit…) or weekly (mutation, long property runs, census, bench); bench = ONLY the backend bench (Postgres + PGlite) and bench:check, nothing else"
+        description: "Also run the scheduled set: daily (fuzz, browser version, layout audit…) or weekly (mutation, long property runs, census, bench); bench = ONLY npm run bench and bench:check, nothing else"
         type: choice
         options: ["", daily, weekly, bench]
         default: ""
@@ -1521,9 +1521,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The bench (docs/performance-budgets.md): every metric weekly; with extended=bench only the backend part, on both database
-  # drivers, and nothing else in the run. Its bench-results.json is what scripts/bench/calibrate.mjs sets the backend budgets
-  # from, so this job's runner image is the machine those budgets are for. bench:check also fails on a tightenAfter entry past
+  # The bench (docs/performance-budgets.md): every metric, weekly or with extended=bench (then nothing else runs). Its
+  # bench-results.json is what scripts/bench/calibrate.mjs sets the time budgets from, so this job's runner image is the
+  # machine those budgets are for. bench:check also fails on a tightenAfter entry past
   # its due date. The name stays "Scheduled weekly — …" (ciScheduledReport.mjs).
   scheduled-bench:
     name: Scheduled weekly — bench
@@ -1543,15 +1543,9 @@ jobs:
       - name: Test Postgres
         uses: ./.github/actions/test-postgres
       - name: Bench (every part)
-        if: inputs.extended == 'weekly'
         env:
           BENCH_DATABASE_URL: postgres://onden:onden@localhost:5432/onden_bench
         run: npm run bench
-      - name: Bench (backend, Postgres and PGlite)
-        if: inputs.extended == 'bench'
-        env:
-          BENCH_DATABASE_URL: postgres://onden:onden@localhost:5432/onden_bench
-        run: npm run bench -- --only=backend
       - name: Compare with the budgets
         run: npm run bench:check
       - name: Keep bench-results.json

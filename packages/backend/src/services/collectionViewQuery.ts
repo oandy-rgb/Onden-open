@@ -63,7 +63,7 @@ export type ExecOptions = ExecSource & {
   /** Page offset (0-based). */
   offset?: number;
   /** Only these notes may be rows (the publish freeze lists published notes only), within what `actor` reads. */
-  within?: readonly string[];
+  within: readonly string[] | null;
 };
 
 /** The fields a saved view's layout places its rows by: the grouping field
@@ -92,6 +92,7 @@ export async function executeView(opts: ExecOptions): Promise<QueryResult> {
   return runWorkspaceQuery(opts.actor, opts.workspaceId, query, {
     columns: [...opts.visibleFields, ...opts.placementFields ?? []],
     within: opts.within,
+    published: false,
   });
 }
 
@@ -123,8 +124,8 @@ async function sourceSql(workspaceId: string, source: QuerySource, params: unkno
 type QueryOptions = {
   /** Fields whose values each row carries in `attributes`. */
   columns?: readonly string[];
-  /** Only these notes may be rows (narrows, never widens: the read rule still applies). */
-  within?: readonly string[];
+  /** Only these notes may be rows (narrows, never widens: the read rule still applies); null: every note the actor reads. */
+  within: readonly string[] | null;
   /** List the block nodes carrying the source's tags in the same rows, each right after its note (§9 of
    *  docs/architecture/block-nodes.md). Not for a query that filters: a block has no fields. */
   blocks?: boolean;
@@ -132,7 +133,7 @@ type QueryOptions = {
    *  properties even when a built-in column shares the name, and at most `cap` rows in all (its view's `limit`). Ties keep the manual order. */
   base?: { cap?: number };
   /** The published site's reading (filter/matchSql.ts MatchContext.published); ties by when a note was made. */
-  published?: boolean;
+  published: boolean;
 };
 
 export type QueryBlockRef = { id: string; ref: string; label: string };
@@ -145,7 +146,7 @@ type WorkspaceRow = ExecRow & { block?: QueryBlockRef };
  */
 export async function runWorkspaceQuery(
   actor: ActorCtx | null, workspaceId: string, query: WorkspaceQuery,
-  { columns = [], within, blocks = false, base, published = false }: QueryOptions = {},
+  { columns = [], within, blocks = false, base, published }: QueryOptions,
 ): Promise<QueryResult> {
   const params: unknown[] = [workspaceId];
   const memberTags: string[] = [];

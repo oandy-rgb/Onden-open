@@ -39,13 +39,16 @@ import type { ActorCtx } from "../../types.js";
 import { createTaskNode, taskRowById } from "../../services/tasksStore.js";
 import { updateTask, type TaskPatch } from "./update.js";
 import { settleLines } from "./currentLine.js";
+import { taskLineChanged } from "../../services/taskLineHook.js";
 import { trashNode, undeleteNode } from "../../services/nodeTrash.js";
 import type { TaskLine } from "../../services/taskSeam.js";
 import { madeUuid } from "../../services/madeIds.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
 
 import { TASK_TITLE_MAX, cutToUnits, parseLineTime } from "@onden/markdown";
+import { awaitsItsDay } from "./lineBox.js";
 import { namingNotesFollow } from "../../services/spaces.js";
+import { localDayId } from "../../localDay.js";
 
 // A standalone task being placed into a note (placement.ts) is written into the
 // note as a new task line; the line's save must link THAT task rather than make
@@ -69,12 +72,13 @@ export async function syncBlockTasks(opts: {
   const { workspaceId, noteId, actor, lines, twins } = opts;
   // A line left on a finished occurrence moves on first, so what this save changes in it reaches the current one.
   await settleLines({ workspaceId, noteId }, actor);
-  const linked = new Map((await q<{ id: string; task_id: string; deleted: boolean; detached: boolean }>(
-    `SELECT b.id::text, b.task_id::text, t.deleted_at IS NOT NULL AS deleted, ${presentNoteIdSql("b.detached_note_id")} IS NOT NULL AS detached
-       FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id
+  const linked = new Map((await q<{ id: string; task_id: string; deleted: boolean; detached: boolean; note_title?: string; note_slug?: string }>(
+    `SELECT b.id::text, b.task_id::text, t.deleted_at IS NOT NULL AS deleted, ${presentNoteIdSql("b.detached_note_id")} IS NOT NULL AS detached, n.title AS note_title, n.slug AS note_slug
+       FROM block_nodes b JOIN content_nodes t ON t.id = b.task_id JOIN content_nodes n ON n.id = b.note_id
       WHERE b.workspace_id = $1 AND b.note_id = $2`, [workspaceId, noteId],
   )).rows.map((row) => [row.id, row]));
   if (!lines.length && !linked.size) return;
+  const today = localDayId();
 
   const current = new Set<string>();
   for (const line of lines) {
@@ -106,7 +110,10 @@ export async function syncBlockTasks(opts: {
     if (textChanged && task.title !== title) patch.title = title;
     if (textChanged && task.time !== time) patch.time = time;
     if (textChanged && task.until !== until) patch.until = until;
-    if (boxChanged && line.checked && task.status !== "done" && task.status !== "cancelled") patch.status = "done";
+    if (boxChanged && line.checked && task.status !== "done" && task.status !== "cancelled") {
+      if (!awaitsItsDay({ title: link.note_title, slug: link.note_slug }, task, today)) patch.status = "done";
+      else await taskLineChanged({ workspaceId, taskId: link.task_id, actor, status: task.status }); // the tick is taken back out of the text
+    }
     if (boxChanged && !line.checked && task.status === "done") patch.status = "todo";
     if (Object.keys(patch).length) await updateTask(actor, link.task_id, patch, { fromLine: true });
   }

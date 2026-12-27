@@ -72,7 +72,7 @@ const save = (p: Peer, id: string, markdown: string, baseMarkdown: string) =>
 
 /** The device's page in the server's room. It types at the end of the note; `synced` is the text it counts as saved. */
 async function pageInRoom(a: Peer, b: Peer, id: string) {
-  const joined = await onNode(a.node, () => collabRooms.join(a.owner, a.ws, id, () => {}));
+  const joined = await onNode(a.node, () => collabRooms.join(a.owner, a.ws, id, () => {}, { admit: null }));
   let version = joined.version;
   const page = {
     text: joined.doc,

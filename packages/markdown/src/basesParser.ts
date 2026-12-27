@@ -20,7 +20,9 @@ export type FilterNode =
   | { kind: "leaf"; expr: string }
   | { kind: "and"; items: FilterNode[] }
   | { kind: "or"; items: FilterNode[] }
-  | { kind: "not"; items: FilterNode[] };
+  | { kind: "not"; items: FilterNode[] }
+  /** Something written where a condition goes that can't be read as one; `text` is what names it. */
+  | { kind: "unsupported"; text: string };
 
 export type ViewDef = {
   type: "table" | "cards" | "list" | "map";
@@ -68,7 +70,8 @@ function tokenize(text: string): Token[] {
         break;
       }
     }
-    if (!cleaned.trim()) continue;
+    // (A document marker says nothing.)
+    if (!cleaned.trim() || cleaned.trim() === "---") continue;
     const match = /^(\s*)(.*)$/.exec(cleaned)!;
     out.push({ indent: match[1].length, line: match[2] });
   }
@@ -95,85 +98,67 @@ function parseScalar(s: string): unknown {
   return t;
 }
 
-function parseBlock(tokens: Token[], start: number, baseIndent: number): { value: unknown; end: number } {
-  if (start >= tokens.length) return { value: null, end: start };
-
-  const first = tokens[start];
-  if (first.indent < baseIndent) return { value: null, end: start };
+/** A block's value. Every line of it is either read or added to `unread` (as written): none is skipped. */
+function parseBlock(tokens: Token[], unread: string[]): unknown {
+  const first = tokens[0];
+  if (!first) return null;
+  const isDash = (line: string) => line.startsWith("- ") || line === "-";
+  /** The lines from `start` on that belong under a line at `indent`. `level`: a list at that very indent does too. */
+  const under = (start: number, indent: number, level = false): Token[] => {
+    let j = start;
+    while (j < tokens.length && (tokens[j]!.indent > indent || (level && tokens[j]!.indent === indent && isDash(tokens[j]!.line)))) j++;
+    return tokens.slice(start, j);
+  };
 
   // List form: starts with `- `.
-  if (first.line.startsWith("- ") || first.line === "-") {
+  if (isDash(first.line)) {
     const items: unknown[] = [];
-    let i = start;
-    while (i < tokens.length && tokens[i].indent === first.indent && (tokens[i].line.startsWith("- ") || tokens[i].line === "-")) {
-      const inner = tokens[i].line === "-" ? "" : tokens[i].line.slice(2);
+    for (let i = 0; i < tokens.length;) {
+      const { indent, line } = tokens[i]!;
+      if (indent !== first.indent || !isDash(line)) { unread.push(line); i++; continue; }
+      const inner = line.slice(2).trimStart();
       // If the dash-line is `- key: value` it's a map element whose first
       // key sits on the same line; subsequent keys (if any) are indented
       // further than the dash.
-      if (inner.includes(":") && !inner.match(/^["'].*["']$/)) {
-        // Build a synthetic token list: replace this line with `key: value`
-        // at indent +2, then parse the next contiguous indented block as a
-        // single map.
-        const synthetic: Token[] = [{ indent: tokens[i].indent + 2, line: inner }];
-        let j = i + 1;
-        while (j < tokens.length && tokens[j].indent > tokens[i].indent) {
-          synthetic.push(tokens[j]);
-          j++;
-        }
-        const sub = parseBlock(synthetic, 0, tokens[i].indent + 2);
-        items.push(sub.value);
-        i = j;
+      if (colonSplitPoint(inner) >= 0) {
+        // Parse `key: value`, at the indent it is written at, with the indented lines after it as one map.
+        const nested = under(i + 1, indent);
+        items.push(parseBlock([{ indent: indent + line.length - inner.length, line: inner }, ...nested], unread));
+        i += 1 + nested.length;
       } else if (inner === "") {
         // `- ` on its own — the value is a nested block on next lines.
-        let j = i + 1;
-        const subTokens: Token[] = [];
-        while (j < tokens.length && tokens[j].indent > tokens[i].indent) {
-          subTokens.push(tokens[j]);
-          j++;
-        }
-        if (subTokens.length === 0) {
-          items.push(null);
-        } else {
-          items.push(parseBlock(subTokens, 0, subTokens[0].indent).value);
-        }
-        i = j;
+        const nested = under(i + 1, indent);
+        items.push(parseBlock(nested, unread));
+        i += 1 + nested.length;
       } else {
         items.push(parseScalar(inner));
         i++;
       }
     }
-    return { value: items, end: i };
+    return items;
   }
 
   // Map form: `key: value` or `key:` (with nested block).
   const out: Record<string, unknown> = {};
-  let i = start;
-  while (i < tokens.length && tokens[i].indent === first.indent && !tokens[i].line.startsWith("- ")) {
-    const line = tokens[i].line;
+  for (let i = 0; i < tokens.length;) {
+    const { indent, line } = tokens[i]!;
     const colonIdx = colonSplitPoint(line);
-    if (colonIdx < 0) { i++; continue; }
+    if (indent !== first.indent || isDash(line) || colonIdx < 0) { unread.push(line); i++; continue; }
     const key = line.slice(0, colonIdx).trim();
     const rest = line.slice(colonIdx + 1).trim();
-    if (rest === "") {
-      // Nested block.
-      let j = i + 1;
-      const childTokens: Token[] = [];
-      while (j < tokens.length && tokens[j].indent > tokens[i].indent) {
-        childTokens.push(tokens[j]);
-        j++;
-      }
-      if (childTokens.length === 0) {
-        out[key] = null;
-      } else {
-        out[key] = parseBlock(childTokens, 0, childTokens[0].indent).value;
-      }
-      i = j;
-    } else {
-      out[key] = parseScalar(rest);
-      i++;
-    }
+    // A key written twice: the first one stands and the second, with what is under it, is unread.
+    const twice = Object.hasOwn(out, key);
+    // `|` and `>` start a block of text: the lines under it are its value.
+    const text = /^[|>][+-]?$/.test(rest);
+    // A list may sit at its key's own indent (`and:` then `- x` under it).
+    const next = tokens[i + 1];
+    const nested = rest === "" ? under(i + 1, indent, next?.indent === indent && isDash(next.line)) : text ? under(i + 1, indent) : [];
+    if (twice) unread.push(line, ...nested.map((t) => t.line));
+    else if (text) out[key] = nested.map((t) => t.line).join(rest.startsWith(">") ? " " : "\n");
+    else out[key] = rest === "" ? parseBlock(nested, unread) : parseScalar(rest);
+    i += 1 + nested.length;
   }
-  return { value: out, end: i };
+  return out;
 }
 
 // Find the colon that delimits a YAML key:value, skipping colons inside
@@ -190,32 +175,38 @@ function colonSplitPoint(line: string): number {
   return -1;
 }
 
-export function parseYaml(text: string): unknown {
-  const tokens = tokenize(text);
-  if (tokens.length === 0) return null;
-  return parseBlock(tokens, 0, tokens[0].indent).value;
+/** The text's value; the lines that fit nowhere in it are added to `unread`. */
+export function parseYaml(text: string, unread: string[] = []): unknown {
+  return parseBlock(tokenize(text), unread);
 }
 
 // ── Filter tree decoder ────────────────────────────────────────────────
 
+const unsupported = (text: string): FilterNode => ({ kind: "unsupported", text });
+
+/** Every condition written comes out: one in a shape this reads no other way is `unsupported`, never dropped. */
 function decodeFilter(input: unknown): FilterNode | undefined {
   if (input == null) return undefined;
-  if (typeof input === "string") return { kind: "leaf", expr: input };
-  if (Array.isArray(input)) {
-    // Bare list under `filters` is implicit AND, per the Bases SKILL.md
-    // examples that show `filters: - 'a' - 'b'` as AND.
-    return { kind: "and", items: input.map(decodeFilter).filter(Boolean) as FilterNode[] };
-  }
+  // Bare list under `filters` is implicit AND, per the Bases SKILL.md
+  // examples that show `filters: - 'a' - 'b'` as AND.
+  if (Array.isArray(input)) return { kind: "and", items: decodeFilters(input) };
   if (typeof input === "object") {
-    const obj = input as Record<string, unknown>;
-    for (const op of ["and", "or", "not"] as const) {
-      if (op in obj) {
-        const items = Array.isArray(obj[op]) ? (obj[op] as unknown[]).map(decodeFilter).filter(Boolean) as FilterNode[] : [];
-        return { kind: op, items };
-      }
+    const entries = Object.entries(input);
+    const [op, value] = entries[0] ?? [];
+    if (entries.length === 1 && (op === "and" || op === "or" || op === "not") && (value === null || Array.isArray(value))) {
+      return { kind: op, items: decodeFilters(value ?? []) };
     }
+    const named = entries.map((entry) => unsupported(asWritten(entry)));
+    return named.length > 1 ? { kind: "and", items: named } : named[0];
   }
-  return undefined;
+  return { kind: "leaf", expr: String(input) };
+}
+
+const decodeFilters = (items: unknown[]): FilterNode[] => items.map(decodeFilter).filter((f): f is FilterNode => f !== undefined);
+
+function asWritten([key, value]: [string, unknown]): string {
+  if (value === null) return key;
+  return typeof value === "object" ? `${key}:` : `${key}: ${String(value)}`;
 }
 
 function decodeView(raw: unknown, index: number): ViewDef | undefined {
@@ -248,14 +239,17 @@ function decodeView(raw: unknown, index: number): ViewDef | undefined {
 }
 
 export function parseBaseSpec(text: string): BaseSpec {
-  const raw = parseYaml(text);
+  const unread: string[] = [];
+  const raw = parseYaml(text, unread);
   if (!raw || typeof raw !== "object") {
     return { views: [] };
   }
   const root = raw as Record<string, unknown>;
   const spec: BaseSpec = { views: [] };
+  // A line that fits nowhere may have been a condition: it counts as one that can't be run, for every view.
   const globalFilter = decodeFilter(root.filters);
-  if (globalFilter) spec.filters = globalFilter;
+  const filters = [...(globalFilter ? [globalFilter] : []), ...unread.map(unsupported)];
+  if (filters.length > 0) spec.filters = filters.length === 1 ? filters[0]! : { kind: "and", items: filters };
   if (root.formulas && typeof root.formulas === "object") spec.formulas = root.formulas as Record<string, string>;
   if (root.properties && typeof root.properties === "object") spec.properties = root.properties as Record<string, Record<string, unknown>>;
   if (root.summaries && typeof root.summaries === "object") spec.summaries = root.summaries as Record<string, string>;

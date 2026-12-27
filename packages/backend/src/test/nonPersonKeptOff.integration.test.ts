@@ -49,7 +49,7 @@ async function world(label: string, who: "token" | "session") {
   await awaitAllDispatchers();
   let actor: ActorCtx;
   if (who === "token") {
-    const token = await createToken(w.owner.id, { access: "write" });
+    const token = await createToken(w.owner.id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     actor = (await resolveBearerActor(token.plaintext, w.ws))!;
     expect(actor.tokenScope, "a real token actor").toBeTruthy();
   } else {

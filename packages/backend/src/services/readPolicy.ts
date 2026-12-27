@@ -99,7 +99,7 @@ export async function canSeeTag(actor: ActorCtx, tagId: string): Promise<boolean
 /** The same read rule for a stamped snapshot (spine/snapshotTables.ts): the notes of spaces `actor` may read, live or in the
  *  trash (a tag definition is readable by every member), the readable spaces, and the actor's own personal rows. `$1` is the
  *  workspace id; each use appends its own params. */
-export function snapshotScope(actor: ActorCtx, params: unknown[], ownerSeesSystem = false): Scope {
+export function snapshotScope(actor: ActorCtx, params: unknown[], ownerSeesSystem: boolean): Scope {
   const nodeRow = (alias: string) => ownerSeesSystem
     ? `(${spaceScopeSql(actor, alias, params)} OR ${alias}.space_id IN (${SYSTEM_SPACES_SQL}))`
     : spaceScopeSql(actor, alias, params);

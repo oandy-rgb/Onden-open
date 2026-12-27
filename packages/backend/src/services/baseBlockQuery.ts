@@ -56,7 +56,7 @@ export function baseView(source: string): { spec: BaseSpec; view: ViewDef } | Ba
  *  view shows. `within`/`published`: a publish's frozen list (runWorkspaceQuery). */
 export async function runBaseBlock(
   actor: ActorCtx | null, workspaceId: string, { spec, view }: { spec: BaseSpec; view: ViewDef }, page: QueryPage,
-  { thisTitle, within, published }: { thisTitle?: string; within?: readonly string[]; published?: boolean } = {},
+  { thisTitle, within, published }: { thisTitle?: string; within: readonly string[] | null; published: boolean },
 ): Promise<QueryResult> {
   return runWorkspaceQuery(actor, workspaceId, baseQuery(spec, view, page, thisTitle), {
     columns: (view.order ?? []).filter((key) => !isTitleColumn(key)),

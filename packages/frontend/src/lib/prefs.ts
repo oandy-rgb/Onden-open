@@ -276,6 +276,8 @@ export const PREFS = {
   noteConflictMarks: { key: "onden.noteConflicts", scope: "account" },
   /** This device's copy of the stickers placed lately (lib/stickerRecent): the server keeps the account's. */
   recentStickers: { key: "onden.recentStickers", scope: "account" },
+  /** The sticker set used last on this browser: where 「存成貼紙」 puts the next one. */
+  stickerSet: { key: "onden.stickerSet", scope: "account" },
   /** This device's copy of the account's font choices (lib/fontPrefs): the server keeps the account's. */
   fontsCopy: { key: "onden.fontsCopy", scope: "account" },
   /** The places picked lately in the place picker (lib/recentPlaces): note or tag ids, newest first. */

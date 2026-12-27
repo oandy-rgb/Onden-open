@@ -87,6 +87,25 @@ afterEach(() => {
 });
 
 describe("useSidebarDrag long-press reparent", () => {
+  it("unmounted with a row held: the finger's listeners go with it", () => {
+    const child = makeNode("child");
+    const childRow = makeRow("child", "node", { top: 0, height: 34, width: 200 });
+    resetAppState({ data: { ...noWorkspaceData, nodes: [child] }, online: true });
+    const { result, unmount } = renderHook(() => useSidebarDrag({ nodes: [child], online: true, selectedNodeId: null, selectedNodeParentId: null }));
+    act(() => {
+      result.current.onSbPointerDown(
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        child, false,
+      );
+      vi.advanceTimersByTime(350);
+    });
+    expect(result.current.sbDragId).toBe("child");
+    unmount();
+    const after = new Event("touchmove", { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
   it("reparents on release even when the last move missed the target row", async () => {
     const child = makeNode("child");
     const host = makeNode("host");
@@ -103,7 +122,7 @@ describe("useSidebarDrag long-press reparent", () => {
     // pointerdown on the child row, hold past the 300ms long-press window
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
         child, false,
       );
       vi.advanceTimersByTime(350);
@@ -146,7 +165,7 @@ describe("useSidebarDrag long-press reparent", () => {
 
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
         child, false,
       );
       vi.advanceTimersByTime(350);
@@ -171,7 +190,7 @@ describe("useSidebarDrag long-press reparent", () => {
 
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
         child, false, onHoldRelease,
       );
       vi.advanceTimersByTime(350);
@@ -205,7 +224,7 @@ describe("useSidebarDrag long-press reparent", () => {
     const onHoldRelease = vi.fn();
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
         child, false, onHoldRelease,
       );
       vi.advanceTimersByTime(350);
@@ -291,7 +310,7 @@ describe("useSidebarDrag drop target follows the placement rule (D101)", () => {
     document.elementFromPoint = ((_x: number, y: number) => (y >= 100 && y < 134 ? targetRow : null)) as typeof document.elementFromPoint;
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: dragRow, currentTarget: dragRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: dragRow, currentTarget: dragRow, stopPropagation() {} } as unknown as React.PointerEvent,
         nodes.find((n) => n.id === dragId)!, false,
       );
       vi.advanceTimersByTime(350);
@@ -359,7 +378,7 @@ describe("useSidebarDrag drop target follows the placement rule (D101)", () => {
     document.elementFromPoint = ((_x: number, y: number) => (y >= 100 && y < 134 ? targetRow : null)) as typeof document.elementFromPoint;
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: dragRow, currentTarget: dragRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: dragRow, currentTarget: dragRow, stopPropagation() {} } as unknown as React.PointerEvent,
         nodes[0]!, false,
       );
       vi.advanceTimersByTime(350);
@@ -390,7 +409,7 @@ describe("useSidebarDrag hold vs scroll", () => {
     document.elementFromPoint = ((_x: number, y: number) => (y >= 100 && y < 134 ? hostRow : null)) as typeof document.elementFromPoint;
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType, pointerId: 0, clientX: 10, clientY: 17, target: childRow, currentTarget: childRow, stopPropagation() {} } as unknown as React.PointerEvent,
         child, false,
       );
     });
@@ -452,7 +471,7 @@ describe("useSidebarDrag hold vs scroll", () => {
     const onHold = vi.fn();
     act(() => {
       result.current.onSbPointerDown(
-        { button: 0, pointerType: "touch", clientX: 10, clientY: 17, target: row, currentTarget: row, stopPropagation() {} } as unknown as React.PointerEvent,
+        { button: 0, pointerType: "touch", pointerId: 0, clientX: 10, clientY: 17, target: row, currentTarget: row, stopPropagation() {} } as unknown as React.PointerEvent,
         makeNode("child"), false, onHold,
       );
       vi.advanceTimersByTime(350);

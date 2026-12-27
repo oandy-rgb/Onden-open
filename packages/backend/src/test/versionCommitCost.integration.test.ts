@@ -283,14 +283,16 @@ function backupApp(actor: SourceWorld["owner"]) {
   return app;
 }
 
-/** `count` notes (made in one transaction, not counted), backed up, and the backup restored into a new empty space as the restore job does it. */
-async function backupRestore(count: number): Promise<Cost & { restored: number }> {
-  const node = await measuredNode(`restore-${count}`);
+/** `count` notes (made in one transaction, not counted), backed up, and the backup restored into a new empty space as the restore job does it.
+ *  `published`: the workspace has a publish snapshot (an empty one: what a restore reads for the site does not depend on what it carries). */
+async function backupRestore(count: number, published = false): Promise<Cost & { restored: number }> {
+  const node = await measuredNode(`restore-${published ? "published-" : ""}${count}`);
   const world = await buildSourceWorld(node);
   return onNode(node, async () => {
     await withTransaction(() => withEventTransaction(world.ws, async () => {
       for (let i = 0; i < count; i++) await createNote({ actor: world.owner, workspaceId: world.ws, id: randomUUID(), title: `Kept ${i}`, markdown: `Kept note ${i}`, spaceId: world.spaceA, event: { uiContext: "test.import" } });
     }));
+    if (published) await seedQ(`INSERT INTO publish_snapshots (workspace_id, title, event_cursor, payload, artifact_ref) VALUES ($1, 'Site', 0, '{"nodes": []}', '/site/')`, [world.ws]);
     const app = backupApp(world.owner);
     const zip = new Uint8Array(await (await app.request("/api/backup/full.zip")).arrayBuffer());
     const uploaded = await app.request("/api/backup/restore/upload", { method: "POST", headers: { "content-type": "application/zip" }, body: zip });
@@ -298,7 +300,7 @@ async function backupRestore(count: number): Promise<Cost & { restored: number }
     const space = await makeSpace(world.ws, `Restored ${randomUUID().slice(0, 6)}`, [{ id: world.owner.id, permission: "edit" }]);
     const cost = await counted(count, async () => { const answer = await applyAndWait(app, uploadId, space, "empty"); expect(answer.status, await answer.clone().text()).toBe(200); });
     const restored = Number((await q<{ n: string }>(`SELECT count(*)::text AS n FROM content_nodes WHERE space_id = $1 AND title LIKE 'Kept %'`, [space])).rows[0]!.n);
-    console.log(`[version commit cost] ${dbDriver}: a backup of ${count} notes restored (${restored} of them): ${show(cost)}`);
+    console.log(`[version commit cost] ${dbDriver}: a backup of ${count} notes restored${published ? " into a published workspace" : ""} (${restored} of them): ${show(cost)}`);
     return { ...cost, restored };
   });
 }
@@ -529,10 +531,10 @@ describe.skipIf(!isTestDb)("the links of an import, a move and a restore, measur
   }, 1_800_000);
 
   // Pinned: not the links (their step is asserted above). Found by this measurement (review of PR #2023, round 1, point 2), PGlite, 500 → 2,000 notes, rows a
-  // statement: the move's own `UPDATE content_nodes … SET space_id` reads sync_stamps 1,402 → 4,402 (its stamp triggers), and the website's audience hook
-  // (spaceAudienceCommitted: `SELECT n.id FROM content_nodes n LEFT JOIN node_attributes flag … '_published' WHERE n.workspace_id …`) reads every note of the
-  // workspace, 531 → 2,031. Recorded in docs/agents/mistakes.md (2026-11-23, issue #2001 point 4 list).
-  itFailsBecause(/expected [\d.]+ to be less than or equal to 1\.15/)("in a workspace of 500 and of 2,000 linked notes, the whole move of a linked note reads no more rows in the larger one (fails today: the space update's stamp triggers read sync_stamps, the website's audience hook reads every note)", async () => {
+  // statement: the move's own `UPDATE content_nodes … SET space_id` reads sync_stamps 1,402 → 4,402 (its stamp triggers). The website's audience hook also read
+  // every note of the workspace, 531 → 2,031; now only once the workspace has published (takenDown.ts recordTakedowns). Recorded in docs/agents/mistakes.md
+  // (2026-11-23, issue #2001 point 4 list).
+  itFailsBecause(/expected [\d.]+ to be less than or equal to 1\.15/)("in a workspace of 500 and of 2,000 linked notes, the whole move of a linked note reads no more rows in the larger one (fails today: the space update's stamp triggers read sync_stamps)", async () => {
     const [small, large] = await measureLinkedChanges();
     expect(sumRows(large.move.work) / sumRows(small.move.work), pair(small.move, large.move)).toBeLessThanOrEqual(MAX_ROWS_RATIO_SAME_WORK);
   }, 1_800_000);
@@ -547,6 +549,8 @@ describe.skipIf(!isTestDb)("the links of an import, a move and a restore, measur
 
 let restores: Promise<[Cost & { restored: number }, Cost & { restored: number }]> | undefined;
 const measureRestores = () => (restores ??= (async () => [await backupRestore(200), await backupRestore(800)] as [Cost & { restored: number }, Cost & { restored: number }])());
+let publishedRestores: Promise<[Cost & { restored: number }, Cost & { restored: number }]> | undefined;
+const measurePublishedRestores = () => (publishedRestores ??= (async () => [await backupRestore(200, true), await backupRestore(800, true)] as [Cost & { restored: number }, Cost & { restored: number }])());
 let backfills: Promise<[Cost & { minted: number }, Cost & { minted: number }]> | undefined;
 let tagBackfills: Promise<[Cost & { minted: number }, Cost & { minted: number }]> | undefined;
 const measureTagBackfills = () => (tagBackfills ??= (async () => [await backfill(500, "tags"), await backfill(2000, "tags")] as [Cost & { minted: number }, Cost & { minted: number }])());
@@ -560,17 +564,19 @@ describe.skipIf(!isTestDb)("the other bulk writes of issue #2001 point 4, measur
     expect(versionRows(large) / versionRows(small), pair(small, large)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
   }, 1_800_000);
 
-  // The restore's reads of content_nodes. Not the version machinery. Before issue #2021 also the link check (relinkBatch) over every note restored so far:
-  // Postgres 16 without autovacuum, 200 → 800 notes, content_nodes 388,395 → 3,462,218 and 4,958,058 rows in two runs (8.9 and 12.8 times); the restore's
-  // total flipped between plans from run to run (800 notes: 16,454,983 rows once, 5,202,596 once). What still grows (review of PR #2023, round 1, point 5;
-  // rows of content_nodes a statement, PGlite, 200 → 800 notes): each restored note sets its `_published` value, the website module hears it
-  // (modules/website/index.ts attributeCommitted → effects.ts requestSiteRebuild → publishing/takenDown.ts recordTakedowns) and works out the published set
-  // (publishing/publishedSet.ts publishedNodeIds: `SELECT n.id FROM content_nodes n LEFT JOIN node_attributes flag … WHERE n.workspace_id = $1 …`), which
-  // reads every note of the workspace: 64,554 rows in 203 runs → 978,054 in 803 (15 times). The restore as a whole read 202,357 → 981,887 (4.9 times).
-  // Pinned on both drivers: on Postgres it measured 4.0 times twice, but that was with a planner setting this PR no longer has, and a plan of that statement
-  // that reads fewer notes is the planner's choice, not a guarantee. Recorded in docs/agents/mistakes.md (2026-11-23, issue #2001 point 4 list).
-  itFailsBecause(/expected [\d.]+ to be less than or equal to 4\.6/)("a backup of 200 and 800 notes restored into an empty space: the rows read from content_nodes grow linearly (fails today: each restored note's `_published` value makes the website work out its published set, which reads every note of the workspace)", async () => {
+  // The restore's reads of content_nodes. Before issue #2021 the link check (relinkBatch) read every note restored so far. Then, until the site's takedown
+  // record asked for a snapshot first (modules/website/publishing/takenDown.ts recordTakedowns): each restored note's `_published` value made the website
+  // work out its published set, which reads every note of the workspace (Postgres 16, 200 → 800 notes: content_nodes 76,514 → 1,011,604).
+  it("a backup of 200 and 800 notes restored into an empty space of a workspace that never published: the rows read from content_nodes grow linearly", async () => {
     const [small, large] = await measureRestores();
+    expect(sumRows(large.work, ["content_nodes"]) / sumRows(small.work, ["content_nodes"]), pair(small, large)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
+  }, 1_800_000);
+
+  // Pinned, not fixed: once there is a site, what a change took off it is recorded by working out the whole published set again (publishedSet.ts
+  // publishedNodeIds reads every note of the workspace), and a restore does that once a restored note that sets `_published`.
+  itFailsBecause(/expected [\d.]+ to be less than or equal to 4\.6/)("a backup of 200 and 800 notes restored into an empty space of a published workspace: the rows read from content_nodes grow linearly (fails today: each restored note's `_published` value works out the published set, which reads every note of the workspace)", async () => {
+    const [small, large] = await measurePublishedRestores();
+    expect([small.restored, large.restored]).toEqual([small.items, large.items]);
     expect(sumRows(large.work, ["content_nodes"]) / sumRows(small.work, ["content_nodes"]), pair(small, large)).toBeLessThanOrEqual(MAX_ROWS_RATIO);
   }, 1_800_000);
 

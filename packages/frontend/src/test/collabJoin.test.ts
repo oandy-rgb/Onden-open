@@ -151,7 +151,7 @@ class Page {
     const room = this.server.room;
     return {
       join: () => gate(() => {
-        const joined = room.join({ actorId: this.name, name: this.name }, true, () => {});
+        const joined = room.join({ actorId: this.name, name: this.name, tokenId: undefined }, true, () => {});
         return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history) } : {}) };
       }),
       send: (_n, clientId, version, changes, key) => gate(() => {

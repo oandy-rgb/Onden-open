@@ -135,10 +135,10 @@ describe("fsrs scheduler", () => {
     expect(schedule(st, 4, now, DEFAULT_PARAMS)).toEqual(schedule(st, 4, now));
   });
 
-  it("isDue: new cards are due immediately; scheduled cards honor their due time", () => {
+  it("isDue: new cards are due immediately; scheduled cards from the start of their due day", () => {
     expect(isDue(null, T0)).toBe(true);
-    const state = schedule(null, 3, T0);
-    expect(isDue(state, T0)).toBe(false);
-    expect(isDue(state, new Date(state.due))).toBe(true);
+    const state = schedule(null, 3, new Date("2026-01-01T21:00:00Z")); // 4 days: due 2026-01-05 21:00 (the clock here is UTC)
+    expect(isDue(state, new Date("2026-01-04T23:59:59Z"))).toBe(false);
+    expect(isDue(state, new Date("2026-01-05T00:00:00Z"))).toBe(true);
   });
 });

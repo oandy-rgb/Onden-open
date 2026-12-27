@@ -16,7 +16,7 @@ const TABLES = [...schema.slice(schema.indexOf("export interface DB {")).matchAl
 // none may be added (a new table is carried, or left out on purpose with a reason, not as a gap).
 // ratchet:list backup-coverage-gaps
 const GAPS = [
-  "ai_edit_suggestion_items", "ai_edit_suggestions", "block_nodes", "external_calendars", "imported_media", "ink_chunks", "ink_manifests", "review_states", "rss_mutes", "snapshot_media", "workspaces",
+  "ai_edit_suggestion_items", "ai_edit_suggestions", "block_nodes", "external_calendars", "imported_media", "ink_chunks", "ink_manifests", "rss_mutes", "snapshot_media", "workspaces",
 ];
 
 describe("backup coverage", () => {

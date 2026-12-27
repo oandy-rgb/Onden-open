@@ -112,7 +112,8 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   const parentP = await (await page.request.post("/api/nodes", { ...H, data: { title: `S03P ${s}`, markdown: "parent" } })).json();
   await ready(page, `/?view=notes&node=${parentP.id}`);
   await settle(page);
-  await page.waitForTimeout(2500); // see the offline cold-start note above
+  // No warm-up to wait for here or in C: part A recorded it on this device (expectOfflineReady would pass at once). Go offline once the note is on screen.
+  await expect(page.locator(".cm-content")).toContainText("parent");
   await goOffline(page, context);
   await capture(page, `S03C ${s}`);
   let dropped = 0;
@@ -141,7 +142,7 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   const existing = await (await page.request.post("/api/nodes", { ...H, data: { title: `S03E ${s}`, markdown: "start" } })).json();
   await ready(page, `/?view=notes&node=${existing.id}`);
   await settle(page);
-  await page.waitForTimeout(2500); // see the offline cold-start note above
+  await expect(page.locator(".cm-content")).toContainText("start");
   await goOffline(page, context);
   await page.locator(".cm-content").click({ force: true });
   await page.keyboard.press("Control+End");
@@ -161,8 +162,12 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   const account = page.getByRole("dialog", { name: "Account" });
   await expect(account).toBeVisible();
   const retry = account.getByRole("button", { name: "Sync now" });
-  await expect.poll(async () => await pendingCount(page) === 0 || await retry.isVisible()).toBe(true);
-  if (await pendingCount(page) > 0) await retry.click();
+  // It can also get there between the look and the press, and take the button away with it. A press that times out (no button, or not
+  // pressable) looks at the queue again and presses only if the edit still waits; any other click error (two such buttons) fails the test.
+  await expect.poll(async () => await pendingCount(page) === 0 || await retry.click({ timeout: 1_000 }).then(() => true, (error: Error) => {
+    if (error.name !== "TimeoutError") throw error;
+    return false;
+  })).toBe(true);
   await expect.poll(async () => bodyOf(page, existing.id), { timeout: 30_000 }).toContain(`offline-401-${s}`);
   await expect.poll(() => pendingCount(page), { timeout: 30_000 }).toBe(0);
   await expect(recovery(page)).toHaveCount(0);

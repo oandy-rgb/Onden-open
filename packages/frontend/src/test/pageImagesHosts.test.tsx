@@ -211,7 +211,7 @@ describe("handwriting page: 插入 a picture", () => {
     expect(box().className).not.toContain("selected");
   });
 
-  it("Undo takes back the insertion while the picture is selected, then the move; the pen's undo is the drawing's", async () => {
+  it("Undo takes back the move, then the insertion; under the pen too, since no stroke is newer", async () => {
     renderInk();
     const undo = () => screen.getAllByRole("button").find((b) => b.getAttribute("title")?.startsWith("Undo")) as HTMLButtonElement;
     await choose("library", photo());
@@ -226,9 +226,10 @@ describe("handwriting page: 插入 a picture", () => {
     expect(document.querySelector("[data-page-image]")).toBeNull();
     act(() => { fireEvent.click(screen.getAllByRole("button").find((b) => b.getAttribute("title")?.startsWith("Redo"))!); });
     expect(saved()).toHaveLength(1);
-    // with the pen the pictures are not the undo's business (the drawing is empty)
+    // another tool asks the same history: the newest step is still the picture's
     fireEvent.click(document.querySelector('[data-ink-tool="pen"]')!);
-    expect(undo().disabled).toBe(true);
+    act(() => { fireEvent.click(undo()); });
+    expect(saved()).toEqual([]);
   });
 
   it("in the pen tool the picture is shown and takes no presses (a stroke goes over it)", async () => {
@@ -262,6 +263,15 @@ describe("handwriting page: 插入 a picture", () => {
     await waitFor(() => {
       const box = document.querySelector<HTMLElement>(".pagebook-page")!;
       expect(parseFloat(box.style.getPropertyValue("--pagebook-h")) / parseFloat(box.style.getPropertyValue("--pagebook-w"))).toBeGreaterThanOrEqual(2.1);
+    });
+  });
+
+  it("a turned picture's lowest corner keeps the page that tall", async () => {
+    // 100 × 600 turned a quarter around (400, 2050) is only 100 tall; the upright 600 × 100 turned reaches 2400.
+    render(<InkNodeView pageImages={{ nodeId: "n", initial: JSON.stringify({ v: 1, pages: { page: { images: [{ id: "a", x: 100, y: 2050, w: 600, h: 100, rot: 90, src: `/api/media/${FILE}`, alt: "", updated_at: "" }] } } }) }} />);
+    await waitFor(() => {
+      const box = document.querySelector<HTMLElement>(".pagebook-page")!;
+      expect(parseFloat(box.style.getPropertyValue("--pagebook-h")) / parseFloat(box.style.getPropertyValue("--pagebook-w"))).toBeGreaterThanOrEqual(2.4);
     });
   });
 

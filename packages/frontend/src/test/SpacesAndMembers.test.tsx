@@ -19,7 +19,7 @@ const ctx = { online: true, onClose: vi.fn(), onImportDone: vi.fn(), onConnect: 
 
 const LAB = { id: "lab", name: "Lab", kind: "shared", is_default: false, owner_actor_id: null, capabilities: { external_ai: true }, permission: "edit", can_manage: true };
 const CLUB = { id: "club", name: "Club", kind: "shared", is_default: false, owner_actor_id: null, capabilities: { external_ai: true }, permission: "edit", can_manage: true };
-const MINE = { id: "mine", name: "me", kind: "personal", is_default: false, owner_actor_id: "owner", capabilities: {}, permission: "edit", can_manage: true };
+const MINE = { id: "mine", name: "personal", kind: "personal", is_default: false, owner_actor_id: "owner", capabilities: {}, permission: "edit", can_manage: true };
 
 const overview = (over: Partial<SpaceOverview> = {}): SpaceOverview => ({
   owner_id: "owner",

@@ -27,7 +27,7 @@ import { draftJournal } from "./draftJournal";
 import { createNoteSaves } from "./noteSaves";
 import { noteSizeProblem } from "@onden/markdown";
 import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision, onNoteSaveTaken } from "./writeRecovery";
-import { getPendingCount, onPendingWritesChange } from "./syncStatus";
+import { getPendingCount, hasUnconfirmedWrite, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
 import { subscribeSpaces } from "../spacesState";
 import { noteEditRule } from "../noteEditRule";
@@ -111,7 +111,7 @@ export function ownAcceptedBody(nodeId: string): string | undefined {
 // `rejectedSave`, but if the user's text comes back to exactly one that was refused (typed and deleted again, or the
 // refusal arrived after newer typing), sending it would repeat a request the server already decided. Every one since
 // the server last took a save of the note counts, not only the newest; only the latest few are kept, as each is a whole
-// text. A taken save keeps the newest (keepNewestRefusal), not none, because the refusal may be about the text itself.
+// text. A taken save keeps the newest at most, while recovery holds it (endRefusals).
 // Dropped by an explicit retry (⌘S, restore, sign-out).
 const refusedTexts = new Map<string, string[]>();
 const REFUSED_KEPT = 20;
@@ -135,15 +135,19 @@ const remoteSkipped = new Set<string>();
 
 
 /** Before an operation on one whole note that reads the server's copy first (restore a version of it, rewrite its
- *  body): that note's own edits go first. Its unsaved edit is sent now, ahead of the operation, and this waits until
+ *  body, duplicate it): that note's own edits go first. Its unsaved edit is sent now, ahead of the operation, and this waits until
  *  every save of the note is accepted, queued or refused; false when one was refused (or could not be stored). Another
  *  note's edit is left to its autosave. `retryRejected`: send an input the server already refused once more.
  *  A delete does not wait for answers: sendNoteEditsNow. */
-function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean } = {}): Promise<boolean> {
+export function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean } = {}): Promise<boolean> {
   const d = open.get(nodeId);
   const ordinary = d?.pending ? flushOne(d, opts) : saves.settled(nodeId) ?? Promise.resolve(true);
   if (!rooms?.has(nodeId)) return ordinary;
-  return Promise.all([ordinary, rooms.settle(nodeId)]).then(([ok, unstored]) => ok && !unstored.length);
+  return Promise.all([ordinary, rooms.settle(nodeId)]).then(([ok, unstored]) => {
+    // A refused save was told by the writer; a shared note's room that has not stored the text tells nobody.
+    if (ok && unstored.length) addToast(t("Your latest text has not reached the server yet. Try again in a moment."), "info");
+    return ok && !unstored.length;
+  });
 }
 
 /** Before a delete that takes the note: its edits enter the write order now, synchronously, so the delete written next
@@ -274,10 +278,10 @@ function startDraft(node: ContentNode): Draft {
   return d;
 }
 
-/** The note has text only the editor holds: an unsent edit, or a save that has
- *  not settled. The sync engine keeps such a note's body in memory. */
+/** The note's body is in use: an editor shows it or holds an unsent edit, a save has not settled, or the server has
+ *  not confirmed a write on it (queued offline too). The sync engine keeps such a note's body in memory. */
 export function isBodyInUse(nodeId: string): boolean {
-  return open.has(nodeId) || saves.busy(nodeId);
+  return open.has(nodeId) || saves.busy(nodeId) || hasUnconfirmedWrite(nodeId);
 }
 
 // A queue acknowledgement belongs to the note, even if its editor has closed.
@@ -405,14 +409,21 @@ function letGoOfReadOnlyDrafts(): void {
 subscribeSpaces(letGoOfReadOnlyDrafts);
 subscribeApp(letGoOfReadOnlyDrafts);
 
-/** The server took a save of the note: of the refusals before it only the newest still stops a send (the refused
- *  text the user is likeliest to type back). Undoing back to an older refused text sends it again, as a new request:
- *  its recovery card may have gone with the taken save, and not sent it would be left only in the editor. */
-function keepNewestRefusal(nodeId: string): void {
-  const refused = refusedTexts.get(nodeId);
-  if (refused && refused.length > 1) refusedTexts.set(nodeId, refused.slice(-1));
+/** The server took a save of the note: of the refusals before it only the newest still stops a send (the refused text
+ *  the user is likeliest to type back), and only while recovery holds it. A text whose card went with the taken save is
+ *  a change like any other: undone back to, it can bring back a line that save took out, which not sent would be left
+ *  only in the editor (#3434). So it is sent, also when it was held back before the card went. */
+function endRefusals(nodeId: string): void {
+  const held = (title: string, draft: string) => !!recoveryHolding(nodeId, { markdown: draft, title });
+  const left = refusedTexts.get(nodeId)?.slice(-1).filter((key) => held(...JSON.parse(key) as [string, string]));
+  if (left?.length) refusedTexts.set(nodeId, left); else refusedTexts.delete(nodeId);
+  const d = open.get(nodeId);
+  if (!d?.pending || d.pending !== d.rejected || held(d.pending.title, d.pending.draft)) return;
+  d.rejected = null;
+  d.autosave.run(() => { void flushOne(d); });
+  publish(d, "unsaved");
 }
-onNoteSaveTaken(keepNewestRefusal);
+onNoteSaveTaken(endRefusals);
 
 /** The server already refused exactly this title and text of the note (it is in recovery). */
 function wasRefused(nodeId: string, title: string, draft: string): boolean {

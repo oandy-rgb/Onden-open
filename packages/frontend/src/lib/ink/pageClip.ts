@@ -3,14 +3,14 @@
 // 白板沒有文字框與圖片層，白板貼上時只貼筆跡並明說；這裡的純函式沒有畫面也不碰存檔。
 // 貼上的文字框與圖片 id 由各自的控制器（PageTextController／PageImagesController）換新；筆跡由 placeInkClip 換新。
 
-import type { PageImage } from "@onden/markdown/page-images";
+import { turnedBounds, type PageImage } from "@onden/markdown/page-images";
 import type { PageTextBox } from "@onden/markdown/page-text";
 import { inkClipBounds, isEmptyInkClip, type InkClip } from "./clip";
 import type { InkRect } from "./select";
 
 /** A text box without its id and edit time: the stored id is not copied, the paste mints its own. */
 export type ClipTextBox = Pick<PageTextBox, "x" | "y" | "w" | "text" | "size" | "color" | "align">;
-export type ClipImage = Pick<PageImage, "x" | "y" | "w" | "h" | "src" | "alt">;
+export type ClipImage = Pick<PageImage, "x" | "y" | "w" | "h" | "src" | "alt"> & Partial<Pick<PageImage, "art" | "rot" | "fx">>;
 /** What a handwriting page has besides ink. */
 export type PageClipLayers = { texts: ClipTextBox[]; images: ClipImage[] };
 
@@ -26,7 +26,10 @@ export function textBoxRect(box: Pick<PageTextBox, "x" | "y" | "w" | "text" | "s
   return { x1: box.x, y1: box.y, x2: box.x + box.w, y2: box.y + box.size * TEXT_LINE_HEIGHT * lines };
 }
 
-export const imageRect = (image: Pick<PageImage, "x" | "y" | "w" | "h">): InkRect => ({ x1: image.x, y1: image.y, x2: image.x + image.w, y2: image.y + image.h });
+export const imageRect = (image: Pick<PageImage, "x" | "y" | "w" | "h" | "rot">): InkRect => {
+  const { minX, minY, maxX, maxY } = turnedBounds(image);
+  return { x1: minX, y1: minY, x2: maxX, y2: maxY };
+};
 
 const overlaps = (a: InkRect, b: InkRect): boolean => a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
 
@@ -45,7 +48,8 @@ export function extractLayers(contents: PageContents, picked: { textIds: readonl
   const textIds = new Set(picked.textIds), imageIds = new Set(picked.imageIds);
   return {
     texts: contents.texts.filter((box) => textIds.has(box.id)).map(({ x, y, w, text, size, color, align }) => ({ x, y, w, text, size, color, align })),
-    images: contents.images.filter((image) => imageIds.has(image.id)).map(({ x, y, w, h, src, alt }) => ({ x, y, w, h, src, alt })),
+    // A copy of everything but its id and edit time: a placed sticker's content, and a turn.
+    images: contents.images.filter((image) => imageIds.has(image.id)).map(({ id: _id, updated_at: _at, ...image }) => image),
   };
 }
 
@@ -112,6 +116,10 @@ export function placeLayers(layers: PageClipLayers, dx: number, dy: number, page
   const clamp = (n: number, max: number) => Math.min(Math.max(0, max), Math.max(0, n));
   return {
     texts: layers.texts.map((box) => ({ ...box, x: clamp(box.x + dx, page.width - box.w), y: Math.max(0, box.y + dy) })),
-    images: layers.images.map((image) => ({ ...image, x: clamp(image.x + dx, page.width - image.w), y: clamp(image.y + dy, page.height - image.h) })),
+    // What is seen stays on the page: a turned picture's box can start outside its x / y.
+    images: layers.images.map((image) => {
+      const x = image.x + dx, y = image.y + dy, box = turnedBounds({ ...image, x, y });
+      return { ...image, x: x + clamp(box.minX, page.width - (box.maxX - box.minX)) - box.minX, y: y + clamp(box.minY, page.height - (box.maxY - box.minY)) - box.minY };
+    }),
   };
 }

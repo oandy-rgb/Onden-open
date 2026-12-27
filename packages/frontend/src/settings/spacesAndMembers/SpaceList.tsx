@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Lock, Plus, Users } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { refreshSpaces, spaceApi, spaceLabel, type Space } from "../../lib/spaces";
+import { spaceIcon } from "../../components/spaceIcon";
 import { Button, Pressable, TextField } from "../../components/ui";
 import { PermissionControl } from "../ai";
 import { presenceIn, type RosterPerson } from "./roster";
@@ -28,7 +29,7 @@ export default function SpaceList({ spaces, selectedId, person, onSelect, onCrea
     <ul className="sm-list" aria-label={t("Spaces")}>
       {spaces.map((space) => {
         const presence = person ? presenceIn(ctx.roster, person, space) : null;
-        const Icon = space.kind === "personal" ? Lock : Users;
+        const Icon = spaceIcon(space);
         return (
           <li key={space.id} className={presence === "none" ? "sm-row is-away" : "sm-row"} data-space-id={space.id}>
             <Pressable className="sm-row-main" aria-current={space.id === selectedId ? "true" : undefined} onClick={() => onSelect(space)}>

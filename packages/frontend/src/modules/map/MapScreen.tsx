@@ -16,7 +16,7 @@ import { reads } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { hostKind } from "../../lib/hostCapabilities";
 import { displayTitle } from "../../lib/noteLabel";
-import { useSpaces } from "../../lib/spaces";
+import { spaceLabel, useSpaces } from "../../lib/spaces";
 import { classNames } from "../../lib/utils";
 import { Button, FilterChips, LoadError, Pressable, Select } from "../../components/ui";
 import EmptyState from "../../components/EmptyState";
@@ -109,7 +109,7 @@ export default function MapScreen({ online, onOpenNode }: ModuleScreenProps) {
           {placeSpaces.length > 1 && (
             <Select aria-label={t("Which space")} value={filter.spaceId ?? ""} onChange={(e) => changeFilter((f) => ({ ...f, spaceId: e.target.value || null }))}>
               <option value="">{t("Every space")}</option>
-              {placeSpaces.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {placeSpaces.map((s) => <option key={s.id} value={s.id}>{spaceLabel(s)}</option>)}
             </Select>
           )}
         </div>

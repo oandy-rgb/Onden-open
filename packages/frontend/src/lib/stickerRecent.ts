@@ -3,7 +3,7 @@
 // An id whose sticker is gone (deleted for good) is skipped when the list is shown, not here.
 
 import { createAccountPref } from "./accountPrefStore";
-import { PREFS } from "./prefs";
+import { getPref, PREFS, setPref } from "./prefs";
 import { parseRecentStickers, tidyRecentStickers, withRecentSticker } from "./stickerPanelModel";
 import type { SyncedPrefStore } from "./syncedPrefStore";
 
@@ -21,3 +21,7 @@ export const useRecentStickers = recentStickersPref.useValue;
 
 /** Put the sticker first in 「最近用過」, here and on the server. */
 export const rememberPlacedSticker = (id: string): void => recentStickersStore.save(withRecentSticker(recentStickersStore.get().value ?? [], id));
+
+/** The set used last on this browser (saved into, placed from or moved to): where 「存成貼紙」 puts the next one without asking. */
+export const lastStickerSet = (): string => getPref(PREFS.stickerSet) ?? "";
+export const rememberStickerSet = (setName: string): void => { setPref(PREFS.stickerSet, setName); };

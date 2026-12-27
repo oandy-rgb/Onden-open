@@ -280,6 +280,8 @@ export const PREFS = {
   recentStickers: { key: "onden.recentStickers", scope: "account" },
   /** The sticker set used last on this browser: where 「存成貼紙」 puts the next one. */
   stickerSet: { key: "onden.stickerSet", scope: "account" },
+  /** The white edge as last chosen for a placed sticker (lib/stickerRecent): "white" or "none". */
+  stickerEdge: { key: "onden.stickers.edge", scope: "device" },
   /** This device's copy of the account's font choices (lib/fontPrefs): the server keeps the account's. */
   fontsCopy: { key: "onden.fontsCopy", scope: "account" },
   /** The places picked lately in the place picker (lib/recentPlaces): note or tag ids, newest first. */

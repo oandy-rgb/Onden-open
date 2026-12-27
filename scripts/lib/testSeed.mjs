@@ -24,6 +24,13 @@ const PRINTED = "ONDEN_TEST_SEED_PRINTED";
 
 /** PROPS_ALL_FRESH=1 (the daily scheduled run): the known-class list is ignored, every randomized test takes the run's seed. */
 export const ALL_FRESH = process.env.PROPS_ALL_FRESH === "1";
+/**
+ * How much a long test does: `full` in the daily scheduled run, `everyday` in every other one. For a file that would hold up a whole
+ * real-Postgres shard (its time is a floor for the shard: scripts/ci/pgShardLib.mjs).
+ * @param {number} full
+ * @param {number} everyday
+ */
+export const dailyOr = (full, everyday) => (ALL_FRESH ? full : everyday);
 
 /** The known-class list: `{ "<test>": { file, issues, pins, seed } }`, seeds written as strings so the ratchet reads them as values, not counts. */
 export const KNOWN_CLASSES = knownClassList.classes;

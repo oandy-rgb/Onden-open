@@ -97,4 +97,30 @@ describe("a queued attribute write over a server answer", () => {
     const answer = await rpc<Bootstrap>("persistBootstrap", { ...boot({ status: "a", "status/unit": "9" }), last_event_id: "11" });
     expect(answer.nodes[0]!.attrs).toEqual({ status: "a", "status/unit": "10" });
   });
+
+  // Two layers saved together are one request with no field in its path (pageLayerWriter.savePageLayers): each is a queued value like any other.
+  const queuePair = async (images: string, stickers: string) => {
+    await rpc("upsertAttribute", "n1", "page_images", images);
+    await rpc("addPendingWrite", "PUT", "/api/nodes/n1/attributes", JSON.stringify({ attributes: {
+      page_images: { value: images, value_type: "text", base_value: "" }, page_stickers: { value: stickers, value_type: "text", base_value: "" },
+    } }), `pair-${images}`);
+  };
+
+  it("a paired save stands over an earlier single one of the same field, and its unlisted half stays out of the list", async () => {
+    await queue("PUT", "page_images", "v1");
+    await queuePair("v2", "s2");
+    const applied = await rpc<AppliedSyncDelta>("applySync", delta(10, { upsert: [row("page_images", "theirs"), row("page_stickers", "theirs")], delete: [] }));
+    expect(applied.attributes.upsert).toEqual([row("page_images", "v2"), row("page_stickers", "theirs")]);
+    expect((await kept("page_images"))?.value).toBe("v2");
+    expect(await shown()).toEqual({ status: "a", old: "x", page_images: "v2" });
+  });
+
+  it("a note read again while another field's device value is held keeps the paired save", async () => {
+    await queuePair("v2", "s2");
+    await queue("PUT", "status", "b");
+    await rpc("applySync", delta(10, { upsert: [row("status", "c")], delete: [] }));
+    await rpc("persistRemoteNode", note({ status: "c", old: "x", page_images: "v0" }), "11", "s");
+    expect((await kept("page_images"))?.value).toBe("v2");
+    expect(await shown()).toEqual({ status: "b", old: "x", page_images: "v2" });
+  });
 });

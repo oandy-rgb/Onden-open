@@ -2842,6 +2842,7 @@
       "status": 200,
       "shape": {
         "is_owner": "boolean",
+        "membership_epoch": "number",
         "spaces": [
           {
             "can_manage": "boolean",

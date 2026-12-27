@@ -261,7 +261,9 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       ed.status = "live";
       if (welcome) {
         await waitFor(`${NAMES[ed.person]}'s reconnect is answered`, () => stream.frames.some((f) => f.kind === "participants" || f.kind === "closed"));
-        expect(stream.frames.filter((f) => f.kind === "closed"), `stays: ${NAMES[ed.person]} reconnected to an open room and was told it is over`).toEqual([]);
+        // (the room may have ended since: what somebody taken off had typed is refused by the save, on a timer of its own)
+        if (!ed.room.isClosed) expect(stream.frames.filter((f) => f.kind === "closed"), `stays: ${NAMES[ed.person]} reconnected to an open room and was told it is over`).toEqual([]);
+        else count("room ended while reconnecting");
       }
       return true;
     }
@@ -387,8 +389,11 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       const body = await bodyNow();
       const found = wordsIn(body);
       const set = new Set(found);
-      expect(found.length, `once: a word is in the note twice: ${show(body)}`).toBe(set.size);
       const { aside, contested } = await conflicts();
+      // An undecided word may stand twice: a short line split, both halves written in, beside the line as somebody else changed it. Both are shown and asked about.
+      const twice = found.filter((w, i) => found.indexOf(w) !== i);
+      expect(twice.filter((w) => !contested.has(w)).map(show), `once: a word is in the note twice: ${show(body)}`).toEqual([]);
+      if (twice.length) count("undecided word twice");
       for (const w of set) {
         expect(typed.has(w), `once: a word nobody typed: ${show(w)}`).toBe(true);
         if (!contested.has(w)) expect(gone.has(w), `once: a deleted word came back: ${show(w)} in ${show(body)}`).toBe(false);

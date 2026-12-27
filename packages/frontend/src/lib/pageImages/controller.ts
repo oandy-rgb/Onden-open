@@ -110,6 +110,17 @@ export class PageImagesController extends PageLayerStore<PageImagesDoc, ImageSel
     this.persist();
   }
 
+  /** A picture's effects (`fx`, undefined: none): one undo step, saved now. */
+  setEffect(pageKey: string, id: string, fx: unknown): void {
+    if (this.readOnlyValue || !this.image(pageKey, id)) return;
+    this.change(pageKey, (images) => images.map((image) => {
+      if (image.id !== id) return image;
+      const { fx: _old, ...rest } = image;
+      return { ...rest, ...(fx === undefined ? {} : { fx }), updated_at: this.stamp() };
+    }));
+    this.persist();
+  }
+
   /** A drag that was cancelled: the picture goes back to where it started. */
   cancelPreview(): void {
     if (this.dragging === null) return;

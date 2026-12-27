@@ -116,10 +116,23 @@
   .overview-workspace:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)) .notes-center-wrap { flex: 1 1 auto; }
   /* A PDF or handwriting note's column: the note's page fills it (OverviewEditor.css), its own foot padding goes. A panel docked on the bar
      (--ui-dock-clearance) takes its height from the column: the toolbar at the foot stays above it. */
-  .overview-workspace:has(.obsidian-tiptap-wrap--media) .obsidian-main { flex: 1 1 auto; min-height: 0; padding-bottom: 0; }
+  /* Where title, page and toolbar do not all fit (a short screen), the note column scrolls, as it does on a computer: the
+     title goes up out of the way, the page keeps its floor (the 380px of OverviewEditor.css, toolbar included, or the whole
+     column where that is less), and the toolbar stays at the foot of the column, in reach wherever the column is. */
+  /* What is scrolled into view (the caret of typed text, above a raised keyboard) stops above the stuck toolbar: its height,
+     one row or two, is the --sticky-foot the toolbar gives this column (hooks/useStickyFootClearance). */
+  .overview-workspace:has(.obsidian-tiptap-wrap--media) .obsidian-main { flex: 1 1 auto; min-height: 0; padding-bottom: 0; overflow-y: auto; scroll-padding-bottom: var(--sticky-foot, 0px); }
+  /* `flex-shrink` stays 1 (the floor is `min-height`, which holds it). Under 減少動態 every property has a 0.01ms transition, so for
+     one frame after a rotation crosses this breakpoint the old shrink meets the new `flex-basis: auto`: a shrink of 0 let the page
+     area grow to all its pages, and the page book lost its place (scrollTop clamped to 0). */
+  .overview-workspace .note-document .obsidian-tiptap-wrap:has(> .obsidian-tiptap-wrap--media) { flex: 1 1 0; min-height: min(380px, 100%); }
+  /* `clip`, not `hidden`: a box that could scroll would be the one the toolbar sticks in. */
+  .overview-workspace .note-document .obsidian-tiptap-wrap:is(.obsidian-tiptap-wrap--media, :has(> .obsidian-tiptap-wrap--media)) { overflow: clip; }
+  .overview-workspace .obsidian-tiptap-wrap--media .ink-note > .ink-note-toolbar, .overview-workspace .obsidian-tiptap-wrap--media .pdf-node > .pdf-node-bar { position: sticky; bottom: 0; z-index: var(--z-sticky); background: var(--ac-surface); }
   .overview-workspace .obsidian-tiptap-wrap.obsidian-tiptap-wrap--media { min-height: 0; }
-  /* The page book inside has a floor of its own; in this column a floor larger than what is left lays the pages over the toolbar at the foot. */
-  .overview-workspace .obsidian-tiptap-wrap--media .pdf-node .pagebook { min-height: 0; }
+  /* The page book inside has a floor of its own; in this column a floor larger than what is left pushes the toolbar at the foot
+     out of it, or lays the pages over it. */
+  .overview-workspace .obsidian-tiptap-wrap--media .pagebook { min-height: 0; }
   .app-shell:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)), .workspace-grid:is(:has(.view-pane-fill), :has(.obsidian-tiptap-wrap--media)) { padding-bottom: 0; min-height: 0; }
   .view-pane-fill { padding-bottom: 0; }
 }

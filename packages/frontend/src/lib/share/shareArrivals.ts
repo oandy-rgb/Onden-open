@@ -5,6 +5,7 @@
 // Direct import: through the index Rollup warns of a cross-chunk cycle (lib/data/index.ts re-exports reads.ts).
 // eslint-disable-next-line onden/module-entry
 import { reads } from "../data/reads";
+import { arrivalForThisAccount } from "../captureArrival";
 import { registerModuleState } from "../moduleState";
 import type { IncomingShare } from "./shareInbox";
 import { draftWithTitle, mergeShares, parseSharePayload, type RawShare } from "./sharePayload";
@@ -18,7 +19,11 @@ let undelivered: RawShare[] = [];
 let initialTaken = false;
 
 async function collect(initial: RawShare | null): Promise<void> {
-  if (initial && !initialTaken) { initialTaken = true; undelivered.push(initial); }
+  if (initial && !initialTaken) {
+    initialTaken = true;
+    const own = arrivalForThisAccount(initial);
+    if (own) undelivered.push(own);
+  }
   undelivered.push(...await takeWebShares());
   const native = await takeNativeShare();
   if (native) undelivered.push(native);

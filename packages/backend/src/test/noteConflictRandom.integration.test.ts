@@ -171,7 +171,10 @@ describe.skipIf(!isTestDb)("random histories of two versions", () => {
         }
         const odd = badShape(after); if (odd.length && !badShape(v.current.text).length) report(s, "AFTER-SHAPE", { odd, choice: kind, ...more });
         const dd = dups(after).filter((x) => !dups(v.current.text).includes(x)); if (dd.length) report(s, "DOUBLED", { dd, choice: kind, ...more });
-        every.forEach((x) => { if (!have.has(x)) s.gone[d]!.add(x); }); have.forEach((x) => s.gone.forEach((g) => g.delete(x)));
+        every.forEach((x) => { if (!have.has(x)) s.gone[d]!.add(x); });
+        // a word they chose back stands again for everyone, but only over a removal they had taken in: one made elsewhere that has not reached them is not
+        // part of what they chose between, and takes the word out when it arrives, as it does from any text that kept it (seed 70020005: A removed B's line)
+        have.forEach((x) => { if (s.gone[d]!.has(x)) s.gone.forEach((g) => g.delete(x)); });
         if (r() < 0.3) await type(s, pick(peers.map((_, i) => i)), false);
       }
       await all();

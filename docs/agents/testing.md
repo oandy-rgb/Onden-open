@@ -367,6 +367,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   - **PR 的執行**（一般 `vitest run`、CI 的 push／PR）：列出的屬性用列出的種子，其他隨機測試照舊每次新的。開頭在 `[seed]` 那一行下面逐筆印出哪些測試用了列出的種子，不探索。
   - **每天的排程**（`ci.yml` 的 `extended=daily`，整個 workflow 帶 `PROPS_ALL_FRESH=1`）：清單不生效，每個隨機測試都用這一輪的新種子；紅了照舊開 issue，不重跑。
     本機重放：`PROPS_ALL_FRESH=1 PROPS_SEED=<種子>`（失敗訊息印的就是這行）。
+  - **單檔很久的測試**（一個檔的時間是它那片真 Postgres 的下限）：用 `dailyOr(全量, 平常)`（`scripts/lib/testSeed.mjs`）決定做多少，每天的排程跑全量。目前：`noteSaveOldViewRandom`（200／40 段）、`stampedInboxScale`（5,000／2,000 篇）。
   - **只准減少**：`npm run ratchet:check` 比對 `origin/main`，多一筆或多一個 pin／issue 要擁有者的 `ratchet-override`。
   - **修好就刪**：守門 `packages/markdown/src/test/guards/knownClassSeeds.guard.test.ts`。修好時被釘住的 `itFailsBecause` 會轉紅、必須改成 `it`，守門就紅到這一筆被刪掉
     （連同 `knownClassSeed` 呼叫）；測試還在要一筆清單上沒有的名稱（例如問題沒修就刪掉那一筆）也紅，測試本身也會丟錯。

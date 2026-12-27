@@ -4,7 +4,7 @@
 // line does today on a merged note (refused while the anchors unit holds two heads; the note and the task are left as they were).
 // Two or three nodes (helpers/distSim/realNode.ts: PGlite, or new databases on a `_test` server).
 // SAFETY: databases made from the migrated template; nothing shared is touched.
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import { bodyBaseHashOf, readUnit } from "../spine/stampedMerge/index.js";
@@ -22,6 +22,16 @@ import { sha256Hex } from "../utils.js";
 registerShippedModules();
 
 const open: RealNode[] = [];
+/** `lost`: what two heads share cannot be traced through the edit log (services/bodyLineage.ts), so heads with no base this node holds still ask for a
+ *  decision, where the paragraph merge would otherwise find their common version and merge them. */
+const trace = vi.hoisted(() => ({ lost: false }));
+vi.mock("../services/bodyLineage.js", async (original) => {
+  const real = await original<typeof import("../services/bodyLineage.js")>();
+  return { ...real, mergeByHistory: async (...args: Parameters<typeof real.mergeByHistory>) => (trace.lost ? { reason: "chain_broken" as const } : real.mergeByHistory(...args)) };
+});
+// reset before, not after: the ending every test gets (helpers/stampedEnding.ts) has to run as the test did
+beforeEach(() => { trace.lost = false; });
+
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 const BASE = "# Plan\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n";
@@ -102,6 +112,7 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
   // Simulate an older sender that left out the merged base. The receiver already holds both heads.
   // Even a full replay reports no row changes, so only the arrival of the base can repair the view.
   it.each(["whole", "segmented"])("a late base repairs the text, conflicts and link index without another write (%s)", async (how) => {
+    trace.lost = true;
     const { peers: [a, b, c], id, base } = await separateEdits(false, "See [[Budget]].");
     await exchange(b, a);
     const want = "# Plan\n\nFirst by A.\n\nSee [[Budget]].\n\nThird draft.\n";
@@ -183,6 +194,7 @@ describe.skipIf(!isTestDatabase())("notes with two versions over a shown body: m
   }, 600_000);
 
   it("heads with no base held here ('needs-decision') are listed; keeping writes the shown (newer) text", async () => {
+    trace.lost = true;
     const { a, b, id } = await twoPeersWithNote();
     await save(b, id, BASE.replace("Second paragraph.", "Second, by B."), BASE, "a base no node holds");
     await save(a, id, BASE.replace("First paragraph.", "First, by A."), BASE, "a base no node holds");

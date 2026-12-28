@@ -54,11 +54,12 @@ async function withTypedText(answered: Promise<Response>): Promise<Response> {
 }
 
 // A write this page asked its backend for and the backend took (an ok answer to anything but a read). The exchange with the owner's
-// server is not one (/api/peer/…): it writes its own bookkeeping, and counting that would make every exchange look like a new change.
+// server is not one (/api/peer/…), nor is the live-editing channel (/api/collab/…, the server's room): counting what an exchange writes
+// for its bookkeeping would make every exchange look like a new change.
 const writeListeners = new Set<() => void>();
 // the listeners live as long as the page (the save line's); a test starts with none
 registerModuleState({ name: "browserAppBridge.writeListeners", scope: "page", clear: () => { writeListeners.clear(); } });
-const isPageWrite = (method: string, path: string): boolean => method !== "GET" && method !== "HEAD" && !path.startsWith("/api/peer/");
+const isPageWrite = (method: string, path: string): boolean => method !== "GET" && method !== "HEAD" && !path.startsWith("/api/peer/") && !path.startsWith("/api/collab/");
 
 /** Hear each write this page's backend took (browserApp/NodeNotice.tsx: what is not sent to the owner's server yet). Returns the undo. */
 export function onPageWrite(listener: () => void): () => void {
@@ -116,6 +117,8 @@ export async function saveBridgedFile(url: URL | string, fallbackName: string): 
   return name;
 }
 
+const RECONNECT_MS = 1_000;
+
 /** The part of EventSource the app uses (onopen / onmessage / onerror, addEventListener, close, readyState),
  *  reading the stream through the bridge. The worker ends the stream only when the page closes it. */
 function createEventSource(client: WorkerClient) {
@@ -133,6 +136,8 @@ function createEventSource(client: WorkerClient) {
     onmessage: ((event: MessageEvent) => void) | null = null;
     onerror: ((event: Event) => void) | null = null;
     private readonly abort = new AbortController();
+    /** The newest `id:` seen: a stream opened again asks for what came after it. */
+    private lastId: string | null = null;
 
     constructor(url: string | URL, init?: { withCredentials?: boolean }) {
       super();
@@ -152,9 +157,12 @@ function createEventSource(client: WorkerClient) {
     }
 
     private async run(): Promise<void> {
+      let opened = false;
       try {
-        const response = await client.request(new Request(this.url, { headers: { Accept: "text/event-stream" }, signal: this.abort.signal }));
+        const headers = { Accept: "text/event-stream", ...(this.lastId === null ? {} : { "Last-Event-ID": this.lastId }) };
+        const response = await client.request(new Request(this.url, { headers, signal: this.abort.signal }));
         if (!response.ok || !response.body) throw new Error("stream refused");
+        opened = true;
         this.readyState = 1;
         this.emit(new Event("open"), this.onopen);
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -166,6 +174,8 @@ function createEventSource(client: WorkerClient) {
           for (let at = buffer.indexOf("\n\n"); at >= 0; at = buffer.indexOf("\n\n")) {
             const frame = buffer.slice(0, at);
             buffer = buffer.slice(at + 2);
+            const id = /^id: ?(.*)$/m.exec(frame)?.[1];
+            if (id !== undefined) this.lastId = id;
             const data = frame.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).replace(/^ /, "")).join("\n");
             if (data) this.emit(new MessageEvent("message", { data }), this.onmessage);
           }
@@ -173,9 +183,13 @@ function createEventSource(client: WorkerClient) {
         throw new Error("stream ended");
       } catch {
         if (this.readyState === 2) return;
-        // Like a real EventSource whose connection dropped for good: the app's own reconnect takes over.
-        this.readyState = 2;
+        // Like a real EventSource: a stream that was open and ended is asked for again (the live-editing channel counts on it; the live ticks close
+        // theirs on the error and reconnect themselves), a request that was refused is given up.
+        this.readyState = opened ? 0 : 2;
         this.emit(new Event("error"), this.onerror);
+        if (!opened) return;
+        await new Promise((resolve) => setTimeout(resolve, RECONNECT_MS));
+        if (!this.abort.signal.aborted) void this.run();
       }
     }
   };

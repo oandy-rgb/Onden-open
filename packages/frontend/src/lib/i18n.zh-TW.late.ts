@@ -4,6 +4,7 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "Some pictures cannot be shown. Reopen the file online.": "有圖顯示不出來；連上網路後重開這個檔案。",
   "On a note or a tag page, press ＋ (Add a view) in the row of tabs and choose Canvas.": "在筆記或標籤頁上方的分頁列按「＋」（新增檢視），選「白板」。",
   "On a note, press ＋ (Add a view) in the row of tabs and choose Slides.": "在筆記上方的分頁列按「＋」（新增檢視），選「簡報」。",
   "On a note or a tag page, press ＋ (Add a view) in the row of tabs and choose Table.": "在筆記或標籤頁上方的分頁列按「＋」（新增檢視），選「表格」。",

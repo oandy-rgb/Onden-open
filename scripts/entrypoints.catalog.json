@@ -2739,6 +2739,23 @@
       "why": "本子不認得 PDF，PDF 頁的畫面是外殼傳進去的背景：pdf.js 畫布（縮放後等新解析度畫好才換，不閃白）、文字層、連結，遠的頁放掉畫布像素。文字層與連結用百分比排版，縮放不必重畫。"
     },
     {
+      "id": "pdf-open",
+      "need": "要用 pdf.js 打開一份 PDF（抽字、把一塊區域畫成圖等，不是在頁面上顯示它）",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/lib/pdf/pdfjs.ts",
+          "exports": [
+            "openPdf"
+          ]
+        }
+      ],
+      "use": "import { loadPdfCore, openPdf } from \"./lib/pdf\";\ndeclare const bytes: ArrayBuffer;\nconst task = openPdf(await loadPdfCore(), bytes); // or a file's address\nexport const doc = () => task.promise;",
+      "replaces": "直接呼叫 pdf.js 的 getDocument（沒給解碼檔與字型對照表的位置，掃描頁整頁空白）",
+      "rules": [],
+      "why": "pdf.js 解 CCITT、JBIG2、JPEG 2000 與讀沒嵌字型的中日韓文字要另外抓檔；那些檔在哪裡、由頁面抓（service worker 才留得住）只寫在這一處。要知道畫出來的頁有沒有圖解不出來，用同資料夾的 drawPdfPage 畫。"
+    },
+    {
       "id": "pdf-document",
       "need": "要打開一份 PDF，並在畫出來之前就知道每一頁的大小（含頁面旋轉）",
       "area": "介面零件",

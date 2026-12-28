@@ -116,3 +116,18 @@
   pointer-events: auto;
   cursor: pointer;
 }
+
+/* A picture on the page could not be decoded: said on the page, so a scan is never a silent blank. One line along the top
+ * edge, in the margin: only part of the page may be missing, and what is there stays readable. */
+.pdf-page-unshown {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: 0 var(--ac-space-2);
+  line-height: var(--ac-lh-ui);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
+  background: var(--ac-bg);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-caption);
+  text-align: center;
+}

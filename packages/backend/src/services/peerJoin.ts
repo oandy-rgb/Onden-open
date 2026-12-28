@@ -38,6 +38,7 @@ import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
 import { runOnHost } from "../backgroundJobs.js";
+import { deviceRoomsAllowed, noteServerRooms, serverRoomsAsked } from "./deviceRooms.js";
 import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js";
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { askInTurn, exchangeWithHub, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
@@ -286,6 +287,8 @@ export async function joinHub(actor: ActorCtx): Promise<{ pages: number; rows: n
     await db.updateTable("sync_peers").set({ joined_cut: String(cut), joined_from: link.hubNode }).where("peer_role", "=", "hub").execute();
   });
   await keepWrites();
+  // the pages opened next already hear whether the server offers live editing
+  await learnServerRooms(straight);
   log.info("peer", "this computer joined the owner's server", { workspaceId: link.workspaceId, pages: result.pages });
   return result;
 }
@@ -455,6 +458,7 @@ async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> 
       log.warn("peer", "the note exchange succeeded but media replication did not", { err: error });
     }
   }
+  if (outcome.done && deviceRoomsAllowed()) await askServerRooms(link);
   if (!outcome.done) log.info("peer", "an exchange with the server stopped", { step: outcome.step, code: outcome.code, detail: outcome.detail });
   return outcome;
 }
@@ -462,6 +466,29 @@ async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> 
 function exchangeOver(link: HubLink, run: StepRunner): Promise<ExchangeOutcome> {
   const exchange: ExchangeLink = { hub: hubTransportOf(link), records: eachThrough(hubRowRecords, run), here: deviceThrough(link.workspaceId, run) };
   return exchangeWithHub(link.workspaceId, exchange);
+}
+
+/** How long the first read waits to hear whether the server's rooms are open: it holds up the page's opening once. */
+const ASK_ROOMS_MS = 1_500;
+
+/** Whether the server's rooms are open to this device (the route exists only while its switch is on). No answer keeps what was said before, and counts
+ *  as closed when nothing was. */
+async function askServerRooms(link: HubLink): Promise<void> {
+  try {
+    const res = await callHub(link.hubUrl, "/api/peer/collab/open", { method: "GET", credential: link.credential, timeoutMs: ASK_ROOMS_MS });
+    noteServerRooms(res.ok);
+  } catch {
+    if (!serverRoomsAsked()) noteServerRooms(false);
+  }
+}
+
+/** The first time only: what bootstrap says of live editing (deviceRooms.ts roomsOffered) is then the server's word from the first page on. Every
+ *  exchange asks again.
+ *    await learnServerRooms(runOnHost) */
+export async function learnServerRooms(run: StepRunner): Promise<void> {
+  if (serverRoomsAsked() || !deviceRoomsAllowed()) return;
+  const link = await run(readHubLink);
+  if (link?.joined) await askServerRooms(link);
 }
 
 /** The centre's live-editing rooms (/api/peer/collab) as this joined device reaches them: its credential, its turn code and its exchanges stay in here
@@ -478,14 +505,17 @@ export type HubRooms = {
   exchange(): Promise<"done" | "not_yet" | "refused">;
 };
 
-/** Null while this device has not joined a server.
+/** Null while this device has not joined a server. `run`: how its database steps run (StepRunner); the calls to the centre run between them.
  *    const rooms = await hubRooms(); if (rooms) await rooms.request(`/notes/${id}/cursor`, { method: "POST", json: { client_id } }) */
-export async function hubRooms(): Promise<HubRooms | null> {
-  const link = await readHubLink();
+export async function hubRooms(run: StepRunner = straight): Promise<HubRooms | null> {
+  const link = await run(readHubLink);
   if (!link?.joined) return null;
+  const records = eachThrough(hubRowRecords, run);
   const exchange = async (): Promise<"done" | "not_yet" | "refused"> => {
     try {
-      const outcome = await exchangeOver(link, straight);
+      const outcome = await exchangeOver(link, run);
+      // what the exchange took is this device's only once its host keeps it (the browser version's save loop)
+      if (outcome.done) await run(() => keepWrites());
       return outcome.done ? "done" : lastsUntilTheOwnerActs(outcome.code) ? "refused" : "not_yet";
     } catch (error) {
       log.warn("peer", "an exchange for a live-editing room failed", { err: error });
@@ -507,7 +537,7 @@ export async function hubRooms(): Promise<HubRooms | null> {
     exchange,
     async request(path, init) {
       const under = async () => {
-        const codes = (await hubRowRecords.read(link.workspaceId))!;
+        const codes = (await records.read(link.workspaceId))!;
         const first = await judged(await send(path, init, codes.turn));
         // the centre took the offered code and its answer has not come back yet
         return first.stale && codes.offered !== null ? judged(await send(path, init, codes.offered)) : first;
@@ -518,7 +548,7 @@ export async function hubRooms(): Promise<HubRooms | null> {
       await exchange();
       return (await under()).response;
     },
-    join: (path, body) => askInTurn(link.workspaceId, hubRowRecords,
+    join: (path, body) => askInTurn(link.workspaceId, records,
       (turn) => callHub(link.hubUrl, `/api/peer/collab${path}`, { method: "POST", credential: link.credential, json: { ...body, ...turn } }),
       (response) => response.ok),
   };

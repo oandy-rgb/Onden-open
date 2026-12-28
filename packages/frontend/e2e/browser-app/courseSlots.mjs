@@ -88,7 +88,9 @@ for (const { name, vp } of RUNS) {
   await open(COURSE);
   await metaLine().getByTestId("course-slot-today").click();
   check(await until(async () => (await title().catch(() => "")) === "極限的定義"), "the same day again opens the same note, renamed", await title().catch(() => ""));
-  await waitSaved(page);
+  // Opening a note that exists writes nothing, so this freshly loaded page may have no save for waitSaved to see: only
+  // "nothing unsaved" is asked. That a second note was not made is the two checks around this line.
+  check(await until(async () => !(await page.evaluate(async () => (await (await fetch("/api/browser-app/state")).json()).unsaved))), "nothing is left unsaved after opening it again");
   const renamed = await titled("極限的定義"), fresh = await titled("課堂筆記");
   check(renamed.length === 1 && fresh.length === 0, "only one class note was made", `${renamed.join(", ")} / ${fresh.join(", ")}`);
 

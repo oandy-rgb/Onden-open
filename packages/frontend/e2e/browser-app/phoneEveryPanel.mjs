@@ -120,7 +120,7 @@ const tap = (locator) => locator.first().tap({ timeout: 10_000 });
 const button = (name, root = page) => root.getByRole("button", { name, exact: true });
 const settled = () => page.waitForTimeout(450);
 const list = async () => { await tap(page.getByRole("button", { name: "筆記列表" })); await settled(); };
-const tasksDay = async () => { await go("?view=tasks"); await tap(page.getByRole("tab", { name: "一天", exact: true })); await settled(); };
+const tasksDay = async () => { await go("?view=tasks"); await tap(page.getByRole("radio", { name: "天", exact: true })); await settled(); };
 const todoRow = async () => { await tasksDay(); await tap(page.getByRole("button", { name: /^待辦/ })); await page.locator(".cal-todo .tk-row").first().waitFor(); await settled(); };
 let aiReady = false;
 async function aiNote() {

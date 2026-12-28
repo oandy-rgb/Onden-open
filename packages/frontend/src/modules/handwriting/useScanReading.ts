@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { NotePageEntry, PdfLine, PdfLinesByPage } from "@onden/markdown/note-pages";
 import { createElement } from "../../lib/documentAccess";
 import type { LoadedPdf } from "../../components/pdf";
-import { pageLinesOf, readMissingPageText, readPdfPageText, tesseractEngine, type OcrOutcome, type OcrProgress, type OcrTarget } from "../../lib/pdf";
+import { drawPdfPage, pageLinesOf, readMissingPageText, readPdfPageText, tesseractEngine, type OcrOutcome, type OcrProgress, type OcrTarget } from "../../lib/pdf";
 
 /** A recognised page is drawn this many pixels wide at most (about 250 dpi for an A4 page): enough for small print, small enough for a
  *  phone's memory. */
@@ -41,8 +41,8 @@ function targetsOf(entries: ReadonlyMap<string, NotePageEntry>, opened: Readonly
         canvas.height = Math.round(viewport.height);
         const context = canvas.getContext("2d");
         if (!context) throw new Error("no canvas");
-        await page.render({ canvasContext: context, canvas, viewport }).promise;
-        return { picture: canvas, release: () => { canvas.width = 0; canvas.height = 0; } };
+        const { unshown } = await drawPdfPage(page, { canvasContext: context, canvas, viewport }).promise;
+        return { picture: canvas, unshown, release: () => { canvas.width = 0; canvas.height = 0; } };
       },
     }];
   });

@@ -171,12 +171,20 @@ try {
       const grip = await centre(handle);
       await page.mouse.move(grip.x, grip.y, { steps: 4 });
       await page.mouse.down();
-      await page.mouse.move(grip.x + 40, toY, { steps: 8 });
+      // A function: the height is read again while dragging. The room that opens where the block would land pushes what
+      // is below it down, and the pointer is meant to follow what it sees.
+      const aim = async () => (typeof toY === "function" ? toY() : toY);
+      await page.mouse.move(grip.x + 40, await aim(), { steps: 8 });
+      if (typeof toY === "function") for (let i = 0; i < 3; i++) { await page.waitForTimeout(300); await page.mouse.move(grip.x + 40, await aim()); }
       await before();
       await page.mouse.up();
       await page.waitForTimeout(500);
     };
-    const undo = async () => { await lineOf(intro).click(); await page.keyboard.press("Control+z"); };
+    // Undo puts the caret back where it was before the drag (the picture's line, which then shows its source), so the
+    // caret is taken off it again before the next drag looks for the picture.
+    const undo = async () => { await lineOf(intro).click(); await page.keyboard.press("Control+z"); await page.waitForTimeout(300); await lineOf(intro).click();
+      // the picture is drawn again before the next drag measures where things are (it pushes everything below it down)
+      await img.waitFor({ timeout: 10_000 }); await page.waitForFunction(() => document.querySelector(".cm-embed img.cm-md-image")?.complete); await page.waitForTimeout(300); };
 
     // 1. The picture past the paragraph.
     const introBox = (await centre(lineOf(intro))).box;
@@ -196,8 +204,7 @@ try {
     check("Escape cancels: nothing moved", (await bodyNow()) === body);
 
     // 3. The table past a heading.
-    const second = (await centre(lineOf("第二節"))).box;
-    await drag(page.locator(".cm-table").first(), second.y - 4, () => shot("drag-table"));
+    await drag(page.locator(".cm-table").first(), async () => (await lineOf("第二節").boundingBox()).y - 4, () => shot("drag-table"));
     const tableMoved = `${picture}\n\n${intro}\n\n## 第一節\n\n第一節的內文。\n\n${table}\n\n## 第二節\n\n${quoted}`;
     check("the table is under the first heading", await text(tableMoved), JSON.stringify(await bodyNow()));
     await undo();

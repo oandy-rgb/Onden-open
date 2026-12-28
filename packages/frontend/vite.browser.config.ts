@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { appHeadPlugin } from "./src/appShell/vitePlugin";
 import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
+import pdfjsAssetsPlugin from "./scripts/pdfjsAssets.mjs";
 import { codeNotices } from "./scripts/codeNotices.mjs";
 import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
@@ -56,7 +57,7 @@ const preloadFirstScreen: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen, ocrAssetsPlugin(), codeNotices()],
+  plugins: [appHeadPlugin("browser"), react(), tailwindcss(), takeFromPublic, preloadFirstScreen, ocrAssetsPlugin(), pdfjsAssetsPlugin(), codeNotices()],
   publicDir: false,
   // Relative addresses: the folder can be served from any path (a preview address per pull request).
   base: "./",

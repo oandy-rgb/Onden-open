@@ -24,7 +24,7 @@ const HELP = `用法：onden-ai-answerer <指令> [選項]
   external    外部模式：給這個程式「啟動不了、也看管不到」的 AI（例如在別家伺服器上、照自己排程跑的 AI 服務）一步一步地回答
 
 外部模式（不受看管）
-  external next              等一下有沒有問題（最多 25 秒），領第一個領得到的，印出問題、編號與回答期限（JSON）；沒有就印 {"id":null}
+  external next              等一下有沒有問題（最多 25 秒），領第一個領得到的，印出問題、編號與回答期限（JSON）；沒有就印 {"id":null}；問題附了圖就多一個 image（圖片檔的位置，這題結束就刪掉）
   external tools             這個問題能用的 Onden 工具
   external call <工具> '<JSON 參數>'   用這個問題的權限呼叫一個 Onden 工具
   external finish            從標準輸入讀 Markdown 答案交回；空的就回報失敗

@@ -1,5 +1,5 @@
 diff --git a/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs b/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
-index ff381bb..c2af889 100644
+index ff381bb..f733fdc 100644
 --- a/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
 +++ b/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
 @@ -39334,11 +39334,49 @@ class PDFImage {
@@ -175,3 +175,32 @@ index ff381bb..c2af889 100644
    createBitmap(kind, width, height, src) {
      const canvas = new OffscreenCanvas(width, height);
      const ctx = canvas.getContext("2d");
+@@ -40311,10 +40445,24 @@ class PartialEvaluator {
+     const imageMask = dict.get("IM", "ImageMask") || false;
+     let imgData, fn, args;
+     if (imageMask) {
+-      imgData = await PDFImage.createMask({
+-        image,
+-        isOffscreenCanvasSupported: isOffscreenCanvasSupported && !this.parsingType3Font
+-      });
++      try {
++        imgData = await PDFImage.createMask({
++          image,
++          isOffscreenCanvasSupported: isOffscreenCanvasSupported && !this.parsingType3Font
++        });
++      } catch (reason) {
++        // Onden: hand a stencil that cannot be decoded over as null, as a picture is, so the page can say so
++        // (without this the page is blank and nothing but the console knows).
++        if (!ignoreErrors || this.parsingType3Font) {
++          throw reason;
++        }
++        warn(`Unable to decode image mask: "${reason}".`);
++        const failedId = `mask_${this.idFactory.createObjId()}`;
++        operatorList.addDependency(failedId);
++        operatorList.addImageOps(OPS.paintImageXObject, [failedId, w, h], optionalContent);
++        this._sendImgData(failedId, null);
++        return;
++      }
+       if (imgData.isSingleOpaquePixel) {
+         fn = OPS.paintSolidColorImageMask;
+         args = [];

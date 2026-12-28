@@ -251,8 +251,8 @@ function scheduleLeave(entry: Entry, clientId: string): void {
 
 /** The editor answered a heartbeat. From its first answer on the others see it only while answers keep coming: a network that vanishes, or a
  *  proxy that holds its side of a stream open, closes nothing this server could notice. It stays a member, so a page that was asleep or out of
- *  reach comes back as the editor it was, with nothing to type again. An editor that never answered (a page loaded before pages did) is judged
- *  by its stream alone. */
+ *  reach comes back as the editor it was, with nothing to type again, unless the room was full and the same person needed its place meanwhile
+ *  (room.ts removeGoneEditorOf). An editor that never answered (a page loaded before pages did) is judged by its stream alone. */
 function editorAnswered(entry: Entry, clientId: string): void {
   entry.room.setShown(clientId, true);
   clearTimeout(entry.silent.get(clientId));

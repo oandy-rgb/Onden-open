@@ -111,6 +111,8 @@ await page.locator(".phone-view-tabs").getByRole("tab", { name: /第6個檢視�
     await touch("touchEnd", []);
     await page.waitForSelector('[role="menu"]', { timeout: 5000 }).catch(() => {});
     check((await page.locator('[role="menu"]').count()) === 1, "swipe: holding a tab opens its menu");
+    // the menu's choices load on first use (「載入中…」), so they are waited for, not counted the moment the menu shows
+    await page.getByRole("menuitem", { name: "重新命名" }).waitFor({ timeout: 15_000 }).catch(() => {});
     check((await page.getByRole("menuitem", { name: "重新命名" }).count()) === 1 && (await page.getByRole("menuitem", { name: "刪除檢視" }).count()) === 1, "swipe: the menu has rename and delete");
     check((await page.evaluate(() => document.querySelector(".phone-view-tabs .view-tabs-list").scrollLeft)) === holdLeft, "swipe: holding does not scroll the row");
     await shot("phone-tab-menu");

@@ -11,9 +11,10 @@ import { agreeOnLines } from "./lines.js";
 import { composeMoved } from "./moved.js";
 import { splitUnits, type BodyMerge } from "../eventLog/index.js";
 
-/** The merge rule from which this is the merge (6 was this without the recorded moves, recorded.ts; 7 without two sides moving one paragraph, moveClash.ts);
+/** The merge rule from which this is the merge (6 was this without the recorded moves, recorded.ts; 7 without two sides moving one paragraph, moveClash.ts;
+ *  8 without what was dragged on a view of several versions, bodyLineage.ts movesBetween);
  *  rule 5 is the paragraph merge alone, and gives what it gave. */
-export const MOVED_MERGE_RULE = 8;
+export const MOVED_MERGE_RULE = 9;
 
 /** Base paragraphs some side no longer holds, times the paragraphs the sides added: past this nothing is compared. */
 const MAX_PARAGRAPH_PAIRS = 250_000;

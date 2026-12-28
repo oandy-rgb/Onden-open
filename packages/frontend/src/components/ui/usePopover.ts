@@ -42,6 +42,8 @@ export type PopoverOptions = {
    *  `lineTop`: the top of the line being typed in, which stays clear: the surface takes the room
    *  under `y`, or the room above the line when there is little under it. */
   at?: { x: number; y: number; lineTop?: number };
+  /** A press on what matches this selector is not "outside": the surface stays open while the page is worked on. */
+  keepOpenOn?: string;
   /** Leave focus where it is (the surface does not take it, nor give it back). Only useInlinePopover sets this: nothing then hears Esc on the surface. */
   keepFocus?: boolean;
 };
@@ -66,7 +68,7 @@ const MIN_ROOM_BESIDE = 200;
 const GAP = 6;
 const FOCUSABLE = "button:not(:disabled), a[href]";
 
-export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClose, placement = "bottom-end", at, keepFocus }: PopoverOptions): PopoverState<A> {
+export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClose, placement = "bottom-end", at, keepOpenOn, keepFocus }: PopoverOptions): PopoverState<A> {
   const anchor = useRef<A>(null);
   // The surface can mount after `open` turns true (a lazily loaded body renders it on its first open): placing it
   // must wait for the element, or it stays at the corner it started in until something else moves it. The element itself
@@ -154,6 +156,7 @@ export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClo
       if (!(target instanceof Node) || anchor.current?.contains(target) || popup.current?.contains(target)) return;
       // Reading or putting away a notice is not leaving the surface.
       if (target instanceof Element && target.closest(".toast-stack")) return;
+      if (keepOpenOn && target instanceof Element && target.closest(keepOpenOn)) return;
       if (target instanceof Element && target.closest(".ui-popover")) {
         pending = event;
         return;
@@ -175,7 +178,7 @@ export function usePopover<A extends HTMLElement = HTMLDivElement>({ open, onClo
         : trigger?.matches(FOCUSABLE) ? trigger : trigger?.querySelector<HTMLElement>(FOCUSABLE);
       target?.focus({ preventScroll: true });
     };
-  }, [open, keepFocus, popup]);
+  }, [open, keepFocus, keepOpenOn, popup]);
 
   // Back (and Esc when focus is not on the surface) closes the newest surface only: a menu inside a modal first.
   useDismiss(() => { close.current(); }, open);

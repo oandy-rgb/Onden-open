@@ -35,7 +35,8 @@ const rows: Row[] = [
   [7, ABC, P(乙, 丙, 甲), P(`${甲}\n${乙}`, 丙), P(乙, 丙, 甲), true],
   // each moved another paragraph: both moves fit one order
   [8, ABC, P(乙, 丙, 甲), P(丙, 甲, 乙), P(丙, 乙, 甲), true],
-  [9, P(甲, 乙, 甲), P(乙, 甲, 甲), P(甲, `${乙}改`, 甲), P(`${乙}改`, 甲, 甲), true],
+  // two paragraphs alike: whether 乙 or one of them was dragged cannot be told, so it is asked
+  [9, P(甲, 乙, 甲), P(乙, 甲, 甲), P(甲, `${乙}改`, 甲), P(乙, 甲, 甲), false],
   [10, ABC, P(乙, 丙, `${甲}改`), P(甲, `${乙}改`, 丙), P(`${乙}改`, 丙, `${甲}改`), true],
   [11, ABC, P(乙, 甲, 丙), P(甲, 乙, `${丙}改`), P(乙, 甲, `${丙}改`), true],
   [12, ABC, P(乙, `${丙}我`, 甲), P(甲, 乙, `${丙}你`), P(乙, `${丙}我`, 甲), false],
@@ -98,11 +99,11 @@ describe("the fixed cases of the first move step", () => {
 describe("what each step decides", () => {
   it.each([
     ["the moved paragraph leaves its old place, and a stretch is cut", P("- 清單一", "> 引言一行"), P("> 引言一行", "- 清單一"), "- 清單一他", "moved", true],
-    ["no word more often than the sides gained it", P(甲, 丁, "## 標題"), P(`${甲}改`, 丁, "## 標題"), P("## 標題", `${甲}他`, 丁), "lines", false],
-    ["each paragraph as many times as the sides changed it", P("- 清單二", "- 清單一"), "- 清單二", P("- 清單一", "- 清單一", "- 清單二"), "lines", false],
+    ["no word more often than the sides gained it", P(甲, 丁, "## 標題"), P(`${甲}改`, 丁, "## 標題"), P("## 標題", `${甲}他`, 丁), "whole", false],
+    ["each paragraph as many times as the sides changed it", P("- 清單二", "- 清單一"), "- 清單二", P("- 清單一", "- 清單一", "- 清單二"), "whole", false],
     ["moves of different paragraphs fit one order", P(丁, 乙, 丙), P(丙, 乙, 丁), P(丙, 丁, 乙), "moved", true],
-    ["a paragraph that changed places is not gone", P("## 標題", "- 清單一"), P("- 清單一", "## 標題"), "## \n\n標題\n\n\n\n- 清單一", "lines", false],
-    ["nothing is glued to the paragraph before it", P(丁, 丁, "## 標題"), P("丁段寫", "回家作業。", 丁, "## 標題改"), `${丁}\n## 標題\n\n${丁}`, "lines", false],
+    ["a paragraph that changed places is not gone", P("## 標題", "- 清單一"), P("- 清單一", "## 標題"), "## \n\n標題\n\n\n\n- 清單一", "whole", false],
+    ["nothing is glued to the paragraph before it", P(丁, 丁, "## 標題"), P("丁段寫", "回家作業。", 丁, "## 標題改"), `${丁}\n## 標題\n\n${丁}`, "whole", false],
   ] as const)("%s", (_name, base, x, y, path, clean) => {
     expect(run(base, x, y)).toMatchObject({ path, clean });
   });

@@ -71,7 +71,8 @@ export const keptRefusalCode = ({ step, code }: { step: string; code: string }):
 
 /** Refusals that may end by themselves: the clocks apart (the owner sets the time right), the workspace's assumptions (another person leaves, a space comes back
  *  in reach, an upgrade carries a table; services/peerExchange.ts assertOwnNodeTransport), the switch off on the centre. */
-const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", OWN_STAMPS_AHEAD, "peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"]);
+const OWNER_WAIT_CODES = ["peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"];
+const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", OWN_STAMPS_AHEAD, ...OWNER_WAIT_CODES]);
 /** No answer: the network's, never the centre's word. */
 const RETRY_CODES = new Set(["peer_unreachable"]);
 /** A bundle one end could not take because of a fault in that end's code (spine/receivedDerivation.ts `deriving`; services/stuckBundle.ts keeps on which notes):
@@ -87,6 +88,14 @@ const COPY_NOT_KEPT_CODES = new Set(["peer_copy_not_kept"]);
 /** Pages of a bundle did not all arrive, in either direction: a push in several requests whose first ones the centre dropped (it restarted between two;
  *  spine/pushRequests.ts), or a pulled bundle with a page missing. Nothing was taken and the next exchange sends the whole again. */
 const PAGES_LOST_CODES = new Set(["bundle_page_missing"]);
+
+/** Whether a refusal stands until the owner does something: every refusal that stops the schedule, a workspace a device may not take part of
+ *  (another person in it, rows its owner does not read) and the switch off on the centre. Not so for a busy or unreachable centre, or clocks apart
+ *  (those are set right without a decision about this device).
+ *    lastsUntilTheOwnerActs("peer_revoked")   // true */
+export function lastsUntilTheOwnerActs(code: string): boolean {
+  return OWNER_WAIT_CODES.includes(code) || kindOfOutcome({ done: false, code }) === "stop";
+}
 
 /** What an exchange's outcome means for the next (see the top). `null`: a fault that is no refusal (thrown), counted like no answer. Pure.
  *    kindOfOutcome({ done: false, step: "push", code: "peer_revoked" })   // "stop" */

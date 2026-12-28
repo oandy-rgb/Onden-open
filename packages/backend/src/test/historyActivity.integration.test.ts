@@ -453,6 +453,19 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
       expect((await call(w.owner, `/agent-runs/${run}/redo`, { node_ids: [note] })).body).toMatchObject({ undone: [note], kept: [] });
     });
 
+    it("writes of one moment are read in the order they were made, also where their numbers gain a digit", async () => {
+      const day = daysAgo(131);
+      const note = await w.note("a\n\nb\n");
+      await q(`SELECT setval(pg_get_serial_sequence('domain_events', 'id'), (10 ^ length(last_value::text))::bigint - 2) FROM (SELECT max(id) AS last_value FROM domain_events) made`);
+      await edit(w, w.agent, note, "agent\n\nb\n"); const first = await lastEvent(note);
+      await edit(w, w.owner, note, "person\n\nb\n"); const mine = await lastEvent(note);
+      await edit(w, w.agent, note, "person\n\nB\n"); const last = await lastEvent(note);
+      expect(last.length).toBe(first.length + 1);
+      await stamp([first, mine, last], at("16:00", day));
+      expect((await call(w.owner, `/agent-runs/legacy:${w.agent.id}:${first}/undo`, { node_ids: [note] })).body).toMatchObject({ undone: [note], kept: [note] });
+      expect(await w.body(note)).toBe("person\n\nb\n");
+    });
+
     it("a note deleted since the run is skipped and the run's other notes still go back", async () => {
       const day = daysAgo(113);
       const gone = await w.note("g\n");

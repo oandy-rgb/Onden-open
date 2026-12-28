@@ -4,8 +4,8 @@ import type { ContentNode } from "../lib/api";
 import type { LiveEvent } from "../lib/liveEvent";
 import type { BodyConflictChoice, BodyConflictPayload, BodyConflictRegion } from "../lib/bodyConflict";
 import { useT } from "../lib/i18n";
-import { dayLabel, timeLabel } from "../lib/timeLabels";
 import { Pressable } from "./ui";
+import ConflictItemHead from "./ConflictItemHead";
 import { nodeIndexOf } from "../lib/nodeIndex";
 
 /** The inbox's conflicting body edits: two writers changed the same lines of
@@ -44,16 +44,12 @@ export default function BodyConflictList({ conflicts, nodes, onOpenNode, onResol
         const regions = p.conflicts ?? [];
         return (
           <div key={e.id} className="conflict-item">
-            <div className="conflict-item-head">
-              <Pressable className="conflict-item-node" onClick={() => node && onOpenNode(node.id)} title={t("Open node")} disabled={!node}>
-                {node?.title ?? t("(deleted note)")}
-              </Pressable>
-              <time className="conflict-item-time">{`${dayLabel(e.created_at)} ${timeLabel(e.created_at)}`}</time>
+            <ConflictItemHead event={e} node={node} onOpenNode={onOpenNode}>
               <Pressable className="conflict-item-dismiss" onClick={() => onDismiss(e.id)}
                 aria-label={t("Dismiss — keep the note as it is")} title={t("Dismiss — keep the note as it is")}>
                 <X size={12} />
               </Pressable>
-            </div>
+            </ConflictItemHead>
             {regions.length === 0 && (
               <p className="body-conflict-note">{t("Too long to show here. Compare the versions in the note's history.")}</p>
             )}

@@ -32,6 +32,9 @@ export type CollabJoin = {
    *  holds of them (the engine's own form). Sent only to a page that listed it in the join's `engines`. */
   engine?: "eg-walker";
   history?: unknown;
+  /** The page's own backend keeps a copy of the note apart from the server whose room this is (one of the owner's joined devices,
+   *  modules/collab/hubForward.ts): what the page may write into that copy after leaving is stricter (frontend lib/data/roomLeave.ts). */
+  own_copy?: true;
 };
 
 export type CollabSubmit = {

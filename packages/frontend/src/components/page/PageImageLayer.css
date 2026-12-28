@@ -132,8 +132,11 @@
 
 .page-image-actions {
   position: absolute;
-  right: var(--pi-actions-right);
-  top: var(--pi-actions-top);
+  /* Their middle (lib/pageImages actionsPlace); as wide as the buttons, also against the page's right edge. */
+  left: var(--pi-actions-x);
+  top: var(--pi-actions-y);
+  width: max-content;
+  translate: -50% -50%;
   /* Over every picture's press area: a later one must not cover the selected one's buttons. */
   z-index: var(--z-local-1);
   display: flex;

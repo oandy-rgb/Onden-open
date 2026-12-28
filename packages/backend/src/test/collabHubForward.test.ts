@@ -6,10 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hub = vi.hoisted(() => ({
   request: vi.fn(), join: vi.fn(), exchange: vi.fn(),
 }));
-vi.mock("../services/peerJoin.js", () => ({ deviceKind: () => "desktop", hubRooms: async () => hub, joinedHubUrl: async () => "https://server.test" }));
-vi.mock("../services/collabFlag.js", () => ({ peerCollabEnabled: () => true }));
-vi.mock("../services/peerAdmission.js", () => ({ peerTransportOn: () => true }));
-vi.mock("../spine/authority.js", () => ({ requireOwnerPerson: async () => undefined }));
+vi.mock("../services/peerJoin.js", () => ({ hubRooms: async () => hub, joinedHubUrl: async () => "https://server.test" }));
+vi.mock("../services/deviceKind.js", () => ({ deviceKind: () => "desktop" }));
+vi.mock("../services/deviceRooms.js", () => ({ deviceRoomsAllowed: () => true }));
+vi.mock("../spine/authority.js", () => ({ requireOwnerPerson: async () => undefined, assertMayReachOut: () => undefined }));
 vi.mock("../spine/mutate.js", () => ({ requireActor: (actor: unknown) => actor }));
 // no actor is set on the request, so the stream is held without one to watch
 const { forwardToHub } = await import("../modules/collab/hubForward.js");

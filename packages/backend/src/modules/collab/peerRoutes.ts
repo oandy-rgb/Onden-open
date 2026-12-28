@@ -28,6 +28,12 @@ async function deviceCall(c: Ctx, opts: { full: boolean; turn: "current" | "join
   return { peer, noteId, who, workspaceId: peer.workspaceId };
 }
 
+// Whether the rooms are open to this device: the device's screens offer live editing only when its server does (this route is there only when it does).
+router.get("/open", async (c) => {
+  await assertDeviceMayCoedit(requirePeer(c.get("peer"), c.get("actor")), { full: false });
+  return c.json({ open: true });
+});
+
 // `engines`: what the device's page follows besides engine A, passed on as it said it (routes.ts)
 const joinBody = z.object({ turn: z.string().max(64).nullable(), next: z.string().max(64), engines: z.array(z.string().max(32)).max(8).optional() }).strict();
 router.post("/notes/:nodeId/join", async (c) => {

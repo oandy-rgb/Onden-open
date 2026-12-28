@@ -302,12 +302,15 @@ const restoreRelayOf = (running: Running): RestoreRelay => (restoreRelay ??= cre
 }));
 
 const readers = new Map<number, ReadableStreamDefaultReader<Uint8Array>>();
+/** Requests answered outside the queue that the page may give up on while they wait for the server. */
+const leaving = new Map<number, AbortController>();
 
-function toRequest(message: Pick<BridgeRequest, "method" | "path" | "headers" | "body">, origin: string): Request {
+function toRequest(message: Pick<BridgeRequest, "method" | "path" | "headers" | "body">, origin: string, signal?: AbortSignal): Request {
   const method = message.method.toUpperCase();
   return new Request(new URL(message.path, origin).href, {
     method,
     headers: message.headers,
+    signal,
     ...(method === "GET" || method === "HEAD" || message.body === null ? {} : { body: message.body }),
   });
 }
@@ -344,8 +347,15 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
   const refused = unavailableInBrowserApp(message.method, path);
   if (refused) return respond(id, 501, { error: "browser_app_unavailable", detail: `${refused.feature} is not in the browser app` });
 
-  // 「現在同步」 waits for the owner's server without holding the queue (browser/peerNode.ts)
-  const outside = await answerOutsideQueue(message.method, path, () => toRequest(message, running.session.origin));
+  // 「現在同步」 and the live-editing channel wait for the owner's server without holding the queue (browser/peerNode.ts)
+  const left = new AbortController();
+  leaving.set(id, left);
+  const outside = await answerOutsideQueue(message.method, path, () => toRequest(message, running.session.origin, left.signal)).finally(() => leaving.delete(id));
+  if (outside && isEventStream(outside)) {
+    post({ t: "head", id, status: outside.status, statusText: outside.statusText, headers: [...outside.headers.entries()] });
+    await relayStream(id, outside);
+    return;
+  }
   if (outside) {
     const data = await outside.arrayBuffer();
     post({ t: "head", id, status: outside.status, statusText: outside.statusText, headers: [...outside.headers.entries()] });
@@ -376,7 +386,7 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
       response = await run();
     }
     const headers = [...response.headers.entries()];
-    if (response.headers.get("content-type")?.startsWith("text/event-stream") && response.body) {
+    if (isEventStream(response)) {
       // A stream stays open for the life of the page: read it outside the queue (it only relays in-memory ticks).
       post({ t: "head", id, status: response.status, statusText: response.statusText, headers });
       streaming = response;
@@ -423,22 +433,27 @@ async function answer(running: Running, message: BridgeRequest): Promise<void> {
   });
 
   const stream = streaming as Response | null;
-  if (stream?.body) {
-    const reader = stream.body.getReader();
-    readers.set(id, reader);
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const data = value.slice().buffer;
-        post({ t: "chunk", id, data }, [data]);
-      }
-      post({ t: "end", id });
-    } catch {
-      post({ t: "end", id });
-    } finally {
-      readers.delete(id);
+  if (stream) await relayStream(id, stream);
+}
+
+const isEventStream = (response: Response) => Boolean(response.body) && response.headers.get("content-type")?.startsWith("text/event-stream") === true;
+
+/** A stream's pieces to the page, until it ends or the page cancels it. */
+async function relayStream(id: number, stream: Response): Promise<void> {
+  const reader = stream.body!.getReader();
+  readers.set(id, reader);
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const data = value.slice().buffer;
+      post({ t: "chunk", id, data }, [data]);
     }
+    post({ t: "end", id });
+  } catch {
+    post({ t: "end", id });
+  } finally {
+    readers.delete(id);
   }
 }
 
@@ -504,7 +519,7 @@ async function joinFile(running: Running, id: number, file: Blob): Promise<void>
 
 self.onmessage = async (event: MessageEvent<ToWorker>) => {
   const message = event.data;
-  if (message.t === "cancel") { void readers.get(message.id)?.cancel().catch(() => {}); return; }
+  if (message.t === "cancel") { leaving.get(message.id)?.abort(); void readers.get(message.id)?.cancel().catch(() => {}); return; }
   // These two work when the start failed too: they are how a person gets out of "the saved copy cannot be opened".
   if (message.t === "export-copy") {
     // A read that fails is said as such ("unreadable"), not as "nothing saved".

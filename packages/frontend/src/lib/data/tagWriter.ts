@@ -6,7 +6,7 @@ import { makeWriteLifecycle } from "./writeLifecycle";
 import type { DataCtx } from "./types";
 import { nodeHasTag } from "../nodeTags";
 import { nodeOf } from "../nodeIndex";
-import { loadedOnFirstUse } from "./loadedOnFirstUse";
+import { loadedOnFirstUse } from "../loadedOnFirstUse";
 
 /** The code of tagWriter.create (lib/offlineWarmup fetches it ahead, so a first tag made offline still queues). */
 export const loadTagCreate = () => import("./tagCreate");

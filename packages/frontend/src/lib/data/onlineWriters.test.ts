@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDomainContext } from "./domainWriters";
-import { loadedOnFirstUse } from "./loadedOnFirstUse";
+import { loadedOnFirstUse } from "../loadedOnFirstUse";
 import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor, lazyNoteRescues } from "./onlineWriters";
 import { makeBlockChildWriter } from "./blockChildWriter";
 import { makeBlockLinkWriter } from "./blockLinkWriter";

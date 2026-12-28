@@ -395,8 +395,9 @@
 - **浮在上面的東西**（通知堆、手機輸入工具列、裝置通知、旅行時詢問）離邊緣的距離寫成 `max(原本距離, 內縮)` 或 `原本距離 + 內縮`，沒有內縮時與原來相同。彈出選單（`ui-popover`）由 `usePopover` 算位置，不在 CSS 讓位，頂端列在它上方，一般碰不到邊。
 - **覆蓋整個視窗的東西**（放大的 PDF／手寫頁、對話框 `.ui-modal`、歷史、錯誤頁、設定）把內縮算進自己的內距，背景仍鋪滿到螢幕邊。
 - **瀏覽器回報 0、視窗卻在狀態列底下**（issue #3051：擁有者的 Galaxy Tab S9 橫向，系統更新後）。`appShell/statusBarBoot.js` 的 `assumedStatusBar` 在下面**全部**成立時假定頂端內縮 24px（Android 狀態列至少 24）：
-  `display-mode: standalone`、Chromium on Android、沒有元素在全螢幕、視窗寬＝螢幕的某一邊（±1）、螢幕另一邊減去視窗高 < 24。其他情況一律 0。
+  `display-mode: standalone`、Chromium on Android、沒有元素在全螢幕、視窗寬＝螢幕的某一邊（±2，兩邊的四捨五入）、螢幕另一邊減去視窗高 < 24。其他情況一律 0。
   - Android 用 `"onorientationchange" in window`（Chromium 只在 Android 版開 `OrientationEvent`，「電腦版網站」改了 user agent 也不影響）加 `navigator.vendor === "Google Inc."`（排除 iOS WebKit）判斷，所以桌面的已安裝 App（含工作列隱藏的最大化視窗）、iPhone 主畫面 App 是 0；Android App（Capacitor）與瀏覽器分頁不是 standalone。
+  - **三星瀏覽器（user agent 有 `SamsungBrowser`）只看量到的大小**，不問 `display-mode`、也不問是不是 Chrome 的廠商名（2026-12-28）：擁有者的平板用的是三星瀏覽器 31，12-23 加的規則在上面沒有生效；從截圖看頁面底部被切掉，頁面高度幾乎等於螢幕，所以高度條件成立，沒過的只剩「認出是安裝版」那幾條。是哪一條沒有讀過。分頁有瀏覽器自己的工具列，沒用到的高度超過 24，不會誤判；使用者自己關掉狀態列又收起工具列時，上面會多空 24px。
   - 視窗高：輸入欄位有焦點時取這個寬度看過最高的值（鍵盤縮小視窗不改答案），沒有焦點時取現在的值（進分割畫面會發現）。
   - head 裡的行內 script（第一次繪製前就有答案，不進開機 JS；`appCsp.ts` 列它的雜湊，改了函式要更新）寫 `--onden-assumed-safe-top`；`chrome-heights.css` 只在 `env()` 是 0 時採用它，瀏覽器一回報真的內縮就以它為準，兩者不相加。
   - 不處理（維持原狀）：三鍵導覽列（沒用到的高度是 48）、分割／浮動視窗、頁面縮放不是 100%、Firefox。實際狀態列高於 24 時仍會蓋住超出的部分。

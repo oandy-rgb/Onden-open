@@ -22,7 +22,7 @@ export const APP_CSP_REPORT_PATH = "/api/csp-report";
  *  `npm run build` (packages/frontend/scripts/check-app-csp.mjs) fails when a page has an inline script not listed here,
  *  or when a listed one is in no page; its message gives the hash to put here. */
 export const APP_INLINE_SCRIPT_HASHES: readonly string[] = [
-  "sha256-1Xq2aOcHLBI/udMk+DK8ovp2nDkb7ePqYRdZwEP7tQs=", // appShell/statusBarBoot.js: the status-bar rule, in the head
+  "sha256-yRL4/g4EjahGad8zYRSbOQOYI7UpHtdICZbvcluktPQ=", // appShell/statusBarBoot.js: the status-bar rule, in the head
   "sha256-Oq0JriVY4cqxwtlT/17ZbHiC+bF7NWFxaJvJVlRifsA=", // index.astro: theme before the first paint
   "sha256-Fm/fGGvk+gMe9brt8wHbyj9wupZ8ACB9U9l2SdNqklA=", // appShell/bootFailureBoot.js: the loading screen's answer to code that did not arrive
   "sha256-eIXWvAmxkr251LJZkjniEK5LcPF3NkapbJepohwYRIc=", // Astro: client:only loader

@@ -6,10 +6,12 @@
 
 import { describe, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
-import { dbDriver, q, withTransaction } from "../db.js";
+import { dbDriver, q, queryOnSeparateConnection, withSavepoint, withTransaction } from "../db.js";
 import { sha256Hex } from "../utils.js";
+import { textWriter } from "../spine/deletedTexts.js";
 import { storeBases } from "../spine/historyLayer.js";
 import { putBlob } from "../services/blobs.js";
+import { deleteUnreferencedBlobs } from "../services/purgedContent.js";
 import { collectOrphanBlobs } from "../services/maintenance/prune.js";
 import { pruneEvents } from "../db.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
@@ -85,6 +87,35 @@ describe.skipIf(!isTestDb)("blob GC grace (DB)", () => {
     release();
     await t1; await t2;
     expect(winner).toBe("t2 done");
+  });
+
+  // A bundle that deletes one note for good and brings a version of another with the same words (stampedBundleTwoProcess, PROPS_SEED=414686241): put from another
+  // connection, the text waited for the transaction that had deleted it, and that transaction for the text (57014 after 15 s, every time it was offered).
+  it.each([
+    ["a text", (content: string) => putBlob(content)],
+    ["a text a bundle brings", (content: string) => storeBases([content, `beside ${content}`].map((t) => ({ kind: "blob", hash: sha256Hex(t), content: t, base: true }) as const))],
+  ])("%s this transaction deleted is put back in it, and stays", async (_, put) => {
+    const body = `the same words ${randomUUID()}`;
+    const hash = await putBlob(body);
+    await withTransaction(async () => {
+      expect(await deleteUnreferencedBlobs([hash])).toEqual([hash]);
+      await put(body);
+      expect(await exists(hash)).toBe(true);
+    });
+    expect(await exists(hash)).toBe(true);
+  });
+
+  it("a delete that was rolled back is forgotten: the text is put on its own connection again", async () => {
+    const hash = await putBlob(`kept words ${randomUUID()}`);
+    await withTransaction(async () => {
+      await expect(withSavepoint(async () => {
+        await deleteUnreferencedBlobs([hash]);
+        expect(textWriter(hash)).toBe(q);
+        throw new Error("not this one");
+      })).rejects.toThrow("not this one");
+      expect(textWriter(hash)).toBe(queryOnSeparateConnection);
+    });
+    expect(await exists(hash)).toBe(true);
   });
 
   it("a body is stored under the SHA-256 of its bytes, with its size in bytes", async () => {

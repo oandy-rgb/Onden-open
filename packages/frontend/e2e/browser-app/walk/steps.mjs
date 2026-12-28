@@ -8,11 +8,12 @@ const WAIT = { timeout: 15_000 }; // a bound for a wait on the app, not a pause
 
 // ── what a typed note looks like ────────────────────────────────────────────────────────────────────────────────────
 /** The keys of a student's note: a heading, a sentence ending in a tag, two checkbox lines (the list carries on by itself),
- *  an empty Enter to leave the list, and a quote. */
+ *  an empty Enter to leave the list (which leaves a blank line, lib/editorAfterBlock: without it the
+ *  quote would belong to the list item), and a quote. */
 export const NOTE_LINES = ["## 定義", "LL(1) 文法要先算 First 集合，再算終端符號的 Follow #編譯器", "- [ ] 做歷屆 BA2_A", "讀完第 4 章"];
 export const QUOTE = "> 若 A → aβ，則 a 屬於 First(A)。";
-/** The saved markdown that typing NOTE_LINES, Enter, Enter, QUOTE must give (the second Enter takes the empty item away). */
-export const NOTE_MARKDOWN = "## 定義\nLL(1) 文法要先算 First 集合，再算終端符號的 Follow #編譯器\n- [ ] 做歷屆 BA2_A\n- [ ] 讀完第 4 章\n> 若 A → aβ，則 a 屬於 First(A)。";
+/** The saved markdown that typing NOTE_LINES, Enter, Enter, QUOTE must give (the second Enter turns the empty item into the blank line). */
+export const NOTE_MARKDOWN = "## 定義\nLL(1) 文法要先算 First 集合，再算終端符號的 Follow #編譯器\n- [ ] 做歷屆 BA2_A\n- [ ] 讀完第 4 章\n\n> 若 A → aβ，則 a 屬於 First(A)。";
 export const BODY_WORD = "終端"; // only in the body of the typed note
 const SNIPPET_WORD = "終端符號";
 
@@ -104,21 +105,15 @@ export const createPanelIsAnchored = step("2 「建立」面板的位置（第�
   const { report, page } = w;
   const topbarBottom = await topbar(w).evaluate((el) => el.getBoundingClientRect().bottom);
   const view = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
-  for (const [i, label] of ["第一次打開", "第二次打開"].entries()) {
+  for (const label of ["第一次打開", "第二次打開"]) {
     const { panel, buttonRect, panelRect: p } = await openCreatePanel(w);
     const inside = p.x >= 0 && p.y >= 0 && p.right <= view.w && p.bottom <= view.h;
     const clearOfTopbar = p.y >= topbarBottom;
     const underButton = Math.abs(p.x - buttonRect.x) <= 24 && p.y >= buttonRect.bottom - 2 && p.y <= buttonRect.bottom + 24;
     const where = `面板 (${Math.round(p.x)},${Math.round(p.y)}) ${Math.round(p.width)}×${Math.round(p.height)}，按鈕 (${Math.round(buttonRect.x)},${Math.round(buttonRect.y)})`;
     report.check(inside, `${label}：面板整個在視窗內`, where);
-    if (i === 0) {
-      // Seen on the first open after load (2026-11-17, local build of main): the panel sits at (8,8) over the top bar.
-      report.expectFail(clearOfTopbar, `${label}：面板沒有蓋住上方列`, "第一次打開時面板停在視窗左上角 (8,8)，蓋住上方列；之後才錨在按鈕下方");
-      report.expectFail(underButton, `${label}：面板錨在按下去的按鈕下方`, "同上：第一次沒有錨定");
-    } else {
-      report.check(clearOfTopbar, `${label}：面板沒有蓋住上方列`, where);
-      report.check(underButton, `${label}：面板錨在按下去的按鈕下方`, where);
-    }
+    report.check(clearOfTopbar, `${label}：面板沒有蓋住上方列`, where);
+    report.check(underButton, `${label}：面板錨在按下去的按鈕下方`, where);
     await cancelCreatePanel(w, panel);
   }
 });
@@ -236,6 +231,9 @@ export const drawsOneStroke = step("7 回到筆記，加「手寫」分頁並畫
   report.check(await page.getByRole("tab", { name: "手寫" }).count() === 1, "分頁列多了「手寫」");
   const banner = page.locator(".welcome-banner").first();
   report.observe("語言橫幅在手寫頁上方的高度（px，0 = 沒有）", await banner.evaluate((el) => Math.round(el.getBoundingClientRect().height)).catch(() => 0));
+  // Closed like a person would, before the blank page is read: it pushes the page down behind the toolbar and is gone after
+  // a reload, and the pixels read before and after must be of the same, uncovered part of the page.
+  if (await banner.count()) { await w.press(banner.locator(".welcome-banner-dismiss")); await banner.waitFor({ state: "detached" }); }
   const box = await settledRect(surface);
   const path = Array.from({ length: 13 }, (_, i) => [0.2 + (i * 14) / box.width, 0.2 + (Math.sin(i / 2) * 30) / box.height]);
   // The picture behind the page must be as big as the page shows (device pixels × width); when it is not (see canvasFollowsPageWidth,
@@ -324,7 +322,7 @@ export const canvasFollowsPageWidth = step("10 開關資訊面板，手寫頁的
     const now = await pollUntil(page, () => probeInk(page, [[0.5, 0.5]]), (r) => r.sized, { timeout: 3_000 });
     if (!now.sized) bad.push(`${label}資訊面板後，頁面寬 ${Math.round(rect.width)} px，畫布 ${now.size.join("、")}`);
   }
-  report.expectFail(bad.length === 0, "資訊面板開關後，手寫頁的畫布大小 = 頁面寬 × 裝置像素", bad.join("；") || "畫布大小跟著頁面");
+  report.check(bad.length === 0, "資訊面板開關後，手寫頁的畫布大小 = 頁面寬 × 裝置像素", bad.join("；"));
 });
 
 /** Last: what the page reported during the whole walk. */

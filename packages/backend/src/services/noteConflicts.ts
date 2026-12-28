@@ -35,7 +35,7 @@ import { attributesFollowText } from "./bodyAttributeHeads.js";
 import { applyNodeColumns, updateNode, writtenSave } from "./nodeUpdate.js";
 import { AuthorityError, assertAuthority } from "../spine/authority.js";
 import { canReadNode } from "./readPolicy.js";
-import { leftOut, mergeWholeBlocks, withoutRepeats, wordsOfBoth } from "./paragraphUnion.js";
+import { leftOut, noteWith, withoutRepeats, wordsOfBoth } from "./paragraphUnion.js";
 import { mergedBodies } from "./noteConflictMarks.js";
 import { applyBodyChange } from "./bodySideEffects.js";
 import { bodyAttributes } from "./nodes.js";
@@ -186,7 +186,7 @@ async function otherVersions(workspaceId: string, noteId: string, current: { tit
   const out = new Map<string, OtherVersion>();
   for (const v of waiting) {
     const base = v.body === undefined ? null : bases.get(v.body) ?? null;
-    const with_ = v.body === undefined ? null : base === null ? v.body : withoutRepeats(mergeWholeBlocks(base, v.body, current.text), held);
+    const with_ = v.body === undefined ? null : base === null ? v.body : withoutRepeats(noteWith(base, v.body, current.text), held);
     const text = with_ === current.text ? null : with_;
     const title = v.title === undefined || v.title === current.title ? null : v.title;
     if (text === null && title === null) continue;

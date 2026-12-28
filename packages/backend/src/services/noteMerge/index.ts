@@ -8,27 +8,28 @@
 //   await commonBaseOf(noteId, pair, textOf)      the newest text two heads are PROVED to both come from, or null: what a person compares them against
 //   notesHistoryMayChange(notes)                  of notes whose earlier versions just arrived, those whose view may now be another
 //
+//   withStretchesBack(base, version, shown)   `shown` without what it did where it removed or joined paragraphs `version` rewrote: a choice's text is merged with it
+//   inWordsOf(shown, base, version)         `version` with what only `shown` reworded in `shown`'s words: a choice that keeps both does not have it twice
+//
 //   mergeSavedTextByParagraphs, mergeHeadsByParagraphs   the same two answers with the switches on, whatever they are: what the shadow mode reports.
 //
-// An AI run's undo and redo merge by paragraphs whatever the switches say (undo.ts). Otherwise two algorithms: by lines (mergeBody, what there was) and by paragraphs (paragraphs.ts, over the version the edit log traces the heads back to), each
-// behind its switch (switches.ts), both on. Where the paragraph merge cannot answer, the answer is the line merge's, held to lineCheck.ts. All are
-// pure functions of the synced state: the versions, their edits and the heads' stamps.
+// An AI run's undo and redo merge by paragraphs whatever the switches say (undo.ts). Otherwise by paragraphs (paragraphs.ts, over the version the edit log
+// traces the heads back to), behind two switches (switches.ts), both on; off, by lines (mergeBody, what there was before). Where the paragraph merge cannot
+// answer, a person is asked about the whole text. All are pure functions of the synced state: the versions, their edits and the heads' stamps.
 import { shownBodyOf, bodyBaseHashOf, compareStamps, shownHeadsOf, type BodyMergeFn, type BodyResolution, type Stamp, type Unit } from "../../spine/stampedMerge/index.js";
 import { sha256Hex } from "../../utils.js";
 import type { MoveNote } from "@onden/contract";
 import { mergeByHistory, movesBetween, type Unreplayable } from "../bodyLineage.js";
 import { movedParagraphs, verifiedMoves, type Drag } from "../blockMoves/index.js";
 import { CURRENT_BODY_MERGE_RULE, mergeBody, splitUnits, type BodyMerge } from "../eventLog/index.js";
-import { composeParagraphs, type MergeSide } from "./compose.js";
-import { checkedLines } from "./lineCheck.js";
-import { answerByParagraphs, mergeParagraphs, MOVED_MERGE_RULE } from "./paragraphs.js";
+import type { MergeSide } from "./compose.js";
+import { answerByParagraphs, mergeParagraphs, MOVED_MERGE_RULE, type Answer } from "./paragraphs.js";
 import { mergeUndo } from "./undo.js";
+export { inWordsOf, withStretchesBack } from "./removedTogether.js";
 import { PARAGRAPH_MERGE_RULE, SAVE_MERGES_BY_PARAGRAPH } from "./switches.js";
 
-/** The rules that merge by paragraphs: any other later one is another way of merging (also the way back to lines). */
-const headsMergeByParagraph = (): boolean => [PARAGRAPH_MERGE_RULE, MOVED_MERGE_RULE].includes(CURRENT_BODY_MERGE_RULE as number);
-/** Whether the build also carries one side's moves, and holds the lines' answer to the check. */
-const carriesMoves = (): boolean => (CURRENT_BODY_MERGE_RULE as number) === MOVED_MERGE_RULE;
+/** Any later rule is another way of merging (also the way back to lines). */
+const headsMergeByParagraph = (): boolean => (CURRENT_BODY_MERGE_RULE as number) === MOVED_MERGE_RULE;
 
 /** The rule every stored view has to have been worked out under, or null while none may be another's: once the paragraph rule has been reached,
  *  whichever way the rule went since (a stored row does not say which rule made it), all of them are worked out again once for each rule
@@ -39,9 +40,9 @@ export const storedViewsRule = (): number | null => ((CURRENT_BODY_MERGE_RULE as
 export const notesHistoryMayChange = (notes: readonly string[]): readonly string[] => (headsMergeByParagraph() ? notes : []);
 
 type Save = {
-  /** A person's edit; a restore, an undo or a choice between two versions putting a text that was there before back (which merges by lines);
-   *  or the undo or redo of an AI run, which takes its change back paragraph by paragraph (undo.ts) and always keeps what the note held. */
-  by: "person" | "restore" | "run";
+  /** A person's edit, a restore, or a choice between two versions; or the undo or redo of an AI run, which takes its change back paragraph by
+   *  paragraph (undo.ts) and always keeps what the note held. */
+  by: "person" | "run";
   /** Which side keeps what both changed: the writer's (default), or what the note held (an undo must not overwrite). */
   keep?: "current" | "incoming";
   /** What each side is known to have dragged (movesOfSave); without it, that is told by the order of the paragraphs. */
@@ -66,66 +67,37 @@ export async function movesOfSave(noteId: string, base: string, sent: string, he
   return { sent: own, held: side!.moves ?? [] };
 }
 
-/** Which way an answer was reached: by paragraphs, with one side's moves, or by lines and then checked. */
-type Answer = { merge: BodyMerge; path: "paragraphs" | "moved" | "lines" };
-
-/** By paragraphs, else by lines: the first side wins a conflict either way. Without `moves`, the paragraph rule as it is: nothing is checked. */
-function paragraphsElseLines(base: string, sides: readonly MergeSide[], lines: () => BodyMerge, moves: boolean): Answer {
-  if (moves) return answerByParagraphs(base, sides) ?? { merge: checkedLines(base, sides, lines()), path: "lines" };
-  const merge = composeParagraphs(base, sides);
-  return merge ? { merge, path: "paragraphs" } : { merge: lines(), path: "lines" };
-}
-
 /** A person's save by paragraphs. The writers' names only fix which of two insertions at one point comes first (the merge is computed once and
  *  stored): the text already held. */
-function savedByParagraphs(base: string, sent: string, held: string, { keep, moves: known }: Pick<Save, "keep" | "moves">, moves: boolean): Answer {
+function savedByParagraphs(base: string, sent: string, held: string, { keep, moves: known }: Pick<Save, "keep" | "moves">): Answer {
   const sides: MergeSide[] = [{ writer: { origin: "sent", seq: 1 }, text: sent, moves: known?.sent }, { writer: { origin: "held", seq: 1 }, text: held, moves: known?.held }];
-  if (keep === "current") sides.reverse();
-  return paragraphsElseLines(base, sides, () => mergeBody(base, sides[0]!.text, sides[1]!.text), moves);
+  return answerByParagraphs(base, keep === "current" ? sides.reverse() : sides);
 }
 
-/** The same with the switches on and the moves carried, told by the order of the paragraphs: what the shadow mode reports. */
+/** The same with the switches on, the moves told by the order of the paragraphs: what the shadow mode reports. */
 export function mergeSavedTextByParagraphs(base: string, sent: string, held: string, keep: Save["keep"]): BodyMerge & { path: Answer["path"] } {
-  const { merge, path } = savedByParagraphs(base, sent, held, { keep }, true);
+  const { merge, path } = savedByParagraphs(base, sent, held, { keep });
   return { ...merge, path };
 }
 
 export function mergeSavedText(base: string, sent: string, held: string, { by, keep, moves }: Save): BodyMerge {
   if (by === "run") return mergeUndo(base, sent, held);
-  const lines = () => (keep === "current" ? mergeBody(base, held, sent) : mergeBody(base, sent, held));
-  // a save that changed no text (a title only) just keeps what is held, which the line merge does
-  if (!SAVE_MERGES_BY_PARAGRAPH || by === "restore" || sent === base) return lines();
-  return savedByParagraphs(base, sent, held, { keep, moves }, carriesMoves()).merge;
-}
-
-/** The line merge of several heads over `base`, as the view folds them (oldest first), saying every conflict met on the way. */
-function linesOfHeads(base: string, newestFirst: readonly string[]): BodyMerge {
-  const [oldest, ...rest] = [...newestFirst].reverse();
-  return rest.reduce<BodyMerge>((so, next) => {
-    const r = mergeBody(base, next, so.merged);
-    return { merged: r.merged, clean: so.clean && r.clean, conflicts: [...so.conflicts, ...r.conflicts] };
-  }, { merged: oldest!, clean: true, conflicts: [] });
+  if (!SAVE_MERGES_BY_PARAGRAPH) return keep === "current" ? mergeBody(base, held, sent) : mergeBody(base, sent, held);
+  return savedByParagraphs(base, sent, held, { keep, moves }).merge;
 }
 
 /** One head's text and the stamp of the write that made it. */
 type HeadText = { stamp: Pick<Stamp, "wall" | "counter" | "origin" | "seq">; text: string };
 
 /** What the view of `heads` (one per text) comes to with the paragraph rule, whatever rule this build runs: the merged text, the version it was merged
- *  from (`named`, the one the heads name, or the one the edit log traces them back to) and how it was reached, or why it cannot be had, so the view is
- *  what it was before. Lines answer only over the version the heads name. */
-export async function mergeHeadsByParagraphs(noteId: string, heads: readonly HeadText[], named: string | null, moves: boolean):
-  Promise<(Answer & { base: string }) | { reason: Unreplayable | "by_lines" }> {
+ *  from (`named`, the one the heads name, or the one the edit log traces them back to) and how it was reached, or why there is no such version. */
+export async function mergeHeadsByParagraphs(noteId: string, heads: readonly HeadText[], named: string | null): Promise<(Answer & { base: string }) | { reason: Unreplayable | "bases_conflict" }> {
   const newestFirst = [...heads].sort((a, b) => compareStamps(b.stamp as Stamp, a.stamp as Stamp));
-  if (named !== null) {
-    const written = newestFirst.map((h) => ({ writer: h.stamp, text: h.text }));
-    const sides = moves ? await withMoves(noteId, named, written) : written;
-    return { ...paragraphsElseLines(named, sides, () => linesOfHeads(named, sides.map((s) => s.text)), moves), base: named };
-  }
+  if (named !== null) return { ...answerByParagraphs(named, await withMoves(noteId, named, newestFirst.map((h) => ({ writer: h.stamp, text: h.text })))), base: named };
   const writes = newestFirst.map((h) => ({ o: h.stamp.origin, s: h.stamp.seq, h: sha256Hex(h.text), wall: h.stamp.wall, counter: h.stamp.counter }));
-  const traced = await mergeByHistory(noteId, writes, moves ? async (base, sides) => mergeParagraphs(base, await withMoves(noteId, base, sides)) : composeParagraphs);
-  if ("reason" in traced) return traced;
-  // the trace does not say which of the two answered, and the view does not ask
-  return { merge: traced.merge, path: "paragraphs", base: traced.base };
+  const traced = await mergeByHistory(noteId, writes, async (base, sides) => mergeParagraphs(base, await withMoves(noteId, base, sides)));
+  // the trace does not say which way the answer was reached, and the view does not ask
+  return "reason" in traced ? traced : { merge: traced.merge, path: "paragraphs", base: traced.base };
 }
 
 const byLines: BodyMergeFn = (base, incoming, current) => {
@@ -161,14 +133,9 @@ export async function mergeHeads(noteId: string, unit: Unit, textOf: (hash: stri
   const oldestFirst = [...heads].sort((a, b) => compareStamps(a.stamp, b.stamp));
   const distinct = oldestFirst.filter((h, i) => oldestFirst.findIndex((o) => o.value === h.value) === i).reverse();
   if (distinct.length < 2) return asBefore();
-  const answer = await mergeHeadsByParagraphs(noteId, distinct.map((h) => ({ stamp: h.stamp, text: h.value as string })), named, carriesMoves());
+  const answer = await mergeHeadsByParagraphs(noteId, distinct.map((h) => ({ stamp: h.stamp, text: h.value as string })), named);
   if ("reason" in answer) return asBefore();
-  const { merge: merged, path, base } = answer;
-  // by lines the view shows what it did before, unless the check finds its "merged" wrong
-  if (path === "lines") {
-    const before = asBefore();
-    if (merged.clean || !carriesMoves() || before.resolution.kind !== "merged") return before;
-  }
+  const { merge: merged, base } = answer;
   const resolution: BodyResolution = merged.clean ? { kind: "merged", text: merged.merged } : { kind: "conflict", text: merged.merged, offered: distinct.slice(1) };
   return { resolution, base, moveNotes: merged.moveNotes };
 }

@@ -145,6 +145,19 @@ try {
   check(errors.length === 0, "the page raised no errors", errors[0] ?? "");
   await context.close();
 
+  // Samsung Internet (the owner's tablet, 2026-12-28): known by its name, not by what it says about being installed.
+  const samsung = await openApp(browser, site, TABLET, { seed: false, beforeLoad: (context) => context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "userAgent", { get: () => "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/148.0.0.0 Safari/537.36" });
+    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "" });
+  }) });
+  await installHelpers(samsung.page);
+  const under = await look(samsung.page);
+  check(under.bar === 72 && under.highest >= 23.5, "Samsung Internet that does not say it is an installed app: the top bar is 48+24px", `bar ${under.bar}, highest button ${under.highest}`);
+  await resize(samsung.page, await samsung.context.newCDPSession(samsung.page), 1204, 660);
+  const tab = await look(samsung.page);
+  check(tab.bar === 48, "Samsung Internet with its own bars above the page (a tab): the top bar is 48px", `bar ${tab.bar}`);
+  await samsung.context.close();
+
   // A desktop installed app, maximised with the taskbar hidden: not Android (no window.orientation).
   const desktop = await openApp(browser, site, { id: "desktop", width: 1204, height: 738, screen: SCREEN }, { seed: false, beforeLoad: standalone });
   await installHelpers(desktop.page);

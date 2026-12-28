@@ -44,6 +44,7 @@ import { removeMediaFiles } from "./media.js";
 import { isGeneratedMedia } from "./mediaStore.js";
 import { fileOwnedNowSql, presentationText } from "./mediaOwners.js";
 import { recordSnapshotMedia } from "./snapshotMedia.js";
+import { textsDeletedHere } from "../spine/deletedTexts.js";
 import { modulesSnapshotPurged } from "../spine/nodeHooks.js";
 import { SHOWN_MARKDOWN_OF_CONTENT_NODES, SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
 
@@ -183,7 +184,9 @@ export async function deleteUnreferencedBlobs(hashes: readonly string[]): Promis
   const going = hashes.filter((hash) => !keep.has(hash));
   if (going.length === 0) return [];
   const deleted = await db.deleteFrom("blobs").where(sql<boolean>`hash = ANY(${going}::text[])`).returning("hash").execute();
-  return deleted.map((row) => row.hash);
+  const gone = deleted.map((row) => row.hash);
+  textsDeletedHere(gone); // the same transaction may put one of them back for another note
+  return gone;
 }
 
 /** Forget the uploaded files in `content.mediaFiles` that nothing references

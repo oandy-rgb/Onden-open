@@ -571,6 +571,46 @@ async function keepingStuck<T>(bundle: ChangeBundle, keep: (notes: StuckNote[] |
   return taken;
 }
 
+// ── Whose turn it is on the device ──────────────────────────────────────────────────────────────────────────────────
+
+// A device's turn code (peerTurn.ts) is one value, and whoever moves it holds a copy of it from its first request to its last: a second mover in between would look
+// like a copy of the device. So everything that moves it runs in this line, one at a time per workspace in this process, in the order asked. A step that never ends
+// would hold every later one back: each call to the centre has a deadline of its own (callHub) and the device's own steps are database calls under its statement timeout.
+const lines = new Map<string, Promise<unknown>>();
+function inTurn<T>(workspaceId: string, step: () => Promise<T>): Promise<T> {
+  const run = (lines.get(workspaceId) ?? Promise.resolve()).then(step);
+  lines.set(workspaceId, run.catch(() => undefined));
+  return run;
+}
+
+/** The requests of one turn that move the code, starting from `codes` (read in that turn; kept up to date). The next code is kept before `send` gets it, and is
+ *  offered again until an answer that `taken` says the centre took makes it the turn. */
+function turnRequests(workspaceId: string, records: HubRecords, codes: { turn: string | null; offered: string | null }) {
+  return async <T>(send: (turn: TurnAsk) => Promise<T>, taken: (answer: T) => boolean = () => true): Promise<T> => {
+    if (codes.offered === null) {
+      const next = freshTurn();
+      await records.keepOffer(workspaceId, next);
+      codes.offered = next;
+    }
+    const answer = await send({ turn: codes.turn, next: codes.offered });
+    if (taken(answer)) {
+      await records.keepTurn(workspaceId, codes.offered);
+      [codes.turn, codes.offered] = [codes.offered, null];
+    }
+    return answer;
+  };
+}
+
+/** One request that moves the turn code outside an exchange (a live-editing join), in its turn, on a paired device. `taken`: whether the centre's answer says it
+ *  took the code.
+ *    const res = await askInTurn(workspaceId, records, (turn) => post("/join", turn), (r) => r.ok); */
+export function askInTurn<T>(workspaceId: string, records: HubRecords, send: (turn: TurnAsk) => Promise<T>, taken: (answer: T) => boolean): Promise<T> {
+  return inTurn(workspaceId, async () => {
+    const { turn, offered } = (await records.read(workspaceId))!;
+    return turnRequests(workspaceId, records, { turn, offered })(send, taken);
+  });
+}
+
 // ── The device's half ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -640,18 +680,7 @@ async function exchangeOnce(workspaceId: string, link: ExchangeLink): Promise<Ex
   if ("refused" in kept) return kept.refused;
 
   const codes = { turn: rec.turn, offered: rec.offered };
-  /** One request to the centre with the turn codes; the answer makes the offered code the turn. */
-  const ask = async <T>(send: (turn: TurnAsk) => Promise<T>): Promise<T> => {
-    if (codes.offered === null) {
-      const next = freshTurn();
-      await link.records.keepOffer(workspaceId, next);
-      codes.offered = next;
-    }
-    const answer = await send({ turn: codes.turn, next: codes.offered });
-    await link.records.keepTurn(workspaceId, codes.offered);
-    [codes.turn, codes.offered] = [codes.offered, null];
-    return answer;
-  };
+  const ask = turnRequests(workspaceId, link.records, codes);
 
   // an optional word only to a centre that said it reads it (PEER_EXCHANGE_VERSION): an older centre refuses a body with a word it does not know
   const tellsDuty = rec.duty !== undefined && exchangeVersionOf(rec.centreExchange) >= DUTY_SINCE;
@@ -735,34 +764,25 @@ function centreHoldsOf(had: Have, pushed: Taken, own: string): Record<string, nu
 /** How a device reaches its centre and what it keeps of it; `here`: the device's own steps (default `thisDevice`). */
 export type ExchangeLink = { hub: HubTransport; records: HubRecords; here?: DeviceSteps };
 
-/** The exchange running in this process per workspace, and the one asked for while it runs (§3.7: one exchange at a time on a device, so two triggers never bring the same
- *  turn code at once). A step that never ends would hold every later exchange back: each step of a HubTransport has a deadline of its own (batch 8's callHub has one) and
- *  the device's own steps are database calls under its statement timeout. */
-const running = new Map<string, { current: Promise<ExchangeOutcome>; next: Promise<ExchangeOutcome> | null }>();
+/** The exchange asked for and not yet begun, per workspace: every call made meanwhile shares it. */
+const waiting = new Map<string, Promise<ExchangeOutcome>>();
 
 /**
- * One exchange of this device with its centre (the manual 「現在同步」; the schedule of batch 10 calls the same). At most one runs per workspace in this process: a call while
- * one runs waits for it and then runs the next one, which every call made meanwhile shares (with the link of the first of them; in a device there is one). The outcome is
- * noted on the device's record (HubRecords.note) and returned; a fault that is no refusal is thrown.
+ * One exchange of this device with its centre (the manual 「現在同步」; the schedule of batch 10 calls the same). It runs in its turn (inTurn): a call while one runs
+ * waits for it and then runs the next one, which every call made meanwhile shares (with the link of the first of them; in a device there is one). So the outcome is of
+ * an exchange that began after the call. It is noted on the device's record (HubRecords.note) and returned; a fault that is no refusal is thrown.
  *   const outcome = await exchangeWithHub(workspaceId, { hub, records });   // { done: true, pulled: { stored: 3, … }, pushed: { stored: 1, … } }
  */
 export function exchangeWithHub(workspaceId: string, link: ExchangeLink): Promise<ExchangeOutcome> {
-  const run = async () => {
-    const outcome = await exchangeOnce(workspaceId, link);
-    if (outcome.done || (outcome.code !== "peer_transport_off" && outcome.code !== "peer_not_paired")) await link.records.note(workspaceId, outcome);
-    return outcome;
-  };
-  const slot = running.get(workspaceId);
-  if (slot) return (slot.next ??= slot.current.then(run, run));
-  const entry: { current: Promise<ExchangeOutcome>; next: Promise<ExchangeOutcome> | null } = { current: run(), next: null };
-  running.set(workspaceId, entry);
-  // the next one (asked for while this one ran) becomes the running one, or the slot is free
-  const finish = () => {
-    if (!entry.next) { running.delete(workspaceId); return; }
-    entry.current = entry.next;
-    entry.next = null;
-    entry.current.then(finish, finish);
-  };
-  entry.current.then(finish, finish);
-  return entry.current;
+  let next = waiting.get(workspaceId);
+  if (!next) {
+    next = inTurn(workspaceId, async () => {
+      waiting.delete(workspaceId);
+      const outcome = await exchangeOnce(workspaceId, link);
+      if (outcome.done || (outcome.code !== "peer_transport_off" && outcome.code !== "peer_not_paired")) await link.records.note(workspaceId, outcome);
+      return outcome;
+    });
+    waiting.set(workspaceId, next);
+  }
+  return next;
 }

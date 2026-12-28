@@ -1,4 +1,3 @@
-import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // Fuzz: what the exports and the published site emit from untrusted text:
 // md2html (the published-profile pipeline plus the export element rewrite),
 // safeUrl, and the owner's custom CSS. Invariants: never throws, bounded
@@ -112,13 +111,19 @@ describe("custom CSS fuzz", () => {
   });
 });
 
-// FINDING nightly 2026-12-05, FUZZ_LONG=1 FUZZ_SEED=1694859947 (md2html fuzz, run 1996): a link that opens an HTML
-// tag and a `key:: value` line inside the same heading text makes `allHidden` (markdown/src/headingAnchors.ts) read
-// `.position` of a heading child that has none, so publishing throws instead of rendering. Passes (it.fails) while it throws;
-// goes red when fixed — then turn it into a normal test.
-describe("md2html finding: heading with a raw tag and a hidden property line", () => {
-  itFailsBecause(/Cannot read properties of undefined \(reading 'start'\)/)("FINDING md2html does not throw on a heading child without a position", () => {
-    const md = "[<meta http-equiv=\"refresh\" content=\"0;url=https://evil.\n---\nkey:: vexample\">";
-    md2html(md);
+// Found by the nightly run, FUZZ_LONG=1 FUZZ_SEED=1694859947 (2026-12-05): publishing threw on a heading with a bare address in it when the note
+// has a `key:: value` line. An address recognised only after the parse splits its text into parts without a position, and `allHidden`
+// (markdown/src/headingAnchors.ts) reads the position of a heading's first and last part. markdown/src/remarkNodePositions.ts puts the
+// positions back before anything reads them; without it every case here throws.
+describe("md2html: a heading split at an address recognised after the parse, in a note with a property line", () => {
+  it.each([
+    "[<meta http-equiv=\"refresh\" content=\"0;url=https://evil.\n---\nkey:: vexample\">",
+    "# 官網：www.example.com\n\nkey:: v",
+    "# [www.example.com.\n\nkey:: v",
+  ])("%j is a heading", (md) => {
+    expect(md2html(md)).toMatch(/^<h[12] /);
+  });
+  it("a heading of nothing but a property line with such an address is not shown", () => {
+    expect(md2html("key:: 官網：www.example.com\n---\n\nother:: y").trim()).toBe("");
   });
 });

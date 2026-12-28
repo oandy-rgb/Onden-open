@@ -2,7 +2,7 @@
 段落合併的模型（`packages/backend/src/services/noteMerge/`）。
 
 一段＝它的字（`Para`）；段與段之間的空白不在模型裡。「哪一段改成哪一段」（`cut.ts` 的 `lineUp`、哪幾段的字搬來搬去、
-插在同一個地方的兩邊誰先）一律是**輸入**，任意給；模型只做拿到配對之後的事。
+插在同一個地方的兩邊誰先、哪一段是刪掉的段落「改過的樣子」）一律是**輸入**，任意給；模型只做拿到之後的事。
 -/
 namespace Onden.ParagraphMerge
 
@@ -172,6 +172,25 @@ def composed (base : List Para) (sides : List Side) (order : List (Nat × Nat)) 
 def offered (base : List Para) (sides : List Side) : List (List Para) :=
   (spansOf (replaced sides)).flatMap (others base sides)
 
+/-! ## 刪掉的段落又出現就改成問人（`compose.ts` 的 `askedWhereRemoved`） -/
+
+/-- 要問的一段：`key` 是內文裡的那一段，讀字判斷出它是某段底稿改過的樣子，而有一邊把那段底稿刪了（`removedYetShown`）。
+`takeOut`：刪的那一邊比較優先（`remover < mover`），內文拿掉這一段、它放進給人選的版本；不然內文照留，給人選的版本是「刪掉」（空的）。 -/
+structure Ask where
+  key : Para
+  takeOut : Bool
+  deriving Repr, DecidableEq
+
+/-- 這一問給人選的版本。 -/
+def Ask.offer (a : Ask) : List Para := if a.takeOut then [a.key] else []
+
+/-- 照順序一問一問做，交出新的內文。要問的那一段不在內文裡（`!unit`）就做不了（`none`，整篇請你選）。
+實作另外三種做不了的情形（底稿那段不只一份、不夠像、已經在別的衝突裡）是讀字與位置的判斷，併在 `merge` 的 `reject` 裡。 -/
+def askAll : List Ask → List Para → Option (List Para)
+  | [], out => some out
+  | a :: rest, out =>
+    if a.key ∈ out then askAll rest (if a.takeOut then out.erase a.key else out) else none
+
 /-! ## 出口檢查（`compose.ts` 的 `heldMoreThanByAny`、`check.ts` 的 `breaksTheTexts` 按段落的那一半） -/
 
 /-- 某一段顯示超過一次，而底稿和每一邊都沒有那麼多次。 -/
@@ -194,14 +213,19 @@ def whole (base : List Para) (sides : List Side) : Answer :=
   let texts := sides.map (textOf base)
   { merged := texts.headD base, clean := false, offered := texts.drop 1 }
 
-/-- 整個流程。`reject`：實作另外那些讀字的檢查（`losesAChange`、`mayPasteTwice`、按字元與詞數的重複）要不要退回整篇，任意給。
+/-- 整個流程。`asks`：刪掉的段落又出現、要改成問人的那幾段，任意給（空的＝沒走到這一步）。
+`reject`：實作另外那些讀字的檢查（`losesAChange`、`mayPasteTwice`、按字元與詞數的重複，以及 `askedWhereRemoved` 做不了）要不要退回整篇，任意給。
+順序和實作一樣：先查「某一段會顯示兩次」（看問之前的內文），再做那一步，再查內文與選項。
 `none`：這條路答不出來（某一段會顯示兩次），實作改走別的路。 -/
-def merge (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (reject : Bool) : Option Answer :=
+def merge (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask) (reject : Bool) : Option Answer :=
   let texts := sides.map (textOf base)
-  let out := composed base sides order
-  if heldMoreThanByAny out (base :: texts) then none else
-    let off := offered base sides
-    if reject || breaksParagraphs base texts out off.flatten then some (whole base sides)
-    else some { merged := out, clean := off.isEmpty, offered := off }
+  let composedOut := composed base sides order
+  if heldMoreThanByAny composedOut (base :: texts) then none else
+    match askAll asks composedOut with
+    | none => some (whole base sides)
+    | some out =>
+      let off := offered base sides ++ asks.map Ask.offer
+      if reject || breaksParagraphs base texts out off.flatten then some (whole base sides)
+      else some { merged := out, clean := off.isEmpty, offered := off }
 
 end Onden.ParagraphMerge

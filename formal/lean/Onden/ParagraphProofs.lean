@@ -2,18 +2,18 @@ import Onden.ParagraphMerge
 
 /-!
 段落合併模型（`ParagraphMerge.lean`）的性質。前提都寫在定理上；「哪一段對應哪一段」、插入的先後、
-另外那些讀字的檢查要不要退回，都是任意的輸入。
+哪幾段刪掉的段落又出現要改成問人、另外那些讀字的檢查要不要退回，都是任意的輸入。
 -/
 namespace Onden.ParagraphMerge
 
 /-! ## ① 同一組版本、同一個順序，每台算出同一份 -/
 
 /-- 一台的配對方法：看底稿和各版本，給出各邊改了哪裡、插入的先後、要不要退回。 -/
-abbrev Pairing := List Para → List (List Para) → List Side × List (Nat × Nat) × Bool
+abbrev Pairing := List Para → List (List Para) → List Side × List (Nat × Nat) × List Ask × Bool
 
 def mergeWith (pair : Pairing) (base : List Para) (versions : List (List Para)) : Option Answer :=
   let r := pair base versions
-  merge base r.1 r.2.1 r.2.2
+  merge base r.1 r.2.1 r.2.2.1 r.2.2.2
 
 /-- 兩台拿到同一份底稿、同樣順序的同一組版本，配對方法在這組輸入上給一樣的東西（不看時鐘、亂數、自己是誰），答案就一樣。 -/
 theorem same_inputs_same_answer (p q : Pairing) (base : List Para) (versions : List (List Para))
@@ -547,29 +547,120 @@ theorem whole_keeps (base : List Para) (sides : List Side) (t : List Para) (ht :
     · exact Or.inl (by simpa using hu)
     · exact Or.inr ⟨t, by simpa using ht, hu⟩
 
-/-- **④**（也是 ③ 的一半）：任何答案（合好、要問、整篇要問），每一邊寫進去的每一段，不在內文就在給人選的版本裡。 -/
-theorem written_is_shown_or_offered (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (reject : Bool)
-    (a : Answer) (h : merge base sides order reject = some a) (g : Given base sides order)
-    (k : Nat) (p : Piece) (hp : p ∈ sides.getD k []) (u : Para) (hu : u ∈ p.now) :
-    u ∈ a.merged ∨ ∃ v ∈ a.offered, u ∈ v := by
+/-! ### 刪掉的段落又出現那一步 -/
+
+/-- 那一步拿掉的段落一定放進給人選的版本：問之前在內文的每一段，問之後還在內文，或在這幾問的選項裡。 -/
+theorem asked_keeps_every_paragraph (u : Para) : ∀ (asks : List Ask) (before after : List Para),
+    askAll asks before = some after → u ∈ before → u ∈ after ∨ u ∈ (asks.map Ask.offer).flatten := by
+  intro asks
+  induction asks with
+  | nil =>
+    intro before after h hu
+    simp only [askAll, Option.some.injEq] at h
+    exact Or.inl (h ▸ hu)
+  | cons a rest ih =>
+    intro before after h hu
+    simp only [askAll] at h
+    split at h
+    · simp only [List.map_cons, List.flatten_cons, List.mem_append]
+      have keep : ∀ l : List Para, u ∈ l → askAll rest l = some after →
+          u ∈ after ∨ u ∈ a.offer ∨ u ∈ (rest.map Ask.offer).flatten := fun l hl hr =>
+        (ih l after hr hl).imp id Or.inr
+      cases ht : a.takeOut with
+      | false => rw [ht] at h; exact keep before hu h
+      | true =>
+        rw [ht] at h
+        simp only [if_true] at h
+        by_cases hk : u = a.key
+        · exact Or.inr (Or.inl (by simp [Ask.offer, ht, hk]))
+        · exact keep _ ((List.mem_erase_of_ne hk).mpr hu) h
+    · cases h
+
+/-- 那一步只拿掉、不加：每一段出現的次數不會變多。 -/
+theorem asked_adds_nothing (u : Para) : ∀ (asks : List Ask) (before after : List Para),
+    askAll asks before = some after → after.count u ≤ before.count u := by
+  intro asks
+  induction asks with
+  | nil =>
+    intro before after h
+    simp only [askAll, Option.some.injEq] at h
+    exact h ▸ Nat.le_refl _
+  | cons a rest ih =>
+    intro before after h
+    simp only [askAll] at h
+    split at h
+    · cases ht : a.takeOut with
+      | false => rw [ht] at h; exact ih before after h
+      | true =>
+        rw [ht] at h
+        simp only [if_true] at h
+        exact Nat.le_trans (ih _ after h) (List.erase_sublist.count_le u)
+    · cases h
+
+/-- 走過那一步的答案不會說「已合併」。 -/
+theorem asked_is_never_clean (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask)
+    (reject : Bool) (a : Answer) (h : merge base sides order asks reject = some a) (hasks : asks ≠ []) : a.clean = false := by
   unfold merge at h
   simp only at h
   split at h
   · cases h
   · split at h
-    · cases h
-      have t := mem_textOf base sides k p hp u hu
-      exact whole_keeps base sides _ t.1 u t.2
-    · cases h
-      rcases composed_keeps base sides order g k p hp u hu with c | c
-      · exact Or.inl c
-      · exact Or.inr (List.mem_flatten.mp c)
+    · cases h; rfl
+    · split at h
+      · cases h; rfl
+      · cases h
+        cases asks with
+        | nil => exact absurd rfl hasks
+        | cons x xs => simp
 
-theorem clean_is_composed (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (reject : Bool)
-    (a : Answer) (h : merge base sides order reject = some a) (hc : a.clean = true) :
-    a.merged = composed base sides order ∧ a.offered = [] ∧ offered base sides = [] := by
+/-- 那一步真的走得到，而且改了答案（#3732 的審查找到的形狀）：底稿 `甲`、`乙`，一邊刪掉 `乙`（優先），另一邊刪掉它、
+在最前面寫 `新乙`。沒有那一步是兩段都在內文、說「已合併」；有那一步是 `新乙` 不在內文、列給人選。 -/
+theorem asked_step_is_reached :
+    merge ["甲", "乙"] [[⟨1, 1, []⟩], [⟨0, 0, ["新乙"]⟩, ⟨1, 1, []⟩]] [(0, 1)] [] false
+        = some ⟨["新乙", "甲"], true, []⟩ ∧
+      merge ["甲", "乙"] [[⟨1, 1, []⟩], [⟨0, 0, ["新乙"]⟩, ⟨1, 1, []⟩]] [(0, 1)] [⟨"新乙", true⟩] false
+        = some ⟨["甲"], false, [["新乙"]]⟩ := by
+  decide
+
+/-- **④**（也是 ③ 的一半）：任何答案（合好、要問、整篇要問），每一邊寫進去的每一段，不在內文就在給人選的版本裡。 -/
+theorem written_is_shown_or_offered (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask)
+    (reject : Bool) (a : Answer) (h : merge base sides order asks reject = some a) (g : Given base sides order)
+    (k : Nat) (p : Piece) (hp : p ∈ sides.getD k []) (u : Para) (hu : u ∈ p.now) :
+    u ∈ a.merged ∨ ∃ v ∈ a.offered, u ∈ v := by
   unfold merge at h
   simp only at h
+  have t := mem_textOf base sides k p hp u hu
+  split at h
+  · cases h
+  · split at h
+    · cases h
+      exact whole_keeps base sides _ t.1 u t.2
+    · rename_i out hask
+      split at h
+      · cases h
+        exact whole_keeps base sides _ t.1 u t.2
+      · cases h
+        simp only
+        rcases composed_keeps base sides order g k p hp u hu with c | c
+        · rcases asked_keeps_every_paragraph u asks _ _ hask c with d | d
+          · exact Or.inl d
+          · obtain ⟨v, hv, huv⟩ := List.mem_flatten.mp d
+            exact Or.inr ⟨v, List.mem_append_right _ hv, huv⟩
+        · obtain ⟨v, hv, huv⟩ := List.mem_flatten.mp c
+          exact Or.inr ⟨v, List.mem_append_left _ hv, huv⟩
+
+theorem clean_is_composed (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask) (reject : Bool)
+    (a : Answer) (h : merge base sides order asks reject = some a) (hc : a.clean = true) :
+    a.merged = composed base sides order ∧ a.offered = [] ∧ offered base sides = [] := by
+  have hasks : asks = [] := by
+    cases asks with
+    | nil => rfl
+    | cons x xs =>
+      rw [asked_is_never_clean base sides order _ reject a h (by simp)] at hc
+      cases hc
+  subst hasks
+  unfold merge at h
+  simp only [askAll, List.map_nil, List.append_nil] at h
   split at h
   · cases h
   · split at h
@@ -579,19 +670,20 @@ theorem clean_is_composed (base : List Para) (sides : List Side) (order : List (
       exact ⟨rfl, this, this⟩
 
 /-- **③**：說「已合併」時，每一邊寫進去的每一段都在內文裡。 -/
-theorem clean_shows_all_written (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (reject : Bool)
-    (a : Answer) (h : merge base sides order reject = some a) (hc : a.clean = true) (g : Given base sides order)
-    (k : Nat) (p : Piece) (hp : p ∈ sides.getD k []) (u : Para) (hu : u ∈ p.now) : u ∈ a.merged := by
-  rcases written_is_shown_or_offered base sides order reject a h g k p hp u hu with c | ⟨v, hv, _⟩
+theorem clean_shows_all_written (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask)
+    (reject : Bool) (a : Answer) (h : merge base sides order asks reject = some a) (hc : a.clean = true)
+    (g : Given base sides order) (k : Nat) (p : Piece) (hp : p ∈ sides.getD k []) (u : Para) (hu : u ∈ p.now) :
+    u ∈ a.merged := by
+  rcases written_is_shown_or_offered base sides order asks reject a h g k p hp u hu with c | ⟨v, hv, _⟩
   · exact c
-  · rw [(clean_is_composed base sides order reject a h hc).2.1] at hv; cases hv
+  · rw [(clean_is_composed base sides order asks reject a h hc).2.1] at hv; cases hv
 
 /-- **③**：說「已合併」時，每一塊被改過的底稿，每個在裡面改過（或刪掉、插過）的那一邊，它那塊的樣子整串原樣在內文裡。 -/
-theorem clean_follows_every_side (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (reject : Bool)
-    (a : Answer) (h : merge base sides order reject = some a) (hc : a.clean = true)
+theorem clean_follows_every_side (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask)
+    (reject : Bool) (a : Answer) (h : merge base sides order asks reject = some a) (hc : a.clean = true)
     (sp : Span) (hsp : sp ∈ spansOf (replaced sides)) (k : Nat) (hk : k ∈ participants sides sp) :
     sideOfSpan base (sides.getD k []) sp <:+: a.merged := by
-  obtain ⟨hm, _, ho⟩ := clean_is_composed base sides order reject a h hc
+  obtain ⟨hm, _, ho⟩ := clean_is_composed base sides order asks reject a h hc
   rw [hm]
   have hv : sideOfSpan base (sides.getD k []) sp ∈ versions base sides sp := List.mem_map.mpr ⟨k, hk, rfl⟩
   rcases version_shown_or_offered base sides order sp hsp _ hv with c | c
@@ -718,37 +810,47 @@ theorem written_of_walk (base : List Para) (sides : List Side) (ins : Nat → Li
     · exact ih _ u h
 
 /-- **⑤**：答案裡的每一段，出現次數不超過底稿或某一邊整篇裡它的次數。靠的是出口檢查（`heldMoreThanByAny`），不是靠組合本身。 -/
-theorem shown_no_more_than_written (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (reject : Bool)
-    (a : Answer) (h : merge base sides order reject = some a) (u : Para) (hu : u ∈ a.merged) :
+theorem shown_no_more_than_written (base : List Para) (sides : List Side) (order : List (Nat × Nat)) (asks : List Ask)
+    (reject : Bool) (a : Answer) (h : merge base sides order asks reject = some a) (u : Para) (hu : u ∈ a.merged) :
     ∃ input ∈ base :: sides.map (textOf base), a.merged.count u ≤ input.count u := by
+  have wholeCase : ∃ input ∈ base :: sides.map (textOf base), (whole base sides).merged.count u ≤ input.count u := by
+    refine ⟨(whole base sides).merged, ?_, Nat.le_refl _⟩
+    unfold whole
+    cases sides.map (textOf base) <;> simp
   unfold merge at h
   simp only at h
   split at h
   · cases h
   · rename_i hheld
     split at h
-    · cases h
-      refine ⟨(whole base sides).merged, ?_, Nat.le_refl _⟩
-      unfold whole
-      cases sides.map (textOf base) <;> simp
-    · cases h
-      simp only at hu ⊢
-      by_cases h1 : 1 < (composed base sides order).count u
-      · apply Classical.byContradiction
-        intro hn
-        apply hheld
-        refine List.any_eq_true.mpr ⟨u, hu, ?_⟩
-        simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
-        refine ⟨h1, fun input hi => ?_⟩
-        apply Nat.lt_of_not_le
-        intro hle
-        exact hn ⟨input, hi, hle⟩
-      · have w : Written base sides u :=
-          written_of_walk base sides _ _ (fun j u hu => written_of_insertions base sides _ order j u hu)
-            (fun sp u hu => written_of_version base sides sp u hu) _ 0 u hu
-        have one : (composed base sides order).count u ≤ 1 := Nat.le_of_not_lt h1
-        rcases w with w | ⟨t, ht, w⟩
-        · exact ⟨base, by simp, Nat.le_trans one (List.count_pos_iff.mpr w)⟩
-        · exact ⟨t, List.mem_cons_of_mem _ ht, Nat.le_trans one (List.count_pos_iff.mpr w)⟩
+    · cases h; exact wholeCase
+    · rename_i out hask
+      split at h
+      · cases h; exact wholeCase
+      · cases h
+        simp only at hu ⊢
+        have fewer := asked_adds_nothing u asks _ _ hask
+        have shown : u ∈ composed base sides order :=
+          List.count_pos_iff.mp (Nat.lt_of_lt_of_le (List.count_pos_iff.mpr hu) fewer)
+        by_cases h1 : 1 < (composed base sides order).count u
+        · have : ∃ input ∈ base :: sides.map (textOf base), (composed base sides order).count u ≤ input.count u := by
+            apply Classical.byContradiction
+            intro hn
+            apply hheld
+            refine List.any_eq_true.mpr ⟨u, shown, ?_⟩
+            simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
+            refine ⟨h1, fun input hi => ?_⟩
+            apply Nat.lt_of_not_le
+            intro hle
+            exact hn ⟨input, hi, hle⟩
+          obtain ⟨input, hi, hle⟩ := this
+          exact ⟨input, hi, Nat.le_trans fewer hle⟩
+        · have w : Written base sides u :=
+            written_of_walk base sides _ _ (fun j u hu => written_of_insertions base sides _ order j u hu)
+              (fun sp u hu => written_of_version base sides sp u hu) _ 0 u shown
+          have one : out.count u ≤ 1 := Nat.le_trans fewer (Nat.le_of_not_lt h1)
+          rcases w with w | ⟨t, ht, w⟩
+          · exact ⟨base, by simp, Nat.le_trans one (List.count_pos_iff.mpr w)⟩
+          · exact ⟨t, List.mem_cons_of_mem _ ht, Nat.le_trans one (List.count_pos_iff.mpr w)⟩
 
 end Onden.ParagraphMerge

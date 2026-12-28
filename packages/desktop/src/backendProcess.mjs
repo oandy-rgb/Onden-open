@@ -50,6 +50,8 @@ export function backendEnv({ layout, secrets, backendPort, origin, timezone, bui
     // 自己的裝置之間的同步預設開（業主 2026-12-19）：不設就是開，後端不用收到這個變數。業主用 ONDEN_PEER_TRANSPORT=0（或 off）開啟 Onden 時
     // 才把關閉值傳給後端。關閉值的定義只在 packages/backend/src/services/peerTransportSwitch.ts（外殼不能 import 它，這裡照抄並指向它）。
     ...(["0", "off"].includes((process.env.ONDEN_PEER_TRANSPORT ?? "").trim().toLowerCase()) ? { ONDEN_PEER_TRANSPORT: "0" } : {}),
+    // 一起編輯（實驗，預設關）：業主開 Onden 時設了才傳。裝置永遠不開自己的房間，只在加入伺服器、伺服器也開著時用伺服器的（backend services/deviceRooms.ts）。
+    ...Object.fromEntries(["ONDEN_REALTIME_COLLAB", "ONDEN_PEER_COLLAB"].flatMap((name) => (process.env[name] === "1" ? [[name, "1"]] : []))),
   };
 }
 

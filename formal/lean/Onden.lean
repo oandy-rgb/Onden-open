@@ -9,3 +9,7 @@ import Onden.Partial
 import Onden.Acks
 import Onden.ParagraphMerge
 import Onden.ParagraphProofs
+import Onden.ParagraphPairing
+import Onden.PairingProofs
+import Onden.ParagraphMoves
+import Onden.MovesProofs

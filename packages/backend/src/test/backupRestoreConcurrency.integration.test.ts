@@ -266,6 +266,24 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [tagId])).rows[0]!.deleted_at).toBeNull();
   }, 60_000);
 
+  // #2127: the anchors a restore makes are recorded on the note but not chained to the restore. Those records alone must not
+  // keep a note of a failed restore, and they must not let the clean-up delete one somebody may have worked on meanwhile.
+  it("the clean-up of a failed restore deletes notes with paragraph anchors only while nothing else happened", async () => {
+    const run = async (label: string, meanwhile: () => Promise<unknown>) => {
+      const target = await sharedTarget(`${label} ${stamp}`);
+      const anchored = sidecar({ title: `Anchored ${label} ${stamp}`, markdown: `words ^kept${label}\n` });
+      const id = await uploaded(owner, craft([anchored, sidecar({ title: `Plain ${label} ${stamp}` })]));
+      const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
+      await meanwhile();
+      expect(await undoInSteps(owner, ws, eventId)).toBe(true);
+      return (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE space_id = $1`, [target])).rows.map((r) => r.title);
+    };
+    expect(await run("Quiet", async () => undefined)).toEqual([]);
+    // Something that does not name the restored note, as putting it on a board of one's own does not.
+    expect(await run("Busy", () => createNote({ actor: victim, workspaceId: ws, title: `Elsewhere ${stamp}`, markdown: "m\n", spaceId: victimSpace, event: { uiContext: "test" } })))
+      .toEqual([`Anchored Busy ${stamp}`]);
+  }, 60_000);
+
   it("History refuses to undo a restore that is still running", async () => {
     const target = await sharedTarget(`Mid ${stamp}`);
     const id = await uploaded(owner, craft(Array.from({ length: 300 }, (_, i) => sidecar({ title: `M${i} ${stamp}` }))));

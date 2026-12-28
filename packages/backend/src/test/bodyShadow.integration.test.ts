@@ -123,7 +123,7 @@ describe.skipIf(!isTestDatabase())("a merged save is set beside what the paragra
 });
 
 describe.skipIf(!isTestDatabase())("why a merge cannot be compared, one code each", () => {
-  it("parent_latest, by_lines, not_saved; a save needs only its three texts, so what the edit log cannot replay is compared all the same", async () => {
+  it("parent_latest, asked_whole, not_saved; a save needs only its three texts, so what the edit log cannot replay is compared all the same", async () => {
     await inWorld("shadow-reasons", async (world) => {
       const latest = await merged(world, BASE, BASE.replace("alpha", "ALPHA"), BASE.replace("three", "THREE"));
       await save(world, latest, `${BASE}\n\nnew`, "a text no version ever held");
@@ -149,16 +149,16 @@ describe.skipIf(!isTestDatabase())("why a merge cannot be compared, one code eac
       expect(mergedText).not.toBe(after);
       expect((await replayed(onPath)).outcome).toBe("computed");
 
-      // paragraphs that were moved are carried, by one side or by both; where one would be held more often than any version has it, people would get
-      // the lines' merge, and that answer is the one recorded
+      // paragraphs that were moved are carried, by one side or by both; where one would be held more often than any version has it, people are
+      // asked about the whole text, and that answer is the one recorded
       const moved = await merged(world, BASE, BASE.replace("charlie", "CHARLIE"), "bravo two\n\nalpha one\n\ncharlie three");
       expect(await replayed(moved)).toMatchObject({ outcome: "computed" });
       const crossed = await merged(world, BASE, "charlie three\n\nalpha one\n\nbravo two", "bravo two\n\nalpha one\n\ncharlie three");
       expect(await replayed(crossed)).toMatchObject({ outcome: "computed" });
       const twice = await merged(world, BASE, `${BASE}\n\nalpha one`, "alpha one\n\ncharlie three\n\nbravo two\n\nalpha one");
-      const byLines = await replayed(twice);
-      expect(byLines).toMatchObject({ outcome: "by_lines" });
-      expect(byLines.yi_hash).toMatch(/^[0-9a-f]{64}$/);
+      const whole = await replayed(twice);
+      expect(whole).toMatchObject({ outcome: "asked_whole" });
+      expect(whole.yi_hash).toMatch(/^[0-9a-f]{64}$/);
 
       // the merge stores nothing only when the note's history already holds the text sent (else that text is kept as a version: nodeUpdate.ts)
       const same = await newNote(world, BASE);

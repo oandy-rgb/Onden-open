@@ -72,7 +72,7 @@
 | 對象 | 什麼時候 | 檔案 | 位址限制 |
 | --- | --- | --- | --- |
 | AI 供應商 | 跑 AI、查模型 | `packages/backend/src/services/agentRuntime/api/protocols/http.ts` | **擁有者填什麼連什麼**（含本機與私有位址）；不跟轉址；`ONDEN_AI_BASE_URL_OVERRIDE` 可整個改掉 |
-| 自己的伺服器（裝置端） | 加入與交換 | `packages/backend/src/services/hubCall.ts` | 只連配對時的位址，https 或本機 |
+| 自己的伺服器（裝置端） | 加入與交換；即時共編轉送（預設關，含打字與游標） | `packages/backend/src/services/hubCall.ts` | 只連配對時的位址，https 或本機 |
 | GitHub | 備份、發布網站 | `packages/backend/src/services/githubBackup.ts`、`packages/backend/src/modules/website/publishing/githubPages.ts` | 固定服務；設了 token 才會 |
 | 推播服務 | 任務提醒 | `packages/backend/src/services/webPush.ts` | 只收四家瀏覽器推播網域 |
 | Hugging Face | 擁有者下載語意搜尋模型 | `packages/backend/src/services/modelFiles.ts` | 固定網址，轉址限同一家 |

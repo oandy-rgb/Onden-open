@@ -54,30 +54,77 @@ const LIST = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const HEADING = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
 const bare = (line: string) => line.replace(/\r?\n$/, "");
 const blank = (line: string) => bare(line).trim() === "";
-const opensFence = (line: string): boolean => fenceScanner()(line) === "open";
+const indentOf = (line: string) => line.length - line.trimStart().length;
 
-/** The text as units. A unit's `gap` is the line break and blank lines after it, so joining text+gap gives the text back. */
+/**
+ * Where the code or `$$` block that `first` (line `at`) opens ends: the index after its last line, null where it opens none. `item`: how far in the list
+ * item it stands in begins; a line no further in than that ends the block with the item. A code block nothing closes runs to the end; a `$$` nothing
+ * closes is a line like any other, so that a formula being typed does not make one paragraph of the rest of the note. `unclosed`: the shortest `$$` run
+ * found so while reading on in the same text or item; no longer one is closed after it either, so the rest is not read once for each.
+ */
+function blockEnd(lines: readonly string[], at: number, first: string, unclosed: { run: number }, item = -1): number | null {
+  const scan = fenceScanner({ math: true }), run = /^\s*(\$*)/.exec(first)![1]!.length;
+  if (run >= unclosed.run || scan(first) !== "open") return null;
+  let end = at + 1, last = end;
+  for (; end < lines.length; end++) {
+    const line = bare(lines[end]!);
+    if (blank(line)) { scan(line); continue; }
+    if (indentOf(line) <= item) break;
+    last = end + 1;
+    if (scan(item < 0 ? line : line.trimStart()) === "close") return last;
+  }
+  if (!run) return item < 0 ? lines.length : last;
+  unclosed.run = run;
+  return null;
+}
+
+const MARKS = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)))*[ \t]*/;
+const opensBlock = (line: string) => fenceScanner({ math: true })(line) === "open";
+/** Whether a block begins in a unit behind a list or quote mark, or too far in to be read as one away from its item: its lines cannot be taken one by one. */
+export const hidesBlock = (u: Unit): boolean => u.key.split("\n").some((line) => {
+  const inner = line.replace(MARKS, "");
+  return inner !== line && opensBlock(inner) && !opensBlock(line);
+});
+
+/** Whether a line can go on with the paragraph above it, no block beginning there. */
+const goesOn = (line: string) => !blank(line) && !LIST.test(bare(line)) && !HEADING.test(bare(line));
+
+/** Where the list item that begins at line `i` ends: its lines, and every block standing in it, whole. `opens`: whether a block outside the item begins at a line. */
+function itemEnd(lines: readonly string[], i: number, opens: (k: number) => boolean): number {
+  const first = bare(lines[i]!), item = indentOf(first), unclosed = { run: Infinity };
+  let end = blockEnd(lines, i, first.replace(LIST, ""), unclosed, item) ?? i + 1;
+  while (end < lines.length) {
+    const line = bare(lines[end]!);
+    const within = !blank(line) && indentOf(line) > item;
+    const block = within ? blockEnd(lines, end, line.trimStart(), unclosed, item) : null;
+    if (block === null && (!goesOn(line) || (!within && opens(end)))) break;
+    end = block ?? end + 1;
+  }
+  return end;
+}
+
+/** The text as units; a fenced code block and a `$$` block are one each, whatever stands inside, or part of the list item they stand in. A unit's `gap` is the line break and blank lines after it, so joining text+gap gives the text back. */
 export function splitUnits(text: string, mode: UnitMode = "block"): Doc {
   const lines = splitLines(text);
   const units: Unit[] = [];
   let i = 0;
   let lead = "";
   while (i < lines.length && blank(lines[i]!)) lead += lines[i++];
-  const continues = (k: number) => !blank(lines[k]!) && !LIST.test(bare(lines[k]!)) && !HEADING.test(bare(lines[k]!)) && !opensFence(bare(lines[k]!));
+  const unclosed = { run: Infinity };
+  const opens = (k: number) => blockEnd(lines, k, bare(lines[k]!), unclosed) !== null;
   while (i < lines.length) {
     const first = bare(lines[i]!);
     let end = i + 1;
     let kind: UnitKind = "para";
-    const scan = fenceScanner();
+    const block = mode === "line" ? null : blockEnd(lines, i, first, unclosed);
     if (mode === "line") kind = LIST.test(first) ? "list" : HEADING.test(first) ? "heading" : "para";
-    else if (scan(first) === "open") {
+    else if (block !== null) {
       kind = "code";
-      while (end < lines.length && scan(bare(lines[end]!)) !== "close") end++;
-      if (end < lines.length) end++; // the closing fence
+      end = block;
     } else if (HEADING.test(first)) kind = "heading";
     else if (LIST.test(first)) {
       kind = "list";
-      while (end < lines.length && continues(end)) end++;
+      end = itemEnd(lines, i, opens);
     } else if (first.trimStart().startsWith(">")) {
       kind = "quote";
       while (end < lines.length && bare(lines[end]!).trimStart().startsWith(">")) end++;
@@ -85,7 +132,7 @@ export function splitUnits(text: string, mode: UnitMode = "block"): Doc {
       kind = "table";
       while (end < lines.length && bare(lines[end]!).trimStart().startsWith("|")) end++;
     } else {
-      while (end < lines.length && continues(end)) end++;
+      while (end < lines.length && goesOn(lines[end]!) && !opens(end)) end++;
     }
     let body = lines.slice(i, end).join("");
     const eol = /(\r?\n)$/.exec(body);

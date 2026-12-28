@@ -42,7 +42,8 @@ import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js"
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { exchangeWithHub, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
 import { deviceThrough, eachThrough, straight, type StepRunner } from "./peerSteps.js";
-import { heldOfOwn, hubSyncOf, keptRefusalCode, OWN_STAMPS_AHEAD, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
+import { freshTurn } from "./peerTurn.js";
+import { heldOfOwn, hubSyncOf, keptRefusalCode, lastsUntilTheOwnerActs, OWN_STAMPS_AHEAD, scheduleAfter, unsentOf, writeCounterOf, type HubScheduleRow, type ScheduleDeps } from "./peerSchedule.js";
 import type { PeerHubSync } from "@onden/markdown/contract";
 import type { HistoryItem } from "../spine/historyLayer.js";
 import type { WirePage } from "../spine/bundlePieces.js";
@@ -446,8 +447,7 @@ function reportOf(outcome: ExchangeOutcome | null): ExchangeReport {
 async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> {
   const link = await run(readHubLink);
   if (!link?.joined) return null;
-  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: eachThrough(hubRowRecords, run), here: deviceThrough(link.workspaceId, run) };
-  const outcome = await exchangeWithHub(link.workspaceId, exchange);
+  const outcome = await exchangeInTurn(() => exchangeOver(link, run));
   if (outcome.done) {
     try {
       await syncMediaWithHub(link.workspaceId, link.hubUrl, link.credential);
@@ -458,6 +458,92 @@ async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> 
   }
   if (!outcome.done) log.info("peer", "an exchange with the server stopped", { step: outcome.step, code: outcome.code, detail: outcome.detail });
   return outcome;
+}
+
+// ── Whose turn it is with the centre ────────────────────────────────────────────────────────────────────────────────
+
+// A device's turn code (peerTurn.ts) is one value, and an exchange holds a copy of it from its first step to its last: a live-editing join that rotated it in
+// between would make the next step look like a copy of this device. So whatever rotates the code waits for whatever else does.
+let lastTurn: Promise<unknown> = Promise.resolve();
+function alone<T>(step: () => Promise<T>): Promise<T> {
+  const run = lastTurn.then(step);
+  lastTurn = run.catch(() => undefined);
+  return run;
+}
+/** The exchange asked for and not yet started: every call made meanwhile shares it (one that already runs may have read this device before the call). */
+let waitingExchange: Promise<ExchangeOutcome> | null = null;
+function exchangeInTurn(step: () => Promise<ExchangeOutcome>): Promise<ExchangeOutcome> {
+  return (waitingExchange ??= alone(() => { waitingExchange = null; return step(); }));
+}
+
+function exchangeOver(link: HubLink, run: StepRunner): Promise<ExchangeOutcome> {
+  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: eachThrough(hubRowRecords, run), here: deviceThrough(link.workspaceId, run) };
+  return exchangeWithHub(link.workspaceId, exchange);
+}
+
+/** The centre's live-editing rooms (/api/peer/collab) as this joined device reaches them: its credential, its turn code and its exchanges stay in here
+ *  (modules/collab/hubForward.ts is the caller). `path` is below /api/peer/collab. Each answers the centre's response whatever its status; no answer throws
+ *  503 `peer_unreachable` (hubCall.ts). */
+export type HubRooms = {
+  /** One request under the device's current turn code, leaving it as it is. A code the centre calls stale is not held against the device: an exchange or a join
+   *  may just have moved it, so it is read again and the request sent again. */
+  request(path: string, init: { method: "GET" | "POST"; json?: unknown; headers?: Record<string, string>; signal?: AbortSignal }): Promise<Response>;
+  /** POST a join, which rotates the code as a step of an exchange does: the next code is kept before it is sent and offered again until a success comes back. */
+  join(path: string, body: object): Promise<Response>;
+  /** One exchange that begins after this call. Anything but "done": this device may not have what the centre holds; "refused": and will not
+   *  get it until the owner does something (peerSchedule.ts lastsUntilTheOwnerActs). */
+  exchange(): Promise<"done" | "not_yet" | "refused">;
+};
+
+/** Null while this device has not joined a server.
+ *    const rooms = await hubRooms(); if (rooms) await rooms.request(`/notes/${id}/cursor`, { method: "POST", json: { client_id } }) */
+export async function hubRooms(): Promise<HubRooms | null> {
+  const link = await readHubLink();
+  if (!link?.joined) return null;
+  const exchange = async (): Promise<"done" | "not_yet" | "refused"> => {
+    try {
+      const outcome = await exchangeInTurn(() => exchangeOver(link, straight));
+      return outcome.done ? "done" : lastsUntilTheOwnerActs(outcome.code) ? "refused" : "not_yet";
+    } catch (error) {
+      log.warn("peer", "an exchange for a live-editing room failed", { err: error });
+      return "not_yet";
+    }
+  };
+  const send = (path: string, init: Parameters<HubRooms["request"]>[1], turn: string | null) => callHub(link.hubUrl, `/api/peer/collab${path}`, {
+    ...init, credential: link.credential, headers: { ...init.headers, ...(turn === null ? {} : { "X-Onden-Peer-Turn": turn }) },
+  });
+  /** The answer as it came, and whether it says the code sent was not the current one. */
+  const judged = async (res: Response) => {
+    if (res.status !== 409) return { response: res, stale: false };
+    const text = await res.text().catch(() => "");
+    let code: unknown;
+    try { code = (JSON.parse(text) as { error?: unknown }).error; } catch { /* not ours */ }
+    return { response: new Response(text, res), stale: code === "peer_turn_stale" };
+  };
+  return {
+    exchange,
+    async request(path, init) {
+      const under = async () => {
+        const codes = (await hubRowRecords.read(link.workspaceId))!;
+        const first = await judged(await send(path, init, codes.turn));
+        // the centre took the offered code and its answer has not come back yet
+        return first.stale && codes.offered !== null ? judged(await send(path, init, codes.offered)) : first;
+      };
+      const answer = await under();
+      if (!answer.stale) return answer.response;
+      // an exchange or a join is moving the code: this one waits its turn behind it and settles which code is current
+      await exchange();
+      return (await under()).response;
+    },
+    join: (path, body) => alone(async () => {
+      const codes = (await hubRowRecords.read(link.workspaceId))!;
+      const next = codes.offered ?? freshTurn();
+      if (codes.offered === null) await hubRowRecords.keepOffer(link.workspaceId, next);
+      const response = await callHub(link.hubUrl, `/api/peer/collab${path}`, { method: "POST", credential: link.credential, json: { ...body, turn: codes.turn, next } });
+      if (response.ok) await hubRowRecords.keepTurn(link.workspaceId, next);
+      return response;
+    }),
+  };
 }
 
 /** The schedule of this device (services/peerSchedule.ts startPeerSchedule; server.ts starts it on a desktop's backend, browser/peerNode.ts on the browser

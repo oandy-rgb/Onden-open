@@ -33,7 +33,7 @@ import { subscribeSpaces } from "../spacesState";
 import { noteEditRule } from "../noteEditRule";
 import {
   getAppState, setAppState, setData, subscribeApp, addToast,
-  type SaveStatus, getNode } from "../appStore";
+  type SaveStatus, type RoomSaveStatus, getNode } from "../appStore";
 
 import { registerModuleState } from "../moduleState";
 import { onSignOutElsewhere } from "../sessionStore";
@@ -962,7 +962,7 @@ type RoomHolds = {
   /** Whether a room keeps this note's body; if so, `markdown` (a keystroke) is taken as the room's text and true is returned. */
   type(nodeId: string, markdown: string): boolean;
   has(nodeId: string): boolean;
-  get(nodeId: string): { edit?: (text: string) => boolean; text: string; status: "saved" | "saving" | "unsaved" } | undefined;
+  get(nodeId: string): { edit?: (text: string) => boolean; text: string; status: RoomSaveStatus } | undefined;
   /** Waits for every room to store its editor's text; the texts it could not (`kept`: this device holds them past a reload). */
   settle(nodeId?: string): Promise<{ nodeId: string; text: string; kept?: boolean }[]>;
   /** The sign-out is granted: what need not stay on this device goes. */

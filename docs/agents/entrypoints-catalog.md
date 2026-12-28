@@ -2718,7 +2718,7 @@ declare const base: string, sent: string, held: string;
 const { merged, conflicts } = mergeSavedText(base, sent, held, { by: "person" });
 void merged; void conflicts;`
 - 取代：各入口直接呼叫 mergeBody 或自己判斷用哪一種合併
-- 為什麼：用哪一種演算法、共同版本怎麼找、什麼時候退回逐行合併只在這裡決定；段落合併的兩個開關目前都是開的。
+- 為什麼：用哪一種演算法、共同版本怎麼找、什麼時候改問人只在這裡決定；段落合併的兩個開關目前都是開的。
 
 ### 新的寫入路徑鑄了內文版本（recordVersion，unit body），卻沒有經過 applyBodyChange（例如只改名）：要記下這個版本是從哪個版本、經過哪些修改得到的
 

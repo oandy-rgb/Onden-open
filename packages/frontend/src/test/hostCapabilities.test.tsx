@@ -24,8 +24,9 @@ describe("what this environment can do", () => {
     expect([hostCan("accounts"), hostCan("members"), hostCan("membershipCheck"), hostCan("deviceSync"), hostCan("worksOffline")]).toEqual([true, true, true, false, true]);
   });
 
-  // Live editing (modules/collab): only a page with a server can reach a room; a bootstrap that offers it changes nothing elsewhere.
-  it.each([["server", true], ["localTrial", false], ["localNode", false]] as const)("%s page: live editing offered → %s", (kind, on) => {
+  // Live editing (modules/collab): the server's web page, and a joined device's page (its backend forwards the room to the server).
+  // The trial has no server to reach: a bootstrap that offers it changes nothing there.
+  it.each([["server", true], ["localTrial", false], ["localNode", true]] as const)("%s page: live editing offered → %s", (kind, on) => {
     if (kind !== "server") declareHost(kind, kind === "localNode" ? "https://server.example" : null);
     expect(hostCan("liveEditing")).toBe(on);
   });

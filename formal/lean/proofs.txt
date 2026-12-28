@@ -98,3 +98,7 @@ proved Onden.ParagraphMerge.clean_shows_all_written
 proved Onden.ParagraphMerge.clean_follows_every_side
 proved Onden.ParagraphMerge.every_replacement_is_answered
 proved Onden.ParagraphMerge.shown_no_more_than_written
+proved Onden.ParagraphMerge.asked_keeps_every_paragraph
+proved Onden.ParagraphMerge.asked_adds_nothing
+proved Onden.ParagraphMerge.asked_is_never_clean
+proved Onden.ParagraphMerge.asked_step_is_reached

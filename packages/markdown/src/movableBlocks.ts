@@ -33,10 +33,12 @@
 
 import type { List, ListItem, Paragraph, Root, RootContent } from "mdast";
 import { blankFrontmatter, blocksParsable } from "./blocks.js";
+import { stripCalloutMarker } from "./callouts.js";
 import { embedLine } from "./embeds.js";
 import { frontmatterLength } from "./frontmatter.js";
 import { isImageName } from "./mediaTypes.js";
 import { parserFor } from "./parsers.js";
+import { stripLineMarker } from "./plainText.js";
 
 type MovableBlockKind =
   | "paragraph" | "heading" | "listItem" | "quote" | "code" | "math" | "table" | "picture" | "embed" | "html" | "other";
@@ -205,6 +207,13 @@ export function dropPlaces(markdown: string, block: MovableBlock): Place[] {
     at.add(markdown.length);
   } else betweenBlocks();
   return [...at].filter((pos) => pos < block.from || pos > block.to).sort((a, b) => a - b).map((pos) => ({ at: pos }));
+}
+
+/** A block's source without what only says which kind of block it is (fences, a table's rules and pipes, line and
+ *  callout markers): the lines to name it by. */
+export function blockWordLines(source: string): string {
+  return source.replace(/^\s*(?:(?:```+|~~~+)[\w-]*|\$\$|\|?[-:| ]+\|?)\s*$/gm, "")
+    .split("\n").map((line) => stripCalloutMarker(stripLineMarker(line)).replace(/\|/g, " ")).join("\n");
 }
 
 /** The text after `changes`. */

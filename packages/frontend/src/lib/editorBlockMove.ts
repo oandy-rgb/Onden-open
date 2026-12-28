@@ -1,6 +1,6 @@
 // Moving a block inside the note being edited (what a block is and where it may go: @onden/markdown/movable-blocks).
-// Everything about it is here: the keys, dragging the paragraph handle, the mark on the block that will move, the line
-// where it will land, and the two arrows on a tapped picture.
+// Everything about it is here: the keys, dragging the paragraph handle (where it would land; lib/editorBlockSlot draws
+// the room there), the mark on the block that will move, and the two arrows on a tapped picture.
 //
 //   extensions: [..., blockMove]
 //   moveBlockAt(view, pos, -1)        one step up (1: down), as the keys and the menus do
@@ -14,18 +14,23 @@
 // own inside that mark, and under a picture alone when the next line would be under them.
 // The marks are boxes over the text, not decorations: they also cover a drawn table or picture, and write nothing
 // into the content (no DOM selection, no IME disturbance).
+// A drag picks the place nearest the pointer as the note stands without the slot, and reads the pointer the same way,
+// so that the room it opens never changes the pick.
 
 import { Annotation, EditorSelection, Prec, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { foldEffect, foldedRanges } from "@codemirror/language";
 import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import { dropPlaces, movableBlockAt, moveBlockTo, moveBlockStep, type BlockMoveResult, type MovableBlock } from "@onden/markdown/movable-blocks";
+import { blockSlot, setSlot, slotHeight, slotPreview, slotShift, type SlotPreview } from "./editorBlockSlot";
 import { docString } from "./editorDocText";
 import { movedAnchors } from "./editorAnchors";
 import type { BlockMove } from "./editorChangeLog";
 import { selectPicture } from "./editorEmbeds";
 import { isCoarsePointer } from "./mediaQuery";
 import { scrollerAt } from "./scrollerAt";
+import { DRAG_SLOP_PX } from "./pointerDrag";
+import { createEdgeAutoScroll } from "./touchHold";
 import { BLOCK_MOVE_KEYS } from "./shortcuts";
 import { t } from "./i18n";
 import "./editorBlockMove.css";
@@ -55,7 +60,9 @@ function unfolded(state: EditorState, at: number): boolean {
   return open;
 }
 
-function apply(view: EditorView, block: MovableBlock, moved: BlockMoveResult): void {
+/** `keepAt`: the window y the moved block is to stand at (where a drag showed it); without it, it is only brought
+ *  into view. */
+function apply(view: EditorView, block: MovableBlock, moved: BlockMoveResult, keepAt?: number): void {
   const { state } = view;
   const changes = state.changes(moved.changes);
   const runOf = (pos: number) => moved.shifted.find((r) => pos >= r.from && pos <= r.to);
@@ -74,10 +81,16 @@ function apply(view: EditorView, block: MovableBlock, moved: BlockMoveResult): v
     effects: [
       ...movedAnchors(state, moved.shifted),
       ...(was.length > 0 ? [foldsMoved.of({ now, was }), ...now.map((s) => foldEffect.of(s))] : []),
-      EditorView.scrollIntoView(moved.shifted[0]!.at, { y: "nearest" }),
+      ...(keepAt === undefined ? [EditorView.scrollIntoView(moved.shifted[0]!.at, { y: "nearest" })] : []),
     ],
     annotations: [isolateHistory.of("full"), blockMoved.of({ ...moved.shifted[0]!, kind: block.kind === "heading" ? "section" : "block" })],
     userEvent: "move.block",
+  });
+  if (keepAt === undefined) return;
+  // What the block left above it has closed up: scroll by the difference. At the top of the note there is nowhere to go.
+  view.requestMeasure({
+    read: () => view.documentTop + view.lineBlockAt(moved.shifted[0]!.at).top - keepAt,
+    write: (off) => { scrollerAt(view.scrollDOM).scrollTop += off; },
   });
 }
 
@@ -136,17 +149,90 @@ function boxOf(view: EditorView, span: Span) {
 /** How far the mark stands out from the text, so that its edge crosses no letter. */
 const MARK_OUT = { x: 6, y: 2 };
 
-/** The line a block dropped at `at` would be drawn on, in window coordinates. */
-function placeY(view: EditorView, at: number): number {
-  const end = view.state.doc.length;
-  return view.documentTop + (at >= end ? view.lineBlockAt(end).bottom : view.lineBlockAt(at).top);
+/** Whether a place works is answered by reading the whole note again (moveBlockTo): a few milliseconds up to about this
+ *  length, hundreds for a long list. In a longer note the drag asks only once the pointer rests this long, so that moving
+ *  and scrolling stay smooth. */
+const LIVE_AIM_MAX_CHARS = 8_000;
+const REST_MS = 80;
+/** How far left (the handle's margin) and right of the editor a release still counts as in it. */
+const OUTSIDE_PX = { left: 72, right: 24 };
+
+/** The part of the pane scrolling the note that can be seen, in window coordinates. */
+function paneOf(view: EditorView): { top: number; bottom: number } {
+  const el = scrollerAt(view.scrollDOM);
+  // The page's own scroller is as tall as what it holds: what shows of it is its client height.
+  if (el === view.dom.ownerDocument.scrollingElement) return { top: 0, bottom: el.clientHeight };
+  const box = el.getBoundingClientRect();
+  return { top: Math.max(box.top, 0), bottom: box.bottom };
 }
 
-/** A press must move this far before it is a drag and not a click. */
-const DRAG_START_PX = 4;
-/** This close to the edge of what scrolls, a drag scrolls it. */
-const EDGE_PX = 48;
-const SCROLL_STEP_PX = 12;
+/** The blank lines just before (`step` -1) or from (1) the start of line `from` in `text`. */
+function blanksAt(text: string, from: number, step: -1 | 1): number {
+  const lines = step < 0 ? text.slice(0, from).split("\n").slice(0, -1).reverse() : text.slice(from).split("\n");
+  const full = lines.findIndex((line) => line.trim() !== "");
+  return full < 0 ? 0 : full;
+}
+
+/** What parts `block`, moved to the spot `at`, from its neighbours beyond what already stands there: a blank line under
+ *  it, and above it after the note's last line. */
+function gapsAt(view: EditorView, block: MovableBlock, at: number, moved: BlockMoveResult): { above: number; below: number } {
+  const changes = view.state.changes(moved.changes);
+  const next = docString(changes.apply(view.state.doc));
+  const from = moved.shifted[0]!.at;
+  const end = next.indexOf("\n", from + block.to - block.from);
+  const below = end < 0 || next.slice(end).trim() === "" ? 0 : blanksAt(next, end + 1, 1);
+  const text = docString(view.state.doc);
+  const above = at >= text.length ? Math.max(0, blanksAt(next, from, -1) - blanksAt(`${text}\n`, text.length + 1, -1)) : 0;
+  return { above: above * view.defaultLineHeight, below: below * view.defaultLineHeight };
+}
+
+/** Where a block dragged in `view` could land, measured as the note stands without the slot. Heights are read from
+ *  the editor each time (they become exact as lines are drawn), so scrolling needs no bookkeeping. */
+function landings(view: EditorView, block: MovableBlock) {
+  const text = docString(view.state.doc);
+  const places = dropPlaces(text, block).filter((p) => unfolded(view.state, p.at));
+  // In the order they stand; the block's own two edges mean "leave it".
+  const spots: Array<{ at: number | null; edge?: "top" | "bottom" }> = [
+    ...places.filter((p) => p.at < block.from), { at: null, edge: "top" }, { at: null, edge: "bottom" }, ...places.filter((p) => p.at > block.to),
+  ];
+  const tried = new Map<number, BlockMoveResult | null>();
+  const end = text.length;
+  /** How far down the note (from `documentTop`) a spot is. */
+  const yOf = ({ at, edge }: (typeof spots)[number]): number => {
+    const bottom = edge === "bottom" || at === end;
+    const pos = edge === "top" ? block.from : edge === "bottom" ? block.to : at!;
+    const line = view.lineBlockAt(Math.min(pos, end));
+    return (bottom ? line.bottom : line.top) - slotShift(view, pos, bottom);
+  };
+  return {
+    /** The nearest place to `y` that works; null to leave the block where it is. */
+    aim(y: number): { at: number; moved: BlockMoveResult } | null {
+      let low = 0;
+      let high = spots.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (yOf(spots[mid]!) < y) low = mid + 1; else high = mid;
+      }
+      let above = low - 1;
+      while (above >= 0 || low < spots.length) {
+        const up = above >= 0 ? y - yOf(spots[above]!) : Infinity;
+        const down = low < spots.length ? yOf(spots[low]!) - y : Infinity;
+        const spot = up <= down ? spots[above--]! : spots[low++]!;
+        if (spot.at === null) return null;
+        let moved = tried.get(spot.at);
+        if (moved === undefined) tried.set(spot.at, moved = moveBlockTo(text, block, { at: spot.at }));
+        if (moved) return { at: spot.at, moved };
+      }
+      return null;
+    },
+    /** A point of the note as seen (from `documentTop`) as it is without the slot: inside the room is the room's own
+     *  place, below it is that much higher. So the room that opens never moves what the pointer is on. */
+    unslotted(y: number): number {
+      const slot = view.state.field(blockSlot);
+      return slot ? y - Math.min(Math.max(y - yOf({ at: slot.at }), 0), slotHeight(view)) : y;
+    },
+  };
+}
 
 function arrow(path: string): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -160,21 +246,22 @@ function arrow(path: string): SVGSVGElement {
 
 const overlay = ViewPlugin.fromClass(class {
   private marked: Span | null = null;
-  private dropY: number | null = null;
+  /** A drag is under way: the marked block is the one lifted. */
+  private lifted = false;
   /** The tapped picture: where its line starts, which picture of the line, and how many the line has. */
   private picked: { at: number; index: number; count: number } | null = null;
   /** Counts the taps on pictures, so that a press elsewhere lets go only of the one it saw. */
   private turn = 0;
   private readonly mark: HTMLElement;
-  private readonly line: HTMLElement;
   private readonly nudge: HTMLElement;
   private endDrag: (() => void) | null = null;
+  /** While dragging: the note changed under it. */
+  private dragChanged: ((u: ViewUpdate) => void) | null = null;
 
   constructor(readonly view: EditorView) {
     const doc = view.dom.ownerDocument;
     const box = (className: string) => { const el = doc.createElement("div"); el.className = className; el.hidden = true; view.scrollDOM.append(el); return el; };
     this.mark = box("cm-block-mark");
-    this.line = box("cm-block-drop");
     this.nudge = box("cm-block-nudge");
     for (const [direction, label, path] of [[-1, "Move up", "M6 15l6-6 6 6"], [1, "Move down", "M6 9l6 6 6-6"]] as const) {
       const button = doc.createElement("button");
@@ -192,11 +279,10 @@ const overlay = ViewPlugin.fromClass(class {
 
   update(u: ViewUpdate) {
     if (u.docChanged) {
-      // Someone else's edit under a drag: what was aimed at may be gone.
-      this.endDrag?.();
       // What was marked may be anything now; the arrows' own step picks its picture again afterwards.
       this.picked = null;
       this.marked = null;
+      this.dragChanged?.(u);
     }
     if (u.docChanged || u.geometryChanged || u.viewportChanged) this.draw();
   }
@@ -206,7 +292,6 @@ const overlay = ViewPlugin.fromClass(class {
     this.view.dom.removeEventListener("click", this.pickPicture);
     this.view.dom.ownerDocument.removeEventListener("pointerdown", this.pressElsewhere, true);
     this.mark.remove();
-    this.line.remove();
     this.nudge.remove();
   }
 
@@ -233,14 +318,13 @@ const overlay = ViewPlugin.fromClass(class {
         const shown = this.picked ? (alone ? null : movableAt(this.view, this.picked.at)) : this.marked;
         const box = shown && shown.to <= this.view.state.doc.length ? boxOf(this.view, shown) : null;
         const mark = box && { top: box.top - MARK_OUT.y, height: box.height + 2 * MARK_OUT.y, left: box.left - MARK_OUT.x, width: box.width + 2 * MARK_OUT.x };
-        const drop = this.dropY === null ? null : { ...boxOf(this.view, { from: 0, to: 0 }), top: this.dropY + y };
         const made = this.view.contentDOM.querySelector(".cm-block-room");
         const under = pictures && (made ? made.getBoundingClientRect().top : pictures.getBoundingClientRect().bottom + MARK_OUT.x);
         const arrows = under === null ? null : { ...boxOf(this.view, { from: 0, to: 0 }), top: under + y };
         const framed = alone ? pictures!.querySelectorAll("img")[this.picked!.index] ?? null : null;
-        return { mark, drop, arrows, pictures, framed };
+        return { mark, arrows, pictures, framed, lifted: this.lifted };
       },
-      write: ({ mark, drop, arrows, pictures, framed }) => {
+      write: ({ mark, arrows, pictures, framed, lifted }) => {
         const put = (el: HTMLElement, at: { top: number; left: number; width: number; height?: number } | null) => {
           el.hidden = !at;
           if (!at) return;
@@ -250,7 +334,7 @@ const overlay = ViewPlugin.fromClass(class {
           if (at.height !== undefined) el.style.height = `${at.height}px`;
         };
         put(this.mark, mark);
-        put(this.line, drop && { top: drop.top, left: drop.left, width: drop.width });
+        this.mark.classList.toggle("is-lifted", lifted);
         put(this.nudge, arrows && { top: arrows.top, left: arrows.left, width: arrows.width });
         // A moved picture is a new element, and a press on the arrows counts as a press elsewhere to the old one.
         if (pictures) selectPicture(this.view.contentDOM, framed);
@@ -323,72 +407,104 @@ const overlay = ViewPlugin.fromClass(class {
 
   drag(pos: number, press: { clientX: number; clientY: number }, done: (dragged: boolean) => void): (() => void) | null {
     const view = this.view;
-    const block = view.composing ? null : movableAt(view, pos);
+    let block = view.composing ? null : movableAt(view, pos);
     if (!block) return null;
     this.endDrag?.();
     const doc = view.dom.ownerDocument;
     const win = doc.defaultView!;
-    const text = docString(view.state.doc);
-    const places = dropPlaces(text, block).filter((p) => unfolded(view.state, p.at));
     let dragged = false;
-    let y = press.clientY;
+    let at = press;
+    let spots: ReturnType<typeof landings> | null = null;
+    let preview: SlotPreview | null = null;
     let target: BlockMoveResult | null = null;
-    let frame = 0;
+    const outside = () => {
+      const box = view.dom.getBoundingClientRect();
+      const pane = paneOf(view);
+      return at.clientX < box.left - OUTSIDE_PX.left || at.clientX > box.right + OUTSIDE_PX.right || at.clientY < pane.top || at.clientY > pane.bottom;
+    };
     const aim = () => {
-      // The nearest place that works; the block's own two edges mean "leave it".
-      const near = [
-        ...places.map((p) => ({ at: p.at as number | null, y: placeY(view, p.at) })),
-        { at: null, y: placeY(view, block.from) },
-        { at: null, y: view.documentTop + view.lineBlockAt(block.to).bottom },
-      ].sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y));
-      target = null;
-      this.dropY = null;
-      for (const candidate of near) {
-        if (candidate.at === null) break;
-        target = moveBlockTo(text, block, { at: candidate.at });
-        if (target) { this.dropY = candidate.y; break; }
-      }
-      this.draw();
+      if (!dragged || !spots || !preview) return;
+      const found = outside() ? null : spots.aim(spots.unslotted(at.clientY - view.documentTop));
+      target = found?.moved ?? null;
+      const slot = view.state.field(blockSlot);
+      if ((slot?.at ?? null) !== (found?.at ?? null)) view.dispatch({ effects: setSlot.of(found && { ...preview, at: found.at, ...gapsAt(view, block!, found.at, found.moved) }) });
     };
-    const scroll = () => {
-      const el = scrollerAt(view.scrollDOM);
-      // The page's own scroller is as tall as what it holds: what shows of it is its client height.
-      const box = el === doc.scrollingElement ? { top: 0, bottom: el.clientHeight } : el.getBoundingClientRect();
-      const speed = y < Math.max(box.top, 0) + EDGE_PX ? -SCROLL_STEP_PX : y > box.bottom - EDGE_PX ? SCROLL_STEP_PX : 0;
-      const before = el.scrollTop;
-      el.scrollTop += speed;
-      if (el.scrollTop !== before) aim();
-      frame = win.requestAnimationFrame(scroll);
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    /** `aim`, at once or when the pointer rests (LIVE_AIM_MAX_CHARS). */
+    const follow = () => {
+      if (view.state.doc.length <= LIVE_AIM_MAX_CHARS) return aim();
+      clearTimeout(rest);
+      rest = setTimeout(aim, REST_MS);
     };
+    // It reports every frame at an edge, moved or not: the scroll events below say when something did move.
+    const scroll = createEdgeAutoScroll(() => dragged && this.endDrag !== null, () => {}, { list: () => scrollerAt(view.scrollDOM) });
     const move = (e: PointerEvent) => {
-      if (!dragged && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_START_PX) return;
+      if (!dragged && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_SLOP_PX) return;
+      at = { clientX: e.clientX, clientY: e.clientY };
       if (!dragged) {
         dragged = true;
+        preview = slotPreview(view, block!);
+        spots = landings(view, block!);
         this.marked = block;
-        frame = win.requestAnimationFrame(scroll);
+        this.lifted = true;
+        this.draw();
+        doc.body.classList.add("cm-block-dragging");
       }
-      y = e.clientY;
-      aim();
+      scroll.start(e.clientX, e.clientY);
+      follow();
     };
     const end = () => {
       this.endDrag = null;
+      this.dragChanged = null;
       doc.removeEventListener("pointermove", move);
       doc.removeEventListener("pointerup", drop);
       doc.removeEventListener("pointercancel", end);
-      win.cancelAnimationFrame(frame);
+      doc.removeEventListener("scroll", follow, true);
+      clearTimeout(rest);
+      win.removeEventListener("blur", end);
+      scroll.stop();
+      doc.body.classList.remove("cm-block-dragging");
       this.marked = null;
-      this.dropY = null;
+      this.lifted = false;
+      if (view.state.field(blockSlot)) view.dispatch({ effects: setSlot.of(null) });
       this.draw();
       done(dragged);
     };
-    const drop = () => {
+    const drop = (e: PointerEvent) => {
+      at = { clientX: e.clientX, clientY: e.clientY };
+      // Picked afresh where it is let go (in a long note the open room may not be there yet), among places that work.
+      aim();
       const chosen = target;
+      const dropped = block!;
+      const shownAt = view.contentDOM.querySelector(".cm-block-slot-frame")?.getBoundingClientRect().top;
       end();
-      if (chosen && !view.state.readOnly) apply(view, block, chosen);
+      if (chosen && !view.state.readOnly) apply(view, dropped, chosen, shownAt);
+    };
+    // Someone else's edit under the drag: it goes on when the dragged block is still the same block, else it is given up.
+    this.dragChanged = (u) => {
+      const was = block!;
+      const next = movableBlockAt(docString(u.state.doc), u.changes.mapPos(was.from, 1));
+      const same = next && next.from === u.changes.mapPos(was.from, 1) && next.to === u.changes.mapPos(was.to, -1)
+        && u.state.sliceDoc(next.from, next.to) === u.startState.sliceDoc(was.from, was.to);
+      if (same) block = next;
+      spots = null;
+      target = null;
+      // Nothing can be dispatched while the editor is updating.
+      queueMicrotask(() => {
+        if (this.endDrag !== end) return;
+        if (!same) return end();
+        if (!dragged) return;
+        spots = landings(view, block!);
+        this.marked = block;
+        this.draw();
+        follow();
+      });
     };
     doc.addEventListener("pointermove", move);
     doc.addEventListener("pointerup", drop);
     doc.addEventListener("pointercancel", end);
+    doc.addEventListener("scroll", follow, true);
+    win.addEventListener("blur", end);
     this.endDrag = end;
     return end;
   }
@@ -407,6 +523,7 @@ export function dragBlock(view: EditorView, pos: number, press: { clientX: numbe
 
 export const blockMove: Extension = [
   room,
+  blockSlot,
   overlay,
   invertedEffects.of((tr) => tr.effects.flatMap((e) => (e.is(foldsMoved)
     ? [foldsMoved.of({ now: e.value.was, was: e.value.now }), ...e.value.was.map((s) => foldEffect.of(s))]

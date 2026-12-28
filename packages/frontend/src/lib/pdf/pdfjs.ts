@@ -15,11 +15,9 @@
 // src/test/pdfjsCompat.test.ts fails if a pdfjs-dist upgrade adds a new
 // unguarded built-in that the legacy build does not polyfill.
 //
-// VERSION LOCK: pdf.js requires the worker to match the API version exactly.
-// When bumping pdfjs-dist, copy
-//   node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs
-// to public/pdf.worker.min.mjs. pdfjsCompat.test.ts checks that the two files
-// are byte-identical.
+// VERSION LOCK: pdf.js requires the worker to match the API version exactly. public/pdf.worker.min.mjs is made from the
+// installed legacy worker plus patches/pdfjs-dist+*.patch (a huge 1-bit layer is shrunk before it becomes RGBA), so after
+// bumping pdfjs-dist: move the patch to the new version, then `npm run pdf-worker`. pdfjsCompat.test.ts checks the file.
 
 import { documentBaseUrl } from "../documentAccess";
 

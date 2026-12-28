@@ -1,0 +1,177 @@
+diff --git a/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs b/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
+index ff381bb..c2af889 100644
+--- a/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
++++ b/node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs
+@@ -39334,11 +39334,49 @@ class PDFImage {
+       interpolate
+     };
+   }
++  // Onden: a 1-bit layer can be tens of times larger than anything a canvas can show (PowerPoint writes a small formula as a
++  // 2x2 colour under an 18000x4850 soft mask), and pdf.js would expand it to RGBA at full size first. Above
++  // ONDEN_MAX_PIXELS it is averaged down to just within it, straight from the packed bits. Only 1-bit layers: every other
++  // image keeps its exact pixels, and the picture under a mask is never made smaller (the mask may then grow along one side).
++  // The limit is just enough for an A4 page scanned at 300 dpi (2480x3508), which resampling by a few percent would blur.
++  static ONDEN_MAX_PIXELS = 8_700_000;
++  /** The size to draw a huge 1-bit layer at, or null when the image is drawn at its own size. */
++  get ondenSize() {
++    const limit = PDFImage.ONDEN_MAX_PIXELS;
++    const width = Math.max(this.width, this.smask?.width || 0, this.mask?.width || 0);
++    const height = Math.max(this.height, this.smask?.height || 0, this.mask?.height || 0);
++    if (width * height <= limit) {
++      return null;
++    }
++    const layer = this.smask || this.mask;
++    const oneBit = image => image instanceof PDFImage && image.bpc === 1 && image.numComps === 1;
++    const eligible = layer ? oneBit(layer) && this.width * this.height <= limit : oneBit(this) && this.colorSpace?.name === "DeviceGray";
++    if (!eligible) {
++      return null;
++    }
++    const scale = Math.sqrt(limit / (width * height));
++    // No side below the picture's own under a mask; the other side then takes what is left of the limit.
++    const minWidth = layer ? this.width : 1;
++    const minHeight = layer ? this.height : 1;
++    let drawWidth = Math.max(minWidth, Math.floor(width * scale));
++    let drawHeight = Math.max(minHeight, Math.floor(height * scale));
++    if (drawWidth * drawHeight > limit) {
++      if (drawWidth === minWidth) {
++        drawHeight = Math.floor(limit / drawWidth);
++      } else {
++        drawWidth = Math.floor(limit / drawHeight);
++      }
++    }
++    return {
++      width: drawWidth,
++      height: drawHeight
++    };
++  }
+   get drawWidth() {
+-    return Math.max(this.width, this.smask?.width || 0, this.mask?.width || 0);
++    return this.ondenSize?.width ?? Math.max(this.width, this.smask?.width || 0, this.mask?.width || 0);
+   }
+   get drawHeight() {
+-    return Math.max(this.height, this.smask?.height || 0, this.mask?.height || 0);
++    return this.ondenSize?.height ?? Math.max(this.height, this.smask?.height || 0, this.mask?.height || 0);
+   }
+   decodeBuffer(buffer) {
+     const bpc = this.bpc;
+@@ -39525,6 +39563,25 @@ class PDFImage {
+     const bpc = this.bpc;
+     const rowBytes = originalWidth * numComps * bpc + 7 >> 3;
+     const mustBeResized = isOffscreenCanvasSupported && ImageResizer.needsToBeResized(drawWidth, drawHeight);
++    if (!this.smask && !this.mask && this.ondenSize) {
++      // Onden: a huge 1-bit picture of its own (see ondenSize), as averaged gray.
++      const data = new Uint8ClampedArray(drawWidth * drawHeight * 4).fill(255);
++      await this.fillGrayBuffer(data, {
++        destWidth: drawWidth,
++        destHeight: drawHeight,
++        stride: 4
++      });
++      for (let i = 0; i < data.length; i += 4) {
++        data[i + 1] = data[i + 2] = data[i];
++      }
++      if (isOffscreenCanvasSupported && !mustBeResized) {
++        return this.createBitmap(ImageKind.RGBA_32BPP, drawWidth, drawHeight, data);
++      }
++      imgData.kind = ImageKind.RGBA_32BPP;
++      imgData.data = data;
++      // Still longer than a canvas side can be.
++      return mustBeResized ? ImageResizer.createImage(imgData, false) : imgData;
++    }
+     if (!this.smask && !this.mask && this.colorSpace.name === "DeviceRGBA") {
+       imgData.kind = ImageKind.RGBA_32BPP;
+       const imgArray = imgData.data = await this.getImageBytes(originalHeight * originalWidth * 4, {
+@@ -39707,9 +39764,21 @@ class PDFImage {
+     const imgArray = await this.getImageBytes(srcHeight * rowBytes, {
+       internal: true
+     });
+-    const comps = this.getComponents(imgArray);
+     const resolvedDestWidth = destWidth ?? srcWidth;
+     const resolvedDestHeight = destHeight ?? srcHeight;
++    if (bpc === 1 && (resolvedDestWidth < srcWidth || resolvedDestHeight < srcHeight)) {
++      // Onden: only a shrunk image (see ondenSize) asks for less than the source; nearest-neighbour would drop thin strokes.
++      this.ondenAverageBits(buffer, imgArray, {
++        width: resolvedDestWidth,
++        height: resolvedDestHeight,
++        rows: maxRows === undefined ? resolvedDestHeight : Math.min(resolvedDestHeight, maxRows),
++        invert: invertOutput ? 0xff : 0,
++        offset,
++        stride
++      });
++      return;
++    }
++    const comps = this.getComponents(imgArray);
+     const needsResampling = resolvedDestWidth !== srcWidth || resolvedDestHeight !== srcHeight;
+     const rows = maxRows === undefined ? resolvedDestHeight : Math.min(resolvedDestHeight, maxRows);
+     let outputWidth = srcWidth;
+@@ -39781,6 +39850,71 @@ class PDFImage {
+       }
+     }
+   }
++  /**
++   * Onden: each destination pixel is the share of set bits in the source cell under it (inverted as fillGrayBuffer does).
++   * Along a side that grows instead, it is the nearest source column or row.
++   */
++  ondenAverageBits(buffer, bits, {
++    width,
++    height,
++    rows,
++    invert,
++    offset,
++    stride
++  }) {
++    const srcWidth = this.width;
++    const srcHeight = this.height;
++    const rowBytes = srcWidth + 7 >> 3;
++    const ones = new Uint8Array(256);
++    for (let i = 1; i < 256; i++) {
++      ones[i] = (i & 1) + ones[i >> 1];
++    }
++    // The averaged grid: never finer than the source, so that no cell is empty.
++    const cellsAcross = Math.min(width, srcWidth);
++    const cellsDown = Math.min(height, srcHeight);
++    // Which cells each source byte falls in, and with which of its bits.
++    const spans = [];
++    const cellWidth = new Uint32Array(cellsAcross);
++    for (let x = 0; x < srcWidth; x++) {
++      const column = Math.floor(x * cellsAcross / srcWidth);
++      cellWidth[column]++;
++      const byteSpans = spans[x >> 3] ||= [];
++      if (byteSpans.at(-2) !== column) {
++        byteSpans.push(column, 0);
++      }
++      byteSpans[byteSpans.length - 1] |= 128 >> (x & 7);
++    }
++    const counts = new Uint32Array(cellsAcross);
++    const values = new Uint8Array(cellsAcross);
++    const invertAll = this.needsDecode ? 0xff : 0;
++    let y = 0;
++    let filled = -1;
++    for (let row = 0; row < rows; row++) {
++      const cellRow = Math.floor(row * cellsDown / height);
++      if (cellRow !== filled) {
++        filled = cellRow;
++        counts.fill(0);
++        const first = y;
++        for (; y < srcHeight && Math.floor(y * cellsDown / srcHeight) === cellRow; y++) {
++          for (let i = 0, start = y * rowBytes; i < rowBytes; i++) {
++            const byte = bits[start + i];
++            if (byte) {
++              const byteSpans = spans[i];
++              for (let s = 0; s < byteSpans.length; s += 2) {
++                counts[byteSpans[s]] += ones[byte & byteSpans[s + 1]];
++              }
++            }
++          }
++        }
++        for (let column = 0; column < cellsAcross; column++) {
++          values[column] = Math.round(counts[column] * 255 / (cellWidth[column] * (y - first))) ^ invertAll ^ invert;
++        }
++      }
++      for (let column = 0, at = offset + row * width * stride; column < width; column++, at += stride) {
++        buffer[at] = values[Math.floor(column * cellsAcross / width)];
++      }
++    }
++  }
+   createBitmap(kind, width, height, src) {
+     const canvas = new OffscreenCanvas(width, height);
+     const ctx = canvas.getContext("2d");

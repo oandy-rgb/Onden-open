@@ -51,7 +51,7 @@ describe("pre-release scan", () => {
     const vendored = "/* pdf.js */ var a='jm@kbswfq.pkbgltMlwbaof';";
     const original = join(work, "pdf.worker.min.mjs");
     writeFileSync(original, vendored);
-    const resolveDependency = (spec: string) => { expect(spec).toBe("pdfjs-dist/legacy/build/pdf.worker.min.mjs"); return original; };
+    const resolveDependency = (spec: string) => { expect(spec).toBe("./public/pdf.worker.min.mjs"); return original; };
     expect(scanFolder(build({ "pdf.worker.min.mjs": vendored }), resolveDependency).findings).toEqual([]);
     rmSync(join(work, "dist"), { recursive: true });
     const changed = scanFolder(build({ "pdf.worker.min.mjs": vendored + " // ops@gmail.com" }), resolveDependency).findings.map((f) => f.match);
@@ -60,7 +60,7 @@ describe("pre-release scan", () => {
     // Same text under a path that is not a vendored copy: scanned.
     expect(scanFolder(build({ "assets/app.js": vendored }), resolveDependency).findings).toHaveLength(1);
   });
-  it("finds the vendored pdf.js worker in the installed package (the copy the real build ships)", () => {
+  it("finds the vendored pdf.js worker (the copy the real build ships)", () => {
     const shipped = readFileSync(join(__dirname, "../../../public/pdf.worker.min.mjs"));
     expect(isVendoredCopy("pdf.worker.min.mjs", shipped)).toBe(true);
     expect(isVendoredCopy("pdf.worker.min.mjs", Buffer.concat([shipped, Buffer.from(" ")]))).toBe(false);

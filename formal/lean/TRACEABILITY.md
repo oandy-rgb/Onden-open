@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 76 條：實作端有測試 42 條、未涵蓋 34 條。性質測試 45 個：對應到定理 26 個、模型沒有 19 個。
+統計（守門核對）：定理 103 條：實作端有測試 69 條、未涵蓋 34 條。性質測試 45 個：對應到定理 26 個、模型沒有 19 個。
 
 ## 定理 → 實作端的測試
 
@@ -81,7 +81,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `Onden.ParagraphMerge.same_inputs_same_answer` | `noteMergeStretch.test.ts › the answer does not depend on how fast the machine is` | 配對當成輸入；這條只說模型裡沒有時鐘、亂數、身分 |
 | `Onden.ParagraphMerge.cutAsHeld_covers` | `leanParagraphMerge.lean.test.ts › 切段與結果`、`noteMergeStretch.test.ts › a paragraph one side replaced does not come back with nothing asked` | 對拍逐組比切出來的小段 |
 | `Onden.ParagraphMerge.cutPieces_covers` | `leanParagraphMerge.lean.test.ts › 切段與結果`、`noteMergeStretch.test.ts › a paragraph one side replaced does not come back with nothing asked` |  |
-| `Onden.ParagraphMerge.groupAll_covers` | 未涵蓋：`bound` 把搬過字的小段黏起來，哪幾個要黏是模型的輸入，對拍的產生器不造這種情形 |  |
+| `Onden.ParagraphMerge.groupAll_covers` | `leanParagraphMerge.lean.test.ts › 切段與結果` | `bound` 黏哪幾個照抄實作的給模型，黏完的小段逐組比 |
 | `Onden.ParagraphMerge.by_count_loses_cover` | `noteMergeStretch.test.ts › a paragraph one side replaced does not come back with nothing asked` | 舊寫法的反例；把實作改回只比段數，對拍也會紅（切段不同） |
 | `Onden.ParagraphMerge.tiled_keeps_piece` | `noteMergeStretch.test.ts › a paragraph one side replaced does not come back with nothing asked`、`leanParagraphMerge.lean.test.ts › 切段與結果` |  |
 | `Onden.ParagraphMerge.written_is_shown_or_offered` | `leanParagraphMerge.lean.test.ts › 切段與結果` | 對拍逐組比內文與給人選的版本 |
@@ -89,6 +89,20 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `Onden.ParagraphMerge.clean_follows_every_side` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
 | `Onden.ParagraphMerge.every_replacement_is_answered` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
 | `Onden.ParagraphMerge.shown_no_more_than_written` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.asked_keeps_every_paragraph` | `leanParagraphMerge.lean.test.ts › 刪掉的段落又出現就改成問人（固定例子）`、`leanParagraphMerge.lean.test.ts › 切段與結果` | 對拍比拿掉後的內文與選項 |
+| `Onden.ParagraphMerge.asked_adds_nothing` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.asked_is_never_clean` | `leanParagraphMerge.lean.test.ts › 刪掉的段落又出現就改成問人（固定例子）`、`leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.asked_step_is_reached` | `leanParagraphMerge.lean.test.ts › 刪掉的段落又出現就改成問人（固定例子）` | 模型上的例子；實作上的同一類是固定例子那兩組 |
+| `Onden.ParagraphMerge.lineUp_keeps` | `leanParagraphMerge.lean.test.ts › 切段與結果` | 對拍逐組比中間的配對；`lineUp` 配上哪幾對照抄實作的給模型 |
+| `Onden.ParagraphMerge.cutOff_keeps` | `leanParagraphMerge.lean.test.ts › 切段與結果` | `cutAtShared`：比中間的配對 |
+| `Onden.ParagraphMerge.cutAsHeld_noPair` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.pairing_is_given` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.pairing_rebuilds` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.any_guess_keeps_words` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.any_guess_clean_shows_all` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.any_guess_copies_nothing` | `leanParagraphMerge.lean.test.ts › 切段與結果` |  |
+| `Onden.ParagraphMerge.agreed_keeps_words` | `leanParagraphMerge.lean.test.ts › 切段與結果` | 收不收的兩道檢查每 8 組和實作比一次 |
+| `Onden.ParagraphMerge.agreed_adds_no_words` | `leanParagraphMerge.lean.test.ts › 切段與結果` | 同上 |
 | `Onden.Counterexample.Parent2357.fk_empty_diverges` | 未涵蓋：單列對拍沒有植入外鍵清空的舊規則 | |
 | `Onden.partial_seen_stays_gone` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分` | |
 | `Onden.partial_received_unseen_is_rescued` | `stampedPartialTheorems.test.ts › 兩個欄位、改名、亂序與只送一部分`、`stampedExhaustive.test.ts › no step of any interleaving fails: no node's view loses a write`、`stampedSawExactness.test.ts › 固定：只送一部分，b 先收到`、`stampedRowsVsStore.test.ts › partial delivery (issue #2212)` | |
@@ -101,6 +115,19 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `Onden.pick_is_part` | 未涵蓋：講的是 Lean 執行檔本身（差分測試的「只送一部分」是 `PStep.part` 的一步）；實作沒有對應，`leanModel.lean.test.ts` 靠它 | |
 | `Onden.dedup_same` | 未涵蓋：講的是 Lean 執行檔的去重；實作沒有對應（`leanModel.lean.test.ts` 的「來回整份送 30 次」守它的速度） | |
 | `Onden.Counterexample.DotSeen.dot_seen_loses_unseen` | `stampedLife.test.ts › fourth: a delete that held the slug cell of a rename`、`stampedExhaustivePlanted.test.ts › fourth case, with a delete's`、`leanModel.lean.test.ts › 反例對照` | 實作照現行寫法留住標題；植入舊寫法就紅 |
+| `Onden.ParagraphMerge.any_guess_keeps_held` | `leanParagraphMerge.lean.test.ts › 切段與結果` | 對拍逐組比內文 |
+| `Onden.ParagraphMerge.read_side_places_every_paragraph` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 逐組比每一邊讀出來的樣子 |
+| `Onden.ParagraphMerge.read_side_moved_in_sequence` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` |  |
+| `Onden.ParagraphMerge.laid_out_rearranges` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 比 `composeMoved` 拿去合併的各邊 |
+| `Onden.ParagraphMerge.edit_follows_paragraph` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` |  |
+| `Onden.ParagraphMerge.order_list_holds_each_once` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 比重排的底稿 |
+| `Onden.ParagraphMerge.moved_order_holds_each_once` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` |  |
+| `Onden.ParagraphMerge.read_sides_order` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` |  |
+| `Onden.ParagraphMerge.order_follows_every_mover` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 排不出順序時實作也沒合 |
+| `Onden.ParagraphMerge.same_sides_same_order` | `leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 模型收到的版本倒過來給 |
+| `Onden.ParagraphMerge.later_move_stands` | `leanMovedParagraphs.lean.test.ts › 兩邊搬同一段、併段撞上搬移`、`leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` |  |
+| `Onden.ParagraphMerge.join_undone_only` | `leanMovedParagraphs.lean.test.ts › 兩邊搬同一段、併段撞上搬移`、`leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 比 `moveBeatsJoin` 拆出來的段落 |
+| `Onden.ParagraphMerge.moved_keeps_words` | 未涵蓋：它接的是兩半（重排的對拍、段落合併的對拍），沒有一個測試直接檢查合起來的性質 |  |
 
 ## 合併核心的性質測試 → 定理
 

@@ -55,8 +55,8 @@ cpSync(join(root, "packages/ai-answerer/package.json"), join(stage, "ai-answerer
 
 // ── server ───────────────────────────────────────────────────────────────────
 const server = join(stage, "server");
-// 前端專用的（astro、codemirror）除外：patch-package 遇到沒安裝的套件會失敗。漏排除會在這裡失敗，不會默默少套一個。
-const patches = readdirSync(join(root, "patches")).filter((f) => !/^(astro|@codemirror)\+/.test(f)).sort();
+// 前端專用的（astro、codemirror、pdf.js）除外：patch-package 遇到沒安裝的套件會失敗。漏排除會在這裡失敗，不會默默少套一個。
+const patches = readdirSync(join(root, "patches")).filter((f) => !/^(astro|@codemirror|pdfjs-dist)\+/.test(f)).sort();
 const installFrom = ["package-lock.json", "packages/backend/package.json", ...patches.map((f) => `patches/${f}`)];
 const lockHash = createHash("sha256");
 for (const file of installFrom) lockHash.update(readFileSync(join(root, file)));

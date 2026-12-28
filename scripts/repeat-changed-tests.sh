@@ -20,6 +20,13 @@
 # second time, ...), and no new run starts when the longest run so far would end past N seconds; the runs left are LISTED like
 # MAX_FILES's (files that ran not even once listed apart), and the exit is 0 if every run that did start passed.
 # REPEAT_ELAPSED_SECONDS=N: seconds already spent before this script started (counted against the budget). Without it, many heavy changed files were cut off by the job's timeout (cancelled, no list).
+# Every run has a time limit of its own, REPEAT_RUN_LIMIT_SECONDS (default 1500: the slowest file, noteMergeNodes, takes ~600 s on a CI runner and ~1060 s on 2 slow cores).
+# A run past it is killed and is RED, naming the file and both seeds and reprinting the last 200 lines. A run that
+# never ends otherwise takes the whole job with it, and a cancelled job leaves no record of which file it was.
+# REPEAT_END_SECONDS=N (CI sets it below the job's timeout, counted like the budget): no run is allowed past N seconds, so a
+# run started late gets less than the limit and still ends, with its record, before the job does.
+# Each run's PROPS_SEED (the randomized tests' seed, scripts/lib/testSeed.mjs) is picked here, unless set, so the failure
+# line can name it: the one vitest prints at the start of a run may be far above the last lines.
 # REPEAT_FILES="a b" replaces the git lookup (used by scripts/repeat-changed-selftest.sh only).
 set -uo pipefail
 (( BASH_VERSINFO[0] >= 4 )) || { echo "bash 4 or newer is needed (mapfile); on macOS: brew install bash" >&2; exit 2; }
@@ -89,6 +96,8 @@ export ONDEN_DB_DRIVER=${ONDEN_DB_DRIVER:-pglite}
 export DATABASE_URL=${DATABASE_URL:-postgres://x@localhost/onden_cloud_test}
 budget=${REPEAT_BUDGET_SECONDS:-0}
 [[ "$budget" =~ ^[0-9]+$ ]] || { echo "REPEAT_BUDGET_SECONDS must be a whole number of seconds" >&2; exit 2; }
+run_limit=${REPEAT_RUN_LIMIT_SECONDS:-1500}; end=${REPEAT_END_SECONDS:-0}
+[[ "$run_limit" =~ ^[1-9][0-9]*$ && "$end" =~ ^[0-9]+$ ]] || { echo "REPEAT_RUN_LIMIT_SECONDS (at least 1) and REPEAT_END_SECONDS must be whole numbers of seconds" >&2; exit 2; }
 for f in "${files[@]}"; do [ -f "${f}x" ] && echo "note: ${f#packages/*/} also runs ${f#packages/*/}x (vitest matches by substring)"; done
 SECONDS=${REPEAT_ELAPSED_SECONDS:-0}; longest=0
 for ((i = 1; i <= runs; i++)); do
@@ -114,10 +123,17 @@ for ((i = 1; i <= runs; i++)); do
     config=()
     [[ "$rel" == test-astro/* ]] && config=(--config vitest.astro.config.ts)
     seed=$(( (RANDOM << 15 | RANDOM) + 1 ))
+    props=${PROPS_SEED:-$(( (RANDOM << 15 | RANDOM) % 2147483646 + 1 ))}
+    limit=$run_limit
+    [ "$end" -gt 0 ] && [ $((end - SECONDS)) -lt "$limit" ] && limit=$((end - SECONDS))
+    [ "$limit" -ge 1 ] || limit=1
     echo "== $f  run $i/$runs  seed $seed"
-    if ! (cd "packages/$pkg" && npx vitest run "${config[@]+"${config[@]}"}" "$rel" --sequence.seed="$seed"); then
-      echo "FAILED: $f on run $i of $runs, seed $seed (passed $((i - 1)) before it) - replay: cd packages/$pkg && npx vitest run $rel --sequence.seed=$seed" >&2
-      echo "A flaky or order-dependent test needs its cause found, not a rerun." >&2
+    status=0
+    (cd "packages/$pkg" && PROPS_SEED=$props node ../../scripts/lib/runWithTimeLimit.mjs "$limit" npx vitest run "${config[@]+"${config[@]}"}" "$rel" --sequence.seed="$seed") || status=$?
+    if [ "$status" -ne 0 ]; then
+      why=""; [ "$status" -eq 124 ] && why=" did not finish within ${limit}s"
+      echo "FAILED: $f on run $i of $runs, seed $seed$why (PROPS_SEED=$props; passed $((i - 1)) before it) - replay: cd packages/$pkg && PROPS_SEED=$props npx vitest run $rel --sequence.seed=$seed" >&2
+      echo "A hanging, flaky or order-dependent test needs its cause found, not a rerun." >&2
       exit 1
     fi
     took=$((SECONDS - started)); [ "$took" -gt "$longest" ] && longest=$took

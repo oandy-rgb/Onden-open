@@ -58,11 +58,11 @@ function setup(value: string, extra: Partial<React.ComponentProps<typeof Markdow
   const handle = () => utils.container.querySelector<HTMLElement>(".md-paragraph-handle");
   /** The mouse on line `n` (1-based). The handle waits for an animation frame and then SETTLE_MS (ParagraphHandle.tsx),
    *  so those two timers run on a fake clock that is advanced past both: no wall-clock guess that a slow machine can miss. */
-  const hover = async (n: number) => {
+  const hover = async (n: number, over: Element = wrap, clientX = 400) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     try {
       await act(async () => {
-        fireEvent.mouseMove(wrap, { clientX: 400, clientY: (n - 1) * LINE + 5 });
+        fireEvent.mouseMove(over, { clientX, clientY: (n - 1) * LINE + 5 });
         await vi.advanceTimersByTimeAsync(HANDLE_SETTLED_MS);
       });
     } finally {
@@ -129,6 +129,22 @@ describe("when the handle shows", { timeout: 30_000 }, () => {
     expect(s.handle()).toBeTruthy();
     await s.hover(3);
     expect(s.handle()).toBeTruthy();
+  });
+
+  // A hit area over the children would keep the parent's handle while the mouse goes down the margin beside them.
+  it("on a list item with children, can be pressed only beside the item's own lines", async () => {
+    desktop();
+    const s = setup(`- parent\n${Array.from({ length: 8 }, (_, i) => `  - child ${i}`).join("\n")}`);
+    await s.hover(1);
+    expect(parseFloat(s.handle()!.style.getPropertyValue("--handle-hit-height"))).toBe(44);
+    // The last child's handle is its own.
+    const writeText = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    // Straight down the margin, which is outside the editor's own box (the text's left edge is at 100).
+    await s.hover(9, s.wrap.parentElement!, 90);
+    await act(async () => { fireEvent.click(s.handle()!); });
+    await act(async () => { fireEvent.click(screen.getByText("Copy block link")); });
+    expect(writeText).toHaveBeenCalledWith("[[My note/child 7]]");
   });
 
   it("not on a phone or touch screen", async () => {

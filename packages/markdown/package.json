@@ -111,7 +111,7 @@
   "dependencies": {
     "@types/mdast": "^4.0.4",
     "hast-util-to-text": "^4.0.5",
-    "highlight.js": "11.11.1",
+    "highlight.js": "11.11.2",
     "lowlight": "^3.3.0",
     "mdast-util-gfm-footnote": "^2.1.0",
     "mdast-util-gfm-strikethrough": "^2.0.1",
@@ -144,6 +144,6 @@
     "rehype-stringify": "^10.0.1",
     "remark-rehype": "^11.1.2",
     "typescript": "^5.8.3",
-    "vitest": "^4.1.7"
+    "vitest": "^4.1.12"
   }
 }

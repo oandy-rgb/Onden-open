@@ -53,7 +53,7 @@ export const TAG_NAME = "編譯器";
 /** 1. A new space, from Settings › 空間與成員 › 新空間. */
 export const makesSpace = step("1 建空間（設定 › 空間與成員 › 新空間）", async (w) => {
   const { page, report } = w;
-  report.check(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction === "manipulation"), "根元素是 touch-action: manipulation（點按不等 0.2 秒的雙擊判斷）");
+  report.check(await page.evaluate(() => getComputedStyle(document.documentElement).touchAction === "pan-x pan-y"), "根元素是 touch-action: pan-x pan-y（點按不等 0.2 秒的雙擊判斷，兩指也不縮放整個視窗）");
   await reach(w, GEAR(w), "設定（齒輪）");
   await use(w, GEAR(w));
   await use(w, dialog(w).getByRole("button", { name: /^空間與成員/ }));

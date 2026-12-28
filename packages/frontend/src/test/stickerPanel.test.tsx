@@ -60,6 +60,11 @@ beforeEach(() => {
 const tiles = () => screen.getAllByRole("button").filter((b) => b.hasAttribute("data-sticker-tile"));
 
 describe("the sticker panel", () => {
+  it("a sticker shows only its picture; its name is what it is called by", async () => {
+    render(<Harness onPlace={() => true} />);
+    expect((await screen.findByRole("button", { name: "貓" })).textContent).toBe("");
+  });
+
   it("opens on the favourites, lists each set, and 「未分類」 comes last before recently deleted", async () => {
     render(<Harness onPlace={() => true} />);
     await screen.findByRole("tab", { name: "Favourites" });

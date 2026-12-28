@@ -260,11 +260,12 @@ const NOT_A_READ: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Routes Hono lists as ALL: middleware, and a route that answers every verb. Counted per path, so a second handler on a
- *  path already here is noticed too. */
+ *  path already here is noticed too. The one of live editing answers only on a device that joined a server, with that server's room (hubForward.ts):
+ *  who may see it is the server's answer, which collabPeerDoor.integration.test.ts holds; anywhere else the routes listed above answer. */
 const ALL_ROUTES: Readonly<Record<string, number>> = {
   "/*": 14,
   "/api/agent-sessions": 1, "/api/agent-sessions/*": 1, "/api/ai": 1, "/api/ai-suggestions": 1, "/api/ai-suggestions/*": 1, "/api/ai/*": 1,
-  "/api/boards": 1, "/api/boards/*": 1, "/api/canvases": 1, "/api/canvases/*": 1, "/api/day": 1,
+  "/api/boards": 1, "/api/boards/*": 1, "/api/canvases": 1, "/api/canvases/*": 1, "/api/collab/notes/:nodeId/*": 1, "/api/day": 1,
   "/api/day/*": 1, "/api/explainers": 1, "/api/explainers/*": 1, "/api/external-calendars": 1, "/api/external-calendars/*": 1, "/api/map": 1,
   "/api/map/*": 1, "/api/mcp": 1, "/api/mcp/*": 1, "/api/mcp/protocol": 1, "/api/mcp/sessions/pending": 1,
   "/api/nodes/:id/suggested-links": 1, "/api/nodes/:id/suggested-links/*": 1, "/api/oauth": 1, "/api/oauth/*": 1, "/api/peer/*": 1, "/api/preview": 1,

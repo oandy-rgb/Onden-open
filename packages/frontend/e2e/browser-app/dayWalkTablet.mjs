@@ -14,7 +14,8 @@ const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.i
 const dir = arg("--dir") ?? "dist-browser";
 const shots = arg("--shots");
 if (shots) mkdirSync(shots, { recursive: true });
-const profile = TABLET_PROFILES[0];
+// Saved widths alone no longer open both sides of a window this narrow: 「左右側欄 → 允許同時開啟」 does.
+const profile = { ...TABLET_PROFILES[0], storage: { ...TABLET_PROFILES[0].storage, "appearance.side_panels": "both" } };
 
 // The harmless miss dayWalk.mjs lets through (the database engine asks for initdb.wasm, which the packaged database never needs).
 const ALLOWED_PROBLEMS = [

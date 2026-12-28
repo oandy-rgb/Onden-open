@@ -356,6 +356,8 @@ describe.skipIf(!isTestDatabase())("a sticker's picture is an attachment like an
       for (const { text, params } of statements) walk((await q<{ "QUERY PLAN": Array<{ Plan: Record<string, unknown> }> }>(`EXPLAIN (ANALYZE, FORMAT JSON) ${text}`, params)).rows[0]!["QUERY PLAN"][0]!.Plan);
       return loops;
     };
+    // The count is of one plan: without this the server's own ANALYZE may land between two of the measurements and change the plan (39 loops, then 3).
+    await seedQ("ANALYZE ink_chunks, ink_manifests");
     const unnamed = (n: number) => Array.from({ length: n }, () => `${randomBytes(16).toString("hex")}.png`);
     const ten = await scans(unnamed(10));
     expect(ten).toBeGreaterThan(0);

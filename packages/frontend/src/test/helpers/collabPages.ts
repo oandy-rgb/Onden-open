@@ -26,6 +26,7 @@ vi.mock("../../lib/localDb", () => ({
   addPendingWrite: async () => null,
   upsertNode: async () => null,
   flushLocalDbSync: async () => {},
+  keepSentText: async () => {},
   getRejectedWrites: async () => [],
   dismissRejectedWrite: async () => {},
   storeRejectedWrite: async (write: { body: string }) => { keptVersions.push(JSON.parse(write.body) as { markdown: string }); return { id: keptVersions.length, ...write, rejection: "kept" }; },
@@ -85,6 +86,41 @@ export class NoteServer {
     if (stored) await this.room?.flush();
     this.room?.close("replaced");
     this.room = null; this.retired = [];
+  }
+}
+
+/** One of the owner's devices that joined the server (backend modules/collab/hubForward.ts): a copy of the note of its own,
+ *  brought together with the server's by an exchange, and a room that is the server's, reached through this device. Its page
+ *  reaches this backend whatever the network does; `linked` and `refused` are about the way from here to the server. */
+export class JoinedDevice {
+  body: string;
+  /** The text both had at the last exchange. */
+  private base: string;
+  linked = true;
+  /** The server will not take this device until its owner does something (removed, a second person, a restored server). */
+  refused = false;
+  private busy: Promise<unknown> = Promise.resolve();
+  constructor(readonly server: NoteServer) { this.body = this.base = server.body; }
+
+  /** An ordinary save by this device's page. */
+  save(text: string, base: string): string {
+    const { merged, conflicts } = mergeBody(base, text, this.body);
+    for (const c of conflicts) conflicted.push({ markdown: c.current });
+    return (this.body = merged);
+  }
+  /** One exchange at a time, as the device's backend runs them. False: not reached, or refused. */
+  exchange(): Promise<boolean> {
+    const next = this.busy.then(async () => {
+      if (!this.linked || this.refused) return false;
+      const mine = this.body;
+      const theirs = mine === this.base ? this.server.body : await this.server.patch(mine, this.base);
+      // (saved here while the server was taking it: still to go)
+      this.body = this.body === mine ? theirs : mergeBody(mine, this.body, theirs).merged;
+      this.base = theirs;
+      return true;
+    });
+    this.busy = next.catch(() => {});
+    return next;
   }
 }
 
@@ -198,6 +234,11 @@ export class Page {
     for (const work of this.parked.splice(0)) this.run(work);
   }
 
+  /** Set: this page is on a joined device, and talks to that device's backend. */
+  device: JoinedDevice | null = null;
+  /** The note as this page's own backend has it. */
+  private get here(): string { return this.device?.body ?? this.server.body; }
+
   /** `user`: whose account the tab is signed in to (a second tab of one person shares the first one's storage). */
   constructor(readonly name: string, readonly server: NoteServer, readonly user = name) {}
 
@@ -215,8 +256,8 @@ export class Page {
     this.dead = false;
     this.reloading = false;
     m.account.bindAccountStorage(`user-${this.user}`, "");
-    m.store.resetAppState({ data: { ...m.api.noWorkspaceData, nodes: [row(this.server.body)] }, selectedId: NOTE, online: true });
-    m.draft.resetDraftForNode(row(this.server.body));
+    m.store.resetAppState({ data: { ...m.api.noWorkspaceData, nodes: [row(this.here)] }, selectedId: NOTE, online: true });
+    m.draft.resetDraftForNode(row(this.here));
     let seen = 0;
     m.store.subscribeApp(() => {
       const toasts = m.store.getAppState().toasts;
@@ -243,8 +284,18 @@ export class Page {
       if (this.handBackDelayMs) await new Promise((resolve) => setTimeout(resolve, this.handBackDelayMs));
       // the route reads at most this many (routes.ts handBackBody): past it the server answers 400 and places nothing
       if (body.updates.length > HANDBACK_MAX_UPDATES) throw new m.api.ApiError(400, JSON.stringify({ error: "invalid_body" }));
-      return { stored: await this.server.handBack(body.client_id, body.version, body.updates.map((u) => u.changes)) };
+      const device = this.device;
+      if (device?.refused) throw new m.api.ApiError(409, JSON.stringify({ error: "room_closed" }));
+      if (device && !device.linked) throw new m.api.ApiError(502, "");
+      const stored = await this.server.handBack(body.client_id, body.version, body.updates.map((u) => u.changes));
+      if (device && !(await device.exchange())) throw new m.api.ApiError(502, "");
+      return { stored };
     });
+    if (this.device) {
+      // the device's own backend: it answers with no network, and keeps what is saved
+      if (body.markdown !== undefined) { this.device.save(body.markdown, body.base_markdown!); await this.device.exchange(); }
+      return row(this.device.body);
+    }
     if (init?.method === undefined) return through(() => row(this.server.body));
     // the ordinary save: offline it waits in the queue, which the page counts as kept
     if (body.markdown === undefined) return row(this.server.body);
@@ -257,7 +308,8 @@ export class Page {
   private transport(m: Page["m"]): import("../../modules/collab/session").CollabTransport {
     const gate = async <T>(work: () => Promise<T> | T): Promise<T> => {
       if (this.dead || m !== this.m) return new Promise<T>(() => {});
-      if (!this.online || this.cut === "before") throw offline();
+      if (!this.online || this.cut === "before" || this.device?.linked === false) throw offline();
+      if (this.device?.refused) throw Object.assign(new Error("closed"), { collab: "behind" });
       const answer = await work();
       if (this.cut === "after") throw await this.awake(offline());
       return this.awake(answer);
@@ -265,10 +317,12 @@ export class Page {
     let room: Room;
     return {
       join: async () => {
+        if (this.device && !(await this.device.exchange())) throw offline();
         const answer = await gate(() => {
           room = this.server.open();
           const joined = room.join({ actorId: this.name, name: this.name, tokenId: undefined }, true, () => {});
-          return { client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history) } : {}) };
+          if (this.device && joined.doc !== this.device.body) { room.leave(joined.member.client_id); throw Object.assign(new Error("closed"), { collab: "behind" }); }
+          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history) } : {}) };
         });
         await this.meanwhile("join");
         return answer;
@@ -286,7 +340,13 @@ export class Page {
       openStream: (_n, clientId, since, handlers) => {
         this.down = handlers.down;
         // frames arrive only while the connection holds; a broken stream stays broken (the session ends itself)
-        const push = (frame: CollabFrame) => { this.run(() => { if (this.online && !this.dead && this.frames === push) handlers.frame(frame); }); };
+        const deliver = (frame: CollabFrame) => { this.run(() => { if (this.online && this.device?.linked !== false && !this.dead && this.frames === push) handlers.frame(frame); }); };
+        // a device says "saved" only once it has the text; while it cannot take it, the frame waits (here: is dropped, a later one follows)
+        const push = (frame: CollabFrame) => {
+          const device = this.device;
+          if (frame.kind === "saved" && device) void device.exchange().then((got) => { if (got) deliver(frame); });
+          else deliver(frame);
+        };
         this.frames = push;
         room.attach(clientId, push);
         const missed = room.engine.since(since) ?? [];
@@ -300,6 +360,7 @@ export class Page {
 
   get inRoom(): boolean { return this.session !== null; }
   get text(): string { return this.m.store.getAppState().overviewDraft; }
+  get status() { return this.m.store.getAppState().saveStatus; }
 
   /** Opens the note: what was left behind goes first, then the room. */
   async open(): Promise<void> { if (!this.frozen) await running.run(this, () => this.visit()); }
@@ -375,6 +436,7 @@ export class Page {
 
   async reconnect(): Promise<void> {
     this.online = true; this.cut = "none"; this.signedOut = false;
+    if (this.device) { this.device.linked = true; await this.device.exchange(); }
     for (const save of this.queue.splice(0)) await this.server.patch(save.text, save.base);
   }
 
@@ -454,7 +516,10 @@ export class Page {
   }
 
   /** What a later sync brings. */
-  sync(): void { if (this.online && !this.frozen) running.run(this, () => this.m.draft.applyRemoteNode(row(this.server.body))); }
+  sync(): void { if (this.online && !this.frozen) running.run(this, () => this.m.draft.applyRemoteNode(row(this.here))); }
+
+  /** A device loses the way to its server; its own backend still answers. */
+  unlink(): void { this.device!.linked = false; this.run(() => this.down?.()); this.frames = null; }
 }
 
 async function load() {

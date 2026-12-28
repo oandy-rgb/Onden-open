@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
+import type { AttrWriteHandlers } from "./NoteTagCards";
 import type { ContentNode, NodeAttribute, Tag } from "../lib/api";
 import { addToast, useTagRows, useAllNodes } from "../lib/appStore";
 import { propertyWriter, tagSchemaWriter } from "../lib/data";
@@ -39,13 +40,11 @@ export function infoCardTags(node: Pick<ContentNode, "class_tag_ids" | "label_ta
   return [...appliedNoteTags(node, tags), ...hiddenWithFields].filter((tag) => !tag.schema_module);
 }
 
-type Props = {
+type Props = AttrWriteHandlers & {
   node: ContentNode;
   canEdit: boolean;
   /** Open a note or a tag page. */
   onOpen: (nodeId: string) => void;
-  onAttrUpsert?: (nodeId: string, key: string, value: string, opts?: { value_type?: string; is_inheritable?: boolean }) => Promise<unknown>;
-  onAttrRemove?: (nodeId: string, key: string) => Promise<unknown>;
   onTagsChanged?: () => void | Promise<void>;
   /** Drawn when the note has no tag, no property of its own and nothing shared down from a parent. */
   whenEmpty?: ReactNode;

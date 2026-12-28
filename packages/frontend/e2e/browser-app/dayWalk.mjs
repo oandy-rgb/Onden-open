@@ -18,8 +18,9 @@ import * as s from "./walk/steps.mjs";
 
 const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null);
 const profileId = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "tablet-1204";
-// The tablet at default pane widths: the panes' saved widths belong to dayWalkTablet.mjs.
-const PROFILES = { "tablet-1204": { ...TABLET_PROFILES[0], storage: undefined, label: "平板 1204×714 觸控" } };
+// The tablet at default pane widths: the panes' saved widths belong to dayWalkTablet.mjs. Both side panes stay open
+// (設定 → 外觀 → 左右側欄 → 允許同時開啟): left on 自動 this window shows one side, and the walk picks notes from the list.
+const PROFILES = { "tablet-1204": { ...TABLET_PROFILES[0], storage: { "appearance.side_panels": "both" }, label: "平板 1204×714 觸控" } };
 const profile = PROFILES[profileId] ?? VIEWPORTS.find((v) => v.id === profileId && !v.mobile);
 if (!profile) { console.log(`unknown profile ${profileId}: ${[...Object.keys(PROFILES), ...VIEWPORTS.filter((v) => !v.mobile).map((v) => v.id)].join(", ")}`); process.exit(2); }
 const dir = arg("--dir") ?? "dist-browser";

@@ -61,7 +61,8 @@ const MOVES_WITHIN = 200;
 
 /** The edits of `back` (newest first) that lead here from `base`, the newest at the front, each on the text the one before it left; null where none do.
  *  A `base` that is no version of the note is a view of several (services/shownBody.ts): the way starts at the save made over one, whose edit is on another
- *  text (`latest`) and is worked out here from `base` instead, with the drags recorded `on` it. */
+ *  text (`latest`) and is worked out here from `base` instead, with the drags recorded `on` it. Of several such saves, each over a view of its own, the one
+ *  that recorded a drag on this one. */
 async function wayFrom(noteId: string, base: string, back: readonly Edit[]): Promise<Edit[] | null> {
   const baseHash = sha256Hex(base);
   const holdsBase = new Set((await sql<{ key: string }>`
@@ -70,7 +71,8 @@ async function wayFrom(noteId: string, base: string, back: readonly Edit[]): Pro
   const onItsParent = (e: Edit): Edit => ({ ...e, moves: e.moves?.filter((m) => m.on === undefined) ?? null });
   const fromVersion = back.findIndex((e) => holdsBase.has(e.parent));
   if (fromVersion >= 0) return back.slice(0, fromVersion + 1).map(onItsParent);
-  const fromView = back.findIndex((e) => e.parent_by === "latest"), first = back[fromView];
+  const overViews = back.filter((e) => e.parent_by === "latest");
+  const fromView = back.indexOf((overViews.find((e) => e.moves?.some((m) => m.on === baseHash)) ?? overViews[0])!), first = back[fromView];
   const left = first && (await versionText(noteId, first.version_key))?.text;
   if (!first || left === undefined) return null;
   return [...back.slice(0, fromView).map(onItsParent), { ...first, ops: deriveBodyEditOps(base, left), moves: first.moves?.filter((m) => m.on === baseHash) ?? null }];
@@ -293,11 +295,11 @@ type Writer = { origin: string; seq: number };
 type Side = { writer: Writer; text: string };
 /** One version as a side of a merge: its text and who wrote it. */
 type Held = Side & { key: string };
-/** How several writers' texts over `base` become one, the side that wins a conflict first; null when it cannot answer (services/noteMerge). */
-type Combine = (base: string, sides: Side[]) => BodyMerge | null | Promise<BodyMerge | null>;
+/** How several writers' texts over `base` become one, the side that wins a conflict first (services/noteMerge). */
+type Combine = (base: string, sides: Side[]) => BodyMerge | Promise<BodyMerge>;
 /** What merging by history gives: the merge and the text of the version all the sides come from, or why there is none. */
-type ByHistory = { merge: BodyMerge; base: string } | { reason: Unreplayable | "by_lines" };
-type Found = { text: string } | { reason: Unreplayable | "by_lines" };
+type ByHistory = { merge: BodyMerge; base: string } | { reason: Unreplayable | "bases_conflict" };
+type Found = { text: string } | { reason: Unreplayable | "bases_conflict" };
 
 /** These versions in one stamp order, newest first: the order views take heads in. */
 async function sidesOf(noteId: string, keys: readonly string[]): Promise<Held[] | null> {
@@ -337,7 +339,7 @@ async function mergeKeys(noteId: string, graph: ReadonlyMap<string, Node>, sides
     if (!of) return { reason: "chain_broken" };
     const made = await mergeKeys(noteId, graph, of, combine, known);
     if ("reason" in made) return made;
-    return made.merge.clean ? { text: made.merge.merged } : { reason: "by_lines" };
+    return made.merge.clean ? { text: made.merge.merged } : { reason: "bases_conflict" };
   };
   const all = await newestCommon(noteId, graph, sides.map((s) => [s.key]));
   const base = await commonText(all);
@@ -351,13 +353,11 @@ async function mergeKeys(noteId: string, graph: ReadonlyMap<string, Node>, sides
     steps.push({ keys: keys as string[], text: found.text, side: sides[i]! });
   }
   if (steps.every((step) => step.keys.join() === (all as string[]).join())) {
-    const merge = await combine(base.text, [...sides]);
-    return merge ? { merge, base: base.text } : { reason: "by_lines" };
+    return { merge: await combine(base.text, [...sides]), base: base.text };
   }
   let merge: BodyMerge = { merged: sides[0]!.text, clean: true, conflicts: [] };
   for (const { text, side } of steps) {
     const next = await combine(text, [{ writer: sides[0]!.writer, text: merge.merged }, side]);
-    if (!next) return { reason: "by_lines" };
     merge = { merged: next.merged, clean: merge.clean && next.clean, conflicts: [...merge.conflicts, ...next.conflicts], moveNotes: [...merge.moveNotes ?? [], ...next.moveNotes ?? []] };
   }
   return { merge, base: base.text };

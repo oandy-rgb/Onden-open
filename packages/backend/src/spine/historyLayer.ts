@@ -62,12 +62,12 @@
 
 import { UUID_SOURCE, isUuid } from "@onden/markdown";
 import { sql } from "kysely";
-import { queryOnSeparateConnection } from "../db.js";
 import { db } from "../dbKysely.js";
 import { log } from "../logger.js";
 import { CodedStatusError } from "../statusError.js";
 import { sha256Hex } from "../utils.js";
 import { assertUndoableBy } from "./authority.js";
+import { textWriter } from "./deletedTexts.js";
 import { currentCascadeActor } from "./mutate.js";
 import { applyBodyEditOps, bodyEditOpsAreWellFormed, type BodyEditOp } from "./bodyEditOps.js";
 import { asBlockMoveRecord, asMoveNote, BLOCK_MOVE_FIELDS, MAX_BLOCK_MOVES, MOVE_NOTE_FIELDS, type BlockMoveRecord } from "./bodyEditMoves.js";
@@ -246,16 +246,16 @@ type BlobItem = Extract<HistoryItem, { kind: "blob" }>;
 /** Put the texts a file or a bundle carries: committed at once, on a connection of their own, as services/blobs.ts putBlob does (missing ones are stored, one
  *  already here counts as put again). The only way received texts enter `blobs`. Written in the receiving transaction instead, a text would be locked until that
  *  transaction ends, and the same transaction's derivation puts texts through putBlob (the text a note shows after a merge is often one the bundle carries): it
- *  would wait for itself until the statement timeout, and the bundle would be refused each time it is offered. */
+ *  would wait for itself until the statement timeout, and the bundle would be refused each time it is offered. A text that transaction deleted is put in it, for the
+ *  same reason (spine/deletedTexts.ts). */
 async function putTexts(blobs: readonly BlobItem[]): Promise<void> {
-  if (blobs.length === 0) return;
-  await queryOnSeparateConnection(
+  for (const write of new Set(blobs.map((b) => textWriter(b.hash)))) await write(
     `INSERT INTO blobs (hash, content, size_bytes)
      SELECT DISTINCT ON (b.hash) b.hash, b.content, octet_length(b.content)
        FROM jsonb_to_recordset($1::jsonb) AS b(hash text, content text) ORDER BY b.hash
      ON CONFLICT (hash) DO UPDATE SET created_at = now()
        WHERE blobs.created_at < now() - interval '1 hour'`,
-    [JSON.stringify(blobs.map(({ hash, content }) => ({ hash, content })))]);
+    [JSON.stringify(blobs.filter((b) => textWriter(b.hash) === write).map(({ hash, content }) => ({ hash, content })))]);
 }
 
 /** The history part of `workspaceId` as `source` holds it at `cut`, worked out in one statement over the workspace's versions (in the caller's read snapshot),

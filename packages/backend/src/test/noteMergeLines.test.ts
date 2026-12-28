@@ -231,10 +231,10 @@ describe("random writers in paragraphs of several lines", () => {
     return { text, typed: Array.from({ length: 5 }, (_, n) => [`${who}${n}改`, `${who}${n}新的一行`]).flat().filter((w) => text.includes(w)), changed, removed, cut };
   }
 
-  it("every typed word is shown or offered, once; a clean answer has the same lines in any order; writers on lines apart are hardly ever asked", () => {
+  it("every typed word is shown or offered, once; a clean answer has the same lines in any order (or, hardly ever, asks in the other); writers on lines apart are hardly ever asked", () => {
     const rng = makeRng(seed);
     const unasked: string[] = [];
-    let apart = 0, asked = 0, shortened = 0, unanswered = 0; // unanswered: the merge by lines, with its own check, has the word (noteMerge/index.ts)
+    let apart = 0, asked = 0, shortened = 0, oneWay = 0, unanswered = 0; // unanswered: the merge by lines, with its own check, has the word (noteMerge/index.ts)
     for (let run = 0; run < 2000; run++) {
       let n = 0;
       const short = run % 2 === 1; // lines of two or three characters: typing in one leaves little that tells it is the old one
@@ -264,7 +264,17 @@ describe("random writers in paragraphs of several lines", () => {
       // The same lines. Blank lines and which of two lines added at one point is first may follow the first writer: every device merges the writers in one
       // order (services/noteMerge/index.ts), and a fixed case above holds both orders to one text where each added one line.
       const lines = (t: string) => t.split("\n").filter(Boolean).sort();
-      if (said.clean) expect(lines(mergeParagraphs(text, [...sides].reverse())!.merged), where).toEqual(lines(said.merged));
+      // For the same reason the other order may ask where this one did not (the blank line after a paragraph parts it from a line written under it):
+      // hardly ever, and then every word is still shown or offered.
+      if (said.clean) {
+        const back = mergeParagraphs(text, [...sides].reverse());
+        if (back.clean) expect(lines(back.merged), where).toEqual(lines(said.merged));
+        else {
+          oneWay++;
+          const either = [back.merged, ...back.conflicts.map((c) => c.current)].join("\n");
+          for (const word of writers.flatMap((w) => w.typed)) expect(either.includes(word), `${word} is gone the other way round: ${where}`).toBe(true);
+        }
+      }
       const sameLine = writers.some((w, k) => writers.slice(k + 1).some((o) => [...w.changed].some((l) => o.changed.has(l))));
       if (sameLine) asked++;
       // two items joined, or an item made two, next to another item someone changed: which item is which is not told, so it may be asked
@@ -273,6 +283,7 @@ describe("random writers in paragraphs of several lines", () => {
     // under 1 in 100: a line written into so much that nothing tells it is the old one (both versions are then offered)
     expect(unasked.length / apart, `${unasked.length} of ${apart}: ${unasked[0]}`).toBeLessThan(0.03);
     expect(shortened / 2000, "a version offered lacks a line nobody removed").toBeLessThan(0.002);
+    expect(oneWay / 2000, "clean in one order and asked in the other").toBeLessThan(0.002);
     expect(unanswered).toBeLessThan(10);
     expect(Math.min(apart, asked)).toBeGreaterThan(100);
   }, 30_000);

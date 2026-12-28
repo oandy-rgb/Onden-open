@@ -6,7 +6,8 @@
 // The `outcome` of a row (`not_saved` is set when it is recorded, `error` by the caller):
 //   computed        甲 and 乙 are both there and compared
 //   not_merged      (heads only) 乙 merged them, the view did not (no one base: `needs-decision`): what the switch would add
-//   by_lines        the paragraph merge cannot answer (a move it cannot carry, a paragraph that would be held twice): 乙 is the lines' answer, checked
+//   asked_whole     the paragraph merge cannot answer (a move it cannot carry, a paragraph that would be held twice): 乙 asks about the whole text
+//   bases_conflict  (heads) the sides come from two versions that cannot be merged into the one they share
 //   parent_latest   (saves) the writer's edit is on another text than the one it started from, so what it sent cannot be read back
 //   chain_broken    a text needed is not held here, or (heads) the sides cannot be traced to one version through edits this node holds
 //   merged_on_path  (heads) a version on the way is one the server merged: its row names one of its two parents
@@ -27,7 +28,7 @@ export type Waiting = {
   note_id: string; writer_key: string | null; base_hash: string; head_hash: string;
   heads: Array<{ o: string; s: number; h: string }> | null; jia_hash: string | null;
 };
-type Outcome = "computed" | "not_merged" | "by_lines" | "parent_latest" | "chain_broken" | "merged_on_path" | "parent_guessed" | "edit_unsound" | "too_large";
+type Outcome = "computed" | "not_merged" | "asked_whole" | "bases_conflict" | "parent_latest" | "chain_broken" | "merged_on_path" | "parent_guessed" | "edit_unsound" | "too_large";
 /** `sameBlock`: 乙 found a paragraph both sides changed (its conflict). */
 export type Compared = {
   outcome: Outcome; jiaHash?: string; yiHash?: string; same?: boolean | null; sameBlock?: boolean | null; jiaUnpaired?: boolean | null; yiUnpaired?: boolean | null;
@@ -53,7 +54,7 @@ async function compareSave(merge: Waiting): Promise<Compared> {
   const sent = applyBodyEditOps(parent.text, writer.ops);
   if (sent === null || (writer.lands === "exact" && sha256Hex(sent) !== stored.hash)) return { outcome: "edit_unsound" };
   const merged = mergeSavedTextByParagraphs(parent.text, sent, held, undefined);
-  return compared(merged.path === "lines" ? "by_lines" : "computed", merged, [sent, held], stored);
+  return compared(merged.path === "whole" ? "asked_whole" : "computed", merged, [sent, held], stored);
 }
 
 /** The clock of the write that made a head, from the version it made (its key names the write). */
@@ -73,13 +74,13 @@ async function compareHeads({ note_id: noteId, heads, base_hash: baseHash, jia_h
     sides.push({ stamp, text });
   }
   // the shadow compares the paragraph rule as it will run once switched on, moves included, whatever this build runs
-  const answer = await mergeHeadsByParagraphs(noteId, sides, baseHash ? await textOfHash(baseHash) : null, true);
+  const answer = await mergeHeadsByParagraphs(noteId, sides, baseHash ? await textOfHash(baseHash) : null);
   if ("reason" in answer) return { outcome: answer.reason };
   const inputs = sides.map((s) => s.text);
-  const byLines = answer.path === "lines";
-  if (jiaHash === null) return compared(byLines ? "by_lines" : "not_merged", answer.merge, inputs, null);
+  const whole = answer.path === "whole";
+  if (jiaHash === null) return compared(whole ? "asked_whole" : "not_merged", answer.merge, inputs, null);
   // 甲 is the view's text, hashed when it was worked out; the text itself may since have been cleaned up
-  return compared(byLines ? "by_lines" : "computed", answer.merge, inputs, { hash: jiaHash, text: await textOfHash(jiaHash) });
+  return compared(whole ? "asked_whole" : "computed", answer.merge, inputs, { hash: jiaHash, text: await textOfHash(jiaHash) });
 }
 
 /** The one place 乙 is set beside 甲, for both kinds of merge; `inputs` are the writers' texts, `jia` null when people got no merged text. */

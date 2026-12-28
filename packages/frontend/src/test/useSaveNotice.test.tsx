@@ -76,3 +76,9 @@ describe("useSaveNotice", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("useSaveNotice: words on this device that are not in its note", () => {
+  it("says so at once, online or not", () => {
+    for (const online of [true, false]) expect(renderHook(() => useSaveNotice("held", online, "a", "")).result.current).toBe("held");
+  });
+});

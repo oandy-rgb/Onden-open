@@ -1,6 +1,6 @@
 # 提案：有自己副本的裝置加入即時共編
 
-> 狀態：提案（2026-12-24）。**產品程式一行都沒改**。只加了這份文件和一個測試檔。第 9 節兩題 2026-12-25 已定（照建議）；第 1 批另開 PR。
+> 狀態：提案（2026-12-24）。第 1–3 批已做（第 5 節），第 4 批未做；第 1–4 節仍是提案當時的描述。第 9 節兩題 2026-12-25 已定（照建議）。
 > 完成後：歸檔
 > 相關文件：[即時共編實驗](../realtime-collab.md)、[共編第二期](../../decisions/coediting-phase-2.md)、[同一套同步機制](../../decisions/one-sync-path-tabs-devices.md)、
 > [同步的信任界線](../../decisions/sync-trust-line.md)、[共用空間的主場](../../decisions/shared-space-home.md)、
@@ -169,8 +169,8 @@ forwardToPage(frame);                              // 才讓頁面算「已存�
 ## 5. 建議的分批（第 1 題已同意）
 
 1. 伺服器：`/api/peer/collab/*`，預設關，含第 2 節那一串檢查與收尾。守門：普通路由對裝置憑證仍 401；移除裝置立刻關掉串流。
-2. 裝置後端：轉送，「存好了」先交換。
-3. 頁面：恢復稿與第 3.2 節的寫入規則。`hostCapabilities` 的 `localNode` 打開 `liveEditing`。
+2. 裝置後端：轉送，「存好了」先交換。**完成**（`modules/collab/hubForward.ts`，現況見[即時共編](../realtime-collab.md) §8.1）。
+3. 頁面：恢復稿與第 3.2 節的寫入規則。`hostCapabilities` 的 `localNode` 打開 `liveEditing`。**完成**（現況見[即時共編](../realtime-collab.md) §8.1；沒用收尾 `seal`，瀏覽器版後端的轉送還沒接）。
 4. 桌面版：已加入伺服器時，改用轉送，不進自己電腦的房間。
 
 ## 9. 要業主決定（2026-12-25 已定）

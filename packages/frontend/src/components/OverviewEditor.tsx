@@ -691,6 +691,8 @@ export default function OverviewEditor({
         <Pressable className="obsidian-save-button rejected tap-target" onClick={onSave}>{t("Retry saving")}</Pressable>
       ) : saveNotice === "queued" ? (
         <span className="obsidian-save-state"><span>{t("Waiting to sync")}</span></span>
+      ) : saveNotice === "held" ? (
+        <span className="obsidian-save-state held"><span>{t("Not in this device's note yet; it will be merged in once connected")}</span></span>
       ) : saveNotice === "slow" ? (
         <span className="obsidian-save-state"><span>{t("Saving…")}</span></span>
       ) : null}

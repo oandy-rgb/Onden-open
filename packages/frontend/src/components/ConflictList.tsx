@@ -8,8 +8,8 @@ import type { ContentNode } from "../lib/api";
 import type { LiveEvent } from "../lib/liveEvent";
 import type { ConflictPayload } from "../hooks/useAttributeConflicts";
 import { useT, tn } from "../lib/i18n";
-import { dayLabel, timeLabel } from "../lib/timeLabels";
 import { Pressable } from "./ui";
+import ConflictItemHead from "./ConflictItemHead";
 import { fieldDisplayName } from "./viewLayoutKit";
 import { nodeIndexOf } from "../lib/nodeIndex";
 
@@ -93,13 +93,7 @@ export default function ConflictList({ conflicts, nodes, onOpenNode, onRevert, o
         const schedule = p.key === SCHEDULE_ATTR.schedule;
         return (
           <div key={e.id} className="conflict-item">
-            <div className="conflict-item-head">
-              <Pressable className="conflict-item-node" onClick={() => node && onOpenNode(node.id)} title={t("Open node")} disabled={!node}>
-                {node?.title ?? t("(deleted note)")}
-              </Pressable>
-              <span className="conflict-item-key">{pageText ? t("Text on pages") : pageImages ? t("Pictures on pages") : schedule ? t("Class times") : isSystemAttr(p.key) ? (fieldDisplayName(p.key, t) === p.key ? t("A built-in property") : fieldDisplayName(p.key, t)) : `#${p.key}`}</span>
-              <time className="conflict-item-time">{`${dayLabel(e.created_at)} ${timeLabel(e.created_at)}`}</time>
-            </div>
+            <ConflictItemHead event={e} node={node} onOpenNode={onOpenNode} keyLabel={pageText ? t("Text on pages") : pageImages ? t("Pictures on pages") : schedule ? t("Class times") : isSystemAttr(p.key) ? (fieldDisplayName(p.key, t) === p.key ? t("A built-in property") : fieldDisplayName(p.key, t)) : `#${p.key}`} />
             <div className="conflict-item-values">
               {drawing || pageText || pageImages || schedule ? (
                 <span className="conflict-item-summary">{drawing ? inkConflictSummary(p, t) : pageText ? pageTextConflictSummary(p, t) : pageImages ? pageImagesConflictSummary(p, t) : scheduleConflictSummary(p, t)}</span>

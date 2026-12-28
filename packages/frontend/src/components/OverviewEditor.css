@@ -411,7 +411,7 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   .overview-mobile-tabs .obsidian-save-state { display: inline-grid; grid-template-columns: minmax(0, max-content); padding: 0 var(--ac-space-2); }
   .overview-mobile-tabs .obsidian-save-state > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* The one long sentence (words not yet in the note) wraps to two lines instead of losing its end. */
-  .overview-mobile-tabs .obsidian-save-state.held > span { white-space: normal; line-height: var(--ac-lh-tight); }
+  .overview-mobile-tabs .obsidian-save-state.held > span { white-space: normal; line-height: var(--ac-lh-title); }
   .overview-mobile-tabs .omt-actions button { flex: none; }
   .overview-mobile-tabs .note-actions-more-btn,
   .note-document .note-actions-more-btn,

@@ -1,6 +1,6 @@
 # 即時共編實驗：兩個人同時編同一則筆記
 
-> 涵蓋：packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
+> 涵蓋：packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/backend/src/services/deviceRooms.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
 > 狀態：現行（最後確認 2026-12-24）。**實驗，預設關閉**（`ONDEN_REALTIME_COLLAB=1` 才開）。只做內文（Markdown）；白板、表格、手寫、評論、訪客連結都不在內。
 > 業主決定（2026-11-02，2026-11-11 說「派出去」）：用 `@codemirror/collab`（一個主持者排順序，落後的修改 rebase）；誰發起共編誰是主持者，現在只有一台伺服器，所以主持者＝伺服器上替發起人開的「房間」；
 > Markdown 仍是唯一來源，**不存第二份文件**；結果當成普通的內文修改經 `applyBodyChange` 寫入；離線很久才回來的人退回現有的合併規則；合併引擎要可以換（引擎 B＝Eg-walker 原型之後另一個 PR 接）。
@@ -18,8 +18,8 @@
 | 內文寫入通知 | 沒有監聽者，`announceBodyCommitted` 立刻 return，`applyBodyChange` 的行為與以前完全一樣 |
 | bootstrap | `features` 沒有 `realtime_collab`；前端 `appStore` 的 `liveEditingOffered` 維持 false |
 | 前端程式 | 編輯器旁的「伴隨元件」（`modules/collab/CollabBridge`）從不渲染，所以**從不下載**；開機 JS 不變（`npm run build` 的開機預算檢查） |
-| 瀏覽器版（沒有伺服器的試用版） | 這個功能就是沒有：`browser/unavailable.ts` 登記 `/api/collab`，守門 `browserUnavailable.test.ts`；[browser-app.md §7](browser-app.md) 有一列 |
-| 不是伺服器網頁的頁面 | 開著也不提供：`lib/hostCapabilities.ts` 的 `liveEditing` 只有 `server` 頁為真，`localTrial`（試用版）與 `localNode`（瀏覽器裡的節點，跟這台裝置自己的後端說話）為假；`syncEngine` 每次讀到 `features`（整份 bootstrap，以及本機有副本時重開只要的 `?nodes=none`；`applyFeatures`）都先問它再設 `appStore` 的 `liveEditingOffered`，bootstrap 說有也不載入（`hostCapabilities.test.tsx`） |
+| 瀏覽器版（沒有伺服器的試用版） | 這個功能就是沒有：沒有加入伺服器的裝置，`/api/collab` 回 404、bootstrap 不帶旗標（§8.1）；[browser-app.md §7](browser-app.md) 有一列 |
+| 自己有副本的裝置 | `lib/hostCapabilities.ts` 的 `liveEditing` 在 `server` 與 `localNode` 頁為真、`localTrial`（試用版）為假；裝置後端說不說有，看 §8.1；`syncEngine` 每次讀到 `features`（整份 bootstrap，以及本機有副本時重開只要的 `?nodes=none`；`applyFeatures`）都先問它再設 `appStore` 的 `liveEditingOffered`，bootstrap 說有也不載入（`hostCapabilities.test.tsx`） |
 
 它**不是**工作區的功能模組（沒有模組庫卡片、沒有 `library`、沒有標籤、沒有資料表、沒有 migration）：一台伺服器要嘛提供，要嘛不提供。
 
@@ -193,7 +193,7 @@ interface CollabClientEngine {
   - 回答不說哪些送出的批次已收下，而收尾後就不能再交回：裝置要先 `handback` 沒確認的字，再 `seal`。
 - 普通路由對裝置憑證照舊 401（`app.ts`）。
 
-**裝置後端的轉送**（`modules/collab/hubForward.ts`；同樣兩個開關在**那台裝置**上打開、而且已加入伺服器時）：它自己的 `/api/collab/notes/:id/*`（join、stream、updates、handback、cursor、leave）改送到上面這些路由，不開本機的房間；只送這六個（方法和步驟都要對上伺服器網頁版的路由，`seal` 不在內），其他回 404、不問伺服器；沒加入或開關關著時照本機房間回答。
+**裝置後端的轉送**（`modules/collab/hubForward.ts`；桌面版與瀏覽器版）：裝置**永遠不開自己的房間**。已加入伺服器、裝置的開關開著時，它自己的 `/api/collab/notes/:id/*`（join、stream、updates、handback、cursor、leave）改送到上面這些路由，不開本機的房間；只送這六個（方法和步驟都要對上伺服器網頁版的路由，`seal` 不在內），其他回 404、不問伺服器；沒加入或開關關著時回 404。
 頁面不用改。憑證、輪換碼和交換藏在 `services/peerJoin.ts` `hubRooms()`：`join` 和交換排同一個隊（`services/peerExchange.ts`；交換中途換碼會被當成分身），其他請求帶目前的碼，`peer_turn_stale` 就重讀再送。
 
 - **「存好了」要這台拿到字才說**：`saved` 訊框和 `handback` 的回答，都等一次「在伺服器說了之後才開始」的交換。交換失敗時訊框先扣住，之後只送最新的那一格；`handback` 回沒有代碼的 502（頁面照「連不到伺服器」等著）。`closed` 不超車（`removed` 除外）：最多等一次 10 秒；`closed` 之後不再送任何 `saved`，交換多晚完成都一樣。
@@ -205,9 +205,11 @@ interface CollabClientEngine {
   - 房間問不到時字留在恢復稿（同一份離房紀錄），畫面在存檔狀態的位置說「還沒存進這台的筆記，連上後會併進去」。
   - 伺服器要擁有者動手才會再收這台（被移除、多了第二個人、伺服器還原過…，`peerSchedule.ts` `lastsUntilTheOwnerActs`）時，交回回 409 `room_closed` 而不是 502：頁面問幾次後結束等待、字進復原面板、登出不再被擋。
   - 沒用 `seal`：房間收了清單（`handback`）之後頁面沒有要寫的東西；收不了就照上面留給人選。
-- 瀏覽器版節點的 `liveEditing` 已打開（仍要後端說 `features.realtime_collab`），但瀏覽器版的後端今天對 `/api/collab` 一律回「沒有這個功能」也不報這個旗標，所以實際打不開。
-- 還沒做：桌面版傳這兩個環境變數（提案第 4 批）、瀏覽器版後端轉送。在房間裡時這台的另一條路（勾任務、AI）照寫，可能和房間撞在一起（提案 §3.4）。
-- 守門：`packages/backend/src/test/collabDeviceForward.integration.test.ts`（兩個真後端、一間真房間、中間一個會斷線的代理）、`packages/backend/src/test/collabHubForward.test.ts`（假伺服器：路由名單與 `closed` 之後）。
+- **開關**（`services/deviceRooms.ts`）：桌面版要在開 Onden 時設 `ONDEN_REALTIME_COLLAB=1` 和 `ONDEN_PEER_COLLAB=1`（`desktop/src/backendProcess.mjs` 原樣傳給後端，沒設就是關）；瀏覽器版沒有地方給人設，跟著伺服器。伺服器沒開時裝置一律當成關著：裝置每次交換後問 `GET /api/peer/collab/open`（伺服器開著才有這條路由），答案只記在記憶體；開程式後第一次讀 bootstrap 前會先問一次（最多等 1.5 秒，問不到當成沒開，下一次交換再問）。
+- **瀏覽器版**：`/api/collab` 在 worker 裡走佇列外面（`browser/peerNode.ts`，和「現在同步」一樣），同一個 `forwardToHub`，資料庫步驟逐一排進佇列；「存好了」要等這個瀏覽器把交換來的字寫進儲存。串流照一般橋接交給頁面，`lib/browserAppBridge.ts` 的 `EventSource` 斷了會帶 `Last-Event-ID` 重連。
+- 在房間裡時這台的另一條路（勾任務、AI）照寫，可能和房間撞在一起（提案 §3.4）。
+- 沒進到房間的裝置頁面（加入時字不同）照一般方式寫自己的副本；如果和房間改的是同一段，交換時照裝置合併規則後寫的勝出，房間那一版只在歷史裡（三方隨機測試常碰到，打開開關前要處理）。
+- 守門：`packages/backend/src/test/collabDeviceForward.integration.test.ts`（兩個真後端、一間真房間、中間一個會斷線的代理）、`packages/frontend/e2e/browser-app/collabDeviceThreeWay.mjs`（網頁、桌面版後端、瀏覽器版三方的隨機故事）、`packages/backend/src/test/collabHubForward.test.ts`（假伺服器：路由名單與 `closed` 之後）。
 
 ## 9. 退回規則與斷線（瀏覽器端 `session.ts`）
 

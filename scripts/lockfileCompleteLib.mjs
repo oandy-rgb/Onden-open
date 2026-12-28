@@ -35,6 +35,27 @@ export function unresolvedDependencies(lock) {
   return out;
 }
 
+/** The names of the packages `npm ci --workspace=<workspace>` installs: what the root and that workspace need, and what those need. Optional
+ *  and peer dependencies count, so a name in the set may still be absent on one platform; a name not in it is never installed. */
+export function installedNames(lock, workspace) {
+  const packages = lock.packages ?? {};
+  const seen = new Set();
+  const waiting = ["", workspace];
+  while (waiting.length) {
+    const path = waiting.pop();
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const entry = packages[path];
+    const own = path === "" || path === workspace;
+    const wanted = { ...entry.dependencies, ...entry.optionalDependencies, ...entry.peerDependencies, ...(own ? entry.devDependencies : {}) };
+    for (const name of Object.keys(wanted)) {
+      const found = lookups(path, name).find((candidate) => packages[candidate]);
+      if (found) waiting.push(packages[found].link ? packages[found].resolved : found);
+    }
+  }
+  return new Set([...seen].filter((path) => path.includes("node_modules/")).map((path) => path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length)));
+}
+
 const REGISTRY = "https://registry.npmjs.org/";
 
 /** "<package path> <why>" for every locked download that is not from the registry with a checksum: a git or plain-URL

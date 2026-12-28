@@ -28,12 +28,18 @@
 //   const answered = await answerOutsideQueue(method, path);             // browser/worker.ts answer(): a Response, or null for the queue as usual
 
 import { Hono } from "hono";
+import { runOnHost } from "../backgroundJobs.js";
+import { forwardToHub } from "../modules/collab/index.js";
+import { getWorkspaceId } from "../services/workspaceId.js";
+import { ownerOf } from "../services/receivedDerivation.js";
+import { resolveCurrentActor } from "../spine/currentActor.js";
+import type { ActorCtx } from "../types.js";
 import { setEnvironment, config } from "../config.js";
 import { apiOnError } from "../httpError.js";
 import { log } from "../logger.js";
 import { PERMANENT_DELETE_BATCHES_1_TO_6_MERGED, UNFINISHED_TRANSPORT_TEST, peerTransportOn, transportStartProblem } from "../services/peerAdmission.js";
 import { PEER_TRANSPORT_OFF } from "../services/peerTransportSwitch.js";
-import { exchangeFromOwnPage, hubScheduleDeps, useDurableWrites } from "../services/peerJoin.js";
+import { exchangeFromOwnPage, hubScheduleDeps, learnServerRooms, useDurableWrites } from "../services/peerJoin.js";
 import { startPeerSchedule } from "../services/peerSchedule.js";
 import { startResumingReceivedChangeBundles } from "../services/stampedJoin.js";
 import { CodedStatusError } from "../statusError.js";
@@ -45,9 +51,21 @@ class CopyNotKept extends CodedStatusError {}
 const EXCHANGE_PATH = "/api/peer/hub/exchange";
 
 /** Answered outside the queue, with the backend's own error answers (httpError.ts). */
-const outsideQueue = new Hono();
+const outsideQueue = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 outsideQueue.onError(apiOnError);
 outsideQueue.post(EXCHANGE_PATH, async (c) => c.json(await exchangeFromOwnPage()));
+
+/** The note's live-editing channel: the server's room (modules/collab/hubForward.ts, the same as the desktop app's), which waits on the server and holds a
+ *  stream open, so never in the queue. The one caller is the owner's own page (browser/localSession.ts), as for 「現在同步」. */
+const ROOM_PATHS = "/api/collab/notes/:nodeId/*";
+outsideQueue.use(ROOM_PATHS, async (c, next) => {
+  c.set("actor", await runOnHost(async () => {
+    const workspaceId = await getWorkspaceId();
+    return resolveCurrentActor({ id: (await ownerOf(workspaceId)).id, tokenScope: undefined }, workspaceId);
+  }));
+  await next();
+});
+outsideQueue.all(ROOM_PATHS, async (c) => (await forwardToHub(c, runOnHost)) ?? c.notFound());
 
 /** Whether this worker is one of the owner's devices now: the switch on in its build, and allowed to start (services/peerAdmission.ts transportStartProblem;
  *  a server stops on that problem, the browser version keeps the switch off and says so in its log instead: a page that does not open helps nobody). */
@@ -91,8 +109,11 @@ export function startPeerNode({ saveLoop }: { saveLoop: SaveLoop }): void {
   startPeerSchedule(hubScheduleDeps);
 }
 
-/** The page's request answered outside the queue, or null when it goes through the queue as usual. Only the page's 「現在同步」 while this worker is a device. */
+/** The page's request answered outside the queue, or null when it goes through the queue as usual: 「現在同步」 and the live-editing channel while this worker
+ *  is a device. Before the page's first read of the notes, the server is asked here (not in the queue) whether its rooms are open. */
 export async function answerOutsideQueue(method: string, path: string, request: () => Request): Promise<Response | null> {
-  if (!on || method.toUpperCase() !== "POST" || path !== EXCHANGE_PATH) return null;
-  return outsideQueue.fetch(request());
+  if (!on) return null;
+  if (path === "/api/bootstrap") await learnServerRooms(runOnHost);
+  const exchanging = method.toUpperCase() === "POST" && path === EXCHANGE_PATH;
+  return exchanging || path.startsWith("/api/collab/") ? outsideQueue.fetch(request()) : null;
 }

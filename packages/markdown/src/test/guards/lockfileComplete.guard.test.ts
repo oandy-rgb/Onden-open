@@ -2,10 +2,10 @@
 // (scripts/lockfileCompleteLib.mjs).
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { unresolvedDependencies, untrustedSources } from "../../../../../scripts/lockfileCompleteLib.mjs";
+import { installedNames, unresolvedDependencies, untrustedSources } from "../../../../../scripts/lockfileCompleteLib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const pkg = (extra: Record<string, unknown> = {}) => ({ version: "1.0.0", ...extra });
@@ -99,5 +99,49 @@ describe("lockfile sources", () => {
     const lockfiles = execFileSync("git", ["ls-files", "--", "*package-lock.json"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
     expect(lockfiles).toContain("package-lock.json");
     for (const file of lockfiles) expect(untrustedSources(JSON.parse(readFileSync(join(ROOT, file), "utf8"))), file).toEqual([]);
+  });
+});
+
+// A server install (the image, the desktop app, the nightly test centre) has no package that only the pages use, and patch-package fails on a
+// patch for an absent package: each of the three takes those patches out by name. A new patch missing there stopped every build (2026-12-28).
+describe("patches of packages a server install does not have", () => {
+  it("finds what a workspace needs through its own workspaces, not what a sibling needs", () => {
+    const lock = {
+      packages: {
+        "": pkg({ devDependencies: { tool: "1" } }),
+        "node_modules/tool": pkg(),
+        "packages/server": pkg({ dependencies: { "@o/shared": "*" } }),
+        "node_modules/@o/shared": { link: true, resolved: "packages/shared" },
+        "packages/shared": pkg({ dependencies: { "@s/deep": "1" }, devDependencies: { notInstalled: "1" } }),
+        "node_modules/@s/deep": pkg(),
+        "node_modules/notInstalled": pkg(),
+        "packages/pages": pkg({ dependencies: { viewer: "1" } }),
+        "node_modules/viewer": pkg(),
+      },
+    };
+    expect([...installedNames(lock, "packages/server")].sort()).toEqual(["@s/deep", "tool"]);
+  });
+
+  const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
+  // "@codemirror+view+6.44.5.patch" → "@codemirror/view"
+  const patched = readdirSync(join(ROOT, "patches")).map((file) => ({ file, name: file.replace(/\+[^+]*\.patch$/, "").replace("+", "/") }));
+  const absent = patched.filter(({ name }) => !installedNames(JSON.parse(read("package-lock.json")), "packages/backend").has(name)).map(({ file }) => file).sort();
+  const removedBy = (globs: string[]) => patched.map(({ file }) => file).filter((file) => globs.some((glob) => file.startsWith(glob))).sort();
+  const globsOn = (line: string) => [...line.matchAll(/patches\/([^\s*]+\+)\*\.patch/g)].map((m) => m[1]!);
+
+  it("every install line of the server image takes out exactly those", () => {
+    const lines = read("packages/backend/docker/Dockerfile").split("\n").filter((line) => line.startsWith("RUN rm patches/"));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(removedBy(globsOn(line))).toEqual(absent);
+  });
+
+  it("so does the nightly test centre", () => {
+    const line = read("docker/peertest/nightly.sh").split("\n").find((l) => /rm -f .*patches\//.test(l)) ?? "";
+    expect(removedBy(globsOn(line))).toEqual(absent);
+  });
+
+  it("so does the desktop app", () => {
+    const names = /\/\^\(([^)]*)\)\\\+\/\.test/.exec(read("packages/desktop/scripts/stage.mjs"))?.[1]?.split("|") ?? [];
+    expect(removedBy(names.map((name) => (name.startsWith("@") && !name.includes("/") ? `${name}+` : `${name.replace("/", "+")}+`)))).toEqual(absent);
   });
 });

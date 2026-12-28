@@ -10,7 +10,7 @@ import { getApiBase } from "../../lib/api";
 import { isEscapeKey, isImeComposing } from "../../lib/keys";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
-import { actionsPlace, handleShifts, moved, resizedTurned, turnToward, type Corner, type PageImagesController, type Rect } from "../../lib/pageImages";
+import { actionsPlace, handleShifts, moved, resizedTurned, turnToward, useOnScreen, type Corner, type PageImagesController, type Rect } from "../../lib/pageImages";
 import { isPrimaryPress } from "../../lib/pageText";
 import "./PageImageLayer.css";
 import { capturePointer, DRAG_SLOP_PX } from "../../lib/pointerDrag";
@@ -87,6 +87,7 @@ export default function PageImageLayer({ controller, doc, pageKey, pageWidth, pa
   const selection = useSyncExternalStore(controller.subscribe, controller.getSelection);
   const heldHere = part === "controls" && !controller.readOnly && selection?.pageKey === pageKey && controller.isHeld();
   const shown = handOn ? images : heldHere ? images.filter((image) => image.id === selection.id) : [];
+  const onScreen = useOnScreen(rootRef, selection?.pageKey === pageKey && shown.some((image) => image.id === selection.id));
 
   // Leaving the Hand tool lets go of the picture (not of one just placed, which never needed it).
   useEffect(() => { if (part === "controls" && !handOn && !controller.isHeld()) controller.clearSelection(); }, [part, handOn, controller]);
@@ -104,6 +105,7 @@ export default function PageImageLayer({ controller, doc, pageKey, pageWidth, pa
             pageWidth={pageWidth}
             pageHeight={pageHeight}
             scale={scale}
+            onScreen={onScreen}
             selected={selection?.pageKey === pageKey && selection.id === image.id}
             controller={controller}
             onSplit={onSplit}
@@ -139,8 +141,8 @@ type Press =
 
 /** Under this many px on a side, the corner handles sit further out, so the middle can still be taken hold of. */
 const SMALL_ON_SCREEN = 96;
-function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected, controller, onSplit, onEdge }: {
-  image: PageImage; pageKey: string; pageWidth: number; pageHeight: number; scale: number; selected: boolean; controller: PageImagesController;
+function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, onScreen, selected, controller, onSplit, onEdge }: {
+  image: PageImage; pageKey: string; pageWidth: number; pageHeight: number; scale: number; onScreen: Rect | null; selected: boolean; controller: PageImagesController;
   onSplit?: (pageKey: string, id: string) => void;
   onEdge?: (pageKey: string, id: string, on: boolean) => void;
 }) {
@@ -148,6 +150,8 @@ function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected
   const press = useRef<Press | null>(null);
   const rect: Rect = { x: image.x, y: image.y, w: image.w, h: image.h };
 
+  // Where the buttons were, from the picture's middle: they follow it from there, not to and fro.
+  const held = useRef<{ x: number; y: number } | undefined>(undefined);
   const start = (e: ReactPointerEvent, next: Press) => {
     if (!isPrimaryPress(e)) return;
     e.stopPropagation(); // the page under it neither draws nor scrolls with this press
@@ -207,8 +211,10 @@ function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected
   const edge = onEdge && art ? () => onEdge(pageKey, image.id, !edged) : undefined;
   const small = Math.min(image.w, image.h) * scale < SMALL_ON_SCREEN;
   const laid = { x: image.x * scale, y: image.y * scale, w: image.w * scale, h: image.h * scale, rot: image.rot };
-  const actions = actionsPlace(laid, small, pageWidth * scale);
-  const shifts = handleShifts(laid, small, { width: pageWidth * scale, height: pageHeight * scale });
+  const sheet = { width: pageWidth * scale, height: pageHeight * scale };
+  const actions = selected ? actionsPlace(laid, small, sheet, onScreen, split || edge ? 2 : 1, held.current) : null;
+  held.current = actions ? { x: actions.x - laid.x - laid.w / 2, y: actions.y - laid.y - laid.h / 2 } : undefined;
+  const shifts = handleShifts(laid, small, sheet);
   return (
     <>
       <div
@@ -253,9 +259,9 @@ function PictureHandles({ image, pageKey, pageWidth, pageHeight, scale, selected
           ><RotateCw size={16} aria-hidden="true" /></span>
         )}
       </div>
-      {selected && (
+      {actions && (
         // Beside the box, not in it: the buttons stay upright and the press never starts a move.
-        <div className="page-image-actions" style={{ "--pi-actions-right": px(actions.right), "--pi-actions-top": px(actions.top) } as CSSProperties} onPointerDown={(e) => e.stopPropagation()}>
+        <div className="page-image-actions" style={{ "--pi-actions-x": px(actions.x), "--pi-actions-y": px(actions.y) } as CSSProperties} onPointerDown={(e) => e.stopPropagation()}>
           {(split || edge) && <StickerMenu edged={edged} onEdge={edge} onSplit={split} />}
           <Pressable
             type="button"

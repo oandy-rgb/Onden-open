@@ -57,12 +57,13 @@ function isVersionLike(text, index) {
 }
 
 /**
- * 原封不動複製的第三方檔案：發布路徑 → 套件裡的原檔。和已安裝的原檔逐位元組相同時不掃——裡面的字串是套件作者發布的，
+ * 第三方的檔案：發布路徑 → 原檔（從 packages/frontend 找）。和原檔逐位元組相同時不掃——裡面的字串是套件作者發布的，
  * 不是我們的（2026-11-23：pdf.js worker 壓縮後的一段亂碼長得像 email，擋下了發布）。內容只要差一個位元組就照常掃。
  */
 export const VENDORED = {
-  // lib/pdf/pdfjs.ts 的 VERSION LOCK；pdfjsCompat.test.ts 檢查 public/ 的副本與原檔相同。
-  "pdf.worker.min.mjs": "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
+  // 原檔是 repo 裡產生好的那一份（套件的 worker 加上 patches/，scripts/vendorPdfWorker.mjs；lib/pdf/pdfjs.ts 的 VERSION LOCK）：
+  // pdfjsCompat.test.ts 檢查它就是這樣做出來的，我們改的那幾行在 patches/，公開前的檢查看得到。
+  "pdf.worker.min.mjs": "./public/pdf.worker.min.mjs",
 };
 
 /** 這個發布檔是不是某個套件原檔的逐位元組副本。找不到原檔就不是（照常掃）。 */

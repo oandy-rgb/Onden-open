@@ -125,26 +125,109 @@ export function handleShifts(box: Rect & { rot?: number }, small: boolean, page:
   return shifts;
 }
 
-/** What the two buttons of a selected picture take, and their distance from the handles (px). */
-const ACTIONS = { w: 92, h: 44, gap: 4 };
+/** A button of a selected picture: how large it is taken to be (a finger's size; drawn smaller for a mouse, in the middle of it), and the space
+ *  between two, to the picture and to its handles (px). */
+const BUTTON = { side: 44, gap: 4 };
+/** Places this much farther from the picture than the nearest one count as near: among them the buttons stay where they were. */
+const SLACK = 8;
 
-/** Where the buttons of a selected picture go, in px of the page (`box`: the picture as laid out, before its turn): above everything that can be
- *  taken hold of; with no room there beside it, right then left; a picture as wide as the page at its top has them under it. Always on the page. */
-export function actionsPlace(box: Rect & { rot?: number }, small: boolean, pageWidth: number): { right: number; top: number } {
-  const reach = HANDLE_REACH[small ? "small" : "plain"];
-  const a = ((box.rot ?? 0) * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a), halfW = box.w / 2, halfH = box.h / 2;
-  const across = halfW + reach.corner, up = halfH + reach.corner, down = halfH + reach.turn;
-  const held = [[-across, -up], [across, -up], [-across, up], [across, up], [-22, down], [22, down]]
-    .map(([x, y]) => ({ x: box.x + halfW + x! * cos - y! * sin, y: box.y + halfH + x! * sin + y! * cos }));
-  const xs = held.map((p) => p.x), ys = held.map((p) => p.y);
-  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+type Point = { x: number; y: number };
+/** A convex polygon, wound one way (hull). */
+type Shape = Point[];
+
+/** The convex hull of `points`, anticlockwise on a y-up sheet. */
+function hull(points: Point[]): Shape {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const half = (list: Point[]) => {
+    const out: Point[] = [];
+    for (const p of list) {
+      while (out.length > 1 && cross(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop();
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half(sorted.reverse())];
+}
+const cross = (a: Point, b: Point, p: Point) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+const edges = (shape: Shape): Array<[Point, Point]> => shape.map((p, i) => [p, shape[(i + 1) % shape.length]!]);
+const within = (shape: Shape, p: Point) => edges(shape).every(([a, b]) => cross(a, b, p) > 1e-6 * Math.hypot(b.x - a.x, b.y - a.y));
+
+/** The point of the segment a–b nearest to `p`. */
+function onSegment(p: Point, [a, b]: [Point, Point]): Point {
+  const dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Where two segments cross, or null. */
+function crossing([a, b]: [Point, Point], [c, d]: [Point, Point]): Point | null {
+  const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den, u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) } : null;
+}
+
+/** The corners of a `hw`×`hh` half-sized rectangle at (lx, ly) of `box`'s own directions, turned with it. */
+function turnedRect(box: Rect & { rot?: number }, lx: number, ly: number, hw: number, hh: number): Point[] {
+  const a = ((box.rot ?? 0) * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a), cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => ({ x: cx + (lx + x!) * cos - (ly + y!) * sin, y: cy + (lx + x!) * sin + (ly + y!) * cos }));
+}
+
+/** The touch areas of the handles of a selected picture, where handleShifts puts them. */
+function handleAreas(box: Rect & { rot?: number }, small: boolean, page: { width: number; height: number }): Point[][] {
+  const reach = HANDLE_REACH[small ? "small" : "plain"], half = HANDLE_REACH.plain.corner;
+  const x = box.w / 2 + reach.corner - half, y = box.h / 2 + reach.corner - half;
+  const shifts = handleShifts(box, small, page);
+  const at = [["nw", -x, -y], ["ne", x, -y], ["sw", -x, y], ["se", x, y], ["turn", 0, box.h / 2 + reach.turn - half]] as const;
+  return at.map(([name, lx, ly]) => turnedRect(box, lx + (shifts[name]?.x ?? 0), ly + (shifts[name]?.y ?? 0), half, half));
+}
+
+/** The middle, inside `room`, nearest to the picture at which the buttons meet none of `taken`; among the near ones, the nearest to `want`.
+ *  The shapes are already widened by half the buttons, so a middle stands for the buttons. Null: there is no such place. */
+function nearestClear(room: Rect, taken: Shape[], picture: Shape, want: Point): Point | null {
+  if (room.w < 0 || room.h < 0) return null;
+  const walls: Shape = turnedRect(room, 0, 0, room.w / 2, room.h / 2);
+  const lines = [walls, ...taken].flatMap(edges);
+  const aims = [want, ...picture];
+  const found: Point[] = [want];
+  lines.forEach((line, i) => {
+    found.push(line[0], ...aims.map((aim) => onSegment(aim, line)));
+    for (let j = i + 1; j < lines.length; j++) { const p = crossing(line, lines[j]!); if (p) found.push(p); }
+  });
+  const clear = found
+    .filter((p) => p.x >= room.x - 1e-6 && p.x <= room.x + room.w + 1e-6 && p.y >= room.y - 1e-6 && p.y <= room.y + room.h + 1e-6 && !taken.some((shape) => within(shape, p)))
+    .map((p) => ({ p, far: within(picture, p) ? 0 : Math.min(...edges(picture).map((edge) => apart(p, onSegment(p, edge)))) }));
+  const nearest = Math.min(...clear.map((c) => c.far));
+  return clear.filter((c) => c.far <= nearest + SLACK).sort((a, b) => apart(a.p, want) - apart(b.p, want))[0]?.p ?? null;
+}
+
+/** Where the middle of the `count` buttons of a selected picture goes, in px of the page (`box`: the picture as laid out, before its turn):
+ *  as near the picture as it is seen as they fit, clear of it and of every handle, wholly on the paper and in `visible` (the part of the page on
+ *  screen; null: unknown). A picture that fills the screen has them over it. `keep`: where they were, from the picture's middle, so that they
+ *  follow a picture being dragged or turned and do not swap sides; without it, above its right side. */
+export function actionsPlace(
+  box: Rect & { rot?: number }, small: boolean, page: { width: number; height: number }, visible: Rect | null, count: number, keep?: Point,
+): Point {
+  const hw = (count * BUTTON.side + (count - 1) * BUTTON.gap) / 2, hh = BUTTON.side / 2;
+  const widened = (points: Point[]) => hull(points.flatMap((p) => [-1, 1].flatMap((i) => [-1, 1].map((j) => ({ x: p.x + i * hw, y: p.y + j * hh })))));
+  const grown = (points: Point[]) => hull(points.flatMap((p) => [-1, 1].flatMap((i) => [-1, 1].map((j) => ({ x: p.x + i * (hw + BUTTON.gap), y: p.y + j * (hh + BUTTON.gap) })))));
+  const outline = turnedRect(box, 0, 0, box.w / 2, box.h / 2);
+  const picture = widened(outline), pictureRoom = grown(outline), handles = handleAreas(box, small, page).map(grown);
   const seen = turnedBounds(box);
-  // Lined up with the picture's right side, held on the page.
-  const lined = Math.max(0, pageWidth - Math.max(ACTIONS.w, Math.min(pageWidth, seen.maxX)));
-  const room = ACTIONS.w + ACTIONS.gap;
-  if (top >= ACTIONS.h + ACTIONS.gap) return { right: lined, top: top - ACTIONS.h - ACTIONS.gap };
-  const level = Math.max(0, seen.minY);
-  if (pageWidth - right >= room) return { right: pageWidth - right - room, top: level };
-  if (left >= room) return { right: pageWidth - left + ACTIONS.gap, top: level };
-  return { right: lined, top: bottom + ACTIONS.gap };
+  const want = keep
+    ? { x: box.x + box.w / 2 + keep.x, y: box.y + box.h / 2 + keep.y }
+    : { x: seen.maxX - hw, y: seen.minY - hh - BUTTON.gap };
+  const roomIn = (area: Rect): Rect => {
+    const left = Math.max(0, area.x), top = Math.max(0, area.y);
+    return { x: left + hw, y: top + hh, w: Math.min(page.width, area.x + area.w) - left - 2 * hw, h: Math.min(page.height, area.y + area.h) - top - 2 * hh };
+  };
+  const paper = roomIn({ x: 0, y: 0, w: page.width, h: page.height });
+  // A picture scrolled wholly out of sight keeps its buttons by it.
+  const onScreen = visible && seen.maxX > visible.x && seen.minX < visible.x + visible.w && seen.maxY > visible.y && seen.minY < visible.y + visible.h;
+  const rooms = onScreen ? [roomIn(visible), paper] : [paper];
+  for (const room of rooms) {
+    const found = nearestClear(room, [pictureRoom, ...handles], picture, want) ?? nearestClear(room, handles, picture, want);
+    if (found) return found;
+  }
+  return { x: Math.max(paper.x, Math.min(paper.x + paper.w, want.x)), y: Math.max(paper.y, Math.min(paper.y + paper.h, want.y)) };
 }

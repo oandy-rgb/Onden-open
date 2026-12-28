@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { BLOCK_PARSE_MAX } from "./blocks.js";
-import { dropPlaces, movableBlockAt, moveBlockTo, moveBlockStep } from "./movableBlocks.js";
+import { blockWordLines, dropPlaces, movableBlockAt, moveBlockTo, moveBlockStep } from "./movableBlocks.js";
 
 /** The note after a move's edits, as an editor applies them. */
 function applyBlockChanges(markdown: string, changes: readonly { from: number; to: number; insert: string }[]): string {
@@ -37,6 +37,15 @@ describe("what a block is", () => {
     expect(movableBlockAt(long, 0)).toBeNull();
     expect(dropPlaces(long, { from: 0, to: 1, kind: "paragraph" })).toEqual([]);
     expect(moveBlockTo(long, { from: 0, to: 1, kind: "paragraph" }, { at: long.length })).toBeNull();
+  });
+});
+
+describe("naming a block", () => {
+  it("keeps the words and drops what only says the kind", () => {
+    const words = (md: string) => blockWordLines(md).split("\n").map((line) => line.trim()).filter(Boolean);
+    expect(words("> [!note] Title\n> body")).toEqual(["Title", "body"]);
+    expect(words("```js\nconst a = 1;\n```")).toEqual(["const a = 1;"]);
+    expect(words("| a | b |\n| - | - |\n| 1 | 2 |").map((line) => line.replace(/\s+/g, " "))).toEqual(["a b", "1 2"]);
   });
 });
 

@@ -5,7 +5,7 @@
 // viewer breaks on any browser or Android WebView that lacks them. Onden ships
 // the legacy build, which bundles core-js polyfills. These tests check that:
 //   1. app code imports only the legacy build;
-//   2. the vendored worker is the legacy worker of the installed version;
+//   2. the vendored worker is the legacy worker of the installed version, with our patch, as scripts/vendorPdfWorker.mjs makes it;
 //   3. every risky built-in that a shipped pdf.js file calls is polyfilled in
 //      the same JS realm. The worker runs in its own scope, so main-thread
 //      polyfills do not reach it.
@@ -15,6 +15,7 @@
 // Do not just delete the row.
 
 import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
@@ -26,7 +27,6 @@ const pdfjsRoot = dirname(createRequire(import.meta.url).resolve("pdfjs-dist/pac
 const read = (p: string) => readFileSync(p, "utf8");
 
 const LEGACY_CORE = join(pdfjsRoot, "legacy/build/pdf.mjs");
-const LEGACY_WORKER = join(pdfjsRoot, "legacy/build/pdf.worker.min.mjs");
 const VENDORED_WORKER = join(frontend, "public/pdf.worker.min.mjs");
 
 type Risky = {
@@ -151,10 +151,11 @@ describe("pdf.js compatibility (legacy build)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("public/pdf.worker.min.mjs is the installed legacy worker, byte for byte", () => {
-    // Worker and API versions must match exactly, and the worker must be the
-    // legacy build. Fix: cp node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs public/
-    expect(readFileSync(VENDORED_WORKER).equals(readFileSync(LEGACY_WORKER))).toBe(true);
+  it("public/pdf.worker.min.mjs is the installed legacy worker with our patch, as scripts/vendorPdfWorker.mjs makes it", () => {
+    // Worker and API versions must match exactly, and the worker must be the legacy build. Fix: npm run pdf-worker
+    // Made in a process of its own: the minifier refuses to start inside the test environment.
+    const made = execFileSync(process.execPath, ["-e", "import('./scripts/vendorPdfWorker.mjs').then((m) => process.stdout.write(m.vendoredPdfWorker()))"], { cwd: frontend, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    expect(read(VENDORED_WORKER) === made).toBe(true);
   });
 
   it("main thread: every risky built-in pdf.js calls is polyfilled (the core: the viewer is not shipped)", () => {

@@ -1,6 +1,5 @@
-/* What lib/editorBlockMove draws over the note: boxes in the editor's scroller, placed by the extension. */
+/* What lib/editorBlockMove draws: boxes over the note in the editor's scroller, and the slot of a drag within it. */
 .cm-block-mark,
-.cm-block-drop,
 .cm-block-nudge {
   position: absolute;
   z-index: var(--z-local-1);
@@ -15,10 +14,84 @@
   border-radius: var(--ac-radius-md);
 }
 
-.cm-block-drop {
-  height: 2px;
-  background: var(--ac-accent);
-  transform: translateY(-50%);
+/* Being dragged: washed out where it still stands. */
+.cm-block-mark.is-lifted {
+  background: color-mix(in srgb, var(--ac-bg) 65%, transparent);
+}
+
+/* The room where it would land (lib/editorBlockSlot). Padding only inside: the editor measures the box itself. */
+.cm-block-slot {
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.cm-block-slot-frame {
+  position: relative;
+}
+
+/* Stands out around what is shown, as the mark over the block's own place does. */
+.cm-block-slot-frame::before {
+  content: "";
+  position: absolute;
+  inset: -2px -6px;
+  border-radius: var(--ac-radius-md);
+  background: color-mix(in srgb, var(--ac-accent) 8%, transparent);
+}
+
+/* A picture: as tall as it is drawn, not the blank under it, with the same room on all four sides (an embed has 4px of
+   its own above and below). */
+.cm-block-slot-frame.is-picture {
+  width: fit-content;
+  max-width: 100%;
+  height: auto !important;
+}
+
+.cm-block-slot-frame.is-picture::before {
+  inset: 0 -4px;
+}
+
+.cm-block-slot-frame.is-picture .cm-embed-end {
+  display: none;
+}
+
+.cm-block-slot-body {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  opacity: var(--ac-opacity-dim);
+}
+
+.cm-block-slot-body.is-shrunk img {
+  max-height: calc(var(--slot-max) - 8px);
+  width: auto;
+}
+
+.cm-block-slot-body.is-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-4);
+  white-space: nowrap;
+}
+
+.cm-block-slot-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-block-slot-more {
+  flex: none;
+  color: var(--ac-muted);
+}
+
+.cm-block-dragging,
+.cm-block-dragging .cm-content,
+.cm-block-dragging .md-paragraph-handle {
+  cursor: grabbing;
+}
+
+/* The open room moves the paragraphs under it: a handle left where it was pressed would stand beside another one. */
+.cm-block-dragging .md-paragraph-handle {
+  opacity: 0;
 }
 
 .cm-block-nudge {
@@ -28,7 +101,6 @@
 }
 
 .cm-block-mark[hidden],
-.cm-block-drop[hidden],
 .cm-block-nudge[hidden] {
   display: none;
 }

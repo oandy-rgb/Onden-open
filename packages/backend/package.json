@@ -43,7 +43,7 @@
     "@onden/site": "*",
     "@types/web-push": "^3.6.4",
     "better-auth": "^1.7.32",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "diff-match-patch": "^1.0.5",
     "fflate": "^0.8.4",
     "hono": "^4.13.28",
@@ -82,6 +82,6 @@
     "path-browserify": "^1.0.1",
     "tsx": "^4.23.16",
     "typescript": "^5.8.3",
-    "vitest": "^4.1.7"
+    "vitest": "^4.1.12"
   }
 }

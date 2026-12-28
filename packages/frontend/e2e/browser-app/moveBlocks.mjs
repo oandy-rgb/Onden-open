@@ -181,7 +181,7 @@ try {
     // 1. The picture past the paragraph.
     const introBox = (await centre(lineOf(intro))).box;
     await drag(img, introBox.y + introBox.height + 2, async () => {
-      check("while dragging the block is marked and a line shows where it lands", await page.locator(".cm-block-mark").isVisible() && await page.locator(".cm-block-drop").isVisible());
+      check("while dragging the block is marked and room opens where it lands", await page.locator(".cm-block-mark").isVisible() && await page.locator(".cm-block-slot").isVisible());
       await shot("drag-picture");
     });
     check("the picture is after the paragraph", await text(body.replace(`${picture}\n\n${intro}`, `${intro}\n\n${picture}`)), JSON.stringify((await bodyNow()).slice(0, 80)));

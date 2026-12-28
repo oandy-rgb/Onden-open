@@ -849,6 +849,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "New in this run — not removed by an undo": "這次新建的筆記，復原不會刪除",
   "The text changed again after this, so sending it back may not apply cleanly": "內文之後又改過，退回時可能無法直接套用，現在的內容會保留",
   "+{n} more lines": "＋還有 {n} 行",
+  "+{n} more paragraphs": "＋{n} 段",
   "…{n} more": "…還有 {n} 項",
   "{who}: {n} related changes": "{who}：{n} 項相關變更",
   "New from your subscriptions": "訂閱新內容",

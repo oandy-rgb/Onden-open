@@ -1,4 +1,4 @@
-// 移動區塊：一則有圖片、表格和兩個小節的筆記。桌面：把手停上去整塊框起來、拖動時的落點線、表格、段落選單的上移／下移；
+// 移動區塊：一則有圖片、表格和兩個小節的筆記。桌面：把手停上去整塊框起來、拖動時的落點空位、表格、段落選單的上移／下移；
 // 手機：點圖片出現兩個箭頭、點表格後工具列的上移／下移。最後兩步換深色、換 820 寬（工具固定跑 390 與 1440）。
 
 const NOTE = (src) => `![照片](${src})\n\n圖片下面的段落。\n\n| 菜 | 價 |\n| - | - |\n| 麵 | 80 |\n\n## 第一節\n\n第一節的內文。\n\n## 第二節\n\n第二節的內文。`;
@@ -78,12 +78,12 @@ export default {
       else await onHandle(page, picture(page));
       await page.locator(phone ? ".cm-block-nudge button[aria-label='下移']" : ".cm-block-mark").waitFor();
     }],
-    ["手機按下移；桌面拖住，看得到落點線", async (page, { phone }) => {
+    ["手機按下移；桌面拖住，落點讓出空位", async (page, { phone }) => {
       if (phone) { await page.locator(".cm-block-nudge button[aria-label='下移']").tap(); return; }
       const paragraph = await centre(page.locator(".cm-line", { hasText: "圖片下面的段落" }));
       await page.mouse.down();
       await page.mouse.move(400, paragraph.bottom + 2, { steps: 8 });
-      await page.locator(".cm-block-drop").waitFor();
+      await page.locator(".cm-block-slot").waitFor();
     }],
     ["表格：手機點表格用工具列；桌面放手後停在表格的把手上", async (page, { phone }) => {
       if (phone) { await page.locator(".cm-table td").first().tap(); await page.locator(".md-mobile-toolbar").waitFor(); return; }

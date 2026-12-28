@@ -30,7 +30,7 @@
   },
   "peerDependencies": {
     "@puckeditor/core": "0.24.3",
-    "react": "^19.0.0"
+    "react": "^19.2.9"
   },
   "peerDependenciesMeta": {
     "@puckeditor/core": { "optional": true },
@@ -39,9 +39,9 @@
   "devDependencies": {
     "@puckeditor/core": "0.24.3",
     "@types/react": "^19.3.4",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "^19.2.9",
+    "react-dom": "^19.2.9",
     "typescript": "^5.8.3",
-    "vitest": "^4.1.7"
+    "vitest": "^4.1.12"
   }
 }

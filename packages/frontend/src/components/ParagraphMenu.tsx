@@ -274,9 +274,14 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
   return { open: begin, close, isOpen: open, nodes, tools };
 }
 
+export type ParagraphHandleHit = { top: number; width: number; height: number };
+
 /** The handle at the left of a paragraph. Its menu is the same action list as the toolbars', for the
  *  paragraph starting at `pos`; `control.open` opens it from the keyboard. */
-export function ParagraphHandleButton({ pos: handlePos, top, left, control, onPress, onHover, ...props }: ParagraphMenuProps & {
+export function ParagraphHandleButton({ pos: handlePos, top, left, hit, control, onPress, onHover, onWheel, ...props }: ParagraphMenuProps & {
+  /** What can be pressed around the icon: it ends at the icon's right edge, `top` from the icon's. */
+  hit: ParagraphHandleHit;
+  onWheel: (deltaY: number) => void;
   /** The handle was pressed: true when a drag took over, so that the click which ends it opens nothing. */
   onPress: (e: { clientX: number; clientY: number }, dragged: () => void) => void;
   /** The pointer is on the handle (or left it). */
@@ -299,7 +304,11 @@ export function ParagraphHandleButton({ pos: handlePos, top, left, control, onPr
         type="button"
         ref={button}
         className="md-paragraph-handle"
-        style={{ "--handle-top": `${top}px`, "--handle-left": `${left}px` } as CSSProperties}
+        style={{
+          "--handle-top": `${top}px`, "--handle-left": `${left}px`,
+          "--handle-hit-top": `${hit.top}px`, "--handle-hit-width": `${hit.width}px`, "--handle-hit-height": `${hit.height}px`,
+        } as CSSProperties}
+        onWheel={(e) => onWheel(e.deltaY)}
         title={t("This paragraph")}
         aria-label={t("This paragraph")}
         aria-haspopup="menu"

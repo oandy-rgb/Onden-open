@@ -40,8 +40,17 @@
   background: transparent;
   color: var(--ac-muted);
   opacity: var(--ac-opacity-disabled);
-  cursor: pointer;
+  cursor: grab;
   transition: opacity var(--onden-motion-fast), background-color var(--onden-motion-fast);
+}
+/* The small icon, with the margin beside its whole paragraph as what can be pressed. */
+.md-paragraph-handle::before {
+  content: "";
+  position: absolute;
+  top: var(--handle-hit-top);
+  right: 0;
+  width: var(--handle-hit-width);
+  height: var(--handle-hit-height);
 }
 .md-paragraph-handle:hover,
 .md-paragraph-handle:focus-visible,

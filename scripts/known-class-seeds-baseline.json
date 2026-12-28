@@ -11,16 +11,6 @@
       ],
       "seed": "20261023"
     },
-    "backupRestoreRerun: a rerun ends like once": {
-      "file": "packages/backend/src/test/properties/backupRestoreRerun.property.test.ts",
-      "issues": [
-        2127
-      ],
-      "pins": [
-        "FINDING rerun-after-board-write-duplicates"
-      ],
-      "seed": "1"
-    },
     "focusRecords: F4 random sequences": {
       "file": "packages/backend/src/test/properties/focusRecords.property.integration.test.ts",
       "issues": [

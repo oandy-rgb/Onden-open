@@ -15,6 +15,7 @@ import { log } from "../logger.js";
 import type { ActorCtx } from "../types.js";
 import { assertAuthority } from "../spine/authority.js";
 import { eventChain } from "./eventChain.js";
+import { ANCHOR_EVENTS } from "./blockAnchors/index.js";
 import { purgeDeleted, purgePreview, trashNode } from "./nodeTrash.js";
 import { whenWorkspaceIsFree } from "../spine/eventLock.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -83,7 +84,14 @@ registerRestoreHandler({
  *  everything that would go with it (the note and what is under it, deleted by the undo) was made by this restore and no
  *  event other than the restore's own, or its undo, names any of them after the restore began. A note someone edited,
  *  or that has a note written under it since (the undo put that one in History too, with its parent), stays in
- *  History for the person to decide, and the clean-up logs that it did. The check and the purge run under one event
+ *  History for the person to decide, and the clean-up logs that it did.
+ *
+ *  The records of the paragraph anchors the restore made name the note but are not chained to the restore
+ *  (blockAnchors/store.ts ANCHOR_EVENTS). They count as the restore's own, but only while nothing else at all has
+ *  happened in the workspace since it began: not everything someone does to a note names it (putting it on their own
+ *  board names the board), so a note with such records goes only when there was nobody to do it.
+ *
+ *  The check and the purge run under one event
  *  lock, so nothing can be written between them. Its tags go to the trash unless a note outside the restore carries
  *  them by now. A system tag (a reserved or a module's, like the tasks tag) is never removed.
  *  Best effort: a step that is refused leaves its row, nothing else changes. */
@@ -95,12 +103,13 @@ export async function discardAbandonedRestore(actor: ActorCtx, workspaceId: stri
      WHERE e.id = ANY(${chain}::bigint[]) AND e.event_type IN ('NODE_CREATED', 'TAG_CREATED') AND c.workspace_id = ${workspaceId}`.execute(db)).rows;
   const madeNotes = new Set(made.filter((m) => m.kind === "note").map((m) => m.id));
   const outcome = { purged: 0, kept: 0 };
+  const records = restoreRecords(workspaceId, eventId, chain);
   for (const note of madeNotes) {
     // A refusal (already gone with its parent, a note still live under it) leaves the row: History can delete it.
     try {
       const done = await whenWorkspaceIsFree(() => withEventTransaction(workspaceId, async () => {
         const plan = await purgePreview(actor, workspaceId, note);
-        if (plan.ids.some((id) => !madeNotes.has(id)) || await touchedSince(workspaceId, plan.ids, eventId, chain)) return false;
+        if (plan.ids.some((id) => !madeNotes.has(id)) || await records.touched(plan.ids)) return false;
         await purgeDeleted(actor, workspaceId, note, { expected: plan.ids });
         return true;
       }));
@@ -121,15 +130,36 @@ export async function discardAbandonedRestore(actor: ActorCtx, workspaceId: stri
   return outcome;
 }
 
-/** Whether any event after the restore began names one of `ids` other than the restore's own writes (`chain`) and the
- *  undo of them (an event whose `restored_from` is one of the chain's). Any later event counts: when in doubt, keep. */
-async function touchedSince(workspaceId: string, ids: readonly string[], eventId: string, chain: readonly string[]): Promise<boolean> {
-  const found = await sql<{ id: string }>`
-    SELECT e.id::text FROM domain_events e
-     WHERE e.workspace_id = ${workspaceId} AND e.target_id = ANY(${ids}::text[]) AND e.id > ${eventId}::bigint
-       AND NOT (e.id = ANY(${chain}::bigint[])) AND coalesce(e.tx_meta->>'restored_from', '') <> ALL(${chain}::text[])
-     LIMIT 1`.execute(db);
-  return found.rows.length > 0;
+/** Reads what happened since the restore `eventId` began. Its own events are its writes (`chain`), the undo of them (an
+ *  event whose `restored_from` is one of the chain's) and the anchor records of either's body writes. */
+function restoreRecords(workspaceId: string, eventId: string, chain: readonly string[]) {
+  const written = (e: string) => sql<boolean>`(${sql.ref(`${e}.id`)} = ANY(${chain}::bigint[]) OR coalesce(${sql.ref(`${e}.tx_meta`)}->>'restored_from', '') = ANY(${chain}::text[]))`;
+  const anchorRecord = sql<boolean>`(e.event_type = ANY(${Object.values(ANCHOR_EVENTS)}::text[]) AND EXISTS (
+    SELECT 1 FROM domain_events b WHERE b.id = (e.payload->>'body_event_id')::bigint AND ${written("b")}))`;
+  // Everything up to here was the restore's own. Once something else was seen, the answer stays.
+  let quietTo = eventId;
+  let quiet = true;
+  async function onlyTheRestore(): Promise<boolean> {
+    if (!quiet) return false;
+    // A purge's own trace (this clean-up's, one note after another) is nobody working on the restored notes.
+    const [seen] = (await sql<{ other: boolean | null; last: string | null }>`
+      SELECT bool_or(NOT ${written("e")} AND NOT ${anchorRecord} AND e.event_type <> 'NODES_PURGED' AND NOT e.payload @> '{"purged": true}') AS other,
+             max(e.id)::text AS last
+        FROM domain_events e WHERE e.workspace_id = ${workspaceId} AND e.id > ${quietTo}::bigint`.execute(db)).rows;
+    quiet = !seen!.other;
+    quietTo = seen!.last ?? quietTo;
+    return quiet;
+  }
+  return {
+    /** Whether one of `ids` may have been touched by someone since: when in doubt, keep. */
+    async touched(ids: readonly string[]): Promise<boolean> {
+      const [named] = (await sql<{ other: boolean | null; anchored: boolean | null }>`
+        SELECT bool_or(NOT ${anchorRecord}) AS other, bool_or(${anchorRecord}) AS anchored FROM domain_events e
+         WHERE e.workspace_id = ${workspaceId} AND e.target_id = ANY(${ids}::text[]) AND e.id > ${eventId}::bigint
+           AND NOT ${written("e")}`.execute(db)).rows;
+      return !!named!.other || (!!named!.anchored && !await onlyTheRestore());
+    },
+  };
 }
 
 /** A change to a tag's colour or fields cannot be undone from History

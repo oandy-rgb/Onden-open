@@ -179,6 +179,7 @@ PGlite 沒有 pgroonga。後端既有的「便攜搜尋引擎」（`services/tex
 | --- | --- |
 | 系統匣、開機啟動 | 現在關掉視窗就退出；沒有常駐 |
 | 和自己的伺服器同步（「加入我的裝置」） | **預設開**（業主 2026-12-19：「全都開 然後默認打開」，伺服器、桌面版、瀏覽器版都是）：設定 › 資料與備份有「加入我的裝置」；配對、加入與互相更新都已做（`peerJoin.ts`、`peerExchange.ts`、`peerSchedule.ts`；[提案](../architecture/proposals/own-node-transport-2026-11-22.md)第 6 節）。要關掉：開 Onden 時環境變數 `ONDEN_PEER_TRANSPORT=0`（或 `off`），外殼只在這個關閉值時才把它傳給後端（`backendProcess.mjs` `backendEnv`，照抄 `services/peerTransportSwitch.ts`）；沒設就是開。**開著時，第一次打開的桌面版在擁有者寫下第一筆東西之前不做範例筆記、今天的日記與更新提示**（它在等另一台的筆記，[deploy.md](../agents/deploy.md)「環境」） |
+| 一起編輯（實驗） | **預設關**。開 Onden 時設 `ONDEN_REALTIME_COLLAB=1` 和 `ONDEN_PEER_COLLAB=1`，外殼才把它們傳給後端（`backendProcess.mjs` `backendEnv`，只認 `1`）。桌面版自己不開房間：加入了伺服器、伺服器也開著時，用伺服器的房間（後端 `services/deviceRooms.ts`；[提案](../architecture/proposals/coedit-own-copy-devices-2026-12-24.md)） |
 | 自動下載更新 | 升級前自動備份、失敗退回資料、手動還原已做（見「怎麼更新」）；新版放哪裡下載還沒決定，所以仍是自己取得新的 AppImage |
 | 簽章與公證 | Windows／macOS 未做 |
 | 手機／平板連線與 HTTPS | 完全不做：現在只綁 `127.0.0.1`，區網連不到。要做需要 HTTPS 憑證與配對流程（設計文件 PR #1133 第 3 節） |

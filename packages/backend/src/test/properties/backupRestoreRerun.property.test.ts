@@ -1,4 +1,3 @@
-import { itFailsBecause } from "../../../../../scripts/lib/expectedFailure.mjs";
 // A restore that failed part way, then run again from the same backup in the
 // same mode, ends where a restore that went through at once ends.
 //
@@ -160,16 +159,14 @@ describe.skipIf(!enabled)("a restore that failed part way, run again", () => {
         worldSpec({ maxNotes: 3 }),
         faultArb,
         (spec, other, injected) => rerunEndsLikeOnce(mode, spec, other, injected),
-      ), roundTripRuns({ maxRuns: 8, knownClass: "backupRestoreRerun: a rerun ends like once" }));
+      ), roundTripRuns({ maxRuns: 8 }));
     }, 900_000);
   }
 
-  // FINDING (issue #2127), found by a fresh seed (PROPS_SEED=1162341918, ROUNDTRIP_SHRINK=1 shrank it 64 times; reproduces on the code before the seed
-  // change too). Scenario: a workspace of one trashed note on a board; the restore into an empty target fails at its first board write,
-  // then runs again. Expected: the rerun ends where a restore that went through at once ends. Actual: the rerun leaves the notes of the
-  // failed attempt beside its own (more notes than the oracle). The spec is the shrunk counterexample with its 240 KB drawing left out.
-  // Turns red when the rerun cleans up after the failed attempt: then make it an `it`.
-  itFailsBecause(/empty, applyBoardChanges #1 threw \(first attempt: failed restore_failed, 1 calls\): which notes, where, trash: expected \[ \[ 'a', null, true \], …\(2\) \] to deeply equal \[ \[ 'a', null, true \], …\(1\) \]/)("FINDING rerun-after-board-write-duplicates: an empty-mode restore that failed at the first board write, run again, has extra notes", async () => {
+  // Issue #2127 (PROPS_SEED=1162341918, shrunk): one trashed note on a board; the restore into an empty target fails at its first
+  // board write, then runs again. The clean-up of the failed attempt took the records of the paragraph anchors it had made itself
+  // for someone's edit, left the note, and the rerun made it a second time. The spec leaves out the counterexample's 240 KB drawing.
+  it("an empty-mode restore that failed at the first board write, run again, has no extra notes", async () => {
     const spec = {
       tags: [],
       notes: [{ title: "a", parent: null, blocks: [{ kind: "paragraph", text: "a.", ref: null, tag: "idea" }], tags: [], attrs: [{ key: "status", value: "a\na", valueType: "text" }], trashed: true, media: false }],
@@ -184,11 +181,8 @@ describe.skipIf(!enabled)("a restore that failed part way, run again", () => {
 
 describe.skipIf(!enabled)("a restore that failed part way, run again (named regressions)", () => {
   // 2026-12-07, PROPS_SEED=398999, path "6" (the 7th world the merge property draws): the second write to a board throws,
-  // then the same backup is restored again into a personal space that already holds a note. Invariant broken: a rerun ends
-  // where a restore that went through at once ends. Seen: notes the first attempt made stay, and the rerun makes them again
-  // (two more notes than the oracle). Likely cause: the cleanup of a failed restore (#1460) does not cover a failure at the board write.
-  // `it.fails` passes while the defect is there; it turns red when it is fixed (then make it a plain `it`).
-  itFailsBecause(/rerun left two duplicate notes: expected 8 to be 6/)("merge: a failure at the first board write, then a rerun, leaves no extra copies of the notes (PROPS_SEED=398999 path 6)", async () => {
+  // then the same backup is restored again into a personal space that already holds a note. The rerun left two extra copies (#2127).
+  it("merge: a failure at the first board write, then a rerun, leaves no extra copies of the notes (PROPS_SEED=398999 path 6)", async () => {
     const mode = "merge" as const;
     // Replay just the one recorded world; the randomized suite above still uses the nightly settings.
     const worlds = fc.tuple(

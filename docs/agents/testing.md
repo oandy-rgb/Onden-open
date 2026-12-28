@@ -388,6 +388,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   | `MERGE_INVARIANT_SEED` | `mergeCrossFieldSim` | |
   | `ROUNDTRIP_SEED` | 匯出匯入來回（`helpers/roundTripArb.ts`） | |
   | `TASK_LINE_SEED` | `taskLineDeleteUndo.property.integration` | |
+  | `TYPING_MODEL_SEED` | `modules/collab/typingModel` | 離線打字契約的模型，第 i 輪的種子是它 +i；`TYPING_MODEL_ROUNDS`（預設 200，每輪 120 步） |
   | `FUZZ_SEED` | `*.fuzz.test.ts` | |
   | `SAVE_KEEPS_SEED`、`SAVE_KEEPS_WORDS_SEED` | `saveKeepsUndecidedVersion.integration` | 三台真路由隨機存檔與交換（`SAVE_KEEPS_NOTES` 則，預設 6）；SQL 與 TS 的「字都在」比對 |
   | `MANY_NODES_SEED`、`MANY_NODES_TRACE` | `noteMergeManyNodes.integration.property` | 第 i 個故事的種子是它 +i（帶紅的那次的 `PROPS_RUNS`）；`MANY_NODES_TRACE=<步驟檔>` 不經產生器重跑那一串步驟 |

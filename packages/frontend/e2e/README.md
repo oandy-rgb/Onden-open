@@ -193,6 +193,16 @@ cd packages/frontend && node e2e/browser-app/boardMotion.mjs --shots /tmp/board-
 cd packages/frontend && node e2e/browser-app/bigBoardPerf.mjs
 ```
 
+## 3c. 亂按 — `browser-app/pressAnything.mjs`
+
+同樣用瀏覽器版，桌面與手機寬各一半時間：每一步從畫面找按得到的控制項按一個，混著打字、貼上、復原、拖段落、換筆記、換頁面、
+重新整理、別處的寫入、白板卡片打字。帳本只看腳本打進去的字和存起來的內文。紅了印出種子、縮短後的重放清單，附清單檔、錄影與截圖。
+不按哪些、哪些按了本來就可以沒反應，寫在腳本開頭的清單。CI 每天在 main 上跑 10 分鐘（`ci.yml` 的 `scheduled-browser`）。
+
+```sh
+cd packages/frontend && node e2e/browser-app/pressAnything.mjs --minutes 10
+```
+
 ## 4. 按住後拖的觸控 — `browser-app/touchHold.mjs`
 
 同樣用瀏覽器版（桌面尺寸、觸控）：用 CDP 的 `Input.dispatchTouchEvent` 送真的觸控序列。側欄筆記列按住 400ms 再往下 150px 放開——清單不捲、沒有

@@ -12,4 +12,13 @@ describe("renaming paragraph ids", () => {
     expect(renamed(code)).toBe(code);
     expect(renamed(`[t](${address})\n\n${code}`)).toBe(`[t](onden://node/${ID}#^new)\n\n${code}`);
   });
+
+  it("changes the link, not a `#^id` its shown text repeats", () => {
+    const own = new Map<string, string>();
+    const linked = (name: string) => (name === "One" ? new Map([["eapply", "new111"]]) : undefined);
+    for (const [from, to] of [
+      ["[[One#^eapply|see #^eapply]]", "[[One#^new111|see #^eapply]]"],
+      ["![[One#^eapply|#^eapply]]", "![[One#^new111|#^eapply]]"],
+    ]) expect(renameBlockIds(from!, own, linked).markdown).toBe(to);
+  });
 });

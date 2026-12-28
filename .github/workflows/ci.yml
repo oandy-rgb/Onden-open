@@ -1301,6 +1301,7 @@ jobs:
           - { part: features, scripts: 5/6, name: "feature scripts 5/6", timeout: 60 }
           - { part: features, scripts: 6/6, name: "feature scripts 6/6", timeout: 60 }
           - { part: pages, name: "slides · touch · layout audit · diagrams", timeout: 60 }
+          - { part: press, name: "press anything, 10 minutes", timeout: 45 }
           # On its own: behind the feature scripts it ran once per part, and not at all when the time limit cut the part off.
           - { part: device, name: "as a device", timeout: 60 }
     steps:
@@ -1325,6 +1326,20 @@ jobs:
       - name: Install the browsers
         working-directory: packages/frontend/e2e
         run: npm ci && npx playwright install --with-deps chromium webkit
+      # Random presses on whatever the screen offers, desktop and phone width, five minutes each; a new seed every night
+      # (printed, with the shortest replay list and a recording when it is red).
+      - name: Press anything (pressAnything.mjs)
+        if: matrix.part == 'press'
+        working-directory: packages/frontend
+        run: node e2e/browser-app/pressAnything.mjs --minutes 10 --out "$RUNNER_TEMP/press-anything"
+      - name: Keep the replay list and recording of a red run
+        if: matrix.part == 'press' && failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: press-anything
+          path: ${{ runner.temp }}/press-anything
+          retention-days: 7
+          if-no-files-found: ignore
       # Each step runs even when one before it failed, so one night shows every red.
       - name: Smoke and feature scripts (run-all.mjs)
         if: matrix.part == 'features'

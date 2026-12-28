@@ -93,3 +93,23 @@ describe("writing an embed's part back", () => {
     }), { numRuns: 1000 });
   });
 });
+
+describe("followIn: the part a box holds, in a newer version of the note", () => {
+  const section = (note: string, heading = "Goals") => embedEditable(note, { heading })!;
+  it("takes in what was added at the end of the section, and follows a rewrite inside it", () => {
+    const held = section("## Goals\n\na\n\n## Next\n\nz\n");
+    expect(held.followIn("## Goals\n\na\n\nb\n\n## Next\n\nz\n", [])!.text).toBe("## Goals\n\na\n\nb");
+    expect(held.followIn("## Goals\n\nc\n\n## Next\n\nz\n", [])!.text).toBe("## Goals\n\nc");
+  });
+  it("cannot follow a heading that is now one of two, or a section that holds a second one", () => {
+    expect(section("## Goals\n\na\n").followIn("## Goals\n\nb\n\n## Goals\n\nc\n", [])).toBeNull();
+    const two = section("## Goals\n\na\n").apply("## Goals\n\na\n\n## Mine\n\nm");
+    expect(two.followIn(two.markdown.replace("m\n", "theirs\n"), [])).toBeNull();
+  });
+  it("follows a block by its anchor, never shrinking to the first of the blocks it holds", () => {
+    const one = embedEditable("one\n\nrest\n", { blockId: "k" }, [{ id: "k", from: 0, to: 3 }])!;
+    expect(one.followIn("uno\n\nrest\n", [{ id: "k", from: 0, to: 3 }])!.text).toBe("uno");
+    const two = one.apply("one\n\ntwo");
+    expect(two.followIn("one\n\ntwo changed\n\nrest\n", [{ id: "k", from: 0, to: 3 }])).toBeNull();
+  });
+});

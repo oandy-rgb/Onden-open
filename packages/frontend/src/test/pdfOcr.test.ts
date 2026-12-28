@@ -53,7 +53,7 @@ describe("only the pages without text are recognised", () => {
     expect(stored("pdf_lines")).toEqual({
       "r1:1": { source: "pdf", lines: own },
       // 2000 px wide → 1000 units: half; the Han characters joined; the noise line (confidence 5) left out.
-      "r1:2": { source: "ocr", engine: "stand-in", confidence: 88, lines: [{ text: "辨識的 r1:2", box: [100, 100, 500, 30] }] },
+      "r1:2": { source: "ocr", engine: "stand-in +checked", confidence: 88, lines: [{ text: "辨識的 r1:2", box: [100, 100, 500, 30] }] },
     });
     expect(stored("pdf_text")).toEqual({ "r1:1": "printed", "r1:2": "辨識的 r1:2" });
     // Written page by page: the lines first, then the text made from them.
@@ -79,7 +79,7 @@ describe("only the pages without text are recognised", () => {
   it("a page read with no text at all is kept with no lines, so it is not read again", async () => {
     const empty = { name: "e", recognize: vi.fn(async () => ({ confidence: 0, lines: [] })), close: async () => {} };
     await readMissingPageText("n1", [page("r1:1")], { engine: async () => empty });
-    expect(stored("pdf_lines")).toEqual({ "r1:1": { source: "ocr", engine: "e", confidence: 0, lines: [] } });
+    expect(stored("pdf_lines")).toEqual({ "r1:1": { source: "ocr", engine: "e +checked", confidence: 0, lines: [] } });
     expect(stored("pdf_text")).toEqual({});
     await readMissingPageText("n1", [page("r1:1")], { engine: async () => empty });
     expect(empty.recognize).toHaveBeenCalledTimes(1);
@@ -119,6 +119,35 @@ describe("only the pages without text are recognised", () => {
     expect(outcome.read).toBe(1);
     expect(store.readOpts.length).toBeGreaterThanOrEqual(2);
     expect(store.readOpts.every((o) => (o as { fallback?: boolean } | undefined)?.fallback === false)).toBe(true);
+  });
+});
+
+describe("scans an earlier build could have read as blank pages", () => {
+  // Their pictures could not be decoded then, so a scan was stored with no lines.
+  const before = { source: "ocr", engine: "stand-in", confidence: 0, lines: [] };
+
+  it("are read once more, and a page that really is blank is then left alone", async () => {
+    store.values = { pdf_lines: JSON.stringify({ "r1:1": before, "r1:2": before }) };
+    const blank = { name: "stand-in", recognize: vi.fn(async (picture: { width?: number; key?: string }) => ({ confidence: 90, lines: picture.key === "r1:1" ? [{ text: "here", bbox: { x0: 0, y0: 0, x1: 100, y1: 20 }, confidence: 90 }] : [] })), close: async () => {} };
+    const pages = [page("r1:1"), page("r1:2")];
+    for (let opening = 0; opening < 3; opening++) await readMissingPageText("n1", pages, { engine: async () => blank });
+    expect(blank.recognize).toHaveBeenCalledTimes(2);
+    expect(stored("pdf_text")).toEqual({ "r1:1": "here" });
+  });
+});
+
+describe("a page whose picture could not be shown", () => {
+  it("is not stored as blank, is read the next time, and does not hold back the pages after it", async () => {
+    const release = vi.fn();
+    const broken = { ...page("r1:1"), picture: vi.fn(async () => ({ picture: { width: 2000, height: 2800 }, release, unshown: true })) };
+    const { engine, make } = fakeEngine();
+    const outcome = await readMissingPageText("n1", [broken, page("r1:2")], { engine: make, limit: 1 });
+    expect(outcome).toMatchObject({ state: "more", read: 1, left: 1 });
+    expect(Object.keys(stored("pdf_lines"))).toEqual(["r1:2"]);
+    expect(engine.recognize).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalled();
+    await readMissingPageText("n1", [page("r1:1"), page("r1:2")], { engine: make });
+    expect(Object.keys(stored("pdf_lines")).sort()).toEqual(["r1:1", "r1:2"]);
   });
 });
 

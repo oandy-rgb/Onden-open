@@ -22,8 +22,9 @@
 //     inside that wait answers { "id": null } without asking the server;
 //   - a `finish` the network could not carry keeps the question (run it again before the deadline), and `next` asks
 //     whether a held question still stands before printing it again;
-//   - a limit: the pending list does not say which question has a picture, and this mode does not read pictures, so
-//     such a question is claimed and the server marks it failed (image_unsupported). Nothing here can tell beforehand.
+//   - a picture the person attached is a 0600 file beside the state file, there only while its question is held. `next`
+//     prints its path, not its bytes (megabytes of base64 would fill the agent's context). Whether the agent can open a
+//     picture is unknown here, so the instructions ask it to say so when it cannot.
 //
 // Why a state file and not a resident helper: each step is a separate command the external agent's schedule starts,
 // maybe in a fresh shell, so a helper would need its own service, socket and lifetime. The file is 0600 in this
@@ -43,7 +44,7 @@ const OWNER_ONLY_OPTIONS = ["server", "state-file"];
 const STALE_LOCK_MS = 120_000;
 
 /** What `next` printed, kept so a second `next` can print the same question again.
- * @typedef {{ id: string, answer_before: string, instructions: string, question: string }} Shown */
+ * @typedef {{ id: string, answer_before: string, instructions: string, question: string, image?: string }} Shown */
 /** @typedef {{ id: string, key: string, answerBefore: number, seq: number, shown: Shown }} Held */
 /** @typedef {{ version: 1, server: string, question: Held | null, notBefore: number }} State */
 
@@ -60,15 +61,24 @@ async function readState(path) {
   throw new Error(`外部模式的狀態檔讀不懂，請刪除後再試：${path}`);
 }
 
-/** Written to a fresh 0600 file, then renamed over the old one: a crash leaves either state, never half of one.
- * @param {string} path @param {State} state */
-async function writeState(path, state) {
+/** Written to a fresh 0600 file, then renamed over the old one: a crash leaves either version, never half of one.
+ * @param {string} path @param {string | Buffer} data */
+async function writePrivate(path, data) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const temp = `${path}.${process.pid}.tmp`;
   await rm(temp, { force: true });
   const file = await open(temp, "wx", 0o600);
-  try { await file.writeFile(JSON.stringify(state)); await file.sync(); } finally { await file.close(); }
+  try { await file.writeFile(data); await file.sync(); } finally { await file.close(); }
   await rename(temp, path);
+}
+
+/** Where the held question's picture is, while it has one. @param {string} statePath */
+const picturePath = (statePath) => `${statePath}.question.jpg`;
+
+/** Also deletes a picture the held question (if any) does not have: the last one's. @param {string} path @param {State} state */
+async function writeState(path, state) {
+  if (!state.question?.shown.image) await rm(picturePath(path), { force: true });
+  await writePrivate(path, JSON.stringify(state));
 }
 
 /** One external command at a time per state file: two overlapping schedule runs must not both claim.
@@ -174,7 +184,7 @@ export async function runExternal({ command, positional, options, env, out, err,
       return 2;
     }
     for (const id of ids) {
-      const taken = await takeQuestion(client, id);
+      const taken = await takeQuestion(client, id, true);
       if (taken.kind === "busy") {
         await writeState(statePath, { ...state, notBefore: now() + BUSY_RETRY_MS });
         print({ id: null, retry_after_seconds: BUSY_RETRY_MS / 1000, reason: "busy" });
@@ -192,6 +202,12 @@ export async function runExternal({ command, positional, options, env, out, err,
       const { system, prompt } = assemblePrompt(claim.rendered);
       /** @type {Shown} */
       const shown = { id: claim.session.id, answer_before: new Date(answerBefore).toISOString(), instructions: system, question: prompt };
+      const jpeg = claim.rendered.messages.at(-1)?.jpeg;
+      if (jpeg) {
+        shown.image = picturePath(statePath);
+        shown.instructions = `${system}\n\nThe person attached a picture to this question: ${shown.image} (JPEG). Open it before you answer. If you cannot open or see pictures, say so in the answer; do not guess what it shows.`.trim();
+        await writePrivate(shown.image, Buffer.from(jpeg, "base64"));
+      }
       await writeState(statePath, { ...state, notBefore: 0, question: { id: claim.session.id, key: claim.mcp.token, answerBefore, seq: 1, shown } });
       print(shown);
       return 0;

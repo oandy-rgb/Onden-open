@@ -5,7 +5,7 @@
 //
 // Which pages are still to read: a page of the note's PDFs with no entry in `pdf_lines` and none in `pdf_text` (a note made before
 // `pdf_lines` has text for its text pages). A page read with no text at all (a picture, a blank page) is stored with no lines, so it
-// is not read again. At most `limit` pages a run: a long scan is read in parts, each started by the person (「繼續辨識」).
+// is not read again. A page drawn with a picture missing (drawPage.ts) is not stored: the next run reads it. At most `limit` pages a run: a long scan is read in parts, each started by the person (「繼續辨識」).
 //
 // The engine is given (an OcrEngine: tesseract.js in the app, ocrEngine.ts; a stand-in in tests) and made only when a page needs it,
 // so a PDF with text never loads it. Handwriting is not recognised here (the AI looks at it, docs/agents/decisions-canvas.md).
@@ -34,8 +34,8 @@ export interface OcrEngine {
 export type OcrTarget = {
   key: string;
   readLines(): Promise<PdfLine[]>;
-  /** The page drawn for recognition; `release` lets go of its pixels. */
-  picture(): Promise<{ picture: OcrPicture; release(): void }>;
+  /** The page drawn for recognition; `release` lets go of its pixels; `unshown`: the picture is missing something. */
+  picture(): Promise<{ picture: OcrPicture; release(): void; unshown?: boolean }>;
 };
 
 /** Where a run is, for the person: pages read so far and pages this run means to read; `left`: pages still without text after it. */
@@ -62,9 +62,18 @@ function hasWholeRunText(key: string, texts: Readonly<Record<string, string>>): 
   return prefix !== null && typeof texts[prefix] === "string" && texts[prefix]!.trim().length > 0;
 }
 
+/** Ends the `engine` of a page read since a picture that could not be shown stopped being read as a blank page. */
+const CHECKED_PICTURE = " +checked";
+
+/** A page recognition left with no lines before then: a scan whose picture could not be decoded was stored so, and is read
+ *  once more (it is then stored with CHECKED_PICTURE, lines or not). */
+function readBlankUnchecked(page: PdfPageLines | undefined): boolean {
+  return page?.source === "ocr" && !page.unstored && page.lines.length === 0 && page.engine !== undefined && !page.engine.endsWith(CHECKED_PICTURE);
+}
+
 /** The pages of `targets` still without text in `stored`. */
 function pagesToRead(targets: readonly OcrTarget[], stored: StoredPdfPageText): OcrTarget[] {
-  return targets.filter((t) => !(t.key in stored.lines) && !(t.key in stored.texts) && !hasWholeRunText(t.key, stored.texts));
+  return targets.filter((t) => (!(t.key in stored.lines) || readBlankUnchecked(stored.lines[t.key])) && !(t.key in stored.texts) && !hasWholeRunText(t.key, stored.texts));
 }
 
 /** The engine's lines on a `picture` as page lines (page units: INK_PAGE_UNITS wide, the picture is the whole page). */
@@ -79,7 +88,8 @@ function ocrLinesToPage(result: OcrResult, picture: OcrPicture): PdfLine[] {
   });
 }
 
-/** Reads the pages of note `nodeId` among `targets` that have no text yet, at most `limit`, writing each as it is read.
+/** Reads the pages of note `nodeId` among `targets` that have no text yet, at most `limit`, writing each as it is read. A page
+ *  whose picture is missing something is passed over and does not count.
  *  `engine` makes the recogniser (called once, only when a page has no text layer); `signal` stops between pages (and drops the page
  *  being read); `onPage` hears of each page written. Resolves how it ended and the lines it wrote; rejects when the note's text cannot be read or written (what was written
  *  before stays). The engine is closed before it resolves. */
@@ -95,7 +105,8 @@ export async function readMissingPageText(nodeId: string, targets: readonly OcrT
   const pending = pagesToRead(targets, stored);
   // A note that already holds as much text as it may reads nothing (nothing it read could be kept); the run ended quietly.
   const held = Object.values(stored.texts).reduce((total, text) => total + text.length, 0);
-  const run = held >= PDF_TEXT_CHAR_LIMIT ? [] : pending.slice(0, limit);
+  const run = held >= PDF_TEXT_CHAR_LIMIT ? [] : pending;
+  const total = Math.min(run.length, limit);
   if (run.length === 0 && pending.length > 0) return { state: "full", read: 0, left: pending.length, lines: {} };
   const written: PdfLinesByPage = {};
   let engine: OcrEngine | null = null;
@@ -106,19 +117,21 @@ export async function readMissingPageText(nodeId: string, targets: readonly OcrT
   const end = (state: OcrOutcome["state"]): OcrOutcome => ({ state, read, left: left(), lines: written });
   try {
     for (const target of run) {
+      if (read >= limit) break;
       if (signal?.aborted) return end("stopped");
-      onProgress?.({ done: read, total: run.length, left: left(), recognising: false });
+      onProgress?.({ done: read, total, left: left(), recognising: false });
       let page: PdfPageLines;
       const own = await target.readLines();
       if (own.length > 0) page = { source: "pdf", lines: own };
       else {
-        engine ??= await makeEngine();
-        onProgress?.({ done: read, total: run.length, left: left(), recognising: true });
-        const { picture, release } = await target.picture();
+        onProgress?.({ done: read, total, left: left(), recognising: true });
+        const { picture, release, unshown } = await target.picture();
         try {
           if (signal?.aborted) return end("stopped");
+          if (unshown) continue;
+          engine ??= await makeEngine();
           const result = await engine.recognize(picture);
-          page = { source: "ocr", engine: engine.name, confidence: result.confidence, lines: ocrLinesToPage(result, picture) };
+          page = { source: "ocr", engine: `${engine.name}${CHECKED_PICTURE}`, confidence: result.confidence, lines: ocrLinesToPage(result, picture) };
         } finally {
           release();
         }
@@ -133,7 +146,7 @@ export async function readMissingPageText(nodeId: string, targets: readonly OcrT
       read++;
       if (full) { setAside = rest.length; return end("full"); }
     }
-    onProgress?.({ done: read, total: run.length, left: left(), recognising: false });
+    onProgress?.({ done: read, total, left: left(), recognising: false });
     return end(left() > 0 ? "more" : "done");
   } finally {
     await engine?.close().catch(() => undefined);

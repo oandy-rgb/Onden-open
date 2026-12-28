@@ -31,7 +31,7 @@ import { onAppResume } from "../../lib/appResume";
 import { Link } from "../ui";
 import { INK_PAGE_UNITS } from "@onden/markdown/ink";
 import type { PdfLine } from "@onden/markdown/note-pages";
-import { textContentOfLines } from "../../lib/pdf";
+import { drawPdfPage, textContentOfLines } from "../../lib/pdf";
 import { pageLinkBoxes, type PdfLinkBox } from "./pageLinks";
 import { drawRank, NOT_NOW } from "./drawQueue";
 import { pixelsLost, releaseCanvas } from "./releaseCanvas";
@@ -62,8 +62,6 @@ export interface PdfPageBackgroundProps {
   scanLines?: readonly PdfLine[] | null;
 }
 
-type RenderTask = ReturnType<PdfPage["render"]>;
-
 /** Signals for tests and diagnostics: the picture on the page and where its draw is (set on the element, no re-render). */
 const mark = (el: HTMLElement | null, name: "picture" | "draw", value: string) => el?.setAttribute(`data-pdf-${name}`, value);
 
@@ -74,6 +72,8 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, fromCentre
   /** Counts the pictures the browser took the pixels of: each asks the picture effect to draw again. */
   const [lostCount, setLostCount] = useState(0);
   const [links, setLinks] = useState<PdfLinkBox[]>([]);
+  /** The drawn picture is missing something (lib/pdf/drawPage): the page says so. */
+  const [unshown, setUnshown] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
   const canvasHost = useRef<HTMLDivElement | null>(null);
   const textHost = useRef<HTMLDivElement | null>(null);
@@ -154,7 +154,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, fromCentre
         canvas.height = size.height;
         const context = canvas.getContext("2d");
         if (!context) return null;
-        const task: RenderTask = page.render({ canvasContext: context, canvas, viewport: page.getViewport({ scale: size.width / base.width }) });
+        const task = drawPdfPage(page, { canvasContext: context, canvas, viewport: page.getViewport({ scale: size.width / base.width }) });
         mark(marked, "draw", "drawing");
         // The browser may take a canvas's pixels (the app in the background, the graphics process restarting): the canvas
         // stays, its size too, and it is blank. Then there is no picture, whatever was drawn before. Watched from the
@@ -166,11 +166,12 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, fromCentre
         };
         canvas.addEventListener("contextlost", lose);
         canvas.addEventListener("contextrestored", lose);
-        task.promise.then(() => {
+        task.promise.then(({ unshown: missing }) => {
           settled = true;
           // Finished as its page went out of reach: nothing to put on it.
           if (cancelled || !wantedRef.current) { releaseCanvas(canvas); return; }
           host.append(canvas);
+          setUnshown(missing);
           const old = shownCanvas.current;
           shownCanvas.current = canvas;
           if (old) { forget.current(); releaseCanvas(old); }
@@ -276,6 +277,7 @@ export function PdfPageBackground({ pdf, pageNumber, box, near, tier, fromCentre
       <div ref={previewHost} className="pdf-page-preview" />
       <div ref={canvasHost} className="pdf-page-canvas" data-loading={`${pageNumber} · ${t("Loading…")}`} />
       <div ref={textHost} className="pdf-text-layer" {...(scanLines?.length ? { "data-pdf-text": "ocr" } : {})} />
+      {unshown && <p className="pdf-page-unshown" role="status">{t("Part of this page cannot be shown. If you are offline, open the file again once connected.")}</p>}
       {links.length > 0 && (
         <div className="pdf-link-layer">
           {links.map((link, i) => (

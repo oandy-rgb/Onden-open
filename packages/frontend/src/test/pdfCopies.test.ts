@@ -12,8 +12,9 @@ const getDocument = vi.fn((source: Source) => {
   const bytes = source.data ? Promise.resolve(new Uint8Array(source.data)) : download(source.url!);
   return { promise: bytes.then((all) => ({ numPages: 1, getData: async () => all })), destroy: async () => {} };
 });
-vi.mock("../lib/pdf", () => ({ loadPdfCore: async () => ({ getDocument }) }));
-vi.mock("../lib/pdf/pdfjs", () => ({ loadPdfCore: async () => ({ getDocument }) }));
+const openPdf = (_core: unknown, source: string | ArrayBuffer) => getDocument(typeof source === "string" ? { url: source } : { data: source });
+vi.mock("../lib/pdf", () => ({ loadPdfCore: async () => ({}), openPdf, keepDecoders: async () => {} }));
+vi.mock("../lib/pdf/pdfjs", () => ({ loadPdfCore: async () => ({}), openPdf, keepDecoders: async () => {} }));
 
 /** The server: one version per file; what it answers is the test's to change. */
 let server: { code?: string; status?: number; offline?: boolean; version: number; type?: string; size?: number };

@@ -539,3 +539,12 @@ describe("the name of the waiting page", () => {
     expect(page).toContain(`caches?.match("${name}")`);
   });
 });
+
+describe("pdf.js's own files", () => {
+  it("are kept the first time a PDF asks for one, and answered without a network", async () => {
+    const path = "/pdfjs/6.2.108/wasm/jbig2.wasm";
+    await request(path);
+    network = "down";
+    expect(await (await request(path))!.text()).toBe(`body of ${path}`);
+  });
+});

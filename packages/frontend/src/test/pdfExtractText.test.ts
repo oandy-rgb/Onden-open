@@ -10,7 +10,7 @@ import {
 } from "../lib/pdf/extractText";
 
 const getDocument = vi.fn();
-vi.mock("../lib/pdf/pdfjs", () => ({ loadPdfCore: async () => ({ getDocument }) }));
+vi.mock("../lib/pdf/pdfjs", () => ({ loadPdfCore: async () => ({}), openPdf: (_core: unknown, source: unknown) => getDocument(source) }));
 
 /** A loading task as pdf.js 6 gives it: only the task can close the document and its worker, the document has no destroy. */
 function loadingTask(promise: Promise<unknown>) {

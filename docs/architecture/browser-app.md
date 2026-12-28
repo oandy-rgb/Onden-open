@@ -294,7 +294,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 | 匯出 | **可用** | 下載完整備份（`/api/backup/full.zip`）、單篇匯出；zip 由後端同一份 `services/zip.ts`（fflate）在 worker 裡做，與伺服器是同一份程式 |
 | 還原備份 | **可用**（第 3 批；設定 › 資料與備份） | 後端原本的上傳→預覽→套用流程，上傳暫存換成記憶體檔案系統（§12.3）。含圖片或檔案的備份**一併還原檔案**（第 4 批；第 3 批時會被拒絕） |
 | 多人、邀請、帳號設定 | **沒有意義**（一個人） | 登出被擋下；沒有登入畫面 |
-| 即時共編（[實驗，預設關閉](realtime-collab.md)） | **沒有** | 沒有伺服器可以主持房間；`/api/collab` 回 `browser_app_unavailable`（`unavailable.ts`，守門 `browserUnavailable.test.ts`）；試用版的 bootstrap 也不帶 `features.realtime_collab`；試用頁與節點頁（`localTrial`、`localNode`）的 `hostCapabilities` 沒有 `liveEditing`，就算帶了也不載入共編程式 |
+| 即時共編（[實驗，預設關閉](realtime-collab.md)） | **只有加入伺服器的那台**，用伺服器的房間 | 瀏覽器版不主持房間；加入伺服器而且伺服器開著時，worker 在佇列外轉送（`browser/peerNode.ts`、`modules/collab/hubForward.ts`，[§8.1](realtime-collab.md)）；試用版 `/api/collab` 回 404、bootstrap 不帶 `features.realtime_collab`，`localTrial` 也沒有 `liveEditing` |
 
 ## 8. 建置與大小
 
@@ -845,7 +845,7 @@ Chromium 跑的瀏覽器版、中間一個可注入故障的代理；跑配對�
 只動自己的快取（`onden-program:<路徑>:<建置>`、`onden-on-demand:<路徑>`），從不碰筆記的 OPFS 與 IndexedDB。子路徑分開：快取名帶路徑。
 
 **大小**（2026-12-24 的建置）：1037 個檔、約 47 MiB（未壓縮；下載量靠主機的壓縮）。
-**用到才下載**：掃描頁的文字辨識（`ocr/<版本>/`，整個資料夾約 19 MiB，實際用一套引擎加兩個語言檔）；第一次用要有網路，之後留著。說明視窗與辨識失敗的訊息都這樣說。
+**用到才下載**：掃描頁的文字辨識（`ocr/<版本>/`，整個資料夾約 19 MiB，實際用一套引擎加兩個語言檔）；第一次用要有網路，之後留著。說明視窗與辨識失敗的訊息都這樣說。PDF 解掃描圖的程式與中日韓字型對照表（`pdfjs/<版本>/`，約 2 MiB，一個檔案只用到其中幾個）也一樣：開過需要它的 PDF 之後，沒有網路也打得開。
 不留的：`build.json`（一定要問主機）、`initdb.wasm`（沒有發布；斷網時回 404，和主機一樣）。
 
 **畫面的說法**：試用版說明視窗多一行（`browserApp/KeptProgramLine.tsx`），只有整套齊了才說「沒有網路也能打開」。暫時使用（`?temp=1`）與本機版 Android App 不下載（前者什麼都不留，後者檔案本來就在裝置上）。本機節點（§21）同樣下載，但它沒有這一行。

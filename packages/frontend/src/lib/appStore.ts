@@ -46,7 +46,10 @@ export type Toast = { id: string; message: string; kind: ToastKind; duration: nu
 // Keep Retry enabled and the draft intact; the error/recovery surface explains
 // the cause. "saved" requires server or durable queue acknowledgement.
 /** "queued": the save is durable on this device, waiting for the server. */
-export type SaveStatus = "saved" | "queued" | "saving" | "unsaved" | "rejected";
+/** "held": kept on this device for a room that cannot be reached, not yet in this device's note (lib/data/draftRoomHold.ts). */
+export type SaveStatus = "saved" | "queued" | "saving" | "unsaved" | "rejected" | "held";
+/** What a live-editing room's hold may say of a note. */
+export type RoomSaveStatus = Exclude<SaveStatus, "queued" | "rejected">;
 
 /** The sidebar's tabs: 標籤 and 收件匣 (phone only), 筆記. The inbox tab shows the inbox page
  *  (modules/capture InboxScreen, where what waits for a decision is too). */

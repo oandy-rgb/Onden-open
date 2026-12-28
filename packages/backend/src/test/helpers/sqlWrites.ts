@@ -33,10 +33,12 @@ function functionName(node: ts.Node): string | null {
 }
 
 // queryOnSeparateConnection (db.ts) is pool.query by another name: a write that commits apart from the caller's transaction.
+// textWriter(hash) (spine/deletedTexts.ts) gives that same function, but for a text the transaction itself deleted.
 const isPoolQuery = (node: ts.Node) =>
   ts.isCallExpression(node) && (
     (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "query" && node.expression.expression.getText() === "pool")
-    || (ts.isIdentifier(node.expression) && node.expression.text === "queryOnSeparateConnection"));
+    || (ts.isIdentifier(node.expression) && node.expression.text === "queryOnSeparateConnection")
+    || (ts.isCallExpression(node.expression) && node.expression.expression.getText() === "textWriter"));
 
 export function sqlWritesIn(file: string, source: string): SqlWrite[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);

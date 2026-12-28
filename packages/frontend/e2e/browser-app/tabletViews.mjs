@@ -29,7 +29,8 @@ const BOARD = IDS.parent;
 const browser = await launch();
 const site = await startSite();
 const { page } = await openApp(browser, site, { id: "tablet", width: 1204, height: 714, touch: true });
-await page.evaluate(([a, b]) => { localStorage.setItem("onden.sidebarWidth", String(a)); localStorage.setItem("onden.inspectorWidth", String(b)); }, [SIDEBAR, INSPECTOR]);
+// 「設定 → 外觀 → 左右側欄 → 允許同時開啟」: left on 自動, a window this narrow shows only one side and the column stays wide.
+await page.evaluate(([a, b]) => { localStorage.setItem("onden.sidebarWidth", String(a)); localStorage.setItem("onden.inspectorWidth", String(b)); localStorage.setItem("appearance.side_panels", "both"); }, [SIDEBAR, INSPECTOR]);
 await page.emulateMedia({ reducedMotion: "no-preference" });
 const call = (method, path, body) => page.evaluate(async ({ method, path, body }) => {
   const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -129,7 +130,8 @@ const zoomOf = () => page.$eval(".react-flow__viewport", (e) => { const m = /sca
   check(zoom !== null && zoom >= 0.7, "board: opens at a readable scale", `${zoom}`);
   await shot("tablet-board-open");
   // the selected card's bar must not sit on another card
-  const onScreen = () => page.$$eval(".react-flow__node-card", (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, ok: r.x > 360 && r.right < innerWidth && r.y > 170 && r.bottom < innerHeight - 140 }; }).filter((c) => c.ok));
+  // to pick from = the whole card is in the window and a finger on its middle lands on it (nothing lies over it)
+  const onScreen = () => page.$$eval(".react-flow__node-card", (els) => els.map((e) => { const r = e.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; return { x, y, ok: r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.contains(document.elementFromPoint(x, y)) }; }).filter((c) => c.ok));
   const visible = await onScreen();
   check(visible.length >= 2, "board: at least two cards are on screen to pick from", `${visible.length}`);
   await page.touchscreen.tap(visible[0].x, visible[0].y);

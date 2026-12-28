@@ -1,5 +1,5 @@
 import { sha256Hex } from "../utils.js";
-import { queryOnSeparateConnection } from "../db.js";
+import { textWriter } from "../spine/deletedTexts.js";
 
 // The content store for the events -> hash -> blobs history model. Content-address
 // a markdown body into the `blobs` store (dedup via the PK) and return its SHA-256
@@ -25,10 +25,11 @@ import { queryOnSeparateConnection } from "../db.js";
 // lock until a long import commits would block every other write of the same
 // content, or deadlock two transactions putting the same blobs in opposite
 // order. A blob committed for a write that later rolls back is just an orphan
-// the GC takes after the grace window.
+// the GC takes after the grace window. Only a text the caller's own transaction
+// deleted is put in that transaction (spine/deletedTexts.ts).
 export async function putBlob(markdown: string): Promise<string> {
   const hash = sha256Hex(markdown);
-  await queryOnSeparateConnection(
+  await textWriter(hash)(
     `INSERT INTO blobs (hash, content, size_bytes) VALUES ($1, $2, $3)
      ON CONFLICT (hash) DO UPDATE SET created_at = now()
        WHERE blobs.created_at < now() - interval '1 hour'`,

@@ -43,12 +43,13 @@ try {
   check("the note is made", (await call("POST", "/api/nodes", { id: NOTE, title: "作業系統 W9 虛擬記憶體", markdown: BODY })).status === 201);
   const task = await taskNamed("寫期中報告");
   check("its line made the task", !!task);
-  // Planned for today so it is on the Tasks page's list.
-  const today = await page.evaluate(() => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date()));
-  check("planned for today", (await call("PATCH", `/api/tasks/${task.id}`, { when_date: today })).status === 200);
+  // With no day it stands in the 日程 page's 待辦 list; a group there shows a few rows until 「看全部」.
   await page.goto(`${site.base}?view=tasks`);
   await page.locator(".tasks-page").waitFor({ timeout: 30_000 });
   const row = page.locator(".tk-row", { hasText: "寫期中報告" }).first();
+  const seeAll = async () => { const folded = page.locator(".cal-todo .tk-group-all[aria-expanded=false]"); while (await folded.count()) await folded.first().click(); };
+  await page.locator(".cal-todo .tk-row").first().waitFor({ timeout: 15_000 });
+  await seeAll();
   await row.waitFor({ timeout: 15_000 });
   check("the Tasks page lists it", true);
   await row.getByRole("button", { name: "Edit 寫期中報告" }).or(row.locator(".tk-main")).first().click();
@@ -71,6 +72,8 @@ try {
   check("the task stays deleted", (await taskNamed("寫期中報告")) === undefined);
   await page.goto(`${site.base}?view=tasks`);
   await page.locator(".tasks-page").waitFor({ timeout: 30_000 });
+  await page.locator(".cal-todo .tk-row").first().waitFor({ timeout: 15_000 });
+  await seeAll();
   await page.waitForTimeout(800);
   check("after a reload the row is still gone", (await page.locator(".tk-row", { hasText: "寫期中報告" }).count()) === 0);
   check("the other task is untouched", (await page.getByText("另一項").count()) >= 0 && !!(await taskNamed("另一項")));
@@ -78,6 +81,8 @@ try {
   // Undo on the toast: the line is back in the note at its place and the task is on the page again.
   const kept = await noteBody();
   const other = page.locator(".tk-row", { hasText: "另一項" }).first();
+  await page.locator(".cal-todo .tk-row").first().waitFor({ timeout: 15_000 });
+  await seeAll();
   await other.waitFor({ timeout: 15_000 });
   await other.locator(".tk-main").click();
   await page.getByRole("dialog").getByRole("button", { name: /刪除任務/ }).click();
@@ -90,6 +95,7 @@ try {
   let back = "";
   for (let i = 0; i < 40; i++) { back = await noteBody(); if (back === kept) break; await page.waitForTimeout(300); }
   check("Undo writes the line back at its place", back === kept, JSON.stringify(back));
+  await seeAll();
   await page.locator(".tk-row", { hasText: "另一項" }).first().waitFor({ timeout: 15_000 });
   check("and the task is on the page again", true);
   await shot("4-undone");

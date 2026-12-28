@@ -31,7 +31,7 @@ page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
 const results = [];
 const check = (name, ok, detail = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  [${engine}] ${name}${detail ? `  (${detail})` : ""}`); };
 const shot = (name) => page.screenshot({ path: join(out, `${engine}-${name}.png`) });
-const open = async (url = site.base) => { await page.goto(url); await page.getByText("歡迎來到 Onden 試用版").first().waitFor({ state: "attached", timeout: 90_000 }); };
+const open = async (url = site.base) => { await page.goto(url); await page.getByText("歡迎來到 Onden 本機版").first().waitFor({ state: "attached", timeout: 90_000 }); };
 const api = (method, path, body) => page.evaluate(async ([m, p, b]) => {
   const r = await fetch(p, { method: m, headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
   return r.status === 204 ? null : r.json();

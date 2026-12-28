@@ -11,7 +11,7 @@ import { makeTagWriter } from "./tagWriter";
 import { makeRelationWriter } from "./relationWriter";
 import { makeWorkspaceWriter } from "./workspaceWriter";
 import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor } from "./onlineWriters";
-import { loadedOnFirstUse } from "./loadedOnFirstUse";
+import { loadedOnFirstUse } from "../loadedOnFirstUse";
 import { makeViewWriter } from "./viewWriter";
 import { makeTagSchemaWriter } from "./tagSchemaWriter";
 import { makeTagConfigWriter } from "./tagConfigWriter";

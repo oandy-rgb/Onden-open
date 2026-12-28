@@ -80,6 +80,8 @@ type Editor = {
   /** Words it deleted that no answered batch has carried yet. */
   deletes: Set<string>;
 };
+/** What had been deleted when a batch was made: all that its answer can accept (the same batch is resent after a lost answer). */
+type Batch = NonNullable<ReturnType<CollabEditorSim["nextBatch"]>>;
 type RoomFate = { reason: string | null; /** the server restarted: no memory of it */ forgotten: boolean };
 
 describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (DB, over the routes)", () => {
@@ -151,6 +153,7 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
     /** Accepted by a room that may not have stored it yet, and whose. */
     const accepted = new Map<string, number>();
     const acceptedDeletes = new Map<string, number>();
+    const deletesIn = new WeakMap<Batch, string[]>();
     const banned = new Set<number>();
     /** Streams of people taken off: the words each may have been sent. */
     const cutOff: { who: string; stream: Stream; allowed: Set<string> }[] = [];
@@ -324,7 +327,8 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       const batch = ed.sim.resend() ?? ed.sim.nextBatch();
       if (!batch) return false;
       const carried = wordsIn(JSON.stringify(batch.changes));
-      const carriedDeletes = [...ed.deletes];
+      const carriedDeletes = deletesIn.get(batch) ?? [...ed.deletes];
+      deletesIn.set(batch, carriedDeletes);
       const wasIn = inRoom(ed) && !ed.room.isClosed && !banned.has(ed.person);
       const res = await call(NAMES[ed.person]!, "POST", "/updates",
         { client_id: ed.clientId, version: batch.version, updates: batch.changes.map((changes) => ({ changes })) }, { "Idempotency-Key": batch.key });
@@ -764,6 +768,12 @@ describe.skipIf(!isTestDb)("live-editing rooms under random comings and goings (
       ["expire", 3, 0.869, 0.885], ["delete", 0, 0.206, 0.005], ["reconnect", 3, 0.996, 0.538], ["delete", 3, 0.083, 0.243],
       ["comeBack", 0, 0.944, 0.12],
     ]);
+  });
+
+  // The batch resent after a lost answer was made before the delete, so the room has not accepted the deletion: it goes with the hand-back.
+  it.each(["ot", "eg-walker"])("a resent batch does not carry what was deleted after it was made, engine %s", async (engine) => {
+    process.env.ONDEN_COLLAB_ENGINE = engine;
+    await play([["lostAnswer", 3, 0.442, 0.746], ["delete", 3, 0.782, 0.507], ["send", 3, 0.532, 0.005], ["emptyRoom", 0, 0.31, 0.363]]);
   });
 
   it(trace ? "replays the given steps" : `keeps every word through ${runs} random runs, both merge engines`, async () => {

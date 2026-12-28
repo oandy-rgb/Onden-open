@@ -15,6 +15,7 @@ import type { Root } from "react-dom/client";
 import { blockHome } from "./blockHome";
 import { embedExcerpt, type EmbedExcerpt, type ResolvedEmbed } from "./embeds";
 import { drawingRegion, drawingSvg, embedSource } from "./embedSources";
+import { loadedOnFirstUse } from "./loadedOnFirstUse";
 import { onDrawingChange } from "./drawingChanges";
 import { requestInkRegionFocus } from "./inkRegionFocus";
 import type { InkRegion, InkRegionPicture } from "@onden/markdown/ink";
@@ -230,6 +231,13 @@ function renderExcerpt(el: HTMLElement, excerpt: EmbedExcerpt, embed: Shown, hos
   return text.unmount;
 }
 
+/** What draws a note's text: one load, shared by all that ask meanwhile. These modules import each other in a ring, and a second import made before the
+ *  first is done may be handed one half made (the tests' module runner does that). */
+const renderer = loadedOnFirstUse(async () => {
+  const [{ createRoot }, { NotePreview }] = await Promise.all([import("react-dom/client"), import("../components/markdownSurfaces")]);
+  return { parts: async () => ({ createRoot, NotePreview }) };
+}, ["parts"]);
+
 /** Markdown drawn read-only in `body` by the normal MarkdownRenderer (loaded on first use, in its own React root):
  *  an embed's excerpt, and a table the editor draws in place (lib/editorTables). `render` may be called again with
  *  new text; `unmount` ends it (not inside a React or CodeMirror update, so on the next tick). */
@@ -241,7 +249,7 @@ export function mountNoteText(
   let live = true;
   let latest = "";
   const draw = async () => {
-    const [{ createRoot }, { NotePreview }] = await Promise.all([import("react-dom/client"), import("../components/markdownSurfaces")]);
+    const { createRoot, NotePreview } = await renderer.parts();
     if (!live) return;
     root ??= createRoot(body);
     const onNavigate = host.onOpen && ((_slug: string, nodeId: string | null, block?: string) => { if (nodeId) host.onOpen!(nodeId, block); });

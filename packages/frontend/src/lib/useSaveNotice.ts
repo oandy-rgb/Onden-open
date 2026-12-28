@@ -7,8 +7,9 @@ export const SLOW_SAVE_MS = 5000;
 /** What the editor header shows about saving. "none" takes no space.
  *  - queued: offline, the edit is durable in the outbox but not on the server.
  *  - rejected: the server refused the save; the user can retry.
+ *  - held: what was typed in a shared note is on this device but not in its note yet (no server to take it).
  *  - slow: unsaved/saving for over SLOW_SAVE_MS while online; clears on its own. */
-export type SaveNotice = "none" | "queued" | "rejected" | "slow";
+export type SaveNotice = "none" | "queued" | "rejected" | "held" | "slow";
 
 /** Quiet save feedback: routine autosave (unsaved → saving → saved) shows
  *  nothing; only a problem or a stall does. Autosave sends at a pause in typing
@@ -33,6 +34,7 @@ export function useSaveNotice(saveStatus: SaveStatus, online: boolean, noteId: s
   }, [busy, noteId, edit]);
   if (saveStatus === "queued") return "queued";
   if (saveStatus === "rejected") return "rejected";
+  if (saveStatus === "held") return "held";
   // slowFor is compared with noteId so a note switch never shows the old note's stall.
   return busy && slowFor === noteId ? "slow" : "none";
 }

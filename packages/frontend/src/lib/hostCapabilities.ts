@@ -62,8 +62,9 @@ type HostCapability =
    *  (lib/browserAppBridge.ts). */
   | "browserDownloads"
   /** Editing one note with others at the same moment (modules/collab, an experiment the server switches on): a room needs a server
-   *  that every editor reaches. The trial has nobody to edit with; a localNode page talks to this device's own backend, not to the
-   *  server that hosts the room (docs/architecture/realtime-collab.md, first version: the server's web page only). */
+   *  that every editor reaches. The trial has nobody to edit with. A localNode page's backend forwards the room to the server
+   *  (backend modules/collab/hubForward.ts), when it says live editing is on (bootstrap `features.realtime_collab`; the browser
+   *  version's backend does not forward yet and never says so). */
   | "liveEditing";
 
 // `keepsSavesHere` here is what the kind allows; hostCan also asks the storage promise (declareStorageKept).
@@ -72,7 +73,7 @@ const CAN: Record<HostKind, Record<HostCapability, boolean>> = {
   // One person, one copy of the notes, no server to ask who else may read them.
   localTrial: { backendHere: true, accounts: false, serverCopy: false, changeServer: false, members: false, membershipCheck: false, deviceSync: false, worksOffline: true, keepsSavesHere: false, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
   // The people are the server's (they arrive with the notes); there is no page copy for the membership check to compare.
-  localNode: { backendHere: true, accounts: true, serverCopy: true, changeServer: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false, liveEditing: false },
+  localNode: { backendHere: true, accounts: true, serverCopy: true, changeServer: true, members: true, membershipCheck: false, deviceSync: true, worksOffline: true, keepsSavesHere: true, managePeople: false, publishing: false, browserDownloads: false, liveEditing: true },
 };
 
 let declared: HostKind | null = null;

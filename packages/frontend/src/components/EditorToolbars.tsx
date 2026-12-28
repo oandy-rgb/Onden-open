@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { changeOrigin } from "../lib/editorChangeOrigin";
 import { movableAt } from "../lib/editorBlockMove";
-import { hasUntickedBoxOnLine } from "../lib/editorCheckboxes";
+import { canBecomeTask } from "../lib/editorBlocks";
 import { hasParagraphAt, startWikilink } from "../lib/editorParagraphActions";
 import { activeFormats, insertLink, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
 import { selectionBubblePosition } from "../lib/selectionBubble";
@@ -213,12 +213,11 @@ export function useEditorToolbars({ viewRef, nodeKey, readOnly, onOpenNoteHistor
   const blockChild = useBlockChildNote({ viewRef, nodeKey, readOnly, confirmDialog });
   const paragraphExtras = (from: number, span?: ParagraphSpan) => {
     const v = viewRef.current;
-    const line = v && inserts.canPromoteTask ? v.state.doc.lineAt(from) : null;
     const entries = blockChild.entries(from);
     return {
       onBlockHistory: blockHistory.open && (() => blockHistory.open!(from)),
       blockChild: span && v ? { move: blockChild.selectionEntry({ ...span, text: v.state.doc.sliceString(span.from, span.to) }), expand: entries.expand } : entries,
-      onConvertTask: v && line && hasUntickedBoxOnLine(v.state, line.from, line.to) ? () => void convertCheckboxToTask(from) : undefined,
+      onConvertTask: v && inserts.canPromoteTask && canBecomeTask(v.state, from) ? () => void convertCheckboxToTask(from) : undefined,
     };
   };
   const paragraphMenu = {

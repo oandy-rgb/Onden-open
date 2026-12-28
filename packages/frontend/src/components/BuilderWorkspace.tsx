@@ -34,6 +34,7 @@ import { useNodeCreation } from "../hooks/useNodeCreation";
 import { useNodeLifecycle } from "../hooks/useNodeLifecycle";
 import { useNodeSelection } from "../hooks/useNodeSelection";
 import { useOverviewMode } from "../hooks/useOverviewMode";
+import { FollowWikilink } from "../hooks/followWikilink";
 import { useSettingsDialog } from "../hooks/useSettingsDialog";
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
 import { useStableCallback, useStableHandlers } from "../hooks/useStableCallback";
@@ -389,9 +390,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   const centerOverview = {
     ...overview,
-    openWikilink: (label: string, targetId?: string | null, fromId?: string, blockId?: string) => {
+    openWikilink: (...[label, targetId, from, blockId]: Parameters<typeof overview.openWikilink>) => {
       const open = splitView.linkDestination("left", overview.openHere);
-      return overview.openWikilink(label, targetId, fromId, blockId, open);
+      return overview.openWikilink(label, targetId, from, blockId, { openNote: open });
     },
   };
 
@@ -400,7 +401,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       arrange={arrange}
       mobileView={mobileView}
       onScreen={mobileView === "graph" && displayedMobileTab === "edit"}
-      onClickWikilink={(label, fromId) => void centerOverview.openWikilink(label, null, fromId)}
+      onClickWikilink={(label, fromId) => void centerOverview.openWikilink(label, null, { id: fromId })}
     />
   );
 
@@ -448,6 +449,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   );
   return (
     <DecisionsProvider inbox={inbox.sidebarInbox}>
+    <FollowWikilink value={overview.openWikilink}>
     <main className={classNames("app-shell", isModuleScreen(mode) && modulePage.moduleImmersive && "rss-reading", !landed && "app-shell--landing")}>
       {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
           the landing would cover a moment later (the membership gate, when up, is drawn over it). */}
@@ -593,6 +595,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         refresh={refresh}
       />
     </main>
+    </FollowWikilink>
     </DecisionsProvider>
   );
 }

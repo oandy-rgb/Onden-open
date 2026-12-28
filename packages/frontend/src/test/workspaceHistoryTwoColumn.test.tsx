@@ -1,14 +1,15 @@
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { WorkspaceHistory } from "../components/history";
 import * as historyApi from "../lib/history/workspaceHistoryApi";
 import type { DayNote } from "@onden/contract";
 import { setLocalePref } from "../lib/i18n";
-import { noWorkspaceData } from "../lib/api";
-import { resetAppState } from "../lib/appStore";
-import { nodeMutations } from "../lib/data";
+import { noWorkspaceData, type ContentNode } from "../lib/api";
+import { getAppState, resetAppState } from "../lib/appStore";
+import { nodeMutations, noteWriter } from "../lib/data";
+import RealWikilinkFollow from "./helpers/realWikilinkFollow";
 import { activityFixture, feedDayFixture, feedFixture } from "./workspaceHistoryFixtures";
 import { addDays, todayId } from "../lib/localDate";
 import type { DeletedNote } from "@onden/contract";
@@ -218,6 +219,44 @@ describe("WorkspaceHistory: two columns, recently deleted", () => {
     vi.mocked(nodeMutations.undeleteNode).mockResolvedValue(true);
     fireEvent.click(within(pane).getByRole("button", { name: "救回" }));
     await waitFor(() => expect(nodeMutations.undeleteNode).toHaveBeenCalledWith("d1"));
+  });
+
+  describe("a [[link]] in that text opens a note, and never makes one", () => {
+    // The note open behind the screen is in another space than the deleted one.
+    const note = (id: string, title: string, space_id: string): ContentNode =>
+      ({ id, title, slug: id, markdown: "", space_id, node_type: "content", source_type: "manual" });
+    const openShared = note("open", "開著的筆記", "shared");
+    const sharedPlan = note("plan-shared", "Plan", "shared");
+    const privatePlan = note("plan-private", "Plan", "private");
+    const onlyShared = note("only-shared", "只在共用", "shared");
+    const create = vi.spyOn(noteWriter, "create");
+
+    const read = async (markdown: string) => {
+      resetAppState({ data: { ...noWorkspaceData, nodes: [openShared, sharedPlan, privatePlan, onlyShared] }, online: true, selectedId: openShared.id });
+      api.fetchDeleted.mockResolvedValue({ notes: [deleted({ space_id: "private" })], older_cursor: null });
+      api.fetchDeletedBody.mockResolvedValue({ id: "d1", title: "舊計畫", markdown, deleted_at: "x" });
+      render(<RealWikilinkFollow><WorkspaceHistory online onOpenNote={onOpenNote} onOpenNoteHistory={onOpenNoteHistory} onOpenInbox={vi.fn()} /></RealWikilinkFollow>);
+      fireEvent.click(await screen.findByRole("tab", { name: "最近刪除" }));
+      return document.querySelector(".wh-detail-pane") as HTMLElement;
+    };
+    afterEach(() => { resetAppState(); create.mockReset(); });
+
+    it("opens the same-titled note in the deleted note's space", async () => {
+      const pane = await read("看 [[Plan]]");
+      fireEvent.click(await within(pane).findByRole("button", { name: "Plan" }));
+      await waitFor(() => expect(getAppState().selectedId).toBe(privatePlan.id));
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it.each([["no note", "跟醫生談的事"], ["only a note in another space", "只在共用"]])(
+      "a link to %s cannot be pressed", async (_, title) => {
+        const pane = await read(`看 [[${title}]]`);
+        const words = await within(pane).findByText(title);
+        expect(within(pane).queryByRole("button", { name: title })).toBeNull();
+        await act(async () => { fireEvent.click(words); });
+        expect(create).not.toHaveBeenCalled();
+        expect(getAppState().selectedId).toBe(openShared.id);
+      });
   });
 
   it("picking another deleted note reads that one", async () => {

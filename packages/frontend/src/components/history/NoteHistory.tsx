@@ -1,8 +1,9 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Layers, X } from "lucide-react";
 import { clampNoteTitle, NODE_TITLE_MAX } from "@onden/markdown";
 import type { ContentNode } from "../../lib/api";
-import { resolveWikilink, type WikilinkSource } from "../../lib/wikilinks";
+import type { WikilinkSource } from "../../lib/wikilinks";
+import { FollowWikilink } from "../../hooks/followWikilink";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { INK_KINDS, type InkKind } from "@onden/markdown/ink";
 import { drafts, nodeMutations, noteWriter, reads, writeErrors } from "../../lib/data";
@@ -26,7 +27,6 @@ import InkChangeDisclosure from "./InkChangeDisclosure";
 import { useLoad } from "./useLoad";
 import "../OverviewEditor.css";
 import "./NoteHistory.css";
-import { nodeIndexOf } from "../../lib/nodeIndex";
 
 const OverviewPreview = lazyWithReload(() => import("../OverviewPreview"));
 
@@ -85,10 +85,10 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
   // Asked only when the version's title is not the note's title now.
   const [askTitle, setAskTitle] = useState<{ versionId: string; label: string; titleThen: string } | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const openLink = (label: string, targetId: string | null) => {
+  const followWikilink = useContext(FollowWikilink);
+  const openLink = (label: string, targetId: string | null, blockId?: string) => {
     if (busy.current) return;
-    const target = targetId ? nodeIndexOf(nodes).get(targetId) : resolveWikilink(label, node, nodes);
-    if (target) { onOpenNote(target.id); onClose?.(); }
+    void followWikilink(label, targetId, node, blockId, { openNote: (id) => { onOpenNote(id); onClose?.(); } });
   };
 
   // Read the list again: the dialog may open on the list from when the note was

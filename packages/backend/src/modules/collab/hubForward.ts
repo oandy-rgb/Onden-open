@@ -1,5 +1,5 @@
 // On a device that joined a server, /api/collab/notes/:id/* of its own backend is the SERVER's room (/api/peer/collab, peerRoutes.ts), not a room of this
-// computer: the people in the room are there. The page asks its own backend as it always does and cannot tell; the device's credential, turn code and
+// computer: the people in the room are there. A device never opens a room of its own: not joined, or its switch off, these routes are not there. The page asks its own backend as it always does and cannot tell; the device's credential, turn code and
 // exchanges stay behind services/peerJoin.ts hubRooms(). docs/architecture/realtime-collab.md §8.1.
 //
 // What this file promises the page, on top of what a room promises a browser on the server:
@@ -21,13 +21,14 @@ import { onBeforePoolEnd } from "../../dbClose.js";
 import { log } from "../../logger.js";
 import { parseBody, uuidParam } from "../../routes/params.js";
 import { holdOpenStream } from "../../routes/sseStream.js";
-import { peerCollabEnabled } from "../../services/collabFlag.js";
+import { deviceKind } from "../../services/deviceKind.js";
+import { deviceRoomsAllowed } from "../../services/deviceRooms.js";
 import { getLiveNodeRow } from "../../services/nodeReads.js";
-import { peerTransportOn } from "../../services/peerAdmission.js";
-import { deviceKind, hubRooms, joinedHubUrl, type HubRooms } from "../../services/peerJoin.js";
+import { hubRooms, joinedHubUrl, type HubRooms } from "../../services/peerJoin.js";
+import { straight, type StepRunner } from "../../services/peerSteps.js";
 import { shownTextOf } from "../../services/shownBody.js";
 import { getWorkspaceId } from "../../services/workspaceId.js";
-import { requireOwnerPerson } from "../../spine/authority.js";
+import { assertMayReachOut, requireOwnerPerson } from "../../spine/authority.js";
 import { requireActor } from "../../spine/mutate.js";
 import { CodedStatusError, StatusError } from "../../statusError.js";
 import type { ActorCtx } from "../../types.js";
@@ -46,22 +47,25 @@ const LAST_SAVED_MS = 10_000;
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000];
 const OVER = new TextDecoder().decode(wireOf({ kind: "closed", reason: "replaced" }));
 
-/** The answer for a request on a device that joined a server, or null: this computer's own rooms answer (not joined, the switch off, or not a device). */
-export async function forwardToHub(c: Ctx): Promise<Response | null> {
-  if (deviceKind() === null || !peerCollabEnabled() || !peerTransportOn()) return null;
-  if ((await joinedHubUrl()) === null) return null;
+/** The answer for a request on one of the owner's devices, or null on a server, whose own rooms answer. `run`: how this backend's database steps run
+ *  (the browser version calls this outside its one queue: browser/peerNode.ts). */
+export async function forwardToHub(c: Ctx, run: StepRunner = straight): Promise<Response | null> {
+  if (deviceKind() === null) return null;
+  if (!deviceRoomsAllowed() || (await run(joinedHubUrl)) === null) return c.notFound();
   const actor = requireActor(c.get("actor"));
+  // this backend calls the owner's server for the request: a temporary session never makes it reach out
+  assertMayReachOut(actor);
   // asked before anything goes out to the server: the owner of this database, as a person
-  await requireOwnerPerson(actor, "peer_owner_only", "only the owner of this computer's notes edits them with the server's room");
-  const rooms = await hubRooms();
-  if (!rooms) return null;
+  await run(() => requireOwnerPerson(actor, "peer_owner_only", "only the owner of this computer's notes edits them with the server's room"));
+  const rooms = await hubRooms(run);
+  if (!rooms) return c.notFound();
   const noteId = uuidParam(c, "nodeId");
   const step = /\/notes\/[^/]+\/(.*)$/.exec(c.req.path)?.[1] ?? "";
   const path = `/notes/${noteId}/${step}`;
   try {
     // The routes of routes.ts and no others: the server's device door answers more (seal), which a browser on the server cannot ask for.
     switch (`${c.req.method} ${step}`) {
-      case "POST join": return await join(c, rooms, actor, noteId);
+      case "POST join": return await join(c, rooms, actor, noteId, run);
       case "GET stream": return await stream(c, rooms, path);
       case "POST handback": return await handBack(c, rooms, path);
       case "POST updates":
@@ -110,12 +114,14 @@ async function handBack(c: Ctx, rooms: HubRooms, path: string): Promise<Response
   return relay(c, response);
 }
 
-async function join(c: Ctx, rooms: HubRooms, actor: ActorCtx, noteId: string): Promise<Response> {
+async function join(c: Ctx, rooms: HubRooms, actor: ActorCtx, noteId: string, run: StepRunner): Promise<Response> {
   const { engines } = await parseBody(c, z.object({ engines: z.array(z.string().max(32)).max(8).optional() }), { optional: true });
   if ((await rooms.exchange()) !== "done") throw roomClosed();
-  const workspaceId = await getWorkspaceId();
   /** The text this device shows of the note, or null when it shows no such note. */
-  const shown = async () => (await getLiveNodeRow(actor, workspaceId, noteId) ? shownTextOf(workspaceId, noteId) : null);
+  const shown = () => run(async () => {
+    const workspaceId = await getWorkspaceId();
+    return await getLiveNodeRow(actor, workspaceId, noteId) ? shownTextOf(workspaceId, noteId) : null;
+  });
   if ((await shown()) === null) throw new StatusError(404, "note not found");
   const response = await rooms.join(`/notes/${noteId}/join`, engines ? { engines } : {});
   if (!response.ok) return relay(c, response);

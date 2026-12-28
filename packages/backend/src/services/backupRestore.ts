@@ -89,6 +89,7 @@
 // has it; nothing else is touched.
 
 import { noteAnchorRanges, restoreBackupAnchors, type AdoptAnchor } from "./blockAnchors/index.js";
+import { withFreeBlockIds } from "./backupBlockIds.js";
 import { restoreBackupBindings } from "./blockLinks.js";
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "../utils.js";
@@ -377,7 +378,7 @@ async function parentNoteExists(workspaceId: string, spaceId: string, id: string
 
 /** Decide what happens to each row (see the module comment). Reads only;
  *  the restore runs it again under the event lock. */
-async function planRestore(actor: ActorCtx, workspaceId: string, items: Item[], mode: RestoreMode, spaceId: string, wrap: RestoreParentNote | null): Promise<Plan> {
+async function planRestore(actor: ActorCtx, workspaceId: string, reader: BackupReader, items: Item[], mode: RestoreMode, spaceId: string, wrap: RestoreParentNote | null): Promise<Plan> {
   const notes = new Map<string, NoteAction>();
   const tags = new Map<string, TagAction>();
 
@@ -417,6 +418,19 @@ async function planRestore(actor: ActorCtx, workspaceId: string, items: Item[], 
     tags.set(item.id, atPath ? { kind: "existing", id: atPath } : { kind: "create", id: held ? null : item.id });
   }
 
+  // The backup as it would be stored for the notes it has here: restoring takes `^id` marks out of the text, and an
+  // earlier merge of it may have given a paragraph another id, which links to it then spell. Made once, and only when
+  // some note's text differs.
+  let asHere: Promise<BackupReader> | undefined;
+  const sameRenamed = async (id: string, current: string): Promise<boolean> => {
+    asHere ??= withFreeBlockIds(workspaceId, reader, (noteId) => {
+      const here = taken.get(noteId);
+      return here?.readable && !here.deleted ? { here: noteId } : { as: "new" };
+    });
+    const n = await (await asHere).readNote(id);
+    return contentFingerprint(n.title, restoredBody(n.markdown, n.anchors).markdown, n.attributes) === current;
+  };
+
   const byId = new Map(items.map((i) => [i.id, i]));
   for (const item of items) {
     if (isTag(item)) continue;
@@ -427,7 +441,8 @@ async function planRestore(actor: ActorCtx, workspaceId: string, items: Item[], 
     if (!held) { notes.set(item.id, { kind: "create", id: item.id, remapped: false }); continue; }
     if (mode !== "merge" || !held.readable || held.node_type !== item.node_type) { notes.set(item.id, fresh()); continue; }
     if (held.deleted) { notes.set(item.id, { kind: "in_history", currentId: item.id }); continue; }
-    const same = contentFingerprint(held.title, held.markdown, attributesOf.get(item.id) ?? []) === item.fingerprint;
+    const current = contentFingerprint(held.title, held.markdown, attributesOf.get(item.id) ?? []);
+    const same = current === item.fingerprint || await sameRenamed(item.id, current);
     if (!same && !item.deleted && !item.task && wrap?.id && await sessionNoteUntouched(workspaceId, item.id, wrap.id)) {
       notes.set(item.id, { kind: "supersede", currentId: item.id });
       continue;
@@ -500,7 +515,7 @@ export async function previewBackupRestore(
   const space = await targetSpace(actor, workspaceId, spaceId);
   if (parentNote && mode !== "merge") throw new BackupRestoreRefusal("bad_request", 400);
   const items = await readItems(reader, null);
-  const plan = await planRestore(actor, workspaceId, items, mode, spaceId, parentNote);
+  const plan = await planRestore(actor, workspaceId, reader, items, mode, spaceId, parentNote);
   const counts: RestorePreview["counts"] = {
     notes_new: 0, notes_new_deleted: 0, notes_unchanged: 0, notes_conflict: 0, notes_updated: 0, notes_in_history: 0, notes_new_id: 0, notes_second_copy: 0,
     tasks: 0, tags_existing: 0, tags_new: 0, attachments_new: 0, attachments_existing: 0,
@@ -735,7 +750,7 @@ async function restoreUpload(
   // note names it. Only files of notes the plan adds (decided again under the
   // lock; a note added there too with a missing file shows a broken link),
   // only missing ones.
-  const outline = await planRestore(current, workspaceId, items, mode, spaceId, parentNote);
+  const outline = await planRestore(current, workspaceId, reader, items, mode, spaceId, parentNote);
   const adds = (i: Item) => ["create", "copy", "supersede"].includes(outline.notes.get(i.id)?.kind ?? "");
   const missing: string[] = [];
   const attachmentsLeftOut = { too_large: 0, unreadable: 0, not_yours: 0 };
@@ -857,7 +872,7 @@ async function beginRestore(
         const movedSpaces = await rebuildSpaces(authenticated, workspaceId, reader, spaceId, facts);
         moved = { spaces: movedSpaces, facts, cleared: { notes: cleared, tags: clearedTags }, rssIds: reader.extras ? await planRssIds(reader.extras, movedSpaces.map) : new Map() };
       }
-      const plan = await planRestore(actor, workspaceId, items, mode, spaceId, parentNote);
+      const plan = await planRestore(actor, workspaceId, reader, items, mode, spaceId, parentNote);
       const report: RestoreReport = {
         event_id: eventId, created: 0, superseded: 0, parent_note_id: null, copies: 0, unchanged: 0, in_history: 0, deleted_again: 0, tags_created: 0,
         attachments_written: attachments.length, tasks: 0, views: 0,
@@ -1064,6 +1079,14 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
       run.report.parent_note_id = wrap.id;
     });
   }
+
+  run.reader = await withFreeBlockIds(run.workspaceId, run.reader, (id) => {
+    const action = run.plan.notes.get(id);
+    if (action?.kind === "create") return { as: "new" };
+    if (action?.kind === "copy") return { as: "copy" };
+    if (action?.kind === "supersede") return { onto: action.currentId };
+    return action?.kind === "unchanged" ? { here: action.currentId } : undefined;
+  });
 
   // ── Notes, parents first ──
   // A version 2 archive has an integer order, not keys: its notes are made in that order, each last among its siblings.

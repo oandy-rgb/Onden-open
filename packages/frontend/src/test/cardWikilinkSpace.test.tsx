@@ -17,6 +17,7 @@ import { GraphCallbacksContext } from "../components/graphCallbacks";
 import { useOverviewMode } from "../hooks/useOverviewMode";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { getAppState, resetAppState } from "../lib/appStore";
+import { noteWriter } from "../lib/data";
 
 // D43 follow-up: a [[link]] clicked on a whiteboard card resolved from the
 // note open in the editor, not from the card's own note, so the space rule
@@ -44,7 +45,7 @@ describe("a [[link]] on a whiteboard card", () => {
         onNodeUpdate: noop, onNodeEditStart: noop, onNodeResized: noop, onSectionResized: noop, onSectionRemove: noop,
         onSectionTitleChange: noop, onNodeTitleChange: noop, onSetFolded: noop, onFocusCard: noop, onOpenCard: noop, onOpenSubCanvas: noop, onToggleBranch: noop, onShowMoreChildren: noop,
         // As BuilderApp wires it.
-        onClickWikilink: (label, fromId) => void overview.result.current.openWikilink(label, null, fromId),
+        onClickWikilink: (label, fromId) => void overview.result.current.openWikilink(label, null, { id: fromId }),
       }}>
         <CardNode {...({
           id: cardInB.id, type: "card", dragging: false, zIndex: 0, isConnectable: true,
@@ -67,8 +68,18 @@ it("a split link resolves in its source space and leaves the main selection alon
   const before = vi.fn();
   const pane = vi.fn();
   const overview = renderHook(() => useOverviewMode({ setMode: vi.fn(), setNotesView: vi.fn(), onBeforeNavigate: before }));
-  await act(async () => { await overview.result.current.openWikilink("Plan", null, cardInB.id, undefined, pane); });
+  await act(async () => { await overview.result.current.openWikilink("Plan", null, { id: cardInB.id }, undefined, { openNote: pane }); });
   expect(pane).toHaveBeenCalledWith(planB.id);
   expect(before).not.toHaveBeenCalled();
   expect(getAppState().selectedId).toBe(openInA.id);
+});
+
+it("a link that names no note, only a heading of its own, creates nothing", async () => {
+  resetAppState({ data: { ...noWorkspaceData, nodes: [openInA] }, online: true, selectedId: openInA.id });
+  const create = vi.spyOn(noteWriter, "create").mockRejectedValue(new Error("not asked for"));
+  const overview = renderHook(() => useOverviewMode({ setMode: vi.fn(), setNotesView: vi.fn() }));
+  await act(async () => { await overview.result.current.openWikilink("", null, openInA); });
+  expect(create).not.toHaveBeenCalled();
+  await act(async () => { await overview.result.current.openWikilink("Not written yet", null, openInA); });
+  expect(create).toHaveBeenCalledTimes(1);
 });

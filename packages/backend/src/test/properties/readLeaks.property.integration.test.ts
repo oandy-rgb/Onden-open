@@ -175,7 +175,7 @@ const BLIND: Readonly<Record<string, readonly string[]>> = {
     "GET /api/sync/conflicts",
   ],
   "a device's credential reads these (the owner's own devices); a person, a token and an anonymous caller are all refused": [
-    "GET /api/peer/devices", "GET /api/peer/duty", "GET /api/peer/media/:filename", "GET /api/peer/node", "GET /api/peer/pair/:requestId",
+    "GET /api/peer/collab/open", "GET /api/peer/devices", "GET /api/peer/duty", "GET /api/peer/media/:filename", "GET /api/peer/node", "GET /api/peer/pair/:requestId",
     "GET /api/peer/snapshot", "POST /api/peer/have", "POST /api/peer/pull",
     "POST /api/peer/collab/notes/:nodeId/join", "POST /api/peer/collab/notes/:nodeId/seal",
   ],
@@ -936,7 +936,7 @@ const PUBLIC: readonly string[] = [
 /** Reads the owner's sweep is answered by none of 2xx, and why: a read refused to everybody was only shown to refuse. */
 const REFUSED: Readonly<Record<string, string>> = {
   ...Object.fromEntries([
-    "GET /api/peer/media/:filename", "GET /api/peer/pair/:requestId", "GET /api/peer/snapshot", "POST /api/peer/have", "POST /api/peer/pull",
+    "GET /api/peer/collab/open", "GET /api/peer/media/:filename", "GET /api/peer/pair/:requestId", "GET /api/peer/snapshot", "POST /api/peer/have", "POST /api/peer/pull",
     "POST /api/peer/collab/notes/:nodeId/join", "POST /api/peer/collab/notes/:nodeId/seal",
   ].map((r) => [r, "a device's credential only"])),
   "GET /api/oauth/authorize": "an AI program's browser, with that program's registration; nothing of the workspace",

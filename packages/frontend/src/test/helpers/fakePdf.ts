@@ -93,12 +93,12 @@ export function fakePdfjsModule() {
     getPageIndex: async (ref: { num: number }) => ref.num - 1,
   };
   const core = {
-    getDocument: () => ({ promise: fakePdf.failOpen ? Promise.reject(new Error("Invalid PDF structure.")) : Promise.resolve(doc), destroy: async () => {} }),
+    getDocument: (_params?: unknown) => ({ promise: fakePdf.failOpen ? Promise.reject(new Error("Invalid PDF structure.")) : Promise.resolve(doc), destroy: async () => {} }),
     TextLayer,
     createValidAbsoluteUrl: (url: string) => { try { const u = new URL(url); return /^(https?|mailto):$/.test(u.protocol) ? u : null; } catch { return null; } },
     GlobalWorkerOptions: {},
   };
-  return { loadPdfCore: async () => core, PDF_WORKER_SRC: "/pdf.worker.min.mjs" };
+  return { loadPdfCore: async () => core, openPdf: () => core.getDocument(), keepDecoders: async () => {}, PDF_WORKER_SRC: "/pdf.worker.min.mjs" };
 }
 
 /** Let the document open and the pages be read (promise hops only: no timers). */

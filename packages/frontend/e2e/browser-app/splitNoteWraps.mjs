@@ -70,7 +70,8 @@ const run = async (browser, site, vp, right = `note:${B}:content`) => {
     }
     if (shots) await page.screenshot({ path: join(shots, `${label}-${what}.png`) });
   };
-  const leftWidth = () => page.locator(".split-left").evaluate((el) => el.getBoundingClientRect().width);
+  // The side on the left of the screen: after 「左右對調」 the two boxes keep their classes and change places.
+  const leftWidth = () => page.evaluate(() => [".split-left", ".split-pane"].map((s) => document.querySelector(s).getBoundingClientRect()).sort((a, b) => a.x - b.x)[0].width);
   /** Drags the divider so the left side is `px` wide (the divider's middle sits 3px past the left side's edge). */
   const dragLeftTo = async (px) => {
     const box = await page.locator(".split-divider").boundingBox();

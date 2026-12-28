@@ -36,6 +36,7 @@
 
 - 後端 `modules/importers/`：`routes.ts`（`/api/import`，路徑與形狀不變）、`obsidian/`（資料夾匯入編排與資料夾核對）、
   `notion/`、`csv/`、`markdown/`（單筆筆記、任務清單）、`shared/`（來源身分、圖片、圖片連結、關聯對應）。
+- 同一個資料夾裡重複的 `^id`：匯入前換號（`obsidian/blockIds.ts`，規則見 [decisions-import-storage.md](decisions-import-storage.md)「同名的段落代號」）。
 - 前端 `modules/importers/`：資料夾匯入設定（設定 › 你的資料 › 匯入）、批次上傳規劃、Excalidraw 轉換（形狀、文字、圖片都進手寫頁：`excalidrawElements.ts`，細節見 [decisions-import-storage.md](decisions-import-storage.md)）。
   `reads.modules.importers.sources` 是它的讀取。
 - 寫入仍走原本的 `mutate`／`createNote`／`updateNode` 與 spine authority，搬家沒有新增旁路；

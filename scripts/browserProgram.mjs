@@ -7,8 +7,9 @@ import { join } from "node:path";
 
 /** The name it is registered by (lib/browserAppMedia.ts). Kept from when it did pictures only: pages of older builds register it too. */
 const SERVICE_WORKER = "media-sw.js";
-/** Large optional files, fetched when first used and kept then: the text recogniser for scanned pages (~19 MB, three engines of which one is used). */
-const ON_DEMAND = ["ocr/"];
+/** Optional files, fetched when first used and kept then: the text recogniser for scanned pages (~19 MB, three engines of which one is used),
+ *  and pdf.js's decoders for scanned pictures and character maps (~2 MB, of which a file asks for a few). */
+const ON_DEMAND = ["ocr/", "pdfjs/"];
 /** Not part of the program a page loads: the worker itself, what must always be asked of the host, what the build leaves behind. */
 const NOT_KEPT = (path) => path === SERVICE_WORKER || path === "build.json" || path === "_headers" || path.endsWith(".meta.json") || path === "initdb.wasm";
 /** Asked for although the build does not ship it (PGlite fetches initdb as it starts and never needs it: the packaged database). A host

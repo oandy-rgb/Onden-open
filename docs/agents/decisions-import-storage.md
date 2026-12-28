@@ -190,6 +190,14 @@
   還原後那則筆記只有一個頭、顯示備份前畫面上的同一份文字，沒有投影列要重建；`note_shown_bodies` 在 `backupInventory.ts` 列為不進備份。
   守門：`backupFidelity.integration.test.ts`「a note that showed two heads merged comes back showing that text」。
 
+## 同名的段落代號（2026-12-28）
+
+- 一個工作區裡一個代號只有一個錨。備份或資料夾帶進兩次（兩則筆記各打了 `^summary`），或帶進這裡已經有的（副本放在原件旁邊），後面那段**換新代號，不丟**。誰保留誰換只由 `services/blockIdClaims.ts` 決定：備份自己的錨先認領，打字的記號讓它。
+- 還原在「讀備份」時就換好（`services/backupBlockIds.ts`），任務行、複習進度、段落連結綁定、`[[筆記#^id]]` 不各自對照。指到副本的連結仍指原件（原件還在，代號沒變）。「副本」指併入時放在原件旁的另一版（`copy`）；整批新建的筆記彼此的連結照樣跟著換。
+- 新代號由工作區、筆記、舊代號算出。併入判斷「有沒有變」時，比的是這份備份還原後會存成的文字（`^id` 記號拿掉、代號換好），所以同一份備份併入兩次不會多出副本。
+- 連結指的是哪一則，由 `@onden/markdown/block-rename` 的 `linkTargetIndex` 查一次建好的表（標題、slug、別名、`onden://node/<id>`）。
+- 資料夾匯入（`modules/importers/obsidian/blockIds.ts`）的新代號由來源、路徑、舊代號算出，同一個檔再匯入不算改過。**限制**：分成多個請求送的資料夾，跨請求的 `[[別檔#^id]]` 不會改寫。
+
 ## Excalidraw 手繪圖匯入（2026-12-05，擁有者破例）
 
 - 一組 Excalidraw 元素轉成手寫頁物件只有一個純函式：`modules/importers/excalidrawElements.ts` 的 `elementsToInk`

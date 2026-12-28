@@ -1369,6 +1369,8 @@ jobs:
         run: |
           node scripts/build-browser.mjs --peer-test --local-node
           node packages/frontend/e2e/browser-app/localNodeAccount.mjs
+          # live editing across the server's page, the desktop app's backend and this device, in the one room of the server
+          node packages/frontend/e2e/browser-app/collabDeviceThreeWay.mjs
 
   # The WebKit / iPhone / iPad scan (playwright.webkit-scan.config.ts, the specs in e2e/webkitScanSpecs.ts) on the same stack as
   # the full-stack E2E. "E2E" in the name: the report counts reds already in known-red-baseline.json instead of listing them.

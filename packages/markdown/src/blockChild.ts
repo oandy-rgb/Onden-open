@@ -213,7 +213,7 @@ export type BlockExpandRefusal =
 export type EmbedLine = { start: number; end: number; lineStart: number; indent: string };
 
 export function wholeNoteEmbedLines(markdown: string, isChild: (target: string) => boolean): EmbedLine[] {
-  const code = codeRanges(markdown);
+  const code = linkCodeRanges(markdown);
   const lines: EmbedLine[] = [];
   for (const m of embedMatches(markdown)) {
     if (m.blockId || m.heading || !isChild(m.target) || inRanges(code, m.start)) continue;
@@ -275,7 +275,7 @@ export type LinkRead = { embed: boolean; target: string; anchor: LinkAnchor };
  *  (an embed's `start` is its `!`) and what is between `[[` and `]]`. */
 export function wikilinkSpans(markdown: string): Array<{ start: number; end: number; body: string; embed: boolean }> {
   if (!markdown.includes("[[")) return [];
-  const code = codeRanges(markdown);
+  const code = linkCodeRanges(markdown);
   return [
     ...drawnWikilinks(markdown).map((m) => ({ start: m.start, end: m.end, body: m.body, embed: false })),
     ...embedMatches(markdown).filter((m) => !inRanges(code, m.start)).map((m) => ({ start: m.start, end: m.end, body: m.body, embed: true })),
@@ -371,9 +371,11 @@ export function retargetToParent(
 
 // ── Code ────────────────────────────────────────────────────────────────────
 
-/** Source spans where text is code or math: a `[[link]]` there is not one. */
-function codeRanges(markdown: string): Array<[number, number]> {
-  if (!markdown.includes("[[")) return [];
+/** codeRanges, for a reader of `[[links]]` only: a text without one is not parsed. */
+const linkCodeRanges = (markdown: string) => (markdown.includes("[[") ? codeRanges(markdown) : []);
+
+/** Source spans where text is code or math: a link or an address there is not one. */
+export function codeRanges(markdown: string): Array<[number, number]> {
   const offset = frontmatterLength(markdown);
   const ranges: Array<[number, number]> = [];
   const stack: RootContent[] = [...(parserFor("anchors").parse(markdown.slice(offset)) as Root).children];

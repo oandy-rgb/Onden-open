@@ -8,7 +8,8 @@
 //                 loads and saves), converted from / written to the older fields
 
 export { addPdfsToNotePages, createPdfNote, PDF_TEXT_FAILED_MESSAGE, takePdfPageText, type PdfFileChoice } from "./pdfNote";
-export { loadPdfCore, PDF_WORKER_SRC, type PdfJsCore } from "./pdfjs";
+export { keepDecoders, loadPdfCore, openPdf, PDF_WORKER_SRC, type PdfJsCore } from "./pdfjs";
+export { drawPdfPage, releasePdfPage } from "./drawPage";
 export type { PageViewportLike } from "./coords";
 export { emptyPageDoc, pagesFromLegacy, pdfPageDoc, pdfWithOnly, readPdfInk, recordFrame, setPdfPageDoc, withUnits } from "./pageUnits";
 export {

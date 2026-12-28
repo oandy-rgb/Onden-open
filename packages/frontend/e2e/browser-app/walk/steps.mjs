@@ -277,8 +277,7 @@ export const enlargesAndRestores = step("8 放大手寫頁，再按 Esc", async 
   const after = await settledRect(surface);
   const sameBox = ["x", "y", "width", "height"].every((k) => Math.abs(after[k] - before[k]) < 1);
   const restored = "按 Esc 後，回到放大前的位置和大小";
-  if (w.profile.id === "tablet-1204") w.report.expectFail(sameBox, restored, "沒有對應分支（2026-11-18 改在 1204×714 走查時發現，每次都一樣）：放大再按 Esc 後，手寫頁的位置比放大前上移 5px；1280×800 不會");
-  else report.check(sameBox, restored, `前 ${Math.round(before.x)},${Math.round(before.y)} ${Math.round(before.width)}×${Math.round(before.height)}，後 ${Math.round(after.x)},${Math.round(after.y)} ${Math.round(after.width)}×${Math.round(after.height)}`);
+  report.check(sameBox, restored, `前 ${Math.round(before.x)},${Math.round(before.y)} ${Math.round(before.width)}×${Math.round(before.height)}，後 ${Math.round(after.x)},${Math.round(after.y)} ${Math.round(after.width)}×${Math.round(after.height)}`);
   report.check(await barHit(), "按 Esc 後，上方列又點得到");
 });
 
@@ -298,7 +297,9 @@ export const reloadKeepsNoteTabAndInk = step("9 重新整理", async (w) => {
   const paintFrom = Date.now();
   const ink = await pollUntil(page, () => probeInk(page, path, blank), (r) => (r.sized && w.marks.inkSized ? r.on >= 0.9 : r.total !== 0), { timeout: 10_000 });
   report.observe("重新整理後，墨出現花的時間（ms）", ink.total > 0 ? Date.now() - paintFrom : "沒有出現（等了 10 秒）");
-  const stored = await page.evaluate(async (id) => { const a = await (await fetch(`/api/nodes/${id}/attributes?keys=note_ink`)).json(); return ((Array.isArray(a) ? a : []).find((x) => x.key === "note_ink")?.value ?? "").split('"points"').length - 1; }, idBefore);
+  // The reload comes right after the stroke: the save still on its way is replayed by the new page a moment later, so the
+  // count is waited for (bounded) instead of read once.
+  const stored = await pollUntil(page, () => page.evaluate(async (id) => { const a = await (await fetch(`/api/nodes/${id}/attributes?keys=note_ink`)).json(); return ((Array.isArray(a) ? a : []).find((x) => x.key === "note_ink")?.value ?? "").split('"points"').length - 1; }, idBefore), (n) => n >= 1, { timeout: 10_000 });
   report.check(stored >= 1, "重新整理後，筆記裡存著這一筆", `${stored} 筆`);
   // About two reloads in ten on the tablet profile, the note holds the stroke (the check above) but the page comes back blank and stays so;
   // a person would think the stroke was lost. No cause found yet: this check is red when it happens, and says so.

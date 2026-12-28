@@ -15,6 +15,7 @@ import { decodePageImages, encodePageImages } from "@onden/markdown/page-images"
 import { importPath } from "../shared/imageLinks.js";
 import { importObsidianFolders } from "./folders.js";
 import { findImportedNotes } from "../shared/identity.js";
+import { freeVaultBlockIds } from "./blockIds.js";
 import { folderNoteFile, parentFolderOf } from "../../../services/vaultPath.js";
 import { prepareImportedImages, isImportedMediaPath } from "../shared/images.js";
 import { resolveImportedRelations } from "../shared/relations.js";
@@ -213,8 +214,9 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   titlesTruncated.push(...taskLists.titlesTruncated);
   const written: Array<{ path: string; nodeId: string; content: string; unchanged?: boolean }> = [];
   const readLinks = exportedLinks(mdFiles);
+  const freeIds = await freeVaultBlockIds(workspaceId, source, looseMarkdown, upsert);
   const importFile = async (file: (typeof looseMarkdown)[number], parentId: string | null) => {
-    const content = media.rewrite(file.content,file.path);
+    const content = freeIds(file.path, media.rewrite(file.content,file.path));
     const result = await importMarkdownNote({ actor,workspaceId,source,reuse:upsert,parentId,readLinks,
       file: { path:file.path,content,bom:file.bom,drawing:importedDrawing(file, media.urlFor) } });
     if (result.status === "refused") { skipped++; conflicts.push({ path:file.path,reason:result.reason }); }

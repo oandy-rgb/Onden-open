@@ -63,8 +63,8 @@ type HostCapability =
   | "browserDownloads"
   /** Editing one note with others at the same moment (modules/collab, an experiment the server switches on): a room needs a server
    *  that every editor reaches. The trial has nobody to edit with. A localNode page's backend forwards the room to the server
-   *  (backend modules/collab/hubForward.ts), when it says live editing is on (bootstrap `features.realtime_collab`; the browser
-   *  version's backend does not forward yet and never says so). */
+   *  (backend modules/collab/hubForward.ts), when it says live editing is on (bootstrap `features.realtime_collab`: the server's
+   *  word, backend services/deviceRooms.ts). */
   | "liveEditing";
 
 // `keepsSavesHere` here is what the kind allows; hostCan also asks the storage promise (declareStorageKept).

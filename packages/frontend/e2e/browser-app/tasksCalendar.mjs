@@ -134,6 +134,8 @@ try {
     await page.mouse.down();
     await page.mouse.move(r.x + 60, r.y + r.height / 2, { steps: 4 });
     await page.mouse.move(c.x + c.width / 2, y14, { steps: 10 });
+    // A held drag keeps firing dragover in a real browser; here one is sent only per move, and the last step's can be lost.
+    await page.mouse.move(c.x + c.width / 2, y14);
     await page.waitForTimeout(150);
     const landing = await page.locator(".day-block-slot--landing").innerText().catch(() => "");
     const tag = await page.getByTestId("drag-tag").count();

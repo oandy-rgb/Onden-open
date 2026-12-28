@@ -1,6 +1,6 @@
 import { trimLineSpaces } from "../textScan";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { loadPdfCore } from "./pdfjs";
+import { loadPdfCore, openPdf } from "./pdfjs";
 import { cutToUnits } from "@onden/markdown";
 import { PDF_TEXT_CHAR_LIMIT } from "@onden/markdown/contract";
 import { INK_PAGE_UNITS } from "@onden/markdown/ink";
@@ -81,7 +81,7 @@ export async function pageLinesOf(page: PdfPageLike): Promise<PdfLine[]> {
 /** Open a PDF, read it, close it, however the reading ends. Only the loading task can close: it owns the worker, and pdf.js's
  *  document has no destroy of its own. A file that does not open leaves a task to close too. */
 async function withPdfDocument<T>(buffer: ArrayBuffer, read: (doc: PDFDocumentProxy) => Promise<T>): Promise<T> {
-  const task = (await loadPdfCore()).getDocument({ data: buffer });
+  const task = openPdf(await loadPdfCore(), buffer);
   try {
     return await read(await task.promise);
   } finally {

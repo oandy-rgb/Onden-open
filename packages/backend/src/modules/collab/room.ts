@@ -96,6 +96,8 @@ type Member = {
   canEdit: boolean;
   /** Whether the others are shown this editor's name and caret (`setShown`). */
   shown: boolean;
+  /** Its stream ended and none has come back (`detach`). */
+  dropped: boolean;
   /** Where the member's caret is, in the room's text at the room's current version (moved over every update since). */
   cursor: { anchor: number; head: number } | null;
   push: (frame: CollabFrame) => void;
@@ -169,8 +171,9 @@ export class Room {
 
   join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown } {
     this.assertOpen();
-    if (this.members.size >= ROOM_LIMITS.members) throw new RoomFullError();
-    if (this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom) throw new RoomFullError();
+    const full = () => this.members.size >= ROOM_LIMITS.members || this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom;
+    if (full()) this.removeGoneEditorOf(person);
+    if (full()) throw new RoomFullError();
     const clientId = `c${this.nextClient++}-${Math.random().toString(36).slice(2, 10)}`;
     const used = new Set([...this.members.values()].map((m) => m.slot));
     let slot = 0;
@@ -178,13 +181,21 @@ export class Room {
     if (slot >= ROOM_LIMITS.colours) slot = this.members.size % ROOM_LIMITS.colours;
     // The same person in a second tab keeps their colour: one person, one colour.
     for (const m of this.members.values()) if (m.person.actorId === person.actorId) { slot = m.slot; break; }
-    const member: Member = { clientId, person, slot, canEdit, shown: true, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
+    const member: Member = { clientId, person, slot, canEdit, shown: true, dropped: false, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
     this.members.set(clientId, member);
     this.authors.set(clientId, person);
     const view = this.describe(member);
     this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
     const history = this.engine.history();
     return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}) };
+  }
+
+  /** A link that drops and a page that joins again leaves the old editor holding a place (its leave did not get through). When a person needs a
+   *  place, the oldest one this same person, on this same device, is gone from is given up: its stream ended, or it stopped answering. The web
+   *  page's editors name no device, so they all count as one. An editor that comes back after all is told the room is over and hands back what it had. */
+  private removeGoneEditorOf(person: Person): void {
+    const gone = [...this.members.values()].find((m) => (m.dropped || !m.shown) && m.person.actorId === person.actorId && m.person.peerNode === person.peerNode);
+    if (gone) this.remove(gone.clientId, "replaced");
   }
 
   /** Whose editor this is, or null when unknown (the room does not trust a client id from another room or a past join). */
@@ -211,6 +222,7 @@ export class Room {
     const previous = m.endStream;
     m.push = push;
     m.endStream = endStream;
+    m.dropped = false;
     if (previous && previous !== endStream) previous();
     return true;
   }
@@ -227,6 +239,7 @@ export class Room {
     if (!m || m.push !== push) return false;
     m.push = () => {};
     m.endStream = null;
+    m.dropped = true;
     return true;
   }
 
@@ -251,7 +264,8 @@ export class Room {
   }
 
   /** Takes an editor's name and caret off the others' screens, or puts them back. It is a member all the while: it hears everything and may
-   *  type, so one that was only out of reach for a while goes on as the editor it was (rooms.ts decides who is out of reach). */
+   *  type, so one that was only out of reach for a while goes on as the editor it was (rooms.ts decides who is out of reach), unless the same person needed
+   *  its place in a full room meanwhile (removeGoneEditorOf). */
   setShown(clientId: string, shown: boolean): void {
     const m = this.members.get(clientId);
     if (!m || m.shown === shown || this.closed) return;

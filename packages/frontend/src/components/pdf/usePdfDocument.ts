@@ -11,7 +11,8 @@
 //     PDF whose pages are all alike (most are) never re-lays anything out.
 
 import { useEffect, useMemo, useState } from "react";
-import { loadPdfCore, type PdfJsCore } from "../../lib/pdf";
+import { keepDecoders, loadPdfCore, openPdf, type PdfJsCore } from "../../lib/pdf";
+import { onIdle } from "../../lib/data";
 import { attachmentContent } from "../../lib/pdfCopies";
 import { isPageHidden } from "../../lib/documentAccess";
 import { createDrawQueue, type DrawQueue } from "./drawQueue";
@@ -57,14 +58,14 @@ export function usePdfDocument(url: string | Blob): { pdf: LoadedPdf | null; err
         const content = typeof url === "string" ? await attachmentContent(url) : { source: url, release, keep: async () => {} };
         if (disposed) { content.release(); return; }
         release = content.release;
-        // pdfjs 5+ dropped the bare-string overload — params object only.
         const { source } = content;
-        const opened = core.getDocument(typeof source === "string" ? { url: source } : { data: await source.arrayBuffer() });
+        const opened = openPdf(core, typeof source === "string" ? source : await source.arrayBuffer());
         if (disposed) { void opened.destroy().catch(() => null); return; }
         task = opened;
         const doc = await opened.promise;
         if (disposed) return;
         void content.keep(() => doc.getData()); // a file opened by its address is kept once it is all here (lib/pdfCopies)
+        onIdle(() => { void keepDecoders(core); }); // not while the file and its first page are still coming
         const draws = createDrawQueue(() => console.warn("[pdf] a page took too long to draw and was cancelled"), isPageHidden);
         const motion = watchViewMotion();
         motion.subscribe(draws.reconsider);

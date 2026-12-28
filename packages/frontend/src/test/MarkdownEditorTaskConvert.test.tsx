@@ -90,3 +90,32 @@ describe("checkbox → task line (B4)", { timeout: 30_000 }, () => {
     expect(view.state.doc.toString()).toBe("- [ ] call Sam {任務}\n- [ ] other");
   });
 });
+
+describe("a line that is already a task", { timeout: 30_000 }, () => {
+  it.each(["- [ ] call Sam {task}", "- [ ] call Sam\n  before noon {task}"])("leaves Mod-Shift-Enter alone: %s", async (body) => {
+    const utils = render(<MarkdownEditor nodeKey="note-c" value={body} onChange={vi.fn()} nodes={[]}
+      onMediaInsert={vi.fn(async () => null)} onCreateTask={vi.fn(async () => true)} taskWords={["task"]} />);
+    const view = viewOf(utils.container);
+    act(() => { view.dispatch({ selection: { anchor: view.state.doc.line(1).to } }); });
+    const notTaken = fireEvent.keyDown(view.contentDOM, { key: "Enter", ctrlKey: true, shiftKey: true });
+    await act(async () => {});
+    expect(notTaken).toBe(true);
+    expect(view.state.doc.toString()).toBe(body);
+  });
+});
+
+// The line is judged and made a task at one place, so a caret at the line's start does not reach the block around it.
+describe("a caret at the start of a checkbox line", { timeout: 30_000 }, () => {
+  it.each([
+    ["in a quote", "> - [ ] a", 1, "> - [ ] a {task}"],
+    ["under a task", "- [ ] a {task}\n  - [ ] b", 2, "- [ ] a {task}\n  - [ ] b {task}"],
+  ])("makes that line a task: %s", async (_, body, line, after) => {
+    const utils = render(<MarkdownEditor nodeKey="note-c" value={body} onChange={vi.fn()} nodes={[]}
+      onMediaInsert={vi.fn(async () => null)} onCreateTask={vi.fn(async () => true)} taskWords={["task"]} />);
+    const view = viewOf(utils.container);
+    act(() => { view.dispatch({ selection: { anchor: view.state.doc.line(line).from } }); });
+    fireEvent.keyDown(view.contentDOM, { key: "Enter", ctrlKey: true, shiftKey: true });
+    await act(async () => {});
+    expect(view.state.doc.toString()).toBe(after);
+  });
+});

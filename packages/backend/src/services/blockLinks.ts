@@ -183,8 +183,8 @@ export async function bindingBackupRowsByNote(workspaceId: string, noteIds: stri
   return byNote;
 }
 
-/** Puts a backup's bindings back on a restored note. An anchor that came back under another id (its id was taken) is not
- *  followed: that link is then read by its words, like one typed by hand. Returns how many were restored. */
+/** Puts a backup's bindings back on a restored note (the ids already as they are here: backupBlockIds.ts).
+ *  Returns how many were restored. */
 export async function restoreBackupBindings(workspaceId: string, noteId: string, rows: readonly BindingBackupRow[]): Promise<number> {
   let restored = 0;
   for (const b of rows) {

@@ -231,6 +231,8 @@ try {
 
   await start({ offline: true });
   const again = await goto();
+  // The address alone brings back the last page used (the tasks calendar here, which lists no notes), so the notes are a tap away.
+  if (again) await page.getByRole("navigation", { name: "主要" }).getByText("筆記", { exact: true }).first().click({ timeout: 90_000 }).catch(() => {});
   check(again && (await opened(90_000)), "with no network the newer build opens, with the notes");
   if (again) {
     await notesIntact("offline after the update");

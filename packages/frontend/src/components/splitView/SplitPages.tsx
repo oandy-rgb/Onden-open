@@ -27,7 +27,7 @@ export default function SplitPages({ view, fit, board, inspector, inspectorId, .
   const canvas = target.kind === "note" && target.tab === "canvas" && board && (
     <PaneBoard {...board} key={target.id} id={target.id} refresh={pane.refresh}
       openNote={openNote}
-      onClickWikilink={(label, fromId) => void pane.openWikilink(label, null, fromId, undefined, destination())}
+      onClickWikilink={(label, fromId) => void pane.openWikilink(label, null, { id: fromId }, undefined, { openNote: destination() })}
       open={id => { if (id) view.openRight({ kind: "note", id, tab: "canvas" }); }} />
   );
   return (

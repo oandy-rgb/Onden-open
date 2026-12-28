@@ -88,13 +88,13 @@ export function checkboxRanges(view: Pick<EditorView, "state">, from: number, to
   return out;
 }
 
-/** Whether line `lineFrom`..`lineTo` holds an unticked drawn box (as written in the text): what the paragraph tools ask on every render
- *  to offer 「變成任務」. Reads the editor's own syntax tree (incremental), so a key in a long note costs that line, not a parse of the
- *  whole note; the conversion itself re-checks with the renderer's parser (MarkdownEditor `unconvertedTaskAt`). */
-export function hasUntickedBoxOnLine(state: EditorState, lineFrom: number, lineTo: number): boolean {
+/** Where the unticked drawn box (as written in the text) of line `lineFrom`..`lineTo` ends, or null: what the paragraph tools ask on every
+ *  render to offer 「變成任務」. Reads the editor's own syntax tree (incremental), so a key in a long note costs that line, not a parse of
+ *  the whole note; the conversion itself re-checks with the renderer's parser (MarkdownEditor `unconvertedTaskAt`). */
+export function untickedBoxEnd(state: EditorState, lineFrom: number, lineTo: number): number | null {
   // Most lines have no `[ ]` at all: answered without the tree.
-  if (!state.doc.sliceString(lineFrom, lineTo).includes("[ ]")) return false;
-  return checkboxRanges({ state }, lineFrom, lineTo).some((r) => state.doc.sliceString(r.from + 1, r.from + 2) === " ");
+  if (!state.doc.sliceString(lineFrom, lineTo).includes("[ ]")) return null;
+  return checkboxRanges({ state }, lineFrom, lineTo).find((r) => state.doc.sliceString(r.from + 1, r.from + 2) === " ")?.to ?? null;
 }
 
 function build(view: EditorView): DecorationSet {

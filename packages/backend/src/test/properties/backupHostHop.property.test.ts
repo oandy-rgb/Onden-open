@@ -178,6 +178,25 @@ function comparable<T extends { notes: Array<{ title: string; body: string; bloc
   };
 }
 
+/** `after` with each id a restore had to change written as before: a workspace holds one anchor of an id, so of the
+ *  notes that typed the same `^id` only one can keep it (services/blockIdClaims.ts). Only such a shared id may differ,
+ *  and the links that name it must say the new one (they are put back with it). */
+function underOldIds<T extends { notes: Array<{ body: string; blockRefs: string[] }> }>(before: T, after: T): T {
+  const holders = new Map<string, number>();
+  for (const note of before.notes) for (const id of note.blockRefs) holders.set(id, (holders.get(id) ?? 0) + 1);
+  const renamed: Array<[string, string]> = [];
+  const notes = after.notes.map((note, at) => {
+    const was = before.notes[at]?.blockRefs ?? [];
+    const came = note.blockRefs.filter((id) => !was.includes(id));
+    const gone = was.filter((id) => !note.blockRefs.includes(id) && (holders.get(id) ?? 0) > 1);
+    if (gone.length !== 1 || came.length !== 1) return note;
+    if (came[0] !== "(an anchor)") renamed.push([came[0]!, gone[0]!]);
+    return { ...note, blockRefs: note.blockRefs.map((id) => (id === came[0] ? gone[0]! : id)).sort() };
+  });
+  const back = (body: string) => renamed.reduce((text, [now, old]) => text.replaceAll(`#^${now}`, `#^${old}`), body);
+  return { ...after, notes: notes.map((note) => ({ ...note, body: back(note.body) })) };
+}
+
 // ── Routes ───────────────────────────────────────────────────────────────────
 
 /** An edit between two moves. A roll picks its note (or tag, space) among what is there when it runs. */
@@ -344,7 +363,8 @@ describe.skipIf(!enabled)("moving a workspace from host to host", () => {
         path.push(next.name);
         const job = await next.moveIn(arrived, zip);
         expect(job.status, `${path.join(" → ")}: ${job.error ?? ""}`).toBe("done");
-        const after = await next.read(arrived);
+        const read = await next.read(arrived);
+        const after = { ...read, world: underOldIds(before.world, read.world) };
 
         const where = path.join(" → ");
         expect(after.world.notes.map((x) => [x.title, x.parent, x.deleted]), `${where}: which notes, where, trash`).toEqual(before.world.notes.map((x) => [x.title, x.parent, x.deleted]));

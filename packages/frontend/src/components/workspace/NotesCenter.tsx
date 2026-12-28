@@ -21,7 +21,7 @@ type Props = {
   board: ReactNode;
   focus: Pick<ReturnType<typeof useWorkspaceFocus>,
     "selectedNode" | "selectedTag" | "pageNode" | "pageTag" | "selectTab" | "openNote" | "followLink" | "showBoardInLens" | "openTag" | "openBoardId">;
-  overview: Pick<ReturnType<typeof useOverviewMode>, "nodeVersions" | "openWikilink">;
+  overview: Pick<ReturnType<typeof useOverviewMode>, "nodeVersions" | "openWikilink" | "overviewSelectedNode">;
   noteActions: ComponentProps<typeof OverviewEditorHostComponent>["noteActions"];
   /** Opens (or creates) today's note. */
   openDailyNote: () => Promise<unknown>;
@@ -59,7 +59,7 @@ export default function NotesCenter({
         <PaneEditor
           home={{ onOpenNode: openNote, onOpenTagView: openTag, onOpenModule: openModule,
             onOpenToday: () => void openDailyNote(), onSetTodayMood: setTodayMood }}
-          onOpenWikilink={(label, targetId, blockId) => void overview.openWikilink(label, targetId, undefined, blockId)}
+          onOpenWikilink={(label, targetId, blockId) => void overview.openWikilink(label, targetId, overview.overviewSelectedNode, blockId)}
           onCreateFirst={create}
           onFollowLink={focus.followLink}
           onOpenCanvas={focus.showBoardInLens}

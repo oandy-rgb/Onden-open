@@ -32,7 +32,7 @@
   看不出來就兩種配法各合一次，結果一樣才採用，不一樣才算衝突（`pairedReadings`）。
   規則 3 一律算衝突、留較晚存的一邊，另一台在別行打的字因此離開內文（兩台同時打字、一台離線，模擬器重現）。
   **合併規則 6（2026-12-27）**：兩邊在同一行加字改成衝突，不再逐字合併（擁有者 2026-12-24 接受「段內不逐字合併」，[#3211 的回答](https://github.com/oandy-rgb/Onden/pull/3211#issuecomment-8031656210)）；
-  不同的行兩邊都留。上面規則 3、4 只在段落合併算不出來、退回逐行時還用得到。見[第 3 步計畫](../architecture/proposals/eg-walker-step3-2026-12-24.md)第 8 節。
+  不同的行兩邊都留。上面規則 3、4 只剩退回逐行的開關用得到。2026-12-27 起復原一次修改和「二選一」也走同一個段落合併（`mergeSavedText`），不再自己走逐行；規則 10 起，段落合併算不出來、或只問幾段會讓別的段落重複或不見時，就整篇列成衝突，不退回逐行。見[第 3 步計畫](../architecture/proposals/eg-walker-step3-2026-12-24.md)第 8 節。
 - **規則是同步的一部分（2026-12-13）**：每台顯示的內文是自己算的合併，規則不同的兩台會各顯示不同的文字。所以改了 `mergeBody` 的結果就要加一個規則（`CURRENT_BODY_MERGE_RULE`），
   新規則要升同步的資料形狀（`spine/syncDataShape.ts` 的 `BODY_MERGE_RULE_SINCE_SHAPE`）：兩台資料形狀相同才交換，規則不同就整包拒收、請使用者先更新。
   守門：`packages/backend/src/test/guards/bodyMergeRuleGate.guard.test.ts`（固定語料上每個規則的輸出雜湊、規則要在表上且升了資料形狀）。

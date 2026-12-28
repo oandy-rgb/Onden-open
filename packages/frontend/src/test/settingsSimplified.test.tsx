@@ -21,6 +21,9 @@ import { MODULES, MODULE_SETTINGS } from "../modules";
 import { SETTINGS, TABS, settingsSections } from "../settings/registry";
 import { isOnThisDevice } from "../settings/SettingRenderer";
 import { settingMatches } from "../settings/SettingRenderer";
+import { writeValue } from "../settings/useOption";
+import * as pdfAhead from "../lib/pdfAhead";
+import { PREFS, getPref } from "../lib/prefs";
 import { t } from "../lib/i18n";
 import { ZH_TW } from "../lib/i18n.zh-TW";
 
@@ -416,6 +419,16 @@ describe("Account", () => {
     // Signed in is the session's business (mocked out here): the sign-out row only shows then.
     const ids = Array.from(document.querySelectorAll(".settings-content [data-setting-id]")).map((el) => el.getAttribute("data-setting-id"));
     expect(ids[0]).toBe("account.identity");
+  });
+});
+
+describe("PDFs fetched ahead", () => {
+  it("a choice is kept, and a download it does not allow is looked at again at once", async () => {
+    const kept: Array<string | null> = [];
+    const recheck = vi.spyOn(pdfAhead, "recheckPdfAhead").mockImplementation(() => { kept.push(getPref(PREFS.pdfAhead)); });
+    writeValue(SETTINGS.find((def) => def.id === "data.pdf_ahead") as never, "never" as never);
+    await vi.waitFor(() => expect(kept).toEqual(["never"]));
+    recheck.mockRestore();
   });
 });
 

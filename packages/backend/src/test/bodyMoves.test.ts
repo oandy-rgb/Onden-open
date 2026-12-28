@@ -72,6 +72,8 @@ describe("an editor's claim", () => {
   it("carries its move time no later than the receipt", () => {
     const { child, claim } = drag(NOTE, "|x|", first);
     expect(verifiedMoves(NOTE, child, [{ ...claim, movedAt: 50 }], 20)).toEqual([{ ...claim, movedAt: 20 }]);
+    // which text the places are on is not the client's to say
+    expect(verifiedMoves(NOTE, child, [{ ...claim, on: "a".repeat(64) }], 0)).toEqual([claim]);
   });
 
   it("holds for every single drag of every block", () => {

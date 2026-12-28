@@ -7,7 +7,7 @@ type StatusBarFacts = Parameters<typeof assumedStatusBar>[0];
 const headScript = appHeadEntries("capacitor").flatMap((e) => (e.tag === "script" ? [e.text] : [])).join("");
 
 // The owner's tablet, landscape, installed web app: screen 1204×752, window 737 tall (all but the gesture strip).
-const TABLET: StatusBarFacts = { standalone: true, android: true, fullscreen: false, width: 1204, height: 737, screenWidth: 1204, screenHeight: 752 };
+const TABLET: StatusBarFacts = { standalone: true, samsung: false, android: true, fullscreen: false, width: 1204, height: 737, screenWidth: 1204, screenHeight: 752 };
 
 const CASES: [string, Partial<StatusBarFacts>, number][] = [
   ["the tablet as measured (window under the status bar, gesture strip 15)", {}, 24],
@@ -28,6 +28,11 @@ const CASES: [string, Partial<StatusBarFacts>, number][] = [
   ["page zoom 125%", { width: 963, height: 590 }, 0],
   ["an element in full screen (presentation, video)", { height: 752, fullscreen: true }, 0],
   ["a browser tab, or display-mode fullscreen", { standalone: false }, 0],
+  ["Samsung Internet, whatever it answers about being installed", { samsung: true, standalone: false, android: false }, 24],
+  ["Samsung Internet, a tab (the browser's bars are outside the window)", { samsung: true, standalone: false, height: 660 }, 0],
+  ["Samsung Internet, installed, window below the status bar", { samsung: true, height: 714 }, 0],
+  ["Samsung Internet, an element in full screen", { samsung: true, height: 752, fullscreen: true }, 0],
+  ["the window's width rounded one way, the screen's the other", { screenWidth: 1206 }, 24],
   ["a desktop installed app, maximised, taskbar hidden; iPhone home screen", { android: false, height: 752 }, 0],
 ];
 
@@ -55,14 +60,14 @@ describe("the head script", () => {
     vi.stubGlobal("innerHeight", height);
   };
   const resize = (width: number, height: number) => { size(width, height); window.dispatchEvent(new Event("resize")); };
-  function start(height: number) {
+  function start(height: number, { standalone = true } = {}) {
     for (const target of [window, document] as EventTarget[]) {
       const add = target.addEventListener.bind(target);
       vi.spyOn(target, "addEventListener").mockImplementation((type, fn) => { listeners.push([target, type, fn as EventListener]); add(type, fn); });
     }
     (window as { onorientationchange?: unknown }).onorientationchange = null;
     vi.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(display-mode: standalone)" }));
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: standalone && q === "(display-mode: standalone)" }));
     vi.stubGlobal("screen", { width: 1204, height: 752 });
     size(1204, height);
     new Function(headScript)();
@@ -73,6 +78,13 @@ describe("the head script", () => {
     start(737);
     expect(assumed()).toBe("24px");
     resize(1204, 714);
+    expect(assumed()).toBe("0px");
+  });
+  it("knows Samsung Internet by its name, without the installed-app answer", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/148.0.0.0 Safari/537.36");
+    start(737, { standalone: false });
+    expect(assumed()).toBe("24px");
+    resize(1204, 660);
     expect(assumed()).toBe("0px");
   });
   it("keeps its answer while the keyboard shrinks the window under a text field", () => {

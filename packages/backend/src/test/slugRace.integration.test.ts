@@ -27,8 +27,12 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("slug choice un
     app.route("/api/bookmark", bookmarkRouter);
     // An unresolvable host: the fetch fails and every title is the hostname.
     const url = `http://same-title-${Date.now()}.invalid/`;
-    const statuses = await Promise.all(Array.from({ length: 6 }, async () =>
-      (await app.request("/api/bookmark", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) })).status));
+    // 503: the write lock was not free in time (another test file may hold the tables), nothing was written; a client asks again
+    const bookmark = async (): Promise<number> => {
+      const { status } = await app.request("/api/bookmark", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
+      return status === 503 ? bookmark() : status;
+    };
+    const statuses = await Promise.all(Array.from({ length: 6 }, bookmark));
     expect(statuses.every((s) => s === 201 || s === 200)).toBe(true);
     const slugs = (await db.q<{ slug: string }>(
       `SELECT slug FROM content_nodes WHERE workspace_id = $1 AND node_type = 'content'`, [ws])).rows.map((r) => r.slug);

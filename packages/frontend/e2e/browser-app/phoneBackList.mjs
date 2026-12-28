@@ -73,14 +73,18 @@ try {
   await page.waitForTimeout(1200);
   check("tapping the row opens that note", (await titleShown())?.startsWith(target.title) ?? false, `${target.title} / ${await titleShown()}`);
   // Every frame in which the list is on screen records where it is: the first one must already be the place it was left.
+  // Read just after the frame is painted, not in the frame callback: the app puts the scroll right in its own frame
+  // callbacks, which run after this one and before the paint.
   await page.evaluate(() => {
     window.__samples = [];
     const t0 = performance.now();
-    const frame = () => {
+    const painted = new MessageChannel();
+    painted.port1.onmessage = () => {
       const shown = [...document.querySelectorAll("[data-sb-id]")].some((r) => r.getBoundingClientRect().height > 0);
       if (shown) window.__samples.push(Math.round(window.scrollY));
       if (performance.now() - t0 < 1500) requestAnimationFrame(frame);
     };
+    const frame = () => painted.port2.postMessage(null);
     requestAnimationFrame(frame);
   });
   await page.goBack(); // the system Back key

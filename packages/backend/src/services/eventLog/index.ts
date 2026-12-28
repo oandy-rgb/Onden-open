@@ -4,4 +4,4 @@
 export { encodeSnapshot, type AttributeSnapshot, type AttributeState, type SnapshotScope } from "./attributeSnapshot.js";
 export { makeInversePatch, NO_INVERSE_PATCH, rebuildPreEventBody, rebuildFromUnchangedBody } from "./bodyPatch.js";
 export { bodyConflictPayload, CURRENT_BODY_MERGE_RULE, lineHunks, type BodyConflict, type BodyMerge, type BodyMergeRule } from "./bodyMerge.js";
-export { joinUnits, matchUnits, mergeBody, mergeUnits, splitUnits, unitDice, type Doc, type Unit } from "./bodyMergeMoves.js";
+export { hidesBlock, joinUnits, matchUnits, mergeBody, mergeUnits, splitUnits, unitDice, type Doc, type Unit } from "./bodyMergeMoves.js";

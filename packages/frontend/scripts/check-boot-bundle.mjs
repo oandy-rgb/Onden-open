@@ -75,7 +75,7 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // Slimming round 2026-11-22 (perf/boot-slim-4): measured 307_494 B, 309_598 B before (-2.1 KiB; well short of the 8 KiB goal:
 // what is left in the boot JS is the data layer, React and screens that are on the first page; see the PR description). The
 // writes that only run after a server answer (version history, part-to-child, part links) are made on their first call
-// (lib/data/loadedOnFirstUse.ts, onlineWriters.ts), the split view's divider and quote button load with the second side,
+// (lib/loadedOnFirstUse.ts, lib/data/onlineWriters.ts), the split view's divider and quote button load with the second side,
 // and the server-setup and invite-claim screens load on use. measured + 5 KiB (312_614) would be higher than today's
 // budget, so it stays at 310_204 (2.6 KiB of room) instead of being raised.
 //

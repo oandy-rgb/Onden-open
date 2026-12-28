@@ -28,14 +28,18 @@ const TAG_DEFINITION = { node_type: TAG_NODE_TYPE, space_id: null } as const;
 // Stable fallback so `tags ?? NO_TAGS` keeps one identity across renders.
 const NO_TAGS: Tag[] = [];
 
-type Props = {
+/** Offline-aware property writers a note panel threads down to its tag cards. */
+export type AttrWriteHandlers = {
+  onAttrUpsert?: (nodeId: string, key: string, value: string, opts?: { value_type?: string; is_inheritable?: boolean }) => Promise<unknown>;
+  onAttrRemove?: (nodeId: string, key: string) => Promise<unknown>;
+};
+
+type Props = AttrWriteHandlers & {
   node: ContentNode;
   /** The person may change this note: editable fields and "+ Tag". */
   canEdit: boolean;
   /** Open a tag's page, and a note a relation field links to (both are node ids). */
   onOpenTag: (tagId: string) => void;
-  onAttrUpsert?: (nodeId: string, key: string, value: string, opts?: { value_type?: string; is_inheritable?: boolean }) => Promise<unknown>;
-  onAttrRemove?: (nodeId: string, key: string) => Promise<unknown>;
   /** Reload app data after the owner added a select option to a tag's field. */
   onTagsChanged?: () => void | Promise<void>;
   /** The tag whose card to draw. */

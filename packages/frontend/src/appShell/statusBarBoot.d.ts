@@ -2,6 +2,8 @@
 export interface StatusBarFacts {
   /** `(display-mode: standalone)`: an installed web app, which always has the status bar showing. */
   standalone: boolean;
+  /** Samsung Internet, by its name in the user agent. */
+  samsung: boolean;
   /** A Chromium browser on Android. */
   android: boolean;
   /** An element is in full screen (Fullscreen API: presentation mode, a video, zen). */

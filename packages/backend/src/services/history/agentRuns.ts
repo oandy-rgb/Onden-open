@@ -96,7 +96,7 @@ async function runEvents(workspaceId: string, only?: { sessionId: string } | { a
      SELECT id::text, actor_id, target_id, event_type, created_at, body_hash, title, session_id,
             COALESCE(session_id, 'legacy:' || actor_id || ':' || first_value(id) OVER (PARTITION BY actor_id, legacy, grp ORDER BY created_at, id)) AS run_id
        FROM grouped
-      ORDER BY created_at, id`.execute(db);
+      ORDER BY created_at, grouped.id`.execute(db); // the event's number: a bare id is the text selected above, and "100" sorts before "99"
   return r.rows;
 }
 

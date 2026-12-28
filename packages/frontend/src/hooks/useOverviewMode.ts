@@ -17,7 +17,7 @@ import { useEffect } from "react";
 import { nodeNeedsBody } from "../lib/api";
 import { drafts, noteWriter } from "../lib/data";
 import { t } from "../lib/i18n";
-import { resolveWikilink } from "../lib/wikilinks";
+import { resolveWikilink, type WikilinkSource } from "../lib/wikilinks";
 import { blockLinkOutcome } from "../lib/blockHome";
 import { useCapabilities } from "../lib/capabilities";
 import { openTaskSheet } from "../modules";
@@ -100,17 +100,20 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
   // next save. Create goes through the normal node API (evented, undoable).
   // `targetId`: the note the caller already resolved (the preview carries the
   // id it rendered) opens as-is; otherwise the label resolves here.
-  // `fromId`: the note the link is written in, when that is not the open note
-  // (a card on a whiteboard).
+  // `from`: the note the link is written in (its id and space), null when there is
+  // none. Never guessed from the open note: that would look up, and create, in
+  // another note's space. An id alone is completed from the notes held.
   // `blockId`: the link was `[[label#^blockId]]`; when its note no longer holds
   // that block, the note that does opens instead (lib/blockHome).
-  async function openWikilink(label: string, targetId?: string | null, fromId?: string, blockId?: string, openNote = openHere) {
+  // `createMissing` false: only open, for text that is read and not written (a deleted note).
+  async function openWikilink(label: string, targetId: string | null | undefined, from: WikilinkSource | null, blockId?: string,
+    { openNote = openHere, createMissing = true }: { openNote?: (id: string) => void; createMissing?: boolean } = {}) {
     // [[title]] resolves within the linking note's space (a tag is global):
     // a same-titled note in another space is a different note (lib/wikilinks).
-    const from = (fromId ? dataNodes.find((node) => node.id === fromId) : undefined) ?? overviewSelectedNode;
-    const fromSpace = from?.space_id ?? null;
+    const source = from?.id != null && from.space_id === undefined ? dataNodes.find((node) => node.id === from.id) ?? from : from;
+    const fromSpace = source?.space_id ?? null;
     const target = (targetId ? dataNodes.find((node) => node.id === targetId) : undefined)
-      ?? resolveWikilink(label, from, dataNodes);
+      ?? resolveWikilink(label, source, dataNodes);
     if (!target) {
       // A task is no note: a line's task opens its note on that line, a
       // standalone one opens on its own screen. Never created from a link.
@@ -129,10 +132,13 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
       }
       return;
     }
+    // `[[#heading]]` names no other note: with its heading not found there is nothing to create.
+    const title = label.trim();
+    if (!createMissing || !title) return;
     // Through the note writer: works offline too (queued), and a failure is
     // reported once by the writer.
     try {
-      const { node: created } = await noteWriter.create({ id: randomUUID(), title: label.trim(), markdown: "", space_id: fromSpace });
+      const { node: created } = await noteWriter.create({ id: randomUUID(), title, markdown: "", space_id: fromSpace });
       openNote(created.id);
       addToast(t("Created “{title}” from a link", { title: created.title }), "success");
     } catch {

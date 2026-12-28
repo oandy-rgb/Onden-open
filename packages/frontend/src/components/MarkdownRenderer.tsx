@@ -33,6 +33,7 @@ const StepsFigure = lazyWithReload(() => import("./StepsFigure"));
 
 import FrozenQueryResult from "./FrozenQueryResult";
 import { classNames } from "../lib/utils";
+import { OpenOnlyLinks } from "../hooks/followWikilink";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "../lib/wikilinks";
 import { loadedPartLinks, usePartLinks } from "../lib/partLinkModule";
 import { setPendingCursor } from "../lib/cursorHandoff";
@@ -521,6 +522,7 @@ export default function MarkdownRenderer({
   const checkboxIndex = useRef(0);
   checkboxIndex.current = 0;
   const t = useT(); // re-render on a language switch (footnote wording)
+  const openOnly = useContext(OpenOnlyLinks);
   const locale = getLocale();
   // Primitive deps: callers pass `from` as an inline object.
   const fromId = from?.id;
@@ -657,6 +659,7 @@ export default function MarkdownRenderer({
             </Pressable>
           );
         }
+        if (openOnly && !known) return <span className="wikilink-token wikilink-token--unavailable">{ch}</span>;
         const open = () => {
           // A guess (`lost` with a best guess) is not followed: the link opens the note, the person decides about the guess.
           if (tail.at !== null && node && !tail.lost) setPendingCursor(node.id, tail.at, tail.at);
@@ -808,7 +811,7 @@ export default function MarkdownRenderer({
     },
     // `![alt](url)`: stable type, props via ImageEnvContext (see MdVideo).
     img: MdImage,
-  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, programs, aiAnswer]);
+  }), [onNavigate, nodes, tasks, t, enableMermaid, diagramFor, linkStyle, linkHref, onToggleTask, profile, queryBlocks, isStatic, stepsOn, stepsView, renderStepBody, figureLabels, partLinks, programs, aiAnswer, openOnly]);
   const kept = useKeptOverrides(components, fromId);
 
   const renderWith = (enhancers: MarkdownEnhancers) => {

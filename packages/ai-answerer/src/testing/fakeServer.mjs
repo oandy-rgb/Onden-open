@@ -6,7 +6,7 @@ export const CONNECTION_CODE = "ondt_CONNECTION_c0de";
 export const SESSION_KEY = "ondt_SESSION_KEY_5e55";
 
 /**
- * @param {{ deadlineInMs?: number, noDeadline?: boolean, claimStatus?: number, pendingStatus?: number, finishFailures?: number, ids?: string[] }} [behaviour]
+ * @param {{ deadlineInMs?: number, noDeadline?: boolean, claimStatus?: number, pendingStatus?: number, finishFailures?: number, ids?: string[], jpeg?: string }} [behaviour]
  */
 export async function startFakeServer(behaviour = {}) {
   /** @type {Array<{ method: string, path: string, auth: string, body: any, at: number }>} */
@@ -32,10 +32,11 @@ export async function startFakeServer(behaviour = {}) {
       if (m && m[2] === "claim") {
         if (!code) return send(401, { error: "unauthorized" });
         if (state.claimStatus) return send(state.claimStatus, { error: "conflict" });
+        if (state.jpeg && url.searchParams.get("image") !== "jpeg") return send(409, { error: "image_unsupported" });
         state.ids = [];
         return send(200, {
           session: { id: m[1], deadline_at: state.noDeadline ? null : new Date(Date.now() + (state.deadlineInMs ?? 60_000)).toISOString() },
-          rendered: { system: "You answer in the note.", messages: [{ role: "user", content: "What is due Friday?" }] },
+          rendered: { system: "You answer in the note.", messages: [{ role: "user", content: "What is due Friday?", ...(state.jpeg ? { jpeg: state.jpeg } : {}) }] },
           mcp: { path: "/api/mcp/protocol", token: SESSION_KEY },
         });
       }

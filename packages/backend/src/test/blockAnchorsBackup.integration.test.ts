@@ -2,8 +2,8 @@
 // docs/architecture/proposals/block-anchors-2026-11-01.md §10, batch 0 (a full backup is the
 // workspace export; restoring it is the import).
 //   * into another workspace the anchors come back on the restored notes, same ids, same text;
-//   * into the workspace they came from the ids are taken (an id is never reused), so they are
-//     skipped and the originals are left as they were;
+//   * into the workspace they came from the ids are taken (an id is never reused), so the copy's
+//     paragraphs get new ids and the originals are left as they were;
 //   * a note whose blocks carry `{標籤}` and a task line (their identity is only the anchor: the text has no `^id`)
 //     comes back with its block rows and its task answering to the same ids.
 // SAFETY: only runs against a *_test database; skips otherwise.
@@ -96,14 +96,16 @@ describe.skipIf(!enabled)("anchors in a backup (DB)", () => {
     expect(texts).toEqual([A, B]);
   });
 
-  it("into the workspace they came from the ids are taken: skipped, the originals untouched", async () => {
+  it("into the workspace they came from the ids are taken: the copy gets new ones, the originals untouched", async () => {
     currentWorkspace = source.ws;
     const before = await listNoteAnchors(source.ws, noteId);
     const space2 = await makeSpace(source.ws, "anchors-src second", [{ id: source.owner.id, permission: "edit" }]);
     await restoreInto(source, zip, space2);
     const copy = await noteIn(source.ws, space2);
     expect(copy.id).not.toBe(noteId);
-    expect(await listNoteAnchors(source.ws, copy.id)).toEqual([]);
+    const copied = (await listNoteAnchors(source.ws, copy.id)).sort((x, y) => x.span.from - y.span.from);
+    expect(copied.map((a) => copy.markdown.slice(a.span.from, a.span.to))).toEqual([A, B]);
+    expect(copied.filter((a) => anchorIds.includes(a.anchorId))).toEqual([]);
     expect(await listNoteAnchors(source.ws, noteId)).toEqual(before);
   });
 

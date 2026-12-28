@@ -46,6 +46,7 @@ import {
 import { Pressable } from "../components/ui";
 import { PageInkSurface } from "./PageInkSurface";
 import { PageInkSvg } from "./PageInkSvg";
+import { anchorAtViewTop, scrollToAnchor, type ViewAnchor } from "./viewAnchor";
 import "./PageBook.css";
 
 /** Space around and between the sheets (CSS px). */
@@ -131,9 +132,6 @@ const clampZoom = (zoom: number) => (Number.isFinite(zoom) ? Math.min(PAGE_ZOOM_
 
 /** A point on a page, as fractions of its box: what a zoom keeps where it was. */
 interface Anchor { key: string; fx: number; fy: number }
-/** A point on a page, as page units down from its top: what a change of page sizes keeps where it was
- *  (a page that grows keeps the same content at the top of the view, not the same fraction). */
-interface UnitAnchor { key: string; y: number }
 
 /** The page's CSS width and height for a given fit width and zoom. */
 const boxOf = (record: InkPageRecord, fit: number, zoom: number) => {
@@ -180,7 +178,7 @@ export function PageBook({
   toolRef.current = tool;
   const viewWidthRef = useRef(0);
   const sizeSnapshot = useRef<Map<string, string>>(new Map());
-  const sizeAnchor = useRef<UnitAnchor | null>(null);
+  const sizeAnchor = useRef<ViewAnchor | null>(null);
 
   const order = inkPageOrder(pages);
   const fit = Math.max(1, (viewWidth || 1000) - 2 * GUTTER);
@@ -234,22 +232,19 @@ export function PageBook({
     scroller.scrollTop += r.top + anchor.fy * r.height - y;
   };
 
-  /** The page point at the top of the view, in page units from its page's top. */
-  const unitAnchorAtViewTop = (): UnitAnchor | null => {
+  /** The page point at the top of the view: what a change of page sizes keeps there (viewAnchor.ts). */
+  const viewTopAnchor = (): ViewAnchor | null => {
     const view = scrollRef.current?.getBoundingClientRect();
     if (!view) return null;
     const anchor = anchorAt(view.left + 1, view.top);
     const el = anchor && pageElements().find((e) => e.dataset.pageKey === anchor.key);
-    if (!anchor || !el) return null;
-    const r = el.getBoundingClientRect();
-    return { key: anchor.key, y: ((view.top - r.top) * 1000) / r.width };
+    return anchor && el ? anchorAtViewTop(anchor.key, el.getBoundingClientRect(), view.top) : null;
   };
-  const restoreUnitAnchor = (anchor: UnitAnchor) => {
+  const restoreViewTop = (anchor: ViewAnchor) => {
     const scroller = scrollRef.current;
     const el = pageElements().find((e) => e.dataset.pageKey === anchor.key);
     if (!scroller || !el) return;
-    const r = el.getBoundingClientRect();
-    scroller.scrollTop += r.top + (anchor.y * r.width) / 1000 - scroller.getBoundingClientRect().top;
+    scroller.scrollTop += scrollToAnchor(anchor, el.getBoundingClientRect(), scroller.getBoundingClientRect().top);
   };
 
   // Pages that changed size (in units): remember the page point at the top of the view NOW, while the
@@ -261,7 +256,7 @@ export function PageBook({
   const priorOrder = [...prevSizes.keys()];
   const reordered = priorOrder.length === order.length && order.every((key) => prevSizes.has(key)) && order.some((key, i) => key !== priorOrder[i]);
   if (reordered || refitting || (prevSizes.size > 0 && order.some((key) => prevSizes.has(key) && prevSizes.get(key) !== sizes.get(key)))) {
-    sizeAnchor.current = unitAnchorAtViewTop();
+    sizeAnchor.current = viewTopAnchor();
   }
   sizeSnapshot.current = sizes;
 
@@ -410,7 +405,7 @@ export function PageBook({
     viewWidthRef.current = viewWidth;
     const anchor = sizeAnchor.current;
     sizeAnchor.current = null;
-    if (anchor) restoreUnitAnchor(anchor);
+    if (anchor) restoreViewTop(anchor);
   });
 
   // Fingers: one scrolls natively, two zoom, and while the pen owns the surface a resting palm

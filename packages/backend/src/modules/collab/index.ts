@@ -1,8 +1,13 @@
 import type { ModuleDefinition } from "../types.js";
 import collabRouter from "./routes.js";
+import { forwardToHub } from "./hubForward.js";
 import peerCollabRouter from "./peerRoutes.js";
 import { collabEnabled, peerCollabEnabled } from "../../services/collabFlag.js";
 import { collabRooms } from "./rooms.js";
+import { deviceKind } from "../../services/deviceKind.js";
+
+/** For the browser version, which answers its rooms outside its queue (browser/peerNode.ts). */
+export { forwardToHub };
 
 // Live editing of one note by several people at once (experiment). Off unless the server is started with
 // ONDEN_REALTIME_COLLAB=1: then no route is mounted, nothing listens for saves, and the server answers exactly as before.
@@ -23,6 +28,8 @@ export const collabModule: ModuleDefinition = {
   },
   nodeHooksOnReceive: true,
   registerRoutes: (app) => {
+    // one of the owner's devices has the routes and no rooms: they go to the server's, or answer 404 (hubForward.ts)
+    if (deviceKind() !== null) { app.route("/api/collab", collabRouter); return; }
     if (!collabEnabled()) return;
     app.route("/api/collab", collabRouter);
     if (peerCollabEnabled()) app.route("/api/peer/collab", peerCollabRouter);

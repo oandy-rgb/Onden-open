@@ -109,13 +109,15 @@ export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkReg
     const stickerSrc = Object.assign((src: string) => imageSrc(src), { cover: stickerCoverOf });
     const layers = { text, images, withImages: true, imageSrc, sticker: (s: PageImage) => placedStickerMarkup(s, stickerSrc) };
     let picture: InkRegionPicture;
+    let complete = true;
     if (pdf) {
       // A PDF page of the note: the page's own picture of the area, its strokes (note_ink) over it.
       const { pdfRegionPicture } = await import("./pdf");
       const drawn = await pdfRegionPicture(pdf.file, pdf.page, region);
+      complete = !drawn?.unshown;
       picture = drawn ? inkRegionToSvg(pagesInk, region, { ...layers, backdrop: { href: drawn.href, at: region, page: drawn.page } }) : { kind: "page" };
     } else picture = inkRegionToSvg(ink, region, layers);
-    regions.set(key, { version, picture });
+    if (complete) regions.set(key, { version, picture }); // one with a hole in it is drawn again next time
     return picture;
   });
 }

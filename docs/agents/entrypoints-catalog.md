@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（71）
+## 介面零件（72）
 
 ### 手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級
 
@@ -469,6 +469,16 @@ export const useNames = () => useBuiltinStickers(true).module?.BUILTIN_STICKERS.
 export const Background = PdfPageBackground;`
 - 取代：自己用 pdf.js 的 PDFViewer 排版，或在別處另寫 page.render／TextLayer
 - 為什麼：本子不認得 PDF，PDF 頁的畫面是外殼傳進去的背景：pdf.js 畫布（縮放後等新解析度畫好才換，不閃白）、文字層、連結，遠的頁放掉畫布像素。文字層與連結用百分比排版，縮放不必重畫。
+
+### 要用 pdf.js 打開一份 PDF（抽字、把一塊區域畫成圖等，不是在頁面上顯示它）
+
+- 入口：`frontend/src/lib/pdf/pdfjs.ts`（`openPdf`）　項目 `pdf-open`
+- 寫法：`import { loadPdfCore, openPdf } from "./lib/pdf";
+declare const bytes: ArrayBuffer;
+const task = openPdf(await loadPdfCore(), bytes); // or a file's address
+export const doc = () => task.promise;`
+- 取代：直接呼叫 pdf.js 的 getDocument（沒給解碼檔與字型對照表的位置，掃描頁整頁空白）
+- 為什麼：pdf.js 解 CCITT、JBIG2、JPEG 2000 與讀沒嵌字型的中日韓文字要另外抓檔；那些檔在哪裡、由頁面抓（service worker 才留得住）只寫在這一處。要知道畫出來的頁有沒有圖解不出來，用同資料夾的 drawPdfPage 畫。
 
 ### 要打開一份 PDF，並在畫出來之前就知道每一頁的大小（含頁面旋轉）
 

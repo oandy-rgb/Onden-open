@@ -83,6 +83,10 @@
       "types": "./src/blockTags.ts",
       "default": "./dist/blockTags.js"
     },
+    "./block-rename": {
+      "types": "./src/blockRename.ts",
+      "default": "./dist/blockRename.js"
+    },
     "./block-id": {
       "types": "./src/blockId.ts",
       "default": "./dist/blockId.js"

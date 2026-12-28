@@ -65,13 +65,14 @@ for (const { name, vp } of RUNS) {
       await shot("1-sheet");
       await sheet.getByRole("button", { name: "建立", exact: true }).click();
     } else {
-      // A note that is not there, then 「返回筆記列表」: the note pane with nothing open.
+      // A note that is not there: the pane has nothing open (the notes list is shown with a line saying why).
       await page.goto(`${site.base}?view=notes&node=00000000-0000-4000-8000-000000000999`);
-      await page.getByRole("button", { name: "返回筆記列表" }).first().click({ timeout: 120_000 });
       const empty = page.locator(".obsidian-empty");
-      await empty.waitFor({ timeout: 30_000 });
-      await empty.getByRole("button").first().waitFor({ timeout: 30_000 }); // the choices load with the pane, not the app
-      const names = await empty.getByRole("button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()));
+      await empty.waitFor({ timeout: 120_000 });
+      // (not the notice's own 「關閉」, which this pane holds while the list is folded away, and is there before the choices)
+      const starts = empty.locator("button:not(.missing-note-notice button)");
+      await starts.first().waitFor({ timeout: 30_000 }); // the choices load with the pane, not the app
+      const names = await starts.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim()));
       check(JSON.stringify(names) === JSON.stringify(["筆記 · 文字", "筆記 · 手寫", "筆記 · 白板", "上傳檔案"]), "the empty pane offers the create list's starts and 上傳檔案", names.join("、"));
       await shot("1-empty");
       await empty.getByRole("button", { name: "筆記 · 手寫" }).click();

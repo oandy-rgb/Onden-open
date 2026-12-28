@@ -1,3 +1,4 @@
+import { syntaxTree } from "@codemirror/language";
 import { blocksParsable, blockTagSlot, mayHaveBlocks, parseBlocks, taskBoxEdit, type ParsedBlock, type Span } from "@onden/markdown";
 import { appendAll } from "@onden/markdown/contract";
 import { EditorState, Facet, StateEffect, StateField, Transaction, type Extension, type Range } from "@codemirror/state";
@@ -5,6 +6,7 @@ import { Decoration, type DecorationSet, EditorView, showPanel, ViewPlugin, type
 import { t } from "./i18n";
 import { NO_WORDS, isLineWord } from "./lineWords";
 import { composingField, trackComposing } from "./editorComposing";
+import { untickedBoxEnd } from "./editorCheckboxes";
 
 // Block nodes in the editor (docs/architecture/block-nodes.md, B2).
 //
@@ -114,6 +116,30 @@ export function endsWithTaskTag(state: EditorState, lineText: string): boolean {
   const taskWords = state.facet(blockTaskWords);
   const braces = /\{([^{}]*)\}\s*$/.exec(lineText);
   return !!braces && taskWords.length > 0 && braces[1]!.split(/[\s,]+/).some((tag) => tag !== "" && isTaskWord(tag, taskWords));
+}
+
+/** Where the checkbox line holding `pos` takes a task tag: just after its unticked box, which is inside that item
+ *  wherever on the line the caret is. Null when the line has no unticked box. */
+export function taskSlotPos(state: EditorState, pos: number): number | null {
+  const line = state.doc.lineAt(pos);
+  return untickedBoxEnd(state, line.from, line.to);
+}
+
+/** Whether the line at `pos` can be made into a task: it holds an unticked box and its item is not one already
+ *  (making it one again would change nothing). What the paragraph tools and the shortcut offer. Only the item's own
+ *  lines are parsed (its first paragraph, where its `{…}` is), not the note. */
+export function canBecomeTask(state: EditorState, pos: number): boolean {
+  const box = taskSlotPos(state, pos);
+  if (box === null) return false;
+  let node: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(state).resolveInner(box, -1);
+  while (node && node.name !== "ListItem") node = node.parent;
+  const words = node?.getChild("Task");
+  if (!node || !words) return true;
+  // Quote marks and indentation are the containers', not the item's.
+  const bare = (text: string) => text.replace(/\n[ \t>]*/g, "\n");
+  const item = bare(state.doc.sliceString(node.from, words.to));
+  const taskWords = state.facet(blockTaskWords);
+  return !blockTagSlot(item, bare(state.doc.sliceString(node.from, box)).length)?.tags.some((tag) => isTaskWord(tag, taskWords));
 }
 
 export function tellTask(state: EditorState, notice: TaskNotice): void {

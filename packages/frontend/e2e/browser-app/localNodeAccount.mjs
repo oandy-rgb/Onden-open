@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect, createServer as createTcpServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
@@ -49,10 +50,27 @@ const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now()
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const PASSWORD = "a long password for the owner";
 const OWNER_NAME = "王小明";
-const site = await serve(dist);
+// The network, cut for real: while `cut`, the page's host and the server both drop every connection, the Service Worker's and the backend
+// worker's included (context.setOffline does not reach those the way a dead network does, and the browser still says it is online).
+let cut = false;
+const site = await serve(dist, { handle: async (request) => { if (cut) request.socket.destroy(); return cut; } });
 const siteOrigin = new URL(site.base).origin;
 const centrePort = await freePort();
+const serverPort = await freePort();
 const centreBase = `http://127.0.0.1:${centrePort}`;
+const links = new Set();
+const relay = createTcpServer((from) => {
+  if (cut) { from.destroy(); return; }
+  const to = connect(serverPort, "127.0.0.1");
+  for (const [socket, other] of [[from, to], [to, from]]) {
+    links.add(socket);
+    socket.on("error", () => {});
+    socket.on("close", () => { links.delete(socket); other.destroy(); });
+    socket.pipe(other);
+  }
+});
+await new Promise((ok) => relay.listen(centrePort, "127.0.0.1", ok));
+const setCut = (value) => { cut = value; if (value) for (const socket of links) socket.destroy(); };
 const centreLog = [];
 // its own process group: stopping it stops the server under npx too (killing npx alone left the server running)
 const centreProc = spawn("npx", ["tsx", "src/server.ts"], {
@@ -60,7 +78,7 @@ const centreProc = spawn("npx", ["tsx", "src/server.ts"], {
   env: {
     ...process.env, VITEST: "", VITEST_WORKER_ID: "", NODE_DISABLE_COMPILE_CACHE: "1", LOG_LEVEL: "warn",
     ONDEN_PEER_TRANSPORT: "1", ONDEN_PEER_TRANSPORT_UNFINISHED_TEST: "two-process-test",
-    NODE_ENV: "development", PORT: String(centrePort), ONDEN_LISTEN_HOST: "127.0.0.1",
+    NODE_ENV: "development", PORT: String(serverPort), ONDEN_LISTEN_HOST: "127.0.0.1",
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"), ONDEN_SECRET_KEY: randomBytes(32).toString("hex"),
     BETTER_AUTH_URL: centreBase, ONDEN_SIGNUP: "first-only",
     CORS_ORIGIN: `${centreBase},${siteOrigin}`,
@@ -69,7 +87,7 @@ const centreProc = spawn("npx", ["tsx", "src/server.ts"], {
 });
 centreProc.stdout.on("data", (d) => centreLog.push(String(d)));
 centreProc.stderr.on("data", (d) => centreLog.push(String(d)));
-const stopAll = () => { try { process.kill(-centreProc.pid, "SIGTERM"); } catch { /* gone */ } site.close(); };
+const stopAll = () => { try { process.kill(-centreProc.pid, "SIGTERM"); } catch { /* gone */ } setCut(true); relay.close(); site.close(); };
 if (!(await until(async () => (await fetch(`${centreBase}/health`)).ok, 600_000))) {
   console.log(`FAIL  the centre did not start:\n${centreLog.join("").slice(-3000)}`);
   stopAll();
@@ -95,7 +113,10 @@ await centre("/api/bootstrap");
 const ticket = async () => (await centre("/api/fresh-proof", { method: "POST", body: { purpose: "admit_node", evidence: { kind: "password", password: PASSWORD } } })).json.ticket;
 const made = await centre("/api/nodes", { method: "POST", body: { title: "從伺服器來的筆記", markdown: "這一則先寫在伺服器上。" } });
 const noteId = made.json?.id ?? made.json?.node?.id;
-const centreText = async () => (await centre(`/api/nodes/${noteId}`)).json?.markdown ?? "";
+const centreText = async (id = noteId) => (await centre(`/api/nodes/${id}`)).json?.markdown ?? "";
+// never opened on the device while there is a network
+const unopened = await centre("/api/nodes", { method: "POST", body: { title: "沒開過的筆記", markdown: "這一則在這台從來沒打開過。" } });
+const unopenedId = unopened.json?.id ?? unopened.json?.node?.id;
 
 // ── the browser version on a phone's window ───────────────────────────────────────────────────────────────────────────
 let browser;
@@ -297,6 +318,36 @@ try {
   check("…and the backend counts it as not sent", offlineHub.json?.sync?.unsent > 0, offlineHub.text);
   await context.setOffline(false);
   check("once the network is back it reaches the server", await until(async () => (await centreText()).includes(offline), 120_000));
+
+  // the network really cut (the browser still says it is online): reload, open a note never opened here, type, close the tab, open
+  // again; back on, the server has it once
+  setCut(true);
+  await openPage(NOTE());
+  const UNOPENED = `${site.base}?view=notes&node=${unopenedId}&lens=editor`;
+  await openPage(UNOPENED);
+  check("with the network cut a note never opened here opens with its text", await until(async () => (await editor.innerText()).includes("從來沒打開過"), 30_000));
+  const cutTyped = `切斷網路時打的字${Date.now()}`;
+  await editor.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(` ${cutTyped}`);
+  check("…typing in it saves here", await until(async () => (await device(`/api/nodes/${unopenedId}`)).json?.markdown?.includes(cutTyped), 20_000));
+  await page.close();
+  page = await context.newPage();
+  page.on("request", (r) => fetched.push(r.url()));
+  page.on("pageerror", (e) => console.log(`page error: ${String(e).slice(0, 200)}`));
+  await openPage(UNOPENED);
+  const reopened = page.locator(".md-editor-cm .cm-content").first(); // `editor` belonged to the closed tab
+  check("…the tab closed and opened again with no network, the text is there", await until(async () => (await reopened.innerText()).includes(cutTyped), 30_000));
+  check("…and nothing says a part cannot be used offline yet", (await page.getByText("離線時還不能用", { exact: false }).count()) === 0);
+  setCut(false);
+  const times = async () => (await centreText(unopenedId)).split(cutTyped).length - 1;
+  // opened again: the start is an exchange of its own. A page left open waits out its backoff first (services/peerSchedule.ts, up to 30 minutes).
+  await openPage(UNOPENED);
+  check("back on and opened again, it reaches the server", await until(async () => (await times()) > 0, 90_000));
+  check("…and the backend counts nothing not sent", await until(async () => (await device("/api/peer/hub")).json?.sync?.unsent === 0, 60_000), (await device("/api/peer/hub")).text);
+  await openPage(UNOPENED);
+  await sleep(10_000);
+  check("…exactly once, on the server and here", (await times()) === 1 && ((await device(`/api/nodes/${unopenedId}`)).json?.markdown ?? "").split(cutTyped).length === 2, await centreText(unopenedId));
 
   // signing out: nothing on this device is deleted; the page stays signed out until the person goes back (it says that is no lock)
   await openPage(TASKS());

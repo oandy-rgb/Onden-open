@@ -1212,6 +1212,18 @@
    "note": "prepares the backup git repository on this node's disk; no database row. Not run here; read from git.ts",
    "notRun": "creates the backup git repository on disk under the working directory; no database row"
   },
+  "learnServerRooms": {
+    "class": "none",
+    "seen": "static",
+    "note": "on a joined device: reads the hub row, asks the server whether its live-editing rooms are open and keeps the answer in memory; writes nothing",
+    "notRun": "needs a joined server to ask; reads one row and a variable in memory; read from peerJoin.ts and deviceRooms.ts"
+  },
+  "straight": {
+    "class": "none",
+    "seen": "static",
+    "note": "runs a database step as it is, handed to another step; writes nothing by itself",
+    "notRun": "nothing to run: it only calls the step it is given"
+  },
   "isDesktopBackend": {
    "class": "none",
    "seen": "static",
@@ -1715,6 +1727,12 @@
    "seen": "static",
    "note": "listens to database change notices; writes nothing",
    "notRun": "listens to database change notices; writes nothing"
+  },
+  "forwardToHub": {
+    "class": "none",
+    "seen": "static",
+    "note": "handed to startPeerNode: answers a page's live-editing requests from the server's room; writes nothing at start (on a request it runs the same exchange as the periodic job peer-exchange, jobs; what that takes in is `received`)",
+    "notRun": "answers page requests of a joined browser node; it needs a server with a room, which collabDeviceForward.integration.test.ts has and this sweep does not"
   },
   "startPeerNode": {
    "class": "none",

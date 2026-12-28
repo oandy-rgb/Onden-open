@@ -446,6 +446,16 @@ describe("the selection bar", { timeout: 30_000 }, () => {
     expect(moreItems()).toEqual(["Copy block link", "History of this part…", "Convert this checkbox into an agenda task", "Move up", "Move down", "Edit the toolbar…"]);
   });
 
+  it("a line that is already a task is not offered 「轉成待辦任務」", async () => {
+    phone();
+    const s = setup("- [ ] call Ann\n- [ ] call Sam {task}", { onCreateTask: vi.fn(async () => true), taskWords: ["task"] });
+    const convert = () => within(s.bar()).queryByLabelText("Convert this checkbox into an agenda task");
+    s.caret(6);
+    await waitFor(() => expect(convert()).toBeTruthy());
+    s.caret(s.text().length - "{task}".length - 2);
+    await waitFor(() => expect(convert()).toBeNull());
+  });
+
   it("加標籤 tags every paragraph the selection touches, in one undo step", () => {
     phone();
     const s = setup("one\n\ntwo words\n\nthree\n\nfour");

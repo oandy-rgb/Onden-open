@@ -72,7 +72,7 @@ The external agent's own schedule runs one command per step; every command print
 
 | Command | What it does |
 | --- | --- |
-| `external next [--wait 0–25]` | Long-polls `pending` once, claims the first question it can (`takeQuestion`, the managed loop's own), acks it, prints `{ id, answer_before, instructions, question }`; `{ "id": null }` when none waits. A second `next` before `finish` prints the same question again (`resumed: true`). |
+| `external next [--wait 0–25]` | Long-polls `pending` once, claims the first question it can (`takeQuestion`, the managed loop's own), acks it, prints `{ id, answer_before, instructions, question }`, plus `image` (the path of a 0600 JPEG beside the state file, deleted when the question ends) when the person attached a picture; `{ "id": null }` when none waits. A second `next` before `finish` prints the same question again (`resumed: true`). |
 | `external tools` | The Onden tools this question may use. |
 | `external call <tool> '<json>'` | Calls one tool through the question's session key (`POST /api/mcp/tools/:toolName`), after checking the question was not cancelled; logs an `action` event. |
 | `external finish` | Markdown on stdin → `completed`; empty stdin → `failed`. `handBack`: 3 tries, an answer the server refuses is sent as a failure. |

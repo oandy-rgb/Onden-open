@@ -37,6 +37,36 @@ const pdfWorkerAddress = (): string => siteFileAddress(PDF_WORKER_SRC);
 
 let corePromise: Promise<PdfJsCore> | null = null;
 
+/** Open a PDF with `core`: a file's address, or its bytes. Every PDF is opened here, so that pdf.js is told where its
+ *  own files are (scripts/pdfjsAssets.mjs): without them a CCITT, JBIG2 or JPEG 2000 picture (most scans) comes out as
+ *  a blank page, and a font that is named but not carried as no text. The page fetches them, not the worker, so the
+ *  service worker keeps what was used for later without a network. */
+export function openPdf(core: PdfJsCore, source: string | ArrayBuffer): ReturnType<PdfJsCore["getDocument"]> {
+  const folder = siteFileAddress(`/pdfjs/${core.version}/`);
+  return core.getDocument({
+    ...(typeof source === "string" ? { url: source } : { data: source }),
+    wasmUrl: `${folder}wasm/`,
+    cMapUrl: `${folder}cmaps/`,
+    cMapPacked: true,
+    useWorkerFetch: false,
+  });
+}
+
+let decodersKept: Promise<void> | null = null;
+
+/** Ask for both decoders, once per page, so the service worker keeps them: a PDF opened here and scrolled further without
+ *  a network still shows its scans (pdf.js itself asks only when such a page is drawn). Which of them the file needs is
+ *  not looked up: that means copying the whole file onto this thread, too much for a big scan on a phone, and the filters
+ *  can be abbreviated or compressed out of sight. If one cannot be had, the next PDF opened asks again. */
+export function keepDecoders(core: PdfJsCore): Promise<void> {
+  decodersKept ??= Promise.all(["jbig2.wasm", "openjpeg.wasm"].map(async (file) => {
+    const answer = await fetch(siteFileAddress(`/pdfjs/${core.version}/wasm/${file}`));
+    if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
+    await answer.arrayBuffer();
+  })).then(() => {}, () => { decodersKept = null; });
+  return decodersKept;
+}
+
 /** Lazily import the pdf.js core (legacy build) and point it at the worker. */
 export function loadPdfCore(): Promise<PdfJsCore> {
   corePromise ??= import("pdfjs-dist/legacy/build/pdf.mjs").then((core) => {

@@ -94,6 +94,28 @@ describe("who is in the room", () => {
     expect(() => join(room, "bo")).not.toThrow();
   });
 
+  it("a full person gets the place of an editor that is gone on the same device, never one that is there, another person's or another device's", () => {
+    const { room } = make();
+    const enter = (actorId: string, peerNode?: string) => room.join({ actorId, name: actorId, tokenId: undefined, ...(peerNode ? { peerNode } : {}) }, true, () => {}).member.client_id;
+    const drop = (clientId: string) => { const push = () => {}; room.attach(clientId, push); room.detach(clientId, push); };
+    const other = enter("bo"), laptop = enter("ann", "laptop");
+    drop(other); drop(laptop);
+    const mine = Array.from({ length: ROOM_LIMITS.editorsPerPersonInRoom - 1 }, () => enter("ann", "phone"));
+    // five places of ann's are taken (one of them another device's, gone): the phone has none of its own gone
+    expect(() => enter("ann", "phone")).toThrow("room_full");
+    drop(mine[1]!);
+    room.setShown(mine[2]!, false); // silent: the next place given up, after the one whose stream ended
+    const first = enter("ann", "phone");
+    expect([room.memberOf(mine[1]!), room.memberOf(mine[2]!) === null]).toEqual([null, false]);
+    enter("ann", "phone");
+    expect(room.memberOf(mine[2]!)).toBeNull();
+    expect([other, laptop, mine[0]!, first].map((id) => room.memberOf(id) === null)).toEqual([false, false, false, false]);
+    // one that came back holds its place again
+    const push = () => {};
+    drop(mine[0]!); room.attach(mine[0]!, push);
+    expect(() => enter("ann", "phone")).toThrow("room_full");
+  });
+
   it("putting someone out tells them why, tells the others who is left, and putting out nobody tells nobody anything", () => {
     const { room } = make();
     const ann = join(room, "ann"), bo = join(room, "bo");

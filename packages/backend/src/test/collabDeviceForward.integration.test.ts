@@ -20,6 +20,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import type { CollabFrame, CollabJoin } from "@onden/contract";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ROOM_LIMITS } from "../modules/collab/limits.js";
 import { buildDatabase } from "./helpers/databaseBuild.js";
 import { Browser, centreEnvOf, freePort, QUIET_CHILD, TRANSPORT_ON_IN_TEST, waitForHealth } from "./helpers/peerProcesses.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
@@ -277,12 +278,16 @@ describe.skipIf(!isTestDatabase())("a joined device's page in the server's live-
 
   // One story: each step leaves the two processes where the next starts.
   it("is in the server's room, is told saved only when it has the text, and survives every cut", async () => {
-    // not joined yet: the device's own room answers, as before (no note is made: a device joins empty), and the server is not asked
+    // not joined yet: a device has no room of its own, offers none, and asks no server
     const local = await new Page(device, randomUUID()).join();
-    expect([local.status, local.json]).toEqual([404, { error: "note not found" }]);
+    expect(local.status).toBe(404);
+    expect(await offered()).toBeUndefined();
     expect(proxy.asked).toEqual([]);
     await join_();
+    expect(await offered()).toBe(true);
     await together();
+    await wordsStuckWhileOthersType();
+    await whoIsAhead();
     await exchangeFails();
     await joinRefused();
     await joinCut();
@@ -290,10 +295,13 @@ describe.skipIf(!isTestDatabase())("a joined device's page in the server's live-
     await turnCodes();
     await streamCut();
     await streamReopens();
+    await rejoinsAfterCuts();
     await randomStory();
     await measure();
     await exchangeRefused();
     await serverRestart();
+    await aDayAway();
+    await serverSwitch();
     await removed();
   }, SLOW);
 
@@ -326,6 +334,65 @@ describe.skipIf(!isTestDatabase())("a joined device's page in the server's live-
     mine.stop(); web.stop();
     await mine.post("/leave", { client_id: mine.joined.client_id });
     await web.post("/leave", { client_id: web.joined.client_id });
+  }
+
+  /** What the device's screens hear of live editing (bootstrap `features.realtime_collab`). */
+  async function offered() {
+    const res = await device.call("/api/bootstrap?nodes=none");
+    expect(res.status, res.text).toBe(200);
+    return res.json.features.realtime_collab as boolean | undefined;
+  }
+
+  /** The words this device typed cannot be sent while the web page types twice; they are handed back afterwards: in once, after what the room took meanwhile. */
+  async function wordsStuckWhileOthersType() {
+    const note = await newNote();
+    const web = await inRoom(centre, note);
+    const mine = await inRoom(device, note);
+    proxy.blocked = (path) => path.endsWith("/updates");
+    expect(await mine.type(" mine")).toBe(false);
+    expect(await web.type(" one")).toBe(true);
+    expect(await web.type(" two")).toBe(true);
+    await until("the device page to take both", () => mine.doc.toString().includes("two"));
+    proxy.blocked = () => false;
+    for (let i = 0; i < 2; i++) {
+      const back = await mine.handBack();
+      expect([back.status, back.json], back.text).toEqual([200, { stored: true }]);
+      expect(await noteOf(device, note)).toBe("start one two mine");
+    }
+    expect(await noteOf(centre, note)).toBe("start one two mine");
+    mine.stop(); web.stop();
+  }
+
+  /** Joining when the two copies differ (proposal §3.3, the first three rows): the exchange comes first, and only the same text is joined. */
+  async function whoIsAhead() {
+    const write = async (who: Browser, note: string, markdown: string) => {
+      const res = await who.call(`/api/nodes/${note}`, { method: "PATCH", body: { markdown } });
+      expect(res.status, res.text).toBe(200);
+    };
+    const joinedWith = async (note: string) => {
+      const page = await inRoom(device, note);
+      page.stop();
+      await page.post("/leave", { client_id: page.joined.client_id });
+      return page.joined.doc;
+    };
+    // this device has a change it cannot send: not joined; sent, it is
+    const unsent = await newNote();
+    proxy.blocked = (path) => path === "/api/peer/push";
+    await write(device, unsent, "start unsent");
+    const refused = await new Page(device, unsent).join();
+    expect([refused.status, refused.json]).toEqual([409, { error: "room_closed" }]);
+    proxy.blocked = () => false;
+    expect(await joinedWith(unsent)).toBe("start unsent");
+    // this device is behind: it takes the server's text first
+    const behind = await newNote();
+    await write(centre, behind, "start from the server");
+    expect(await joinedWith(behind)).toBe("start from the server");
+    expect(await noteOf(device, behind)).toBe("start from the server");
+    // this device is ahead: its text goes up first
+    const ahead = await newNote();
+    await write(device, ahead, "start from the device");
+    expect(await joinedWith(ahead)).toBe("start from the device");
+    expect(await noteOf(centre, ahead)).toBe("start from the device");
   }
 
   async function exchangeFails() {
@@ -451,6 +518,17 @@ describe.skipIf(!isTestDatabase())("a joined device's page in the server's live-
     await streamLeft();
   }
 
+  /** The link drops and the device's page joins again, more times than one device may have editors in a room, inside the time a dropped editor keeps
+   *  its place; no leave gets through. It is always let in: the places it lost are given to it again. */
+  async function rejoinsAfterCuts() {
+    const note = await newNote();
+    for (let i = 0; i <= ROOM_LIMITS.editorsPerPersonInRoom; i++) {
+      const mine = await inRoom(device, note);
+      proxy.cutAll();
+      await until("the page's stream to end with the server's", () => mine.ended);
+    }
+  }
+
   /** A page that leaves while its stream is still being asked for: the server is not given a stream nobody reads. */
   async function streamLeft() {
     const note = await newNote();
@@ -490,7 +568,8 @@ describe.skipIf(!isTestDatabase())("a joined device's page in the server's live-
       log.push("handed back");
       const next = new Page(device, note);
       // until the room's text is stored and taken, the page edits the ordinary way
-      await until("the device to join again", async () => (await next.join()).status === 200);
+      // paced under the server's limit of joins in ten seconds, which the page asked for next shares
+      await until("the device to join again", async () => (await next.join()).status === 200 || (await sleep(600), false));
       expect(await next.listen()).toBe(200);
       pages.push(next);
       return next;
@@ -566,6 +645,39 @@ describe.skipIf(!isTestDatabase())("a joined device's page in the server's live-
     // the room went with the server: it cannot tell, and the device's note is the server's
     expect([back.status, back.json], back.text).toEqual([200, { stored: false }]);
     expect(await noteOf(device, note)).toBe("start before");
+  }
+
+  /** Away for so long that the server's room is gone, with words never sent: no room can tell, and the note is left as the server has it. */
+  async function aDayAway() {
+    const note = await newNote();
+    const mine = await inRoom(device, note);
+    proxy.blocked = (path) => path.includes("/api/peer/");
+    proxy.cutAll();
+    await until("the device page's stream to end", () => mine.ended);
+    expect(await mine.type(" yesterday")).toBe(false);
+    await stop(centreProc);
+    await startCentre();
+    const moved = await centre.call(`/api/nodes/${note}`, { method: "PATCH", body: { markdown: "start today" } });
+    expect(moved.status, moved.text).toBe(200);
+    proxy.blocked = () => false;
+    const back = await mine.handBack();
+    expect([back.status, back.json], back.text).toEqual([200, { stored: false }]);
+    expect(await noteOf(device, note)).toBe("start today");
+  }
+
+  /** The server's switch decides: turned off, the device offers no live editing and joins nothing, with its own switch still on. */
+  async function serverSwitch() {
+    const note = await newNote();
+    const on = centreEnv;
+    for (const [env, says] of [[{ ...on, ONDEN_PEER_COLLAB: "0" }, undefined], [on, true]] as const) {
+      await stop(centreProc);
+      centreEnv = env;
+      await startCentre();
+      expect((await exchange()).done).toBe(true);
+      expect(await offered()).toBe(says);
+      const res = await new Page(device, note).join();
+      expect(res.status, res.text).toBe(says ? 200 : 404);
+    }
   }
 
   async function removed() {

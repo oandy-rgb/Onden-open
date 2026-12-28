@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoteHistory } from "../components/history";
+import { FollowWikilink } from "../hooks/followWikilink";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
@@ -578,5 +579,26 @@ describe("the days a note changed", () => {
   it("has no strip for a note that changed on one day only", () => {
     show();
     expect(screen.queryByRole("list", { name: "Days this note changed" })).toBeNull();
+  });
+});
+
+describe("a [[link]] in the history is followed as in the note", () => {
+  it.each([["to no note", null], ["to a note", "n2"]] as const)("a link %s goes to the workspace's one follow", async (_, id) => {
+    const follow = vi.fn(async (...args: unknown[]) => { (args[4] as { openNote: (opened: string) => void }).openNote("opened"); });
+    const other: ContentNode = { ...node, id: "n2", title: "沒有這一篇", slug: "other" };
+    const onOpenNote = vi.fn(), onClose = vi.fn();
+    const body = "看 [[沒有這一篇]]";
+    const only = [{ id: "v1", title: "Plan", markdown: body, changed_at: "2026-09-03T08:00:00Z", actor_name: "Me", actor_type: "user" }];
+    h.versions.mockResolvedValue(only);
+    render(
+      <FollowWikilink value={follow}>
+        <NoteHistory node={node} versions={only}
+          currentMarkdown={body} nodes={id ? [node, other] : [node]} online onOpenNote={onOpenNote} onClose={onClose} />
+      </FollowWikilink>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "沒有這一篇" }));
+    expect(follow).toHaveBeenCalledWith(id ? other.slug : "沒有這一篇", id, expect.objectContaining({ id: "n1" }), undefined, { openNote: expect.any(Function) });
+    expect(onOpenNote).toHaveBeenCalledExactlyOnceWith("opened");
+    expect(onClose).toHaveBeenCalled();
   });
 });

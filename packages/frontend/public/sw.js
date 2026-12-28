@@ -45,7 +45,8 @@
 //     old "cache-first broke lazy imports" problem was a miss that never fell
 //     back to the network; here a miss always does.)
 //     The text recognition files (/ocr/<version>/*) are kept the same way: their
-//     folder is the version, so a cached copy is never stale.
+//     folder is the version, so a cached copy is never stale. So are the files
+//     pdf.js decodes scans and reads fonts' character maps with (/pdfjs/<version>/*).
 //   - the local database engine (/sql.js/*.wasm), fonts, icons, manifest:
 //     network-first with the cached copy as the offline fallback. They are not
 //     hashed, so serving a cached copy while online could pair an old wasm with
@@ -99,8 +100,9 @@ const NEW_BUILD_WAIT_MS = 30000;
 const GATEWAY_DOWN = new Set([502, 503, 504]);
 
 function isHashedAsset(url) {
-  // The text recognition files (/ocr/<tesseract.js version>/…, scripts/ocrAssets.mjs) are named by their version: never stale either.
-  return url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/ocr/");
+  // The text recognition files (/ocr/<tesseract.js version>/…) and pdf.js's (/pdfjs/<version>/…) are named by their version
+  // (scripts/servedFiles.mjs): never stale either.
+  return url.pathname.startsWith("/_astro/") || url.pathname.startsWith("/ocr/") || url.pathname.startsWith("/pdfjs/");
 }
 
 function isStaticAsset(url) {

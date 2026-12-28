@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { servedFilesPlugin } from "./servedFiles.mjs";
 
 const require = createRequire(import.meta.url);
 const dirOf = (pkg) => dirname(require.resolve(`${pkg}/package.json`));
@@ -29,28 +30,9 @@ export function ocrAssetFiles() {
   };
 }
 
-const TYPES = { ".js": "text/javascript" };
 /** The bytes served for an installed file. */
 const served = (file) => (file.endsWith(".gz") ? gunzipSync(readFileSync(file)) : readFileSync(file));
 
 export default function ocrAssetsPlugin() {
-  const base = `ocr/${OCR_VERSION}/`;
-  return {
-    name: "onden-ocr-assets",
-    configureServer(server) {
-      const files = ocrAssetFiles();
-      server.middlewares.use((req, res, next) => {
-        const path = (req.url ?? "").split("?")[0].replace(/^.*?\/ocr\//, "ocr/");
-        const file = path.startsWith(base) ? files[path.slice(base.length)] : undefined;
-        if (!file) return next();
-        res.setHeader("Content-Type", TYPES[file.slice(file.lastIndexOf("."))] ?? "application/octet-stream");
-        res.end(served(file));
-      });
-    },
-    generateBundle() {
-      // Only the bundle the browser loads (Astro also builds a server bundle).
-      if (this.environment && this.environment.name !== "client") return;
-      for (const [path, file] of Object.entries(ocrAssetFiles())) this.emitFile({ type: "asset", fileName: `${base}${path}`, source: served(file) });
-    },
-  };
+  return servedFilesPlugin({ name: "onden-ocr-assets", folder: `ocr/${OCR_VERSION}/`, files: ocrAssetFiles, read: served });
 }

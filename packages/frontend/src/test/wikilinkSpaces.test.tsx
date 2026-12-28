@@ -13,6 +13,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import MarkdownRenderer from "../components/MarkdownRenderer";
 import NoteVersionHistory from "./versionHistoryHarness";
+import RealWikilinkFollow from "./helpers/realWikilinkFollow";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { findBacklinkSnippet } from "../lib/backlinks";
@@ -133,7 +134,7 @@ describe("version history", () => {
       id: "v1", title: "Weekly", markdown: "Old body: [[Plan]].", changed_at: "2026-10-01T00:00:00Z",
       actor_name: "Me", actor_type: "user", saves: 1,
     }];
-    render(<NoteVersionHistory node={inB} nodeVersions={versions} onSelectNode={onSelectNode} />);
+    render(<RealWikilinkFollow><NoteVersionHistory node={inB} nodeVersions={versions} onSelectNode={onSelectNode} /></RealWikilinkFollow>);
     fireEvent.click(screen.getByRole("button", { name: "All versions" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByRole("button", { name: "Plan" });

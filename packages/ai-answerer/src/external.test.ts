@@ -1,5 +1,5 @@
 // External mode (external.mjs) against a stand-in server: the commands an external agent's schedule runs, one by one.
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -68,6 +68,37 @@ describe("external mode", () => {
     expect(((await stat(join(dir, "state.json"))).mode & 0o777).toString(8)).toBe("600");
     // The question is done: the next `next` looks for a new one.
     expect((await ext(["next"])).json).toEqual({ id: null });
+  });
+
+  it("a picture on the question is a private file next names, gone once the question is over", async () => {
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]);
+    for (const [end, stdin] of [["finish", "A cat."], ["fail", ""]] as const) {
+      await server({ jpeg: bytes.toString("base64") });
+      await rm(join(dir, "state.json"), { force: true });
+      const next = await ext(["next"]);
+      const path = next.json.image;
+      expect(await readFile(path)).toEqual(bytes);
+      expect(((await stat(path)).mode & 0o777).toString(8)).toBe("600");
+      expect(next.json.instructions).toContain(path);
+      expect(next.printed).not.toContain(bytes.toString("base64"));
+      expect((await ext(["next"])).json).toEqual({ ...next.json, resumed: true });
+      expect((await ext([end], { stdin })).json).toMatchObject({ ok: true });
+      expect((await readdir(dir)).sort()).toEqual(["ai.key", "state.json"]);
+      await fake!.close();
+    }
+  });
+
+  it.each(["past its time", "cancelled"])("the picture of a question %s goes with it; the next question, without one, names none", async (how) => {
+    const f = await server({ jpeg: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64") });
+    const next = await ext(["next"]);
+    if (how === "cancelled") f.state.status = "cancelled"; // only the next `next` finds out
+    else await ext(["tools"], { now: () => Date.parse(next.json.answer_before) + 1 });
+    f.state.jpeg = undefined;
+    f.state.ids = ["s2"];
+    const plain = await ext(["next"]);
+    expect(plain.json).toMatchObject({ id: "s2", instructions: "You answer in the note." });
+    expect(plain.json).not.toHaveProperty("image");
+    expect((await readdir(dir)).sort()).toEqual(["ai.key", "state.json"]);
   });
 
   it("a second next before finishing prints the same question again without claiming another", async () => {

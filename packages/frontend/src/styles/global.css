@@ -119,7 +119,9 @@ button {
     transform var(--onden-motion-instant) var(--onden-motion-ease);
 }
 
-button:active:not(:disabled) {
+/* Zero specificity: a button placed by its own `transform` (a map pin, a board's fold button) keeps it while pressed.
+   Outranking it sent the pin to the corner of the map on mouse down, so the click never reached it. */
+:where(button:active:not(:disabled)) {
   transform: translateY(0.5px);
 }
 

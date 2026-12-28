@@ -11,7 +11,8 @@ import { config, isTest } from "./config.js";
 import { plainHttpWarning } from "./plainHttp.js";
 import { startPeriodicJob } from "./backgroundJobs.js";
 import { finishPendingMediaRemovals } from "./services/media.js";
-import { hubScheduleDeps, isDesktopBackend } from "./services/peerJoin.js";
+import { hubScheduleDeps, isDesktopBackend, learnServerRooms } from "./services/peerJoin.js";
+import { straight } from "./services/peerSteps.js";
 import { startPeerSchedule } from "./services/peerSchedule.js";
 import { startOutboxReconciler } from "./services/outbox.js";
 import { startRowChangeListener } from "./services/rowsChanged.js";
@@ -169,6 +170,8 @@ if (!isTest()) {
   // periodic scheduler off removes a second caller that could consume the
   // harness's one-shot proxy ticket while a fault is being injected.
   if (isDesktopBackend() && !config.is("ONDEN_TEST_DISABLE_PEER_SCHEDULE", "1")) startPeerSchedule(hubScheduleDeps);
+  // the desktop app asks its server once, before the first page hears whether live editing is offered (the browser version: browser/peerNode.ts)
+  if (isDesktopBackend()) await learnServerRooms(straight);
   const hostname = config.listenHost();
   serve({ fetch: app.fetch, port, hostname });
   log.info("boot", `Onden backend listening on ${hostname ?? "all interfaces"}:${port}`);

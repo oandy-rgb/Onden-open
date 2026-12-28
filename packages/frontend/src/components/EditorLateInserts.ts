@@ -5,7 +5,7 @@ import type { ContentNode } from "../lib/api";
 import { addToast } from "../lib/appStore";
 import { useT } from "../lib/i18n";
 import { blockTagText, type CompletionFollowUp, type InsertPageKind } from "../lib/editorCompletion";
-import { hasUntickedBoxOnLine } from "../lib/editorCheckboxes";
+import { canBecomeTask, taskSlotPos } from "../lib/editorBlocks";
 import { insertBlockTag } from "../lib/editorParagraphActions";
 import { dispatchUserEdit } from "../lib/editorFormat";
 import { createLateSpots, type LateSpot } from "../lib/editorLateSpot";
@@ -120,7 +120,7 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
     const create = onCreateTaskRef.current;
     const view = viewRef.current;
     if (view && taskWordRef.current) {
-      if (insertBlockTag(view, pos, taskWordRef.current)) { view.focus(); made(); }
+      if (insertBlockTag(view, taskSlotPos(view.state, pos) ?? pos, taskWordRef.current)) { view.focus(); made(); }
       return;
     }
     if (!create || !view) return;
@@ -143,12 +143,11 @@ export function useEditorLateInserts({ viewRef, nodeKeyRef, taskWord, host }: {
     made();
   }, [stillOn, viewRef, nodeKeyRef, onCreateTaskRef]);
 
-  /** The task shortcut. False (the key falls through) unless the caret's line is an unticked checkbox and a task
-   *  can be made. */
+  /** The task shortcut. False (the key falls through) unless the caret's line can become a task and one can be
+   *  made. */
   const promoteTaskAtCaret = useCallback((view: EditorView, made: () => void): boolean => {
     if (!onCreateTaskRef.current && !taskWordRef.current) return false;
-    const line = view.state.doc.lineAt(view.state.selection.main.head);
-    if (!hasUntickedBoxOnLine(view.state, line.from, line.to)) return false;
+    if (!canBecomeTask(view.state, view.state.selection.main.head)) return false;
     void promoteTask(view.state.selection.main.head, made);
     return true;
   }, [promoteTask, onCreateTaskRef]);

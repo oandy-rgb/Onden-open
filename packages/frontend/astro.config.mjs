@@ -7,6 +7,7 @@ import { codeNotices } from "./scripts/codeNotices.mjs";
 import { fontNotices } from "./scripts/fontNotices.mjs";
 import hoverWithPointer from "./scripts/hoverWithPointer.mjs";
 import ocrAssetsPlugin from "./scripts/ocrAssets.mjs";
+import pdfjsAssetsPlugin from "./scripts/pdfjsAssets.mjs";
 import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 
 // One id per build: lib/lazyWithReload.ts keys its one-reload-per-build guard
@@ -21,7 +22,7 @@ const BUILD_ID = process.env.ONDEN_BUILD_ID || Date.now().toString(36);
 export default defineConfig({
   integrations: [react()],
   vite: {
-    plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin(), fontNotices(), codeNotices()],
+    plugins: [tailwindcss(), bootReportPlugin(), ocrAssetsPlugin(), pdfjsAssetsPlugin(), fontNotices(), codeNotices()],
     // A worker is one file: the explainer's (lib/explainer/worker.ts) has a library that loads itself with import().
     build: { rollupOptions: { treeshake: { moduleSideEffects: (id) => !REGISTERS_OWN_STATE_ONLY.test(id) } } },
     worker: { rollupOptions: { output: { inlineDynamicImports: true } } },

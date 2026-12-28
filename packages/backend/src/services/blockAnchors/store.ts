@@ -201,6 +201,17 @@ export async function anchorHolderNote(workspaceId: string, anchorId: string): P
   return row?.note_id ?? null;
 }
 
+/** Which note holds each of `anchorIds` (any status); an id no anchor of the workspace has is not listed. */
+export async function anchorHolders(workspaceId: string, anchorIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let at = 0; at < anchorIds.length; at += 1000) {
+    const rows = await db.selectFrom("block_anchors").select(["anchor_id", "note_id"])
+      .where("workspace_id", "=", workspaceId).where("anchor_id", "in", anchorIds.slice(at, at + 1000)).execute();
+    for (const row of rows) out.set(row.anchor_id, row.note_id);
+  }
+  return out;
+}
+
 /** The notes (ids) that hold any of the valid anchors `anchorIds`. */
 export async function noteIdsHoldingAnchors(workspaceId: string, anchorIds: readonly string[]): Promise<string[]> {
   if (anchorIds.length === 0) return [];

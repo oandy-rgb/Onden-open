@@ -1,6 +1,7 @@
 // The right column of 「最近刪除」: what the selected note said when it was deleted (read only),
 // with the button to bring it back.
-import { Suspense } from "react";
+import { Suspense, useContext } from "react";
+import { FollowWikilink, OpenOnlyLinks } from "../../hooks/followWikilink";
 import { Button, LoadError } from "../ui";
 import { useAllNodes } from "../../lib/appStore";
 import { lazyWithReload } from "../../lib/lazyWithReload";
@@ -33,8 +34,11 @@ export default function WorkspaceHistoryDeletedPane({ note, blankCount, online, 
 
 function DeletedNoteBody({ note, online, busy, onRescue }: Omit<Props, "note" | "blankCount"> & { note: DeletedNote }) {
   const t = useT();
+  const followWikilink = useContext(FollowWikilink);
   const nodes = useAllNodes();
   const [body, reload] = useLoad(() => fetchDeletedBody(note.id), [note.id]);
+  // Its links are read from where it was, and only open.
+  const from = { id: note.id, space_id: note.space_id };
   return (
     <div className="wh-deleted-detail">
       <header className="wh-deleted-detail-head">
@@ -50,7 +54,10 @@ function DeletedNoteBody({ note, online, busy, onRescue }: Omit<Props, "note" | 
         {body.status === "ready" && (body.value.markdown.trim() === ""
           ? <EmptyState size="inline" title={t("This version has no text.")} />
           : <Suspense fallback={<EmptyState size="inline" title={t("Loading…")} />}>
-              <OverviewPreview draft={body.value.markdown} nodes={nodes} onOpenWikilink={() => {}} />
+              <OpenOnlyLinks value>
+                <OverviewPreview draft={body.value.markdown} nodes={nodes} from={from}
+                  onOpenWikilink={(label, targetId, blockId) => void followWikilink(label, targetId, from, blockId, { createMissing: false })} />
+              </OpenOnlyLinks>
             </Suspense>)}
       </div>
     </div>

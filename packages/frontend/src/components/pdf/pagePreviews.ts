@@ -14,6 +14,7 @@
 
 import type { DrawTier } from "../../lib/ink";
 import { createElement } from "../../lib/documentAccess";
+import { releasePdfPage } from "../../lib/pdf";
 import { onAppResume } from "../../lib/appResume";
 import { PREVIEW_FILL_RANK, PREVIEW_ON_SCREEN_RANK, type DrawQueue } from "./drawQueue";
 import type { PdfDocument, PdfPage } from "./usePdfDocument";
@@ -175,7 +176,7 @@ export function createPagePreviews(doc: Pick<PdfDocument, "getPage">, draws: Dra
           current = null;
           add(mine.page, canvas);
           // A page no sheet is using lets go of what was decoded to draw it.
-          if (!inUse(mine.page)) page.cleanup();
+          if (!inUse(mine.page)) releasePdfPage(page);
           soon();
         }, (error: unknown) => {
           releaseCanvas(canvas);

@@ -50,10 +50,10 @@
 
 ## 4. 內文三方合併
 
-兩台裝置改同一篇時，伺服器用「寫入端載入時的基準／寫入端現在送的／伺服器現有的」按段落合併（2026-12-27 起；算不出來才退回逐行 diff3）；
+兩台裝置改同一篇時，伺服器用「寫入端載入時的基準／寫入端現在送的／伺服器現有的」按段落合併（2026-12-27 起；算不出來就整篇列成衝突）；
 不同段、同一段裡不同的行，兩邊都留；同一行、同一張表、同一個程式碼區塊兩邊改得不同是衝突，較晚存的留著，另一邊進歷史與收件匣。寫入只送差異（`textPatch`）。
 
-- 位置：`packages/backend/src/services/noteMerge/`（入口 `index.ts`）、逐行的 `services/eventLog/bodyMerge.ts`、`bodyPatch.ts`；`packages/markdown/src/textPatch.ts`
+- 位置：`packages/backend/src/services/noteMerge/`（入口 `index.ts`）、舊的逐行合併 `services/eventLog/bodyMerge.ts`、`bodyPatch.ts`；`packages/markdown/src/textPatch.ts`
 - 專文：[只送差異的寫入](patch-writes.md)
 
 ## 5. 模組

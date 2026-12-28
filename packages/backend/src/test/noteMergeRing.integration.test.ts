@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { mergeByHistory } from "../services/bodyLineage.js";
-import { composeParagraphs } from "../services/noteMerge/compose.js";
+import { mergeParagraphs } from "../services/noteMerge/paragraphs.js";
 import { readUnit, shownHeadsOf } from "../spine/stampedMerge/index.js";
 import { sha256Hex } from "../utils.js";
 import type { RealNode } from "./helpers/distSim/realNode.js";
@@ -39,7 +39,7 @@ describe.skipIf(!isTestDatabase())("parents that form a ring in the change recor
     await on(a, async () => {
       const heads = await headsOf(a.ws, id);
       expect(heads).toHaveLength(2);
-      expect(await mergeByHistory(id, heads, composeParagraphs), "the history is whole before the damage").toHaveProperty("merge");
+      expect(await mergeByHistory(id, heads, mergeParagraphs), "the history is whole before the damage").toHaveProperty("merge");
 
       // both sides fork from "three", which stays whole; two versions under it, "one" and "two", now name each other: a ring below the common version
       const keyOf = async (text: string) => (await q<{ key: string }>(
@@ -52,7 +52,7 @@ describe.skipIf(!isTestDatabase())("parents that form a ring in the change recor
         [id, one, two]);
       expect(changed.rowCount).toBe(1);
 
-      expect(await mergeByHistory(id, heads, composeParagraphs)).toEqual({ reason: "chain_broken" });
+      expect(await mergeByHistory(id, heads, mergeParagraphs)).toEqual({ reason: "chain_broken" });
     });
   }, 600_000);
 
@@ -84,7 +84,7 @@ describe.skipIf(!isTestDatabase())("parents that form a ring in the change recor
         `UPDATE note_body_edits SET parent_keys = ARRAY[parent_keys[1], parent_keys[1], $2] WHERE note_id = $1 AND parent_keys = ARRAY[$3]::text[] AND version_key <> $4`,
         [id, first, three, one])).rowCount).toBe(2);
 
-      const answer = await mergeByHistory(id, heads, composeParagraphs);
+      const answer = await mergeByHistory(id, heads, mergeParagraphs);
       for (const row of whole) await q(`UPDATE note_body_edits SET parent_keys = $3 WHERE note_id = $1 AND version_key = $2`, [id, row.key, row.parents]);
       expect(answer).toEqual({ reason: "chain_broken" });
     });

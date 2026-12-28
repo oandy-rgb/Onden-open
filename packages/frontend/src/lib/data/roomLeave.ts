@@ -15,6 +15,12 @@
 //  - the note is exactly the list's end, or there is nothing of this page's own: done;
 //  - for the maker, the note is a text it went through itself with only its own typing since: save onto that;
 //  - otherwise write nothing and keep the version for the person ("keep").
+//
+// Where the page's own backend keeps a copy of the note apart from the server (`ownCopy`, one of the owner's joined devices:
+// docs/architecture/proposals/coedit-own-copy-devices-2026-12-24.md §3.2), that copy may lack what the room has, and a save
+// onto it of words the room took would hold them twice. So it is written only when nothing on the screen is from the room and
+// not yet on the device: no batch possibly on its way, nothing taken in since `base`. Otherwise the list goes to the room, and
+// where no room can tell, the version is kept for the person: never matched up by this rule.
 // Nothing here writes. The caller (draftRoomHold) does what the verdict says, and keeps the record on this device until
 // one is reached.
 
@@ -51,6 +57,9 @@ export type RoomLeft = {
   since: unknown;
   /** The page's text now. */
   text: string;
+  /** Set where the page's backend keeps its own copy of the note (CollabJoin `own_copy`). `mayBeInRoom`: something on the screen
+   *  may have come through the room and not be on the device (a batch possibly on its way, or anything taken in since `base`). */
+  ownCopy?: { mayBeInRoom: boolean };
   /** When the record was last written on this device. */
   at?: number;
 };
@@ -109,8 +118,13 @@ function ownLineage(left: RoomLeft): Set<string> {
   }
 }
 
+/** A device's page with nothing on the screen that came through the room and is not on the device (see the top). */
+const onlyHere = (left: RoomLeft): boolean => !!left.ownCopy && !left.ownCopy.mayBeInRoom;
+
 /** Hands `left`'s list to the server. `maker`: this page made its `clientId` (only that page may save onto what the note reads). */
 export async function askAboutLeft(left: RoomLeft, server: LeaveServer, maker: boolean, tries = 0): Promise<LeaveVerdict> {
+  // (decided before the room is asked: once the list has gone to it, the words may be there)
+  if (maker && onlyHere(left)) return { kind: "save", base: left.base };
   try {
     // (more than the server reads: it would refuse the whole of it, so the note itself answers)
     if (left.pending.length <= HANDBACK_MAX_UPDATES && await server.handBack(left.noteId, left.clientId, left.version, left.pending)) {
@@ -127,12 +141,12 @@ export async function askAboutLeft(left: RoomLeft, server: LeaveServer, maker: b
   catch (error) {
     const why = server.failure(error);
     if (why !== "refused" && why !== "gone") return { kind: "wait" };
-    return maker ? { kind: "save", base: left.base } : { kind: "keep", current: left.base };
+    return maker && !left.ownCopy ? { kind: "save", base: left.base } : { kind: "keep", current: left.base };
   }
   // nothing of this editor's to bring: the others' words are their pages' to keep
   if (current === left.end || !left.own) return { kind: "stored", current };
   try {
-    if (maker && ownLineage(left).has(current)) return { kind: "save", base: current };
+    if (maker && !left.ownCopy && ownLineage(left).has(current)) return { kind: "save", base: current };
   } catch { /* a record that does not add up tells nothing */ }
   return { kind: "keep", current };
 }

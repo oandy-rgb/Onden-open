@@ -6,6 +6,7 @@ import { parseBody, parseQuery, uuidParam } from "../../routes/params.js";
 import type { ActorCtx } from "../../types.js";
 import { collabRooms } from "./rooms.js";
 import { serveStream } from "./stream.js";
+import { forwardToHub } from "./hubForward.js";
 import { ROOM_LIMITS } from "./limits.js";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 
@@ -15,6 +16,9 @@ import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 // (rooms.ts), so nothing here is a write that history, sync or undo would have to know about.
 // docs/architecture/realtime-collab.md.
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
+
+// On a device that joined a server, the room is the server's (hubForward.ts); anywhere else, and with the switch off, every route below answers.
+router.use("/notes/:nodeId/*", async (c, next) => (await forwardToHub(c)) ?? next());
 
 // The reverse proxy caps request bodies before they reach the backend. The room itself applies requestBytes through the
 // decoded batch and engine limits, returning collab_behind so an oversized paste falls back to ordinary saving. This route

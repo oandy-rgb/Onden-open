@@ -1,4 +1,5 @@
 import { Suspense, memo, useMemo, useState, useSyncExternalStore } from "react";
+import type { AttrWriteHandlers } from "./NoteTagCards";
 import { parseBlocks } from "@onden/markdown";
 import { blockAnchorsEnabled, watchAnchors } from "../lib/blockAnchorStore";
 import { noteNeighborhood } from "../lib/noteNeighborhood";
@@ -40,14 +41,12 @@ const InfoParagraphs = lazyWithReload(() => import("./InfoParagraphs"));
 // Store data is self-sourced and BuilderApp's callbacks are identity-stable, so
 // the memoized inspector skips renders for unrelated BuilderApp state (palette
 // typing, dialogs, context menus).
-type Props = {
+type Props = AttrWriteHandlers & {
   node: ContentNode | null;
   /** Open a note or a tag page from the panel. */
   onSelectNode: (id: string) => void;
   // Offline-aware attribute write handlers (Day 3 local-first work). Threaded
   // through to the tag cards' fields.
-  onAttrUpsert?: (nodeId: string, key: string, value: string, opts?: { value_type?: string; is_inheritable?: boolean }) => Promise<unknown>;
-  onAttrRemove?: (nodeId: string, key: string) => Promise<unknown>;
   /** Reload app data after a property is generalized into a tag's schema. */
   onTagsChanged?: () => void | Promise<void>;
   /** The 「關係」 tab's 「完整關係」: open the graph page centred on a note. */

@@ -28,6 +28,20 @@ export function wireOf(frame: CollabFrame): Uint8Array {
   return packet;
 }
 
+/** The frames in what has arrived of a stream written with wireOf, each with its bytes as they came, and what is not whole yet. A block with no frame (a
+ *  comment) has `frame: null`. */
+export function framesOf(text: string): { blocks: { block: string; frame: CollabFrame | null }[]; rest: string } {
+  const blocks = [];
+  let rest = text;
+  for (let end = rest.indexOf("\n\n"); end >= 0; end = rest.indexOf("\n\n")) {
+    const block = rest.slice(0, end + 2);
+    rest = rest.slice(end + 2);
+    const data = block.split("\n").find((line) => line.startsWith("data: "))?.slice("data: ".length);
+    blocks.push({ block, frame: data === undefined ? null : JSON.parse(data) as CollabFrame });
+  }
+  return { blocks, rest };
+}
+
 /** The time each person's typing took of this server's thread in the current second (ROOM_LIMITS.workMsPerSecond), over all their editors and rooms.
  *  Where the room's engine asks for it (`holds`), one request that took more than a whole second's share keeps its sender out for as long as that
  *  much takes to earn, so it cannot be sent again the next second. */

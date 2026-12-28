@@ -1673,6 +1673,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Saved views": "已儲存的檢視",
   "{n} new cards available today": "今天可開始 {n} 張新卡片",
   "Waiting to sync": "等待同步",
+  "Not in this device's note yet; it will be merged in once connected": "還沒存進這台的筆記，連上後會併進去",
   "Pin tag": "釘選標籤",
   "Unpin tag": "取消釘選",
   "Export tag": "匯出標籤",

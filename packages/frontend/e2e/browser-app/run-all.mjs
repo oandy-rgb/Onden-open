@@ -24,14 +24,20 @@ const WINDOWS = ["chromium", "mobile-chrome"];
 const LONGEST = 20 * 60_000;
 
 const summary = [], took = [];
+/** One script's result; the daily report reads a failure from this line (scripts/ciScheduledReport.mjs). */
+const row = ([label, result]) => `${label.padEnd(14)} ${result}`;
 let turn = 0;
 /** Runs one script, when it falls in this part, and notes how it ended under `label`. `mayBeMissing`: exit 2 says its browser cannot start here. */
 function run(label, script, args, { mayBeMissing = false } = {}) {
   if (turn++ % parts !== mine - 1) return;
   const from = Date.now();
   const { status } = spawnSync(process.execPath, [join(here, script), ...args], { stdio: "inherit", timeout: LONGEST });
-  took.push([label, Math.round((Date.now() - from) / 1000)]);
-  summary.push([label, status === 0 ? "passed" : mayBeMissing && status === 2 ? "SKIPPED (browser not available)" : "FAILED"]);
+  const seconds = Math.round((Date.now() - from) / 1000);
+  took.push([label, seconds]);
+  const ended = [label, status === 0 ? "passed" : mayBeMissing && status === 2 ? "SKIPPED (browser not available)" : "FAILED"];
+  summary.push(ended);
+  // Said now and not only at the end: a job cut off by its time limit still names what failed before that.
+  console.log(`\nended after ${seconds} s:\n${row(ended)}\n`);
 }
 
 for (const engine of ["chromium", "mobile-chrome", "webkit", "mobile-safari"]) run(engine, "smoke.mjs", [engine, ...passthrough], { mayBeMissing: true });
@@ -175,6 +181,6 @@ for (const args of chromiumRan ? [["1280"], ["tablet-1204"], ["1280", "--prefix"
 if (chromiumRan) run("dayWalkTablet", "dayWalkTablet.mjs", dirArgs);
 
 console.log(`\nseconds: ${took.sort(([, a], [, b]) => b - a).map(([label, s]) => `${label} ${s}`).join(", ")}`);
-console.log("\n" + summary.map(([label, result]) => `${label.padEnd(14)} ${result}`).join("\n"));
+console.log("\n" + summary.map(row).join("\n"));
 // --require-engines (the scheduled CI job): a SKIPPED engine fails too, so a runner without the browsers is not a green night.
 process.exit(summary.some(([, result]) => result === "FAILED" || (requireEngines && result.startsWith("SKIPPED"))) ? 1 : 0);

@@ -119,7 +119,7 @@ function start(host: ConnectivityHost): () => void {
   async function handleOnline() {
     cancelRetry(); // a new attempt supersedes any scheduled retry
     attempting = true;
-    let ok = false;
+    let ok: boolean;
     try {
       ok = await reconnect();
     } finally {

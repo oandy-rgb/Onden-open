@@ -67,8 +67,8 @@
   },
   "devDependencies": {
     "@codemirror/collab": "^6.1.1",
-    "@electric-sql/pglite": "^0.5.14",
-    "@electric-sql/pglite-pgvector": "^0.0.15",
+    "@electric-sql/pglite": "^0.5.17",
+    "@electric-sql/pglite-pgvector": "^0.0.18",
     "@noble/hashes": "^2.5.1",
     "@types/diff-match-patch": "^1.0.36",
     "@types/mdast": "^4.0.4",

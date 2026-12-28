@@ -1,8 +1,8 @@
 diff --git a/node_modules/astro/dist/core/build/plugins/plugin-css.js b/node_modules/astro/dist/core/build/plugins/plugin-css.js
-index 9b650c1..1e845d2 100644
+index eb2745f..1e845d2 100644
 --- a/node_modules/astro/dist/core/build/plugins/plugin-css.js
 +++ b/node_modules/astro/dist/core/build/plugins/plugin-css.js
-@@ -100,18 +100,17 @@ function rollupPluginAstroBuildCSS(options) {
+@@ -100,19 +100,17 @@ function rollupPluginAstroBuildCSS(options) {
            }
          }
        }
@@ -14,6 +14,7 @@ index 9b650c1..1e845d2 100644
          if (meta.importedCss.size < 1) continue;
          if (this.environment?.name === ASTRO_VITE_ENVIRONMENT_NAMES.client) {
 -          for (const id of Object.keys(chunk.modules)) {
+-            if (!isCSSRequest(id)) continue;
 -            for (const pageData of getParentClientOnlys(id, this, internals)) {
 -              for (const importedCssImport of meta.importedCss) {
 -                const cssToInfoRecord = pagesToCss[pageData.moduleSpecifier] ??= {};
@@ -26,7 +27,7 @@ index 9b650c1..1e845d2 100644
              }
            }
            for (const id of Object.keys(chunk.modules)) {
-@@ -298,11 +297,20 @@ function rollupPluginAstroBuildCSS(options) {
+@@ -299,11 +297,20 @@ function rollupPluginAstroBuildCSS(options) {
            sheetAddedToPage = true;
          }
          const wasInlined = toBeInlined && sheetAddedToPage;
@@ -49,7 +50,7 @@ index 9b650c1..1e845d2 100644
            delete bundle[id];
            for (const chunk of Object.values(bundle)) {
              if (chunk.type === "chunk") {
-@@ -340,10 +348,35 @@ function shouldDeleteCSSChunk(allModules, internals) {
+@@ -341,10 +348,35 @@ function shouldDeleteCSSChunk(allModules, internals) {
    }
    return true;
  }

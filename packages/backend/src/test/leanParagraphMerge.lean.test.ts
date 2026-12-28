@@ -1,5 +1,5 @@
 // 隨機對拍：段落合併的 Lean 模型（formal/lean/Onden/ParagraphMerge.lean，執行端 ParagraphRun.lean）與實作（services/noteMerge）。
-// 底稿與各邊的版本由這裡造（段落一到三行）。「哪一段改成哪一段」模型當成輸入、不模仿 cut.ts 的 lineUp 怎麼猜，所以餵給它的就是實作猜出來的配對
+// 底稿與各邊的版本由這裡造（段落一到三行）。「哪一段改成哪一段」模型當成輸入、不模仿 cut.ts 的 lineUp 怎麼猜，所以餵給它的就是實作猜出來的配對（`cutStretches` 的 `lined`）
 // （`lineUp` 找得有距離上限，跳過配對時也看下兩段，猜的不一定是造版本時的那一個）。段落是互不相像的隨機漢字串。比兩件事：
 //   1. 切段：`cutStretches` 切出來的各邊小段（含 `cutAsHeld` 照另一邊切法重切）和模型一字不差。
 //   2. 結果：`mergeParagraphs` 的內文、有沒有要問、給人選的版本和模型一樣。實作另外幾個讀字的檢查（模型當成任意的 `reject`）
@@ -120,9 +120,10 @@ const inputOf = (base: string, sides: readonly MergeSide[]): Input => ({ base: u
 
 /**
  * 一組拆成要比的幾次合併。`whole`：整篇按段合的那一次，各邊是 `answerByParagraphs` 實際拿去合的版本（逐行合過；合出來的字多於各邊打的就
- * 退回原來的版本，和 paragraphs.ts 同一個條件）。`lines`：逐行合併裡面對每一段的行做的合併。
+ * 退回原來的版本，和 paragraphs.ts 同一個條件）。`written`：逐行合過時，沒逐行合的那一次；讀字的檢查不收 `whole` 的答案時，實作改用這一次。
+ * `lines`：逐行合併裡面對每一段的行做的合併。
  */
-function inputsOf(c: Case): { whole: Input; lines: Input[]; agreed: boolean } {
+function inputsOf(c: Case): { whole: Input; written: Input | null; lines: Input[] } {
   const base = c.base.join("\n\n");
   const written = differing(base, sidesOf(c));
   const lines: Input[] = [];
@@ -134,14 +135,14 @@ function inputsOf(c: Case): { whole: Input; lines: Input[]; agreed: boolean } {
   const was = unitsOf(base);
   const back = !!merge && gainsUntyped(was, was, unitsOf(merge.merged), written.map((s) => unitsOf(s.text)));
   const sides = back ? written : onLines;
-  return { whole: inputOf(base, sides), lines: lines.filter((l) => l.sides.length > 1), agreed: sides.some((s, k) => s.text !== written[k]!.text) };
+  const agreed = sides.some((s, k) => s.text !== written[k]!.text);
+  return { whole: inputOf(base, sides), written: agreed ? inputOf(base, written) : null, lines: lines.filter((l) => l.sides.length > 1) };
 }
 
 const placed = (s: Stretch): Piece => ({ frm: s.from, len: s.to - s.from, now: s.units.map((u) => u.key) });
 
 /**
- * `lined`：模型的輸入，每邊照 `paragraphChanges` 取沒改的段落之間那幾塊，各塊配好對的小段（一次只把一塊交給 `cutStretches`，
- * 沒有另一邊可照著重切）。`cut`：實作把各邊一起切的結果。
+ * `lined`：模型的輸入，每邊照 `paragraphChanges` 取沒改的段落之間那幾塊，各塊配好對的小段（`cutStretches` 的 `lined`，還沒照另一邊重切）。`cut`：實作把各邊一起切的結果。
  */
 function implCut(c: Input): { lined: Piece[][][]; cut: Stretch[][] } {
   const base = unitsOf(c.base.join("\n\n"));
@@ -155,8 +156,9 @@ function implCut(c: Input): { lined: Piece[][][]; cut: Stretch[][] } {
     }
     return out;
   });
-  const lined = sides.map((side) => side.map((stretch) => cutStretches(base, [[stretch]]).stretches[0]!.map(placed)));
-  return { lined, cut: cutStretches(base, sides).stretches };
+  const { lined: pairs, stretches } = cutStretches(base, sides);
+  const lined = pairs.map((side) => side.map((pieces) => pieces.map(({ from, was, now }) => ({ frm: from, len: was.length, now: now.map((u) => u.key) }))));
+  return { lined, cut: stretches };
 }
 
 /** 配對是輸入，但要是這個版本的配對：照小段換掉底稿得回整篇，一段不多一段不少。 */
@@ -224,15 +226,15 @@ describe.skipIf(!HAVE_LEAN)("段落合併：Lean 模型 ＝ noteMerge（沒有 L
     const cases = fc.sample(caseArb, { seed: PROPS_SEED, numRuns: RUNS });
     const tally = { 合好: 0, 要問: 0, 整篇要問: 0, 模型答不出: 0, 照另一邊重切: 0, 讀字的檢查退回: 0, 逐行合過: 0, 逐行合完不到兩版: 0, 段落裡的行: 0 };
     // `given`：交給實作的版本。整篇那一次是原始版本，比的是使用者拿到的答案，不是把逐行合過的版本再合一次
-    const inputs: Array<Input & { given: MergeSide[]; where: () => string; lines: boolean }> = [];
+    const inputs: Array<Input & { given: MergeSide[]; where: () => string; lines: boolean; written?: Input }> = [];
     cases.forEach((c, i) => {
       const where = () => `replay: PROPS_SEED=${PROPS_SEED} LEAN_DIFF_RUNS=${RUNS}，第 ${i} 組 ${JSON.stringify(c)}`;
-      const { whole, lines, agreed } = inputsOf(c);
-      if (agreed) tally.逐行合過++;
+      const { whole, written, lines } = inputsOf(c);
+      if (written) tally.逐行合過++;
       tally.段落裡的行 += lines.length;
       for (const l of lines) inputs.push({ ...l, given: l.sides, where, lines: true });
       if (whole.sides.length > 1) {
-        inputs.push({ ...whole, given: sidesOf(c), where, lines: false });
+        inputs.push({ ...whole, given: sidesOf(c), where, lines: false, written: written ?? undefined });
         return;
       }
       // 逐行合完各邊一樣了：沒有按段合的事可做，答案就是那一版
@@ -245,6 +247,8 @@ describe.skipIf(!HAVE_LEAN)("段落合併：Lean 模型 ＝ noteMerge（沒有 L
       return { lined, cut, order: orderOf(c, cut) };
     });
     const lean = runLean(inputs.map((c, i) => ({ base: c.base, sides: impl[i]!.lined, order: impl[i]!.order })));
+    const again = inputs.flatMap((c, i) => (c.written ? [{ i, c: c.written, ...implCut(c.written) }] : []));
+    const asWritten = new Map(runLean(again.map(({ c, lined, cut }) => ({ base: c.base, sides: lined, order: orderOf(c, cut) }))).map((result, k) => [again[k]!.i, result]));
     inputs.forEach((c, i) => {
       const where = () => `${c.where()}，比的是${c.lines ? "一段裡的行" : "整篇"} ${JSON.stringify({ base: c.base, sides: c.sides })}`;
       const model = lean[i]!;
@@ -267,9 +271,9 @@ describe.skipIf(!HAVE_LEAN)("段落合併：Lean 模型 ＝ noteMerge（沒有 L
         return;
       }
       expect(merged, `實作答不出\n${where()}`).not.toBeNull();
-      const got = shown(merged!), want = canonical(model.answer), whole = canonical(model.whole);
-      const isWhole = same(got, whole);
-      if (isWhole && !same(got, want)) tally.讀字的檢查退回++;
+      const got = shown(merged!), want = canonical(model.answer), other = asWritten.get(i);
+      const isWhole = same(got, canonical((other ?? model).whole));
+      if (!same(got, want) && (isWhole || (other?.answer && same(got, canonical(other.answer))))) tally.讀字的檢查退回++;
       else expect(got, `結果不同\n${where()}`).toEqual(want);
       tally[isWhole ? "整篇要問" : got.clean ? "合好" : "要問"]++;
     });

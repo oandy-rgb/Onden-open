@@ -1,5 +1,5 @@
-// A writer made of async methods whose code is fetched the first time one of them is called, not at boot.
-// For writes that need a connection anyway (a version restore, a module switch, a part moved into a child note):
+// A set of async methods (a writer, a drawer) whose code is fetched the first time one of them is called, not at boot; one fetch for all who ask meanwhile.
+// For writes that need a connection anyway (a version restore, a module switch, a part moved into a child note) and for the text drawn inside another note:
 // the first call waits for one small file, which lib/offlineWarmup keeps for the service worker.
 // A failed fetch is not remembered, so the next call tries again.
 

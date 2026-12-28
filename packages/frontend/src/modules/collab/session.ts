@@ -85,6 +85,9 @@ export class CollabSession {
   private view: EditorView | null = null;
   private clientId = "";
   private canEdit = false;
+  /** The page's backend keeps its own copy of the note (roomLeave.ts), and a batch of the list may be in the room. */
+  private ownCopy = false;
+  private batchOut = false;
   /** The room's engine, known from the join on. */
   private engine!: CollabClientEngine;
   private hold: CollabHold | null = null;
@@ -150,6 +153,7 @@ export class CollabSession {
     this.hold = hold;
     this.clientId = joined.client_id;
     this.canEdit = joined.can_edit;
+    this.ownCopy = joined.own_copy === true;
     this.engine = engine;
     this.synced = Text.of(joined.doc.split("\n"));
     for (const p of joined.participants) this.participants.set(p.client_id, p);
@@ -186,6 +190,8 @@ export class CollabSession {
     const view = this.view!;
     const pending = this.engine.unconfirmed(view.state);
     const base = this.engine.confirmedVersion(view.state);
+    // (the handoff below sends what is waiting)
+    if (pending) this.batchOut = true;
     const left = this.leftover() ?? this.record();
     this.quiet();
     this.o.host.attach(null);
@@ -270,6 +276,7 @@ export class CollabSession {
           this.end("behind");
           return;
         }
+        if (!engine.unconfirmed(view.state)) this.batchOut = false;
         this.refreshStatus();
         if (engine.unconfirmed(view.state)) this.scheduleSend();
         if (this.cursorWaiting) this.scheduleCursor();
@@ -361,6 +368,7 @@ export class CollabSession {
     }
     const key = again?.key ?? this.o.transport.newBatchKey();
     // the record on this device first: once the room may hold these, a record without them is behind it (RoomHold.keepNow)
+    this.batchOut = true;
     this.hold?.keepNow();
     this.sending = true;
     try {
@@ -459,6 +467,7 @@ export class CollabSession {
       others: (this.recovery?.pending ?? []).reduce((upTo, e, i) => (e.own ? upTo : i + 1), 0),
       base: (this.recovery?.base ?? this.synced).toString(), steps: this.recovery?.pending.map((e) => e.changes.toJSON()) ?? [],
       pending: [...pending ?? []], end: text, since: null, text, graph: this.engine.leaveGraph(view.state),
+      ...(this.ownCopy ? { ownCopy: { mayBeInRoom: (!!pending && this.batchOut) || !!this.recovery?.pending.length } } : {}),
     };
   }
 

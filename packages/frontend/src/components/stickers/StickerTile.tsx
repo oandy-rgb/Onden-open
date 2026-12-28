@@ -106,7 +106,7 @@ export default function StickerTile({ label, art, favourite, blocked, picking, p
       <span className="sticker-tile-art">
         {art ? <StickerArtView art={art} dark={dark} /> : <span className="sticker-tile-missing"><ImageIcon size={24} aria-hidden="true" /></span>}
       </span>
-      <span className="sticker-tile-name">{label}</span>
+      {(tapMenu || !art) && <span className="sticker-tile-name">{label}</span>}
       {favourite && <Star className="sticker-tile-star" size={12} aria-hidden="true" />}
       {picking && <span className="sticker-tile-check" aria-hidden="true">{picked && <Check size={12} />}</span>}
     </Pressable>

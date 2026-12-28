@@ -3,14 +3,18 @@
 // the other's, never mixed. A table and a code block stay one unit (docs/architecture/proposals/eg-walker-step3-2026-12-24.md §8).
 import { gainsUntyped, keyCounts, losesUntouched } from "./check.js";
 import { keptPairs, type MergeSide } from "./compose.js";
+import { oncePer } from "./cut.js";
 import { sameParagraph } from "./same.js";
-import { splitUnits, type BodyMerge, type Unit } from "../eventLog/index.js";
+import { hidesBlock, splitUnits, type BodyMerge, type Unit } from "../eventLog/index.js";
 
-/** A unit holds no blank line, so putting one after every line and taking it away again gives the same text back. */
+/** Putting a blank line after every line and taking it away again gives the same text back, also where a block in a list item has blank lines. */
 const spread = (text: string) => text.replace(/\n/g, "\n\n");
 const gather = (text: string) => text.replace(/\n\n/g, "\n");
 
-const ofLines = (u: Unit) => u.kind !== "table" && u.kind !== "code";
+/** Whether a unit is merged line by line: each of its lines stands alone once spread, or belongs to a block that stays whole. One that does not come
+ *  apart so is never merged inside: it would be spread again without end. */
+const ofLines = oncePer((u) => u.kind !== "table" && u.kind !== "code" && !hidesBlock(u)
+  && (!u.key.includes("\n") || splitUnits(spread(u.key)).units.every((part) => part.kind === "code" || !part.key.includes("\n"))));
 
 const linesOf = (u: Unit) => u.key.split("\n");
 /** Whether half of the lines of the shorter one stand in both. */
@@ -33,7 +37,7 @@ function halfTypedOn(was: readonly string[], now: readonly string[]): boolean {
 const heldByLines = (was: readonly string[], now: readonly string[]) => halfHeld(was, now) || halfTypedOn(was, now);
 
 /** The same paragraph, edited by lines: recognisably it, or still holding half of the lines of the shorter one as they were, or of its own typed on. */
-function sameByLines(was: Unit, now: Unit): boolean {
+export function sameByLines(was: Unit, now: Unit): boolean {
   const [before, after] = [linesOf(was), linesOf(now)];
   return sameParagraph(was, now) || heldByLines(before, after);
 }

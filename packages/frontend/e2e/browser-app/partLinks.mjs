@@ -48,6 +48,8 @@ try {
   const openNote = async (id, first) => {
     await page.goto(`${site.base}?view=notes&node=${id}`);
     await page.locator(".cm-content", { hasText: first }).first().waitFor({ timeout: 40_000 });
+    // A reload draws the note from the last copy, read only, until the database is open (「正在開啟…」): keys typed before that go nowhere.
+    await page.locator(".cm-content[contenteditable=true]").first().waitFor({ timeout: 40_000 });
   };
   await openNote(src.id, "看");
   const editor = page.locator(".cm-content").first();

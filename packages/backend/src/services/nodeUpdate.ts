@@ -564,9 +564,8 @@ async function saveNodeChange(
     // must describe the state this write replaces, including earlier queued edits.
     const oldBody = (oldRow.markdown as string) ?? "";
     let newBody = "markdown" in nodeInput ? ((nodeInput.markdown as string) ?? oldBody) : oldBody;
-    // Concurrent-edit merge (services/eventLog/bodyMerge.ts, line-based like
-    // git). When the client supplies the body it BASED its edit on and the
-    // server has moved since, both writers' changes to different lines land.
+    // Concurrent-edit merge (services/noteMerge, paragraph by paragraph). When the client supplies the body it BASED its edit on and the
+    // server has moved since, both writers' changes to different paragraphs, or to different lines of one, land.
     // Lines both changed differently are conflicts: the merged body keeps this
     // writer's text there, and BODY_CONFLICT keeps the other writer's text so
     // the inbox can offer it back.
@@ -586,8 +585,8 @@ async function saveNodeChange(
       // incoming === base (a title-only save re-sends the body it started
       // from) merges to the server's body: skipping it wrote the stale body back.
       const { merged, conflicts, moveNotes = [] } = mergeSavedText(baseMarkdown, newBody, oldBody,
-        { by: record.agentRunRevert ? "run" : record.eventType === "NODE_UPDATED" ? "person" : "restore", keep: record.keepOnConflict,
-          moves: bothWrote ? await movesOfSave(id, baseMarkdown, newBody, oldBody, record.bodyChange?.moves) : undefined });
+        { by: record.agentRunRevert ? "run" : "person", keep: record.keepOnConflict,
+          moves: record.agentRunRevert ? undefined : await movesOfSave(id, baseMarkdown, newBody, oldBody, record.bodyChange?.moves) });
       if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
       if (merged !== newBody) writerSent = newBody;
       newBody = merged;

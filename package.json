@@ -76,8 +76,8 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
-    "@stryker-mutator/core": "^10.1.1",
-    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
     "jscpd": "5.4.3",
     "patch-package": "^8.0.1"
   }

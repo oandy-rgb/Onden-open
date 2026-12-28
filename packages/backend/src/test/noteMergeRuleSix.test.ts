@@ -9,7 +9,7 @@ vi.mock("../services/bodyLineage.js", async (original) => ({ ...(await original<
 /** The view of `texts` (newest first) over `base`, with moves. */
 async function merged(base: string, texts: readonly string[]) {
   const heads = texts.map((text, k) => ({ text, stamp: { wall: 100 - k, counter: 0, origin: "abc"[k]!, seq: 1 } }));
-  const r = await mergeHeadsByParagraphs("rule-six", heads, base, true);
+  const r = await mergeHeadsByParagraphs("rule-six", heads, base);
   if ("reason" in r) throw new Error(r.reason);
   return r.merge;
 }

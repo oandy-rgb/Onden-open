@@ -4,7 +4,7 @@
 // and reload) stays in draftActions.ts, which owns the state through `roomSeam`.
 
 import { ChangeSet, Text } from "@codemirror/state";
-import { addToast, getNode, type SaveStatus } from "../appStore";
+import { addToast, getNode, type RoomSaveStatus } from "../appStore";
 import { changedSpan } from "../changedSpan";
 import { nodeNeedsBody } from "../api";
 import { registerDictionary, t } from "../i18n";
@@ -29,7 +29,7 @@ async function betweenCompositions(nodeId: string): Promise<void> {
   for (let busy; (busy = roomSeam.composing(nodeId)); ) await busy;
 }
 
-type RoomHeld = { nodeId: string; text: string; leaving?: string; edit?: (text: string) => boolean; status: "saved" | "saving" | "unsaved"; settle?: () => Promise<boolean>;
+type RoomHeld = { nodeId: string; text: string; leaving?: string; edit?: (text: string) => boolean; status: RoomSaveStatus; settle?: () => Promise<boolean>;
   /** The room is gone and what it never confirmed is being brought to the server (roomLeave.ts): resolves when it is over. */
   settling?: Promise<boolean>;
   /** After the editor left the room: what this device would have to bring to the server. */
@@ -158,7 +158,7 @@ roomSeam.install({
 export type RoomHold = {
   /** What the room says about storing the text: "unsaved" (not even in the room yet), "saving" (the room has it, the note does not),
    *  "saved" (the note holds it). Never "saved" from anything but the server's word. */
-  status(status: Extract<SaveStatus, "unsaved" | "saving" | "saved">): void;
+  status(status: Extract<RoomSaveStatus, "unsaved" | "saving" | "saved">): void;
   /** Freeze the text covered by this session before a reopened editor can type. `left`: what it had at that moment. */
   handoff(left: RoomLeft): void;
   /** Route an edit from outside the editor through the same update stream as typing. */
@@ -250,7 +250,7 @@ async function giveBack(mine: RoomHeld): Promise<boolean> {
     keepRecord(mine, asked);
     const verdict = await askAboutLeft(asked, server(), true, tries);
     if (holds.get(mine.nodeId) !== mine) return false;
-    if (verdict.kind === "wait") { await retryLater(tries++); continue; }
+    if (verdict.kind === "wait") { held(mine); await retryLater(tries++); continue; }
     // a composition began while asking: the answer waits for its end, and is asked for again
     if (roomSeam.composing(mine.nodeId)) continue;
     // typed while asking: more of the list, so it goes the same way
@@ -259,6 +259,13 @@ async function giveBack(mine: RoomHeld): Promise<boolean> {
     catch (error) { console.warn("[collab] the text kept from a left room could not be handed over", error); return false; }
     return true;
   }
+}
+
+/** A device's page whose room cannot be reached says so: the words are kept here, and are not in this device's note. */
+function held(mine: RoomHeld): void {
+  if (!mine.left?.ownCopy || mine.status === "held") return;
+  mine.status = "held";
+  roomSeam.refresh(mine.nodeId);
 }
 
 /** Kept as a refused save is: in the recovery panel, to be read and copied. The note keeps the server's text. */
@@ -291,12 +298,15 @@ async function finish(mine: RoomHeld, verdict: Exclude<LeaveVerdict, { kind: "wa
 
 /** A record another page made: its list goes to the room as it is. What cannot be placed, and words that page typed outside
  *  the list, are kept for the person. The record then leaves the device. Returns the note as it reads. */
-async function handOver(key: string, found: RoomLeft): Promise<string> {
+async function handOver(key: string, found: RoomLeft, waiting: () => void): Promise<string> {
   for (let tries = 0; ; ) {
     // (read again before each try: the page that writes it may have added to it while this one waited)
-    found = leftRecords.entries().find(([at]) => at === key)?.[1] ?? found;
+    const now = leftRecords.entries().find(([at]) => at === key)?.[1];
+    // (a device's page that saved it itself dropped it: handing it over now would put the words in twice)
+    if (!now && found.ownCopy) return server().current(found.noteId).catch(() => found.text);
+    found = now ?? found;
     const verdict = await askAboutLeft(found, server(), false, tries);
-    if (verdict.kind === "wait") { await retryLater(tries++); continue; }
+    if (verdict.kind === "wait") { waiting(); await retryLater(tries++); continue; }
     // (only the maker is ever told to save)
     const current = verdict.kind === "save" ? found.base : verdict.current;
     if (verdict.kind !== "stored" || (found.text !== found.end && found.text !== current)) await keepForPerson(found.noteId, found.text);
@@ -357,7 +367,7 @@ async function takeUp(records: [string, RoomLeft][], mine: RoomHeld | null, earl
     // save leaves, and its next save would delete the words just sent
     await early?.catch(() => {});
     let current: string | null = null;
-    for (const [key, left] of records) current = await handOver(key, left);
+    for (const [key, left] of records) current = await handOver(key, left, () => { if (mine && holds.get(mine.nodeId) === mine) held(mine); });
     // (a page that let go of the note meanwhile has nothing more to do with it)
     if (!mine) return true;
     await betweenCompositions(mine.nodeId);

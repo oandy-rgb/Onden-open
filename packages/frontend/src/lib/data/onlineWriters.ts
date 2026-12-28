@@ -3,7 +3,7 @@
 // is not in the boot JS. The workspace writer is not one of them: saveDesign changes the store at
 // once, and the next design save reads that change as its base revision (D119), so it must run synchronously. Each list names the writer's methods; onlineWriters.test.ts checks it
 // against the real writer, so a method added there cannot be left out here.
-import { loadedOnFirstUse } from "./loadedOnFirstUse";
+import { loadedOnFirstUse } from "../loadedOnFirstUse";
 import type { DataCtx } from "./types";
 
 type MadeBy<M> = M extends (ctx: DataCtx) => infer W ? W : never;

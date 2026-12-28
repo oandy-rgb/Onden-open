@@ -5,7 +5,7 @@
 // such block / heading — or is over BLOCK_PARSE_MAX, where block structure
 // is not read (blocks.ts) — and the caller shows "not found".
 
-import { anchoredBlocks, type AnchorAt } from "./blocks.js";
+import { anchoredBlocks, blockSpans, type AnchorAt } from "./blocks.js";
 
 /** An anchor of the note read: its id and its block's start and end (block_anchors from_utf16 / to_utf16). */
 type NoteAnchor = AnchorAt & { to: number };
@@ -77,7 +77,14 @@ export type EmbedEditable = {
    *  aside). Null when its words changed there, or it cannot be told apart: the
    *  note already held the same words twice. */
   foundIn(markdown: string): EmbedEditable | null;
+  /** This part as a newer version of the note has it, for a box that shows it: the same words when they are still
+   *  there (a section with what was added at its end), else what its heading or anchor names now. Null when it cannot
+   *  be followed: what is named now is another part (a twin heading or paragraph), or only the first of several this
+   *  one holds. `anchors`: those of `markdown`. */
+  followIn(markdown: string, anchors: readonly NoteAnchor[]): EmbedEditable | null;
 };
+
+type Target = { blockId?: string | null; heading?: string | null };
 
 /** Edit what `![[Note#^id]]` (`target.blockId`), `![[Note#Heading]]`
  *  (`target.heading`) or `![[Note]]` shows. Null when the note has no such
@@ -88,22 +95,22 @@ export type EmbedEditable = {
  *  so an edit that splits the block leaves the id on the first piece. An id on
  *  its own line below a list / table / quote stays where it is. */
 export function embedEditable(
-  markdown: string, target: { blockId?: string | null; heading?: string | null }, anchors: readonly NoteAnchor[] = [],
+  markdown: string, target: Target, anchors: readonly NoteAnchor[] = [],
 ): EmbedEditable | null {
   if (target.blockId) {
     const found = anchoredBlocks(markdown, anchors).find((a) => a.id === target.blockId);
     if (!found || extractBlock(markdown, target.blockId, anchors) === null) return null;
-    return part(markdown, found.start, shownEnd(markdown, found.start, found.end), lineIndent(markdown, found.start));
+    return part(markdown, found.start, shownEnd(markdown, found.start, found.end), lineIndent(markdown, found.start), target);
   }
   if (target.heading) {
     const found = findSection(markdown, target.heading);
-    return found && part(markdown, found.start, shownEnd(markdown, found.start, found.end), 0);
+    return found && part(markdown, found.start, shownEnd(markdown, found.start, found.end), 0, target);
   }
   const front = frontmatterLength(markdown);
   const body = stripFrontmatter(markdown);
   const text = body.trim();
   const from = front + (text ? body.indexOf(text) : body.length);
-  return part(markdown, from, from + text.length, 0);
+  return part(markdown, from, from + text.length, 0, target);
 }
 
 /** Where the shown text of [start, end) stops: a block or section runs on over
@@ -126,9 +133,26 @@ function placesOf(text: string, raw: string): { at: number; depth: number }[] {
   return places;
 }
 
-/** The part at [from, to) of `markdown`, its continuation lines `indent` deep. */
-function part(markdown: string, from: number, to: number, indent: number): EmbedEditable {
+/** The sections of `markdown`, placed in it (frontmatter included). */
+function sectionsOf(markdown: string) {
+  const { source, sections } = headingSections(markdown);
+  const shift = markdown.length - source.length;
+  return sections.map((s) => ({ ...s, start: s.start + shift, end: s.end + shift }));
+}
+
+/** The part at [from, to) of `markdown`, its continuation lines `indent` deep, named by `target`. */
+function part(markdown: string, from: number, to: number, indent: number, target: Target): EmbedEditable {
   const raw = markdown.slice(from, to);
+  /** Where these very words are in `other` (EmbedEditable.foundIn), or null. */
+  const placeIn = (other: string): number | null => {
+    if (other === markdown) return from;
+    // Words the note held twice cannot say which of the two is left.
+    const here = placesOf(markdown, raw);
+    const own = here.find((p) => p.at === from);
+    if (here.length !== 1 || !own) return null;
+    const there = placesOf(other, raw).filter((p) => p.depth === own.depth);
+    return (there.find((p) => p.at === from) ?? (there.length === 1 ? there[0] : undefined))?.at ?? null;
+  };
   const self: EmbedEditable = {
     markdown,
     text: dedent(raw, indent),
@@ -137,17 +161,38 @@ function part(markdown: string, from: number, to: number, indent: number): Embed
       if (body === "") return self;
       const written = body.split("\n").map((line, i) => (i > 0 && line !== "" ? " ".repeat(indent) + line : line)).join("\n");
       // The block's anchor starts where the block does, and its first characters are where the edit begins: it stays.
-      return part(markdown.slice(0, from) + written + markdown.slice(to), from, from + written.length, indent);
+      return part(markdown.slice(0, from) + written + markdown.slice(to), from, from + written.length, indent, target);
     },
     foundIn(other) {
       if (other === markdown) return self;
-      // Words the note held twice cannot say which of the two is left.
-      const here = placesOf(markdown, raw);
-      const own = here.find((p) => p.at === from);
-      if (here.length !== 1 || !own) return null;
-      const there = placesOf(other, raw).filter((p) => p.depth === own.depth);
-      const found = there.find((p) => p.at === from) ?? (there.length === 1 ? there[0] : undefined);
-      return found ? part(other, found.at, found.at + raw.length, indent) : null;
+      const at = placeIn(other);
+      return at === null ? null : part(other, at, at + raw.length, indent, target);
+    },
+    followIn(other, anchors) {
+      if (other === markdown) return self;
+      if (!target.blockId && !target.heading) return embedEditable(other, target);
+      const own = sectionsOf(self.text);
+      const first = own[0]?.start === 0 ? own[0] : undefined; // the part starts with a heading
+      const at = placeIn(other);
+      if (at !== null) {
+        const sections = first ? sectionsOf(other).filter((c) => c.start >= at && c.start < at + raw.length) : [];
+        if (first && target.heading && sections[0]?.start !== at) return null; // no longer a heading there
+        return part(other, at, Math.max(at + raw.length, ...sections.map((c) => shownEnd(other, c.start, c.end))), indent, target);
+      }
+      // Its words changed. A part holding a second section cannot be named by its first.
+      if (first && own.some((s) => s.start > 0 && s.depth <= first.depth)) return null;
+      if (target.heading) {
+        if (!first) return null;
+        const named = (text: string) => sectionsOf(text).filter((s) => s.text.toLowerCase() === first.text.toLowerCase());
+        const before = named(markdown), after = named(other);
+        const nth = before.findIndex((s) => s.start === from);
+        const found = nth >= 0 && after.length === before.length ? after[nth] : undefined;
+        return found && found.depth === first.depth ? part(other, found.start, shownEnd(other, found.start, found.end), 0, target) : null;
+      }
+      const next = embedEditable(other, target, anchors);
+      // The same words somewhere they were not found: a twin. Fewer blocks than it holds: only the start of it.
+      if (!next || next.text === self.text.replace(/\s+$/, "")) return null;
+      return first || blockSpans(next.text).length >= blockSpans(self.text).length ? next : null;
     },
   };
   return self;

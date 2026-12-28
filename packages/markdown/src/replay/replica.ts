@@ -55,6 +55,23 @@ export type AddResult =
    *  was made on. `too_costly`: more work than allowed. `full`: the window holds as much as it may. */
   | { ok: false; reason: "unknown_parent" | "unfit" | "too_costly" | "full" | "rejected" };
 
+/** A record read three ways (see `Replica.render`). */
+export type RenderResult =
+  | {
+      ok: true;
+      /** All of the record. */
+      screen: string;
+      /** Only what is covered. */
+      base: string;
+      /** What is covered and what is the deliverer's own. */
+      incoming: string;
+      /** Whether one of the deliverer's own edits that is not covered yet leans on someone's words that are neither: it typed or deleted on a line
+       *  of `screen` that holds such words (the line breaks at both ends count as the line's), or deleted some of them. Saving `incoming` would
+       *  then misplace or lose words. */
+      touchesUncovered: boolean;
+    }
+  | Extract<AddResult, { ok: false }>;
+
 const writerOf = (id: string) => id.slice(0, id.lastIndexOf(":"));
 const identityOf = (id: string): Identity => ({ origin: writerOf(id), seq: Number(id.slice(id.lastIndexOf(":") + 1)), ordinal: 0 });
 const insertedBy = (edit: LiveEdit) => edit.ops.reduce((n, op) => n + op[2].length, 0);
@@ -92,6 +109,33 @@ export class Replica {
       this.workAt.push(this.walker.work);
       this.keep(edit, step);
     }
+  }
+
+  /** Reads a record of typing (a window and every edit on it) as whoever receives it needs it: `covered` answers which edits are stored already,
+   *  `own` which are the deliverer's. An edit left out of a text is not drawn and deletes nothing, and the others stay where they stand in the whole
+   *  record, so copies that hold the same edits answer the same texts. A record the deciding copy would not hold (REPLICA_LIMITS) is refused, and
+   *  `recent` looks at the order the edits are in: the same edits in another order may be refused.
+   *
+   *    Replica.render(record, (edit) => isStored(edit), (edit) => edit.id.startsWith(`${writer}:`));
+   *    // → { ok: true, screen: "Intro and Ada", base: "Intro", incoming: "Intro and Ada", touchesUncovered: false }
+   */
+  static render(record: ReplicaSnapshot, covered: (edit: LiveEdit) => boolean, own: (edit: LiveEdit) => boolean): RenderResult {
+    const replica = new Replica({ base: record.base, heads: record.heads, edits: [] }, { moves: false });
+    const added = replica.add(record.edits);
+    if (!added.ok) return added;
+    const { walker } = replica;
+    const stored = replica.edits.map(covered);
+    const mine = replica.edits.map(own);
+    const delivered = (i: number) => stored[i]! || mine[i]!;
+    const pending = (i: number) => mine[i]! && !stored[i];
+    const foreign = (i: number) => !delivered(i);
+    return {
+      ok: true,
+      screen: walker.text(),
+      base: walker.textOf((i) => stored[i]!),
+      incoming: walker.textOf(delivered),
+      touchesUncovered: walker.shareALine(pending, foreign) || replica.edits.some((_, i) => pending(i) && walker.deletedFrom(i).some(foreign)),
+    };
   }
 
   /** What replaying this window has cost, in the unit of REPLICA_LIMITS.work: the deciding copy holds it at or under that, so what a newcomer

@@ -55,7 +55,9 @@ export function renameBlockIds(
   if (own.size > 0) for (const { id, mark } of legacyBlockAnchors(markdown)) edit(mark.from, mark.to, "^", id, own.get(id));
   for (const link of markdown.includes("#^") ? wikilinkSpans(markdown) : []) {
     const { target, blockId } = parseEmbed(link.body);
-    if (blockId) edit(link.start, link.end, "#^", blockId, (target ? linked(target) : own)?.get(blockId));
+    // the address stands before the first `|`; the shown text after it may spell the same `#^id`
+    const bar = markdown.slice(link.start, link.end).indexOf("|");
+    if (blockId) edit(link.start, bar === -1 ? link.end : link.start + bar, "#^", blockId, (target ? linked(target) : own)?.get(blockId));
   }
   const addresses = markdown.includes("#^") ? [...markdown.matchAll(NODE_BLOCK_LINK)] : [];
   const code = addresses.length > 0 ? codeRanges(markdown) : [];

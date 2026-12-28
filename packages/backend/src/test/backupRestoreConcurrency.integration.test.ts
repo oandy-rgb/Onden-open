@@ -76,7 +76,7 @@ function sidecar(over: Partial<Sidecar> = {}): Sidecar {
 }
 const mediaId = (ext: string) => `${randomUUID().replaceAll("-", "")}${ext}`;
 
-describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: second review", () => {
+describe.skipIf(!enabled)("restore from a backup: second review", () => {
   let ws: string;
   const stamp = randomUUID().slice(0, 8);
   // Restoring a backup into a space is managing it: the workspace owner's for a
@@ -148,7 +148,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(live).toBe(60);
   }, 120_000);
 
-  it("the automatic undo of a failed restore does not hold the event lock for long", async () => {
+  it.skipIf(needsSecondConnection)("the automatic undo of a failed restore does not hold the event lock for long", async () => {
     const target = await sharedTarget(`Undo ${stamp}`);
     const fine = Array.from({ length: 400 }, (_, i) => sidecar({ title: `F${i} ${stamp}` }));
     const id = await uploaded(owner, craft([...fine, sidecar({ title: `Broken ${stamp}`, slug: "a\u0000b" })]));
@@ -166,7 +166,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(saved).toBeGreaterThan(5);
   }, 300_000);
 
-  it("on a slow machine a restore lets other writes in as often: a batch ends by time, not only by its number of notes", async () => {
+  it.skipIf(needsSecondConnection)("on a slow machine a restore lets other writes in as often: a batch ends by time, not only by its number of notes", async () => {
     const target = await sharedTarget(`Slow ${stamp}`);
     // 40 notes of 150 ms or more: in one batch, a writer would wait longer than it may (5 s) and be refused.
     slowTitles = "S~";
@@ -202,7 +202,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
   }
   const liveIn = async (space: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM content_nodes WHERE space_id = $1 AND deleted_at IS NULL`, [space])).rows[0]!.n;
 
-  it("undoing a failed restore waits for a busy workspace instead of leaving half of it", async () => {
+  it.skipIf(needsSecondConnection)("undoing a failed restore waits for a busy workspace instead of leaving half of it", async () => {
     const target = await sharedTarget(`Busy undo ${stamp}`);
     const id = await uploaded(owner, craft(Array.from({ length: 5 }, (_, i) => sidecar({ title: `U${i} ${stamp}` }))));
     const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
@@ -211,7 +211,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(await liveIn(target)).toBe(0);
   }, 60_000);
 
-  it("a running restore waits for a busy workspace instead of giving up", async () => {
+  it.skipIf(needsSecondConnection)("a running restore waits for a busy workspace instead of giving up", async () => {
     const target = await sharedTarget(`Busy restore ${stamp}`);
     const id = await uploaded(owner, craft(Array.from({ length: 300 }, (_, i) => sidecar({ title: `B${i} ${stamp}` }))));
     const r = await app(owner).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
@@ -225,7 +225,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(await liveIn(target)).toBe(300);
   }, 120_000);
 
-  it("a restore that starts while the workspace is busy waits, and keeps the attachments it wrote", async () => {
+  it.skipIf(needsSecondConnection)("a restore that starts while the workspace is busy waits, and keeps the attachments it wrote", async () => {
     const target = await sharedTarget(`Busy start ${stamp}`);
     const pdf = mediaId(".pdf");
     const note = sidecar({ title: `S ${stamp}`, markdown: `[f](/api/media/${pdf})\n`, media: [pdf] });
@@ -241,7 +241,7 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
     expect(existsSync(join(MEDIA_DIR, pdf))).toBe(true);
   }, 60_000);
 
-  it("the clean-up of a failed restore leaves a tag that a note takes up while it waits", async () => {
+  it.skipIf(needsSecondConnection)("the clean-up of a failed restore leaves a tag that a note takes up while it waits", async () => {
     const target = await sharedTarget(`Tag kept ${stamp}`);
     const name = `Taken ${stamp}`;
     const tag = sidecar({ node_type: "class_tag", title: name, markdown: "", tag: { path: name, color: null, schema: null, views: null, reserved_key: null } });
@@ -264,6 +264,24 @@ describe.skipIf(!enabled || needsSecondConnection)("restore from a backup: secon
       holder.release();
     }
     expect((await q<{ deleted_at: string | null }>(`SELECT deleted_at FROM content_nodes WHERE id = $1`, [tagId])).rows[0]!.deleted_at).toBeNull();
+  }, 60_000);
+
+  // #2127: the anchors a restore makes are recorded on the note but not chained to the restore. Those records alone must not
+  // keep a note of a failed restore, and they must not let the clean-up delete one somebody may have worked on meanwhile.
+  it("the clean-up of a failed restore deletes notes with paragraph anchors only while nothing else happened", async () => {
+    const run = async (label: string, meanwhile: () => Promise<unknown>) => {
+      const target = await sharedTarget(`${label} ${stamp}`);
+      const anchored = sidecar({ title: `Anchored ${label} ${stamp}`, markdown: `words ^kept${label}\n` });
+      const id = await uploaded(owner, craft([anchored, sidecar({ title: `Plain ${label} ${stamp}` })]));
+      const { event_id: eventId } = (await (await applyAndWait(app(owner), id, target, "empty")).json()) as { event_id: string };
+      await meanwhile();
+      expect(await undoInSteps(owner, ws, eventId)).toBe(true);
+      return (await q<{ title: string }>(`SELECT title FROM content_nodes WHERE space_id = $1`, [target])).rows.map((r) => r.title);
+    };
+    expect(await run("Quiet", async () => undefined)).toEqual([]);
+    // Something that does not name the restored note, as putting it on a board of one's own does not.
+    expect(await run("Busy", () => createNote({ actor: victim, workspaceId: ws, title: `Elsewhere ${stamp}`, markdown: "m\n", spaceId: victimSpace, event: { uiContext: "test" } })))
+      .toEqual([`Anchored Busy ${stamp}`]);
   }, 60_000);
 
   it("History refuses to undo a restore that is still running", async () => {

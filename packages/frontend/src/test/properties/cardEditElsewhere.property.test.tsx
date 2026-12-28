@@ -69,3 +69,23 @@ describe("a card edited while the note changes elsewhere, in any order", () => {
     );
   }, 60_000);
 });
+
+describe("a card whose line is rewritten elsewhere while it is being edited", () => {
+  it("saves against the text it was typed onto, so the server asks about the line", async () => {
+    vi.useFakeTimers();
+    const save = vi.fn(async (_id: string, _text: string, _options: { base: string }) => {});
+    const callbacks = { onNodeUpdate: save, onNodeEditStart: () => () => {} } as unknown as React.ContextType<typeof GraphCallbacksContext>;
+    const tree = (content: string) => {
+      const props = { id: "n1", type: "card", selected: true, data: { label: "Card", content } } as unknown as Parameters<typeof CardNode>[0];
+      return <ReactFlowProvider><GraphCallbacksContext.Provider value={callbacks}><CardNode {...props} /></GraphCallbacksContext.Provider></ReactFlowProvider>;
+    };
+    const { container, rerender } = render(tree("mine"));
+    fireEvent.doubleClick(container.querySelector(".card-node")!);
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    const view = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
+    rerender(tree("theirs"));
+    await act(async () => { view.dispatch({ changes: { from: view.state.doc.length, insert: " typed" } }); });
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(save.mock.calls[0]!.slice(1)).toEqual(["mine typed", expect.objectContaining({ base: "mine" })]);
+  });
+});

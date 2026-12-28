@@ -4,7 +4,7 @@
 // The scan in `integrate` follows josephg/eg-walker-reference (BSD-2-Clause, its notice in packages/backend/notices/eg-walker-reference.txt), as the
 // research prototype did (docs/research/eg-walker-bench); no file of it is copied here. An item is a run of characters; a later kind of item (a marker of no width, say) would be another kind of run,
 // with its identity taken from the same place (proposal §6: kept possible, not built).
-import { NONE, NOT_YET, Sequence, UNFIT, type Cursor } from "./sequence.js";
+import { NONE, NOT_YET, Sequence, UNFIT, type Cursor, type TextRun } from "./sequence.js";
 
 /** One edit: at `pos` (UTF-16 code units, in the text it is made on) remove `del` code units, then insert `ins`. An edit's entries are front to
  *  back and do not overlap (the backend's spine/bodyEditOps.ts has the same shape and the checks of it). */
@@ -49,6 +49,58 @@ export class Walker {
 
   text(): string {
     return this.sequence.text();
+  }
+
+  /** The text with only the steps `painted` says yes to: one left out types nothing and deletes nothing, and every character keeps its place in
+   *  the whole history. */
+  textOf(painted: (step: number) => boolean): string {
+    const gone = new Set<TextRun>();
+    for (let i = 0; i < this.done.length; i++) {
+      if (!painted(i)) continue;
+      for (const [lv, length] of this.done[i]!.deleted) for (const run of this.sequence.covering(lv, length)) gone.add(run);
+    }
+    // the base text's characters are numbered below zero
+    return this.sequence.text((run) => !gone.has(run) && (run.lv < 0 || painted(this.stepOf(run.lv))));
+  }
+
+  /** The steps that typed what step `i` deleted. The base text is no step's. */
+  deletedFrom(i: number): number[] {
+    // one span is a piece of one insert, so its first character names its writer: a large deletion costs its pieces, not its characters.
+    // The base's characters are below zero.
+    return this.done[i]!.deleted.filter(([lv]) => lv >= 0).map(([lv]) => this.stepOf(lv));
+  }
+
+  /** Whether some line of the result, taken with the line breaks before and after it, holds something of the steps `one` says yes to (a character
+   *  they typed on it, or a place on it where they deleted) and something of the steps `other` says yes to (a character, or one of those line
+   *  breaks). A line break `one` typed puts nothing on a line. The base text is no step's. */
+  shareALine(one: (step: number) => boolean, other: (step: number) => boolean): boolean {
+    const deletedByOne = new Set<TextRun>();
+    for (let i = 0; i < this.done.length; i++) {
+      if (!one(i)) continue;
+      for (const [lv, length] of this.done[i]!.deleted) for (const run of this.sequence.covering(lv, length)) deletedByOne.add(run);
+    }
+    let hasOne = false, hasOther = false;
+    for (const run of this.sequence.all()) {
+      if (deletedByOne.has(run)) hasOne = true;
+      if (!run.deleted) {
+        const step = run.lv < 0 ? -1 : this.stepOf(run.lv);
+        const isOne = step >= 0 && one(step), isOther = step >= 0 && other(step);
+        for (const [n, piece] of run.text.split("\n").entries()) {
+          if (n > 0) {
+            // the break ends one line and starts the next: it is on both
+            if (hasOne && isOther) return true;
+            hasOne = false;
+            hasOther = isOther;
+          }
+          if (piece === "") continue;
+          hasOne ||= isOne;
+          hasOther ||= isOther;
+          if (hasOne && hasOther) return true;
+        }
+      }
+      if (hasOne && hasOther) return true;
+    }
+    return false;
   }
 
   /** Remembers this moment. `undo` returns to it (also after a throw half way through a step), at the cost of what was done since; `keep`

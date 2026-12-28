@@ -279,8 +279,14 @@ export class Sequence {
     return text;
   }
 
-  text(): string {
-    return this.chunks.map((c) => c.runs.map((r) => (r.deleted ? "" : r.text)).join("")).join("");
+  /** The result's text; with `keeps`, the text of the runs it says yes to, in the same order. */
+  text(keeps: (run: TextRun) => boolean = (run) => !run.deleted): string {
+    return this.chunks.map((c) => c.runs.map((r) => (keeps(r) ? r.text : "")).join("")).join("");
+  }
+
+  /** Every run, in document order: those of the result and those deleted from it. */
+  all(): TextRun[] {
+    return this.chunks.flatMap((c) => c.runs);
   }
 
   /** The block of `byNumber` that holds `lv`, or would: the last one starting at or before it. */

@@ -2,7 +2,7 @@
 //   1. 右父（rightParent）：Fugue 版＝只有下一項的左原點與自己相同才記，其餘 -1；FugueMax 版＝一律記下一項。
 //   2. 同位置並行時的先後：以 (agent 名, seq) 升冪（小的在左）；desc 反過來。
 // 規則由 globalThis.__TB = { max, desc } 在每次呼叫時讀取。
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +21,10 @@ src = src
   .replace(/from "\.\.\/types\.js"/, 'from "../../types.js"')
   .replace(/from "\.\/seq\.js"/g, 'from "../../proto/seq.js"');
 mkdirSync(join(here, "gen"), { recursive: true });
-writeFileSync(join(here, "gen", "engine.ts"), `// 自動產生（variantEngine.ts），不要手改、不進版本庫。\n${src}`);
+// 幾個測試檔各是一個行程、同時寫這個檔：寫好再換名字，別的行程才不會載入寫到一半的
+const half = join(here, "gen", `engine.${process.pid}.tmp`);
+writeFileSync(half, `// 自動產生（variantEngine.ts），不要手改、不進版本庫。\n${src}`);
+renameSync(half, join(here, "gen", "engine.ts"));
 
 export type Rule = { max: boolean; desc: boolean; byLv?: boolean; noScan?: boolean };
 export const RULES = {

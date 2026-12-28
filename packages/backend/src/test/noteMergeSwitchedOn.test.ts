@@ -60,7 +60,7 @@ const held = async (hash: string) => (hash === sha256Hex(BASE) ? BASE : null);
 
 describe("the view of two heads with the paragraph rule", () => {
   it("is asked again for the stored views and for notes whose history arrives", () => {
-    expect(storedViewsRule()).toBe(8);
+    expect(storedViewsRule()).toBe(9);
     expect(notesHistoryMayChange(["甲", "乙"])).toEqual(["甲", "乙"]);
   });
 

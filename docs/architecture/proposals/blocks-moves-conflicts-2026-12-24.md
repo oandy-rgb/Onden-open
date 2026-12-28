@@ -339,6 +339,8 @@ const merge = mergeParagraphs(base, sides) ?? checkedLines(base, sides, lines())
 - 只有段落順序變了的那一邊才去讀歷史，一般的存檔和檢視不多花時間。
 - 影子模式比對存檔時不讀紀錄，照段落順序猜。
 - 被拖的那一節，最後的同級或更高級標題之前新增的都跟著走，包括新增在節裡的小節。
+- 在「幾個版本合起來」的檢視上拖（規則 9、形狀 49）：那份文字不是任何一個版本，所以紀錄多帶 `on`（那份檢視文字的 SHA-256），`from`、`len` 是它的座標。`movesBetween` 的底稿不是版本時，
+  從那次存檔（父版本是 `latest`）算起，用底稿和那次存檔的文字現算一筆編輯接上；`on` 對不上的紀錄不用。
 
 **開工前提**：第一張已合併；區塊搬移 [#3230](https://github.com/oandy-rgb/Onden/pull/3230)（`lib/editorBlockMove.ts`）已合併。本節沒有寫原型。
 

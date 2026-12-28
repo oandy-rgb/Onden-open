@@ -102,19 +102,21 @@ export async function checkInvariants(world: World, workspaceId: string, checks:
     return splitBody(h.body.markdown).filter((l) => !base.has(l));
   };
   for (const h of world.server.handled) if (h.status >= 400) added(h).forEach((l) => inRecovery.add(l));
+  // a blank line is what stands between two paragraphs, not something anybody saved
+  const written = (markdown: string) => splitBody(markdown).filter((l) => l !== "");
   const owed = new Map<string, Set<string>>(); // note -> lines of accepted writes
   for (const h of world.server.handled) {
     if (h.status >= 300 || !h.body) continue;
     const id = h.method === "POST" && h.path === "/api/nodes" ? (h.body.id as string) : noteIdOf(h.path);
     if (!id || typeof h.body.markdown !== "string") continue;
     const set = owed.get(id) ?? new Set<string>();
-    splitBody(h.body.markdown).filter((l) => !inRecovery.has(l)).forEach((l) => set.add(l));
+    written(h.body.markdown).filter((l) => !inRecovery.has(l)).forEach((l) => set.add(l));
     owed.set(id, set);
   }
   for (const [id, lines] of owed) {
     const s = server.get(id);
     if (!s) { problems.push(`${L(id)}: a saved note is gone from the server`); continue; }
-    const body = splitBody(s.markdown);
+    const body = written(s.markdown);
     const inBody = new Map<string, number>();
     body.forEach((l) => inBody.set(l, (inBody.get(l) ?? 0) + 1));
     for (const [line, count] of inBody) if (count > 1) problems.push(`${L(id)}: line "${line}" appears ${count} times in the final body (duplicated text)`);

@@ -12,6 +12,7 @@ import { sha256Hex } from "../utils.js";
 import type { BlockMoveRecord } from "../spine/bodyEditMoves.js";
 import type { BodyEditOp } from "../spine/bodyEditOps.js";
 import { movesAcross, type Drag } from "./blockMoves/index.js";
+import { deriveBodyEditOps } from "./bodyEditOps.js";
 import { REPLAY_BUDGET } from "./bodyReplay/index.js";
 
 /** Why a run of edits cannot be followed (services/bodyShadow/compare.ts says what each means). */
@@ -58,6 +59,23 @@ function writeOf({ key, wall, counter }: { key: string; wall: string | null; cou
 /** How many edits back the moves of a text are looked for. */
 const MOVES_WITHIN = 200;
 
+/** The edits of `back` (newest first) that lead here from `base`, the newest at the front, each on the text the one before it left; null where none do.
+ *  A `base` that is no version of the note is a view of several (services/shownBody.ts): the way starts at the save made over one, whose edit is on another
+ *  text (`latest`) and is worked out here from `base` instead, with the drags recorded `on` it. */
+async function wayFrom(noteId: string, base: string, back: readonly Edit[]): Promise<Edit[] | null> {
+  const baseHash = sha256Hex(base);
+  const holdsBase = new Set((await sql<{ key: string }>`
+    SELECT version_key AS key FROM note_versions WHERE note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ${baseHash}
+       AND version_key = ANY(${back.map((e) => e.parent)}::text[])`.execute(db)).rows.map((r) => r.key));
+  const onItsParent = (e: Edit): Edit => ({ ...e, moves: e.moves?.filter((m) => m.on === undefined) ?? null });
+  const fromVersion = back.findIndex((e) => holdsBase.has(e.parent));
+  if (fromVersion >= 0) return back.slice(0, fromVersion + 1).map(onItsParent);
+  const fromView = back.findIndex((e) => e.parent_by === "latest"), first = back[fromView];
+  const left = first && (await versionText(noteId, first.version_key))?.text;
+  if (!first || left === undefined) return null;
+  return [...back.slice(0, fromView).map(onItsParent), { ...first, ops: deriveBodyEditOps(base, left), moves: first.moves?.filter((m) => m.on === baseHash) ?? null }];
+}
+
 /** The blocks this note's writers dragged on the way from `base` to `text`, as their edits recorded it (movesAcross); none where the edits do not lead
  *  there: a version is missing, or the server merged one on the way. `writer`: the write that left `text`; another version may hold the same text and have
  *  come to it without a drag, and not every device need have that one yet. */
@@ -68,15 +86,12 @@ export async function movesBetween(noteId: string, base: string, { text, writer 
   if (tip === undefined) return [];
   const back = await editsBack(noteId, tip, "", MOVES_WITHIN);
   if (!back.some((e) => e.moves?.length)) return [];
-  const holdsBase = new Set((await sql<{ key: string }>`
-    SELECT version_key AS key FROM note_versions WHERE note_id = ${noteId}::uuid AND unit = 'body' AND content_hash = ${sha256Hex(base)}
-       AND version_key = ANY(${back.map((e) => e.parent)}::text[])`.execute(db)).rows.map((r) => r.key));
-  const path = back.slice(0, back.findIndex((e) => holdsBase.has(e.parent)) + 1);
-  if (path.some((e) => e.lands === "merged")) return [];
+  const way = await wayFrom(noteId, base, back);
+  if (!way || way.some((e) => e.lands === "merged")) return [];
   const by = new Map((await sql<{ key: string; wall: string | null; counter: number | null }>`
     SELECT version_key AS key, clock_wall AS wall, clock_counter AS counter FROM note_versions
-     WHERE note_id = ${noteId}::uuid AND unit = 'body' AND version_key = ANY(${path.map((e) => e.version_key)}::text[])`.execute(db)).rows.map((r) => [r.key, writeOf(r)]));
-  return movesAcross(path.reverse().map((e) => ({ ...e, by: by.get(e.version_key)! })));
+     WHERE note_id = ${noteId}::uuid AND unit = 'body' AND version_key = ANY(${way.map((e) => e.version_key)}::text[])`.execute(db)).rows.map((r) => [r.key, writeOf(r)]));
+  return movesAcross(way.reverse().map((e) => ({ ...e, by: by.get(e.version_key)! })));
 }
 
 /** One head of a note's body, as the write that made it: stamp and text hash. */

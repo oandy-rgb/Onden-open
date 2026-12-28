@@ -1,4 +1,4 @@
-// One side's moves are merge rule 8 (services/noteMerge/paragraphs.ts MOVED_MERGE_RULE): carried by a save and by the view of two
+// One side's moves are merge rule 9 (services/noteMerge/paragraphs.ts MOVED_MERGE_RULE): carried by a save and by the view of two
 // heads under it, and by neither under rule 5.
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";

@@ -2,7 +2,7 @@ import { setPendingPdfSpot } from "../lib/findInNote";
 import { SnippetText } from "./SnippetText";
 import { useDismiss } from "../hooks/useEscapeKey";
 import React, { Suspense, memo, useState, useMemo, useRef, useEffect, useId, useCallback } from "react";
-import { Layers, MoreHorizontal, Pin, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Layers, Pin, Plus, Search, Trash2 } from "lucide-react";
 import { holdSurface } from "../lib/touchHold";
 import "./OverviewSidebar.css";
 import MissingNoteNotice from "./MissingNoteNotice";
@@ -31,7 +31,7 @@ import { isPinned, noteColor } from "../lib/noteMarks";
 import { shortcutCounts } from "../lib/notePlaces";
 import RenameInput from "./RenameInput";
 import { SearchOfflineNotice } from "./SearchOfflineNotice";
-import { usePopover, Menu, MenuItem, MenuLabel, MenuSeparator, PaneResizer, SearchField, Pressable, layerClass } from "./ui";
+import { usePopover, Menu, MenuItem, PaneResizer, SearchField, Pressable, layerClass } from "./ui";
 import type { CreateSheetRequest } from "./CreateSheet";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import OptionalPartBoundary from "./OptionalPartBoundary";
@@ -43,7 +43,9 @@ import type { SidebarNav, SidebarNodeActions, SidebarRename, SidebarTree } from 
 import { observeSize } from "../lib/observeSize";
 import { INBOX_PAGE } from "../modules";
 import NavMarks from "./NavMarks";
+import { PhonePageHead, type PhoneHeadMenuEntry } from "./phone";
 import { onWindow, windowHeight } from "../lib/globalEvents";
+import { scrollerAt } from "../lib/scrollerAt";
 import { TAG_NODE_TYPE, isTag } from "@onden/markdown/contract";
 
 
@@ -133,7 +135,8 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   }, [searchFocusPending, overviewPane]);
   const closeSearch = () => {
     closeOverviewSearch();
-    searchToggleRef.current?.focus();
+    // A computer's search button, a phone's ⋯ (where search is).
+    (searchToggleRef.current ?? sidebarRootRef.current?.querySelector<HTMLElement>(".phone-page-head__more"))?.focus();
   };
   // Back closes the search box (and its results) first; on the phone's list it would otherwise leave the app.
   useDismiss(closeSearch, searchOpen && overviewPane === "nodes");
@@ -144,9 +147,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   const [sortBy, setSortBy] = usePersistedChoice(PREFS.sidebarSort, NOTE_ORDERS, "natural");
   const [sortDropOpen, setSortDropOpen] = useState(false);
   const sortMenu = usePopover({ open: sortDropOpen, onClose: () => setSortDropOpen(false), placement: "bottom-start" });
-  // The phone's ⋯ menu (both tabs) and the ＋ create sheet (phone sheet / desktop popover from the ＋).
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreMenu = usePopover({ open: moreOpen, onClose: () => setMoreOpen(false), placement: "bottom-end" });
+  // The ＋ create sheet (phone sheet / desktop popover from the ＋).
   const [sheet, setSheet] = useState<CreateSheetRequest | null>(null);
   // The ＋ opens a popover on desktop only; on the phone the same request is a
   // bottom sheet (Modal), and a live popover would take every tap inside the
@@ -339,8 +340,9 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
             className={classNames("obsidian-group-header", depth > 0 && "obsidian-group-header--indented")}
             style={depth > 0 ? ({ "--sb-indent": `${indentPx}px` } as React.CSSProperties) : undefined}
           >
-            <Pressable className="obsidian-group-toggle" onClick={() => tree.toggleGroup(item.id)}>
-              {expanded ? "▾" : "▸"}
+            <Pressable className="obsidian-group-toggle" onClick={() => tree.toggleGroup(item.id)} aria-expanded={expanded}
+              aria-label={mobileLayout ? (expanded ? t("Hide sub-notes") : t("Show sub-notes")) : undefined}>
+              {!mobileLayout ? (expanded ? "▾" : "▸") : expanded ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
             </Pressable>
             <Pressable
               className={classNames("obsidian-page-button obsidian-group-title", isTagNode && "sb-tag-node", item.id === overviewSelectedNode?.id && "active")}
@@ -352,6 +354,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                     onCommit={() => actions.renameNode(item.id, rename.draft)} onCancel={() => rename.setNodeId(null)} />
                 : <NoteTitle item={item} isTagNode={isTagNode} shortcuts={shortcutsOf.get(item.id) ?? 0} />}
             </Pressable>
+            {mobileLayout && !expanded && <span className="sb-folder-count">{children.length + pointerChildren.length}</span>}
             {canDeleteRow(item) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(item.id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
           </div>
           {!flat && expanded && (children.length > 0 || pointerChildren.length > 0) && (
@@ -486,32 +489,29 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
     </Pressable>
   );
   const sheetEl = sheet && <Suspense fallback={null}><CreateSheet create={create} request={sheet} presentation={mobileLayout ? "sheet" : "popover"} popover={createPopover} onClose={() => setSheet(null)} /></Suspense>;
-  // Phone: 🔍 ＋ ⋯ on both tabs; the ⋯ menu holds the order, 全部展開 and 新筆記放在….
-  const moreButton = (
-    <div className="sidebar-sort-dropdown" ref={moreMenu.anchor}>
-      <Pressable type="button" className="sb-bar-btn sb-bar-btn--icon" aria-label={t("More")} title={t("More")}
-        aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
-        <MoreHorizontal size={16} aria-hidden="true" />
-      </Pressable>
-      {moreOpen && (
-        <Menu popover={moreMenu} className="sidebar-sort-menu" label={t("More")}>
-          <MenuLabel>{t("Sort")}</MenuLabel>
-          {tagsTab
-            ? TAG_SORT_KEYS.map((s) => (
-              <MenuItem key={s} className="sidebar-sort-menu-item" checked={tagSort === s} onSelect={() => setTagSort(s)}>{TAG_SORT_LABELS[s]}</MenuItem>
-            ))
-            : NOTE_ORDERS.map((s) => (
-              <MenuItem key={s} className="sidebar-sort-menu-item" checked={sortBy === s} onSelect={() => setSortBy(s)}>{SORT_LABELS[s]}</MenuItem>
-            ))}
-          <MenuSeparator />
-          <MenuItem className="sidebar-sort-menu-item" onSelect={toggleExpandAll}>{expandLabel}</MenuItem>
-          {!tagsTab && (
-            <MenuItem className="sidebar-sort-menu-item" onSelect={() => setSheet({ kind: "note", pickPlace: true })}>{t("Where new notes go…")}</MenuItem>
-          )}
-        </Menu>
-      )}
-    </div>
-  );
+  const paneTabs = [
+    { pane: "nodes" as const, label: t("Notes"), mark: null },
+    mobileLayout && { pane: "tags" as const, label: t("Tags"), mark: null },
+    InboxPage && { pane: "inbox" as const, label: t("Inbox"), mark: inboxMark },
+  ].filter((tab) => !!tab);
+  // A phone scrolls the page and the head stays put: a newly chosen tab starts at its top, under the head.
+  const openPane = (pane: typeof paneTabs[number]["pane"]) => {
+    setOverviewPane(pane);
+    scrollerAt(sidebarRootRef.current).scrollTop = 0;
+  };
+  // Phone: the head's ⋯ holds what the list's own row holds on a computer (search in this list, ＋, the order,
+  // 全部展開) and 新筆記放在…. Search of everything is the head's own button.
+  const phoneMenu: PhoneHeadMenuEntry[] = !mobileLayout || overviewPane === "inbox" ? [] : [
+    tagsTab
+      ? { id: "search-tags", label: t("Search tags…"), onSelect: () => setTagFilterOpen((o) => !o) }
+      : { id: "search-list", label: t("Search notes"), onSelect: () => searchOpen ? closeSearch() : openOverviewSearch() },
+    ...(tagsTab && !caps.isOwner ? [] : [{ id: "create", label: t("Create"), onSelect: () => setSheet({ kind: tagsTab ? "tag" : "note" }) }]),
+    ...(tagsTab
+      ? TAG_SORT_KEYS.map((s, i) => ({ id: `sort-${s}`, label: TAG_SORT_LABELS[s]!, checked: tagSort === s, heading: i ? undefined : t("Sort"), onSelect: () => setTagSort(s) }))
+      : NOTE_ORDERS.map((s, i) => ({ id: `sort-${s}`, label: SORT_LABELS[s]!, checked: sortBy === s, heading: i ? undefined : t("Sort"), onSelect: () => setSortBy(s) }))),
+    ...(showToolbar || tagsTab ? [{ id: "expand-all", label: expandLabel, onSelect: toggleExpandAll }] : []),
+    ...(tagsTab ? [] : [{ id: "new-note-place", label: t("Where new notes go…"), onSelect: () => setSheet({ kind: "note", pickPlace: true }) }]),
+  ];
   // Desktop keeps its text buttons: ＋, 排序, 展開.
   const toolbar = (
     <>
@@ -559,37 +559,36 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   return (
     <aside className="obsidian-sidebar" ref={sidebarRootRef} onKeyDown={rowKeys}>
       <PaneResizer side="sidebar" />
-      <div className="obsidian-sidebar-header">
-        <div className="sidebar-tabs">
-          {([
-            mobileLayout && { pane: "tags" as const, label: t("Tags"), mark: null },
-            { pane: "nodes" as const, label: t("Notes"), mark: null },
-            InboxPage && { pane: "inbox" as const, label: t("Inbox"), mark: inboxMark },
-          ]).map((tab) => tab && (
-            <Pressable key={tab.pane} className={classNames("sidebar-tab phone-control-text", overviewPane === tab.pane && "active")} onClick={() => setOverviewPane(tab.pane)}>
-              {tab.label}{tab.mark && <NavMarks indicators={[tab.mark]} />}
+      {mobileLayout ? (
+        <PhonePageHead label={t("Notes")} menu={phoneMenu} tabs={paneTabs.map((tab) => ({
+          id: tab.pane, label: tab.label, mark: tab.mark && <NavMarks indicators={[tab.mark]} />,
+          current: overviewPane === tab.pane, onSelect: () => openPane(tab.pane), className: "sidebar-tab",
+        }))} />
+      ) : (
+        <div className="obsidian-sidebar-header">
+          <div className="sidebar-tabs">
+            {paneTabs.map((tab) => (
+              <Pressable key={tab.pane} className={classNames("sidebar-tab phone-control-text", overviewPane === tab.pane && "active")} onClick={() => setOverviewPane(tab.pane)}>
+                {tab.label}{tab.mark && <NavMarks indicators={[tab.mark]} />}
+              </Pressable>
+            ))}
+          </div>
+          {overviewPane === "nodes" && (
+            <Pressable type="button" ref={searchToggleRef} className="sidebar-search-toggle"
+              aria-label={t("Search notes")} title={searchKeys ? t("Search notes ({keys})", { keys: searchKeys }) : t("Search notes")}
+              aria-expanded={searchOpen} aria-controls={searchId}
+              onClick={() => searchOpen ? closeSearch() : openOverviewSearch()}>
+              <Search size={16} aria-hidden="true" />
             </Pressable>
-          ))}
-        </div>
-        {overviewPane === "nodes" && (
-          <Pressable type="button" ref={searchToggleRef} className="sidebar-search-toggle"
-            aria-label={t("Search notes")} title={searchKeys ? t("Search notes ({keys})", { keys: searchKeys }) : t("Search notes")}
-            aria-expanded={searchOpen} aria-controls={searchId}
-            onClick={() => searchOpen ? closeSearch() : openOverviewSearch()}>
-            <Search size={16} aria-hidden="true" />
-          </Pressable>
-        )}
-        {overviewPane === "tags" && (
-          <>
+          )}
+          {overviewPane === "tags" && (
             <Pressable type="button" className="sidebar-search-toggle" aria-label={t("Search tags…")} title={t("Search tags…")}
               aria-expanded={tagFilterOpen} onClick={() => setTagFilterOpen((o) => !o)}>
               <Search size={16} aria-hidden="true" />
             </Pressable>
-          </>
-        )}
-        {/* A phone has one header row: tabs left, the tools right. */}
-        {mobileLayout && (showToolbar || tagsTab) && <>{createButton}{moreButton}</>}
-      </div>
+          )}
+        </div>
+      )}
       {sheetEl}
       {searchOpen && overviewPane === "nodes" && (
         <SearchField

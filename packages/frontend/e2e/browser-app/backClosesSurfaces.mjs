@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
+import { listMenu } from "./helpers/phoneShell.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -89,7 +90,8 @@ try {
       }
     }
     const before = { length: await historyLength(), address: await address() };
-    await page.getByRole("button", { name: "搜尋筆記" }).first().click();
+    if (phone) await listMenu(page, "搜尋筆記");
+    else await page.getByRole("button", { name: "搜尋筆記" }).first().click();
     await page.waitForTimeout(500);
     const field = '.search-field input, input[type="search"]';
     check("3. the search box opens", await visible(field));

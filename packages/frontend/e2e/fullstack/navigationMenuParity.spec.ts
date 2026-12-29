@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { openJournalPanel, openNavDestination, openQuickCaptureByHotkey, ready, reloadColdStart, renderSettled, BASE, sidebarSearch, closeSideBySide, H } from "./helpers";
+import { openJournalPanel, openNavDestination, openQuickCaptureByHotkey, ready, reloadColdStart, renderSettled, BASE, sidebarSearch, pressSidebarSearch, closeSideBySide, H } from "./helpers";
 
 const WRITE = H;
 // The nav follows the imported modules (hooks/shellNavigation): the
@@ -192,11 +192,11 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
       await expect(sheet).toBeHidden();
       await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
 
-      // The phone topbar is hidden in note detail; search is its search button
+      // Note detail has its own row; search is the list head's button
       // (the command palette), reached from the list, and choosing the result
       // returns to the note.
       await page.locator(".omt-back").click();
-      await page.locator(".app-topbar .topbar-phone-search").click();
+      await page.locator(".phone-page-head .phone-page-head__search:visible").click();
       await expect(page.locator(".palette-input-wrap input")).toBeFocused();
       await page.locator(".palette-input-wrap input").fill(note.title);
       await page.locator(".palette-item").filter({ has: page.getByText(note.title, { exact: true }) }).click();
@@ -265,10 +265,14 @@ test("note-list search opens on demand, still searches bodies, and closes withou
       if (width < 901) await page.locator(".omt-back").click();
       const toggle = page.locator(".sidebar-search-toggle");
       const search = sidebarSearch(page);
-      await expect(toggle).toHaveAccessibleName("搜尋筆記");
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(search).toBeHidden();
-      await toggle.click();
+      // A computer has the list's own magnifier, which says whether the box is open; a phone has 「搜尋筆記」 in the list's ⋯.
+      const closed = async () => {
+        await expect(search).toBeHidden();
+        if (width === 1280) await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      };
+      if (width === 1280) await expect(toggle).toHaveAccessibleName("搜尋筆記");
+      await closed();
+      await pressSidebarSearch(page);
       // The field is ui/SearchField since 2026-11-02: its label is the 「搜尋…」 hint.
       await expect(search).toHaveAccessibleName("搜尋筆記…");
       await expect(search).toBeFocused();
@@ -284,19 +288,18 @@ test("note-list search opens on demand, still searches bodies, and closes withou
           .toEqual([0, note.bodyToken.length]);
       }
       await search.press("Escape");
-      await expect(search).toBeHidden();
-      await expect(toggle).toBeFocused();
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await closed();
+      if (width === 1280) await expect(toggle).toBeFocused();
 
       if (width === 1280) await page.keyboard.press("Control+f");
-      else await toggle.click();
+      else await pressSidebarSearch(page);
       await expect(search).toBeFocused();
       await expect(search).toHaveValue("");
       await search.fill(note.title);
       await expect(result).toBeVisible();
-      await toggle.click();
-      await expect(search).toBeHidden();
-      await toggle.click();
+      await pressSidebarSearch(page);
+      await closed();
+      await pressSidebarSearch(page);
       await expect(search).toHaveValue("");
       await search.fill(note.title);
       await expect(result).toBeVisible();
@@ -304,8 +307,7 @@ test("note-list search opens on demand, still searches bodies, and closes withou
       await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
       await reloadColdStart(page);
       if (width < 901) await page.locator(".omt-back").click();
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(search).toBeHidden();
+      await closed();
       await expectNoOverflow(page, width);
     }
   });

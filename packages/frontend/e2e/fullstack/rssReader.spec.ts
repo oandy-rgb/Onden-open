@@ -234,8 +234,8 @@ test.describe("mobile reading immersion", () => {
     }).toPass({ timeout: 30_000 });
     await expect(page.locator(".rss-article-body")).toBeVisible({ timeout: 15_000 });
 
-    // The chrome is gone: app topbar, bottom nav, panel header, subscribe UI.
-    await expect(page.locator(".app-topbar")).toBeHidden();
+    // The chrome is gone: the page's head, bottom nav, panel header, subscribe UI.
+    await expect(page.locator(".phone-page-head")).toBeHidden();
     await expect(page.locator(".mobile-bottom-nav")).toBeHidden();
     await expect(reader.locator(".panel-header.compact")).toBeHidden();
 
@@ -260,7 +260,7 @@ test.describe("mobile reading immersion", () => {
 
     // Back restores the full chrome.
     await page.locator(".rss-article-back").click();
-    await expect(page.locator(".app-topbar")).toBeVisible();
+    await expect(page.locator(".phone-page-head").first()).toBeVisible();
     await expect(page.locator(".mobile-bottom-nav")).toBeVisible();
   });
 });

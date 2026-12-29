@@ -24,6 +24,8 @@ type Props = {
   openModule: (id: string, target?: ModuleTarget) => void;
   moduleTarget: ModuleTarget | null;
   onImmersiveChange: (immersive: boolean) => void;
+  /** The window is in its phone layout; only the shell's single page says so (a split side is never a phone). */
+  phone?: boolean;
 };
 
 /** The center pane for every view except "notes" (which keeps its own
@@ -31,7 +33,7 @@ type Props = {
  *  screens and the reading hub. Renders nothing for a view it does not own. */
 export default function SecondaryLensOutlet({
   mode, selectedNodeId, refresh, onOpenNote, onOpenNoteFromAgenda,
-  dueSoon, openModule, moduleTarget, onImmersiveChange,
+  dueSoon, openModule, moduleTarget, onImmersiveChange, phone,
 }: Props) {
   const online = useOnline();
   const nodes = useAllNodes();
@@ -65,6 +67,7 @@ export default function SecondaryLensOutlet({
     graph: () => (
       <Suspense fallback={<div className="lazy-loading-pane u-fill" />}>
         <GraphScreen
+          phone={phone}
           selectedNodeId={selectedNodeId}
           nodes={nodes}
           edges={edges}

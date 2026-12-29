@@ -13,15 +13,6 @@
   height: 100%;
   min-height: 0;
 }
-/* As a full-page mode the panel sits in the block-flow workspace, where
-   height:100% collapses — fill the viewport between the topbar (48px) and the
-   bottom nav (56px). */
-@media (max-width: 900px) {
-  .review-panel {
-    height: auto;
-    min-height: var(--ac-page-height);
-  }
-}
 /* The title row lines up with what is under it: the scope bar, the budget line and the card all keep a 16px gutter,
    and the base .panel-header has none (same fix as the reader's header). The phone header has its own padding. */
 .review-panel > .panel-header:not(.panel-header--phone) { padding-inline: var(--ac-space-6); }
@@ -40,7 +31,7 @@
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 .review-empty {
-  padding: var(--ac-space-8) var(--ac-space-6);
+  padding: var(--review-empty-top, var(--ac-space-8)) var(--ac-space-6) var(--ac-space-8);
   font-size: var(--ac-fs-small);
   line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
@@ -212,6 +203,7 @@
 }
 
 .review-notice { color: var(--ac-muted); font-size: var(--ac-fs-caption); margin: var(--ac-space-2) var(--ac-space-6); }
+.review-card-prompt .review-notice { display: none; } /* a phone's copy */
 .review-status-link { margin-left: auto; }
 
 /* Where the card comes from: the source's name, and the paragraphs around it. */
@@ -240,9 +232,60 @@
 }
 .review-actions .ui-btn { min-height: var(--ac-tap); justify-content: center; }
 
-@media (max-width: 900px) {
-  .review-grade kbd, .review-reveal kbd { display: none; }
-}
-
 /* The cards of a note that were stopped, offered back above its queue. */
 .review-stopped-here { margin: 0 var(--ac-space-4) var(--ac-space-4); }
+
+/* Phone: everything starts on one 16px line, spacing separates instead of frames, and the answer button and the four
+   grades are the same strip at the foot of the screen (same height, same place), so revealing moves neither them nor
+   the question above. */
+@media (max-width: 900px) {
+  .review-grade kbd, .review-reveal kbd { display: none; }
+
+  /* As a full-page mode the panel sits in the block-flow workspace, where height:100% collapses: fill the screen
+     between the bars. */
+  /* Under the phone head the 44px 範圍 row brings its own air. */
+  .review-panel { height: auto; min-height: var(--ac-page-height); --review-empty-top: var(--ac-space-4); padding: var(--ac-space-2) 0 0; }
+
+  .review-panel > .panel-header--phone { padding-inline: var(--ac-space-6); }
+  .review-budget { border-bottom: 0; }
+  .review-undo { align-self: flex-start; margin-inline: var(--ac-space-6); padding-inline: 0; min-height: var(--ac-tap); }
+  .review-stopped-here { margin-inline: var(--ac-space-6); }
+  /* 範圍: a line of text with an arrow, not a box. */
+  .review-panel .review-scope-button { background: none; border-inline: 0; padding-inline: 0; }
+  .review-panel .review-scope-name { flex: 0 1 auto; }
+  /* With a card up the notice is the foot block's, above the answer button: revealing clears it without moving the
+     question. */
+  .review-panel:has(.review-card) > .review-notice { display: none; }
+  .review-card-prompt .review-notice { display: block; margin: 0; text-align: center; }
+
+  .review-card { flex: 1 0 auto; padding-bottom: 0; }
+  /* As tall as its "Open" link, which leaves on reveal: the answer under it starts where the head ended before. */
+  .review-card-head { min-height: var(--ac-tap); align-items: center; }
+  .review-card-title, .review-card-front :is(p, li) { font-size: var(--ac-fs-h3); font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); }
+  .review-open-note { min-height: var(--ac-tap); }
+  .review-card-body { flex: none; overflow: visible; border: 0; border-radius: 0; background: none; padding: 0; }
+  .review-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .review-card-prompt { justify-content: flex-end; border: 0; border-radius: 0; background: none; padding: 0; }
+  .review-card-prompt .review-recall-hint { display: none; }
+  .review-card-prompt, .review-grades {
+    padding-block: var(--ac-space-4) var(--ac-space-6);
+    background: var(--ac-bg);
+  }
+  .review-grades { margin-top: auto; }
+  .review-reveal, .review-grade { min-height: calc(var(--ac-tap) + var(--ac-space-5)); }
+  .review-reveal { align-self: stretch; justify-content: center; border-color: var(--ac-accent); background: var(--ac-accent); color: var(--ac-accent-ink); font-weight: var(--ac-fw-semibold); }
+  .review-reveal:hover {
+    color: var(--ac-accent-ink);
+    /* appearance-ok css-state-look: 實心按鈕滑過是加深自己的底色，不是加一層淡色 */ background: var(--ac-accent-hover);
+  }
+}
+
+/* The foot sticks only where the screen is tall enough: on a phone held sideways it would cover the question, so there
+   it just follows the card. */
+@media (max-width: 900px) and (min-height: 501px) {
+  /* The page is exactly the screen between the bars (as the map): no room of the workspace's under it, so the foot
+     sits at the same height whether or not a long answer has been scrolled to its end. */
+  .workspace-grid:has(> .review-panel) { padding-bottom: 0; min-height: 0; }
+  .review-card-prompt, .review-grades { position: sticky; bottom: var(--ac-mobile-dock-base); }
+}

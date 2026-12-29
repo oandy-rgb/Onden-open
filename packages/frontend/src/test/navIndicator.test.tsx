@@ -70,10 +70,10 @@ describe("the nav dot, carried by the nav model", () => {
   });
 
   it("phone: a dot on 更多 and on the RSS row inside; 閱讀 stays out of the bar", async () => {
-    render(<MobileNav {...mobileProps()} />);
+    render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} {...mobileProps()} />);
     const bar = screen.getByRole("navigation", { name: "Primary" });
     expect(within(bar).queryByText("Reading")).toBeNull();
-    const more = within(bar).getByRole("button", { name: "More" });
+    const more = within(bar).getByRole("button", { name: /^More($| —)/ });
     expect(await within(more).findByRole("img", { name: "New articles" })).toBeInTheDocument();
     fireEvent.click(more);
     const sheet = screen.getByRole("dialog", { name: "More" });
@@ -84,7 +84,7 @@ describe("the nav dot, carried by the nav model", () => {
 
   it("nothing new, no dot anywhere", async () => {
     latest = null;
-    render(<MobileNav {...mobileProps()} />);
+    render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} {...mobileProps()} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(apiMock).toHaveBeenCalled();
     expect(document.querySelector(".nav-indicator")).toBeNull();

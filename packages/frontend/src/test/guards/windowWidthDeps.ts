@@ -29,7 +29,7 @@ export const GROUPS: readonly (readonly [string, RegExp])[] = [
   ["settings", /^(settings\/|components\/(AccountPanel|ObsidianImport|ShellDialog))/],
   ["editor", /^(components\/(OverviewEditor|MarkdownEditor|Markdown|NoteBreadcrumb|Ink|Editor|Paragraph|ParagraphMenu|NoteActions|InlineProps|FailedWriteRecovery)|lib\/(editor|ink\/)|modules\/handwriting\/)/],
   ["info-panel", /^components\/(infoAi|infoFunctions)\/|^components\/(Info|NoteRelations|NoteTagCards|NoteEdgeOutline|NoteAi|NodeInspector|NodeAttributesPanel|PanelHeader|ExpandPane|NotePhoneAi|MemberList|NoteDecisions)/],
-  ["notes-workspace", /^(components\/workspace\/|components\/(BuilderWorkspace|KnowledgeWorkspace|AppTopbar|MobileNav|Sidebar|viewTabs\/|Overview)|hooks\/(useWorkspace|useUiMode|useOverview)|lib\/paneWidths|appShell\/)/],
+  ["notes-workspace", /^(components\/workspace\/|components\/(BuilderWorkspace|KnowledgeWorkspace|AppTopbar|MobileNav|phone\/|Sidebar|viewTabs\/|Overview)|hooks\/(useWorkspace|useUiMode|useOverview)|lib\/paneWidths|appShell\/)/],
   ["global-css", /^styles\/global\.css$/],
   ["shared-ui", /^(components\/ui\/|components\/[A-Za-z]*(Dialog|Sheet|Menu|Palette|Picker)|styles\/|lib\/(mediaQuery|globalEvents|accountPrefCore|pageScrollRestore))/],
 ];

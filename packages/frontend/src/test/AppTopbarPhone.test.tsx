@@ -3,14 +3,14 @@ import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, cleanup, fireEvent } from "@testing-library/react";
 import AppTopbar from "../components/AppTopbar";
+import MobileNav from "../components/MobileNav";
 import { resetAppState } from "../lib/appStore";
 import { noWorkspaceData } from "../lib/api";
 import { setPending } from "../lib/data/syncStatus";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
-// Phone top bar: no layout switch (there is no sidebar), and no
-// standing "connected" dot. Trouble (offline / waiting to sync) is a small
-// badge on the avatar with an accessible label.
+// Sync trouble (offline / waiting to sync) has no standing dot: a computer badges the avatar, a phone, which has
+// no top bar, puts a dot on 更多 and says the save line in its first row. Both carry an accessible label.
 
 vi.mock("../lib/auth-client", () => ({
   authClient: { useSession: () => ({ data: { user: { id: "u1", name: "Andy", email: "a@example.com" } } }), signOut: vi.fn() },
@@ -26,49 +26,46 @@ function renderTopbar(online = true) {
   );
 }
 
-describe("AppTopbar on a phone", () => {
-  beforeEach(() => { setPending(0); setPhoneLayout(true); });
+const openSettings = vi.fn();
+function renderPhoneBar(online = true) {
+  resetAppState({ data: { ...noWorkspaceData }, online });
+  return render(<MobileNav mode="notes" setMode={vi.fn()} onCapture={vi.fn()} onOpenFeature={vi.fn()}
+    account={{ onOpenSettings: openSettings, onOpenMembers: vi.fn() }} />);
+}
+const more = () => screen.getByRole("button", { name: /^More/ });
+
+describe("the phone's 更多", () => {
+  beforeEach(() => { setPending(0); setPhoneLayout(true); openSettings.mockReset(); });
   afterEach(() => { cleanup(); clearPhoneLayout(); setPending(0); });
 
-  it("has no layout switch, and none of the desktop's three segments", () => {
-    const { container } = renderTopbar();
-    expect(screen.queryByRole("button", { name: /notes list|info/i })).toBeNull();
-    expect(container.querySelector(".topbar-pane-switch")).toBeNull();
+  it("has no dot while online and synced", () => {
+    const { container } = renderPhoneBar();
+    expect(more()).toHaveAccessibleName("More");
+    expect(container.querySelector(".mobile-nav-trouble")).toBeNull();
   });
 
-  it("shows no status dot or badge while online and synced", () => {
-    const { container } = renderTopbar();
-    expect(container.querySelector(".status-dot")).toBeNull();
-    expect(container.querySelector(".user-badge")).toBeNull();
-    expect(screen.queryByTitle("Connected")).toBeNull();
-  });
-
-  it("offline: a badge on the avatar, with a label", () => {
-    const { container } = renderTopbar(false);
-    const badge = screen.getByRole("img", { name: "Offline — changes save locally" });
-    expect(container.querySelector(".user-chip")).toContainElement(badge);
-    expect(badge).toHaveClass("user-badge--offline");
-  });
-
-  it("changes waiting to sync: a badge with the count in its label", () => {
-    renderTopbar();
+  it("offline or waiting: a dot, and the button says why", () => {
+    const { container } = renderPhoneBar(false);
+    expect(more()).toHaveAccessibleName("More — Offline — changes save locally");
+    expect(container.querySelector(".mobile-nav-trouble")).not.toBeNull();
     act(() => setPending(2));
-    expect(screen.getByRole("img", { name: "2 changes waiting to sync" })).toHaveClass("user-badge--pending");
+    expect(more().getAttribute("aria-label")).toContain("2 changes will sync on reconnect");
   });
 
-  it("the account panel is the shared ui/Sheet, not a card of its own", async () => {
-    renderTopbar();
-    fireEvent.click(screen.getByRole("button", { name: /a@example\.com|A/ }));
+  it("its first row is who you are and the save line; it opens the account sheet", async () => {
+    renderPhoneBar();
+    fireEvent.click(more());
+    const who = screen.getByRole("button", { name: /Andy.*Connected/ });
+    fireEvent.click(who);
     const dialog = await screen.findByRole("dialog", { name: "Account" });
     expect(dialog.querySelector(".ui-sheet-handle")).not.toBeNull();
-    expect(dialog.closest(".ui-sheet") ?? dialog.querySelector(".ui-sheet")).not.toBeNull();
   });
 
-  it("the badge goes away when the queue drains", () => {
-    renderTopbar();
-    act(() => setPending(2));
-    act(() => setPending(0));
-    expect(screen.queryByRole("img")).toBeNull();
+  it("Settings is at the right of that row", () => {
+    renderPhoneBar();
+    fireEvent.click(more());
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -22,6 +22,18 @@ const wideWeek = week("B", 7, 350, true);
 const list = (rows, row = 60) => `<ul style="margin:0;padding:0;list-style:none">${`<li style="height:${row}px">一件事</li>`.repeat(rows)}</ul>`;
 const scroller = (height, inner, style = "") => `<div style="height:${height}px;overflow-y:auto;${style}">${inner}</div>`;
 const CASES = [
+  { rule: "R22", name: "手機：app 頂欄加頁面自己的標題（兩排）", bad: true, vp: "mobile",
+    html: `<div class="workspace-grid"><header class="app-topbar" style="height:48px">歷史</header><h1>歷史</h1></div>` },
+  { rule: "R22", name: "手機：頁面自己會捲，外層又多出 68px，捲到底把頂排帶走", bad: true, vp: "mobile",
+    html: `<div class="workspace-grid" style="padding-bottom:68px"><div style="height:100vh;overflow:auto"><header class="phone-page-head" style="position:sticky;top:0;height:52px;padding-left:16px"><h1 class="phone-page-head__title" style="margin:0">歷史</h1></header><div style="height:3000px">內容</div></div></div>` },
+  { rule: "R22", name: "手機：頁面自己會捲，剛好一個視窗高，頂排留著", bad: false, vp: "mobile",
+    html: `<div class="workspace-grid"><div style="height:100vh;overflow:auto"><header class="phone-page-head" style="position:sticky;top:0;height:52px;padding-left:16px"><h1 class="phone-page-head__title" style="margin:0">歷史</h1></header><div style="height:3000px">內容</div></div></div>` },
+  { rule: "R22", name: "手機：兩個字的分頁撐到 44px，和三個字的分頁間距不同", bad: true, vp: "mobile",
+    html: `<style>[role=tab]{min-width:44px;padding:0;border:0;font:15px/1 sans-serif}[role=tab]:first-child{text-align:left}</style><div class="workspace-grid"><header class="phone-page-head" style="display:flex;gap:16px;height:52px;padding-left:16px"><button role="tab">筆記</button><button role="tab">標籤</button><button role="tab">收件匣</button></header></div>` },
+  { rule: "R22", name: "手機：分頁兩邊留一樣的距離，字數不同也等距", bad: false, vp: "mobile",
+    html: `<style>[role=tab]{padding:0 12px;border:0;font:15px/1 sans-serif}</style><div class="workspace-grid"><header class="phone-page-head" style="display:flex;height:52px;padding-left:4px"><button role="tab">筆記</button><button role="tab">標籤</button><button role="tab">收件匣</button></header></div>` },
+  { rule: "R22", name: "手機：一排、頁名一次、左邊 16px、一個實心鈕", bad: false, vp: "mobile",
+    html: `<style>:root{--ac-accent:#932f3e} button{height:44px;border:0} .p{background:var(--ac-accent)}</style><div class="workspace-grid"><header class="phone-page-head" style="height:52px;padding-left:16px"><h1 class="phone-page-head__title" style="margin:0">歷史</h1><button class="p">新增</button></header><p>內容</p></div>` },
   { rule: "R16", name: "工具列比視窗窄，被切掉的按鈕位置上有固定層（面外）", bad: false, vp: "mobile",
     html: `<div style="height:700px"><div style="height:640px;overflow:auto"><div style="height:1400px">內容</div></div><div style="width:160px;overflow-x:auto"><button style="height:44px;margin-left:200px">插入</button></div></div><div style="position:fixed;left:180px;top:640px;width:200px;height:60px;background:#ccc;z-index:5">side</div>` },
   { rule: "R16", name: "按鈕在工具列可見範圍內，被面以外的固定層蓋住", bad: true, vp: "mobile",

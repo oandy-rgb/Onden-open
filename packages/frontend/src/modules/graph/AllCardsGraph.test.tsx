@@ -409,3 +409,139 @@ describe("past the point cap, 「顯示」 says when only part of the unlinked n
     expect(openMenu(10, 50)).toMatch(/^[^0-9]*50[^0-9]*$/);
   });
 });
+
+describe("folders on a phone", () => {
+  const family = [{ id: "f", title: "Folder" }, { id: "a", title: "A", parent_id: "f" }, { id: "o", title: "Out" }] as ContentNode[];
+  const drawn = () => (capture.props.graphData as { nodes: { id: string; inside?: number; fx?: number; x?: number; y?: number }[] }).nodes;
+  const tap = (id: string) => act(() => (capture.props.onNodeClick as (n: unknown) => void)(drawn().find((n) => n.id === id)));
+
+  it("starts closed, a tap opens it without moving the rest or reframing, and its note still opens", () => {
+    const onNodeClick = vi.fn();
+    render(<AllCardsGraph phone nodes={family} edges={edges} tags={tags} selectedNodeId={null} onNodeClick={onNodeClick} />);
+    setSize(390, 700);
+    expect(drawn().map((n) => n.id)).toEqual(["f", "o"]);
+    expect(drawn()[0]!.inside).toBe(1);
+    drawn().forEach((n, i) => { n.x = i * 100; n.y = 5; });
+    tap("f");
+    expect(drawn().map((n) => n.id)).toContain("a");
+    expect(drawn().find((n) => n.id === "o")).toMatchObject({ fx: 100, fy: 5 });
+    expect(onNodeClick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open Folder" }));
+    expect(onNodeClick).toHaveBeenCalledWith("f");
+    tap("f");
+    expect(drawn().map((n) => n.id)).toEqual(["f", "o"]);
+  });
+
+  it("opens the folder around the note being looked for", () => {
+    render(<AllCardsGraph phone nodes={family} edges={edges} tags={tags} selectedNodeId="a" onNodeClick={() => {}} />);
+    setSize(390, 700);
+    expect(drawn().map((n) => n.id)).toContain("a");
+  });
+
+  it("keeps the legend inside 「Display」, not over the graph", () => {
+    const { container } = render(<AllCardsGraph phone nodes={family} edges={edges} tags={tags} selectedNodeId={null} onNodeClick={() => {}} />);
+    setSize(390, 700);
+    expect(container.querySelector(".all-cards-graph-legend")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    expect(screen.getByText("Coloured point = tag colour")).toBeTruthy();
+  });
+
+  const places = () => drawn().map((n) => n.fx);
+  const openFolder = () => {
+    drawn().forEach((n, i) => { n.x = i * 100; n.y = 5; });
+    tap("f");
+    expect(places()).toContain(100);
+  };
+
+  it("drops the pinned places when the same graph turns into one note's relations, and frames it again", () => {
+    const props = { phone: true, nodes: family, edges, tags, onNodeClick: () => {} };
+    const { rerender } = render(<AllCardsGraph {...props} selectedNodeId={null} />);
+    setSize(390, 700);
+    openFolder();
+    rerender(<AllCardsGraph {...props} selectedNodeId="f" focus={{ centerId: "f", roles: { a: "child" } }} />);
+    // Only the centre is pinned, at the origin.
+    expect(drawn().filter((n) => n.fx !== undefined).map((n) => [n.id, n.fx])).toEqual([["f", 0]]);
+    drawn().forEach((n) => { n.x = 0; n.y = 0; });
+    act(() => (capture.props.onEngineStop as () => void)());
+    expect(capture.view.calls.some((c) => c[0] === "centerAt")).toBe(true);
+  });
+
+  it("drops the pinned places when the pane's width changes, or the layout stops being a phone's", () => {
+    const props = { nodes: family, edges, tags, selectedNodeId: null, onNodeClick: () => {} };
+    const { rerender } = render(<AllCardsGraph {...props} phone />);
+    setSize(390, 700);
+    openFolder();
+    setSize(390, 640);
+    expect(places()).toContain(100);
+    setSize(800, 640);
+    expect(places().every((x) => x === undefined)).toBe(true);
+    setSize(390, 640);
+    expect(places().every((x) => x === undefined)).toBe(true);
+    tap("f");
+    openFolder();
+    rerender(<AllCardsGraph {...props} />);
+    expect(places().every((x) => x === undefined)).toBe(true);
+  });
+
+  it("keeps every line when the pane's width changes after the graph library has turned line ends into points", () => {
+    const linked = [{ source_node_id: "a", target_node_id: "o", edge_type: "knowledge_link", status: "active" }] as never[];
+    render(<AllCardsGraph phone nodes={family} edges={linked} tags={tags} selectedNodeId={null} onNodeClick={() => {}} />);
+    setSize(390, 700);
+    openFolder();
+    const links = () => (capture.props.graphData as { links: { source: unknown; target: unknown }[] }).links;
+    const before = links().length;
+    expect(before).toBeGreaterThan(0);
+    // The real library swaps each line's two ids for the point objects themselves.
+    const byId = new Map(drawn().map((n) => [n.id, n]));
+    for (const l of links()) { l.source = byId.get(l.source as string); l.target = byId.get(l.target as string); }
+    setSize(844, 390);
+    expect(links()).toHaveLength(before);
+  });
+
+  it("writes no name over a closed folder's count", () => {
+    const near = [...family, { id: "w", title: "A rather long neighbouring name" }] as ContentNode[];
+    render(<AllCardsGraph phone nodes={near} edges={edges} tags={tags} selectedNodeId="w" onNodeClick={() => {}} />);
+    setSize(390, 700);
+    const points = drawn() as unknown as { id: string; x: number; y: number }[];
+    const folder = points.find((n) => n.id === "f")!;
+    for (const n of points) { n.x = 500 + points.indexOf(n) * 500; n.y = 500; }
+    folder.x = 0; folder.y = 0;
+    // The neighbour's name starts just above the folder's circle.
+    Object.assign(points.find((n) => n.id === "w")!, { x: 0, y: -18 });
+    const written: string[] = [];
+    const ctx = {
+      font: "", textAlign: "", textBaseline: "", fillStyle: "", strokeStyle: "", lineWidth: 0, globalAlpha: 1,
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      strokeText() {}, fillText: (text: string) => written.push(text),
+    } as unknown as CanvasRenderingContext2D;
+    (capture.props.onRenderFramePost as (c: CanvasRenderingContext2D, s: number) => void)(ctx, 1);
+    expect(written).toContain("Folder");
+    expect(written.some((t) => t.startsWith("A rather"))).toBe(false);
+  });
+
+  it("counts a closed folder as one point when saying how many unlinked notes fit", () => {
+    const big = [{ id: "f", title: "Folder" }, ...Array.from({ length: 420 }, (_, i) => ({ id: `k${i}`, title: `k${i}`, parent_id: "f" })),
+      { id: "x", title: "x" }, { id: "y", title: "y" }, { id: "z", title: "z" }] as ContentNode[];
+    render(<AllCardsGraph phone nodes={big} edges={edges} tags={tags} selectedNodeId={null} onNodeClick={() => {}} />);
+    setSize(390, 700);
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    const item = () => screen.getByRole("menuitemradio");
+    fireEvent.click(item()); // hide the unlinked notes
+    expect(item().textContent).toMatch(/^[^0-9]*3[^0-9]*$/);
+  });
+
+  it("colours tag lines apart from the folder lines, on the graph and in the legend", () => {
+    // Each theme colour reads as its own name.
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({ getPropertyValue: (v: string) => `var${v}` } as CSSStyleDeclaration);
+    const tagged = [{ id: "f", title: "Folder", class_tag_ids: ["t"] }, { id: "a", title: "A", parent_id: "f" }, { id: "t", title: "T", node_type: "class_tag" }] as ContentNode[];
+    const tagList = [{ id: "t", name: "T", color: null }] as unknown as Tag[];
+    render(<AllCardsGraph phone nodes={tagged} edges={edges} tags={tagList} selectedNodeId="a" onNodeClick={() => {}} />);
+    setSize(390, 700);
+    const color = capture.props.linkColor as (l: unknown) => string;
+    expect(color({ type: "tag", source: "f", target: "t" })).not.toBe(color({ type: "parent", source: "f", target: "a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Display" }));
+    const swatches = [...document.querySelectorAll<HTMLElement>(".all-cards-graph-legend-swatch")].map((e) => e.style.getPropertyValue("--legend-color"));
+    expect(new Set(swatches).size).toBe(swatches.length);
+    vi.restoreAllMocks();
+  });
+});

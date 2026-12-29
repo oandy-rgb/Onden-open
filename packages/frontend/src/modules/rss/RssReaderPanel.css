@@ -85,11 +85,12 @@
 @media (max-width: 900px) {
   /* As a full-page mode the reader sits in the block-flow workspace (not a
      fixed drawer), so height:100% collapses — fill the viewport between the
-     topbar (48px) and the bottom nav (56px), growing + page-scrolling beyond. */
+     page's head and the bottom nav, growing + page-scrolling beyond. */
   .rss-reader {
-    container: rss-reader / inline-size;
+    /* rss-phone: the phone's own rules at the end of this file; a narrow desktop pane does not carry it. */
+    container: rss-reader rss-phone / inline-size;
     height: auto;
-    min-height: calc(100dvh - 48px - var(--onden-safe-top) - 56px - var(--onden-safe-bottom));
+    min-height: var(--ac-page-height);
   }
 }
 
@@ -444,13 +445,11 @@
   .rss-reader[data-reading="1"] .panel-header.compact,
   .rss-reader[data-reading="1"] .rss-subscribe-row { display: none; }
 
-  /* App chrome (topbar + bottom nav) drops with it; the reader owns the
+  /* App chrome (the bottom nav; an article draws no page head) drops with it; the reader owns the
      whole viewport. The classes live on .app-shell (BuilderApp) because the
      bottom nav is the workspace grid's sibling, not its child. */
-  .app-shell.rss-reading .app-topbar { display: none; }
   .app-shell.rss-reading .mobile-bottom-nav { display: none; }
-  /* Reclaim the 48px the grid reserves for the (now hidden) fixed topbar —
-     the same move body.onden-zen makes. */
+  /* Keep only the status bar's strip clear, the same move body.onden-zen makes. */
   .app-shell.rss-reading .workspace-grid { padding-top: var(--onden-safe-top); padding-bottom: 0; }
   .app-shell.rss-reading .rss-reader {
     min-height: calc(100dvh - var(--onden-safe-top));
@@ -604,3 +603,29 @@
 /* A page of the same feed opened from a link (RssLinkedPage) is shown over the article, which keeps its place below. */
 .rss-reader .rss-article-scroll[hidden] { display: none; }
 .rss-link-back { margin-left: var(--ac-space-4); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rss-source-head { display: contents; }
+.rss-tab-count { font-size: var(--ac-fs-xs); font-variant-numeric: tabular-nums; }
+
+/* ── The list on a phone ───────────────────────────────────────────────────
+   The feeds are the tabs of the page's top row; day headings, titles and the
+   cards above them start on its line, 16px from the edge. Unread is told from
+   read by the title's weight and ink, never by fading the smaller text. */
+@container rss-phone (max-width: 900px) {
+  .rss-source-bar { display: none; }
+  .rss-reader-body { border-top: 0; }
+  .rss-item-date--headed, .rss-item-meta:has(> .rss-item-date--headed:only-child) { display: none; }
+
+  .rss-notice { margin-left: var(--ac-space-6); margin-right: var(--ac-space-6); }
+  .rss-week { margin-left: var(--ac-space-6); margin-right: var(--ac-space-6); }
+  .rss-item-list { padding-left: var(--ac-space-4); padding-right: var(--ac-space-4); }
+  .rss-item { padding-left: var(--ac-space-4); padding-right: var(--ac-space-4); }
+  .rss-item-sub { padding-left: var(--ac-space-8); }
+  .rss-day, .rss-last-read { padding-left: var(--ac-space-4); padding-right: var(--ac-space-4); }
+  .rss-last-read { opacity: 1; }
+  .rss-item:not(.read) .rss-item-title { font-weight: var(--ac-fw-semibold); }
+  .rss-item.read .rss-item-excerpt { opacity: 1; }
+  .rss-story-more { margin-left: 0; padding-left: var(--ac-space-4); }
+  .rss-item-play { margin-left: var(--ac-space-4); }
+  .rss-item-player { width: calc(100% - var(--ac-space-6)); margin-left: var(--ac-space-4); margin-right: var(--ac-space-4); }
+}

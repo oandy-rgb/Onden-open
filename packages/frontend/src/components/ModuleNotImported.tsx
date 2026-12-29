@@ -2,6 +2,7 @@ import { PackagePlus } from "lucide-react";
 import { MODULES } from "../modules";
 import { useT } from "../lib/i18n";
 import EmptyState from "./EmptyState";
+import { PhonePageHead } from "./phone";
 import "./ModuleLibrary.css";
 import { useIsOwner } from "../lib/capabilities";
 import { openSettings } from "../lib/settingsRequest";
@@ -15,6 +16,8 @@ export default function ModuleNotImported({ moduleId }: { moduleId: string }) {
   const mod = MODULES.find((m) => m.id === moduleId);
   const name = mod ? t(mod.library.title) : moduleId;
   return (
+    <>
+    <PhonePageHead title={name} />
     <div className="module-not-imported">
       <EmptyState
         size="page"
@@ -28,5 +31,6 @@ export default function ModuleNotImported({ moduleId }: { moduleId: string }) {
         onCta={() => openSettings("modules")}
       />
     </div>
+    </>
   );
 }

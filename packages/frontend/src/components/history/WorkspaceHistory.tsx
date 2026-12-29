@@ -10,7 +10,7 @@ import WorkspaceHistoryChanges from "./WorkspaceHistoryChanges";
 import WorkspaceHistoryDeleted from "./WorkspaceHistoryDeleted";
 import { SpaceFilterButton, SpaceFilterNote, usePhoneSpaceFilter } from "../SpaceFilter";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { usePhoneTopbarActions } from "../../lib/phoneTopbarActions";
+import { PhonePageHead } from "../phone";
 import { HistorySpaceContext, useHistorySpaceChoice } from "./historySpace";
 import { NARROW, TWO_COLUMN_MIN_WIDTH, type DetailSlot } from "./detailSlot";
 import { useElementSize } from "../../hooks/useElementSize";
@@ -36,11 +36,10 @@ export default function WorkspaceHistory({ online, onOpenNote, onOpenNoteHistory
   const openInbox = onOpenInbox ?? (() => requestOpenFeature("capture"));
   const [notice, setNotice] = useState<string | null>(null);
   const space = useHistorySpaceChoice(online);
-  // A phone's space button is in the top bar (and a note shows while narrowed); a computer's is in the tab row.
+  // A phone's tabs and space button are in the page's head (and a note shows while narrowed); a computer's are in the list's own row.
   const phone = useIsMobile();
   const spaceFilter = { spaces: space.spaces, value: space.spaceId, onChange: space.setSpaceId, menuLabel: t("Show changes from one space") };
   const phoneSpace = usePhoneSpaceFilter(spaceFilter);
-  usePhoneTopbarActions(phone && phoneSpace.action ? [phoneSpace.action] : []);
   const [tab, setTab] = usePersistedChoice<HistoryTab>(PREFS.historyTab, TABS, "changes");
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const wide = (useElementSize(frame)?.width ?? 0) >= TWO_COLUMN_MIN_WIDTH;
@@ -52,10 +51,15 @@ export default function WorkspaceHistory({ online, onOpenNote, onOpenNoteHistory
 
   return (
     <HistorySpaceContext.Provider value={space}>
+    <PhonePageHead label={t("History")} actions={phoneSpace.action ? [phoneSpace.action] : []}
+      tabs={TABS.map((id) => ({
+        id, label: labels[id], current: tab === id, onSelect: () => choose(id),
+        domId: `wh-tab-${id}`, controls: tab === id ? `wh-panel-${id}` : undefined,
+      }))} />
     <div ref={setFrame} className="wh-frame">
       <div className={wide ? "wh-split" : "wh-single"}>
         <div className={wide ? "wh-pane wh-list-pane" : "wh-root"}>
-          <div className="wh-head">
+          {!phone && <div className="wh-head">
           <TabList className="wh-tabs" label={t("History")}>
             {TABS.map((id) => (
               <Tab
@@ -70,8 +74,8 @@ export default function WorkspaceHistory({ online, onOpenNote, onOpenNoteHistory
               </Tab>
             ))}
           </TabList>
-          {!phone && space.spaces.length >= 2 && <SpaceFilterButton {...spaceFilter} />}
-          </div>
+          {space.spaces.length >= 2 && <SpaceFilterButton {...spaceFilter} />}
+          </div>}
           {phone && <>{phoneSpace.menu}<SpaceFilterNote {...spaceFilter} /></>}
           {notice && <p className="wh-notice" role="status">{notice}</p>}
           <TabPanel id={`wh-panel-${tab}`} labelledBy={`wh-tab-${tab}`} className="wh-panel">

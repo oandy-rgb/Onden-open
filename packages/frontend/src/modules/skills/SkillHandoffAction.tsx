@@ -6,7 +6,7 @@ import { useT } from "../../lib/i18n";
 import { skillsFor } from "../../lib/agentMentions";
 import { requestHandOff } from "../../lib/mentionHandOff";
 import { spaceLabel, useSpaces, type Space } from "../../lib/spaces";
-import { nodeHasTagModule } from "../../lib/tagModules";
+import { nodeHasTagModule } from "../../lib/tagAbilities";
 import { useNoteSkills } from "../../hooks/useNoteSkills";
 import type { NoteHeaderActionProps } from "../types";
 import type { NoteSkill } from "../../lib/agentMentions";

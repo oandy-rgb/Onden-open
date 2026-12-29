@@ -10,6 +10,7 @@
                          The top one also takes --onden-assumed-safe-top, which the head script sets (appShell/statusBarBoot.js) for an
                          Android window that lies under the status bar while the browser reports 0. It counts only while env() is 0 (the 1000×
                          term drops it below env() for any real inset): the two are never added, and a real inset wins as soon as it appears.
+                         The bottom one takes --onden-assumed-safe-bottom the same way (the gesture strip over the same window).
    --ac-topbar-height   the top bar (global.css .app-topbar) plus the top inset it grows by: its own 48px, then the status bar's strip, which the bar's
                          background fills. A phone's note page hides the bar, the rest of the app shows it
    --ac-workspace-height  the window below the top bar and above the bottom inset: what a page that fills the screen under the bar is tall (the notes
@@ -26,13 +27,15 @@
    --ac-mobile-note-topbar-height  a phone note's top row (back, location, buttons; the top bar itself is hidden there), without the top
                          inset. A full-height panel docked on the bar ends under it (ui.css .ui-sheet-dock)
    --mobile-bottom-clearance  the same for floating notices (toasts, the recovery panel; MobileNav.css). */
-/* Declared as a length: without it a script reading the variable (lib/documentAccess.ts pageUnderSystemBars) gets the max(…) text, not the px. */
+/* Declared as a length: without it a script reading either variable (lib/documentAccess.ts pageUnderSystemBars) gets the max(…) text, not the px. */
 @property --onden-safe-top { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --onden-safe-bottom { syntax: "<length>"; inherits: true; initial-value: 0px; }
 :root {
   --onden-assumed-safe-top: 0px; /* the head script writes it on <html> (appShell/statusBarBoot.js) */
   --onden-safe-top: max(env(safe-area-inset-top, 0px), calc(var(--onden-assumed-safe-top, 0px) - env(safe-area-inset-top, 0px) * 1000));
   --onden-safe-right: env(safe-area-inset-right, 0px);
-  --onden-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --onden-assumed-safe-bottom: 0px; /* the same script */
+  --onden-safe-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--onden-assumed-safe-bottom, 0px) - env(safe-area-inset-bottom, 0px) * 1000));
   --onden-safe-left: env(safe-area-inset-left, 0px);
   --ac-topbar-height: calc(48px + var(--onden-safe-top));
   --ac-workspace-height: calc(100dvh - var(--ac-topbar-height) - var(--onden-safe-bottom));

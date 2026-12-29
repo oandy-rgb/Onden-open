@@ -107,6 +107,11 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // @onden/markdown's calendar (it pulled in the attribute value grammar), zone names (lib/zoneNames), event kinds and verbs
 // (only lib/eventTypeLabel is read at boot), and four stores a barrel re-exports, which their own registerModuleState
 // call kept in the boot JS (astro.config.mjs REGISTERS_OWN_STATE_ONLY). The budget stays.
+//
+// Slimming round 2026-12-29: measured 305_721 B, 311_348 B before (-5.5 KiB). The same kind of code as the round above:
+// parts only screens loaded on use need, sharing a file with something the shell reads, each moved to its own file (the
+// writers only those screens call, lib/data/screenWriters; space, tag-field, tag-pack, share, keyboard-recognition,
+// title-focus and focus-report code). The budget stays.
 export const BOOT_BUDGET_GZIP = 312_252;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;

@@ -4,7 +4,8 @@ import { useActiveCanvasId, useOnline, useTagRows, useAllNodes } from "../lib/ap
 import { boardSpaceId } from "../lib/boardLayout";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
 import { createKindsFor, type CreateKind, type NoteStart } from "../lib/createKinds";
-import { initialNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces, type NewNoteTarget } from "../lib/newNoteTarget";
+import { initialNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, type NewNoteTarget } from "../lib/newNoteTarget";
+import { writableSpaces } from "../lib/capabilities";
 import { newNotePlaceGroups, tagPlaceGroup, type PlaceChoice } from "../lib/placeGroups";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import { spaceIcon } from "./spaceIcon";

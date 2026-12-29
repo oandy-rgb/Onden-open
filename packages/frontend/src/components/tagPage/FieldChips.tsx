@@ -4,7 +4,7 @@ import type { Tag } from "../../lib/api";
 import { addToast } from "../../lib/appStore";
 import { useT, tn } from "../../lib/i18n";
 import { withPromotedField } from "../../lib/tagFieldEdits";
-import { namesTakenAround } from "../../lib/tagFields";
+import { namesTakenAround } from "../../lib/tagFieldEdits";
 import { isImeComposing } from "../../lib/keys";
 import { pointBelow, requestFieldEditor } from "../../lib/tagFieldRequest";
 import type { FieldDef } from "../TagsPanel";

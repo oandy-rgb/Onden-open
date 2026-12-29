@@ -12,7 +12,7 @@
 // Branch on ApiError.status / .code in code, never on this text.
 
 import { dictionariesReady, hasTranslation, t } from "./i18n";
-import { DERIVED_ARROW_HINT } from "./edgeRoles";
+import { DERIVED_ARROW_HINT } from "./derivedArrowHint";
 
 /** Stable server error codes → English source text (translated via t): the ones the
  *  boot JS words itself, because code names them or the shell shows them at once. The

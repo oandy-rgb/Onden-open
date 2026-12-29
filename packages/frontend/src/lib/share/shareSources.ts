@@ -3,7 +3,8 @@
 // plugin. No data-layer imports, so the service-worker round trip is testable
 // on its own (test/shareTarget.test.ts).
 
-import { fileFromNative, rawShareFromForm, type NativeSharedFile, type RawShare } from "./sharePayload";
+import { type RawShare } from "./sharePayload";
+import { fileFromNative, rawShareFromForm, type NativeSharedFile } from "./shareForms";
 
 /** The Cache Storage bucket the service worker stashes shares in. Keep in
  *  sync with SHARE_INBOX in public/sw.js. */

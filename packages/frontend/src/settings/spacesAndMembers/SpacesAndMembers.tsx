@@ -7,8 +7,9 @@ import { aiRoleWriter, workspaceAccessWriter, writeErrors } from "../../lib/data
 import { useT } from "../../lib/i18n";
 import { inviteLinkFor } from "../../lib/invite";
 import { spaceFilterStore } from "../../lib/settingsRequest";
-import { writableSpaces } from "../../lib/newNoteTarget";
-import { refreshSpaces, spaceApi, spaceLabel, useSpaces, type Space } from "../../lib/spaces";
+import { writableSpaces } from "../../lib/capabilities";
+import { refreshSpaces, spaceLabel, useSpaces, type Space } from "../../lib/spaces";
+import { spaceApi } from "../../lib/spaceApi";
 import { canManageSpace, useIsOwner } from "../../lib/capabilities";
 import { hostCan, hostHubUrl } from "../../lib/hostCapabilities";
 import { confirmDialog } from "../../components/ConfirmDialog";

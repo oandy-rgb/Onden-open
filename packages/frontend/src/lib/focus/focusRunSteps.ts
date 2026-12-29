@@ -5,7 +5,7 @@ import { focusWriter, writeErrors } from "../data";
 import { randomUUID } from "../uuid";
 import { isWhole, parseFocusCycle, type FocusCycleSetting, type FocusRun } from "./focusCycle";
 import { enterBreak } from "./focusCycleRules";
-import { focusMinutesSpent } from "./focusText";
+import { focusMinutesSpent } from "./focusReportText";
 import { focusStore, noteEndedHere, openFocusEnding, refreshFocus, setRun } from "./focusStore";
 
 /** Round time is up in a cycle: the record stays open (its end is fixed at the instant time was up) and the break begins. */

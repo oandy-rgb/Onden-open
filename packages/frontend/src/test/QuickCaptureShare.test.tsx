@@ -28,7 +28,8 @@ import { bindAccountStorage } from "../lib/accountStorage";
 import { resetAppState } from "../lib/appStore";
 import { PREFS, removePref, setPref } from "../lib/prefs";
 import type { IncomingShare } from "../lib/share/shareInbox";
-import { draftWithTitle, mergeShares, parseSharePayload, type RawShare } from "../lib/share/sharePayload";
+import { parseSharePayload, type RawShare } from "../lib/share/sharePayload";
+import { draftWithTitle, mergeShares } from "../lib/share/shareForms";
 
 let nextId = 100;
 const incoming = (raw: RawShare, extra: Partial<IncomingShare> = {}): IncomingShare =>

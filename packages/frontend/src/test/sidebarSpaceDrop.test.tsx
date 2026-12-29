@@ -15,7 +15,8 @@ import { noWorkspaceData, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { noteStructure, reads } from "../lib/data";
 import { setLocalePref } from "../lib/i18n";
-import { refreshSpaces, resetSpacesForTest, spaceApi, type MovePreviewNumericEpoch, type Space } from "../lib/spaces";
+import { refreshSpaces, resetSpacesForTest, type MovePreviewNumericEpoch, type Space } from "../lib/spaces";
+import { spaceApi } from "../lib/spaceApi";
 
 const space = (id: string, name: string, over: Partial<Space> = {}): Space => ({
   id, name, kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: false, ...over,

@@ -10,7 +10,7 @@ import { useHiddenLayouts, type useViewTabActions } from "../viewTabs";
 import { autoViewName, CANVAS_TAB, CONTENT_TAB, freeViewName, type ViewTab } from "../../lib/viewTabs";
 import { reads, tagSchemaWriter } from "../../lib/data";
 import { useTagRows } from "../../lib/appStore";
-import { fieldKeyFrom, namesTakenAround, uniqueFieldKey } from "../../lib/tagFields";
+import { fieldKeyFrom, namesTakenAround, uniqueFieldKey } from "../../lib/tagFieldEdits";
 import { layoutChoices, placementChanges, type LayoutChoice } from "./layoutChoices";
 import { viewNameParts } from "./viewNames";
 import { isWhiteboardLayout } from "../../lib/whiteboardNote";

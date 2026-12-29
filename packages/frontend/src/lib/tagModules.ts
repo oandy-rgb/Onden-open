@@ -2,7 +2,7 @@ import type { ComponentType, LazyExoticComponent } from "react";
 import type { LucideIcon } from "lucide-react";
 import type { ContentNode, Tag } from "./api";
 import { nodeTagIds } from "./nodeTags";
-import { isNote, tagIdsExtending } from "@onden/markdown/contract";
+import { isNote } from "@onden/markdown/contract";
 
 /** A module id switchable per tag; registered ones are listed in modules/index.ts. */
 export type TagModule = string;
@@ -85,22 +85,6 @@ export function moduleTagOf(tags: readonly Tag[], module: TagModule): Tag | null
   return tags.find((tag) => tag.schema_module === module) ?? null;
 }
 
-/** The tag a tag's `module` settings live on: the tag its function reference names (the module's tag for
- *  a tag that added the function). Null when that tag is not visible here. */
-export function abilitySource(tags: readonly Tag[], tagId: string, module: TagModule): Tag | null {
-  const tag = tags.find((candidate) => candidate.id === tagId);
-  if (!tag) return null;
-  if (tag.schema_module === module) return tag;
-  const source = tagFunctions(tag).find((fn) => fn.id === module)?.source_tag_id;
-  return source ? tags.find((candidate) => candidate.id === source) ?? null : null;
-}
-
-/** The tags that extend `tagId` at any depth, not including it (what can no
- *  longer be inherited without a cycle). Membership is nodeTags.memberTagIds. */
-export function tagsExtending(tags: readonly Pick<Tag, "id" | "schema_extends">[], tagId: string): string[] {
-  return tagIdsExtending(tags.map((tag) => ({ id: tag.id, extendsIds: tag.schema_extends ?? [] })), tagId);
-}
-
 /** Only direct tag membership grants this UI capability: a tag path's
  *  ancestors and text that resembles a hashtag are not membership (a tag that
  *  extends another is — the extending tag is on the note). Authorization
@@ -109,8 +93,4 @@ export function tagsProvidingModule(node: ContentNode, tags: Tag[], module: TagM
   if (!isNote(node)) return [];
   const memberships = new Set(nodeTagIds(node));
   return tags.filter((tag) => memberships.has(tag.id) && tagHasModule(tag, module));
-}
-
-export function nodeHasTagModule(node: ContentNode, tags: Tag[], module: TagModule): boolean {
-  return tagsProvidingModule(node, tags, module).length > 0;
 }

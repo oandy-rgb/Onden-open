@@ -84,9 +84,7 @@ export function canRetype(edge: EdgeFacts): boolean {
   return edgeRole(edge) !== "derived";
 }
 
-/** English source text (translate with t) for refusing to delete or retype
- *  a derived arrow; also the client wording of the server's 409 derived_edge. */
-export const DERIVED_ARROW_HINT = "This arrow comes from the note's text (a [[link]]). Edit the note to change or remove it.";
+export { DERIVED_ARROW_HINT } from "./derivedArrowHint";
 
 type Pair = { source_node_id: string; target_node_id: string; edge_type: string; status: string };
 

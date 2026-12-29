@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SchemaLens, { promotableProperties } from "../components/tagPage";
 import { api, type ContentNode, type Tag } from "../lib/api";
-import { tagSchemaWriter } from "../lib/data/domainWriters";
+import { tagSchemaWriter } from "../lib/data/screenWriters";
 import { resetAppState } from "../lib/appStore";
 import { PaneCommandsActive } from "../lib/paneCommands";
 import { requestTagFields } from "../lib/tagPageRequest";
@@ -14,8 +14,8 @@ import { requestTagFields } from "../lib/tagPageRequest";
 // note's 「編輯 #X 的欄位 →」 opens the page with its field chips in focus.
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
-vi.mock("../lib/data/domainWriters", async (load) => {
-  const actual = await load<typeof import("../lib/data/domainWriters")>();
+vi.mock("../lib/data/screenWriters", async (load) => {
+  const actual = await load<typeof import("../lib/data/screenWriters")>();
   return { ...actual, tagSchemaWriter: { ...actual.tagSchemaWriter, update: vi.fn() } };
 });
 

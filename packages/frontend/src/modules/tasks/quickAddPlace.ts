@@ -4,7 +4,7 @@
 // nothing is asked and the task goes where it always did.
 
 import { getPref, PREFS, removePref, setPref } from "../../lib/prefs";
-import { writableSpaces } from "../../lib/newNoteTarget";
+import { writableSpaces } from "../../lib/capabilities";
 import type { Space } from "../../lib/spaces";
 
 /** The space to start on, in order: the space of the note that is open (when

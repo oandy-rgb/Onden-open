@@ -1,6 +1,6 @@
 import type { ContentNode, Tag } from "../../lib/api";
 import { memberTagIds, tagMembers } from "../../lib/nodeTags";
-import { tagsExtending } from "../../lib/tagModules";
+import { tagsExtending } from "../../lib/tagAbilities";
 import type { TagTreeModel } from "./tagTreeModel";
 
 /** Members: the one rule (lib/nodeTags.ts tagMembers) — this tag, its child

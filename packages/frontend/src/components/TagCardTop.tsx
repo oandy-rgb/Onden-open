@@ -3,7 +3,7 @@ import type { Tag } from "../lib/api";
 import { useTagRows, useAllNodes } from "../lib/appStore";
 import { tagPath } from "../lib/data";
 import { tn, useT } from "../lib/i18n";
-import { abilitySource } from "../lib/tagModules";
+import { abilitySource } from "../lib/tagAbilities";
 import { tagMembers } from "../lib/nodeTags";
 import { tagFields } from "../lib/tagFields";
 import { enabledTagFunctions } from "../modules";

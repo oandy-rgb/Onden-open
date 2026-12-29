@@ -10,7 +10,8 @@ import { chooseNotesToPlace } from "../lib/boardCardAudience";
 import { reads } from "../lib/data";
 import { setLocalePref } from "../lib/i18n";
 import * as moveLib from "../lib/moveToSpace";
-import { refreshSpaces, resetSpacesForTest, spaceApi, type MovePreviewNumericEpoch, type Space } from "../lib/spaces";
+import { refreshSpaces, resetSpacesForTest, type MovePreviewNumericEpoch, type Space } from "../lib/spaces";
+import { spaceApi } from "../lib/spaceApi";
 import { ownerData } from "./ownerData";
 
 // Putting an existing note on a board whose space has people who can't see it: one reminder (the

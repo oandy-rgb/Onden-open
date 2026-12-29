@@ -11,6 +11,9 @@
   gap: var(--ac-space-6);
 }
 
+/* As .review-panel: on a computer (and a tablet turned sideways) a page without a column of its own lands in the 0-wide first one. */
+.workspace-grid > .capture-inbox { grid-column: 2; }
+
 .capture-inbox-title { margin: 0; font-size: var(--ac-fs-h3); }
 .capture-inbox-sub { margin: var(--ac-space-2) 0 0; font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 

@@ -14,7 +14,7 @@ import { Suspense } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { GraduationCap, Sparkles, Layers } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
-import { reviewTargetAddress } from "./reviewPlace";
+import { reviewTargetAddress } from "./reviewAddress";
 import { extractReviewCards } from "./reviewExtract";
 import { noteHasReviewCards, noteIsReviewCard } from "./noteCardStatus";
 import { t } from "../../lib/i18n";

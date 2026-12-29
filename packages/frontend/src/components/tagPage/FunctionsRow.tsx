@@ -4,7 +4,7 @@ import type { Tag } from "../../lib/api";
 import { useIsOwner } from "../../lib/capabilities";
 import { useT } from "../../lib/i18n";
 import { openSettings } from "../../lib/settingsRequest";
-import { abilitySource } from "../../lib/tagModules";
+import { abilitySource } from "../../lib/tagAbilities";
 import { Popover, Pressable, usePopover } from "../ui";
 import type { FunctionModel } from "./functionModel";
 import type { TagTreeModel } from "./tagTreeModel";

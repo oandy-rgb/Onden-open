@@ -5,7 +5,8 @@
 import { addToast } from "./appStore";
 import { writeErrors } from "./data";
 import { t, tn } from "./i18n";
-import { loadedSpaces, refreshSpaces, spaceApi, spaceLabel, type MovePreviewNumericEpoch } from "./spaces";
+import { loadedSpaces, refreshSpaces, spaceLabel, type MovePreviewNumericEpoch } from "./spaces";
+import { spaceApi } from "./spaceApi";
 
 /** What a move changes: one spaceApi.previewMove, or several of them merged. */
 export type MoveEffect = Pick<MovePreviewNumericEpoch, "to" | "moved" | "gain" | "lose">;

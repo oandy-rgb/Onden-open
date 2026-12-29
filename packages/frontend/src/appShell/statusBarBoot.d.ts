@@ -15,5 +15,5 @@ export interface StatusBarFacts {
   screenWidth: number;
   screenHeight: number;
 }
-export function assumedStatusBar(f: StatusBarFacts): 0 | 24;
-export function watchStatusBar(rule: typeof assumedStatusBar): void;
+export function assumedInsets(f: StatusBarFacts): { top: 0 | 24; bottom: 0 | 16 };
+export function watchStatusBar(rule: typeof assumedInsets): void;

@@ -15,6 +15,9 @@ export const KEEP_MOVED = 0.5;
 export type Quote = { text: string; prefix: string; suffix: string };
 export type Span = { from: number; to: number };
 
+/** Whether the two share at least one character. */
+export const spansOverlap = (a: Span, b: Span): boolean => a.from < b.to && b.from < a.to;
+
 const squash = (s: string) => s.replace(/\s+/g, "");
 
 /** Dice coefficient of the character bigrams (0..1), whitespace ignored. */
@@ -40,7 +43,8 @@ export function lineTable(text: string): LineTable {
   return { lines, starts };
 }
 
-function lineOf(starts: number[], pos: number): number {
+/** The line `pos` is on, of the lines that start at `starts`. */
+export function lineAt(starts: number[], pos: number): number {
   let lo = 0, hi = starts.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
@@ -59,16 +63,16 @@ const contextOf = (line: string) => cutToUnits(line, CONTEXT_MAX);
  *  one text (a save moves every anchor of the note; rebuilding the table per anchor is what made it slow on long notes). */
 export function quoteAt(text: string, span: Span, table: LineTable = lineTable(text)): Quote {
   const { lines, starts } = table;
-  const a = lineOf(starts, span.from);
-  const b = lineOf(starts, Math.max(span.from, span.to - 1));
+  const a = lineAt(starts, span.from);
+  const b = lineAt(starts, Math.max(span.from, span.to - 1));
   return { text: text.slice(span.from, span.to), prefix: contextOf(lines[a - 1] ?? ""), suffix: contextOf(lines[b + 1] ?? "") };
 }
 
 /** Widen to whole lines (a block is always whole lines). */
 export function lineAlign(text: string, span: Span): Span {
   const { lines, starts } = lineTable(text);
-  const a = lineOf(starts, span.from);
-  const b = lineOf(starts, Math.max(span.from, span.to - 1));
+  const a = lineAt(starts, span.from);
+  const b = lineAt(starts, Math.max(span.from, span.to - 1));
   return { from: starts[a]!, to: starts[b]! + lines[b]!.length };
 }
 

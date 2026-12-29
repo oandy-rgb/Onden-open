@@ -179,7 +179,6 @@
       "packages/backend/src/services/nodeSearch.ts": ["NodeSearchOptions"],
       "packages/backend/src/services/nodeTrash.ts": ["markLive"],
       "packages/backend/src/services/nodeTree.ts": ["SubtreeOptions", "wouldCreateParentCycle"],
-      "packages/backend/src/services/nodeUpdate.ts": ["NodeChanges", "NodeSaveResult"],
       "packages/backend/src/services/nodes.ts": ["SlugScope", "isSlugConflict"],
       "packages/backend/src/services/noteCreate.ts": ["CreatedNote", "DryRunNote", "NewNote"],
       "packages/backend/src/services/noteDuplicate.ts": ["DuplicateNoteOptions"],

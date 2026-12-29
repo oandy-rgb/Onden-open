@@ -150,7 +150,7 @@ describe.skipIf(!isTestDb)("background work on a note with two versions waits fo
       await configureRunner(ws, agent.id, { handle }, { actor: a.owner });
       await setRunnerEnabled(ws, agent.id, true, { actor: a.owner });
       const { session } = await startSession(ws, { actor: a.owner, nodeId: mentioned, target: { blockText: mention } });
-      await claimSession(session.id, { actor: { ...agent, tokenScope: { ...agent.tokenScope!, tokenId: randomUUID() } } });
+      await claimSession(session.id, { actor: agent });
       const runner = await sessionActor(session, agent);
       const done = await finish(session.id, { actor: runner, status: "completed", markdown: "the answer" });
       expect(done.session).toMatchObject({ status: "completed", reply_markdown: "the answer" });

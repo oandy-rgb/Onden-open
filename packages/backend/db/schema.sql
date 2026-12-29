@@ -13298,4 +13298,9 @@ CREATE INDEX IF NOT EXISTS question_files_conversation_idx ON question_files (wo
 ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS question_file_ids uuid[] NOT NULL DEFAULT '{}';
 INSERT INTO schema_migrations (version) VALUES ('358_question_files') ON CONFLICT (version) DO NOTHING;
 
+-- 359: whose typing a version took in (db/migrations/359_note_version_typing_marks.sql)
+ALTER TABLE note_versions ADD COLUMN IF NOT EXISTS typing_marks jsonb;
+CREATE INDEX IF NOT EXISTS note_versions_typing_marks_idx ON note_versions (note_id) WHERE typing_marks IS NOT NULL;
+INSERT INTO schema_migrations (version) VALUES ('359_note_version_typing_marks') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

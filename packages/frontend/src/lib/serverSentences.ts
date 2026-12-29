@@ -34,6 +34,10 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   ai_paused: "This AI is paused. Resume it in Settings › AI first.",
   agent_not_found: "It no longer exists, or you can't see it.",
   search_query_too_long: "Search for a shorter text: 200 characters at most.",
+  // what was typed offline, sent with a save (services/typingDelivery.ts): the page keeps the words and says what comes next
+  typing_malformed: "These changes could not be read, so they were not saved. Your words are still on this device.",
+  typing_unusable: "These changes no longer fit this note, so they were not saved. Your words are still on this device.",
+  typing_out_of_order: "Earlier changes to this note have not arrived yet. These are saved after them.",
   // Live editing (experiment, modules/collab): the editor branches on these codes and shows its own sentences; if one is ever shown,
   // it is one of these plain words.
   room_closed: "It no longer exists, or you can't see it.",

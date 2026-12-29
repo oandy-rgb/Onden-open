@@ -99,7 +99,11 @@ export type LocalDbEvent = { event: "snapshot-save"; ok: boolean };
 export type LocalDbPing = { ping: number };
 export type LocalDbPong = { pong: number };
 
+/** Set once this page is put away for good (`endLocalCopyWithPage`): no worker is started for it again. */
+let pageEnded = false;
+
 function getWorker(): Worker {
+  if (pageEnded) throw new LocalDbError("local_copy_unresponsive", "This page was put away");
   // The one place sql.js comes from (localDbWorker.ts). A page whose notes the backend on this device keeps never starts it
   // (localCopyState.ts "keptByNode"; guard: src/test/guards/localNodeNoSqlJs.guard.test.ts).
   if (getLocalCopyState() === "keptByNode") throw new LocalDbError("local_copy_unavailable", "This page keeps no copy: the backend on this device does");
@@ -214,6 +218,15 @@ export function reopenStalledLocalCopy(): Promise<boolean> {
   return reopening;
 }
 
+/** The page goes into the back/forward cache and is opened anew if it comes back (BrowserAppShell): end its worker, as
+ *  closing the tab would. WebKit keeps a cached page's IndexedDB transaction open (the whole-copy save that leaving
+ *  starts), and the next page then cannot open the copy, so what was typed just before is not sent. Calls fail from here
+ *  on: a write that cannot be queued stays in its recovery entry, which the next page takes over. */
+export function endLocalCopyWithPage(): void {
+  pageEnded = true;
+  if (getLocalCopyState() !== "keptByNode") stopUsingWorker("unresponsive");
+}
+
 function stopUsingWorker(state: "none" | "unresponsive"): void {
   const dead = worker;
   worker = null;
@@ -252,6 +265,7 @@ export function _resetLocalDbForTests(): void {
   worker = null;
   stopLiveness();
   reopening = null;
+  pageEnded = false;
   for (const slot of pending.values()) clearTimeout(slot.timer);
   pending.clear();
 }

@@ -241,6 +241,11 @@ export const SCREENS = [
     await settle(h, 600);
   } },
 
+  { id: "account-menu", name: "帳號選單／帳號面板", async go(h) {
+    await open(h, note(IDS.long));
+    if (h.phone) await goList(h);
+    await click(h.page.getByRole("button", { name: /^我/ }).or(h.page.getByRole("button", { name: "帳號" })), "帳號"); await settle(h);
+  } },
   // ── The note's AI bar docked on the bottom bar. Last on purpose: it installs the AI stand-in for the rest of the run. ──
   { id: "ai-bar-bar", name: "手機：AI 面板收成一條（停在底部導覽列上）", go: (h) => openAiBar(h, "bar") },
   { id: "ai-bar-half", name: "手機：AI 面板半高", go: (h) => openAiBar(h, "half") },
@@ -402,11 +407,6 @@ export const CENSUS_SCREENS = [
     if (h.phone) await click(h.page.getByRole("button", { name: "問 AI 這則筆記" }), "問 AI 這則筆記");
     else await infoTab(h, "AI");
     await settle(h, 900);
-  } },
-  { id: "account-menu", name: "帳號選單／帳號面板", async go(h) {
-    await open(h, note(IDS.long));
-    if (h.phone) await goList(h);
-    await click(h.page.getByRole("button", { name: /^我/ }).or(h.page.getByRole("button", { name: "帳號" })), "帳號"); await settle(h);
   } },
   { id: "phone-more-sheet", name: "手機：底部列的「更多」面板", async go(h) {
     if (!h.phone) skip("只有手機版面有底部列");

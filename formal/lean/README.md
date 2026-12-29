@@ -360,7 +360,7 @@ cd ../../packages/backend && npm run test:lean      # 差分測試
 另一件事，和永久刪除無關：同一則筆記兩邊（或三邊）各改了內文，按段落合起來（`packages/backend/src/services/noteMerge/`）。
 
 **證到哪裡、沒證什麼。**「哪一段改成哪一段」是程式用字像不像**猜**的（`cut.ts` 的 `lineUp`）。這沒有標準答案，所以這裡**不證它猜得對**。證的是：
-**不管猜成什麼，某一版寫的新段落在內文或選項裡、每一版都留著的段落在內文裡、不會多抄一份**。某一版刪掉或改掉的底稿段落不在這句裡。
+**不管猜成什麼，某一版寫的新段落在內文或選項裡、每一版都留著、底稿裡只有一份的段落在內文裡、不會多抄一份**。某一版刪掉或改掉的底稿段落不在這句裡。
 猜錯只會多問，或合出來不是你想要的樣子（例如把一段改寫認成刪一段、加一段）。
 
 配對本身在模型裡（`ParagraphPairing.lean`）：`lineUp` 的迴圈、`cutAtShared`、`cutAsHeld`、`bound` 的黏合，接起來是整個 `cutStretches`。
@@ -398,7 +398,7 @@ cd ../../packages/backend && npm run test:lean      # 差分測試
 | 配對守得住前提 | `lineUp_keeps`、`cutOff_keeps`、`cutAsHeld_noPair`、`pairing_is_given` | `lineUp`、`cutAtShared`、`cutAsHeld`、`bound` 不管像不像怎麼判斷，小段都在底稿裡、同一個位置只有一筆插入、先後列得齊 |
 | 配對湊得回整篇 | `pairing_rebuilds` | 切出來的小段換掉底稿，得回每一版寫的整篇 |
 | 猜錯也不掉字、不多抄 | `any_guess_keeps_words`、`any_guess_clean_shows_all`、`any_guess_copies_nothing` | 任何猜法：每一版寫的新段落在內文或選項裡；說「已合併」就在內文裡；沒有一段比寫的多 |
-| 每一版都留著的 | `any_guess_keeps_held` | 任何猜法：每一版整篇都有的段落，在內文裡。守它的是出口檢查（`breaksParagraphs`）與整篇退回時顯示第一版，不是組合的步驟 |
+| 每一版都留著的 | `any_guess_keeps_held` | 任何猜法：每一版整篇都有、底稿裡不超過一份的段落，在內文裡（同樣的段落有好幾份時，兩邊可能各拿走不同的一份，下限是 `fewestShown`）。守它的是出口檢查（`breaksParagraphs`）與整篇退回時顯示第一版，不是組合的步驟 |
 | 逐行合併收下的 | `agreed_keeps_words`、`agreed_adds_no_words` | 每一邊不少字（別邊刪的除外）、不多字（別邊打的除外） |
 | 不多抄 | `shown_no_more_than_written` | 內文裡每一段出現的次數，不超過底稿或某一邊整篇裡的次數。這靠出口檢查（`heldMoreThanByAny`：會多抄就答不出來），不是靠組合本身 |
 

@@ -316,15 +316,10 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
       {userMenuOpen && <Suspense fallback={null}>
         <ShellDialog sheet className={classNames("account-dialog", phone && "account-rows")} label={t("Account")} busy={accountBusy} onClose={() => setUserMenuOpen(false)}>
           <SheetHeader title={t("Account")} closeDisabled={accountBusy} onClose={() => setUserMenuOpen(false)} />
-          <AccountPanel onBusyChange={setAccountBusy} onOpenMembers={() => { setUserMenuOpen(false); onOpenMembers(); }}>
-            {/* The sync status in detail (works offline: local queue); on a phone, Settings too. */}
+          <AccountPanel onBusyChange={setAccountBusy} onOpenMembers={() => { setUserMenuOpen(false); onOpenMembers(); }}
+            onOpenSettings={phone ? () => { setUserMenuOpen(false); onOpenSettings(); } : undefined}>
+            {/* The sync status in detail (works offline: local queue). */}
             <div className="account-sync"><SyncStatus onSyncNow={onSyncNow} onOpenNote={onOpenNote && ((id) => { setUserMenuOpen(false); onOpenNote(id); })} disabled={accountBusy} /></div>
-            {phone && (
-              <Pressable type="button" className="account-row" disabled={accountBusy}
-                onClick={() => { setUserMenuOpen(false); onOpenSettings(); }}>
-                <Settings size={20} aria-hidden="true" /><span>{t("Settings")}</span>
-              </Pressable>
-            )}
           </AccountPanel>
         </ShellDialog>
       </Suspense>}

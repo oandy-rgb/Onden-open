@@ -78,6 +78,7 @@ import { MAX_SEEN_PER_PAGE, seenParentsAreWellFormed, type SeenParents } from ".
 import { snapshotRows, type ScopeFactory } from "./snapshotSql.js";
 import { sealedVersionProblem, type OuterSealing } from "./spaceSealing.js";
 import { assertForeignClockWithinBound, isNodeId } from "./stamps.js";
+import { typingMarksByNote, typingMarksFit, typingMarksTogether, type TypingMarks } from "./typingMarks.js";
 
 class HistoryRefused extends CodedStatusError {}
 /** Which entry a refusal is of: a snapshot's history part (`join_history_*`) or a change bundle's versions and their content (`bundle_history_*`). One check, two code families,
@@ -106,6 +107,8 @@ type WireVersion = {
   gen: number;
   /** How it was made, when its minting node recorded it (THE EDITS). Absent otherwise; never null. Not part of the version's identity or its digest. */
   edit?: WireEdit;
+  /** Whose typing its text took in (spine/typingMarks.ts), of a text version only. Absent otherwise; never null. Not part of its identity or digest. */
+  typingMarks?: TypingMarks;
 };
 
 export type HistoryItem =
@@ -162,7 +165,7 @@ const MAX_EDIT_OPS = 1_000_000;
 const ITEM_FIELDS: Record<string, readonly string[]> = {
   blob: ["kind", "hash", "content", "inkOnly", "base"], ink_chunk: ["kind", "noteId", "hash", "content"], ink_manifest: ["kind", "noteId", "hash", "chunks"], version: ["kind", "version"],
 };
-const VERSION_FIELDS = ["noteId", "unit", "key", "kind", "title", "contentHash", "at", "wall", "counter", "ordinal", "recordedBy", "authorKind", "authorId", "restoredFrom", "sourceName", "positions", "gen", "edit"];
+const VERSION_FIELDS = ["noteId", "unit", "key", "kind", "title", "contentHash", "at", "wall", "counter", "ordinal", "recordedBy", "authorKind", "authorId", "restoredFrom", "sourceName", "positions", "gen", "edit", "typingMarks"];
 const EDIT_FIELDS = ["parents", "by", "source", "lands", "ops", "moves", "moveNotes"];
 /** The kinds of version a node records an edit for (services/bodyEdits.ts; migration 307's commit check names the same three). */
 const KINDS_WITH_EDIT = ["updated", "restored", "set_aside"];
@@ -174,9 +177,9 @@ const wireEditSql = `(SELECT jsonb_build_object('parents', to_jsonb(e.parent_key
      || CASE WHEN e.move_notes IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('moveNotes', e.move_notes) END
    FROM note_body_edits e WHERE v.unit = 'body' AND e.note_id = v.note_id AND e.version_key = v.version_key)`;
 /** A version read with wireEditSql as `edit`, as it travels: one with no edit has no such field. */
-const asWire = (row: WireVersion & { edit?: WireEdit | null }): WireVersion => {
-  const { edit, ...version } = row;
-  return edit ? { ...version, edit } : version;
+const asWire = (row: WireVersion & { edit?: WireEdit | null; typingMarks?: TypingMarks | null }): WireVersion => {
+  const { edit, typingMarks, ...version } = row;
+  return { ...version, ...(edit ? { edit } : {}), ...(typingMarks ? { typingMarks } : {}) };
 };
 
 // ── Which versions ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -314,6 +317,14 @@ export async function planHistory(workspaceId: string, scopeOf: ScopeFactory, at
 const baseTiedSql = (note: string, hash: string): string => `(EXISTS (SELECT 1 FROM note_versions tv WHERE tv.note_id = ${note} AND tv.unit = 'body' AND tv.content_hash = ${hash})
   OR EXISTS (SELECT 1 FROM note_base_links tl WHERE tl.note_id = ${note} AND tl.hash = ${hash}))`;
 
+/** Which of `hashes` are texts tied to note `noteId` on this node: a version of it, or one it showed or was sent as a base here. */
+export async function tiedTextHashes(noteId: string, hashes: readonly string[]): Promise<Set<string>> {
+  const rows = (await sql<{ hash: string }>`
+    SELECT w.hash FROM (SELECT ${noteId}::uuid AS note, unnest(${[...new Set(hashes)]}::text[]) AS hash) w
+     WHERE ${sql.raw(baseTiedSql("w.note", "w.hash"))}`.execute(db)).rows;
+  return new Set(rows.map((r) => r.hash));
+}
+
 /** This node worked out `hash` as what `noteId` shows (services/shownBody.ts refreshShownBodies). In the caller's transaction. */
 export const linkShownText = (workspaceId: string, noteId: string, hash: string): Promise<void> => tieBases(workspaceId, [{ note: noteId, hash }]);
 
@@ -343,9 +354,16 @@ export async function splitBodyNotes(workspaceId: string, among: readonly string
     [workspaceId, among])).rows.map((r) => r.row_key);
 }
 
+/** A version as it travels, carrying `marks` of typing or none (spine/typingMarks.ts). */
+const carrying = (v: WireVersion, marks: TypingMarks | undefined): WireVersion => {
+  const { typingMarks: _own, ...rest } = v;
+  return marks ? { ...rest, typingMarks: marks } : rest;
+};
+
 /** What a device without the earlier versions takes of a checked bundle's history (THE VERSIONS THAT GO WITH THE HEADS), after the bundle's rows: those text
  *  versions, and of the content items only the texts they name. A full sender offers its whole history every time, so any other text would be stored again by
- *  every bundle, which keeps the cleanup from ever taking it. Empty when no version is wanted, so nothing at all is written. */
+ *  every bundle, which keeps the cleanup from ever taking it. Empty when no version is wanted, so nothing at all is written. The last version taken of a note
+ *  carries what all of them said of typing, put together; the others carry none (one copy a note, not one a version). */
 export async function versionsForHeads(workspaceId: string, items: readonly HistoryItem[]): Promise<HistoryItem[]> {
   const texts = items.flatMap((i) => (i.kind === "version" && i.version.unit === "body" ? [i.version] : []));
   const named = [...new Set(texts.map((v) => v.noteId))];
@@ -357,29 +375,41 @@ export async function versionsForHeads(workspaceId: string, items: readonly Hist
   const wanted = (v: WireVersion) => split.has(v.noteId) || byTime.has(`${v.noteId}/${v.wall}/${v.counter}`) || bySeq.has(`${v.noteId}/${v.key.slice(0, v.key.lastIndexOf(":"))}`);
   const versions = texts.filter(wanted);
   if (versions.length === 0) return [];
-  const taken = new Set(versions), hashes = new Set(versions.map((v) => v.contentHash));
-  return items.filter((i) => (i.kind === "blob" ? hashes.has(i.hash) : i.kind === "version" && taken.has(i.version)));
+  const marks = typingMarksByNote(texts), carrier = new Map(versions.map((v) => [v.noteId, v] as const));
+  const taken = new Map(versions.map((v) => [v, carrying(v, carrier.get(v.noteId) === v ? marks.get(v.noteId) : undefined)] as const));
+  const hashes = new Set(versions.map((v) => v.contentHash));
+  return items.flatMap((i): HistoryItem[] => {
+    if (i.kind === "blob") return hashes.has(i.hash) ? [i] : [];
+    const version = i.kind === "version" ? taken.get(i.version) : undefined;
+    return version ? [{ kind: "version", version }] : [];
+  });
 }
 
 /** The history of a bundle taken page by page, as versionsForHeads needs it: a text and the version naming it may come on different pages, so the text versions
  *  are regrouped into rows that each hold them with the texts they name (at most `maxChars` of text, or one version), and what is kept of a row is decided from
- *  that row alone. The bases go in the first row, where the receiver ties them to their notes. Nothing else is left out: every other item (a drawing's version,
+ *  that row alone. A note's first version in a row carries what all of its versions in the bundle said of typing, put together (versionsForHeads then puts it on
+ *  the one it keeps), counted in the row's size; the others carry none. The bases go in the first row, where the receiver ties them to their notes. Nothing else is left out: every other item (a drawing's version,
  *  its chunks and manifest, a text only drawings name) follows in its own page, in the page's order, since whether this node keeps them is decided when the row
  *  is taken (spine/stampedImport.ts takeBundleHistory), and by then it may keep every version. */
 export function versionsWithTheirTexts(pages: readonly (readonly HistoryItem[])[], maxChars = 4 * 1024 * 1024): HistoryItem[][] {
   const history = pages.flat();
   const texts = new Map(history.flatMap((i) => (i.kind === "blob" ? [[i.hash, i] as const] : [])));
   const isTextVersion = (i: HistoryItem) => i.kind === "version" && i.version.unit === "body";
+  const marks = typingMarksByNote(history.flatMap((i) => (i.kind === "version" ? [i.version] : [])));
+  const marksSize = new Map([...marks].map(([note, m]) => [note, JSON.stringify(m).length] as const));
   const regrouped = new Set<HistoryItem>(history.filter((i) => i.kind === "blob" && i.base === true));
   const rows: HistoryItem[][] = [];
-  let row: HistoryItem[] = [...regrouped], chars = 0, inRow = new Set<string>();
+  let row: HistoryItem[] = [...regrouped], chars = 0, inRow = new Set<string>(), marked = new Set<string>();
   for (const item of history) {
     if (item.kind !== "version" || !isTextVersion(item)) continue;
+    const { noteId } = item.version;
     const text = item.version.contentHash ? texts.get(item.version.contentHash) : undefined;
-    const size = text && !inRow.has(text.hash) ? text.content.length : 0;
-    if (chars > 0 && chars + size > maxChars) { rows.push(row); row = []; chars = 0; inRow = new Set(); }
+    const size = (text && !inRow.has(text.hash) ? text.content.length : 0) + (marked.has(noteId) ? 0 : marksSize.get(noteId) ?? 0);
+    if (chars > 0 && chars + size > maxChars) { rows.push(row); row = []; chars = 0; inRow = new Set(); marked = new Set(); }
     if (text && !inRow.has(text.hash)) { row.push(text); inRow.add(text.hash); chars += text.content.length; regrouped.add(text); }
-    row.push(item);
+    const carries = !marked.has(noteId) && marks.has(noteId);
+    if (carries) { marked.add(noteId); chars += marksSize.get(noteId)!; }
+    row.push({ kind: "version", version: carrying(item.version, carries ? marks.get(noteId) : undefined) });
   }
   if (row.length) rows.push(row);
   for (const page of pages) {
@@ -432,7 +462,7 @@ export async function readHistoryItems(plan: HistoryPlan, add: (layer: "blobs" |
     const rows = (await snapshotRows<WireVersion>(
       `SELECT v.note_id::text AS "noteId", v.unit, v.version_key AS key, v.kind, v.title, v.content_hash AS "contentHash", v.at, v.clock_wall::float8 AS wall,
               v.clock_counter AS counter, v.ordinal, v.recorded_by AS "recordedBy", v.author_kind AS "authorKind", v.author_id::text AS "authorId",
-              v.restored_from AS "restoredFrom", v.source_name AS "sourceName", v.gen, ${wireEditSql} AS edit,
+              v.restored_from AS "restoredFrom", v.source_name AS "sourceName", v.gen, v.typing_marks AS "typingMarks", ${wireEditSql} AS edit,
               (SELECT jsonb_agg(jsonb_build_array(p.origin, p.seq) ORDER BY p.origin COLLATE "C", p.seq) FROM note_version_positions p
                 WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND ${positionAsOf("$4", "$5::bigint")}) AS positions
          FROM unnest($1::uuid[], $2::text[], $3::text[]) AS w(note, unit, key) ${versionByKey}
@@ -649,6 +679,7 @@ export function checkHistoryItems(page: Pick<HistoryPage, "layer" | "items">, vo
     }
     if (!keyFits(v as unknown as WireVersion)) throw refuse(side, { join: "join_history_shape", bundle: "bundle_history_shape" }, "a version whose key is not the key of what it is");
     if (v.edit !== undefined && !editFits(v as unknown as WireVersion & { edit: unknown })) throw refuse(side, { join: "join_history_shape", bundle: "bundle_history_shape" }, "a version whose edit is not an edit of the format");
+    if (v.typingMarks !== undefined && !(v.unit === "body" && typingMarksFit(v.typingMarks))) throw refuse(side, { join: "join_history_shape", bundle: "bundle_history_shape" }, "a version whose typing marks are not marks of the format");
     if (typeof v.wall === "number") highestWall = Math.max(highestWall, v.wall);
   }
   assertForeignClockWithinBound(highestWall);
@@ -774,6 +805,27 @@ async function checkWriters(workspaceId: string, versions: readonly WireVersion[
   if (other > 0) throw refuse(side, { join: "join_history_shape", bundle: "bundle_history_shape" }, "a version names as its writer someone who is not a person of this workspace");
 }
 
+/** A text version held already takes the typing marks it came with now, put together with its own as spine/typingMarks.ts does: taken twice, or two bundles
+ *  in either order, it ends the same. (A device that keeps only some versions is given a note's marks on one it keeps, which it may hold already.) */
+async function addTypingMarks(workspaceId: string, toStore: readonly WireVersion[], inserted: readonly { note: string; key: string; unit: string }[]): Promise<void> {
+  const added = new Set(inserted.map((v) => `${v.note}/${v.unit}/${v.key}`));
+  const came = new Map(toStore.flatMap((v) => (v.typingMarks && !added.has(`${v.noteId}/${v.unit}/${v.key}`) ? [[`${v.noteId}/${v.key}`, v.typingMarks] as const] : [])));
+  if (came.size === 0) return;
+  const keys = [...came.keys()].map((k) => k.split("/") as [string, string]);
+  const held = (await snapshotRows<{ note: string; key: string; typing_marks: TypingMarks | null }>(
+    `SELECT v.note_id::text AS note, v.version_key AS key, v.typing_marks FROM unnest($2::uuid[], $3::text[]) AS w(note, key)
+       JOIN note_versions v ON v.workspace_id = $1 AND v.note_id = w.note AND v.unit = 'body' AND v.version_key = w.key`,
+    [workspaceId, keys.map(([note]) => note), keys.map(([, key]) => key)])).rows;
+  const changed = held.flatMap((r) => {
+    const marks = typingMarksTogether([...(r.typing_marks ? [r.typing_marks] : []), came.get(`${r.note}/${r.key}`)!])!;
+    return JSON.stringify(marks) === JSON.stringify(r.typing_marks) ? [] : [{ note: r.note, key: r.key, marks }];
+  });
+  if (changed.length === 0) return;
+  await snapshotRows(
+    `UPDATE note_versions v SET typing_marks = w.marks FROM jsonb_to_recordset($2::jsonb) AS w(note uuid, key text, marks jsonb)
+      WHERE v.workspace_id = $1 AND v.note_id = w.note AND v.unit = 'body' AND v.version_key = w.key`, [workspaceId, JSON.stringify(changed)]);
+}
+
 async function storeVersions(workspaceId: string, toStore: readonly WireVersion[], side: HistorySide, brought: readonly string[]): Promise<{ versions: number; positions: number; edits: number }> {
   const added = { versions: 0, positions: 0, edits: 0 };
   if (toStore.length) {
@@ -796,10 +848,10 @@ async function storeVersions(workspaceId: string, toStore: readonly WireVersion[
       throw refuse(side, { join: "join_history_shape", bundle: "bundle_history_shape" }, "a version whose content neither came with it nor is this note's here");
     }
     const inserted = (await snapshotRows<{ note: string; key: string; unit: string }>(
-      `WITH ins AS (INSERT INTO note_versions (workspace_id, note_id, unit, version_key, kind, title, content_hash, at, clock_wall, clock_counter, ordinal, recorded_by, author_kind, author_id, restored_from, source_name, gen)
-       SELECT $1::uuid, v."noteId", v.unit, v.key, v.kind, v.title, v."contentHash", v.at, v.wall, v.counter, v.ordinal, v."recordedBy", v."authorKind", v."authorId", v."restoredFrom", v."sourceName", v.gen
+      `WITH ins AS (INSERT INTO note_versions (workspace_id, note_id, unit, version_key, kind, title, content_hash, at, clock_wall, clock_counter, ordinal, recorded_by, author_kind, author_id, restored_from, source_name, gen, typing_marks)
+       SELECT $1::uuid, v."noteId", v.unit, v.key, v.kind, v.title, v."contentHash", v.at, v.wall, v.counter, v.ordinal, v."recordedBy", v."authorKind", v."authorId", v."restoredFrom", v."sourceName", v.gen, v."typingMarks"
          FROM jsonb_to_recordset($2::jsonb) AS v("noteId" uuid, unit text, key text, kind text, title text, "contentHash" text, at text, wall bigint, counter int, ordinal int,
-                                                 "recordedBy" text, "authorKind" text, "authorId" uuid, "restoredFrom" text, "sourceName" text, gen int)
+                                                 "recordedBy" text, "authorKind" text, "authorId" uuid, "restoredFrom" text, "sourceName" text, gen int, "typingMarks" jsonb)
        ON CONFLICT (note_id, unit, version_key) DO NOTHING RETURNING note_id, version_key, unit)
        SELECT note_id::text AS note, version_key AS key, unit FROM ins`, [workspaceId, json])).rows;
     added.versions = inserted.length;
@@ -819,6 +871,7 @@ async function storeVersions(workspaceId: string, toStore: readonly WireVersion[
          ${receivedByKey}
         WHERE v.content_hash IS NOT NULL AND NOT ${contentHeldSql} LIMIT 1`, [workspaceId, json])).rows.length > 0;
     if (early) throw refuse(side, { join: "join_history_content_gone", bundle: "bundle_history_content_gone" }, "a version whose content is not on this device (any more)", 409);
+    await addTypingMarks(workspaceId, toStore, inserted);
     added.positions = (await snapshotRows<{ n: number }>(
       `WITH ins AS (INSERT INTO note_version_positions (workspace_id, note_id, unit, version_key, origin, seq)
        SELECT $1::uuid, w."noteId", w.unit, w.key, p.value->>0, (p.value->>1)::bigint
@@ -1080,7 +1133,7 @@ export async function readBundleHistory(workspaceId: string, scopeOf: ScopeFacto
     for (const version of (await snapshotRows<WireVersion>(
       `SELECT v.note_id::text AS "noteId", v.unit, v.version_key AS key, v.kind, v.title, v.content_hash AS "contentHash", v.at, v.clock_wall::float8 AS wall,
               v.clock_counter AS counter, v.ordinal, v.recorded_by AS "recordedBy", v.author_kind AS "authorKind", v.author_id::text AS "authorId",
-              v.restored_from AS "restoredFrom", v.source_name AS "sourceName", v.gen, ${wireEditSql} AS edit,
+              v.restored_from AS "restoredFrom", v.source_name AS "sourceName", v.gen, v.typing_marks AS "typingMarks", ${wireEditSql} AS edit,
               (SELECT jsonb_agg(jsonb_build_array(p.origin, p.seq) ORDER BY p.origin COLLATE "C", p.seq) FROM note_version_positions p
                 WHERE p.note_id = v.note_id AND p.unit = v.unit AND p.version_key = v.version_key AND p.seq <= COALESCE(($4::jsonb ->> p.origin)::bigint, -1)) AS positions
          FROM unnest($1::uuid[], $2::text[], $3::text[]) AS w(note, unit, key) ${versionByKey}

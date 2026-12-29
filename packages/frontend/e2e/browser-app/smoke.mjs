@@ -1015,7 +1015,10 @@ try {
           else files.push(`${prefix}${name}:${(await handle.getFile()).size}`);
         }
       };
-      await walk(await navigator.storage.getDirectory(), "");
+      // WebKit's private window (Playwright's every context) has no file system of its own: the app keeps its copy in
+      // IndexedDB there, so the records are read instead.
+      const hasFiles = !!navigator.storage?.getDirectory;
+      if (hasFiles) await walk(await navigator.storage.getDirectory(), "");
       const databases = (await indexedDB.databases()).map((d) => d.name).sort();
       const journal = databases.includes("onden-browser-journal") ? await new Promise((ok) => {
         const open = indexedDB.open("onden-browser-journal");
@@ -1025,7 +1028,7 @@ try {
       }) : 0;
       // With the IndexedDB store the copy and the files are database records, not OPFS files: each one's key and size.
       const records = [];
-      for (const name of inDatabases ? ["onden-browser-app", "onden-browser-app-media"] : []) {
+      for (const name of inDatabases || !hasFiles ? ["onden-browser-app", "onden-browser-app-media"] : []) {
         if (!databases.includes(name)) continue;
         const db = await new Promise((ok, fail) => { const open = indexedDB.open(name); open.onsuccess = () => ok(open.result); open.onerror = () => fail(open.error); });
         for (const storeName of db.objectStoreNames) {
@@ -1149,7 +1152,7 @@ try {
     const held = await probe.evaluate(async () => {
       const names = [];
       const walk = async (dir, prefix) => { for await (const [name, handle] of dir.entries()) { names.push(prefix + name); if (handle.kind === "directory") await walk(handle, `${prefix}${name}/`); } };
-      await walk(await navigator.storage.getDirectory(), "");
+      if (navigator.storage?.getDirectory) await walk(await navigator.storage.getDirectory(), "");
       return { files: names, databases: (await indexedDB.databases()).map((d) => d.name), local: Object.keys(localStorage), session: Object.keys(sessionStorage), caches: await caches.keys(), cookie: document.cookie };
     });
     const cookies = await o.context.cookies();

@@ -20,7 +20,7 @@ import { observeSize } from "../../lib/observeSize";
 import { observeRootAttributes } from "../../lib/documentAccess";
 import { onWindow } from "../../lib/globalEvents";
 import { GRAPH_SHOW_DEFAULT, graphLines, graphView, lineCounts, type GraphShow } from "./graphVisibility";
-import { claimPinnedNames, createLabelPlacer, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
+import { createLabelPlacer, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
 import { isTag } from "@onden/markdown/contract";
 import { nodeIndexOf } from "../../lib/nodeIndex";
 
@@ -231,20 +231,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     return () => { fg.d3Force("role", null as never); };
   }, [ready, focus, folded, graphData]);
 
-  // One frame's name placement (graphInteraction.ts): reset before each draw. The open note, the lit note and
-  // the folded point are named first (claimed in `onRenderFramePre`); the rest as they are painted, best-linked first.
-  const placer = useMemo(() => createLabelPlacer(), []);
-  const pinnedNames = useRef(new Set<string>());
-  const claimNames = (ctx: CanvasRenderingContext2D, scale: number) => {
-    placer.reset();
-    const ids = [lit?.id, selectedNodeId, folded ? CHILD_GROUP_ID : null]
-      .filter((id): id is string => !!id && (!lit || lit.ids.has(id)));
-    const byId = new Map((graphData.nodes as GraphNode[]).map((n) => [n.id, n]));
-    pinnedNames.current = claimPinnedNames(placer, ids.flatMap((id) => {
-      const node = byId.get(id);
-      return node && node.label !== undefined ? [{ id, rect: nameRect(node, ctx, scale, id === selectedNodeId).rect }] : [];
-    }));
-  };
+  // Points only: a name written here would be covered by every point painted after it (paintNames).
   const paintNode = useCallback((node: GraphNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
     const isSelected = node.id === selectedNodeId;
     const isLit = !!lit && lit.ids.has(String(node.id));
@@ -265,27 +252,33 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     if (node.group) ctx.globalAlpha = 0.25;
     ctx.fill();
     if (isLit && lit?.id === node.id) { ctx.lineWidth = 2 / globalScale; ctx.strokeStyle = colors.accent; ctx.stroke(); }
-    ctx.globalAlpha = dimmed ? 0.15 : 1;
-
-    if (node.label !== undefined && !dimmed) {
-      const pinned = pinnedNames.current.has(String(node.id));
-      const mayWrite = pinned || (!node.group && !isSelected && !(lit?.id === node.id) && showsLabel(node.rank ?? 0, globalScale, isLit));
-      if (mayWrite) {
-        const { text, rect } = nameRect(node, ctx, globalScale, isSelected);
-        ctx.textAlign = "center";
-        if (pinned || placer.tryPlace(rect)) {
-          // Halo behind the label so it stays legible over edges/other nodes.
-          ctx.textBaseline = "top";
-          ctx.lineWidth = 3 / globalScale;
-          ctx.strokeStyle = colors.surface;
-          ctx.strokeText(text, x, rect.y);
-          ctx.fillStyle = colors.ink;
-          ctx.fillText(text, x, rect.y);
-        }
-      }
-    }
     ctx.globalAlpha = 1;
-  }, [selectedNodeId, colors, lit, placer]);
+  }, [selectedNodeId, colors, lit]);
+
+  // Every name, once per frame, after all lines and points so none of them covers it. A name is written only where
+  // it covers no earlier one: the open note, the lit note and the folded point go first, the rest follow
+  // best-linked first (the order of `graphData.nodes`). A dimmed point has no name.
+  const paintNames = (ctx: CanvasRenderingContext2D, scale: number) => {
+    const named = (graphData.nodes as GraphNode[]).filter((n) => n.label !== undefined && (!lit || lit.ids.has(String(n.id))));
+    const first: unknown[] = [lit?.id, selectedNodeId, folded ? CHILD_GROUP_ID : null];
+    const order = [
+      ...first.flatMap((id) => named.filter((n) => n.id === id)),
+      ...named.filter((n) => !first.includes(n.id) && showsLabel(n.rank ?? 0, scale, !!lit)),
+    ];
+    const placer = createLabelPlacer();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.lineWidth = 3 / scale;
+    ctx.strokeStyle = colors.surface;
+    ctx.fillStyle = colors.ink;
+    for (const node of order) {
+      const { text, rect } = nameRect(node, ctx, scale, node.id === selectedNodeId);
+      if (!placer.tryPlace(rect)) continue;
+      // Halo behind the label so it stays legible over lines and points.
+      ctx.strokeText(text, rect.x, rect.y);
+      ctx.fillText(text, rect.x, rect.y);
+    }
+  };
 
   // The tap target is the drawn size (the library's default is a fixed small disc), and at least a fingertip on a phone.
   const paintPointerArea = useCallback((node: GraphNode, color: string, ctx: CanvasRenderingContext2D, globalScale: number) => {
@@ -483,7 +476,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
           }
         }}
         onBackgroundClick={() => setLitId(null)}
-        onRenderFramePre={claimNames}
+        onRenderFramePost={paintNames}
         onZoom={({ k }: { k: number }) => { zoomRef.current = k; }}
         cooldownTicks={120}
         // Hard wall-clock bound so the simulation always pauses when it settles

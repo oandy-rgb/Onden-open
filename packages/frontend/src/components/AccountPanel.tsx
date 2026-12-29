@@ -1,4 +1,4 @@
-import { LogOut, Users } from "lucide-react";
+import { LogOut, Settings, Users } from "lucide-react";
 import { Suspense, useRef, useState, type ReactNode } from "react";
 import { useAccountSession } from "../lib/accountSession";
 import { signOutOfAccount } from "../lib/signOut";
@@ -15,10 +15,12 @@ const DeviceIdentity = lazyWithReload(() => import("./DeviceAccount"));
 
 /** Shared account identity/actions inside a modal shell. The shell keeps the
  * editor inert and prevents closing/navigation while sign-out is pending.
- * `children` sit between the identity and the actions (the phone's sync
- * status and Settings). */
-export default function AccountPanel({ onOpenMembers, onBusyChange, children }: {
-  onOpenMembers?: () => void; onBusyChange: (busy: boolean) => void; children?: ReactNode;
+ * `children` sit between the identity and the actions (the sync status).
+ * Every action is one `account-row`; on a phone the sheet draws them as one
+ * column of rows, lined up with the sync status above them. */
+export default function AccountPanel({ onOpenSettings, onOpenMembers, onBusyChange, children }: {
+  /** Given only where the panel is the way into Settings (a phone). */
+  onOpenSettings?: () => void; onOpenMembers?: () => void; onBusyChange: (busy: boolean) => void; children?: ReactNode;
 }) {
   const t = useT();
   const session = useAccountSession();
@@ -50,10 +52,13 @@ export default function AccountPanel({ onOpenMembers, onBusyChange, children }: 
     </div>
     {children}
     <div className="account-actions">
-      {isOwner && onOpenMembers && <Button type="button" disabled={working} onClick={onOpenMembers}>
+      {onOpenSettings && <Button className="account-row" disabled={working} onClick={onOpenSettings}>
+        <Settings size={16} />{t("Settings")}
+      </Button>}
+      {isOwner && onOpenMembers && <Button className="account-row" disabled={working} onClick={onOpenMembers}>
         <Users size={16} />{t("Spaces and members")}
       </Button>}
-      {hostCan("accounts") && <Button type="button" onClick={() => void signOut()} aria-disabled={working}>
+      {hostCan("accounts") && <Button className="account-row" onClick={() => void signOut()} aria-disabled={working}>
         <LogOut size={16} />{working ? t("Saving and signing out…") : t("Sign out")}
       </Button>}
     </div>

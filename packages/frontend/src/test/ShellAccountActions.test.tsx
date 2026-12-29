@@ -28,20 +28,22 @@ function layoutIs(layout: "mobile" | "desktop") {
   })) as unknown as typeof window.matchMedia;
 }
 
-// Both layouts open the account from the top-bar avatar; the phone also has
-// the bottom bar (whose More sheet is navigation only).
+// A computer opens the account from the top bar's avatar; a phone, which has no top bar, from the first row of
+// the bottom bar's More sheet.
+function openAccount(layout: "mobile" | "desktop") {
+  if (layout === "mobile") fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Test Student/ }));
+}
 async function renderShell(layout: "mobile" | "desktop", sync = vi.fn(async () => ({ ok: true }))) {
   layoutIs(layout);
   const actors = vi.fn();
   const settings = vi.fn();
-  const common = { mode: "notes" as const, setMode: vi.fn(),
-    onOpenFeature: vi.fn(), onSyncNow: sync };
-  render(<>
-    <AppTopbar {...common} onOpenModule={vi.fn()} onOpenSettings={settings} onOpenMembers={actors} onOpenPalette={vi.fn()} />
-    {layout === "mobile" && <MobileNav {...common} onCapture={vi.fn()} />}
-  </>);
-  fireEvent.click(screen.getByRole("button", { name: /Test Student/ }));
-  return { dialog: await screen.findByRole("dialog"), sync, actors, settings };
+  const common = { mode: "notes" as const, setMode: vi.fn(), onOpenFeature: vi.fn() };
+  render(layout === "desktop"
+    ? <AppTopbar {...common} onSyncNow={sync} onOpenModule={vi.fn()} onOpenSettings={settings} onOpenMembers={actors} onOpenPalette={vi.fn()} />
+    : <MobileNav {...common} onCapture={vi.fn()} account={{ onOpenSettings: settings, onOpenMembers: actors, onSyncNow: sync }} />);
+  openAccount(layout);
+  return { dialog: await screen.findByRole("dialog", { name: "Account" }), sync, actors, settings };
 }
 beforeEach(() => {
   mocks.signOut.mockReset().mockResolvedValue({ data: { success: true }, error: null });
@@ -130,19 +132,14 @@ for (const layout of ["mobile", "desktop"] as const) describe(`${layout} account
 });
 
 describe("one Settings entry", () => {
-  it("phone: Settings is only in the avatar's sheet, with the sync status (no gear, none in More)", async () => {
+  it("phone: Settings is in the account sheet and at the right of More's first row", async () => {
     const { dialog, settings } = await renderShell("mobile");
     expect(within(dialog).getByText("Connected")).toBeVisible();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull(); // no top-bar gear
-    fireEvent.click(screen.getAllByRole("button", { name: "More" }).find((b) => !b.classList.contains("topbar-more-btn"))!); // the phone bar's, not the desktop 更多 ▾
-    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Settings" })).toBeNull();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("button", { name: /Test Student/ }));
-    const sheet = screen.getByRole("dialog");
-    expect(within(sheet).getAllByRole("button", { name: "Settings" })).toHaveLength(1);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Settings" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Settings" }));
     expect(settings).toHaveBeenCalledOnce(); expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^More/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Settings" }));
+    expect(settings).toHaveBeenCalledTimes(2); expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("phone: the sheet lists identity, sync, Settings, then the account actions", async () => {
     resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true }, online: true });
@@ -172,7 +169,7 @@ describe("mobile sync visibility", () => {
     expect(within(dialog).getByText("Offline — 2 changes will sync on reconnect")).toBeVisible();
     expect(within(dialog).queryByRole("button", { name: "Sync now" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    // The bottom bar says nothing about sync: the avatar's badge and this sheet are the two places.
+    // The bottom bar writes nothing about sync: More's dot and this sheet are the two places.
     expect(screen.queryByText(/will sync on reconnect/)).toBeNull();
     expect(sync).not.toHaveBeenCalled();
   });

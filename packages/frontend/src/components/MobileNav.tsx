@@ -1,4 +1,4 @@
-import { MoreHorizontal, Pin, PinOff, Plus } from "lucide-react";
+import { MoreHorizontal, Pin, PinOff, Plus, Settings } from "lucide-react";
 import { Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import type { NavIndicatorProps } from "../modules";
 import "./MobileNav.css";
@@ -14,6 +14,9 @@ import { useLongPress } from "../hooks/useLongPress";
 import { useIsOwner } from "../lib/capabilities";
 import { openSettings } from "../lib/settingsRequest";
 import NavMarks from "./NavMarks";
+import AccountSheet from "./AccountSheet";
+import { useSyncSentence, useSyncTrouble, type SyncAction } from "./SyncStatus";
+import { useAccountSession } from "../lib/accountSession";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { isEscapeKey } from "../lib/keys";
 import { useDismiss } from "../hooks/useEscapeKey";
@@ -31,7 +34,8 @@ const NavSwapDialog = lazyWithReload(() => import("./NavLayoutEditor").then((m) 
 // Capture opens the existing quick-capture sheet rather than switching tabs.
 // More lists every destination that is on and not in the bar, the same list
 // as the nav editor's 「在「更多」裡」. It is navigation only (hooks/shellNavigation.ts): account, sync
-// status, Settings and sign-out sit behind the top-bar avatar (AppTopbar).
+// status, Settings and sign-out are its first row (who you are, the save line;
+// Settings at the right), and trouble syncing puts a warning dot on More.
 // This component owns the bottom bar and the More dialog.
 
 type Props = {
@@ -47,6 +51,13 @@ type Props = {
   /** Open a module screen or reading section by its view id (a pinned
    *  reading hub opens on its last section). */
   onOpenModule?: (view: string) => void;
+  /** What More's first row opens: the account sheet's actions, and Settings. */
+  account: {
+    onOpenSettings: () => void;
+    onOpenMembers: () => void;
+    onSyncNow?: SyncAction;
+    onOpenNote?: (noteId: string) => void;
+  };
 };
 
 export default function MobileNav({
@@ -56,9 +67,13 @@ export default function MobileNav({
   onCapture,
   onOpenFeature,
   onOpenModule,
+  account,
 }: Props) {
   const t = useT();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const session = useAccountSession();
+  const trouble = useSyncTrouble();
   // A More row whose pin menu is open (long press), and a pin waiting for
   // the swap answer.
   const [rowMenu, setRowMenu] = useState<string | null>(null);
@@ -108,13 +123,14 @@ export default function MobileNav({
         <Pressable
           className={classNames("mobile-nav-btn", (moreOpen || fromMore) && "active")}
           onClick={() => setMoreOpen(true)}
-          aria-label={t("More")}
+          aria-label={trouble ? `${t("More")} — ${trouble.label}` : t("More")}
           aria-haspopup="dialog"
           aria-expanded={moreOpen}
         >
           <span className="mobile-nav-icon">
             <MoreHorizontal size={20} />
             <NavMarks indicators={featureMarks} dotOnly />
+            {trouble && <span className={`mobile-nav-trouble mobile-nav-trouble--${trouble.kind}`} aria-hidden="true" />}
           </span>
           <span>{t("More")}</span>
         </Pressable>
@@ -124,6 +140,22 @@ export default function MobileNav({
         <ShellDialog sheet="bottom" className="mobile-more-sheet" label={t("More")} onClose={closeSheet}>
             <SheetHeader className="mobile-more-header phone-control-text" title={<span className="phone-page-title">{t("More")}</span>} onClose={closeSheet}
               actions={<Button variant="ghost" onClick={run(() => openSettings("navigation"))}>{t("Edit")}</Button>} />
+
+            <div className="mobile-more-account">
+              {session?.user && (
+                <Pressable type="button" className="mobile-more-who" aria-haspopup="dialog" onClick={run(() => setAccountOpen(true))}>
+                  <span className="mobile-more-avatar" aria-hidden="true">{(session.user.name || session.user.email).charAt(0).toUpperCase()}</span>
+                  <span className="mobile-more-who-text">
+                    <span className="mobile-more-name">{session.user.name || session.user.email}</span>
+                    <SaveLine />
+                  </span>
+                </Pressable>
+              )}
+              <Button type="button" variant="icon" className="mobile-more-settings" onClick={run(account.onOpenSettings)}
+                aria-label={t("Settings")} title={t("Settings")}>
+                <Settings size={20} aria-hidden="true" />
+              </Button>
+            </div>
 
             <div className="mobile-more-grid">
               {moreGroups.map(group => (
@@ -146,6 +178,8 @@ export default function MobileNav({
         </ShellDialog>
       )}
 
+      {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} {...account} />}
+
       {swapFor && byId.get(swapFor) && (
         <Suspense fallback={null}>
           <NavSwapDialog incoming={byId.get(swapFor)!} bar={nav.phoneBar}
@@ -154,6 +188,11 @@ export default function MobileNav({
       )}
     </div>
   );
+}
+
+/** The sync status in one sentence; read only while More is open. */
+function SaveLine() {
+  return <span className="mobile-more-status">{useSyncSentence()}</span>;
 }
 
 /** A bar slot. A long press is the page's own shortcut, else offers 「從導覽列移除」 (not on 筆記). */

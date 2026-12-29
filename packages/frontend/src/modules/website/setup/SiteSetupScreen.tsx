@@ -10,8 +10,10 @@ import SitePublishDialog from "../SitePublishDialog";
 import { saveStatusKey } from "../studio/designAutosave";
 import type { SitePage } from "../SiteRender";
 import AdvancedSection from "./AdvancedSection";
-import SetupBar, { WIDTHS, type PageKind, type WidthId } from "./SetupBar";
+import SetupBar, { WIDTHS, type PageKind, type SetupBarProps, type WidthId } from "./SetupBar";
 import SetupCanvas from "./SetupCanvas";
+import PhoneSetupBar from "./PhoneSetupBar";
+import { useIsMobile } from "../../../hooks/useIsMobile";
 import type { ViewChoices } from "./SiteViewChoices";
 import { withDesign } from "./previewSite";
 import type { SiteSetupState } from "./useSiteSetup";
@@ -24,6 +26,7 @@ type Props = { site: SiteSetupState; onOpenLegacy: () => void };
 export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
   const t = useT();
   const { design, base, online } = site;
+  const phone = useIsMobile();
   const [pageKind, setPageKind] = useState<PageKind>("home");
   const [width, setWidth] = useState<WidthId>("desktop");
   const [readerOnly, setReaderOnly] = useState(false);
@@ -62,29 +65,51 @@ export default function SiteSetupScreen({ site, onOpenLegacy }: Props) {
   const saveKey = saveStatusKey(site.save.status);
   const px = WIDTHS.find((w) => w.id === width)?.px ?? null;
 
+  const bar: SetupBarProps = {
+    page: pageKind,
+    onPage: setPageKind,
+    width,
+    onWidth: setWidth,
+    preset: design.preset,
+    onPreset: setPreset,
+    legacyDrawn: usesLegacyHome(design),
+    look: design.style,
+    onLook: setStyle,
+    appLook: design.app_look ?? base?.design.app_look ?? DEFAULT_APP_LOOK,
+    onAppLook: setAppLook,
+    views: { slides_colors: design.slides_colors, list_date: design.list_date },
+    onViews: setViews,
+    readerOnly,
+    onReaderOnly: setReaderOnly,
+    saveText: saveKey ? t(saveKey) : undefined,
+    saveStatus: site.save.status,
+    onRetry: () => { void site.save.retry(); },
+    online,
+    publishing: site.publish.status === "publishing",
+    publishLoading: site.publish.loading,
+    publishUrl: site.publish.url,
+    onPublish: () => void site.publish.start(),
+    sample,
+  };
+
   return (
-    <section className="ss" aria-label={t("Website")}>
+    <section className={phone ? "ss ss--phone phone-page-window" : "ss"} aria-label={t("Website")}>
       <SitePublishDialog site={site} />
-      <SetupBar
-        page={pageKind} onPage={setPageKind} width={width} onWidth={setWidth}
-        preset={design.preset} onPreset={setPreset} legacyDrawn={usesLegacyHome(design)}
-        look={design.style} onLook={setStyle}
-        appLook={design.app_look ?? base?.design.app_look ?? DEFAULT_APP_LOOK} onAppLook={setAppLook}
-        views={{ slides_colors: design.slides_colors, list_date: design.list_date }} onViews={setViews}
-        readerOnly={readerOnly} onReaderOnly={setReaderOnly}
-        saveText={saveKey ? t(saveKey) : undefined} saveStatus={site.save.status} onRetry={() => { void site.save.retry(); }}
-        online={online} publishing={site.publish.status === "publishing"} publishLoading={site.publish.loading}
-        publishUrl={site.publish.url} onPublish={() => void site.publish.start()}
-        sample={sample}
-      />
-      <AdvancedSection css={design.css} onCss={setCss} onOpenLegacy={onOpenLegacy} />
+      {phone ? (
+        <PhoneSetupBar {...bar} css={design.css} onCss={setCss} onOpenLegacy={onOpenLegacy} />
+      ) : (
+        <>
+          <SetupBar {...bar} />
+          <AdvancedSection css={design.css} onCss={setCss} onOpenLegacy={onOpenLegacy} />
+        </>
+      )}
       {!base ? (
         <p className="ss-nothing" role="status">
           {!online ? t("The website preview needs a connection.") : site.previewStatus === "failed" ? t("The website preview could not load. Try again in a moment.") : t("Loading the website…")}
         </p>
       ) : page && facts ? (
         <Suspense fallback={null}>
-          <SetupCanvas data={base} design={design} page={page} width={px} facts={facts} readerOnly={readerOnly} onBoxes={setBoxes} />
+          <SetupCanvas phone={phone} data={base} design={design} page={page} width={px} facts={facts} readerOnly={readerOnly} onBoxes={setBoxes} />
         </Suspense>
       ) : (
         <p className="ss-nothing">{pageKind === "note" ? t("No published note yet. Mark a note to publish, and it shows here.") : t("No tag with a published note yet.")}</p>

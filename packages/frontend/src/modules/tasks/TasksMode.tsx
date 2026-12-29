@@ -24,7 +24,7 @@ import type { NotifyPermission } from "../../hooks/useDueSoonNotifications";
 import { TaskCalendar } from "../index";
 import ReminderToggle, { reminderAction } from "./ReminderToggle";
 import { useIsMobile } from "../../hooks/useIsMobile";
-import { usePhoneTopbarActions } from "../../lib/phoneTopbarActions";
+import { PhonePageHead } from "../../components/phone";
 import TaskRow from "./TaskRow";
 import { TaskSection } from "./TaskSection";
 import TodoList from "./TodoList";
@@ -93,19 +93,21 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
   ));
   const todayPage = buckets.today;
 
-  // A phone has no title row: the bar above names the page and holds its buttons. Spaces are ticked in the
-  // calendar's own filter; the bar's space button is only for the plain list (module off).
+  // On a phone the page's head names it and holds its buttons. Spaces are ticked in the
+  // calendar's own filter; the head's space button is only for the plain list (module off).
   const phone = useIsMobile();
   const bell = reminderAction(reminderPermission, onEnableReminders, t);
   const spaceFilter = { spaces, value: onlySpace, onChange: (id: string | null) => showOnlySpace(spaces.map((sp) => sp.id), id), menuLabel: t("Show tasks from one space") };
   const phoneSpace = usePhoneSpaceFilter(spaceFilter);
-  usePhoneTopbarActions(phone ? [
+  const headActions = [
     ...(!tasksOn && phoneSpace.action ? [phoneSpace.action] : []),
     ...(bell ? [bell] : []),
-    { id: "add-task", label: t("Add task"), Icon: Plus, onSelect: () => openQuickAddTask() },
-  ] : []);
+  ];
 
   return (
+    <>
+    <PhonePageHead title={t("Schedule")} actions={headActions}
+      primary={{ id: "add-task", label: t("Add task"), Icon: Plus, onSelect: () => openQuickAddTask() }} />
     <section className={`tasks-mode tasks-page${tasksOn ? "" : " tasks-mode--list"}`}>
       {/* A phone has no header row: the note below shows only while narrowed to one space.
           A computer's calendar has its own top bar for these buttons; the plain list (module off) keeps the title row. */}
@@ -146,5 +148,6 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
         <TaskSheet key={sheetTask.id} task={sheetTask} today={today} notes={notes} actions={actions} onClose={() => setSheetId(null)} />
       )}
     </section>
+    </>
   );
 }

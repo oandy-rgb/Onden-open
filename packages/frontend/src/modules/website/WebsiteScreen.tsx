@@ -4,6 +4,7 @@ import { useAppSelector } from "../../lib/appStore";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useHomeStudio } from "./studio/useHomeStudio";
+import { withPhoneHead } from "../../components/phone";
 
 // The website page (`?view=website`): the site drawn from your own notes with the choices above it
 // (setup/SiteSetupScreen), on every screen width. Under 進階, 「舊的首頁畫布」 opens the old free-form
@@ -13,11 +14,11 @@ const SiteSetup = lazyWithReload(() => import("./setup/SiteSetupHost"));
 const HomeStudio = lazyWithReload(() => import("./studio/HomeStudio"), { warm: false });
 const PhoneStudio = lazyWithReload(() => import("./PhoneWebsiteScreen"));
 
-export default function WebsiteScreen(props: ModuleScreenProps) {
+export default function WebsitePage(props: ModuleScreenProps) {
   const [legacy, setLegacy] = useState(false);
   if (!legacy) return <Suspense fallback={null}><SiteSetup {...props} onOpenLegacy={() => setLegacy(true)} /></Suspense>;
   const back = () => setLegacy(false);
-  return <LegacyScreen {...props} onBack={back} />;
+  return <LegacyPage {...props} onBack={back} />;
 }
 
 // The old home canvas has no pages: a canvas card's 「Web Render」 (target.rootId) opens the studio itself.
@@ -26,6 +27,9 @@ function LegacyScreen({ online, onOpenNode, onRefresh, onBack, ...rest }: Module
   if (mobile) return <Suspense fallback={null}><PhoneStudio online={online} onOpenNode={onOpenNode} onRefresh={onRefresh} onBack={onBack} {...rest} /></Suspense>;
   return <DesktopLegacy online={online} onOpenNode={onOpenNode} onRefresh={onRefresh} onBack={onBack} />;
 }
+
+/** The setup screen draws a phone's head itself, with its own buttons in it; the old canvas gets the plain one. */
+const LegacyPage = withPhoneHead("Site", LegacyScreen);
 
 function DesktopLegacy({ online, onOpenNode, onRefresh, onBack }: Pick<ModuleScreenProps, "online" | "onOpenNode" | "onRefresh"> & { onBack: () => void }) {
   const data = useAppSelector((s) => s.data);

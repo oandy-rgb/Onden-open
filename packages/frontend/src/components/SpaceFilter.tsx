@@ -3,17 +3,17 @@ import { ChevronDown, Layers, X } from "lucide-react";
 import { Button, Menu, MenuItem, usePopover } from "./ui";
 import { useT } from "../lib/i18n";
 import { spaceLabel, type Space } from "../lib/spaces";
-import type { PhoneTopbarAction } from "../lib/phoneTopbarActions";
+import type { PhoneHeadAction } from "./phone";
 import "./SpaceFilter.css";
 
 // 「全部空間 ▾」 for a page that can be narrowed to one space (tasks, history). Only offered with
 // two or more spaces; the page owns the choice and passes it in.
 //
 //   computer: <SpaceFilterButton {...filter} />            a button in the page's own title row
-//   phone:    const spaceAction = usePhoneSpaceFilter(filter)  → usePhoneTopbarActions([..., spaceAction.action])
+//   phone:    const spaceAction = usePhoneSpaceFilter(filter)  → <PhonePageHead actions={[spaceAction.action]} />
 //             render spaceAction.menu and <SpaceFilterNote {...filter} /> (「只看：○○ ✕」) above the list
 //
-// A phone page has no title row, so the filter is a top-bar icon (lib/phoneTopbarActions) and takes no
+// On a phone the filter is an action of the page's head (components/phone/PhonePageHead) and takes no
 // height until a space is chosen; then the note says the list is narrowed, one tap clears it.
 
 export type SpaceFilterProps = {
@@ -52,8 +52,8 @@ export function SpaceFilterButton(props: SpaceFilterProps) {
   );
 }
 
-/** Phone: the top-bar action that opens the menu at the button, and the menu to render. */
-export function usePhoneSpaceFilter(props: SpaceFilterProps): { action: PhoneTopbarAction | null; menu: ReactNode } {
+/** Phone: the head action that opens the menu at the button, and the menu to render. */
+export function usePhoneSpaceFilter(props: SpaceFilterProps): { action: PhoneHeadAction | null; menu: ReactNode } {
   const t = useT();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const pop = usePopover({ open: at !== null, onClose: () => setAt(null), placement: "bottom-end", at: at ?? undefined });

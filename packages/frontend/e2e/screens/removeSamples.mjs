@@ -1,4 +1,6 @@
 // 本機版移除範例筆記，其中一則範例底下放了自己的筆記：那一則要留著，畫面要說有幾則沒清，不能說「已經移除」。
+import { openAccount } from "../browser-app/helpers/phoneShell.mjs";
+
 export default {
   name: "移除範例筆記（底下有自己的筆記）",
   open: "?view=notes",
@@ -14,8 +16,7 @@ export default {
     }), { still: "只放資料，畫面不一定馬上變" }],
     ["打開本機版面板", async (page, { phone }) => {
       if (phone) {
-        await page.getByRole("button", { name: "返回筆記列表" }).click();
-        await page.getByRole("button", { name: /^我/ }).first().click();
+        await openAccount(page);
       } else await page.locator(".user-chip").first().click();
       await page.getByRole("button", { name: /只存在這個瀏覽器/ }).first().click();
     }],

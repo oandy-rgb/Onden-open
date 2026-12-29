@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 type GraphProps = { nodes: ContentNode[]; focus?: { centerId: string; roles: Record<string, string> }; arrows?: boolean; selectedNodeId: string | null; onNodeClick: (id: string) => void };
-const graph = vi.hoisted(() => ({ props: {} as GraphProps }));
+const graph = vi.hoisted(() => ({ props: {} as GraphProps, mounts: 0 }));
 vi.mock("./AllCardsGraph", () => ({
-  default: (props: GraphProps) => { graph.props = props; return <div data-testid="graph" />; },
+  default: function Graph(props: GraphProps) {
+    graph.props = props;
+    useState(() => ++graph.mounts);
+    return <div data-testid="graph" />;
+  },
 }));
 import LocalGraphLens from "./LocalGraphLens";
 import { PanePageContext } from "../../lib/moduleAddress";
@@ -53,6 +58,17 @@ describe("the graph page", () => {
     expect(graph.props.focus).toBeUndefined();
     expect(graph.props.arrows).toBeUndefined();
     expect(screen.queryByRole("button", { name: "Back to note" })).toBeNull();
+  });
+
+  it("starts a new graph when the whole workspace turns into one note's relations, and back", () => {
+    lens();
+    const whole = graph.mounts;
+    act(() => setGraphFocus("me"));
+    expect(graph.mounts).toBe(whole + 1);
+    act(() => setGraphFocus("to"));
+    expect(graph.mounts).toBe(whole + 1);
+    act(() => setGraphFocus(null));
+    expect(graph.mounts).toBe(whole + 2);
   });
 
   describe("with focus", () => {

@@ -2,7 +2,7 @@ import { Bell, BellOff, BellRing } from "lucide-react";
 import { Pressable } from "../../components/ui";
 import { useT } from "../../lib/i18n";
 import { addToast } from "../../lib/appStore";
-import type { PhoneTopbarAction } from "../../lib/phoneTopbarActions";
+import type { PhoneHeadAction } from "../../components/phone";
 import type { NotifyPermission } from "../../hooks/useDueSoonNotifications";
 import { usePushStatus } from "../../lib/webPush";
 import { pushProblemText } from "../../lib/pushProblemText";
@@ -39,7 +39,7 @@ export default function ReminderToggle({ permission, onEnable }: { permission: N
 /** The phone's top-bar form of the toggle: a quiet bell, only while reminders
  *  are off. Blocked in the browser, a tap says why (the app cannot reopen that
  *  choice, so the words point at the site settings); otherwise it asks. */
-export function reminderAction(permission: NotifyPermission, onEnable: () => void, t: (key: string) => string): PhoneTopbarAction | null {
+export function reminderAction(permission: NotifyPermission, onEnable: () => void, t: (key: string) => string): PhoneHeadAction | null {
   if (permission === "denied") {
     return {
       id: "reminders", label: t("Reminders blocked"), Icon: BellOff,

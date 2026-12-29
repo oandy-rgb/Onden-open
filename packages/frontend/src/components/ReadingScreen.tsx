@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useT } from "../lib/i18n";
 import { useIsMobile } from "../hooks/useIsMobile";
+import { PhonePageHead } from "./phone";
 import { classNames } from "../lib/utils";
 import { rememberReadingSection } from "../lib/readingHub";
 import type { ModuleScreenProps, ReadingSection } from "../modules";
@@ -32,10 +33,16 @@ export default function ReadingScreen({ activeId, sections, onSelect, onImmersiv
   const Section = active.Component;
   return (
     <div className="reading-hub" data-immersive={immersive ? "1" : "0"}>
-      {!immersive && (phone ? sections.length > 1 : true) && (
+      {!immersive && sections.length > 1 && (
+        <PhonePageHead label={t("Reading sections")} tabs={sections.map(({ id, label, Badge }) => ({
+          id, label: t(label), mark: Badge && <Badge />, current: id === active.id,
+          onSelect: () => { if (id !== active.id) onSelect(id); },
+        }))} />
+      )}
+      {!immersive && sections.length === 1 && !active.ownsPhoneHead && <PhonePageHead title={t("Reading")} />}
+      {!immersive && !phone && (
         <header className="reading-hub-head">
-          {/* A phone names the page in the top bar. */}
-          {!phone && <h1 className="reading-hub-title">{t("Reading")}</h1>}
+          <h1 className="reading-hub-title">{t("Reading")}</h1>
           {sections.length > 1 && (
             <nav className="reading-hub-sections" aria-label={t("Reading sections")}>
               {sections.map(({ id, label, Icon, Badge }) => (

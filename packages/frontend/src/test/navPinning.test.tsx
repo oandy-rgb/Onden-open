@@ -55,12 +55,12 @@ afterEach(() => { vi.restoreAllMocks(); window.matchMedia = realMatchMedia; });
 
 function renderPhone() {
   const props = { mode: "notes" as const, setMode: vi.fn(), onCapture: vi.fn(), onOpenFeature: vi.fn(), onOpenModule: vi.fn() };
-  render(<MobileNav {...props} />);
+  render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} {...props} />);
   return props;
 }
 const bar = () => within(screen.getByRole("navigation", { name: "Primary" })).getAllByRole("button")
   .map((b) => b.textContent || b.getAttribute("aria-label"));
-const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More" }));
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: /^More($| —)/ }));
 const sheet = () => screen.getByRole("dialog", { name: "More" });
 
 describe("pinning on the phone", () => {
@@ -142,7 +142,7 @@ describe("the desktop bar and a removed module", () => {
     await storeLayout({ order: ["reading", "tasks"], phone: 1 });
     renderDesktop();
     expect(labels()).toEqual(["Notes", "Reading", "Schedule", "More"]);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: /^More($| —)/ }));
     expect(within(screen.getByRole("menu", { name: "More" })).getAllByRole("menuitem").map((i) => i.textContent))
       .toEqual(["Graph", "Workspace changes", "Review", "Website", "Customize navigation bar…"]);
   });

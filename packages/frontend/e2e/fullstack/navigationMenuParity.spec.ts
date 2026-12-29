@@ -192,11 +192,11 @@ test("desktop shows the core pages and the imported modules' pages; the phone Mo
       await expect(sheet).toBeHidden();
       await expect(page.locator(".obsidian-title-input")).toHaveValue(note.title);
 
-      // The phone topbar is hidden in note detail; search is its search button
+      // Note detail has its own row; search is the list head's button
       // (the command palette), reached from the list, and choosing the result
       // returns to the note.
       await page.locator(".omt-back").click();
-      await page.locator(".app-topbar .topbar-phone-search").click();
+      await page.locator(".phone-page-head .phone-page-head__search:visible").click();
       await expect(page.locator(".palette-input-wrap input")).toBeFocused();
       await page.locator(".palette-input-wrap input").fill(note.title);
       await page.locator(".palette-item").filter({ has: page.getByText(note.title, { exact: true }) }).click();

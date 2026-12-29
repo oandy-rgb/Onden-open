@@ -4,7 +4,7 @@
 // Also the screen script of this change: with E2E_SHOTS=<folder> it saves the page on a computer and on a phone
 // (taken before any assertion, so the same script also shows the page of a build without the line).
 import { test, expect, request as pwRequest, type Browser, type Page } from "@playwright/test";
-import { ready, BASE, H } from "./helpers";
+import { ready, BASE, H, openSettingsFromAvatar } from "./helpers";
 
 const SHOTS = process.env.E2E_SHOTS;
 
@@ -24,19 +24,10 @@ async function poll(token: string, report: Record<string, string>): Promise<void
   await answerer.dispose();
 }
 
-/** Settings › AI the way a person opens it: the gear (computer) or the account sheet (phone), then 「AI」 in its list. */
+/** Settings › AI the way a person opens it (helpers: the gear, or a phone's account sheet), then 「AI」 in its list. */
 async function openAiSettings(page: Page): Promise<void> {
   await ready(page);
-  // openSettingsFromAvatar reads English names; the screen script's pages are in Traditional Chinese.
-  const gear = page.locator(".app-topbar .topbar-settings");
-  if (await gear.isVisible()) await gear.click();
-  else {
-    // A phone reopens on the day's note: back to the list first, where the top bar has the avatar.
-    const chip = page.locator(".app-topbar .user-chip").filter({ visible: true }).first();
-    if (!(await chip.isVisible())) await page.getByRole("button", { name: /^(Back to notes list|返回筆記列表)$/ }).filter({ visible: true }).first().click();
-    await chip.click();
-    await page.getByRole("button", { name: /^(Settings|設定)$/ }).filter({ visible: true }).first().click();
-  }
+  await openSettingsFromAvatar(page);
   await page.getByRole("dialog").getByRole("button", { name: "AI", exact: true }).first().click();
   await expect(page.locator(".ai-card--ai").first()).toBeVisible();
 }

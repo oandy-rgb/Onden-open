@@ -24,7 +24,7 @@ const data = readSiteData({
 
 function setup(over: { readerOnly?: boolean } = {}) {
   const onBoxes = vi.fn<(boxes: SiteBoxes) => void>();
-  render(<SetupCanvas data={data} design={design} page={{ kind: "home" }} width={null} facts={siteFacts(data)} readerOnly={over.readerOnly ?? false} onBoxes={onBoxes} />);
+  render(<SetupCanvas phone={false} data={data} design={design} page={{ kind: "home" }} width={null} facts={siteFacts(data)} readerOnly={over.readerOnly ?? false} onBoxes={onBoxes} />);
   return onBoxes;
 }
 const slot = (box: string, index: number) => document.querySelector<HTMLElement>(`.ss-frame [data-box="${box}"][data-index="${index}"]`)!;

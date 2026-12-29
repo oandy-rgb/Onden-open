@@ -1,4 +1,6 @@
 // 在設定打開一個要先同意的功能：撥開關會先出現確認框（寫它會加什麼、碰得到什麼），按「開啟」後開關停在開的位置。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 export default {
   name: "打開要先同意的功能",
   open: "?view=notes",
@@ -10,8 +12,7 @@ export default {
     ["打開設定", async (page, { phone }) => {
       if (!phone) await page.locator(".app-topbar .topbar-settings").click();
       else {
-        await page.getByRole("button", { name: /^我/ }).or(page.getByRole("button", { name: "帳號" })).click();
-        await page.getByRole("button", { name: "設定", exact: true }).click();
+        await openSettings(page);
       }
     }],
     ["打開「功能」", (page) => page.getByRole("dialog").getByRole("button", { name: /^功能/ }).first().click()],

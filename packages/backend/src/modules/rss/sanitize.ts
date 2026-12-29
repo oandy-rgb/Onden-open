@@ -189,8 +189,13 @@ export function absolutizeUrls(body: string, pageUrl?: string | null): string {
   });
 }
 
-/** Plain-text preview of an HTML fragment (titles, sample lines). */
+/** Tags that sit inside a line of text, and comments: they put no space between the words around them. */
+const WITHIN_A_LINE = /^<(?:!--|\/?(?:a|abbr|acronym|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|ins|kbd|mark|nobr|q|rp|rt|ruby|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)(?![\w:-]))/i;
+
+/** Plain-text preview of an HTML fragment (titles, sample lines). Spacing is the source's own; a tag that is not listed above
+ *  (a paragraph, a break, a picture…) also counts as a space, so that two words are never glued together. */
 export function htmlToText(html: string, max = 300): string {
-  const text = decodeHtmlEntities(endWithoutUnfinishedTag(html).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const bare = endWithoutUnfinishedTag(html).replace(/<[^>]+>/g, (tag) => (WITHIN_A_LINE.test(tag) ? "" : " "));
+  const text = decodeHtmlEntities(bare).replace(/\s+/g, " ").trim();
   return cutToUnits(text, max);
 }

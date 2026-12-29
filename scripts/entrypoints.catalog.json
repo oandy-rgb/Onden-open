@@ -7221,6 +7221,16 @@
       "replaces": "各畫面自己比對同名、各自加日期",
       "rules": [],
       "why": "只有同名時才加上加入時間（含年份到秒），沒有同名的名稱不變。"
+    },
+    {
+      "id": "be-typing-marks",
+      "need": "要知道一則筆記收過某個編輯器打的前幾筆（離線打字重送、房間存檔），或在版本上寫下這件事",
+      "area": "後端",
+      "entry": [{ "file": "packages/backend/src/spine/typingMarks.ts", "exports": ["readTypingMarks", "markVersion"] }],
+      "use": "import { readTypingMarks } from \"./spine/typingMarks.js\";\nconst marks = await readTypingMarks(\"<workspace id>\", \"<note id>\");\nconsole.log(marks.taken(\"<writer>\", \"2026-12-28\")); // 0、前幾筆，或 \"unknown\"",
+      "replaces": "在房間、存檔路由或同步各自記、各自判斷收過哪幾筆",
+      "rules": [],
+      "why": "重送會不會放兩次只由這一處決定；舊記號何時不算、答「沒收過」或「不知道」也只在這裡。"
     }
   ]
 }

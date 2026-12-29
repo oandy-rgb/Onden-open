@@ -768,9 +768,31 @@ theorem any_guess_copies_nothing (base : List Para) (ws : List Writer) (before :
   have := shown_no_more_than_written base _ _ asks reject a h u hu
   rwa [pairing_rebuilds] at this
 
-/-- **每一版都留著的段落，猜錯也不會從內文消失**。守這一條的是出口檢查（`breaksParagraphs`）與整篇退回時顯示第一版，不是組合的步驟。 -/
+/-- 底稿只有一份、每一邊都還有的東西，至少要顯示一份。 -/
+theorem fewestShown_once (was : Nat) (held : List Nat) (once : was ≤ 1) (some_side : held ≠ []) (all : ∀ m ∈ held, 0 < m) :
+    0 < fewestShown was held := by
+  have none_out : (held.map (was - ·)).sum = 0 := by
+    clear some_side
+    induction held with
+    | nil => rfl
+    | cons x xs ih =>
+      have := all x (List.mem_cons_self ..)
+      have rest := ih fun m hm => all m (List.mem_cons_of_mem _ hm)
+      rw [List.map_cons, List.sum_cons, rest]
+      omega
+  obtain ⟨least, e⟩ : ∃ least, held.min? = some least := by
+    cases held with
+    | nil => exact absurd rfl some_side
+    | cons x xs => exact ⟨_, rfl⟩
+  have pos : 0 < least := all least (List.min?_mem (fun a b => by omega) e)
+  unfold fewestShown
+  rw [none_out, e, Option.getD_some]
+  omega
+
+/-- **每一版都留著、底稿裡只有一份的段落，猜錯也不會從內文消失**。守這一條的是出口檢查（`breaksParagraphs`）與整篇退回時顯示第一版，不是組合的步驟。
+底稿裡同樣的段落有好幾份時不在這句裡：兩邊可能各拿走不同的一份，答案本來就可以比每一邊都少。 -/
 theorem any_guess_keeps_held (base : List Para) (ws : List Writer) (before : Nat × Nat → Nat × Nat → Bool) (asks : List Ask)
-    (reject : Bool) (a : Answer) (u : Para) (some_writer : ws ≠ []) (held : ∀ w ∈ ws, u ∈ w.text)
+    (reject : Bool) (a : Answer) (u : Para) (some_writer : ws ≠ []) (held : ∀ w ∈ ws, u ∈ w.text) (once : base.count u ≤ 1)
     (h : merge base (cutSides base ws) (replayOrder before (cutSides base ws)) asks reject = some a) : u ∈ a.merged := by
   have texts : ∀ t ∈ (cutSides base ws).map (textOf base), u ∈ t := by
     intro t ht
@@ -807,10 +829,14 @@ theorem any_guess_keeps_held (base : List Para) (ws : List Writer) (before : Nat
         have ht : u ∈ t := texts t (e ▸ List.mem_cons_self ..)
         refine List.any_eq_true.2 ⟨t, e ▸ List.mem_cons_self .., List.any_eq_true.2 ⟨u, ht, ?_⟩⟩
         have none_shown : out.count u = 0 := List.count_eq_zero.2 gone
-        rw [Bool.or_eq_true, Bool.and_eq_true]
-        refine .inr ⟨?_, List.all_eq_true.2 fun o ho => ?_⟩
-        · rw [decide_eq_true_eq, none_shown]; exact List.count_pos_iff.2 ht
-        · rw [decide_eq_true_eq, none_shown]; exact List.count_pos_iff.2 (texts o ho)
+        rw [Bool.or_eq_true]
+        refine .inr ?_
+        rw [decide_eq_true_eq, none_shown]
+        refine fewestShown_once _ _ once ?_ ?_
+        · rw [e]; simp
+        · intro m hm
+          obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hm
+          exact List.count_pos_iff.2 (texts o ho)
 
 /-! ## 段落裡的行 -/
 

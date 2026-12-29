@@ -2,13 +2,13 @@
    the words line up with 「設定」 and the other rows. */
 .sync-status {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: var(--account-row-icon) minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--ac-space-5);
+  column-gap: var(--account-row-gap);
   box-sizing: border-box;
   width: 100%;
   min-height: var(--ac-tap);
-  padding: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--account-row-inset);
 }
 /* State is carried by shape as well as colour: offline is a hollow ring, the
  * others are filled, in the avatar badge's colours (AppTopbar.css). */

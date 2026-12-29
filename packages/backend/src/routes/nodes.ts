@@ -12,6 +12,7 @@ import { listInkVersionRows, listBodyHistoryRows, getNoteForExport, getLiveNodeR
 import { DraftNode, DuplicateNoteRequest, noNul } from "@onden/contract";
 import { newNoteExtrasSchema } from "../utils.js";
 import { updateNode, restoreNodeVersion } from "../services/nodeUpdate.js";
+import { assertTypingSave, saveWithTyping, TypingOutOfOrderError } from "../services/typingDelivery.js";
 import { readEditorBodyChange } from "../services/blockAnchors/index.js";
 import { readBasedOnVersion } from "../services/bodyEdits.js";
 import { searchNodes } from "../services/nodeSearch.js";
@@ -183,20 +184,34 @@ router.patch("/:id", async (c) => {
     Object.entries(parsed).filter(([k]) =>
       Object.prototype.hasOwnProperty.call(rawBody ?? {}, k)),
   ) as typeof parsed;
-  const saved = await updateNode(workspaceId, id, input, {
-    returnTasks: rawBody?.return_tasks === true,
-    actor: requireActor(c.get("actor")),
-    cursorState,
-    baseMarkdown: typeof rawBody?.base_markdown === "string" ? rawBody.base_markdown : undefined,
-    basedOnVersion: readBasedOnVersion(rawBody?.based_on_version),
-    markdownPatch: rawBody?.markdown_patch,
-    bodyChange: readEditorBodyChange(rawBody?.body_change),
-  });
+  const options = { returnTasks: rawBody?.return_tasks === true, actor: requireActor(c.get("actor")), cursorState };
+  // `typing`: the save of edits recorded without a live-editing room (services/typingDelivery.ts). Its merge base is worked out from the record;
+  // `base_markdown` is sent beside it only for a server that does not read `typing`.
+  let saved: Awaited<ReturnType<typeof updateNode>>;
+  let typingTaken: { writer: string; n: number } | null = null;
+  if (rawBody?.typing !== undefined) {
+    assertTypingSave(rawBody);
+    try {
+      ({ typingTaken, ...saved } = await saveWithTyping(workspaceId, id, input, rawBody.typing, rawBody.markdown, options));
+    } catch (error) {
+      if (error instanceof TypingOutOfOrderError) return c.json({ error: error.code, waiting: error.waiting }, 409);
+      throw error;
+    }
+  } else {
+    saved = await updateNode(workspaceId, id, input, {
+      ...options,
+      baseMarkdown: typeof rawBody?.base_markdown === "string" ? rawBody.base_markdown : undefined,
+      basedOnVersion: readBasedOnVersion(rawBody?.based_on_version),
+      markdownPatch: rawBody?.markdown_patch,
+      bodyChange: readEditorBodyChange(rawBody?.body_change),
+    });
+  }
   // noop: every field sent was already stored, nothing was written (no history point).
   // body_version: which version of the note's text `markdown` is (what the next save names as its base: `based_on_version`).
   return c.json({
     ...saved.node,
     ...(saved.noop ? { noop: true } : {}),
+    ...(typingTaken ? { typing_taken: typingTaken } : {}),
     ...(saved.bodyVersion !== undefined ? { body_version: saved.bodyVersion } : {}),
     ...(!saved.noop && saved.savedTasks ? { saved_tasks: saved.savedTasks } : {}),
   });

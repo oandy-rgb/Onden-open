@@ -225,6 +225,21 @@ describe("engine B: the limits, at their edge", () => {
     }
   });
 
+  it("says each accepted edit's number in its own editor's count, which is what the marks on a note are made of", () => {
+    const e = live("abc");
+    const first = e.receive(0, "page", [edit("page:1", [], [0, 0, "x"]), edit("page:2", ["page:1"], [1, 0, "y"])]);
+    expect(first.ok && first.accepted.map((u) => u.n)).toEqual([1, 2]);
+    const next = e.receive(2, "page", [edit("page:3", ["page:2"], [2, 0, "z"])]);
+    expect(next.ok && next.accepted.map((u) => u.n)).toEqual([3]);
+  });
+
+  it("numbers saves from outside from 1 upwards under their writer's name, and gives them no place in an editor's count", () => {
+    const e = live("abc");
+    const saves = [e.external(insert(3, 3, "d"), "w"), e.external(insert(4, 4, "e"), "w")];
+    expect(saves.map((u) => (u.wire as LiveEdit).id)).toEqual(["w:1", "w:2"]);
+    expect(saves.map((u) => u.n)).toEqual([undefined, undefined]);
+  });
+
   it("names and parents are taken up to their longest, and no further", () => {
     const who = (length: number) => "c".repeat(length - 2);
     expect(live("abc").receive(0, who(80), [edit(`${who(80)}:1`, [], [0, 0, "x"])]).ok).toBe(true);

@@ -31,19 +31,7 @@ export function createLabelPlacer() {
       placed.push(rect);
       return true;
     },
-    reset() { placed.length = 0; },
   };
-}
-
-/**
- * Claim names that are written whatever their rank (the open note, the lit one, the folded sub-notes' point),
- * in priority order, before the frame is painted. Returns the ids that got a free spot; one that would cover a
- * name already claimed is left out, so no two names overlap even among these.
- */
-export function claimPinnedNames(placer: ReturnType<typeof createLabelPlacer>, pinned: readonly { id: string; rect: Rect }[]): Set<string> {
-  const granted = new Set<string>();
-  for (const p of pinned) if (!granted.has(p.id) && placer.tryPlace(p.rect)) granted.add(p.id);
-  return granted;
 }
 
 /** Whether a point's name is written: the lit ones always, the rest by rank (0 = most lines) within the budget. */

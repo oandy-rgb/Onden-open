@@ -326,7 +326,6 @@
   user-select: none;
   -webkit-touch-callout: none;
   cursor: crosshair;
-  outline: none;
 }
 .ink-picker-square {
   width: 100%;
@@ -338,7 +337,7 @@
     linear-gradient(to right, var(--ac-pure-white), var(--ink-picker-hue, var(--ac-hue-red)));
   box-shadow: var(--ac-shadow-swatch-rim);
 }
-.ink-picker-hue { width: 100%; height: 44px; display: flex; align-items: center; }
+.ink-picker-hue { width: 100%; height: 44px; display: flex; align-items: center; border-radius: var(--ac-radius-sm); }
 .ink-picker-hue-track {
   display: block;
   width: 100%;
@@ -347,8 +346,6 @@
   background: var(--ac-hue-spectrum);
   box-shadow: var(--ac-shadow-swatch-rim);
 }
-.ink-picker-square:focus-visible,
-.ink-picker-hue:focus-visible { box-shadow: var(--ac-ring-focus); border-radius: var(--ac-radius-sm); }
 .ink-picker-thumb {
   position: absolute;
   width: 22px;

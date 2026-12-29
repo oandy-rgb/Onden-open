@@ -23,7 +23,8 @@ type Changes = { doc: Doc; stretches: Stretch[]; gap: Map<number, string> };
 /**
  * The paragraphs a side surely kept, as [base index, side index], in order. A text that stands once in each is kept. Between two such, a text held several
  * times is paired copy by copy only while every text there has as many copies as before and the order holds: otherwise which copy was removed (or is new)
- * cannot be told, and nothing between the two is taken as kept. Null when the texts that stand once stand in another order: a paragraph was moved.
+ * cannot be told, and nothing between the two is taken as kept, unless as many paragraphs stand there as before and each is what stood at its place or a
+ * text not there before: then those left at their places are kept (two equal list items side by side, one changed). Null when the texts that stand once stand in another order: a paragraph was moved.
  */
 export function keptPairs(base: readonly Unit[], side: readonly Unit[]): Array<[number, number]> | null {
   const [inBase, inSide] = [keyCounts(base), keyCounts(side)];
@@ -48,6 +49,8 @@ export function keptPairs(base: readonly Unit[], side: readonly Unit[]): Array<[
       const here = x.flatMap((u, k): Array<[number, number]> => (places.has(u.key) ? [[i + k, places.get(u.key)!.shift()!]] : []));
       if (here.every(([, at], k) => k === 0 || here[k - 1]![1] < at)) for (const pair of here) pairs.push(pair); // no spread into a call: a body of 120,000 lines overflows the stack
     }
+    // as many as before, each either what stood there or a text the stretch did not have: the copies are told by their places
+    else if (x.length === y.length && y.every((u, k) => u.key === x[k]!.key || !cx.has(u.key))) x.forEach((u, k) => { if (u.key === y[k]!.key) pairs.push([i + k, j + k]); });
     if (ai < base.length) pairs.push([ai, aj]);
     [i, j] = [ai + 1, aj + 1];
   }

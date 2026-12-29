@@ -18,7 +18,9 @@ import { bodyEditOpsAreWellFormed } from "../../spine/bodyEditOps.js";
 export const EXTERNAL_CLIENT = "external";
 
 /** One update the room accepted: what it did to the room's text, and what the clients are told (their engine's own form). */
-export type RoomUpdate = { clientID: string; changes: ChangeSet; wire: unknown };
+export type RoomUpdate = { clientID: string; changes: ChangeSet; wire: unknown;
+  /** Which of its writer's edits this is, 1, 2, … (engine B only: engine A does not number them). */
+  n?: number };
 
 export type ReceiveResult =
   | { ok: true; accepted: readonly RoomUpdate[]; version: number }
@@ -42,8 +44,9 @@ export interface RoomEngine {
    *  AND by being that very change; engine B by its id AND by being sent as it was the first time. Another change or edit under a held place
    *  or id is `bad_changes`, so a sender is never told the room has words it does not have. */
   receive(baseVersion: number, clientID: string, sent: readonly unknown[]): ReceiveResult;
-  /** A change that applies to the room's current text and was not typed in the room. */
-  external(changes: ChangeSet): RoomUpdate;
+  /** A change that applies to the room's current text and was not typed in the room. `writer`: the name engine B makes its edit under
+   *  (spine/typingMarks.ts storedWriter). */
+  external(changes: ChangeSet, writer?: string): RoomUpdate;
   /** The updates after `version`, or null when the room has trimmed them (the client must start again from a join). */
   since(version: number): readonly RoomUpdate[] | null;
 }
@@ -283,7 +286,7 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
           cost += costOfApplying(changes, text);
           if (grewPastCap(changes.newLength, doc.length, maxLength) || cost > ROOM_LIMITS.batchLineChars) { tooLarge = true; return false; }
           text = changes.apply(text);
-          const update = { clientID, changes, wire: kept };
+          const update = { clientID, changes, wire: kept, n: Number(kept.id.slice(clientID.length + 1)) };
           firstSent.set(update, held.get(kept.id)!);
           accepted.push(update);
           return true;
@@ -298,9 +301,9 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
       accepted.forEach((u) => log.append(u));
       return { ok: true, accepted, version: log.version() };
     },
-    external(changes) {
+    external(changes, writer = EXTERNAL_CLIENT) {
       if (changes.length !== doc.length) throw new RangeError("an outside change must start from the room's current text");
-      const edit = liveEditOf(EXTERNAL_CLIENT, ++outside, replica.heads, changes, doc);
+      const edit = liveEditOf(writer, ++outside, replica.heads, changes, doc);
       doc = changes.apply(doc);
       // An outside save cannot be refused. A full window starts anew after it: it was made on every head, so it is a fair new base.
       if (!replica.add([edit]).ok) replica = new Replica({ base: doc.toString(), heads: [edit.id], edits: [] });

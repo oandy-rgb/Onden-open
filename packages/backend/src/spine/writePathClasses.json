@@ -280,6 +280,11 @@
    "seen": "derived",
    "note": "agent_sessions is node-local (syncClasses.json): each node keeps its own AI conversations; the work the agent then writes is its own paths' events and stamps"
   },
+  "POST /api/ai/panel-chat/:nodeId/files": {
+   "class": "none",
+   "seen": "derived",
+   "note": "a file for the caller's own question: question_files is node-local (syncClasses.json), no event (services/questionFiles.ts)"
+  },
   "POST /api/ai/roles": {
    "class": "event+stamp",
    "seen": "derived"

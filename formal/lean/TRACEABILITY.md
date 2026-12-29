@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 103 條：實作端有測試 69 條、未涵蓋 34 條。性質測試 45 個：對應到定理 26 個、模型沒有 19 個。
+統計（守門核對）：定理 103 條：實作端有測試 69 條、未涵蓋 34 條。性質測試 46 個：對應到定理 27 個、模型沒有 19 個。
 
 ## 定理 → 實作端的測試
 
@@ -160,6 +160,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `stampedHangingRescueUnheld.integration.test.ts` | 掛在筆記上的列（值、卡片位置），刪的人沒握有的進救回（資料庫逐步對模型） | `Onden.received_unseen_is_rescued`；模型沒有：子列放在別的表（模型把子列當成父列的欄位） |
 | `stampedKeptOtherGeneration.integration.test.ts` | 寫入佔用單位的標記列時，上一代沒被結束的寫入仍在（移除後再設值、換空間；固定步驟，資料庫逐步對模型） | `Onden.received_unseen_is_rescued`；模型沒有：標記列與頭的分工（模型只有寫入的集合） |
 | `stampedTouchRescueUnheld.integration.test.ts` | 「碰過」（後寫贏）刪的人沒握有的進救回 | `Onden.received_unseen_is_rescued`；模型沒有：後寫贏的欄位在資料庫只存一個 |
+| `properties/attachmentTwoNodes.property.integration.test.ts` | 一台刪到底時沒收到的寫入所指的附件進救回清單、有檔的那台留著；其他被刪筆記的附件兩台都清掉 | `Onden.received_unseen_is_rescued`；模型沒有：附件檔案和它們的傳送 |
 | `stampedDbVsModel.integration.test.ts` | 三台資料庫隨機寫與交換，每一步資料庫＝純函式；兩台模型相同的列，資料庫存的標記列與頭逐欄相同；結尾每台 `storeUnit(readUnit(u))` 不改資料庫 | `Onden.convergence`（在存法上：同一狀態同一存法）；模型沒有：資料庫落地（比的是資料庫與實作的純函式；純函式與 Lean 的對照是 `leanModel.lean.test.ts`） |
 | `stampedDbVsModelExhaustive.integration.test.ts` | 同上，兩台、一則筆記的每一段短歷史 | `Onden.convergence`（在存法上，同上）；模型沒有：資料庫落地（同上） |
 | `snapshotBrought.integration.test.ts` | 從快照加入之後握有的和來源完全相同、之後的交換收斂 | `Onden.convergence_after_exchange`；模型沒有：快照與加入（傳輸） |

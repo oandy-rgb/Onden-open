@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { checkRule, countByFile } from "../../../../../scripts/allowlistLib.mjs";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const RULE_IDS = new Set(["boundaries/element-types", "boundaries/no-unknown-files"]);
+const RULE_IDS = new Set(["boundaries/dependencies", "boundaries/no-unknown-files"]);
 const eslint = () => new ESLint({ cwd: ROOT, overrideConfigFile: "eslint.boundaries.config.js" });
 
 function boundaryMessages(results: ESLint.LintResult[]) {
@@ -24,7 +24,7 @@ describe("frontend import boundaries", () => {
   it("no file imports a kind of file its kind may not (fe-import-boundaries)", async () => {
     const results = await eslint().lintFiles(["src"]);
     const messages = boundaryMessages(results);
-    expect(messages.filter((m) => !m.message.startsWith("No rule allowing")).map((m) => `${m.file}: ${m.message}`)).toEqual([]);
+    expect(messages.filter((m) => !m.message.startsWith("There is no policy allowing")).map((m) => `${m.file}: ${m.message}`)).toEqual([]);
     const result = checkRule("fe-import-boundaries", countByFile(messages.map((m) => m.file)), {
       what: "an import across the layers (see eslint.boundaries.config.js for what this kind of file may import)",
     });
@@ -70,7 +70,7 @@ describe("the boundary rule catches what it should", () => {
     expect(await lint("src/__newfolder/probe.ts", `export {};`)).toHaveLength(1);
   });
   it("an eslint-disable comment does not silence it", async () => {
-    const msgs = await lint("src/lib/__probe.ts", `// eslint-disable-next-line boundaries/element-types\nimport "../components/ModuleLibrary";`);
+    const msgs = await lint("src/lib/__probe.ts", `// eslint-disable-next-line boundaries/dependencies\nimport "../components/ModuleLibrary";`);
     expect(msgs).toHaveLength(1);
   });
 });

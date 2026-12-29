@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { KEYBOARD_PX as OPEN_THRESHOLD_PX } from "../lib/screenKeyboard";
+import { KEYBOARD_BAR_ATTR, KEYBOARD_PX as OPEN_THRESHOLD_PX } from "../lib/screenKeyboard";
 
 /** The view as it was at the last resize, active hook or not: what a press into the editor measures its keyboard against
  *  (lib/screenKeyboard). `visible` is the visible height, `tallest` the tallest one seen at this width. */
@@ -14,9 +14,6 @@ export function visibleViewportBottom(): number {
   const vv = window.visualViewport;
   return vv ? vv.offsetTop + vv.height : window.innerHeight;
 }
-
-/** Marks a bar fixed on top of the on-screen keyboard (the editor's formatting row). */
-export const KEYBOARD_BAR_ATTR = "data-keyboard-bar";
 
 /** visibleViewportBottom, less any bar sitting on the keyboard (KEYBOARD_BAR_ATTR): how far down
  *  a floating surface may reach without going under that bar. */

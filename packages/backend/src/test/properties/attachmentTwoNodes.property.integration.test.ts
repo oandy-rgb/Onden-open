@@ -1,7 +1,8 @@
 // Attachments on two of the owner's own nodes through a random run: a device (B) and its server (A), each with its own database and its own file storage. Either
 // side uploads, saves, swaps a picture, deletes, undoes and deletes for good; a "sync" is the change bundles both ways and then the attachment round the device runs
 // (services/mediaReplication.ts). After every sync each node holds every file its notes name, byte for byte, and someone who is not in the notes' space gets none of
-// them; at the end every note is deleted for good and no node holds a file any note ever named.
+// them; at the end every note is deleted for good and no node holds a file any note ever named, except one written on one node while the other deleted that note for
+// good, which the rescue list still names (a write the delete had not held: services/noteRescues.ts).
 //
 // The attachment round is the product's own (syncMediaWithHub); only its HTTP call is answered in process, from the server node's storage and the two questions its
 // routes ask (routes/peer.ts: manifestFor, referencedAmong). The device credential and the routes' own checks are not exercised here.
@@ -23,7 +24,9 @@ import { awaitMediaRemovals, removeMediaFiles } from "../../services/media.js";
 import { recordMediaFile, storedBytesOf } from "../../services/mediaCatalog.js";
 import { diskMediaFiles, useMediaFiles, type MediaFiles } from "../../services/mediaFiles.js";
 import { syncMediaWithHub } from "../../services/mediaReplication.js";
+import { saveNoteRescueAsNote } from "../../services/noteRescues.js";
 import { manifestFor, referencedAmong, referencedMedia } from "../../services/workspaceMedia.js";
+import { rescuesOfDeadNotes } from "../../spine/stampedMerge/index.js";
 import { call } from "../helpers/attachmentWorld.js";
 import { tracesOf, writeAttachmentTrace } from "../helpers/attachmentTrace.js";
 import { onNode, type RealNode } from "../helpers/distSim/realNode.js";
@@ -116,16 +119,29 @@ async function sync(): Promise<void> {
 type Run = {
   /** Model names of this run's notes and files, with the id or address each stands for. */
   notes: Map<string, string>; files: Map<string, { name: string; bytes: Buffer; side: Side; named: boolean }>; strict: boolean;
+  /** Since the last sync: the files each side wrote into a note, and the notes each side deleted for good. */
+  wrote: Array<{ side: Side; note: string; files: string[] }>; purged: Array<{ side: Side; note: string }>;
+  /** Files written into a note the other node deleted for good without having seen that write: the only ones a rescue may keep. */
+  unheld: Set<string>;
 };
 
 const noteOn = (side: Side, id: string) => on(side, async (p) => (await q<{ deleted: boolean }>(
   `SELECT deleted_at IS NOT NULL AS deleted FROM content_nodes WHERE workspace_id = $1 AND id = $2`, [p.ws, id])).rows[0]);
 
+/** The node's rescue list, as text to look an address up in. */
+const rescuedOn = (side: Side) => on(side, async (p) => JSON.stringify(await rescuesOfDeadNotes(p.ws)));
+
 const textOf = (run: Run, files: readonly string[]) => [`text ${randomUUID().slice(0, 8)}`, ...files.map((f) => `[doc](/api/media/${run.files.get(f)!.name})`)].join("\n\n");
 
 /** Do `step` where it applies (its note is on that side, its files are stored there); a step that does not apply is passed over, on a replay too. */
 async function act(run: Run, step: Step): Promise<void> {
-  if (step.op === "sync") return sync();
+  if (step.op === "sync") {
+    await sync();
+    for (const w of run.wrote) if (run.purged.some((p) => p.note === w.note && p.side !== w.side)) w.files.forEach((f) => run.unheld.add(f));
+    run.wrote = [];
+    run.purged = [];
+    return;
+  }
   const { side } = step;
   if (step.op === "upload") {
     const bytes = Buffer.from(`%PDF-1.4 ${randomBytes(12).toString("hex")}`);
@@ -151,6 +167,7 @@ async function act(run: Run, step: Step): Promise<void> {
       await on(side, (p) => p.call("PATCH", `/api/nodes/${id}`, { markdown: textOf(run, step.files) }));
     }
     for (const f of step.files) run.files.get(f)!.named = true;
+    run.wrote.push({ side, note: step.note, files: step.files });
     return;
   }
   const id = run.notes.get(step.note);
@@ -162,6 +179,7 @@ async function act(run: Run, step: Step): Promise<void> {
     else {
       const preview = await p.call("GET", `/api/nodes/${id}/purge-preview`) as { ids: string[] };
       await p.call("POST", `/api/nodes/${id}/purge`, { expected_ids: preview.ids });
+      run.purged.push({ side, note: step.note });
     }
   });
 }
@@ -187,7 +205,8 @@ async function checkQuiet(run: Run, after: string): Promise<void> {
   expect(wrong, `after ${after}: ${wrong.join("; ")}`).toEqual([]);
 }
 
-/** Every note of the run deleted for good, from whichever node still holds it, until none has one: then no node holds a file a note ever named. */
+/** Every note of the run deleted for good, from whichever node still holds it, until none has one: then no node holds a file a note ever named, unless a delete had not
+ *  held the write that named it and its rescue list still does. */
 async function purgeAll(run: Run, step: (s: Step) => Promise<void>): Promise<void> {
   await step({ op: "sync" });
   for (let round = 0; round < 3; round++) {
@@ -204,14 +223,17 @@ async function purgeAll(run: Run, step: (s: Step) => Promise<void>): Promise<voi
   const left: string[] = [];
   for (const side of ["A", "B"] as const) {
     for (const [note, id] of run.notes) if (await noteOn(side, id)) left.push(`node ${side} still holds note ${note}`);
-    for (const [f, file] of run.files) if (file.named && await world.storage[side].read(file.name)) left.push(`node ${side} still holds ${f}, which nothing uses`);
+    const rescued = await rescuedOn(side);
+    for (const [f, file] of run.files) {
+      if (file.named && !(run.unheld.has(f) && rescued.includes(file.name)) && await world.storage[side].read(file.name)) left.push(`node ${side} still holds ${f}, which nothing uses`);
+    }
   }
   expect(left, "after every note was deleted for good").toEqual([]);
 }
 
 /** `traced`: the random run, whose failing steps are written as a trace; a scripted or replayed list writes none. */
 async function play(steps: (run: Run, step: (s: Step) => Promise<void>) => Promise<void>, { strict = INCLUDE_KNOWN, traced = false } = {}): Promise<void> {
-  const run: Run = { notes: new Map(), files: new Map(), strict };
+  const run: Run = { notes: new Map(), files: new Map(), strict, wrote: [], purged: [], unheld: new Set() };
   const done: Step[] = [];
   const step = async (s: Step) => {
     done.push(s);
@@ -268,8 +290,9 @@ function stepOf(run: Run, draw: Draw, n: { files: number; notes: number }): Step
   }
 }
 
-// Shrinking is bounded: every attempt is a whole run, and a red run must still report (with its trace) inside the time limit.
-const draws = fc.limitShrink(fc.array(fc.record({ kind: fc.nat(), side: fc.boolean(), a: fc.nat(), b: fc.nat() }), { minLength: 8, maxLength: 16, size: "max" }), 20);
+// Shrinking is bounded: every attempt is a whole run (up to about 10 s), and a red run must still report its failure (and trace) inside the time limit; a
+// longer shrink ends as a bare timeout. The long run, with its longer limit, shrinks further.
+const draws = fc.limitShrink(fc.array(fc.record({ kind: fc.nat(), side: fc.boolean(), a: fc.nat(), b: fc.nat() }), { minLength: 8, maxLength: 16, size: "max" }), process.env.PROPS_RUNS ? 20 : 4);
 
 describe.runIf(isTestDb)("attachments on a device and its server through a random run", () => {
   it("each node holds what its notes name after every sync, and nothing once every note is deleted for good", async () => {
@@ -296,6 +319,27 @@ describe.runIf(isTestDb)("attachments on a device and its server through a rando
       await step({ op: "sync" });
       expect(await noteOn("A", run.notes.get("n0")!)).toBeUndefined();
       for (const side of ["A", "B"] as const) expect(await world.storage[side].read(run.files.get("f0")!.name), `node ${side}`).toBeNull();
+    });
+  }, 120_000);
+
+  // The other node wrote a file into a note this one had already deleted for good: the delete had not held that write, so both list it as a rescue, the node
+  // that has the file keeps it, and saving the rescue as a note brings the file across.
+  it("a file named only by a write a permanent delete had not held is kept for the rescue, and reaches the node that saves it as a note", async () => {
+    await play(async (run, step) => {
+      await step({ op: "upload", side: "B", file: "f0" });
+      await step({ op: "create", side: "A", note: "n0", files: [] });
+      await step({ op: "sync" });
+      await step({ op: "trash", side: "A", note: "n0" });
+      await step({ op: "purge", side: "A", note: "n0" });
+      await step({ op: "save", side: "B", note: "n0", files: ["f0"] });
+      await step({ op: "sync" });
+      const { name } = run.files.get("f0")!;
+      for (const side of ["A", "B"] as const) expect(await rescuedOn(side), `rescue list of node ${side}`).toContain(name);
+      expect(await world.storage.B.read(name), "node B keeps it").not.toBeNull();
+      const saved = await on("A", (a) => saveNoteRescueAsNote(a.owner, a.ws, run.notes.get("n0")!, "rescued"));
+      run.notes.set("n1", saved.note_id);
+      await step({ op: "sync" }); // checkQuiet: node A now holds what its new note names
+      for (const side of ["A", "B"] as const) expect(await rescuedOn(side), `rescue list of node ${side} after saving`).not.toContain(name);
     });
   }, 120_000);
 

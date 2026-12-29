@@ -234,6 +234,10 @@
   "class": "node-local",
   "note": "belongs to the node on duty"
  },
+ "question_files": {
+  "class": "node-local",
+  "note": "files added to a question, beside agent_sessions: they stay on the server that was asked"
+ },
  "ai_credentials": {
   "class": "node-local",
   "note": "belongs to the node on duty"

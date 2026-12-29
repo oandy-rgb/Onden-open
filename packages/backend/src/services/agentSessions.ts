@@ -710,9 +710,11 @@ export async function claimSession(sessionId: string, { actor, acceptsImage, ans
     if (!delivered) return null;
     await db.updateTable("agent_sessions").set({ answered_by_mode: answeredByMode }).where("id", "=", sessionId).execute();
     await db.updateTable("agent_tokens").set({ revoked_at: sql<Date>`now()` }).where("session_id", "=", sessionId).where("revoked_at", "is", null).execute();
+    // The files the person added to this question are part of it: a key made before getQuestionFile existed reads them too.
+    const { access, allowedTools } = actor.tokenScope!;
     const token = await createToken(actor.id, {
       name: `session ${sessionId}`,
-      access: actor.tokenScope!.access, allowedTools: actor.tokenScope!.allowedTools,
+      access, allowedTools: delivered.kind === "panel_chat" && allowedTools?.length ? [...new Set([...allowedTools, "getQuestionFile"])] : allowedTools,
       expiresAt: delivered.deadline_at, issuedBy: delivered.initiator_id, sessionId,
     });
     return { delivered, token };

@@ -5,6 +5,7 @@
 //   extensions: [..., blockMove]
 //   moveBlockAt(view, pos, -1)        one step up (1: down), as the keys and the menus do
 //   dragBlock(view, pos, press, done) from the handle's pointerdown
+//   carryBlock(view, pos, done)       the same drag, fed by another gesture (lib/editorBlockGrip, fingers and pens)
 //   markBlock(view, pos)              frame the block at `pos` (null: none)
 //
 // A move is one transaction, so one undo. It takes with it the paragraph anchors (lib/editorAnchors), the folded
@@ -403,9 +404,9 @@ const overlay = ViewPlugin.fromClass(class {
     else this.pick({ ...was, at: from + was.at - block.from });
   }
 
-  // ── dragging the handle ──
+  // ── dragging a block, by the handle or the grip ──
 
-  drag(pos: number, press: { clientX: number; clientY: number }, done: (dragged: boolean) => void): (() => void) | null {
+  carry(pos: number, done: (dragged: boolean) => void): BlockCarry | null {
     const view = this.view;
     let block = view.composing ? null : movableAt(view, pos);
     if (!block) return null;
@@ -413,7 +414,7 @@ const overlay = ViewPlugin.fromClass(class {
     const doc = view.dom.ownerDocument;
     const win = doc.defaultView!;
     let dragged = false;
-    let at = press;
+    let at = { clientX: 0, clientY: 0 };
     let spots: ReturnType<typeof landings> | null = null;
     let preview: SlotPreview | null = null;
     let target: BlockMoveResult | null = null;
@@ -438,27 +439,19 @@ const overlay = ViewPlugin.fromClass(class {
     };
     // It reports every frame at an edge, moved or not: the scroll events below say when something did move.
     const scroll = createEdgeAutoScroll(() => dragged && this.endDrag !== null, () => {}, { list: () => scrollerAt(view.scrollDOM) });
-    const move = (e: PointerEvent) => {
-      if (!dragged && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_SLOP_PX) return;
-      at = { clientX: e.clientX, clientY: e.clientY };
-      if (!dragged) {
-        dragged = true;
-        preview = slotPreview(view, block!);
-        spots = landings(view, block!);
-        this.marked = block;
-        this.lifted = true;
-        this.draw();
-        doc.body.classList.add("cm-block-dragging");
-      }
-      scroll.start(e.clientX, e.clientY);
-      follow();
+    const lift = () => {
+      if (dragged) return;
+      dragged = true;
+      preview = slotPreview(view, block!);
+      spots = landings(view, block!);
+      this.marked = block;
+      this.lifted = true;
+      this.draw();
+      doc.body.classList.add("cm-block-dragging");
     };
     const end = () => {
       this.endDrag = null;
       this.dragChanged = null;
-      doc.removeEventListener("pointermove", move);
-      doc.removeEventListener("pointerup", drop);
-      doc.removeEventListener("pointercancel", end);
       doc.removeEventListener("scroll", follow, true);
       clearTimeout(rest);
       win.removeEventListener("blur", end);
@@ -470,8 +463,8 @@ const overlay = ViewPlugin.fromClass(class {
       this.draw();
       done(dragged);
     };
-    const drop = (e: PointerEvent) => {
-      at = { clientX: e.clientX, clientY: e.clientY };
+    const drop = (point: Point) => {
+      at = { clientX: point.clientX, clientY: point.clientY };
       // Picked afresh where it is let go (in a long note the open room may not be there yet), among places that work.
       aim();
       const chosen = target;
@@ -500,15 +493,61 @@ const overlay = ViewPlugin.fromClass(class {
         follow();
       });
     };
-    doc.addEventListener("pointermove", move);
-    doc.addEventListener("pointerup", drop);
-    doc.addEventListener("pointercancel", end);
     doc.addEventListener("scroll", follow, true);
     win.addEventListener("blur", end);
     this.endDrag = end;
-    return end;
+    return {
+      lift,
+      move: (point) => {
+        if (this.endDrag !== end) return;
+        at = { clientX: point.clientX, clientY: point.clientY };
+        lift();
+        scroll.start(at.clientX, at.clientY);
+        follow();
+      },
+      drop: (point) => { if (this.endDrag === end) drop(point); },
+      end: () => { if (this.endDrag === end) end(); },
+    };
+  }
+
+  /** The handle's drag, with a mouse: it starts once the pointer has gone DRAG_SLOP_PX from the press. */
+  drag(pos: number, press: Point, done: (dragged: boolean) => void): (() => void) | null {
+    const doc = this.view.dom.ownerDocument;
+    let moved = false;
+    const move = (e: PointerEvent) => {
+      if (!moved && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_SLOP_PX) return;
+      moved = true;
+      carry?.move(e);
+    };
+    const drop = (e: PointerEvent) => carry?.drop(e);
+    const cancel = () => carry?.end();
+    const carry = this.carry(pos, (dragged) => {
+      doc.removeEventListener("pointermove", move);
+      doc.removeEventListener("pointerup", drop);
+      doc.removeEventListener("pointercancel", cancel);
+      done(dragged);
+    });
+    if (!carry) return null;
+    doc.addEventListener("pointermove", move);
+    doc.addEventListener("pointerup", drop);
+    doc.addEventListener("pointercancel", cancel);
+    return cancel;
   }
 });
+
+/** A point in the window, as a pointer event has it. */
+type Point = { clientX: number; clientY: number };
+
+/** One drag of a block, for whatever gesture holds it. `lift` takes the block up where it stands; `move` carries it
+ *  (and lifts it first if need be); `drop` puts it down at the point; `end` gives the drag up. All but `lift` do
+ *  nothing once the drag is over. */
+export type BlockCarry = { lift: () => void; move: (at: Point) => void; drop: (at: Point) => void; end: () => void };
+
+/** Start carrying the block at `pos`; null when there is nothing to carry. `done(true)` when the drag is over after the
+ *  block was lifted, `done(false)` when it never was. */
+export function carryBlock(view: EditorView, pos: number, done: (dragged: boolean) => void): BlockCarry | null {
+  return view.plugin(overlay)?.carry(pos, done) ?? null;
+}
 
 /** Frame the block at `pos` as the one that would move; null takes the frame away. */
 export function markBlock(view: EditorView, pos: number | null): void {

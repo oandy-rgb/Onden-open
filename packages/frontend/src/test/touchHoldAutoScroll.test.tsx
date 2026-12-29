@@ -117,3 +117,56 @@ describe("the other users of the edge auto-scroll keep their own scroller", () =
     expect(page.scrollTop).toBe(1500);
   });
 });
+
+// The keyboard's bar (the formatting row on top of the on-screen keyboard) covers what is below its top: often half the
+// window, so its top is where the edge is, for the page and for a scroller of its own alike.
+describe("edge auto-scroll with the keyboard's bar over the foot of a 740 window", () => {
+  beforeEach(() => { vi.stubGlobal("innerHeight", 740); });
+
+  const bar = (top: number, bottom: number) => add("kb-bar", top, bottom).setAttribute("data-keyboard-bar", "");
+  function scrolled(list: HTMLElement, y: number, findList?: () => HTMLElement) {
+    const before = list.scrollTop;
+    const auto = createEdgeAutoScroll(() => true, vi.fn(), findList && { list: findList });
+    auto.start(100, y);
+    frame();
+    auto.stop();
+    return Math.sign(list.scrollTop - before);
+  }
+  function thePage() {
+    const page = document.documentElement;
+    box(page, -1500, 2500, { scroll: 4000, client: 740 });
+    page.scrollTop = 1500;
+    return page;
+  }
+  function pane(top: number, bottom: number) {
+    const el = add("pane", top, bottom, { scroll: 2000, client: bottom - top, overflow: "auto" });
+    el.scrollTop = 300;
+    return el;
+  }
+
+  it.each([["just above the bar", 360, 1], ["well above it", 200, 0]])("the page, a finger %s", (_name, y, direction) => {
+    const page = thePage();
+    bar(376, 420);
+    expect(scrolled(page, y, () => page)).toBe(direction);
+  });
+
+  it("a scroller that runs under the bar ends at the bar's top", () => {
+    bar(376, 420);
+    const el = pane(100, 740);
+    expect(scrolled(el, 360, () => el)).toBe(1);
+  });
+
+  it("a scroller that ends above the bar keeps its own foot", () => {
+    bar(376, 420);
+    const el = pane(100, 300);
+    expect(scrolled(el, 200, () => el)).toBe(0);
+    expect(scrolled(el, 270, () => el)).toBe(1);
+  });
+
+  it.each([["no bar", () => {}], ["a bar that is not drawn", () => bar(0, 0)]])("with %s the window's foot is the edge", (_name, put) => {
+    put();
+    const el = pane(100, 740);
+    expect(scrolled(el, 360, () => el)).toBe(0);
+    expect(scrolled(el, 710, () => el)).toBe(1);
+  });
+});

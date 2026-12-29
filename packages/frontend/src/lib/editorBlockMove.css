@@ -90,8 +90,46 @@
 }
 
 /* The open room moves the paragraphs under it: a handle left where it was pressed would stand beside another one. */
-.cm-block-dragging .md-paragraph-handle {
+body.cm-block-dragging .md-paragraph-handle,
+.cm-block-dragging .cm-block-grip {
   opacity: 0;
+}
+
+/* The finger's and pen's handle, beside the caret's part (lib/editorBlockGrip), in the margin left of the text. A swipe
+   that starts on it still scrolls the note; a hold lifts the part. */
+.cm-block-grip {
+  position: absolute;
+  z-index: var(--z-local-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--ac-tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ac-radius-md);
+  background: transparent;
+  color: var(--ac-muted);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.cm-block-grip[hidden] {
+  display: none;
+}
+
+.cm-block-grip:active {
+  background: var(--ac-overlay-hover);
+}
+
+.cm-block-grip svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
 }
 
 .cm-block-nudge {

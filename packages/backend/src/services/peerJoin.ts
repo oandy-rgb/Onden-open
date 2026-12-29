@@ -39,7 +39,7 @@ import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
 import { runOnHost } from "../backgroundJobs.js";
 import { deviceRoomsAllowed, noteServerRooms, serverRoomsAsked } from "./deviceRooms.js";
-import { callHub, centreCodeOf, hubAddress, unknownWordsOf } from "./hubCall.js";
+import { callHub, centreCodeOf, centreRefused, hubAddress, unknownWordsOf } from "./hubCall.js";
 import { admitRebuiltHub, pairingCode, peerTransportOn } from "./peerAdmission.js";
 import { askInTurn, exchangeWithHub, type ExchangeLink, type ExchangeOutcome, type HubHave, type HubRecord, type HubRecords, type HubTransport, type Taken, type ChunksGiven } from "./peerExchange.js";
 import { deviceThrough, eachThrough, straight, type StepRunner } from "./peerSteps.js";
@@ -471,15 +471,12 @@ function exchangeOver(link: HubLink, run: StepRunner): Promise<ExchangeOutcome> 
 /** How long the first read waits to hear whether the server's rooms are open: it holds up the page's opening once. */
 const ASK_ROOMS_MS = 1_500;
 
-/** Whether the server's rooms are open to this device (the route exists only while its switch is on). No answer keeps what was said before, and counts
- *  as closed when nothing was. */
+/** Whether the server's rooms are open to this device (the route exists only while its switch is on). Only an answer about this device changes it: no
+ *  answer, or one that is the server failing for now (hubCall.ts centreRefused), keeps what was said before, and counts as closed when nothing was. */
 async function askServerRooms(link: HubLink): Promise<void> {
-  try {
-    const res = await callHub(link.hubUrl, "/api/peer/collab/open", { method: "GET", credential: link.credential, timeoutMs: ASK_ROOMS_MS });
-    noteServerRooms(res.ok);
-  } catch {
-    if (!serverRoomsAsked()) noteServerRooms(false);
-  }
+  const res = await callHub(link.hubUrl, "/api/peer/collab/open", { method: "GET", credential: link.credential, timeoutMs: ASK_ROOMS_MS }).catch(() => null);
+  if (res && (res.ok || centreRefused(res.status))) noteServerRooms(res.ok);
+  else if (!serverRoomsAsked()) noteServerRooms(false);
 }
 
 /** The first time only: what bootstrap says of live editing (deviceRooms.ts roomsOffered) is then the server's word from the first page on. Every

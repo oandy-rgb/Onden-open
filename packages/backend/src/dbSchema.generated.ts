@@ -116,6 +116,7 @@ export interface AgentSessions {
   picked_skill_reason: string | null;
   picked_skill_ref: string | null;
   prompt: string;
+  question_file_ids: Generated<string[]>;
   question_jpeg: string | null;
   reply_event_id: Int8 | null;
   reply_markdown: string | null;
@@ -946,6 +947,18 @@ export interface PushSubscriptions {
   workspace_id: string;
 }
 
+export interface QuestionFiles {
+  actor_id: string;
+  created_at: Generated<Timestamp>;
+  id: string;
+  kind: string;
+  name: string;
+  node_id: string;
+  pages: string[];
+  pdf: Buffer | null;
+  workspace_id: string;
+}
+
 export interface RateLimitHits {
   hit_at: Generated<Timestamp>;
   token_id: string;
@@ -1358,6 +1371,7 @@ export interface DB {
   publish_snapshots: PublishSnapshots;
   push_reminder_sent: PushReminderSent;
   push_subscriptions: PushSubscriptions;
+  question_files: QuestionFiles;
   rate_limit_hits: RateLimitHits;
   read_later_done_removed_192: ReadLaterDoneRemoved192;
   review_states: ReviewStates;

@@ -2,13 +2,15 @@
 // panelChat.ts so agentSessionPrompt.ts can use it without a cycle through agentSessions.
 //
 //   [earlier question, earlier answer]* … then ONE user message: the notes as numbered data
-//   (the open note first, then the notes and tags the person added) and the question in <request>.
+//   (the open note first, then the notes and tags the person added) and the question in <request>,
+//   after the files of the conversation (questionFiles.ts).
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import type { AgentSession } from "./agentSessionStore.js";
 import { prompt as renderPrompt, tagMemberNoteIds } from "./harness/index.js";
 import { renderPreviousRuns } from "./agentSessionMemory.js";
+import { questionFilesText } from "./questionFileReads.js";
 import { noteFunctionWords, withNoteFunctions } from "./noteFunctionsPrompt.js";
 
 /** Earlier answered turns the model is shown again. */
@@ -61,7 +63,7 @@ export async function renderPanelChatPrompt(
   const notes = base.messages.map((m) => m.content).join("\n\n");
   const image = await db.selectFrom("agent_sessions").select("question_jpeg").where("id", "=", session.id)
     .where("workspace_id", "=", session.workspace_id).where("node_id", "=", session.node_id).where("initiator_id", "=", session.initiator_id).executeTakeFirst();
-  const request = [notes, previousRuns, `<request>\n${session.prompt}\n</request>`].filter(Boolean).join("\n\n===\n\n");
+  const request = [notes, previousRuns, await questionFilesText(session), `<request>\n${session.prompt}\n</request>`].filter(Boolean).join("\n\n===\n\n");
   return {
     system: withNoteFunctions(base.system, await noteFunctionWords(session.workspace_id)),
     messages: [

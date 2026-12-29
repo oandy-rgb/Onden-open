@@ -8,6 +8,7 @@ export const READ_ONLY_TOOL_NAMES: readonly string[] = [
   "getNode",
   "getAttachment",
   "getNotePage",
+  "getQuestionFile",
   "queryView",
   "listChildren",
   "listSpaces",

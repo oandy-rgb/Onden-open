@@ -19,6 +19,9 @@
 .note-ai-turn { display: flex; flex-direction: column; gap: var(--ac-space-4); }
 /* The person's words sit on the right in a soft box, the answer runs the full width on the left. */
 .note-ai-question { align-self: flex-end; max-width: 88%; margin: 0; padding: var(--ac-space-4) var(--ac-space-5); border-radius: var(--ac-radius-lg); background: var(--ac-accent-soft); font-size: var(--ac-fs-small); overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-ai-question p { margin: 0; }
+.note-ai-question-file { display: flex; align-items: center; gap: var(--ac-space-2); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
+.note-ai-question-file svg { flex: none; }
 .note-ai-turn > .note-ai-scope { justify-content: flex-end; }
 .note-ai-scope { display: flex; flex-wrap: wrap; gap: var(--ac-space-2); margin: 0; }
 .note-ai-answer { display: flex; flex-direction: column; gap: var(--ac-space-4); }
@@ -61,6 +64,8 @@
 .note-ai-picture { display: flex; align-items: center; gap: var(--ac-space-4); font-size: var(--ac-fs-caption); color: var(--ac-muted); }
 .note-ai-picture img { width: 48px; height: 48px; object-fit: contain; border-radius: var(--ac-radius-md); }
 .note-ai-picture span { flex: 1; }
+.note-ai-file > span { min-width: 0; }
+.note-ai-file-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ac-fs-small); color: var(--ac-ink); }
 .note-ai-compose .note-ai-attach { position: absolute; left: 0; bottom: 0; width: var(--ac-tap); height: var(--ac-tap); color: var(--ac-muted); }
 .note-ai-compose .note-ai-input { border-radius: var(--ac-radius-lg); padding-inline: var(--ac-tap); min-height: var(--ac-tap); min-width: 0;
   /* One line sits in the middle of the box, level with + and the arrow. */ padding-block: calc((var(--ac-tap) - 1lh) / 2 - var(--ac-border-thin)); }

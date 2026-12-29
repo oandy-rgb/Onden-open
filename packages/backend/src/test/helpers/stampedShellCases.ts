@@ -54,6 +54,7 @@ export const SHELL_CASES: ShellCase[] = [
   { name: "a token", reason: "agent_tokens", seed: async (c) => { await seedQ(`INSERT INTO agent_tokens (actor_id, token_hash, name, access) VALUES ($1, 'h', 'mine', 'read')`, [c.systemActor ?? c.caller]); } },
   { name: "an AI connection", reason: "ai_credentials", seed: async (c) => { await seedQ(`INSERT INTO ai_credentials (workspace_id, label, protocol, base_url, secret_ciphertext, secret_last4, created_by) VALUES ($1, 'k', 'v1_messages', 'https://x.test', '\\x01'::bytea, '1234', $2)`, [c.ws, c.caller]); } },
   { name: "an uploaded file", reason: "blobs", seed: async () => { await seedQ(`INSERT INTO blobs (hash, content, size_bytes) VALUES ('h1', 'c', 1)`); } },
+  { name: "a file added to a question", reason: "question_files", seed: async (c) => { await seedQ(`INSERT INTO question_files (id, workspace_id, node_id, actor_id, name, kind, pages) VALUES ($1, $2, $3, $4, 'f.txt', 'text', '{text}')`, [uuid(), c.ws, await c.tag("book"), c.caller]); } },
   { name: "a push subscription", reason: "push_subscriptions", seed: async (c) => { await seedQ(`INSERT INTO push_subscriptions (workspace_id, actor_id, endpoint, p256dh, auth) VALUES ($1, $2, 'https://push.test/1', 'p', 'a')`, [c.ws, c.caller]); } },
 ];
 

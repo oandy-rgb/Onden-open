@@ -266,12 +266,15 @@ try {
   await device("/api/peer/hub/join", { method: "POST" }).catch(() => undefined);
   await until(async () => fired.at(-1) === "hold /api/peer/joined", 120_000);
   const snapshotsTaken = passed.filter((p) => p === "/api/peer/snapshot").length;
+  // the held requests never enter `passed`: a /api/peer/joined after this point is the one that finishes the join
+  const sinceHeld = passed.length;
   release("/api/peer/joined");
   check("the tab opens again after it was killed in the middle of the join", await openTab());
   const afterKill = await device("/api/peer/hub");
   check("after the kill the device is still added (the copy holds the credential)", afterKill.json?.state === "added", afterKill.text);
   const joined = await device("/api/peer/hub/join", { method: "POST" });
-  check("the join finishes by telling the centre the kept cut, without a second snapshot", joined.status === 200 && passed.filter((p) => p === "/api/peer/snapshot").length === snapshotsTaken && passed.at(-1) === "/api/peer/joined", joined.text);
+  // not "the last request": the joined device goes on to ask the centre other things (whether its rooms are open), when it likes
+  check("the join finishes by telling the centre the kept cut, without a second snapshot", joined.status === 200 && passed.filter((p) => p === "/api/peer/snapshot").length === snapshotsTaken && passed.slice(sinceHeld).includes("/api/peer/joined"), joined.text);
   check("joined", (await device("/api/peer/hub")).json?.state === "joined");
   const allThere = async () => (await Promise.all(made.map(onDevice))).every(Boolean);
   check("the device holds the centre's notes", await allThere());

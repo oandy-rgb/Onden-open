@@ -20,7 +20,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 const device = playwright.devices[engine === "mobile-chrome" ? "Pixel 5" : "Desktop Chrome"];
 const site = await serve(resolve(here, "../..", "dist-browser"));
 const results = [];
-const themeBg = {};
+const themeLook = {};
 const check = (name, ok, detail = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
 
 const table = (head, rows) => [`| ${head.join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
@@ -72,8 +72,9 @@ const measure = (root) => page.evaluate((selector) => {
     return { rect: rel(cell.getBoundingClientRect()), lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top / k / 4))).size, short: [...cell.textContent].length <= 8, text: cell.textContent };
   });
   const fitBox = rel(fit);
+  const heading = getComputedStyle(canvas.querySelector("h1, h2"));
   return {
-    table: rel(tbl.getBoundingClientRect()), fit: fitBox, cells, bg: getComputedStyle(canvas).backgroundColor, relax: canvas.dataset.relax ?? "0", shrunk: canvas.classList.contains("sv-shrunk"), min: canvas.classList.contains("sv-shrunk-2"),
+    table: rel(tbl.getBoundingClientRect()), fit: fitBox, cells, bg: getComputedStyle(canvas).backgroundColor, heading: `${heading.fontSize} ${heading.fontFamily}`, relax: canvas.dataset.relax ?? "0", shrunk: canvas.classList.contains("sv-shrunk"), min: canvas.classList.contains("sv-shrunk-2"),
     fontPx: parseFloat(getComputedStyle(tbl).fontSize) , scale: k,
   };
 }, root);
@@ -134,7 +135,7 @@ try {
       const wrapped = big.cells.filter((x) => x.short && x.lines > 1).map((x) => x.text);
       if (!c.wraps) check(`${tag}: short cells stay on one line`, wrapped.length === 0, wrapped.join(","));
       else check(`${tag}: relaxing is what made it fit`, inside(big), "");
-      themeBg[theme] = big.bg;
+      themeLook[theme] ??= { bg: big.bg, heading: big.heading };
       const first = await measure(`${thumb} .sv-canvas`);
       check(`${tag}: the thumbnail matches the big picture`, first && !first.noTable && Math.abs(first.table.right - big.table.right) < 3 && Math.abs(first.table.bottom - big.table.bottom) < 3 && first.min === big.min && first.shrunk === big.shrunk);
       const hint = await page.locator(".sp-hint").allInnerTexts();
@@ -157,7 +158,11 @@ try {
       await page.waitForTimeout(300);
     }
   }
-  check("the themes are different looks", new Set(Object.values(themeBg)).size === THEMES.length, JSON.stringify(themeBg));
+  // 深色 is a dark page of its own. 紙本 takes the website's colours, as 跟網站一樣 does, and brings its own type.
+  const { site: like, dark, paper } = themeLook;
+  const seen = JSON.stringify(themeLook);
+  if (like && dark) check("深色 has its own page colour", dark.bg !== like.bg, seen);
+  if (like && paper) check("紙本 keeps the website's page colour and has its own type", paper.bg === like.bg && paper.heading !== like.heading, seen);
   check("no script errors", errors.length === 0, errors.join(" | "));
 } finally {
   await browser.close();

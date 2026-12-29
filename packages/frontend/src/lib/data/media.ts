@@ -47,3 +47,13 @@ export async function downloadMedia(address: string): Promise<Blob> {
   if (!response.ok) throw new ApiError(response.status, await readErrorBody(response));
   return response.blob();
 }
+
+/** Keep a file for the next question about a note (infoAi/questionFile.ts), before the question that names it is sent. Sending
+ *  the same id again keeps the first. */
+export async function uploadQuestionFile(noteId: string, { pdf, ...meta }: { id: string; name: string; pages: string[]; pdf: File | null }): Promise<void> {
+  const form = new FormData();
+  form.append("meta", JSON.stringify(meta));
+  if (pdf) form.append("pdf", pdf, "file.pdf");
+  const response = await apiFetch(`/api/ai/panel-chat/${encodeURIComponent(noteId)}/files`, { method: "POST", body: form });
+  if (!response.ok) throw new ApiError(response.status, await readErrorBody(response));
+}

@@ -26,6 +26,7 @@ import { canReadNode, canSeeTag, readableScopeSql } from "./readPolicy.js";
 import { handToAiRoles, type HandToAiRole } from "./handToAi.js";
 import { sessionSteps, UNREADABLE_NOTE_TITLE } from "./agentSessionMemory.js";
 import { listTools } from "./agentTools/index.js";
+import { assertQuestionFiles, deleteQuestionFiles, questionFileNames } from "./questionFiles.js";
 import type { ChatScope } from "./panelChatPrompt.js";
 import type { ChatSource, ChatTurn } from "@onden/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
@@ -78,7 +79,7 @@ async function lastTurnId(workspaceId: string, nodeId: string, actorId: string):
 
 export async function startPanelChat(
   workspaceId: string,
-  input: { actor: ActorCtx; agentActorId: string; nodeId: string; text: string; scope?: Partial<ChatScope>; requestId: string; runtime?: RuntimeKind; questionJpeg?: string },
+  input: { actor: ActorCtx; agentActorId: string; nodeId: string; text: string; scope?: Partial<ChatScope>; requestId: string; runtime?: RuntimeKind; questionJpeg?: string; questionFileIds?: string[] },
 ): Promise<{ sessionId: string; created: boolean }> {
   const { actor } = input;
   assertPersonMayStart(actor, input.requestId);
@@ -88,9 +89,12 @@ export async function startPanelChat(
   return startAiSession(workspaceId, {
     actor, agentActorId: input.agentActorId, nodeId: input.nodeId, requestId: input.requestId, runtime: input.runtime,
     kind: "panel_chat", authorityOp: "read",
-    prepare: (note) => checkedScope(workspaceId, actor, note, input.scope ?? {}),
+    prepare: async (note) => {
+      await assertQuestionFiles(workspaceId, note.id, actor.id, input.questionFileIds ?? []);
+      return checkedScope(workspaceId, actor, note, input.scope ?? {});
+    },
     row: async (scope) => ({
-      questionJpeg: input.questionJpeg,
+      questionJpeg: input.questionJpeg, questionFileIds: input.questionFileIds,
       prompt: text, parentSessionId: await lastTurnId(workspaceId, input.nodeId, actor.id), scopeNodeIds: scope.noteIds, scopeTagIds: scope.tagIds,
     }),
   });
@@ -116,10 +120,10 @@ export function answerLinks(reply: string): Map<string, string | null> {
 export async function panelChatThread(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ turns: ChatTurn[] }> {
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
   // The newest THREAD_TURNS turns, shown oldest first.
-  const rows = (await sql<Pick<AgentSession, "id" | "prompt" | "status" | "fail_code" | "reply_markdown" | "runtime" | "created_at"> & { agent_name: string | null; answerer_seen_at: Date | null; scope_node_ids: string[]; scope_tag_ids: string[] }>`
+  const rows = (await sql<Pick<AgentSession, "id" | "prompt" | "status" | "fail_code" | "reply_markdown" | "runtime" | "created_at"> & { agent_name: string | null; answerer_seen_at: Date | null; scope_node_ids: string[]; scope_tag_ids: string[]; question_file_ids: string[] }>`
     SELECT * FROM (
         SELECT s.id::text, s.prompt, s.status, s.fail_code, s.reply_markdown, s.runtime, s.created_at, a.name AS agent_name, ar.runner_seen_at AS answerer_seen_at,
-               s.scope_node_ids::text[] AS scope_node_ids, s.scope_tag_ids::text[] AS scope_tag_ids
+               s.scope_node_ids::text[] AS scope_node_ids, s.scope_tag_ids::text[] AS scope_tag_ids, s.question_file_ids::text[] AS question_file_ids
           FROM agent_sessions s LEFT JOIN actors a ON a.id = s.agent_actor_id
           LEFT JOIN agent_runners ar ON ar.actor_id = s.agent_actor_id
          WHERE s.workspace_id = ${workspaceId} AND s.node_id = ${nodeId} AND s.initiator_id = ${actor.id} AND s.kind = 'panel_chat' AND s.chat_cleared_at IS NULL
@@ -127,6 +131,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
       ORDER BY created_at, id`.execute(db)).rows;
   if (rows.length === 0) return { turns: [] };
   const ids = rows.map((r) => r.id);
+  const fileNames = await questionFileNames(workspaceId, nodeId, actor.id);
 
   // Titles of the added notes and tags, only the ones the reader may still see.
   const addedNotes = [...new Set(rows.flatMap((r) => r.scope_node_ids))];
@@ -193,6 +198,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
           notes: r.scope_node_ids.flatMap((id) => (noteTitles.has(id) ? [{ id, title: noteTitles.get(id)! }] : [])),
           tags: r.scope_tag_ids.flatMap((id) => (tagNames.has(id) ? [{ id, name: tagNames.get(id)! }] : [])),
         },
+        files: r.question_file_ids.flatMap((id) => (fileNames.has(id) ? [{ id, name: fileNames.get(id)! }] : [])),
         sources, suggestions: c,
         pending: pendingItems.filter((p) => p.session_id === r.id).map((p) => ({ suggestion_id: p.suggestion_id, item_id: p.id })),
       };
@@ -201,7 +207,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
 }
 
 /** 「清除這段對話」: the next question starts a new conversation. The sessions are kept (cost, history),
- *  only hidden from the panel and from the model. Refused while an answer is still being written. */
+ *  only hidden from the panel and from the model; the files added to the questions are deleted. Refused while an answer is still being written. */
 export async function clearPanelChat(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ cleared: number }> {
   assertUndoableBy(actor); // nothing brings a cleared AI conversation back to the panel
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
@@ -216,6 +222,7 @@ export async function clearPanelChat(workspaceId: string, nodeId: string, { acto
     const done = await db.updateTable("agent_sessions").set({ chat_cleared_at: sql`now()` })
       .where("workspace_id", "=", workspaceId).where("node_id", "=", nodeId).where("initiator_id", "=", actor.id)
       .where("kind", "=", "panel_chat").where("chat_cleared_at", "is", null).executeTakeFirst();
+    await deleteQuestionFiles(workspaceId, nodeId, actor);
     return { cleared: Number(done.numUpdatedRows) };
   }));
 }

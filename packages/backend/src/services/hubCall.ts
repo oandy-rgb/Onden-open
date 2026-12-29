@@ -35,6 +35,11 @@ export function centreCodeOf(status: number, body: unknown, fallback: string): s
   return typeof error === "string" && CENTRE_CODE.test(error) ? error : fallback;
 }
 
+/** Whether status `status` is the centre's word about this device: a 4xx, other than the ones that only say "not now" (408, a proxy gave up waiting; 429,
+ *  too many requests). A 5xx is the centre, or a proxy in front of it, failing for now.
+ *    centreRefused(404) // true    centreRefused(502) // false */
+export const centreRefused = (status: number): boolean => status >= 400 && status < 500 && status !== 408 && status !== 429;
+
 /** The words of a request body the centre refused because it does not know them: the keys of its `unrecognized_keys` issues when it answered 400 `bad_request`
  *  for a body its route reads strictly (httpError.ts answers a ZodError with its issues as `detail`). Empty for any other answer, or one that names something
  *  else wrong too: only a refusal of nothing but unknown words says the centre is older than the words (services/peerExchange.ts PEER_EXCHANGE_VERSION).

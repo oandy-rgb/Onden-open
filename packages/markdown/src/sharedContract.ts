@@ -210,6 +210,12 @@ export const TASK_TITLE_MAX = NODE_TITLE_MAX;
 export const EXTERNAL_CALENDAR_NAME_MAX = 60;
 /** A saved pen preset's name, in characters (the pen presets in an account's preferences; the field in the toolbar and the stored list use the same limit). */
 export const INK_PRESET_NAME_MAX = 24;
+/** Files added to one question in the AI tab, the length of such a file's name, and a PDF's or a text file's size there:
+ *  a PDF with its text stays under MAX_REQUEST_BYTES (mediaTypes.ts). */
+export const QUESTION_FILES_MAX = 3;
+export const QUESTION_FILE_NAME_MAX = 200;
+export const QUESTION_PDF_MAX_BYTES = 15 * 1024 * 1024;
+export const QUESTION_TEXT_MAX_BYTES = 1024 * 1024;
 /** An AI's name, and the name of one of its connections (a kept key's label, a connection code's name). */
 export const AI_NAME_MAX = 80;
 /** A device's name as the owner's phone shows it when it asks to be added, and as the device list keeps it (sync_peer_requests and sync_peers: the CHECK

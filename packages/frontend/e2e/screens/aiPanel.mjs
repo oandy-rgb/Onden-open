@@ -4,6 +4,8 @@
 // 假的：一個可用的 AI，加一則已完成、帶兩個 `$$` 公式的回覆（一個把 `$$` 和公式寫在同一行，一個照規矩分行）。
 // 瀏覽器版的 /api 是頁面自己的 fetch 接的（browserAppBridge），根本不經過網路，page.route 攔不到，所以包在 window.fetch 外面。
 // 只在這支腳本的瀏覽器裡換，不寫進任何資料。
+import { smallPdf } from "../browser-app/lib/pageNote.mjs";
+
 const ROLES = { roles: [{ actor_id: "screens-ai", handle: "helper", name: "小幫手", default_runtime: "api", runtimes: [{ kind: "api", available: true }], reason: null, model_name: null }] };
 const REPLY = [
   "先看第一式 $x$：", "", "$$\\begin{aligned}", "a &= b \\\\", "&= c", "\\end{aligned}$$", "",
@@ -14,7 +16,7 @@ const TURN = {
   created_at: "2026-01-01T00:00:00.000Z", scope: { notes: [], tags: [] }, sources: [], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [],
 };
 /** The panel walk with `reply` as the AI's finished answer. */
-export const panelScript = (reply) => ({
+export const panelScript = (reply, files = []) => ({
   name: "AI 面板",
   open: "?view=notes",
   steps: [
@@ -45,7 +47,7 @@ export const panelScript = (reply) => ({
             };
           },
         });
-      }, [ROLES, { ...TURN, reply }]);
+      }, [ROLES, { ...TURN, reply, files }]);
       await page.reload();
       await page.getByRole("button", { name: "資訊", exact: true }).or(page.getByRole("button", { name: "問 AI 這則筆記" })).first().waitFor();
     }, { still: "模組是在背景打開的，重新載入後畫面不變；下一步才會出現 AI 的入口" }],
@@ -61,4 +63,14 @@ export const panelScript = (reply) => ({
   ],
 });
 
-export default panelScript(REPLY);
+/** 附加檔案：選一個 PDF，輸入框上方多一列（檔名、頁數、留到什麼時候）。檔案在裝置上讀，還沒送出就不碰伺服器。 */
+const attachFile = ["附加一個 PDF", async (page) => {
+  await page.getByRole("button", { name: "資料來源與指令" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("option", { name: "附加檔案" }).click();
+  await (await chooser).setFiles({ name: "資料結構 第七章 遞迴與動態規劃 講義.pdf", mimeType: "application/pdf", buffer: Buffer.from(smallPdf(3), "latin1") });
+  await page.getByText("3 頁", { exact: false }).waitFor();
+}];
+
+const panel = panelScript(REPLY, [{ id: "screens-file", name: "作業系統 期中範圍.pdf" }]);
+export default { ...panel, steps: [...panel.steps, attachFile] };

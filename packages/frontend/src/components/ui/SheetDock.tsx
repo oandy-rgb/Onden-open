@@ -5,7 +5,8 @@ import { Button } from "./Button";
 import { capturePointer } from "../../lib/pointerDrag";
 import { classNames } from "../../lib/utils";
 import { observeSize } from "../../lib/observeSize";
-import { KEYBOARD_BAR_ATTR, SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, viewAtPress, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
+import { KEYBOARD_BAR_ATTR } from "../../lib/screenKeyboard";
+import { SHEET_KEYBOARD_SETTLE_MS, useVirtualKeyboard, viewAtPress, visibleContentBottom } from "../../hooks/useVirtualKeyboard";
 import { useWithWindow } from "./withWindow";
 import "./ui.css";
 

@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { changeOrigin } from "../lib/editorChangeOrigin";
 import { movableAt } from "../lib/editorBlockMove";
+import { blockGrip } from "../lib/editorBlockGrip";
 import { canBecomeTask } from "../lib/editorBlocks";
 import { hasParagraphAt, startWikilink } from "../lib/editorParagraphActions";
 import { activeFormats, insertLink, toggleHeading, toggleLinePrefix, toggleWrap } from "../lib/editorFormat";
@@ -93,6 +94,11 @@ export function useEditorToolbars({ viewRef, nodeKey, readOnly, onOpenNoteHistor
   /** The non-empty selection on a touch screen, with the formats it has. */
   const [touchSel, setTouchSel] = useState<{ from: number; to: number; active: ReadonlySet<string> } | null>(null);
   useLayoutEffect(() => { touchRef.current = touch; }, [touch]);
+  // A mouse on a wide screen gets the handle beside each paragraph (`beside` below); every other screen the grip at the
+  // caret (lib/editorBlockGrip).
+  const mouseHandle = !isMobile && !touch;
+  const mouseHandleRef = useRef(mouseHandle);
+  useLayoutEffect(() => { mouseHandleRef.current = mouseHandle; }, [mouseHandle]);
   // A selection toolbar (and its half-typed link or new note) belongs to the note it opened on, and to the kind of
   // pointer it was opened with.
   const [openedFor, setOpenedFor] = useState({ nodeKey, touch });
@@ -256,6 +262,7 @@ export function useEditorToolbars({ viewRef, nodeKey, readOnly, onOpenNoteHistor
   };
 
   const [extension] = useState<Extension>(() => [
+    blockGrip(() => !mouseHandleRef.current),
     EditorView.updateListener.of((update) => {
       if (update.docChanged && changeOrigin(update) === "person") setToolbar(null);
       if (touchRef.current) {
@@ -294,7 +301,7 @@ export function useEditorToolbars({ viewRef, nodeKey, readOnly, onOpenNoteHistor
   const beside = (
     <>
       {/* A mouse on a wide screen gets the handle beside each paragraph; the phone bar has the same actions as buttons. */}
-      {!isMobile && !touch && (
+      {mouseHandle && (
         <ParagraphHandle viewRef={viewRef} wrapRef={wrapRef} readOnly={readOnly}
           menu={{ getView: paragraphMenu.getView, noteTitle, tags, functions, handToAi: paragraphMenu.handToAi, extrasAt: paragraphExtras, onImportModuleTag }} />
       )}

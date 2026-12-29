@@ -108,7 +108,7 @@ export async function settleRemovedContent(args: {
   }
   if (askingFor === id) return;
   askingFor = id;
-  let added = false;
+  let added: boolean;
   try {
     added = await askToAddBack(id, args);
   } finally {

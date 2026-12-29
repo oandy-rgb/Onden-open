@@ -9,8 +9,12 @@
 // `hub`). That is not a workspace's: the checks that ask it look at the whole database (services/dutyNode.ts takeDutyBack,
 // services/peerJoin.ts), so a file that leaves such a row turns every later file's server into a device. It is the same
 // kind of leftover as a changed function, and is caught the same way.
+//
+// So are the `default` workspace (by id) and the presence of its System account: schema.sql seeds them, requests without a
+// sign-in act as that account (app.ts getNativeActor), and a later file of the same worker answers 401 when it is gone. The
+// account's id is not compared: a file may remove it and put it back (systemActorRemoval.integration.test.ts).
 
-/** One row per object: `kind name` and the md5 of its definition. Extension-owned functions (pgroonga…) are left out:
+/** One row per object: `kind name` and the md5 of its definition (the `default` workspace's id, and `present` for its System account). Extension-owned functions (pgroonga…) are left out:
  *  they are not ours and a server's extension version may differ. */
 export const DEFINITIONS_SQL = `
   SELECT 'function ' || p.oid::regprocedure::text AS object, md5(pg_get_functiondef(p.oid)) AS hash
@@ -27,6 +31,11 @@ export const DEFINITIONS_SQL = `
   SELECT 'materialized view ' || matviewname, md5(definition) FROM pg_matviews WHERE schemaname = 'public'
   UNION ALL
   SELECT 'node role: a device that joined a centre (a sync_peers hub row)', 'joined' WHERE EXISTS (SELECT 1 FROM sync_peers WHERE peer_role = 'hub')
+  UNION ALL
+  SELECT 'default workspace', id::text FROM workspaces WHERE slug = 'default'
+  UNION ALL
+  SELECT 'default workspace: System account', 'present'
+    FROM actors a JOIN workspaces w ON w.id = a.workspace_id WHERE w.slug = 'default' AND a.external_id = 'system'
   ORDER BY 1`;
 
 /** `object` → definition hash. */

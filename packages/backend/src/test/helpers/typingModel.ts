@@ -68,13 +68,15 @@ export type Rules = {
   sealFollowed: boolean;
   /** A page with no room and a record still to deliver is not shown other people's words. */
   othersKeptOff: boolean;
+  /** A record whose writer, or one it took over, is marked under another login is refused, by the room's way too. */
+  ownWritersOnly: boolean;
 };
 
 export const CONTRACT: Rules = {
   allWritersForOthers: true, touchesUncovered: true, asTodayStrict: true, asTodayStops: true, parentOrder: true, roomFirst: true,
   stoppedAnywhere: true, sameRoomOnly: true, sealOnBypass: true, cumulativeMarks: true, markRecognised: true,
   roomNeverWhole: true, afterMarked: true, lostParentToRecovery: true, markPastRecord: true, roomTailNotClaimed: true, sealFollowed: true,
-  othersKeptOff: true,
+  othersKeptOff: true, ownWritersOnly: true,
 };
 
 /** What a page holds and may send: `{ writer, record, after }` of the request, with the room it came out of. */
@@ -392,6 +394,11 @@ export class TypingServer {
     }
     if (this.open && this.rules.roomFirst) await this.roomFlush();
 
+    if (this.rules.ownWritersOnly && [typing.writer, ...typing.after].some((w) => (this.visible(w)?.actor ?? actor.actorId) !== actor.actorId)) {
+      this.compare(actor, typing, screen, "unusable");
+      return { status: "unusable" };
+    }
+
     const stoppedOf = this.rules.stoppedAnywhere ? [...writers] : [typing.writer];
     // a mark past the record's last edit: the server holds words this record does not say it has, and they may be on its screen
     const past = this.rules.markPastRecord && [...writers].some((w) => (this.visible(w)?.n ?? 0) > lastOf(typing, w));
@@ -480,7 +487,7 @@ export class TypingServer {
   /** The open room takes the record's own unsent edits and stores them: the last number taken, or null when the room is not the one to do it. */
   private async handToRoom(actor: Person, typing: Typing, drawsTheScreen: boolean): Promise<number | null> {
     const open = this.open;
-    if (!open || !this.rules.roomFirst || !drawsTheScreen || this.trimmed.has(open.epoch)) return null;
+    if (!open || !this.rules.roomFirst || typing.after.length > 0 || !drawsTheScreen || this.trimmed.has(open.epoch)) return null;
     const own = typing.room?.epoch === open.epoch;
     if (!own && this.rules.sameRoomOnly) return null;
     const unsent = own ? typing.room!.unsent : typing.edits.filter((e) => writerOf(e.id) === typing.writer);

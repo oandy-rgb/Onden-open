@@ -145,6 +145,92 @@ describe("noteWith", () => {
     expect(wordsOfBoth(other, [{ text: version, body: version, base: items("去圖書館還書", "第一題求極限") }])).toBe(items("去圖書館還書（明天）", "第一題求極限（要交）"));
   });
 
+  /** "Keep both", with `one` shown and with `other` shown: the paragraphs of each result, in the order they stand. */
+  const bothWays = (base: string, one: string, other: string) =>
+    [[one, other], [other, one]].map(([shown, version]) => wordsOfBoth(shown!, [{ text: version!, body: version!, base }]).trimEnd().split("\n\n"));
+  const note = (...paragraphs: string[]) => `${paragraphs.join("\n\n")}\n`;
+  /** Both ways hold exactly `paragraphs`, each as often as listed. */
+  const keeps = (base: string, one: string, other: string, paragraphs: readonly string[]) => {
+    for (const got of bothWays(base, one, other)) expect([...got].sort()).toEqual([...paragraphs].sort());
+  };
+
+  it("both kept: a paragraph one side joined to another and the other left alone is not there again, wherever the other dragged it", () => {
+    const [milk, rent, work] = ["買牛奶和麵包。", "月底前繳房租。", "線性代數作業第三題。"];
+    const base = note(milk, rent, work), joined = note(milk, `${rent}${work}`);
+    keeps(base, joined, note(work, milk, rent), [milk, `${rent}${work}`]);
+    keeps(base, joined, note(work, milk, `${rent} 記得`), [milk, `${rent}${work}`, `${rent} 記得`]);
+    keeps(base, joined, note(milk, rent, `${work} 要交`), [milk, `${rent}${work}`, `${work} 要交`]);
+  });
+
+  it("both kept: the same words written somewhere else as well stay there, whichever side is shown", () => {
+    const [run, water, swim] = ["跑步三公里。", "喝水兩公升。", "游泳"];
+    const base = note("## 週一", run, water, "## 週三", "讀書");
+    const joined = note("## 週一", `${run} ${water}`, "## 週三甲", "讀書"), copied = note("## 週一", run, water, "## 週三乙", "讀書", "## 週二", swim, water);
+    const all = ["## 週一", `${run} ${water}`, "## 週三甲", "## 週三乙", "讀書", "## 週二", swim, water];
+    keeps(base, joined, copied, all);
+    // the other holds the joined paragraph as well: what stands beside it was written on its own
+    for (const got of bothWays(base, joined, note("## 週一", `${run} ${water}`, "## 週三", "讀書", "## 週二", swim, water))) {
+      expect(got.slice(got.indexOf("## 週二"))).toContain(water);
+    }
+  });
+
+  it.each([["other words", "喝水三公升。"], ["words added", "喝水兩公升。記得帶水壺"]])("both kept: a copy stays when the original was rewritten in its place (%s)", (_, rewritten) => {
+    const [run, water, swim] = ["跑步三公里。", "喝水兩公升。", "游泳"];
+    const base = note("## 週一", run, water, "## 週三", "讀書");
+    const joined = note("## 週一", `${run} ${water}`, "## 週三甲", "讀書"), copied = note("## 週一", run, rewritten, "## 週三乙", "讀書", "## 週二", swim, water);
+    for (const got of bothWays(base, joined, copied)) {
+      expect(got.slice(got.indexOf("## 週二"))).toContain(water);
+      expect(got).toContain(rewritten);
+    }
+  });
+
+  // the rewrite holds a deleted neighbour's word, and is still the rewrite of the one it stood for
+  it("both kept: a copy stays when the rewrite in its place holds the word of a paragraph that was deleted", () => {
+    const [bread, milk] = ["買牛奶和麵包", "牛奶"];
+    const base = note(bread, milk, "作業"), copied = note("買牛奶跟麵條", "作業", "## 別處", bread);
+    for (const got of bothWays(base, note(`${bread}${milk}`, "作業"), copied)) expect(got.slice(got.indexOf("## 別處"))).toContain(bread);
+  });
+
+  it("both kept: a paragraph the other side turned into a block stays a whole block beside the joined one", () => {
+    const blocks = ["```js\nlet x = 1\n```", "$$\nlet x = 1\n$$", "## let x = 1", "> let x = 1", "| let x = 1 |\n| --- |"];
+    const base = note("看這段", "let x = 1", "結尾一段", "## 下一節"), joined = note("看這段 let x = 1", "結尾一段", "## 下一節");
+    for (const block of blocks) keeps(base, joined, note("看這段", block, "結尾一段", "## 下一節"), ["看這段 let x = 1", block, "結尾一段", "## 下一節"]);
+  });
+
+  it("both kept: nothing is put into another paragraph, whatever words it shares", () => {
+    // a new paragraph that holds a short one's word
+    const [milk, book, money] = ["牛奶", "明天去圖書館還書", "記得跟室友拿買牛奶的錢"];
+    keeps(note(milk, book, "英文"), note(`${milk} ${book}`, "英文"), note(book, "英文", money), [`${milk} ${book}`, "英文", money]);
+    // both joined the same two, one with a word changed inside
+    const [rent, work, more] = ["月底前繳房租。", "線性代數作業第三題。", "月底前要繳八千元房租。"];
+    keeps(note(rent, work, "澆花。"), note(`${rent}${work}`, "澆花。"), note(`${more}${work}`, "澆花。"), [`${rent}${work}`, `${more}${work}`, "澆花。"]);
+    // rewritten paragraphs that hold each other's words
+    keeps(note("數學", "數學作業第三題", "英文"), note("數學 數學作業第三題", "英文"), note("數學作業第四題", "英文"), ["數學 數學作業第三題", "數學作業第四題", "英文"]);
+    keeps(note("買牛奶", "房租", "牛奶"), note("買牛奶 qx0", "房租 牛奶"), note("房租 牛奶"), ["買牛奶 qx0", "房租 牛奶"]);
+  });
+
+  it("both kept: list items, words inside other words and headings are left as each side wrote them", () => {
+    const items = (...words: string[]) => `${words.map((w) => `- [ ] ${w}`).join("\n")}\n`;
+    for (const got of bothWays(items("數學作業", "數學", "英文"), items("數學作業 [ ] 數學", "英文"), items("數學作業", "數學 週五考", "英文"))) {
+      expect(got.join("\n").split("\n").sort()).toEqual(["- [ ] 數學 週五考", "- [ ] 數學作業 [ ] 數學", "- [ ] 英文"]);
+    }
+    keeps(note("買牛奶和麵包", "牛奶", "澆花"), note("買牛奶和麵包兩份", "澆花"), note("買牛奶和麵包", "牛奶要全脂的", "澆花"), ["買牛奶和麵包兩份", "牛奶要全脂的", "澆花"]);
+    for (const got of bothWays(note("作業", "考試", "澆花"), note("下週有考試，作業先寫", "澆花"), note("作業：第三題", "考試", "澆花"))) {
+      expect(got).toContain("下週有考試，作業先寫");
+      expect(got).toContain("作業：第三題");
+    }
+    for (const [short, long, rewritten] of [["## 作業", "作業第三題要交", "作業第四題要交"], ["數學", "數學作業第三題", "數學作業第四題"]] as const) {
+      keeps(note(short, long, "英文"), note(`${short} ${long}`, "英文"), note(`${short}（週五要考）`, rewritten, "英文"), [`${short} ${long}`, `${short}（週五要考）`, rewritten, "英文"]);
+    }
+  });
+
+  // one paragraph written four ways, each version with a word the others took over from it
+  it("both kept: versions of one paragraph that share a word stay whole paragraphs, none holding it twice", () => {
+    const [shown, one, two] = ["P1. w0n2x\n", "P1. w1n0x w2n4x\n", "P1. w1n0x w1n3x\n"];
+    const sides = [one, two].map((body) => ({ text: body, body, base: "P1.\n" }));
+    expect(wordsOfBoth(shown, sides)).toBe("P1. w0n2x\n\nP1. w1n0x w2n4x\n\nP1. w1n0x w1n3x\n");
+  });
+
   // `\r` hid the block behind the list mark: the item was merged line by line, each time with twice the blank lines, until the memory was gone
   it("a code block in a list item of a note with Windows line breaks: two saves that each change a line of it are asked about", () => {
     const note = (a: number, b: number) => `作業\n\n- \`\`\`js\n  let a = ${a}\n  let b = ${b}\n  \`\`\`\n- 記得複習\n`.replaceAll("\n", "\r\n");

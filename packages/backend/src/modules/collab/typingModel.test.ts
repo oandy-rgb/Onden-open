@@ -254,6 +254,17 @@ const ORDERS: Order[] = [
     },
   },
   {
+    name: "another person's login hands in a record after its words were taken out again", rule: "ownWritersOnly",
+    run: async (w, ada, bob) => {
+      const first = w.type(ada, { line: true });
+      const record = structuredClone(ada.typing), screen = ada.screen;
+      await w.patch(ada);
+      await w.externalEdit({ delete: first });
+      await w.server.patch(bob.person, record, screen);
+      return count(w.server.current, first) === 0;
+    },
+  },
+  {
     name: "the record lost an edit the server received, and the new writer carries its words", rule: "markPastRecord",
     run: async (w, ada) => {
       const first = w.type(ada, { line: true });

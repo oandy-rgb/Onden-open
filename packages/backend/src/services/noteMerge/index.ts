@@ -26,6 +26,7 @@ import type { MergeSide } from "./compose.js";
 import { answerByParagraphs, mergeParagraphs, MOVED_MERGE_RULE, type Answer } from "./paragraphs.js";
 import { mergeUndo } from "./undo.js";
 export { inWordsOf, withStretchesBack } from "./removedTogether.js";
+export { sameParagraph } from "./same.js";
 import { PARAGRAPH_MERGE_RULE, SAVE_MERGES_BY_PARAGRAPH } from "./switches.js";
 
 /** Any later rule is another way of merging (also the way back to lines). */

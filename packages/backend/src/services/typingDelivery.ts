@@ -13,7 +13,7 @@ import { Replica, REPLICA_LIMITS } from "@onden/markdown/replay";
 import { bodyEditOpsAreWellFormed, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { tiedTextHashes } from "../spine/historyLayer.js";
 import {
-  judgeTyping, lastOfWriter, readTypingMarks, storedTextHash, typingWritesAreNews, withTypingGate,
+  anothersTyping, judgeTyping, lastOfWriter, readTypingMarks, storedTextHash, typingWritesAreNews, withTypingGate,
   type TypingDelivery, type TypingRoom,
 } from "../spine/typingMarks.js";
 import { CodedStatusError } from "../statusError.js";
@@ -100,6 +100,8 @@ export async function saveWithTyping(
     if (room) {
       await room.seal(delivery.after);
       await room.flush();
+      // the room takes its editors' edits without judging the record
+      if (anothersTyping(delivery, options.actor.id, (await readTypingMarks(workspaceId, noteId)).mark)) throw unusable();
       if (await takenByRoom(room, delivery, screen, workspaceId, noteId)) {
         const saved = await updateNode(workspaceId, noteId, rest, { ...options, baseMarkdown: undefined, bodyChange: undefined });
         return { ...saved, typingTaken: await takenOf(workspaceId, noteId, delivery) };

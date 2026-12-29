@@ -13,7 +13,7 @@ export type InstallEnv = {
 };
 
 /** An iPhone, an iPod touch or an iPad (an iPad says "MacIntel" and gives itself away by taking touch). */
-const isAppleTouchDevice = (env: InstallEnv): boolean =>
+export const isAppleTouchDevice = (env: InstallEnv): boolean =>
   /iPad|iPhone|iPod/.test(env.userAgent) || (env.platform === "MacIntel" && env.hasTouch);
 
 /** Pure: true on an iPad or iPhone where the app does not run from the Home Screen. The values come from

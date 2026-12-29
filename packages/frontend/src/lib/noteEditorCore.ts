@@ -51,6 +51,8 @@ import { dispatchUserEdit, formatKeyBindings, historyKeys, stepOutOfClosingMark,
 import { gapBeforeNewParagraph, leaveMarkupStep } from "./editorAfterBlock";
 import { detectPopupTrigger, inFencedCode, popupBlockedAt, type CompletionType } from "./editorCompletion";
 import { pastedMediaFiles } from "./mediaInsert";
+import { isAppleTouchDevice } from "./browserAppInstall";
+import { homeScreenEnv } from "./browserNetwork";
 import { pasteBlockLink } from "./blockSafety";
 import { caretInText } from "./editorCaretInText";
 
@@ -288,9 +290,11 @@ export function noteEditorCore(options: NoteEditorCoreOptions): Extension {
       // Desktop is unaffected (the keydown keymap preventDefaults
       // first, so beforeinput never fires); IME composition is left
       // alone — preventDefault mid-composition breaks GBoard.
+      // An iPhone or iPad is left to CodeMirror, which lets the system break the line and then runs the Enter keys itself:
+      // handled here as well, one Enter broke the line twice and took the next character with it.
       beforeinput(e, view) {
         if (e.inputType !== "insertParagraph" && e.inputType !== "insertLineBreak") return false;
-        if (view.composing) return false;
+        if (view.composing || isAppleTouchDevice(homeScreenEnv())) return false;
         e.preventDefault();
         if (!enter(view)) insertNewlineAndIndent(view);
         return true;

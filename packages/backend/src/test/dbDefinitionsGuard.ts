@@ -1,5 +1,6 @@
 // Vitest setupFile: when a test file ends, the database's functions, triggers and views must be what they were after
-// migration, and the database must still be no device that joined a centre (helpers/dbDefinitions.ts). Behaviour guard,
+// migration, the database must still be no device that joined a centre, and it must still hold the same `default` workspace and
+// System account (helpers/dbDefinitions.ts). Behaviour guard,
 // not a text scan: it does not matter how a test changed them.
 // A file that leaves a difference fails here, named in the error with the objects that changed.
 //   PGlite:   every file has its own database cut from the migrated template, so each is compared with the template's.
@@ -9,7 +10,7 @@
 // pool class and PGlite's own close() instead, and a Postgres file gets a connection of its own.
 import { readFileSync, writeFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { afterAll } from "vitest";
+import { afterAll, expect } from "vitest";
 import pg from "pg";
 import { definitionChanges, readDefinitions, type Definitions } from "./helpers/dbDefinitions.js";
 
@@ -61,5 +62,5 @@ function readLast(file: string): boolean {
 }
 
 function fail(changes: string[]): never {
-  throw new Error(`this test file left the database's code (or what kind of node it is) different from after migration (undo it with rerunMigration, remove the rows it added, or run it in a transaction you roll back):\n  ${changes.join("\n  ")}`);
+  throw new Error(`${expect.getState().testPath} left the database's code, what kind of node it is, or the default workspace and its System account different from after migration (undo it with rerunMigration, remove the rows it added, use a workspace of your own, or run it in a transaction you roll back):\n  ${changes.join("\n  ")}`);
 }

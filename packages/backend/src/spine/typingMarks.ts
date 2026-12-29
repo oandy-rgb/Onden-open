@@ -130,6 +130,13 @@ export function storedTextHash(writer: string): string | null {
   return named ? Buffer.from(named[1]!, "base64url").toString("hex") : null;
 }
 
+/** Whether the note marks the delivering writer, or one it takes over, under another login: the record is not this person's to deliver. What it
+ *  holds may be in the note already, edited since, and marks of another login say nothing about what this person typed. */
+export const anothersTyping = ({ writer, record, after }: TypingDelivery, by: string, mark: MarkRead): boolean => [writer, ...after].some((w) => {
+  const held = mark(w, record.born[w] ?? "");
+  return held !== null && held !== "unknown" && held.by !== by;
+});
+
 /**
  * What to do with `delivery` of the signed-in person `by`, who shows `screen`. `mark`: what the note has taken (readTypingMarks). `tied`: whether
  * the text with this sha256 is one the note holds or showed here. Reads nothing and writes nothing.
@@ -147,9 +154,9 @@ export function judgeTyping(delivery: TypingDelivery, screen: string, by: string
     // `past`: the note holds words this record does not say it has, and they may be on its screen
     if (read === "unknown" || read?.end === "stopped" || (read !== null && read.n > lastOfWriter(record.edits, w))) return unusable;
   }
+  if (anothersTyping(delivery, by, mark)) return unusable;
   const own = known(writer);
-  // only marks made under the deliverer's login say the deliverer's own typing was taken
-  const mine = own && own.by === by ? own.n : 0;
+  const mine = own?.n ?? 0;
   const last = lastOfWriter(record.edits, writer);
   if (own?.end === "followed" && last > mine) return unusable;
   const waiting = after.filter((w) => { const read = known(w); return read === null || read.n < lastOfWriter(record.edits, w); });

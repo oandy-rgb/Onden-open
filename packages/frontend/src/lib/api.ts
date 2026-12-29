@@ -357,7 +357,7 @@ export class ApiError extends Error {
   /** The parsed JSON body, when the response had one. */
   body?: unknown;
   constructor(status: number, rawBody: string) {
-    let message = rawBody;
+    let message: string;
     let code: string | undefined;
     let body: unknown;
     try {

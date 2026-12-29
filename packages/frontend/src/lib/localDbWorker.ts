@@ -1111,7 +1111,7 @@ async function applySync(delta: SyncDelta): Promise<AppliedSyncDelta> {
   if (delta.site_config !== undefined && pending.some(write => write.path === "/api/workspace/config")) {
     delta = { ...delta, site_config: undefined, chrome: undefined };
   }
-  let pendingCreations: ContentNode[] = [];
+  let pendingCreations: ContentNode[];
   const d = getDb();
   d.run("BEGIN");
   try {
@@ -1981,7 +1981,7 @@ function verifySnapshotOwner(candidate: Database): void {
 async function importDatabase(data: ArrayBuffer): Promise<void> {
   const S = await getSql();
   const imported = new S.Database(new Uint8Array(data));
-  let applied: JournalApplied = {};
+  let applied: JournalApplied;
   try {
     // Migrations can create missing tables, so validate identity first. A
     // random SQLite file must not become an empty, apparently valid vault.

@@ -79,7 +79,9 @@ async function openNote(markdown, { fine }) {
     await page.waitForTimeout(300);
   }
   await page.goto(`${site.base}?view=notes&node=${note.id}`);
-  await page.locator(".md-editor-cm .cm-content").first().waitFor({ timeout: 60_000 });
+  // Editable, not merely drawn: the note is read-only until the membership check answers, and a finger on a read-only note places no
+  // caret (so the first selection would be the script's own focus, and the bar would leave in the middle of the measurement).
+  await page.locator(".md-editor-cm .cm-content[contenteditable=true]").first().waitFor({ timeout: 60_000 });
   return { context, page, errors };
 }
 
@@ -211,7 +213,9 @@ try {
   const scriptErrors = [];
   for (let done = 0; done < RUNS; done += BATCH) {
     const lines = Array.from({ length: Math.min(BATCH, RUNS - done) }, () => randomLine(r));
-    const { context, page, errors } = await openNote(lines.join("\n\n") + "\n\n尾", { fine: true });
+    // A plain line first, for the finger to start on: a random line may begin with a task box or a link, and a tap on
+    // either acts on it and leaves no caret anywhere.
+    const { context, page, errors } = await openNote(["頭", ...lines, "尾"].join("\n\n"), { fine: true });
     try {
       const box = await page.locator(".md-editor-cm .cm-line").first().boundingBox();
       await page.touchscreen.tap(box.x + 12, box.y + 6);
@@ -224,7 +228,7 @@ try {
         const a = Math.floor(r() * length);
         const b = Math.floor(r() * length);
         const from = Math.min(a, b); const to = Math.max(a, b) + 1;
-        await page.evaluate(SELECT, { n, from, to });
+        await page.evaluate(SELECT, { n: n + 1, from, to });
         await page.waitForTimeout(150);
         const moved = sameMeasure(before, await page.evaluate(MEASURE));
         const boxes = await page.evaluate(SELECTION_BOXES);

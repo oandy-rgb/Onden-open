@@ -73,11 +73,15 @@
     "zod": "^4.6.6",
     "css-what": "^8.1.0",
     "css-select": "^7.0.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.1",
+    "eslint-plugin-react": {
+      "eslint": "$eslint"
+    }
   },
   "devDependencies": {
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
+    "eslint": "^10.17.0",
     "jscpd": "5.4.3",
     "patch-package": "^8.0.1"
   }

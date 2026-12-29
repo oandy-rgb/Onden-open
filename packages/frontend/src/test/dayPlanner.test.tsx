@@ -776,7 +776,7 @@ describe("日程 on a phone: two tabs, one row of controls", () => {
     expect(gridDays(view.container)).toEqual([addDays(today, 1)]);
     act(() => forgetPickedDay());
     expect(spanIs("Week")).toBe(true);
-    view = await comeBack(view);
+    await comeBack(view);
     expect(spanIs("Week")).toBe(true);
   });
 

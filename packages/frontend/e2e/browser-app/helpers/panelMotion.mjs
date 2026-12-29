@@ -26,17 +26,31 @@ export async function sampleFrames(page, selectors, action) {
   const sampler = await page.evaluateHandle(list => {
     const elements = [], frames = [];
     let id;
+    // Read inside the rendering step, after style, layout and the page's own size observers, just before it is painted: what
+    // was seen. A frame callback runs before those observers (it saw arrangements they replaced in the same frame), and a task
+    // posted from it runs after the window may have changed again. So the callback only resizes a probe of its own, and the
+    // probe's observer, newer than the page's, reads.
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.cssText = "position:fixed;left:0;top:0;height:1px;width:1px;visibility:hidden;pointer-events:none";
+    let time, odd = false;
     function sample(t) {
-      frames.push({ t: t ?? performance.now(), boxes: list.map((selector, i) => {
+      time = t;
+      probe.style.width = (odd = !odd) ? "2px" : "1px";
+      id = requestAnimationFrame(sample);
+    }
+    function read() {
+      frames.push({ t: time ?? performance.now(), boxes: list.map((selector, i) => {
         if (!elements[i]?.isConnected) elements[i] = document.querySelector(selector);
         if (!elements[i]?.getClientRects().length) return null;
         const r = elements[i].getBoundingClientRect();
         return [r.top - visualViewport.offsetTop, r.bottom - visualViewport.offsetTop];
       }) });
-      id = requestAnimationFrame(sample);
     }
-    sample();
-    return () => { cancelAnimationFrame(id); return frames; };
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(probe);
+    id = requestAnimationFrame(sample);
+    return () => { cancelAnimationFrame(id); watch.disconnect(); probe.remove(); return frames; };
   }, selectors);
   let frames;
   try {

@@ -124,6 +124,19 @@ describe("htmlToText", () => {
     expect(htmlToText("<p>&amp;lt;tag&amp;gt; &#20013;</p>")).toBe("&lt;tag&gt; 中");
     expect(htmlToText(`<p>${"x".repeat(500)}</p>`, 10)).toHaveLength(10);
   });
+
+  it.each([
+    ["a Chinese link", '<p>這是<a href="https://a.test">免費</a>，而且<strong>很快</strong>。</p>', "這是免費，而且很快。"],
+    ["an English link", '<p>Read <a href="https://a.test">the docs</a>, then H<sub>2</sub>O and x<SUP>2</SUP>.</p>', "Read the docs, then H2O and x2."],
+    ["spaces the source has", "<p><em>one</em> <b>two</b>\n<span>three </span>four</p>", "one two three four"],
+    ["inline tags around a comment", "<p>免<!-- ad -->費</p>", "免費"],
+    ["paragraphs", "<p>First.</p><p>Second<br/>third<img src=a.png>fourth</p>", "First. Second third fourth"],
+    ["a list", "<ul><li>甲</li><li><code>乙</code></li></ul>", "甲 乙"],
+    ["a heading", "<h2>Title</h2><div>Body</div>", "Title Body"],
+    ["a tag that only begins like an inline one", "one<article>two</article>three<audio></audio>four<s-x>five", "one two three four five"],
+  ])("adds no space of its own inside a line: %s", (_name, html, text) => {
+    expect(htmlToText(html)).toBe(text);
+  });
 });
 
 describe("absolutizeUrls", () => {

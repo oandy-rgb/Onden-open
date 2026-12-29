@@ -738,6 +738,7 @@ describe("checking who is still allowed", () => {
   it("whoever comes while a check is running waits for it, so nothing is pushed to someone it is about to put out", async () => {
     const a = await enter(ann), b = await enter(bo);
     const entry = collabRooms.entryOf(WS, "n")!;
+    world.looks.length = 0; // (what the joins read)
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     world.access.delete("bo");
@@ -752,7 +753,7 @@ describe("checking who is still allowed", () => {
     await Promise.all([first, other]);
     expect(room().memberIds()).toEqual([a.client_id]);
     expect(b.of("closed")).toHaveLength(1);
-    expect(world.looks.filter((l) => l === "bo").length).toBe(2); // its join and one check: not one for each who waited
+    expect(world.looks.filter((l) => l === "bo").length).toBe(1); // one check: not one for each who waited
   });
 
   it("a check that failed is made again by the next one", async () => {

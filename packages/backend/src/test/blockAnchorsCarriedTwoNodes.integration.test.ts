@@ -63,7 +63,8 @@ describe.skipIf(!isTestDb)("an anchor moved with the editor's hint, on two nodes
     const none = await saveMove(null);
     const shape = (rows: Array<{ f: number; t: number; s: string }>) => rows.map(({ f, t, s }) => ({ f, t, s }));
     expect(shape(lied.atA)).toEqual(shape(none.atA));
-    expect(shape(none.atA)).toEqual([{ f: 0, t: 0, s: "maybe" }]);
+    // With no hint the editor's change still tells the two apart: the other one stayed, so the inserted line is this one.
+    expect(shape(none.atA)).toEqual([{ f: MOVED, t: MOVED + ITEM.length, s: "valid" }]);
     expect(lied.atB).toEqual(lied.atA);
     expect(none.atB).toEqual(none.atA);
   }, 300_000);

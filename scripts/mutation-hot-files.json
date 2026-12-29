@@ -80,6 +80,10 @@
       "reason": "Where each paragraph anchor moves after an edit. Wrong here attaches a link, tag or task to another paragraph, on every device."
     },
     {
+      "pattern": "packages/backend/src/services/blockAnchors/copies.ts",
+      "reason": "Which of several paragraphs that read alike an anchor stands on after a write. Wrong here puts a link, tag or task on another paragraph with the same words."
+    },
+    {
       "pattern": "packages/backend/src/services/blockAnchors/similarity.ts",
       "reason": "Which text counts as the same paragraph (quote, guess, threshold). Wrong here re-attaches an anchor to text the person did not link."
     },

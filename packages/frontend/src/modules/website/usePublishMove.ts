@@ -7,7 +7,8 @@ import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
 import { useCapabilities } from "../../lib/capabilities";
 import { mergeMovePreviews, moveToSpace, type MoveEffect } from "../../lib/moveToSpace";
-import { spaceApi, spaceLabel, useSpaces, type MovePreviewNumericEpoch, type Space } from "../../lib/spaces";
+import { spaceLabel, useSpaces, type MovePreviewNumericEpoch, type Space } from "../../lib/spaces";
+import { spaceApi } from "../../lib/spaceApi";
 
 /** A note to move. */
 export type MoveCandidate = { nodeId: string };

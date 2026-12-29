@@ -15,7 +15,7 @@ import { displayTitle, noteLabel, untitledTitle } from "../lib/noteLabel";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import SpaceHeading from "./SpaceHeading";
 import SpaceEmptyRow from "./SpaceEmptyRow";
-import { writableSpaces } from "../lib/newNoteTarget";
+import { writableSpaces } from "../lib/capabilities";
 import { t, useT, tn } from "../lib/i18n";
 import { useOverviewSearch } from "../hooks/useOverviewSearch";
 import { setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, useOnline, useTagRows, useAllNodes, useOverviewNodes, useOverviewPane, useOverviewSearchFocusPending, useOverviewSearchOpen, usePointers, useSelectedId, useNode } from "../lib/appStore";

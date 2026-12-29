@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The owner's tablet after a system update (issue #3051): an installed web app whose window starts at the screen's top edge, under the status
-// bar, while `env(safe-area-inset-top)` is 0. appShell/head.ts `assumedStatusBar` then assumes 24px.
+// bar, while `env(safe-area-inset-top)` is 0. appShell/head.ts `assumedInsets` then assumes 24px.
 //   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/statusBar.mjs [--dir dist-browser]
 // Emulation, not the device: a window of 1204×738 on a screen of 1204×752 in an Android-like Chromium. Chromium cannot be told it is
 // `display-mode: standalone`, so matchMedia answers for that one query. A real inset is set with the DevTools protocol (it drives env()).

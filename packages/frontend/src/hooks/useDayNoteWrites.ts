@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { dayNotes, noteWriter, propertyWriter, type taskWriter } from "../lib/data";
 import { dailyNotesEnabled } from "../lib/dayNode";
-import { MOOD_ATTR_KEY } from "../lib/moodStreak";
+import { MOOD_ATTR_KEY } from "../lib/moodKey";
 
 type Options = {
   addTaskRaw: typeof taskWriter.create;

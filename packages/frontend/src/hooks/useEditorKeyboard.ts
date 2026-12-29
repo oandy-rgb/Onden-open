@@ -5,7 +5,7 @@ import { setRootAttribute, setRootStyle } from "../lib/documentAccess";
 import { reducedMotion } from "../lib/mediaQuery";
 import { afterEndRoomPlaced, collapseEndRoom, endRoom } from "../lib/editorEndRoom";
 import { observeSize } from "../lib/observeSize";
-import { NO_SCREEN_KEYBOARD, screenKeyboardCovers, screenKeyboardSeen, stepScreenKeyboard, type ScreenKeyboard, type ScreenKeyboardEvent } from "../lib/screenKeyboard";
+import { NO_SCREEN_KEYBOARD, screenKeyboardCovers, screenKeyboardSeen, stepScreenKeyboard, type ScreenKeyboard, type ScreenKeyboardEvent } from "../lib/screenKeyboardSteps";
 import { pressedOnScreen } from "../lib/touchHold";
 import { forgetOpenKeyboard, keyboardSizeNow, rememberedOpenHeight, useVirtualKeyboard, viewAtPress, visibleViewportBottom } from "./useVirtualKeyboard";
 

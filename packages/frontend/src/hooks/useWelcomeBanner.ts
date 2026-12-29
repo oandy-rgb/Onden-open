@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { addToast, setSelectedId, useAllNodes } from "../lib/appStore";
 import { openSettings } from "../lib/settingsRequest";
-import { installTagPack } from "../lib/moduleLibrary";
+import { installTagPack } from "../lib/tagPackInstall";
 import { hasOwnNotes } from "../lib/dayNode";
 import { t } from "../lib/i18n";
 import type { AppMode, NotesView } from "./useUiMode";

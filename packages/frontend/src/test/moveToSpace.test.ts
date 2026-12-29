@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ previewMove: vi.fn(), move: vi.fn(), refresh: vi.fn(async () => {}) }));
+vi.mock("../lib/spaceApi", () => ({ spaceApi: { previewMove: api.previewMove, move: api.move } }));
 vi.mock("../lib/spaces", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/spaces")>()),
-  spaceApi: { previewMove: api.previewMove, move: api.move },
   refreshSpaces: api.refresh,
   loadedSpaces: () => [{ id: "s2", name: "Team", kind: "shared", is_default: false }],
 }));

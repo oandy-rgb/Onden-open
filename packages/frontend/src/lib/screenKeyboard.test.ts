@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { KEYBOARD_PX, NO_SCREEN_KEYBOARD, screenKeyboardCovers, screenKeyboardSeen, stepScreenKeyboard, type ScreenKeyboard, type ScreenKeyboardEvent } from "./screenKeyboard";
+import { KEYBOARD_PX } from "./screenKeyboard";
+import { NO_SCREEN_KEYBOARD, screenKeyboardCovers, screenKeyboardSeen, stepScreenKeyboard, type ScreenKeyboard, type ScreenKeyboardEvent } from "./screenKeyboardSteps";
 
 // One test per row of the transition table at the top of screenKeyboard.ts.
 const W = 1204;

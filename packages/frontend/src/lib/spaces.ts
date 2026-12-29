@@ -17,9 +17,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { UNNAMED_PERSONAL_SPACE } from "@onden/markdown/contract";
 
 import { t } from "./i18n";
-import { noteMembershipEpoch, refreshSpaces, reads, resetSpacesForTest, spaceWriter } from "./data";
+import { noteMembershipEpoch, refreshSpaces, resetSpacesForTest } from "./data";
 import { personalSpaceId, loadedSpaces, spacesHeardFromServer, spacesNow, subscribeSpaces, type SpacesState } from "./spacesState";
-import type { MovePreview, SpaceCapability, SpaceDeletePreview, SpaceKind, SpaceOverview, SpacePermission } from "@onden/contract";
+import type { MovePreview, SpaceCapability, SpaceKind, SpacePermission } from "@onden/contract";
 
 export { loadedSpaces, personalSpaceId, spacesHeardFromServer };
 export { noteMembershipEpoch, refreshSpaces, resetSpacesForTest };
@@ -76,20 +76,3 @@ export function spaceLabel(space: Pick<Space, "kind" | "is_default" | "name" | "
   if (space.is_default) return t("Everyone");
   return space.name;
 }
-
-export const spaceApi = {
-  create: (...args: Parameters<typeof spaceWriter.create>) => spaceWriter.create(...args),
-  update: (...args: Parameters<typeof spaceWriter.update>) => spaceWriter.update(...args),
-  deletePreview: (id: string) => reads.people.spaceDeletePreview<SpaceDeletePreview>(id),
-  /** `expectedDeletedIds`: SpaceDeletePreview.deleted_ids, required for
-   *  "purge" — the server refuses (409 plan_changed) if they changed since. */
-  remove: (...args: Parameters<typeof spaceWriter.remove>) => spaceWriter.remove(...args),
-  members: (id: string) => reads.people.spaceMembers<SpaceMember>(id).then((r) => r.members),
-  /** `null` takes the person out of the space. */
-  setMember: (...args: Parameters<typeof spaceWriter.setMember>) => spaceWriter.setMember(...args),
-  overview: () => reads.people.spaceOverview<SpaceOverview>(),
-  previewMove: (nodeId: string, toSpaceId: string) =>
-    reads.people.moveToSpacePreview<MovePreview>(nodeId, toSpaceId)
-      .then((preview): MovePreviewNumericEpoch => ({ ...preview, membership_epoch: Number(preview.membership_epoch) })),
-  move: (...args: Parameters<typeof spaceWriter.moveNote>) => spaceWriter.moveNote(...args),
-};

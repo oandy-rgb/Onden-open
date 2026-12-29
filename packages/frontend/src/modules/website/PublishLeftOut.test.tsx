@@ -15,7 +15,9 @@ vi.mock("../../lib/spaces", async (original) => ({
   ...(await original<typeof import("../../lib/spaces")>()),
   useSpaces: () => ({ spaces: spaceState.spaces, loaded: true }),
   refreshSpaces: async () => {},
-  spaceApi: { ...(await original<typeof import("../../lib/spaces")>()).spaceApi, ...spaceApiMock },
+}));
+vi.mock("../../lib/spaceApi", async (original) => ({
+  spaceApi: { ...(await original<typeof import("../../lib/spaceApi")>()).spaceApi, ...spaceApiMock },
 }));
 vi.mock("../../lib/capabilities", async (original) => ({
   ...(await original<typeof import("../../lib/capabilities")>()),

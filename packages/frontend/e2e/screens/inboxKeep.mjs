@@ -23,5 +23,10 @@ export default {
     }],
     ["留著「期末專題想法」", (page) => page.getByRole("button", { name: "留著「期末專題想法」" }).click()],
     ["按「復原」放回收件匣", (page) => page.getByRole("button", { name: "復原", exact: true }).click()],
+    // 直接打開（重新整理、平板轉向）時收件匣是筆記版面裡的一格，不是抽屜或面板
+    ["直接打開收件匣那一頁", async (page, { base }) => {
+      await page.goto(`${base}?view=capture`);
+      await page.getByRole("button", { name: "留著「期末專題想法」" }).waitFor();
+    }],
   ],
 };

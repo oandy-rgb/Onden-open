@@ -1,12 +1,15 @@
-// A page going into the back/forward cache ends its local-copy worker (BrowserAppShell, endLocalCopyWithPage):
-// WebKit keeps a cached page's IndexedDB transaction open, and the next page then cannot open the copy, so what was
-// typed just before the reload was not sent.
-import { render, cleanup } from "@testing-library/react";
+// A page going into the back/forward cache ends its local-copy worker, lets go of the writes it was sending and is
+// opened anew when it comes back (the workspace chunk: the server's page and the browser app's alike). WebKit keeps a cached page's
+// IndexedDB transaction open, and the next page then cannot open the copy, so what was typed just before the reload
+// was not sent.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import BrowserAppShell from "../browserApp/BrowserAppShell";
+import "../components/BuilderWorkspace";
 import { _resetLocalDbForTests, addPendingWrite, getPendingWrites, startLocalDbWorker } from "../lib/localDb";
 import { _resetLocalCopyForTests } from "../lib/localCopyState";
+import { isSendingHere, startSendingHere } from "../lib/data/sendingHere";
 import { bindAccountStorage } from "../lib/accountStorage";
+import * as api from "../lib/api";
+import * as temporary from "../lib/temporarySession";
 
 class SilentWorker {
   static made: SilentWorker[] = [];
@@ -19,21 +22,44 @@ class SilentWorker {
   terminate() { this.terminated = true; }
 }
 
-beforeEach(() => { SilentWorker.made = []; bindAccountStorage("u", ""); vi.stubGlobal("Worker", SilentWorker); });
-afterEach(() => { cleanup(); _resetLocalDbForTests(); _resetLocalCopyForTests(); vi.unstubAllGlobals(); });
+const cached = (type: "pagehide" | "pageshow", persisted = true) => window.dispatchEvent(Object.assign(new Event(type), { persisted }));
+let reload: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  SilentWorker.made = [];
+  bindAccountStorage("u", "");
+  vi.stubGlobal("Worker", SilentWorker);
+  reload = vi.spyOn(api, "reloadPage").mockImplementation(() => {});
+});
+afterEach(() => { _resetLocalDbForTests(); _resetLocalCopyForTests(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("a page put into the back/forward cache", () => {
-  it("ends its local-copy worker, fails what waits on it and starts no other", async () => {
-    render(<BrowserAppShell />);
+  it("is left alone when it is only hidden or torn down, or is a temporary session", () => {
+    void startLocalDbWorker();
+    cached("pagehide", false);
+    cached("pageshow", false);
+    vi.spyOn(temporary, "isTemporarySession").mockReturnValue(true);
+    cached("pagehide");
+    cached("pageshow");
+    expect(SilentWorker.made.map((w) => w.terminated)).toEqual([false]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  // Last: the page is over after this one (stopAllSendingHere is for good).
+  it("ends its local-copy worker, lets its writes go, starts no other, and is opened anew when it comes back", async () => {
     void startLocalDbWorker();
     const waiting = getPendingWrites();
     const refused = expect(waiting).rejects.toMatchObject({ code: "local_copy_unresponsive" });
-    window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    void startSendingHere("key-0");
+    cached("pagehide");
     expect(SilentWorker.made.map((w) => w.terminated)).toEqual([true]);
+    expect(isSendingHere("key-0")).toBe(false);
     await refused;
     // Later calls answer as with a copy that does not respond, or fail; none starts a worker.
     await expect(addPendingWrite("PATCH", "/api/nodes/n1", "{}", "key-1")).rejects.toMatchObject({ code: "local_copy_unresponsive" });
     await startLocalDbWorker().catch(() => {});
     expect(SilentWorker.made).toHaveLength(1);
+    cached("pageshow");
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

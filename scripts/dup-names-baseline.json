@@ -55,7 +55,7 @@
     },
     "installTagPack": {
       "reason": "後端是驗證並建立標籤包的領域操作；前端是用 HTTP 呼叫後端的 /api/tags/import 再整理結果。前端那個是在叫後端的同名操作。",
-      "files": "^(packages/backend/src/services/tagPacks\\.ts|packages/frontend/src/lib/moduleLibrary\\.ts)$"
+      "files": "^(packages/backend/src/services/tagPacks\\.ts|packages/frontend/src/lib/tagPackInstall\\.ts)$"
     },
     "isPinned": {
       "reason": "navLayout 的 isPinned 問「某個導覽項目有沒有釘在導覽列上」；noteMarks 的 isPinned 問「一則筆記有沒有被標記為釘選」。兩個不同的釘選。",

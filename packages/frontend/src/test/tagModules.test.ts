@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ContentNode, Tag } from "../lib/api";
-import { abilitySource, moduleTagOf, nodeHasTagModule, tagHasModule, tagsExtending, tagsProvidingModule } from "../lib/tagModules";
+import { moduleTagOf, tagHasModule, tagsProvidingModule } from "../lib/tagModules";
+import { abilitySource, nodeHasTagModule, tagsExtending } from "../lib/tagAbilities";
 
 const tag = (id: string, name: string, enabled = true): Tag => ({
   id, name, color: "", schema_id: id,

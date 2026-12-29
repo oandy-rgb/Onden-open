@@ -13,8 +13,8 @@ export function onPageHide(flush: () => void): () => void {
 
 /** The page goes into the browser's back/forward cache (`pagehide` with `persisted`) and later comes back from it
  *  (`pageshow` with `persisted`). A page kept there is frozen but keeps what it took — its Web Locks, its workers —
- *  so a page that must not be open twice treats `leave` as being closed and `back` as being opened again
- *  (browserApp/BrowserAppShell.tsx, docs/architecture/browser-app.md §3). Saving on the way out stays `onPageHide`'s.
+ *  so the app's pages treat `leave` as being closed and `back` as being opened again (components/BuilderWorkspace.tsx;
+ *  the browser app's shell adds its tab lock and backend worker, docs/architecture/browser-app.md §3). Saving on the way out stays `onPageHide`'s.
  *  Returns the undo. */
 export function onPageCached({ leave, back }: { leave: () => void; back: () => void }): () => void {
   const onHide = (event: PageTransitionEvent) => { if (event.persisted) leave(); };

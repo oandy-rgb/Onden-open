@@ -495,6 +495,9 @@ h3 {
 .workspace-grid.full-page {
   grid-template-columns: 0 minmax(0, 1fr) 0;
 }
+/* A page takes the middle column unless its own rule says otherwise: placed by
+ * itself it would land in the first one, which is 0 wide here. */
+:where(.workspace-grid.full-page) > :where(*) { grid-column: 2; }
 
 .overview-workspace {
   grid-column: 1 / -1;

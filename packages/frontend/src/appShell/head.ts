@@ -6,7 +6,7 @@
 // The Vite shells put `APP_HEAD_PLACEHOLDER` where the head goes and `appHeadPlugin` (./vitePlugin.ts) fills it.
 // Anything that differs per shell is an option below with its reason; shell-specific scripts and boot paint stay in the shell.
 // The Vite configs load this file: it imports nothing but the head's own dependency-free boot script.
-import { assumedStatusBar, watchStatusBar } from "./statusBarBoot.js";
+import { assumedInsets, watchStatusBar } from "./statusBarBoot.js";
 import { watchBootFailure } from "./bootFailureBoot.js";
 
 export type AppShell = "web" | "capacitor" | "browser";
@@ -40,7 +40,7 @@ export const KEYBOARD_RULE = "interactive-widget=resizes-content";
 
 /** The head script of every shell (statusBarBoot.js; in a shell that is never `standalone` it sets 0 and nothing changes). */
 function statusBarScript(): string {
-  return `(${watchStatusBar.toString()})(${assumedStatusBar.toString()})`;
+  return `(${watchStatusBar.toString()})(${assumedInsets.toString()})`;
 }
 
 export const APP_SHELLS: Record<AppShell, ShellOptions> = {

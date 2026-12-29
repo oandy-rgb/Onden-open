@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { numberDefaultFrom, selectOptionsPatch } from "../../lib/tagFields";
+import { numberDefaultFrom, selectOptionsPatch } from "../../lib/tagFieldEdits";
 import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
 
 const check = <T>(property: fc.IPropertyWithHooks<T>) => fc.assert(property, { seed: PROPS_SEED, numRuns: PROPS_RUNS });

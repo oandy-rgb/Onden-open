@@ -16,7 +16,8 @@ import { publishCardAudienceReview, type AudienceChoice } from "./cardAudienceGa
 import { t } from "./i18n";
 import { mergeMovePreviews } from "./moveToSpace";
 import { ensureWordingFor, serverErrorMessage } from "./serverErrors";
-import { loadedSpaces, spaceApi, spaceLabel, type MovePreviewNumericEpoch } from "./spaces";
+import { loadedSpaces, spaceLabel, type MovePreviewNumericEpoch } from "./spaces";
+import { spaceApi } from "./spaceApi";
 
 /** The server's refusal of such a card (services/boardWrites.ts BoardSpaceError), worded the same here. */
 const BOARD_SPACE_MISMATCH = "board_space_mismatch";

@@ -6,7 +6,6 @@ import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { documentBaseUrl } from "../lib/documentAccess";
 import { onPageCached, onPageHide } from "../lib/pageHide";
-import { endLocalCopyWithPage, stopAllSendingHere } from "../lib/data";
 import { isTemporarySession } from "../lib/temporarySession";
 import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
 import { needsStartChoice } from "./startChoice";
@@ -78,18 +77,18 @@ export default function BrowserAppShell() {
     let stopAnswering: (() => void) | undefined;
     const temporary = isTemporarySession();
     // The back/forward cache keeps a page frozen with its lock and its worker, so the next page of this tab (the same
-    // address again, a bookmark) found the lock taken. Going in there is closing the tab here — the worker ends, the lock
-    // goes, and so do the locks of writes it was sending — and coming back is opening it again; what was not saved is in
-    // the worker's log, as after a close (#2165). The saves of the same pagehide run after this (they were registered
-    // later) and no longer reach the worker: they live in the page's queue row and unconfirmed record (writeQueue.ts
-    // recordWrite, submitWrite), which the next start sends. A device's page (localNode) keeps no queue of its own: for it
-    // this is the same as closing the tab.
+    // address again, a bookmark) found the lock taken. Going in there is closing the tab here — the worker ends and the
+    // lock goes — and coming back is opening it again; what was not saved is in the worker's log, as after a close
+    // (#2165). The page's own half (its local copy and the locks of writes it was sending) is BuilderWorkspace's, for the
+    // server's page too. The saves of the same pagehide no longer reach the worker: they live in the page's queue row and
+    // unconfirmed record (writeQueue.ts recordWrite, submitWrite), which the next start sends. A device's page
+    // (localNode) keeps no queue of its own: for it this is the same as closing the tab.
     // A temporary session takes no lock and keeps its writing only in the worker, so the cache may keep it whole.
     const leaving = new AbortController();
     let releaseLock: (() => void) | null = null;
     let liveClient: WorkerClient | null = null;
     const stopCaching = temporary ? undefined : onPageCached({
-      leave: () => { leaving.abort(); stopAllSendingHere(); endLocalCopyWithPage(); liveClient?.end(); releaseLock?.(); },
+      leave: () => { leaving.abort(); liveClient?.end(); releaseLock?.(); },
       back: reloadPage,
     });
     let stopTelling: (() => void) | undefined;

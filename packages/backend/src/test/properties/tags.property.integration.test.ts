@@ -21,7 +21,7 @@
 //   • tree, parent, name and liveness equal the model
 //   • memberTagIds, the members of each tag, /api/query by name and the usage
 //     counts of the tag catalog equal the model
-//   • the frontend functions (lib/nodeTags.ts, lib/tagModules.ts) give the same
+//   • the frontend functions (lib/nodeTags.ts, lib/tagAbilities.ts) give the same
 //     membership and abilities as the backend for the same state
 //   • replaying structure_log's tag applications and removals gives the tags every note carries
 //   • after a merge every member of the source (also one that is restored later)
@@ -137,8 +137,8 @@ type FrontNodeTags = {
   directTagUsage: (nodes: FrontNode[]) => Map<string, number>;
   memberTagIds: (tags: FrontTag[], tagId: string) => string[];
 };
-type FrontTagModules = { abilitySource: (tags: FrontTag[], tagId: string, module: string) => FrontTag | null };
-let front: { nodeTags: FrontNodeTags; tagModules: FrontTagModules };
+type FrontTagAbilities = { abilitySource: (tags: FrontTag[], tagId: string, module: string) => FrontTag | null };
+let front: { nodeTags: FrontNodeTags; tagAbilities: FrontTagAbilities };
 const frontendLib = (file: string): string => join(import.meta.dirname, "../../../../frontend/src/lib", file);
 
 // ── The model ───────────────────────────────────────────────────────────────
@@ -847,7 +847,7 @@ async function verify(m: Model, real: Real, after: string): Promise<void> {
     expect(sorted(await descendantsOf(real.ws, t.id)), `${where}: descendants of ${label}`).toEqual(sorted(m.descendants(t.id)));
     // Functions: the nearest source the frontend finds is there exactly when the backend lists the function.
     for (const module of MODULES) {
-      const source = front.tagModules.abilitySource(frontTags, t.id, module);
+      const source = front.tagAbilities.abilitySource(frontTags, t.id, module);
       expect(!!source, `${where}: frontend sees function ${module} on ${label}`).toBe(m.abilities(t.id).has(module));
     }
   }
@@ -885,7 +885,7 @@ beforeAll(async () => {
   registerShippedModules();
   front = {
     nodeTags: await import(/* @vite-ignore */ frontendLib("nodeTags.ts")) as FrontNodeTags,
-    tagModules: await import(/* @vite-ignore */ frontendLib("tagModules.ts")) as FrontTagModules,
+    tagAbilities: await import(/* @vite-ignore */ frontendLib("tagAbilities.ts")) as FrontTagAbilities,
   };
 });
 

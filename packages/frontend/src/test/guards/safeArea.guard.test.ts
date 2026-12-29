@@ -53,7 +53,10 @@ describe("safe-area insets are read once", () => {
     const css = strip(readSource(`${SRC}/${DEFINES}`));
     // The top one has one more source, the assumed status bar, which only counts while env() is 0 (appShell/head.ts). Exactly this form.
     expect(css).toContain("--onden-safe-top: max(env(safe-area-inset-top, 0px), calc(var(--onden-assumed-safe-top, 0px) - env(safe-area-inset-top, 0px) * 1000));");
-    for (const side of SIDES.filter((s) => s !== "top")) {
+    expect(css).toContain("--onden-safe-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--onden-assumed-safe-bottom, 0px) - env(safe-area-inset-bottom, 0px) * 1000));");
+    // Both are a max(…): declared as a length, or a script reading them gets that text instead of the px.
+    for (const side of ["top", "bottom"]) expect(css).toMatch(new RegExp(`@property --onden-safe-${side} \\{\\s*syntax: "<length>";`));
+    for (const side of SIDES.filter((s) => s !== "top" && s !== "bottom")) {
       expect(css, `--onden-safe-${side}`).toMatch(new RegExp(`--onden-safe-${side}:\\s*env\\(\\s*safe-area-inset-${side}\\s*,\\s*0px\\s*\\)`));
     }
   });

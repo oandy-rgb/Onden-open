@@ -4,8 +4,6 @@ import { makeCanvasWriter, type CanvasCtx } from "./canvasWriter";
 import { makePropertyWriter } from "./propertyWriter";
 import { makeTaskWriter } from "./taskWriter";
 import { makeFocusWriter } from "./focusWriter";
-import { makeStickerWriter } from "./stickerWriter";
-import { makeGraphPositionWriter } from "./graphPositionWriter";
 import { makeNoteWriter } from "./noteWriter";
 import { makeTagWriter } from "./tagWriter";
 import { makeRelationWriter } from "./relationWriter";
@@ -13,8 +11,6 @@ import { makeWorkspaceWriter } from "./workspaceWriter";
 import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor } from "./onlineWriters";
 import { loadedOnFirstUse } from "../loadedOnFirstUse";
 import { makeViewWriter } from "./viewWriter";
-import { makeTagSchemaWriter } from "./tagSchemaWriter";
-import { makeTagConfigWriter } from "./tagConfigWriter";
 import { makeOnlineOperation, makeOnlineWrite } from "./onlineWrite";
 import { makeNodeMutations } from "./nodeMutations";
 import { makeNodeActions } from "./nodeActions";
@@ -52,9 +48,6 @@ export const propertyWriter = makePropertyWriter(context);
 export const taskWriter = makeTaskWriter(context);
 /** Focus records: begin one, end it with what was done (lib/focus/focusStore). */
 export const focusWriter = makeFocusWriter(context);
-/** A person's stickers: 「存成貼紙」 and the list in settings. */
-export const stickerWriter = makeStickerWriter(context);
-export const graphPositionWriter = makeGraphPositionWriter(context);
 // Notes, tag membership and relations for code outside React (capture, lenses,
 // modules): one store-bound instance each, so every caller shares the same
 // save/queue/rollback contract instead of building its own writer or calling
@@ -64,8 +57,6 @@ export const tagWriter = makeTagWriter(context);
 export const relationWriter = makeRelationWriter(context);
 export const workspaceWriter = makeWorkspaceWriter(context);
 export const viewWriter = makeViewWriter(context);
-export const tagSchemaWriter = makeTagSchemaWriter(context);
-export const tagConfigWriter = makeTagConfigWriter(context);
 /** The online operation (onlineWrite.ts) for code that writes several steps
  *  itself — note structure, tag packs, pins. */
 export const onlineOperation = makeOnlineOperation(context);

@@ -13,7 +13,7 @@ import { PREFS, setPref } from "../lib/prefs";
 import { localPlace, thisPlace, useLocalOnlyStatus } from "../lib/localOnlyStatus";
 import { useStorageStepOwed, writeErrors, useServerCopy } from "../lib/data";
 import { devicesRow, joinRow } from "./deviceRows";
-import { installTagPack } from "../lib/moduleLibrary";
+import { installTagPack } from "../lib/tagPackInstall";
 import { BUILT_IN_SETTINGS, MODULES } from "../modules";
 import { moduleDeclaration } from "../modules/manifests";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";

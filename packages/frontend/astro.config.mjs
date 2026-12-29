@@ -15,7 +15,7 @@ import { workspaceSourceAliases } from "../../scripts/lib/workspaceAliases.mjs";
 // build time is unique enough.
 // Their only import-time effect is registering their own module state (lib/moduleState), which matters only once
 // something uses them. Without this, a barrel (lib/data, lib/tasks) re-exporting one puts it in the boot JS.
-const REGISTERS_OWN_STATE_ONLY = /\/src\/lib\/(data\/(noteConflicts|peerPairing|deviceSendState)|tasks\/calendarFilter|zoneNames)\.ts$/;
+const REGISTERS_OWN_STATE_ONLY = /\/src\/lib\/(data\/(noteConflicts|peerPairing|deviceSendState|screenWriters)|tasks\/calendarFilter|zoneNames)\.ts$/;
 
 const BUILD_ID = process.env.ONDEN_BUILD_ID || Date.now().toString(36);
 

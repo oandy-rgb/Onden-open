@@ -4,7 +4,7 @@
 import { t, tn } from "../i18n";
 import type { FocusCycleSetting } from "./focusCycle";
 import { LONG_BREAK_MINUTES, breakAfter, type BreakKind } from "./focusCycleRules";
-import { focusLengthLabel } from "./focusText";
+import { focusLengthLabel } from "./focusReportText";
 
 /** The 週期 row's value: 「休息 5 分鐘・每 4 輪長休息 15 分鐘」. */
 export function focusCycleLabel(cycle: FocusCycleSetting): string {

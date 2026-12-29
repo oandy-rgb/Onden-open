@@ -1,9 +1,9 @@
 // The rule for a window that lies under the status bar while the browser reports no inset (appShell/statusBarBoot.js, issue #3051).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appHeadEntries } from "../appShell/head";
-import { assumedStatusBar } from "../appShell/statusBarBoot.js";
+import { assumedInsets } from "../appShell/statusBarBoot.js";
 
-type StatusBarFacts = Parameters<typeof assumedStatusBar>[0];
+type StatusBarFacts = Parameters<typeof assumedInsets>[0];
 const headScript = appHeadEntries("capacitor").flatMap((e) => (e.tag === "script" ? [e.text] : [])).join("");
 
 // The owner's tablet, landscape, installed web app: screen 1204×752, window 737 tall (all but the gesture strip).
@@ -36,9 +36,24 @@ const CASES: [string, Partial<StatusBarFacts>, number][] = [
   ["a desktop installed app, maximised, taskbar hidden; iPhone home screen", { android: false, height: 752 }, 0],
 ];
 
-describe("assumedStatusBar", () => {
+describe("assumedInsets", () => {
   it.each(CASES)("%s", (_name, facts, expected) => {
-    expect(assumedStatusBar({ ...TABLET, ...facts })).toBe(expected);
+    expect(assumedInsets({ ...TABLET, ...facts })).toEqual({ top: expected, bottom: 0 });
+  });
+
+  // Read over USB on the owner's Galaxy Tab S9 (Samsung Internet 31): the window is the whole 1205×753 panel, `screen` is always 1440×900.
+  const MEASURED: StatusBarFacts = { standalone: true, samsung: true, android: true, fullscreen: false, width: 1204, height: 753, screenWidth: 1440, screenHeight: 900 };
+  const BARS: [string, Partial<StatusBarFacts>, { top: number; bottom: number }][] = [
+    ["landscape", {}, { top: 24, bottom: 16 }],
+    ["portrait", { width: 753, height: 1204, screenWidth: 900, screenHeight: 1440 }, { top: 24, bottom: 16 }],
+    ["beside another app", { width: 598 }, { top: 24, bottom: 16 }],
+    ["an ordinary tab", { standalone: false, height: 625 }, { top: 0, bottom: 0 }],
+    ["an element in full screen", { fullscreen: true }, { top: 0, bottom: 0 }],
+    ["Chrome's installed app on it (the real screen, the window between the bars)", { samsung: false, height: 658, screenWidth: 1205, screenHeight: 753 }, { top: 0, bottom: 0 }],
+    ["another browser on a real 1440×900 screen", { samsung: false }, { top: 0, bottom: 0 }],
+  ];
+  it.each(BARS)("the tablet, read on the device: %s", (_name, facts, expected) => {
+    expect(assumedInsets({ ...MEASURED, ...facts })).toEqual(expected);
   });
 });
 
@@ -86,6 +101,14 @@ describe("the head script", () => {
     expect(assumed()).toBe("24px");
     resize(1204, 660);
     expect(assumed()).toBe("0px");
+  });
+  it("writes both insets where the browser hides the real screen", () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/148.0.0.0 Safari/537.36");
+    start(753);
+    vi.stubGlobal("screen", { width: 1440, height: 900 });
+    window.dispatchEvent(new Event("resize"));
+    expect(assumed()).toBe("24px");
+    expect(document.documentElement.style.getPropertyValue("--onden-assumed-safe-bottom")).toBe("16px");
   });
   it("keeps its answer while the keyboard shrinks the window under a text field", () => {
     start(737);

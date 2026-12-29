@@ -22,9 +22,7 @@ export const MOODS = [
 
 export type MoodValue = (typeof MOODS)[number]["value"];
 
-/** The node_attribute key a day note's mood is stored under. One stable key so
- *  collections / the inspector can filter and group by it. */
-export const MOOD_ATTR_KEY = "mood";
+export { MOOD_ATTR_KEY } from "./moodKey";
 
 /** True iff `value` is one of the known mood emojis (defends the attribute set
  *  against arbitrary input and lets the UI highlight the active choice). */

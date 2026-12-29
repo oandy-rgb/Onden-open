@@ -1,4 +1,4 @@
-import { fieldKeyFrom, numberDefaultFrom, parseOptionList, selectOptionsPatch, uniqueFieldKey } from "../lib/tagFields";
+import { fieldKeyFrom, numberDefaultFrom, parseOptionList, selectOptionsPatch, uniqueFieldKey } from "../lib/tagFieldEdits";
 import { ChevronUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import type { FieldDef } from "../lib/api";
 import { t as tr, useT } from "../lib/i18n";

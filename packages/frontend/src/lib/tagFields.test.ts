@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { draftFieldClashes, namesTakenAround, tagFields } from "./tagFields";
+import { tagFields } from "./tagFields";
+import { draftFieldClashes, namesTakenAround } from "./tagFieldEdits";
 import type { Tag } from "./api";
 
 describe("tagFields", () => {

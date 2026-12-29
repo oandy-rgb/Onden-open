@@ -37,7 +37,7 @@ export function startSendingHere(idemKey: string): Promise<void> {
   return held.then(() => {});
 }
 
-/** This page will send nothing more, though it is not closed: the browser app going into the back/forward cache, where
+/** This page will send nothing more, though it is not closed: it goes into the back/forward cache (components/BuilderWorkspace.tsx), where
  *  the page is frozen with what it held (lib/pageHide.ts onPageCached). Every write it was sending is let go at once —
  *  its row stays in the queue, and the next page's drain sends it under its key — and saves after this (those of the
  *  same pagehide) take no lock. A frozen page holding one would keep the next page's drain waiting on it

@@ -6,7 +6,8 @@ import { ApiError, type ContentNode } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { reads } from "../lib/data";
 import { setLocalePref } from "../lib/i18n";
-import { refreshSpaces, resetSpacesForTest, spaceApi, type MovePreviewNumericEpoch, type Space } from "../lib/spaces";
+import { refreshSpaces, resetSpacesForTest, type MovePreviewNumericEpoch, type Space } from "../lib/spaces";
+import { spaceApi } from "../lib/spaceApi";
 import { ownerData } from "./ownerData";
 
 // 「移動到…」: one picker for a space and a place in it. A pick in the note's

@@ -92,11 +92,13 @@ function clean(v: unknown, above: Set<object> = new Set()): unknown {
 }
 
 // Human rendering of a cleaned field. Strings pass through unquoted (the human format optimizes for eyeballs, not
-// parsers); an Error renders its stack, the further lines indented; everything else is its JSON.
+// parsers); an Error renders its stack, the further lines indented (Safari's stack leaves the message out, so it is put in
+// front); everything else is its JSON.
 function humanValue(original: unknown, value: unknown): string {
   if (original instanceof Error) {
     const { message, stack } = value as { message: string; stack?: string };
-    return (stack ?? `${original.name}: ${message}`).split("\n").map(escapeControl).join("\n    ");
+    const said = `${original.name}: ${message}`;
+    return (stack === undefined ? said : stack.includes(message) ? stack : `${said}\n${stack}`).split("\n").map(escapeControl).join("\n    ");
   }
   return escapeControl(typeof value === "string" ? value : JSON.stringify(value) ?? String(value));
 }

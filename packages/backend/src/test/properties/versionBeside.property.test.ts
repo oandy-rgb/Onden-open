@@ -2,8 +2,8 @@
 // none stands in it more often than in one of them, nor in another order than both have it, whatever the two sides dragged, edited, added and deleted (#3623).
 import fc from "fast-check";
 import { describe, it } from "vitest";
-import { mergeSavedTextByParagraphs } from "../../services/noteMerge/index.js";
-import { noteWith, wordsOfBoth } from "../../services/paragraphUnion.js";
+import { inWordsOf, mergeSavedTextByParagraphs } from "../../services/noteMerge/index.js";
+import { noteWith, paragraphUnion, withoutRepeats, wordsOfBoth } from "../../services/paragraphUnion.js";
 import { fenceScanner } from "@onden/markdown";
 import { check } from "../helpers/propsConfig.js";
 
@@ -118,6 +118,72 @@ describe("one paragraph rewritten, which the other side joined to the one beside
       const written = list ? inItems : text, offered = noteWith(written(PARAGRAPHS), written(mine), written(theirs));
       const times = PARAGRAPHS.map((p) => offered.split(p).length - 1);
       if (times.some((n) => n !== 1) || !offered.includes("(mine)")) throw new Error(JSON.stringify({ mine, theirs, offered }));
+    }));
+  });
+});
+
+/** Short paragraphs, several standing inside one another. */
+const WITHIN = ["數學", "數學作業第三題", "作業", "牛奶", "買牛奶和麵包", "考試", "下週有考試"];
+/** A paragraph turned into another kind. */
+const KINDS = [(p: string) => `\`\`\`\n${p}\n\`\`\``, (p: string) => `$$\n${p}\n$$`, (p: string) => `## ${p}`, (p: string) => `> ${p}`, (p: string) => `| ${p} |\n| --- |`];
+/** The paragraphs of a text whose blocks hold no blank line, and the lines of it that stand in a code or formula block. */
+const paragraphsOf = (t: string) => t.split("\n\n").map((p) => p.trim()).filter(Boolean);
+const inBlocks = (t: string) => {
+  const scan = fenceScanner({ math: true });
+  return t.split("\n").filter((line) => scan(line) !== "outside");
+};
+
+describe("one side joined two paragraphs, the other changed several, added some and turned some into blocks", () => {
+  it("with both kept every changed or new paragraph is there as written, no line becomes code, both ways alike, and what was joined is not there again", () => {
+    const story = fc.record({
+      base: fc.shuffledSubarray(WITHIN, { minLength: 3, maxLength: 5 }), at: fc.nat(3), by: fc.constantFrom(" ", "", ", ", "\n"),
+      changes: fc.oneof(fc.constant(Array<string>(5).fill("keep")), fc.array(fc.constantFrom("keep", "keep", "delete", "end", "middle", "kind", "new"), { minLength: 5, maxLength: 5 })),
+      kind: fc.nat(KINDS.length - 1), drag: fc.tuple(fc.nat(4), fc.nat(4)), alsoJoins: fc.boolean(), copy: fc.option(fc.nat(4)),
+    });
+    check(fc.property(story, ({ base, at, by, changes, kind, drag, alsoJoins, copy }) => {
+      const first = at % (base.length - 1), pair = `${base[first]}${by}${base[first + 1]}`;
+      const joinedIn = (paragraphs: string[], into: string) => paragraphs.flatMap((p, i) => (i === first ? [into] : i === first + 1 ? [] : [p]));
+      const joined = joinedIn(base, pair);
+      // joined into the very words of another paragraph, there is no telling the two apart
+      if (base.includes(pair)) return;
+      let other = base.flatMap((p, i) => {
+        const word = `z${i}z`, half = Math.ceil(p.length / 2), change = changes[i];
+        return change === "delete" ? [] : change === "end" ? [`${p} ${word}`] : change === "middle" ? [`${p.slice(0, half)}${word}${p.slice(half)}`]
+          : change === "kind" ? [KINDS[(kind + i) % KINDS.length]!(p)] : change === "new" ? [p, `${word} ${p}`] : [p];
+      });
+      // both joined the same two, the other with a word changed inside
+      if (alsoJoins) other = joinedIn(base, `${base[first]}zz${by}${base[first + 1]}`);
+      else other.splice(drag[1] % Math.max(1, other.length), 0, ...other.splice(drag[0] % Math.max(1, other.length), 1));
+      // one of the paragraphs written once more, somewhere else: under a heading of its own
+      if (copy !== null) other.push("## 別處", "游泳", base[copy % base.length]!);
+      const from = text(base), one = text(joined), two = text(other);
+      // how often a side wrote a paragraph beyond what both come from: every one of those is kept
+      const written = (p: string) => Math.max(0, ...[one, two].map((t) => paragraphsOf(t).filter((q) => q === p).length - Number(base.includes(p))));
+      const [ahead, behind] = [[one, two], [two, one]].map(([shown, version]) => withoutRepeats(wordsOfBoth(shown!, [{ text: version!, body: version!, base: from }]), [shown!, version!]));
+      const fail = (what: string) => { throw new Error(`${what}: ${JSON.stringify({ from, one, two, ahead, behind })}`); };
+      const code = new Set([...inBlocks(one), ...inBlocks(two)]);
+      for (const [got, shown, version] of [[ahead!, one, two], [behind!, two, one]] as const) {
+        const has = paragraphsOf(got);
+        // of what a side wrote beyond the original, all that the two together hold is still there: only originals are taken out
+        const beside = (v: string, other: string) => inWordsOf(other, from, noteWith(from, v, other));
+        const together = paragraphsOf(paragraphUnion(beside(shown, version), beside(version, shown)));
+        for (const p of base) {
+          const times = (all: string[]) => all.filter((q) => q === p).length;
+          if (times(has) < Math.min(written(p), times(together))) fail(`a copy written is gone: ${p}`);
+        }
+        for (const p of [...paragraphsOf(one), ...paragraphsOf(two)]) if (!base.includes(p) && !has.includes(p)) fail(`not there as written: ${p}`);
+        if (inBlocks(got).some((line) => !code.has(line))) fail("became code");
+        // written elsewhere while the original was rewritten in its place: the copy is not the original
+        const copied = copy === null ? undefined : base[copy % base.length]!;
+        if (copied !== undefined && !alsoJoins && ["end", "middle", "kind"].includes(changes[base.indexOf(copied)]!) && together.includes(copied) && !has.includes(copied)) fail(`the copy beside a rewrite is gone: ${copied}`);
+        // dragged or left as it was, nothing new written: what the other side joined is there once
+        if (!alsoJoins && copy === null && base.every((_, i) => changes[i] === "keep")) {
+          for (const p of [base[first]!, base[first + 1]!]) if (has.includes(p)) fail(`there again: ${p}`);
+        }
+      }
+      // beside the original, a copy the version offered holds is taken once (paragraphUnion goes by the words): how often, then, depends on the side shown
+      const held = (t: string) => (copy !== null ? [...new Set(paragraphsOf(t))] : paragraphsOf(t)).sort().join("|");
+      if (held(ahead!) !== held(behind!)) fail("the two ways differ");
     }));
   });
 });

@@ -13303,4 +13303,49 @@ ALTER TABLE note_versions ADD COLUMN IF NOT EXISTS typing_marks jsonb;
 CREATE INDEX IF NOT EXISTS note_versions_typing_marks_idx ON note_versions (note_id) WHERE typing_marks IS NOT NULL;
 INSERT INTO schema_migrations (version) VALUES ('359_note_version_typing_marks') ON CONFLICT (version) DO NOTHING;
 
+-- 363: the database computes SHA-1 itself for the ids it derives (db/migrations/363_derived_ids_without_pgcrypto.sql)
+CREATE OR REPLACE FUNCTION onden_sha1(p_data bytea) RETURNS bytea AS $$
+DECLARE
+  m32 constant bigint := 4294967295;
+  -- the text, a 1 bit, zeros up to 8 bytes short of a whole 64-byte block, the length in bits
+  msg constant bytea := p_data || '\x80'::bytea
+    || decode(repeat('00', (119 - length(p_data) % 64) % 64), 'hex') || int8send(length(p_data)::bigint * 8);
+  h bigint[] := ARRAY[1732584193, 4023233417, 2562383102, 271733878, 3285377520];
+  w bigint[];
+  a bigint; b bigint; c bigint; d bigint; e bigint; f bigint; k bigint; t bigint; x bigint;
+BEGIN
+  FOR block IN 0 .. length(msg) / 64 - 1 LOOP
+    w := ARRAY[]::bigint[];
+    a := h[1]; b := h[2]; c := h[3]; d := h[4]; e := h[5];
+    FOR i IN 0 .. 79 LOOP
+      IF i < 16 THEN
+        t := block * 64 + i * 4;
+        x := (get_byte(msg, t::int)::bigint << 24) | (get_byte(msg, t::int + 1) << 16) | (get_byte(msg, t::int + 2) << 8) | get_byte(msg, t::int + 3);
+      ELSE
+        x := w[i - 2] # w[i - 7] # w[i - 13] # w[i - 15];
+        x := ((x << 1) | (x >> 31)) & m32;
+      END IF;
+      w[i + 1] := x;
+      IF i < 20 THEN f := (b & c) | ((~b & m32) & d); k := 1518500249;
+      ELSIF i < 40 THEN f := b # c # d; k := 1859775393;
+      ELSIF i < 60 THEN f := (b & c) | (b & d) | (c & d); k := 2400959708;
+      ELSE f := b # c # d; k := 3395469782;
+      END IF;
+      t := ((((a << 5) | (a >> 27)) & m32) + f + e + k + x) & m32;
+      e := d; d := c; c := ((b << 30) | (b >> 2)) & m32; b := a; a := t;
+    END LOOP;
+    h := ARRAY[(h[1] + a) & m32, (h[2] + b) & m32, (h[3] + c) & m32, (h[4] + d) & m32, (h[5] + e) & m32];
+  END LOOP;
+  RETURN substring(int8send(h[1]) FROM 5) || substring(int8send(h[2]) FROM 5) || substring(int8send(h[3]) FROM 5)
+    || substring(int8send(h[4]) FROM 5) || substring(int8send(h[5]) FROM 5);
+END;
+$$ LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE;
+
+CREATE OR REPLACE FUNCTION onden_uuid5(p_ns uuid, p_name text) RETURNS uuid AS $$
+  SELECT encode(
+    set_byte(set_byte(h, 6, (get_byte(h, 6) & 15) | 80), 8, (get_byte(h, 8) & 63) | 128), 'hex')::uuid
+  FROM (SELECT substring(onden_sha1(uuid_send(p_ns) || convert_to(p_name, 'UTF8')) from 1 for 16) AS h) x
+$$ LANGUAGE sql IMMUTABLE;
+INSERT INTO schema_migrations (version) VALUES ('363_derived_ids_without_pgcrypto') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

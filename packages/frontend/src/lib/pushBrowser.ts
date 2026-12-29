@@ -1,5 +1,8 @@
 // What lock-screen reminders need to ask the browser about itself (lib/webPush.ts has the flow).
-// Kept apart because `navigator` is read here only.
+// Kept apart because `navigator.brave` is read here only.
+
+import { isAppleTouchDevice } from "./browserAppInstall";
+import { homeScreenEnv } from "./browserNetwork";
 
 type BraveNavigator = Navigator & { brave?: { isBrave?: () => Promise<boolean> } };
 
@@ -11,4 +14,4 @@ export async function isBrave(): Promise<boolean> {
 }
 
 /** iPhone / iPad: push exists only for an app added to the Home Screen. */
-export const isIos = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent);
+export const isIos = (): boolean => isAppleTouchDevice(homeScreenEnv());

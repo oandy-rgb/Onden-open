@@ -165,6 +165,13 @@ describe("logger — what no record holds, in either format", () => {
     expect(lines[0].line).toContain("x\\r\\n2026-01-01");
   });
 
+  it("puts the message in front of a stack that leaves it out (Safari's does)", () => {
+    const lines: string[] = [];
+    const err = Object.assign(new Error("boom"), { stack: "at worker.js:1:2" });
+    createLogger({ format: "text", sink: (_l, line) => lines.push(line) }).error("t", "failed", { err });
+    expect(lines[0]).toContain("err=Error: boom\n    at worker.js:1:2");
+  });
+
   it("an Error's stack continues indented, so no further line of it starts a record", () => {
     const { lines, sink } = capture();
     const log = createLogger({ sink, format: "human" });

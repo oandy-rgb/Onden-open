@@ -1,7 +1,7 @@
-// The guard that fails a test file which leaves the database's functions, triggers or views different from after migration, or
-// leaves it a device that joined a centre (src/test/dbDefinitionsGuard.ts, helpers/dbDefinitions.ts; mistakes.md, 2026-11-16).
+// The guard that fails a test file which leaves the database's functions, triggers or views different from after migration,
+// leaves it a device that joined a centre, or loses the default workspace or its System account (src/test/dbDefinitionsGuard.ts, helpers/dbDefinitions.ts; mistakes.md, 2026-11-16).
 // The counter-examples run here, on every driver CI uses: a test that re-runs an old migration without undoing it, or leaves a
-// `hub` row, must be seen, and the ways a test may change them on purpose (`rerunMigration`, a transaction rolled back, the row
+// `hub` row or without the System account, must be seen, and the ways a test may change them on purpose (`rerunMigration`, a transaction rolled back, the row
 // removed again) must leave nothing behind.
 import { describe, expect, it } from "vitest";
 import { pool, q, withTransaction } from "../db.js";
@@ -66,6 +66,32 @@ describe.skipIf(!isTestDb)("a test that changes the database's code", () => {
     await expect(withTransaction(async () => {
       await q(migration.sql);
       expect(definitionChanges(before, await readDefinitions({ query: (sql) => q(sql) }))).not.toEqual([]);
+      throw rollback;
+    })).rejects.toBe(rollback);
+    expect(definitionChanges(before, await readDefinitions(pool))).toEqual([]);
+  });
+
+  it("is seen when it takes away the default workspace's System account, which every later file signs in with", async () => {
+    const before = await readDefinitions(pool);
+    const rollback = new Error("roll back");
+    await expect(withTransaction(async () => {
+      await q(`UPDATE actors SET external_id = 'taken-away' WHERE external_id = 'system' AND workspace_id = (SELECT id FROM workspaces WHERE slug = 'default')`);
+      expect(definitionChanges(before, await readDefinitions({ query: (sql) => q(sql) }))).toEqual(["default workspace: System account: is gone"]);
+      throw rollback;
+    })).rejects.toBe(rollback);
+    expect(definitionChanges(before, await readDefinitions(pool))).toEqual([]);
+  });
+
+  it("is seen when it replaces the default workspace with a new one that has no System account", async () => {
+    const before = await readDefinitions(pool);
+    const rollback = new Error("roll back");
+    await expect(withTransaction(async () => {
+      await q(`UPDATE workspaces SET slug = 'moved-away' WHERE slug = 'default'`);
+      await q(`INSERT INTO workspaces (name, slug) VALUES ('Again', 'default')`);
+      expect(definitionChanges(before, await readDefinitions({ query: (sql) => q(sql) }))).toEqual([
+        "default workspace: has a different definition",
+        "default workspace: System account: is gone",
+      ]);
       throw rollback;
     })).rejects.toBe(rollback);
     expect(definitionChanges(before, await readDefinitions(pool))).toEqual([]);

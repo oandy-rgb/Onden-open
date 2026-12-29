@@ -194,13 +194,31 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
     expect(await bodyOf(id)).toBe("note one two");
   });
 
-  it("another person's login cannot make a writer's typing count as theirs", async () => {
+  it("another person's login delivering the same record is refused, also after the passage was changed", async () => {
     const id = await newNote("note");
     const record = offline("w1", "note", typed("w1", [[4, 0, " mine"]]));
     await deliver(id, record, "note mine");
-    // under bo's login the same writer counts as nothing taken: the merge of two equal changes still keeps one
-    await deliver(id, record, "note mine", bo);
+    await save(id, "note mine changed", "note mine");
+    expect(await refused(deliver(id, record, "note mine", bo))).toBe("typing_unusable");
+    expect(await bodyOf(id)).toBe("note mine changed");
+  });
+
+  it("a record that takes over another login's writer is refused", async () => {
+    const id = await newNote("note");
+    await deliver(id, offline("wA", "note", typed("wA", [[4, 0, " mine"]])), "note mine");
+    const record = offline("wB", "note", [...typed("wA", [[4, 0, " mine"]]), ...typed("wB", [[9, 0, " too"]], ["wA:1"])], ["wA"]);
+    expect(await refused(deliver(id, record, "note mine too", bo))).toBe("typing_unusable");
     expect(await bodyOf(id)).toBe("note mine");
+  });
+
+  it("another person's login is refused while the room of the record is still open", async () => {
+    const id = await newNote("note");
+    const a = await page(ann, id);
+    await page(bo, id);
+    a.type([4, 0, " mine"]);
+    await a.send();
+    expect(await refused(deliver(id, a.delivery(), a.screen, bo))).toBe("typing_unusable");
+    expect(count(await bodyOf(id), "mine")).toBe(1);
   });
 
   it("a view of two versions, tied to the note only by having been shown, is a start a record can be made on", async () => {
@@ -281,6 +299,24 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
     await expect(a.send()).rejects.toThrow("room_closed");
     expect(await handBack(ann, ws, id, a.client, 0, [])).toEqual({ stored: false });
     expect(await bodyOf(id)).toBe("note mine");
+  });
+
+  it("a writer a delivery takes over is put out of the open room: what it sends afterwards is not taken", async () => {
+    const id = await newNote("note");
+    const a = await page(ann, id);
+    const b = await page(ann, id);
+    a.type([4, 0, " one"]);
+    await a.send();
+    await roomOf(ws, id)!.flush();
+    // the reloaded page's record: the old writer's edit, then its own on top of it
+    const born = a.delivery().record.born;
+    const own = typed(b.client, [[8, 0, " two"]], [`${a.client}:1`]);
+    const record = { ...a.delivery().record, edits: [...a.delivery().record.edits, ...own], born: { ...born, [b.client]: today() } };
+    await deliver(id, { writer: b.client, after: [a.client], record }, "note one two");
+    a.type([8, 0, " late"]);
+    await expect(a.send(1)).rejects.toThrow("room_closed");
+    await roomOf(ws, id)!.flush();
+    expect(await bodyOf(id)).toBe("note one two");
   });
 
   // A record that names writers it took over is judged as any other: the room is never handed it.

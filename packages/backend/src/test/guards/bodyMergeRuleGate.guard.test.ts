@@ -62,13 +62,14 @@ const OUTPUT_SHA: Readonly<Record<BodyMergeRule, string>> = {
   2: "b9ea774f34cd85c5a46698adbb6cb216617c732b6a69d3420a64d7247da85fe1",
   3: "8f8964f5febd200e68bc6484c924091ce787f09410886e925950c8963f113841",
   4: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
-  // 5 to 10 change the merge by paragraphs (services/noteMerge); the line merge under them is rule 4's
+  // 5 to 11 change the merge by paragraphs (services/noteMerge); the line merge under them is rule 4's
   5: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
   6: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
   7: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
   8: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
   9: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
   10: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
+  11: "7a501c68c1cbc90da7eb6276b48ce992a383c1a689098f0bb96078a75dbcbd6e",
 };
 
 describe("the body merge rule gate", () => {

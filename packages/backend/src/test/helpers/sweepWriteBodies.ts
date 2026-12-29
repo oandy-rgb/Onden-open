@@ -42,6 +42,12 @@ function multipartPng(filename: string): { bytes: Uint8Array; contentType: strin
   return { bytes: Buffer.concat([head, PNG_1X1, tail]), contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
+/** A text file for a question (POST /api/ai/panel-chat/:nodeId/files). */
+const questionFile = (): { bytes: Uint8Array; contentType: string } => ({
+  bytes: Buffer.from(`------sweepboundary\r\nContent-Disposition: form-data; name="meta"\r\n\r\n${JSON.stringify({ id: "33333333-3333-4333-8333-333333333333", name: "sweep.txt", pages: ["sweep"] })}\r\n------sweepboundary--\r\n`),
+  contentType: "multipart/form-data; boundary=----sweepboundary",
+});
+
 export const WRITE_CONTENT: Record<string, SweepContent> = {
   // Live editing (modules/collab, on in the sweep): the room is memory, the note is written by the room's own save (updateNode)
   "POST /api/collab/notes/:nodeId/join": (o) => ({ params: { nodeId: o.note } }),
@@ -218,6 +224,7 @@ export const WRITE_CONTENT: Record<string, SweepContent> = {
   "POST /api/workspace/owner-transfer": (o, r) => ({ json: { to_actor_id: r.member, confirm_name: `${r.canary}Member` } }),
   "DELETE /api/ai/panel-chat/:nodeId": (o) => ({ params: { nodeId: o.aiNote } }),
   "POST /api/ai/panel-chat": (o, r) => ({ json: { agent_actor_id: r.agent, node_id: r.aiNote, text: "sweep hello", request_id: "11111111-1111-4111-8111-111111111111" } }),
+  "POST /api/ai/panel-chat/:nodeId/files": (o) => ({ params: { nodeId: o.aiNote }, raw: questionFile() }),
   "POST /api/ai/selection-actions": (o, r) => ({ json: { agent_actor_id: r.agent, node_id: r.aiNote, skill: "explain", text: "please tidy this too", request_id: "22222222-2222-4222-8222-222222222222" } }),
   "POST /api/agent-sessions": (_o, r) => ({ json: { node_id: r.note, block_text: "sweep block" } }),
   "POST /api/bookmark/preview": () => ({ json: { url: "https://example.test/sweep" } }),

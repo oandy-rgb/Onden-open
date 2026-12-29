@@ -38,6 +38,13 @@ export async function parseBody<S extends z.ZodType>(c: Context, schema: S, opts
   return schema.parse(await readJsonBody(c, opts));
 }
 
+/** A multipart body of one JSON field (`schema`, read as parseBody reads a body) and one file: null when the file was not sent. */
+export async function parseFormBody<S extends z.ZodType>(c: Context, json: { field: string; schema: S }, file: { field: string }): Promise<{ data: z.output<S>; file: File | null }> {
+  const body = await c.req.parseBody();
+  const text = body[json.field], sent = body[file.field];
+  return { data: json.schema.parse(typeof text === "string" ? parseUnambiguousJson(text) : undefined), file: z.instanceof(File).optional().parse(sent) ?? null };
+}
+
 /** `schema.parse` of the query string: a name given once is a string, a name listed in `repeated` is an array of every
  *  value given (`?note=a&note=b`; absent when never given). A query the schema refuses is a 400. */
 export function parseQuery<S extends z.ZodType>(c: Context, schema: S, opts: { repeated?: readonly string[] } = {}): z.output<S> {

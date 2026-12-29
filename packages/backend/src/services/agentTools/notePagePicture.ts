@@ -36,7 +36,7 @@ import { cachedPagePicture, keepPagePicture } from "../pagePictureCache.js";
 
 /** The long edge of a page picture, in pixels: a page of handwriting and small print stays legible, and a model's image
  *  input (about 1.5 megapixels before it scales down) takes it without resizing much. */
-const NOTE_PAGE_MAX_EDGE = 1600;
+export const NOTE_PAGE_MAX_EDGE = 1600;
 /** A placed picture drawn larger than this on a side (several pages) is left out: resizing it would cost without showing. */
 const PLACED_IMAGE_MAX_SIDE = NOTE_PAGE_MAX_EDGE * 4;
 /** How long counting the pages of a note's files may take in all (a list may name up to 50 files). */
@@ -151,6 +151,13 @@ async function placedImage(bytes: Buffer, image: PageImage, scale: number, base:
   }
 }
 
+/** A page's PNG as a model may be sent it: as it is, as WebP when it is over ATTACHMENT_MAX_BYTES, null when even that is. */
+export async function pictureWithinCap(png: Buffer): Promise<{ bytes: Buffer; mime: string } | null> {
+  if (png.length <= ATTACHMENT_MAX_BYTES) return { bytes: png, mime: PNG };
+  const webp = await sharp(png).webp({ quality: 80 }).toBuffer();
+  return webp.length <= ATTACHMENT_MAX_BYTES ? { bytes: webp, mime: WEBP } : null;
+}
+
 /** Page `page` (1-based) of note `nodeId` as a picture, or null when the actor cannot read the note (same as not found). */
 export async function notePagePicture(actor: ActorCtx, workspaceId: string, nodeId: string, page: number): Promise<NotePagePicture | null> {
   // The read rule of getNode (readableNote uses the same readableAmong), without reading the note's text: none of it is shown.
@@ -250,13 +257,9 @@ export async function notePagePicture(actor: ActorCtx, workspaceId: string, node
     layers.push({ input: await sharp(Buffer.from(svg), { density: Math.max(1, Math.min(2400, 72 * scale)) }).resize(width, height, { fit: "fill" }).png().toBuffer(), left: 0, top: 0 });
   }
   const composed = layers.length > 0 ? sharp(await base.png().toBuffer()).composite(layers) : base;
-  let bytes = await composed.png({ compressionLevel: 9 }).toBuffer();
-  let mime = PNG;
-  if (bytes.length > ATTACHMENT_MAX_BYTES) {
-    bytes = await sharp(bytes).webp({ quality: 80 }).toBuffer();
-    mime = WEBP;
-    if (bytes.length > ATTACHMENT_MAX_BYTES) return { ok: false, reason: "too_large" };
-  }
+  const picture = await pictureWithinCap(await composed.png({ compressionLevel: 9 }).toBuffer());
+  if (!picture) return { ok: false, reason: "too_large" };
+  const { bytes, mime } = picture;
   await keepPagePicture(hash, bytes, mime);
   return { ok: true, bytes, mime, width, height, ...answer, pdfText, fromCache: false };
 }

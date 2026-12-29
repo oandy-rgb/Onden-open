@@ -106,7 +106,7 @@ function ModuleImportDialog({ request, onDone, declaration }: DialogProps & { de
 
   async function go() {
     setBusy(true);
-    let done = false;
+    let done: boolean;
     try { done = await request.run(); } catch { done = false; }
     if (done && pin && destination) pinImportedModule(destination, surface);
     setBusy(false);

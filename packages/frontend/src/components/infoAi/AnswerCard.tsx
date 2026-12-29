@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Copy, Square } from "lucide-react";
+import { Copy, Paperclip, Square } from "lucide-react";
 import { t } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
 import { copyText } from "../../lib/clipboard";
@@ -48,7 +48,10 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
 
   return (
     <article className="note-ai-turn" aria-label={t("A question to the AI")}>
-      <p className="note-ai-question">{turn.text}</p>
+      <div className="note-ai-question">
+        <p>{turn.text}</p>
+        {turn.files?.map((file) => <p key={file.id} className="note-ai-question-file"><Paperclip size={12} aria-hidden="true" />{file.name}</p>)}
+      </div>
       {scopeNames.length > 0 && (
         <p className="note-ai-scope">{scopeNames.map((name) => <Chip key={name} tone="neutral">{name}</Chip>)}</p>
       )}

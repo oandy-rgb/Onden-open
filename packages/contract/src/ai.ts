@@ -106,6 +106,8 @@ export type ChatTurn = {
   answerer_seen_at: string | null;
   created_at: string;
   scope: { notes: Array<{ id: string; title: string }>; tags: Array<{ id: string; name: string }> };
+  /** The files added with this question (kept until the conversation is cleared). */
+  files: Array<{ id: string; name: string }>;
   /** Notes the AI read for this answer (checked against its log), each with the paragraph it linked, if any. */
   sources: ChatSource[];
   suggestions: { pending: number; accepted: number; rejected: number };

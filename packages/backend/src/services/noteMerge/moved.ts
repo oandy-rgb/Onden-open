@@ -5,7 +5,7 @@
 //
 // Each side's moves are taken out and the rest paired with the base; the moves give one order; the paragraph merge is run over the base and every
 // side laid out in that order.
-import { keyCounts, words } from "./check.js";
+import { fewestShown, keyCounts, words } from "./check.js";
 import { composeWithWhole, keptPairs, type MergeSide } from "./compose.js";
 import { holding, letters } from "./cut.js";
 import { named, surelyMoved, type ByRecord } from "./lineCheck.js";
@@ -83,13 +83,17 @@ function pairsToldApart(B: readonly Unit[], Y: readonly Unit[], stretches: reado
   });
 }
 
-/** Step 8: no word more often than the base's copies and what each side gained, nor less often than every side keeps it. */
+/** Step 8: no word more often than the base's copies and what each side gained; no word nor paragraph less often than every side holds it (check.ts
+ *  fewestShown where places tell nothing). */
 function countsHold(base: readonly Unit[], sides: ReadonlyArray<readonly Unit[]>, answer: BodyMerge): boolean {
-  const was = words(base), held = sides.map(words), shown = words(splitUnits(answer.merged).units);
+  const answered = splitUnits(answer.merged).units;
+  const was = words(base), held = sides.map(words), shown = words(answered);
   const gained = (side: Map<string, number>, w: string) => Math.max(0, (side.get(w) ?? 0) - (was.get(w) ?? 0));
   const offered = answer.clean ? shown : words(splitUnits([answer.merged, ...answer.conflicts.map((c) => c.current)].join("\n\n")).units);
+  const kept = (there: ReadonlyMap<string, number>, each: ReadonlyArray<ReadonlyMap<string, number>>) =>
+    [...each[0]!.keys()].every((one) => (there.get(one) ?? 0) >= fewestShown(0, each.map((side) => side.get(one) ?? 0), false));
   return [...shown].every(([w, n]) => n <= (was.get(w) ?? 0) + held.reduce((sum, side) => sum + gained(side, w), 0))
-    && [...held[0]!].every(([w, n]) => (offered.get(w) ?? 0) >= Math.min(n, ...held.map((side) => side.get(w) ?? 0)));
+    && kept(offered, held) && kept(keyCounts(answered), sides.map(keyCounts));
 }
 
 /** A paragraph carries its own gap; the last one has none, it is the text's ending. */

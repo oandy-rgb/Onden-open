@@ -213,7 +213,7 @@ const NOT_A_READ: Readonly<Record<string, readonly string[]>> = {
   ],
   "the sign-in library's own endpoints, and the browser's content-security reports": ["POST /api/auth/*", "POST /api/csp-report"],
   "a person's own settings or devices; its answer says what was done": [
-    "DELETE /api/ai/panel-chat/:nodeId",
+    "DELETE /api/ai/panel-chat/:nodeId", "POST /api/ai/panel-chat/:nodeId/files",
     "DELETE /api/backup/restore/:id",
     "DELETE /api/peer/devices/:id",
     "DELETE /api/push/subscriptions",
@@ -281,6 +281,7 @@ const TOOL_ARGS: Readonly<Record<string, (t: Target) => unknown>> = {
   getNode: (t) => ({ id: t.noteId }),
   getAttachment: (t) => ({ nodeId: t.noteId, ref: `/api/media/${t.filename}` }),
   getNotePage: (t) => ({ nodeId: t.noteId, page: 1 }),
+  getQuestionFile: (t) => ({ fileId: t.noteId, page: 1 }),
   queryView: (t) => ({ viewId: t.tagViewId, limit: 100 }),
   listChildren: (t) => ({ id: t.noteId, depth: 3, limit: 100 }),
   listSpaces: () => ({}),
@@ -302,6 +303,7 @@ const RPCS: Readonly<Record<string, [method: string, params: (t: Target) => unkn
 /** Tools and prompts that show nobody a word here, and why. */
 const TOOL_BLIND: Readonly<Record<string, string>> = {
   "tool getNotePage": "answers a picture of a page, and no note here is a PDF note: what it would leak cannot be read as words",
+  "tool getQuestionFile": "answers only the session of a question with a file, about that file, never a note",
   "tool listSpaces": "space names and ids, no note text",
   "tool loadSkill": "a built-in skill's own instructions; a skill note is its author's and none is seeded",
   "tool semanticSearch": "no model is loaded here, so it finds nothing",

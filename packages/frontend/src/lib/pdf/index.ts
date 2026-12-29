@@ -32,7 +32,7 @@ export { locateQuote, quoteBetween, textItemsOf, type PageQuote, type PageRect, 
 export { pdfRegionPicture } from "./regionPicture";
 // A page's text with where it is (`pdf_lines`, and `pdf_text` made from it): read from the file's text layer, or recognised on a scanned
 // page (OCR, in the browser, tesseract.js loaded only when a page needs it); the scanned page's lines as runs and as pdf.js text content.
-export { pageLinesOf } from "./extractText";
+export { extractPdfTextByPage, pageLinesOf } from "./extractText";
 export { itemsOfLines, linesOfItems, textContentOfLines } from "./pageLines";
 export { addPdfPageLines, readPdfPageText, type StoredPdfPageText } from "./pdfPageText";
 export { OCR_PAGES_PER_RUN, readMissingPageText, type OcrEngine, type OcrOutcome, type OcrProgress, type OcrTarget } from "./ocr";

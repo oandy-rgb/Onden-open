@@ -32,6 +32,9 @@
 // Cost, on purpose: a keyboard that rises later than the window (or is raised by the IME's own button) is not seen until the next press
 // that it rises after; one that was up before the editor was pressed is only seen when a text field had the focus (it is that field's keyboard).
 
+/** Marks a bar fixed on top of the on-screen keyboard (the editor's formatting row). */
+export const KEYBOARD_BAR_ATTR = "data-keyboard-bar";
+
 /** The visible height must drop by more than this for the drop to be a keyboard (a keyboard covers far more than browser chrome does). */
 export const KEYBOARD_PX = 150;
 /** How long after a press (or the focus it brings) a drop can still be that press's keyboard. PROVISIONAL: no figure from a device;

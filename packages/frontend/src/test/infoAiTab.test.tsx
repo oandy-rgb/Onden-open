@@ -147,6 +147,46 @@ describe("the conversation comes back with the note", () => {
   });
 });
 
+describe("a file added to the question", () => {
+  const add = async (file: File) => {
+    const box = await screen.findByLabelText("Ask the AI");
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Sources and commands" }));
+    const picked = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (this: HTMLInputElement) {
+      if (this.type === "file") fireEvent.change(this, { target: { files: [file] } });
+    });
+    fireEvent.click(await screen.findByRole("option", { name: "Attach file" }));
+    picked.mockRestore();
+  };
+
+  it("is sent before the question that names it, and is shown in the question afterwards", async () => {
+    const upload = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 201 }));
+    vi.stubGlobal("fetch", upload);
+    mount();
+    await add(new File(["第七章 遞迴"], "講義.txt", { type: "text/plain" }));
+    expect(await screen.findByText("講義.txt")).toBeInTheDocument();
+    expect(screen.getByText(/Kept until you clear this conversation/)).toBeInTheDocument();
+    turns = [turn({ files: [{ id: "f1", name: "講義.txt" }] })];
+    fireEvent.click(screen.getByRole("button", { name: "Send question" }));
+    await waitFor(() => expect(sent("POST", "/api/ai/panel-chat")).toHaveLength(1));
+    const meta = JSON.parse(String((upload.mock.calls.find(([url]) => String(url).endsWith("/api/ai/panel-chat/open/files"))![1]!.body as FormData).get("meta")));
+    expect(meta).toMatchObject({ name: "講義.txt", pages: ["第七章 遞迴"] });
+    expect(bodyOf("POST", "/api/ai/panel-chat")).toMatchObject({ text: "Please explain this file.", file_ids: [meta.id] });
+    await waitFor(() => expect(document.querySelector(".note-ai-question-file")?.textContent).toContain("講義.txt"));
+    expect(document.querySelector(".note-ai-file")).toBeNull();
+  });
+
+  it("a file that is not text or a PDF is refused, and a taken-off one is not sent", async () => {
+    mount();
+    await add(new File([new Uint8Array([80, 75, 3, 4, 0, 0, 0])], "a.zip"));
+    await waitFor(() => expect(screen.queryByText("Reading the file…")).toBeNull());
+    expect(document.querySelector(".note-ai-file")).toBeNull();
+    await add(new File(["hi"], "b.txt"));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove b.txt" }));
+    expect(document.querySelector(".note-ai-file")).toBeNull();
+  });
+});
+
 describe("the answer is Markdown, drawn by the app's one reader", () => {
   const answered = async (reply: string) => {
     turns = [turn({ reply, sources: [] })];

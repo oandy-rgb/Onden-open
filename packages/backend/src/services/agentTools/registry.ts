@@ -13,6 +13,7 @@ import { searchNodes } from "./searchNodes.js";
 import { getNodeTool } from "./getNode.js";
 import { getAttachment } from "./getAttachment.js";
 import { getNotePage } from "./getNotePage.js";
+import { getQuestionFile } from "./getQuestionFile.js";
 import { createNode } from "./createNode.js";
 import { updateNode } from "./updateNode.js";
 import { suggestEdit } from "./suggestEdit.js";
@@ -76,6 +77,8 @@ registerCore(getNodeTool as AgentTool);
 registerCore(getAttachment as AgentTool);
 // A page of a PDF note as a picture, handwriting included (notePagePicture.ts; read-only).
 registerCore(getNotePage as AgentTool);
+// A page of a file added to the question being answered (questionFiles.ts; read-only, null outside that session).
+registerCore(getQuestionFile as AgentTool);
 registerCore(createNode as AgentTool);
 registerCore(updateNode as AgentTool);
 registerCore(suggestEdit as AgentTool);

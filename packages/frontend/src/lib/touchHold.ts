@@ -1,5 +1,6 @@
 import { windowHeight } from "./globalEvents";
 import { vibrate } from "./haptics";
+import { KEYBOARD_BAR_ATTR } from "./screenKeyboard";
 import { scrollerAt } from "./scrollerAt";
 import { TOP_BAR_ATTR } from "./topBar";
 // The touch / pen "hold a row" gesture, shared by the note rows (hooks/useSidebarDrag), the tag rows
@@ -27,6 +28,13 @@ const seenPartOfPage = () => ({
   top: document.querySelector(`[${TOP_BAR_ATTR}]`)?.getBoundingClientRect().bottom ?? 0,
   bottom: document.querySelector(".mobile-bottom-nav")?.getBoundingClientRect().top || windowHeight(),
 }) as DOMRect; // only the two edges a list that scrolls up and down reads
+
+/** Where the keyboard's bar begins; no bar drawn: nowhere. It lies over the foot of whatever scrolls (often from the
+ *  middle of a phone's window down), so a finger can only get as far as its top. */
+function keyboardBarTop(): number {
+  const bar = document.querySelector(`[${KEYBOARD_BAR_ATTR}]`)?.getBoundingClientRect();
+  return bar && bar.height > 0 ? bar.top : Infinity;
+}
 
 /** Edge auto-scroll while a held row is dragged near the edge of what scrolls. Defaults to the sidebar's
  *  rows (vertical); any other caller passes its own `list` (null: nothing to scroll), a row of tabs also `axis: "x"`. */
@@ -65,7 +73,7 @@ export function createEdgeAutoScroll(
       let speed = 0;
       const at = axis === "x" ? state.x : state.y;
       const near = axis === "x" ? rect.left : rect.top;
-      const far = axis === "x" ? rect.right : rect.bottom;
+      const far = axis === "x" ? rect.right : Math.min(rect.bottom, keyboardBarTop());
       if (at < near + edge) speed = -Math.round(((near + edge - at) / edge) * maxSpeed);
       else if (at > far - edge) speed = Math.round(((at - (far - edge)) / edge) * maxSpeed);
       if (speed !== 0) {

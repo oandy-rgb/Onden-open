@@ -24,6 +24,7 @@ export const ONDEN_MCP_TOOL_NAMES = Object.freeze([
   "getAttachment",
   "getNode",
   "getNotePage",
+  "getQuestionFile",
   "getSessionLog",
   "getSlides",
   "listChildren",

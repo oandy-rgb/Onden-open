@@ -10,6 +10,7 @@
   {"code": "rows_of_agent_runners", "sql": "SELECT 1 FROM agent_runners"},
   {"code": "rows_of_agent_sessions", "sql": "SELECT 1 FROM agent_sessions"},
   {"code": "rows_of_agent_session_events", "sql": "SELECT 1 FROM agent_session_events"},
+  {"code": "rows_of_question_files", "sql": "SELECT 1 FROM question_files"},
   {"code": "rows_of_ai_suggestions", "sql": "SELECT 1 FROM ai_suggestions"},
   {"code": "rows_of_blobs", "sql": "SELECT 1 FROM blobs"},
   {"code": "rows_of_imported_media", "sql": "SELECT 1 FROM imported_media"},

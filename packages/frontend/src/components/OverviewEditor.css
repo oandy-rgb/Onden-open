@@ -140,10 +140,11 @@
 .note-document .note-meta-line :is(.space-chip, .prop-tag--add, .course-slot-line, .course-slot-today) > svg { display: inline-block; vertical-align: -0.1em; }
 /* The space between icon and words is the flex gap they had (an inline box has no gap); a lone ＋ (the note has tags) has no words after it. */
 .note-document .note-meta-line :is(.space-chip, .title-tag-row--empty .prop-tag--add, .course-slot-line, .course-slot-today) > svg { margin-inline-end: var(--ac-space-2); }
-@media (hover: hover) {
+/* `pointer: fine` too: Samsung Internet on a tablet says it can hover, and the hidden x kept 20px of room between the tags. */
+@media (hover: hover) and (pointer: fine) {
   .note-document .prop-tag--applied:not(:hover, :focus-within, :has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { opacity: 0; }
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   @container pane (width > 900px) {
     /* Folded, it also gives back the line's gap after it, so a part that follows (the place) does not stand two gaps away. */
     .note-document :is(.title-tag-row--empty, .note-place-row--empty):not(:focus-within) { max-width: 0; overflow: hidden; opacity: 0; margin-inline-end: calc(-1 * var(--ac-space-6)); }
@@ -152,7 +153,7 @@
 }
 /* Touch and a narrow pane: no hover (or no room for it), so the tag x shows only on the open chip (its card), and the
  * ＋ is always there, faint. Said twice: a media query and a container query cannot share one condition. */
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .note-document .prop-tag--applied:not(:has(.prop-tag-name[aria-expanded="true"])) .prop-tag-remove { display: none; }
   .note-document :is(.title-tag-row--empty, .note-place-row--empty) .prop-tag--add { opacity: var(--ac-opacity-disabled); }
 }

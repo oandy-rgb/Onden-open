@@ -11,6 +11,7 @@ export {
   requestFocus, resetFocusStore, setFocusExpanded, useFocusMinutes, useFocusState,
 } from "./focusStore";
 export type { FocusState, RunningFocus } from "./focusStore";
-export { focusBigClock, focusClockText, focusLengthLabel, focusMinutesSpent, focusWrittenMessage } from "./focusText";
+export { focusClockText } from "./focusText";
+export { focusBigClock, focusLengthLabel, focusMinutesSpent, focusWrittenMessage } from "./focusReportText";
 export { breakStartedMessage, breakTitle, focusCycleLabel, focusRoundSub, runSummaryText } from "./focusCycleText";
 export { askAfterBreak, beginBreak, beginNextRound, endRunHere } from "./focusRunSteps";

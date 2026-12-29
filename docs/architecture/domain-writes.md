@@ -1,7 +1,7 @@
 # 領域寫入模組
 
 > 狀態：現行（最後確認 2026-11-20）
-> 涵蓋：packages/frontend/src/lib/data/domainWriters.ts, packages/frontend/src/lib/data/taskWriter.ts, packages/frontend/src/lib/data/propertyWriter.ts, packages/frontend/src/lib/data/tagWriter.ts, packages/frontend/src/lib/data/relationWriter.ts, packages/frontend/src/lib/data/canvasWriter.ts, packages/frontend/src/lib/data/writeLifecycle.ts, packages/frontend/src/lib/data/optimisticFields.ts, packages/frontend/src/lib/taskMirror.ts
+> 涵蓋：packages/frontend/src/lib/data/domainWriters.ts, packages/frontend/src/lib/data/screenWriters.ts, packages/frontend/src/lib/data/taskWriter.ts, packages/frontend/src/lib/data/propertyWriter.ts, packages/frontend/src/lib/data/tagWriter.ts, packages/frontend/src/lib/data/relationWriter.ts, packages/frontend/src/lib/data/canvasWriter.ts, packages/frontend/src/lib/data/writeLifecycle.ts, packages/frontend/src/lib/data/optimisticFields.ts, packages/frontend/src/lib/taskMirror.ts
 
 > 總圖：一次寫入從按鍵到別台裝置收到的全貌，見[線上操作冪等提案的第 6 節](proposals/online-op-idempotency-2026-12-06.md#6-一次寫入的總圖跨前後端)。
 
@@ -15,6 +15,7 @@
 `nodeMutations.typedRenameStarts`（離開欄位才算改完）；別篇的 `[[舊名]]` 因此連不到時，提議把舊名加成 `aliases`。
 很少用到的 writer 在第一次呼叫時才載入程式碼（`loadedOnFirstUse`），例如「拆成幾則」的 `noteSplitWriter`
 （[split-large-note-2026-12-05.md](proposals/split-large-note-2026-12-05.md)：它可以離線排隊，`lib/offlineWarmup` 先抓好它的程式碼）。
+只有「用到才載的畫面」會呼叫的 writer（貼紙、關係圖位置、標籤欄位、標籤功能）建在 `screenWriters`，同一個 context，不進開機 JS。
 
 工作區設定若整組延後載入，連續修改網站版面時第二次保存會讀到第一筆之前的版次。
 所以首頁與版面仍立即套用，只有需等伺服器的功能、訂閱空間、日界設定延後載入。

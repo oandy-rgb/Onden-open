@@ -18,7 +18,7 @@ vi.mock("../modules", async (original) => ({
   SITE_PUBLISHER: { buildIntroSite: writers.buildIntroSite },
 }));
 const installTagPack = vi.hoisted(() => vi.fn());
-vi.mock("../lib/moduleLibrary", async (original) => ({ ...await original<typeof import("../lib/moduleLibrary")>(), installTagPack }));
+vi.mock("../lib/tagPackInstall", async (original) => ({ ...await original<typeof import("../lib/tagPackInstall")>(), installTagPack }));
 const imported = vi.hoisted(() => ({ ids: new Set<string>() }));
 vi.mock("../hooks/useModuleFilter", () => ({ useModuleFilter: () => (id: string) => imported.ids.has(id) }));
 

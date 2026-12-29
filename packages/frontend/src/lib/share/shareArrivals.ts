@@ -8,7 +8,8 @@ import { reads } from "../data/reads";
 import { arrivalForThisAccount } from "../captureArrival";
 import { registerModuleState } from "../moduleState";
 import type { IncomingShare } from "./shareInbox";
-import { draftWithTitle, mergeShares, parseSharePayload, type RawShare } from "./sharePayload";
+import { parseSharePayload, type RawShare } from "./sharePayload";
+import { draftWithTitle, mergeShares } from "./shareForms";
 import { shareIntentPlugin, takeNativeShare, takeWebShares } from "./shareSources";
 
 let nextId = 1;

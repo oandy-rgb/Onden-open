@@ -4,7 +4,8 @@
 // the people who share their spaces, read-only. Personal spaces never appear.
 
 import { reads } from "../../lib/data";
-import { spaceApi, type Space } from "../../lib/spaces";
+import { type Space } from "../../lib/spaces";
+import { spaceApi } from "../../lib/spaceApi";
 import type { SpaceOverview, SpacePermission } from "@onden/contract";
 import type { EffectiveReach } from "@onden/contract";
 

@@ -72,6 +72,15 @@ export function capabilitiesFor(isOwner: boolean, spaces: Space[], loaded: boole
   };
 }
 
+/** The spaces a new top-level note may go in, the personal space first: not the
+ *  system space, not one where this person only reads. */
+export function writableSpaces(spaces: readonly Space[]): Space[] {
+  const caps = capabilitiesFor(false, [...spaces], true);
+  return spaces
+    .filter((s) => s.kind !== "system" && caps.canMoveInto(s))
+    .sort((a, b) => Number(b.kind === "personal") - Number(a.kind === "personal"));
+}
+
 /** Whether the person may change `node`, asked outside React, of the data a writer holds. */
 export function canEditIn(data: { actor_is_owner?: boolean }, node: Parameters<Capabilities["canEdit"]>[0]): boolean {
   const spaces = [...loadedSpaces()];

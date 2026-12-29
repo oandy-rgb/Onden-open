@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { MarkdownEditorHandle } from "./MarkdownEditor";
-import { claimNoteBodyFocus, reclaimFocus, noteBodyFocusWaiting, onNoteBodyFocusRequest } from "../lib/cardTitleFocus";
+import { claimNoteBodyFocus, noteBodyFocusWaiting, onNoteBodyFocusRequest } from "../lib/cardTitleFocus";
+import { reclaimFocus } from "../lib/titleFieldFocus";
 import { holdFor } from "../lib/typingHold";
 
 /** A note made with a title or a body already (the palette's 「建立筆記：…」, a template) is typed into at the end of its

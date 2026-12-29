@@ -2,7 +2,8 @@ import type { ContentNode, Tag } from "../../lib/api";
 import { t } from "../../lib/i18n";
 import { setNoteSwitch } from "../../lib/noteSwitch";
 import { functionCatalog } from "../../lib/tagFunctions";
-import { functionModule, nodeHasTagModule } from "../../lib/tagModules";
+import { functionModule } from "../../lib/tagModules";
+import { nodeHasTagModule } from "../../lib/tagAbilities";
 import { MODULES, type ModuleFilter, type NoteFunctionRow } from "../../modules";
 
 /** 「還能用在這則」 from the function catalog (lib/tagFunctions): each function the

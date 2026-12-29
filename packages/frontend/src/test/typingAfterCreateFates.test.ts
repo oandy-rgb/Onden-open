@@ -10,7 +10,8 @@ vi.mock("../lib/localDb", () => ({
   storeRejectedWrite: vi.fn(async (request: object, rejection: string) => ({ ...request, id: ++row.id, attempts: 0, rejection })),
 }));
 import { useNodeCreation as nodeCreation } from "../hooks/useNodeCreation";
-import { claimNoteTitleFocus, focusTitleField } from "../lib/cardTitleFocus";
+import { claimNoteTitleFocus } from "../lib/cardTitleFocus";
+import { focusTitleField } from "../lib/titleFieldFocus";
 import { noteWriter, recovery } from "../lib/data";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { getNode, resetAppState } from "../lib/appStore";

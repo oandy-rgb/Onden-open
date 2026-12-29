@@ -8,8 +8,8 @@
 // A note under a note always takes that note's space (the database keeps them
 // equal), so only a top-level target carries a space.
 import type { ContentNode } from "./api";
-import { capabilitiesFor } from "./capabilities";
 import { PREFS, getPref, removePref, setPref } from "./prefs";
+import { writableSpaces } from "./capabilities";
 import type { Space } from "./spaces";
 import { isSystemNode } from "./systemNodes";
 import { isRetiredBoardKind } from "./whiteboardNote";
@@ -41,15 +41,6 @@ export function initialNewNoteTarget(requestedSpaceId: string | null | undefined
 export function setNewNoteTarget(target: NewNoteTarget | null): void {
   if (!target) removePref(PREFS.quickCaptureTarget);
   else setPref(PREFS.quickCaptureTarget, target.kind === "note" ? target.noteId : `${SPACE_PREFIX}${target.spaceId}`);
-}
-
-/** The spaces a new top-level note may go in, the personal space first: not the
- *  system space, not one where this person only reads. */
-export function writableSpaces(spaces: readonly Space[]): Space[] {
-  const caps = capabilitiesFor(false, [...spaces], true);
-  return spaces
-    .filter((s) => s.kind !== "system" && caps.canMoveInto(s))
-    .sort((a, b) => Number(b.kind === "personal") - Number(a.kind === "personal"));
 }
 
 /** The remembered space, while it is still writable and there is a choice to

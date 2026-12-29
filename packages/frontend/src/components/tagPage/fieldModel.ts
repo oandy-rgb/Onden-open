@@ -1,5 +1,6 @@
 import type { ContentNode, Tag } from "../../lib/api";
-import { draftFieldClashes, namesTakenAround, tagFields } from "../../lib/tagFields";
+import { tagFields } from "../../lib/tagFields";
+import { draftFieldClashes, namesTakenAround } from "../../lib/tagFieldEdits";
 import type { FieldDef } from "../TagsPanel";
 import { promotableProperties } from "./promotable";
 import type { TagTreeModel } from "./tagTreeModel";

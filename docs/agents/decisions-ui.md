@@ -263,7 +263,7 @@
   在筆記最上面時文字跟著欄位上移那兩列的高度（頂端之上無處可捲）。返回鍵、編輯器自己的工具列不變。檢查 `e2e/browser-app/shortTypingLayout.mjs`。
 - **編輯功能列何時出現（2026-12-21，#3051）**：寫字中且（手機版面 ≤ 900 px，或主要指標是手指 `(pointer: coarse)`，或**螢幕有觸控但主要指標不是手指、而且螢幕鍵盤真的升起了**）。
   第三條給寬的平板：接了滑鼠、觸控板、觸控筆或系統這樣回報時，`(pointer: coarse)` 是 false，只靠它功能列與短高度版面（同一個 `barUp`）都不出現。
-  「螢幕鍵盤升起」只能從可見高度變小推，而變小也可能是拉矮視窗、下方停駐開發者工具、分割螢幕、捏合放大，所以規則寫在**一個純函式**（`lib/screenKeyboard.ts` 的 `stepScreenKeyboard`，轉移表在檔案開頭，`hooks/useEditorKeyboard` 只餵事件、讀結果）：
+  「螢幕鍵盤升起」只能從可見高度變小推，而變小也可能是拉矮視窗、下方停駐開發者工具、分割螢幕、捏合放大，所以規則寫在**一個純函式**（`lib/screenKeyboardSteps.ts` 的 `stepScreenKeyboard`，轉移表在檔案開頭，`hooks/useEditorKeyboard` 只餵事件、讀結果）：
   升起是相對**手指或筆按進編輯器那一刻**的可見高度（不是「曾看過的最高」），在按下（或之後取得焦點，取較晚者）之後的時間窗內少了超過 150 px、寬度沒變、沒有被捏合放大，才算鍵盤；
   時間窗 `RISE_WINDOW_MS` 3 秒、第一段太小（≤ 150 px）但已經開始降時**每次按下最多延長一次** `FALLING_EXTEND_MS` 1 秒（所以最長約 4 秒；一個每 0.9 秒矮 10 px 的視圖延不下去），**兩個數字都是暫定值，沒有實機量測**（repo 只記錄 Tab S9 的三星鍵盤分段、升得慢，測試用 300 ms 一段、約 0.7 秒到位）。
   窗內再按一次（手指或筆）時，比較的基準取「舊基準」與「這時的可見高度」中較高的那個：晚升起的鍵盤收起、不到 3 秒又點一下，不會拿比現在矮的舊高度當基準，功能列才回得來。
@@ -394,16 +394,16 @@
 - **左右**：`.app-shell` 的左右內距吃側邊內縮（橫向拿 iPhone 時的缺口），裡面的東西（例如手機筆記頁的頂條）**不要再加一次**；放在 `.app-shell` 外面、自己 `position: fixed` 的（頂端列、底部導覽、同步條、底部面板、通知、手機輸入工具列、登入頁）各自吃一次。
 - **浮在上面的東西**（通知堆、手機輸入工具列、裝置通知、旅行時詢問）離邊緣的距離寫成 `max(原本距離, 內縮)` 或 `原本距離 + 內縮`，沒有內縮時與原來相同。彈出選單（`ui-popover`）由 `usePopover` 算位置，不在 CSS 讓位，頂端列在它上方，一般碰不到邊。
 - **覆蓋整個視窗的東西**（放大的 PDF／手寫頁、對話框 `.ui-modal`、歷史、錯誤頁、設定）把內縮算進自己的內距，背景仍鋪滿到螢幕邊。
-- **瀏覽器回報 0、視窗卻在狀態列底下**（issue #3051：擁有者的 Galaxy Tab S9 橫向，系統更新後）。`appShell/statusBarBoot.js` 的 `assumedStatusBar` 在下面**全部**成立時假定頂端內縮 24px（Android 狀態列至少 24）：
+- **瀏覽器回報 0、視窗卻在狀態列底下**（issue #3051：擁有者的 Galaxy Tab S9 橫向，系統更新後）。`appShell/statusBarBoot.js` 的 `assumedInsets` 在下面**全部**成立時假定頂端內縮 24px（Android 狀態列至少 24）：
   `display-mode: standalone`、Chromium on Android、沒有元素在全螢幕、視窗寬＝螢幕的某一邊（±2，兩邊的四捨五入）、螢幕另一邊減去視窗高 < 24。其他情況一律 0。
   - Android 用 `"onorientationchange" in window`（Chromium 只在 Android 版開 `OrientationEvent`，「電腦版網站」改了 user agent 也不影響）加 `navigator.vendor === "Google Inc."`（排除 iOS WebKit）判斷，所以桌面的已安裝 App（含工作列隱藏的最大化視窗）、iPhone 主畫面 App 是 0；Android App（Capacitor）與瀏覽器分頁不是 standalone。
-  - **三星瀏覽器（user agent 有 `SamsungBrowser`）只看量到的大小**，不問 `display-mode`、也不問是不是 Chrome 的廠商名（2026-12-28）：擁有者的平板用的是三星瀏覽器 31，12-23 加的規則在上面沒有生效；從截圖看頁面底部被切掉，頁面高度幾乎等於螢幕，所以高度條件成立，沒過的只剩「認出是安裝版」那幾條。是哪一條沒有讀過。分頁有瀏覽器自己的工具列，沒用到的高度超過 24，不會誤判；使用者自己關掉狀態列又收起工具列時，上面會多空 24px。
+  - **三星瀏覽器（user agent 有 `SamsungBrowser`）只看量到的大小**，不問 `display-mode`、也不問是不是 Chrome 的廠商名（2026-12-28）：擁有者的平板用的是三星瀏覽器 31，12-23 加的規則在上面沒有生效；從截圖看頁面底部被切掉，頁面高度幾乎等於螢幕，所以高度條件成立，沒過的只剩「認出是安裝版」那幾條。（真正的原因見下面 2026-12-30。）分頁有瀏覽器自己的工具列，沒用到的高度超過 24，不會誤判；使用者自己關掉狀態列又收起工具列時，上面會多空 24px。
   - 視窗高：輸入欄位有焦點時取這個寬度看過最高的值（鍵盤縮小視窗不改答案），沒有焦點時取現在的值（進分割畫面會發現）。
   - head 裡的行內 script（第一次繪製前就有答案，不進開機 JS；`appCsp.ts` 列它的雜湊，改了函式要更新）寫 `--onden-assumed-safe-top`；`chrome-heights.css` 只在 `env()` 是 0 時採用它，瀏覽器一回報真的內縮就以它為準，兩者不相加。
   - 不處理（維持原狀）：三鍵導覽列（沒用到的高度是 48）、分割／浮動視窗、頁面縮放不是 100%、Firefox。實際狀態列高於 24 時仍會蓋住超出的部分。
-  - **這是從截圖算出來的，還沒在實機確認**：截圖推得螢幕高 752.5、頁面結束在 737.5；Chrome 回報的 `screen.height`、`innerHeight`、`env()` 沒有在那台讀過。
-- **同一台上鍵盤升起時頁面大小不變（尚未修）**：`navigator.virtualKeyboard.overlaysContent = true` 時，Chromium 的 `geometrychange` 高度直接取 Android 的 IME 內縮（`CompositorViewHolder` → `KeyboardUtils.calculateKeyboardHeightFromWindowInsets`），不靠視窗有沒有縮小，但這台會不會收到沒辦法從原始碼判斷。
-  代價是確定的：這個設定蓋過 `interactive-widget=resizes-content`，今天會縮版面的瀏覽器就不再縮，`lib/editorKeyboard` 讀到的鍵盤高度變 0。所以在實機讀到數值之前不加。
+  - **2026-12-30 用 USB 在那台平板讀到的**（Galaxy Tab S9、Android 15、三星瀏覽器 31，安裝版）：視窗 1205×753 就是整個螢幕，四邊 `env()` 都是 0，`display-mode: standalone` 成立，而 **`screen` 固定回報 1440×900**，所以前兩版拿 `screen` 比大小永遠不成立。現在「三星、安裝版、`screen` 是 1440×900」直接假定頂端 24、底部 16（手勢列實測 15）。同一台的一般分頁不是 standalone；Chrome 的安裝版回報真的 `screen`，視窗也在兩條列之間，都不受影響。拿掉 `viewport-fit=cover` 重新載入，結果一樣。
+- **三星瀏覽器的安裝版讀不到鍵盤（尚未修，2026-12-30 實機量到）**：鍵盤升起時 `innerHeight`、`visualViewport.height` 都不變，沒有任何 `resize`；`navigator.virtualKeyboard.overlaysContent = true` 之後 `boundingRect` 仍是 0，也沒有 `geometrychange`。網頁沒有辦法知道鍵盤在哪裡，所以手機輸入工具列不出現、游標可能在鍵盤後面。
+  同一台上，三星瀏覽器的一般分頁（625 → 284）和 Chrome 的安裝版（`visualViewport` 658 → 316）都正常，工具列也出現：用 Chrome 安裝就沒有這個問題。不加 `overlaysContent`：它在這台沒有用，還會讓其他瀏覽器不再縮版面。
 - **2026-12-23：Android App 的系統列圖示跟著 App 的深淺色**（擁有者的手機截圖：三鍵導覽、深色 App，下方系統列是白的）。原生的 `SystemBars` 沒被告知時跟著**系統**的深淺色；套用主題的同一處（`settings/themeColor.ts`）在開機與執行中切換時也告訴它 App 的深淺色（狀態列與導覽列一起）。
   **只在頁面畫到系統列底下時才改**（`lib/documentAccess.ts` 的 `pageUnderSystemBars`：四個內縮變數有一個大於 0）。沒有內縮時（WebView 140 之前、Android 14 以下）原生層自己替系統列留白，底色是系統主題的 `windowBackground`，而且每次 `setStyle` 都會重設成它；這時改成 App 的圖示深淺可能淺底配淺圖示看不見，所以保留原生預設、不呼叫。開機時主題在第一次畫面出來前就套用，那時原生層還沒把系統列交給頁面（內縮是 0），所以視窗改變大小、頁面變成畫到系統列底下時，再用最後要的深淺色套一次（`onPageUnderSystemBarsChange`）。腳本跑起來之前（啟動畫面）仍跟系統。測試：`test/systemBars.test.ts`。
 - **安裝到主畫面的網頁 App 的導覽列**：網頁沒有設定導覽列顏色的 API。依公開回報（不是官方文件），新版 Chrome 用安裝當下 manifest 的 `theme_color` 畫導覽列（[Chromium 40759522](https://issues.chromium.org/issues/40759522)），只有一個固定值；Onden 的是淺色紙色，深色主題下看起來就是白的。改成深色會換淺色主題的人遇到反過來的情況，所以沒改，留給擁有者決定。

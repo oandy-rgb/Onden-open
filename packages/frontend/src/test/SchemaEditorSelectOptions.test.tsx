@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { useState } from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { SchemaEditor, type FieldDef } from "../components/TagsPanel";
-import { parseOptionList } from "../lib/tagFields";
+import { parseOptionList } from "../lib/tagFieldEdits";
 
 let latest: FieldDef[] = [];
 function Harness() {

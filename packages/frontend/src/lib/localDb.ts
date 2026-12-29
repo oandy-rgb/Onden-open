@@ -218,10 +218,8 @@ export function reopenStalledLocalCopy(): Promise<boolean> {
   return reopening;
 }
 
-/** The page goes into the back/forward cache and is opened anew if it comes back (BrowserAppShell): end its worker, as
- *  closing the tab would. WebKit keeps a cached page's IndexedDB transaction open (the whole-copy save that leaving
- *  starts), and the next page then cannot open the copy, so what was typed just before is not sent. Calls fail from here
- *  on: a write that cannot be queued stays in its recovery entry, which the next page takes over. */
+/** The page goes into the back/forward cache and is opened anew if it comes back (components/BuilderWorkspace.tsx, which says why): end
+ *  its worker, as closing the tab would. Calls fail from here on: a write that cannot be queued stays in its recovery entry, which the next page takes over. */
 export function endLocalCopyWithPage(): void {
   pageEnded = true;
   if (getLocalCopyState() !== "keptByNode") stopUsingWorker("unresponsive");

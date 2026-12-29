@@ -19,7 +19,7 @@
 // workspace with the same ids; each scenario names what it means to achieve
 // (`expect`), in terms the replay judges against database rows.
 
-import { afterAll, beforeEach, describe, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -362,25 +362,31 @@ function memberLevel(level: "view" | "edit"): string {
   return oldVocabulary ? (level === "view" ? "viewer" : "editor") : level;
 }
 
+/** `spaceApi` lives in lib/spaceApi.ts; older releases export it from lib/spaces.ts. */
+async function spaceApiOf(load: Harness["load"]) {
+  const own = await load("spaceApi").catch(() => null);
+  return (own ?? await load("spaces")).spaceApi;
+}
+
 // Space and member writes (Settings › Spaces and members). The member body
 // field was renamed by the owner/member change of 2026-10-23 (migrations 125–128).
 scenario("space.create", [{ spaceByName: "Study group" }], async ({ load }) => {
-  const { spaceApi } = await load("spaces");
+  const spaceApi = await spaceApiOf(load);
   return (spaceApi as any).create("Study group");
 }, { onlineOnly: true });
 
 scenario("space.set member permission (edit)", [{ member: { space: ID.space, actor: ID.person }, permission: "edit" }], async ({ load }) => {
-  const { spaceApi } = await load("spaces");
+  const spaceApi = await spaceApiOf(load);
   return (spaceApi as any).setMember(ID.space, ID.person, memberLevel("edit"));
 }, { onlineOnly: true, personPermission: "view" });
 
 scenario("space.set member permission (view)", [{ member: { space: ID.space, actor: ID.person }, permission: "view" }], async ({ load }) => {
-  const { spaceApi } = await load("spaces");
+  const spaceApi = await spaceApiOf(load);
   return (spaceApi as any).setMember(ID.space, ID.person, memberLevel("view"));
 }, { onlineOnly: true });
 
 scenario("space.remove member", [{ member: { space: ID.space, actor: ID.person }, permission: null }], async ({ load }) => {
-  const { spaceApi } = await load("spaces");
+  const spaceApi = await spaceApiOf(load);
   return (spaceApi as any).setMember(ID.space, ID.person, null);
 }, { onlineOnly: true });
 
@@ -406,12 +412,12 @@ scenario("view.remove", [{ view: { owner: ID.tag, id: ID.view, fields: null } }]
 }, { onlineOnly: true });
 
 scenario("space.rename and capabilities", [{ space: ID.space, fields: { name: "Study group 2" } }], async ({ load }) => {
-  const { spaceApi } = await load("spaces");
+  const spaceApi = await spaceApiOf(load);
   return (spaceApi as any).update(ID.space, { name: "Study group 2", capabilities: { external_ai: false } });
 }, { onlineOnly: true });
 
 scenario("space.move a note into a space", [{ node: ID.alpha, fields: { space_id: ID.space } }], async ({ load }) => {
-  const { spaceApi } = await load("spaces");
+  const spaceApi = await spaceApiOf(load);
   return (spaceApi as any).move(ID.alpha, ID.space, 1);
 }, { onlineOnly: true });
 
@@ -458,6 +464,10 @@ async function emptyWorkspace(): Promise<Record<string, unknown>> {
 }
 
 describe("capture client writes", () => {
+  // Loaded first, as the app does: reached first through one writer's own file, the data layer's import cycle
+  // can leave later names of lib/data (spaceWriter) undefined. Releases without lib/data skip this.
+  beforeAll(async () => { await import(/* @vite-ignore */ `../lib/${"data/index"}`).catch(() => {}); }, 60_000);
+
   beforeEach(() => {
     rec.requests.length = 0; rec.counter = 0; rec.offline = false;
     // client_updated_at and friends: a fixed clock keeps a re-capture's diff to real changes.

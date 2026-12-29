@@ -1,9 +1,8 @@
 // 「分享 → Onden」: what another app shares becomes the quick-capture draft
 // (lib/share/sharePayload.ts) — a link, text, images, several at once.
 import { describe, expect, it } from "vitest";
-import {
-  asUploadableImage, bareHttpUrl, draftWithTitle, fileFromNative, findUrl, mergeShares, parseSharePayload, rawShareFromForm,
-} from "../lib/share/sharePayload";
+import { asUploadableImage, bareHttpUrl, findUrl, parseSharePayload } from "../lib/share/sharePayload";
+import { draftWithTitle, fileFromNative, mergeShares, rawShareFromForm } from "../lib/share/shareForms";
 
 const image = (name: string, type: string) => new File([new Uint8Array([1, 2, 3])], name, { type });
 

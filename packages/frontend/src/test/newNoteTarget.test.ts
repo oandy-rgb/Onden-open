@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { bindAccountStorage } from "../lib/accountStorage";
 import { PREFS, getPref, setPref } from "../lib/prefs";
-import { initialNewNoteTarget, rememberedSpace, setNewNoteTarget, spaceTarget, topLevelSpace, writableSpaces } from "../lib/newNoteTarget";
+import { initialNewNoteTarget, rememberedSpace, setNewNoteTarget, spaceTarget, topLevelSpace } from "../lib/newNoteTarget";
+import { writableSpaces } from "../lib/capabilities";
 import type { Space } from "../lib/spaces";
 
 const space = (id: string, kind: Space["kind"], over: Partial<Space> = {}): Space => ({

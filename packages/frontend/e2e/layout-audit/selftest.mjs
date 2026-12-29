@@ -144,6 +144,14 @@ const CASES = [
     html: `<ul role="tree" style="margin:20px;padding:0;list-style:none"><li role="treeitem" aria-level="1" style="padding-left:10px">甲</li><li role="treeitem" aria-level="1" style="padding-left:10px">乙</li><li role="treeitem" aria-level="1" style="padding-left:14px">丙</li><li role="treeitem" aria-level="1" style="padding-left:10px">丁</li></ul>` },
   { rule: "R8", name: "同層對齊", bad: false, vp: "desktop",
     html: `<ul role="tree" style="margin:20px;padding:0;list-style:none"><li role="treeitem" aria-level="1" style="padding-left:10px">甲</li><li role="treeitem" aria-level="1" style="padding-left:10px">乙</li><li role="treeitem" aria-level="1" style="padding-left:10px">丙</li></ul>` },
+  { rule: "R8", name: "面板裡沒有清單 role 的列：圖示 20 和 18，字差 2px", bad: true, vp: "mobile",
+    html: `<div role="dialog" style="display:flex;flex-direction:column;align-items:flex-start;margin:20px"><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="20" height="20"></svg>設定</button><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="18" height="18"></svg>登出</button></div>` },
+  { rule: "R8", name: "面板裡上下排的列：圖示同大、字對齊（狀態圓點佔同寬的格）", bad: false, vp: "mobile",
+    html: `<div role="dialog" style="display:flex;flex-direction:column;align-items:flex-start;margin:20px"><div style="display:grid;grid-template-columns:20px 1fr;column-gap:10px;padding:0 8px;width:300px;box-sizing:border-box"><span style="width:8px;height:8px;justify-self:center"></span><span>已連線</span></div><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="20" height="20"></svg>設定</button><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="20" height="20"></svg>登出</button></div>` },
+  { rule: "R8", name: "面板裡左右並排的圖示按鈕不算上下排", bad: false, vp: "mobile",
+    html: `<div role="dialog" style="display:flex;flex-direction:column;align-items:flex-start;margin:20px"><div style="display:flex"><button style="display:flex;gap:10px;align-items:center;justify-content:center;width:100px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="16" height="16"></svg>筆記</button><button style="display:flex;gap:10px;align-items:center;justify-content:center;width:100px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="16" height="16"></svg>很長的標籤</button></div><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="16" height="16"></svg><span>最上層</span></button></div>` },
+  { rule: "R8", name: "開頭的字包在有內距的搜尋標示裡：標示框對齊就算對齊", bad: false, vp: "mobile",
+    html: `<div role="dialog" style="display:flex;flex-direction:column;align-items:flex-start;margin:20px"><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="16" height="16"></svg><span><mark style='padding:0 2px'>版面</mark>檢查</span></button><button style="display:flex;gap:10px;align-items:center;width:300px;height:44px;padding:0 8px;border:0"><svg aria-hidden="true" width="16" height="16"></svg><span>父筆記</span></button></div>` },
   { rule: "R9", name: "手機點過之後 :hover 色留在列上", bad: true, vp: "mobile",
     html: `<style>li button{display:block;width:100%;height:44px;background:#fff;border:0;text-align:left}li button:hover{background:#333;color:#fff}</style><ul style="margin:0;padding:0;list-style:none"><li><button>甲</button></li><li><button>乙</button></li></ul>` },
   { rule: "R9", name: "只在有 hover 裝置才換色（@media (hover:hover)）", bad: false, vp: "mobile",
@@ -215,6 +223,10 @@ const CASES = [
     html: `<style>@media (forced-colors: active){[aria-pressed="true"]{outline:2px solid Highlight}}</style><button aria-pressed="true">按下</button><button aria-pressed="false">沒按</button>` },
   { rule: "R20", name: "強制配色下關著的開關，滑塊和頁面同色", bad: true, vp: "desktop",
     html: `<button role="switch" aria-checked="false" aria-label="開關" style="width:40px;height:22px"><span style="display:block;width:16px;height:16px;background:gray"></span></button>` },
+  { rule: "R21", name: "手指點手寫頁，程式拿焦點就畫出焦點框", bad: true, vp: "mobile",
+    html: `<style>[tabindex]:focus-visible{outline:2px solid red}</style><div tabindex="0" style="height:500px" onpointerdown="this.focus()">手寫頁</div>` },
+  { rule: "R21", name: "指標帶來的焦點有記號，不畫框", bad: false, vp: "mobile",
+    html: `<style>[tabindex]:focus-visible{outline:2px solid red}[tabindex]:focus-visible[data-pointer-focus]{outline:none}</style><div tabindex="0" style="height:500px" onpointerdown="this.setAttribute('data-pointer-focus', ''); this.focus()">手寫頁</div>` },
 ];
 
 const browser = await playwright.chromium.launch();

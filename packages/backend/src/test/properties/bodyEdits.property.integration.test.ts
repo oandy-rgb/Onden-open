@@ -32,6 +32,10 @@ const save = fc.record({
   pick: fc.nat(),
 });
 
+/** Every run ends with these two, so it never goes without a save that names the right version and one that names another text's
+ *  (both add a line, so each makes a version; after the first there is a version of another text to name). */
+const namedBoth = (["right", "another text"] as const).map((names): Save => ({ at: 0, text: "a", add: true, based: "now", says: "typed", names, pick: 0 }));
+
 /** One run of the property: the saves, then every check on the note's edit log. `namedRight` / `namedAndChecked` count the saves that named a version. */
 let namedAndChecked = 0, namedRight = 0, onLatest = 0;
 type Save = typeof save extends fc.Arbitrary<infer T> ? T : never;
@@ -122,7 +126,7 @@ describe.skipIf(!isTestDatabase())("the edit log after any series of saves", () 
   it("every version but `created` has its edit; an exact one is its parent's text with the ops; none is missed", async () => {
     namedAndChecked = 0; namedRight = 0;
     await onNode(n, async () => {
-      await checkAsync(fc.asyncProperty(fc.array(line, { minLength: 1, maxLength: 5 }), fc.array(save, { minLength: 1, maxLength: 12 }), editLogHolds), RUN_CAP);
+      await checkAsync(fc.asyncProperty(fc.array(line, { minLength: 1, maxLength: 5 }), fc.array(save, { minLength: 1, maxLength: 12 }).map((saves) => [...saves, ...namedBoth]), editLogHolds), RUN_CAP);
     });
     // the property looked at saves that named a version, right and wrong (not vacuously)
     expect(namedRight, "saves that named the right version").toBeGreaterThan(0);

@@ -593,6 +593,9 @@ describeDb("mirror harness", () => {
 //  2. The projections disagreed about task nodes' attributes (2): a grant's projection (nodesFor)
 //     carried them, the bootstrap and the delta do not, and no later path updated or removed them.
 //     Fixed in membership.ts: nodesFor leaves a task node's attributes out too (its task row carries it).
+//  3. A grant's projection (nodesFor) carried no canvas membership: a note on a board, or a board, that
+//     the actor could read again stayed off 「出現在哪些畫布」 until a full reload (3a note, 3b board).
+//     Fixed in sync/rows.ts: the delta and nodesFor take a note's channels from one place.
 
 describeDb("findings", () => {
   for (const kind of ["full", "slim"] as const) {
@@ -638,6 +641,37 @@ describeDb("findings", () => {
       steps: [{ step: "server", op: { op: "setMember", space: 2, perm: "view" } }, { step: "delta" }],
     }, async (world, client) => {
       expect(await projectionDiff(world, client, { taskAttributes: true })).toEqual([]);
+    });
+  }, 120_000);
+
+  // 3. The member gets a space back (or for the first time): the reconcile fetches what is newly readable,
+  // and a board's membership arrives whichever of its two ends that was.
+  it("3a. a granted note that is on a board brings its place on the board", async () => {
+    await runScenario({
+      client: "member",
+      setup: [{ op: "createNote", by: "owner", space: 3, parent: null, title: "alpha", body: "one" }],
+      steps: [
+        { step: "server", op: { op: "placeOnCanvas", canvas: 0, note: 0 } },
+        { step: "delta" },
+        { step: "server", op: { op: "setMember", space: 2, perm: "view" } },
+        { step: "delta" },
+      ],
+    });
+  }, 120_000);
+
+  it("3b. a granted board brings the notes on it", async () => {
+    await runScenario({
+      client: "member",
+      setup: [
+        { op: "createNote", by: "owner", space: 0, parent: null, title: "alpha", body: "one" },
+        { op: "createCanvas", space: 3, title: "granted board" },
+      ],
+      steps: [
+        { step: "server", op: { op: "placeOnCanvas", canvas: 0, note: 0 } },
+        { step: "delta" },
+        { step: "server", op: { op: "setMember", space: 2, perm: "view" } },
+        { step: "delta" },
+      ],
     });
   }, 120_000);
 });

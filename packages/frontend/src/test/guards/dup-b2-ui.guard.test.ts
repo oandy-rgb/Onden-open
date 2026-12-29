@@ -151,11 +151,15 @@ const OUTLINE_PENDING: Exceptions = {
   "styles/sidebar.css": PENDING,
 };
 const OUTLINE_OWNER = "styles/tokens.css";
-const OUTLINE_NONE_BASELINE = 16;
-const isNone = (v: string) => /^(none|0)$/.test(v);
+const OUTLINE_NONE_BASELINE = 15;
+const isNone = (v: string) => /^(none|0)(\s*!important)?$/.test(v);
 const badOutline = (r: { body: string }) =>
   decls(r, "outline").some((v) => !isNone(v) && v !== "var(--ac-focus-outline)") ||
   decls(r, "outline-offset").some((v) => !/^var\(--ac-focus-(offset|inset)\)$/.test(v));
+
+const beatsPointerRule = (r: { selector: string; body: string }) =>
+  ["outline", "outline-style", "outline-width", "outline-color"].some((p) => decls(r, p).some((v) => v.includes("!important")))
+  || (r.selector.includes(":focus-visible") && decls(r, "box-shadow").some((v) => /var\(--ac-(ring|focus)[a-z-]*\)/.test(v)));
 
 describe("focus ring (item 8)", () => {
   it("outline and outline-offset use the focus tokens", () => {
@@ -168,7 +172,20 @@ describe("focus ring (item 8)", () => {
     countNoMoreThan(n, OUTLINE_NONE_BASELINE, "outline: none declarations");
   });
 
+  // Focus a finger, pen or mouse put there (lib/pointerFocus.ts) has no ring, whatever a component's own :focus-visible
+  // says: the one rule that says so is !important, nothing else may be, and a ring is an outline (a shadow would get past it).
+  it("no component rule can draw the ring back on pointer focus", () => {
+    const none = allRules().filter((r) => r.selector.trim() === ":focus-visible[data-pointer-focus]");
+    expect(none.map((r) => `${r.file}:${decls(r, "outline")}`)).toEqual(["styles/global.css:none !important"]);
+    const hits = allRules().filter((r) => !none.some((n) => n.file === r.file && n.line === r.line) && beatsPointerRule(r))
+      .map((r) => `${r.file}:${r.line}`);
+    expect(hits, "draw a focus ring with `outline: var(--ac-focus-outline)`: no !important outline, no shadow ring").toEqual([]);
+  });
+
   it("self-check", () => {
+    expect(beatsPointerRule({ selector: ".a", body: "outline-style: solid !important" })).toBe(true);
+    expect(beatsPointerRule({ selector: ".a:focus-visible", body: "box-shadow: var(--ac-ring-focus)" })).toBe(true);
+    expect(beatsPointerRule({ selector: ".a:focus-visible", body: "outline: var(--ac-focus-outline)" })).toBe(false);
     expect(badOutline({ body: "outline: 2px solid red; outline-offset: 2px" })).toBe(true);
     expect(badOutline({ body: "outline: 2px solid var(--accent);" })).toBe(true);
     expect(badOutline({ body: "outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-inset)" })).toBe(false);

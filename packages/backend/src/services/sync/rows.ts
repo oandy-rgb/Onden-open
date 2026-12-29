@@ -1,5 +1,5 @@
-// Edge and pointer rows the sync channels ship, with the bootstrap's endpoint
-// rules. Readability is filtered by the callers (delta.ts, membership.ts).
+// Rows the sync channels ship (delta.ts, membership.ts), with the bootstrap's
+// rules. The callers filter readability; noteSetChannels takes ids already readable.
 
 import { q } from "../../db.js";
 import { db } from "../../dbKysely.js";
@@ -9,6 +9,9 @@ import { attributeColumnsSql, edgeColumnsSql, pointerColumnsSql } from "../syncP
 import type { AttributeDelta, NodeEdge, NotePointer } from "@onden/contract";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { SIBLING_ORDER_P } from "../orderKeys.js";
+import { anchorRowsForNotes } from "../blockAnchors/index.js";
+import { bindingRowsForNotes } from "../blockLinks.js";
+import { canvasMembershipsTouching } from "../canvasMemberships.js";
 
 /** Every attribute of the live notes among `ids`: what a note that comes (back) to a device travels with. The device
  *  drops a note's attribute rows with the note, and no ATTRIBUTE_* event says them again, so sending the node row alone
@@ -61,4 +64,16 @@ export async function pointerRowsTouching(workspaceId: string, ids: string[]): P
 /** A pointer reveals both endpoints, so both must be readable (root has none). */
 export function readablePointer(row: NotePointer, readableSet: Set<string>): boolean {
   return readableSet.has(row.target_id) && (row.parent_id === null || readableSet.has(row.parent_id));
+}
+
+/** The rows that are complete for the notes they are sent with: the device replaces what it holds for
+ *  `noteIds` (`replace_for`). The delta and a grant's projection (nodesFor) both take them from here, so a
+ *  note that arrives either way arrives with the same rows. `noteIds` are already readable by the actor. */
+export async function noteSetChannels(workspaceId: string, noteIds: string[], readableSet: ReadonlySet<string>) {
+  return {
+    note_anchors: { upsert: await anchorRowsForNotes(workspaceId, noteIds), replace_for: noteIds },
+    note_link_bindings: { upsert: await bindingRowsForNotes(workspaceId, noteIds), replace_for: noteIds },
+    // The boards each note is on, and the notes on each board among them.
+    canvas_memberships: { upsert: await canvasMembershipsTouching(workspaceId, noteIds, readableSet), replace_for: noteIds },
+  };
 }

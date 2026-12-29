@@ -621,6 +621,7 @@ export async function deleteToken(authenticated: ActorCtx | null, id: string, to
     authority: { kind: "principal_admin" },
     event: { type: "TOKEN_DELETED", targetType: "token", targetId: tokenId, payload: { actor_id: id } },
     apply: async () => {
+      await revokeToken(id, tokenId); // ends the work it claimed, while the row is still there to name it
       await db.deleteFrom("agent_tokens").where("id", "=", tokenId).where("actor_id", "=", id).execute();
     },
   });

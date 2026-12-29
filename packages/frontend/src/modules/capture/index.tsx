@@ -8,8 +8,8 @@
 //     (openQuickCapture); mounted once by the shell's overlays;
 //   • the inbox page (`?view=capture`; the phone's 筆記 tab and the desktop sidebar's first row open it, it is not a nav destination) with a mark counting the
 //     captures that wait; a capture with no place of its own is a top-level
-//     note carrying the module's tag, kept out of the note tree (isPendingCapture,
-//     lib/sidebarTidy);
+//     note carrying the module's tag, kept out of the note tree (featureNotes
+//     below) until it is filed under a note;
 //   • one setting, where a capture goes when no place is named, under
 //     Settings › 書寫 (the account's, captureDestination).
 // The words of a capture may name a tag, a note or a day (captureText.ts); the
@@ -19,6 +19,7 @@
 import { Inbox } from "lucide-react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import type { BuiltInModule } from "../types";
+import { isPendingCapture } from "./inbox";
 const CaptureDestinationSetting = lazyWithReload(() => import("./CaptureDestinationSetting"));
 import CaptureNavIndicator from "./CaptureNavIndicator";
 
@@ -31,6 +32,8 @@ export { isPendingCapture, pendingCaptures, capturesOnDay } from "./inbox";
 export const captureModule: BuiltInModule = {
   id: "capture",
   appliesOwnTag: true,
+  featureNotes: ({ tags }) => (note, filedUnder) =>
+    filedUnder === null && isPendingCapture(note, tags) ? { spaceId: note.space_id ?? null } : null,
   screen: { label: "Inbox", Icon: Inbox, Component: lazyWithReload(() => import("./InboxScreen")), inNav: false },
   NavIndicator: CaptureNavIndicator,
   settings: [{

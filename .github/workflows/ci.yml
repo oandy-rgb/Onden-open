@@ -1372,6 +1372,9 @@ jobs:
       - name: A diagram loads nothing from outside and its formulas are not cut off (real browser)
         if: matrix.part == 'pages' && (success() || failure())
         run: node packages/frontend/e2e/diagrams/safety.mjs
+      - name: An AI's unaccepted words fetch nothing from outside (real browser)
+        if: matrix.part == 'pages' && (success() || failure())
+        run: node packages/frontend/e2e/ai-content/safety.mjs
       # The browser version as one of the owner's devices (transport batch 11): its own build with the switch on, against a centre process
       - name: Browser version as a device (pair, join, exchange, a tab killed midway)
         if: matrix.part == 'device' && (success() || failure())

@@ -310,6 +310,10 @@ its memberships along, and the store applies the same resolved change
 for a warm or offline start, and `canvasWriter.change` applies this device's own
 placements at once (rolled back on a refusal).
 
+A space that becomes readable again emits no node event, so `POST /api/sync/nodes` carries this channel too. The rows
+that are complete for a set of notes (`note_anchors`, `note_link_bindings`, `canvas_memberships`) come from one place
+for the delta and for that request: `noteSetChannels` (`services/sync/rows.ts`).
+
 Graph positions (`graph_positions`) are layout state written with no domain
 event, so the delta cannot see another device's drag; they stay a bootstrap /
 `?nodes=none` field. The mirror now keeps them (table `graph_positions`), and

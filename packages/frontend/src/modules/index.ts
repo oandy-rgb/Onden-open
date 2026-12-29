@@ -52,8 +52,8 @@ export { TasksMode, loadTasksMode, QuickAddTask, openQuickAddTask, TaskSheetHost
 // The day's timeline with 規劃今天 / 收工 sits on the Tasks page and on the Journal page: modules do
 // not import each other, they meet here.
 export { TaskCalendar } from "./daily"; // the lazy day/DayPane
-// Quick capture: the box the shell mounts and opens, and the rule that keeps
-// unfiled captures out of the note tree (lib/sidebarTidy).
+// Quick capture: the box the shell mounts and opens, and which notes are
+// unfiled captures.
 export { QuickCapture, openQuickCapture, isPendingCapture, pendingCaptures, capturesOnDay } from "./capture";
 
 /** Modules that are always available (no switch, not in Settings › Features).
@@ -162,8 +162,10 @@ export const SITE_MODULE: string | null = siteModule?.id ?? null;
 /** Its operations (the first-run intro site), if this build ships one. */
 export const SITE_PUBLISHER: SitePublisher | null = siteModule?.sitePublisher ?? null;
 
-/** source_types of notes the modules create by themselves (sidebarTidy). */
-export const GENERATED_SOURCE_TYPES: ReadonlySet<string> = new Set(MODULES.flatMap((m) => m.generatedSourceTypes ?? []));
+/** How each module knows its own notes (lib/featureNotes), imported or not: a feature turned off does not put its
+ *  notes back in the tree. */
+export const FEATURE_NOTES: ReadonlyArray<{ feature: string; featureNotes: NonNullable<FrontendModule["featureNotes"]> }> =
+  [...MODULES, ...BUILT_IN_MODULES].flatMap((m) => m.featureNotes ? [{ feature: m.id, featureNotes: m.featureNotes }] : []);
 
 /** The imported modules, in registry order. */
 export function importedModules(isImported: ModuleFilter = ALL_MODULES): FrontendModule[] {

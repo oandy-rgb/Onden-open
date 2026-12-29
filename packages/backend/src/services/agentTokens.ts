@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { getWorkspaceId, pool, q } from "../db.js";
+import { db } from "../dbKysely.js";
 import { UnauthorizedError } from "../spine/actor.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import type { ActorCtx, TokenAccess } from "../types.js";
 import { sha256Hex } from "../utils.js";
+import { endSession, OPEN } from "./agentSessionStore.js";
 
 // Token format: "ondt_" + 32 url-safe base64 bytes. ~256 bits of entropy.
 // "ondt" = onden token; the prefix lets admins recognise these in logs.
@@ -77,7 +79,16 @@ export async function setTokenAccess(
   return (res.rowCount ?? 0) > 0;
 }
 
-/** Soft-revoke. Sets revoked_at if not already set (idempotent). Returns true
+/** A claim runs on a key of its own (claimSession), which revoking the claiming key does not touch: end the work
+ *  those keys claimed, in the revoking transaction. Every way a key is taken away ends here. */
+async function endWorkClaimedBy(tokenIds: string[]): Promise<void> {
+  if (tokenIds.length === 0) return;
+  const open = await db.selectFrom("agent_sessions").select(["id", "workspace_id"])
+    .where("claimed_by_token_id", "in", tokenIds).where("status", "in", [...OPEN]).orderBy("created_at").forUpdate().execute();
+  for (const row of open) await endSession(row.workspace_id, row.id, "cancelled", { failCode: "connection_revoked" });
+}
+
+/** Soft-revoke, ending the work the key claimed. Sets revoked_at if not already set (idempotent). Returns true
  *  if a row transitioned to revoked, false if already revoked or not found. */
 export async function revokeToken(actorId: string, tokenId: string): Promise<boolean> {
   const res = await q(
@@ -86,7 +97,9 @@ export async function revokeToken(actorId: string, tokenId: string): Promise<boo
      WHERE id = $1 AND actor_id = $2 AND revoked_at IS NULL`,
     [tokenId, actorId],
   );
-  return (res.rowCount ?? 0) > 0;
+  const revoked = (res.rowCount ?? 0) > 0;
+  if (revoked) await endWorkClaimedBy([tokenId]);
+  return revoked;
 }
 
 /** A member is leaving: soft-revoke every live token they issued, whichever
@@ -103,7 +116,9 @@ export async function revokeTokensIssuedBy(workspaceId: string, issuerId: string
       RETURNING id`,
     [issuerId, workspaceId],
   );
-  return res.rows.map((row) => row.id);
+  const revoked = res.rows.map((row) => row.id);
+  await endWorkClaimedBy(revoked);
+  return revoked;
 }
 
 /** Resolve a bearer-token string to its actor, or null if unknown / revoked /

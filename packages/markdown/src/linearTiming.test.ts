@@ -2,8 +2,8 @@
 // of the process, or other processes, are doing.
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
-import { describe, expect, it } from "vitest";
-import { cpuMs, typicalMs, timed } from "./linearTiming.testing.js";
+import { describe, expect, it, vi } from "vitest";
+import { CLOCK_TICK_MS, cpuMs, typicalMs, timed } from "./linearTiming.testing.js";
 
 // A fixed amount of work, not a fixed wall time: on a busy runner a wall-time spin gets less CPU and every number here moves.
 let sink = 0; // keeps the optimiser from deleting the loop
@@ -40,5 +40,15 @@ describe("the CPU clock of the linear-time tests", () => {
     expect(longCalls).toBe(1 + 3);
     for (const ms of [tiny, long]) expect(Number.isFinite(ms) && ms >= 0).toBe(true);
     expect(timed(() => { work(1_000); })).toBeGreaterThanOrEqual(0);
+  });
+
+  it("a slow first run does not make the batch short: every batch lasts several clock ticks", () => {
+    let calls = 0, now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      typicalMs(() => { now += calls++ === 0 ? 10 : 1; }, 3);
+    } finally { clock.mockRestore(); }
+    // 1 ms a run once it is warm: the three measured batches alone take this many runs
+    expect(calls).toBeGreaterThan(3 * 6 * CLOCK_TICK_MS);
   });
 });

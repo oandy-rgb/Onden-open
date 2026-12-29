@@ -71,6 +71,45 @@ describe.skipIf(!isTestDb)("task lines keep their task through whole-text writes
     expect(identity(await tasksOf(id))).toEqual(identity(tasks));
   });
 
+  // Two task lines with the same words: a write that leaves as many of them as there were keeps both tasks and dates, paired in order; one
+  // that leaves fewer keeps one of the original tasks on each line left, never a new one.
+  const twice = "- [ ] 運動 {task}";
+  const live = (now: Task[]) => now.filter((t) => !t.deleted).map(({ id, due }) => ({ id, due }));
+  it.each([
+    ["the paragraph between them moved to the top", `${twice}\n\n中間的說明在這裡\n\n${twice}`, `中間的說明在這裡\n\n${twice}\n\n${twice}`],
+    ["two days swapped (single line breaks)", `## 週一\n${twice}\n## 週二\n${twice}`, `## 週二\n${twice}\n## 週一\n${twice}`],
+  ])("two same-worded task lines, %s, keep both tasks and dates", async (_, before, after) => {
+    const { id, tasks } = await note(before);
+    expect(tasks).toHaveLength(2);
+    await write(id, after);
+    expect(live(await tasksOf(id))).toEqual(live(tasks));
+  });
+  it("a third same-worded task line added on top keeps both tasks and dates and adds one", async () => {
+    const { id, tasks } = await note(`${twice}\n\n中間的說明在這裡\n\n${twice}`);
+    await write(id, `${twice}\n\n${twice}\n\n中間的說明在這裡\n\n${twice}`);
+    const now = live(await tasksOf(id));
+    expect(now).toHaveLength(3);
+    expect(now.filter((t) => t.due !== null)).toEqual(live(tasks));
+  });
+  // Too large to diff line by line: the copies are paired in order when none of them went, as a write that leaves as many of them does.
+  const paste = Array.from({ length: 2100 }, (_, i) => `第${i}行`).join("\n");
+  it.each([
+    ["at the end", (before: string) => `${before}\n\n${paste}`],
+    ["at the top", (before: string) => `${paste}\n\n${before}`],
+  ])("two same-worded task lines keep both tasks and dates when 2100 lines are pasted %s", async (_, pasted) => {
+    const before = `${twice}\n\n中間的說明在這裡\n\n${twice}`;
+    const { id, tasks } = await note(before);
+    await write(id, pasted(before));
+    expect(live(await tasksOf(id))).toEqual(live(tasks));
+  });
+  it("one of two same-worded task lines removed with the paragraph between them: the line left keeps one of the two tasks", async () => {
+    const { id, tasks } = await note(`${twice}\n\n中間的說明在這裡\n\n${twice}`);
+    await write(id, twice);
+    const now = live(await tasksOf(id));
+    expect(now).toHaveLength(1);
+    expect(live(tasks)).toContainEqual(now[0]);
+  });
+
   it("a tag added to a task line and a paragraph added after it in one write", async () => {
     const { id, tasks } = await note("- [ ] 買牛奶和蛋 {task}\n");
     await write(id, "- [ ] 買牛奶和蛋 {task, 家務}\n\n會議記錄今天沒有結論\n");

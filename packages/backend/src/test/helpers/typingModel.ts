@@ -22,6 +22,9 @@
 //   - a closed room takes nothing, and a full room lets nobody in
 
 import { Text } from "@codemirror/state";
+import { addDays } from "@onden/markdown";
+import { judgeTyping, storedTextHash } from "../../spine/typingMarks.js";
+import { sha256Hex } from "../../utils.js";
 import { UNFIT, Walker, type LiveEdit, type Step } from "@onden/markdown/replay";
 import { collabWork, Room, type Person, type RoomStore } from "../../modules/collab/room.js";
 import { createRoomEngine } from "../../modules/collab/engine.js";
@@ -189,7 +192,7 @@ export function touchesUncovered(typing: Pick<Typing, "base" | "edits">, covered
 
 type Mark = { n: number; actor: string; day: number };
 
-type Open = { room: Room; epoch: string; seen: number; marked: number };
+type Open = { room: Room; epoch: string; marked: number };
 
 export class TypingServer {
   current: string;
@@ -208,8 +211,6 @@ export class TypingServer {
   day = 0;
   /** This device is still receiving the note's history. */
   receiving = false;
-  /** An outside edit of a room (by the room's run and the edit's id) → the text whose save it was: the hash in `stored-<epoch>-<hash>`. */
-  private readonly storedAs = new Map<string, string>();
   readonly conflicts: string[] = [];
   /** Whether the last refusal was about what the record holds (not a stopped or unknown writer): delivered in another order it might have saved. */
   refusedContent = false;
@@ -303,7 +304,7 @@ export class TypingServer {
     const slow = { idleFlushMs: 3_600_000, maxFlushMs: 3_600_000 };
     const room = new Room("n", this.current, String(this.eventId), store, slow, Number.MAX_SAFE_INTEGER,
       createRoomEngine("eg-walker", this.current, { maxLength: Number.MAX_SAFE_INTEGER }));
-    const open: Open = { room, epoch, seen: 0, marked: 0 };
+    const open: Open = { room, epoch, marked: 0 };
     this.open = open;
     return open;
   }
@@ -320,15 +321,10 @@ export class TypingServer {
     }
   }
 
-  /** After anything the room did: its outside edits get the name of the save they came from, and what it now says is stored is marked. */
+  /** After anything the room did: what it now says is stored is marked. */
   settle(): void {
     const open = this.open;
     if (!open) return;
-    const updates = open.room.engine.since(0)!;
-    for (; open.seen < updates.length; open.seen++) {
-      const update = updates[open.seen]!;
-      if (update.clientID === "external") this.storedAs.set(`${open.epoch}/${(update.wire as LiveEdit).id}`, this.current);
-    }
     if (this.rules.markRecognised) this.markRoom(open, open.room.storedVersion, "");
   }
 
@@ -387,7 +383,7 @@ export class TypingServer {
   private async receive(actor: Person, typing: Typing, screen: string): Promise<Answer> {
     const own = (e: LiveEdit) => writerOf(e.id) === typing.writer;
     const last = lastOf(typing, typing.writer);
-    const writers = new Set([typing.writer, ...typing.after, ...typing.edits.map((e) => writerOf(e.id)).filter((w) => w !== "external")]);
+    const writers = new Set([typing.writer, ...typing.after, ...typing.edits.map((e) => writerOf(e.id)).filter((w) => storedTextHash(w) === null)]);
     const painted = drawn(typing);
     // before anything is read: the writers this one took over are done (only the deliverer's own)
     if (this.open && this.rules.sealFollowed) {
@@ -412,11 +408,15 @@ export class TypingServer {
     if (handed !== null) return { status: "saved", typingTaken: handed };
 
     this.refusedContent = true;
-    if (!this.tied.has(typing.base)) return { status: "unusable" };
+    if (!this.tied.has(typing.base)) { this.compare(actor, typing, screen, "unusable"); return { status: "unusable" }; }
     const mine = this.mine(typing.writer, actor.actorId);
     if (painted !== screen) {
       // decided by what the server knows, not by what is left in the record: the record is here because a part of it is missing
-      if (mine !== 0 || (this.rules.roomNeverWhole && typing.room) || (this.rules.asTodayStrict && typing.after.length > 0)) return { status: "unusable" };
+      if (mine !== 0 || (this.rules.roomNeverWhole && typing.room) || (this.rules.asTodayStrict && typing.after.length > 0)) {
+        this.compare(actor, typing, screen, "unusable");
+        return { status: "unusable" };
+      }
+      this.compare(actor, typing, screen, `save ${JSON.stringify([typing.base, screen])}`);
       await this.asToday(actor, typing, screen, last);
       return { status: "saved", typingTaken: null };
     }
@@ -424,10 +424,10 @@ export class TypingServer {
     let unrecognised = false;
     const covered = (e: LiveEdit): boolean => {
       const writer = writerOf(e.id);
-      if (writer === "external") {
-        // an outside edit of the room this record came out of
-        const text = this.storedAs.get(`${typing.room?.epoch ?? this.epochOf.get(typing) ?? ""}/${e.id}`);
-        if (text !== undefined && this.tied.has(text)) return true;
+      // an outside save taken into a room: the writer says which text it was (the product's naming)
+      const hash = storedTextHash(writer);
+      if (hash !== null) {
+        if (this.tiedHash(hash)) return true;
         unrecognised = true;
         return false;
       }
@@ -438,9 +438,40 @@ export class TypingServer {
     if (painted === null) return { status: "unusable" };
     const base = renderRecord(typing, covered);
     const incoming = renderRecord(typing, (e) => covered(e) || own(e));
-    if (unrecognised || (this.rules.touchesUncovered && touchesUncovered(typing, covered, own))) return { status: "unusable" };
+    const refuse = unrecognised || (this.rules.touchesUncovered && touchesUncovered(typing, covered, own));
+    this.compare(actor, typing, screen, refuse ? "unusable" : `save ${JSON.stringify([base, incoming])}`);
+    if (refuse) return { status: "unusable" };
     await this.saveHere(base, incoming, () => this.mark(typing.writer, last, actor.actorId), typing.writer);
     return { status: "saved", typingTaken: last };
+  }
+
+  private tiedHash(hash: string): boolean {
+    return [...this.tied].some((text) => sha256Hex(text) === hash);
+  }
+
+  /** Where the product's judgement (spine/typingMarks.ts judgeTyping) of a delivery differed from the model's, under the whole contract. */
+  readonly disagreed: string[] = [];
+
+  /** Asks the product what it would do with what no room took, on this model's marks, and notes a difference from `model`. */
+  private compare(actor: Person, typing: Typing, screen: string, model: string): void {
+    if (this.rules !== CONTRACT || drawn(typing) === null) return;
+    const day = (n: number) => addDays("2026-01-01", n);
+    const writers = [typing.writer, ...typing.after, ...typing.edits.map((e) => writerOf(e.id))];
+    const born = Object.fromEntries(writers.map((w) => [w, day(this.born.get(w) ?? 0)]));
+    const judged = judgeTyping(
+      { writer: typing.writer, after: typing.after, record: { base: typing.base, heads: typing.heads, edits: typing.edits, born },
+        room: typing.room ? { epoch: typing.room.epoch, version: typing.room.version } : undefined },
+      screen, actor.actorId,
+      (writer) => {
+        if (this.unknown(writer)) return "unknown";
+        const mark = this.visible(writer);
+        const end = this.stopped.has(writer) ? "stopped" as const : this.followed.has(writer) ? "followed" as const : undefined;
+        return mark ? { n: mark.n, by: mark.actor, ...(end ? { end } : {}) } : null;
+      },
+      (hash) => this.tiedHash(hash), day(this.day),
+    );
+    const product = judged.kind === "save" ? `save ${JSON.stringify([judged.base, judged.text])}` : judged.kind;
+    if (product !== model) this.disagreed.push(`${typing.writer}: model ${model}, product ${product}`);
   }
 
   /** The room's run a record's outside edits were made in, for a record that follows another (it has no room of its own). */
@@ -928,6 +959,7 @@ export class TypingWorld {
   /** What the contract lost, doubled or cut, or null. */
   broken(): string | null {
     if (this.hasty > 0) return `${this.hasty} records went to the recovery panel before what they follow was delivered`;
+    if (this.server.disagreed.length > 0) return `the product judges otherwise: ${this.server.disagreed[0]}`;
     const note = this.server.current;
     let cut = false;
     const found = typedWords(note, () => { cut = true; });

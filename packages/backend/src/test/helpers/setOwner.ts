@@ -27,6 +27,10 @@ export async function setWorkspaceOwner(workspaceId: string, actorId: string | n
  *  such a world is left as it is (tests use workspaces of their own). */
 export async function deleteWorkspaceActors(workspaceIds: string | string[]): Promise<void> {
   const ids = Array.isArray(workspaceIds) ? workspaceIds : [workspaceIds];
+  const shared = await pool.query(`SELECT 1 FROM workspaces WHERE slug = 'default' AND id = ANY($1::uuid[])`, [ids]);
+  if (shared.rowCount) {
+    throw new Error("deleteWorkspaceActors: this is the default workspace, whose System account every file on this database signs in with (they would all get 401). Make a workspace of the test's own.");
+  }
   const kept = (await pool.query<{ n: string }>(`SELECT count(*)::text AS n FROM actors WHERE workspace_id = ANY($1::uuid[]) AND type = 'session'`, [ids])).rows[0]!.n;
   if (kept !== "0") {
     throw new Error(`deleteWorkspaceActors: ${kept} temporary session row(s) in these workspaces; migration 217 keeps a session's actors row while its workspace exists. Leave this world as it is (it is the test's own workspace).`);

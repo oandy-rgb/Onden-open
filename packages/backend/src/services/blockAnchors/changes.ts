@@ -50,7 +50,17 @@ const CHAR_DIFF_BUDGET = 4e6;
  *  four times as long for every doubling: a find-and-replace over a long note would hold the save for minutes. */
 const LINE_DIFF_BUDGET = 2000;
 
-const splitLines = (t: string) => t.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+/** The lines of a text, each with its own line break. Cut by hand: a pattern took twice as long, on every save of a long note. */
+function splitLines(t: string): string[] {
+  const lines: string[] = [];
+  for (let at = 0; at < t.length;) {
+    const br = t.indexOf("\n", at);
+    const end = br < 0 ? t.length : br + 1;
+    lines.push(t.slice(at, end));
+    at = end;
+  }
+  return lines;
+}
 
 /** How many characters the whole lines both texts start with take. */
 function sameLinesAtStart(a: string, b: string): number {

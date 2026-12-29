@@ -16,6 +16,7 @@ import { captureDayItems } from "./dayItems";
 import { isNote } from "@onden/markdown/contract";
 import { PREFS, setPref } from "../../lib/prefs";
 import { askForJournal, forgetPickedDay } from "./pickedDay";
+import { dayNoteParentSetting } from "../../lib/data";
 
 /** The 日程 page shows 「日記」: a phone's tab, a wide screen's right panel (modules/daily/day/DayPane). */
 function openJournalPanel(): void {
@@ -33,6 +34,17 @@ export const dailyModule: FrontendModule = {
   id: "daily",
   shellFeature: "day-notes",
   noteFunctionRows: () => import("./noteFunctionRows"),
+  // A day note is someone's own (dayNode.findDayNode): dated, in their personal space, at the top or under the note
+  // the setting names (the app puts it there; filed anywhere else, the person did). The tree still lists it. A screen
+  // whose tree depends on this must also follow the setting (useDayNoteParent).
+  featureNotes: ({ spaces }) => {
+    const own = spaces.find((space) => space.kind === "personal")?.id;
+    const parent = dayNoteParentSetting.get();
+    return (note, filedUnder) => {
+      if (!own || (note.space_id && note.space_id !== own) || (filedUnder !== null && filedUnder !== parent)) return null;
+      return dayNoteDate(note) ? { spaceId: own, listedInTree: true } : null;
+    };
+  },
   dayItems: captureDayItems,
   // The 日記 page: one day's note, what happened and who mentions it, with a month to pick the day. While the tasks
   // module is on it is the 日程 page's 日記 (業主 2026-12-13: hostedBy) and no destination of its own; with

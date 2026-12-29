@@ -6,6 +6,7 @@ import { stampLegacyNativeStore } from "./lib/accountStorage";
 import { getApiBase } from "./lib/api";
 import { installStaleChunkReload } from "./lib/installStaleChunkReload";
 import { installPenShortcutBridge } from "./lib/penShortcutBridge";
+import { installPointerFocusMarker } from "./lib/pointerFocus";
 
 let booted = false;
 
@@ -42,4 +43,7 @@ export function bootApp(): void {
   // A native shell reports pen buttons / Apple Pencil gestures here
   // (lib/penShortcutBridge.ts). Nothing happens without a shell.
   installPenShortcutBridge();
+
+  // Before anything can take a press: no focus ring for focus a finger, pen or mouse put there.
+  installPointerFocusMarker();
 }

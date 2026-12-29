@@ -11,10 +11,11 @@ import {
   type FrozenQueryBlock, type MarkdownProfile, type MarkdownEnhancers, type MarkdownNeeds, type GrammarName, type LoadedEnhancers,
   handwritingPageNumber,
 } from "@onden/markdown";
-import { Suspense, createContext, use, useContext, type ComponentProps, type ComponentType, useCallback, useMemo, useRef, useEffect, useState, useSyncExternalStore } from "react";
+import { Children, Suspense, createContext, isValidElement, use, useContext, type ComponentProps, type ComponentType, useCallback, useMemo, useRef, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../lib/blockAnchorStore";
 import { MediaPlayer } from "./MediaPlayer";
+import { HoldOutside, Outside } from "./OutsideContent";
 import { lazyWithReload } from "../lib/lazyWithReload";
 
 // The live query block reads through the app's data layer (writers, write
@@ -195,14 +196,17 @@ function EmbedIframe({ src, title }: { src: string; title?: string }) {
   // link was in; the stylesheet makes it a block.
   if (!lite || playing) {
     return (
-      <span className="md-embed md-embed-iframe">
-        <iframe src={playing ? litePlaySrc(src) : src} title={label} {...EMBED_IFRAME_ATTRS} />
-      </span>
+      <Outside addresses={[src]}>
+        <span className="md-embed md-embed-iframe">
+          <iframe src={playing ? litePlaySrc(src) : src} title={label} {...EMBED_IFRAME_ATTRS} />
+        </span>
+      </Outside>
     );
   }
   // Click to load (liteEmbed.ts): a thumbnail that is a link to the video until
   // pressed. The published pages' script (mediaEnhance.ts) does the same swap.
   return (
+    <Outside addresses={[src]}>
     <span className="md-embed md-embed-lite">
       <Link
         className="md-lite-link" href={lite.watchUrl} target="_blank" aria-label={label}
@@ -220,6 +224,7 @@ function EmbedIframe({ src, title }: { src: string; title?: string }) {
       {/* The iframe the published pages' script brings in on a press (inert here: the app swaps it itself). */}
       <template dangerouslySetInnerHTML={{ __html: liteEmbedFrameHtml(lite, label) }} />
     </span>
+    </Outside>
   );
 }
 
@@ -319,8 +324,9 @@ export type MarkdownRendererProps = {
    *  hundreds render at once (canvas cards), where they stay code. The
    *  published profile draws one only with `stepsView`. */
   steps?: boolean;
-  /** Text an AI wrote (AiAnswer): ```steps draws as a player even in the published reading, and a diagram that
-   *  cannot be drawn shows its source. */
+  /** Text an AI wrote and nobody has accepted (AiAnswer): nothing in it is fetched from outside until the reader
+   *  asks (components/OutsideContent), ```steps draws as a player even in the published reading, and a diagram that cannot be
+   *  drawn shows its source. */
   aiAnswer?: boolean;
   /** The figure's component, for the published profile (the site renders it
    *  without lazy loading, which a server render cannot wait for). The app
@@ -438,11 +444,22 @@ function PublishedTable({ node: _node, ...props }: ComponentProps<"table"> & { n
 // So these entries are module-level (stable type); whatever they need from the
 // renderer's props arrives through context, which re-renders without remounting.
 function MdVideo({ src, poster, children }: ComponentProps<"video">) {
-  return <MediaPlayer kind="video" className="md-video" src={src} poster={poster}>{children}</MediaPlayer>;
+  return (
+    <Outside addresses={[src, poster, ...sourcesOf(children)]}>
+      <MediaPlayer kind="video" className="md-video" src={src} poster={poster}>{children}</MediaPlayer>
+    </Outside>
+  );
 }
 function MdAudio({ src, children }: ComponentProps<"audio">) {
-  return <MediaPlayer kind="audio" className="md-audio" src={src}>{children}</MediaPlayer>;
+  return (
+    <Outside addresses={[src, ...sourcesOf(children)]}>
+      <MediaPlayer kind="audio" className="md-audio" src={src}>{children}</MediaPlayer>
+    </Outside>
+  );
 }
+/** The files a player's `<source>` children name. */
+const sourcesOf = (children: ReactNode) =>
+  Children.toArray(children).map((c) => (isValidElement<{ src?: string }>(c) ? c.props.src : undefined));
 
 type ImageEnv = {
   from?: WikilinkSource | null; nodes?: LinkNode[];
@@ -455,8 +472,12 @@ const ImageEnvContext = createContext<ImageEnv>({});
 /** `![alt](url)`: an embed, a media player, or a normal image (see `img` below). */
 function MdImage({ src, alt }: ComponentProps<"img">) {
   const { from, nodes, onNavigate, resolveImage, handwritingAlt } = useContext(ImageEnvContext);
+  const hold = useContext(HoldOutside);
   const embedBody = embedBodyOfSrc(src);
   if (embedBody !== null) {
+    // An AI's answer draws no embeds (`![[…]]` is text there): only its own typing makes this address, and the embed
+    // would draw that note's pictures outside the hold.
+    if (hold) return alt || null;
     return <EmbedBlock body={embedBody} from={from} nodes={nodes} onNavigate={onNavigate} />;
   }
   const raw = src ?? "";
@@ -472,7 +493,7 @@ function MdImage({ src, alt }: ComponentProps<"img">) {
   }
   const page = handwritingAlt ? handwritingPageNumber(raw) : null;
   if (page !== null) return <Img src={resolved} alt={handwritingAlt!(page)} className="md-image md-image--ink-page" loading="lazy" />;
-  return <Img src={resolved} alt={alt ?? ""} className="md-image" loading="lazy" />;
+  return <Outside addresses={[resolved]}><Img src={resolved} alt={alt ?? ""} className="md-image" loading="lazy" /></Outside>;
 }
 
 /** react-markdown uses each override as the element's component type, so a new `components` object (new handlers, the
@@ -839,6 +860,7 @@ export default function MarkdownRenderer({
     [fromId, fromSpace, nodes, onNavigate, resolveImage, handwritingAlt],
   );
   return (
+    <HoldOutside value={aiAnswer}>
     <ImageEnvContext.Provider value={imageEnv}>
       {!suspense ? renderWith(loaded.enhancers) : (
         <Suspense fallback={renderWith(loaded.enhancers)}>
@@ -846,6 +868,7 @@ export default function MarkdownRenderer({
         </Suspense>
       )}
     </ImageEnvContext.Provider>
+    </HoldOutside>
   );
 }
 

@@ -124,8 +124,8 @@ describe("mergeLossProblems: the line count that guards a rescued merge", () => 
 });
 
 describe("merge rule version", () => {
-  it("is 10: the line merge was 1, mergeBody's moved paragraphs 2, line-by-line characters and no doubled lines 3, every reading of an ambiguous pairing 4, the paragraph merge with one side's moves 6 (5, without them, never shipped), the recorded moves with it 7, two sides moving one paragraph 8, drags on a view of several versions 9, asking where it cannot answer 10", () => {
-    expect(CURRENT_BODY_MERGE_RULE).toBe(10);
+  it("is 11: the line merge was 1, mergeBody's moved paragraphs 2, line-by-line characters and no doubled lines 3, every reading of an ambiguous pairing 4, the paragraph merge with one side's moves 6 (5, without them, never shipped), the recorded moves with it 7, two sides moving one paragraph 8, drags on a view of several versions 9, asking where it cannot answer 10, keeping changes to different copies of one text 11", () => {
+    expect(CURRENT_BODY_MERGE_RULE).toBe(11);
   });
 });
 

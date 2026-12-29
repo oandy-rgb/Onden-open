@@ -10,11 +10,10 @@ import { readableNodeIdSet, restrictRowsToScope } from "../readPolicy.js";
 import { taskRowReadable, taskRowsByIds, notATaskNodeSql } from "../tasksStore.js";
 import { withActorReadSnapshot } from "../actorReadSnapshot.js";
 import { readTagCatalog } from "../tagCatalog.js";
-import { anchorRowsForNotes, type AnchorWireRow } from "../blockAnchors/index.js";
-import { bindingRowsForNotes } from "../blockLinks.js";
+import type { AnchorWireRow } from "../blockAnchors/index.js";
 import type { ServerNode } from "@onden/contract";
 import { nodeRowColumnsSql, nodeEventMetaJoinSql } from "../nodeRowProjection.js";
-import { edgeRowsTouching, pointerRowsTouching, readablePointer, noteAttributeRows } from "./rows.js";
+import { edgeRowsTouching, pointerRowsTouching, readablePointer, noteAttributeRows, noteSetChannels } from "./rows.js";
 import { MAX_KNOWN_IDS } from "./delta.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 import { MEMBERSHIP_BUCKET_CHARS, membershipBucketOf, membershipDigestOf } from "@onden/markdown/contract";
@@ -196,10 +195,7 @@ export async function nodesFor(
     );
     const tasks = taskRows.filter((r) => taskRowReadable(readableSet, r));
     const pointers = pointerRows.filter((r) => readablePointer(r, readableSet));
-    // The readable requested notes' paragraph anchors, complete for them (the client replaces what it holds).
-    const noteIds = nodes.map((r) => r.id as string);
-    const note_anchors = { upsert: await anchorRowsForNotes(workspaceId, noteIds), replace_for: noteIds };
-    const note_link_bindings = { upsert: await bindingRowsForNotes(workspaceId, noteIds), replace_for: noteIds };
-    return { nodes, attributes: { upsert: attributes, delete: [] }, edges, tasks, pointers, note_anchors, note_link_bindings, ...version };
+    const channels = await noteSetChannels(workspaceId, nodes.map((r) => r.id as string), readableSet);
+    return { nodes, attributes: { upsert: attributes, delete: [] }, edges, tasks, pointers, ...channels, ...version };
   });
 }

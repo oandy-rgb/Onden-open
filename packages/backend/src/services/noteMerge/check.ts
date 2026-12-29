@@ -11,6 +11,19 @@ export const tally = <T>(xs: Iterable<T>): Map<T, number> => {
 };
 export const keyCounts = (units: readonly Unit[]) => tally(units.map((u) => u.key));
 
+/**
+ * The fewest times an answer may show one thing (a paragraph, a word) that stands `was` times in the base and `held[k]` times in version k: what the
+ * base has, less what every version took out (two may each have taken another of its copies), and what all of them added. Counts alone cannot tell
+ * whether two versions took the same copy, so where they did this is lower than the truth by that much.
+ * `placesTell`: false once a version has moved something. Where a copy stands then says nothing of which one was taken, so what every version holds
+ * is shown.
+ */
+export function fewestShown(was: number, held: readonly number[], placesTell = true): number {
+  if (!placesTell) return Math.min(...held);
+  const left = held.reduce((n, m) => n - Math.max(0, was - m), was);
+  return Math.max(0, left) + Math.max(0, Math.min(...held) - was);
+}
+
 // a list mark and a checkbox are not text: ticking a box writes no `x`
 const counted = (units: readonly Unit[], what: RegExp) => tally(units.flatMap((u) => stripLineMarker(u.key).match(what) ?? []));
 
@@ -54,7 +67,7 @@ function apartFrom(base: readonly Unit[], text: readonly Unit[]): { only: Unit[]
 /**
  * Whether `merged` (what is shown) over `base` and the differing versions `sides` is wrong whatever was meant. `offered`: what the conflicts hold
  * beside what is shown, null for an answer that would be said merged (a conflict may offer nothing: the other side removed the paragraph).
- *  - a paragraph every side holds is shown less often than all of them hold it;
+ *  - a paragraph is shown less often than fewestShown (one the sides took different copies of may be gone);
  *  - a paragraph a side added (holds more often than the base) is neither shown nor offered;
  *  - a mark or a word stands more often than the base's copies plus what the sides each gained: something was put twice (moved by two, say).
  *    Asked only of an answer said merged: what a conflict shows may rightly keep what another side took out.
@@ -65,7 +78,7 @@ export function breaksTheTexts(base: readonly Unit[], sides: ReadonlyArray<reado
   for (const side of held) {
     for (const [key, n] of side) {
       if ((shown.get(key) ?? 0) + (beside.get(key) ?? 0) < n - (was.get(key) ?? 0)) return true;
-      if ((shown.get(key) ?? 0) < Math.min(n, ...held.map((o) => o.get(key) ?? 0))) return true;
+      if ((shown.get(key) ?? 0) < fewestShown(was.get(key) ?? 0, held.map((o) => o.get(key) ?? 0))) return true;
     }
   }
   if (offered !== null) return false;

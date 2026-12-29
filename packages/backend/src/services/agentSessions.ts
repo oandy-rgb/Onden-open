@@ -42,7 +42,7 @@ import { AI_MENTION_ALIAS, findMentions, isMentionHandle, normalizeText, parseMe
 import { ensureBlockAnchor, noteAnchorRanges } from "./blockAnchors/index.js";
 import { shownBlocksOf } from "./shownBody.js";
 import { sql } from "kysely";
-import { getWorkspaceId, withSavepoint, withTransaction } from "../db.js";
+import { getWorkspaceId, withSavepoint } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { config } from "../config.js";
@@ -705,13 +705,16 @@ export async function claimSession(sessionId: string, { actor, acceptsImage, ans
     throw new AgentSessionError("too_many_running", `${runner.max_concurrent} sessions are already running`, 429);
   }
 
-  const taken = await withTransaction(async () => {
-    const delivered = await markDelivered(sessionId, actor.tokenScope!.tokenId);
+  const taken = await withEventTransaction(workspaceId, async () => {
+    // Read again under the lock a revocation holds: a key taken away since this request signed in claims nothing,
+    // and one taken away later finds the claim (agentTokens.ts) and ends it.
+    const claimer = await resolveCurrentActor(actor, workspaceId);
+    const delivered = await markDelivered(sessionId, claimer.tokenScope!.tokenId);
     if (!delivered) return null;
     await db.updateTable("agent_sessions").set({ answered_by_mode: answeredByMode }).where("id", "=", sessionId).execute();
     await db.updateTable("agent_tokens").set({ revoked_at: sql<Date>`now()` }).where("session_id", "=", sessionId).where("revoked_at", "is", null).execute();
     // The files the person added to this question are part of it: a key made before getQuestionFile existed reads them too.
-    const { access, allowedTools } = actor.tokenScope!;
+    const { access, allowedTools } = claimer.tokenScope!;
     const token = await createToken(actor.id, {
       name: `session ${sessionId}`,
       access, allowedTools: delivered.kind === "panel_chat" && allowedTools?.length ? [...new Set([...allowedTools, "getQuestionFile"])] : allowedTools,

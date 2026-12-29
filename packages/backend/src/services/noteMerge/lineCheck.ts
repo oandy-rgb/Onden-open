@@ -2,9 +2,9 @@
 // (docs/architecture/proposals/blocks-moves-conflicts-2026-12-24.md §4.2). Read off the texts alone; nothing here is timed.
 //
 //   losesAChange(base, sides, merged)     an order a side set is gone, the halves of its split are apart, or what it edited was removed
-//   tearsAParagraph(base, sides, merged)  a base paragraph every side holds is gone, or stands more often than in any side (as it was, or edited)
+//   tearsAParagraph(base, sides, merged)  a base paragraph is gone that check.ts fewestShown keeps, or stands more often than in any side (as it was, or edited)
 import { stripLineMarker } from "@onden/markdown";
-import { keyCounts, tally } from "./check.js";
+import { fewestShown, keyCounts, tally } from "./check.js";
 import { pairedInOrder } from "./compose.js";
 import { holding, letters, oncePer } from "./cut.js";
 import { editedFrom, sameParagraph } from "./same.js";
@@ -218,7 +218,7 @@ function writtenFrom(base: Doc, sides: readonly Doc[]): (v: Unit) => readonly nu
   return (v) => from.get(v.key) ?? [];
 }
 
-export function tearsAParagraph(base: Doc, sides: readonly Doc[], merged: Doc): boolean {
+export function tearsAParagraph(base: Doc, sides: readonly Doc[], merged: Doc, placesTell: boolean): boolean {
   const inBase = keyCounts(base.units), from = writtenFrom(base, sides);
   /** How often each base paragraph stands in `d`, as it was or edited. */
   const held = (d: Doc) => {
@@ -226,5 +226,8 @@ export function tearsAParagraph(base: Doc, sides: readonly Doc[], merged: Doc): 
     return base.units.map((u, i) => (same.get(u.key) ?? 0) + (edited.get(i) ?? 0));
   };
   const each = sides.map(held);
-  return held(merged).some((n, i) => n > Math.max(1, ...each.map((h) => h[i]!)) || (n === 0 && each.every((h) => h[i]! > 0)));
+  return held(merged).some((n, i) => {
+    const has = each.map((h) => h[i]!);
+    return n > Math.max(1, ...has) || (n === 0 && fewestShown(inBase.get(base.units[i]!.key)!, has, placesTell) > 0);
+  });
 }

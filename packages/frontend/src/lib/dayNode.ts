@@ -63,7 +63,7 @@ export function dayNoteId(spaceId: string, date: string): string {
 
 /** The id of a space's 任務 note (the home of that space's tasks with no day;
  *  every space has its own, the same id migration 147 derives). The one rule
- *  for "is this that note": the sidebar (lib/sidebarTidy) and
+ *  for "is this that note": the tasks module's featureNotes and
  *  dayNotes.openTasksNote both go through it. */
 export function tasksNoteId(spaceId: string): string {
   return dayNoteId(spaceId, TASKS_NOTE_TITLE);

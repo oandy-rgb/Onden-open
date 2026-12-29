@@ -41,25 +41,30 @@ export const ELEMENTS = [
 const LIB_KINDS = ["lib", "lib-ink", "lib-pdf"];
 const ALL = ["ui", "platform", "lib-data", ...LIB_KINDS, "hooks", "components", "settings", "module", "modules-shared", "data", "pages", "pagebook", "app"];
 
-export const RULES = [
-  { from: "ui", allow: ["ui", "platform", ...LIB_KINDS, "hooks", "modules-shared"] },
-  { from: "platform", allow: ["platform", ...LIB_KINDS] },
-  { from: "lib-data", allow: ["lib-data", ...LIB_KINDS, "platform"] },
-  { from: LIB_KINDS, allow: [...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"] },
-  { from: "hooks", allow: ["hooks", ...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"] },
-  { from: "components", allow: ["components", "pagebook", "ui", "hooks", ...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"] },
-  { from: "settings", allow: ["settings", "components", "ui", "hooks", ...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"] },
+// One policy: what a kind of file (`from`, one kind or several) may import.
+const element = (kinds, captured) => ({ element: { types: [kinds].flat(), ...(captured ? { captured } : {}) } });
+const may = (from, ...to) => ({ from: element(from), allow: { to: to.length === 1 ? to[0] : to } });
+
+export const POLICIES = [
+  may("ui", element(["ui", "platform", ...LIB_KINDS, "hooks", "modules-shared"])),
+  may("platform", element(["platform", ...LIB_KINDS])),
+  may("lib-data", element(["lib-data", ...LIB_KINDS, "platform"])),
+  may(LIB_KINDS, element([...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"])),
+  may("hooks", element(["hooks", ...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"])),
+  may("components", element(["components", "pagebook", "ui", "hooks", ...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"])),
+  may("settings", element(["settings", "components", "ui", "hooks", ...LIB_KINDS, "lib-data", "platform", "data", "modules-shared"])),
   // modules-shared is the registry (modules/index, modules/types): anyone may ask it which modules exist.
   // A module reaches another module only through it, never its files.
-  { from: "module", allow: [["module", { id: "${from.id}" }], "modules-shared", "components", "ui", "hooks", ...LIB_KINDS, "lib-data", "platform", "settings", "data"] },
-  { from: "modules-shared", allow: ["module", "modules-shared", ...LIB_KINDS, "lib-data", "platform"] },
-  { from: "data", allow: ["data", ...LIB_KINDS, "platform"] },
+  may("module", element("module", { id: "{{ from.element.captured.id }}" }),
+    element(["modules-shared", "components", "ui", "hooks", ...LIB_KINDS, "lib-data", "platform", "settings", "data"])),
+  may("modules-shared", element(["module", "modules-shared", ...LIB_KINDS, "lib-data", "platform"])),
+  may("data", element(["data", ...LIB_KINDS, "platform"])),
   // The page book may import: itself, components/ui, lib/ink and lib/pdf. React and @onden/markdown are packages, not
   // folders of this app, so no kind is needed for them. Not the app's lib/data, stores, i18n, prefs, hooks or routes.
-  { from: "pagebook", allow: ["pagebook", "ui", "lib-ink", "lib-pdf"] },
-  { from: "pages", allow: ALL },
-  { from: "app", allow: ALL },
-  { from: "test", allow: [...ALL, "test"] },
+  may("pagebook", element(["pagebook", "ui", "lib-ink", "lib-pdf"])),
+  may("pages", element(ALL)),
+  may("app", element(ALL)),
+  may("test", element([...ALL, "test"])),
 ];
 
 export default [
@@ -74,10 +79,12 @@ export default [
     plugins: { boundaries },
     settings: {
       "boundaries/elements": ELEMENTS,
+      // Only `import … from` statements are judged, not `import()` or `export … from`.
+      "boundaries/dependency-nodes": ["import"],
       "import/resolver": { node: { extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs"] } },
     },
     rules: {
-      "boundaries/element-types": ["error", { default: "disallow", rules: RULES }],
+      "boundaries/dependencies": ["error", { default: "disallow", policies: POLICIES }],
       // A new folder under src/ has to be declared as a kind above before anything imports from it.
       "boundaries/no-unknown-files": "error",
     },

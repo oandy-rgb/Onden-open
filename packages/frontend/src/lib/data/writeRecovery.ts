@@ -648,7 +648,6 @@ function withUnrefusedBase<R extends { method: string; path: string; body: strin
   if (request.method === "PUT" && acceptedValues.get(request.path) === fields[merged.base]) return request;
   // A refused save of the same thing: the same request path (one note, one attribute of one note).
   // One whose text the server since took is not followed: that text is one it holds.
-  let base = fields[merged.base] as string;
   // Only a save handed over before this one can be what its base was typed on; a request this page is making is stamped
   // here if it is not yet. A stored row (`idem_key`) that says no hand-over was queued by an older build, which may have
   // run after a newer one (a deploy rolled back): between such a row and another record the queue says which came first,
@@ -681,7 +680,7 @@ function withUnrefusedBase<R extends { method: string; path: string; body: strin
   // Each refused save at most once, in the order given.
   const followed = (order: typeof steps) => order.reduce((text, step) => step.from === text ? step.to : text, fields[merged.base] as string);
   // Newest first; the undated ones by their number, which is mostly the order they were made in.
-  base = followed(steps);
+  let base = followed(steps);
   // With an undated record that order may be wrong (a row written late, an older build's save between two dated ones) and
   // end on a refused text. Then, whatever the order: a text the refused saves lead back to that is none of theirs. Where
   // they only undo each other there is none: then by their places in the queue, which both builds write, when each has one

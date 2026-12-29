@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // The phone note's top bar is ONE row: back, the note's place (or, once the title has scrolled away, path + title) and the buttons share
-// one centre line, the row keeps one height in both states, the right-most icon stops at the same edge as the brand bar's avatar on the
-// list page, and nothing overlaps. Every note kind, four windows, the largest UI size and a window with safe-area insets.
+// one centre line, the row keeps one height in both states, the right-most icon stops at the same edge as the last control of the
+// list page's head, and nothing overlaps. Every note kind, four windows, the largest UI size and a window with safe-area insets.
 //   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneNoteTopBar.mjs [--dir dist-browser] [--shots <dir>]
 // Chromium emulation with a touch screen, not a phone. Insets cannot be made real there, so the test sets --onden-safe-* (chrome-heights.css).
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { launch, startSite, openApp, waitSaved } from "../layout-audit/env.mjs";
 import { IDS, CENSUS_IDS, seedCensusData } from "../layout-audit/seed.mjs";
+import { listHead } from "./helpers/phoneShell.mjs";
 
 const flag = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 const shots = flag("--shots");
@@ -60,17 +61,23 @@ const measure = (page) => page.evaluate(() => {
   };
 });
 
-/** The right edge of the brand bar's last control on the list page: the line every phone page ends at. */
+/** Where the list page's last control (its head's ⋯) draws its right-most stroke: the line every phone page ends at. */
 async function brandEdge(page, base) {
   await page.goto(`${base}?view=notes`);
-  // A phone comes back to the note last open: ‹ leads to the list, where the brand bar is.
-  const chip = page.locator(".app-topbar .user-chip");
+  // A phone comes back to the note last open: ‹ leads to the list, where the page's head is.
+  const head = listHead(page);
   const back = page.locator(".overview-mobile-tabs .omt-back");
-  await chip.or(back).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
-  if (!await chip.isVisible()) await back.click();
-  await chip.waitFor({ state: "visible", timeout: 30_000 });
+  await head.or(back).filter({ visible: true }).first().waitFor({ timeout: 60_000 });
+  if (!await head.isVisible()) await back.click();
+  await head.waitFor({ state: "visible", timeout: 30_000 });
   await page.waitForTimeout(400);
 }
+
+/** The right edge of an icon's drawn strokes in the head's last button. */
+const headInkRight = (page) => listHead(page).locator("button").last().locator("svg").first().evaluate((svg) => {
+  const m = svg.getScreenCTM(); const half = (parseFloat(getComputedStyle(svg).strokeWidth) || 0) / 2 * m.a;
+  return Math.max(...[...svg.children].map((child) => { const b = child.getBBox(); return m.e + (b.x + b.width) * m.a + half; }));
+});
 
 function checkRow(label, m, { expectButtons, edge }) {
   const line = m.back.cy;
@@ -82,7 +89,7 @@ function checkRow(label, m, { expectButtons, edge }) {
   const gaps = m.buttons.slice(1).map((b, i) => b.icon.cx - m.buttons[i].icon.cx);
   check(gaps.every((g) => Math.abs(g - gaps[0]) <= 0.5), `${label}: the buttons are evenly spaced`, gaps.join(" "));
   const last = m.buttons[m.buttons.length - 1];
-  if (last) check(Math.abs(last.ink.right - edge) <= 0.5, `${label}: the right-most icon ends where the brand bar's last control ends`, `${last.ink.right.toFixed(2)} vs ${edge.toFixed(2)}`);
+  if (last) check(Math.abs(last.ink.right - edge) <= 0.5, `${label}: the right-most icon ends where the list head's last one ends`, `${last.ink.right.toFixed(2)} vs ${edge.toFixed(2)}`);
   if (m.block && m.buttons.length) check(m.block.right <= m.buttons[0].box.x + 0.5, `${label}: the path does not run under the buttons`, `${m.block.right.toFixed(1)} vs ${m.buttons[0].box.x.toFixed(1)}`);
   check(m.clipped.length === 0, `${label}: no line of text is cut`, m.clipped.join(" "));
   check(m.scrollWidth <= m.width, `${label}: no sideways scroll`, `${m.scrollWidth} > ${m.width}`);
@@ -127,11 +134,11 @@ try {
     };
     await brandEdge(page, site.base);
     await dress();
-    // Where the ⋯ ends: on the brand bar's line, or, beside a right inset, as far out as its 44px box can stand clear of it
-    // (its drawn strokes are 14.5px inside that box: (44 - 20) / 2 + 20 / 8).
-    const brand = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".app-topbar button, .app-topbar a")].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().right)));
+    // Where the note's ⋯ ends: on the line the list head's ⋯ ends at, or, beside a right inset, as far out as its 44px box
+    // can stand clear of it (its drawn strokes are 14.5px inside that box: (44 - 20) / 2 + 20 / 8).
+    const brand = await headInkRight(page);
     const edge = win.insets ? Math.min(brand, win.width - 20 - 14.5) : brand;
-    console.log(`${win.id}: brand bar ends at ${brand}, ⋯ expected at ${edge}`);
+    console.log(`${win.id}: list head ends at ${brand}, ⋯ expected at ${edge}`);
 
     for (const [kind, id] of [["plain note", IDS.childA], ["long path", DEEP], ["PDF", CENSUS_IDS.pdf], ["handwriting", CENSUS_IDS.ink]]) {
       await open(id);

@@ -1,10 +1,10 @@
 // 設定的其他頁：資料與備份（收合與按開）、編輯器工具列、導覽列、語言與時間、功能與一個功能的頁、外觀、帳號、關於。
-// 手機從筆記列表右上的帳號鈕進設定，桌面用頂列的齒輪。
+// 手機從「更多」的帳號進設定，桌面用頂列的齒輪。
+import { openSettings as openPhoneSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 const openSettings = async (page, { phone }) => {
-  if (!phone) { await page.locator(".app-topbar .topbar-settings").click(); return; }
-  await page.getByRole("button", { name: "返回筆記列表" }).click();
-  await page.getByRole("button", { name: /^我/ }).first().click();
-  await page.getByRole("button", { name: "設定", exact: true }).click();
+  if (phone) await openPhoneSettings(page);
+  else await page.locator(".app-topbar .topbar-settings").click();
 };
 /** 開某一頁：手機先回到清單。 */
 const openPage = async (page, { phone }, tab) => {

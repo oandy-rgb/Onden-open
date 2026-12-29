@@ -13,6 +13,7 @@
 
 - **設定 → 外觀 → 左右側欄**：裝置記住自動、一次只開一側、允許同時開啟。自動以視窗扣除兩欄偏好寬度（預設 240、300）後不足 720 CSS px 時只顯示最後開的一側；變寬還原雙欄。再按已開的一側可全收。手機導覽另管。
 
+- **手機（≤900px）沒有 app 頂欄**：每一頁在內容最上面放自己的 `PhonePageHead`（分頁或頁名、搜尋、⋯、最多一個實心鈕；規則見 [appearance-rules.md](appearance-rules.md)「手機最上面一排」）。帳號、同步狀態和設定在底部「更多」第一列；同步有狀況時「更多」有警告色的點。
 - **桌面（>900px）頂欄分三段，每頁相同**（`AppTopbar.tsx`、`AppTopbar.css`）：左「Onden」；中是導覽（筆記＋釘選的目的地，放不下的收進「更多」）與搜尋鈕；
   右是頭像、兩格開關、設定齒輪。三段只有自己內容那麼寬，**不跟下面的欄位對齊**，所以拖側欄或資訊欄的邊不會牽動頂欄。
   點「接下來」與點「日程」都在使用中的窗格開啟日程頁。該側已顯示日程頁時，頂欄隱藏「接下來」。
@@ -354,7 +355,7 @@
 
 - 沒有「題組」物件：一組就是一個標籤、或一則筆記與它底下的筆記。選卡規則只有 `modules/review/service.ts` 的 `planSession`；範圍由 `cardsInScope`（`root`／`tag_id`／`untagged`，一次一種）選，
   `GET /api/review/groups?by=tag|note` 每列的到期／新卡數就是 `planSession` 的長度；每日上限仍是全域。AI 的 `reviewQueue` 工具收同樣三種範圍。
-- 頁裡的位置是網址的 `m=`（`lib/moduleAddress.ts`，意義由 `modules/review/reviewPlace.ts` 定）；「按標籤｜按筆記」記在 `PREFS.reviewGroupBy`。
+- 頁裡的位置是網址的 `m=`（`lib/moduleAddress.ts`，讀由 `modules/review/reviewPlace.ts`、寫由 `modules/review/reviewAddress.ts` 定）；「按標籤｜按筆記」記在 `PREFS.reviewGroupBy`。
 - 從任一側首頁點待複習總數會開啟「全部」，點「複習狀況」會開啟狀況頁，點筆記則只練習該筆記下的卡片。只有沒有指定位置的入口才沿用上次範圍。
 - **範圍（業主 2026-11-20「複習應該能按分類複習」）**：複習主頁標題下有「範圍」選擇器（`ReviewScopePicker`），預設「全部」；選項是筆記（連同底下全部，`root`）、標籤（`tag`）、有卡片才出現的「沒有標籤」。
   範圍就是 `ReviewPlace` 去掉 `status`（`ReviewScope`，多一個 `all`），變成請求只經 `reviewPlace.scopeQuery`；佇列、剩餘張數、`/stats`、`/status`（複習狀況）讀同一個範圍，每日上限仍是全域。

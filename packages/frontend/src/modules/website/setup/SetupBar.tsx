@@ -19,7 +19,7 @@ export type PageKind = SitePage["kind"];
 export const WIDTHS = [{ id: "desktop", px: null }, { id: "tablet", px: 768 }, { id: "phone", px: 390 }] as const;
 export type WidthId = (typeof WIDTHS)[number]["id"];
 
-type Props = {
+export type SetupBarProps = {
   page: PageKind;
   onPage: (page: PageKind) => void;
   width: WidthId;
@@ -53,48 +53,101 @@ type Props = {
  *  still shows the old free-form home page also chooses that page's temperament and accent. */
 type LookProps = { look: SiteStyle; onLook: (look: SiteStyle) => void; appLook: AppLook; onAppLook: (look: AppLook) => void; views: ViewChoices; onViews: (views: ViewChoices) => void };
 
-function LookButton({ look, onLook, appLook, onAppLook, views, onViews, oldHomePage }: LookProps & { oldHomePage: boolean }) {
+/** What 「外觀」 holds: the site's colours and font, its light or dark, and how lists and slides look. */
+export function LookChoices({ look, onLook, appLook, onAppLook, views, onViews, oldHomePage }: LookProps & { oldHomePage: boolean }) {
+  return (
+    <>
+      <SiteLookChoices value={appLook} onChange={onAppLook} />
+      <StyleChoices value={look} onChange={onLook} schemeOnly={!oldHomePage} />
+      <SiteViewChoices site={appLook} value={views} onChange={onViews} />
+    </>
+  );
+}
+
+function LookButton(props: LookProps & { oldHomePage: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const pop = usePopover<HTMLButtonElement>({ open, onClose: () => setOpen(false), placement: "bottom-start" });
   return (
     <>
       <Button ref={pop.anchor} size="sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {t("Look")}: {oldHomePage ? STYLE_PRESETS[look.preset].label : SCHEME_LABELS[look.scheme]}
+        {t("Look")}: {lookName(props.look, props.oldHomePage)}
       </Button>
       {open && (
         <Popover popover={pop} label={t("Look")} className="ss-style-pop">
-          <SiteLookChoices value={appLook} onChange={onAppLook} />
-          <StyleChoices value={look} onChange={onLook} schemeOnly={!oldHomePage} />
-          <SiteViewChoices site={appLook} value={views} onChange={onViews} />
+          <LookChoices {...props} />
         </Popover>
       )}
     </>
   );
 }
 
-export default function SetupBar(p: Props) {
+export function lookName(look: SiteStyle, oldHomePage: boolean): string {
+  return oldHomePage ? STYLE_PRESETS[look.preset].label : SCHEME_LABELS[look.scheme];
+}
+
+/** The choices the computer's bar and the phone's rows (PhoneSetupBar) both offer, in one order. */
+export function useSetupOptions() {
   const t = useT();
-  const pages: Array<[PageKind, string]> = [["home", t("Home page")], ["note", t("Note page")], ["tag", t("Tag page")]];
-  const widths: Record<WidthId, string> = { desktop: t("Desktop"), tablet: t("Tablet"), phone: t("Phone") };
+  const pages: Array<{ value: PageKind; label: string }> = [{ value: "home", label: t("Home page") }, { value: "note", label: t("Note page") }, { value: "tag", label: t("Tag page") }];
+  const widthLabels: Record<WidthId, string> = { desktop: t("Desktop"), tablet: t("Tablet"), phone: t("Mobile") };
+  return { pages, widths: WIDTHS.map(({ id }) => ({ value: id, label: widthLabels[id] })) };
+}
+
+export function PresetSelect({ preset, legacyDrawn, onPreset }: Pick<SetupBarProps, "preset" | "legacyDrawn" | "onPreset">) {
+  const t = useT();
+  return (
+    <Select value={legacyDrawn ? "legacy" : preset ?? "simple"} onChange={(e) => { if (e.target.value !== "legacy") onPreset(e.target.value as HomePresetId); }}>
+      {legacyDrawn && <option value="legacy" disabled>{t("Old free-form page")}</option>}
+      {HOME_PRESET_IDS.map((id) => <option key={id} value={id}>{presetWord(HOME_PRESETS[id].label)}</option>)}
+    </Select>
+  );
+}
+
+export function SampleSelect({ sample }: { sample: NonNullable<SetupBarProps["sample"]> }) {
+  return (
+    <Select value={sample.value} aria-label={sample.label} onChange={(e) => sample.onChange(e.target.value)}>
+      {sample.options.map((o) => <option key={o.id} value={o.id}>{displayTitle(o.title)}</option>)}
+    </Select>
+  );
+}
+
+export function SaveStatus({ saveText, saveStatus, onRetry }: Pick<SetupBarProps, "saveText" | "saveStatus" | "onRetry">) {
+  const t = useT();
+  if (!saveText) return null;
+  return (
+    <span className="ss-save" data-status={saveStatus} role="status" aria-live="polite">
+      {saveText}
+      {saveStatus === "error" && <Button size="sm" variant="ghost" onClick={onRetry}>{t("Retry saving")}</Button>}
+    </span>
+  );
+}
+
+export function PublishButton({ online, publishing, publishLoading, onPublish }: Pick<SetupBarProps, "online" | "publishing" | "publishLoading" | "onPublish">) {
+  const t = useT();
+  return (
+    <Button variant="primary" className="pub-publish-button" disabled={!online || publishing || publishLoading} onClick={onPublish}>
+      {publishing ? t("Publishing…") : publishLoading ? "…" : t("Publish")}
+    </Button>
+  );
+}
+
+export default function SetupBar(p: SetupBarProps) {
+  const t = useT();
+  const { pages, widths } = useSetupOptions();
   return (
     <header className="ss-bar">
-      <Segmented label={t("Page")} value={p.page} options={pages.map(([value, label]) => ({ value, label }))} onChange={p.onPage} />
+      <Segmented label={t("Page")} value={p.page} options={pages} onChange={p.onPage} />
       {p.sample && (
         <label className="ss-bar__group">
           <span className="ss-bar__label">{p.sample.label}</span>
-          <Select value={p.sample.value} onChange={(e) => p.sample!.onChange(e.target.value)}>
-            {p.sample.options.map((o) => <option key={o.id} value={o.id}>{displayTitle(o.title)}</option>)}
-          </Select>
+          <SampleSelect sample={p.sample} />
         </label>
       )}
-      <Segmented label={t("Width")} value={p.width} options={WIDTHS.map(({ id }) => ({ value: id, label: widths[id] }))} onChange={p.onWidth} />
+      <Segmented label={t("Width")} value={p.width} options={widths} onChange={p.onWidth} />
       <label className="ss-bar__group">
         <span className="ss-bar__label">{t("Home page style")}</span>
-        <Select value={p.legacyDrawn ? "legacy" : p.preset ?? "simple"} onChange={(e) => { if (e.target.value !== "legacy") p.onPreset(e.target.value as HomePresetId); }}>
-          {p.legacyDrawn && <option value="legacy" disabled>{t("Old free-form page")}</option>}
-          {HOME_PRESET_IDS.map((id) => <option key={id} value={id}>{presetWord(HOME_PRESETS[id].label)}</option>)}
-        </Select>
+        <PresetSelect preset={p.preset} legacyDrawn={p.legacyDrawn} onPreset={p.onPreset} />
       </label>
       <LookButton look={p.look} onLook={p.onLook} appLook={p.appLook} onAppLook={p.onAppLook} views={p.views} onViews={p.onViews} oldHomePage={p.legacyDrawn} />
       <div className="ss-bar__group">
@@ -102,15 +155,8 @@ export default function SetupBar(p: Props) {
         <span className="ss-bar__label">{t("Show only what readers see")}</span>
       </div>
       <div className="ss-bar__group ss-bar__push">
-        {p.saveText && (
-          <span className="ss-save" data-status={p.saveStatus} role="status" aria-live="polite">
-            {p.saveText}
-            {p.saveStatus === "error" && <Button size="sm" variant="ghost" onClick={p.onRetry}>{t("Retry saving")}</Button>}
-          </span>
-        )}
-        <Button variant="primary" className="pub-publish-button" disabled={!p.online || p.publishing || p.publishLoading} onClick={p.onPublish}>
-          {p.publishing ? t("Publishing…") : p.publishLoading ? "…" : t("Publish")}
-        </Button>
+        <SaveStatus {...p} />
+        <PublishButton {...p} />
         {p.publishUrl && (
           <>
             <Link className="ui-btn ui-btn--secondary" href={p.publishUrl} target="_blank" rel="noreferrer">{t("Open the site")}</Link>

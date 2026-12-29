@@ -495,13 +495,13 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         panes.sidebarCollapsed && "sidebar-collapsed",
         isModuleScreen(mode) && `module-screen-${mode}`,
       )}>
-        <AppTopbar
+        {!phoneLayout && <AppTopbar
           {...shellNav}
           onOpenPalette={openPalette}
           splitControls={splitOn && <Suspense fallback={null}><SplitControls page={splitView.activePage} onSwap={splitView.swap} onClose={splitView.closeActive} /></Suspense>}
           sidebarToggle={sidebarToggle}
           inspectorToggle={inspectorToggle}
-        />
+        />}
         {mode === "notes" ? (
           <NotesWorkspace
             splitPage={splitPage}
@@ -545,6 +545,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             {splitView.left?.kind === "page" && <PaneView
               key={splitView.placeKey}
               page={splitView.left}
+              phone={phoneLayout}
               atLeft={splitPage?.atLeft}
               refresh={refresh}
               onOpenNote={(id) => splitView.linkDestination("left", openNote)(id)}
@@ -596,6 +597,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
         onCapture={openQuickCapture}
         onOpenFeature={modules.openFeature}
         onOpenModule={openModule}
+        account={shellNav}
       />
 
       <WorkspaceOverlays

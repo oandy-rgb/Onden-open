@@ -1,4 +1,6 @@
-// 「空間與成員」的新增 AI 角色：走到 @名稱那一步（欄位留空就自動挑名稱）。手機從帳號鈕進設定，桌面用齒輪。
+// 「空間與成員」的新增 AI 角色：走到 @名稱那一步（欄位留空就自動挑名稱）。手機從「更多」的帳號那一列進設定，桌面用齒輪。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 export default {
   name: "新增 AI 角色",
   open: "?view=notes",
@@ -8,8 +10,7 @@ export default {
       await page.evaluate(() => fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module: "ai", imported: true }) }));
       if (phone) {
         await page.getByRole("button", { name: "返回筆記列表" }).click();
-        await page.getByRole("button", { name: /^我/ }).first().click();
-        await page.getByRole("button", { name: "設定", exact: true }).click();
+        await openSettings(page);
       } else await page.locator(".app-topbar .topbar-settings").click();
       await page.locator('[data-tab="spaces"]').first().click();
     }],

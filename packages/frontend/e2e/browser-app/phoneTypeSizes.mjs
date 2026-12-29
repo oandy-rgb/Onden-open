@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
 import { IDS } from "../layout-audit/seed.mjs";
+import { accountRow, accountSettings, listHead, listMore, moreTab } from "./helpers/phoneShell.mjs";
 
 /** Every page of the app, with what it lists (test/guards/phoneScreens.guard.test.ts: none is left out). */
 const SCREENS = JSON.parse(readFileSync(new URL("./phoneScreens.json", import.meta.url), "utf8"));
@@ -27,7 +28,9 @@ const FEED = { title: "範例來源", etag: null, lastModified: null, notModifie
   { guid: "1", title: "作業系統的排程器是怎麼決定下一個行程的", url: "https://feed.example.test/1", publishedAt: "2026-12-24T01:00:00Z", contentHtml: "<p>固定的摘要。</p>", author: null },
 ] };
 const TITLES = ".app-page-name, .phone-page-title, .panel-header-title, .node-lens-title";
-const LONG_SPACE = "資工系專題研究與期末報告共用的空間 Final Project";
+/** A phone's History tabs are in the page's head. */
+const HISTORY_TABS = ".history-lens-pane .phone-page-head [role=tab]";
+const LONG_SPACE = "資工系專題研究與期末報告共用的空間 Final Project 2027 春季班";
 
 const arg = (name) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
 const shots = arg("--shots");
@@ -84,7 +87,7 @@ const openList = async (page) => {
   await page.locator(".obsidian-title-input").waitFor();
   await page.getByRole("button", { name: "筆記列表" }).tap();
   await page.locator(".obsidian-sidebar .obsidian-page-button").first().waitFor();
-  const closed = page.locator(".obsidian-sidebar .obsidian-group-toggle", { hasText: "▸" });
+  const closed = page.locator(".obsidian-sidebar .obsidian-group-toggle[aria-expanded=false]");
   // A note that only has a pointer under it gets its arrow when the pointers arrive, after the others.
   const pointer = page.locator(".obsidian-sidebar .obsidian-page-row--pointer").first();
   for (let i = 0; i < 30 && (await closed.count() || !await pointer.isVisible()); i++) {
@@ -109,13 +112,14 @@ const members = (page) => page.evaluate(() => {
     const y = r.top + r.height / 2;
     return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
   };
-  const controls = [...document.querySelectorAll(".obsidian-sidebar button, .obsidian-sidebar [role=button], .mobile-bottom-nav button, .app-topbar button")]
+  const controls = [...document.querySelectorAll(".obsidian-sidebar button, .obsidian-sidebar [role=button], .mobile-bottom-nav button, .phone-page-head button")]
     .filter((e) => e.getClientRects().length);
   return [...document.querySelectorAll(".sb-space-members")].map((button) => {
     button.scrollIntoView({ block: "center" });
     const r = button.getBoundingClientRect();
     const points = [];
-    for (const fx of [0.03, 0.5, 0.97]) for (const fy of [0.03, 0.5, 0.97]) points.push([r.left + r.width * fx, r.top + r.height * fy]);
+    // 6% in: past the button's rounded corner, which hit testing rightly leaves to what is under it.
+    for (const fx of [0.06, 0.5, 0.94]) for (const fy of [0.06, 0.5, 0.94]) points.push([r.left + r.width * fx, r.top + r.height * fy]);
     const missed = points.filter(([x, y]) => !button.contains(document.elementFromPoint(x, y))).length;
     const crossing = controls.filter((e) => e !== button).filter((e) => {
       const o = reach(e);
@@ -169,8 +173,10 @@ const arrows = (page) => page.evaluate(() => {
     const s = getComputedStyle(e);
     const r = e.getBoundingClientRect();
     const after = getComputedStyle(e, "::after");
+    // The note list draws an icon, the tag tree the character.
+    const icon = e.querySelector("svg");
     return {
-      glyph: e.textContent.trim(), size: parseFloat(s.fontSize), ink: s.color === ink,
+      glyph: e.getAttribute("aria-expanded") === "true" ? "▾" : "▸", size: icon ? icon.getBoundingClientRect().width : parseFloat(s.fontSize), ink: s.color === ink,
       width: Math.max(r.width, parseFloat(after.width) || 0), height: Math.max(r.height, parseFloat(after.height) || 0),
     };
   });
@@ -181,9 +187,8 @@ function checkArrows(found, what) {
   check(found.every((a) => a.width >= 43.9 && a.height >= 43.9), `${what}: ▸／▾ keep a 44px reach`, JSON.stringify([...new Set(found.map((a) => `${a.width}×${a.height}`))]));
 }
 
-/** The note and tag lists on a phone at one 介面字級; `scale` is that setting's base over the default 14.
- *  `title`: what a page's name is drawn at, at the default size. */
-async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 16 } = {}) {
+/** The note and tag lists on a phone at one 介面字級; `scale` is that setting's base over the default 14. */
+async function onPhone(uiSize, scale, tag, { width = 390, dark = false } = {}) {
   const vp = { ...phone, width, dark, ...(uiSize ? { storage: { "theme.ui_size": uiSize } } : {}) };
   const { page, context } = await openApp(browser, site, vp, { extraSeed: addData });
   const want = (px) => Math.round(px * scale * 100) / 100;
@@ -191,17 +196,21 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 
   const drawn = (found) => JSON.stringify([...new Set(found.map((r) => `${r.size} ${r.weight}`))]);
 
   await openList(page);
-  const names = await styles(page, ".app-topbar .app-page-name");
-  check(names.length === 1 && same(names[0].size, want(title)) && names[0].weight === "600", `${tag}title: the list is named at ${want(title)}px semibold`, JSON.stringify(names));
+  // The list's head is its tabs: the chosen one is the page's name, at the tab's size.
+  const names = await styles(page, ".obsidian-sidebar > .phone-page-head [role=tab][aria-selected=true]");
+  check(names.length === 1 && same(names[0].size, want(15)) && names[0].weight === "600", `${tag}title: the list is named at ${want(15)}px semibold`, JSON.stringify(names));
   // Both states of the arrow, in the picture and in the measure: one group closed, the others open.
-  const open = page.locator(".obsidian-sidebar button.obsidian-group-toggle", { hasText: "▾" });
+  const open = page.locator(".obsidian-sidebar button.obsidian-group-toggle[aria-expanded=true]");
   await open.last().tap();
   await settle(page);
   await shot(page, `${tag}list`);
   const rows = await styles(page, ".obsidian-sidebar .obsidian-page-button .sb-item-title");
-  check(rows.length >= 10 && rows.every(isRow), `${tag}list: note rows are ${want(15)}px regular`, drawn(rows));
+  // Folders are told from notes by weight alone: same size, semibold.
+  const isFolder = (r) => same(r.size, want(15)) && r.weight === "600";
+  const notes = await styles(page, ".obsidian-sidebar .obsidian-page-row .obsidian-page-button .sb-item-title");
+  check(rows.length >= 10 && notes.length >= 5 && notes.every(isRow), `${tag}list: note rows are ${want(15)}px regular`, drawn(notes));
   const parents = await styles(page, ".obsidian-sidebar .obsidian-group-title .sb-item-title");
-  check(parents.length >= 2 && parents.every(isRow), `${tag}list: rows with notes under them are regular too`, drawn(parents));
+  check(parents.length >= 2 && parents.every(isFolder), `${tag}list: rows with notes under them are ${want(15)}px semibold`, drawn(parents));
   const found2 = await arrows(page);
   check(["▸", "▾"].every((g) => found2.some((a) => a.glyph === g)), `${tag}arrow: a closed and an open row are on screen`);
   checkArrows(found2, `${tag}arrow`);
@@ -218,7 +227,7 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 
   await shot(page, `${tag}list-first-selected`);
   await first.evaluate((e) => e.classList.remove("active"));
   const labels = await styles(page, ".obsidian-sidebar .sb-space-heading__label");
-  check(labels.length >= 3 && labels.every((l) => same(l.size, want(13)) && l.transform === "none"), `${tag}label: space names are ${want(13)}px as written`, JSON.stringify(labels));
+  check(labels.length >= 3 && labels.every((l) => same(l.size, want(12.5)) && l.transform === "none"), `${tag}label: space names are ${want(12.5)}px as written`, JSON.stringify(labels));
 
   const found = await members(page);
   check(found.length >= 2, `${tag}members: shared spaces have the button`, `${found.length}`);
@@ -238,7 +247,7 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false, title = 
   check(tags.length >= 3 && tags.every(isRow), `${tag}list: tag rows are ${want(15)}px regular`, drawn(tags));
   checkArrows(await arrows(page), `${tag}tag arrow`);
   await shot(page, `${tag}tags`);
-  await page.locator(".obsidian-sidebar button.obsidian-group-toggle", { hasText: "▸" }).first().tap();
+  await page.locator(".obsidian-sidebar button.obsidian-group-toggle[aria-expanded=false]").first().tap();
   await page.locator(".sb-tagtree-label", { hasText: "作業系統" }).waitFor();
   const inside = await styles(page, ".sb-tagtree-label");
   check(inside.every(isRow), `${tag}list: tag rows inside an open tag are ${want(15)}px regular`, drawn(inside));
@@ -256,17 +265,19 @@ await onPhone(null, 1, "");
 await onPhone("large", 16 / 14, "large-");
 await onPhone(null, 1, "dark-", { dark: true });
 await onPhone("large", 16 / 14, "large-dark-", { dark: true });
-for (const [width, title] of [[360, 16], [768, 17]]) {
+for (const width of [360, 768]) {
   for (const dark of [false, true]) {
     const tag = `${width}${dark ? "-dark" : ""}-`;
-    await onPhone(null, 1, tag, { width, dark, title });
-    await onPhone("large", 16 / 14, `large-${tag}`, { width, dark, title });
+    await onPhone(null, 1, tag, { width, dark });
+    await onPhone("large", 16 / 14, `large-${tag}`, { width, dark });
   }
 }
 
 // ── every screen's list
 const ROLES = {
   title: { px: 16, weight: "600" },
+  tabs: { px: 15, weight: "600" }, // a head of tabs names the page with the chosen one
+  spaces: { px: 12.5 }, // a space's name over its notes
   rows: { px: 15, weight: "400" },
   labels: { px: 13 },
   controls: { px: 14 },
@@ -315,7 +326,7 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   const screen = async (name, steps) => {
     try { await steps(); } catch (error) { check(false, `${tag}${name}: the screen could not be opened`, String(error).split("\n")[0]); }
   };
-  const open = async (query) => { await page.goto(`${site.base}?${query}`); await page.locator(".app-topbar").waitFor({ state: "attached" }); await settle(page); await page.waitForTimeout(800); };
+  const open = async (query) => { await page.goto(`${site.base}?${query}`); await page.locator(".mobile-bottom-nav").waitFor({ state: "attached" }); await settle(page); await page.waitForTimeout(800); };
   const note = `view=notes&node=${IDS.long}`;
   const toList = async () => { await open(note); await tap(button("筆記列表")); };
 
@@ -329,12 +340,13 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   }
   await screen("trash", async () => {
     await open("view=timeline");
-    await tap(page.locator(".wh-tab").nth(1));
+    await tap(page.locator(HISTORY_TABS).nth(1));
     await measure("trash", { rows: [".wh-note-title"], labels: [".wh-note-meta"], controls: [".wh-deleted-actions .ui-btn"] });
   });
   await screen("search", async () => {
     await toList();
-    await tap(button("搜尋筆記"));
+    await tap(listMore(page));
+    await tap(page.getByRole("menuitem", { name: "搜尋筆記" }));
     await page.keyboard.type("標題");
     await page.locator(".obsidian-search-row").first().waitFor();
     await measure("search", { rows: [".obsidian-search-row .sb-item-title"], labels: [".search-result-path", ".obsidian-search-snippet"] });
@@ -350,7 +362,7 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   });
   await screen("palette", async () => {
     await toList();
-    await tap(button("搜尋").and(page.locator(".app-topbar button")));
+    await tap(listHead(page).getByRole("button", { name: "搜尋", exact: true }));
     await page.keyboard.type("標題");
     await page.locator(".palette-item-label").first().waitFor();
     await measure("palette", { rows: [".palette-item-label"], labels: [".palette-group-header", ".palette-item-hint"] });
@@ -382,21 +394,22 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   });
   await screen("tag-page", async () => {
     await toList();
-    await tap(page.getByRole("button", { name: "標籤", exact: true }));
+    await tap(listHead(page).getByRole("tab", { name: "標籤", exact: true }));
     await tap(button(/打開 #專案/));
     await measure("tag-page", { rows: [".tag-members-section .tag-member-title"] });
   });
   await screen("more", async () => {
     await toList();
-    await tap(page.locator(".mobile-bottom-nav").getByRole("button", { name: "更多" }));
+    await tap(moreTab(page));
     await measure("more", { title: [".mobile-more-header .phone-page-title"], rows: [".mobile-more-item"], labels: [".mobile-more-group-title"], controls: [".mobile-more-header .ui-btn"] });
   });
 
   // Settings: the list, its search, then every page from it.
   await screen("settings", async () => {
     await toList();
-    await tap(button(/^我/).or(button("帳號")));
-    await tap(page.getByRole("button", { name: "設定", exact: true }));
+    await tap(moreTab(page));
+    await tap(accountRow(page));
+    await tap(accountSettings(page));
     await measure("settings", { title: [".settings-title"], rows: [".settings-list-row:not(.settings-list-row--account) .settings-list-label"] });
     await page.locator(".settings-search input").fill("字");
     await measure("settings-search", { rows: [".settings-list-label"], labels: [".settings-list-detail"] });
@@ -426,7 +439,7 @@ async function spaceNames(uiSize, width) {
   const { page, context } = await openApp(browser, site, { ...phone, width, ...(uiSize ? { storage: { "theme.ui_size": uiSize } } : {}) }, { extraSeed: addData });
   await page.goto(`${site.base}?view=timeline`);
   for (const [name, tabAt] of [["changes", 0], ["deleted", 1]]) {
-    await page.locator(".wh-tab").nth(tabAt).tap();
+    await page.locator(HISTORY_TABS).nth(tabAt).tap();
     await page.locator(".wh-note-space").first().waitFor();
     await settle(page);
     const rows = await page.evaluate(() => [...document.querySelectorAll(".wh-note-space")].filter((e) => e.getClientRects().length).map((e) => {

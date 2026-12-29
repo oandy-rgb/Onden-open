@@ -23,19 +23,22 @@ import { GRAPH_SHOW_DEFAULT, graphLines, graphView, lineCounts, type GraphShow }
 import { createLabelPlacer, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
 import { isTag } from "@onden/markdown/contract";
 import { nodeIndexOf } from "../../lib/nodeIndex";
+import { foldFolders, keepPlaces, type Places } from "./graphFolders";
 
 /** More sub-notes than this fold into one 「子筆記 N」 point until it is clicked. */
 export const CHILD_GROUP_THRESHOLD = 8;
 /** The folded sub-notes' point; its node id (never a real note id). */
 export const CHILD_GROUP_ID = "__children__";
 
-type GraphNodeData = { label?: string; fill?: string; group?: boolean; tag?: boolean; lines?: number; rank?: number };
+/** `folder`: a note with sub-notes (phone); `inside` is the note count while it is closed. */
+type GraphNodeData = { label?: string; fill?: string; group?: boolean; tag?: boolean; lines?: number; rank?: number; folder?: boolean; inside?: number };
 type GraphLinkData = { type?: string };
 type GraphNode = FGNodeObject<GraphNodeData>;
 type GraphLink = FGLinkObject<GraphNodeData, GraphLinkData>;
 
-/** Radius of a point as drawn: by its lines (the folded sub-notes' point is larger), a little more when selected. */
-const pointRadius = (node: GraphNode, selected: boolean) => node.group ? 10 : nodeRadius(node.lines ?? 0) + (selected ? 2 : 0);
+/** Radius of a point as drawn: by its lines (the folded sub-notes' point is larger, and a closed folder has room for its count), a little more when selected. */
+const pointRadius = (node: GraphNode, selected: boolean) =>
+  node.group ? 10 : Math.max(node.inside ? 11 : 0, nodeRadius(node.lines ?? 0)) + (selected ? 2 : 0);
 
 /** The outline of a point: a note is a disc, a tag a diamond a little larger than the disc of the same radius. */
 function tracePoint(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, tag: boolean) {
@@ -69,11 +72,13 @@ type Props = {
   /** Centre the layout on one note (the graph page's 「完整關係」): it is pinned at the origin, its
    *  parent above, notes linking to it on the left, notes it links to on the right, sub-notes below. */
   focus?: { centerId: string; roles: Record<string, GraphRole> };
+  /** The window is in its phone layout: folders fold, the legend moves into 「顯示」. */
+  phone?: boolean;
 };
 
 // Roles ranked low→high for visual border weighting
 
-export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId, onNodeClick, arrows = false, focus }: Props) {
+export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId, onNodeClick, arrows = false, focus, phone = false }: Props) {
   const fgRef = useRef<ForceGraphMethods | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(1);
@@ -84,7 +89,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
 
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [displayOpen, setDisplayOpen] = useState(false);
-  const [colors, setColors] = useState({ ink: "", muted: "", line: "", surface: "", accent: "", faint: "" });
+  const [colors, setColors] = useState({ ink: "", muted: "", line: "", surface: "", accent: "", faint: "", info: "" });
   // Derived kinds (the tag line) name a theme colour; canvas needs the resolved value.
   const [varColors, setVarColors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -107,6 +112,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
         surface: css.getPropertyValue("--ac-bg").trim(),
         accent: css.getPropertyValue("--ac-accent").trim(),
         faint: css.getPropertyValue("--ac-faint").trim(),
+        info: css.getPropertyValue("--ac-info").trim(),
       });
       setVarColors(Object.fromEntries(edgeKinds.derived.flatMap((spec) =>
         spec.colorVar ? [[spec.kind, css.getPropertyValue(spec.colorVar).trim()]] : [])));
@@ -161,32 +167,56 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
   );
   const folded = !!focus && childIds.length > CHILD_GROUP_THRESHOLD && openedGroupFor !== focus.centerId;
   const foldedIds = useMemo(() => new Set(folded ? childIds : []), [folded, childIds]);
+  // On a phone, folders are one point until tapped (graphFolders.ts). `pinned` is where every point was when
+  // the person last opened or closed one, so that the picture stays as it was. It holds only while folders fold
+  // in a pane of the same width: otherwise the graph is laid out and framed afresh.
+  const folding = phone && !focus;
+  const [folderState, setFolderState] = useState<{
+    choices: ReadonlyMap<string, boolean>; pinned?: { places: Places; around: string; width: number };
+  }>({ choices: new Map() });
+  const stale = !!folderState.pinned && (!folding || folderState.pinned.width !== size.width);
+  if (stale) setFolderState({ choices: folderState.choices });
+  const pinned = stale ? undefined : folderState.pinned;
+  const fold = useMemo(
+    () => folding ? foldFolders(visibleNodes, graphLines(visibleNodes, edges, tags), folderState.choices, [selectedNodeId]) : null,
+    [folding, visibleNodes, edges, tags, folderState.choices, selectedNodeId],
+  );
+  const unfoldedNodes = fold?.nodes ?? visibleNodes;
   // Selection normally changes only paint. Keep the force-engine objects and
   // viewport when reading another note; only an out-of-cap selection changes
   // graph membership.
-  const extraSelectedId = selectedNodeId && !visibleNodes.slice(0, GRAPH_NODE_CAP).some(n => n.id === selectedNodeId)
+  const extraSelectedId = selectedNodeId && !unfoldedNodes.slice(0, GRAPH_NODE_CAP).some(n => n.id === selectedNodeId)
     ? selectedNodeId : null;
   const { shown: cappedAll, total: totalNodes, capped } = useMemo(
-    () => capGraphNodes(visibleNodes, GRAPH_NODE_CAP, extraSelectedId),
-    [visibleNodes, extraSelectedId],
+    () => capGraphNodes(unfoldedNodes, GRAPH_NODE_CAP, extraSelectedId),
+    [unfoldedNodes, extraSelectedId],
   );
   // The unlinked notes come last (graphVisibility), so past the cap they are what is cut. While they are drawn, count
   // the ones that are (the open note may hold the last place); while hidden, how many would fit.
   const isolatedFit = show.isolatedNotes
     ? cappedAll.filter((n) => view.isolatedIds.has(n.id)).length
-    : Math.min(view.isolatedNotes, Math.max(0, GRAPH_NODE_CAP - visibleNodes.length));
+    : Math.min(view.isolatedNotes, Math.max(0, GRAPH_NODE_CAP - unfoldedNodes.length));
   const cappedNodes = useMemo(() => foldedIds.size ? cappedAll.filter((n) => !foldedIds.has(n.id)) : cappedAll, [cappedAll, foldedIds]);
   const graphData = useMemo(() => {
     const pin = <N extends { id: string }>(n: N) => focus ? pinFocusNodes(n, focus.centerId, focus.roles) : n;
-    const lines = graphLines(cappedNodes, edges, tags);
+    const drawn = nodeIndexOf(cappedNodes);
+    // The graph library rewrites each line's ends into point objects; `fold` is reused across rebuilds, so it gets copies.
+    const lines = fold
+      ? fold.lines.filter((l) => drawn.has(l.source) && drawn.has(l.target)).map((l) => ({ ...l }))
+      : graphLines(cappedNodes, edges, tags);
     const counts = lineCounts(lines);
     // Best-linked first: they are painted (and named) before the rest, so a crowded name goes to the lesser point.
     const ranked = [...cappedNodes].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0));
+    const points = ranked.map((n, rank) => {
+      const folder = fold?.folders.get(n.id);
+      return pin({
+        id: n.id, label: n.title, val: 1, tag: isTag(n), lines: counts.get(n.id) ?? 0, rank, ...nodeStyle(n),
+        ...(folder ? { folder: true, inside: folder.open ? undefined : folder.count } : {}),
+      });
+    });
     return {
       nodes: [
-        ...ranked.map((n, rank) => pin({
-          id: n.id, label: n.title, val: 1, tag: isTag(n), lines: counts.get(n.id) ?? 0, rank, ...nodeStyle(n),
-        })),
+        ...(pinned ? keepPlaces(points, pinned.places, pinned.around) : points),
         ...(folded ? [{ id: CHILD_GROUP_ID, label: t("Sub-notes {n}", { n: childIds.length }), val: 1, group: true }] : []),
       ],
       links: [
@@ -194,7 +224,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
         ...lines,
       ],
     };
-  }, [cappedNodes, edges, tags, nodeStyle, focus, folded, childIds.length]);
+  }, [cappedNodes, edges, tags, nodeStyle, focus, folded, childIds.length, fold, pinned]);
 
   // Tap once to light a note and its neighbours, again to open it (the same on a
   // phone, where a touch is not a hover). The 「完整關係」 view recentres on one
@@ -204,6 +234,12 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     () => litId && nodeIndexOf(graphData.nodes).has(litId) ? { id: litId, ids: neighbourhoodOf(litId, graphData.links) } : null,
     [litId, graphData],
   );
+  const toggleFolder = (id: string) => {
+    const places = new Map((graphData.nodes as GraphNode[]).flatMap((n) =>
+      n.x === undefined || n.y === undefined ? [] : [[String(n.id), { x: n.x, y: n.y }] as const]));
+    setLitId(id); // its note opens from the button this shows
+    setFolderState((s) => ({ choices: new Map(s.choices).set(id, !fold!.folders.get(id)!.open), pinned: { places, around: id, width: size.width } }));
+  };
   const displayMenu = usePopover({ open: displayOpen, onClose: () => setDisplayOpen(false), placement: "bottom-start" });
 
   // The role pull needs the live simulation, so it is installed through the ref
@@ -251,13 +287,36 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     // The folded sub-notes are a larger, pale disc so they do not pass for a note.
     if (node.group) ctx.globalAlpha = 0.25;
     ctx.fill();
+    if (node.inside) {
+      // A closed folder: a ring holding the number of notes inside.
+      ctx.beginPath();
+      tracePoint(ctx, x, y, r - 2.5, false);
+      ctx.fillStyle = colors.surface;
+      ctx.fill();
+      ctx.font = `600 ${r}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = colors.ink;
+      ctx.fillText(String(node.inside), x, y);
+      ctx.beginPath();
+      tracePoint(ctx, x, y, r, false);
+    } else if (node.folder) {
+      // An open folder keeps a second ring, so it reads as something that closes.
+      ctx.lineWidth = 1 / globalScale;
+      ctx.strokeStyle = fill;
+      ctx.beginPath();
+      tracePoint(ctx, x, y, r + 3 / globalScale, false);
+      ctx.stroke();
+      ctx.beginPath();
+      tracePoint(ctx, x, y, r, false);
+    }
     if (isLit && lit?.id === node.id) { ctx.lineWidth = 2 / globalScale; ctx.strokeStyle = colors.accent; ctx.stroke(); }
     ctx.globalAlpha = 1;
   }, [selectedNodeId, colors, lit]);
 
   // Every name, once per frame, after all lines and points so none of them covers it. A name is written only where
-  // it covers no earlier one: the open note, the lit note and the folded point go first, the rest follow
-  // best-linked first (the order of `graphData.nodes`). A dimmed point has no name.
+  // it covers no earlier one and no closed folder's count: the open note, the lit note and the folded point go
+  // first, the rest follow best-linked first (the order of `graphData.nodes`). A dimmed point has no name.
   const paintNames = (ctx: CanvasRenderingContext2D, scale: number) => {
     const named = (graphData.nodes as GraphNode[]).filter((n) => n.label !== undefined && (!lit || lit.ids.has(String(n.id))));
     const first: unknown[] = [lit?.id, selectedNodeId, folded ? CHILD_GROUP_ID : null];
@@ -266,6 +325,11 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
       ...named.filter((n) => !first.includes(n.id) && showsLabel(n.rank ?? 0, scale, !!lit)),
     ];
     const placer = createLabelPlacer();
+    for (const n of named) {
+      if (!n.inside) continue;
+      const r = pointRadius(n, n.id === selectedNodeId);
+      placer.block({ x: n.x ?? 0, y: (n.y ?? 0) - r, w: 2 * r, h: 2 * r });
+    }
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineWidth = 3 / scale;
@@ -301,14 +365,16 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     fg.centerAt(view.centerX, view.centerY, 300);
   }, [size, graphData]);
   const settledFit = useRef(false);
-  useEffect(() => { settledFit.current = false; }, [graphData]);
+  // Opening or closing a folder keeps the person's view: no new framing.
+  const keepsView = !!pinned;
+  useEffect(() => { settledFit.current = keepsView; }, [graphData, keepsView]);
   const fitWhenSettled = useCallback(() => {
     if (settledFit.current) return;
     settledFit.current = true;
     fitGraph();
   }, [fitGraph]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || keepsView) return;
     const timer = setTimeout(fitGraph, 300);
     return () => clearTimeout(timer);
     // Only a rebuilt graph re-frames; a new fitGraph (the pane's size changed) must not undo a person's zoom.
@@ -371,6 +437,38 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
     return [...edgeKinds.specs, ...edgeKinds.derived].filter((m) => seen.has(m.kind));
   }, [edgeKinds, graphData]);
 
+  // On a phone, links between notes stand out in the accent and the folder (sub-note) lines stay faint; a tag
+  // line takes its own hue, since its usual colour is that same faint ink.
+  const lineColor = (type: string) => {
+    if (phone) return type === "parent" ? colors.faint : type === TAG_LINK_KIND ? colors.info : colors.accent;
+    return varColors[type] || edgeKinds.color(type);
+  };
+  const legend = (
+    <>
+      <div className="all-cards-graph-legend-row">
+        <span className="all-cards-graph-legend-dot" />
+        <span>{t("Note")}</span>
+        <span className="all-cards-graph-legend-diamond" />
+        <span>{t("Tag")}</span>
+      </div>
+      <div className="all-cards-graph-legend-note">{t("Bigger = more links")}</div>
+      {phone && <div className="all-cards-graph-legend-note">{t("Coloured point = tag colour")}</div>}
+      {visibleTypes.map((spec) => (
+        <div key={spec.kind} className="all-cards-graph-legend-row">
+          <span
+            className="all-cards-graph-legend-swatch"
+            style={{ "--legend-color": phone ? lineColor(spec.kind) : spec.colorVar ? `var(${spec.colorVar})` : spec.color } as CSSProperties}
+          />
+          {/* Reader-facing relation name, never the schema identifier. */}
+          <span>{edgeKinds.label(spec.kind)}</span>
+        </div>
+      ))}
+    </>
+  );
+  const capNotice = capped ? t("Showing {shown} of {total} cards", { shown: cappedNodes.length, total: totalNodes }) : null;
+  const hiddenChoices = !focus && view.isolatedNotes + view.emptyTags > 0;
+  const litFolder = fold && lit && fold.folders.has(lit.id) ? cappedNodes.find((n) => n.id === lit.id) : undefined;
+
   // The canvas is a picture to a screen reader, so the same notes are offered
   // as a list of buttons (each opens its note), with how many links it has. A
   // tag line counts as a link: it is a line on the picture, and the list should
@@ -390,6 +488,13 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
         )}
         {cappedNodes.map((n) => (
           <li key={n.id}>
+            {fold?.folders.has(n.id) && (
+              <Pressable type="button" aria-expanded={fold.folders.get(n.id)!.open} onClick={() => toggleFolder(n.id)}>
+                {fold.folders.get(n.id)!.open
+                  ? t("Collapse {title}", { title: displayTitle(n.title) })
+                  : t("Expand {title}, {n} notes", { title: displayTitle(n.title), n: fold.folders.get(n.id)!.count })}
+              </Pressable>
+            )}
             <Pressable type="button" aria-current={n.id === selectedNodeId ? "true" : undefined} onClick={() => onNodeClick(n.id)}>
               {t("{title}, {n} links", { title: `${isTag(n) ? "#" : ""}${displayTitle(n.title)}`, n: linkCounts.get(n.id) ?? 0 })}
             </Pressable>
@@ -397,56 +502,47 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
         ))}
       </ul>
       <Pressable type="button" className="all-cards-graph-fit" onClick={fitGraph} aria-label={t("Fit graph")} title={t("Fit graph")}><Maximize2 size={16} /></Pressable>
-      {!focus && view.isolatedNotes + view.emptyTags > 0 && (
+      {(phone ? graphData.nodes.length > 0 : hiddenChoices) && (
         <div className="all-cards-graph-display" ref={displayMenu.anchor}>
           <Pressable type="button" className="all-cards-graph-display-button" aria-haspopup="menu" aria-expanded={displayOpen}
             onClick={() => setDisplayOpen((open) => !open)}>
             <SlidersHorizontal size={16} aria-hidden="true" /><span>{t("Display")}</span>
           </Pressable>
           {displayOpen && (
-            <Menu popover={displayMenu} label={t("Display")}>
-              <MenuLabel>{t("Also draw")}</MenuLabel>
-              {view.isolatedNotes > 0 && (
+            <Menu popover={displayMenu} label={t("Display")} sheet={phone}>
+              {hiddenChoices && <MenuLabel>{t("Also draw")}</MenuLabel>}
+              {hiddenChoices && view.isolatedNotes > 0 && (
                 <MenuItem keepOpen checked={show.isolatedNotes} onSelect={() => setShow((s) => ({ ...s, isolatedNotes: !s.isolatedNotes }))}>
                   {isolatedFit < view.isolatedNotes
                     ? t("Notes with no links ({shown} of {n} fit)", { shown: isolatedFit, n: view.isolatedNotes })
                     : t("Notes with no links ({n})", { n: view.isolatedNotes })}
                 </MenuItem>
               )}
-              {view.emptyTags > 0 && (
+              {hiddenChoices && view.emptyTags > 0 && (
                 <MenuItem keepOpen checked={show.emptyTags} onSelect={() => setShow((s) => ({ ...s, emptyTags: !s.emptyTags }))}>
                   {t("Tags with no notes ({n})", { n: view.emptyTags })}
                 </MenuItem>
+              )}
+              {phone && (
+                <div role="none" className="all-cards-graph-menu-legend">
+                  {legend}
+                  {capNotice && <div className="all-cards-graph-legend-note">{capNotice}</div>}
+                </div>
               )}
             </Menu>
           )}
         </div>
       )}
-      {capped && (
-        <div className="all-cards-graph-cap-notice">
-          {t("Showing {shown} of {total} cards", { shown: cappedNodes.length, total: totalNodes })}
-        </div>
+      {!phone && capNotice && (
+        <div className="all-cards-graph-cap-notice">{capNotice}</div>
       )}
-      {graphData.nodes.length > 0 && (
-        <div className="all-cards-graph-legend">
-          <div className="all-cards-graph-legend-row">
-            <span className="all-cards-graph-legend-dot" />
-            <span>{t("Note")}</span>
-            <span className="all-cards-graph-legend-diamond" />
-            <span>{t("Tag")}</span>
-          </div>
-          <div className="all-cards-graph-legend-note">{t("Bigger = more links")}</div>
-          {visibleTypes.map((spec) => (
-            <div key={spec.kind} className="all-cards-graph-legend-row">
-              <span
-                className="all-cards-graph-legend-swatch"
-                style={{ "--legend-color": spec.colorVar ? `var(${spec.colorVar})` : spec.color } as CSSProperties}
-              />
-              {/* Reader-facing relation name, never the schema identifier. */}
-              <span>{edgeKinds.label(spec.kind)}</span>
-            </div>
-          ))}
-        </div>
+      {!phone && graphData.nodes.length > 0 && (
+        <div className="all-cards-graph-legend">{legend}</div>
+      )}
+      {litFolder && (
+        <Pressable type="button" className="all-cards-graph-open-folder" onClick={() => onNodeClick(litFolder.id)}>
+          {t("Open {title}", { title: displayTitle(litFolder.title) })}
+        </Pressable>
       )}
       {ready && <ForceGraph2D
         ref={fgRef}
@@ -459,7 +555,7 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
         linkColor={(link: GraphLink) => {
           // With a point lit, only its own lines keep their colour.
           if (lit && !touches(link, lit.id)) return colors.line;
-          return (link.type && varColors[link.type]) || edgeKinds.color(link.type ?? "");
+          return lineColor(link.type ?? "");
         }}
         linkWidth={(link: GraphLink) => (link.type === TAG_LINK_KIND ? 0.8 : 1.2) * (lit && touches(link, lit.id) ? 1.6 : 1)}
         linkDirectionalArrowLength={arrows ? 4 : 0}
@@ -469,7 +565,10 @@ export default function AllCardsGraph({ nodes, edges, tags = [], selectedNodeId,
           if (node.id === CHILD_GROUP_ID && focus) setOpenedGroupFor(focus.centerId);
           else if (typeof node.id !== "string") return;
           else if (focus) onNodeClick(node.id);
-          else {
+          else if (fold?.folders.has(node.id)) {
+            // A folder's tap opens or closes it; the note itself opens from the button below.
+            toggleFolder(node.id);
+          } else {
             const step = tapStep(lit?.id ?? null, node.id);
             setLitId(step.lit);
             if (step.open) onNodeClick(step.open);

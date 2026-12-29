@@ -1,0 +1,123 @@
+/* The one row at the top of a phone page. Sticky, so it stays while the page scrolls; it grows by the status bar's strip, which its own
+   background fills (--ac-topbar-height, styles/chrome-heights.css). Only drawn at ≤900px (PhonePageHead.tsx). */
+.phone-page-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-pane-overlay);
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-4);
+  width: 100%;
+  min-width: 0;
+  height: var(--ac-topbar-height);
+  /* The shell already keeps the side insets (global.css .app-shell): only the status bar's strip is added here. At the right
+     the last icon's strokes end on the page's 16px line, as a note's ⋯ does, its 44px box nearly at the edge. */
+  padding: var(--onden-safe-top) max(0px, calc(var(--ac-space-1) - var(--onden-safe-right))) 0 var(--ac-space-6);
+  background: var(--ac-bg);
+}
+.phone-page-head__name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--ac-space-4);
+  min-width: 0;
+}
+.phone-page-head__title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-page-head__note {
+  flex: none;
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-small);
+}
+/* Text with a 2px underline, as the note's own tabs. Too many: the row scrolls sideways and fades out at the right. */
+.phone-page-head__tabs {
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  gap: 0;
+  min-width: 0;
+  /* Each tab carries half the gap on both sides (below): the first tab's words still start on the page's 16px line. */
+  margin-inline-start: calc(-1 * var(--ac-space-5));
+  padding-top: 0;
+  overflow-x: auto;
+  scroll-padding-right: var(--ac-space-8);
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--ac-space-8)), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - var(--ac-space-8)), transparent);
+}
+.phone-page-head__tabs::-webkit-scrollbar { display: none; }
+/* The last tab can scroll clear of the fade. */
+.phone-page-head__tabs::after { content: ""; flex: 0 0 var(--ac-space-6); }
+/* Three classes: a tab may carry a list's own class (the notes list's), whose pill look must not win. */
+.phone-page-head .phone-page-head__tabs > .phone-page-head__tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ac-space-2);
+  /* 24px between any two names, whatever their length; two characters and this padding are over 44px to press. */
+  min-width: var(--ac-tap);
+  min-height: var(--ac-tap);
+  padding: 0 var(--ac-space-5);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ac-muted);
+  font: inherit;
+  font-size: var(--ac-fs-ui-touch);
+  font-weight: var(--ac-fw-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  align-self: stretch;
+}
+.phone-page-head .phone-page-head__tabs > .phone-page-head__tab.active {
+  background: none;
+  color: var(--ac-ink);
+}
+/* The underline is as wide as the words, not as the 44px the tab is pressed by. */
+.phone-page-head__label {
+  display: inline-flex;
+  align-self: stretch;
+  align-items: center;
+  gap: var(--ac-space-2);
+  /* The same thickness above, so the words stay level with the icons. */
+  border-block: var(--ac-border-thick) solid transparent;
+}
+.phone-page-head__tab.active > .phone-page-head__label { border-bottom-color: var(--ac-accent); }
+.phone-page-head__tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ac-space-1);
+}
+.phone-page-head__tools > .ui-btn {
+  position: relative;
+  min-width: var(--ac-tap);
+  min-height: var(--ac-tap);
+  padding: 0;
+}
+/* A filled button is drawn to its box: it keeps its distance from the edge. */
+.phone-page-head:has(.phone-page-head__primary) { padding-right: var(--ac-space-4); }
+.phone-page-head__tools > .phone-page-head__primary { margin-inline: var(--ac-space-2) var(--ac-space-2); }
+.phone-page-head__dot {
+  position: absolute;
+  top: var(--ac-space-4);
+  right: var(--ac-space-4);
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ac-radius-full);
+  background: var(--ac-accent);
+}
+/* A page that is exactly the window above the bottom bar: one that scrolls inside itself with its head in it (the history),
+   or a canvas under the head (the graph). The grid keeps no room of its own then, or the whole page would scroll that far
+   and take the head along. The head is only drawn on a phone, so its presence is the condition. */
+.workspace-grid:has(> .phone-page-window .phone-page-head, > .phone-page-head ~ .phone-page-window) { padding-bottom: 0; min-height: 0; }
+.workspace-grid > .phone-page-window:has(.phone-page-head) { height: calc(var(--ac-page-height) + var(--ac-topbar-height)); min-height: 0; }
+.workspace-grid > .phone-page-head ~ .phone-page-window { height: var(--ac-page-height); min-height: 0; }

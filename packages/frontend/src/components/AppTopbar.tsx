@@ -1,8 +1,8 @@
 import { ChevronDown, PanelLeft, PanelRight, Pin, PinOff, Search, Settings, SlidersHorizontal } from "lucide-react";
 import { Suspense, memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { useAccountSession } from "../lib/accountSession";
-import SyncStatus, { useSyncTrouble, type SyncAction } from "./SyncStatus";
-import ShellDialog from "./ShellDialog";
+import { useSyncTrouble, type SyncAction } from "./SyncStatus";
+import AccountSheet from "./AccountSheet";
 import { useT } from "../lib/i18n";
 import type { AppMode as Mode } from "../hooks/useUiMode";
 import "./CommandPalette.css";
@@ -10,21 +10,17 @@ import "./AppTopbar.css";
 import { classNames } from "../lib/utils";
 import { hostCan } from "../lib/hostCapabilities";
 import { useShellNavigation } from "../hooks/useShellNavigation";
-import { fittingModuleCount, viewLabel, type NavDestination } from "../hooks/shellNavigation";
-import { usePhoneTopbarActionList } from "../lib/phoneTopbarActions";
+import { fittingModuleCount, type NavDestination } from "../hooks/shellNavigation";
 import { openSettings } from "../lib/settingsRequest";
 import { useKbdHint } from "../hooks/useKbdHint";
-import { Button, SheetHeader, Menu, MenuItem, MenuSeparator, Pressable, usePopover, layerClass, TOP_BAR_ATTR } from "./ui";
-import { MOBILE_QUERY, useIsMobile, useMediaQuery } from "../hooks/useIsMobile";
+import { Button, Menu, MenuItem, MenuSeparator, Pressable, usePopover, layerClass, TOP_BAR_ATTR } from "./ui";
+import { useIsMobile } from "../hooks/useIsMobile";
 import NavMarks from "./NavMarks";
 import { observeSize } from "../lib/observeSize";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { onWindow } from "../lib/globalEvents";
 import { requestSplitOpen, splitDrag } from "../lib/splitViewStore";
-import { loadAccountPanel } from "./lateShell";
 
-// The account sheet opens on a tap of the avatar: its panel (and its stylesheet) load then, and the sheet shows once they are here.
-const AccountPanel = lazyWithReload(loadAccountPanel);
 // 「接下來」 is a hint that may show a moment after the app: it and the day
 // timeline it reads load on use, outside the boot JS (check-boot-bundle).
 const NextUpTag = lazyWithReload(() => import("./NextUpTag"));
@@ -239,8 +235,7 @@ type Props = {
   /** The two-cell switch at the right end of the bar: the left cell opens and
    *  folds the notes list, the right cell the info panel — or, on a page with
    *  columns of its own, that page's left and right one. A cell with no toggle
-   *  is greyed (a full page without columns) and the whole switch
-   *  is absent on a phone, where the note header holds the info button. */
+   *  is greyed (a full page without columns). */
   sidebarToggle?: PaneToggle;
   inspectorToggle?: PaneToggle;
   splitControls?: React.ReactNode;
@@ -280,7 +275,8 @@ function PaneSwitch({ sidebarToggle, inspectorToggle }: Pick<Props, "sidebarTogg
   );
 }
 
-/** The bar is three segments, the same on every page: the wordmark, the
+/** A computer's bar; a phone has none (each page draws components/phone/PhonePageHead).
+ *  The bar is three segments, the same on every page: the wordmark, the
  *  destinations and search, and the account with the layout switch. None
  *  follows the columns below, so dragging a column's edge never moves the bar;
  *  see AppTopbar.css. */
@@ -289,16 +285,10 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
   const session = useAccountSession();
   const paletteKeys = useKbdHint("open-palette");
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [accountBusy, setAccountBusy] = useState(false);
-  // Settings: on a computer the gear is the bar's last item (the far right); a phone's bar has no room, so
-  // there it is a row in the avatar's sheet. One entry on each besides the palette. The bar has no standing
-  // sync dot: the avatar's dialog holds the sync status, and trouble (offline, waiting, refused input) shows
-  // as a badge on the avatar.
-  const phone = useMediaQuery(MOBILE_QUERY);
+  // The gear is the bar's last item (the far right). The bar has no standing sync dot: the avatar's dialog
+  // holds the sync status, and trouble (offline, waiting, refused input) shows as a badge on the avatar.
   const trouble = useSyncTrouble();
-  const pageActions = usePhoneTopbarActionList();
 
-  // The avatar is the last item on a phone (after search), and before the layout switch and the gear on a computer.
   const avatar = session?.user && (
     <div className="user-menu-wrap">
       <Pressable
@@ -313,25 +303,14 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         </span>
         <span className="user-name topbar-desktop-only">{session.user.name || session.user.email}</span>
       </Pressable>
-      {userMenuOpen && <Suspense fallback={null}>
-        <ShellDialog sheet className={classNames("account-dialog", phone && "account-rows")} label={t("Account")} busy={accountBusy} onClose={() => setUserMenuOpen(false)}>
-          <SheetHeader title={t("Account")} closeDisabled={accountBusy} onClose={() => setUserMenuOpen(false)} />
-          <AccountPanel onBusyChange={setAccountBusy} onOpenMembers={() => { setUserMenuOpen(false); onOpenMembers(); }}
-            onOpenSettings={phone ? () => { setUserMenuOpen(false); onOpenSettings(); } : undefined}>
-            {/* The sync status in detail (works offline: local queue). */}
-            <div className="account-sync"><SyncStatus onSyncNow={onSyncNow} onOpenNote={onOpenNote && ((id) => { setUserMenuOpen(false); onOpenNote(id); })} disabled={accountBusy} /></div>
-          </AccountPanel>
-        </ShellDialog>
-      </Suspense>}
+      {userMenuOpen && <AccountSheet onClose={() => setUserMenuOpen(false)} onOpenMembers={onOpenMembers}
+        onSyncNow={onSyncNow} onOpenNote={onOpenNote} />}
     </div>
   );
   return (
     <header className={`${layerClass.fixed} app-topbar`} {...{ [TOP_BAR_ATTR]: "" }}>
       <div className="app-topbar-left">
-        {/* A phone names the page here (the nav's own name for it); a computer keeps the wordmark. */}
-        {phone
-          ? <span className="app-logo app-page-name phone-page-title">{t(viewLabel(mode))}</span>
-          : <span className="app-logo">Onden</span>}
+        <span className="app-logo">Onden</span>
       </div>
       <div className="app-topbar-center topbar-desktop-only">
         <AppNavigation mode={mode} setMode={setMode} activePanel={activePanel}
@@ -344,31 +323,13 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
       </div>
       <div className="app-topbar-right">
         {mode !== NEXT_UP_TARGET && <Suspense fallback={null}><NextUpTag onOpen={() => setMode(NEXT_UP_TARGET)} /></Suspense>}
-        {/* Phone: what the page's title row used to hold, left of search. */}
-        {phone && pageActions.map(({ id, label, Icon, onSelect, marked }) => (
-          <Button key={id} type="button" variant="icon" size="sm" className="topbar-phone-action" data-action={id}
-            onClick={(event) => onSelect(event.currentTarget)} title={label} aria-label={label}>
-            <Icon size={20} aria-hidden="true" />
-            {marked && <span className="topbar-action-dot" aria-hidden="true" />}
-          </Button>
-        ))}
-        {/* Phone: search (the command palette) — the only touch entry to it; the avatar is the last item. */}
-        {phone && (
-          <Button type="button" variant="icon" size="sm" className="topbar-phone-search" onClick={onOpenPalette}
-            title={t("Search")} aria-label={t("Search")}>
-            <Search size={20} aria-hidden="true" />
-          </Button>
-        )}
-        {!phone && avatar}
+        {avatar}
         {splitControls}
-        {!phone && <PaneSwitch sidebarToggle={sidebarToggle} inspectorToggle={inspectorToggle} />}
-        {!phone && (
-          <Button type="button" variant="icon" size="sm" className="topbar-settings" onClick={onOpenSettings}
-            title={t("Settings")} aria-label={t("Settings")}>
-            <Settings size={16} aria-hidden="true" />
-          </Button>
-        )}
-        {phone && avatar}
+        <PaneSwitch sidebarToggle={sidebarToggle} inspectorToggle={inspectorToggle} />
+        <Button type="button" variant="icon" size="sm" className="topbar-settings" onClick={onOpenSettings}
+          title={t("Settings")} aria-label={t("Settings")}>
+          <Settings size={16} aria-hidden="true" />
+        </Button>
       </div>
     </header>
   );

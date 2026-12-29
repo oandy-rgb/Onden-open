@@ -1,9 +1,9 @@
 // 把「只有我」改名：設定的「空間與成員」有重新命名、沒有刪除；改過之後筆記標題下的鎖頭旁寫新名字。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 const openSpaces = async (page, { phone }) => {
   if (phone) {
-    await page.getByRole("button", { name: "返回筆記列表" }).click();
-    await page.getByRole("button", { name: /^我/ }).first().click();
-    await page.getByRole("button", { name: "設定", exact: true }).click();
+    await openSettings(page);
   } else await page.locator(".app-topbar .topbar-settings").click();
   await page.locator('[data-tab="spaces"]').first().click();
 };

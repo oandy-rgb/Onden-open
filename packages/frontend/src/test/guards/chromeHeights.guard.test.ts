@@ -45,10 +45,8 @@ const OWN_VIEWPORT_NUMBERS: Record<string, string> = {
   "components/ObsidianImport.css: 100dvh - 304px": "markdown preview floor: the same, a floor",
   "styles/global.css: 100dvh - 304px": "CodeMirror floor: the same, a floor",
   "styles/global.css: 100dvh - 45px": "phone workspace grid floor: its own 45px (the note page hides the top bar); the grid's owner decides what it should read",
-  "components/ReadingScreen.css: 100dvh - 48px": "the reading screen and the RSS reader keep their own bar numbers until the full-stack rssReader spec is shown to pass with the variable form (it went red when they were switched)",
-  "components/ReadingScreen.css: - 56px - env(safe-area-inset-bottom": "same: reading screen, phone",
+  "components/ReadingScreen.css: 100dvh - 48px": "the reading screen and the RSS reader keep their own bar numbers on a computer until the full-stack rssReader spec is shown to pass with the variable form (it went red when they were switched)",
   "modules/rss/RssReaderPanel.css: 100dvh - 48px": "same: RSS reader, computer",
-  "modules/rss/RssReaderPanel.css: - 56px - env(safe-area-inset-bottom": "same: RSS reader, phone",
   "styles/global.css: 100dvh - 180px": "graph panel and note panels on a phone: top chrome plus their own header, no fill contract (twice)",
 };
 

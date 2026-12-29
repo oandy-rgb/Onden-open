@@ -246,7 +246,9 @@ test.describe("a page older than the server", () => {
     await expect(offer).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(5_000);
     expect(loads(), "the workspace does not reload by itself").toBe(0);
-    await expect(search, "what was typed is still there").toHaveValue(typed);
+    // The card covers the workspace and hides it from assistive technology (BuilderWorkspace, aria-hidden), so the box is looked up as hidden too.
+    const covered = page.getByRole("searchbox", { name: /^(Search notes…|搜尋筆記…)$/, includeHidden: true });
+    await expect(covered, "what was typed is still there").toHaveValue(typed);
 
     await ((await gateReload.isVisible()) ? gateReload : noticeReload).click();
     await expect.poll(loads, { timeout: 30_000, message: "pressing the button reloads once" }).toBe(1);

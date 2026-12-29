@@ -37,14 +37,17 @@ const MIN_BATCH_MS = 6 * CLOCK_TICK_MS;
  *  The median, not the fastest: interference makes a batch read high (another process, a collection) and the per-thread clock,
  *  which is only as fine as the kernel's accounting, sometimes reads a batch low or even 0; one of three of either is outvoted.
  *  (The wall clock is read only to size the batch, never to judge. The batch grows until it is long enough, rather than being worked out from the
- *  first run: that one is slow, not compiled yet, and made a batch of three, where one tick of the clock read as 1.3 ms a run.) */
+ *  first run: that one is slow, not compiled yet, and made a batch of three, where one tick of the clock read as 1.3 ms a run.
+ *  For the same reason a size is long enough only when a second batch of it is: on a slow machine the first run alone took that
+ *  long, every batch was then one half-compiled run, and a computation of 1 ms read as 6.) */
 export function typicalMs(run: () => void, batches = 3): number {
   let repeats = 1;
-  for (; repeats < 50_000; repeats *= 2) {
+  const longEnough = (): boolean => {
     const started = performance.now();
     for (let i = 0; i < repeats; i++) run();
-    if (performance.now() - started >= MIN_BATCH_MS) break;
-  }
+    return performance.now() - started >= MIN_BATCH_MS;
+  };
+  while (repeats < 50_000 && !(longEnough() && longEnough())) repeats *= 2;
   const readings: number[] = [];
   for (let batch = 0; batch < batches; batch++) readings.push(timed(() => { for (let i = 0; i < repeats; i++) run(); }) / repeats);
   return readings.sort((a, b) => a - b)[Math.floor(readings.length / 2)]!;

@@ -1,10 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { ready, openMembers } from "./helpers";
+import { ready, openMembers, syncBadge } from "./helpers";
 
-// Phone (390x844): Spaces and members (the old Users & Agents panel) and the top bar.
+// Phone (390x844): Spaces and members (the old Users & Agents panel) and 「More」, where the account is.
 test.use({ viewport: { width: 390, height: 844 } });
 
-test("Spaces and members on a phone: opens from the avatar, a person is a page with a way back", async ({ page }) => {
+test("Spaces and members on a phone: opens from the account sheet, a person is a page with a way back", async ({ page }) => {
   await ready(page, "/");
   const screen = await openMembers(page);
   await expect(screen.getByRole("heading", { name: "Spaces" })).toBeVisible();
@@ -17,34 +17,27 @@ test("Spaces and members on a phone: opens from the avatar, a person is a page w
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways scroll").toBe(true);
 });
 
-test("top bar: no layout switch, invisible avatar touch area, dot only when something is wrong", async ({ page, context }) => {
+test("no top bar: 「More」 holds the account, its touch row is big enough, a dot only when something is wrong", async ({ page, context }) => {
   await ready(page, "/");
-  // A phone opens on a note, which has no top bar: the list does.
+  // A phone opens on a note: the list is one step back.
   await page.getByRole("button", { name: "Back to notes list" }).click();
-  const bar = page.locator(".app-topbar");
-  await expect(bar.locator(".topbar-pane-switch")).toHaveCount(0);
+  await expect(page.locator(".app-topbar")).toHaveCount(0);
+  await expect(page.locator(".topbar-pane-switch")).toHaveCount(0);
 
-  const chip = bar.locator(".user-chip");
-  await expect(chip).toBeVisible();
-  const style = await chip.evaluate((el) => {
-    const cs = getComputedStyle(el);
-    return { border: cs.borderTopWidth, background: cs.backgroundColor, w: el.getBoundingClientRect().width,
-      after: getComputedStyle(el, "::after").width };
-  });
-  expect(style.border, "no visible ring").toBe("0px");
-  expect(style.background).toBe("rgba(0, 0, 0, 0)");
-  expect(style.w, "drawn at the avatar's size").toBeLessThanOrEqual(32);
-  expect(parseFloat(style.after), "touch area is 44px, invisibly").toBeGreaterThanOrEqual(44);
+  const more = page.locator(".mobile-bottom-nav").getByRole("button", { name: /^More/ });
+  // Online and synced: nothing floats on 「More」.
+  await expect(page.locator(".status-dot").filter({ visible: true })).toHaveCount(0);
+  await expect(syncBadge(page)).toHaveCount(0);
+  await more.click();
+  const who = page.locator(".mobile-more-who");
+  await expect(who).toBeVisible();
+  expect((await who.boundingBox())!.height, "the account row is a 44px touch target").toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Escape");
 
-  // Online and synced: nothing floats beside the avatar.
-  await expect(bar.locator(".status-dot")).toHaveCount(0);
-  await expect(bar.locator(".user-badge")).toHaveCount(0);
-
-  // Offline: a badge on the avatar with an accessible label.
+  // Offline: a dot on 「More」, and its name says why.
   await context.setOffline(true);
-  const badge = chip.locator(".user-badge");
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveAttribute("aria-label", /offline/i);
+  await expect(syncBadge(page)).toBeVisible();
+  await expect(more).toHaveAccessibleName(/offline/i);
   await context.setOffline(false);
-  await expect(badge).toHaveCount(0, { timeout: 30_000 });
+  await expect(syncBadge(page)).toHaveCount(0, { timeout: 30_000 });
 });

@@ -268,3 +268,7 @@ details.callout > summary.callout-title { cursor: pointer; }
 .md-media-wrap {
   display: contents;
 }
+
+/* Held back in an AI's answer (OutsideContent): the address and the button that loads it. */
+.md-outside { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ac-space-4); max-width: 100%; }
+.md-outside-address { overflow-wrap: anywhere; color: var(--ac-muted); }

@@ -1989,7 +1989,7 @@ export const label = (all: { id: string; name: string; at: string }[]) => all.ma
 - 取代：各畫面自己比對同名、各自加日期
 - 為什麼：只有同名時才加上加入時間（含年份到秒），沒有同名的名稱不變。
 
-## 功能模組接口（28）
+## 功能模組接口（29）
 
 ### 要在筆記的分頁列加一個「只畫這篇筆記本身」的視角（簡報）
 
@@ -2056,12 +2056,19 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
 - 為什麼：模組會產生「建議連結」時宣告它，關係圖才知道要畫。
 
-### 要宣告模組自動建立的筆記類型（側欄會收起來）
+### 要問「這則筆記是哪個功能的、屬於哪個空間、從哪一頁打開」
 
-- 入口：`frontend/src/modules/types.ts`（`FrontendModule`）　項目 `module-slot:generatedSourceTypes`
-- 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["generatedSourceTypes"];`
+- 入口：`frontend/src/lib/featureNotes.ts`（`featureNotesOf`）　項目 `feature-notes`
+- 寫法：`import { featureNotesOf } from "./lib/featureNotes";`
+- 取代：在畫面裡各自用 source_type、推導 id 或標籤判斷一則筆記是哪個功能的
+- 為什麼：每個模組只在自己的 featureNotes 認一次，子筆記跟著上層、被整理過的歸使用者這些共同規則只寫一次。
+
+### 要宣告哪些筆記是這個模組的（側欄不列、從功能的頁面讀）
+
+- 入口：`frontend/src/modules/types.ts`（`FrontendModule`）　項目 `module-slot:featureNotes`
+- 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["featureNotes"];`
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
-- 為什麼：模組自動建立的筆記類型在這裡宣告，側欄才知道要把它們收起來，不淹沒使用者的筆記。
+- 為什麼：模組在這裡認自己的筆記，「這則筆記是哪個功能的」才只有 lib/featureNotes 一處回答。
 
 ### 要讓標籤擁有模組能力（例如複習、任務）
 
@@ -2190,7 +2197,7 @@ export const groups = clusterPins([{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y:
 - 取代：另寫一套地圖元件、圖釘合併或縮放計算
 - 為什麼：MapLibre、PMTiles 底圖、圖釘合併、自動縮放、WebGL 失去後重畫、深色模式都在 MapCanvas 一處；它只認地點不認筆記，所以資料夾小地圖之後直接重用。
 
-## 後端（75）
+## 後端（76）
 
 ### 要寫日誌
 
@@ -2854,3 +2861,12 @@ const text = noteTextForAi(note.markdown, pdfs.get(note.id) ?? null, NOTE_BLOCK_
 console.log(text);`
 - 取代：在各個讀者裡各自只放內文、各自讀 pdf_text 與判斷 PDF 形狀、或默默截斷
 - 為什麼：新形狀的 PDF 筆記把抽出的文字放在 pdf_text、內文是本人寫的字，只放內文的讀者會讓模型以為筆記是空的（issue #2489）。getNode 與 harness 都經這裡讀 PDF（pdfText.ts、pdfNoteSummary），舊形狀 pdf_url 不重複；截斷時寫明還有多少並指向 getNode。
+
+### 要知道一則筆記收過某個編輯器打的前幾筆（離線打字重送、房間存檔），或在版本上寫下這件事
+
+- 入口：`backend/src/spine/typingMarks.ts`（`readTypingMarks`、`markVersion`）　項目 `be-typing-marks`
+- 寫法：`import { readTypingMarks } from "./spine/typingMarks.js";
+const marks = await readTypingMarks("<workspace id>", "<note id>");
+console.log(marks.taken("<writer>", "2026-12-28")); // 0、前幾筆，或 "unknown"`
+- 取代：在房間、存檔路由或同步各自記、各自判斷收過哪幾筆
+- 為什麼：重送會不會放兩次只由這一處決定；舊記號何時不算、答「沒收過」或「不知道」也只在這裡。

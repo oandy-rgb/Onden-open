@@ -302,15 +302,23 @@ describe("every note is on the picture, framed, and named without overlap", () =
     })).filter((e) => e.source_node_id !== e.target_node_id) as never[];
     return { ns, es };
   };
+  /** One frame in the order the library runs it: before, every point, after. */
+  const paintFrame = (graph: Fg, ctx: CanvasRenderingContext2D, scale: number) => {
+    const call = (name: string, ...args: unknown[]) => (capture.props[name] as ((...a: unknown[]) => void) | undefined)?.(...args);
+    call("onRenderFramePre", ctx, scale);
+    for (const n of graph.nodes) call("nodeCanvasObject", n, ctx, scale);
+    call("onRenderFramePost", ctx, scale);
+  };
   const canvas = () => {
     const writes: { text: string; x: number; y: number }[] = [];
+    const calls: ("point" | "name")[] = [];
     const ctx = {
       font: "", textAlign: "", textBaseline: "", fillStyle: "", strokeStyle: "", lineWidth: 0, globalAlpha: 1,
-      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, fill() {}, stroke() {}, strokeText() {},
+      beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, arc() {}, fill: () => calls.push("point"), stroke() {}, strokeText() {},
       measureText: (text: string) => ({ width: text.length * 11 }),
-      fillText: (text: string, x: number, y: number) => writes.push({ text, x, y }),
+      fillText: (text: string, x: number, y: number) => { calls.push("name"); writes.push({ text, x, y }); },
     };
-    return { ctx: ctx as unknown as CanvasRenderingContext2D, writes };
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, writes, calls };
   };
 
   it(`draws unlinked notes (seed ${seed}), frames every point inside the pane, and writes no two names over each other`, () => {
@@ -337,14 +345,26 @@ describe("every note is on the picture, framed, and named without overlap", () =
     // Paint one frame close enough to name every point: names written must not intersect.
     const { ctx, writes } = canvas();
     const scale = 2;
-    (capture.props.onRenderFramePre as (c: unknown, k: number) => void)(ctx, scale);
-    for (const n of graph.nodes) (capture.props.nodeCanvasObject as (...a: unknown[]) => void)(n, ctx, scale);
+    paintFrame(graph, ctx, scale);
     expect(writes.length).toBeGreaterThan(0);
     const boxes = writes.map((w) => ({ l: w.x - w.text.length * 11 / scale / 2, r: w.x + w.text.length * 11 / scale / 2, t: w.y, b: w.y + 11 / scale }));
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i]!, b = boxes[j]!;
       expect(a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t, `names ${i} and ${j} overlap`).toBe(false);
     }
+  });
+
+  it("writes every name after the last point, so no point covers a name", () => {
+    const ns = [{ id: "a", title: "A" }, { id: "b", title: "B" }, { id: "c", title: "C" }] as ContentNode[];
+    const es = [{ source_node_id: "a", target_node_id: "b", edge_type: "knowledge_link", status: "active" }] as never[];
+    render(<AllCardsGraph nodes={ns} edges={es} tags={tags} selectedNodeId="a" onNodeClick={() => {}} />);
+    setSize(580, 450);
+    const graph = capture.props.graphData as Fg;
+    graph.nodes.forEach((n, i) => { n.x = i * 100; n.y = 0; });
+    const { ctx, calls } = canvas();
+    paintFrame(graph, ctx, 2);
+    expect(calls.filter((c) => c === "name")).toHaveLength(graph.nodes.length);
+    expect(calls.lastIndexOf("point")).toBeLessThan(calls.indexOf("name"));
   });
 
   it("writes the open note's name and hides a neighbour's that would cover it, not both on top of each other", () => {
@@ -355,8 +375,7 @@ describe("every note is on the picture, framed, and named without overlap", () =
     const graph = capture.props.graphData as Fg;
     graph.nodes[0]!.x = 0; graph.nodes[0]!.y = 0; graph.nodes[1]!.x = 1; graph.nodes[1]!.y = 0;
     const { ctx, writes } = canvas();
-    (capture.props.onRenderFramePre as (c: unknown, k: number) => void)(ctx, 2);
-    for (const n of graph.nodes) (capture.props.nodeCanvasObject as (...a: unknown[]) => void)(n, ctx, 2);
+    paintFrame(graph, ctx, 2);
     expect(writes).toHaveLength(1);
   });
 });

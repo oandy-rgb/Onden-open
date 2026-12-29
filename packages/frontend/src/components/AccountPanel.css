@@ -1,5 +1,7 @@
 /* Above the phone breakpoint the sheet is a centred card; on a phone ui/Sheet owns the width. */
 @media (width > 600px) { .account-dialog { width: min(400px, calc(100vw - 32px)); } }
+/* The row's shape, read by the sync status (SyncStatus.css) too, so the words of every row start at the same place. */
+.account-panel, .account-rows { --account-row-icon: 20px; --account-row-gap: var(--ac-space-5); --account-row-inset: var(--ac-space-4); }
 .account-panel { min-width: 0; padding: var(--ac-space-4) 0; }
 .account-identity { display: flex; flex-direction: column; gap: var(--ac-space-2); min-width: 0; overflow-wrap: anywhere; }
 .account-identity strong { font-size: var(--ac-fs-ui-touch); }
@@ -8,15 +10,23 @@
 .account-actions button { display: inline-flex; align-items: center; justify-content: center; gap: var(--ac-space-4); padding: var(--ac-space-4) var(--ac-space-6); min-height: var(--ac-tap); border-radius: var(--ac-radius-md); color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-ui); cursor: pointer; }
 .account-actions button[aria-disabled="true"], .account-actions button:disabled { cursor: wait; opacity: var(--ac-opacity-dim); }
 /* The phone's account sheet (the top-bar avatar): a bottom sheet with one
-   column of 48px rows — sync status, Settings, Manage Users, Sign out. */
+   column of rows — sync status, Settings, Spaces and members, Sign out. Icons
+   and names start on the title's left edge; a row's press wash reaches past it. */
 .account-sync { margin: var(--ac-space-6) 0 0; }
-.account-row { display: flex; align-items: center; gap: var(--ac-space-5); width: 100%; min-height: 48px; margin-top: var(--ac-space-1); padding: var(--ac-space-5) var(--ac-space-4); border: 0; border-radius: var(--ac-radius-md); background: transparent; color: var(--ac-ink); font: inherit; font-size: var(--ac-fs-ui-touch); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.account-row svg { flex: 0 0 auto; color: var(--ac-muted); }
-.account-row:active { background: var(--ac-overlay-press); }
-.account-rows .account-actions { flex-direction: column; flex-wrap: nowrap; gap: 0; margin-top: 0; }
-.account-rows .account-actions button { width: 100%; min-height: var(--ac-tap); justify-content: flex-start; gap: var(--ac-space-5); padding: var(--ac-space-5) var(--ac-space-4); border: 0; background: transparent; font-size: var(--ac-fs-ui-touch); }
-.account-rows .account-actions button svg { width: 18px; height: 18px; color: var(--ac-muted); }
+.account-rows .account-sync .sync-status,
+.account-rows .account-row.ui-btn { width: calc(100% + 2 * var(--account-row-inset)); margin-inline: calc(-1 * var(--account-row-inset)); }
+.account-rows .account-actions { flex-direction: column; flex-wrap: nowrap; gap: 0; margin-top: var(--ac-space-1); }
+.account-rows .account-row.ui-btn { position: relative; justify-content: flex-start; gap: var(--account-row-gap); min-height: var(--ac-space-10); padding: var(--ac-space-5) var(--account-row-inset); border: 0; background: transparent; font-size: var(--ac-fs-ui-touch); -webkit-tap-highlight-color: transparent; }
+.account-rows .account-row svg { flex: 0 0 auto; width: var(--account-row-icon); height: var(--account-row-icon); color: var(--ac-muted); }
 /* Rows, not buttons: no resting or hover wash (a phone keeps :hover after a tap), only the press. */
-.account-rows .account-actions button:hover { background: transparent; }
-.account-rows .account-actions button:active { background: var(--ac-overlay-press); }
-.account-rows .account-actions button:last-child { border-top: var(--ac-border-thin) solid var(--ac-line); border-radius: 0; margin-top: var(--ac-space-4); }
+.account-rows .account-row.ui-btn:hover,
+.account-rows .account-sync .sync-status--btn:hover { background: transparent; }
+.account-rows .account-row.ui-btn:active,
+.account-rows .account-sync .sync-status--btn:active { background: var(--ac-overlay-press); }
+/* The line above Sign out spans the words, not the press wash. */
+.account-rows .account-row.ui-btn:last-child { margin-top: var(--ac-space-4); border-radius: 0; }
+.account-rows .account-row:last-child::before { content: ""; position: absolute; top: 0; inset-inline: var(--account-row-inset); border-top: var(--ac-border-thin) solid var(--ac-line); }
+/* The ✕ glyph ends on that line's right edge: out by the space around its 20px icon, plus the 4px inside the icon.
+   With a finger the target then reaches the sheet's edge, so its focus ring is drawn inside it. */
+.account-rows .ui-sheet-header__actions { margin-right: calc(-1 * var(--ac-space-2) - (var(--ui-sheet-header-control) - var(--account-row-icon)) / 2); }
+.account-rows .ui-sheet-header__actions .ui-btn:focus-visible { outline-offset: var(--ac-focus-inset); }

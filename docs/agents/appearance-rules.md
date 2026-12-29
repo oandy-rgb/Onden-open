@@ -317,7 +317,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 只有一種：`outline: var(--ac-focus-outline)`（2px 實線，焦點色），外距 `--ac-focus-offset`（2px）；會被裁切的列用 `--ac-focus-inset`（-2px）。
 全站鍵盤焦點的預設在 `styles/global.css`（按鈕、連結、欄位、`[tabindex]`），元件不用自己寫。**焦點不用 `box-shadow`**：高對比模式（forced-colors）會拿掉陰影。
 欄位外面有框的（搜尋框、看板的快速新增）由框畫 `outline`、欄位自己 `outline: none`；**不要只為了「滑鼠點了不要框」寫 `outline: none`**，那會連鍵盤的框一起關掉。
-版面檢查 R19 在真的瀏覽器裡按 Tab 走每個畫面，停到的元素不是剛好一圈就失敗。取色器還用陰影環（`--ac-ring-focus`），等手寫工具列那批改。
+版面檢查 R19 在真的瀏覽器裡按 Tab 走每個畫面，停到的元素不是剛好一圈就失敗。指標點出來的焦點不畫圈：`styles/global.css` 的 `:focus-visible[data-pointer-focus]` 用 `!important`，元件自己的 `:focus-visible` 不用管，也不准用陰影環或 `!important` 的 outline（守門：`dup-b2-ui`）。
 
 **只能由普查看到**：瀏覽器預設的焦點框（沒寫任何規則的元素）、元件庫（CodeMirror、xyflow）自己畫的焦點、`outline` 以外的焦點指示（背景色變化）、`:focus` 規則以外的元素實際有沒有看得見的焦點。
 

@@ -32,6 +32,12 @@ export type CollabJoin = {
    *  holds of them (the engine's own form). Sent only to a page that listed it in the join's `engines`. */
   engine?: "eg-walker";
   history?: unknown;
+  /** Engine B: `doc` is a text the note holds, and this is what it holds of each writer in `history` and of this editor. `epoch`: this one
+   *  making of the room. `taken`: how many of the writer's edits the note's versions record. A later one may
+   *  be in the note's text already, or not be stored yet, so `taken` alone does not decide whether to send one again: a save that carries `typing`
+   *  (backend services/typingDelivery.ts) leaves that to the server. `born`: the day the
+   *  writer was made (backend spine/typingMarks.ts). Absent: not to be used as the start of a record of this editor's typing. */
+  typing?: { epoch: string; taken: Record<string, number>; born: Record<string, string> };
   /** The page's own backend keeps a copy of the note apart from the server whose room this is (one of the owner's joined devices,
    *  modules/collab/hubForward.ts): what the page may write into that copy after leaving is stricter (frontend lib/data/roomLeave.ts). */
   own_copy?: true;

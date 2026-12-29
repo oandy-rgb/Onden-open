@@ -841,6 +841,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
         attributes: res.attributes,
         ...(res.note_anchors ? { note_anchors: res.note_anchors } : {}),
         ...(res.note_link_bindings ? { note_link_bindings: res.note_link_bindings } : {}),
+        ...(res.canvas_memberships ? { canvas_memberships: res.canvas_memberships } : {}),
         ...(res.tags !== undefined ? { tags: res.tags } : {}),
         workspace: null,
       };

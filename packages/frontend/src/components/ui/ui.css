@@ -55,7 +55,9 @@
   overflow-y: auto;
   padding: var(--ac-space-2);
 }
-.ui-popover:focus { outline: none; }
+/* A surface that takes focus itself (a popover, a modal dialog) is not a control: no ring. */
+.ui-popover:focus,
+.ui-modal:focus { outline: none; }
 
 .ui-menu {
   display: flex;
@@ -404,7 +406,6 @@
 .ui-modal[open] { display: flex; align-items: center; justify-content: center; }
 .ui-modal::backdrop { background: var(--ac-scrim); animation: onden-fade-in var(--onden-motion-fast) var(--onden-motion-ease); }
 .ui-modal > * { animation: onden-pop-in var(--onden-motion-base) var(--onden-motion-ease); }
-.ui-modal:focus { outline: none; }
 @media (max-width: 600px) { .ui-modal { padding: max(var(--ac-space-5), var(--onden-safe-top)) max(var(--ac-space-5), var(--onden-safe-right)) max(var(--ac-space-5), var(--onden-safe-bottom)) max(var(--ac-space-5), var(--onden-safe-left)); } }
 
 /* Drag handle on the inner edge of a desktop side pane or a page's list column (components/ui/PaneHandle).

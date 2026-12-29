@@ -6,8 +6,6 @@
 // The security rule lives here: readableNodeIdSet is the ONLY input to both
 // the upsert filter and the revocation diff (see the comment in the body).
 
-import { anchorRowsForNotes } from "../blockAnchors/index.js";
-import { bindingRowsForNotes } from "../blockLinks.js";
 import { isUuid } from "@onden/markdown";
 import { q } from "../../db.js";
 import { db } from "../../dbKysely.js";
@@ -18,13 +16,12 @@ import { taskNodeIdsAmong, taskRowReadable, taskRowsByIds, notATaskNodeSql } fro
 import { withActorReadSnapshot } from "../actorReadSnapshot.js";
 import { anyBlockHasTags, anyNoteHasTaggedBlocks } from "../blockNodes.js";
 import { NOTE_REACH_EVENTS, blockEventTagUse, readTagCatalog } from "../tagCatalog.js";
-import type { CanvasMembership, ServerNode } from "@onden/contract";
+import type { ServerNode } from "@onden/contract";
 import { nodeRowColumnsSql, nodeEventMetaJoinSql } from "../nodeRowProjection.js";
 import { workspaceWireRow } from "../workspaceModules.js";
 import { withLineWords } from "../lineWords.js";
 import { attributeColumnsSql, edgeColumnsSql, workspaceColumnsSql } from "../syncProjection.js";
-import { edgeRowsTouching, noteAttributeRows, pointerRowsTouching, readablePointer } from "./rows.js";
-import { canvasMembershipsTouching } from "../canvasMemberships.js";
+import { edgeRowsTouching, noteAttributeRows, noteSetChannels, pointerRowsTouching, readablePointer } from "./rows.js";
 import { isWorkspaceOwner } from "../../spine/authority.js";
 import { readSiteSettings } from "./bootstrap.js";
 import type { AttributeDelta, NodeEdge, SyncDelta, Workspace } from "@onden/contract";
@@ -448,8 +445,6 @@ export async function buildSyncDelta(
     // Only nodes that survived the read filter certify their edge/pointer sets.
     const edgeReplaceFor = nodesUpsert.map((r) => r.id as string);
     const pointersUpsert = pointersRes.filter((r) => readablePointer(r, readableSet));
-    // The boards each shipped node is on, and the notes on each shipped canvas.
-    const membershipsUpsert = await canvasMembershipsTouching(workspaceId, edgeReplaceFor, readableSet);
 
     // Fold the revocation diff into the delete channels. `revoked` is, BY
     // CONSTRUCTION, the held ids NOT in `readableSet` (not currently readable), so a
@@ -507,9 +502,7 @@ export async function buildSyncDelta(
       nodes: { upsert: nodesUpsert, delete: [...nodeDelete].filter(couldHold) },
       edges: { upsert: edgesUpsert, delete: [...edgeDelete], replace_for: edgeReplaceFor },
       pointers: { upsert: pointersUpsert, delete: [], replace_for: edgeReplaceFor },
-      note_anchors: { upsert: await anchorRowsForNotes(workspaceId, edgeReplaceFor), replace_for: edgeReplaceFor },
-      note_link_bindings: { upsert: await bindingRowsForNotes(workspaceId, edgeReplaceFor), replace_for: edgeReplaceFor },
-      canvas_memberships: { upsert: membershipsUpsert, replace_for: edgeReplaceFor },
+      ...(await noteSetChannels(workspaceId, edgeReplaceFor, readableSet)),
       tasks: { upsert: tasksUpsert, delete: [...taskDelete].filter(couldHold) },
       attributes: { upsert: attrsUpsert, delete: attrDeleteList.filter((attr) => couldHold(attr.node_id)) },
       // Complete catalog snapshot, not a node projection or a tag delta.

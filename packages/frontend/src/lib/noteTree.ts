@@ -1,6 +1,6 @@
 // The notes as a tree: which sit at the top, which sit under which, in what order. Pure, from rows to rows, so it
 // asks no store and the same answer can be worked out from any set of notes. Where a module's notes or a space's
-// 任務 note go is not decided here (lib/sidebarTidy).
+// 任務 note go is not decided here (lib/featureNotes, lib/sidebarTidy).
 import type { ContentNode, Tag } from "./api";
 import { compareChildren } from "./childOrder";
 import { nodeIndexOf } from "./nodeIndex";
@@ -41,14 +41,16 @@ function compareIn(order: NoteOrder): (a: ContentNode, b: ContentNode) => number
 export function noteTreeOf({ listed, held, tags, order }: {
   listed: readonly ContentNode[]; held: ContentNode[]; tags: readonly Pick<Tag, "id">[]; order: NoteOrder;
 }): NoteTree {
+  return orderedNoteTree(listed.filter((n) => !isTag(n)), treeParents(held, tags), compareIn(order));
+}
+
+/** The ids a note can be filed under in the tree: the held notes that have a row there. A tag and a hidden note have
+ *  none, so what is under them is at the top. */
+export function treeParents(held: ContentNode[], tags: readonly Pick<Tag, "id">[]): Pick<ReadonlySet<string>, "has"> {
   const heldIds = nodeIndexOf(held);
   // A hidden tag's row is in no list: it is known from the catalog (`tags`).
-  const rowless = new Set([
-    ...listed.filter((n) => isTag(n)).map((n) => n.id), ...tags.map((tag) => tag.id), ...held.filter((n) => n.hidden).map((n) => n.id),
-  ]);
-  return orderedNoteTree(listed.filter((n) => !isTag(n)), {
-    has: (id) => heldIds.has(id) && !rowless.has(id),
-  }, compareIn(order));
+  const rowless = new Set([...tags.map((tag) => tag.id), ...held.filter((n) => isTag(n) || n.hidden).map((n) => n.id)]);
+  return { has: (id) => heldIds.has(id) && !rowless.has(id) };
 }
 
 /** orderedNoteTree(snapshot.nodes) uses only the supplied rows, in natural order.

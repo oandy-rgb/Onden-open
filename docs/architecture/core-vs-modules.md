@@ -1,5 +1,5 @@
 > 狀態：現行
-> 涵蓋：packages/backend/src/modules/index.ts, packages/frontend/src/modules/index.ts, packages/frontend/src/lib/sidebarTidy.ts, packages/backend/src/services/sync/bootstrap.ts, packages/backend/src/services/workspaceModules.ts
+> 涵蓋：packages/backend/src/modules/index.ts, packages/frontend/src/modules/index.ts, packages/frontend/src/lib/featureNotes.ts, packages/frontend/src/lib/sidebarTidy.ts, packages/backend/src/services/sync/bootstrap.ts, packages/backend/src/services/workspaceModules.ts
 
 # 核心功能與模組：哪些關不掉、為什麼
 

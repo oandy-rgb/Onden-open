@@ -56,6 +56,7 @@ export const SHELL_CASES: ShellCase[] = [
   { name: "an uploaded file", reason: "blobs", seed: async () => { await seedQ(`INSERT INTO blobs (hash, content, size_bytes) VALUES ('h1', 'c', 1)`); } },
   { name: "a file added to a question", reason: "question_files", seed: async (c) => { await seedQ(`INSERT INTO question_files (id, workspace_id, node_id, actor_id, name, kind, pages) VALUES ($1, $2, $3, $4, 'f.txt', 'text', '{text}')`, [uuid(), c.ws, await c.tag("book"), c.caller]); } },
   { name: "a push subscription", reason: "push_subscriptions", seed: async (c) => { await seedQ(`INSERT INTO push_subscriptions (workspace_id, actor_id, endpoint, p256dh, auth) VALUES ($1, $2, 'https://push.test/1', 'p', 'a')`, [c.ws, c.caller]); } },
+  { name: "a file added to a question", reason: "question_files", seed: async (c) => { await seedQ(`INSERT INTO question_files (id, workspace_id, node_id, actor_id, name, kind, pages) VALUES ($1, $2, $3, $4, 'notes.txt', 'text', ARRAY['page one'])`, [uuid(), c.ws, await c.tag("book"), c.caller]); } },
 ];
 
 /** What a write that went through mutate() leaves: a stamp of this node with an author. */

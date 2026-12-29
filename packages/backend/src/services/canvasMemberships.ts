@@ -35,8 +35,9 @@ export async function getCanvasMemberships(
   return res.rows;
 }
 
-/** The sync delta's membership channel (D98): every membership whose note OR
- *  canvas is one of `scope` (the readable nodes the delta ships), with both
+/** Sync's membership channel (D98; the delta and a grant's projection, through
+ *  sync/rows.ts noteSetChannels): every membership whose note OR canvas is one
+ *  of `scope` (the readable nodes being shipped), with both
  *  ends in `readable` and the note live. The client treats the result as
  *  complete for `scope` (`replace_for`): a held membership touching a scoped
  *  id and absent here is gone — the note left the board, or one end is no

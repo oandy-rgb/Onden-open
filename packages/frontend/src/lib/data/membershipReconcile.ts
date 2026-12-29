@@ -34,6 +34,8 @@ export type MembershipProjection = MembershipVersion & {
   /** Paragraph anchors of the requested notes; absent from older servers. */
   note_anchors?: SyncDelta["note_anchors"];
   note_link_bindings?: SyncDelta["note_link_bindings"];
+  /** The boards the requested notes are on (and the notes on requested boards); absent from older servers. */
+  canvas_memberships?: SyncDelta["canvas_memberships"];
   retry_required?: boolean;
   tags?: SyncDelta["tags"];
 };

@@ -9,7 +9,8 @@ import MissingNoteNotice from "./MissingNoteNotice";
 import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
 import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
-import { tidySidebarRoots, withoutTasksNote } from "../lib/sidebarTidy";
+import { featureNotesOf } from "../lib/featureNotes";
+import { tidySidebarTree } from "../lib/sidebarTidy";
 import { displayTitle, noteLabel, untitledTitle } from "../lib/noteLabel";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import SpaceHeading from "./SpaceHeading";
@@ -194,13 +195,13 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   // effect below). Same boundary as the mobile layout media query.
   const pageListRef = useRef<HTMLDivElement | null>(null);
   const pageListEl = useCallback((el: HTMLDivElement | null) => { pageListRef.current = el; holdSurface(el); }, []);
-  // Generated nodes (RSS sources/articles) go where they belong (lib/sidebarTidy);
+  // A feature's own notes are read on its page (lib/featureNotes, lib/sidebarTidy);
   // the tree has no switch to bring them back. Nesting is the real parent/child only.
   const { spaces: mySpaces, loaded: spacesLoaded } = useSpaces(online);
-  const spaceIds = useMemo(() => mySpaces.map((sp) => sp.id), [mySpaces]);
-  const tidy = useMemo(() => tidySidebarRoots(noteTree.roots, tags ?? [], spaceIds), [noteTree, tags, spaceIds]);
-  const rootNodes = tidy.roots;
-  const childrenByParent = useMemo(() => withoutTasksNote(noteTree.childrenByParent, spaceIds), [noteTree, spaceIds]);
+  const { roots: rootNodes, childrenByParent } = useMemo(
+    () => tidySidebarTree(noteTree, featureNotesOf({ nodes: allNodes, tags: tags ?? [], spaces: mySpaces })),
+    [noteTree, allNodes, tags, mySpaces],
+  );
   // Top-level notes are grouped under their space (docs/architecture/spaces.md
   // 「介面」): personal first, then shared ones — once more than one space has
   // notes (a single group needs no heading).

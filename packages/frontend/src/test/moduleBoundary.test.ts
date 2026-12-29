@@ -30,7 +30,7 @@ describe("module boundary", () => {
   });
 
   // Core reads module behaviour from the registry (noteHeaderAction,
-  // sitePublisher, generatedSourceTypes…), never by naming a module: a quoted
+  // sitePublisher, featureNotes…), never by naming a module: a quoted
   // module id in a core file is a feature welded into the shell (W7). lib/api.ts
   // holds the wire types (source_type "rss" is data), lib/pendingWriteTargets.ts
   // decodes wire paths (/api/rss/… is one, D45) and the i18n files hold

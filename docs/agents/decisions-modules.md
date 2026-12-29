@@ -113,7 +113,7 @@
 - **「記一筆」的樣子**（業主 2026-12-24）：文字直接寫在面板上，不再框中框；「放進：…」在標題那一列，名字太長就截短；上方不留空白。
 - **沒有位置的捕捉**＝最上層的一般筆記＋收件匣標籤＋保留屬性 `_captured`＝true（建立筆記的同一個請求帶 `tag_ids`、`attributes`，不會做成一半）。
   `_captured` 在整理（移到筆記底下、拿掉標籤）之後**留著**，這是「某天記下的捕捉」能找到已整理的捕捉的唯一依據
-  （`capturesOnDay`，依 `created_at`，先有函式與測試，尚未接畫面）。未整理的捕捉不出現在筆記樹（`lib/sidebarTidy` 用 `isPendingCapture`），
+  （`capturesOnDay`，依 `created_at`，先有函式與測試，尚未接畫面）。未整理的捕捉不出現在筆記樹（capture 模組的 `featureNotes`，`lib/featureNotes`），
   只在收件匣頁；整理後就是一般筆記。
 - **預設收件處只有一個設定**（`captureDestination`，跟帳號走，`createAccountPref`）：`inbox`（預設）｜`today`（日記模組開著才出現）｜某篇筆記的 id。
   日記被關掉、筆記不見或不能寫入時，**用的時候**退回收件匣，不改設定。已移除兩種隱性預設（上次選的位置、正開著的筆記）；

@@ -297,6 +297,10 @@ const STORES = {
     callers: ["services/stampedSnapshot.ts", "spine/stampedBundle.ts", "spine/stampedImport.ts"],
     why: "the history part of a snapshot or change bundle: every read takes the reader's scope as a ScopeFactory (services/readPolicy.ts snapshotScope) and applies scope.node to the note of each version; content is read by hashes the plan took from those versions. The receiving half is a write path",
   },
+  "spine/typingMarks.ts": {
+    callers: ["services/nodeUpdate.ts", "modules/collab/rooms.ts"],
+    why: "typing marks of a note by id (writer names and counts, no note content): markVersion is the write path inside updateNode's own write; readTypingMarks has no product caller yet, and whoever serves its answer judges the note first",
+  },
   "spine/noteVersions.ts": {
     callers: ["services/nodeUpdate.ts", "services/history/inkChanges.ts"],
     why: "resolveVersionKey and loadBodyVersion(noteId, versionId): one version of a note by id, and its full text. nodeUpdate loads it inside the restore's own write (write_node judged by mutate); inkChanges after canReadNode. recordVersion beside them is the write path",

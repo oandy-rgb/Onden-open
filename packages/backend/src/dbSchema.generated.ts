@@ -813,6 +813,7 @@ export interface NoteVersions {
   restored_from: string | null;
   source_name: string | null;
   title: string | null;
+  typing_marks: Json | null;
   unit: string;
   version_key: string;
   workspace_id: string;

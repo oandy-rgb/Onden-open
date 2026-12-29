@@ -34,7 +34,7 @@ export async function ensureInboxTagId(tags: readonly Tag[] | null | undefined):
 }
 
 /** A capture still waiting to be filed. The sidebar tree leaves these out
- *  (lib/sidebarTidy): they are listed on the inbox page. */
+ *  (lib/featureNotes): they are listed on the inbox page. */
 export function isPendingCapture(node: ContentNode, tags: readonly Tag[] | null | undefined): boolean {
   const tagId = inboxTagId(tags);
   return tagId !== null && isNote(node) && !node.deleted_at && nodeHasTag(node, tagId);

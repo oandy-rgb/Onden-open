@@ -7,6 +7,7 @@ import type { EditorView } from "@codemirror/view";
 import type { LucideIcon } from "lucide-react";
 import type { DayItem } from "@onden/markdown";
 import type { ContentNode, NodeEdge, NodeTask, Tag } from "../lib/api";
+import type { Space } from "../lib/spaces";
 import type { TagFunctionSpec } from "../lib/tagModules";
 import type { SettingDef } from "../lib/settingsTypes";
 import type { ModuleUseData } from "../lib/moduleUse";
@@ -49,6 +50,20 @@ export type ModuleScreenProps = {
    *  page leaves out its own title. */
   inTab?: boolean;
 };
+
+/** What a module may read to know its own notes. */
+export type FeatureNoteContext = {
+  /** The tag catalog. */
+  tags: readonly Tag[];
+  /** The spaces the person can read; empty until they are known. */
+  spaces: ReadonlyArray<Pick<Space, "id" | "kind">>;
+};
+
+/** A module's claim on a note: null = not one of its notes. `filedUnder` is the note it sits under in the tree
+ *  (null at the top). A note the person has filed somewhere is theirs, unless the module says otherwise.
+ *  `listedInTree`: the tree still lists it. Called once per set of data, so it may work things out first. */
+type FeatureNotes = (context: FeatureNoteContext) =>
+  (note: ContentNode, filedUnder: string | null) => { spaceId: string | null; listedInTree?: boolean } | null;
 
 /** A module's full-page destination, listed in the app navigation while
  *  the module is imported (hooks/shellNavigation) and addressable as
@@ -377,9 +392,8 @@ export type FrontendModule = {
   /** This module files related-note suggestions (`suggested` edges): a
    *  board draws them only while it is imported (semantic search). */
   suggestsLinks?: boolean;
-  /** `source_type`s of notes this module creates by itself (RSS articles and
-   *  sources): the sidebar tree tidies them away (lib/sidebarTidy.ts). */
-  generatedSourceTypes?: string[];
+  /** How this module knows its own notes (lib/featureNotes). */
+  featureNotes?: FeatureNotes;
   tagFunction?: TagFunctionSpec | readonly TagFunctionSpec[];
   /** A layout of a tag's saved views (a view module). */
   view?: ViewModuleSpec;
@@ -505,6 +519,8 @@ export type BuiltInModule = {
   id: string;
   /** Only the module puts its tag on a note: no tag picker offers it (lib/nodeTags isAppliedByAppTag). */
   appliesOwnTag?: boolean;
+  /** How this module knows its own notes (lib/featureNotes). */
+  featureNotes?: FeatureNotes;
   /** No backend twin: the module is drawn from data the app already holds
    *  (the graph). Every other built-in module has a backend module without `library`. */
   frontendOnly?: true;

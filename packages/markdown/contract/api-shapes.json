@@ -4322,6 +4322,18 @@
             }
           ]
         },
+        "canvas_memberships": {
+          "replace_for": [
+            "string"
+          ],
+          "upsert": [
+            {
+              "canvas_id": "string",
+              "canvas_title": "string",
+              "node_id": "string"
+            }
+          ]
+        },
         "edges": [
           {
             "created_at": "string",

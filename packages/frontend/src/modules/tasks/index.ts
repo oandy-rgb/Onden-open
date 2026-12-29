@@ -12,6 +12,7 @@ import { ListChecks } from "lucide-react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import type { FrontendModule } from "../types";
 import { taskDayItems } from "../../lib/tasks";
+import { tasksNoteId } from "../../lib/dayNode";
 
 // The Tasks page, the shared row, the settings sheet, the quick-add sheet, the
 // journal's task list and their words: everything outside this directory
@@ -43,6 +44,15 @@ export const tasksModule: FrontendModule = {
   id: "tasks",
   shellFeature: "tasks",
   dayItems: taskDayItems,
+  // Each space's 任務 note (dayNotes.openTasksNote), by its derived id and never by title, so a note a person named
+  // 任務 stays theirs. Wherever it sits: the app itself starts it under the diary's parent note.
+  featureNotes: ({ spaces }) => {
+    const spaceOf = new Map(spaces.map((space) => [tasksNoteId(space.id), space.id]));
+    return (note) => {
+      const spaceId = spaceOf.get(note.id);
+      return spaceId ? { spaceId } : null;
+    };
+  },
   noteFunctionRows: () => import("./noteFunctionRows"),
   library: {
     title: "Tasks",

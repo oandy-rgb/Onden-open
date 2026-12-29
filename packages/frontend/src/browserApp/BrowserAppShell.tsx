@@ -6,7 +6,7 @@ import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { documentBaseUrl } from "../lib/documentAccess";
 import { onPageCached, onPageHide } from "../lib/pageHide";
-import { stopAllSendingHere } from "../lib/data";
+import { endLocalCopyWithPage, stopAllSendingHere } from "../lib/data";
 import { isTemporarySession } from "../lib/temporarySession";
 import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
 import { needsStartChoice } from "./startChoice";
@@ -89,7 +89,7 @@ export default function BrowserAppShell() {
     let releaseLock: (() => void) | null = null;
     let liveClient: WorkerClient | null = null;
     const stopCaching = temporary ? undefined : onPageCached({
-      leave: () => { leaving.abort(); stopAllSendingHere(); liveClient?.end(); releaseLock?.(); },
+      leave: () => { leaving.abort(); stopAllSendingHere(); endLocalCopyWithPage(); liveClient?.end(); releaseLock?.(); },
       back: reloadPage,
     });
     let stopTelling: (() => void) | undefined;

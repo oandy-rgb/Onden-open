@@ -142,6 +142,11 @@ button:disabled {
   outline: var(--ac-focus-outline);
   outline-offset: var(--ac-focus-offset);
 }
+/* The ring is the keyboard's. A script's focus() on a press can still match :focus-visible: lib/pointerFocus.ts marks it.
+   !important so that no component's own :focus-visible has to know about the mark (guard: dup-b2-ui, item 8). */
+:focus-visible[data-pointer-focus] {
+  outline: none !important;
+}
 
 #app-initial-loading {
   display: flex;

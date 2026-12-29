@@ -103,8 +103,6 @@ describe("the paragraph merge: what review found", () => {
   it.each([
     ["a sentence pasted twice", paras("牛奶、蛋", "---", "牛奶、蛋", "明天", "尾"), paras("牛奶", "牛奶、蛋", "---", "蛋", "明天", "尾甲"),
       paras("牛奶、蛋", "---", "蛋", "明天", "---", "記得牛奶", "尾乙")],
-    ["a paragraph every side holds, shown once less", paras("複習", "一", "複習", "二", "複習", "三", "尾"), paras("複習", "一", "二", "複習", "尾甲"),
-      paras("複習甲", "一", "複習", "複習", "複習二三", "尾乙")],
   ])("with another conflict in the same note, %s: it is in the conflict", (_name, base, x, y) => {
     for (const [first, second] of [[x, y], [y, x]] as const) {
       const r = writers(base, [first, second]);
@@ -381,10 +379,15 @@ const count = <T>(xs: readonly T[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ??
 function problems(base: Para[], sides: Para[][], merged: string, said: boolean): string[] {
   const out: string[] = [];
   const got = count(tokens(merged));
-  // (c) a paragraph every side still shows is not shown less often
-  const pm = count(keysOf(merged));
-  const [first, ...rest] = sides.map((side) => count(keysOf(render(side))));
-  for (const [key, n] of first!) if ((pm.get(key) ?? 0) < Math.min(n, ...rest.map((c) => c.get(key) ?? 0))) out.push(`(c) "${key}" shown less often`);
+  // (c) a paragraph is shown at least as often as the base has it less what every side took out (two sides may each have taken another copy), plus what
+  // all of them added
+  const pm = count(keysOf(merged)), inBase = count(keysOf(render(base)));
+  const texts = sides.map((side) => count(keysOf(render(side))));
+  for (const [key] of texts[0]!) {
+    const was = inBase.get(key) ?? 0, each = texts.map((c) => c.get(key) ?? 0);
+    const must = Math.max(0, was - each.reduce((gone, n) => gone + Math.max(0, was - n), 0)) + Math.max(0, Math.min(...each) - was);
+    if ((pm.get(key) ?? 0) < must) out.push(`(c) "${key}" shown less often`);
+  }
   if (!said) return out;
   // (a) a base word at most once, plus what any side typed
   const all = new Map<number, string>([base, ...sides].flat(2).map((w) => [w.id, w.text]));

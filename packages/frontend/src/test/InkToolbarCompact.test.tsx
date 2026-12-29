@@ -54,6 +54,16 @@ function renderToolbar(props: Partial<React.ComponentProps<typeof InkToolbar>> =
 const resize = (width: number) => { available = width; act(() => observers.forEach((cb) => cb())); };
 
 describe("InkToolbar compact", () => {
+  // No act() here: it would apply a late update itself. The browser paints right after its size observers have run.
+  it("a new width is drawn in the same frame: applied when the size observer returns", () => {
+    available = 1000;
+    renderToolbar();
+    available = 410;
+    observers.forEach((cb) => cb());
+    expect(screen.queryByRole("group", { name: "Color" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Color and size" })).toHaveLength(1);
+  });
+
   it("with room, colour and size stay on the toolbar and there is no collapse button", () => {
     available = 1000;
     renderToolbar();

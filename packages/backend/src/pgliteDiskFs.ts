@@ -33,7 +33,7 @@ function flush(fd: number): void {
   }
 }
 
-type NodefsModule = { FS: { filesystems: { NODEFS: { stream_ops: { fsync?: (stream: { nfd: number }) => number } } } } };
+type NodefsModule = { NODEFS: { stream_ops: { fsync?: (stream: { nfd: number }) => number } } };
 
 /** A commit whose flush failed must not be answered as saved, and Postgres cannot be told: it would PANIC, and in PGlite
  *  a PANIC (like anything thrown from here) loops inside the query forever, with the app frozen. So the process ends, which
@@ -54,7 +54,7 @@ export async function durableNodeFs(dataDir: string): Promise<NonNullable<PGlite
     override async init(...args: Parameters<InstanceType<typeof NodeFS>["init"]>) {
       const { emscriptenOpts } = await super.init(...args);
       const addFsync = (mod: unknown) => {
-        const nodefs = (mod as NodefsModule).FS.filesystems.NODEFS;
+        const nodefs = (mod as NodefsModule).NODEFS;
         nodefs.stream_ops.fsync = (stream) => { flushOrStop(stream.nfd); return 0; };
       };
       return { emscriptenOpts: { ...emscriptenOpts, preRun: [...(emscriptenOpts.preRun as Array<(mod: unknown) => void>), addFsync] } };

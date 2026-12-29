@@ -414,7 +414,7 @@ export const FULL_REFRESH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** True when this mirror has not stored a whole bootstrap in the last day
  *  (or never, or its clock says one is from the future). */
 async function fullRefreshDue(): Promise<boolean> {
-  let at = 0;
+  let at: number;
   try { at = await getLastFullRefresh(); } catch { return true; }
   const age = Date.now() - at;
   return !(at > 0 && age >= -FULL_REFRESH_MAX_AGE_MS && age < FULL_REFRESH_MAX_AGE_MS);

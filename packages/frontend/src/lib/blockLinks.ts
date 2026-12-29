@@ -163,7 +163,7 @@ export function legacyBlockWords(body: string, ctx: PartLinkContext & { selfMark
   if (!link || link.alias?.trim()) return null;
   let markdown: string | null;
   let noteId: string | undefined;
-  let title: string | null = link.target;
+  let title: string | null;
   if (link.target === "") {
     if (ctx.selfMarkdown === undefined) return t("This note");
     markdown = ctx.selfMarkdown;

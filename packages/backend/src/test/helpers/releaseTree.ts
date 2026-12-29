@@ -7,8 +7,9 @@
 // Where the files come from: this checkout when it has the commit, else a `git fetch --depth=1` of the public commit into a throwaway repository (CI's checkout
 // is shallow; the fetch needs the network and no credentials, and leaves this repository as it was). A release that can be found in neither way fails the test.
 //
-// The old program runs from its own sources (tsx), with its own @onden/* packages. Third-party packages are THIS checkout's node_modules: the release's lock
-// file is not installed, so a difference only a dependency version makes is not seen here.
+// The old program runs from its own sources (tsx), with its own @onden/* packages and its own database engine (OWN_ENGINE, at the versions of its lock file:
+// the engine writes the files the new program then opens, and the program reaches into it, pgliteDiskFs.ts). The other third-party packages are THIS
+// checkout's node_modules: a difference only their version makes is not seen here.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -31,6 +32,8 @@ export function releasesUnderTest(): Release[] {
 export const REPOSITORY = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const PUBLIC_REPOSITORY = "https://github.com/oandy-rgb/Onden-open";
 const PACKAGES = ["backend", "contract", "desktop", "markdown", "site"];
+const ENGINE_SCOPE = "@electric-sql";
+const OWN_ENGINE = [`${ENGINE_SCOPE}/pglite`, `${ENGINE_SCOPE}/pglite-pgvector`];
 
 const git = (cwd: string, args: string[]) => execFileSync("git", ["-C", cwd, ...args], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 30 });
 
@@ -50,20 +53,42 @@ function locate(release: Release, scratch: string): [string, string] {
 
 export type ReleaseTree = { root: string; backend: string; desktopSrc: string; file: (path: string) => string };
 
+type Locked = { version: string; integrity: string };
+const lockedIn = (root: string, name: string) =>
+  (JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")) as { packages: Record<string, Locked> }).packages[`node_modules/${name}`]!;
+
+/** Puts the release's database engine in `modules`: this checkout's where both locks name one version, else the package its lock names, from the registry. */
+function installOwnEngine(root: string, modules: string, scratch: string): void {
+  mkdirSync(join(modules, ENGINE_SCOPE));
+  for (const name of OWN_ENGINE) {
+    const wanted = lockedIn(root, name);
+    if (wanted.version === lockedIn(REPOSITORY, name).version) {
+      symlinkSync(join(REPOSITORY, "node_modules", name), join(modules, name));
+      continue;
+    }
+    const answer = execFileSync("npm", ["pack", "--json", `${name}@${wanted.version}`], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const [packed] = JSON.parse(answer) as Array<{ filename: string; integrity: string }>;
+    if (packed!.integrity !== wanted.integrity) throw new Error(`${name}@${wanted.version}: the registry's package is not the one the release's lock names`);
+    mkdirSync(join(modules, name));
+    execFileSync("tar", ["-xzf", join(scratch, packed!.filename), "-C", join(modules, name), "--strip-components=1"]);
+  }
+}
+
 /** Lays the release out under `scratch` as a small checkout of its own. */
 export function releaseTree(release: Release, scratch: string): ReleaseTree {
   const [repository, commit] = locate(release, scratch);
   const root = join(scratch, release.commit.slice(0, 9));
   mkdirSync(root);
-  const tar = git(repository, ["archive", commit, "--", ...PACKAGES.map((p) => `packages/${p}`), "scripts/lib", "package.json"]);
+  const tar = git(repository, ["archive", commit, "--", ...PACKAGES.map((p) => `packages/${p}`), "scripts/lib", "package.json", "package-lock.json"]);
   execFileSync("tar", ["-x", "-C", root], { input: tar, maxBuffer: 1 << 30 });
 
-  // node_modules: every third-party package of this checkout, and the release's own @onden/* packages
+  // node_modules: the third-party packages of this checkout, and the release's own database engine and @onden/* packages
   const modules = join(root, "node_modules");
   mkdirSync(join(modules, "@onden"), { recursive: true });
   for (const name of readdirSync(join(REPOSITORY, "node_modules"))) {
-    if (name !== "@onden") symlinkSync(join(REPOSITORY, "node_modules", name), join(modules, name));
+    if (name !== "@onden" && name !== ENGINE_SCOPE) symlinkSync(join(REPOSITORY, "node_modules", name), join(modules, name));
   }
+  installOwnEngine(root, modules, scratch);
   const nested = join(REPOSITORY, "packages/backend/node_modules");
   if (existsSync(nested)) symlinkSync(nested, join(root, "packages/backend/node_modules"));
   for (const name of PACKAGES) {

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { addToast } from "../../lib/appStore";
 import { questionImage } from "./questionImage";
+import { readQuestionFile, type QuestionFile } from "./questionFile";
 import { getApiBase } from "../../lib/api";
-import { drafts, onlineOperation, reads } from "../../lib/data";
+import { drafts, onlineOperation, reads, uploadQuestionFile } from "../../lib/data";
+import { QUESTION_FILES_MAX } from "@onden/markdown";
 import { t } from "../../lib/i18n";
 import { randomUUID } from "../../lib/uuid";
 import { pollWhileVisible } from "../../lib/noteChatDom";
@@ -80,6 +82,19 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
       if (request === imageRequest.current) addToast(t("Choose a PNG, JPEG or WebP image up to 20 MB."), "error");
     } finally { if (request === imageRequest.current) setPreparing(false); }
   };
+  const [files, setFiles] = useState<QuestionFile[]>([]);
+  const [readingFile, setReadingFile] = useState(false);
+  const addFile = async (file: File, command?: { original: string; remaining: string }) => {
+    const node = nodeId;
+    setReadingFile(true);
+    const read = await readQuestionFile(file).catch(() => null);
+    if (nodeRef.current !== node) return;
+    setReadingFile(false);
+    if (!read) { addToast(t("Choose a PDF up to 15 MB or a text file up to 1 MB. A locked or damaged file can't be read."), "error"); return; }
+    setFiles((all) => [...all, read].slice(-QUESTION_FILES_MAX));
+    if (command && draft.read() === command.original) draft.write(command.remaining);
+  };
+  const removeFile = (id: string) => setFiles((all) => all.filter((f) => f.id !== id));
   const [live, setLive] = useState<LiveAnswer | null>(null);
   const nodeRef = useRef(nodeId);
   nodeRef.current = nodeId;
@@ -145,7 +160,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
   useEffect(() => {
     stopRef.current(); stopRef.current = () => {};
     setOptions(null); setOptionsOf(null); setTurns([]); setLoaded(false); setChips([]); setLive(null); setSending(false);
-    imageRequest.current++; setPicture(null); setPreparing(false);
+    imageRequest.current++; setPicture(null); setPreparing(false); setFiles([]); setReadingFile(false);
     requestRef.current = null;
     if (!online) return;
     let cancelled = false;
@@ -195,7 +210,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
   }, [waiting, reloadThread]);
 
   const entry = useMemo(() => chatEntry({ online, options, pick: wishFor(options, pick), reasonText }), [online, options, pick, reasonText]);
-  const busy = sending || preparing || live !== null || turns.some(turnIsOpen);
+  const busy = sending || preparing || readingFile || live !== null || turns.some(turnIsOpen);
   // An answering program may start while the panel is open: keep asking while a question would only wait.
   const onlyWaits = !!entry.target && wouldOnlyWait(entry.target);
   useEffect(() => {
@@ -210,7 +225,8 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
   const send = useCallback(async (override?: string): Promise<boolean> => {
     const original = draft.read();
     const attachment = override === undefined ? image : null;
-    const question = (override ?? original).trim() || (attachment ? t("Please explain this image.") : "");
+    const added = override === undefined ? files : [];
+    const question = (override ?? original).trim() || (attachment ? t("Please explain this image.") : added.length > 0 ? t("Please explain this file.") : "");
     const target = entry.target;
     if (!question || !target || entry.blocked || busy) return false;
     const id = nodeRef.current;
@@ -222,16 +238,19 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
         return false;
       }
       const scope = chipsToScope(chips);
-      const key = JSON.stringify([id, question, scope, target.role.actor_id, target.runtime, attachment?.key]);
+      const key = JSON.stringify([id, question, scope, target.role.actor_id, target.runtime, attachment?.key, added.map((f) => f.id)]);
       if (requestRef.current?.key !== key) requestRef.current = { key, id: randomUUID() };
       const requestId = requestRef.current.id;
-      const result = await onlineOperation(`panel-chat:${id}:${requestId}`, t("Asking the AI needs a connection."), (submit) => submit<{ session_id: string }>(
-        "/api/ai/panel-chat",
-        JSON.stringify({ agent_actor_id: target.role.actor_id, node_id: id, text: question, request_id: requestId, runtime: target.runtime, image_jpeg: attachment?.jpeg, ...scope })));
+      const result = await onlineOperation(`panel-chat:${id}:${requestId}`, t("Asking the AI needs a connection."), async (submit) => {
+        for (const file of added) await uploadQuestionFile(id, file);
+        return submit<{ session_id: string }>("/api/ai/panel-chat",
+          JSON.stringify({ agent_actor_id: target.role.actor_id, node_id: id, text: question, request_id: requestId, runtime: target.runtime, image_jpeg: attachment?.jpeg, file_ids: added.length > 0 ? added.map((f) => f.id) : undefined, ...scope }));
+      });
       requestRef.current = null;
       if (nodeRef.current !== id) return true;
       if (override === undefined && draft.read() === original) draft.write("");
       if (attachment) setPicture((p) => p === attachment ? null : p);
+      if (added.length > 0) setFiles((all) => all.filter((f) => !added.includes(f)));
       if ("deduped" in result) { await reloadThread(); return true; }
       await reloadThread();
       follow(result.session_id, { eager: target.runtime === "api" });
@@ -241,7 +260,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
     } finally {
       setSending(false);
     }
-  }, [draft, image, entry, busy, chips, reloadThread, follow]);
+  }, [draft, image, files, entry, busy, chips, reloadThread, follow]);
 
   const cancel = useCallback(async (sessionId: string) => {
     try {
@@ -323,6 +342,6 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
 
   return {
     entry, options, pick, setPick, roles: options?.roles ?? [], turns, loaded, live, busy, sending,
-    chips, addScope, removeScope, draft, image, preparing, attach, send, cancel, clear, decide, putIntoNote, undoInsert, reloadThread,
+    chips, addScope, removeScope, draft, image, preparing, attach, files, readingFile, addFile, removeFile, send, cancel, clear, decide, putIntoNote, undoInsert, reloadThread,
   };
 }

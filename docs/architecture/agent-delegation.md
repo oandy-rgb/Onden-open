@@ -55,7 +55,7 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 
 #### 代理可用的工具與讀附件
 
-工具以 `services/agentTools/registry.ts` 的 registry 為準（模組的工具由模組登記）。讀取類：`searchNodes`、`getNode`、`getAttachment`、`getNotePage`（筆記的一頁畫成圖）、`queryView`、`listChildren`、`listSpaces`、`listSuggestions`（建議每一處的結果）、`loadSkill`、`listMySessions`／`getSessionLog`（自己過去的工作階段）、`getSlides`（簡報模組）、`semanticSearch`／`suggestLinks`（語意模組）；寫入類：`updateNode`、`createNode`、`applyTag`、`removeTag`、`suggestEdit`、`commentOnNote`、`setSlideLayout`、`proposeTagPack`。
+工具以 `services/agentTools/registry.ts` 的 registry 為準（模組的工具由模組登記）。讀取類：`searchNodes`、`getNode`、`getAttachment`、`getNotePage`（筆記的一頁畫成圖）、`getQuestionFile`（提問附的檔案的一頁，只有回答那一題的工作階段讀得到）、`queryView`、`listChildren`、`listSpaces`、`listSuggestions`（建議每一處的結果）、`loadSkill`、`listMySessions`／`getSessionLog`（自己過去的工作階段）、`getSlides`（簡報模組）、`semanticSearch`／`suggestLinks`（語意模組）；寫入類：`updateNode`、`createNode`、`applyTag`、`removeTag`、`suggestEdit`、`commentOnNote`、`setSlideLayout`、`proposeTagPack`。
 `queryView` 一次回一頁：帶 `offset` 翻頁，回應的 `total` 是全部符合的列數、`next` 是下一頁的 offset（最後一頁是 `null`），`count` 只是這一頁的列數（[workspace-query.md](workspace-query.md)）。
 `read` 等級的 token 含所有讀取工具，包括 `getAttachment`；已發出的 token 帶的是當時展開的清單，不會自動增加，要讀附件須重發或編輯 token 的工具清單。
 

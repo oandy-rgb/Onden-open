@@ -13,6 +13,7 @@ import { log } from "../../logger.js";
 import { StatusError } from "../../statusError.js";
 import { NODE_MARKDOWN_MAX } from "../../utils.js";
 import { assertAuthority, AuthorityError, isPerson } from "../../spine/authority.js";
+import { offerHeldTyping } from "../../spine/typingMarks.js";
 import { credentialKey, resolveCurrentActor, type ActorIdentity } from "../../spine/currentActor.js";
 import { canReadNode } from "../../services/readPolicy.js";
 import { updateNode } from "../../services/nodeUpdate.js";
@@ -96,11 +97,11 @@ async function accessOfMember(person: Person, workspaceId: string, noteId: strin
 
 function storeFor(workspaceId: string, noteId: string): RoomStore {
   return {
-    async write({ author, base, text, changes }) {
+    async write({ author, base, text, changes, typing }) {
       // The author may have lost the note since they typed: then this throws and the room ends (their editor keeps the text).
       const actor = await resolveCurrentActor({ id: author.actorId, tokenScope: author.tokenId ? { tokenId: author.tokenId } : undefined }, workspaceId);
       const save = () => updateNode(workspaceId, noteId, { markdown: text }, {
-        actor, baseMarkdown: base, bodyChange: { changes: changes.toJSON(), device: "collab-room" },
+        actor, baseMarkdown: base, bodyChange: { changes: changes.toJSON(), device: "collab-room" }, typing,
       });
       // a device's typing names that device on the event; a flush may run inside another request, so it is set here
       const saved = await (author.peerNode ? withRequestDevice(author.peerNode, save) : save());
@@ -121,6 +122,9 @@ async function loadSource(actor: ActorCtx, workspaceId: string, noteId: string):
 }
 
 // ── the registry ───────────────────────────────────────────────────────────
+
+// Someone may save what their editor shows while the room still waits to store it: that version holds the room's typing too.
+offerHeldTyping((workspaceId, noteId, markdown) => entries.get(keyOf(workspaceId, noteId))?.room.writesIn(markdown) ?? []);
 
 async function entryFor(actor: ActorCtx, workspaceId: string, noteId: string): Promise<Entry> {
   const key = keyOf(workspaceId, noteId);
@@ -187,11 +191,27 @@ async function joinRoom(
   // Joining hands over the whole text: a person may do it so many times in ten seconds, and not while their typing has used their share of the
   // server's time (both refused before anything is read for them; the editor goes on with ordinary saving).
   if (!openingAllowed(actor.id, "joins")) throw new StatusError(409, "room_full");
-  const access = await accessTo(actor, workspaceId, noteId);
-  if (!access) throw new StatusError(404, "note not found");
+  if (!(await accessTo(actor, workspaceId, noteId))) throw new StatusError(404, "note not found");
   const open = [...entries.values()].reduce((n, e) => n + (e.room.isClosed ? 0 : e.room.editorsOf(actor.id)), 0);
   if (open >= ROOM_LIMITS.editorsPerPerson) throw new StatusError(409, "room_full");
-  const entry = await entryFor(actor, workspaceId, noteId);
+  let entry = await entryFor(actor, workspaceId, noteId);
+  // (before anything below waits: an empty room's timer would end the room meanwhile)
+  if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
+  // Engine B's joiner starts from a text the note holds and is told what of each writer's typing is in it: store what waits first. Not when an
+  // author of it may no longer write: the store would be refused and end the room, which a join must not bring about. The joiner then gets the
+  // room as it is, without `typing`.
+  if (entry.room.engine.follows && entry.room.hasPendingEdits()
+    && (await Promise.all(entry.room.pendingAuthors().map((author) => accessOfMember(author, workspaceId, noteId)))).every((access) => access === "edit")) {
+    await entry.room.flush();
+  }
+  // Whatever waited above, the joiner may have lost the note, or the room may have ended (the store failed, its writers were put out): what they
+  // are let do is read again, and the room taken, with nothing waited for between that and `join`.
+  let access = await accessTo(actor, workspaceId, noteId);
+  for (let tries = 0; access && entry.room.isClosed && tries < 3; tries++) {
+    entry = await entryFor(actor, workspaceId, noteId);
+    access = await accessTo(actor, workspaceId, noteId);
+  }
+  if (!access) throw new StatusError(404, "note not found");
   if (entry.emptyTimer) { clearTimeout(entry.emptyTimer); entry.emptyTimer = null; }
   // A page that knows only engine A is not let into another engine's room: it would read that room's updates as something else.
   const { follows: needed } = entry.room.engine;
@@ -224,7 +244,7 @@ async function joinRoom(
   scheduleLeave(entry, joined.member.client_id);
   return {
     client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants,
-    ...(needed ? { engine: needed, history: joined.history } : {}),
+    ...(needed ? { engine: needed, history: joined.history, ...(joined.typing ? { typing: joined.typing } : {}) } : {}),
   };
 }
 

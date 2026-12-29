@@ -28,6 +28,7 @@ import { mergeSavedText, movesOfSave } from "./noteMerge/index.js";
 import type { MoveNote } from "@onden/contract";
 import { putBlob } from "./blobs.js";
 import { bodyTextNotInHistory, eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
+import { heldTyping, markVersion, type TypingWrite } from "../spine/typingMarks.js";
 import { endHeadsOverStoredValue } from "../spine/noteConflicts.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
@@ -98,7 +99,7 @@ export async function updateNode(
   workspaceId: string,
   id: string,
   input: NodeChanges,
-  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, agentRunRevert, onConflict, cursorState, bodyChange, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, held }: {
+  { actor, returnTasks, baseMarkdown, basedOnVersion, markdownPatch, keepOnConflict, agentRunRevert, onConflict, cursorState, bodyChange, typing, adoptAnchors, retireAnchors, source = "ui", dryRun = false, event, keepUpdatedAt, within, held }: {
     actor: ActorCtx;
     returnTasks?: boolean;
     baseMarkdown?: string;
@@ -117,6 +118,8 @@ export async function updateNode(
     /** The version (key) `baseMarkdown` is, when the writer knows it: a collaboration room on the server knows the version its last save made. The edit
      *  log names it as the version this save is based on when it holds that text (services/bodyEdits.ts, `parent_by = 'editor'`); otherwise it is found by the text. */
     basedOnVersion?: string;
+    /** Whose typing the text being saved holds (spine/typingMarks.ts): a live room's store. The version this save mints is marked with it. */
+    typing?: readonly TypingWrite[];
     /** Anchors of paragraphs that come back into this note as text (收回原文): each is put on the block whose text is
      *  `text` in the saved body, keeping its id, row and links (see applyBodyChange). */
     adoptAnchors?: AdoptAnchor[];
@@ -170,6 +173,7 @@ export async function updateNode(
       // the device an editor save names is recorded only for a person or an AI (spine/authority.ts recordedDeviceId)
       bodyChange: bodyChange && { ...bodyChange, device: recordedDeviceId(actor, bodyChange.device) },
       ...(basedOnVersion !== undefined ? { basedOnVersion } : {}),
+      typing,
       adoptAnchors,
       retireAnchors,
       within,
@@ -325,6 +329,8 @@ type NodeChangePlan = {
   bodyChange?: EditorBodyChange;
   /** See updateNode's `basedOnVersion`. */
   basedOnVersion?: string;
+  /** See updateNode's `typing`. */
+  typing?: readonly TypingWrite[];
   adoptAnchors?: AdoptAnchor[];
   /** Anchors whose block this save takes out on purpose: each is `lost` with no guess (blockAnchors retireAnchor), written by this save under its stamp.
    *  Retired before the anchors move, so a valid anchor of the removed block does not collapse onto the spot it left and claim the next block there (an
@@ -699,12 +705,13 @@ async function saveNodeChange(
         }, { before: { isTag, parentId: oldRow.parent_id ?? null }, touchUpdatedAt: !(positionOnly || record.keepUpdatedAt || (sentAlone !== null && changed.length === 0)), actor }));
         // The save's version (spine/noteVersions.ts): minted here, checked at commit. The text set aside is a version even when the note's
         // own text did not change (the merge kept all of it).
+        let lastKey: string | null = null;
         if (setAsideHash !== null) {
-          await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: setAsideHash, kind: "set_aside", title: next.title });
+          lastKey = await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: setAsideHash, kind: "set_aside", title: next.title });
         }
         // Before the note's own version, which stays the latest one (minted again even when the merge changed nothing).
         if (sentHash !== null) {
-          await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: sentHash, kind: "updated", title: next.title });
+          lastKey = await recordVersion({ workspaceId, noteId: id, unit: "body", contentHash: sentHash, kind: "updated", title: next.title });
         }
         let madeVersion: string | null = null;
         if (bodyHash !== null) {
@@ -714,6 +721,9 @@ async function saveNodeChange(
             title: isTag ? String(record.payload.title ?? next.title) : updated.title as string, restoredFrom: record.restoredFrom ?? null,
           });
         }
+        // Whose typing the note now holds (the writer's own, and a live room's that this text already contains), on the newest version minted here.
+        const markKey = madeVersion ?? lastKey;
+        if (markKey !== null) await markVersion(workspaceId, id, markKey, [...record.typing ?? [], ...heldTyping(workspaceId, id, next.markdown as string)]);
         if (shadowed) await noteSaveMerge(id, { ...shadowed, writerKey: madeVersion });
         // Overlapping concurrent edits: what each conflict left out, for the
         // inbox (the whole overridden body is also a version in history).

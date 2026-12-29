@@ -44,7 +44,7 @@ export { saveNotePages } from "./notePagesWriter";
 export const loadCollabChannel = () => import("./collabChannel");
 export { savePageImages, takePageImages } from "./pageImagesWriter";
 export { savePageText, takePageText } from "./pageTextWriter";
-export { downloadMedia, uploadMedia } from "./media";
+export { downloadMedia, uploadMedia, uploadQuestionFile } from "./media";
 export type { MembershipPage, MembershipProjection } from "./membershipReconcile";
 export type { CreateNote } from "./noteWriter";
 export { NOTE_ACTION_PALETTE_LABELS, NOTE_HEADER_ACTIONS, noteActionList, noteActionsFor, noteActionView } from "./noteActionList";

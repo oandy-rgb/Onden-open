@@ -132,6 +132,24 @@ export async function extractPdfText(file: File | Blob): Promise<PdfTextResult> 
   }
 }
 
+/** The text of every page of a PDF File (index n-1 is page n; "" for a page without text), read while the whole stays within
+ *  `limit` characters: the pages after that are "" too. Null when the file could not be read. */
+export async function extractPdfTextByPage(file: File | Blob, limit: number): Promise<string[] | null> {
+  try {
+    return await withPdfDocument(await file.arrayBuffer(), async (doc) => {
+      const pages = Array<string>(doc.numPages).fill("");
+      for (let n = 1, chars = 0; n <= doc.numPages; n++) {
+        const text = pageItemsToText((await (await doc.getPage(n)).getTextContent()).items as PdfTextItemLike[]);
+        if ((chars += text.length) > limit) break;
+        pages[n - 1] = text;
+      }
+      return pages;
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** What per-page extraction found: `lines[n - 1]` is page n's lines (where each is on the page) and `pages[n - 1]` its text, made
  *  from them (pdfPageText: the one way a page's text is made from its lines). The statuses are extractPdfText's. */
 export type PdfPageTextsResult = { status: PdfTextResult["status"]; pages: string[]; lines: PdfLine[][] };

@@ -1,7 +1,7 @@
 import { INK_SIZES } from "../lib/inkSizes";
 import { Bookmark, ClipboardPaste, Eraser, Hand, Highlighter, Pen, Pipette, Redo2, Ellipsis, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { DEFAULT_QUICK_COLORS, type InkActiveTool, type InkPaletteState, type InkPreset, type InkShapeFill, type InkShapeKind } from "../lib/ink";
 import { useInkPalette } from "../hooks/useInkPalette";
 import { useEyedropper } from "../hooks/useEyedropper";
@@ -174,7 +174,9 @@ export default function InkToolbar<Extra extends string = never>({
         setWrappedWidth(null);
         setOverflows(false);
       };
-      return observeSize(root, resize);
+      // Applied before this frame is painted (a plain update from an observer is a later task: the old arrangement at the
+      // new width was drawn once, e.g. the toolbar jumping 88px on a turned phone).
+      return observeSize(root, () => flushSync(resize));
     }
     const measure = () => {
       let over = scroll.scrollWidth - scroll.clientWidth;
@@ -192,7 +194,7 @@ export default function InkToolbar<Extra extends string = never>({
       }
     };
     measure();
-    return observeSize(scroll, measure);
+    return observeSize(scroll, () => flushSync(measure));
   }, [docked, wraps, overflows, readOnly, entries.length, hasShape, hasInsert]);
 
   return (

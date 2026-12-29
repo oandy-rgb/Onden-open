@@ -12,9 +12,9 @@ import { composeMoved } from "./moved.js";
 import { splitUnits, type BodyMerge } from "../eventLog/index.js";
 
 /** The merge rule from which this is the merge (6 was this without the recorded moves, recorded.ts; 7 without two sides moving one paragraph, moveClash.ts;
- *  8 without what was dragged on a view of several versions, bodyLineage.ts movesBetween; 9 merged by lines what this could not answer);
+ *  8 without what was dragged on a view of several versions, bodyLineage.ts movesBetween; 9 merged by lines what this could not answer; 10 asked about the whole text where two sides changed different copies of one text);
  *  rule 5 is the paragraph merge alone, and gives what it gave. */
-export const MOVED_MERGE_RULE = 10;
+export const MOVED_MERGE_RULE = 11;
 
 /** Base paragraphs some side no longer holds, times the paragraphs the sides added: past this nothing is compared. */
 const MAX_PARAGRAPH_PAIRS = 250_000;
@@ -41,7 +41,7 @@ function answerOver(base: string, sides: readonly MergeSide[]): Answer {
   if (changed.length < 2) return { merge, path: composed ? "paragraphs" : "moved" };
   const doc = splitUnits(base), shown = splitUnits(merge.merged);
   // what is asked about in parts is stored and offered with one side's text in those parts: it may not come out torn either
-  const wrong = merge.clean ? losesAChange(doc, docs, shown, moved?.byRecord) : tearsAParagraph(doc, docs, shown);
+  const wrong = merge.clean ? losesAChange(doc, docs, shown, moved?.byRecord) : tearsAParagraph(doc, docs, shown, !moved);
   return wrong ? whole() : { merge, path: composed ? "paragraphs" : "moved" };
 }
 

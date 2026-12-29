@@ -47,6 +47,7 @@
 | | docx、xlsx、pptx、eml、txt | 50 MB |
 | | mp3、m4a、wav、oga、ogg、aac、flac | 200 MB |
 | | mp4、webm、mov、ogv | 500 MB（整個請求 501 MB） |
+| 提問附檔 `POST /api/ai/panel-chat/:nodeId/files` | PDF；能讀成文字的檔案（先在裝置上讀成文字） | PDF 15 MB、文字 1 MB；一題 3 個、一段對話 10 個 |
 | 快照匯入 `POST /api/snapshot`（從自己的另一台裝置搬來） | 快照的逐行資料 | 16 GB（nginx `16384m`） |
 | 備份還原 `POST /api/backup/restore/upload` | 本專案備份格式的 zip | 16 GB（`ONDEN_MAX_BACKUP_MB`；nginx 要改成同一個數字） |
 | 其他 `/api/` 請求 | — | 20 MB（**nginx 擋的**；沒有 nginx 的版本沒有這道一般上限） |

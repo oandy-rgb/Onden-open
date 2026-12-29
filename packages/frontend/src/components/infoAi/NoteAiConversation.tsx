@@ -24,7 +24,7 @@ import "./NoteAiConversation.css";
 /** Every way to start over goes through here: it asks first, and an empty conversation has nothing to ask about. */
 async function clearAfterAsking(chat: NoteAi['chat']) {
   if (chat.turns.length === 0) return;
-  const yes = await confirmDialog(translate("The questions and answers here are removed. The note is not changed."), { title: translate("Clear this conversation?"), confirmLabel: translate("Clear"), danger: true });
+  const yes = await confirmDialog(translate("The questions, answers and attached files here are removed. The note is not changed."), { title: translate("Clear this conversation?"), confirmLabel: translate("Clear"), danger: true });
   if (yes) await chat.clear();
 }
 
@@ -38,7 +38,8 @@ export function QuestionBox({ node, chat, hint }: { node: ContentNode; chat: Not
     targets={chat.roles.flatMap(role => role.reason === null ? waysOf(role).map(runtime => ({ role, runtime })) : [])}
     target={chat.entry.target} onPick={chat.setPick}
     jpeg={chat.image?.jpeg} onAttach={chat.attach} preparing={chat.preparing}
-    hint={hint} onClear={chat.busy ? undefined : () => void clearAfterAsking(chat)} disabled={!chat.entry.target} canSend={(!!text.trim() || !!chat.image) && !!chat.entry.target && !chat.busy}
+    files={chat.files} readingFile={chat.readingFile} onAddFile={chat.addFile} onRemoveFile={chat.removeFile}
+    hint={hint} onClear={chat.busy ? undefined : () => void clearAfterAsking(chat)} disabled={!chat.entry.target} canSend={(!!text.trim() || !!chat.image || chat.files.length > 0) && !!chat.entry.target && !chat.busy}
     onText={chat.draft.write} onAdd={chat.addScope} onRemove={chat.removeScope} onSend={() => chat.send()} />
   </>;
 }

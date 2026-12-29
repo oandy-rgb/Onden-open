@@ -13,6 +13,10 @@ import { followPreview } from "../services/agentRuntime/index.js";
 import { drainOutbox } from "../services/outbox.js";
 import { IdempotentReplay, committedIdempotencyKey, withIdempotencyKey } from "../spine/idempotency.js";
 import { answerLinks, clearPanelChat, panelChatRoles, panelChatThread, startPanelChat } from "../services/panelChat.js";
+import { saveQuestionFile } from "../services/questionFiles.js";
+import { getQuestionFile } from "../services/agentTools/getQuestionFile.js";
+import { seedQ } from "./helpers/seedQ.js";
+import { smallPdf } from "./helpers/smallPdf.js";
 import { createNote } from "../services/noteCreate.js";
 import { acceptSuggestionItems } from "../services/aiSuggestions.js";
 import { noteFunctionWords } from "../services/noteFunctionsPrompt.js";
@@ -70,6 +74,90 @@ async function run(sessionId: string): Promise<AgentSession> {
   }
   throw new Error("session did not finish");
 }
+
+describe.skipIf(!isTestDb)("files added to a question", () => {
+  const words = "第七章 遞迴".padEnd(9_000, "字");
+  const addText = async (w: World, nodeId: string, actor = w.owner, pages = [words, words, words, "最後一頁的重點"]) => {
+    const id = randomUUID();
+    await saveQuestionFile(w.ws, nodeId, { id, name: "講義.txt", pages, pdf: null }, { actor });
+    return id;
+  };
+  const askWith = (w: World, nodeId: string, questionFileIds: string[], actor = w.owner) =>
+    startPanelChat(w.ws, { actor, agentActorId: w.agent.id, nodeId, text: "這份在說什麼？", questionFileIds, requestId: randomUUID() });
+  const kept = async (nodeId: string) => (await q<{ name: string }>(`SELECT name FROM question_files WHERE node_id = $1`, [nodeId])).rows.length;
+
+  it("the model reads its text, turns to a page the prompt left out, and still has it on the next question; clearing deletes it", async () => {
+    const w = await apiWorld("chat-file");
+    const nodeId = await w.note("筆記");
+    const id = await addText(w, nodeId);
+    const { sessionId } = await askWith(w, nodeId, [id]);
+    fake.state.script.push(() => toolUseMessage("getQuestionFile", { fileId: id, page: 4 }), () => textMessage("好"));
+    expect((await run(sessionId)).status).toBe("completed");
+    const first = JSON.stringify(fake.requests[0]!.body.messages);
+    expect(first).toContain("講義.txt");
+    expect(first).toContain("第七章 遞迴");
+    expect(first).not.toContain("最後一頁的重點");
+    expect(JSON.stringify(fake.requests[1]!.body.messages)).toContain("最後一頁的重點");
+    expect((await panelChatThread(w.ws, nodeId, { actor: w.owner })).turns[0]!.files).toEqual([{ id, name: "講義.txt" }]);
+
+    fake.state.script.push(() => textMessage("好"));
+    await run((await askWith(w, nodeId, [])).sessionId);
+    expect(JSON.stringify(fake.requests[2]!.body.messages)).toContain("第七章 遞迴");
+
+    await clearPanelChat(w.ws, nodeId, { actor: w.owner });
+    expect(await kept(nodeId)).toBe(0);
+    fake.state.script.push(() => textMessage("好"));
+    await run((await askWith(w, nodeId, [])).sessionId);
+    expect(JSON.stringify(fake.requests[3]!.body)).not.toContain("講義.txt");
+  });
+
+  it("a page of a PDF comes as a picture with its text; a page past the end says how many there are", async () => {
+    const w = await apiWorld("chat-file-pdf");
+    const nodeId = await w.note("筆記");
+    const id = randomUUID();
+    await saveQuestionFile(w.ws, nodeId, { id, name: "圖.pdf", pages: ["第一頁", ""], pdf: smallPdf(2) }, { actor: w.owner });
+    const { sessionId } = await askWith(w, nodeId, [id]);
+    const answering = { ...w.agent, tokenScope: { tokenId: "t", allowedTools: null, access: "read" as const, writeMode: "suggest" as const, expiresAt: null, sessionId } };
+    const read = (page: number, actor: typeof w.agent = answering, fileId = id) => getQuestionFile.handler({ fileId, page }, { workspaceId: w.ws, actor });
+    expect(await read(1)).toMatchObject({ name: "圖.pdf", page_count: 2, page_text: expect.stringContaining("第一頁"), picture: { mime: "image/png" } });
+    expect(await read(3)).toEqual({ error: "page_out_of_range", page_count: 2 });
+    // outside the session that answers, and for a question about another note, there is no such file
+    expect(await read(1, w.agent)).toBeNull();
+    const other = await w.note("另一則");
+    const elsewhere = (await askWith(w, other, [])).sessionId;
+    expect(await read(1, { ...answering, tokenScope: { ...answering.tokenScope, sessionId: elsewhere } })).toBeNull();
+    // uploaded, but no question has named it
+    expect(await read(1, answering, await addText(w, nodeId))).toBeNull();
+    // the note stops being readable while the answer is still being written
+    await seedQ(`UPDATE content_nodes SET deleted_at = now() WHERE id = $1`, [nodeId]);
+    expect(await read(1)).toBeNull();
+  });
+
+  it("a question may only name its own conversation's files; the same upload twice is one file; one never asked about goes later", async () => {
+    const w = await apiWorld("chat-file-own");
+    const nodeId = await w.note("筆記"), other = await w.note("另一則");
+    const id = await addText(w, nodeId, w.owner, ["短"]);
+    expect(await askWith(w, other, [id]).then(() => null, (e) => e.code)).toBe("not_found");
+    await saveQuestionFile(w.ws, nodeId, { id, name: "again.txt", pages: ["x"], pdf: null }, { actor: w.owner });
+    expect((await q(`SELECT name FROM question_files WHERE id = $1`, [id])).rows).toEqual([{ name: "講義.txt" }]);
+    await q(`UPDATE question_files SET created_at = now() - interval '2 days' WHERE id = $1`, [id]);
+    await addText(w, nodeId, w.owner, ["新的"]);
+    expect((await q(`SELECT 1 FROM question_files WHERE id = $1`, [id])).rows).toHaveLength(0);
+    expect(await kept(nodeId)).toBe(1);
+  });
+
+  it("files whose question was refused never fill the conversation; the ones sent again with the question stay", async () => {
+    const w = await apiWorld("chat-file-left");
+    const nodeId = await w.note("筆記");
+    const first = await addText(w, nodeId, w.owner, ["甲"]);
+    for (let i = 0; i < 12; i++) {
+      await saveQuestionFile(w.ws, nodeId, { id: first, name: "講義.txt", pages: ["甲"], pdf: null }, { actor: w.owner });
+      await addText(w, nodeId, w.owner, [`${i}`]);
+    }
+    expect(await kept(nodeId)).toBe(3);
+    expect(await askWith(w, nodeId, [first])).toMatchObject({ sessionId: expect.any(String) });
+  });
+});
 
 describe.skipIf(!isTestDb)("a question in the panel", () => {
   it("an AI run through its API, while the API cannot run: the @ list does not call it 「no answering program」", async () => {

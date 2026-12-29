@@ -12,7 +12,7 @@ export class AgentSessionError extends Error {
       | "session_write_limit" | "cannot_read_note" | "image_unsupported" | "space_unavailable"
       | "secret_key_missing" | "invalid_credential" | "invalid_base_url" | "invalid_price" | "credential_rejected" | "service_unreachable" | "protocol_undetected" | "credential_unreadable" | "credential_revoked"
       | "runtime_unavailable" | "runtime_not_allowed" | "invalid_api_settings" | "model_unavailable" | "selection_changed" | "selection_not_found" | "selection_not_unique"
-      | "scope_too_big" | "scope_other_space" | "chat_busy",
+      | "scope_too_big" | "scope_other_space" | "chat_busy" | "too_many_files" | "question_file_unreadable",
     message: string,
     public readonly status: 400 | 403 | 404 | 409 | 422 | 429,
   ) {

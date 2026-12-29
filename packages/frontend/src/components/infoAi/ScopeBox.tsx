@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { ArrowUp, Camera, Check, Eraser, FileText, Hash, ImagePlus, Plus, UserRound, X } from "lucide-react";
+import { ArrowUp, Camera, Check, Eraser, FileText, Hash, ImagePlus, Paperclip, Plus, UserRound, X } from "lucide-react";
 import { targetLine, type HandPick, type HandTarget } from "../../lib/handToAi";
 import { stepActive } from "../../lib/listNav";
 import { useTagRows, useSearchableNodes } from "../../lib/appStore";
@@ -10,8 +10,10 @@ import { containsTitle } from "../../lib/noteSearch";
 import { listsAsNote } from "../../lib/nodeTags";
 import { mentionQuery, QUESTION_MAX, withoutMention, SCOPE_MAX, type ScopeChip } from "../../lib/noteChat";
 import { isImeComposing } from "../../lib/keys";
+import { QUESTION_FILES_MAX } from "@onden/markdown";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useDismiss } from "../../hooks/useEscapeKey";
+import type { QuestionFile } from "./questionFile";
 import ScopePickSheet, { type ScopePickKind } from "./ScopePickSheet";
 import { Button, Chip, FileInput, Img, keepFocus, Popover, Pressable, TextArea, useInlinePopover } from "../ui";
 
@@ -33,9 +35,10 @@ type Row = { kind: ScopeChip["kind"]; id: string; title: string; parent?: string
 /** Matches the `@` list holds; it scrolls, and typing narrows it. */
 const ROWS = 50;
 
-export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend, onClear, hint, jpeg, onAttach, preparing, targets, target, onPick }: {
+export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, canSend, sending, onText, onAdd, onRemove, onSend, onClear, hint, jpeg, onAttach, preparing, files, readingFile, onAddFile, onRemoveFile, targets, target, onPick }: {
   targets: HandTarget[]; target: HandTarget | null; onPick: (pick: HandPick) => void;
   jpeg?: string; onAttach: (file: File | null, command?: { original: string; remaining: string }) => Promise<void>; preparing: boolean;
+  files: readonly QuestionFile[]; readingFile: boolean; onAddFile: (file: File, command?: { original: string; remaining: string }) => Promise<void>; onRemoveFile: (id: string) => void;
   /** What is going on, after who answers, while the box is empty (the phone's one-row bar has no other place for it). */
   hint?: string;
   /** Absent while there is a question being answered. */
@@ -48,10 +51,12 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const pendingFile = useRef<{ original: string; remaining: string } | undefined>(undefined);
   const chosen = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]; e.target.value = "";
-    if (file) void onAttach(file, pendingFile.current);
+    // A picture chosen as a file is still a picture: the AI is shown it.
+    if (file) void (file.type.startsWith("image/") ? onAttach : onAddFile)(file, pendingFile.current);
     pendingFile.current = undefined;
   };
   const [plus, setPlus] = useState(false);
@@ -125,6 +130,7 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
       { label: t('Attach image'), alias: 'image', icon: ImagePlus, file: picker },
       { label: t('Take a photo'), alias: 'camera photo', icon: Camera, file: camera },
     ] : []),
+    ...(!readingFile && files.length < QUESTION_FILES_MAX ? [{ label: t('Attach file'), alias: 'file pdf', icon: Paperclip, file: filePicker }] : []),
     ...(chips.length < SCOPE_MAX && prefix.length < QUESTION_MAX ? (['note', 'tag'] as const).map(source => ({
       label: source === 'note' ? t('Note') : t('Tag'), alias: source, icon: source === 'note' ? FileText : Hash,
       run: () => {
@@ -183,9 +189,17 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
         <span role="status">{preparing ? t("Preparing image…") : t("Attached to this question only")}</span>
         <Button variant="icon" aria-label={t("Remove image")} disabled={sending} onClick={() => void onAttach(null)}><X size={16} aria-hidden="true" /></Button>
       </div>}
+      {files.map((file) => <div key={file.id} className="note-ai-picture note-ai-file">
+        <Paperclip size={16} aria-hidden="true" />
+        <span><span className="note-ai-file-name">{file.name}</span>
+          {[file.pdf && t("{n} pages", { n: file.pages.length }), t("Kept until you clear this conversation")].filter(Boolean).join(" · ")}</span>
+        <Button variant="icon" aria-label={t("Remove {name}", { name: file.name })} disabled={sending} onClick={() => onRemoveFile(file.id)}><X size={16} aria-hidden="true" /></Button>
+      </div>)}
+      {readingFile && <div className="note-ai-picture"><span role="status">{t("Reading the file…")}</span></div>}
       <div className="note-ai-compose">
         <FileInput hidden ref={picker} accept="image/png,image/jpeg,image/webp" onChange={chosen} />
         <FileInput hidden ref={camera} accept="image/*" capture="environment" onChange={chosen} />
+        <FileInput hidden ref={filePicker} onChange={chosen} />
         <Button variant="icon" className="note-ai-attach" aria-label={t('Sources and commands')} title={t('Sources and commands')} disabled={disabled || sending}
           aria-expanded={open} aria-haspopup="listbox" onMouseDown={keepFocus}
           onClick={() => { close(); if (!plus) setPlus(true); }}><Plus size={20} aria-hidden="true" /></Button>
@@ -221,8 +235,9 @@ export default function ScopeBox({ nodeId, noteTitle, chips, text, disabled, can
             }
           }}
           onPaste={(event) => {
-            const file = Array.from(event.clipboardData.files).find((f) => f.type.startsWith("image/"));
-            if (file && !sending) { event.preventDefault(); void onAttach(file); }
+            const file = Array.from(event.clipboardData.files).find((f) => f.type.startsWith("image/") || f.type === "application/pdf");
+            if (file && !sending && file.type.startsWith("image/")) { event.preventDefault(); void onAttach(file); }
+            else if (file && !sending && !readingFile && files.length < QUESTION_FILES_MAX) { event.preventDefault(); void onAddFile(file); }
           }}
           onKeyDown={(event) => {
             if (isImeComposing(event)) return;

@@ -192,3 +192,25 @@ describe.skipIf(!isTestDb)("anchor path through the save path (DB)", () => {
     expect((await q(`SELECT 1 FROM outbox WHERE effect_kind = 'block_anchor_recover' AND last_error IS NOT NULL`)).rowCount).toBe(0);
   });
 });
+
+describe.skipIf(!isTestDb)("an anchor on one of two identical paragraphs (DB)", () => {
+  beforeAll(async () => {
+    workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('AnchorCopies',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;
+    actor = await persistActor(workspaceId, { ...actor, id: "anchor-copies-admin" });
+  });
+
+  it.each([false, true])("is not moved to the first one when the third is rewritten (body_change: %s)", async (sent) => {
+    const res = await send("/nodes", "POST", { title: `Copies ${randomUUID().slice(0, 6)}`, markdown: doc(["話", "中間", "話"]) });
+    const id = ((await res.json()) as { id: string }).id;
+    const body = await bodyOf(id);
+    const third = body.lastIndexOf("話");
+    const anchorId = (await ensureBlockAnchor(workspaceId, id, body, third, { actor }))!;
+    const next = body.slice(0, third) + "REWRITTEN" + body.slice(third + 1);
+    await patch(id, next, sent ? ChangeSet.of({ from: third, to: third + 1, insert: "REWRITTEN" }, body.length) : undefined);
+    const lost = { status: "lost", span: { from: 0, to: 0 } };
+    expect((await listNoteAnchors(workspaceId, id)).find((a) => a.anchorId === anchorId)).toMatchObject(lost);
+    // the next save looks it up again: the first paragraph, which was there all along, is still not it
+    await patch(id, `${next}\n\n又一段`);
+    expect((await listNoteAnchors(workspaceId, id)).find((a) => a.anchorId === anchorId)).toMatchObject(lost);
+  });
+});

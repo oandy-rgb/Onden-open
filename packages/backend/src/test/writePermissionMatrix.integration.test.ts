@@ -219,6 +219,11 @@ const BODY_FILL: Record<string, BodyFill> = {
   "PATCH /api/ai/roles/:actor_id": json(() => ({ review_rule: "suggest" })),
   "POST /api/ai/selection-actions": json((g) => ({ agent_actor_id: randomUUID(), node_id: g.note, skill: "fix", text: "wpm", request_id: randomUUID() })),
   "POST /api/ai/panel-chat": json((g) => ({ agent_actor_id: randomUUID(), node_id: g.note, text: "wpm", request_id: randomUUID() })),
+  "POST /api/ai/panel-chat/:nodeId/files": () => {
+    const form = new FormData();
+    form.append("meta", JSON.stringify({ id: randomUUID(), name: "wpm.txt", pages: ["wpm"] }));
+    return form;
+  },
   "DELETE /api/ai/panel-chat/:nodeId": none,
   "POST /api/agent-sessions": json((g) => ({ node_id: g.note, block_text: "@wpm hello" })),
   "POST /api/agent-sessions/:id/cancel": none,
@@ -497,6 +502,10 @@ const ALLOW: Record<string, Allow> = {
   },
   "DELETE /api/ai/panel-chat/:nodeId": {
     reason: "the caller's OWN conversation with the AI about a note they can read: hides their sessions from the panel; the note and everyone else's conversations are untouched",
+    may2xx: ["viewer"],
+  },
+  "POST /api/ai/panel-chat/:nodeId/files": {
+    reason: "a file for the caller's OWN question about a note they can read: only they and the AI they ask read it; the note is untouched",
     may2xx: ["viewer"],
   },
   "POST /api/rss/mutes": { reason: "the caller's own mute of feed articles (rss_mutes is per actor, like rss_seen)", may2xx: [...MEMBERS] },

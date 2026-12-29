@@ -4,6 +4,8 @@
 // Per anchor:
 //   0. the editor said where it moved the anchor (ctx.carried) and the new text bears that out (borneOut): it stands there.
 //      This is what tells apart paragraphs that read alike, which 1 and 2 cannot.
+//   A paragraph that stood twice or more, word for word, is told from its copies by place only (copies.ts): the copies that stayed are paired
+//   with the copies left in order, another copy's place is never taken; a write too large to diff pairs them in order when it leaves as many.
 //   With no ChangeSet from the editor, a write can swap paragraphs, and its derived changes follow whatever text two of them share: a block
 //      that stands elsewhere word for word (ownWords.ts) is taken there before positions are followed.
 //   1. positions are trusted (they were measured on `before`): move them with the ChangeSet
@@ -28,6 +30,7 @@ import { MapMode, type ChangeSet } from "@codemirror/state";
 import { cutParagraphAt, dice, findCutParagraph, findQuote, onlyExactLines, KEEP_MOVED, lineAlign, lineTable, quoteAt, type Found, type LineTable, type Quote, type Span } from "./similarity.js";
 import { deriveChangeSet } from "./changes.js";
 import { bodyPair, sameWords } from "./ownWords.js";
+import { copyTeller, type Copies } from "./copies.js";
 import type { AnchorStatus } from "@onden/contract";
 import { blockSpans, splitAnchorSpan } from "@onden/markdown";
 import type { AnchorFact, MoveAnchorsFn } from "../../spine/stampedMerge/index.js";
@@ -141,6 +144,14 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   };
   const measured = (a: AnchorState) => a.status === "valid" && ctx.before !== null && ctx.trusted(a.anchorId);
   const pair = ctx.before === null ? null : bodyPair(ctx.before, ctx.after);
+  const tellCopies = ctx.before === null ? null : copyTeller(ctx.before, ctx.after, ctx.editorChanges);
+  /** What the copies of an anchor's words leave it (copies.ts), for an anchor whose place or conclusion was measured on `before`; else null.
+   *  One that already stood nowhere there has no copy of its own: whatever was there and stayed is another paragraph. */
+  const copiesOf = (a: AnchorState, placed: boolean): Copies | null => {
+    if (placed) return tellCopies!(a.quote.text, a.span.from);
+    return tellCopies && a.status !== "valid" && !a.recoveryPending && ctx.trusted(a.anchorId) ? tellCopies(a.quote.text, null) : null;
+  };
+  const onCopy = (span: Span, c: Copies | null) => c !== null && c.others.some((o) => span.from < o.to && o.from < span.to);
   /** Places taken by a block's words. */
   const moved: Span[] = [];
   /** A place positions lead to that another block's words took, and that does not say this anchor's words. */
@@ -154,12 +165,20 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
     }
     // 1. Follow the text by position.
     if (measured(a)) {
+      const c = copiesOf(a, true);
+      if (c?.stays) {
+        const unchanged = sameSpan(c.stays, a.span);
+        return {
+          ...a, span: c.stays, quote: unchanged ? a.quote : quoteInAfter(c.stays), candidate: null, recoveryPending: false,
+          how: unchanged ? "unchanged" : ctx.editorChanges ? "editor" : "diff", changed: !unchanged || a.recoveryPending || a.candidate !== null,
+        };
+      }
       const { from, to } = byPosition(a.span);
       // A paragraph cut in two by this edit: the identity goes to the half with the `{…}` (業主 2026-11-08; the editor
       // applies the same rule as the person types). A line diff maps the span onto the first half only, so the cut is
       // looked for where the paragraph starts, whichever way the change was derived.
       const cutSpan = from === null || ctx.after.startsWith(a.quote.text, from) ? null : cutParagraphAt(a.quote.text, ctx.after, from);
-      if (cutSpan && !takenByAnother(a, cutSpan)) {
+      if (cutSpan && !takenByAnother(a, cutSpan) && !onCopy(cutSpan, c)) {
         return { ...a, span: cutSpan, quote: quoteInAfter(cutSpan), candidate: null, recoveryPending: false, how, changed: true };
       }
       if (from !== null && to !== null && to > from) {
@@ -167,7 +186,7 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
         if (dice(a.quote.text, text) >= KEEP_MOVED || sameWords(a.quote.text, text)) {
           const cut = splitAnchorSpan(a.quote.text, text);
           const span = cut ? { from: from + cut.from, to: from + cut.to } : { from, to };
-          if (takenByAnother(a, span)) return undefined;
+          if (takenByAnother(a, span) || onCopy(span, c)) return undefined;
           // A one-line block spreads over two lines only from where a block starts (after `> ` or a list marker too): elsewhere the character diff
           // led into another block's tag. Looked up instead.
           if (!a.quote.text.includes("\n") && ctx.after.slice(span.from, span.to).includes("\n")
@@ -231,6 +250,7 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
     };
   });
   const lookups = out.flatMap((m, index) => (m ? [] : [index]));
+  const copies = new Map(lookups.map((index) => [index, copiesOf(anchors[index]!, measured(anchors[index]!))]));
 
   // 2. Look the quote up — after every anchor that kept its place has claimed its block, and in the order the
   // anchors had in the note: a block is found by one anchor only, and two paragraphs that read alike are told
@@ -247,13 +267,22 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
   // First every quote that is intact, then the scans: what a scan may take never depends on how many the budget let run.
   const scans = lookups.filter((index) => {
     const { text } = anchors[index]!.quote;
-    const span = findCutParagraph(text, ctx.after, claimed) ?? onlyExactLines(text, ctx.after, claimed)
-      ?? (measured(anchors[index]!) ? pair!.sameBlock(text, anchors[index]!.span, null, claimed) ?? pair!.editedTaskLine(text, claimed) : null);
+    const c = copies.get(index);
+    const taken = c ? [...claimed, ...c.others] : claimed;
+    const span = findCutParagraph(text, ctx.after, taken) ?? onlyExactLines(text, ctx.after, taken)
+      ?? (measured(anchors[index]!) ? pair!.sameBlock(text, anchors[index]!.span, null, taken) ?? pair!.editedTaskLine(text, taken) : null);
     if (span) take(index, span);
     return !span;
   });
   for (const index of scans) {
     const a = anchors[index]!;
+    const c = copies.get(index);
+    // No lookup is left for a paragraph with copies: it is lost now, as the background pass has no `before` to tell the copies apart and
+    // would put it on one of them.
+    if (c && budget <= 0 && c.others.length > 0) {
+      out[index] = { ...a, status: "lost", candidate: null, recoveryPending: false, how: "found", changed: a.status !== "lost" || a.candidate !== null || a.recoveryPending };
+      continue;
+    }
     if (budget <= 0) {
       out[index] = {
         ...a, status: a.status === "valid" ? "maybe" : a.status, recoveryPending: true, how: "unchanged",
@@ -262,7 +291,7 @@ function moveByHintPositionQuote(anchors: AnchorState[], ctx: MoveContext, hints
       continue;
     }
     budget--;
-    const found: Found = findQuote(a.quote, ctx.after, claimed);
+    const found: Found = findQuote(a.quote, ctx.after, c ? [...claimed, ...c.others] : claimed);
     if (found.outcome === "valid") {
       take(index, found.span);
     } else {

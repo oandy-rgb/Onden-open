@@ -13281,4 +13281,26 @@ ALTER TABLE note_shown_bodies ADD COLUMN IF NOT EXISTS move_notes jsonb;
 CREATE INDEX IF NOT EXISTS note_body_edits_move_notes_idx ON note_body_edits (workspace_id, note_id) WHERE move_notes IS NOT NULL;
 INSERT INTO schema_migrations (version) VALUES ('357_move_notes') ON CONFLICT (version) DO NOTHING;
 
+-- 358: files added to a question in the AI tab (db/migrations/358_question_files.sql)
+CREATE TABLE IF NOT EXISTS question_files (
+  id           uuid PRIMARY KEY,           -- chosen by the app: sending the same file again after a lost reply keeps one
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  node_id      uuid NOT NULL REFERENCES content_nodes(id) ON DELETE CASCADE,
+  actor_id     uuid NOT NULL REFERENCES actors(id) ON DELETE CASCADE,
+  name         text NOT NULL,
+  kind         text NOT NULL CHECK (kind IN ('pdf', 'text')),
+  pages        text[] NOT NULL,            -- the text of each page ('' for a scanned one); a text file is cut into pages
+  pdf          bytea,                      -- a PDF's bytes, to draw a page from; NULL for a text file
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 'pdf') = (pdf IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS question_files_conversation_idx ON question_files (workspace_id, node_id, actor_id);
+ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS question_file_ids uuid[] NOT NULL DEFAULT '{}';
+INSERT INTO schema_migrations (version) VALUES ('358_question_files') ON CONFLICT (version) DO NOTHING;
+
+-- 359: whose typing a version took in (db/migrations/359_note_version_typing_marks.sql)
+ALTER TABLE note_versions ADD COLUMN IF NOT EXISTS typing_marks jsonb;
+CREATE INDEX IF NOT EXISTS note_versions_typing_marks_idx ON note_versions (note_id) WHERE typing_marks IS NOT NULL;
+INSERT INTO schema_migrations (version) VALUES ('359_note_version_typing_marks') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

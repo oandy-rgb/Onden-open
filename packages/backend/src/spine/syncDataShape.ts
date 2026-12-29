@@ -186,7 +186,14 @@
 // 49 (body merge rule 9, no migration). The record of a block dragged while the note showed a view of several versions names that view (spine/bodyEditMoves.ts
 //     `on`), and the merge reads it (services/bodyLineage.ts movesBetween): a node of version 48 takes no record with a field it does not know.
 // 50 (body merge rule 10, no migration). Where the paragraph merge cannot answer, the view asks about the whole text; a node of version 49 merges it by lines.
-export const SYNC_DATA_SHAPE_VERSION = 50;
+// 51 (body merge rule 11, no migration). Where two writers changed different copies of one text (a paragraph, a list item, a divider) both changes stand
+//     (services/noteMerge/check.ts fewestShown); a node of version 50 asks about the whole text.
+// 51 (anchor places, no migration). An anchor on one of several identical paragraphs is placed by where each copy stood, never by the words alone
+//   (services/blockAnchors/copies.ts, behind mapping.ts moveAnchorFacts). A node of version 50 can put the anchor of the same heads on another copy, with
+//   nothing refused.
+// 51 (typing marks, migration 359). A text version travels with whose typing it took in (spine/historyLayer.ts `typingMarks`): a node of version 50 takes no
+//     version with a field it does not know.
+export const SYNC_DATA_SHAPE_VERSION = 51;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,
@@ -197,7 +204,7 @@ export const SYNC_DATA_SHAPE_VERSION = 50;
  *  the first shape no build of which merged by rule 3; a node below 17 cannot exchange with one of this shape anyway.
  *  Read through bodyMergeRuleAt. Guard: test/guards/bodyMergeRuleGate.guard.test.ts (the rule is here and its shape bumped; mergeBody's output on a fixed
  *  corpus is pinned per rule). */
-const BODY_MERGE_RULE_SINCE_SHAPE: Readonly<Record<number, number>> = { 4: 17, 6: 45, 7: 47, 8: 48, 9: 49, 10: 50 };
+const BODY_MERGE_RULE_SINCE_SHAPE: Readonly<Record<number, number>> = { 4: 17, 6: 45, 7: 47, 8: 48, 9: 49, 10: 50, 11: 51 };
 
 /** The body merge rule every node of data shape `shape` computes shown bodies with, and the shape it began at; null below the first shape of the table,
  *  above this node's own shape (a newer node may have taken a rule this table does not have yet), or for what is not a shape.

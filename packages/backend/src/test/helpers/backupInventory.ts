@@ -106,6 +106,7 @@ export const NODE_TABLES: Record<string, Coverage> = {
   pdf_page_conversions: notInBackup("ledger of the PDF page conversion (its way back on this server), not content"),
   canvas_note_conversions: notInBackup("bookkeeping of migration 138 (its undo script), not content"),
   agent_sessions: notInBackup("AI workbench sessions: not notes; the AI's edits are in the notes"),
+  question_files: notInBackup("files added to a question in the AI tab: they belong to that conversation (agent_sessions), not to a note"),
   ai_edit_suggestions: notInBackup("pending AI suggestions: decided in the app, not content"),
   ai_suggestions: notInBackup("pending AI suggestions: decided in the app, not content"),
   push_reminder_sent: notInBackup("a delivery log of reminders sent to devices"),

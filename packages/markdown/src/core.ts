@@ -105,7 +105,7 @@ export {
 } from "./liteEmbed.js";
 export { AUDIO_SPEEDS, AUDIO_SPEED_CLASS, AUDIO_SPEED_ATTR, nextAudioSpeed, audioSpeedLabel, litePlaySrc } from "./mediaMarkup.js";
 export { TRUSTED_EMBED_HOSTS, EMBED_IFRAME_SANDBOX, isAllowedEmbedSrc, classifyMedia, toEmbedUrl, type MediaKind } from "./mediaEmbed.js";
-export { MEDIA_TYPES, MAX_REQUEST_BYTES, MAX_MEDIA_REQUEST_BYTES, DEFAULT_MAX_BACKUP_REQUEST_BYTES, capMegabytes, mediaExtension, mediaTypeOf, extensionsOf, isImageName, isSiteImageName, SITE_IMAGE_ACCEPT, acceptFor, type MediaFileKind, type MediaType } from "./mediaTypes.js";
+export { MEDIA_TYPES, MAX_REQUEST_BYTES, MAX_MEDIA_REQUEST_BYTES, DEFAULT_MAX_BACKUP_REQUEST_BYTES, QUESTION_FILES_MAX, QUESTION_PDF_MAX_BYTES, QUESTION_TEXT_MAX_BYTES, capMegabytes, mediaExtension, mediaTypeOf, extensionsOf, isImageName, isSiteImageName, SITE_IMAGE_ACCEPT, acceptFor, type MediaFileKind, type MediaType } from "./mediaTypes.js";
 export {
   stripFrontmatter, stripSettingsFrontmatter, parseFrontmatter, frontmatterLength, frontmatterEndLine, readFrontmatter, writeFrontmatter, entryValue, entryFor, fieldValue, fieldList, PUBLISH_OFF_KEY, PUBLISH_OFF_FALLBACK_KEY, keepsOffSite, publishOffEntry,
   type FrontmatterEntry, type FrontmatterValue,

@@ -43,6 +43,7 @@ const CASES: Record<string, Case> = {
   getNode: (t) => ({ id: t.noteId }),
   getAttachment: (t) => ({ nodeId: t.noteId, ref: "/api/media/00000000-0000-0000-0000-000000000000.png" }),
   getNotePage: (t) => ({ nodeId: t.noteId, page: 1 }),
+  getQuestionFile: (t) => ({ fileId: t.noteId, page: 1 }),
   createNode: (t) => ({ title: `sweep-created-${t.marker}`, parent_id: t.noteId }),
   updateNode: (t) => ({ id: t.noteId, markdown: `OVERWRITE ${t.marker}`, base_markdown: `body ${t.marker}\n` }),
   suggestEdit: (t) => ({ id: t.noteId, markdown: `OVERWRITE ${t.marker}`, base_markdown: `body ${t.marker}\n` }),

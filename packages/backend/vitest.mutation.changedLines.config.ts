@@ -62,6 +62,7 @@ export default defineConfig({
       "src/test/noteMergeMovedRule.test.ts",
       "src/test/noteMergeMoveClash.test.ts",
       "src/test/noteMergeRecorded.test.ts",
+      "src/test/properties/noteMergeRepeated.property.test.ts",
       "src/test/noteMergeMoved.test.ts",
       "src/test/noteMergeRuleSix.test.ts",
       "src/test/noteMergeSwitchedOn.test.ts",
@@ -83,6 +84,7 @@ export default defineConfig({
       "src/test/properties/bodyMergeProvenance.property.test.ts",
       // paragraph anchors: moving them after an edit
       "src/test/blockAnchorsMapping.test.ts",
+      "src/test/properties/anchorCopies.property.test.ts",
       "src/test/anchorPath.test.ts",
       "src/test/properties/deriveChangeSet.property.test.ts",
       "src/test/blockAnchorsPerf.test.ts",

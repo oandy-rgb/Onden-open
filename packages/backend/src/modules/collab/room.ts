@@ -8,11 +8,12 @@
 // owns the permission checks, the timers' wiring and the registry. docs/architecture/realtime-collab.md.
 
 import { ChangeSet, Text } from "@codemirror/state";
-import type { CollabCursor, CollabFrame, CollabParticipant } from "@onden/contract";
+import type { CollabCursor, CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
 import { StatusError } from "../../statusError.js";
 import { deriveChangeSet, verifiedEditorChanges } from "../../services/blockAnchors/index.js";
 import { ROOM_LIMITS } from "./limits.js";
 import { onBeforePoolEnd } from "../../dbClose.js";
+import { storedWriter, typingDay, type TypingWrite } from "../../spine/typingMarks.js";
 import { createCollabEngine, EXTERNAL_CLIENT, sectionsOf, type ReceiveResult, type RoomEngine } from "./engine.js";
 
 /** One immutable SSE packet per broadcast. JSON escapes CR and LF, so the payload is one data line.
@@ -75,7 +76,7 @@ export type Person = { actorId: string; name: string; /** Set when the member is
  *  applied to `base`; the answer is the body the note holds afterwards (a save that met another writer's change
  *  comes back merged) and the event it wrote (null when nothing changed). Throws when the person may no longer write. */
 export interface RoomStore {
-  write(save: { author: Person; base: string; text: string; changes: ChangeSet }): Promise<{ markdown: string; eventId: string | null }>;
+  write(save: { author: Person; base: string; text: string; changes: ChangeSet; typing: readonly TypingWrite[] }): Promise<{ markdown: string; eventId: string | null }>;
 }
 
 export type RoomTiming = {
@@ -87,7 +88,7 @@ export type RoomTiming = {
 export const ROOM_TIMING: RoomTiming = { idleFlushMs: 1500, maxFlushMs: 5000 };
 
 
-type Segment = { author: Person; changes: ChangeSet; /** Room version after its last update. */ upTo: number; /** Being stored: later typing starts a new segment. */ sealed: boolean };
+type Segment = { author: Person; changes: ChangeSet; /** Room version after its last update. */ upTo: number; /** Being stored: later typing starts a new segment. */ sealed: boolean; /** Engine B: the last edit of each editor in it. */ typed: Map<string, number> };
 
 type Member = {
   clientId: string;
@@ -132,6 +133,17 @@ export class Room {
   private maxTimer: ReturnType<typeof setTimeout> | null = null;
   private closed: CloseReason | null = null;
   private nextClient = 1;
+  /** Tells this room's editors and edits from those of any other room of the note. */
+  private readonly epoch = Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+  /** The day each client id was issued (spine/typingMarks.ts `born`). */
+  private born = new Map<string, string>();
+  /**
+   * Engine B, of each editor whose edits the note holds: `held`, how many of them its text holds as far as this room knows; `marked`, how many of
+   * those a version this room wrote says it took (spine/typingMarks.ts). The one record of both: a joiner is told `marked` only, so the room never
+   * says more than the database does. Edits held and not marked (their store changed nothing; a save from outside held them) are marked with the
+   * next version the room's store makes.
+   */
+  private noted = new Map<string, { held: number; marked: number; by: string }>();
   /** The answer to each recent batch by its key: a resend after a lost reply gets the same answer. */
   private batches = new Map<string, { version: number }>();
   /** Editors that were sealed: nothing more is taken from them, a hand-back included. */
@@ -166,10 +178,12 @@ export class Room {
   get storedVersion(): number { return this.savedVersion; }
   get stored(): string { return this.savedText; }
   hasPendingEdits(): boolean { return this.segments.length > 0; }
+  /** Under whose names what waits will be stored. */
+  pendingAuthors(): Person[] { return this.segments.map((seg) => seg.author); }
 
   // ── members ──────────────────────────────────────────────────────────────
 
-  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown } {
+  join(person: Person, canEdit: boolean, push: (frame: CollabFrame) => void): { member: CollabParticipant; version: number; doc: string; participants: CollabParticipant[]; history?: unknown; typing?: CollabJoin["typing"] } {
     this.assertOpen();
     const full = () => this.members.size >= ROOM_LIMITS.members || this.editorsOf(person.actorId) >= ROOM_LIMITS.editorsPerPersonInRoom;
     if (full()) this.removeGoneEditorOf(person);
@@ -184,10 +198,26 @@ export class Room {
     const member: Member = { clientId, person, slot, canEdit, shown: true, dropped: false, cursor: null, push, endStream: null, window: { startedAt: Date.now(), updates: 0, cursor: 0 } };
     this.members.set(clientId, member);
     this.authors.set(clientId, person);
+    this.born.set(clientId, typingDay());
     const view = this.describe(member);
     this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
     const history = this.engine.history();
-    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}) };
+    const typing = history && this.typingState(clientId, history.edits.map((e) => e.id));
+    return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}), ...(typing ? { typing } : {}) };
+  }
+
+  /** What a joiner is told of the typing behind its text; undefined while that text is not one the note holds (rooms.ts stores first). */
+  private typingState(joiner: string, editIds: readonly string[]): CollabJoin["typing"] {
+    if (this.segments.length > 0 || this.text !== this.savedText) return undefined;
+    const writers = new Set([joiner, ...editIds.map((id) => id.slice(0, id.lastIndexOf(":")))]);
+    const taken: Record<string, number> = {}, born: Record<string, string> = {};
+    for (const writer of writers) {
+      const day = this.born.get(writer);
+      if (day === undefined) continue; // an edit the room made of a text saved outside it
+      born[writer] = day;
+      taken[writer] = this.noted.get(writer)?.marked ?? 0;
+    }
+    return { epoch: this.epoch, taken, born };
   }
 
   /** A link that drops and a page that joins again leaves the old editor holding a place (its leave did not get through). When a person needs a
@@ -349,7 +379,8 @@ export class Room {
     if (result.accepted.length === 0) return result;
     // The batch as one change (its parts follow one another): it is added to what is not stored yet once, and every caret is moved over it once.
     const whole = result.accepted.slice(1).reduce((all, u) => all.compose(u.changes), result.accepted[0]!.changes);
-    this.record(person, whole, result.version);
+    const last = result.accepted.at(-1)!;
+    this.record(person, whole, result.version, last.n === undefined ? undefined : [clientId, last.n]);
     // Every member's caret moves over what was typed (the sender's own too: it sends its next one after this).
     for (const other of this.members.values()) if (other.cursor) other.cursor = mapCursor(other.cursor, whole);
     this.broadcast({ kind: "updates", from: result.version - result.accepted.length, updates: result.accepted.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
@@ -357,7 +388,7 @@ export class Room {
     return result;
   }
 
-  private record(author: Person, changes: ChangeSet, version: number): void {
+  private record(author: Person, changes: ChangeSet, version: number, edit?: [writer: string, n: number]): void {
     const last = this.segments[this.segments.length - 1];
     // A stretch grown past what one may be kept as is left as it is: the typing starts a new one, and the room stores now instead of at its timer.
     const full = last !== undefined && sectionsOf(last.changes) > ROOM_LIMITS.segmentSections;
@@ -365,8 +396,9 @@ export class Room {
       last.changes = last.changes.compose(changes);
       last.upTo = version;
     } else {
-      this.segments.push({ author, changes, upTo: version, sealed: false });
+      this.segments.push({ author, changes, upTo: version, sealed: false, typed: new Map() });
     }
+    if (edit) this.segments.at(-1)!.typed.set(...edit);
     if (full) void this.flush().catch(() => {});
   }
 
@@ -422,6 +454,47 @@ export class Room {
     this.takeStored(markdown, changes);
   }
 
+  /** The marks of `segments`' typing and of the edits the note holds unmarked, as spine/typingMarks.ts writes them (one a writer, its highest). */
+  private writesOf(segments: readonly Segment[]): TypingWrite[] {
+    const writes = new Map<string, TypingWrite>();
+    const add = (writer: string, n: number, by: string) => {
+      if ((writes.get(writer)?.n ?? 0) < n) writes.set(writer, { writer, n, born: this.born.get(writer)!, by });
+    };
+    for (const [writer, { held, marked, by }] of this.noted) if (held > marked) add(writer, held, by);
+    for (const seg of segments) for (const [writer, n] of seg.typed) add(writer, n, seg.author.actorId);
+    return [...writes.values()];
+  }
+
+  /** The first segment waiting to be stored after which the room's typing reads `markdown`, or -1. */
+  private segmentEndingIn(markdown: string): number {
+    let text = Text.of(this.savedText.split("\n"));
+    return this.segments.findIndex((seg) => {
+      if (seg.changes.length !== text.length) return false; // a store that refused it is about to end the room
+      text = seg.changes.apply(text);
+      return text.toString() === markdown;
+    });
+  }
+
+  /** The marks of the typing not marked yet that a note reading `markdown` holds: asked by a save made outside this room. */
+  writesIn(markdown: string): TypingWrite[] {
+    const end = this.segmentEndingIn(markdown);
+    return end < 0 ? [] : this.writesOf(this.segments.slice(0, end + 1));
+  }
+
+  /** The note's text now holds `segments`' typing; `marked`: a version written with it says so (else it waits for the next one). */
+  private noteHolds(segments: readonly Segment[], marked: readonly TypingWrite[] = []): void {
+    for (const seg of segments) {
+      for (const [writer, n] of seg.typed) {
+        const was = this.noted.get(writer);
+        this.noted.set(writer, { held: Math.max(was?.held ?? 0, n), marked: was?.marked ?? 0, by: seg.author.actorId });
+      }
+    }
+    for (const w of marked) {
+      const was = this.noted.get(w.writer);
+      if (was) was.marked = Math.max(was.marked, w.n);
+    }
+  }
+
   /**
    * The note was read again: its body is `markdown`, and that read holds every save up to the event `eventId` (read before the row). For a change no
    * save announced (a text taken from another node). Unlike `external`, a read at the event the room already knows is taken too: the read is of the
@@ -441,17 +514,13 @@ export class Room {
     if (markdown === this.savedText) return;
     // The note now holds text the room already has: someone who left the room saved what their editor showed, which is the room's
     // text at the end of one of its pending segments. Those segments are stored; nothing is moved or duplicated.
-    let text = Text.of(this.savedText.split("\n"));
-    for (let i = 0; i < this.segments.length; i++) {
-      const seg = this.segments[i]!;
-      text = seg.changes.apply(text);
-      if (!seg.sealed && text.toString() === markdown) {
-        this.savedText = markdown;
-        this.segments.splice(0, i + 1);
-        this.tellStored(seg.upTo);
-        return;
-      }
-      if (seg.sealed) break;
+    const end = this.segmentEndingIn(markdown);
+    if (end >= 0 && this.segments.slice(0, end + 1).every((seg) => !seg.sealed)) {
+      this.savedText = markdown;
+      const stored = this.segments.splice(0, end + 1);
+      this.noteHolds(stored);
+      this.tellStored(stored.at(-1)!.upTo);
+      return;
     }
     const before = this.savedText;
     const given = hint && hint.before === before ? verifiedEditorChanges(hint.json, before, markdown) : null;
@@ -465,7 +534,7 @@ export class Room {
       outside = outside.map(typed, true);
     }
     this.savedText = markdown;
-    const update = this.engine.external(outside);
+    const update = this.engine.external(outside, storedWriter(this.epoch, markdown));
     this.broadcast({ kind: "updates", from: this.engine.version - 1, updates: [{ client_id: update.clientID, changes: update.wire }] });
     for (const m of this.members.values()) if (m.cursor) m.cursor = mapCursor(m.cursor, update.changes);
     // Nothing pending and the text is the same as the room's: the room's text is stored.
@@ -521,9 +590,10 @@ export class Room {
       const base = this.savedText;
       if (seg.changes.length !== base.length) { this.fail("save_refused"); return; }
       const text = seg.changes.apply(Text.of(base.split("\n"))).toString();
+      const typing = this.writesOf([seg]);
       let answer: { markdown: string; eventId: string | null };
       try {
-        answer = text === base ? { markdown: base, eventId: null } : await this.store.write({ author: seg.author, base, text, changes: seg.changes });
+        answer = text === base ? { markdown: base, eventId: null } : await this.store.write({ author: seg.author, base, text, changes: seg.changes, typing });
       } catch (error) {
         // the editors are told the room could not store (they keep the text); what refused it is for whoever runs the server
         this.onStoreFailed?.(error);
@@ -531,6 +601,8 @@ export class Room {
         return;
       }
       this.segments.shift();
+      // a save that wrote an event made a version, marked with `typing` in its transaction (services/nodeUpdate.ts)
+      this.noteHolds([seg], answer.eventId ? typing : []);
       this.savedText = text;
       if (answer.eventId) this.savedEventId = answer.eventId;
       this.savedVersion = seg.upTo;

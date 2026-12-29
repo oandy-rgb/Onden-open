@@ -54,6 +54,11 @@ export const MAX_MEDIA_REQUEST_BYTES = VIDEO_MAX + MB;
  *  what is inside. */
 export const DEFAULT_MAX_BACKUP_REQUEST_BYTES = 16 * 1024 * MB;
 
+/** Files added to one question in the AI tab, and a PDF's or a text file's size there: a PDF with its text stays under MAX_REQUEST_BYTES. */
+export const QUESTION_FILES_MAX = 3;
+export const QUESTION_PDF_MAX_BYTES = 15 * MB;
+export const QUESTION_TEXT_MAX_BYTES = MB;
+
 /** The whole megabytes of a byte cap, as the size-limit messages state it. */
 export const capMegabytes = (bytes: number): number => Math.floor(bytes / MB);
 

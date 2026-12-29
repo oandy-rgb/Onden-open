@@ -25,7 +25,7 @@ AI 角色的跑法只有兩條：使用者自己的 Claude 透過 MCP／訂閱�
 
 ## 工具回傳的圖（2026-12-07，issue #2495）
 
-API 跑法的工具也就是 MCP 的工具；工具回傳的圖（`getNotePage` 的頁面、`getAttachment` 的截圖）現在交給模型，不再只留文字（`tools.ts` 的 `ToolResult.images`，各格式在 `protocols/` 自己的轉接檔裡放）。每段工作階段最多 `MAX_IMAGES_PER_SESSION` 張、`MAX_IMAGE_BYTES_PER_SESSION` 位元組（`limits.ts`）；服務拒絕帶圖的請求時（`run.ts`）同一輪拿掉圖重送一次，並在原處告訴模型這個模型看不到圖。細節見 [AI 協作的決定](../agents/decisions-ai-collaboration.md)「AI 看 PDF 的頁面」。
+API 跑法的工具也就是 MCP 的工具；工具回傳的圖（`getNotePage` 的頁面、`getQuestionFile` 的附檔頁面、`getAttachment` 的截圖）現在交給模型，不再只留文字（`tools.ts` 的 `ToolResult.images`，各格式在 `protocols/` 自己的轉接檔裡放）。每段工作階段最多 `MAX_IMAGES_PER_SESSION` 張、`MAX_IMAGE_BYTES_PER_SESSION` 位元組（`limits.ts`）；服務拒絕帶圖的請求時（`run.ts`）同一輪拿掉圖重送一次，並在原處告訴模型這個模型看不到圖。細節見 [AI 協作的決定](../agents/decisions-ai-collaboration.md)「AI 看 PDF 的頁面」。
 
 ## 相關檔案與狀態備註
 

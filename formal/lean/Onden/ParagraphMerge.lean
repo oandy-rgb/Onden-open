@@ -197,10 +197,15 @@ def askAll : List Ask → List Para → Option (List Para)
 def heldMoreThanByAny (merged : List Para) (inputs : List (List Para)) : Bool :=
   merged.any fun u => decide (1 < merged.count u) && inputs.all fun i => decide (i.count u < merged.count u)
 
+/-- 某樣東西至少要顯示幾份（`check.ts` 的 `fewestShown`）：底稿有 `was` 份、各邊有 `held` 份。底稿的份數減掉每一邊各自拿走的（兩邊可能拿走的是不同的一份），
+再加上每一邊都多出來的。 -/
+def fewestShown (was : Nat) (held : List Nat) : Nat :=
+  (was - (held.map (was - ·)).sum) + (held.min?.getD 0 - was)
+
 def breaksParagraphs (base : List Para) (texts : List (List Para)) (merged beside : List Para) : Bool :=
   texts.any fun side => side.any fun u =>
     decide (merged.count u + beside.count u < side.count u - base.count u)
-      || (decide (merged.count u < side.count u) && texts.all fun o => decide (merged.count u < o.count u))
+      || decide (merged.count u < fewestShown (base.count u) (texts.map (·.count u)))
 
 structure Answer where
   merged : List Para

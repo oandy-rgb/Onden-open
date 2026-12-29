@@ -19,6 +19,7 @@ const TOOL_PHRASES: Record<string, { did: string; tried: string }> = {
   getNode: { did: "read {title}", tried: "read {title}" },
   getAttachment: { did: "read an attachment of {title}", tried: "read an attachment of {title}" },
   getNotePage: { did: "looked at a page of {title}", tried: "look at a page of {title}" },
+  getQuestionFile: { did: "read a file added to a question", tried: "read a file added to a question" },
   searchNodes: { did: "searched notes", tried: "search notes" },
   semanticSearch: { did: "searched notes", tried: "search notes" },
   queryView: { did: "read a view", tried: "read a view" },

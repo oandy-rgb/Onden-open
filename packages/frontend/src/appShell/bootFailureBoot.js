@@ -27,7 +27,7 @@ export function watchBootFailure() {
         /* no storage, so nothing guards against a loop: leave the reload to the person */
       }
     }
-    var chosen = null;
+    var chosen;
     try { chosen = localStorage.getItem("onden.locale"); } catch { chosen = null; }
     var zh = chosen === "zh-TW" || (chosen !== "en" && /^zh/i.test(navigator.language || ""));
     var text = document.createElement("p");

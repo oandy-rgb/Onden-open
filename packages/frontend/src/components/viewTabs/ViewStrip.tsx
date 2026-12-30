@@ -33,6 +33,10 @@ export const ViewStripProvider = ViewStripContext.Provider;
 /** True when a strip is drawn above the page (its slots take portals). */
 export function useInViewStrip(): boolean { return useContext(ViewStripContext).present; }
 
+/** True on a phone's open page, under its one top bar (no strip, the bar holds the "more" slot): the page's content
+ *  takes its phone layout from the shell's answer instead of measuring the window again. */
+export function usePhonePage(): boolean { return !!useContext(ViewStripContext).moreOnly; }
+
 /** The strip: the tabs at the left, the two slots at the right. */
 export function ViewStripBar({ children, toolsRef, moreRef, page }: {
   page?: { target: PaneTarget; name: string; atLeft: boolean };

@@ -64,9 +64,8 @@ export default function SettingsModal({ online, onClose, onImportDone, onConnect
   const settingsModules = useSettingsModules();
   const phone = useIsMobile();
   // A page for the keyboard (快捷鍵) is not listed on the phone.
-  // A page only the owner uses (AI) is not listed for a member, and a link to it opens the first page.
-  const listedTabs = TABS.filter((spec) => (!spec.desktopOnly || !phone) && (!spec.ownerOnly || isOwner));
-  const tab: SettingsTab = requestedTab.startsWith("module:") || TABS.some((s) => s.id === requestedTab && (!s.ownerOnly || isOwner)) ? requestedTab : TABS[0].id;
+  const listedTabs = TABS.filter((spec) => (!spec.desktopOnly || !phone));
+  const tab: SettingsTab = requestedTab.startsWith("module:") || TABS.some((s) => s.id === requestedTab) ? requestedTab : TABS[0].id;
   const sections = settingsSections(listedTabs);
   // 「關於」 carries a small 「新」 while there are updates not yet read.
   const aboutIsNew = useUnseenChanges().unseen.length > 0;

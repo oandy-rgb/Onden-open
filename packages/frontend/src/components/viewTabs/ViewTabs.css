@@ -156,6 +156,11 @@
    is reached 44px wide too (the 2px gap gives it only 1px on the left; the layout audit, R7 pixel5, measured 41px). */
 .phone-view-tabs .view-tab--add::before { right: -5px; }
 
+/* In a phone's top row (a tag page's): words and an underline, as every other phone head, no icons. */
+.phone-page-head__row .view-tab { min-height: var(--ac-tap); font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); }
+.phone-page-head__row .view-tab:not(.view-tab--add) > svg { display: none; }
+.phone-page-head__row .view-tabs-list { overscroll-behavior-x: contain; }
+
 /* 「＋」 is a plain icon in the strip; in a full-screen board's title sheet it is a labelled row under the tabs. */
 .view-tab-add-label { display: none; }
 .board-note-sheet__tabs .view-tabs { flex-direction: column; align-items: stretch; }

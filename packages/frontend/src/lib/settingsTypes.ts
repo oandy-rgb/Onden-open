@@ -24,8 +24,6 @@ export type TabSpec = {
   parent?: TabId;
   /** Only where there is a keyboard (not listed on the phone). */
   desktopOnly?: boolean;
-  /** Only the workspace owner sees this page in the list (the server refuses everyone else as well). */
-  ownerOnly?: boolean;
 };
 
 // Context passed to every setting + custom widget. Settings that depend on

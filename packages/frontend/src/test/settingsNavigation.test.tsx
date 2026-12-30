@@ -57,12 +57,12 @@ describe("settings shell", () => {
     err.mockRestore();
   });
 
-  it("lists nine pages in four unnamed blocks, with no danger zone and no group names", () => {
+  it("lists ten pages in four unnamed blocks, with no danger zone and no group names", () => {
     open();
     expect(blocks()).toEqual([
       ["account"],
       ["appearance", "notes", "language"],
-      ["spaces", "modules"],
+      ["spaces", "ai", "modules"],
       ["data", "about"],
     ]);
     for (const old of ["This device", "Your account", "Workspace", "Features", "Data & system", "Danger zone"]) {

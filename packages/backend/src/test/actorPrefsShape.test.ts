@@ -330,6 +330,25 @@ describe("aiAnswerer", () => {
   });
 });
 
+describe("startElsewhere", () => {
+  const space = "5a1f0c2e-0000-4000-8000-0000000000a1";
+  const one = (way: unknown, value: unknown) => ({ [space]: { way, value, at: 1 } });
+  it("is a map of space id → the way, its value and when; a way this server does not know is kept; null clears it", () => {
+    expect(isPrefKey("startElsewhere")).toBe(true);
+    for (const good of [one("t3code", "a/b"), one("copy", ""), one("link", ""), one("link", "myapp:{prompt}"), one("from-newer", "x"), one(null, ""), {}, null]) {
+      expect(parsePref("startElsewhere", good), JSON.stringify(good)).toEqual({ ok: true, value: good });
+    }
+    for (const bad of [
+      { [space]: "a/b" }, { [space]: { way: "copy", at: 1 } }, { [space]: { value: "", at: 1 } }, { [space]: { way: "copy", value: "" } },
+      one("x".repeat(41), ""), one("t3code", "x".repeat(2001)),
+      one("link", "javascript:{prompt}"), one("link", " Data:{prompt}"), one("link", "file:///{prompt}"), one("link", "{prompt}"),
+      { "-": { way: "copy", value: "", at: 1 } }, { sp1: { way: "copy", value: "", at: 1 } }, { [space]: { way: "copy", value: "", at: 1, extra: 1 } },
+      { [space]: { way: "copy", value: "", at: Date.now() + 2 * 24 * 3600_000 } },
+      Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`5a1f0c2e-0000-4000-8000-${String(i).padStart(12, "0")}`, { way: "copy", value: "", at: 1 }])),
+    ]) expect(parsePref("startElsewhere", bad), JSON.stringify(bad).slice(0, 80)).toEqual({ ok: false });
+  });
+});
+
 describe("recentStickers", () => {
   const id = "3f1c2b6e-1d4a-4c59-9a43-0a6f6d2f7b10";
   it("is a known key holding at most 24 sticker ids", () => {

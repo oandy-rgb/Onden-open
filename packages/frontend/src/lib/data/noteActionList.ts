@@ -59,7 +59,7 @@ export type NoteActionContext<C extends NoteActionCommand = NoteActionCommand> =
 export type NoteActionId =
   | "open" | "rename" | "duplicate" | "new-inside" | "move" | "toggle-tag-hidden"
   | "toggle-pin" | "set-color" | "version-history"
-  | "copy-markdown" | "export" | "display" | "text-style" | "delete";
+  | "copy-markdown" | "export" | "display" | "text-style" | "start-elsewhere" | "delete";
 
 export type NoteAction<C extends NoteActionCommand = NoteActionCommand> = {
   /** The action id, or the module command's id. */
@@ -87,7 +87,7 @@ export const NOTE_ACTION_PALETTE_LABELS = {
  *  to the note as a whole. The rest stay in the list for the sidebar's
  *  context menu and the ⌘K palette (and the editor's own `/` menu, the info
  *  panel's 「功能」 section): a ⋯ that holds everything is a ⋯ nobody scans. */
-export const NOTE_HEADER_ACTIONS: readonly NoteActionId[] = ["version-history", "duplicate", "copy-markdown", "export", "display", "text-style", "delete"];
+export const NOTE_HEADER_ACTIONS: readonly NoteActionId[] = ["version-history", "start-elsewhere", "duplicate", "copy-markdown", "export", "display", "text-style", "delete"];
 
 export function noteActionList<C extends NoteActionCommand>(
   node: Pick<ContentNode, "id" | "node_type" | "parent_id"> & Partial<ContentNode>,
@@ -123,6 +123,8 @@ export function noteActionList<C extends NoteActionCommand>(
     action("display", "Display…", isNote(node)),
     // The font, text size and width of notes (a sheet over the note; Settings › Notes has the same).
     action("text-style", "Text style…", isNote(node)),
+    // Offered by the note's ⋯ only for a space the person set up (components/StartElsewhereMenuItem).
+    action("start-elsewhere", "Start in another app", isNote(node) && !!node.space_id),
     action("delete", "Delete", edit && !ctx.reserved && !ctx.locked && !ctx.system),
   ];
 }

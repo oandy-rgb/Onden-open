@@ -37,3 +37,11 @@
 .tag-member-blocks-title { margin-top: var(--ac-space-6); }
 .tag-member-list--blocks .tag-member-title { overflow-wrap: anywhere; }
 .tag-member-more { background: none; border: 0; padding: var(--ac-space-4) var(--ac-space-2); color: var(--ac-accent); font: inherit; font-size: var(--ac-fs-ui); cursor: pointer; }
+
+/* A phone's tag page: the name with its time at the right, the values under it; no lines, and the page scrolls, not the list. */
+.tag-member-list--phone { max-height: none; overflow: visible; }
+.tag-member-list--phone li + li { border-top: 0; }
+.tag-member-list--phone button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--ac-space-5); min-height: var(--ac-tap); padding: var(--ac-space-4) 0; }
+.tag-member-list--phone button:has(.tag-member-values) { display: grid; align-items: baseline; padding-block: var(--ac-space-4); }
+.tag-member-list--phone .tag-member-values { grid-column: 1 / -1; font-size: var(--ac-fs-small); }
+.tag-member-when { grid-column: 2; grid-row: 1; color: var(--ac-muted); font-size: var(--ac-fs-caption); white-space: nowrap; }

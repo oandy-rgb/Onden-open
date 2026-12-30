@@ -9,7 +9,7 @@
 //   list     note and tag rows are 15 and regular weight, with or without rows under them, and keep their 44px height
 //   arrow    ▸ and ▾ are drawn at the 16px icon size in the text colour, and keep their 44px reach
 //   selected the selected row still stands out
-//   label    a space's name is 13, in the person's own capitals
+//   label    a space's name is 15, in the person's own capitals
 //   members  「成員與權限」 is its icon alone: a 44px square nothing else overlaps, the space's long name giving way on one line
 //   large    at the largest 介面字級 all of the above scales with the setting
 //   widths   360, 390 and 768 (a tablet held upright, where a title is 17), light and dark
@@ -145,7 +145,8 @@ const members = (page) => page.evaluate(() => {
       space: label.textContent,
       labelCut: label.scrollWidth > label.clientWidth,
       labelEllipsis: getComputedStyle(label).textOverflow,
-      labelOneLine: label.getBoundingClientRect().height < parseFloat(getComputedStyle(label).fontSize) * 2,
+      // The name is a 44px button: its text is measured, not its box.
+      labelOneLine: (() => { const text = document.createRange(); text.selectNodeContents(label); return text.getBoundingClientRect().height < parseFloat(getComputedStyle(label).fontSize) * 2; })(),
       besideLabel: label.getBoundingClientRect().right <= r.left + 0.5,
     };
   });
@@ -210,17 +211,16 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false } = {}) {
   await settle(page);
   await shot(page, `${tag}list`);
   const rows = await styles(page, ".obsidian-sidebar .obsidian-page-button .sb-item-title");
-  // Folders are told from notes by weight alone: same size, semibold.
-  const isFolder = (r) => same(r.size, want(15)) && r.weight === "600";
+  // Folders are told from notes by light, not weight (test/phoneListShade.test.ts).
   const notes = await styles(page, ".obsidian-sidebar .obsidian-page-row .obsidian-page-button .sb-item-title");
   check(rows.length >= 10 && notes.length >= 5 && notes.every(isRow), `${tag}list: note rows are ${want(15)}px regular`, drawn(notes));
   const parents = await styles(page, ".obsidian-sidebar .obsidian-group-title .sb-item-title");
-  check(parents.length >= 2 && parents.every(isFolder), `${tag}list: rows with notes under them are ${want(15)}px semibold`, drawn(parents));
+  check(parents.length >= 2 && parents.every(isRow), `${tag}list: rows with notes under them are ${want(15)}px regular`, drawn(parents));
   const found2 = await arrows(page);
   check(["▸", "▾"].every((g) => found2.some((a) => a.glyph === g)), `${tag}arrow: a closed and an open row are on screen`);
   checkArrows(found2, `${tag}arrow`);
   const heights = await page.evaluate(() => [...document.querySelectorAll(".obsidian-sidebar .obsidian-page-button")].map((e) => Math.round(e.closest(".obsidian-page-row, .obsidian-group-header").getBoundingClientRect().height)));
-  check(heights.every((h) => h === 46), `${tag}list: rows keep their height (44px button, 1px border)`, JSON.stringify([...new Set(heights)]));
+  check(heights.every((h) => h === 44), `${tag}list: rows are 44px from one to the next`, JSON.stringify([...new Set(heights)]));
   // The phone's list marks no row after a note is closed: the selected look is put on the first row for the picture.
   const first = page.locator(".obsidian-sidebar .obsidian-page-button").first();
   const background = () => first.evaluate((e) => getComputedStyle(e.closest(".obsidian-page-row, .obsidian-group-header")).backgroundColor);
@@ -232,7 +232,7 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false } = {}) {
   await shot(page, `${tag}list-first-selected`);
   await first.evaluate((e) => e.classList.remove("active"));
   const labels = await styles(page, ".obsidian-sidebar .sb-space-heading__label");
-  check(labels.length >= 3 && labels.every((l) => same(l.size, want(12.5)) && l.transform === "none"), `${tag}label: space names are ${want(12.5)}px as written`, JSON.stringify(labels));
+  check(labels.length >= 3 && labels.every((l) => same(l.size, want(15)) && l.transform === "none"), `${tag}label: space names are ${want(15)}px as written`, JSON.stringify(labels));
 
   const found = await members(page);
   check(found.length >= 2, `${tag}members: shared spaces have the button`, `${found.length}`);
@@ -282,7 +282,7 @@ for (const width of [360, 768]) {
 const ROLES = {
   title: { px: 16, weight: "600" },
   tabs: { px: 15, weight: "600" }, // a head of tabs names the page with the chosen one
-  spaces: { px: 12.5 }, // a space's name over its notes
+  spaces: { px: 15 }, // a space's name over its notes
   rows: { px: 15, weight: "400" },
   unread: { px: 15, weight: "600" }, // an article not yet read
   labels: { px: 13 },
@@ -481,7 +481,7 @@ for (const [id, arrowSize] of [["1280", 11], ["1204", 12.5]]) {
   check(parents.length > 0 && parents.every((r) => r.weight === "600"), `wide ${id}: rows with notes under them stay semibold`, JSON.stringify([...new Set(parents.map((r) => r.weight))]));
   const found = await arrows(page);
   check(found.length > 0 && found.every((a) => same(a.size, arrowSize) && !a.ink), `wide ${id}: ▸ stays ${arrowSize}px and muted`, JSON.stringify([...new Set(found.map((a) => `${a.size} ${a.ink}`))]));
-  check(labels.length > 0 && labels.every((l) => l.size === 11 && l.transform === "uppercase"), `wide ${id}: space names stay 11px capitals`, JSON.stringify(labels.slice(0, 2)));
+  check(labels.length > 0 && labels.every((l) => l.size === 11 && l.transform === "none"), `wide ${id}: space names stay 11px, as written`, JSON.stringify(labels.slice(0, 2)));
   if (id === "1280") check(await page.locator(".sb-space-members__text").first().isVisible(), "wide: the members button keeps its words");
   await context.close();
 }

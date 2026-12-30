@@ -13,9 +13,9 @@ export const spaceWriter = {
       ? { deleted_notes: deletedNotes, ...(deletedNotes === "purge" ? { expected_deleted_ids: expectedDeletedIds } : {}) }
       : undefined),
   /** `null` takes the person out of the space. */
-  setMember: (id: string, actorId: string, permission: SpacePermission | null) => permission === null
+  setMember: (id: string, actorId: string, permission: SpacePermission | null, aiWrite?: "suggest") => permission === null
     ? sendWrite("DELETE", `/api/spaces/${id}/members/${actorId}`)
-    : sendWrite("PUT", `/api/spaces/${id}/members/${actorId}`, { permission }),
+    : sendWrite("PUT", `/api/spaces/${id}/members/${actorId}`, { permission, ai_write: aiWrite }),
   moveNote: (nodeId: string, toSpaceId: string, membershipEpoch: number) =>
     sendWrite<{ moved: number }>("POST", "/api/spaces/move", { node_id: nodeId, to_space_id: toSpaceId, membership_epoch: String(membershipEpoch) }),
 };

@@ -286,6 +286,7 @@ export async function subscriptionList(actor: ActorCtx | null, workspaceId: stri
     module_default: workspaceDefault ? { tag_ids: workspaceDefault.tagIds, parent_id: workspaceDefault.parentId } : null,
     sources: visible.map((row) => ({
       id: row.id,
+      space_id: row.space_id,
       title: row.title,
       url: row.url,
       fetch_interval_minutes: row.fetch_interval_minutes,

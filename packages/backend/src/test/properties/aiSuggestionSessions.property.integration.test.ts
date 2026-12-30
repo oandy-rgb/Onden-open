@@ -43,6 +43,7 @@ import { listSuggestions } from "../../services/agentTools/listSuggestions.js";
 import type { ActorCtx } from "../../types.js";
 import { agentWorld, sessionActor } from "../helpers/agentSessionFixture.js";
 import { checkAsync, INCLUDE_KNOWN } from "../helpers/propsConfig.js";
+import { setAiWrite } from "../helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -67,7 +68,7 @@ const noteText = (paragraphs: readonly string[]) => paragraphs.join("\n\n") + "\
 type Session = { id: string; actor: ActorCtx };
 async function suggestWorld(label: string) {
   const w = await agentWorld(label);
-  await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+  await setAiWrite(w.agent.id, "suggest");
   const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
   const open = async (name: string): Promise<Session> => {
     const text = `@${w.handle} ${name}`;

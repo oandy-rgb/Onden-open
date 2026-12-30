@@ -144,11 +144,11 @@ router.put("/roles/:actor_id/runtime", async (c) => {
   return c.json({ default_runtime: runner.default_runtime });
 });
 
-// PATCH /api/ai/roles/:actor_id — the role-level switches: how its edits take effect
-// (review_rule), which way it runs by default, paused or not. Owner only, never a token.
+// PATCH /api/ai/roles/:actor_id — the role-level switches: which way it runs by default, paused or not, and per space whether
+// its changes wait to be accepted or go straight in (space_write). Owner only, never a token.
 const RolePatchBody = z.object({
-  review_rule: z.enum(["suggest", "apply"]).optional(),
   default_runtime: z.string().refine(isRuntimeKind).optional(),
+  space_write: z.object({ space_id: UUID, ai_write: z.enum(["suggest", "apply"]) }).strict().optional(),
   enabled: z.boolean().optional(),
   /** The owner's own name for the external service that answers for it; null or "" = use the reported one. */
   external_service_name: z.string().max(AI_NAME_MAX).nullable().optional(),
@@ -159,8 +159,9 @@ router.patch("/roles/:actor_id", async (c) => {
   const agentActorId = uuidParam(c, "actor_id");
   const body = await parseBody(c, RolePatchBody);
   await patchRole(await getWorkspaceId(), agentActorId, {
-    reviewRule: body.review_rule, defaultRuntime: body.default_runtime as never, enabled: body.enabled,
+    defaultRuntime: body.default_runtime as never, enabled: body.enabled,
     externalServiceName: body.external_service_name,
+    spaceWrite: body.space_write && { spaceId: body.space_write.space_id, aiWrite: body.space_write.ai_write },
   }, { actor });
   const role = (await roleRuntimes(await getWorkspaceId(), { actor })).find((r) => r.actor_id === agentActorId);
   return c.json({ role });

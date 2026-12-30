@@ -27,6 +27,7 @@ import { makeSpace } from "./helpers/spaceFixtures.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedView } from "./helpers/seedView.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 registerShippedModules();
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -113,7 +114,7 @@ describe.skipIf(!isTestDb)("agent tools × a token's reach", () => {
   for (const mode of ["apply", "suggest"] as const) {
     it(`write mode ${mode}: no tool reads, changes or learns anything about a note in a space the token is not in, or only views`, async () => {
       const w = await world(`sweep-${mode}`);
-      if (mode === "suggest") await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+      if (mode === "suggest") await setAiWrite(w.agent.id, "suggest");
       const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
       const ctx = { actor: agent as ActorCtx, workspaceId: w.ws };
       const watched = [w.b.noteId, w.c.noteId];
@@ -160,7 +161,7 @@ describe.skipIf(!isTestDb)("agent tools × a token's reach", () => {
 
   it("an api session's tools, aimed at the token's own space, add suggestions and nothing else", async () => {
     const w = await world("sweep-api");
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     const ctx = { actor: agent as ActorCtx, workspaceId: w.ws };
     const outboxBefore = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM outbox WHERE workspace_id = $1`, [w.ws])).rows[0]!.n;

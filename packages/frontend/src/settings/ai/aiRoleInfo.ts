@@ -8,7 +8,6 @@ import { reads } from "../../lib/data";
 
 export type { RuntimeKind, RuntimeEntry } from "../../lib/aiRuntimeText";
 import type { RuntimeKind, RuntimeEntry } from "../../lib/aiRuntimeText";
-export type ReviewRule = "suggest" | "apply";
 /** The API way of running: key (id, label and last four only), model, limits, spend so far. */
 export type ApiSettings = AiRoleApiSettings;
 export type AiRoleInfo = {
@@ -18,7 +17,10 @@ export type AiRoleInfo = {
   paused?: boolean;
   /** When an AI program last used Onden with one of its connection codes (absent from an older server). */
   program_used_at?: string | null;
-  review_rule: ReviewRule; review_rule_locked: boolean;
+  /** It runs through the API, where its changes are always suggestions. */
+  review_rule_locked: boolean;
+  /** The spaces where its changes go straight in (absent from an older server). */
+  direct_space_ids?: string[];
   /** Where it stands in each shared space it is in; a space it is not in is absent. */
   spaces: Record<string, "view" | "edit">;
   usage_this_month: { input_tokens: number; output_tokens: number; cost_estimate_micro_usd: number | null };

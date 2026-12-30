@@ -55,8 +55,6 @@ const R4_EXCEPTIONS: Record<string, { count: number; reason: string }> = {
   "services/eventVisibility.ts": { count: 1, reason: "not a refusal: a token reads events by another rule" },
   "services/sync/delta.ts": { count: 1, reason: "not a refusal: a token has no personal sync rows" },
   "services/agentSessions.ts": { count: 4, reason: "R4 in-flight: file belongs to open PRs (ai-runtime-api); 404 vs 403 per route to be decided there" },
-  "services/agentTools/updateNode.ts": { count: 1, reason: "not a refusal: an agent in suggest mode files the same edit as a suggestion" },
-  "spine/toolScope.ts": { count: 1, reason: "not a refusal: only an agent in suggest mode is gated below; everyone else passes" },
 };
 describe("R4 only a person, not a token — requirePerson is the one refusal", () => {
   it("no file but spine/authority.ts turns .tokenScope straight into a throw/return", () => {

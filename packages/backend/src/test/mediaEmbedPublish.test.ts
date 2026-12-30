@@ -35,7 +35,9 @@ describe("md2html media and embeds", () => {
   it("an untrusted host, or a labelled link, stays a link", () => {
     const evil = md2html("https://youtube.com.evil.example/watch?v=x");
     expect(evil).not.toContain("<iframe");
-    expect(md2html("[watch this](https://www.youtube.com/watch?v=abc123)")).not.toContain("<iframe");
+    for (const label of ["watch this", "*watch this*", "![](/api/media/a.png)"]) {
+      expect(md2html(`[${label}](https://www.youtube.com/watch?v=abc123)`), label).not.toContain("<iframe");
+    }
   });
 
   it("media images become players", () => {

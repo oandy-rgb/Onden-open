@@ -5,11 +5,12 @@
     "daily": { "exempt": "任務頁裡的日記分頁（日程頁）" },
     "timeline": { "tabs": [".history-lens-pane .phone-page-head [role=tab]"], "rows": [".wh-note-title"], "labels": [".wh-day-title", ".wh-note-space", ".wh-note-time", ".wh-note-meta", ".wh-note-sample"] },
     "capture": { "title": [".phone-page-head__title"], "rows": [".capture-inbox-item-title"], "labels": [".capture-inbox-when"], "controls": [".capture-inbox-actions .ui-btn"] },
-    "rss": { "title": [".phone-page-head__title"], "rows": [".rss-item-title"], "labels": [".rss-item-meta", ".rss-item-excerpt"] },
+    "rss": { "tabs": [".rss-source-head .phone-page-head [role=tab]"], "unread": [".rss-item:not(.read) .rss-item-title"], "rows": [".rss-item.read .rss-item-title"], "labels": [".rss-item-meta", ".rss-item-excerpt"] },
     "review": { "title": [".phone-page-head__title"] },
     "graph": { "title": [".phone-page-head__title"] },
     "website": { "title": [".phone-page-head__title"] },
-    "map": { "title": [".phone-page-head__title"] }
+    "map": { "title": [".phone-page-head__title"] },
+    "spacepage": { "title": [".phone-page-head__title"], "rows": [".space-page-name"], "labels": [".space-page-summary"] }
   },
   "settings": {
     "account": { "rows": [".settings-data-row-title"] },

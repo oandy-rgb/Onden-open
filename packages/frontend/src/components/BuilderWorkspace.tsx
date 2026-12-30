@@ -11,7 +11,7 @@ import { fontsPref } from "../lib/fontPrefs";
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
 import { focusSidebarTags, setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated, addToast } from "../lib/appStore";
-import { canvasWriter, dayNoteParentPref, nodeActions, registerDeleteQuestion, taskWriter, writeErrors, endPageInBackForwardCache } from "../lib/data";
+import { canvasWriter, dayNoteParentPref, dayNoteParentsBeforePref, nodeActions, registerDeleteQuestion, taskWriter, writeErrors, endPageInBackForwardCache } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
 import { useRegisterTaskRefs } from "../lib/taskRefs.app";
@@ -323,6 +323,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   const dayWrites = useDayNoteWrites({ addTaskRaw: taskWriter.create, openDailyNote });
   dayNoteParentPref.useKeepInSync();
+  dayNoteParentsBeforePref.useKeepInSync();
   // The account's font choice (Settings › Appearance › Fonts): kept in sync here; resolving it against
   // this device's fonts loads after the first paint (lib/fontApply).
   const fontChoices = fontsPref.useValue().value;

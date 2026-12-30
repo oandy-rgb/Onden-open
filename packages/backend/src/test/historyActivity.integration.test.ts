@@ -411,7 +411,7 @@ describe.skipIf(!isTestDb)("History: activity, day, runs, undo, deleted", () => 
     it("skips a note the run created: there is no earlier body to go back to", async () => {
       const { createNote } = await import("../services/noteCreate.js");
       const sess = await persistActor(w.ws, { id: "", name: `Maker ${w.stamp}`, role: "editor", type: "agent", tokenScope: { tokenId: "", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } });
-      await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1::uuid, $2::uuid, 'edit') ON CONFLICT DO NOTHING`, [w.space, sess.id]);
+      await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1::uuid, $2::uuid, 'edit', 'apply') ON CONFLICT DO NOTHING`, [w.space, sess.id]);
       const made = (await createNote({ actor: sess, workspaceId: w.ws, title: `made ${w.stamp}`, markdown: "new\n", spaceId: w.space, event: { uiContext: "test" } })).node.id as string;
       const ev = await lastEvent(made);
       const run = `legacy:${sess.id}:${ev}`;

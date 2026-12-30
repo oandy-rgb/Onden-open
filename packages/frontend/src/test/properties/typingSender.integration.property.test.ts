@@ -1,0 +1,453 @@
+// @vitest-environment jsdom
+// lib/data/typingSender.ts with the REAL write queue, typing record and backend (helpers/realBackendWorld.ts), sending turned on.
+// Pages of one device type into a note with no live-editing room while another device saves it, the network drops and loses
+// answers, and pages reload: at the end every word that was typed is in the note once, or with the person in the recovery panel.
+//
+// Needs the backend's database, as syncFaultSimulation does: DATABASE_URL naming a `…_test` one (ONDEN_DB_DRIVER=pglite works).
+// Replay: PROPS_SEED=<seed> PROPS_RUNS=<n>.
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+let WS = "";
+let USER: { id: string; email: string; name: string } | null = null;
+const ORIGIN = "http://localhost";
+vi.mock("../../../../backend/src/db", async (original) => ({ ...await original<Record<string, unknown>>(), getWorkspaceId: async () => WS }));
+vi.mock("../../../../backend/src/auth", () => ({
+  auth: {
+    handler: vi.fn(async () => new Response("noop", { status: 200 })),
+    api: { getSession: vi.fn(async () => (USER ? { user: USER } : null)) },
+    $context: Promise.resolve({ runMigrations: async () => {} }),
+  },
+}));
+vi.mock("../../lib/data/typingDue", async (original) => ({ ...await original<typeof import("../../lib/data/typingDue")>(), SENDS_TYPING: true }));
+
+import { ChangeSet } from "@codemirror/state";
+import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER, NODE_MARKDOWN_MAX } from "@onden/markdown";
+import type { TypingSession } from "../../lib/data/typingRecord";
+import { PROPS_RUNS, PROPS_SEED } from "../helpers/propsConfig";
+import { RealBackendWorld, type Fate } from "../helpers/realBackendWorld";
+import { tabContext, type Tab } from "../helpers/tabWorld";
+
+const DATABASE_URL = process.env.DATABASE_URL;
+const enabled = /^postgres(ql)?:\/\/[^/]*\/[^/?]*_test(\?.*)?$/.test(DATABASE_URL ?? "") && /localhost|127\.0\.0\.1/.test(DATABASE_URL ?? "");
+const RUNS = process.env.PROPS_RUNS ? PROPS_RUNS : Math.min(PROPS_RUNS, 12);
+const STEPS = 40;
+
+type App = { request: (path: string, init?: RequestInit) => Response | Promise<Response> };
+type Query = <T>(sql: string, params?: unknown[]) => Promise<{ rows: T[] }>;
+const backendPath = (file: string): string => fileURLToPath(new URL(`../../../../backend/src/${file}.ts`, import.meta.url));
+const backend = <T,>(file: string): Promise<T> => import(/* @vite-ignore */ backendPath(file)) as Promise<T>;
+let app: App | undefined;
+let q: Query;
+let w: RealBackendWorld;
+let spaceId = "";
+const realSetTimeout = globalThis.setTimeout;
+
+beforeAll(async () => {
+  if (!enabled) return;
+  const db = await backend<{ q: Query; migrate: () => Promise<void> }>("db");
+  q = db.q;
+  if (process.env.ONDEN_DB_DRIVER === "pglite") {
+    const { useMigrationSource } = await backend<{ useMigrationSource: (source: () => Promise<Array<{ version: string; sql: string }>>) => void }>("dbMigrations");
+    const dbFile = backendPath("db").replace(/^\/@fs/, "");
+    useMigrationSource(async () => {
+      const [fs, path] = await Promise.all([import("node:fs/promises"), import("node:path")]);
+      const dir = path.join(path.dirname(dbFile), "../db/migrations");
+      const names = (await fs.readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
+      return Promise.all(names.map(async (name) => ({ version: name.replace(/\.sql$/, ""), sql: await fs.readFile(path.join(dir, name), "utf-8") })));
+    });
+    await db.migrate();
+  }
+  app = (await backend<{ app: App }>("app")).app;
+  WS = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('Typing sender', $1) RETURNING id::text`, [`typing-${randomUUID()}`])).rows[0]!.id;
+  USER = { id: `user-${randomUUID()}`, email: `owner-${randomUUID()}@example.test`, name: "Owner" };
+  const first = await direct("GET", "/api/bootstrap?bodies=none");
+  if (first.status !== 200) throw new Error(`sign-in failed: ${first.status} ${first.text}`);
+  spaceId = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [WS])).rows[0]!.id;
+  w = new RealBackendWorld(app, { userId: USER.id, origin: ORIGIN });
+  await (await import("sql.js")).default();
+}, 120_000);
+afterEach(() => { if (w) w.uninstall(); });
+afterAll(async () => { if (enabled && app) await (await backend<{ pool: { end(): Promise<void> } }>("db")).pool.end().catch(() => {}); });
+
+/** A request of the same account that does not go through a page: set-up, and the other device. */
+async function direct(method: string, path: string, json?: unknown): Promise<{ status: number; text: string }> {
+  const headers = { origin: ORIGIN, "X-Onden-Expected-User": USER!.id, [CLIENT_PROTOCOL_HEADER]: String(CLIENT_PROTOCOL), ...(json !== undefined ? { "content-type": "application/json" } : {}) };
+  const res = await app!.request(path, { method, headers, body: json !== undefined ? JSON.stringify(json) : undefined });
+  return { status: res.status, text: await res.text() };
+}
+const bodyOf = async (id: string): Promise<string> => (JSON.parse((await direct("GET", `/api/nodes/${id}`)).text) as { markdown: string }).markdown;
+async function makeNote(markdown: string): Promise<string> {
+  const id = randomUUID();
+  const made = await direct("POST", "/api/nodes", { id, title: `n ${id.slice(0, 6)}`, markdown, space_id: spaceId });
+  if (made.status !== 201) throw new Error(`no note: ${made.status} ${made.text}`);
+  return id;
+}
+
+// ── pages ───────────────────────────────────────────────────────────────────
+
+type Page = {
+  tab: Tab;
+  sender: typeof import("../../lib/data/typingSender").typingSender;
+  record: typeof import("../../lib/data/typingRecord");
+  editor?: { session: TypingSession; note: string; close: () => void };
+};
+
+/** Drive until `promise` settles: storage completes, the wire is answered with `fate`, time moves when nothing else can. */
+async function drive<T>(promise: Promise<T>, fate: Fate | null = "deliver"): Promise<T> {
+  let settled = false;
+  let idle = 0;
+  promise.then(() => { settled = true; }, () => { settled = true; });
+  for (let i = 0; i < 4000; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (settled) return promise;
+    if (w.idb.io.length) { const item = w.idb.io.shift()!; tabContext.run(item.tab as Tab, item.run); continue; }
+    const open = w.backend.inflight[0];
+    if (open && fate) { await w.backend.respond(open, fate); idle = 0; continue; }
+    if (++idle < 6) { await new Promise<void>((resolve) => realSetTimeout(resolve, 1)); continue; }
+    idle = 0;
+    await vi.advanceTimersByTimeAsync(1000);
+  }
+  throw new Error(`drive: the operation never finished\n${w.backend.log.slice(-30).join("\n")}`);
+}
+const inPage = <T,>(page: Page, run: () => Promise<T>): Promise<T | undefined> => w.start(page.tab, run);
+const run = async <T,>(page: Page, step: () => Promise<T>): Promise<T> => (await drive(inPage(page, step)))!;
+const flush = (page: Page) => run(page, () => page.tab.mods.writeQueue.flushPendingWrites());
+
+let opened = 0;
+async function openPage(): Promise<Page> {
+  const tab = await w.createTab(`page${opened++}`, "devA");
+  // (while this page is the newest: a module loaded later would be the newest page's)
+  const record = await import("../../lib/data/typingRecord");
+  const { typingSender } = await import("../../lib/data/typingSender");
+  const page: Page = { tab, sender: typingSender, record };
+  await run(page, () => tab.mods.syncEngine.boot());
+  await flush(page);
+  return page;
+}
+
+async function edit(page: Page, note: string, text?: string): Promise<void> {
+  const session = await run(page, async () => page.record.openTyping(note, { text: text ?? await bodyOf(note), day: new Date().toISOString().slice(0, 10) }));
+  const close = tabContext.run(page.tab, () => page.sender.editorOpened(note, { session, show: () => {} }));
+  page.editor = { session, note, close };
+}
+
+/** `word` on a line of its own at the start of one of the editor's paragraphs. */
+async function type(page: Page, word: string, at = 1): Promise<void> {
+  const { session } = page.editor!;
+  const text = session.text;
+  const starts = [0, ...[...text.matchAll(/\n\n/g)].map((m) => m.index + 2)];
+  const from = starts[Math.min(starts.length - 1, Math.floor(at * starts.length))]!;
+  tabContext.run(page.tab, () => session.record(ChangeSet.of({ from, insert: `${word}\n\n` }, text.length)));
+  await run(page, () => session.written());
+}
+
+const kill = (page: Page, commit = true) => w.kill(page.tab, commit, false);
+
+const recovery = async (page: Page) => run(page, async () => {
+  await page.tab.mods.writeRecovery.refreshRecoveryWrites();
+  return page.tab.mods.writeRecovery.getRecoveryWrites();
+});
+const queued = (page: Page) => run(page, () => page.tab.mods.localDb.getPendingWrites());
+const unsent = (page: Page) => run(page, () => page.record.unsentTypingNotes());
+const count = (text: string, word: string) => text.split(word).length - 1;
+
+function start(): void { w.install(); }
+
+// ── fixed orders ────────────────────────────────────────────────────────────
+
+describe.runIf(enabled)("sending recorded typing", () => {
+  it("sends the words of a note nobody has open, once, and leaves nothing behind", async () => {
+    start();
+    // (long enough that an ordinary save would go out as a patch, which a save with `typing` cannot be)
+    const note = await makeNote("start line\n\n".repeat(400));
+    const first = await openPage();
+    await edit(first, note);
+    await type(first, "w-one");
+    kill(first);
+    const next = await openPage();
+    expect(count(await bodyOf(note), "w-one")).toBe(1);
+    expect(await queued(next)).toEqual([]);
+    expect(await unsent(next)).toEqual([]);
+    expect(await recovery(next)).toEqual([]);
+  });
+
+  it("keeps the queue's row for a page that is still there, without holding other notes back", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const writer = await openPage();
+    await edit(writer, note);
+    await type(writer, "w-live");
+    const other = await openPage();
+    await run(other, () => other.sender.queueDue());
+    await flush(other);
+    expect(count(await bodyOf(note), "w-live")).toBe(0);
+    expect((await queued(other)).map((row) => row.path)).toEqual([`/api/nodes/${note}`]);
+    const another = await makeNote("x\n");
+    const sent = await run(other, () => other.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${another}`, body: JSON.stringify({ title: "renamed" }) }));
+    expect(sent.status).toBe("accepted");
+    await run(writer, () => writer.sender.noteTypingDue(note));
+    await flush(writer);
+    expect(count(await bodyOf(note), "w-live")).toBe(1);
+    expect(await queued(writer)).toEqual([]);
+  });
+
+  it("sends typing after the note's create that is still waiting", async () => {
+    start();
+    const page = await openPage();
+    const id = randomUUID();
+    w.backend.down = true;
+    await run(page, () => page.tab.mods.writeQueue.submitWrite({ method: "POST", path: "/api/nodes", body: JSON.stringify({ id, title: "new one", markdown: "made\n", space_id: spaceId }) }));
+    await edit(page, id, "made\n");
+    await type(page, "w-new");
+    await run(page, () => page.sender.noteTypingDue(id));
+    w.backend.down = false;
+    await flush(page);
+    await flush(page);
+    expect(count(await bodyOf(id), "w-new")).toBe(1);
+    expect(await queued(page)).toEqual([]);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("does not send typing ahead of a create that is still on its way from the page", async () => {
+    start();
+    const page = await openPage();
+    const id = randomUUID();
+    await edit(page, id, "made\n");
+    await type(page, "w-early");
+    // the drain has the lane; the create is recorded behind it and is this page's to send
+    const drained = inPage(page, () => page.tab.mods.writeQueue.flushPendingWrites());
+    const made = inPage(page, () => page.tab.mods.writeQueue.submitWrite({ method: "POST", path: "/api/nodes", body: JSON.stringify({ id, title: "new one", markdown: "made\n", space_id: spaceId }) }));
+    await drive(Promise.all([drained, made]));
+    await flush(page);
+    expect(count(await bodyOf(id), "w-early")).toBe(1);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("gives the words to the person when the note's create is refused", async () => {
+    start();
+    const page = await openPage();
+    const id = randomUUID();
+    w.backend.down = true;
+    await run(page, () => page.tab.mods.writeQueue.submitWrite({ method: "POST", path: "/api/nodes", body: JSON.stringify({ id, title: "new one", markdown: "made\n", space_id: randomUUID() }) }));
+    await edit(page, id, "made\n");
+    await type(page, "w-orphan");
+    await run(page, () => page.sender.noteTypingDue(id));
+    w.backend.down = false;
+    await flush(page);
+    await flush(page);
+    expect((await recovery(page)).some((entry) => entry.body?.includes("w-orphan"))).toBe(true);
+    expect(await queued(page)).toEqual([]);
+    expect(await unsent(page)).toEqual([]);
+  });
+
+  it("gives the words to the person when the note is gone", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, "w-gone");
+    expect((await direct("DELETE", `/api/nodes/${note}`)).status).toBe(200);
+    await run(page, () => page.sender.noteTypingDue(note));
+    await flush(page);
+    expect((await recovery(page)).some((entry) => entry.body?.includes("w-gone"))).toBe(true);
+    expect(await queued(page)).toEqual([]);
+    expect(await unsent(page)).toEqual([]);
+  });
+
+  it("says on the card that words are partly in the note when the record can no longer be used", async () => {
+    start();
+    const note = await makeNote("start\n\nw-both\n");
+    const page = await openPage();
+    // (typed on a text the server never had: it cannot say what was meant)
+    await edit(page, note, "never on the server\n");
+    await type(page, "w-both");
+    await run(page, () => page.sender.noteTypingDue(note));
+    await flush(page);
+    const [card, ...rest] = await recovery(page);
+    expect(rest).toEqual([]);
+    expect(card?.body).toContain("w-both");
+    expect(tabContext.run(page.tab, () => page.tab.mods.writeRecovery.partlyInNote(card!))).toBe(true);
+    expect(await queued(page)).toEqual([]);
+  });
+
+  it("sends once when the answer is lost", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, "w-lost-answer");
+    await drive(inPage(page, () => page.sender.noteTypingDue(note)), "lose");
+    await drive(inPage(page, () => page.tab.mods.writeQueue.flushPendingWrites()), "lose");
+    expect(await queued(page)).toHaveLength(1);
+    await flush(page);
+    expect(count(await bodyOf(note), "w-lost-answer")).toBe(1);
+    expect(await queued(page)).toEqual([]);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("puts the words in recovery when the row is moved there as stuck", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, "w-stuck");
+    await drive(inPage(page, () => page.sender.noteTypingDue(note)), "503");
+    for (let i = 0; i < 10; i++) await drive(inPage(page, () => page.tab.mods.writeQueue.flushPendingWrites()), "503");
+    await drive(inPage(page, () => page.tab.mods.writeQueue.moveStuckWritesToRecovery()), "503");
+    expect((await recovery(page)).some((entry) => entry.body?.includes("w-stuck"))).toBe(true);
+    expect(await queued(page)).toEqual([]);
+    expect(await unsent(page)).toEqual([]);
+  });
+
+  it("gives the words to the person when the note would be too large", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, `w-large;${"x".repeat(NODE_MARKDOWN_MAX)}`);
+    await run(page, () => page.sender.noteTypingDue(note));
+    await flush(page);
+    expect((await recovery(page)).some((entry) => entry.body?.includes("w-large;"))).toBe(true);
+    expect(await bodyOf(note)).toBe("start\n");
+    expect(await queued(page)).toEqual([]);
+    expect(await unsent(page)).toEqual([]);
+  });
+
+  it("gives the words to the person when an earlier record they were typed on is lost", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const first = await openPage();
+    await edit(first, note);
+    await type(first, "w-earlier;");
+    kill(first);
+    w.backend.down = true;
+    const second = await openPage();
+    await edit(second, note, "start\n");
+    await type(second, "w-later;");
+    kill(second);
+    const records = (w.idb as unknown as { databases: Map<string, { stores: Map<string, { value: { screen: string } }[]> }> }).databases.get("onden-typing")!.stores.get("records")!;
+    for (let i = records.length - 1; i >= 0; i--) if (!records[i]!.value.screen.includes("w-later;")) records.splice(i, 1);
+    w.backend.down = false;
+    const last = await openPage();
+    await flush(last);
+    expect((await recovery(last)).some((entry) => entry.body?.includes("w-later;"))).toBe(true);
+    expect(await bodyOf(note)).toBe("start\n");
+    expect(await queued(last)).toEqual([]);
+    expect(await unsent(last)).toEqual([]);
+  });
+
+  it("sends at once, with no queue row, on a page whose writes count on this device", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    const host = await import("../../lib/hostCapabilities");
+    const real = host.hostCan;
+    const spy = vi.spyOn(host, "hostCan").mockImplementation((name) => name === "deviceSync" || real(name));
+    try {
+      await edit(page, note);
+      await type(page, "w-device;");
+      await run(page, () => page.sender.noteTypingDue(note));
+      expect(count(await bodyOf(note), "w-device;")).toBe(1);
+      expect(await unsent(page)).toEqual([]);
+    } finally { spy.mockRestore(); }
+    expect(await queued(page)).toEqual([]);
+  });
+
+  // ── random orders ─────────────────────────────────────────────────────────
+
+  it("in any order of typing, another device saving, a bad network, reloads and two pages, every word arrives once or reaches the person", async () => {
+    const tally = { typed: 0, lost: 0, dropped: 0, reloads: 0, others: 0, trashed: 0, kept: 0 };
+    for (let round = 0; round < RUNS; round++) {
+      const seed = PROPS_SEED + round;
+      // Rounds next to each other must not start alike: their first numbers would be nearly the same one.
+      let state = (Math.imul(seed, 0x9e3779b1) >>> 0) || 1;
+      const below = (n: number) => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor((state / 2 ** 32) * n); };
+      const trace: string[] = [];
+      start();
+      const note = await makeNote("p0\n\np1\n\np2\n");
+      const typed: string[] = [];
+      let pages: Page[] = [await openPage()];
+      await edit(pages[0]!, note);
+      let words = 0;
+      /** In some rounds the other device trashes the note part-way: what is not in it then reaches the person. */
+      const trashedAt = below(4) === 0 ? 10 + below(STEPS - 10) : -1;
+      let trashed = false;
+      for (let step = 0; step < STEPS; step++) {
+        const page = pages[below(pages.length)]!;
+        const act = below(10);
+        if (step === trashedAt) {
+          trace.push("trash");
+          await direct("DELETE", `/api/nodes/${note}`);
+          trashed = true;
+          tally.trashed++;
+        }
+        if (act < 3 && page.editor) {
+          const word = `w${round}x${++words};`;
+          trace.push(`type ${word} ${page.tab.name}`);
+          await type(page, word, below(100) / 100);
+          typed.push(word);
+          tally.typed++;
+          inPage(page, () => page.sender.noteTypingDue(note));
+        } else if (act < 6) {
+          const fate = (["deliver", "deliver", "deliver", "net", "lose", "503"] as const)[below(6)]!;
+          await w.pump(40, below(1000));
+          const open = w.backend.inflight[0];
+          if (open) {
+            trace.push(`${fate} ${open.method}`);
+            if (fate === "lose") tally.lost++;
+            if (fate === "net") tally.dropped++;
+            await w.backend.respond(open, fate);
+          }
+          await w.pump(1 + below(40), below(1000));
+          await vi.advanceTimersByTimeAsync(below(3) === 0 ? 3000 : 0);
+        } else if (act === 6) {
+          trace.push(`flush ${page.tab.name}`);
+          inPage(page, () => page.tab.mods.writeQueue.flushPendingWrites());
+          await w.pump(1 + below(20), below(1000));
+        } else if (act === 7 && !trashed) {
+          // another device adds a paragraph of its own at the end
+          const base = await bodyOf(note);
+          const other = `other${step}`;
+          trace.push(`remote ${other}`);
+          await direct("PATCH", `/api/nodes/${note}`, { markdown: `${base}\n${other}\n`, base_markdown: base });
+          tally.others++;
+        } else if (act === 8) {
+          trace.push(`reload ${page.tab.name}`);
+          tally.reloads++;
+          kill(page, below(2) === 0);
+          pages = pages.filter((p) => p !== page);
+          const next = await openPage();
+          if (!trashed && below(2)) await edit(next, note);
+          pages.push(next);
+        } else if (pages.length < 2 && !trashed) {
+          trace.push("second page");
+          const next = await openPage();
+          await edit(next, note);
+          pages.push(next);
+        }
+      }
+      // settle: every page goes, the network is fine, a new page sends what is left
+      for (const page of pages) kill(page);
+      const last = await openPage();
+      for (let i = 0; i < 6; i++) await flush(last);
+      const why = `seed ${seed}\n${trace.join("\n")}\n${w.backend.log.slice(-40).join("\n")}`;
+      const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [note])).rows[0]!.markdown;
+      const cards = await recovery(last);
+      const conflicts = JSON.stringify((await q(`SELECT payload FROM domain_events WHERE workspace_id = $1 AND event_type = 'BODY_CONFLICT' AND target_id = $2`, [WS, note])).rows);
+      tally.kept += cards.length;
+      for (const word of typed) {
+        const times = count(body, word);
+        expect(times, `${word} twice: ${body}\n${why}`).toBeLessThanOrEqual(1);
+        expect(times === 1 || cards.some((card) => card.body?.includes(word)) || conflicts.includes(word), `${word} is nowhere: ${body}\n${why}`).toBe(true);
+      }
+      expect(await queued(last), why).toEqual([]);
+      expect(await unsent(last), why).toEqual([]);
+      w.uninstall();
+    }
+    process.stdout.write(`[typing-sender] ${JSON.stringify(tally)}\n`);
+    expect(tally.typed).toBeGreaterThan(RUNS);
+  }, 600_000);
+});

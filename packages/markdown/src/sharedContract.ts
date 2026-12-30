@@ -169,6 +169,8 @@ export const REWIND_MAX_NOTES = 2000;
  *  confirmed): the server reads no more (backend modules/collab/routes.ts), and the page reads the note itself instead of
  *  asking with more (frontend lib/data/roomLeave.ts). */
 export const HANDBACK_MAX_UPDATES = 2000;
+/** How many earlier writers one delivery of typing may name as taken over from (`typing.after`). */
+export const TYPING_AFTER_MAX = 64;
 
 /** Rows a published tag page lists (the studio preview cuts at the same number). */
 export const TAG_PAGE_ROWS_MAX = 100;

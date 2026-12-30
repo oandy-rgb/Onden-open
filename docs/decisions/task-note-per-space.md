@@ -1,6 +1,6 @@
-# 每個空間一篇任務筆記；日記與 RSS 維持個人
+# 每個空間一篇任務筆記
 
-> 狀態：現行（最後確認 2026-11-22）
+> 狀態：現行（最後確認 2026-12-29）
 > 涵蓋：packages/frontend/src/lib/featureNotes.ts, packages/frontend/src/lib/sidebarTidy.ts, packages/frontend/src/lib/data/dayNotes.ts
 > 驗證：packages/frontend/src/test/dailyModule.test.tsx#starts a shared space's 任務 note only when asked, at that space's top level, and finds it again；packages/frontend/src/test/dailyModule.test.tsx#does not take another space's 任務 note for the shared one
 
@@ -11,11 +11,14 @@
 
 ## 決定
 
-每個空間有一篇任務筆記（不在筆記樹裡）；日記與 RSS 訂閱維持個人，不隨空間共享。
+每個空間有一篇任務筆記（不在筆記樹裡）。
+
+「日記與 RSS 維持個人」這一半已由 2026-12-29 業主的話取代：「先讓每個空間擁有各自的隱藏功能筆記」。
+現在共用空間可以有自己的日記（一天一篇，id 由空間與日期推出）；「今天」與快速記下照舊寫自己的。
 
 ## 為什麼
 
-任務要跟著空間的成員共享；日記與閱讀是個人的。
+任務要跟著空間的成員共享。
 
 ## 例外
 

@@ -13,7 +13,7 @@ const SESSION_MAY_READ_PREF: Record<PrefKey, boolean> = {
   recentStickers: false, // sticker ids: a session has no stickers of its person to place
   hintsSeen: true, changesSeen: true,
   moveNotesSeen: true, // hashes, no ids
-  dayNoteParent: false, captureDestination: false, // note ids
+  dayNoteParent: false, dayNoteParentsBefore: false, captureDestination: false, // note ids
   rssShowCounts: true,
   rssFeedCounts: false, rssReadingPosition: false, // feed and article ids
   rssLastVisit: true,

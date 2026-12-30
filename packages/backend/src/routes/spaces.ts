@@ -132,13 +132,15 @@ router.get("/:id/candidates", async (c) => {
   return c.json({ people: await memberCandidates(actor, await getWorkspaceId(), id) });
 });
 
-// PUT /api/spaces/:id/members/:actorId {permission?: "view" | "edit"} · DELETE … —
-// the owner only. A member added without a permission can only view (decision 6).
+// PUT /api/spaces/:id/members/:actorId {permission?: "view" | "edit", ai_write?: "suggest"} · DELETE … —
+// the owner only. A member added without a permission can only view (decision 6). Whether an AI's changes here go straight
+// in is its own page's choice (PATCH /api/ai/roles/:actor_id); this can only take it back (`ai_write: "suggest"`). Left out,
+// a member who may already edit keeps what it is, and anyone else who becomes able to only suggests.
 router.put("/:id/members/:actorId", async (c) => {
   const actor = requireActor(c.get("actor"));
   const id = uuidParam(c, "id");
-  const input = await parseBody(c, z.object({ permission: z.enum(SPACE_PERMISSIONS).default("view") }).strict(), { optional: true });
-  await setMember(actor, await getWorkspaceId(), id, c.req.param("actorId"), input.permission);
+  const input = await parseBody(c, z.object({ permission: z.enum(SPACE_PERMISSIONS).default("view"), ai_write: z.literal("suggest").optional() }).strict(), { optional: true });
+  await setMember(actor, await getWorkspaceId(), id, c.req.param("actorId"), input.permission, input.ai_write);
   return c.json({ ok: true });
 });
 router.delete("/:id/members/:actorId", async (c) => {

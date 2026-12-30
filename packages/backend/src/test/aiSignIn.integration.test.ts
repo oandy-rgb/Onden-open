@@ -11,10 +11,11 @@ import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotoc
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 
 import * as db from "../db.js";
-import { createToken } from "../services/agentTokens.js";
+import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import type { ConnectDetails } from "@onden/contract";
-import { setRunnerEnabled } from "../services/agentSessions.js";
+import { claimSession, configureRunner, setRunnerEnabled, startSession } from "../services/agentSessions.js";
 import { addAi } from "../services/aiSetup.js";
+import { createNote } from "../services/noteCreate.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { deleteWorkspaceActors, setWorkspaceOwner } from "./helpers/setOwner.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
@@ -397,6 +398,26 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     expect((await owner(asked.id, allow({ ai: { actor_id: actor } }))).status).toBe(409);
     await pause(actor, true);
     expect((await tools((await tokensOf(await renew(grant.client_id, second.refresh_token))).access_token)).status).toBe(200);
+  });
+
+  it("a secret used twice also ends the work that connection had claimed", async () => {
+    const grant = await allowed({ access: "write", space_ids: [openSpace] });
+    const first = await tokensOf(await grant.collect());
+    const { id, actor_id } = await connectionOf(first.access_token);
+    const ownerId = (await db.q<{ id: string }>("SELECT owner_actor_id::text AS id FROM workspaces WHERE id = $1", [ws])).rows[0]!.id;
+    const human = await resolveCurrentActor({ id: ownerId, tokenScope: undefined }, ws);
+    await db.q("INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT DO NOTHING", [openSpace, ownerId]);
+    const handle = `h${randomBytes(3).toString("hex")}`;
+    await configureRunner(ws, actor_id, { handle }, { actor: human });
+    await setRunnerEnabled(ws, actor_id, true, { actor: human });
+    const text = `@${handle} go`;
+    const nodeId = (await createNote({ actor: human, workspaceId: ws, title: `work ${handle}`, markdown: text, spaceId: openSpace, event: { uiContext: "test" } })).node.id as string;
+    const { session } = await startSession(ws, { actor: human, nodeId, target: { blockText: text } });
+    await claimSession(session.id, { actor: (await resolveBearerActor(first.access_token, ws))! });
+    await tokensOf(await renew(grant.client_id, first.refresh_token));
+    await db.q("UPDATE agent_token_sign_ins SET rotated_at = now() - interval '1 minute' WHERE token_id = $1", [id]);
+    await renew(grant.client_id, first.refresh_token);
+    expect((await db.q("SELECT status, fail_code FROM agent_sessions WHERE id = $1", [session.id])).rows[0]).toEqual({ status: "cancelled", fail_code: "connection_revoked" });
   });
 
   it("renewing replaces both secrets; an earlier refresh secret ends the connection", async () => {

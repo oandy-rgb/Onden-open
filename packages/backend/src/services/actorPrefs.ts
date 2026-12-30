@@ -85,6 +85,10 @@ const PREF_SCHEMAS = {
    *  Whether the note exists is the frontend's call: a gone one counts as the
    *  top level. The choice changes no note. */
   dayNoteParent: z.string().min(1).max(64),
+  /** The notes `dayNoteParent` named before (frontend lib/data/dayNoteParentStore):
+   *  note ids, at most 32. A diary still under one of them is read as a diary, not
+   *  as a note the person filed. The list changes no note. */
+  dayNoteParentsBefore: z.array(z.string().min(1).max(64)).max(32),
   /** Where a quick capture goes when the person gives no place (frontend
    *  modules/capture/captureDestination): "inbox", "today" (today's day note,
    *  while the journal is on) or the id of a note. Whether the note still

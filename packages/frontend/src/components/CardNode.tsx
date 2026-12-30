@@ -1,4 +1,5 @@
-import { toEmbedUrl, EMBED_IFRAME_SANDBOX, isHttpUrl, splitParagraphs } from "@onden/markdown";
+import { toEmbedUrl, EMBED_IFRAME_SANDBOX, splitParagraphs } from "@onden/markdown";
+import { bareAddressCard, mediaOnlyCard } from "@onden/markdown/outside";
 import { Fragment, useCallback, useRef, useState, useEffect, useContext, useMemo } from "react";
 import "./CardNode.css";
 import "./MarkdownRenderer.css";
@@ -14,7 +15,6 @@ import MarkdownRenderer from "./MarkdownRenderer";
 import { Handle, NodeResizer, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
 import { Bold, Italic, Strikethrough, Code, LayoutDashboard, Plus, Globe, ExternalLink, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { t as tr } from "../lib/i18n";
-import { mediaOnlyCard } from "../lib/cardBody";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { GraphCallbacksContext } from "./graphCallbacks";
 import { useCardDraft } from "../hooks/useCardDraft";
@@ -284,7 +284,7 @@ export function CardNode({ id, data, selected, width }: NodeProps) {
   // that forbid framing (X-Frame-Options) show blank — the header's ↗ always
   // works; sandbox keeps the frame from navigating or touching the opener.
   const rawBody = draft.content.trim();
-  const bareUrl = isHttpUrl(rawBody) && !/\s/.test(rawBody) ? rawBody : null;
+  const bareUrl = bareAddressCard(rawBody);
   // Only trusted embed providers (YouTube / Vimeo, mediaEmbed.ts) frame on their
   // own; any other page is a link card until the person taps to load it, so
   // opening a board never makes requests to a stranger's server.

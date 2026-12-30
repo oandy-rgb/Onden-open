@@ -52,10 +52,17 @@ for (const { name, vp } of RUNS) {
     if (door === "create-sheet") {
       await page.goto(`${site.base}?view=notes`);
       await page.waitForSelector(".obsidian-title-input", { timeout: 120_000 });
-      // The tablet keeps the list folded away (「筆記列表」) and the phone opens on the note (「返回筆記列表」).
-      const plus = page.getByRole("button", { name: "建立", exact: true }).first();
-      if (!(await plus.isVisible())) await page.getByRole("button", { name: /^(返回)?筆記列表$/ }).first().click();
-      await plus.click();
+      // A phone makes things from the bar's 「＋」 (記一筆, then 「更多…」). The tablet keeps the list folded away
+      // (「筆記列表」), and its 「建立」 is in the list.
+      const capture = page.locator(".mobile-nav-capture");
+      if (await capture.isVisible()) {
+        await capture.click();
+        await page.locator(".quick-capture-more").click();
+      } else {
+        const plus = page.getByRole("button", { name: "建立", exact: true }).first();
+        if (!(await plus.isVisible())) await page.getByRole("button", { name: /^(返回)?筆記列表$/ }).first().click();
+        await plus.click();
+      }
       const sheet = page.locator(".create-sheet").first();
       await sheet.waitFor({ timeout: 30_000 });
       check(await sheet.getByRole("radio", { name: "筆記 · 文字" }).count() === 1 && await sheet.getByRole("radio", { name: "筆記 · 白板" }).count() === 1,

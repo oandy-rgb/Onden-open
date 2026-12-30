@@ -9,11 +9,12 @@
 // records of those writers are delivered first).
 import { z } from "zod";
 import { isCalendarDay } from "@onden/markdown";
+import { TYPING_AFTER_MAX } from "@onden/markdown/contract";
 import { Replica, REPLICA_LIMITS } from "@onden/markdown/replay";
 import { bodyEditOpsAreWellFormed, type BodyEditOp } from "../spine/bodyEditOps.js";
 import { tiedTextHashes } from "../spine/historyLayer.js";
 import {
-  anothersTyping, judgeTyping, lastOfWriter, readTypingMarks, storedTextHash, typingWritesAreNews, withTypingGate,
+  judgeTyping, lastOfWriter, readTypingMarks, storedTextHash, typingWritesAreNews, withTypingGate,
   type TypingDelivery, type TypingRoom,
 } from "../spine/typingMarks.js";
 import { CodedStatusError } from "../statusError.js";
@@ -37,7 +38,7 @@ const deliverySchema = z.object({
     })).max(REPLICA_LIMITS.maxWindow),
     born: z.record(writer, z.string().refine((day) => isCalendarDay(day))),
   }),
-  after: z.array(writer).max(64),
+  after: z.array(writer).max(TYPING_AFTER_MAX),
   room: z.object({ epoch: z.string().max(32), version: z.number().int().min(0) }).optional(),
 });
 
@@ -100,8 +101,6 @@ export async function saveWithTyping(
     if (room) {
       await room.seal(delivery.after);
       await room.flush();
-      // the room takes its editors' edits without judging the record
-      if (anothersTyping(delivery, options.actor.id, (await readTypingMarks(workspaceId, noteId)).mark)) throw unusable();
       if (await takenByRoom(room, delivery, screen, workspaceId, noteId)) {
         const saved = await updateNode(workspaceId, noteId, rest, { ...options, baseMarkdown: undefined, bodyChange: undefined });
         return { ...saved, typingTaken: await takenOf(workspaceId, noteId, delivery) };

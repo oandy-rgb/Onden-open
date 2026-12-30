@@ -9,7 +9,7 @@ import { spaceApi } from "../../lib/spaceApi";
 import { spaceIcon } from "../../components/spaceIcon";
 import { Button, Pressable, TextField } from "../../components/ui";
 import { PermissionControl } from "../ai";
-import { presenceIn, type RosterPerson } from "./roster";
+import { presenceIn, standingOf, type RosterPerson } from "./roster";
 import { useAudienceText } from "./sentences";
 import type { ListContext } from "./model";
 import { SPACE_NAME_MAX } from "@onden/markdown";
@@ -70,7 +70,7 @@ function StandingCell({ person, space, roster, editable, online, busyCell, actio
   }
   return (
     <PermissionControl label={t("{name} in {space}", { name: person.name, space: spaceLabel(space) })} name={person.name}
-      value={presence} readOnly={!editable || !online} busy={busyCell === `${person.id}:${space.id}`}
+      ai={person.type === "agent"} value={standingOf(person, space.id, presence)} readOnly={!editable || !online} busy={busyCell === `${person.id}:${space.id}`}
       onChange={(next) => void actions.changeStanding(person, space, next)} />
   );
 }

@@ -216,7 +216,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "POST /api/ai/roles": json(() => ({ name: "wpm", connection: { kind: "mcp" } })),
   "DELETE /api/ai/credentials/:id": none,
   "PUT /api/ai/roles/:actor_id/runtime": json(() => ({ default_runtime: "mcp" })),
-  "PATCH /api/ai/roles/:actor_id": json(() => ({ review_rule: "suggest" })),
+  "PATCH /api/ai/roles/:actor_id": json(() => ({ enabled: true })),
   "POST /api/ai/selection-actions": json((g) => ({ agent_actor_id: randomUUID(), node_id: g.note, skill: "fix", text: "wpm", request_id: randomUUID() })),
   "POST /api/ai/panel-chat": json((g) => ({ agent_actor_id: randomUUID(), node_id: g.note, text: "wpm", request_id: randomUUID() })),
   "POST /api/ai/panel-chat/:nodeId/files": () => {

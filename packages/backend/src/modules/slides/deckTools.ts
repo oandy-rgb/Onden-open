@@ -8,6 +8,7 @@ import { db } from "../../dbKysely.js";
 import { assertAuthority } from "../../spine/authority.js";
 import { resolveCurrentActor } from "../../spine/currentActor.js";
 import { withEventTransaction } from "../../spine/eventTransaction.js";
+import { assertWritesDirectly } from "../../spine/aiWrite.js";
 import { assertWriteModeAllows } from "../../spine/toolScope.js";
 import { StatusError } from "../../statusError.js";
 import { setNodeAttribute } from "../../services/attributeWrites.js";
@@ -167,11 +168,12 @@ export const setSlideLayout: AgentTool<z.infer<typeof SetSlideLayoutArgs>, SetSl
     return withEventTransaction(workspaceId, async () => {
       // The role and token may have changed while this call waited for the lock: decide on the current ones.
       const now = await resolveCurrentActor(actor, workspaceId);
-      // The same rule every direct write meets in mutate(), applied here too so a dry run answers as the real call would.
-      assertWriteModeAllows(now, "ATTRIBUTE_SET");
       const note = await readableNote(now, workspaceId, { id: args.id });
       if (!note) throw noteNotFound();
       await assertAuthority(now, { kind: "node", nodeId: note.id, op: "set_attribute" });
+      // The same rules every direct write meets in mutate(), applied here too so a dry run answers as the real call would.
+      assertWriteModeAllows(now, "ATTRIBUTE_SET");
+      await assertWritesDirectly(now, { kind: "node", nodeId: note.id, op: "set_attribute" }, { eventType: "ATTRIBUTE_SET" }, true);
       const [pages, data] = await Promise.all([pagesOfNote(workspaceId, note), slidesDataOf(note.id)]);
       const next = nextChoices(data, pages, args);
       const text = serializeSlidesData(next);

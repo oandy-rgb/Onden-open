@@ -193,7 +193,7 @@ function rehypeExportElements() {
         if (href.endsWith(UNRESOLVED_HREF)) { spliceAll(parent.children, index, 1, node.children); return index; }
         const text = textOf(node);
         const embed = toEmbedUrl(href);
-        if (embed && (text === href || text === "")) parent.children[index] = embedFrame(embed, text || untitled);
+        if (embed && (text === href || !node.children.length)) parent.children[index] = embedFrame(embed, text || untitled);
         return;
       }
       if (node.tagName === "pre") {

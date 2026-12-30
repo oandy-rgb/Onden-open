@@ -26,7 +26,7 @@ describe.skipIf(!isTestDatabase())("redo of an AI run on a note both devices cha
       // The AI adds a paragraph on 甲, and both devices have it.
       const run = await on(a, async () => {
         const agent = await persistActor(a.ws, { id: "", name: "Claude", role: "editor", type: "agent", tokenScope: { tokenId: "", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } });
-        await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT (space_id, actor_id) DO NOTHING`, [a.space, agent.id]);
+        await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2, 'edit', 'apply') ON CONFLICT (space_id, actor_id) DO NOTHING`, [a.space, agent.id]);
         const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [id])).rows[0]!.markdown;
         const saved = await updateNode(a.ws, id, { markdown: `${body}\n${AI}\n` }, { actor: agent });
         return `legacy:${agent.id}:${saved.eventId}`;

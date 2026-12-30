@@ -334,7 +334,7 @@ export function useCanvasActions({
   }
 
   // Upload each dropped image to /api/media, mint a note whose body is the
-  // image (so it renders as a filled image card — see lib/cardBody), and place
+  // image (so it renders as a filled image card — see mediaOnlyCard), and place
   // it on the active board. Multiple images cascade so they don't stack. A
   // failed upload is reported (it used to be skipped silently, GAP-176); the
   // other images still land.

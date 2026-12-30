@@ -1,7 +1,7 @@
 // Direct write for an AI only shrinks (docs/agents/decisions-ai-collaboration.md「誰只能提建議」; decisions/ai-runtimes.md).
 //
-// An AI actor writes a note directly only when its row says write_mode = 'apply'; everything else is turned into a
-// pending suggestion by mutate(). This file tests that through the REAL assembled app (app.ts), with real bearer
+// An AI actor writes a note directly only where its membership of that note's space says ai_write_mode = 'apply'; everything
+// else is turned into a pending suggestion, or refused, by mutate(). This file tests that through the REAL assembled app (app.ts), with real bearer
 // tokens, in three parts:
 //
 //   1. every way in, found by trying: each write route of the app (the request table of the write sweep, sweepWriteBodies.ts)
@@ -22,7 +22,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { q } from "../db.js";
 import { awaitAllDispatchers } from "../services/dispatcherQueue.js";
 import { getRestoreJob } from "../services/backupRestoreJobs.js";
-import { configureRunner, setRunnerEnabled } from "../services/agentSessions.js";
 import { createNote } from "../services/noteCreate.js";
 import { DIRECT_WRITE_DOORS } from "./guards/aiDirectWriteDoors.js";
 import { startFakeMessagesService } from "./helpers/fakeMessagesService.js";
@@ -82,16 +81,18 @@ async function send(who: Who, method: string, path: string, init: { json?: unkno
 }
 const ok = (r: Sent) => r.status >= 200 && r.status < 300;
 
-/** The AI actors of a workspace and how each writes. */
-const aiModes = async (ws: string) => new Map((await q<{ id: string; write_mode: string }>(
-  `SELECT id::text, write_mode FROM actors WHERE workspace_id = $1 AND type = 'agent'`, [ws])).rows.map((r) => [r.id, r.write_mode]));
+/** The AI actors of a workspace and the spaces each writes directly. */
+const aiModes = async (ws: string) => new Map((await q<{ id: string; direct: string | null }>(
+  `SELECT a.id::text, string_agg(m.space_id::text, ',' ORDER BY m.space_id::text) FILTER (WHERE m.ai_write_mode = 'apply' AND m.permission = 'edit') AS direct
+     FROM actors a LEFT JOIN space_members m ON m.actor_id = a.id
+    WHERE a.workspace_id = $1 AND a.type = 'agent' GROUP BY a.id`, [ws])).rows.map((r) => [r.id, r.direct ? r.direct.split(",") : []]));
 
-/** Run `act`; the AIs it made direct-write: new with apply, or switched from suggest to apply. */
+/** Run `act`; the AIs it gave a space they did not write directly before. */
 async function newDirectWriters(ws: string, act: () => Promise<unknown>): Promise<string[]> {
   const before = await aiModes(ws);
   await act();
   await awaitAllDispatchers();
-  return [...await aiModes(ws)].filter(([id, mode]) => mode === "apply" && before.get(id) !== "apply").map(([id]) => id);
+  return [...await aiModes(ws)].filter(([id, spaces]) => spaces.some((space) => !(before.get(id) ?? []).includes(space))).map(([id]) => id);
 }
 
 describe.skipIf(!enabled)("AI direct write: the ways in (real app, DB)", { timeout: 300_000 }, () => {
@@ -124,13 +125,17 @@ describe.skipIf(!enabled)("AI direct write: the ways in (real app, DB)", { timeo
     expect(await newDirectWriters(C.ws, () => made201("/api/actors", { name: `Control ${randomUUID().slice(0, 6)}`, type: "agent" }))).toEqual([]);
     expect(await newDirectWriters(C.ws, () => made201("/api/ai/roles", { name: `Control ${randomUUID().slice(0, 6)}`, connection: { kind: "mcp" } }))).toEqual([]);
     expect((await aiModes(C.ws)).size).toBe(2);
-    // the same AI made by a path that writes the mode directly, as a new way in would
-    const opened = await newDirectWriters(C.ws, () => q(`INSERT INTO actors (workspace_id, name, type, write_mode) VALUES ($1, 'Opened', 'agent', 'apply')`, [C.ws]));
-    expect(opened).toHaveLength(1);
+    // an AI given a space by a path that writes the mode directly, as a new way in would
+    const space = await makeSpace(C.ws, "control direct", []);
+    const fresh = randomUUID();
+    await q(`INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Opened', 'agent')`, [fresh, C.ws]);
+    const opened = await newDirectWriters(C.ws, () => q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2, 'edit', 'apply')`, [space, fresh]));
+    expect(opened).toEqual([fresh]);
     // and an upgrade of an existing suggest AI
     const made = await send(C, "POST", "/api/actors", { json: { name: `Upgrade ${randomUUID().slice(0, 6)}`, type: "agent" } });
     expect(made.status, made.text).toBe(201);
-    const flipped = await newDirectWriters(C.ws, () => q(`UPDATE actors SET write_mode = 'apply' WHERE id = $1`, [made.body.id]));
+    await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [space, made.body.id]);
+    const flipped = await newDirectWriters(C.ws, () => q(`UPDATE space_members SET ai_write_mode = 'apply' WHERE actor_id = $1`, [made.body.id]));
     expect(flipped).toEqual([made.body.id]);
   });
 
@@ -146,7 +151,7 @@ describe.skipIf(!enabled)("AI direct write: the ways in (real app, DB)", { timeo
       if (!content) continue;
       const own = await buildSweepObjects(D, "doors", fieldsUsed(content));
       // the sweep's AI was made by a fixture (column default, direct write): make it suggest-only so that a flip is seen
-      if (own.agent) await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [own.agent]);
+      if (own.agent) await q(`UPDATE space_members SET ai_write_mode = 'suggest' WHERE actor_id = $1`, [own.agent]);
       const requests = ([] as SweepRequest[]).concat(content(own, own));
       for (const req of requests) {
         // aimed at an AI where the request names a person
@@ -155,7 +160,7 @@ describe.skipIf(!enabled)("AI direct write: the ways in (real app, DB)", { timeo
         // does not know is refused whole, which would hide a route that takes the other name).
         const variants: SweepRequest[] = [
           req,
-          ...ASKS.flatMap((ask) => [{ ...req, json: asked(req.json, ask) }, { ...req, json: asked(req.json, ask), params: atTheAi }]),
+          ...ASKS(own).flatMap((ask) => [{ ...req, json: asked(req.json, ask) }, { ...req, json: asked(req.json, ask), params: atTheAi }]),
         ];
         for (const variant of variants) {
           const doors = await newDirectWriters(D.ws, async () => {
@@ -176,11 +181,15 @@ describe.skipIf(!enabled)("AI direct write: the ways in (real app, DB)", { timeo
   });
 });
 
-/** The two names the product has had for the choice (the column, and the owner's page). A new door that takes another field name is not seen: add the name here. */
-const ASKS = ["write_mode", "review_rule"] as const;
+/** The names the product has had for the choice (the old column, the old rule of the owner's page, the field beside a
+ *  membership, and the page's per-space one). A new door that takes another field name is not seen: add the name here. */
+const ASKS = (own: { space?: string }): Record<string, unknown>[] => [
+  { write_mode: "apply" }, { review_rule: "apply" }, { ai_write: "apply" }, { ai_write: "apply", permission: "edit" },
+  { space_write: { space_id: own.space, ai_write: "apply" } },
+];
 /** The body as the sweep builds it, plus a request for a direct write under one name. */
-function asked(json: unknown, ask: (typeof ASKS)[number]): unknown {
-  return json && typeof json === "object" && !Array.isArray(json) ? { ...json, [ask]: "apply" } : json;
+function asked(json: unknown, ask: Record<string, unknown>): unknown {
+  return json && typeof json === "object" && !Array.isArray(json) ? { ...json, ...ask } : json;
 }
 function fill(route: string, params: Record<string, string> = {}): string {
   return route.replace(/:([A-Za-z_]+)(?:\{[^}]*\})?/g, (_m, name: string) => encodeURIComponent(params[name] ?? "x"));
@@ -232,29 +241,17 @@ async function madeOnTheAiPage(w: World, name: string): Promise<Role> {
 /** The AI the owner switches to 「直接改」: the one door the product still has. */
 async function switchedByTheOwner(w: World, name: string): Promise<Role> {
   const role = await madeOnTheAiPage(w, name);
-  expect((await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { json: { review_rule: "apply" } })).status).toBe(200);
+  expect((await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { json: direct(w) })).status).toBe(200);
   return role;
-}
-
-/** An AI that existed before suggestions (migration 149): a row with the column default, given a connection code by the owner. */
-async function legacy(w: World, name: string): Promise<Role> {
-  const row = await persistActor(w.who.ws, { id: "", name, type: "agent", role: "editor" });
-  await q(`UPDATE space_members SET permission = 'edit' WHERE actor_id = $1 AND space_id = $2`, [row.id, w.inSpace]);
-  await q(`DELETE FROM space_members WHERE actor_id = $1 AND space_id <> $2`, [row.id, w.inSpace]);
-  await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT (space_id, actor_id) DO NOTHING`, [w.inSpace, row.id]);
-  // it answers to an @name, as the AIs of that time did, so the owner's page can switch it back
-  await configureRunner(w.who.ws, row.id, { handle: `old${randomUUID().slice(0, 6)}` }, { actor: w.owner });
-  await setRunnerEnabled(w.who.ws, row.id, true, { actor: w.owner });
-  const minted = await send(w.who, "POST", `/api/actors/${row.id}/tokens`, { json: { name: "legacy code", access: "write" } });
-  expect(minted.status, minted.text).toBe(201);
-  return { actorId: row.id, token: minted.body.token as string };
 }
 
 /** One role per door of the list: the test below runs for each, and a door without a maker fails. */
 const MAKERS: Record<string, (w: World, name: string) => Promise<Role>> = {
   "PATCH /api/ai/roles/:actor_id": switchedByTheOwner,
-  "legacy: an AI made before suggestions (migration 149)": legacy,
 };
+
+const direct = (w: World) => ({ space_write: { space_id: w.inSpace, ai_write: "apply" } });
+const suggest = (w: World) => ({ space_write: { space_id: w.inSpace, ai_write: "suggest" } });
 
 const editWith = (token: string, id: string, current: string, markdown: string) =>
   (w: World) => send(w.who, "POST", "/api/mcp/tools/updateNode", { bearer: token, json: { args: { id, markdown, base_markdown: current } } });
@@ -312,7 +309,7 @@ describe.skipIf(!enabled)("AI direct write: each direct-write role writes what i
         const w = await world("back");
         const role = await make(w, `Direct ${randomUUID().slice(0, 6)}`);
         const id = await w.note("before\n", w.inSpace);
-        expect((await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { json: { review_rule: "suggest" } })).status).toBe(200);
+        expect((await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { json: suggest(w) })).status).toBe(200);
         const res = await editWith(role.token, id, "before\n", "proposed\n")(w);
         expect(res.status, res.text).toBe(200);
         expect(await w.body(id)).toBe("before\n");
@@ -330,21 +327,21 @@ describe.skipIf(!enabled)("AI direct write: who may open the door (real app, DB)
     const w = await world("who");
     const role = await madeOnTheAiPage(w, `Fresh ${randomUUID().slice(0, 6)}`);
     const id = await w.note("before\n", w.inSpace);
-    const mode = async () => (await q<{ write_mode: string }>(`SELECT write_mode FROM actors WHERE id = $1`, [role.actorId])).rows[0]!.write_mode;
+    const mode = async () => (await q<{ ai_write_mode: string }>(`SELECT ai_write_mode FROM space_members WHERE actor_id = $1 AND space_id = $2`, [role.actorId, w.inSpace])).rows[0]!.ai_write_mode;
     expect(await mode()).toBe("suggest");
     // its own token
-    const own = await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { bearer: role.token, json: { review_rule: "apply" } });
+    const own = await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { bearer: role.token, json: direct(w) });
     expect(ok(own), own.text).toBe(false);
     expect(await mode()).toBe("suggest");
     // a member who can edit the same space but is not the owner
     const member = await persistActor(w.who.ws, { id: "", name: "Member", type: "human", role: "editor" });
     const memberExt = `member-${STAMP}-${randomUUID().slice(0, 6)}`;
     await q(`UPDATE actors SET external_id = $2 WHERE id = $1`, [member.id, memberExt]);
-    const byMember = await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { ext: memberExt, json: { review_rule: "apply" } });
+    const byMember = await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { ext: memberExt, json: direct(w) });
     expect(ok(byMember), byMember.text).toBe(false);
     expect(await mode()).toBe("suggest");
     // control: the owner can, and then the AI writes (so the refusals above were about who asked)
-    expect((await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { json: { review_rule: "apply" } })).status).toBe(200);
+    expect((await send(w.who, "PATCH", `/api/ai/roles/${role.actorId}`, { json: direct(w) })).status).toBe(200);
     expect(await mode()).toBe("apply");
     expect((await send(w.who, "POST", "/api/mcp/tools/updateNode", { bearer: role.token, json: { args: { id, markdown: "after\n", base_markdown: "before\n" } } })).status).toBe(200);
   });

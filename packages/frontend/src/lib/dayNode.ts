@@ -61,6 +61,23 @@ export function dayNoteId(spaceId: string, date: string): string {
   return nameBasedUUID(DAY_NOTE_NAMESPACE, dayNoteIdName(spaceId, date));
 }
 
+/** A shared space's diary for `date` is known by its derived id, never by title: a note someone dated there stays
+ *  theirs. `again` numbers the ids tried after an earlier one was deleted. */
+export function spaceDiaryId(spaceId: string, date: string, again = 0): string {
+  return dayNoteId(spaceId, again ? `${date}#${again}` : date);
+}
+
+/** How many ids one day's shared diary has. */
+export const SPACE_DIARY_IDS = 3;
+
+/** The date `note` is its (shared) space's diary of, else null. */
+export function spaceDiaryDate(note: { id: string; title?: string; slug?: string; hidden?: boolean; space_id?: string | null }): string | null {
+  const date = dayNoteDate(note);
+  if (!date || !note.space_id) return null;
+  for (let again = 0; again < SPACE_DIARY_IDS; again++) if (spaceDiaryId(note.space_id, date, again) === note.id) return date;
+  return null;
+}
+
 /** The id of a space's 任務 note (the home of that space's tasks with no day;
  *  every space has its own, the same id migration 147 derives). The one rule
  *  for "is this that note": the tasks module's featureNotes and

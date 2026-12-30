@@ -107,7 +107,7 @@ describe("連線碼的步驟", () => {
 const mcpRole = (answering: boolean, seenAt: string | null = null, usedAt: string | null = null): AiRoleInfo => ({
   actor_id: "ai", handle: "ai", name: "Helper", enabled: true, default_runtime: "mcp",
   runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, answering, answerer_seen_at: seenAt }], program_used_at: usedAt,
-  review_rule: "suggest", review_rule_locked: false, spaces: {},
+  review_rule_locked: false, direct_space_ids: [], spaces: {},
   usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null }, runner_seen_at: null, api: null,
 });
 

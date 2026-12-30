@@ -47,14 +47,14 @@ export async function describeRequest(actor: ActorCtx, which: { id: string } | {
   await withEventTransaction(workspaceId, async () => {
     await db.updateTable("oauth_requests").set({ owner_opened_at: sql<Date>`now()` }).where("id", "=", request.id).execute();
   });
-  const agents = await db.selectFrom("actors").select(["id", "name", "write_mode", "created_at"])
+  const agents = await db.selectFrom("actors").select(["id", "name", "created_at"])
     .where("workspace_id", "=", workspaceId).where("type", "=", "agent")
     .where(sql<boolean>`external_id IS DISTINCT FROM ${sql.raw(SYSTEM_EXTERNAL_ID_SQL)}`).orderBy("created_at").execute();
   const spaces = await db.selectFrom("spaces")
     .select(["id", "name", sql<boolean>`coalesce(capabilities->>'external_ai' = 'true', false)`.as("ai_reading_on")])
     .where("workspace_id", "=", workspaceId).where("kind", "=", "shared").where("deleted_at", "is", null).orderBy("name").execute();
   const listed = new Set(spaces.map((s) => s.id));
-  const members = await db.selectFrom("space_members").select(["space_id", "actor_id", "permission"])
+  const members = await db.selectFrom("space_members").select(["space_id", "actor_id", "permission", "ai_write_mode"])
     .where("actor_id", "in", agents.length ? agents.map((a) => a.id) : [null as unknown as string]).execute();
   const redirect = request.redirect_uri ? new URL(request.redirect_uri) : null;
   return {
@@ -65,7 +65,7 @@ export async function describeRequest(actor: ActorCtx, which: { id: string } | {
     returns_to: !redirect ? null : redirect.protocol === "http:" ? { this_computer: true, host: redirect.host } : { this_computer: false, host: redirect.host },
     asked_access: request.asked_access as "read" | "write",
     agents: agents.map((a) => ({
-      id: a.id, name: a.name, writes_directly: a.write_mode === "apply", created_at: new Date(a.created_at).toISOString(),
+      id: a.id, name: a.name, writes_directly: members.some((m) => m.actor_id === a.id && m.permission === "edit" && m.ai_write_mode === "apply"), created_at: new Date(a.created_at).toISOString(),
       space_ids: members.filter((m) => m.actor_id === a.id).map((m) => m.space_id),
       view_only_space_ids: members.filter((m) => m.actor_id === a.id && m.permission === "view" && listed.has(m.space_id)).map((m) => m.space_id),
     })),

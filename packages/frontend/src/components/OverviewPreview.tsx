@@ -44,9 +44,9 @@ function textUnderPoint(x: number, y: number): { text: string; offset: number } 
 
 export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, onToggleTask, onRequestEdit, citations, onOpenCitations, runPrograms }: Props) {
   const article = useRef<HTMLElement>(null);
-  // Mouse or pen over a [[link]]: a read-only preview of that note (components/LinkHoverPreview).
+  // Mouse or pen over a [[link]] or a footnote number: a read-only preview of it (components/LinkHoverPreview).
   const hover = useLinkHover({ nodes, onOpenWikilink });
-  useDomLinkHover(article, hover.sink, from?.id);
+  useDomLinkHover(article, hover.sink, { id: from?.id, text: draft });
   // The number is drawn by the stylesheet from `data-cited`, so the rendered text is not touched.
   useEffect(() => {
     const root = article.current;

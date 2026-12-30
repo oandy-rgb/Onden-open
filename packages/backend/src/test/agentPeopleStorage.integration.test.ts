@@ -14,6 +14,7 @@ import { appendEvent, loadSession, markDelivered, sessionLog, startSession } fro
 import { createSuggestions, rejectSuggestionItems } from "../services/aiSuggestions.js";
 import { createActor } from "../services/actors.js";
 import { agentWorld, sessionActor } from "./helpers/agentSessionFixture.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -53,7 +54,7 @@ describe.skipIf(!isTestDb)("agent sessions: the log and the claim", () => {
 describe.skipIf(!isTestDb)("suggestions: what a proposal and a decision store", () => {
   it("bigint event ids, items in order, timestamptz decisions; a proposal rolls back with the caller's transaction", async () => {
     const w = await agentWorld("sugstore");
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     const base = "one\n\ntwo\n\nthree\n";
     const nodeId = await w.note(base);

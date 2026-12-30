@@ -27,6 +27,7 @@ import { createNode as createNodeTool } from "../services/agentTools/createNode.
 import { agentWorld, sessionActor } from "./helpers/agentSessionFixture.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -38,7 +39,7 @@ type World = Awaited<ReturnType<typeof agentWorld>>;
 /** A world whose agent is set to suggest, with its resident token resolved as the server does. */
 async function suggestWorld(label: string) {
   const w = await agentWorld(label);
-  await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+  await setAiWrite(w.agent.id, "suggest");
   const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
   return { ...w, agent };
 }
@@ -71,7 +72,7 @@ describe.skipIf(!isTestDb)("an agent set to suggest cannot write", () => {
     const stale: ActorCtx = { ...w.agent, tokenScope: { ...w.agent.tokenScope!, writeMode: "apply" } };
     expect(await rejection(updateNode(w.ws, nodeId, { markdown: "overwritten" }, { actor: stale, source: "agent" }))).toBeInstanceOf(ScopeError);
     // an agent set to apply still writes (agents made before suggestions are unchanged)
-    await q(`UPDATE actors SET write_mode = 'apply' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "apply");
     await updateNode(w.ws, nodeId, { markdown: "written" }, { actor: w.agent, source: "agent" });
     expect((await noteBody(nodeId)).markdown).toBe("written");
   });

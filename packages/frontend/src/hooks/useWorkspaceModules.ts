@@ -46,9 +46,11 @@ export function useModulePage(setMode: (mode: string) => void) {
  * dialog or a delayed command opens its result where it was launched. */
 export function useWorkspaceModules({ node, openModule, openNote, refresh }: Options) {
   /** Open what an imported module adds (the top bar and the phone's 「更多」). */
-  const openFeature = useStableCallback((id: string) => {
+  const openFeature = useStableCallback((id: string, target?: ModuleTarget) => {
     const entry = moduleEntry(id);
-    if (entry) openModule(entry.view);
+    if (!entry) return;
+    if (target) openModule(entry.view, target);
+    else openModule(entry.view);
   });
   // Settings › Modules asks to open a function's page (lib/featureRequest).
   useEffect(() => onFeatureRequest(openFeature), [openFeature]);

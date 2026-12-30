@@ -59,7 +59,7 @@ export { useMoveNotes } from "./moveNotes";
 export { canPlaceUnder, placementCandidates, placementRefusal } from "./placement";
 export type { PlacementChild, PlacementContext, PlacementRefusal } from "./placement";
 export { PURGE_BATCH_MAX } from "./notePurge";
-export { dayNoteParentPref, dayNoteParentStore, parseDayNoteParent, useDayNoteParent } from "./dayNoteParentStore";
+export { dayNoteParentPref, dayNoteParentStore, parseDayNoteParent, useDayNoteParent, dayNoteParentsBeforePref, useDayNoteParentsBefore } from "./dayNoteParentStore";
 export { dayNotes, dayNoteParentSetting, dayNotesOutside, usableDayNoteParent, DailyNotesDisabledError, PersonalSpaceUnknownError } from "./dayNotes";
 export type { DayNoteSeed, OpenedDayNote } from "./dayNotes";
 export { noteMembershipEpoch, refreshSpaces, resetSpacesForTest } from "./spaceList";

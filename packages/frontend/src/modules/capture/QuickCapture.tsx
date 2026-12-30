@@ -65,7 +65,7 @@ import CaptureWherePicker from "./CaptureWherePicker";
 import { captureDestinationPref, captureDestinationWords, destinationOf, usableDestination, type CaptureDestination } from "./captureDestination";
 import { dictate, readCapture, withoutLink, type Dictated } from "./captureText";
 import { CAPTURED_ATTRIBUTE, ensureInboxTagId, inboxTagId } from "./inbox";
-import { OPEN_QUICK_CAPTURE_EVENT } from "./openQuickCapture";
+import { OPEN_QUICK_CAPTURE_EVENT, type OpenQuickCapture } from "./openQuickCapture";
 import "./QuickCapture.css";
 import { forgetSharedArrival } from "../../lib/captureArrival";
 import { displayTitle } from "../../lib/noteLabel";
@@ -107,6 +107,8 @@ export type QuickCaptureProps = {
   share?: IncomingShare | null;
   /** Open on mount: QuickCaptureHost mounts the box on the first request to open it. */
   startOpen?: boolean;
+  /** OpenQuickCapture.intoSpace of the request that loaded the box. */
+  startSpace?: string;
 };
 
 // An attached image's markdown, as the editor inserts an uploaded image
@@ -211,7 +213,7 @@ const KIND_IDS = ["upload"] as const;
 /** Where a capture lands, once its place is settled: under a note, or in the inbox. */
 type Landing = { parentId: string | null; inbox: boolean };
 
-export default function QuickCapture({ online, nodes, tags, create, onMore, onRefresh, initialDraft = null, share = null, startOpen = false }: QuickCaptureProps) {
+export default function QuickCapture({ online, nodes, tags, create, onMore, onRefresh, initialDraft = null, share = null, startOpen = false, startSpace }: QuickCaptureProps) {
   const hasKeyboard = useHasKeyboard();
   const t = useT();
   const journalOn = useDailyNotesEnabled();
@@ -286,9 +288,12 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   // The account's setting, or — for this capture only — what was picked on the
   // line above the box. The pick is dropped after a send.
   const [picked, setPicked] = useState<CaptureDestination | null>(null);
-  const destination = useMemo(
-    () => usableDestination(picked ?? destinationOf(storedDestination), { journalOn, noteCanHold }),
-    [picked, storedDestination, journalOn, noteCanHold],
+  const [intoSpace, setIntoSpace] = useState(startSpace);
+  // Opened for a space: its inbox, until a place is picked. No task or bookmark is made there, both of which go to the
+  // person's own space.
+  const destination = useMemo<CaptureDestination>(
+    () => usableDestination(picked ?? (intoSpace ? { kind: "inbox" } : destinationOf(storedDestination)), { journalOn, noteCanHold }),
+    [picked, intoSpace, storedDestination, journalOn, noteCanHold],
   );
   const placeName = captureDestinationWords(destination, nodes);
   const [choosing, setChoosing] = useState(false);
@@ -307,7 +312,11 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   // F5.2 — global ⌘⇧N, the phone's ＋ and the palette open the box. A custom
   // event keeps those callers out of this component's state (openQuickCapture).
   useEffect(() => {
-    const handler = () => { setSent(null); setOpen(true); };
+    const handler = (event: Event) => {
+      setSent(null);
+      setIntoSpace((event as CustomEvent<OpenQuickCapture | undefined>).detail?.intoSpace);
+      setOpen(true);
+    };
     return onWindow(OPEN_QUICK_CAPTURE_EVENT, handler);
   }, []);
 
@@ -374,7 +383,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
   // Days picked over the ones read: each holds while the words still read as the day it replaced.
   const [pickedDays, setPickedDays] = useState<Partial<Record<DayField, { read: string | null; day: string }>>>({});
   // Pictures make the capture a note, so it reads as no task.
-  const readTask = images.length === 0 ? reading.task : null;
+  const readTask = images.length === 0 && !intoSpace ? reading.task : null;
   // What was said about the draft follows it, however it changed (typing, speech, a share, a send); adjusted
   // while rendering, so no frame shows the old line beside the new words.
   const [followed, setFollowed] = useState({ text, images, readTask });
@@ -456,7 +465,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
     let savedPlace = placeName;
     let madeTask: (TaskDays & { id: string }) | undefined;
     let madeInboxTag = false;
-    const linkOnly = online && images.length === 0 ? bookmarkUrlOf(text, sharedLinkRef.current) : null;
+    const linkOnly = online && images.length === 0 && !intoSpace ? bookmarkUrlOf(text, sharedLinkRef.current) : null;
     try {
       const bookmarked = linkOnly ? await saveBookmark(linkOnly) : null;
       if (bookmarked) {
@@ -518,6 +527,7 @@ export default function QuickCapture({ online, nodes, tags, create, onMore, onRe
           id: captureId, title: deriveTitle(words), markdown: body, parent_id: landing.parentId,
           tagIds: [...(landing.tagId ? [landing.tagId] : []), ...textTagIds],
           attributes: [{ key: CAPTURED_ATTRIBUTE, value: "true" }],
+          ...(intoSpace && !landing.parentId ? { space_id: intoSpace } : {}),
         });
       }
     } catch (e) {

@@ -2966,6 +2966,7 @@
             "members": [
               {
                 "actor_id": "string",
+                "ai_write?": "string",
                 "effective?": {
                   "read": {
                     "blocked_by": "null",

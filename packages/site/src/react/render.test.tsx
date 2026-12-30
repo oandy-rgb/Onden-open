@@ -1,4 +1,4 @@
-import { firstParagraph } from "./render.js";
+import { firstParagraph } from "@onden/markdown/note-cuts";
 import { renderToString } from "react-dom/server";
 import { Render } from "@puckeditor/core/rsc";
 import { describe, expect, it } from "vitest";

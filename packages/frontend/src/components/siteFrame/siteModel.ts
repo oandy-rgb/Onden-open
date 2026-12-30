@@ -4,7 +4,7 @@
 // rule) are what the article frame switches use. No React here.
 import { validateDesign, type FrozenDesign, type SiteDesign, type SiteRow, type SiteTagPage } from "@onden/site";
 import {
-  bodyAfterTitle, drawnWikilinks, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, mediaSrc, linkPlaces, parseFrontmatter, noteSummary, plainExcerpt, plainText, readingMinutes, scanWikilinks,
+  bodyAfterTitle, drawnWikilinks, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, linkPlaces, noteSummary, plainExcerpt, plainText, readingMinutes, scanWikilinks,
   servedBlockPage, servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
 } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
@@ -361,16 +361,6 @@ export function noteTree(nodes: readonly PublishedNode[]): TreeItem[] {
 /** The first image of a note's Markdown, as written (what a shared link shows). */
 export function coverImage(markdown: string): string | undefined {
   return firstImage(markdown);
-}
-
-/** The picture a note chose as its cover, or none. The cover is opt-in, by the note's own property (its frontmatter):
- *  `cover: true` takes its first picture, `cover: <image address>` that picture. A first picture is not a cover by default:
- *  a slide or a diagram cut to a banner above the title is worse than no cover. */
-export function coverOf(markdown: string): string | undefined {
-  const value = (parseFrontmatter(markdown).cover ?? "").trim();
-  if (!value || /^(false|no|0)$/i.test(value)) return undefined;
-  if (/^(true|yes|1)$/i.test(value)) return firstImage(markdown, (url) => !!mediaSrc(url));
-  return mediaSrc(value) ? value : undefined;
 }
 
 /** Whether any published note still has a diagram the reader's browser must draw: a

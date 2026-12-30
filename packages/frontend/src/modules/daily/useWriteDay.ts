@@ -24,7 +24,8 @@ function discardWhenLeft(id: string) {
 /** The caret goes to the end of the note's text so a touch device raises its keyboard without a second tap. */
 const END = Number.MAX_SAFE_INTEGER;
 
-export function useWriteDay(existing: (date: string) => { id: string } | undefined, onOpenNode: (id: string) => void) {
+/** `space`: whose diary (dayNotes.openDay); absent: the person's own day note. */
+export function useWriteDay(existing: (date: string) => { id: string } | undefined, onOpenNode: (id: string) => void, space?: string) {
   const t = useT();
   const [starting, setStarting] = useState(false);
   async function writeDay(date: string) {
@@ -33,7 +34,7 @@ export function useWriteDay(existing: (date: string) => { id: string } | undefin
     if (starting) return;
     setStarting(true);
     try {
-      const opened = await dayNotes.openDay(date);
+      const opened = await dayNotes.openDay(date, { space });
       if (opened) {
         if (opened.created) addToast(t('"{title}" created', { title: opened.node.title }), "success");
         // Only a start the server has accepted: a day's id is the same on every device, so a delete queued behind a

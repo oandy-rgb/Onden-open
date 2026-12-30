@@ -35,6 +35,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { namingNotesFollow } from "../services/spaces.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const backend = resolve(import.meta.dirname, "../..");
 const drawing = (...ids: string[]) => JSON.stringify({ v: 1, strokes: ids.map((id, i) => ({ id, points: [[i, i], [i + 4, i + 4]] })) });
@@ -129,7 +130,7 @@ async function newSaves(c: Ctx, existing: string[]) {
                        (SELECT node_id FROM sync_node WHERE singleton), 'person')`, [c.ws, sketch, drawing("aside")]);
   // an AI's save, and a person's after it
   const agent = await persistActor(c.ws, { id: "", name: "Helper", type: "agent", role: "editor" });
-  await seedQ(`UPDATE actors SET write_mode = 'apply' WHERE id = $1`, [agent.id]);
+  await setAiWrite(agent.id, "apply");
   await seedQ(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'edit') ON CONFLICT DO NOTHING`, [c.space, agent.id]);
   const byAi = await note("Written by an AI", "human line");
   await updateNode(c.ws, byAi, { markdown: "human line\nAI line" }, { actor: agent, baseMarkdown: "human line" });

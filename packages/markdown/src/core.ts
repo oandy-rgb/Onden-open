@@ -49,6 +49,7 @@ import { remarkCallouts } from "./callouts.js";
 import { remarkCjkEmphasis } from "./cjkEmphasis.js";
 import { remarkLinearBrackets } from "./remarkLinearBrackets.js";
 import { stripFrontmatter } from "./frontmatter.js";
+import { rehypeOnlyFootnote } from "./footnotes.js";
 export { parseSkillMd, skillNoteMarkdown, skillMdMarkdown, mentionsBundledFiles, SkillMdError, SKILL_OUTPUTS, SKILL_AI_MODES, readSkillSettings, withSkillSettings } from "./skillFile.js";
 export type { ParsedSkillMd, SkillNoteInput, SkillSettings, SkillAiMode } from "./skillFile.js";
 import { sanitizeSchema, DOM_ID_PREFIX } from "./sanitizeSchema.js";
@@ -226,6 +227,8 @@ export type OndenMarkdownOptions = {
   /** Wording of the footnote section's (screen-reader) heading and the
    *  back-link's aria-label. Omitted: remark-rehype's English defaults. */
   footnoteLabels?: { heading: string; back: (referenceNumber: number) => string };
+  /** Draw only the blocks of this footnote (footnoteKey): the hover preview of its number. */
+  onlyFootnote?: string;
   /** The paragraph anchors of the note rendered (block_anchors): each block one starts gets `data-block-id`. A block's
    *  identity is not in its text, so without them no block carries an id. */
   blockAnchors?: ReadonlyArray<{ id: string; from: number; to: number }>;
@@ -262,7 +265,7 @@ export const KATEX_OPTIONS = { maxSize: 20, maxExpand: 1000 } as const;
 const BLOCK_REF = new RegExp(`^(.*)#\\^(${BLOCK_ID_PATTERN})$`);
 
 export function ondenMarkdownCore(
-  { profile, math = true, wikilinkHref, wikilinkLabel: labelOf, embeds = false, footnoteLabels, blockAnchors }: OndenMarkdownOptions,
+  { profile, math = true, wikilinkHref, wikilinkLabel: labelOf, embeds = false, footnoteLabels, onlyFootnote, blockAnchors }: OndenMarkdownOptions,
   { highlight, katex }: MarkdownEnhancers = {},
 ): OndenMarkdown {
   // ^block-id and key:: value markers are hidden before any plugin reads them
@@ -285,6 +288,7 @@ export function ondenMarkdownCore(
     [rehypeSanitize, sanitizeSchema],
     ...(profile === "app" ? [] : [rehypeOnlyMediaDataSrc]),
     rehypeLinkPrefixedIds,
+    ...(onlyFootnote === undefined ? [] : [[rehypeOnlyFootnote, onlyFootnote] as Pluggable]),
     // After sanitize: their output is produced by trusted code, not the note.
     ...(highlight ? [[rehypeHighlightCode, highlight] as Pluggable] : []),
     ...(katex ? [[katex, KATEX_OPTIONS] as Pluggable] : []),

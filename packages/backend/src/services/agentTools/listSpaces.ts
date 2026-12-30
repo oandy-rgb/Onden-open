@@ -1,3 +1,4 @@
+import { writesDirectlyIn } from "../../spine/aiWrite.js";
 import { z } from "zod";
 import { db } from "../../dbKysely.js";
 import { spaceAccess } from "../../spine/spaceAccess.js";
@@ -34,8 +35,7 @@ export const listSpaces: AgentTool<z.infer<typeof Args>, { spaces: SpaceEntry[] 
     for (const space of spaces) {
       const access = await spaceAccess(actor, space.id);
       if (!access?.read) continue;
-      const suggestOnly = actor.type === "agent" && actor.tokenScope?.writeMode === "suggest";
-      out.push({ id: space.id, name: space.name, kind: space.kind, permission: access.write ? (suggestOnly ? "suggest" : "edit") : stored.get(space.id) === "suggest" ? "suggest" : "view" });
+      out.push({ id: space.id, name: space.name, kind: space.kind, permission: access.write ? (writesDirectlyIn(actor, space.id) ? "edit" : "suggest") : stored.get(space.id) === "suggest" ? "suggest" : "view" });
     }
     return { spaces: out };
   },

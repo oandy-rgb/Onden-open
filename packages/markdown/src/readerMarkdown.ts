@@ -15,6 +15,8 @@ import { standaloneAttributeLines } from "./attributeLines.js";
 import { BLOCK_ID_PATTERN } from "./blockId.js";
 import { frontmatterLength } from "./frontmatter.js";
 import { parseExportTree } from "./gfmTree.js";
+import { parseInkRegion } from "./inkRegion.js";
+import { scanWikilinks, splitWikilink, wikilinkTarget } from "./text.js";
 
 /** A cut out of a text, `[from, to)`; lists of them are sorted and apart. */
 type Span = readonly [from: number, to: number];
@@ -52,6 +54,31 @@ export function readerMarkdown(markdown: string): string {
  *  note's body (a table cell, a block's label), where `a:: b` is its own words. */
 export function withoutHtmlComments(text: string): string {
   return cut(text, commentSpans(text));
+}
+
+/** A link to a note readers cannot open: its target as written, and what they see instead. */
+export type InertLink = { target: string; shownAs: string };
+
+/** `markdown` with every link to a note that `opens` refuses as plain words: the link's own label, else `privateText`.
+ *  `onInert` hears each. */
+export function withInertLinks(markdown: string, opens: (target: string) => boolean, privateText: string, onInert?: (link: InertLink) => void): string {
+  if (!markdown.includes("[[")) return markdown;
+  let out = "", last = 0;
+  for (const m of scanWikilinks(markdown)) {
+    // The note part only, as edges resolve it: `#Heading` and `#^block`
+    // point inside the note. `[[#Heading]]` stays in this note.
+    const target = wikilinkTarget(m.body);
+    if (target === "" || opens(target)) continue;
+    const alias = splitWikilink(m.body).alias?.trim();
+    // A quoted region of a drawing (`|ink=頁@x,y,w,h`) is no label: it never shows.
+    const shownAs = alias && !parseInkRegion(alias) ? alias : privateText;
+    onInert?.({ target, shownAs });
+    // An embed (`![[…]]`) of it reads the same, without its `!`.
+    const start = m.start > 0 && markdown[m.start - 1] === "!" ? m.start - 1 : m.start;
+    out += markdown.slice(last, start) + shownAs;
+    last = m.end;
+  }
+  return last === 0 ? markdown : out + markdown.slice(last);
 }
 
 function commentSpans(source: string): Span[] {

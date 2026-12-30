@@ -102,7 +102,9 @@
 
 日記是模組 `daily`，預設開。`packages/frontend/src/lib/data/dayNotes.ts` 的 `openDay`／`openToday` 是唯一開始日記的地方；
 模組關著時拋 `DailyNotesDisabledError`（只查不建時回 null），呼叫端先問 `dailyNotesEnabled()`／`useDailyNotesEnabled()`（`day-notes` 殼層功能）。
-關著時今日筆記、導覽的「日記」、首頁的今日區塊與每日範本都隱藏，開啟時不再自動建立今天的筆記；**既有日記不刪不改**，就是一般筆記。
+關著時今日筆記、導覽的「日記」、首頁的今日區塊與每日範本都隱藏，開啟時不再自動建立今天的筆記；**既有日記不刪不改**。
+日記本身不列在筆記清單裡（2026-12-29）；功能關著時，在「設定 › 功能 › 日記」列出這些筆記。放在日記底下的筆記與資料夾照舊在清單上。
+共用空間可以加上自己的日記（一天一篇），從那個空間的頁打開；「今天」照舊寫自己的。
 任務模組也開著時，日記的畫面宣告 `hostedBy: "tasks"`：不在導覽裡，開它就是開日程頁的「日記」分頁（`openInHost`；見 [day-timeline.md](day-timeline.md) §9）。
 後端掛唯讀的 `GET /api/day/:date/lens`，模組閘門只擋寫入。「新日記放在哪裡」是帳號偏好，存在這台裝置，只在建立時用。
 

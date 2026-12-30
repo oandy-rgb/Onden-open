@@ -104,6 +104,7 @@ const GATED = {
 // relative path → documented reason the FROM/JOIN content_nodes is NOT a served,
 // actor-facing read (so it's exempt from a read-policy primitive).
 const INTERNAL = {
+  "spine/aiWrite.ts": "write path of an AI: the two note ids of the link being written, so that their spaces can be asked (spaceScope.ts spacesOfNotes); serves nothing",
   "spine/noteSlugs.ts": "write path of a slug (a move, a restore, a change bundle): looks up which live note of a space holds a slug, to give the writing note a free one; serves nothing",
   "services/history/bodyEvents.ts": "saveOnDaySql joins content_nodes only to tell a tag's or system note's saves (events) from a note's (versions: spine/noteVersions.ts hasVersionList's rule); the day lens that uses it scopes the notes itself (readableScopeSql); serves nothing",
   "spine/noteVersions.ts": "write path: recordVersion reads the note's node kind (whether it has a version list) inside the write that changes it; its content_nodes read serves nothing (the version lookups are a STORES entry)",

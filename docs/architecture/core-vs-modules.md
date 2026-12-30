@@ -26,7 +26,7 @@
 `explainers`（互動講解：筆記與 AI 回答裡按「執行」才跑的小程式，預設關）、
 `ai`（預設關著，同意一次才開；`skills` 依賴它）。
 永遠開著（這是明確決定，測試鎖住清單）：視圖版面 `table`／`kanban`／`calendar`／`gallery`、白板 `canvas` 與簡報 `slides`（業主 2026-11-15）。
-內建、沒有開關：`capture`（收件匣）、`graph`（關係圖）、`importers`（匯入）、`handwriting`（手寫）。
+內建、沒有開關：`capture`（收件匣）、`graph`（關係圖）、`importers`（匯入）、`handwriting`（手寫）、`spacepage`（空間自己的頁）。
 
 實驗、由伺服器的環境變數開（不是工作區的開關）：`collab`（即時共編，`ONDEN_REALTIME_COLLAB=1`，預設關；關著時不掛路由、bootstrap 不帶 `features.realtime_collab`、前端不下載它的程式。見 [realtime-collab.md](realtime-collab.md)）。
 後端與前端的註冊表各有一份清單（`modules/index.ts`），資料夾與註冊互相對照由測試守住。

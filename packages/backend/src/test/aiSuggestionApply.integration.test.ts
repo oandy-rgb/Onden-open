@@ -16,6 +16,7 @@ import { inboxQueue } from "../services/inboxQueue.js";
 import { suggestEdit } from "../services/agentTools/suggestEdit.js";
 import { updateNode as updateNodeTool } from "../services/agentTools/updateNode.js";
 import { agentWorld } from "./helpers/agentSessionFixture.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 // Accepting a suggestion queues the note's dispatchers; let them finish before the pool goes, or one still running
@@ -27,7 +28,7 @@ const TIGHT = "作者質疑兩點：\n\n- 「幻覺」這個詞，各家的定�
 
 async function world(label: string) {
   const w = await agentWorld(label);
-  await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+  await setAiWrite(w.agent.id, "suggest");
   const agent: ActorCtx = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
   return { ...w, agent };
 }

@@ -145,11 +145,12 @@ for (const screen of ["study", "status"]) {
         const pane = el.closest("[data-pane-id]")?.getBoundingClientRect();
         const host = pane?.width ? pane : el.parentElement!.getBoundingClientRect();
         const box = el.getBoundingClientRect();
-        const title = el.querySelector(".panel-header-title")!.getBoundingClientRect();
+        // A computer's page names itself inside the panel; a phone's in the row above it (PhonePageHead).
+        const title = el.querySelector(".panel-header-title")?.getBoundingClientRect();
         return {
           width: box.width, maxWidth: Math.min(host.width, 760),
           center: Math.round(box.left + box.right - host.left - host.right),
-          inset: title.left - box.left, top: title.top - box.top,
+          inset: title ? title.left - box.left : null, top: title ? title.top - box.top : null,
           overflow: el.scrollWidth - el.clientWidth,
         };
       }));
@@ -184,6 +185,15 @@ for (const screen of ["study", "status"]) {
       await expect(panel).toHaveCount(1);
       await expect(loaded).toBeVisible();
       expect((await measure())[0]).toMatchObject({ width: 390, center: 0, overflow: 0 });
+      await expect(page.locator(".phone-page-head__title")).toBeVisible();
+      // What the page holds keeps the same room on both sides.
+      const room = await page.locator(screen === "status" ? ".review-status-today" : ".review-card-head").evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const host = el.closest(".review-panel")!.getBoundingClientRect();
+        return { left: box.left - host.left, right: host.right - box.right };
+      });
+      expect(room.left).toBeGreaterThan(0);
+      expect(room.right).toBeCloseTo(room.left, 0);
       await page.screenshot({ path: info.outputPath(`${screen}-phone.png`) });
     } finally {
       await page.goto("about:blank");

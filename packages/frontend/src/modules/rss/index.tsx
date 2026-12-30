@@ -35,6 +35,7 @@ export { useRssUnread, primeRssSources, useRssSourceCount, type RssSource } from
 export const rssModule: FrontendModule = {
   id: "rss",
   // Its sources and saved articles are read in 閱讀; one filed under a note is that note's.
+  spaceFeature: () => import("./spaceFeature"),
   featureNotes: () => (note, filedUnder) => filedUnder === null && note.source_type === "rss" ? { spaceId: note.space_id ?? null } : null,
   library: {
     // A visible subscription. Subscriptions are a table, not notes (migration

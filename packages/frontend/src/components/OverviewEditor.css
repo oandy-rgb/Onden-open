@@ -373,15 +373,15 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   display: none;
 }
 
-/* Links in the note preview read as links, matching the editor (lib/editorLinks):
+/* Links in the note preview and in a hover preview window read as links, matching the editor (lib/editorLinks):
    accent text with a soft underline. [[wikilinks]] keep their chip style. */
-.obsidian-preview a:not(.editor-wikilink) {
+:is(.obsidian-preview, .link-preview-body) a:not(.editor-wikilink) {
   color: var(--ac-accent);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ac-accent) 45%, transparent);
   text-underline-offset: 3px;
 }
-.obsidian-preview a:not(.editor-wikilink):hover { text-decoration-color: var(--ac-accent); }
+:is(.obsidian-preview, .link-preview-body) a:not(.editor-wikilink):hover { text-decoration-color: var(--ac-accent); }
 
 /* Phone note header, quiet (A+C 「安靜寫作」: few things, no boxes, space
  * between them). The trail to the parent; the title; the one grey line with the

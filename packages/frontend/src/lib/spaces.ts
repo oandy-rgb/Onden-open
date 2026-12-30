@@ -38,10 +38,15 @@ export type Space = {
   /** I am in it and nobody else is. Absent from an older server, or a list this device kept before it said so. */
   only_me?: boolean;
 };
-export type SpaceMember = { id: string; name: string; type: "human" | "agent"; permission: SpacePermission };
+export type SpaceMember = { id: string; name: string; type: "human" | "agent"; permission: SpacePermission; ai_write?: "suggest" | "apply" };
 /** MovePreview as the app holds it: the wire sends the epoch as a digit string
  *  (a Postgres bigint); spaceApi.previewMove turns it into a number, like the sync delta's. */
 export type MovePreviewNumericEpoch = Omit<MovePreview, "membership_epoch"> & { membership_epoch: number };
+
+/** personalSpaceId, followed as the list arrives. */
+export function usePersonalSpaceId(): string | null {
+  return useSyncExternalStore(subscribeSpaces, personalSpaceId);
+}
 
 // The owner flag is not kept here: lib/capabilities.ts reads it from the
 // bootstrap (actor_is_owner), the one source.
@@ -50,6 +55,12 @@ export function useSpaces(online: boolean): SpacesState {
   const snapshot = useSyncExternalStore(subscribeSpaces, spacesNow);
   useEffect(() => { if (online) void refreshSpaces(); }, [online]);
   return snapshot;
+}
+
+/** Whether the space's page lists `feature`: what was chosen for the space, else every feature on the person's own
+ *  space and those made for a shared one. */
+export function spacePageLists(space: Pick<Space, "kind" | "capabilities">, feature: { id: string; inShared?: true }): boolean {
+  return space.capabilities[`page:${feature.id}`] ?? (space.kind === "personal" || feature.inShared === true);
 }
 
 /** Whether the viewer is the only one in the space: its members, not its kind. Without the server's word

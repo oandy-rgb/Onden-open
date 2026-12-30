@@ -12,6 +12,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { moveGraphPosition } from "../services/boardWrites.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
@@ -49,7 +50,7 @@ describe.skipIf(!isTestDb)("graph position events", () => {
       id: "", name: "Graph Agent", role: "editor", type: "agent",
       tokenScope: { tokenId: "", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null },
     });
-    await seedQ(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1::uuid`, [agent.id]);
+    await setAiWrite(agent.id, "suggest");
     space = await makeSpace(ws, `graph ${Date.now()}`, [{ id: owner.id, permission: "edit" }, { id: viewer.id, permission: "view" }, { id: agent.id, permission: "edit" }]);
   });
   afterAll(async () => { await pool.end(); });

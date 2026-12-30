@@ -17,6 +17,8 @@ export type RssDisplayMode = "text" | "image" | "video";
 
 export type RssSource = {
   id: string;
+  /** Absent from an older server. */
+  space_id?: string;
   title: string;
   url: string | null;
   fetch_interval_minutes: number;

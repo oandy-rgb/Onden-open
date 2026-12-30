@@ -4,6 +4,8 @@ import type { BodyConflict } from "../eventLog/index.js";
 import type { AgentTool } from "./types.js";
 import { EditArgs as Args } from "./editArgs.js";
 import { cardAdvice } from "./cardAdvice.js";
+import { writesNoteDirectly } from "../../spine/aiWrite.js";
+import { OutsideContentError } from "../../spine/toolScope.js";
 import { suggestEdit, type SuggestEditResult } from "./suggestEdit.js";
 
 type UpdateNodeResult = {
@@ -36,21 +38,31 @@ export const updateNode: AgentTool<z.infer<typeof Args>, UpdateNodeResult | Sugg
     "The result's markdown is the saved body, the base_markdown for your next " +
     "edit. Triggers the full side-effect chain (version capture, wikilink + " +
     "block-id sync, attribute dispatcher). You need edit rights in the note's space. " +
-    "If you were set to suggest edits, the note is NOT changed: the edit is saved as a " +
-    "suggestion the user accepts place by place, and the result says so.",
+    "Where you are set to suggest edits (listSpaces says which spaces), the note is NOT changed: the edit is saved as a " +
+    "suggestion the user accepts place by place, and the result says so. The same happens, wherever you are, to an edit that adds " +
+    "a picture, video or embed from outside Onden that the note did not have.",
   inputSchema: Args,
   async handler(args, ctx) {
     const { actor, workspaceId, dryRun } = ctx;
-    // An agent set to suggest never writes: the same edit is filed for review.
-    if (actor.tokenScope?.writeMode === "suggest") return suggestEdit.handler(args, ctx);
-    const { node, eventId, bodyConflicts } = await saveNode(workspaceId, args.id, {
-      ...(args.title !== undefined ? { title: args.title } : {}),
-      ...(args.markdown !== undefined ? { markdown: args.markdown } : {}),
-    }, {
-      actor, source: "agent", dryRun,
-      ...(args.markdown !== undefined ? { baseMarkdown: args.base_markdown } : {}),
-      // No editor session writes the agent's `^id`s, so the save does, base or not.
-    });
+    // In a space where this AI only suggests, the same edit is filed for review.
+    if (!(await writesNoteDirectly(actor, args.id))) return suggestEdit.handler(args, ctx);
+    let saved: Awaited<ReturnType<typeof saveNode>>;
+    try {
+      saved = await saveNode(workspaceId, args.id, {
+        ...(args.title !== undefined ? { title: args.title } : {}),
+        ...(args.markdown !== undefined ? { markdown: args.markdown } : {}),
+      }, {
+        actor, source: "agent", dryRun,
+        ...(args.markdown !== undefined ? { baseMarkdown: args.base_markdown } : {}),
+        // No editor session writes the agent's `^id`s, so the save does, base or not.
+      });
+    } catch (error) {
+      if (!(error instanceof OutsideContentError)) throw error;
+      // The save rolled back whole; the same edit is filed for a person to look at.
+      const filed = await suggestEdit.handler(args, ctx);
+      return { ...filed, note: "saved as a suggestion, not to the note: it adds a picture, video or embed from outside Onden that the note did not have, and a person looks first. Do not send it again." };
+    }
+    const { node, eventId, bodyConflicts } = saved;
     const cardNotes = args.markdown !== undefined ? await cardAdvice(workspaceId, args.base_markdown ?? "", node.markdown as string) : [];
     return {
       id: node.id as string, slug: node.slug as string, title: node.title as string,

@@ -16,6 +16,7 @@ import { checkAsync } from "../helpers/propsConfig.js";
 import { pair } from "../helpers/markdownDocPairs.js";
 import { splitParagraphs } from "@onden/markdown";
 import { updateNode } from "../../services/nodeUpdate.js";
+import { setAiWrite } from "../helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -24,7 +25,7 @@ const RUN_CAP = process.env.PROPS_RUNS ? Infinity : 12;
 describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
   it("in any order gives the AI's text, with no place found stale", async () => {
     const w = await agentWorld("accept-prop");
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     await checkAsync(fc.asyncProperty(pair, fc.array(fc.nat(1000), { minLength: 200, maxLength: 200 }), async ({ base, proposed }, keys) => {
       const nodeId = await w.note(base);
@@ -43,7 +44,7 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
 
   async function endsOfBothWays(name: string) {
     const w = await agentWorld(name);
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     /** The note accepted at once, and one place at a time, after the person rewrote the paragraphs `which`. */
     return async (base: string, proposed: string, which: number | number[], orderOf = (n: number) => [...Array(n).keys()]): Promise<string[]> => {
@@ -107,7 +108,7 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
     ["the moved paragraph rewritten at its new place, the old one still taken out", "c\n\na\n\nb\n", "a\n\nb\n\nc\n", [1, 0], "c", "mine", "a\n\nb\n\nmine\n"],
   ])("writes in the proposal's place after the person rewrote what was accepted: %s", async (_name, base, proposed, [first, then], was, mine, end) => {
     const w = await agentWorld("accept-between");
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     const nodeId = await w.note(base);
     const saved = await createSuggestions(w.ws, { actor: agent, proposer: { agentActorId: agent.id, sessionId: null }, nodeId, baseMarkdown: base, proposedMarkdown: proposed });

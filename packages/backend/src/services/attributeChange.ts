@@ -421,3 +421,8 @@ export async function storedAttributesForJob(workspaceId: string, noteId: string
   return db.selectFrom("node_attributes").select(["key", "value", "value_type", "is_inheritable", "source"])
     .where("workspace_id", "=", workspaceId).where("node_id", "=", noteId).where("key", "in", [...keys]).execute();
 }
+
+/** Every stored property value of the notes `noteIds`. */
+export async function attributeValuesOf(workspaceId: string, noteIds: readonly string[]): Promise<Array<{ node_id: string; key: string; value: string }>> {
+  return db.selectFrom("node_attributes").select(["node_id", "key", "value"]).where("workspace_id", "=", workspaceId).where("node_id", "in", [...noteIds]).execute();
+}

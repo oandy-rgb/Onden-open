@@ -194,13 +194,15 @@ async function loadSpace(workspaceId: string, spaceId: string): Promise<SpaceMet
 
 /** Who a person would call a member: the built-in System account is
  *  infrastructure, not someone to list or notify (memberCandidates hides it too). */
-async function members(spaceId: string): Promise<Array<{ id: string; name: string; type: "human" | "agent"; permission: SpacePermission }>> {
-  const r = await q<{ id: string; name: string; type: "human" | "agent"; permission: SpacePermission }>(
-    `SELECT a.id::text, a.name, a.type, m.permission FROM space_members m JOIN actors a ON a.id = m.actor_id
+type MemberRow = { id: string; name: string; type: "human" | "agent"; permission: SpacePermission; ai_write?: AiWrite };
+
+async function members(spaceId: string): Promise<MemberRow[]> {
+  const r = await q<MemberRow>(
+    `SELECT a.id::text, a.name, a.type, m.permission, CASE WHEN a.type = 'agent' THEN m.ai_write_mode END AS ai_write FROM space_members m JOIN actors a ON a.id = m.actor_id
       WHERE m.space_id = $1 AND a.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL} AND a.type <> 'session' ORDER BY a.name, a.id`,
     [spaceId],
   );
-  return r.rows;
+  return r.rows.map(({ ai_write, ...row }) => (ai_write ? { ...row, ai_write } : row));
 }
 
 export async function membershipEpoch(workspaceId: string): Promise<string> {
@@ -466,8 +468,10 @@ export async function relinkAfterMove(workspaceId: string, ids: string[]): Promi
 // exactly its owner and no one else, and its switches are theirs.
 
 const CAPABILITY_KEYS = ["publish", "external_ai", "backup", "shared_seen", "members_can_move_out"] as const;
-export type CapabilityKey = (typeof CAPABILITY_KEYS)[number];
-export const isCapabilityKey = (k: string): k is CapabilityKey => (CAPABILITY_KEYS as readonly string[]).includes(k);
+export type CapabilityKey = (typeof CAPABILITY_KEYS)[number] | `page:${string}`;
+/** `page:<feature>` only lists a row on the space's page; no reader or writer changes with it. */
+export const isCapabilityKey = (k: string): k is CapabilityKey =>
+  (CAPABILITY_KEYS as readonly string[]).includes(k) || /^page:[a-z_]{1,40}$/.test(k);
 
 export async function createSharedSpace(authenticated: ActorCtx, workspaceId: string, name: string, opts: { id?: string } = {}): Promise<{ id: string }> {
   return withEventTransaction(workspaceId, async () => {
@@ -519,7 +523,7 @@ export async function updateSpace(
     }
     const name = changes.name === undefined || space.kind !== "personal" ? changes.name : personalSpaceNameToStore(changes.name);
     const caps = { ...space.capabilities, ...(changes.capabilities ?? {}) };
-    const switched = (key: CapabilityKey) =>
+    const switched = (key: (typeof CAPABILITY_KEYS)[number]) =>
       changes.capabilities?.[key] !== undefined && (caps[key] === true) !== (space.capabilities[key] === true);
     // external_ai decides what agent tokens read, publish what anonymous
     // readers see: flipping either changes someone's readable set.
@@ -603,9 +607,15 @@ export async function memberCandidates(authenticated: ActorCtx, workspaceId: str
   return r.rows;
 }
 
-/** Set (permission) or remove (null) a member. */
+/** What an AI member's changes to this space's notes do (spine/aiWrite.ts): wait to be accepted, or go straight in. */
+export type AiWrite = "suggest" | "apply";
+
+/** Set (permission) or remove (null) a member. `aiWrite` is an AI member's way of writing here; without it the member keeps
+ *  the one it has, a new one only suggests, and one who may not edit is put back to suggesting, so that giving the right to
+ *  edit again never brings direct writing back by itself. */
 export async function setMember(
   authenticated: ActorCtx, workspaceId: string, spaceId: string, memberId: string, permission: StoredSpacePermission | null,
+  aiWrite?: AiWrite,
 ): Promise<void> {
   await withEventTransaction(workspaceId, async () => {
     const actor = await resolveCurrentActor(authenticated, workspaceId);
@@ -613,20 +623,26 @@ export async function setMember(
     if (!space) throw new SpaceMoveError(404, "not_found", "space not found");
     if (space.kind === "personal") throw new SpaceMoveError(409, "personal_space", "a personal space has only its owner");
     if (space.kind === "system") throw new SpaceMoveError(409, "system_space", "the system space has no members to manage");
-    const target = (await q<{ id: string }>(`SELECT id::text FROM actors WHERE id::text = $1 AND workspace_id = $2`, [memberId, workspaceId])).rows[0];
+    const target = (await q<{ id: string; type: string }>(`SELECT id::text, type FROM actors WHERE id::text = $1 AND workspace_id = $2`, [memberId, workspaceId])).rows[0];
     if (!target) throw new SpaceMoveError(404, "not_found", "member not found");
-    const previous = (await q<{ permission: StoredSpacePermission }>(
-      `SELECT permission FROM space_members WHERE space_id = $1 AND actor_id::text = $2`, [spaceId, memberId])).rows[0]?.permission ?? null;
+    if (aiWrite !== undefined && target.type !== "agent") throw new SpaceMoveError(409, "not_an_ai", "only an AI has a way of writing");
+    const stored = (await q<{ permission: StoredSpacePermission; ai_write_mode: AiWrite }>(
+      `SELECT permission, ai_write_mode FROM space_members WHERE space_id = $1 AND actor_id::text = $2`, [spaceId, memberId])).rows[0];
+    const previous = stored?.permission ?? null;
+    // only a member who may edit writes any way but suggesting; the two columns are one unit between nodes, so this holds after a merge
+    const nextAiWrite: AiWrite = permission === "edit" ? aiWrite ?? stored?.ai_write_mode ?? "suggest" : "suggest";
     await mutate({
       actor, workspaceId,
       authority: { kind: "space", spaceId, need: "manage" },
       affectsMembership: true,
       event: { type: "SPACE_MEMBER_SET", targetType: "space", targetId: spaceId,
-        payload: { actor_id: memberId, permission, previous_permission: previous } },
+        payload: { actor_id: memberId, permission, previous_permission: previous,
+          ...(target.type === "agent" ? { ai_write: nextAiWrite, previous_ai_write: stored?.ai_write_mode ?? null } : {}) } },
       apply: async () => {
         if (permission === null) await q(`DELETE FROM space_members WHERE space_id = $1 AND actor_id::text = $2`, [spaceId, memberId]);
-        else await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, $3)
-                      ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = EXCLUDED.permission`, [spaceId, memberId, permission]);
+        else await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2::uuid, $3, $4)
+                      ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = EXCLUDED.permission, ai_write_mode = EXCLUDED.ai_write_mode`,
+          [spaceId, memberId, permission, nextAiWrite]);
       },
     });
   });

@@ -43,6 +43,10 @@ export type SidebarDropChoice = { node: ContentNode; target: ContentNode; isGrou
 
 type DropPos = "above" | "below" | "into";
 
+/** The row a note is let go on. `drawnParent`: set when the tree draws that row under another parent than its own
+ *  (lib/sidebarTidy drawnUnder; null = the top). */
+type RowDrop = { id: string; pos: DropPos; isGroup: boolean; drawnParent?: string | null };
+
 export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodeParentId }: UseSidebarDragOptions) {
   const { canEdit, canMoveInto, canMoveOut } = useCapabilities(online);
   const { spaces } = useSpaces(online);
@@ -101,7 +105,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     width: number;
     height: number;
   } | null>(null);
-  const sbDropTargetRef = useRef<{ id: string; pos: DropPos; isGroup: boolean } | null>(null);
+  const sbDropTargetRef = useRef<RowDrop | null>(null);
   const sbTagDropRef = useRef<string | null>(null);
   const sbSpaceDropRef = useRef<string | null>(null);
   const touchGuardRef = useRef(createTouchPressGuard());
@@ -114,23 +118,31 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     }
   }, [selectedNodeId, selectedNodeParentId]);
 
+  /** The parent `dragged` gets when let go at `drop`: the row itself for "into", else the parent the row is drawn
+   *  under — never one the tree does not show. Beside a note it already shares its real parent with, it is a
+   *  reorder there and the parent stays. */
+  function parentAt(dragged: ContentNode, target: ContentNode, { pos, drawnParent }: Pick<RowDrop, "pos" | "drawnParent">): string | null {
+    if (pos === "into") return target.id;
+    const real = target.parent_id ?? null;
+    return drawnParent === undefined || real === (dragged.parent_id ?? null) ? real : drawnParent;
+  }
+
   /** Whether dropping `dragId` at `pos` of row `targetId` is a place the note
    *  may go (lib/data canPlaceUnder, the one placement rule — D101): not a
    *  tag, not itself or a descendant, the same space, live, a parent this
-   *  person can edit. "into" makes the row the parent; above/below makes the
-   *  row's parent the parent. A drop that keeps the parent (a reorder) is not
-   *  a move and needs no placement.
+   *  person can edit. The parent is parentAt's. A drop that keeps the parent
+   *  (a reorder) is not a move and needs no placement.
    *
    *  Beside a top-level row the parent is the top level, which the rule always
    *  allows — but the sidebar groups top-level notes by space, so a line
    *  beside another space's row would show the note landing in that space
    *  while it stays in its own. A parent change never moves spaces by itself:
    *  such a drop is a move to that space (spaceDrop), confirmed first. */
-  function dropAllowed(dragId: string, targetId: string, pos: DropPos): boolean {
+  function dropAllowed(dragId: string, targetId: string, drop: Pick<RowDrop, "pos" | "drawnParent">): boolean {
     const dragged = nodeIndexOf(nodes).get(dragId);
     const target = nodeIndexOf(nodes).get(targetId);
     if (!dragged || !target || dragId === targetId) return false;
-    const parentId = pos === "into" ? target.id : target.parent_id ?? null;
+    const parentId = parentAt(dragged, target, drop);
     if (parentId === null) return !dragged.space_id || !target.space_id || dragged.space_id === target.space_id;
     if (parentId === (dragged.parent_id ?? null)) return true;
     return canPlaceUnder(nodeIndexOf(nodes).get(parentId), dragged, { nodes, canEdit });
@@ -149,19 +161,19 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
 
   /** Where dropping `dragId` at `pos` of row `targetId` would move it, when that row is in
    *  another space and the move is allowed: the space and the note it ends up under there. */
-  function spaceDrop(dragId: string, targetId: string, pos: DropPos): { to: Space; parentId: string | null } | null {
+  function spaceDrop(dragId: string, targetId: string, drop: Pick<RowDrop, "pos" | "drawnParent">): { to: Space; parentId: string | null } | null {
     const dragged = nodeIndexOf(nodes).get(dragId);
     const target = nodeIndexOf(nodes).get(targetId);
     if (!dragged || !target || dragId === targetId || !dragged.space_id || !target.space_id || dragged.space_id === target.space_id) return null;
     const to = spaces.find((s) => s.id === target.space_id);
-    const parentId = pos === "into" ? target.id : target.parent_id ?? null;
+    const parentId = parentAt(dragged, target, drop);
     return to && spaceMoveAllowed(dragged, to, parentId) ? { to, parentId } : null;
   }
 
   /** Why dropping `dragId` into `targetId` cannot move it there, or null when it can:
    *  the same answer as the drop highlight (dropAllowed, or a confirmed move to another space). */
   function intoMoveRefusal(dragId: string, targetId: string): DropRefusal | null {
-    if (spaceDrop(dragId, targetId, "into") || dropAllowed(dragId, targetId, "into")) return null;
+    if (spaceDrop(dragId, targetId, { pos: "into" }) || dropAllowed(dragId, targetId, { pos: "into" })) return null;
     const byId = nodeIndexOf(nodes);
     return placementRefusal(byId.get(targetId), byId.get(dragId), { nodes, canEdit }) ?? "forbidden";
   }
@@ -267,16 +279,18 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
 
     // An invalid drop shows no target at all (no line, no highlight), rather
     // than a target the server then refuses and the move rolls back.
-    const moving = spaceDrop(drag.id, id, pos);
+    const drawn = el.dataset.sbDrawnParent;
+    const drawnParent = drawn === undefined ? undefined : drawn || null;
+    const moving = spaceDrop(drag.id, id, { pos, drawnParent });
     // On a row (not between rows) a shortcut is the other choice, so a row the note cannot move into
     // still takes the drop when it can be placed there as well (SidebarDropChoice).
-    if (!moving && !dropAllowed(drag.id, id, pos) && !(pos === "into" && alsoPlaceRefusal(drag.id, id) === null)) {
+    if (!moving && !dropAllowed(drag.id, id, { pos, drawnParent }) && !(pos === "into" && alsoPlaceRefusal(drag.id, id) === null)) {
       sbDropTargetRef.current = null;
       setSbDropTarget(null);
       return null;
     }
 
-    sbDropTargetRef.current = { id, pos, isGroup };
+    sbDropTargetRef.current = { id, pos, isGroup, drawnParent };
     setSbDropTarget({ id, pos, moveTo: moving ? spaceLabel(moving.to) : undefined });
     // The "into" band starts the wait (it is the drop the row is drawn for); once waiting, the finger may drift
     // into the row's upper or lower quarter without restarting it, as long as it stays on the row.
@@ -376,7 +390,7 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       onSbDragEnd();
       if (srcId && tagDrop) void dropOnTag(srcId, tagDrop, opened);
       else if (srcId && headingSpaceId) askToMoveToSpace(srcId, headingSpaceId, null);
-      else if (srcId && drop) dropOnRow(srcId, drop.id, drop.isGroup, drop.pos, x, y);
+      else if (srcId && drop) dropOnRow(srcId, drop, x, y);
     };
     const tookPress = beginTouchHold(e, touchGuardRef.current, {
       onLift: () => { activate(); showOverlay(startX, startY); },
@@ -474,12 +488,13 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
 
   /** A drop on `targetId`: between rows it reorders (or moves) at once; on the row itself, unless the
    *  note is already its child, the person picks moving it there or also placing it there. */
-  function dropOnRow(srcId: string, targetId: string, isGroup: boolean, pos: DropPos, x: number, y: number) {
+  function dropOnRow(srcId: string, drop: RowDrop, x: number, y: number) {
+    const { id: targetId, isGroup, pos } = drop;
     const byId = nodeIndexOf(nodes);
     const node = byId.get(srcId);
     const target = byId.get(targetId);
     if (pos !== "into" || !node || !target || node.parent_id === targetId) {
-      void performSidebarDrop(srcId, targetId, isGroup, pos);
+      void performSidebarDrop(srcId, targetId, isGroup, pos, drop.drawnParent);
       return;
     }
     setSbDropChoice({ node, target, isGroup, x, y, moveRefusal: intoMoveRefusal(srcId, targetId), alsoRefusal: alsoPlaceRefusal(srcId, targetId) });
@@ -508,14 +523,14 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
     }
   }
 
-  async function performSidebarDrop(srcId: string, targetId: string, isGroup: boolean, pos: DropPos) {
+  async function performSidebarDrop(srcId: string, targetId: string, isGroup: boolean, pos: DropPos, drawnParent?: string | null) {
     if (!srcId || srcId === targetId || !online) return;
     const srcNode = nodeIndexOf(nodes).get(srcId);
     const tgtNode = nodeIndexOf(nodes).get(targetId);
     if (!srcNode || !tgtNode) return;
-    const moving = spaceDrop(srcId, targetId, pos);
+    const moving = spaceDrop(srcId, targetId, { pos, drawnParent });
     if (moving) { askToMoveToSpace(srcId, moving.to.id, moving.parentId); return; }
-    if (!dropAllowed(srcId, targetId, pos)) return;
+    if (!dropAllowed(srcId, targetId, { pos, drawnParent })) return;
 
     if (pos === "into") {
       if (srcNode.parent_id === targetId) return;
@@ -526,14 +541,16 @@ export function useSidebarDrag({ nodes, online, selectedNodeId, selectedNodePare
       return;
     }
 
-    const newParentId = tgtNode.parent_id ?? null;
+    const newParentId = parentAt(srcNode, tgtNode, { pos, drawnParent });
 
     // Only the target's siblings are renumbered, and only the rows whose
     // order_key must change (noteStructure.reorder).
     const ids = noteStructure.children(newParentId).map((n) => n.id).filter((id) => id !== srcId);
     const idx = ids.indexOf(targetId);
-    if (idx < 0) return;
-    ids.splice(pos === "above" ? idx : idx + 1, 0, srcId);
+    // A row drawn under `newParentId` without being its child stands after that parent's own: the note goes just
+    // before them, last of the children.
+    if (idx < 0 && newParentId === (tgtNode.parent_id ?? null)) return;
+    ids.splice(idx < 0 ? ids.length : pos === "above" ? idx : idx + 1, 0, srcId);
     const reorder = () => noteStructure.reorder(newParentId, ids, srcId);
     if (newParentId) await landUnder(newParentId, srcId, reorder); else await reorder();
   }

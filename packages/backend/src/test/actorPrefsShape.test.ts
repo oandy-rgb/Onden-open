@@ -57,6 +57,14 @@ describe("hintsSeen", () => {
     }
   });
 
+  it("accepts up to 32 note ids for the folders day notes went under before", () => {
+    const ids = Array.from({ length: 32 }, (_, i) => `n${i}`);
+    expect(parsePref("dayNoteParentsBefore", ids)).toEqual({ ok: true, value: ids });
+    for (const bad of ["n0", [""], ["x".repeat(65)], [...ids, "one-more"]]) {
+      expect(parsePref("dayNoteParentsBefore", bad), JSON.stringify(bad).slice(0, 40)).toEqual({ ok: false });
+    }
+  });
+
   it("accepts where captures go as a short word or a note id, and nothing else", () => {
     expect(isPrefKey("captureDestination")).toBe(true);
     for (const ok of ["inbox", "today", "3f0b7a52-3c1e-4d5a-9a3e-2b8f4c7d1e60"]) {

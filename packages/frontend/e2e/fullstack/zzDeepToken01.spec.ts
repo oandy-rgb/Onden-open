@@ -34,7 +34,9 @@ test("TOKEN-01: space permission and removal in the UI, and the minted token fol
   expect(await writeLands(`agent edit while viewing ${stamp}`), "a view-only member's write is refused").toBe(false);
   expect((await token.post("/api/mcp/tools/getNode", { data: { args: { id: note.id } } })).status()).toBe(200);
   await setPermission("edit");
-  expect(await writeLands(`agent edit restored ${stamp}`), "back to editor, the same token writes again").toBe(true);
+  expect(await writeLands(`agent edit back to editor ${stamp}`), "back to editor, it only suggests until set to write directly again").toBe(false);
+  expect((await page.request.patch(`/api/ai/roles/${agent.id}`, { ...H, data: { space_write: { space_id: space, ai_write: "apply" } } })).ok()).toBe(true);
+  expect(await writeLands(`agent edit restored ${stamp}`), "set to write directly again, the same token writes again").toBe(true);
 
   // Remove through the UI (Spaces and members › the role › Remove, with its confirmation): the token is dead, the role gone.
   await ready(page, "/?view=notes");

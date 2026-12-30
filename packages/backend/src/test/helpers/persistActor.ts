@@ -15,14 +15,15 @@ import { setWorkspaceOwner } from "./setOwner.js";
  * explicitly by the test so stale captured contexts remain stale. */
 export async function persistActor(workspaceId: string, fixture: ActorCtx): Promise<ActorCtx> {
   const id = randomUUID();
+  // An AI fixture writes directly where it joins, as the column default of actors.write_mode says (ai_write_mode below).
   await q(
     `INSERT INTO actors (id,workspace_id,name,type) VALUES ($1,$2,$3,$4)`,
     [id, workspaceId, fixture.name, fixture.type],
   );
   // Membership is explicit (migration 097); fixtures join the default space.
   await q(
-    `INSERT INTO space_members (space_id, actor_id, permission)
-     SELECT s.id, $2, CASE $3 WHEN 'viewer' THEN 'view' ELSE 'edit' END
+    `INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode)
+     SELECT s.id, $2, CASE $3 WHEN 'viewer' THEN 'view' ELSE 'edit' END, (SELECT write_mode FROM actors WHERE id = $2)
        FROM spaces s WHERE s.workspace_id = $1 AND s.is_default
      ON CONFLICT (space_id, actor_id) DO NOTHING`,
     [workspaceId, id, fixture.role ?? "editor"],

@@ -6,12 +6,13 @@
 // did not start; an empty inbox is the good state.
 
 import { useState } from "react";
-import { Check, FolderInput, Inbox, ListChecks, Trash2 } from "lucide-react";
+import { Check, FolderInput, Inbox, ListChecks, Plus, Trash2 } from "lucide-react";
 import { ellipsize, plainInline, stripLineMarker } from "@onden/markdown";
 import { readerMarkdown } from "@onden/markdown/reader";
 import type { ContentNode } from "../../lib/api";
 import { addToast, getNode, useTagRows, useAllNodes, useOverviewNodes } from "../../lib/appStore";
 import { nodeActions, tagWriter } from "../../lib/data";
+import { usePersonalSpaceId } from "../../lib/spaces";
 import { getLocale, useT } from "../../lib/i18n";
 import { dayAndClock } from "../../lib/localDate";
 import { agoLabel } from "../../lib/timeLabels";
@@ -48,6 +49,11 @@ const samePlace = (a: ReturnType<typeof placeOf>, b: ReturnType<typeof placeOf>)
   !!a && !!b && a.parent === b.parent && a.tags === b.tags && (!a.space || !b.space || a.space === b.space);
 
 export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenProps) {
+  return <Inboxed onOpenNode={onOpenNode} inTab={inTab} />;
+}
+
+/** `spaceId`: only that space's captures, drawn inside its space page (no head of its own, nothing to decide there). */
+export function Inboxed({ onOpenNode, inTab = false, spaceId }: { onOpenNode: (id: string) => void; inTab?: boolean; spaceId?: string }) {
   const t = useT();
   const phone = useIsMobile();
   const nodes = useAllNodes();
@@ -55,7 +61,12 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   const tags = useTagRows() ?? [];
   const tasksOn = useTasksEnabled();
   const tagId = inboxTagId(tags);
-  const waiting = pendingCaptures(nodes, tags);
+  const all = pendingCaptures(nodes, tags);
+  const personal = usePersonalSpaceId();
+  const titled = !inTab && !spaceId;
+  /** Quick capture writes into the person's own inbox, so another space's page starts its captures itself. */
+  const shared = !!spaceId && spaceId !== personal;
+  const waiting = spaceId ? all.filter((node) => node.space_id === spaceId) : all;
   const [moving, setMoving] = useState<ContentNode | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -95,9 +106,9 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
 
   return (
     <>
-    {!inTab && <PhonePageHead title={t("Inbox")} />}
-    <section className="capture-inbox" aria-labelledby={inTab || phone ? undefined : "capture-inbox-title"} aria-label={inTab || phone ? t("Inbox") : undefined}>
-      {!inTab && (
+    {titled && <PhonePageHead title={t("Inbox")} />}
+    <section className="capture-inbox" aria-labelledby={!titled || phone ? undefined : "capture-inbox-title"} aria-label={!titled || phone ? t("Inbox") : undefined}>
+      {titled && (
         <header className="capture-inbox-header">
           {/* A phone names the page in its head. */}
           {!phone && <h1 id="capture-inbox-title" className="capture-inbox-title">{t("Inbox")}</h1>}
@@ -105,11 +116,14 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
         </header>
       )}
 
-      <DecideSection onOpenNode={onOpenNode} />
+      {!spaceId && <DecideSection onOpenNode={onOpenNode} />}
+      {shared && waiting.length > 0 && (
+        <Button size="sm" onClick={() => openQuickCapture(spaceId)}><Plus size={16} aria-hidden="true" /> {t("Quick capture")}</Button>
+      )}
 
       {waiting.length === 0 ? (
         <EmptyState icon={<Inbox size={24} strokeWidth={1.5} aria-hidden="true" />} title={t("Nothing waiting. What you jot down without a place lands here.")}
-          ctaLabel={t("Quick capture")} onCta={openQuickCapture} />
+          ctaLabel={t("Quick capture")} onCta={() => openQuickCapture(spaceId)} />
       ) : (
         <ul className="capture-inbox-list">
           {waiting.map((node) => {

@@ -21,7 +21,8 @@ export async function makeSpace(
     `INSERT INTO spaces (workspace_id, name, kind, capabilities) VALUES ($1, $2, 'shared', $3) RETURNING id::text`,
     [workspaceId, name, JSON.stringify(capabilities)])).rows[0]!.id;
   for (const m of members) {
-    await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, $3)`, [id, m.id, permissionOf(m)]);
+    await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode)
+             VALUES ($1, $2::uuid, $3, (SELECT write_mode FROM actors WHERE id = $2::uuid))`, [id, m.id, permissionOf(m)]);
   }
   return id;
 }
@@ -51,8 +52,8 @@ export async function adminOnlySpace(workspaceId: string, name: string, adminIds
  *  edit. */
 export async function joinDefaultSpace(workspaceId: string, actorId: string, workspaceRole = "editor"): Promise<void> {
   await q(
-    `INSERT INTO space_members (space_id, actor_id, permission)
-     SELECT s.id, $2::uuid, CASE $3 WHEN 'viewer' THEN 'view' ELSE 'edit' END
+    `INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode)
+     SELECT s.id, $2::uuid, CASE $3 WHEN 'viewer' THEN 'view' ELSE 'edit' END, (SELECT write_mode FROM actors WHERE id = $2::uuid)
        FROM spaces s WHERE s.workspace_id = $1 AND s.is_default
      ON CONFLICT (space_id, actor_id) DO NOTHING`,
     [workspaceId, actorId, workspaceRole]);

@@ -21,6 +21,7 @@
 // System rows (tags, the site config, task rows) are not notes and keep
 // their own inserts; noteCreate.test.ts lists them.
 
+import "./outsideContentRead.js";
 import { recordVersion } from "../spine/noteVersions.js";
 import { withViews } from "./functionRefs.js";
 import { giveNewNoteViews } from "./noteViews.js";

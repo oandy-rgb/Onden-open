@@ -37,6 +37,7 @@ import type { ActorCtx } from "../types.js";
 import { eventActorType } from "../types.js";
 import { event, withTransaction, inTransaction, bumpMembershipEpoch, q } from "../db.js";
 import { assertAuthority, AuthorityError, writesAsPerson, type Authority } from "./authority.js";
+import { assertWritesDirectly } from "./aiWrite.js";
 import { ScopeError, assertWriteModeAllows } from "./toolScope.js";
 import { lockEventAppend, withEventTransaction } from "./eventTransaction.js";
 import { withIdempotencyClaim } from "./idempotency.js";
@@ -330,10 +331,19 @@ export async function mutate<T>(m: Mutation<T>): Promise<T> {
     } else if (m.gateAs) {
       assertWriteModeAllows(actor, m.gateAs);
     }
+    // Where an AI writes directly is decided by the space of what it writes (aiWrite.ts): before the change, and after it.
+    const gated = m.event?.type ?? m.gateAs;
+    const held = { workspaceId: m.workspaceId, had: new Set<string>() };
+    const reaches = async (targetId: string | undefined, done: boolean): Promise<void> => {
+      if (gated) await assertWritesDirectly(actor, m.authority, { eventType: gated, targetType: m.event?.targetType, targetId, payload: m.event?.payload }, done, held);
+    };
+    await reaches(typeof m.event?.targetId === "string" ? m.event.targetId : undefined, false);
     await claim();
     if ((m.timing ?? "before") === "after") {
       const result = await m.apply({ eventId: "" });
-      if (m.event) await emit(resolveTargetId(m.event.targetId, result));
+      const targetId = m.event ? resolveTargetId(m.event.targetId, result) : undefined;
+      await reaches(targetId, true);
+      if (targetId !== undefined) await emit(targetId);
       await maybeBump();
       return result;
     }
@@ -342,6 +352,7 @@ export async function mutate<T>(m: Mutation<T>): Promise<T> {
     }
     const eventId = await emit(m.event ? m.event.targetId as string : "");
     const result = await cascade.run({ rootActor: actor, causeEventId: m.event ? eventId : undefined }, () => m.apply({ eventId }));
+    await reaches(typeof m.event?.targetId === "string" ? m.event.targetId : undefined, true);
     await maybeBump();
     return result;
   };

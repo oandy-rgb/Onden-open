@@ -435,7 +435,9 @@ describe("the parent-note setting screen", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Use the top level" }));
     expect(dayNoteParentSetting.get()).toBeNull();
-    await waitFor(() => expect(sendWrite).toHaveBeenLastCalledWith("PUT", "/api/me/prefs/dayNoteParent", expect.objectContaining({ value: null })));
+    await waitFor(() => expect(sendWrite).toHaveBeenCalledWith("PUT", "/api/me/prefs/dayNoteParent", expect.objectContaining({ value: null })));
+    // The folder left behind is remembered for the account.
+    await waitFor(() => expect(sendWrite).toHaveBeenCalledWith("PUT", "/api/me/prefs/dayNoteParentsBefore", expect.objectContaining({ value: ["Journal"] })));
   });
 
   it("shows the choice again when Settings is reopened, and keeps it while the note has not loaded", async () => {

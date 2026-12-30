@@ -29,7 +29,7 @@ import { syncAttributesAndDispatch, syncFrontmatterAttributes, syncAuthorizedNod
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { createToken, revokeToken } from "../services/agentTokens.js";
 import type { ActorCtx } from "../types.js";
-import { joinDefaultSpace } from "./helpers/spaceFixtures.js";
+import { joinDefaultSpace, letAiIn } from "./helpers/spaceFixtures.js";
 import { withToolAuthority } from "../spine/toolScope.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { putBlob } from "../services/blobs.js";
@@ -135,6 +135,8 @@ describe.skipIf(!isTestDb)("dispatcher cascade catch-up (M1)", () => {
     );
     admin = a.rows[0]!;
     await joinDefaultSpace(WS, admin.id, "admin");
+    // A person's token reaches only a space an AI is in.
+    await letAiIn(WS, (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [WS])).rows[0]!.id);
 
     tagId = (await seedClassTag(WS, {
       name: `dc-behaviour-${stamp}`,

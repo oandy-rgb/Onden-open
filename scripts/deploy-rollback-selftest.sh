@@ -436,7 +436,7 @@ check "exit non-zero" test "$rc" -ne 0
 check "says so" says "build failed, log"
 check "gives the lock back" test ! -e "$SRV/deploy.lock"
 check "its images are removed" not_built
-check "and the build cache, after the one before the build" test "$(grep -c "docker builder prune" "$CALLS")" -eq 2
+check "and the build cache, after the one before the build" test "$(grep -c "docker builder prune -af" "$CALLS")" -eq 2
 check "the running and the rollback images stay" test "$(image backend) $(cat "$FAKE/images/onden-vps-backend/$BEFORE")" = "new old"
 
 # Old releases, removed after a switch. Here NEXT is switched to from OLD; the 3 newest folders are NEXT, NEW and RECENT.

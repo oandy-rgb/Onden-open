@@ -25,13 +25,13 @@
 // Model: helpers/spaceModel.ts (the rule, also checked without a database in
 // spaceModel.property.test.ts). Actors: the owner, members A and B, and one
 // agent G reached through one bearer token. Spaces, notes (with parents),
-// members and their view/edit permission, the "AI can read" switch, links
+// members and their view/edit permission, links
 // between notes, the token's access and whether it is revoked.
 //
 // Commands: create a space; create a note (a person, or the token through
 // createNode); edit body or title; move a note with its subtree; delete;
 // restore a deleted note; link two notes; change a member (view / edit /
-// removed); switch "AI can read"; mint / revoke / re-access the token; take a
+// removed); mint / revoke / re-access the token; take a
 // checkpoint; rewind to a checkpoint; undo a rewind; restore a saved version;
 // restore an event; sweep every read path as one actor.
 //
@@ -211,8 +211,6 @@ async function assertDatabaseMatchesModel(m: Model, ctx: string): Promise<void> 
       .map((x) => `${Object.entries(currentIds).find(([, id]) => id === x.actor_id)?.[0] ?? x.actor_id}:${x.permission}`).sort().join(",");
     const want = [...s.members].map(([k, p]) => `${k}:${p}`).sort().join(",");
     if (have !== want) fail(`${ctx}: members of a space are ${have}, the model says ${want}`);
-    const ai = (await q<{ ai: string | null }>(`SELECT capabilities->>'external_ai' AS ai FROM spaces WHERE id = $1`, [s.id])).rows[0]?.ai;
-    if ((ai === "true") !== s.externalAi) fail(`${ctx}: external_ai is ${ai}, the model says ${s.externalAi}`);
   }
   const edges = (await q<{ id: string }>(`SELECT id::text FROM node_edges WHERE id = ANY($1::uuid[])`, [m.edges.map((e) => e.id)])).rows;
   if (edges.length !== m.edges.length) fail(`${ctx}: ${edges.length} of the model's ${m.edges.length} links exist`);
@@ -530,7 +528,7 @@ const liveNotes = (m: Model) => m.notes.filter((n) => !n.deleted);
 const createSpace = () => command("owner creates a space", (m) => m.spaces.length < 3, async (m, r) => {
   const res = await call(r, m, "owner", "POST", "/api/spaces", { name: `spine space ${++r.counter}` });
   if (res.status !== 201) fail(`create space: ${res.status} ${res.text.slice(0, 120)}`);
-  m.spaces.push({ id: res.json.id, externalAi: false, members: new Map([["owner", "edit"]]) });
+  m.spaces.push({ id: res.json.id, members: new Map([["owner", "edit"]]) });
 });
 
 const setMember = (si: number, who: Exclude<Member, "owner">, perm: Perm | null) => command(
@@ -546,15 +544,6 @@ const setMember = (si: number, who: Exclude<Member, "owner">, perm: Perm | null)
     // the model is about who reads and writes: an AI here writes directly (which way it writes is aiWritePerSpace.integration.test.ts)
     if (who === "G" && perm === "edit") await setAiWrite(id, "apply");
     await sweep(r, m, who === "G" ? "tok" : who); // the very next reads already follow the change
-  });
-
-const toggleAi = (si: number, on: boolean) => command(`owner turns "AI can read" ${on ? "on" : "off"} in space ${si}`,
-  (m) => m.spaces.length > 0, async (m, r) => {
-    const s = pick(m.spaces, si);
-    const res = await call(r, m, "owner", "PATCH", `/api/spaces/${s.id}`, { capabilities: { external_ai: on } });
-    if (!is2xx(res.status)) fail(`toggle AI: ${res.status} ${res.text.slice(0, 120)}`);
-    s.externalAi = on;
-    await sweep(r, m, "tok");
   });
 
 const mintToken = (access: Access) => command(`owner mints the token (${access})`,
@@ -648,7 +637,6 @@ const commandArb = fc.oneof(...[
   { w: 3, a: fc.constant(null).map(createSpace) },
   { w: 6, a: fc.tuple(whoArb, idx, fc.boolean(), idx).map(([w, s, p, i]) => create(w, s, p, i)) },
   { w: 6, a: fc.tuple(memberArb, idx, fc.constantFrom<Perm | null>("view", "edit", "view", "edit", null)).map(([m, s, p]) => setMember(s, m, p)) },
-  { w: 3, a: fc.tuple(idx, fc.boolean()).map(([s, on]) => toggleAi(s, on)) },
   { w: 2, a: accessArb.map(mintToken) },
   { w: 1, a: fc.constant(null).map(revokeToken) },
   { w: 2, a: accessArb.map(setTokenAccess) },
@@ -692,7 +680,6 @@ async function freshWorld(): Promise<{ model: RunModel; real: Real }> {
   await setMember(0, "A", "view").run(model, real);
   await setMember(0, "G", "edit").run(model, real);
   await setMember(1, "B", "edit").run(model, real);
-  await toggleAi(0, true).run(model, real);
   await create("owner", 0, false, 0).run(model, real);
   await create("owner", 0, true, 0).run(model, real);
   await create("owner", 1, false, 0).run(model, real);

@@ -121,8 +121,8 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     return { res, location, verifier, client_id, id: location ? new URL(location).searchParams.get("connect")! : "" };
   }
   /** …and the owner allows it: the code, ready to collect. */
-  async function allowed(over: Record<string, unknown> = {}) {
-    const asked = await ask();
+  async function allowed(over: Record<string, unknown> = {}, scope = over.access === "write" ? "read write" : "read") {
+    const asked = await ask({ scope });
     const answer = (await (await owner(asked.id, allow(over))).json()) as { redirect_to: string };
     const code = new URL(answer.redirect_to).searchParams.get("code")!;
     const collect = (extra: Record<string, string> = {}) => post("token", {
@@ -262,6 +262,20 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     expect(await write(reader, inOpen)).toBe(403);
   });
 
+  it("a program that asked only to read gets only that, even when the answer says write", async () => {
+    const granted = await tokensOf(await (await allowed({ access: "write", space_ids: [openSpace] }, "read")).collect());
+    expect(granted.scope).toBe("read");
+    const connection = await connectionOf(granted.access_token);
+    expect(connection.access).toBe("read");
+    expect((await db.q<{ permission: string }>("SELECT permission FROM space_members WHERE actor_id = $1", [connection.actor_id])).rows)
+      .toEqual([{ permission: "view" }]);
+    const made = await app.request("/api/mcp/tools/createNode", {
+      method: "POST", headers: { authorization: `Bearer ${granted.access_token}`, "content-type": "application/json" },
+      body: JSON.stringify({ title: "By a reading program", space_id: openSpace }),
+    });
+    expect(made.status).toBe(403);
+  });
+
   it("read and write never gives back a space the owner took the AI out of, and a deleted space neither shows nor breaks the answer", async () => {
     const space = async (name: string) => (await db.q<{ id: string }>(
       "INSERT INTO spaces(workspace_id,name,kind,capabilities) VALUES($1,$2,'shared',$3) RETURNING id", [ws, name, JSON.stringify({ external_ai: true })])).rows[0]!.id;
@@ -270,7 +284,7 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     const actorId = (await connectionOf((await tokensOf(await first.collect())).access_token)).actor_id;
     await db.q("UPDATE spaces SET deleted_at = now() WHERE id = $1", [deleted]);
 
-    const asked = await ask();
+    const asked = await ask({ scope: "read write" });
     const details = (await (await owner(asked.id)).json()) as ConnectDetails;
     expect(details.spaces.map((s) => s.id)).not.toContain(deleted);
     const seen = details.agents.find((a) => a.id === actorId)!.view_only_space_ids;

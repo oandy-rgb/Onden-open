@@ -14,7 +14,7 @@ import { carryEmbeddedPictures, serveDrawingEmbeds } from "../modules/website/pu
 import { searchNodes } from "../services/nodeSearch.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { persistActor } from "./helpers/persistActor.js";
-import { adminOnlySpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { adminOnlySpace, letAiIn, putInSpace } from "./helpers/spaceFixtures.js";
 import type { ActorCtx } from "../types.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -65,6 +65,7 @@ beforeAll(async () => {
   workspaceId = await getWorkspaceId();
   defaultSpaceId = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [workspaceId])).rows[0]!.id;
   system = (await q<ActorCtx>(`SELECT id::text, name, type FROM actors WHERE workspace_id = $1 AND external_id = 'system'`, [workspaceId])).rows[0]!;
+  await letAiIn(workspaceId, defaultSpaceId); // a note is sent to a model only from a space an AI is in
   pdfId = await create(PDF_TITLE, "", [
     { key: "note_pages", value: JSON.stringify({ version: 1, runs: [{ id: "r1", kind: "pdf", file: "/api/media/scan.pdf", from: 1, to: null }] }) },
     { key: "pdf_lines", value: JSON.stringify(lines) },

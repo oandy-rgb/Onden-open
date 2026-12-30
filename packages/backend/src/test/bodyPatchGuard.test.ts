@@ -59,6 +59,6 @@ describe("body patch guard (D79)", () => {
   it("restore reverts a body by merging against the event's own post body", () => {
     const restore = readFileSync(join(srcDir, "services/eventRestore/restore.ts"), "utf8");
     expect(restore).toMatch(/rebuildPreEventBody\(post, inversePatch\)/);
-    expect(restore).toMatch(/mergeSavedText\(post, pre, currentBody,/);
+    expect(restore).toMatch(/base: post, sent: pre, held: currentBody/);
   });
 });

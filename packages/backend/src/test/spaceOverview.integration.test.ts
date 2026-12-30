@@ -63,14 +63,14 @@ describe.skipIf(!isTestDatabase())("space overview: effective access with reason
     await setWorkspaceOwner(WS, owner.id);
     for (const n of ["none", "writer", "reader", "both", "stale", "unplacedNoToken", "unplacedToken"]) await botNamed(n);
     open = await makeSpace(WS, `so-open-${stamp}`, [{ id: owner.id, permission: "edit" }, { id: human.id, permission: "edit" }]);
-    closed = await makeSpace(WS, `so-closed-${stamp}`, [{ id: owner.id, permission: "edit" }], { publish: false, external_ai: false, backup: true });
+    closed = await makeSpace(WS, `so-closed-${stamp}`, [{ id: owner.id, permission: "edit" }], { publish: false, backup: true });
     viewing = await makeSpace(WS, `so-viewing-${stamp}`, [{ id: owner.id, permission: "edit" }]);
     const join = (space: string, a: ActorCtx, permission: "view" | "edit") =>
       q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, $3)`, [space, a.id, permission]);
     // none: member of open and closed, no token at all.
     await join(open, bots.none!, "edit"); await join(closed, bots.none!, "edit");
-    // writer: edit in open and closed (AI off), view in viewing; one write token.
-    await join(open, bots.writer!, "edit"); await join(closed, bots.writer!, "edit"); await join(viewing, bots.writer!, "view");
+    // writer: edit in open, not in closed, view in viewing; one write token.
+    await join(open, bots.writer!, "edit"); await join(viewing, bots.writer!, "view");
     await mint(bots.writer!, "write");
     // reader: edit in open but only a read token.
     await join(open, bots.reader!, "edit");
@@ -90,10 +90,9 @@ describe.skipIf(!isTestDatabase())("space overview: effective access with reason
     const reach = (space: string, bot: string) => memberIn(o, space, bots[bot]!.id).effective!;
     // no live token: everything is blocked by that, first.
     expect(reach(open, "none")).toEqual({ read: { ok: false, blocked_by: "no_live_token" }, write: { ok: false, blocked_by: "no_live_token" } });
-    expect(reach(closed, "none").read.blocked_by).toBe("no_live_token"); // before the switch
-    // writer: ok where AI is on and it edits; the switch stops it where it is off; view stops writing.
+    expect(reach(closed, "none").read.blocked_by).toBe("no_live_token"); // no token comes first
+    // writer: ok where it edits; view stops writing.
     expect(reach(open, "writer")).toEqual({ read: { ok: true, blocked_by: null }, write: { ok: true, blocked_by: null } });
-    expect(reach(closed, "writer")).toEqual({ read: { ok: false, blocked_by: "external_ai_off" }, write: { ok: false, blocked_by: "external_ai_off" } });
     expect(reach(viewing, "writer")).toEqual({ read: { ok: true, blocked_by: null }, write: { ok: false, blocked_by: "view_only" } });
     // reader: a read token reads but never writes.
     expect(reach(open, "reader")).toEqual({ read: { ok: true, blocked_by: null }, write: { ok: false, blocked_by: "token_read_only" } });
@@ -135,7 +134,6 @@ describe.skipIf(!isTestDatabase())("space overview: effective access with reason
     expect(o.owner_id).toBe(owner.id);
     expect(memberIn(o, open, human.id)).toMatchObject({ type: "human", permission: "edit" });
     expect(memberIn(o, open, human.id).effective).toBeUndefined();
-    expect(o.spaces.find((s) => s.id === closed)!.capabilities.external_ai).toBe(false);
   });
 
   it("never shows a personal space, its name or its members (§8.1.12)", async () => {
@@ -155,21 +153,20 @@ describe.skipIf(!isTestDatabase())("space overview: effective access with reason
   });
 
   it("explainAccess keeps the proposal's order and never explains a yes", () => {
-    const facts = (over: Partial<AgentAccessFacts>): AgentAccessFacts => ({ liveTokens: 1, writeTokens: 1, externalAi: true, permission: "edit", ...over });
+    const facts = (over: Partial<AgentAccessFacts>): AgentAccessFacts => ({ liveTokens: 1, writeTokens: 1, permission: "edit", ...over });
     // Every combination: a reason appears exactly where the gate says no.
-    for (const liveTokens of [0, 1]) for (const writeTokens of [0, 1]) for (const externalAi of [true, false]) for (const permission of [null, "view", "edit"] as const) {
-      const f = facts({ liveTokens, writeTokens: liveTokens ? writeTokens : 0, externalAi, permission });
-      const read = liveTokens > 0 && permission !== null && externalAi;
+    for (const liveTokens of [0, 1]) for (const writeTokens of [0, 1]) for (const permission of [null, "view", "edit"] as const) {
+      const f = facts({ liveTokens, writeTokens: liveTokens ? writeTokens : 0, permission });
+      const read = liveTokens > 0 && permission !== null;
       const write = read && permission === "edit" && f.writeTokens > 0;
       const why = explainAccess(f, { read, write });
       expect(why.readBlockedBy === null, JSON.stringify(f)).toBe(read);
       expect(why.writeBlockedBy === null, JSON.stringify(f)).toBe(write);
     }
-    // The order: token, then membership, then the switch, then permission, then token access.
-    expect(explainAccess(facts({ liveTokens: 0, externalAi: false, permission: null }), { read: false, write: false }))
+    // The order: token, then membership, then permission, then token access.
+    expect(explainAccess(facts({ liveTokens: 0, permission: null }), { read: false, write: false }))
       .toEqual({ readBlockedBy: "no_live_token", writeBlockedBy: "no_live_token" });
-    expect(explainAccess(facts({ externalAi: false, permission: null }), { read: false, write: false }).readBlockedBy).toBe("not_member");
-    expect(explainAccess(facts({ externalAi: false, permission: "view" }), { read: false, write: false }).readBlockedBy).toBe("external_ai_off");
+    expect(explainAccess(facts({ permission: null }), { read: false, write: false }).readBlockedBy).toBe("not_member");
     expect(explainAccess(facts({ permission: "view", writeTokens: 0 }), { read: true, write: false }).writeBlockedBy).toBe("view_only");
     expect(explainAccess(facts({ writeTokens: 0 }), { read: true, write: false }).writeBlockedBy).toBe("token_read_only");
   });

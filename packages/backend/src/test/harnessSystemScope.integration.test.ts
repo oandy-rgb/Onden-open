@@ -15,7 +15,7 @@ import { aiReadable, gatherNodes, gatherSearch, gatherTag, ScopeUnavailable } fr
 import { searchNodes } from "../services/nodeSearch.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
-import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { makeSpace, putInSpace, letAiIn } from "./helpers/spaceFixtures.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const database = process.env.DATABASE_URL ?? "";
@@ -50,10 +50,11 @@ describe.skipIf(!isTestDb)("a system note is never in an AI scope (DB)", () => {
        VALUES ($1, 'manual', 'class_tag', 'workspace-config', $2, $3, 'workspace-config') RETURNING id::text`,
       [workspaceId, `tag-${randomUUID()}`, `Config mentions ${word}.`])).rows[0]!.id;
     await seedQ(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [ids.config, ids.tag]);
-    // A system note in a readable space whose external AI is off.
+    // A system note in a readable space no AI is in.
     ids.localSystem = await node("Local machinery", "system", ids.tag);
     await putInSpace(ids.localSystem, await makeSpace(workspaceId, `local-${randomUUID()}`,
-      [{ id: actor.id, role: "manager" }], { publish: false, external_ai: false, backup: true }));
+      [{ id: actor.id, role: "manager" }]));
+    await letAiIn(workspaceId, (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [workspaceId])).rows[0]!.id);
   });
 
   it("the fixture's system note is readable — only the system rule keeps it out", async () => {

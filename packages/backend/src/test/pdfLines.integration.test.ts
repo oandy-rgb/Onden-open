@@ -12,6 +12,7 @@ import { gatherNodes } from "../services/harness/scope.js";
 import { exportedNoteFile } from "../services/exportZip.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
+import { letAiIn } from "./helpers/spaceFixtures.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -55,6 +56,7 @@ beforeAll(async () => {
   await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
   workspaceId = await getWorkspaceId();
   defaultSpaceId = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [workspaceId])).rows[0]!.id;
+  await letAiIn(workspaceId, defaultSpaceId); // a note is sent to a model only from a space an AI is in
 });
 
 describe.skipIf(!isTestDb)("pdf_lines on the server", () => {

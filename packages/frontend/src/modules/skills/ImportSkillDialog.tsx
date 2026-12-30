@@ -78,7 +78,7 @@ export default function ImportSkillDialog({ onClose, onOpenNode }: { onClose: ()
           {parsed.bundledFiles && (
             <p className="skill-run-hint" role="note">{t("This skill mentions scripts or other files. Bundled files and scripts are not imported, only the text; Onden doesn't run third-party code.")}</p>
           )}
-          <p className="skill-run-hint">{t("It is saved as a skill note where new notes go. Onden does not run it: your own AI uses it through MCP, and only in spaces that let AI read notes.")}</p>
+          <p className="skill-run-hint">{t("It is saved as a skill note where new notes go. Onden does not run it: your own AI uses it through MCP, and only in spaces it is in.")}</p>
           <div className="skill-run-actions">
             <Button disabled={busy} onClick={() => setParsed(null)}>{t("Back")}</Button>
             <Button variant="primary" disabled={busy} onClick={() => void create(parsed)}>{t("Import skill")}</Button>

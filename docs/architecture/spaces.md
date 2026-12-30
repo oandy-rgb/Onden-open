@@ -21,7 +21,7 @@
 > （migration 127）。下文凡提到工作區角色（viewer/editor/reviewer/admin）、空間管理者（`manager`）、token 的
 > `read_space_ids`／`write_space_ids`／簽發者夾住，皆為**歷史描述**，現況是：工作區只有擁有者與成員；
 > 每位成員（人或 AI）在每個空間是「檢視」或「編輯」；管理空間（成員、開關、永久刪除、還原備份）只屬於擁有者
-> （共享空間）或本人（個人空間）；收件匣只有擁有者審核；token 只有「唯讀／可寫」，範圍等於 agent 自己的空間成員資格。
+> （共享空間）或本人（個人空間）；收件匣只有擁有者審核；token 只有「唯讀／可寫」，範圍等於 agent 自己的空間成員資格。畫面發的新金鑰不問、一律可寫，程式登入照它自己要求的。
 > 存取判斷只在 `spine/spaceAccess.ts`。前端畫面（空間與成員）尚未改，依提案 PR 6a/6b 進行。
 
 ## 一句話
@@ -331,7 +331,6 @@ readableSpaceIds(actor) = actor 為成員的空間
 | 能力 | 管什麼 | 預設 |
 |---|---|---|
 | `publish` | 打開時這個空間的筆記都會上網站（2026-11-10 起），單篇用 `_published` = `false` 排除；空白筆記、從訂閱存下的文章預設不上，`_published` = `true` 才上。用於 `/api/site`、媒體打包、靜態輸出、GitHub Pages | 關（預設空間也關，migration 186） |
-| `external_ai` | 內容可送到外部 AI：MCP 技能 prompts（`services/harness/`；內建 API AI 已於 2026-10-23 移除）、**agent token 只能涵蓋開啟此項的空間** | 共享空間關；私人空間由主人決定 |
 | `backup` | 應用層的 git 鏡像與 GitHub 備份（`git.ts`、`githubBackup.ts`，每次存檔都會觸發） | 共享空間開；私人空間見下 |
 
 **備份分兩層**（參考 Notion：工作區匯出不含其他人的私人頁面）：
@@ -341,7 +340,12 @@ readableSpaceIds(actor) = actor 為成員的空間
   另外設定備份目的地（預設跟著工作區的備份目的地但分開資料夾，由主人決定開或關）。
   這樣不必在「私人空間的隱私」與「伺服器壞了沒備份」之間二選一。
 
-本機 embedding（`embedder.ts`，模型在伺服器上跑）不送出資料，**不受 `external_ai` 管**。
+**AI 讀不讀得到一個空間，不是開關**（issue #3922，migration 364）：只看它是不是那個空間的成員（`spine/spaceAccess.ts`）。
+送給模型的內容再過一道 `filterToAiReachable`：回答的 AI 是成員；發問的是人時，該空間要有某個 AI。發給「人」的金鑰只開得到有 AI 的空間，
+所以私人空間永遠不出去。原本的 `external_ai` 欄位值留著、不再讀；升級時沒開它的空間裡的 AI 成員資格被拿掉。
+「AI」指 `realAiSql`（同檔）：內建的 System 帳號在資料表裡也是 `agent`，但它是原生 App 的擁有者，不算 AI——不讓空間「有 AI」，
+升級與舊版 App 送「AI 可以讀」關閉時也不會被移出。
+本機 embedding（`embedder.ts`，模型在伺服器上跑）不送出資料，不受這條規則管。
 
 outbox 效果在執行時：若節點已移到關閉該能力的空間、或開關已關，丟棄該效果。
 
@@ -349,8 +353,8 @@ outbox 效果在執行時：若節點已移到關閉該能力的空間、或開�
 
 物件能力模型：手上有參照才有權力。
 
-- token = `read_space_ids` × `write_space_ids` × `allowed_tools`；兩組空間都必須是發 token 者自己可讀／可寫，
-  且都開啟 `external_ai`（每次請求都檢查）。
+- token = `read_space_ids` × `write_space_ids` × `allowed_tools`；兩組空間都必須是發 token 者自己可讀／可寫
+  （每次請求都檢查）。
 - 範圍為 NULL＝token 所屬 agent 的全部空間：**把 agent 加進一個空間，它所有範圍為 NULL 的 token 都能到那個空間**。
 - token 的實際權限 = min(發 token 者的空間角色, token 授權)：檢視者發不出能寫的 token。
 - 讀寫分開，是為了防止「token 讀私人空間、寫進共享空間」——共享空間裡的提示注入正好能驅動這件事。

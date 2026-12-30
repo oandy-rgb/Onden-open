@@ -25,7 +25,7 @@ export type TokenScope = {
   allowedTools: string[] | null;
   /** read: the token only reads. write: it may also write, in the spaces its
    *  agent is an editor of (spine/spaceAccess.ts). Which spaces at all is
-   *  the agent's own membership, and only those whose external_ai is on. */
+   *  the agent's own membership. */
   access: TokenAccess;
   /** The agent's own setting, read with the token (spine/currentActor.ts); mutate() enforces it. */
   writeMode: WriteMode;

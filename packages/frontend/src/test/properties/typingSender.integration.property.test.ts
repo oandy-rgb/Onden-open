@@ -356,6 +356,201 @@ describe.runIf(enabled)("sending recorded typing", () => {
     expect(await queued(page)).toEqual([]);
   });
 
+  // ── one note's trouble, and what waits for what ────────────────────────────
+
+  /** A page that is open holds `note`'s words; `other` has queued the row for them and cannot send them. */
+  async function heldByAnotherPage(word: string): Promise<{ note: string; writer: Page; other: Page }> {
+    const note = await makeNote("start\n");
+    const writer = await openPage();
+    await edit(writer, note);
+    await type(writer, word);
+    const other = await openPage();
+    await run(other, () => other.sender.queueDue());
+    await flush(other);
+    return { note, writer, other };
+  }
+  const titleOf = async (id: string): Promise<string> => (JSON.parse((await direct("GET", `/api/nodes/${id}`)).text) as { title: string }).title;
+  const rename = (page: Page, id: string, title: string) => run(page, () => page.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${id}`, body: JSON.stringify({ title }), idemKey: randomUUID() }));
+
+  it("keeps later writes of a note behind typing another page holds, in every drain", async () => {
+    start();
+    const { note, writer, other } = await heldByAnotherPage("w-ahead;");
+    const another = await makeNote("x\n");
+    expect((await rename(other, note, "later")).status).toBe("queued");
+    await rename(other, another, "moved on");
+    for (let i = 0; i < 3; i++) await flush(other);
+    expect(await titleOf(note)).not.toBe("later");
+    expect(await titleOf(another)).toBe("moved on");
+    await run(writer, () => writer.sender.noteTypingDue(note));
+    await flush(writer);
+    await flush(writer);
+    expect(await titleOf(note)).toBe("later");
+    expect(count(await bodyOf(note), "w-ahead;")).toBe(1);
+  });
+
+  it("counts a send that gets nowhere as a failure, so it can become stuck", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, "w-nowhere;");
+    const real = app!.request.bind(app);
+    const spy = vi.spyOn(app!, "request").mockImplementation(async (path, init) => {
+      const typing = typeof init?.body === "string" && init.body.includes('"typing":');
+      if (!typing) return real(path, init);
+      const { writer } = (JSON.parse(init!.body as string) as { typing: { writer: string } }).typing;
+      // an answer that never gets further than nothing
+      return new Response(JSON.stringify({ markdown: "start\n", typing_taken: { writer, n: 0 } }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    try {
+      await run(page, () => page.sender.noteTypingDue(note));
+      await flush(page);
+      expect((await queued(page)).map((row) => row.attempts > 0)).toEqual([true]);
+    } finally { spy.mockRestore(); }
+    await flush(page);
+    expect(count(await bodyOf(note), "w-nowhere;")).toBe(1);
+  });
+
+  it("does not let a record the device cannot read hold up other notes", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const another = await makeNote("x\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, "w-unread;");
+    w.backend.down = true;
+    await run(page, () => page.sender.noteTypingDue(note));
+    await rename(page, another, "moved on");
+    w.backend.down = false;
+    const real = globalThis.indexedDB;
+    vi.stubGlobal("indexedDB", { open: (name: string, version?: number) => {
+      if (name !== "onden-typing") return real.open(name, version);
+      const request = { onerror: null as null | (() => void), error: new DOMException("broken", "UnknownError") };
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    } });
+    try {
+      await flush(page);
+      expect(await titleOf(another)).toBe("moved on");
+      expect((await queued(page)).map((row) => row.path)).toEqual([`/api/nodes/${note}`]);
+    } finally { vi.stubGlobal("indexedDB", real); }
+    await flush(page);
+    expect(count(await bodyOf(note), "w-unread;")).toBe(1);
+  });
+
+  it("goes on to the next note when one fails, on a page whose writes count on this device", async () => {
+    start();
+    const notes = [await makeNote("a\n"), await makeNote("b\n")];
+    const writer = await openPage();
+    for (const [i, note] of notes.entries()) {
+      await edit(writer, note);
+      await type(writer, `w-two${i};`);
+    }
+    kill(writer);
+    w.backend.down = true;
+    const page = await openPage();
+    const host = await import("../../lib/hostCapabilities");
+    const real = host.hostCan;
+    const spy = vi.spyOn(host, "hostCan").mockImplementation((name) => name === "deviceSync" || real(name));
+    try {
+      w.backend.down = false;
+      // the first note's save is answered by a proxy, the rest reach the server
+      let answered = 0;
+      const drain = async () => {
+        let settled = false;
+        inPage(page, () => page.tab.mods.writeQueue.flushPendingWrites())!.finally(() => { settled = true; });
+        for (let i = 0; i < 4000 && !settled; i++) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          if (w.idb.io.length) { const item = w.idb.io.shift()!; tabContext.run(item.tab as Tab, item.run); continue; }
+          const open = w.backend.inflight[0];
+          if (open) await w.backend.respond(open, open.method === "PATCH" && answered++ === 0 ? "503" : "deliver");
+          else await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
+        }
+      };
+      const arrived = async () => (await Promise.all(notes.map(bodyOf))).filter((body) => body.includes("w-two")).length;
+      await drain();
+      expect(await arrived()).toBe(1);
+      // and the one that failed is tried again by itself
+      await vi.advanceTimersByTimeAsync(120_000);
+      for (let i = 0; i < 2000 && (await arrived()) < 2; i++) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (w.idb.io.length) { const item = w.idb.io.shift()!; tabContext.run(item.tab as Tab, item.run); continue; }
+        const open = w.backend.inflight[0];
+        if (open) await w.backend.respond(open, "deliver");
+        else await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
+      }
+      expect(await arrived()).toBe(2);
+    } finally { spy.mockRestore(); }
+  });
+
+  it("shows the tasks the server read out of typed lines, without waiting for a sync", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note);
+    await type(page, "- [ ] w-task {task}");
+    await run(page, () => page.sender.noteTypingDue(note));
+    await flush(page);
+    const tasks = tabContext.run(page.tab, () => page.tab.mods.appStore.getAppState().data.tasks);
+    expect(tasks.filter((task) => task.node_id === note)).toHaveLength(1);
+  });
+
+  it("keeps one recovery card, with the last words, when more is typed while the words are being given up", async () => {
+    start();
+    const note = await makeNote("start\n");
+    const page = await openPage();
+    await edit(page, note, "never on the server\n");
+    await type(page, "w-first;");
+    await run(page, () => page.sender.noteTypingDue(note));
+    const sending = inPage(page, () => page.tab.mods.writeQueue.flushPendingWrites());
+    // the save is refused; while the note is read to make the card, the person types on
+    let typed = false;
+    let settled = false;
+    sending.finally(() => { settled = true; });
+    for (let i = 0; i < 4000 && !settled; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (w.idb.io.length) { const item = w.idb.io.shift()!; tabContext.run(item.tab as Tab, item.run); continue; }
+      const open = w.backend.inflight[0];
+      if (!open) { await new Promise<void>((resolve) => realSetTimeout(resolve, 1)); continue; }
+      if (!typed && open.method === "GET" && open.path === `/api/nodes/${note}`) {
+        typed = true;
+        const { session } = page.editor!;
+        tabContext.run(page.tab, () => session.record(ChangeSet.of({ from: session.text.indexOf("w-first;") + "w-first;".length, insert: "w-second;" }, session.text.length)));
+      }
+      await w.backend.respond(open, "deliver");
+    }
+    await flush(page);
+    expect(typed).toBe(true);
+    const cards = await recovery(page);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.body).toContain("w-first;");
+    expect(cards[0]?.body).toContain("w-second;");
+    expect(await unsent(page)).toEqual([]);
+  });
+
+  it("takes the next words after the server saved a whole screen and merged it with another device's", async () => {
+    start();
+    const note = await makeNote("start\n\nmiddle\n\nend\n");
+    const day = new Date().toISOString().slice(0, 10);
+    const base = await bodyOf(note);
+    await direct("PATCH", `/api/nodes/${note}`, { markdown: `${base}\nfrom elsewhere\n`, base_markdown: base });
+    // a record that does not draw its screen: the server saves the screen whole, on the base, and says nothing of how far it got
+    const screen = base.replace("start", "start w-whole;");
+    const first = randomUUID();
+    const whole = await direct("PATCH", `/api/nodes/${note}`, { markdown: screen, base_markdown: base, typing: { writer: first, record: { base, heads: [], edits: [], born: { [first]: day } }, after: [] } });
+    expect(whole.status, whole.text).toBe(200);
+    expect(JSON.parse(whole.text)).not.toHaveProperty("typing_taken");
+    expect(await bodyOf(note)).not.toBe(screen);
+    // the page's next record starts on the screen it sent, which is no version of the note unless the server kept it
+    const second = randomUUID();
+    const next = screen.replace("middle", "middle w-next;");
+    const edits = [{ id: `${second}:1`, parents: [] as string[], ops: [[screen.indexOf("middle") + "middle".length, 0, " w-next;"]] }];
+    const after = await direct("PATCH", `/api/nodes/${note}`, { markdown: next, base_markdown: screen, typing: { writer: second, record: { base: screen, heads: [], edits, born: { [second]: day } }, after: [] } });
+    expect(after.status, after.text).toBe(200);
+    const body = await bodyOf(note);
+    for (const word of ["w-whole;", "w-next;", "from elsewhere"]) expect(count(body, word), body).toBe(1);
+  });
+
   // ── random orders ─────────────────────────────────────────────────────────
 
   it("in any order of typing, another device saving, a bad network, reloads and two pages, every word arrives once or reaches the person", async () => {
@@ -372,8 +567,9 @@ describe.runIf(enabled)("sending recorded typing", () => {
       let pages: Page[] = [await openPage()];
       await edit(pages[0]!, note);
       let words = 0;
-      /** In some rounds the other device trashes the note part-way: what is not in it then reaches the person. */
-      const trashedAt = below(4) === 0 ? 10 + below(STEPS - 10) : -1;
+      /** Every fourth round the other device trashes the note part-way: what is not in it then reaches the person. Fixed, not drawn:
+       *  a draw of seeds next to each other can leave a whole run without one. */
+      const trashedAt = round % 4 === 1 ? 10 + below(STEPS - 10) : -1;
       let trashed = false;
       for (let step = 0; step < STEPS; step++) {
         const page = pages[below(pages.length)]!;

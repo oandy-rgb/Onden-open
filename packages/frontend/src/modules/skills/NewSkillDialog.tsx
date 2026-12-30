@@ -96,7 +96,7 @@ export default function NewSkillDialog({ onClose, onOpenNode, parentId }: { onCl
           <span>{t("One-line description (optional)")}</span>
           <TextField className="skill-new-input" value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <p className="skill-run-hint">{t("It is saved as a skill note where new notes go. Onden does not run it: your own AI uses it through MCP, and only in spaces that let AI read notes.")}</p>
+        <p className="skill-run-hint">{t("It is saved as a skill note where new notes go. Onden does not run it: your own AI uses it through MCP, and only in spaces it is in.")}</p>
         <div className="skill-run-actions">
           <Button type="button" disabled={busy} onClick={onClose}>{t("Cancel")}</Button>
           <Button type="submit" variant="primary" disabled={busy}>{t("Create skill")}</Button>

@@ -66,7 +66,7 @@ export type Authority =
   // here: agents only propose space moves and membership changes.
   | { kind: "space"; spaceId: string; need: "read" | "write" | "manage" }
   // Creating content directly in a space: the `edit` permission there; a
-  // token also needs access `write` and the space's external_ai on.
+  // token also needs access `write`.
   | { kind: "space_write"; spaceId: string }
   // The workspace OWNER (isWorkspaceOwner): permission-defining and
   // workspace-wide operations — members, tokens, tag definitions, modules,

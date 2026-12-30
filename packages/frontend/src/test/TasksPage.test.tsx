@@ -1,6 +1,6 @@
 import { bindAccountStorage } from "../lib/accountStorage";
 import { PREFS, setPref } from "../lib/prefs";
-import { SLOW_UNCONFIRMED_MS } from "../lib/data";
+import { SLOW_UNCONFIRMED_MS, reads } from "../lib/data";
 import { noteUnconfirmed, setPending, settleUnconfirmed } from "../lib/data/syncStatus";
 import { getAppState, setAppState } from "../lib/appStore";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
@@ -27,6 +27,9 @@ vi.mock("../lib/localDb", () => ({
 import "../modules";
 import TasksMode from "../modules/tasks/TasksMode";
 import type { TaskRow } from "../lib/tasks/taskModel";
+import { showOnlySpace } from "../lib/tasks";
+import { resetSpacesForTest } from "../lib/spaces";
+import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
 // A Saturday; the workspace has no zone set, so the browser's zone stands in
 // and a noon instant is the same day everywhere.
@@ -145,6 +148,32 @@ describe("TaskRow, three sources", () => {
   });
 });
 
+describe("what the page says about its calendar", () => {
+  const space = (id: string, name: string, kind: "personal" | "shared") => ({ id, name, kind, is_default: kind === "shared", owner_actor_id: null, capabilities: {}, permission: "write", can_manage: true });
+  beforeEach(() => {
+    setPhoneLayout(true);
+    resetSpacesForTest();
+    vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces: [space("me", "我的抽屜", "personal"), space("all", "大家", "shared")] } as never);
+  });
+  afterEach(() => { clearPhoneLayout(); vi.restoreAllMocks(); resetSpacesForTest(); act(() => showOnlySpace([], null)); });
+
+  it("on a phone 「只看：…」 is under the page's head on both tabs, never above it", async () => {
+    await setup();
+    act(() => showOnlySpace(["me", "all"], "me"));
+    const none = { items: [] };
+    apiMock.mockResolvedValue({ buckets: { created: none, edited: none } }); // 日記 reads what the day changed
+    for (const tab of ["Calendar view", "Journal"]) {
+      fireEvent.click(await screen.findByRole("tab", { name: tab }));
+      const line = await screen.findByRole("button", { name: /Show every space again/ });
+      const head = document.querySelector(".phone-page-head")!;
+      expect(head.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(line.compareDocumentPosition(document.querySelector(".cal-nav")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Show every space again/ }));
+    expect(screen.queryByRole("button", { name: /Show every space again/ })).toBeNull();
+  });
+});
+
 describe("unconfirmed task changes", () => {
   it("shows one quiet line only for a slow save, never for an unrelated write or an offline queue", async () => {
     await setup();
@@ -163,7 +192,7 @@ describe("unconfirmed task changes", () => {
       act(() => { pending("b"); pending("c"); });
       act(() => { vi.advanceTimersByTime(SLOW_UNCONFIRMED_MS); });
       expect(line()).toHaveAttribute("role", "status");
-      expect(line()?.parentElement).toHaveClass("tasks-page");
+      expect(line()?.closest(".tasks-page")).not.toBeNull();
       act(() => setAppState({ online: false }));
       expect(line()).toBeNull();
       act(() => setAppState({ online: true }));

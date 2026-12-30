@@ -5,27 +5,25 @@ import { addToast } from "../../lib/appStore";
 import { aiRoleWriter, reads, writeErrors } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { dateLabel } from "../../lib/timeLabels";
-import { Button, LoadError, Radio, TextField } from "../../components/ui";
+import { Button, LoadError, TextField } from "../../components/ui";
 import { FreshKey, revokeCode } from "../ai";
 import type { RosterPerson } from "./roster";
 import { spacesOf } from "./roster";
 
 type KeyRow = { id: string; name: string; access: "read" | "write"; last_used_at: string | null; expires_at: string | null; revoked_at: string | null };
-type Access = "read" | "write";
 
-/** One AI helper's keys, inside its row: issue (唯讀 / 可寫), see the plaintext
- *  once, revoke. A key reaches exactly the spaces its helper is in, so a helper
- *  in no space cannot be given one — the form says so instead of making a key
- *  that reads nothing. */
+/** One AI helper's keys, inside its row: issue, see the plaintext once, revoke.
+ *  A new key is not asked what it may do (the helper's standing in each space
+ *  says that); an older read-only key stays read-only and is listed so. A key
+ *  reaches exactly the spaces its helper is in, so a helper in no space cannot
+ *  be given one — the form says so instead of making a key that reads nothing. */
 export default function HelperKeys({ person, online, onChanged }: { person: RosterPerson; online: boolean; onChanged: () => void }) {
   const t = useT();
   const nameId = useId();
-  const accessName = useId();
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
   // A failed read is not an empty list: the owner must not conclude there is nothing to revoke.
   const [loadFailed, setLoadFailed] = useState(false);
   const [name, setName] = useState("");
-  const [access, setAccess] = useState<Access>("read");
   const [busy, setBusy] = useState(false);
   // The plaintext exists only here, only until it is dismissed: the server keeps a hash.
   const [fresh, setFresh] = useState<{ name: string; plaintext: string } | null>(null);
@@ -43,9 +41,9 @@ export default function HelperKeys({ person, online, onChanged }: { person: Rost
   async function issue() {
     if (inSpaces.length === 0 || busy) return;
     setBusy(true);
-    const label = name.trim() || (access === "read" ? t("Read-only key") : t("Read and write key"));
+    const label = name.trim() || person.name;
     try {
-      const minted = await aiRoleWriter.mintCode(person.id, { name: label, access }) as { token: string };
+      const minted = await aiRoleWriter.mintCode(person.id, label) as { token: string };
       setFresh({ name: label, plaintext: minted.token });
       setName("");
       await load();
@@ -76,8 +74,7 @@ export default function HelperKeys({ person, online, onChanged }: { person: Rost
             <li key={key.id}>
               <span className="member-key-name">{key.name || t("Unnamed key")}</span>
               <span className="member-key-meta">
-                {key.access === "write" ? t("Read and write") : t("Read-only")}
-                {" · "}
+                {key.access === "read" && `${t("Read-only")} · `}
                 {key.last_used_at ? t("Last used {date}", { date: dateLabel(key.last_used_at, "shortDateTime") }) : t("Never used")}
               </span>
               <Button variant="ghost" size="sm" disabled={!online || busy}
@@ -94,12 +91,8 @@ export default function HelperKeys({ person, online, onChanged }: { person: Rost
         <form className="member-key-form" onSubmit={(e) => { e.preventDefault(); void issue(); }}>
           <label htmlFor={nameId}>{t("Key name (optional)")}</label>
           <TextField id={nameId} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
-          <div className="member-key-access" role="radiogroup" aria-label={t("What the key may do")}>
-            <label><Radio name={accessName} checked={access === "read"} onChange={() => setAccess("read")} /> {t("Read-only: can look things up, changes nothing")}</label>
-            <label><Radio name={accessName} checked={access === "write"} onChange={() => setAccess("write")} /> {t("Read and write: can add and change notes where {name} can edit", { name: person.name })}</label>
-          </div>
-          {access === "write" && !canWriteSomewhere && (
-            <p className="member-hint" role="status">{t("{name} can only read in every space, so this key could not change anything. Give it “Can edit” in a space above.", { name: person.name })}</p>
+          {!canWriteSomewhere && (
+            <p className="member-hint" role="status">{t("{name} can only read in every space, so this key could not change anything. Set it to “Suggests” in a space above.", { name: person.name })}</p>
           )}
           <Button type="submit" variant="secondary" disabled={!online || busy}>{t("Issue key")}</Button>
         </form>

@@ -59,7 +59,7 @@
     "services/agentTools/queryView.ts": 1,
     "services/agentTools/rateLimit.ts": 8,
     "services/aiCredentials.ts": 7,
-    "services/aiRoles.ts": 6,
+    "services/aiRoles.ts": 5,
     "services/aiSessionStart.ts": 4,
     "services/attributeChange.ts": 7,
     "services/attributeWrites.ts": 3,

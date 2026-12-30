@@ -1,6 +1,6 @@
 // Governance: issue and revoke an AI role's key entirely through the UI — avatar ›
 // Spaces and members › the role › Settings of this role › Keys — and assert the
-// stored scope. A key is read-only or read-and-write and reaches exactly the
+// stored scope. A new key is not asked read or write, and reaches exactly the
 // spaces its role is in (the old template picker and per-key re-scope were
 // removed with the actors drawer; the scope now follows the role's spaces).
 import { test, expect } from "@playwright/test";
@@ -29,7 +29,7 @@ test("issue and revoke a key through Spaces and members", async ({ page }) => {
   await expect(keys.getByText("No keys yet.")).toBeVisible();
 
   await keys.getByLabel("Key name (optional)").fill(`ci ${stamp}`);
-  await keys.getByRole("radio", { name: /Read and write/ }).check();
+  await expect(keys.getByRole("radio")).toHaveCount(0);
   await keys.getByRole("button", { name: "Issue key" }).click();
   // The plaintext is shown once, until it is dismissed.
   await expect(keys.getByText("Copy it now. It will never be shown again.")).toBeVisible();
@@ -63,7 +63,6 @@ test("a role in no space cannot be given a key until it is added to one", async 
   await addToDefaultSpace(page.request, agent.id, "view");
   keys = await openKeys(page, name);
   await expect(keys.getByRole("button", { name: "Issue key" })).toBeVisible();
-  // Read-only in every space: a write key would change nothing, and the form says so.
-  await keys.getByRole("radio", { name: /Read and write/ }).check();
+  // Read-only in every space: a key would change nothing, and the form says so.
   await expect(keys.getByRole("status")).toContainText("can only read in every space");
 });

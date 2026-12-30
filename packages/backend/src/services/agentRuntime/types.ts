@@ -27,7 +27,7 @@ export type UnavailableReason =
   | "model_retired"        // api: the chosen model was retired — choose another
   | "cap_unanswered"       // api: monthly cap or "unlimited" was never chosen
   | "cap_reached"          // api: this month's token limit is used up
-  | "external_ai_off"      // api: no space lets this role in with external AI on
+  | "no_space"             // api: this role may not edit in any space
   | "agent_disabled"       // the role's kill switch is off
   | "no_token";            // mcp: the role has no live token
 

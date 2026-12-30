@@ -502,6 +502,25 @@ export function tagFunctionLine(page: Page): Locator {
   return page.getByRole("group", { name: /^(Functions|功能)$/ });
 }
 
+/** How tall the control is to a finger, up to `height`: whether a press half that far above and below its middle
+ *  still lands on it. A phone keeps some lines as tall as their words and reaches 44px through an invisible box,
+ *  which the element's own box does not show. */
+export function pressableAcross(control: Locator, height: number): Promise<boolean> {
+  return control.evaluate((el, reach) => {
+    el.scrollIntoView({ block: "center", inline: "nearest" });
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width / 2, middle = box.top + box.height / 2;
+    return [-reach, 0, reach].every((dy) => el.contains(document.elementFromPoint(x, middle + dy)));
+  }, height / 2);
+}
+
+/** Puts the functions line on screen: a phone's window (900px and under) keeps it behind ⋯ › 功能, a wider one
+ *  draws it under the title. */
+export async function showTagFunctions(page: Page): Promise<void> {
+  if (page.viewportSize()!.width <= 900 && !await tagFunctionLine(page).isVisible()) await tagMenuAction(page, /^(Functions|功能)$/);
+  await expect(tagFunctionLine(page)).toBeVisible();
+}
+
 /** The tag page's line of fields: a chip per field (`.tag-field-item`,
  *  `data-field` = its name; a button for the owner) and 「＋ 新增欄位」. */
 export function tagFieldLine(page: Page): Locator {
@@ -714,7 +733,7 @@ export async function addToDefaultSpace(request: APIRequestContext, actorId: str
 }
 
 /** Create a shared space; the caller becomes its only member (manager). New
- *  spaces start with publish and external_ai off. Returns its id. */
+ *  spaces start with publish off. Returns its id. */
 export async function createSpace(request: APIRequestContext, name: string): Promise<string> {
   const res = await request.post("/api/spaces", { ...H, data: { name } });
   expect(res.ok(), `POST /api/spaces: ${await res.text()}`).toBe(true);
@@ -761,8 +780,8 @@ export async function hideFromOthers(request: APIRequestContext, nodeId: string)
   return spaceId;
 }
 
-/** Id of the caller's personal space ("Only me"). Its capabilities (publish,
- *  external_ai) start off and are the owner's to switch. */
+/** Id of the caller's personal space ("Only me"). Its capabilities (publish) start off
+ *  and are the owner's to switch. */
 export async function personalSpaceId(request: APIRequestContext): Promise<string> {
   const { spaces } = await (await request.get("/api/spaces")).json() as { spaces: Array<{ id: string; kind: string }> };
   const space = spaces.find((s) => s.kind === "personal");

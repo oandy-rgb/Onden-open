@@ -3,6 +3,7 @@
 import { IDS, seedPdfNote, seedInkNote } from "./seed.mjs";
 import { installHelpers, waitSaved } from "./env.mjs";
 import { AI_STAND_IN } from "../browser-app/helpers/aiStandIn.mjs";
+import { showSpan } from "../browser-app/helpers/schedulePhone.mjs";
 import { makePdf } from "../browser-app/walk/pdf.mjs";
 
 export class Skip extends Error {}
@@ -313,7 +314,7 @@ async function openTasks(h) {
   // A phone remembers its last tab and 天｜週｜月, and the 日記 screen before this one leaves it on 日記: go to the day.
   if (h.phone) {
     await click(h.page.getByRole("tab", { name: "行事曆", exact: true }), "行事曆");
-    await click(h.page.getByRole("radio", { name: "天", exact: true }), "天"); await settle(h, 500);
+    await showSpan(h.page, "天"); await settle(h, 500);
   }
 }
 

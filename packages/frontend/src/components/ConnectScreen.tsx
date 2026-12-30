@@ -1,7 +1,8 @@
 // The consent page: an AI program wants to connect, and the owner says which AI it is, what it may do, where and for how
 // long (backend services/aiSignInConsent.ts decides and checks all of it). Its own page in place of the workspace, one
-// column on every screen. Nothing is chosen for the owner that widens access: read only, and no space. Choosing read and
-// write for an AI already in a space says on that space's row that it will be able to change it.
+// column on every screen. The owner is not asked "read only or read and write": the program gets what it asked for, said in
+// one sentence, and what it can do where is the AI's standing in each space. No space is chosen for the owner, and an
+// AI's standing in a space it is already in is never raised here; a row where it only reads says so.
 //
 // What the program says about itself is shown as that: a name anyone can claim. A website the answer goes to, and the
 // host that published the program's description (the only thing the server checked), are always shown: they are what
@@ -143,7 +144,7 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
   const spacesId = useId();
   const [ai, setAi] = useState(NEW_AI);
   const [newName, setNewName] = useState(details.client_name);
-  const [access, setAccess] = useState<"read" | "write">("read");
+  const access = details.asked_access;
   const [spaces, setSpaces] = useState<readonly string[]>([]);
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [busy, setBusy] = useState(false);
@@ -152,12 +153,9 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
   const [warned, setWarned] = useState(false);
   const warning = useRef<HTMLParagraphElement>(null);
   const existing = details.agents.find((a) => a.id === ai);
-  const readsSomething = details.spaces.some((s) => s.ai_reading_on && (spaces.includes(s.id) || existing?.space_ids.includes(s.id)));
+  const readsSomething = details.spaces.some((s) => spaces.includes(s.id) || existing?.space_ids.includes(s.id));
   const website = details.returns_to && !details.returns_to.this_computer ? details.returns_to.host : null;
-  // Spaces the chosen AI only reads that "read and write" would let it change: each says so, and is named in the answer.
-  const upgrades = access === "write" && existing
-    ? details.spaces.filter((s) => s.ai_reading_on && existing.view_only_space_ids.includes(s.id)).map((s) => s.id)
-    : [];
+  const readOnlyThere = (spaceId: string) => access === "write" && (existing?.view_only_space_ids.includes(spaceId) ?? false);
   const duration = (d: number) => tn("1 day", "{n} days", d);
 
   useEffect(() => { if (warned) warning.current?.scrollIntoView?.({ block: "nearest" }); }, [warned]);
@@ -171,7 +169,7 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
       const { redirect_to } = await aiSignIn.answer(details.id, allow
         ? {
           allow: true, ai: existing ? { actor_id: existing.id } : { new_name: newName }, access, days,
-          space_ids: spaces.filter((id) => !existing?.space_ids.includes(id)), upgrade_space_ids: upgrades,
+          space_ids: spaces.filter((id) => !existing?.space_ids.includes(id)),
         }
         : { allow: false });
       forgetConnectRequest();
@@ -211,14 +209,11 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
               <TextField className="connect-row-name" value={newName} maxLength={AI_NAME_MAX} onChange={(e) => setNewName(e.target.value)} />
             </label>
           )}
-          <PickRow icon={<Lock size={20} />} title={t("Permission")} value={access} shown={access === "write" ? t("Read and write") : t("Read only")}
-            hint={access === "write"
-              ? (existing?.writes_directly ? t("This AI changes notes directly in some spaces (you can undo).") : t("Its changes wait for you to accept them."))
-              : details.asked_access === "write" ? t("The program asked to read and write.") : undefined}
-            onChange={(value) => setAccess(value === "write" ? "write" : "read")}>
-            <option value="read">{t("Read only")}</option>
-            <option value="write">{t("Read and write")}</option>
-          </PickRow>
+          <div className="connect-row">
+            <span className="connect-row-icon" aria-hidden="true"><Lock size={20} /></span>
+            <span className="connect-row-text">{access === "write" ? t("The program asks to read and change notes.") : t("The program only gets to read.")}</span>
+            {access === "write" && <p className="connect-row-hint">{existing?.writes_directly ? t("This AI changes notes directly in some spaces (you can undo).") : t("Its changes wait for you to accept them.")}</p>}
+          </div>
           <PickRow icon={<CalendarDays size={20} />} title={t("Duration")} value={days} shown={duration(days)} onChange={(value) => setDays(Number(value))}>
             {details.durations.map((d) => <option key={d} value={d}>{duration(d)}</option>)}
           </PickRow>
@@ -230,22 +225,15 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
             <div className="connect-card">
               {details.spaces.map((space) => {
                 const already = existing?.space_ids.includes(space.id) ?? false;
-                return space.ai_reading_on ? (
+                return (
                   <label key={space.id} className="connect-row">
                     <span className="connect-row-text">{space.name}</span>
                     <Switch on={already || spaces.includes(space.id)} disabled={already} label={space.name}
                       onChange={(on) => setSpaces(on ? [...spaces, space.id] : spaces.filter((id) => id !== space.id))} />
-                    {upgrades.includes(space.id) && (
-                      <span className="connect-row-hint connect-row-hint--plain">
-                        {t("It only reads here now. Allowing lets it change notes, through its other read and write connections too. That stays after this connection ends; change it back in Settings › AI.")}
-                      </span>
+                    {readOnlyThere(space.id) && (
+                      <span className="connect-row-hint connect-row-hint--plain">{t("It can only read here. Change that in Settings › AI.")}</span>
                     )}
                   </label>
-                ) : (
-                  <div key={space.id} className="connect-row connect-row--closed">
-                    <span className="connect-row-text">{space.name}</span>
-                    <span className="connect-row-value">{t("Not open to AI")}</span>
-                  </div>
                 );
               })}
             </div>

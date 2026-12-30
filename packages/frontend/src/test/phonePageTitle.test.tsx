@@ -126,31 +126,33 @@ describe("a page whose function is off", () => {
 });
 
 describe("Tasks page", () => {
-  it("phone: no title row; the ＋ is the head's one filled button and opens the quick add", () => {
+  it("phone: no title row; one ＋, on the 待辦 line and not in the head, opens the quick add", async () => {
     setPhoneLayout(true);
     setAppState({ data: { ...noWorkspaceData } });
     const { container } = render(tasksPage());
     expect(container.querySelector(".tasks-mode-header")).toBeNull();
-    const add = screen.getByRole("button", { name: "Add task" });
-    expect(head(container)).toContainElement(add);
+    const add = await waitFor(() => screen.getByRole("button", { name: "Add task" }));
+    expect(head(container)).not.toContainElement(add);
     fireEvent.click(add);
     expect(openQuickAddTask).toHaveBeenCalledTimes(1);
   });
 
-  it("phone: blocked notifications are a quiet bell that says why when tapped; allowed ones show nothing", () => {
+  it("phone: blocked notifications are a quiet bell that says why when tapped; allowed ones show nothing", async () => {
     setPhoneLayout(true);
-    const { container, rerender } = render(tasksPage("denied"));
-    const bell = screen.getByRole("button", { name: "Reminders blocked" });
-    expect(head(container)).toContainElement(bell);
+    const { rerender } = render(tasksPage("denied"));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "More actions" })));
+    const bell = await waitFor(() => screen.getByRole("menuitem", { name: "Reminders blocked" }));
+    expect(bell).toBeVisible();
     rerender(tasksPage("granted"));
     expect(screen.queryByRole("button", { name: /Reminders|Remind me/ })).toBeNull();
   });
 
-  it("phone: while notifications can still be asked, the bell asks", () => {
+  it("phone: while notifications can still be asked, the bell asks", async () => {
     setPhoneLayout(true);
     const enable = vi.fn();
     render(tasksPage("default", enable));
-    fireEvent.click(screen.getByRole("button", { name: "Remind me when due" }));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "More actions" })));
+    fireEvent.click(await waitFor(() => screen.getByRole("menuitem", { name: "Remind me when due" })));
     expect(enable).toHaveBeenCalledTimes(1);
   });
 

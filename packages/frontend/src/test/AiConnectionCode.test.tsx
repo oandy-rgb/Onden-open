@@ -1,7 +1,7 @@
 // 設定 › AI, an AI that connects with a connection code: the one-time steps (order, what each copy button copies, leaving
 // before copying), the card's two lines from the server's facts, and that an open page notices a change.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn(), postRead: vi.fn() }));
@@ -82,7 +82,7 @@ describe("連線碼的步驟", () => {
     confirmMock.mockResolvedValueOnce(false);
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(confirmMock).toHaveBeenCalledTimes(1);
-    expect(String(confirmMock.mock.calls[0]![0])).toMatch(/make a new one on the AI's card/);
+    expect(String(confirmMock.mock.calls[0]![0])).toMatch(/make a new one on the AI's connection page/);
     expect(onDone).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
@@ -111,7 +111,7 @@ const mcpRole = (answering: boolean, seenAt: string | null = null, usedAt: strin
   usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null }, runner_seen_at: null, api: null,
 });
 
-describe("設定 › AI 卡片上的兩件事", () => {
+describe("設定 › AI 連線頁上的兩件事", () => {
   let role: AiRoleInfo;
   beforeEach(() => {
     resetAppState(); resetSpacesForTest();
@@ -126,22 +126,28 @@ describe("設定 › AI 卡片上的兩件事", () => {
     }) as never);
   });
 
+  const openConnection = async () => {
+    await waitFor(() => expect(document.querySelector(".ai-row-main")).not.toBeNull());
+    fireEvent.click(document.querySelector(".ai-row-main")!);
+    fireEvent.click(await screen.findByRole("button", { name: "Connection" }));
+  };
   const answering = () => document.querySelector('[data-ability="answering"]')!.textContent;
   const rolesCalls = () => apiMock.mock.calls.filter(([path]) => path === "/api/ai/roles").length;
 
   it("says when an answering program was last there, and never calls the AI disconnected", async () => {
     role = mcpRole(false, new Date(Date.now() - 3 * 3600_000).toISOString(), new Date(Date.now() - 1000).toISOString());
     render(<AiSettings ctx={ctx} />);
+    await openConnection();
     await screen.findByText(/own app: yes, last connected/);
     expect(answering()).toBe("Asking inside Onden: not yet, its answering program is not connected (last connected 3 hours ago)");
     expect(document.body.textContent).not.toMatch(/Not connected|Waiting for it to connect/);
-    expect(document.querySelector(".ai-state")).toBeNull();
   });
 
   it("an open page notices the answering program without a reload: on a timer, and when the person comes back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<AiSettings ctx={ctx} />);
-    await screen.findByText(/no answering program has connected/);
+    await openConnection();
+    await screen.findByText(/no answering program has connected/, { selector: "[data-ability]" });
     const before = rolesCalls();
     role = mcpRole(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_MS + 100); });

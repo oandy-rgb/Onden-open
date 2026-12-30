@@ -24,6 +24,10 @@ describe("which copy stayed", () => {
     expect(told("  話\n\t話", "  話\n\t話", "話", 2)).toEqual({ others: [at(5, "話")], stays: at(2, "話") });
   });
 
+  it("finds the copies of a note that starts with a blank line", () => {
+    expect(told("\n話\n\n話", "\n話\n\n話", "話", 1)).toEqual({ others: [at(4, "話")], stays: at(1, "話") });
+  });
+
   it("reads a paragraph of several lines only where all of it stands, to the end of a line", () => {
     const before = "甲\n乙\n中\n甲\n乙\n甲\n丙\n甲\n乙乙";
     expect(told(before, before, "甲\n乙", 0)).toEqual({ others: [at(6, "甲\n乙")], stays: at(0, "甲\n乙") });

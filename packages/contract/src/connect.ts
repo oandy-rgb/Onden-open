@@ -14,8 +14,8 @@ export type ConnectDetails = {
   /** `space_ids`: every space the AI is in. `view_only_space_ids`: those of them it can only read; allowing read and
    *  write changes one of these only when the choice names it in `upgrade_space_ids`. */
   agents: Array<{ id: string; name: string; writes_directly: boolean; created_at: string; space_ids: string[]; view_only_space_ids: string[] }>;
-  /** Shared spaces. `ai_reading_on` false: the space gives no AI anything, whoever is added to it. */
-  spaces: Array<{ id: string; name: string; ai_reading_on: boolean }>;
+  /** Shared spaces. */
+  spaces: Array<{ id: string; name: string }>;
   /** The lengths a connection may be allowed for, in days. */
   durations: number[];
 };

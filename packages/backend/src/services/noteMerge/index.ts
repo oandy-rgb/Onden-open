@@ -1,9 +1,10 @@
-// How two or more writers' versions of a note's text become one: the one answer for the save that finds newer text (services/nodeUpdate.ts) and for
-// the view of a note's heads (services/shownBody.ts). Callers get a text and what conflicts, in the shapes they have always had; which algorithm ran,
-// what the edit log holds and why it could not be used stay in here.
+// How two or more writers' versions of a note's text become one: the one answer for a write over a stored note (the save, services/nodeUpdate.ts, and the
+// undo of an edit, services/eventRestore/restore.ts) and for the view of a note's heads (services/shownBody.ts). Callers get a text and what conflicts,
+// in the shapes they have always had; which algorithm ran, what the edit log holds and why it could not be used stay in here.
 //
-//   mergeSavedText(base, sent, held, save)        the writer sent `sent`, made from `base`, and the note holds `held`     → { merged, clean, conflicts }
-//   await movesOfSave(noteId, base, sent, held, claimed)   the blocks each of the two texts dragged, as their writers recorded it: `save.moves`
+//   await mergeSave(note, { base, sent, held }, write)   a write over a stored note: the writer sent `sent`, made from `base`, and the note holds `held`
+//                                                 → what to store and what to keep beside it (SaveMerge)
+//   mergeSavedText(base, sent, held, save)        the same merge of three texts that no stored note's history speaks for  → { merged, clean, conflicts }
 //   await mergeHeads(noteId, unit, textOf)        what the note's heads show, and the version they were merged from       → { resolution, base, moveNotes }
 //   await commonBaseOf(noteId, pair, textOf)      the newest text two heads are PROVED to both come from, or null: what a person compares them against
 //   notesHistoryMayChange(notes)                  of notes whose earlier versions just arrived, those whose view may now be another
@@ -18,8 +19,9 @@
 // answer, a person is asked about the whole text. All are pure functions of the synced state: the versions, their edits and the heads' stamps.
 import { shownBodyOf, bodyBaseHashOf, compareStamps, shownHeadsOf, type BodyMergeFn, type BodyResolution, type Stamp, type Unit } from "../../spine/stampedMerge/index.js";
 import { sha256Hex } from "../../utils.js";
+import { bodyTextNotInHistory } from "../../spine/noteVersions.js";
 import type { MoveNote } from "@onden/contract";
-import { mergeByHistory, movesBetween, type Unreplayable } from "../bodyLineage.js";
+import { mayNameBase, mergeByHistory, movesBetween, type Unreplayable } from "../bodyLineage.js";
 import { movedParagraphs, verifiedMoves, type Drag } from "../blockMoves/index.js";
 import { CURRENT_BODY_MERGE_RULE, mergeBody, splitUnits, type BodyMerge } from "../eventLog/index.js";
 import type { MergeSide } from "./compose.js";
@@ -46,7 +48,7 @@ type Save = {
   by: "person" | "run";
   /** Which side keeps what both changed: the writer's (default), or what the note held (an undo must not overwrite). */
   keep?: "current" | "incoming";
-  /** What each side is known to have dragged (movesOfSave); without it, that is told by the order of the paragraphs. */
+  /** What each side is known to have dragged (movesOfWrite); without it, that is told by the order of the paragraphs. */
   moves?: { sent: readonly Drag[]; held: readonly Drag[] };
 };
 
@@ -60,8 +62,9 @@ async function withMoves(noteId: string, base: string, sides: readonly MergeSide
   return out;
 }
 
-/** `claimed`: what the editor that sent `sent` says it dragged (body_change.moves), kept as far as the two texts bear it out. */
-export async function movesOfSave(noteId: string, base: string, sent: string, held: string, claimed: unknown): Promise<NonNullable<Save["moves"]>> {
+/** The blocks each of the two texts dragged, as their writers recorded it. `claimed`: what the editor that sent `sent` says it dragged
+ *  (body_change.moves), kept as far as the two texts bear it out. */
+async function movesOfWrite(noteId: string, base: string, sent: string, held: string, claimed: unknown): Promise<NonNullable<Save["moves"]>> {
   const by = { wall: Date.now(), counter: 0, origin: "sent", seq: 1 };
   const own = claimed === undefined ? [] : verifiedMoves(base, sent, claimed, by.wall).map((m) => ({ ...m, by }));
   const [, side] = await withMoves(noteId, base, [{ writer: by, text: sent, moves: own }, { writer: { origin: "held", seq: 1 }, text: held }]);
@@ -81,10 +84,69 @@ export function mergeSavedTextByParagraphs(base: string, sent: string, held: str
   return { ...merge, path };
 }
 
-export function mergeSavedText(base: string, sent: string, held: string, { by, keep, moves }: Save): BodyMerge {
+export function mergeSavedText(base: string, sent: string, held: string, how: Omit<Save, "moves">): BodyMerge {
+  return mergeTexts(base, sent, held, how);
+}
+
+function mergeTexts(base: string, sent: string, held: string, { by, keep, moves }: Save): BodyMerge {
   if (by === "run") return mergeUndo(base, sent, held);
   if (!SAVE_MERGES_BY_PARAGRAPH) return keep === "current" ? mergeBody(base, held, sent) : mergeBody(base, sent, held);
   return savedByParagraphs(base, sent, held, { keep, moves }).merge;
+}
+
+/** A write over a stored note's body. */
+type Write = Pick<Save, "by" | "keep"> & {
+  /** See movesOfWrite. */
+  claimedMoves?: unknown;
+  /** Given while the text the note shows was merged from two versions of it: whether that view has both side by side (not one clean text). */
+  sideBySide?: () => Promise<boolean>;
+};
+
+type SaveMerge = {
+  /** The body to store (`held` for a write that sends none). */
+  body: string;
+  conflicts: BodyMerge["conflicts"];
+  moveNotes: readonly MoveNote[];
+  /** The writer's text, when the merge stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts). */
+  unmerged?: string;
+  /** The note held another text than `base`: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole). */
+  overNewer: boolean;
+  /** A person and the note both changed the text since `base`. */
+  bothChanged: boolean;
+  /** The version the write's event names as the one it was made from, which is what lets two heads be joined without asking: `base`, but not where the
+   *  note shows two versions side by side and what is stored does not carry every line of `base` the writer kept (services/bodyLineage.ts mayNameBase).
+   *  The event then names the note's last body event instead (db.ts) and the two versions just stay two. The change record is told `base` as it is. */
+  namedBase: string | undefined;
+  /** A text the writer sent that is to be a version of its own, because the body stored is not it: "updated", the note's history does not hold it yet;
+   *  "set_aside", an undo kept what the note held where both changed, so lines of the text it was putting back are nowhere else
+   *  (when the incoming text wins, what the inbox offers back is the body replaced, which is already a version). */
+  keepApart: { text: string; kind: "updated" | "set_aside" } | null;
+};
+
+/** The one merge of a write over a stored note. `base`: the text the writer started from (undefined: the write does not say, and takes the body over as
+ *  sent); `sent`: the body it sends (undefined: none); `held`: the body it replaces, the text the note shows. Read under the event lock, writes nothing. */
+export async function mergeSave(
+  note: { workspaceId: string; id: string },
+  { base, sent, held }: { base: string | undefined; sent: string | undefined; held: string },
+  { by, keep, claimedMoves, sideBySide }: Write,
+): Promise<SaveMerge> {
+  let body = sent ?? held, conflicts: BodyMerge["conflicts"] = [], moveNotes: readonly MoveNote[] = [], unmerged: string | undefined, bothChanged = false;
+  const overNewer = sent !== undefined && base !== undefined && held !== base;
+  // a `sent` equal to `base` (a title-only save re-sends the body it started from) merges to `held`: skipping it wrote the stale body back
+  if (overNewer && held !== sent) {
+    const moves = by === "run" ? undefined : await movesOfWrite(note.id, base, body, held, claimedMoves);
+    const merge = mergeTexts(base, body, held, { by, keep, moves });
+    ({ merged: body, conflicts, moveNotes = [] } = merge);
+    if (body !== sent) unmerged = sent;
+    bothChanged = sent !== base && by !== "run";
+  }
+  const namedBase = sideBySide && sent !== undefined && base !== undefined && body !== base && base !== held
+    && await sideBySide() && !(await mayNameBase(note.id, base, unmerged ?? body, body)) ? undefined : base;
+  // An unchanged base re-sent wrote nothing, and an undo's text ("current") is one history already held.
+  const keepApart: SaveMerge["keepApart"] = conflicts.length > 0 && keep === "current" ? { text: sent!, kind: "set_aside" }
+    : unmerged !== undefined && unmerged !== base && keep !== "current" && await bodyTextNotInHistory(note.workspaceId, note.id, sha256Hex(unmerged))
+      ? { text: unmerged, kind: "updated" } : null;
+  return { body, conflicts, moveNotes, unmerged, overNewer, bothChanged, namedBase, keepApart };
 }
 
 /** One head's text and the stamp of the write that made it. */

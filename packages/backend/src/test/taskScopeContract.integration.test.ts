@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import * as db from "../db.js";
-import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { makeSpace, putInSpace, letAiIn } from "./helpers/spaceFixtures.js";
 import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
 import tasksRouter, { addTaskUnderNote } from "../modules/tasks/routes.js";
@@ -129,10 +129,11 @@ describe.skipIf(!isTestDatabase())("TASK-07 task access follows the host's space
   beforeEach(async () => {
     bearer = undefined;
     sessionExternalId = ownerExternal;
-    const caps = { publish: false, external_ai: true, backup: true };
+    const caps = { publish: false, backup: true };
     const owner = [{ id: ownerId, permission: "edit" as const }];
     scope = await makeSpace(ws, `scope-${randomUUID()}`, owner, caps);
     otherScope = await makeSpace(ws, `other-${randomUUID()}`, owner, caps);
+    await letAiIn(ws, scope, otherScope);
     host = randomUUID();
     await seedQ(`INSERT INTO content_nodes(id,workspace_id,source_type,node_type,title,slug)
       VALUES($1::uuid,$2,'manual','content','Host',($1::uuid)::text)`, [host, ws]);

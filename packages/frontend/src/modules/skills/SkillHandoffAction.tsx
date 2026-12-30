@@ -13,7 +13,7 @@ import type { NoteSkill } from "../../lib/agentMentions";
 import { nodeTagIds } from "../../lib/nodeTags";
 
 /** The skills that are for this note's tags, each a button 「交給 AI：技能名」,
- *  and — on a skill note — a line when the note's space keeps it from the AI (so
+ *  and — on a skill note — a line when the note's space has no AI in it (so
  *  the skill never reaches the catalogue). The button writes `@ai /[[skill]]`
  *  into the note and sends it, the same request as typing it (lib/mentionHandOff). */
 export default function SkillHandoffAction({ node, readOnly }: NoteHeaderActionProps) {
@@ -26,7 +26,7 @@ export default function SkillHandoffAction({ node, readOnly }: NoteHeaderActionP
     () => skillsFor(skills ?? [], nodeTagIds(node)),
     [skills, node]);
   const space = node.space_id ? spaces.find((candidate) => candidate.id === node.space_id) ?? null : null;
-  const keptAwayIn = nodeHasTagModule(node, tags ?? [], "skills") && space && space.capabilities.external_ai !== true ? space : null;
+  const keptAwayIn = nodeHasTagModule(node, tags ?? [], "skills") && space && space.has_ai === false ? space : null;
   return <SkillHandoffView offered={readOnly ? [] : offered} offline={!online} keptAwayIn={keptAwayIn}
     onHandOff={(skill) => { if (!requestHandOff(node.id, skill.name)) addToast(t("Open the note to hand it to the AI."), "error"); }} />;
 }
@@ -35,7 +35,7 @@ export function SkillHandoffView({ offered, offline, onHandOff, keptAwayIn }: {
   offered: readonly NoteSkill[];
   offline: boolean;
   onHandOff: (skill: NoteSkill) => void;
-  /** This is a skill note and its space does not let AI read notes. */
+  /** This is a skill note and no AI is in its space. */
   keptAwayIn: Pick<Space, "kind" | "is_default" | "name"> | null;
 }) {
   const t = useT();
@@ -54,7 +54,7 @@ export function SkillHandoffView({ offered, offline, onHandOff, keptAwayIn }: {
         <details className="skill-handoff-away">
           <summary className="tap-target">{t("The AI can't see this skill")}</summary>
           <p role="note">
-            {t("This skill is in “{space}”, which keeps notes away from AI, so the AI can't see it. Move it to a space that lets AI read notes (such as Everyone) to use it.", { space: spaceLabel(keptAwayIn) })}
+            {t("This skill is in “{space}”, where no AI has been added, so the AI can't see it. Move it to a space that has your AI to use it.", { space: spaceLabel(keptAwayIn) })}
           </p>
         </details>
       )}

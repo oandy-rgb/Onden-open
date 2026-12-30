@@ -73,11 +73,24 @@ function sameLinesAtStart(a: string, b: string): number {
   return same === 0 ? 0 : a.lastIndexOf("\n", same - 1) + 1;
 }
 
+/** The edit when the texts differ in the one line at `start` and nothing after it, as in most saves; undefined when they differ in more, or when the
+ *  line diff could also see it as a line moved: the new line reads like the old one's next, or the old line like the new one's next. */
+function oneLineChanged(before: string, after: string, start: number): Op | undefined {
+  const lineEnd = (t: string, from: number) => t.indexOf("\n", from) + 1 || t.length;
+  const to = lineEnd(before, start), newTo = lineEnd(after, start);
+  if (before.slice(to) !== after.slice(newTo)) return undefined;
+  // where a line was only added or removed at the end, one of these reads as nothing, and so does the next
+  const old = before.slice(start, to), insert = after.slice(start, newTo), next = before.slice(to, lineEnd(before, to));
+  return next === old || next === insert ? undefined : { from: start, to, insert };
+}
+
 /** The stretches of `before` to rewrite by a line diff, front to back; undefined when more than `budget` lines differ.
  *  The lines both start with are left out of the diff. It would take them as kept before anything else, so the answer is the same
  *  (every node must derive the same one). The lines both end with are not: a line that repeats could then be matched elsewhere. */
 function lineBlocks(before: string, after: string, budget?: number): Op[] | undefined {
   const start = sameLinesAtStart(before, after);
+  const oneLine = oneLineChanged(before, after, start);
+  if (oneLine) return [oneLine];
   const oldLines = splitLines(before.slice(start)), newLines = splitLines(after.slice(start));
   const parts = budget === undefined ? diffArrays(oldLines, newLines) : diffArrays(oldLines, newLines, { maxEditLength: budget });
   if (!parts) return undefined;

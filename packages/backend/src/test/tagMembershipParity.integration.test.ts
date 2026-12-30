@@ -17,6 +17,7 @@ import { q } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import queryRouter from "../routes/query.js";
 import type { ActorCtx } from "../types.js";
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { memberTagIds } from "../services/tagHierarchy.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
@@ -80,6 +81,9 @@ describe.skipIf(!isTestDb)("tag membership matches the frontend's Bases file.has
       keyOf.set(id, n.key);
       for (const t of n.tags) await seedQ(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [id, ids.get(t)]);
     }
+    // A note is sent to a model only from a space an AI is in.
+    await letAiIn(workspaceId, ...(await q<{ id: string }>(
+      `SELECT DISTINCT space_id::text AS id FROM content_nodes WHERE workspace_id = $1 AND space_id IS NOT NULL`, [workspaceId])).rows.map((r) => r.id));
   });
 
   for (const [name, expected] of Object.entries(fixture.expect)) {

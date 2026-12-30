@@ -1,4 +1,4 @@
-// The consent page's promises: nothing that widens access is chosen for the owner, where the answer goes is always said,
+// The consent page's promises: the program gets what it asked for, no space is chosen for the owner, where the answer goes is always said,
 // and allowing with nothing to read says so once before it goes through.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ const details: ConnectDetails = {
   id: "r1", kind: "code", client_name: "Claude Code (study)", client_site: null,
   returns_to: { this_computer: true, host: "127.0.0.1:1" }, asked_access: "write",
   agents: [{ id: "a1", name: "Helper", writes_directly: false, created_at: "2026-12-01T08:00:00Z", space_ids: ["s1"], view_only_space_ids: ["s1"] }],
-  spaces: [{ id: "s1", name: "Course", ai_reading_on: true }, { id: "s2", name: "Diary", ai_reading_on: false }],
+  spaces: [{ id: "s1", name: "Course" }, { id: "s2", name: "Diary" }],
   durations: [1, 7, 30, 90, 365],
 };
 
@@ -27,24 +27,24 @@ async function open(over: Partial<ConnectDetails> = {}) {
 beforeEach(() => { read.mockReset(); answer.mockReset().mockResolvedValue({ redirect_to: null }); });
 
 describe("the consent page", () => {
-  it("chooses read only, 30 days and no space, and leaves a space closed to AI without a switch", async () => {
+  it("says in one sentence what the program asked for and offers no read-or-write choice", async () => {
     await open();
-    expect(screen.getByRole("combobox", { name: "Permission" })).toHaveValue("read");
+    expect(screen.getByText("The program asks to read and change notes.")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Permission" })).toBeNull();
     expect(screen.getByRole("combobox", { name: "Duration" })).toHaveValue("30");
     expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("Claude Code (study)");
     expect(screen.getByRole("switch", { name: "Course" })).not.toBeChecked();
-    expect(screen.queryByRole("switch", { name: "Diary" })).toBeNull();
-    expect(screen.getByText("Not open to AI")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Diary" })).not.toBeChecked();
   });
 
   it("says once that nothing can be read, then allows", async () => {
-    await open();
+    await open({ asked_access: "read" });
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(screen.getByRole("alert")).toHaveTextContent("No space chosen");
     expect(answer).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", {
-      allow: true, ai: { new_name: "Claude Code (study)" }, access: "read", space_ids: [], upgrade_space_ids: [], days: 30,
+      allow: true, ai: { new_name: "Claude Code (study)" }, access: "read", space_ids: [], days: 30,
     }));
   });
 
@@ -58,34 +58,22 @@ describe("the consent page", () => {
     await waitFor(() => expect(answer).toHaveBeenCalledOnce());
   });
 
-  it("read and write for an AI that only reads a space says so on that row and names the space in the answer", async () => {
+  it("an AI that only reads a space says so on that row, and allowing never raises it", async () => {
     await open();
     fireEvent.change(screen.getByRole("combobox", { name: "Identity" }), { target: { value: "a1" } });
-    expect(screen.queryByText(/It only reads here now/)).toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Permission" }), { target: { value: "write" } });
     expect(screen.getByRole("heading", { name: "Spaces it can read and change" })).toBeInTheDocument();
-    expect(screen.getByText(/It only reads here now/)).toBeInTheDocument();
+    expect(screen.getByText(/It can only read here/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", {
-      allow: true, ai: { actor_id: "a1" }, access: "write", space_ids: [], upgrade_space_ids: ["s1"], days: 30,
-    }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "write", space_ids: [], days: 30 }));
   });
 
-  it("read only for the same AI names no space it is already in, and neither does a space closed to AI", async () => {
-    await open({ agents: [{ ...details.agents[0]!, space_ids: ["s1", "s2"], view_only_space_ids: ["s1", "s2"] }] });
+  it("a program that asked only to read is answered with read", async () => {
+    await open({ asked_access: "read" });
     fireEvent.change(screen.getByRole("combobox", { name: "Identity" }), { target: { value: "a1" } });
+    expect(screen.getByText("The program only gets to read.")).toBeInTheDocument();
+    expect(screen.queryByText(/It can only read here/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "read", space_ids: [], upgrade_space_ids: [], days: 30 }));
-    answer.mockClear();
-  });
-
-  it("read and write never names a space closed to AI", async () => {
-    await open({ agents: [{ ...details.agents[0]!, space_ids: ["s2"], view_only_space_ids: ["s2"] }] });
-    fireEvent.change(screen.getByRole("combobox", { name: "Identity" }), { target: { value: "a1" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Permission" }), { target: { value: "write" } });
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "write", space_ids: [], upgrade_space_ids: [], days: 30 }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "read", space_ids: [], days: 30 }));
   });
 
   it("tells two AIs of one name apart by the day each was made", async () => {

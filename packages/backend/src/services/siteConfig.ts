@@ -128,7 +128,7 @@ export async function ensureConfigNodeId(workspaceId: string, actor: ActorCtx): 
     const systemSpaceId = await newIdFor("spaces", derivedIdName.systemSpace(workspaceId));
     await sql`
       INSERT INTO spaces (id, workspace_id, name, kind, capabilities)
-      SELECT ${systemSpaceId}, ${workspaceId}, 'system', 'system', '{"publish": false, "external_ai": false, "backup": false, "shared_seen": false}'::jsonb
+      SELECT ${systemSpaceId}, ${workspaceId}, 'system', 'system', '{"publish": false, "backup": false, "shared_seen": false}'::jsonb
        WHERE NOT EXISTS (SELECT 1 FROM spaces WHERE workspace_id = ${workspaceId} AND kind = 'system' AND deleted_at IS NULL)
       ON CONFLICT (id) DO NOTHING`.execute(db);
     const { id: spaceId } = await db.selectFrom("spaces").select("id")

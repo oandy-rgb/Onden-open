@@ -12,7 +12,7 @@ import { AI_NAME_MAX } from "./model";
 import "./strings";
 
 // 新增 AI, the page's one add button: a name and what it runs on (a saved key, a connection code for your own AI, or a
-// key added now, which is 「新增連線」 with "a new AI" picked). The AI starts suggest-only and in no space; its card then
+// key added now, which is 「新增連線」 with "a new AI" picked). The AI starts suggest-only and in no space; its page then
 // offers 「把 AI 加進空間」. This never opens a space.
 
 export default function NewAiFlow({ data, online, aiOn, onDone, onFresh, onCancel }: {
@@ -39,7 +39,7 @@ export default function NewAiFlow({ data, online, aiOn, onDone, onFresh, onCance
     if (!made) return;
     attempt.current = randomUUID();
     if (made.token) onFresh({ aiName: name.trim(), plaintext: made.token });
-    else if (way === "code") addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
+    else if (way === "code") addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's connection page."), "error");
     addToast(t("{name} was added.", { name: name.trim() }), "success");
     onDone();
     onCancel();

@@ -7,7 +7,7 @@
 //     without reload, and disappears when the link is removed.
 // Screenshots go to /tmp/pw-output/shots (host: /tmp/pw-host-out/shots).
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { ready, renderSettled, moduleTag, giveTagFunction, tagFunctionLine, BASE, H } from "./helpers";
+import { ready, renderSettled, moduleTag, giveTagFunction, tagFunctionLine, BASE, H, showTagFunctions } from "./helpers";
 
 const STATE = process.env.E2E_STORAGE || "/tmp/pw-auth.json";
 const WRITE = H;
@@ -120,6 +120,8 @@ test("a tag that holds functions shows them on its page, and none otherwise", as
 
   await page.setViewportSize(PHONE);
   await ready(page, `/?view=notes&node=${tagId}`);
+  await showTagFunctions(page);
+  await expect(cards).toHaveCount(1);
   await tagFunctionLine(page).scrollIntoViewIfNeeded();
   await shot(page, "04-tag-page-functions-phone");
 });

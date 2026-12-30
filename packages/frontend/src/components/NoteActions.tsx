@@ -62,6 +62,9 @@ export type NoteActionsProps = {
    *  read when the menu opens (it is not subscribed, so a keystroke does not redo the count). */
   stats?: { nodeId: string; body: () => string; createdAt?: string | null };
 
+  /** The note and its space, for what a space offers on its notes (StartElsewhereMenuItem). */
+  place?: { nodeId: string; spaceId: string };
+
   /** Open the note's compare/restore versions dialog. */
   onVersionHistory?: () => void;
 

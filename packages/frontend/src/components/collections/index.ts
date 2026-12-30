@@ -7,3 +7,5 @@ export const loadCollectionView = () => import("./CollectionView");
 export const loadViewBuilder = () => import("./ViewBuilder");
 // Keep the view choices, their field defaults and the panel together behind one lazy entry.
 export const loadAddViewMenu = () => import("./AddViewMenu");
+// The one-line 「add a note」 of a view; also what a phone's tag page with no notes offers.
+export const loadQuickAddRow = () => import("./QuickAddRow");

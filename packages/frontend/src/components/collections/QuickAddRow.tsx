@@ -28,6 +28,7 @@ import { useT } from "../../lib/i18n";
 import { isEnterKey } from "../../lib/keys";
 import { Pressable, TextField } from "../ui";
 import { useHasKeyboard } from "../../hooks/useKbdHint";
+import "./CollectionView.css";
 
 type Props = {
   /** A tag's views: its tag is applied to every note minted here. A note's
@@ -35,12 +36,14 @@ type Props = {
   source: ViewSource;
   /** Re-run the view query so the freshly tagged node shows up. */
   onCreated: () => void | Promise<void>;
+  /** Start as one button with these words (a phone tag page with no notes); it becomes the input when pressed. */
+  openLabel?: string;
 };
 
 // The form shows its own failure line, so its writer does not toast as well.
 const rowWriter = writersFor({ notify: () => {} }).note;
 
-export default function QuickAddRow({ source, onCreated }: Props) {
+export default function QuickAddRow({ source, onCreated, openLabel }: Props) {
   const hasKeyboard = useHasKeyboard();
   const t = useT();
   const [title, setTitle] = useState("");
@@ -49,7 +52,7 @@ export default function QuickAddRow({ source, onCreated }: Props) {
   const attemptRef = useRef<{ key: string; id: string } | null>(null);
   // A note's sub-notes end in one slim 「＋ 新增子筆記」 row; it becomes the
   // input when pressed. (A tag's view keeps the always-open input.)
-  const slim = source.kind === "node";
+  const slim = source.kind === "node" || !!openLabel;
   const [open, setOpen] = useState(!slim);
 
   const submit = useCallback(async () => {
@@ -81,7 +84,7 @@ export default function QuickAddRow({ source, onCreated }: Props) {
     return (
       <div className="cv-quickadd cv-quickadd--slim">
         <Pressable type="button" className="cv-quickadd-open" onClick={() => setOpen(true)}>
-          <Plus size={16} aria-hidden="true" /> {t("New sub-note")}
+          {openLabel ?? <><Plus size={16} aria-hidden="true" /> {t("New sub-note")}</>}
         </Pressable>
       </div>
     );

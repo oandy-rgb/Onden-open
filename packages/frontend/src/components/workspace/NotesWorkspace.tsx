@@ -22,6 +22,7 @@ import { NoteTabActions, type NoteActionsWiring } from "../WiredNoteActions";
 import type { NodeVersion } from "../NoteVersionHistory";
 import { setBodyClass } from "../../lib/documentAccess";
 import { Pressable } from "../ui";
+import { PhonePageHead } from "../phone";
 import { BoardPhoneNavProvider, type BoardPhoneNavValue } from "../BoardPhoneNav";
 import { displayTitle } from "../../lib/noteLabel";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
@@ -108,6 +109,8 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
   const phoneTabsShown = phone && !!viewOwner && mobileTab === "edit" && !phoneBoard;
   // A phone's note page has no strip: its top bar takes the "more" buttons (not on the Info screen, which has none).
   const barHostsActions = phone && mobileTab === "edit";
+  // A tag page's phone head is the shared PhonePageHead: back, the tag's views and ＋, search, then the page's ⋯.
+  const tagHead = phoneTabsShown && viewOwner?.owner.kind === "tag";
   const strip = useViewStripHost(stripShown, barHostsActions);
   const back = usePhoneBack({ mobileTab, ui, nav, onCloseInfo });
   // The full-screen board hides the bars above; it carries ‹ and the page's title sheet itself, so the sheet also
@@ -136,8 +139,10 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
     <BoardPhoneNavProvider value={boardNav}>
     <ViewStripProvider value={strip.slots}>
     <section ref={pane.ref} data-pane-size={pane.size} className={classNames("overview-workspace", "obsidian-workspace", (splitPage || !panes.inspectorOpen) && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
-      <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo}
-        actionsRef={barHostsActions ? strip.moreRef : undefined} />
+      {!tagHead && (
+        <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo}
+          actionsRef={barHostsActions ? strip.moreRef : undefined} />
+      )}
       {/* The editor's header carries ⊟ ⋯ on the content tab; every other tab of a
           note gets the same two buttons in the same place. The Info screen has none. */}
       {mobileTab === "edit" && nav.pageNode && !nav.pageTag && (notesView !== "editor" || viewTab || nav.openBoardId !== null) && (
@@ -158,13 +163,14 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
           </ViewStripBar>
         )}
         {/* A phone: the same tabs as a row in the page, above its title; not fixed, so it leaves with the title. */}
-        {phoneTabsShown && viewOwner && (
-          <div className="phone-view-tabs">
+        {phoneTabsShown && viewOwner && (() => {
+          const tabs = (
             <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
               earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
               fields={viewOwner.fields} onSelect={nav.selectTab} />
-          </div>
-        )}
+          );
+          return tagHead ? <PhonePageHead back={back} row={tabs} slotRef={strip.moreRef} /> : <div className="phone-view-tabs">{tabs}</div>;
+        })()}
         {(welcome.visible || welcome.languageOnly) && notesView === "editor" && !nav.selectedTag && (
           <Suspense fallback={null}>
             <WelcomeBanner

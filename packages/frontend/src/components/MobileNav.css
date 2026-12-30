@@ -15,8 +15,6 @@
     right: 0;
     z-index: var(--z-bar);
     background: var(--ac-surface);
-    border-top: var(--ac-border-thin) solid var(--ac-line);
-    box-shadow: var(--ac-edge-up);
     padding: 0 var(--onden-safe-right) var(--onden-safe-bottom) var(--onden-safe-left);
   }
 
@@ -52,22 +50,19 @@
     display: block;
   }
 
-  /* Central action — capture. HIG: a raised, prominent + that reads as an
-     action rather than a tab. Greige bar, oxblood accent disc. */
+  /* Central action — capture. It sits in the row, told from the destinations by the accent's wash, not a solid disc. */
   .mobile-nav-capture {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 52px;
-    height: 52px;
-    margin: calc(-1 * var(--ac-space-6)) var(--ac-space-4) 0; /* lift it above the bar */
+    width: var(--ac-tap);
+    height: var(--ac-tap);
+    margin-inline: var(--ac-space-4);
     border: none;
     border-radius: var(--ac-radius-full);
-    background: var(--ac-accent);
-    color: var(--ac-accent-ink);
-    /* appearance-ok css-surface-frame: a round button raised above the bar, not a surface */
-    box-shadow: var(--ac-shadow-modal);
+    background: var(--ac-accent-muted);
+    color: var(--ac-accent);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     align-self: center;
@@ -76,12 +71,6 @@
   .mobile-nav-capture:active {
     transform: scale(0.96);
   }
-
-  /* The + rises a few px above the bar (the negative margin above). A sheet docked on the bar (ui/SheetDock: the note's AI bar) sits
-     exactly on the bar's top edge and is a higher layer, so it cut the top of the + off (owner's phone, 2026-11-17). While a sheet is
-     docked there the bar is the higher layer of the two: the + overlaps the sheet's lower edge the way it overlaps the page. Not while
-     the sheet is being typed in: then it reaches the bottom of the screen and covers the bar on purpose. */
-  body:has(.ui-sheet-dock:not([data-typing])) .mobile-bottom-nav { z-index: var(--z-bar-over-dock); }
 
   /* Keep the app shell's scrollable area above the bar: --ac-mobile-dock-base. */
   :root {

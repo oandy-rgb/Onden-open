@@ -8,6 +8,7 @@ import { addToast } from "../lib/appStore";
 import { Menu, MenuItem, MenuSeparator, type PopoverState } from "./ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import type { NoteActionsProps } from "./NoteActions";
+import { StartElsewhereMenuItem } from "./StartElsewhereMenuItem";
 
 // The note's counts pull in the Markdown parser, so the block is loaded when the menu opens.
 const NoteStatsBlock = lazyWithReload(() => import("./NoteStatsBlock"));
@@ -33,6 +34,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
   const displayRows = props.displayRows ?? [];
   const showDisplay = offered("display") && displayRows.length > 0;
   const showTextStyle = offered("text-style");
+  const startPlace = offered("start-elsewhere") ? props.place : undefined;
   const showDuplicate = offered("duplicate");
   const showDelete = offered("delete");
 
@@ -108,6 +110,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
                 <MenuItem onSelect={() => openTextStyle(actionMenu.anchor.current)}>{t(actions.label("text-style"))}</MenuItem>
               </div>
             )}
+            {startPlace && <StartElsewhereMenuItem {...startPlace} group="note-sheet-group" />}
             {showDuplicate && (
               <div className="note-sheet-group">
                 <MenuItem onSelect={props.onDuplicate}>{t(actions.label("duplicate"))}</MenuItem>
@@ -124,6 +127,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
           <Menu popover={actionMenu} className="note-actions-pop" label={t("More actions")}>
             {statsBlock}
             {showHistory && <MenuItem onSelect={props.onVersionHistory!}>{t(actions.label("version-history"))}</MenuItem>}
+            {startPlace && <StartElsewhereMenuItem {...startPlace} />}
             {showDuplicate && <MenuItem onSelect={props.onDuplicate}>{t(actions.label("duplicate"))}</MenuItem>}
             {showExport && (
               <div className="note-actions-submenu">

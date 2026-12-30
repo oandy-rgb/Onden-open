@@ -11,7 +11,7 @@ import { useT } from "../../lib/i18n";
 import { PanePageContext } from "../../lib/moduleAddress";
 import type { PaneTarget } from "../../lib/splitView";
 import SecondaryLensOutlet from "../SecondaryLensOutlet";
-import { OwnerViewPane, ViewStripBar, type ViewOwnerInfo } from "../viewTabs";
+import { OwnerViewPane, ViewStripBar, usePhonePage, type ViewOwnerInfo } from "../viewTabs";
 
 const TagPage = lazyWithReload(() => import("../tagPage"));
 
@@ -37,24 +37,27 @@ type OwnerProps = {
 /** A tag can have a readable body and saved views. The selected tab wins,
  * then the tag catalogue, before the host's editor or board. */
 export default function PaneView(props: FunctionPageProps | OwnerProps) {
+  const phone = usePhonePage();
   if ("page" in props) return <FunctionPage {...props} />;
   const { owner, tag, activeKey, onOpenNote, onOpenView, refresh } = props;
+  // A phone's tag page keeps its title and ⋯ on the table and board tabs too; a computer's view draws only the name.
   if (activeKey === CANVAS_TAB) return props.children;
   if (owner && activeKey !== CONTENT_TAB) {
-    return <OwnerViewPane info={owner} viewId={activeKey} onOpenNote={onOpenNote} onOpenView={onOpenView} onSaved={refresh} />;
+    return <OwnerViewPane info={owner} viewId={activeKey} onOpenNote={onOpenNote} onOpenView={onOpenView} onSaved={refresh}
+      head={phone && tag ? <TagContent headOnly tag={tag} onOpenNote={onOpenNote} refresh={refresh} openTagsOverview={props.openTagsOverview} /> : undefined} />;
   }
   if (!tag) return props.children;
   return <TagContent tag={tag} onOpenNote={onOpenNote} refresh={refresh} openTagsOverview={props.openTagsOverview} />;
 }
 
-function TagContent({ tag, onOpenNote, refresh, openTagsOverview }: Pick<OwnerProps, "onOpenNote" | "refresh" | "openTagsOverview"> & { tag: Tag }) {
+function TagContent({ tag, onOpenNote, refresh, openTagsOverview, headOnly }: Pick<OwnerProps, "onOpenNote" | "refresh" | "openTagsOverview"> & { tag: Tag; headOnly?: boolean }) {
   const nodes = useAllNodes();
   const tags = useTagRows();
   const online = useOnline();
   const { canEdit } = useCapabilities(online);
   return (
     <Suspense fallback={<div className="lazy-loading-pane" />}>
-      <TagPage tag={tag} online={online} nodes={nodes} allTags={tags ?? []} onSaved={refresh}
+      <TagPage headOnly={headOnly} tag={tag} online={online} nodes={nodes} allTags={tags ?? []} onSaved={refresh}
         onOpenNode={onOpenNote} onOpenTagsOverview={openTagsOverview} onDeleteNode={nodeActions.delete}
         canManage={canEdit({ node_type: TAG_NODE_TYPE, space_id: null })} />
     </Suspense>

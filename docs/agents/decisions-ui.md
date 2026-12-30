@@ -131,6 +131,9 @@
   量測見 `e2e/browser-app/tabletViews.mjs`（1204×714、觸控）；原始碼層的守門是 `test/guards/narrowColumn.guard.test.ts`。
 - **手機**：沒有固定標題列，分頁在標題上方（`.phone-view-tabs`，同一個 `ViewTabs`，可左右滑、＋ 在最後）；⋯ 仍在筆記頂列（`NotesMobileTabs`）：按鈕與存檔提示經 `ViewStripEnd` 的 `more` 插槽成為頂列同一列的項目，和返回、位置共用一條中心線；列高只由 `--ac-mobile-note-topbar-height` 決定，只有路徑與路徑＋標題兩種狀態同高。
   唯一例外是手機全螢幕白板，保留 `BoardPhoneNav` 的標題抽屜。
+- **手機的標籤頁只有上面一排**（擁有者 2026-12-30 改）：筆記照上一點；標籤頁改用 `PhonePageHead`（返回、同一個 `ViewTabs` 含「＋」、搜尋、「⋯」），沒有第二排分頁。
+  「⋯」是 `TagActionsMenu`，手機上另外收「釘選」「重新命名」「功能」（功能列平常不畫）；表格、看板分頁用 `TagPage headOnly` 畫同一個標題與「⋯」。
+  標題下依序是說明、一行淡字欄位名（按名字開欄位設定）、筆記清單；什麼都沒有時是一句話與「加筆記」。電腦版不變。
 - **「頁面是誰」只有一個答案**：`useWorkspaceFocus` 的 `pageNode`／`pageTag`（開著白板時是白板的主人，其餘是選取的筆記或標籤）；`useViewOwner`、分頁列、手機白板抽屜都吃它，
   在白板上點空白、選卡片、加群組都不改變分頁。
 - 分頁列的 `useOwnerTabs` 隨頁面載入。新增視角的選項和欄位預設值由 `AddViewMenu` 開啟時才準備，沿用離線預載。寫入狀態留在分頁列，面板關掉後仍能等寫入完成並切換分頁；等讀取或寫入期間換到別則（或分頁列已收掉），檢視照樣加上，但不切分頁。

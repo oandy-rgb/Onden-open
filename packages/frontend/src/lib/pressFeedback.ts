@@ -6,7 +6,7 @@ import { t } from "./i18n";
 import { timeLabel } from "./timeLabels";
 
 /** Opens an address the person asked for in a new tab (a published site). */
-function openInNewTab(url: string): void {
+export function openInNewTab(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 

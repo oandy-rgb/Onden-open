@@ -1,5 +1,5 @@
 // R22 手機主要畫面最上面只有一排（擁有者 2026-12-29，docs/agents/appearance-rules.md「手機最上面一排」）：
-// 排是頁面的 .phone-page-head（沒有 app 頂欄）、只有一個、貼在視窗上緣；頁名不再出現第二次；第一個字在左邊 16px，
+// 排是頁面的 .phone-page-head（沒有 app 頂欄）、只有一個、貼在視窗上緣；頁名不再出現第二次；第一個字在左邊 16px（筆記清單 24px），
 // 分頁之間一樣遠；
 // 捲到最底，那一排還在視窗上緣；強調色的實心按鈕最多一個（底部列的「＋」不算）。打開一篇筆記的那一排、對話框與面板不在此列。
 export default {
@@ -43,7 +43,8 @@ export default {
         const range = document.createRange();
         range.selectNodeContents(text);
         const left = range.getBoundingClientRect().left;
-        if (Math.abs(left - 16) > 1) report(first, `第一個字在 ${A.num(left)}px，不是 16px`);
+        const edge = head.closest(".obsidian-sidebar") ? 24 : 16;
+        if (Math.abs(left - edge) > 1) report(first, `第一個字在 ${A.num(left)}px，不是 ${edge}px`);
       }
       // The names of the row stand equally far apart, whatever their length.
       const names = [...head.querySelectorAll("[role=tab]")].map((tab) => { const range = document.createRange(); range.selectNodeContents(tab); return range.getBoundingClientRect(); });

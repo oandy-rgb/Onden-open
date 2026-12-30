@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { loadCollectionView } from "../collections";
 import { useT } from "../../lib/i18n";
@@ -17,13 +17,15 @@ const CollectionView = lazyWithReload(loadCollectionView);
 // The field popover a table's column names open loads when a tag's page shows.
 const TagFieldsHost = lazyWithReload(() => import("../tagPage").then((m) => ({ default: m.TagFieldsHost })));
 
-export default function OwnerViewPane({ info, viewId, onOpenNote, onOpenView, onSaved }: {
+export default function OwnerViewPane({ info, viewId, onOpenNote, onOpenView, onSaved, head }: {
   info: ViewOwnerInfo;
   /** Refresh app data after a field edit (a tag's field settings). */
   onSaved?: () => void;
   viewId: string;
   onOpenNote: (id: string) => void;
   onOpenView: (viewId: string) => void;
+  /** Drawn in place of the owner's name over a collection view. */
+  head?: ReactNode;
 }) {
   const t = useT();
   const { owner, fields, canManage } = info;
@@ -44,7 +46,7 @@ export default function OwnerViewPane({ info, viewId, onOpenNote, onOpenView, on
   }
   return (
     <section className="view-pane" aria-label={t("Views of {name}", { name: owner.name })}>
-      <h1 className="view-pane-title">{owner.kind === "tag" ? `#${owner.name}` : owner.name}</h1>
+      {head ?? <h1 className="view-pane-title">{owner.kind === "tag" ? `#${owner.name}` : owner.name}</h1>}
       <RegionErrorBoundary region="collection-view" resetKeys={[owner.id, viewId]}>
         <Suspense fallback={null}>
           <CollectionView source={owner} viewId={viewId} schemaFieldKeys={fieldKeys} schemaFields={fields}

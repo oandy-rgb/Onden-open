@@ -110,12 +110,6 @@ describe.skipIf(!isTestDb)("startSession", () => {
     const nodeE = await w.note(md, lonely);
     expect(await code(nodeE)).toBe("agent_cannot_write");
     await noRows(nodeE);
-    // the space keeps external AI out
-    const closed = await outside(w.ws, `closed ${w.stamp}`, [{ id: w.owner.id, role: "manager" }, { id: w.agent.id, role: "editor" }], { publish: false, external_ai: false, backup: true });
-    const nodeF = await w.note(md, closed);
-    expect(await code(nodeF)).toBe("agent_cannot_write");
-    await noRows(nodeF);
-
     // a viewer cannot write the note; an editor who is not the agent's owner is refused too
     const viewer = await persistActor(w.ws, { id: "", name: `viewer ${w.stamp}`, role: "viewer", type: "human" });
     const editor = await persistActor(w.ws, { id: "", name: `editor ${w.stamp}`, role: "editor", type: "human" });

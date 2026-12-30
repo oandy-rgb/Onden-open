@@ -113,7 +113,7 @@ export function skillRows(query: string, skills: readonly NoteSkill[] | null | u
     .filter((skill) => containsTitle(q, skill.name))
     .map((skill) => ({ kind: "skill", title: skill.name, detail: skill.description }));
   if (skills.length === 0) {
-    return [{ kind: "hint", text: t("You have no skills yet. Choose “Use as a skill” in a note's menu, and keep it in a space that lets AI read notes.") }];
+    return [{ kind: "hint", text: t("You have no skills yet. Choose “Use as a skill” in a note's menu, and keep it in a space your AI is in.") }];
   }
   return rows;
 }
@@ -212,7 +212,7 @@ function sendBlocker(mention: Mention, known: MentionAgents | null, online: bool
   switch (agent.reason) {
     case null: return null;
     case "disabled": return t("This AI is switched off. Turn it on in Settings › AI.");
-    case "agent_cannot_write": return t("The AI can't write in this note's space. Use a shared space that lets AI read notes, and add the AI to it.");
+    case "agent_cannot_write": return t("The AI can't write in this note's space. Use a shared space, add the AI to it, and let it edit there.");
     case "not_agents_owner": return t("Only the owner of this AI can send it requests.");
   }
 }

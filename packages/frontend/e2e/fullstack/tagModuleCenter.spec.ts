@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ready, renderSettled, moduleTag, giveTagFunction, removeFunctionViaChip, openFunctionDetails, tagFunctionEntry, tagFunctionLine, BASE, H } from "./helpers";
+import { ready, renderSettled, moduleTag, giveTagFunction, removeFunctionViaChip, openFunctionDetails, tagFunctionEntry, tagFunctionLine, BASE, H, showTagFunctions, pressableAcross } from "./helpers";
 
 import { makeReviewCard } from "./reviewFixtures";
 
@@ -91,6 +91,7 @@ test("a function a tag holds survives reload and rename, the tag scopes review, 
     for (const width of [1280, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await ready(page, `/?view=notes&node=${tagId}`);
+      await showTagFunctions(page);
       await expect(tagFunctionLine(page).locator(".tag-fn-entry").first()).toBeVisible();
       await expect(memberRow(page, note.title)).toBeVisible();
       await renderSettled(page);
@@ -101,7 +102,7 @@ test("a function a tag holds survives reload and rename, the tag scopes review, 
         const box = await action.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
-        if (width < 600) expect(box!.height, await action.innerText()).toBeGreaterThanOrEqual(43.5);
+        if (width < 600) expect(await pressableAcross(action, 43.5), await action.innerText()).toBe(true);
       }
       await page.screenshot({ path: `/tmp/pw-output/tag-module-center-${width}.png` });
       if (width === 1280) await page.locator(".schema-lens").screenshot({ path: "/tmp/pw-output/tag-module-center.png" });

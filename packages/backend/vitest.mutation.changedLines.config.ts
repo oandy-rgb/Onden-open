@@ -67,6 +67,7 @@ export default defineConfig({
       "src/test/noteMergeMoved.test.ts",
       "src/test/noteMergeRuleSix.test.ts",
       "src/test/noteMergeSwitchedOn.test.ts",
+      "src/test/noteMergeSave.test.ts",
       "src/test/properties/noteMergeApart.property.test.ts",
       "src/test/properties/noteMergeKinds.property.test.ts",
       "src/test/properties/undoRunParagraphs.property.test.ts",
@@ -93,6 +94,7 @@ export default defineConfig({
       "src/test/blockAnchorsCarried.test.ts",
       "src/test/blockAnchorsIdentity.test.ts",
       "src/test/deriveChangeSetGrowth.test.ts",
+      "src/test/deriveChangeSetOneLine.test.ts",
       // the co-editing text engine
       "src/modules/collab/engine.test.ts",
       "src/modules/collab/engine.edges.test.ts",

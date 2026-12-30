@@ -45,8 +45,8 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
     await seedQ("DELETE FROM content_nodes WHERE workspace_id=$1", [foreignWorkspaceId]);
   });
 
-  // A write token reaches the spaces its actor is a member of (and only those
-  // with external_ai on); it carries no space list of its own.
+  // A write key reaches the spaces its actor is a member of (a person's: and an
+  // AI is in); it carries no space list of its own.
   async function tokenIdentity() {
     const token = await createToken(actor.id, { allowedTools: ["createNode"], access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     return { token, identity: (await resolveBearerActor(token.plaintext, workspaceId))! };
@@ -153,23 +153,15 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
 
   it.skipIf(needsSecondConnection).each(["human", "token"] as const)("refuses a child of a parent the %s may not write even when the other allows it", async deniedScope => {
     // The token is the human's own (it reaches the human's memberships), so the
-    // two can only differ where a token-only gate applies: external_ai off.
+    // two can only differ where a token-only gate applies: no AI in the space.
     if (deniedScope === "human") {
       await q("UPDATE space_members SET permission='view' WHERE actor_id=$1::uuid AND space_id=$2", [actor.id, defaultSpace]);
     }
-    const aiWas = (await q<{ ai: boolean }>(
-      "SELECT (capabilities->>'external_ai')::boolean AS ai FROM spaces WHERE id=$1", [defaultSpace])).rows[0]!.ai;
-    if (deniedScope === "token") {
-      await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities,'{external_ai}','false') WHERE id=$1`, [defaultSpace]);
-    }
-    try {
-      const { identity } = await tokenIdentity();
-      const before = await totals();
-      await expect(callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId }, { actor: identity, workspaceId }))
-        .rejects.toMatchObject({ name: "AuthorityError" });
-      expect(await totals()).toEqual(before);
-    } finally {
-      await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities,'{external_ai}',$2::jsonb) WHERE id=$1`, [defaultSpace, String(aiWas ?? false)]);
-    }
+    // No AI is in this space, so a person's key reaches nothing in it.
+    const { identity } = await tokenIdentity();
+    const before = await totals();
+    await expect(callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId }, { actor: identity, workspaceId }))
+      .rejects.toMatchObject({ name: "AuthorityError" });
+    expect(await totals()).toEqual(before);
   });
 });

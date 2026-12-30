@@ -34,6 +34,13 @@ export function desktopRelaunch(): (() => Promise<{ ok: boolean }>) | null {
   return bridge?.app?.relaunch ?? null;
 }
 
+/** The shell's way to hand a link to another app (packages/desktop/src/outsideLinks.mjs), or null in a normal browser or
+ *  an older shell. The shell opens it only when called while the person's click is being handled. */
+export function desktopOpenLink(): ((url: string) => Promise<{ ok: boolean }>) | null {
+  const bridge = (window as unknown as { ondenDesktop?: { app?: { openLink?: (url: string) => Promise<{ ok: boolean }> } } }).ondenDesktop;
+  return bridge?.app?.openLink ?? null;
+}
+
 /** The shell's bridge, or null in a normal browser. */
 export function desktopAi(): DesktopAi | null {
   const bridge = (window as unknown as { ondenDesktop?: { ai?: DesktopAi } }).ondenDesktop;

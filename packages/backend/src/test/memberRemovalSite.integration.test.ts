@@ -50,7 +50,7 @@ describe.skipIf(!isTestDb)("removing a member closes their personal space throug
     const space = (await q<{ kind: string; owner: string | null; name: string; capabilities: Record<string, boolean> }>(
       `SELECT kind, owner_actor_id::text AS owner, name, capabilities FROM spaces WHERE id = $1`, [bob.space])).rows[0]!;
     expect(space).toMatchObject({ kind: "shared", owner: null, name: `${bob.actor.name} (left)` });
-    expect(space.capabilities).toMatchObject({ publish: false, external_ai: false, backup: false, shared_seen: false });
+    expect(space.capabilities).toMatchObject({ publish: false, backup: false, shared_seen: false });
 
     const events = await q<{ event_type: string; actor_id: string; tx_meta: { prev_field_values: Record<string, unknown> }; cause: string | null }>(
       `SELECT e.event_type, e.actor_id::text AS actor_id, e.tx_meta, c.event_type AS cause

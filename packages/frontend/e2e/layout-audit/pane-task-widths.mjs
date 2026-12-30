@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { showSpan, shownSpan } from "../browser-app/helpers/schedulePhone.mjs";
 import fc from "fast-check";
 import { PROPS_SEED } from "../../../../scripts/lib/testSeed.mjs";
 import { installHelpers, launch, openApp, startSite } from "./env.mjs";
@@ -65,15 +66,15 @@ try {
     await page.setViewportSize({ width, height: 900 });
     if (width === 320) {
       await page.locator("#cal-tab-calendar").click();
-      await page.locator(".cal-spans [data-value=week]").click();
+      await showSpan(page, "週");
     }
     await page.locator(".tg-day-name").first().waitFor();
     await settle();
     console.log("phone", width);
     assert.equal(await page.locator(".split-pane").count(), 0);
     assert.equal(await page.locator(".tg-day-name:visible").count(), 7);
-    assert.equal(await page.locator(".cal-nav button:visible").count(), 8); // ‹ date › 回到今天 天 週 月 filter
-    assert.equal(await page.locator(".cal-spans [role=radio]:visible").count(), 3);
+    assert.equal(await page.locator(".cal-nav button:visible").count(), 5); // date 今天 ‹ › 週⌄
+    assert.equal(await shownSpan(page), "週");
     assert(await page.locator(".tasks-page, .tg").evaluateAll(els => els.length === 2 && els.every(el => el.scrollWidth <= el.clientWidth)));
   }
   assert.deepEqual(errors, []);

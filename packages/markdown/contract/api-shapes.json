@@ -263,7 +263,6 @@
                 "$kinds": "null|object|string",
                 "capabilities?": {
                   "backup": "boolean",
-                  "external_ai": "boolean",
                   "publish": "boolean",
                   "shared_seen": "boolean"
                 },
@@ -584,7 +583,6 @@
                 "$kinds": "null|object|string",
                 "capabilities?": {
                   "backup": "boolean",
-                  "external_ai": "boolean",
                   "publish": "boolean",
                   "shared_seen": "boolean"
                 },
@@ -909,7 +907,6 @@
                 "$kinds": "null|object|string",
                 "capabilities?": {
                   "backup": "boolean",
-                  "external_ai": "boolean",
                   "publish": "boolean",
                   "shared_seen": "boolean"
                 },
@@ -1222,7 +1219,6 @@
                 "$kinds": "null|object|string",
                 "capabilities?": {
                   "backup": "boolean",
-                  "external_ai": "boolean",
                   "publish": "boolean",
                   "shared_seen": "boolean"
                 },
@@ -1537,7 +1533,6 @@
                 "$kinds": "null|object|string",
                 "capabilities?": {
                   "backup": "boolean",
-                  "external_ai": "boolean",
                   "publish": "boolean",
                   "shared_seen": "boolean"
                 },
@@ -1911,7 +1906,6 @@
                 "$kinds": "null|object|string",
                 "capabilities?": {
                   "backup": "boolean",
-                  "external_ai": "boolean",
                   "publish": "boolean",
                   "shared_seen": "boolean"
                 },
@@ -2848,10 +2842,11 @@
             "can_manage": "boolean",
             "capabilities": {
               "backup": "boolean",
-              "external_ai": "boolean",
+              "external_ai?": "boolean",
               "publish": "boolean",
               "shared_seen": "boolean"
             },
+            "has_ai": "boolean",
             "id": "string",
             "is_default": "boolean",
             "kind": "string",
@@ -2956,7 +2951,7 @@
           {
             "capabilities": {
               "backup": "boolean",
-              "external_ai": "boolean",
+              "external_ai?": "boolean",
               "publish": "boolean",
               "shared_seen": "boolean"
             },

@@ -23,7 +23,7 @@ import { q } from "../../db.js";
 import { BODY_HELD_WITH_A_TAG_REWRITE_OF_N_SQL } from "../../spine/stamps.js";
 import { readableScopeSql } from "../readPolicy.js";
 import { bodyEventSql } from "../history/index.js";
-import { filterByCapability } from "../../spine/spaceScope.js";
+import { filterToAiReachable } from "../../spine/spaceScope.js";
 import { skillHolderTagIds } from "../functionRefs.js";
 import { workspaceHasModule } from "../workspaceModules.js";
 import { fieldList, fieldValue, readFrontmatter, isUuid, type SkillAiMode } from "@onden/markdown";
@@ -119,7 +119,7 @@ async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: 
       LIMIT 100`,
     params,
   )).rows;
-  const allowed = await filterByCapability(workspaceId, "external_ai", new Set(rows.map((r) => r.id)));
+  const allowed = await filterToAiReachable(actor, workspaceId, new Set(rows.map((r) => r.id)));
   const shown = rows.filter((r) => allowed.has(r.id));
   const ignored = shown.filter((r) => !r.body_by_author).map((r) => ({ id: r.id, name: r.title }));
   const skills = shown.filter((r) => r.body_by_author).map(toSkill);

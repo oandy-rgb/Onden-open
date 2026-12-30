@@ -48,7 +48,6 @@ span.connect-mark { border: var(--ac-border-thin) solid var(--ac-line); backgrou
   color: var(--ac-muted); font: inherit; font-size: var(--ac-fs-small); text-align: end; text-overflow: ellipsis;
 }
 .connect-row-name:focus { color: var(--ac-ink); }
-.connect-row--closed .connect-row-text, .connect-row--closed .connect-row-value { color: var(--ac-faint); }
 /* The shared switch's off track is too faint to find on this page. */
 .connect-row .ui-switch[aria-checked="false"] { background: var(--ac-field-line); }
 

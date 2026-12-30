@@ -133,7 +133,7 @@
    touch area, leaving room for text even at the eighth indent. */
 .s-space-panel .s-tree:has(details) { margin-inline-start: calc(-1 * var(--ac-space-5)); }
 .s-space-panel .s-tree:has(details) a {
-  margin-inline-start: var(--panel-hit); padding-inline-start: var(--ac-border-thin);
+  margin-inline-start: var(--panel-hit); padding-inline-start: 0;
 }
 /* The app's own ▸ ▾ arrows. */
 .s-space-panel .s-tree summary {

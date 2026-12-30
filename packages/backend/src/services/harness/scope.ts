@@ -1,7 +1,7 @@
 // What a run reads (its scope), gathered into numbered source blocks. Every
 // note read here is bounded by the combined read set (role ∩ token scope)
-// AND the space's external_ai switch, so a run can never become a read-policy
-// bypass or send a note out of a space that keeps its notes local. System
+// AND by an AI being in its space (spaceScope.filterToAiReachable), so a run
+// can never become a read-policy bypass or send a note no AI was let into. System
 // machinery (the Site Config note, the workspace-config tag) is never material:
 // it is configuration, not a note, and must not reach a model.
 
@@ -12,7 +12,7 @@ import { moduleRetrievalHits } from "../retrievalSources.js";
 import { canReadNode, canSeeTag, readableNodeIdSet } from "../readPolicy.js";
 import { findBoardNode, readCards, type BoardCard } from "../boardStore.js";
 import { memberTagIds } from "../tagHierarchy.js";
-import { filterByCapability } from "../../spine/spaceScope.js";
+import { filterToAiReachable } from "../../spine/spaceScope.js";
 import { NOT_SYSTEM_NODE_SQL } from "../../spine/reservedNodes.js";
 import type { ActorCtx } from "../../types.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
@@ -52,17 +52,17 @@ export type Scope =
 
 /** The scope can't be read: a tag the actor can't see, or no note in it they
  *  may send to the model. Routes answer 422 with the message. When the only
- *  obstacle is the spaces' external-AI switch, `reason` is "external_ai_off"
+ *  obstacle is that no AI is in the notes' spaces, `reason` is "no_ai_in_space"
  *  and `spaceIds` names those spaces, so the UI can point at Settings › Spaces. */
 export class ScopeUnavailable extends Error {
   readonly code = "scope_unavailable";
-  constructor(message: string, readonly reason?: "external_ai_off", readonly spaceIds: string[] = []) {
+  constructor(message: string, readonly reason?: "no_ai_in_space", readonly spaceIds: string[] = []) {
     super(message);
     this.name = "ScopeUnavailable";
   }
 }
 
-const EXTERNAL_AI_OFF = "These notes are in a space whose external AI switch is off. Turn it on in Settings › Spaces to use AI on them.";
+const NO_AI_IN_SPACE = "These notes are in a space this AI is not in. Add it there in Settings › Spaces to use AI on them.";
 
 /** What the actor may read, and the part of it they may also send to a model.
  *  Both leave out system machinery by the rule /api/query and saved views list
@@ -75,10 +75,10 @@ export async function aiReadable(workspaceId: string, actor: ActorCtx | null): P
     [workspaceId],
   )).rows.map((r) => r.id));
   const readable = new Set([...await readableNodeIdSet(actor, workspaceId)].filter((id) => !system.has(id)));
-  return { readable, allowed: await filterByCapability(workspaceId, "external_ai", readable) };
+  return { readable, allowed: await filterToAiReachable(actor, workspaceId, readable) };
 }
 
-/** The spaces of these notes (readable ones left out only by the external-AI switch). */
+/** The spaces of these notes (readable ones left out only because no AI is in their space). */
 async function spacesOf(workspaceId: string, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
   return (await pool.query<{ space_id: string }>(
@@ -92,7 +92,7 @@ const SCOPE_NOTE_LIMIT = 20;
 
 /** The material gathered for a run: sources (for the citation list), the
  *  matching numbered blocks the model reads, and the spaces of readable notes
- *  that matched but were left out because external AI is off there. */
+ *  that matched but were left out because no AI is in them. */
 export type Gathered = { sources: Source[]; blocks: string[]; blockedSpaceIds?: string[] };
 
 export const URL_RE = /https?:\/\/[^\s)\]>"']+/g;
@@ -113,7 +113,7 @@ export async function gatherSearch(
 
   // Embeddings miss precise terms (a marker, a function name, a proper noun),
   // so exact-term matches come first, then semantic hits. Both are bounded by
-  // the read set; only spaces with external_ai on may be sent to the model.
+  // the read set; only spaces an AI is in may be sent to the model.
   const { readable: readableAll, allowed: readable } = await aiReadable(workspaceId, actor);
   const terms = retrievalTerms(retrievalText.replace(URL_RE, " "));
   const lexical = terms.length
@@ -134,8 +134,8 @@ export async function gatherSearch(
   const visible = [...lexical, ...semantic]
     .filter((h) => readable.has(h.id) && !seen.has(h.id) && seen.add(h.id))
     .slice(0, limit);
-  // Readable notes that match but stay out because external AI is off in
-  // their space: never sent, only reported (where to turn it on).
+  // Readable notes that match but stay out because no AI is in their space:
+  // never sent, only reported (where to add one).
   const held = [...readableAll].filter((id) => !readable.has(id));
   const blockedSpaceIds = terms.length && held.length
     ? (await pool.query<{ space_id: string }>(
@@ -193,10 +193,10 @@ export async function gatherSearch(
 /** The line a note with pages ends its block with (notePageHint.ts), after the cut so it is never cut off. */
 const pageLine = (lines: Map<string, string>, id: string): string => (lines.has(id) ? `\n${lines.get(id)}` : "");
 
-/** The notes the actor may read AND send out (external_ai), as numbered
+/** The notes the actor may read AND send out (aiReadable), as numbered
  *  sources in the given order. A PDF note's block carries its PDF's text
- *  (noteTextForAi.ts) — read only for these allowed notes, so the external-AI
- *  switch holds for it as for the body. `focus` gets the larger block. */
+ *  (noteTextForAi.ts) — read only for these allowed notes, so the same
+ *  gate holds for it as for the body. `focus` gets the larger block. */
 async function numberedNotes(workspaceId: string, actor: ActorCtx | null, ids: string[], focus?: string): Promise<Gathered> {
   const { readable: readableAll, allowed: readable } = await aiReadable(workspaceId, actor);
   const allowed = ids.filter((id) => readable.has(id)).slice(0, SCOPE_NOTE_LIMIT);
@@ -228,11 +228,11 @@ ${noteTextForAi(await noteBlockBody(workspaceId, row.id, row.markdown, readable)
   return { sources, blocks, ...(blockedSpaceIds.length ? { blockedSpaceIds } : {}) };
 }
 
-/** None of the scope's notes could be sent: say whether the external-AI
- *  switch is why (and where), or give the plain reason. */
+/** None of the scope's notes could be sent: say whether an AI missing from
+ *  their space is why (and where), or give the plain reason. */
 function nothingToSend(gathered: Gathered, plain: string): ScopeUnavailable {
   return gathered.blockedSpaceIds?.length
-    ? new ScopeUnavailable(EXTERNAL_AI_OFF, "external_ai_off", gathered.blockedSpaceIds)
+    ? new ScopeUnavailable(NO_AI_IN_SPACE, "no_ai_in_space", gathered.blockedSpaceIds)
     : new ScopeUnavailable(plain);
 }
 
@@ -286,7 +286,7 @@ export function readingOrder(cards: Pick<BoardCard, "nodeId" | "x" | "y">[]): st
 
 /** Board scope: a whiteboard's (or a tag board's) cards, in reading order —
  *  the order on the board is the order of the content. Only cards the actor
- *  can read are listed (boardStore.readCards), then the external-AI filter. */
+ *  can read are listed (boardStore.readCards), then aiReadable. */
 export async function gatherBoard(workspaceId: string, actor: ActorCtx | null, scope: { boardId: string }): Promise<Gathered> {
   const board = await findBoardNode(workspaceId, scope.boardId);
   if (!actor || !board || !(await canReadNode(actor, scope.boardId))) throw new ScopeUnavailable("No such board.");

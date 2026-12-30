@@ -178,6 +178,18 @@ describe("the note's ⋯", () => {
     expect(toast("Copy text")).toBeTruthy();
     expect(toast("Use the web version")).toBeUndefined();
   });
+  it("in the desktop app: the shell takes the link from the press, the page does not navigate", () => {
+    const openLink = vi.fn(async (_url: string) => ({ ok: true }));
+    vi.stubGlobal("ondenDesktop", { version: 1, app: { openLink } });
+    choose("link", "myapp://go?p={prompt}");
+    mount();
+    fireEvent.click(item()!);
+    // Called while the press is handled: the shell opens nothing later than that.
+    expect(openLink).toHaveBeenCalledTimes(1);
+    expect(openLink.mock.calls[0]![0].startsWith("myapp://go?p=")).toBe(true);
+    expect(leaveFor).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
   it("own link to a web page: opens beside Onden, which stays", () => {
     choose("link", "https://tool.test/new?p={prompt}");
     const open = vi.spyOn(window, "open").mockImplementation(() => null);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pause, Play } from "lucide-react";
 
 import { useT } from "../../lib/i18n";
-import { spaceLabel, type Space } from "../../lib/spaces";
+import type { Space } from "../../lib/spaces";
 import { Button } from "../../components/ui";
 import { AiActivity, AiRoleStatus, ApiRuntimeSetup, MentionSetup, toggleMention, useMentionRunner } from "../ai";
 import HelperKeys from "./HelperKeys";
@@ -27,7 +27,6 @@ export default function AiRoleDetail({ person, roster, spaces, editable, online,
   const [settingsVersion, setSettingsVersion] = useState(0); // bumps when the role's settings change, so the status below reloads
 
   const inSpaces = spaces.filter((s) => presenceIn(roster, person, s) !== "none");
-  const closed = inSpaces.filter((s) => person.reach[s.id]?.read.blocked_by === "external_ai_off");
   const viaMention = !!runner;
   const viaKeys = person.liveKeys > 0;
   const paused = viaMention && !runner.enabled;
@@ -59,13 +58,6 @@ export default function AiRoleDetail({ person, roster, spaces, editable, online,
             : t("Not in any space, so it can't see any notes.")}
         </p>
       )}
-      {editable && closed.map((space) => (
-        <p key={space.id} className="member-warning" role="status">
-          {t("“{space}” does not let AI read, so {name} can't see its notes.", { space: spaceLabel(space), name: person.name })}{" "}
-          <Button variant="secondary" size="sm" disabled={!online} onClick={() => void actions.allowAiRead(space)}>{t("Allow AI to read")}</Button>
-        </p>
-      ))}
-
       <AiActivity ai={person} enabled={editable} />
 
       {editable && (

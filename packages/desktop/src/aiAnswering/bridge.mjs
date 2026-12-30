@@ -34,6 +34,12 @@ export function isTrustedSender(senderUrl, trustedOrigin) {
   } catch { return false; }
 }
 
+/** 呼叫來自 App 自己畫面的主框架（不是 loading 畫面、別的網址、子框架或 /api/ 底下的使用者內容）。
+ *  @param {{ senderFrame: { url: string } | null, sender: { mainFrame: unknown } }} event @param {string} trustedOrigin */
+export function isOwnPage(event, trustedOrigin) {
+  return event.senderFrame === event.sender.mainFrame && isTrustedSender(event.senderFrame?.url, trustedOrigin);
+}
+
 /**
  * @param {{
  *   controller: ReturnType<typeof import("./controller.mjs").createAiAnsweringController>,

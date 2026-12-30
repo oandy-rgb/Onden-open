@@ -161,9 +161,9 @@ describe.skipIf(!isTestDb)("pull: /pending and /claim", () => {
     expect(await loadSession(a.session.id)).toMatchObject({ status: "cancelled", fail_code: "agent_disabled" });
     await setRunnerEnabled(w.ws, w.agent.id, true, { actor: w.owner });
 
-    // the space stops letting external AI in after the send: the claim ends the session instead of leaving it to time out
+    // the agent is taken out of the space after the send: the claim ends the session instead of leaving it to time out
     const d = await send(w, "d");
-    await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities, '{external_ai}', 'false') WHERE id = $1`, [w.space]);
+    await q(`DELETE FROM space_members WHERE space_id = $1 AND actor_id = $2`, [w.space, w.agent.id]);
     const closed = await claim(w, resident, d.session);
     expect(closed).toMatchObject({ status: 409, json: { error: "space_unavailable" } });
     expect(await loadSession(d.session.id)).toMatchObject({ status: "failed", fail_code: "space_unavailable" });

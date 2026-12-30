@@ -90,7 +90,7 @@ export function noRoleText(options: HandOptions): string {
   const first = options.roles[0]!;
   switch (first.reason) {
     case "disabled": return t("This AI is switched off. Turn it on in Settings › AI.");
-    case "agent_cannot_write": return t("The AI can't write in this note's space. Use a shared space that lets AI read notes, and add the AI to it.");
+    case "agent_cannot_write": return t("The AI can't write in this note's space. Use a shared space, add the AI to it, and let it edit there.");
     case "not_agents_owner": return t("Only the owner of this AI can hand it work.");
     default: return t("No way to run this AI is available right now. Check Settings › AI.");
   }

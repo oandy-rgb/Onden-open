@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ready, scrollToSidebarRow, renderSettled, titleTags, applyTagFromTitle, moduleTag, giveTagFunction, tagFunctionEntry, phoneNotesHome, BASE, H } from "./helpers";
+import { ready, scrollToSidebarRow, renderSettled, titleTags, applyTagFromTitle, moduleTag, giveTagFunction, tagFunctionEntry, phoneNotesHome, BASE, H, showTagFunctions } from "./helpers";
 
 
 test("configure a tag, apply it without losing the note, and remove only this note's membership", async ({ page }) => {
@@ -102,6 +102,7 @@ test("configure a tag, apply it without losing the note, and remove only this no
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
       await page.screenshot({ path: `/tmp/pw-output/tag-overview-${width}.png` });
       await card.click();
+      await showTagFunctions(page);
       await expect(tagFunctionEntry(page, "技能")).toBeVisible();
       await ready(page, `/?view=notes&node=${other.id}`);
       // Tags are removed under the title at every width. On a phone a chip

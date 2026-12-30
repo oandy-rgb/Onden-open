@@ -6,7 +6,6 @@
 export type AccessBlock =
   | "no_live_token"    // the agent has no unexpired, unrevoked token
   | "not_member"       // the agent was not added to the space
-  | "external_ai_off"  // the space's "AI can read" switch is off
   | "view_only"        // its permission here is view (writing)
   | "token_read_only";
 
@@ -56,7 +55,7 @@ export type SpacePermission = "view" | "edit";
 
 /** `page:<feature>`: whether the space's own page lists that feature (absent = the default for its kind). It hides
  *  or lists a row only; nothing about who reads or writes. */
-export type SpaceCapability = "publish" | "external_ai" | "backup" | "shared_seen" | "members_can_move_out" | `page:${string}`;
+export type SpaceCapability = "publish" | "backup" | "shared_seen" | "members_can_move_out" | `page:${string}`;
 
 export type OverviewMember = {
   actor_id: string;

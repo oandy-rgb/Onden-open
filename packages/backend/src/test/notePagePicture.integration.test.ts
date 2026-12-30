@@ -234,26 +234,23 @@ describe.skipIf(!enabled)("a note's page as a picture", () => {
     expect(r > 150 && g < 80 && b < 80, `the new red stroke, got ${[r, g, b]}`).toBe(true);
   });
 
-  it("a token reaches only notes it may send out: not a space without external AI, not a space it is not in", async () => {
-    const local = await makeSpace(w.ws, `local ${w.stamp}`, [{ id: w.owner.id, role: "manager" }, { id: w.agent.id, role: "editor" }], { publish: false, external_ai: false, backup: true });
+  it("a token reaches only notes it may send out: not a space it is not in", async () => {
     const elsewhere = await makeSpace(w.ws, `elsewhere ${w.stamp}`, [{ id: w.owner.id, role: "manager" }]);
-    const inLocal = await w.note("kept local", local);
     const inElsewhere = await w.note("not the agent's", elsewhere);
-    for (const id of [inLocal, inElsewhere]) await attr(id, "note_pages", pageList(pdf));
+    await attr(inElsewhere, "note_pages", pageList(pdf));
     const tokenId = (await q<{ id: string }>(
       `INSERT INTO agent_tokens (actor_id, token_hash, name, access) VALUES ($1, $2, 'pages', 'read') RETURNING id::text`,
       [w.agent.id, randomBytes(16).toString("hex")])).rows[0]!.id;
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId } }, w.ws) as ActorCtx;
     const ctx = { actor: agent, workspaceId: w.ws };
-    expect(await callTool("getNotePage", { nodeId: inLocal, page: 2 }, ctx)).toBeNull();
     expect(await callTool("getNotePage", { nodeId: inElsewhere, page: 2 }, ctx)).toBeNull();
-    // Positive control: the same token reads a page of a note in its own space with external AI on.
+    // Positive control: the same token reads a page of a note in its own space.
     const ok = await callTool("getNotePage", { nodeId: plain, page: 2 }, ctx) as { summary: string; data_base64: string };
     expect(ok.summary).toBe("Page 2 of 5: page 1 of the PDF file; nothing written on it.");
     expect(ok.data_base64.length).toBeGreaterThan(100);
   });
 
-  it("checks the permission at each ask: a space whose external AI is switched off after a page was seen gives no more", async () => {
+  it("checks the permission at each ask: an AI taken out of a space after a page was seen gets no more", async () => {
     const space = await makeSpace(w.ws, `later ${w.stamp}`, [{ id: w.owner.id, role: "manager" }, { id: w.agent.id, role: "editor" }]);
     const note = await w.note("", space);
     await attr(note, "note_pages", pageList(pdf));
@@ -263,7 +260,7 @@ describe.skipIf(!enabled)("a note's page as a picture", () => {
     // The same resolved actor both times, as one AI session holds it.
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId } }, w.ws) as ActorCtx;
     expect(await notePagePicture(agent, w.ws, note, 2)).toMatchObject({ ok: true });
-    await seedQ(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": false}'::jsonb WHERE id = $1`, [space]);
+    await seedQ(`DELETE FROM space_members WHERE space_id = $1 AND actor_id = $2`, [space, w.agent.id]);
     expect(await notePagePicture(agent, w.ws, note, 2)).toBeNull();
   });
 

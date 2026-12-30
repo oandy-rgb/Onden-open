@@ -17,18 +17,18 @@ import type { SpaceOverview } from "@onden/contract";
 const apiMock = vi.mocked(api);
 const ctx = { online: true, onClose: vi.fn(), onImportDone: vi.fn(), onConnect: vi.fn() } as unknown as SettingContext;
 
-const LAB = { id: "lab", name: "Lab", kind: "shared", is_default: false, owner_actor_id: null, capabilities: { external_ai: true }, permission: "edit", can_manage: true };
-const CLUB = { id: "club", name: "Club", kind: "shared", is_default: false, owner_actor_id: null, capabilities: { external_ai: true }, permission: "edit", can_manage: true };
+const LAB = { id: "lab", name: "Lab", kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: true };
+const CLUB = { id: "club", name: "Club", kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: true };
 const MINE = { id: "mine", name: "personal", kind: "personal", is_default: false, owner_actor_id: "owner", capabilities: {}, permission: "edit", can_manage: true };
 
 const overview = (over: Partial<SpaceOverview> = {}): SpaceOverview => ({
   owner_id: "owner",
   spaces: [
-    { id: "lab", name: "Lab", kind: "shared", is_default: false, capabilities: { external_ai: true }, members: [
+    { id: "lab", name: "Lab", kind: "shared", is_default: false, capabilities: {}, members: [
       { actor_id: "owner", name: "Andy", type: "human", permission: "edit" },
       { actor_id: "ming", name: "Ming", type: "human", permission: "view" },
     ] },
-    { id: "club", name: "Club", kind: "shared", is_default: false, capabilities: { external_ai: true }, members: [
+    { id: "club", name: "Club", kind: "shared", is_default: false, capabilities: {}, members: [
       { actor_id: "owner", name: "Andy", type: "human", permission: "edit" },
     ] },
   ],
@@ -293,16 +293,18 @@ describe("空間與成員 (owner, two columns)", () => {
     expect(screen.queryByRole("switch", { name: /AI can read/ })).toBeNull(); // a switch that does not apply is hidden
   });
 
-  it("the three switches write the space's switches, and rename and delete are under them", async () => {
+  it("the switches write the space's switches, and rename and delete are under them", async () => {
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
     await waitFor(() => space("lab"));
-    expect(screen.getByRole("switch", { name: /AI can read/ })).toBeChecked();
     expect(screen.getByRole("switch", { name: /Publish to the website/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole("switch", { name: /Publish to the website/ }));
     await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/spaces/lab", body: { capabilities: { publish: true } } }));
-    fireEvent.click(screen.getByRole("switch", { name: /AI can read/ }));
-    await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/spaces/lab", body: { capabilities: { external_ai: false } } }));
+    // No switch says who may read for an AI, and nothing is folded away.
+    expect(screen.queryByRole("switch", { name: /AI/ })).toBeNull();
+    expect(screen.getByRole("switch", { name: /Shared “seen”/ })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /may move notes out/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /More settings/ })).toBeNull();
     expect(screen.getByRole("switch", { name: /Include in backups/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     fireEvent.change(screen.getByLabelText("Space name"), { target: { value: "Lab 2" } });

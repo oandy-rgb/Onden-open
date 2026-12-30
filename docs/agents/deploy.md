@@ -330,6 +330,7 @@
   確認還原沒問題後 `sudo docker compose -p onden-vps … exec postgres psql -U onden -d postgres -c 'DROP DATABASE "onden_before_restore_<時間>";'`。下一次還原開始時會列出還在的複本與大小。
   `deploy-vps.sh` 因空間不足拒絕建置時（結束碼 4，最後一行 `NOTHING DEPLOYED`），會列出 `before-*` 映像標籤與這些複本。
 - 每次部署約多 2.7 GB 建置快取；`deploy-vps.sh switch` 做完會自動清掉（業主 2026-11-14 同意；只清建置快取，不動映像、回滾點與 release 目錄），
+  用的是 `docker builder prune -af`：少了 `-a` 會跳過算成「和映像共用」的層（2026-12-30：23 GB 只清得掉 45 MB；加上後空出約 20 GB）。
   下一次建置因此從頭來、會慢一些。`deploy-vps.sh build` 在檢查剩餘空間之前也先清一次建置快取，免得可回收的快取把部署擋下
   （清的範圍與上面同一項同意相同，只是提早；正常情況快取在上次切換後已清過，這次多半沒東西可清）。
   `docker builder prune` 可能刪掉執行中映像的內容，所以兩次清理之後腳本都會逐一確認執行中映像與回滾映像都還建得出容器，

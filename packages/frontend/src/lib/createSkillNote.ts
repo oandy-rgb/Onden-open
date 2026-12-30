@@ -13,7 +13,7 @@
 // A resolved note is accepted by the server or durably queued, as every
 // noteWriter.create; it lands where new notes normally land (the creator's
 // own space unless the server says otherwise, or under `parentId`), and a skill runs only from a
-// space that lets AI read notes.
+// space an AI is in.
 import { randomUUID } from "./uuid";
 import { skillNoteMarkdown, type SkillNoteInput, cutToUnits } from "@onden/markdown";
 import type { ContentNode } from "./api";

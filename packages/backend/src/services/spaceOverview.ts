@@ -65,7 +65,7 @@ export async function spaceOverview(authenticated: ActorCtx | null, workspaceId:
         const t = tokens.get(m.actor_id) ?? { live: 0, writes: 0 };
         const g = gate.get(m.actor_id)?.get(m.space_id) ?? { read: false, write: false };
         const { readBlockedBy, writeBlockedBy } = explainAccess(
-          { liveTokens: t.live, writeTokens: t.writes, externalAi: byId.get(m.space_id)!.capabilities.external_ai === true, permission: m.permission }, g);
+          { liveTokens: t.live, writeTokens: t.writes, permission: m.permission }, g);
         row.effective = { read: reach(g.read, readBlockedBy), write: reach(g.write, writeBlockedBy) };
       }
       overviewMembers.get(m.space_id)!.push(row);

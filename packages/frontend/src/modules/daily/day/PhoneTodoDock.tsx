@@ -7,15 +7,15 @@
 // The height changes by the handle, the bar or the header's buttons; a finger on the list only scrolls it.
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ChevronUp } from "lucide-react";
-import { DockedSheet, Pressable, SheetDockSizeButton, SheetHeader, type SheetDockHeight } from "../../../components/ui";
+import { ChevronUp, Plus } from "lucide-react";
+import { Button, DockedSheet, Pressable, SheetDockSizeButton, SheetHeader, type SheetDockHeight } from "../../../components/ui";
 import { useDismiss } from "../../../hooks/useEscapeKey";
 import { useT } from "../../../lib/i18n";
 import { PREFS, usePersistedFlag } from "../../../lib/prefs";
 import { onTaskCarryStart } from "../../../lib/taskDrag";
 import { holdSurface } from "../../../lib/touchHold";
 
-export default function PhoneTodoDock({ todo, count }: { todo: ReactNode; count: ReactNode }) {
+export default function PhoneTodoDock({ todo, count, onCreate }: { todo: ReactNode; count: ReactNode; onCreate?: () => void }) {
   const t = useT();
   const [open, setOpen] = usePersistedFlag(PREFS.tasksTodoUnfolded, false);
   const [full, setFull] = useState(false);
@@ -26,18 +26,20 @@ export default function PhoneTodoDock({ todo, count }: { todo: ReactNode; count:
   useEffect(() => (height === "full" ? onTaskCarryStart(() => change("half")) : undefined), [height, change]);
 
   const title = <>{t("To do")}{count}</>;
+  const add = onCreate && <Button variant="icon" className="cal-todo-add" aria-label={t("Add task")} title={t("Add task")} onClick={onCreate}><Plus size={20} aria-hidden="true" /></Button>;
   return (
     <DockedSheet label={t("To do")} className="cal-todo-dock"
       dock={{
         height, onHeightChange: change,
-        bar: (
+        bar: <>
           <Pressable type="button" className="cal-todo-bar" aria-expanded={false} onClick={() => change("half")}>
             <span className="cal-todo-title">{title}</span>
             <ChevronUp size={20} aria-hidden="true" />
           </Pressable>
-        ),
+          {add}
+        </>,
       }}>
-      <SheetHeader title={<span className="cal-todo-title">{title}</span>} onClose={() => change("bar")} actions={<SheetDockSizeButton height={height} onHeightChange={change} />} />
+      <SheetHeader title={<span className="cal-todo-title">{title}</span>} onClose={() => change("bar")} actions={<>{add}<SheetDockSizeButton height={height} onHeightChange={change} /></>} />
       <div className="cal-todo" ref={holdSurface}>{todo}</div>
     </DockedSheet>
   );

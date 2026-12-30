@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { event, q, withTransaction } from "../db.js";
@@ -53,6 +54,7 @@ describe.skipIf(!isTestDb)("tag membership restore lineage", () => {
   beforeAll(async () => {
     workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('Membership restore',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;
     admin = await persistActor(workspaceId, admin);
+    await letAiIn(workspaceId, (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [workspaceId])).rows[0]!.id);
   });
 
   it("rejects a stale apply after remove/reapply, including force and preview", async () => {

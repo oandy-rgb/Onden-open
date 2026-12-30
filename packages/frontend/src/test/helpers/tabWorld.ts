@@ -59,6 +59,8 @@ export type WriteRecord = { n: number; note: NoteId; tab: string; owner: Tab; st
   /** IndexedDB failed at some point after this save was made (or as it was): what happened to its row since, "sent" among
    *  it, may not be on disk. */
   rowUnsure?: boolean;
+  /** Its page died before it took in the answer (or got one): "sent" was never written down, so the key is offered once more. */
+  answerMissed?: boolean;
   /** Web Storage was full while this save was on its way: a recovery entry of it may be in the page's memory only. */
   memoryOnly?: boolean };
 

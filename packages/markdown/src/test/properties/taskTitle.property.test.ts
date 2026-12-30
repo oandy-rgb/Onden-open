@@ -17,9 +17,12 @@ const char = fc.oneof(
   { weight: 1, arbitrary: fc.constantFrom("a", "Z", "é", "😀", "（", "）", "！") },
 );
 // The rest must not be a schedule of its own, and must not open with a range mark, "half",
-// or a 整 that stands alone ("8點整", "8點整！" is the hour, said exactly).
+// a 整 that stands alone ("8點整", "8點整！" is the hour, said exactly), or minutes said in
+// Chinese ("8點一分）", "8點二十分" are the hour and its minutes; taskParse's CN_MINUTES).
+const MINUTES_FIRST = /^(?:(?:[二三四五]十[一二三四五六七八九]?|十[一二三四五六七八九]|零[一二三四五六七八九])\s*分(?![之鐘钟])|[一二兩两三四五六七八九十]\s*分(?:(?![\p{L}\p{N}])|[開开到至]))/u;
 const rest = fc.array(char, { minLength: 1, maxLength: 8 }).map((c) => c.join(""))
-  .filter((s) => !/^(?:[半到至]|整(?![\p{L}\p{N}]))/u.test(s) && !s.includes("提醒") && parse(s).spans.length === 0);
+  .filter((s) => !/^(?:[半到至]|整(?![\p{L}\p{N}]))/u.test(s) && !MINUTES_FIRST.test(s)
+    && !s.includes("提醒") && parse(s).spans.length === 0);
 
 const TIMES = ["今晚8點", "明晚8点", "今夜十一點", "今晚8點30分", "明晚8點半", "下午3點", "晚上8時", "明天3點", "3點半", "8點10分"];
 

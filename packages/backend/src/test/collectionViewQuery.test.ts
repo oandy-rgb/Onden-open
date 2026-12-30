@@ -102,7 +102,7 @@ describe("M3.2 filter ops — built-in fields", () => {
       filters: [{ field: "title", op: "contains", value: "foo" }],
       sorts: [], visibleFields: [],
     });
-    expect(mainQuery().sql).toMatch(/n\.title::text ILIKE \$5/);
+    expect(mainQuery().sql).toMatch(/coalesce\(n\.title::text, ''\) ILIKE \$5/);
     expect(mainQuery().params).toContain("%foo%");
   });
 

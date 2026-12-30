@@ -283,6 +283,9 @@ sha=$1; port=$2; origin=$3; B=$T/browser
 adopt_lock "$4"
 ln -sfn "releases/$sha" "$B/current.new" && mv -T "$B/current.new" "$B/current"
 (cd "$B" && docker compose -p onden-peertest-browser -f browser.compose.yaml up -d --remove-orphans)
+# `up` leaves a running container as it is, and nginx reads its settings only when told to.
+docker exec onden-peertest-browser-web-1 nginx -t -q || { echo "browser.nginx.conf is not valid; the site keeps its old settings"; exit 1; }
+docker exec onden-peertest-browser-web-1 nginx -s reload > /dev/null 2>&1 || true # one that has just started has read them
 for _ in $(seq 30); do [ "$(curl -fsS http://127.0.0.1:5191/build.json 2> /dev/null | grep -o "$sha")" = "$sha" ] && break; sleep 1; done
 curl -fsS http://127.0.0.1:5191/build.json | grep -q "$sha" || { echo "127.0.0.1:5191/build.json is not $sha"; exit 1; }
 # Older uploads: keep the newest three.

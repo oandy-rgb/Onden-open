@@ -15,7 +15,8 @@ import { classifyWriteFailure, sendFailureReason, WriteStorageError, writeFailur
 import { onProtocolBlockChange } from "../protocolGate";
 import { refusedWriteOwed, refusedWriteStep, storageStep } from "./storageSteps";
 import { patchedBody, parseFields, wholeBody, wholeFitsRequest, isPatchBaseUnknown } from "./patchedBody";
-import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, keepsRefusal, getRecoveryWrites, removeRecoveryWrite, adoptable, withoutRefusedBase, settleAcceptedSave, keepRefusedBase } from "./writeRecovery";
+import { rememberUnconfirmedWrite, confirmRecoveredWrite, preserveRejectedWrite, preserveDirectRejection, keepsRefusal, removeRecoveryWrite, withoutRefusedBase, settleAcceptedSave, keepRefusedBase } from "./writeRecovery";
+import { leftByEarlierPages, leftFormOf } from "./pageLeave";
 import { handedAt } from "../saveOrder";
 import { PREFS, getPref, prefsAvailable } from "../prefs";
 import { onAppResume } from "../appResume";
@@ -202,14 +203,14 @@ function serialized<T>(operation: () => Promise<T>): Promise<T> {
  *  have to press anything. A refusal later puts the text back in recovery
  *  (preserveRejectedWrite); storage that cannot take the queue row leaves the
  *  entry where it is (enqueue hands it back, newer than this page life).
- *  Only entries made on the way out of a page are adopted (`adoptable`): one made by this page load, or kept while its
+ *  Only entries made on the way out of a page are adopted (pageLeave.ts): one made by this page load, or kept while its
  *  page was alive (a crash, another open tab's write), is in flight or the person's to retry, and sending it here could
  *  put it on the wire from two tabs. The clock cannot tell which is which (pagehide of the old page runs after the new
  *  page's time origin), so each entry names the page load that made it and whether it was leaving. */
 async function adoptUnconfirmedWrites(): Promise<void> {
   if (!hostCan("deviceSync")) await adoptLegacyInFlight();
   if (!prefsAvailable(PREFS.lostWrites)) return;
-  const left = getRecoveryWrites().filter((write) => !write.rejection && !write.unpersisted && write.idemKey && adoptable(write));
+  const left = leftByEarlierPages();
   // No queue on a page whose writes count on this device: what the last page left goes to this device's backend now, under
   // its key (a second arrival is answered from the backend's record). A refusal turns the entry into a kept refusal
   // (sendHere); any other failure leaves it, and what is after it, for the next page or the person's retry.
@@ -231,10 +232,7 @@ async function adoptUnconfirmedWrites(): Promise<void> {
       handedAt(key, write.handed_at);
       try { await enqueue({ method: write.method, path: write.path, body: write.body, idemKey: key }); }
       catch { return; /* enqueue has put it back in recovery for this page life */ }
-    } else if (write.method !== "POST" && row.body !== write.body) {
-      // The entry is the write as it left the page; a differing row under its key is an earlier form of it, kept while
-      // it was still being made (keptWrites.ts: typed text, pen strokes) whose rewrite the page did not live to finish.
-      // (Two creations under one key, like the day's note, are both meant: the first stays.)
+    } else if (leftFormOf(row, [write])) {
       try { await replacePendingWrite(write.method, write.path, write.body, key); }
       catch { return; /* stays in recovery for the next page */ }
     }
@@ -698,6 +696,15 @@ async function drain(): Promise<void> {
       if (isSendingHere(write.idem_key)) continue;
       if (refusedHere(write)) { await storageStep(refusedWriteStep(write.idem_key!), () => clearPendingWrite(write.id, write.idem_key)); continue; }
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
+      // Never sent in an earlier form (pageLeave.ts). A row that cannot be rewritten (a full disk) still goes in the later
+      // form: it is one key, the earlier page's record of it stays until the answer, and the queue behind it does not stop.
+      const left = leftFormOf(write);
+      let unwritten = false;
+      if (left) {
+        try { await replacePendingWrite(left.method, left.path, left.body, write.idem_key!); }
+        catch (cause) { unwritten = true; console.warn("[onden] a queued change could not be rewritten; it is sent in its later form", cause); }
+        Object.assign(write, { method: left.method, path: left.path, body: left.body });
+      }
       const before = getAppState().data;
       let answer: unknown;
       try {
@@ -721,7 +728,11 @@ async function drain(): Promise<void> {
           for (const field of refusedFields(write)) unsettledFields.set(`${write.path}#${field.key}`, field);
           await holdTaskEdits([write]);
           if (keepsRefusal(error, write.body)) {
-            await preserveRejectedWrite(write, writeFailureMessage(error));
+            if (unwritten) {
+              // The row still holds the earlier form: once recovery has the refused text, the row leaves and is never sent.
+              await preserveDirectRejection({ method: write.method as WriteMethod, path: write.path, body: write.body, idemKey: write.idem_key! }, writeFailureMessage(error), error);
+              await storageStep(refusedWriteStep(write.idem_key!), () => clearPendingWrite(write.id, write.idem_key));
+            } else await preserveRejectedWrite(write, writeFailureMessage(error));
             replayRejectionRevision++;
             addToast(t("A queued change was rejected. Its input is available in recovery."), "error");
           } else {
@@ -732,6 +743,7 @@ async function drain(): Promise<void> {
             replayRejectionRevision++;
             addToast(writeFailureMessage(error), "error");
           }
+          await left?.taken();
           tellReplayAnswer(write.idem_key, null);
           const stale = noteShowingRefused(write, error);
           if (stale) later.readWhenAnswered(stale);
@@ -775,6 +787,7 @@ async function drain(): Promise<void> {
         await clearPendingWrite(write.id, write.idem_key, older.map((row) => row.idem_key!));
         for (const row of older) tellReplayAnswer(row.idem_key, { value: answer });
       } else await clearPendingWrite(write.id, write.idem_key);
+      await left?.taken();
       // The acknowledged row must be gone before takeSavedTasks checks for a
       // newer queued edit. A failed local update cannot undo or retry the save.
       const saved = answer as { id?: string; saved_tasks?: SavedTasks } | null;

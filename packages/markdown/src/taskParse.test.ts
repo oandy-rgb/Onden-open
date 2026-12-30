@@ -306,6 +306,7 @@ describe("date sentences read as they are meant", () => {
     ["晚上8點三分球大賽", { title: "三分球大賽", time: "20:00" }],
     ["下午3點十分重要", { title: "十分重要", time: "15:00" }],
     ["下午三點五分 出發", { title: "出發", time: "15:05" }],
+    ["今晚8點一分）", { title: "）", time: "20:01" }],
     ["比賽拿3點三分球", { title: "比賽拿3點三分球", time: null }],
     ["說明年12/31版本", { title: "說明年版本", when_date: "2026-12-31" }],
     ["下個月三日營", { title: "三日營", when_date: "2027-01-01" }],

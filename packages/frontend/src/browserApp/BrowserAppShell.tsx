@@ -343,6 +343,12 @@ function StartFailure({ reason, client, otherCopy }: { reason: BootFailureKind; 
           <p>請重新整理再試。如果最近改過網站資料或檔案存取的設定，請改回來；儲存空間滿了也可能這樣。</p>
         </>
       )}
+      {reason === "not-downloaded" && (
+        <>
+          <h1>程式沒有下載完</h1>
+          <p>Onden 的程式有一部分沒有下載到，所以還打不開。你的資料沒有被動到。請確認網路，再重新整理。</p>
+        </>
+      )}
       {reason === "other" && (
         <>
           <h1>本機版打不開</h1>
@@ -359,7 +365,7 @@ function StartFailure({ reason, client, otherCopy }: { reason: BootFailureKind; 
         {otherCopy !== "none" && switching !== "confirming" && (
           <Button type="button" variant="secondary" disabled={switching === "busy"} onClick={() => (otherCopy === "damaged" ? setSwitching("confirming") : void openOtherCopy())}>打開另一份</Button>
         )}
-        {reason !== "other" && reason !== "unreachable-copy" && <Button type="button" variant="secondary" onClick={() => void saveOldCopy()}>下載舊資料</Button>}
+        {reason !== "other" && reason !== "not-downloaded" && reason !== "unreachable-copy" && <Button type="button" variant="secondary" onClick={() => void saveOldCopy()}>下載舊資料</Button>}
         {reason === "damaged-copy" && !confirmingReset && <Button type="button" variant="secondary" onClick={() => setConfirmingReset(true)}>重新開始</Button>}
       </div>
       {switching === "confirming" && (

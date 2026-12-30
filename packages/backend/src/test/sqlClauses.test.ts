@@ -138,11 +138,11 @@ describe("appendFilterClauses — one operator set for the SQL query paths", () 
     }
     // ne: nothing equals it, so every row stays.
     expect(compile([{ field: "created_at", op: "ne", value: "soon" }])).toEqual({ where: ["TRUE"], params: ["ws"] });
-    // A real value still casts once; text columns and contains are untouched.
+    // A real value still casts once; text columns are untouched, and contains reads the value as text.
     // Manual order is the order key: text, compared by byte (the column is COLLATE "C"), whatever the value looks like.
     expect(compile([{ field: "sort_order", op: "gt", value: "a1" }]).where).toEqual(["n.order_key > $2"]);
     expect(compile([{ field: "updated_at", op: "eq", value: "2026-10-01T08:00Z" }]).where).toEqual(["n.updated_at = $2::timestamptz"]);
-    expect(compile([{ field: "updated_at", op: "contains", value: "2026-13" }]).where).toEqual(["n.updated_at::text ILIKE $2"]);
+    expect(compile([{ field: "updated_at", op: "contains", value: "2026-13" }]).where).toEqual(["coalesce(n.updated_at::text, '') ILIKE $2"]);
     expect(compile([{ field: "title", op: "gt", value: "2026-13-01" }]).where).toEqual(["n.title > $2"]);
   });
 

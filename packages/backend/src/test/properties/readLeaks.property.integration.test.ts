@@ -961,10 +961,14 @@ const REFUSED: Readonly<Record<string, string>> = {
 describe.skipIf(!isTestDatabase())("changing who may read, then every read as everybody", () => {
   let stopRows: (() => Promise<void>) | null = null;
   beforeAll(async () => {
+    // The stored copies of the site lie on disk under what the site shows and the build it is of: a copy another file made of an
+    // empty site would answer here. This build has none.
+    process.env.ONDEN_BUILD_ID = "read-leaks";
     stopRows = await startRowChangeListener();
     await buildWorld();
   }, 120_000);
   afterAll(async () => {
+    delete process.env.ONDEN_BUILD_ID;
     await stopRows?.();
     for (const s of [...eventStreams, ...roomStreams]) s.stop();
     await awaitAllDispatchers();

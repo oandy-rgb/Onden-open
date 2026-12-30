@@ -1,0 +1,75 @@
+/* The space page and the narrowed pages drawn in it (journal, inbox, reading): one centred column of rows. */
+.space-page {
+  /* A module screen is a direct .workspace-grid child: without a column it lands in the collapsed first one. */
+  grid-column: 2;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--ac-prose-max);
+  margin: 0 auto;
+  padding: var(--ac-space-6);
+  overflow-y: auto;
+}
+
+.space-page-title {
+  margin: 0 0 var(--ac-space-4);
+}
+
+.space-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ac-space-4);
+}
+
+/* A phone names the page in its head (PhonePageHead, which stands before the page only there). */
+.phone-page-head + .space-page .space-page-title,
+.phone-page-head + .space-page .space-page-head {
+  display: none;
+}
+
+.space-page-list {
+  margin: 0 0 var(--ac-space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.space-page-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-2);
+  border-bottom: var(--ac-border-thin) solid var(--ac-line);
+}
+
+.space-page-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-2) 0;
+  text-align: start;
+}
+
+.space-page-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-page-summary,
+.space-page-chevron {
+  color: var(--ac-muted);
+}
+
+.space-page-add .space-page-row {
+  border-bottom: 0;
+}
+
+/* The way back stands on its own line, over what the page offers. */
+.space-page-back {
+  display: flex;
+  margin-bottom: var(--ac-space-4);
+}

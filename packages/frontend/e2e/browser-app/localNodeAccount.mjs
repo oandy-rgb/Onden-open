@@ -383,8 +383,13 @@ try {
   const enabled = await dayStart.isEnabled();
   check("with the network off the setting is not held back as 「需要連線」", enabled && (await page.getByText("連上線才能更改時間設定。").count()) === 0);
   if (enabled) await dayStart.selectOption("3");
+  // Before 03:00 the new hour moves 「今天」 back a day, so the app asks first (lib/workspaceClock): answer yes.
+  const asked = page.getByRole("button", { name: "更改", exact: true });
   const dayStartHour = async () => (await device("/api/bootstrap?bodies=none")).json?.workspace?.day_start_hour;
-  check("…and changing it saves on this device", await until(async () => (await dayStartHour()) === 3, 15_000), String(await dayStartHour()));
+  check("…and changing it saves on this device", await until(async () => {
+    if (await asked.isVisible()) await asked.click();
+    return (await dayStartHour()) === 3;
+  }, 15_000), String(await dayStartHour()));
   await shot("7-offline-setting");
   await context.setOffline(false);
   await page.keyboard.press("Escape");

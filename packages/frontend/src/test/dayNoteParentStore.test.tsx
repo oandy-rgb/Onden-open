@@ -84,6 +84,17 @@ describe("moving the old this-device value into the account", () => {
   });
 });
 
+describe("the folders diaries went under before", () => {
+  it("are remembered when the choice changes, added to what the account already holds", async () => {
+    serverPrefs.dayNoteParentsBefore = ["from-another-device"];
+    dayNoteParentSetting.set("old");
+    dayNoteParentSetting.set("new");
+    dayNoteParentSetting.set(null);
+    await waitFor(() => expect(serverPrefs.dayNoteParentsBefore).toEqual(expect.arrayContaining(["from-another-device", "old", "new"])));
+    expect(dayNoteParentSetting.before()).toEqual(expect.arrayContaining(["old", "new"]));
+  });
+});
+
 describe("openToday", () => {
   it("starts today's note under the saved parent", async () => {
     let state = { ...noWorkspaceData, nodes: [{ id: "Journal", title: "Journal", slug: "Journal", markdown: "", source_type: "manual", node_type: "content", space_id: SPACE }] } as typeof noWorkspaceData;

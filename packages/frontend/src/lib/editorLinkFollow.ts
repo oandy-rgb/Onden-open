@@ -1,8 +1,9 @@
 import { editorAnchorsOf } from "./editorAnchors";
 import { parsedTree, type SyntaxTree } from "./editorSyntax";
-import { EditorState, type Extension, StateEffect, StateField } from "@codemirror/state";
+import { EditorState, type Text, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { hasSafeLinkScheme, normalizeText, splitWikilink, scanWikilinks, wikilinkTarget, stripLineMarker } from "@onden/markdown";
+import { readFootnotes } from "@onden/markdown/footnotes";
 import { isCoarsePointer } from "./mediaQuery";
 import { setPendingCursor } from "./cursorHandoff";
 
@@ -222,14 +223,20 @@ export function followLink(view: EditorView, link: EditorLink, env: LinkFollowEn
   return true;
 }
 
-/** The note a `[[link]]` shows in a hover preview, and where in it: the same reading as followLink (partTarget, then
- *  resolveNote), so the preview and a click never disagree about the target. null: not a note link, a link to the
- *  note it is written in, or one that leads nowhere (an unresolved name, a closed part). */
-export type PreviewTarget = { noteId: string; heading?: string; blockId?: string; at?: number };
+/** What a hover preview shows: a note and where in it, or one footnote of a text (`key`: @onden/markdown's
+ *  footnoteKey; `noteId`: the note the text is, null when it is not known). */
+export type NotePreviewTarget = { noteId: string; heading?: string; blockId?: string; at?: number };
+export type FootnotePreviewTarget = { noteId: string | null; footnote: string; text: string };
+export type PreviewTarget = NotePreviewTarget | FootnotePreviewTarget;
 export function previewKey(t: PreviewTarget): string {
+  if ("footnote" in t) return `${t.noteId ?? ""}|^${t.footnote}`;
   return `${t.noteId}|${t.heading ?? ""}|${t.blockId ?? ""}|${t.at ?? ""}`;
 }
-export function previewTargetOf(link: EditorLink, env: LinkFollowEnv): PreviewTarget | null {
+
+/** The note a `[[link]]` shows in a hover preview: the same reading as followLink (partTarget, then
+ *  resolveNote), so the preview and a click never disagree about the target. null: not a note link, a link to the
+ *  note it is written in, or one that leads nowhere (an unresolved name, a closed part). */
+function previewTargetOf(link: EditorLink, env: LinkFollowEnv): NotePreviewTarget | null {
   if (link.kind !== "wikilink" || link.label === "") return null;
   const part = env.partTarget?.(link.label) ?? null;
   if (part === "closed") return null;
@@ -237,6 +244,30 @@ export function previewTargetOf(link: EditorLink, env: LinkFollowEnv): PreviewTa
   const target = env.resolveNote(link.label);
   if (!target || target.id === env.selfId()) return null;
   return { noteId: target.id, ...(link.heading !== undefined && { heading: link.heading }), ...(link.blockId !== undefined && { blockId: link.blockId }) };
+}
+
+/** The footnote numbers of the text being edited, read once per version of it. */
+const footnotesRead = new WeakMap<Text, { refs: ReturnType<typeof readFootnotes>; text: string }>();
+
+function footnoteAt(state: EditorState, pos: number, env: LinkFollowEnv): { from: number; to: number; preview: FootnotePreviewTarget } | null {
+  if (!state.doc.lineAt(pos).text.includes("[^")) return null; // most lines: nothing to parse for
+  let read = footnotesRead.get(state.doc);
+  if (!read) {
+    const text = state.doc.toString();
+    footnotesRead.set(state.doc, read = { refs: readFootnotes(text), text });
+  }
+  const ref = read.refs.find((r) => r.from <= pos && pos < r.to);
+  return ref ? { from: ref.from, to: ref.to, preview: { noteId: env.selfId(), footnote: ref.key, text: read.text } } : null;
+}
+
+/** What a hover over the character at `pos` previews, and the span of text it belongs to: a footnote number, or a
+ *  `[[link]]` to another note. */
+export function previewAt(state: EditorState, pos: number, env: LinkFollowEnv): { from: number; to: number; preview: PreviewTarget } | null {
+  const footnote = footnoteAt(state, pos, env);
+  if (footnote) return footnote;
+  const link = linkAt(state, pos);
+  const preview = link && previewTargetOf(link, env);
+  return preview ? { from: link.from, to: link.to, preview } : null;
 }
 
 function defaultOpenUrl(url: string): void {

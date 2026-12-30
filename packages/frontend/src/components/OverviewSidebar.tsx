@@ -21,7 +21,7 @@ import { useOverviewSearch } from "../hooks/useOverviewSearch";
 import { setOverviewPane, setOverviewSearch, openOverviewSearch, closeOverviewSearch, consumeOverviewSearchFocus, useOnline, useTagRows, useAllNodes, useOverviewNodes, useOverviewPane, useOverviewSearchFocusPending, useOverviewSearchOpen, usePointers, useSelectedId, useNode } from "../lib/appStore";
 import EmptyState from "./EmptyState";
 import { classNames, groupNodes } from "../lib/utils";
-import { noteActionsFor, useNoteTreeRead } from "../lib/data";
+import { noteActionsFor, useDayNoteParent, useDayNoteParentsBefore, useNoteTreeRead } from "../lib/data";
 import { NOTE_ORDERS } from "../lib/noteTree";
 import { useCapabilities } from "../lib/capabilities";
 import { useModuleFilter } from "../hooks/useModuleFilter";
@@ -199,9 +199,13 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   // A feature's own notes are read on its page (lib/featureNotes, lib/sidebarTidy);
   // the tree has no switch to bring them back. Nesting is the real parent/child only.
   const { spaces: mySpaces, loaded: spacesLoaded } = useSpaces(online);
-  const { roots: rootNodes, childrenByParent } = useMemo(
-    () => tidySidebarTree(noteTree, featureNotesOf({ nodes: allNodes, tags: tags ?? [], spaces: mySpaces })),
-    [noteTree, allNodes, tags, mySpaces],
+  // The diary's parent note, now and before, is part of the answer (modules/daily), so the tree follows both.
+  const { value: dayNoteParent } = useDayNoteParent();
+  const { value: dayNoteParentsBefore } = useDayNoteParentsBefore();
+  const { roots: rootNodes, childrenByParent, drawnUnder } = useMemo(
+    () => tidySidebarTree(noteTree, featureNotesOf({ nodes: allNodes, tags: tags ?? [], spaces: mySpaces }), sortBy),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- featureNotes reads the setting itself (modules/daily)
+    [noteTree, sortBy, allNodes, tags, mySpaces, dayNoteParent, dayNoteParentsBefore],
   );
   // Top-level notes are grouped under their space (docs/architecture/spaces.md
   // 「介面」): personal first, then shared ones — once more than one space has
@@ -303,6 +307,9 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   const holdMenu = (id: string) => (x: number, y: number) =>
     actions.openContextMenu({ clientX: x, clientY: y, preventDefault() {}, stopPropagation() {} } as React.MouseEvent, "sidebar-node", id);
 
+  /** For a row drawn under another parent than its own: that parent's id, "" for the top (hooks/useSidebarDrag). */
+  const drawnParentOf = (id: string) => (drawnUnder.has(id) ? drawnUnder.get(id) ?? "" : undefined);
+
   const dropTitle = (space?: string) => (space ? t("Move to {space}", { space }) : undefined);
 
   function renderItem(item: ContentNode, depth: number, visited: Set<string>, flat = false): React.ReactNode {
@@ -333,6 +340,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
           data-sb-id={item.id}
           title={dt?.id === item.id ? dropTitle(dt.moveTo) : undefined}
           data-sb-kind="group"
+          data-sb-drawn-parent={drawnParentOf(item.id)}
           data-sb-expanded={expanded ? "true" : "false"}
           onPointerDown={(e) => tree.onPointerDown(e, item, true, holdMenu(item.id))}
         >
@@ -382,6 +390,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
         data-sb-id={item.id}
         title={dt?.id === item.id ? dropTitle(dt.moveTo) : undefined}
         data-sb-kind="node"
+        data-sb-drawn-parent={drawnParentOf(item.id)}
         onPointerDown={(e) => tree.onPointerDown(e, item, false, holdMenu(item.id))}
         onContextMenu={(e) => { if (!tree.consumeTouchContextMenu(e)) actions.openContextMenu(e, "sidebar-node", item.id); }}
       >

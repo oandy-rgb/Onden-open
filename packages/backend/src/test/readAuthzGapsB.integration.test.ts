@@ -63,7 +63,7 @@ async function scopedToken(workspaceId: string, spaceId: string): Promise<ActorC
   });
   // persistActor joined the default space; drop it so only `spaceId` is reachable.
   await q(`DELETE FROM space_members WHERE actor_id = $1::uuid`, [actor.id]);
-  await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'edit')`, [spaceId, actor.id]);
+  await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2::uuid, 'edit', 'apply')`, [spaceId, actor.id]);
   return actor;
 }
 

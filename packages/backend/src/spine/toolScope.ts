@@ -9,6 +9,7 @@
 //
 // WHAT a token may read or write is decided by spaces (spine/spaceScope.ts).
 
+import { AI_DIRECT_EVENTS } from "./aiDirectEvents.js";
 import { createContextSlot } from "../requestContext.js";
 import type { ActorCtx } from "../types.js";
 
@@ -27,6 +28,16 @@ export class ScopeError extends Error {
   ) {
     super(message);
     this.name = "ScopeError";
+  }
+}
+
+/** An AI's direct write that would make a note fetch something from outside Onden that it did not (spine/aiWrite.ts):
+ *  nothing of it is saved, and a person looks first. */
+export class OutsideContentError extends ScopeError {
+  constructor() {
+    super("suggest_only", "This adds a picture, video or embed from outside Onden that the note did not have, so a person has to look first and nothing of this write was saved. " +
+      "Send a change of the body with suggestEdit (updateNode does that by itself). For a new note, create it without that content, then add it with updateNode.");
+    this.name = "OutsideContentError";
   }
 }
 
@@ -49,17 +60,29 @@ export function assertToolAllowed(actor: ActorCtx, toolName: string): void {
  *  its own suggestion. Everything else (a note, tag or edge change) is refused
  *  there, whichever tool or runtime asked: the suggest rule does not depend on
  *  the tool list a client was shown. */
-const SUGGEST_MODE_EVENTS: readonly string[] = ["AI_SUGGESTION_CREATED"];
+export const SUGGEST_MODE_EVENTS: readonly string[] = ["AI_SUGGESTION_CREATED"];
 
-/** Throws unless `actor` may write an event of `eventType`: an agent whose
- *  token is in suggest mode may only file suggestions. Others: no restriction here. */
-export function assertWriteModeAllows(actor: ActorCtx, eventType: string): void {
-  if (actor.type !== "agent" || actor.tokenScope?.writeMode !== "suggest") return;
-  if (SUGGEST_MODE_EVENTS.includes(eventType)) return;
-  throw new ScopeError(
+export function suggestOnlyError(actor: ActorCtx, eventType: string): ScopeError {
+  return new ScopeError(
     "suggest_only",
-    `Agent ${actor.id} saves its edits as suggestions; it cannot write '${eventType}' directly. Propose text with updateNode or suggestEdit, or say what you cannot do with commentOnNote.`,
+    `Agent ${actor.id} saves its edits as suggestions there; it cannot write '${eventType}' directly. Propose text with updateNode or suggestEdit, or say what you cannot do with commentOnNote.`,
   );
+}
+
+/** The grant of an AI whose writes are gated: an agent that came with a token. Undefined for everyone else. */
+export function aiScope(actor: ActorCtx): ActorCtx["tokenScope"] {
+  return actor.type === "agent" ? actor.tokenScope : undefined;
+}
+
+/** Throws unless `actor` may write an event of `eventType` at all: an agent that
+ *  only suggests may only file suggestions, and one that writes directly only the
+ *  kinds AI_DIRECT_EVENTS allows. WHERE it may write them is spine/aiWrite.ts.
+ *  Others: no restriction here. */
+export function assertWriteModeAllows(actor: ActorCtx, eventType: string): void {
+  const scope = aiScope(actor);
+  if (!scope || SUGGEST_MODE_EVENTS.includes(eventType)) return;
+  const suggestOnly = scope.writeMode === "suggest" || AI_DIRECT_EVENTS[eventType] !== true;
+  if (suggestOnly) throw suggestOnlyError(actor, eventType);
 }
 
 const invocation = createContextSlot<readonly string[]>();

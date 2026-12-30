@@ -19,6 +19,7 @@ import { persistActor } from "./helpers/persistActor.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 registerShippedModules();
 const enabled = isTestDatabase();
@@ -44,7 +45,7 @@ const rejection = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e)
 
 async function suggestWorld(label: string) {
   const w = await agentWorld(label);
-  await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+  await setAiWrite(w.agent.id, "suggest");
   const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
   return { ...w, agent };
 }

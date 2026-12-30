@@ -82,10 +82,6 @@ function serve(spaces: unknown[] = [LAB, CLUB, MINE], members: Record<string, un
     if (method === "GET" && path === "/api/ai/status") return { api_runtime_offered: apiOffered };
     if (method === "GET" && path === "/api/ai/credentials") return { credentials: [{ id: "c1", label: "desk", last4: "9z9z", created_at: "2026-10-30T00:00:00Z", revoked_at: null, base_url: "https://ai.example.com" }] };
     if (method === "GET" && path === "/api/ai/credentials/c1/models") return { models: [{ id: "m-1", display_name: "M one", lifecycle: "active", web_search: false }] };
-    if (method === "PATCH" && path === "/api/ai/roles/bot") {
-      aiRoles = aiRoles.map((r) => ({ ...r, review_rule: body!.review_rule ?? r.review_rule }));
-      return { role: aiRoles[0] };
-    }
     if (method === "GET" && /^\/api\/spaces\/[^/]+\/members$/.test(path)) return { members: members[path.split("/")[3]!] ?? [] };
     if (method === "POST" && path === "/api/actors") return { id: "new1" };
     if (method === "POST" && /^\/api\/actors\/[^/]+\/tokens$/.test(path)) {
@@ -126,9 +122,9 @@ const pick = (trigger: string, item: RegExp) => {
   if (!entry) throw new Error(`no menu entry ${item}`);
   fireEvent.click(entry);
 };
-const botIn = (spaceId: string, permission: "view" | "edit") => {
+const botIn = (spaceId: string, permission: "view" | "edit", aiWrite?: "apply") => {
   const lab = ov.spaces.find((s) => s.id === spaceId)!;
-  lab.members = [...lab.members, { actor_id: "bot", name: "Claude", type: "agent", permission }];
+  lab.members = [...lab.members, { actor_id: "bot", name: "Claude", type: "agent", permission, ai_write: aiWrite }];
 };
 const undo = () => {
   const toast = getAppState().toasts.at(-1)!;
@@ -212,6 +208,15 @@ describe("空間與成員 (owner, two columns)", () => {
     await waitFor(() => expect(writes().at(-1)).toEqual({ method: "PUT", path: "/api/spaces/lab/members/ming", body: { permission: "view" } }));
     expect(writes()).toHaveLength(2);
     expect(getAppState().toasts.filter((x) => x.action)).toHaveLength(1); // undoing is not offered an undo
+  });
+
+  it("choosing 「建議」 for an AI says so: what is stored behind 「只能看」 is not on the screen", async () => {
+    serve();
+    botIn("lab", "view");
+    render(<SpacesAndMembers ctx={ctx} />);
+    await waitFor(() => space("lab"));
+    pick("Claude in Lab: View only", /^Suggests/);
+    await waitFor(() => expect(writes()).toEqual([{ method: "PUT", path: "/api/spaces/lab/members/bot", body: { permission: "edit", ai_write: "suggest" } }]));
   });
 
   it("moving someone out says what they lose, removes them from that space, and can be undone", async () => {
@@ -353,7 +358,7 @@ describe("空間與成員 (owner, two columns)", () => {
   });
 
   const aiRole = (over: Record<string, unknown> = {}) => ({
-    actor_id: "bot", enabled: true, default_runtime: "mcp", review_rule: "suggest", review_rule_locked: false,
+    actor_id: "bot", enabled: true, default_runtime: "mcp", review_rule_locked: false,
     runtimes: [
       { kind: "api", available: false, unavailable_reason: "no_model", answerer_seen_at: null },
       { kind: "mcp", available: true, unavailable_reason: null, answering: false, answerer_seen_at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
@@ -362,7 +367,7 @@ describe("空間與成員 (owner, two columns)", () => {
     api: null, ...over,
   });
 
-  it("an AI role shows its review rule, why a way of running is down, and this month's use — no ids, no codes", async () => {
+  it("an AI role shows why a way of running is down and this month's use — no ids, no codes", async () => {
     botIn("lab", "edit");
     aiRoles = [aiRole()];
     serve();
@@ -370,48 +375,38 @@ describe("空間與成員 (owner, two columns)", () => {
     await waitFor(() => space("lab"));
     selectPerson("Claude");
     const bot = person("Claude");
-    expect(await within(bot).findByRole("button", { name: "Review rule of Claude: Show me first (suggest)" })).toBeInTheDocument();
-    expect(within(bot).getByText("Choose a model.")).toBeInTheDocument();
+    expect(await within(bot).findByText("Choose a model.")).toBeInTheDocument();
     // The "mcp" way with no answering program there says so, in the one sentence for it.
     expect(within(bot).getByText(/The program that answers for this AI has not connected lately/)).toBeInTheDocument();
     expect(within(bot).getByText("Input 12,345, output 678 (the model's unit of text).")).toBeInTheDocument();
     expect(bot.textContent).not.toMatch(/About \$/); // no price known: no money is shown
-    expect(bot.textContent).not.toMatch(/runner_|no_model|\bbot\b|suggest\b(?!\))/);
+    expect(bot.textContent).not.toMatch(/runner_|no_model|\bbot\b/);
   });
 
-  it("switching to 'edit directly' asks first; declining writes nothing, accepting saves the rule", async () => {
+  it("an AI is offered 直接寫 per space; choosing it asks first, and going back does not", async () => {
     const { confirmDialog } = await import("../components/ConfirmDialog");
     botIn("lab", "edit");
-    aiRoles = [aiRole()];
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
     await waitFor(() => space("lab"));
     selectPerson("Claude");
-    await within(person("Claude")).findByRole("button", { name: /Review rule of Claude/ });
     vi.mocked(confirmDialog).mockResolvedValueOnce(false);
-    pick("Review rule of Claude: Show me first (suggest)", /^Edit directly/);
-    await waitFor(() => expect(confirmDialog).toHaveBeenCalledWith(expect.stringMatching(/undo each one from the history/), expect.anything()));
+    pick("Claude in Lab: Suggests", /^Writes directly/);
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledWith(expect.stringMatching(/take effect when saved.*undone from the history/), expect.anything()));
     expect(writes().some((c) => c.path === "/api/ai/roles/bot")).toBe(false);
-    pick("Review rule of Claude: Show me first (suggest)", /^Edit directly/);
-    await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/ai/roles/bot", body: { review_rule: "apply" } }));
-    expect(await screen.findByRole("button", { name: "Review rule of Claude: Edit directly (undo later)" })).toBeInTheDocument();
-    // Back to "show me first" needs no confirmation.
-    vi.mocked(confirmDialog).mockClear();
-    pick("Review rule of Claude: Edit directly (undo later)", /^Show me first/);
-    await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/ai/roles/bot", body: { review_rule: "suggest" } }));
-    expect(confirmDialog).not.toHaveBeenCalled();
+    pick("Claude in Lab: Suggests", /^Writes directly/);
+    await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/ai/roles/bot", body: { space_write: { space_id: "lab", ai_write: "apply" } } }));
   });
 
-  it("a role that runs through the API cannot change the rule, and says why", async () => {
-    botIn("lab", "edit");
-    aiRoles = [aiRole({ default_runtime: "api", review_rule_locked: true, review_rule: "apply" })];
+  it("an AI that writes directly goes back to 建議 through the membership, which needs no @name", async () => {
+    botIn("lab", "edit", "apply");
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
     await waitFor(() => space("lab"));
     selectPerson("Claude");
-    const trigger = await within(person("Claude")).findByRole("button", { name: "Review rule of Claude: Show me first (suggest)" });
-    expect(trigger).toBeDisabled();
-    expect(within(person("Claude")).getByText(/can only suggest/)).toBeInTheDocument();
+    pick("Claude in Lab: Writes directly", /^Suggests/);
+    await waitFor(() => expect(writes()).toContainEqual({ method: "PUT", path: "/api/spaces/lab/members/bot", body: { permission: "edit", ai_write: "suggest" } }));
+    expect(writes().some((c) => c.path === "/api/ai/roles/bot")).toBe(false);
   });
 
   it("an AI role in no space says so", async () => {
@@ -622,21 +617,6 @@ describe("空間與成員 (owner, narrow: two layers)", () => {
     expect(screen.getByRole("button", { name: "Invite a member or add an AI" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("list", { name: "Members" })).toBeInTheDocument();
-  });
-
-  it("an AI role's page on a phone has the review rule too", async () => {
-    botIn("lab", "edit");
-    aiRoles = [{
-      actor_id: "bot", enabled: true, default_runtime: "mcp", review_rule: "apply", review_rule_locked: false,
-      runtimes: [{ kind: "mcp", available: true, unavailable_reason: null, answerer_seen_at: null }],
-      usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null }, api: null,
-    }];
-    serve();
-    render(<SpacesAndMembers ctx={ctx} />);
-    await waitFor(() => space("lab"));
-    selectPerson("Claude");
-    expect(await screen.findByRole("button", { name: "Review rule of Claude: Edit directly (undo later)" })).toBeInTheDocument();
-    expect(screen.getByText("No use this month yet.")).toBeInTheDocument();
   });
 
   it("a person opens a page with where they are, and what is theirs alone", async () => {

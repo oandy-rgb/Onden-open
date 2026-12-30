@@ -3,7 +3,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { pool } from "../db.js";
 import { configureRunner, setRunnerEnabled } from "../services/agentSessions.js";
-import { roleRuntimes, setRoleReviewRule } from "../services/aiRoles.js";
+import { roleRuntimes } from "../services/aiRoles.js";
+import { setMember } from "../services/spaces.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { agentWorld } from "./helpers/agentSessionFixture.js";
@@ -30,7 +31,7 @@ describe.skipIf(!isTestDb)("a paused AI role's connection codes", () => {
     const w = await agentWorld("nameonly");
     const other = await persistActor(w.ws, { id: "", name: `Named ${w.stamp}`, role: "editor", type: "agent" });
     await configureRunner(w.ws, other.id, { handle: `n${w.handle}` }, { actor: w.owner });
-    await setRoleReviewRule(w.ws, other.id, "apply", { actor: w.owner });
+    await setMember(w.owner, w.ws, w.space, other.id, "edit", "apply"); // direct in that space
     const code = await createToken(other.id, { name: "code", issuedBy: w.owner.id, access: "write", allowedTools: null, expiresAt: null, sessionId: null });
     expect((await resolveBearerActor(code.plaintext, w.ws))?.id).toBe(other.id);
     const paused = async () => (await roleRuntimes(w.ws, { actor: w.owner })).find((r) => r.actor_id === other.id)!.paused;

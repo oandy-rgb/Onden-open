@@ -13303,6 +13303,27 @@ ALTER TABLE note_versions ADD COLUMN IF NOT EXISTS typing_marks jsonb;
 CREATE INDEX IF NOT EXISTS note_versions_typing_marks_idx ON note_versions (note_id) WHERE typing_marks IS NOT NULL;
 INSERT INTO schema_migrations (version) VALUES ('359_note_version_typing_marks') ON CONFLICT (version) DO NOTHING;
 
+-- 362: what an AI may do is set per space (db/migrations/362_ai_write_mode_per_space.sql)
+ALTER TABLE space_members ADD COLUMN IF NOT EXISTS ai_write_mode text NOT NULL DEFAULT 'suggest' CHECK (ai_write_mode IN ('suggest', 'apply'));
+
+-- the unit's old values (a permission alone) in the composite's form (sync_composite)
+UPDATE sync_stamp_heads SET value = jsonb_build_object('permission', value, 'ai_write_mode', 'suggest')::text
+ WHERE table_name = 'space_members' AND field = 'permission' AND value IS NOT NULL AND left(value, 1) <> '{';
+UPDATE sync_stamp_heads SET content_hash = sync_genesis_hash(sync_content_text(value))
+ WHERE table_name = 'space_members' AND field = 'permission' AND origin = 'genesis' AND value IS NOT NULL;
+UPDATE sync_stamps SET kept_value = jsonb_build_object('text', jsonb_build_object('permission', kept_value ->> 'text', 'ai_write_mode', 'suggest')::text)
+ WHERE table_name = 'space_members' AND field = 'permission' AND kept_value ->> 'text' IS NOT NULL AND left(kept_value ->> 'text', 1) <> '{';
+
+CREATE OR REPLACE TRIGGER space_members_sync_stamp_insert AFTER INSERT ON space_members FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('space_members', 'space_id,actor_id', 'space:space_id', 'permission=permission+ai_write_mode', 'permission^permission', '', '');
+CREATE OR REPLACE TRIGGER space_members_sync_stamp_update AFTER UPDATE OF permission, ai_write_mode ON space_members FOR EACH ROW
+  WHEN (OLD.permission IS DISTINCT FROM NEW.permission OR OLD.ai_write_mode IS DISTINCT FROM NEW.ai_write_mode)
+  EXECUTE FUNCTION sync_stamp_trigger('space_members', 'space_id,actor_id', 'space:space_id', 'permission=permission+ai_write_mode', 'permission^permission', '', '');
+CREATE OR REPLACE TRIGGER space_members_sync_stamp_delete AFTER DELETE ON space_members FOR EACH ROW
+  EXECUTE FUNCTION sync_stamp_trigger('space_members', 'space_id,actor_id', 'space:space_id', 'permission=permission+ai_write_mode', 'permission^permission', '', '');
+
+INSERT INTO schema_migrations (version) VALUES ('362_ai_write_mode_per_space') ON CONFLICT (version) DO NOTHING;
+
 -- 363: the database computes SHA-1 itself for the ids it derives (db/migrations/363_derived_ids_without_pgcrypto.sql)
 CREATE OR REPLACE FUNCTION onden_sha1(p_data bytea) RETURNS bytea AS $$
 DECLARE

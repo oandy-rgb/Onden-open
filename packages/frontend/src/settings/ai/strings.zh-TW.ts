@@ -203,4 +203,11 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "That server does not accept this connection code. Check that it is complete and has not been disconnected.": "那台伺服器不接受這組連線碼。請確認貼得完整、沒有被中斷。",
   "The server does not accept the connection code (it may have been disconnected). Turn this off and on again.": "伺服器不接受這組連線碼（可能已被中斷）。請關掉再重新打開。",
   "Notes in this app": "這個 App 的筆記",
+
+  // 每個空間的權限
+  "Writes directly": "直接寫",
+  "Suggests": "建議",
+  "Its changes take effect when saved. Each one can be undone": "存了就生效，每次都能復原",
+  "Let {name} write directly in “{space}”? Its changes take effect when saved, without waiting for you. Each one can be undone from the history.": "讓 {name} 在「{space}」直接寫？它的修改存了就生效，不等你接受，每次都能從歷史復原。",
+  "Let it write directly": "讓它直接寫",
 };

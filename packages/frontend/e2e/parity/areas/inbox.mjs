@@ -60,8 +60,8 @@ export async function inboxArea(api, ctx) {
     await get("拒絕後的內文（不變）", `/api/nodes/${target}`, { project: (r) => ({ markdown: r.body?.markdown }) });
   }
 
-  // 改成「直接改」：事件進收件匣，接受一筆、拒絕一筆（拒絕＝還原那次修改）
-  await call("AI 角色改成直接改", "PATCH", `/api/ai/roles/${agent}`, { json: { review_rule: "apply" }, project: (r) => ({ review_rule: r.body?.role?.review_rule }) });
+  // 改成「直接寫」：事件進收件匣，接受一筆、拒絕一筆（拒絕＝還原那次修改）
+  await call("AI 在這個空間改成直接寫", "PATCH", `/api/ai/roles/${agent}`, { json: { space_write: { space_id: sharedSpace, ai_write: "apply" } }, project: (r) => ({ status: r.status, error: r.body?.error }) });
   const created = await mcp("AI（直接改）建立筆記", "createNode", { title: "AI 建的筆記", markdown: "AI 寫的內容", space_id: sharedSpace });
   void created;
   await mcp("AI（直接改）改內文", "updateNode", { id: target, markdown: "AI 直接改的\n第二行", base_markdown: "AI 建議的一行\n第二行" });

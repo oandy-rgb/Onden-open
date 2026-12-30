@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { q, getWorkspaceId } from "../db.js";
 import { joinDefaultSpace } from "./helpers/spaceFixtures.js";
 import { turnModuleOn } from "./helpers/setModulesOn.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -58,9 +59,9 @@ describe.skipIf(!isTestDb)("version sessions (coalesced history)", () => {
     // the same mechanism that keeps agent edits visually separate from yours)
     const actor = await (await req("/api/actors", { method: "POST", json: { name: `vs bot ${Date.now()}`, type: "agent" } })).json();
     // a new agent suggests by default (ai-collaboration); this test is about an agent's direct save
-    await q(`UPDATE actors SET write_mode = 'apply' WHERE id = $1`, [actor.id]);
     // a new agent joins no space by itself (097) — add it to 共用 explicitly
     await joinDefaultSpace(wsId, actor.id);
+    await setAiWrite(actor.id, "apply");
     const tok = await (await req(`/api/actors/${actor.id}/tokens`, { method: "POST", json: { access: "write" } })).json();
     const agentSave = await req("/api/mcp/tools/updateNode", {
       method: "POST",

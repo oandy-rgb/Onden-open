@@ -10,6 +10,7 @@
 // module only applies it to notes. No dependency on readPolicy.ts (which calls
 // into this module).
 
+import { isUuid } from "@onden/markdown";
 import { sql } from "kysely";
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
@@ -83,6 +84,13 @@ export async function spaceCanWrite(actor: ActorCtx, nodeId: string, lifecycle: 
     params,
   );
   return r.rows.length > 0;
+}
+
+/** The space of each note named, live or trashed (null: a tag definition, in no space). An id no note has, or that is no uuid, gives nothing. */
+export async function spacesOfNotes(ids: readonly string[]): Promise<(string | null)[]> {
+  const known = ids.filter((id) => isUuid(id));
+  if (!known.length) return [];
+  return (await db.selectFrom("content_nodes").select("space_id").where("id", "in", known).execute()).map((row) => row.space_id);
 }
 
 /** Is `nodeId` a global tag definition (a class_tag, live or trashed)? It

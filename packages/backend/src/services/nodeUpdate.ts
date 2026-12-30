@@ -1,4 +1,5 @@
 import { withQuietStamps } from "../spine/stamps.js";
+import "./outsideContentRead.js";
 import { setRewriteSaver } from "./noteBodyHook.js";
 import { savedTasksForNote } from "./savedTasks.js";
 import { planTagMatches } from "./blockNodes.js";

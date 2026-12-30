@@ -54,6 +54,7 @@ export const tasksModule: FrontendModule = {
     };
   },
   noteFunctionRows: () => import("./noteFunctionRows"),
+  spaceFeature: () => import("./spaceFeature"),
   library: {
     title: "Tasks",
     Icon: ListChecks,

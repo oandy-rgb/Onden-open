@@ -8,7 +8,7 @@ import { Menu, MenuItem, usePopover, Button, Pressable } from "../../components/
 import AddAiRoleWizard from "./AddAiRoleWizard";
 import AddMemberForm, { type NewPerson } from "./AddMemberForm";
 import { PermissionControl } from "../ai";
-import { presenceIn, type RosterPerson } from "./roster";
+import { presenceIn, standingOf, type RosterPerson } from "./roster";
 import type { ListContext } from "./model";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
 import { devicesRow, joinRow } from "../deviceRows";
@@ -69,7 +69,7 @@ function MemberRow({ person, space, selected, detail, onSelect, roster, editable
       {space && presence === "owner" && <span className="standing standing--owner">{t("Owner")}</span>}
       {space && (presence === "view" || presence === "edit") && (
         <PermissionControl label={t("{name} in {space}", { name: person.name, space: spaceLabel(space) })} name={person.name}
-          value={presence} readOnly={!editable || !online} busy={busyCell === `${person.id}:${space.id}`}
+          ai={ai} value={standingOf(person, space.id, presence)} readOnly={!editable || !online} busy={busyCell === `${person.id}:${space.id}`}
           onChange={(next) => void actions.changeStanding(person, space, next)} />
       )}
       {space && presence === "none" && editable && space.kind === "shared" && (

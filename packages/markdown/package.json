@@ -23,6 +23,10 @@
       "types": "./src/sharedContract.ts",
       "default": "./dist/sharedContract.js"
     },
+    "./footnotes": {
+      "types": "./src/footnotes.ts",
+      "default": "./dist/footnotes.js"
+    },
     "./slug": {
       "types": "./src/slug.ts",
       "default": "./dist/slug.js"
@@ -95,6 +99,18 @@
       "types": "./src/replay/index.ts",
       "default": "./dist/replay/index.js"
     },
+    "./note-cuts": {
+      "types": "./src/noteCuts.ts",
+      "default": "./dist/noteCuts.js"
+    },
+    "./outside": {
+      "types": "./src/outside.ts",
+      "default": "./dist/outside.js"
+    },
+    "./outside-content": {
+      "types": "./src/outsideContent.ts",
+      "default": "./dist/outsideContent.js"
+    },
     "./task-parse": {
       "types": "./src/taskParse.ts",
       "default": "./dist/taskParse.js"
@@ -135,6 +151,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
     "remark-wiki-link": "^2.0.1",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0"
@@ -146,7 +163,6 @@
     "micromark-extension-gfm": "^3.0.0",
     "micromark-util-types": "^2.0.3",
     "rehype-stringify": "^10.0.1",
-    "remark-rehype": "^11.1.2",
     "typescript": "^5.8.3",
     "vitest": "^4.1.12"
   }

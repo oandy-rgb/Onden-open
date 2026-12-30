@@ -24,7 +24,7 @@ import SpaceList from "./SpaceList";
 import SpaceSwitches from "./SpaceSwitches";
 import TransferOwnershipDialog from "./TransferOwnershipDialog";
 import type { ListContext, RowActions } from "./model";
-import { loadMemberRoster, loadOwnerRoster, presenceIn, type Roster, type RosterPerson } from "./roster";
+import { loadMemberRoster, loadOwnerRoster, presenceIn, standingOf, type Roster, type RosterPerson } from "./roster";
 import { useSelectionSentence } from "./sentences";
 import { useElementSize } from "../../hooks/useElementSize";
 import "./SpacesAndMembers.css";
@@ -91,7 +91,7 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
     previousOf: (personId, space) => {
       const who = roster?.people.find((p) => p.id === personId);
       const before = roster && who ? presenceIn(roster, who, space) : "none";
-      return before === "owner" ? "edit" : before;
+      return before === "owner" ? "edit" : before === "none" || !who ? before : standingOf(who, space.id, before);
     },
     reload: () => reloadNow.current(),
   });

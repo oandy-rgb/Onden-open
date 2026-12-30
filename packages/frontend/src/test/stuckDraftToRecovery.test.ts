@@ -35,7 +35,7 @@ const { resetAppState, getAppState, setData } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
 const { setPending, getPendingCount, STUCK_AFTER_ATTEMPTS } = await import("../lib/data/syncStatus");
 const { enqueue, flushPendingWrites, moveStuckWritesToRecovery, stopWriteRetry, getReplayRejectionRevision } = await import("../lib/data/writeQueue");
-const { getRecoveryWrites, refreshRecoveryWrites, getQueuedToRecoveryRevision, removeRecoveryWrite, settleAcceptedSave, partlyInNote, wasCarried, withoutRefusedBase, preserveDirectRejection } = await import("../lib/data/writeRecovery");
+const { getRecoveryWrites, refreshRecoveryWrites, getQueuedToRecoveryRevision, removeRecoveryWrite, settleAcceptedSave, partlyInNote, wasCarried, withoutRefusedBase, preserveDirectRejection, subscribeRecovery, rememberPartlyInNote } = await import("../lib/data/writeRecovery");
 const { applyRemoteNode, resetDraftForNode, queuedDraftOutcome, saveDraft, flushPendingSave, typeIntoDraft, readOverviewDraft, __resetDraftStateForTests } = await import("../lib/data/draftActions");
 
 const other = { id: "z", title: "Z", slug: "z", markdown: "z", source_type: "manual" as const, node_type: "content" as const };
@@ -319,6 +319,30 @@ describe("the recovery card follows its words", () => {
     await accepted({ base_markdown: "before", markdown: "before\nfirst" });
     expect(cards()).toHaveLength(1);
     expect(partlyInNote(cards()[0]!)).toBe(true);
+  });
+
+  it("tells the page when a card becomes partly in the note, and only then", async () => {
+    await carded("before\nfirst\nsecond");
+    const told = vi.fn();
+    const stop = subscribeRecovery(told);
+    await accepted({ title: "New name" });
+    expect(told).not.toHaveBeenCalled();
+    const drawn = getRecoveryWrites();
+    await accepted({ base_markdown: "before", markdown: "before\nfirst" });
+    stop();
+    expect(told).toHaveBeenCalledTimes(1);
+    // a new list: the page draws again only when it is another one
+    expect(getRecoveryWrites()).not.toBe(drawn);
+  });
+
+  it("remembers the 50 newest cards that are partly in the note", async () => {
+    await carded("before\nwords");
+    const [card] = cards();
+    const says = (idemKey: string) => partlyInNote({ ...card!, idemKey });
+    rememberPartlyInNote(Array.from({ length: 50 }, (_, i) => `key-${i}`));
+    expect(says("key-0")).toBe(true);
+    rememberPartlyInNote(["key-50"]);
+    expect([says("key-0"), says("key-1"), says("key-50")]).toEqual([false, true, true]);
   });
 
   it.each([

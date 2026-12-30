@@ -307,7 +307,7 @@ export async function buildSweepObjects(side: SweepSide, label: string, wanted?:
     await setRunnerEnabled(ws, o.agent, true, { actor });
   }
   if (need.has("aiNote")) {
-    await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'edit') ON CONFLICT DO NOTHING`, [o.space, o.agent]);
+    await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2::uuid, 'edit', 'apply') ON CONFLICT DO NOTHING`, [o.space, o.agent]);
     await createNote({ ...common, spaceId: o.space, id: o.aiNote, title: c("AiNote"),
       markdown: `${c("AiNoteBody")}\n\n@${o.handle} ${c("AskOne")} please tidy this\n\n@${o.handle} ${c("AskTwo")} please tidy this too` });
   }

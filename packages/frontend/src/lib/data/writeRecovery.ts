@@ -553,6 +553,13 @@ export function partlyInNote(write: LostWrite): boolean {
 /** How many partly-held cards are remembered; the oldest are forgotten (the card stays, without the sentence). */
 const PARTLY_KEPT = 50;
 
+/** The cards of these request keys say the note holds part of their words. */
+export function rememberPartlyInNote(idemKeys: string[]): void {
+  setPref(PREFS.partlyCards, JSON.stringify([...partlyKeys(), ...idemKeys].slice(-PARTLY_KEPT)));
+  snapshot = [...snapshot];
+  for (const listener of listeners) listener();
+}
+
 /** Whether a card holds a save handed over after `request`. An earlier save says nothing about it, even with the same
  *  words: one handed over between the two can still take them out again (typed, undone, redone while the first save was
  *  on its way). A record that does not say when it was handed over (an older build's) counts as earlier. */
@@ -574,11 +581,7 @@ async function settleNoteCards(request: SentSave, answer: unknown): Promise<void
   // when it answers with another text (merged with another device's), and a save typed on it goes with it as base.
   rememberTextHeld(path, [answered, sent.markdown !== sent.base ? sent.markdown : undefined]);
   const partly = judged.flatMap(({ write, fate }) => fate === "partly" && write.idemKey && !partlyInNote(write) ? [write.idemKey] : []);
-  if (partly.length) {
-    setPref(PREFS.partlyCards, JSON.stringify([...partlyKeys(), ...partly].slice(-PARTLY_KEPT)));
-    snapshot = [...snapshot];
-    for (const listener of listeners) listener();
-  }
+  if (partly.length) rememberPartlyInNote(partly);
   const held = judged.flatMap(({ write, fate }) => fate === "there" ? [write] : []);
   for (const write of held) {
     // Marked before the removal tells the listeners.

@@ -70,7 +70,7 @@
     "settings": {
       "mediaWidth": 8,
       "viewportUnit": 10,
-      "widthCheck": 6,
+      "widthCheck": 5,
       "fixedLayer": 0
     },
     "shared-ui": {

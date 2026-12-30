@@ -85,6 +85,16 @@ describe("MarkdownRenderer media rendering", () => {
     expect(iframe!.getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin");
   });
 
+  it("a link to a video stays a link when it has a label, also one all emphasised or a picture", () => {
+    for (const label of ["film", "*film*", "**a** film", "*a* **film**", "~~film~~", "`film`", "![](/api/media/a.png)"]) {
+      const { container, unmount } = render(<MarkdownRenderer>{`[${label}](https://youtu.be/dQw4w9WgXcQ)`}</MarkdownRenderer>);
+      expect([label, container.querySelector("a")!.getAttribute("href"), container.innerHTML.includes("ytimg")]).toEqual([label, "https://youtu.be/dQw4w9WgXcQ", false]);
+      unmount();
+    }
+    const { container } = render(<MarkdownRenderer>{"[](https://youtu.be/dQw4w9WgXcQ)"}</MarkdownRenderer>);
+    expect(container.innerHTML).toContain("ytimg");
+  });
+
   it("a modified click on the thumbnail keeps the link's own meaning (open in a new tab)", () => {
     const { container } = render(<MarkdownRenderer>{"https://vimeo.com/76979871"}</MarkdownRenderer>);
     fireEvent.click(container.querySelector("a.md-lite-link")!, { ctrlKey: true });

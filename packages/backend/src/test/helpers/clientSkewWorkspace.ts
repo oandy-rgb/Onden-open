@@ -127,7 +127,7 @@ export async function seedWorkspace(captured: Record<string, string | number>, o
 
   // An AI helper in the space, with a key.
   await q(`INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Helper bot', 'agent')`, [id.agent, WS]);
-  await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [id.space, id.agent]);
+  await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2, 'edit', (SELECT write_mode FROM actors WHERE id = $2))`, [id.space, id.agent]);
   const key = await run.seed("POST", `/api/actors/${id.agent}/tokens`, { name: "seed key", access: "write" });
   run.map.set(String(captured.token), key.id);  // the key's id is the server's; requests that name it follow
 

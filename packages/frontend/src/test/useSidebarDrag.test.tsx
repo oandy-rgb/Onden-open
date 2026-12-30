@@ -26,7 +26,7 @@ vi.mock("../lib/api", async (orig) => {
 
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
-import { resetAppState } from "../lib/appStore";
+import { getNode, resetAppState } from "../lib/appStore";
 import { noteStructure, pins } from "../lib/data";
 import { onSplitDrop, splitDrag } from "../lib/splitViewStore";
 
@@ -293,6 +293,52 @@ describe("useSidebarDrag reorder", () => {
     await act(async () => { await result.current.performSidebarDrop("n5", "p", true, "into"); });
     expect(patches()).toEqual([{ id: "n5", body: { parent_id: "p", order_key: "a3" } }]);
     expect(noteStructure.children("p").map((n) => n.id)).toEqual(["a", "b", "c", "n5"]);
+  });
+});
+
+// A note the tree brought up from under a diary (lib/sidebarTidy) is drawn under another parent than its own: a drop
+// beside it goes where the row is drawn, never into the diary the tree does not show.
+describe("useSidebarDrag beside a row drawn under another parent", () => {
+  const note = (id: string, extra: Partial<ContentNode> = {}) => makeNode(id, { created_at: "2026-10-01T00:00:00Z", ...extra });
+  const workspace = () => [
+    note("diary", { order_key: "a0" }), note("exam", { parent_id: "diary", order_key: "a0" }), note("plain", { order_key: "a1" }),
+    note("folder", { order_key: "a2" }), note("kid", { parent_id: "folder", order_key: "a0" }),
+    note("other", { parent_id: "diary", order_key: "a1" }),
+  ];
+  /** Mouse-drags `id` onto the upper or lower edge of `targetId`'s row, drawn under `drawnUnder` ("" = the top). */
+  async function dragBeside(id: string, targetId: string, edge: "above" | "below", drawnUnder: string) {
+    const nodes = workspace();
+    const result = setup(nodes);
+    const source = makeRow(id, "node", { top: 100, height: 34, width: 200 });
+    const target = makeRow(targetId, "node", { top: 0, height: 34, width: 200 });
+    target.dataset.sbDrawnParent = drawnUnder;
+    document.elementFromPoint = () => target;
+    const y = edge === "above" ? 2 : 32;
+    act(() => {
+      result.current.onSbPointerDown(
+        { button: 0, pointerType: "mouse", clientX: 10, clientY: 117, target: source, currentTarget: source, stopPropagation() {} } as unknown as React.PointerEvent,
+        nodes.find((n) => n.id === id)!, false,
+      );
+    });
+    await act(async () => {
+      window.dispatchEvent(new PointerEvent("pointermove", { clientX: 10, clientY: y, bubbles: true }));
+      window.dispatchEvent(new PointerEvent("pointerup", { clientX: 10, clientY: y, bubbles: true }));
+    });
+    return getNode(id)!.parent_id ?? null;
+  }
+
+  it("beside one drawn at the top, the note stays at the top (not in the diary)", async () => {
+    expect(await dragBeside("plain", "exam", "above", "")).toBeNull();
+    expect(await dragBeside("plain", "exam", "below", "")).toBeNull();
+  });
+
+  it("beside one drawn under another note, the note goes under that note", async () => {
+    expect(await dragBeside("plain", "exam", "above", "folder")).toBe("folder");
+  });
+
+  it("between two notes of the same diary it is a reorder: neither leaves the diary", async () => {
+    expect(await dragBeside("other", "exam", "above", "")).toBe("diary");
+    expect(noteStructure.children("diary").map((n) => n.id)).toEqual(["other", "exam"]);
   });
 });
 

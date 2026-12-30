@@ -24,7 +24,7 @@ import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import { publishedNodeIds, leftOutNotes } from "../modules/website/publishing/publishedSet.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
-import { makeSpace } from "./helpers/spaceFixtures.js";
+import { makeSpace, letAiIn } from "./helpers/spaceFixtures.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { setWorkspaceOwner } from "./helpers/setOwner.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
@@ -82,7 +82,8 @@ describe.skipIf(!isTestDatabase())("a note made under a 「不發布」 note sta
     solo = await persistActor(ws, { id: "", name: `Solo ${stamp}`, type: "human", role: "editor" });
     await setWorkspaceOwner(ws, solo.id);
     await q(`UPDATE spaces SET capabilities = capabilities || '{"publish": true}'::jsonb WHERE workspace_id = $1`, [ws]);
-    site = await makeSpace(ws, `Site ${stamp}`, [{ id: solo.id, permission: "edit" }], { publish: true, external_ai: true, backup: true });
+    site = await makeSpace(ws, `Site ${stamp}`, [{ id: solo.id, permission: "edit" }], { publish: true, backup: true });
+    await letAiIn(ws, site, (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [ws])).rows[0]!.id);
   });
 
   it("REST create: under a kept-off note it is kept off, and says why; under a published one it is as before", async () => {

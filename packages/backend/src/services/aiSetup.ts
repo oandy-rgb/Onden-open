@@ -4,10 +4,10 @@
 // step is the existing domain operation (createActor, configureRunner, setRoleRuntime, mintToken); this file
 // only orders them.
 //
-// Where it stands: nowhere. A new AI is in no space, not even one whose "AI can read" switch is on (owner
+// Where it stands: nowhere. A new AI is in no space (owner
 // 2026-12-11: 「不自動加入任何空間」): which notes an AI may read is the owner's choice, made space by space with
 // the one write path for standings (services/spaces.ts setMember, drawn by 設定 › AI's space rows). Until then
-// the API runtime says `external_ai_off` and a connection code reaches nothing. An AI is born suggest-only
+// the API runtime says `no_space` and a connection code reaches nothing. An AI is born suggest-only
 // (createActor starts every agent in `suggest`).
 import type { AiConnectionInput, SetUpAiRequest, SetUpAiResult } from "@onden/contract";
 import { db } from "../dbKysely.js";

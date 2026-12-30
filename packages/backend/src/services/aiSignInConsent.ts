@@ -51,7 +51,7 @@ export async function describeRequest(actor: ActorCtx, which: { id: string } | {
     .where("workspace_id", "=", workspaceId).where("type", "=", "agent")
     .where(sql<boolean>`external_id IS DISTINCT FROM ${sql.raw(SYSTEM_EXTERNAL_ID_SQL)}`).orderBy("created_at").execute();
   const spaces = await db.selectFrom("spaces")
-    .select(["id", "name", sql<boolean>`coalesce(capabilities->>'external_ai' = 'true', false)`.as("ai_reading_on")])
+    .select(["id", "name"])
     .where("workspace_id", "=", workspaceId).where("kind", "=", "shared").where("deleted_at", "is", null).orderBy("name").execute();
   const listed = new Set(spaces.map((s) => s.id));
   const members = await db.selectFrom("space_members").select(["space_id", "actor_id", "permission", "ai_write_mode"])
@@ -113,7 +113,7 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
     }
     // Spaces belong to the AI, not to this connection. Two separate lists, both read against what is true now, under the
     // workspace's event lock: `space_ids` only adds spaces it is not in; `upgrade_space_ids` (read and write only) turns
-    // "view" into "edit" where it still is "view" in a space still open to AI. So a space the owner took it out of while
+    // "view" into "edit" where it still is "view". So a space the owner took it out of while
     // the page was open is not given back, and nothing is lowered.
     const has = new Map((await db.selectFrom("space_members").select(["space_id", "permission"]).where("actor_id", "=", actorId).execute())
       .map((m) => [m.space_id, m.permission]));
@@ -123,7 +123,7 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
     const asked = choice.access === "write" ? (choice.upgrade_space_ids ?? []).filter((id) => has.get(id) === "view") : [];
     if (asked.length) {
       const open = await db.selectFrom("spaces").select("id").where("workspace_id", "=", workspaceId).where("kind", "=", "shared")
-        .where("deleted_at", "is", null).where(sql<boolean>`capabilities->>'external_ai' = 'true'`).where("id", "in", asked).execute();
+        .where("deleted_at", "is", null).where("id", "in", asked).execute();
       for (const { id } of open) await setMember(owner, workspaceId, id, actorId, "edit");
     }
     // The connection: an ordinary token, listed and revoked on the AI's card like any other. Its secret is thrown away

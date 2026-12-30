@@ -47,7 +47,7 @@ async function main() {
 
   const workspaceId = (await q<{ id: string }>(`SELECT id FROM workspaces WHERE slug = 'default'`)).rows[0]!.id;
   const owner = await persistActor(workspaceId, { id: "bench-owner", name: "Owner", role: "admin", type: "human" });
-  const space = await makeSpace(workspaceId, "bench", [{ id: owner.id, role: "manager" }], { publish: true, external_ai: false, backup: true });
+  const space = await makeSpace(workspaceId, "bench", [{ id: owner.id, role: "manager" }], { publish: true, backup: true });
   registerShippedModules();
 
   // Owner requests for seeding and publishing; the public site is anonymous.

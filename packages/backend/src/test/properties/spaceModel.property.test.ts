@@ -58,14 +58,13 @@ describe("tool gate (spine/toolScope.ts)", () => {
 
 // ── 2. Laws of the reference model ───────────────────────────────────────────
 type Shape = {
-  spaces: Array<{ externalAi: boolean; members: Array<[Member, Perm]> }>;
+  spaces: Array<{ members: Array<[Member, Perm]> }>;
   notes: Array<{ space: number; parent: number | null }>;
   token: { access: "read" | "write"; revoked: boolean } | null;
 };
 const memberArb = fc.constantFrom<Member>("owner", "A", "B", "G");
 const shapeArb: fc.Arbitrary<Shape> = fc.record({
   spaces: fc.array(fc.record({
-    externalAi: fc.boolean(),
     members: fc.uniqueArray(fc.tuple(memberArb, fc.constantFrom<Perm>("view", "edit")), { selector: ([who]) => who, maxLength: 4 }),
   }), { minLength: 1, maxLength: 3 }),
   notes: fc.array(fc.record({ space: fc.nat(2), parent: fc.option(fc.nat(7), { nil: null }) }), { maxLength: 8 }),
@@ -74,7 +73,7 @@ const shapeArb: fc.Arbitrary<Shape> = fc.record({
 
 /** A model where each note's parent is an earlier note of the same space. */
 function build(shape: Shape): Model {
-  const spaces = shape.spaces.map((s, i) => ({ id: `s${i}`, externalAi: s.externalAi, members: new Map(s.members) }));
+  const spaces = shape.spaces.map((s, i) => ({ id: `s${i}`, members: new Map(s.members) }));
   const notes: MNote[] = [];
   shape.notes.forEach((n, i) => {
     const space = spaces[n.space % spaces.length]!.id;
@@ -108,11 +107,11 @@ describe("reference model laws", () => {
     }));
   });
 
-  it("removing a member or turning a switch off never makes anything newly visible", () => {
+  it("removing a member or turning edit off never makes anything newly visible", () => {
     check(fc.property(modelArb, fc.nat(2), memberArb, fc.boolean(), (m, si, who, dropMember) => {
       const before = new Map(WHO.map((w) => [w, new Set(visibleIds(m, w))]));
       const s = m.spaces[si % m.spaces.length]!;
-      if (dropMember) s.members.delete(who); else s.externalAi = false;
+      if (dropMember) s.members.delete(who); else if (s.members.has(who)) s.members.set(who, "view");
       for (const w of WHO) for (const id of visibleIds(m, w)) expect(before.get(w)!.has(id), `${w} gained ${id}`).toBe(true);
     }));
   });

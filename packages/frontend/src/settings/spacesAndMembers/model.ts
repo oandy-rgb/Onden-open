@@ -7,7 +7,6 @@ import type { Roster, RosterPerson } from "./roster";
 export type RowActions = {
   /** Applies at once, then says what happened with a 復原. */
   changeStanding: (person: RosterPerson, space: Space, standing: Standing) => Promise<void>;
-  allowAiRead: (space: Space) => Promise<void>;
   /** Out of the whole workspace; asks first. */
   remove: (person: RosterPerson) => Promise<void>;
   /** The one-time invite links this page made, by person, while they are still in memory. */

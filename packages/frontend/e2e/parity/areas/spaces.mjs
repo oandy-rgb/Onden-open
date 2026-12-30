@@ -5,7 +5,6 @@ export async function spacesArea(api, ctx) {
   const { call } = api;
   const get = (step, path, opts) => call(step, "GET", path, opts);
   const space = nameIf(api, "space:team", (await call("空間：建立共用空間", "POST", "/api/spaces", { json: { name: "對照小組" }, project: (r) => ({ status: r.status, name: r.body?.name, kind: r.body?.kind }) })).body?.id);
-  await call("空間：預設不開放給 AI 角色", "GET", "/api/spaces", { project: (r) => ({ external_ai: (r.body?.spaces ?? []).filter((s) => s.id === space).map((s) => s.capabilities?.external_ai) }) });
   await call("空間：名稱空白（拒絕）", "POST", "/api/spaces", { json: { name: "  " }, project: (r) => ({ status: r.status }) });
   await call("空間：改名", "PATCH", `/api/spaces/${space}`, { json: { name: "對照小組二" }, project: (r) => ({ status: r.status }) });
   const spaces = (await get("空間：清單", "/api/spaces", { project: (r) => ({ team: (r.body?.spaces ?? []).filter((s) => s.name?.startsWith("對照小組")).map((s) => [s.name, s.kind, s.permission, s.can_manage]), is_owner: r.body?.is_owner }) }));
@@ -24,7 +23,6 @@ export async function spacesArea(api, ctx) {
     tokens[label] = { authorization: `Bearer ${r.body?.token}` };
     nameIf(api, `token:${label}`, r.body?.id);
   }
-  await call("空間：開放給 AI 角色（external_ai）", "PATCH", `/api/spaces/${space}`, { json: { capabilities: { external_ai: true } }, project: (r) => ({ status: r.status }) });
   await call("成員：加入只能看", "PUT", `/api/spaces/${space}/members/${viewer}`, { json: { permission: "view" }, project: (r) => ({ status: r.status }) });
   await call("成員：加入可編輯", "PUT", `/api/spaces/${space}/members/${editor}`, { json: { permission: "edit" }, project: (r) => ({ status: r.status }) });
   await call("成員：權限值不合法（拒絕）", "PUT", `/api/spaces/${space}/members/${outsider}`, { json: { permission: "owner" }, project: (r) => ({ status: r.status }) });

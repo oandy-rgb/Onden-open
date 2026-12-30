@@ -12,7 +12,6 @@ test("AI-08: tool events, minimisation, visibility to a non-admin, live stats", 
   // (external AI on there), never the non-admin human below.
   const hidden = await (await page.request.post("/api/nodes", { ...H, data: { title: `Hidden ${stamp}`, markdown: "x" } })).json();
   const hiddenSpace = await hideFromOthers(page.request, hidden.id);
-  await page.request.patch(`/api/spaces/${hiddenSpace}`, { ...H, data: { capabilities: { external_ai: true } } });
   const actor = await (await page.request.post("/api/actors", { ...H, data: { name: `A08 ${stamp}`, type: "agent" } })).json();
   await page.request.put(`/api/spaces/${hiddenSpace}/members/${actor.id}`, { ...H, data: { permission: "edit" } });
   const tok = await (await page.request.post(`/api/actors/${actor.id}/tokens`, { ...H, data: { template: "organizer" } })).json();

@@ -14,7 +14,7 @@ const details: ConnectDetails = {
   id: "r1", kind: "code", client_name: "Claude Code (study)", client_site: null,
   returns_to: { this_computer: true, host: "127.0.0.1:1" }, asked_access: "write",
   agents: [{ id: "a1", name: "Helper", writes_directly: false, created_at: "2026-12-01T08:00:00Z", space_ids: ["s1"], view_only_space_ids: ["s1"] }],
-  spaces: [{ id: "s1", name: "Course", ai_reading_on: true }, { id: "s2", name: "Diary", ai_reading_on: false }],
+  spaces: [{ id: "s1", name: "Course" }, { id: "s2", name: "Diary" }],
   durations: [1, 7, 30, 90, 365],
 };
 
@@ -27,14 +27,13 @@ async function open(over: Partial<ConnectDetails> = {}) {
 beforeEach(() => { read.mockReset(); answer.mockReset().mockResolvedValue({ redirect_to: null }); });
 
 describe("the consent page", () => {
-  it("chooses read only, 30 days and no space, and leaves a space closed to AI without a switch", async () => {
+  it("chooses read only, 30 days and no space, with a switch for each shared space", async () => {
     await open();
     expect(screen.getByRole("combobox", { name: "Permission" })).toHaveValue("read");
     expect(screen.getByRole("combobox", { name: "Duration" })).toHaveValue("30");
     expect(screen.getByRole("textbox", { name: /Name/ })).toHaveValue("Claude Code (study)");
     expect(screen.getByRole("switch", { name: "Course" })).not.toBeChecked();
-    expect(screen.queryByRole("switch", { name: "Diary" })).toBeNull();
-    expect(screen.getByText("Not open to AI")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Diary" })).not.toBeChecked();
   });
 
   it("says once that nothing can be read, then allows", async () => {
@@ -77,15 +76,6 @@ describe("the consent page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "read", space_ids: [], upgrade_space_ids: [], days: 30 }));
     answer.mockClear();
-  });
-
-  it("read and write never names a space closed to AI", async () => {
-    await open({ agents: [{ ...details.agents[0]!, space_ids: ["s2"], view_only_space_ids: ["s2"] }] });
-    fireEvent.change(screen.getByRole("combobox", { name: "Identity" }), { target: { value: "a1" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Permission" }), { target: { value: "write" } });
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "write", space_ids: [], upgrade_space_ids: [], days: 30 }));
   });
 
   it("tells two AIs of one name apart by the day each was made", async () => {

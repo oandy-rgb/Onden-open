@@ -26,6 +26,7 @@ export const TASK_CALENDAR_ZH_TW: Record<string, string> = {
   "Calendar view": "行事曆",
   "Month": "月",
   "Day, week or month": "天、週或月",
+  "Has content": "有內容",
   "Month and to do": "月曆與待辦",
   "Previous day": "前一天",
   "Next day": "後一天",

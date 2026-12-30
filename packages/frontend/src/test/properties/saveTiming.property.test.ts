@@ -807,9 +807,10 @@ async function runSequence(commands: Iterable<Cmd>, count = false): Promise<stri
 describe("save path under random timing", () => {
   afterEach(() => { vi.useRealTimers(); });
 
-  it("the fake server's merge guard is the backend's (nodeUpdate.ts)", () => {
-    const source = readFileSync(resolve(__dirname, "../../../../backend/src/services/nodeUpdate.ts"), "utf8");
-    expect(source).toContain("oldBody !== baseMarkdown && oldBody !== newBody\n");
+  it("the fake server's merge guard is the backend's (services/noteMerge mergeSave)", () => {
+    const source = readFileSync(resolve(__dirname, "../../../../backend/src/services/noteMerge/index.ts"), "utf8");
+    expect(source).toMatch(/const overNewer = .*held !== base;\n/);
+    expect(source).toContain("if (overNewer && held !== sent) {\n");
     expect(mergeGuard("x", "y", "z")).toBe(true);
     expect(mergeGuard("x", "x", "z")).toBe(false);
     expect(mergeGuard("x", "y", "y")).toBe(true);

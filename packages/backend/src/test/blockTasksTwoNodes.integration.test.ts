@@ -9,6 +9,7 @@
 //   T3  the export (Markdown and HTML) and the website show the same box for the line: the task's status, also when the stored text still says otherwise.
 //   T4  what the AI reads of the note (the MCP / agent tools getNode and getSlides, a run's scope by notes and by search) shows the same box.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
@@ -162,7 +163,7 @@ describe.skipIf(!isTestDatabase())("a task line on two nodes: the task is the tr
   it("T4: what the AI reads (getNode, getSlides, a run's scope by notes and by search) shows the task's box, the same on both nodes, while the stored text still says otherwise", async () => {
     const { a, b } = await pair();
     const [onA, onB] = [routesOf(a), routesOf(b)];
-    await onNode(a.node, async () => { await a.call("PATCH", `/api/spaces/${a.space}`, { capabilities: { external_ai: true } }); await awaitAllDispatchers(); });
+    await onNode(a.node, () => letAiIn(a.ws, a.space));
     const host = (await onA("POST", "/api/nodes", { id: randomUUID(), title: "Parcels", markdown: "- [x] collect the parcel {task}\n\nsecond\n", space_id: a.space })).id as string;
     await settleBoth(a, b);
     await onA("PATCH", `/api/tasks/${(await taskOf(a, host)).id}`, { status: "todo" });

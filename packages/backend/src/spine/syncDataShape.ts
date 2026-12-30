@@ -197,7 +197,10 @@
 // 53 (what an AI may do is set per space, migration 362). The unit `permission` of space_members is the composite
 //     `permission+ai_write_mode`: a node of version 52 cannot read it and keeps reading the AI-wide `actors.write_mode`, so an AI could
 //     write directly there where it only suggests here.
-export const SYNC_DATA_SHAPE_VERSION = 53;
+// 54 (an AI reads a space only as its member, migration 364). A node of version 53 also asks the space switch
+//     `external_ai`: on the same rows it closes to an AI a space this version opens to it, and it would take an AI
+//     added on this side into a space switched off on its side.
+export const SYNC_DATA_SHAPE_VERSION = 54;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

@@ -25,7 +25,6 @@ test("TOKEN-05/07 + FIND-02: scoped read-only token across REST and MCP protocol
   const actor = await (await page.request.post("/api/actors", { ...H, data: { name: `Reader ${stamp}`, type: "agent" } })).json();
   requireAdmin(!!actor.id, "actor creation needs admin");
   const inSpace = await createSpace(page.request, `scopein-${stamp}`);
-  await page.request.patch(`/api/spaces/${inSpace}`, { ...H, data: { capabilities: { external_ai: true } } });
   await page.request.put(`/api/spaces/${inSpace}/members/${actor.id}`, { ...H, data: { permission: "edit" } });
   const nIn = await (await page.request.post("/api/nodes", { ...H, data: { title: `In ${stamp}`, markdown: `${word} inside scope`, space_id: inSpace } })).json();
   const nOut = await (await page.request.post("/api/nodes", { ...H, data: { title: `Out ${stamp}`, markdown: `${word} outside scope [[In ${stamp}]]`, space_id: await defaultSpaceId(page.request) } })).json();

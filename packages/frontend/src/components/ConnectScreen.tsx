@@ -152,11 +152,11 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
   const [warned, setWarned] = useState(false);
   const warning = useRef<HTMLParagraphElement>(null);
   const existing = details.agents.find((a) => a.id === ai);
-  const readsSomething = details.spaces.some((s) => s.ai_reading_on && (spaces.includes(s.id) || existing?.space_ids.includes(s.id)));
+  const readsSomething = details.spaces.some((s) => spaces.includes(s.id) || existing?.space_ids.includes(s.id));
   const website = details.returns_to && !details.returns_to.this_computer ? details.returns_to.host : null;
   // Spaces the chosen AI only reads that "read and write" would let it change: each says so, and is named in the answer.
   const upgrades = access === "write" && existing
-    ? details.spaces.filter((s) => s.ai_reading_on && existing.view_only_space_ids.includes(s.id)).map((s) => s.id)
+    ? details.spaces.filter((s) => existing.view_only_space_ids.includes(s.id)).map((s) => s.id)
     : [];
   const duration = (d: number) => tn("1 day", "{n} days", d);
 
@@ -230,7 +230,7 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
             <div className="connect-card">
               {details.spaces.map((space) => {
                 const already = existing?.space_ids.includes(space.id) ?? false;
-                return space.ai_reading_on ? (
+                return (
                   <label key={space.id} className="connect-row">
                     <span className="connect-row-text">{space.name}</span>
                     <Switch on={already || spaces.includes(space.id)} disabled={already} label={space.name}
@@ -241,11 +241,6 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
                       </span>
                     )}
                   </label>
-                ) : (
-                  <div key={space.id} className="connect-row connect-row--closed">
-                    <span className="connect-row-text">{space.name}</span>
-                    <span className="connect-row-value">{t("Not open to AI")}</span>
-                  </div>
                 );
               })}
             </div>

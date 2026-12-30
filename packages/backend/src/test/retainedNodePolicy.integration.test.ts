@@ -12,7 +12,7 @@ import { canReadNode, canReadRetainedNode, readableTrashedNodeIds } from "../ser
 import { assertAuthority, AuthorityError } from "../spine/authority.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
-import { adminOnlySpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { adminOnlySpace, putInSpace, letAiIn } from "./helpers/spaceFixtures.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
@@ -37,6 +37,7 @@ describe.skipIf(!isTestDb)("retained node policy (DB)", () => {
     editor = await persistActor(workspaceId, editor);
     currentActor = admin;
     secretSpace = await adminOnlySpace(workspaceId, `retained-secret-${randomUUID()}`, [admin.id]);
+    await letAiIn(workspaceId, secretSpace);
   });
 
   const write = (actor: ActorCtx, nodeId: string, kind: "node" | "retained_node" = "node") =>

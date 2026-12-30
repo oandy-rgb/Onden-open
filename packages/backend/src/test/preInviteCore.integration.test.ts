@@ -163,11 +163,11 @@ describe.skipIf(!isTestDb)("pre-invite fixes in core", () => {
     expect(rows).toEqual([{ id: inLab, slug: `notes-${inLab.slice(0, 6)}` }, { id: inDefault, slug: "notes" }]);
   });
 
-  it("a space move and a publish, external_ai or backup switch reach the space-audience hook; a rename does not", async () => {
+  it("a space move and a publish or backup switch reach the space-audience hook; a rename does not", async () => {
     const hook = vi.fn(async () => {});
     registerNodeHooks(`pic-audience-${stamp}`, { spaceAudienceCommitted: hook });
     const lab = await makeSpace(ws, `pic-audience-lab-${stamp}`, [{ id: alice.id, role: "manager" }],
-      { publish: true, external_ai: false, backup: true });
+      { publish: true, backup: true });
     const note = await (await appFor(alice).request("/api/nodes", json("POST", {
       title: `PIC moved ${stamp}`, markdown: "", space_id: defaultSpace,
     }))).json() as { id: string };
@@ -179,14 +179,14 @@ describe.skipIf(!isTestDb)("pre-invite fixes in core", () => {
     await updateSpace(alice, ws, lab, { name: `pic-renamed-${stamp}` });
     await updateSpace(alice, ws, lab, { capabilities: { publish: true } }); // already on
     expect(hook).toHaveBeenCalledTimes(1);
-    for (const capabilities of [{ publish: false }, { external_ai: true }, { backup: false }]) {
+    for (const capabilities of [{ publish: false }, { backup: false }]) {
       await updateSpace(alice, ws, lab, { capabilities });
     }
-    expect(hook).toHaveBeenCalledTimes(4);
+    expect(hook).toHaveBeenCalledTimes(3);
 
     // A move refused before it commits reaches no one.
     await expect(moveToSpace(bob, ws, note.id, defaultSpace, null)).rejects.toThrow();
-    expect(hook).toHaveBeenCalledTimes(4);
+    expect(hook).toHaveBeenCalledTimes(3);
   });
 
   it("publishing the site is the owner's, not another admin's or a token's", async () => {

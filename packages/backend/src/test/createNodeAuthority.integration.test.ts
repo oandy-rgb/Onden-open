@@ -12,6 +12,7 @@ import { seedClassTag } from "./helpers/seedClassTag.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { letAiIn } from "./helpers/spaceFixtures.js";
 
 describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create authority after the event lock", () => {
   let workspaceId: string, actor: ActorCtx, allowedTag: string, parentId: string, defaultSpace: string;
@@ -45,8 +46,8 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
     await seedQ("DELETE FROM content_nodes WHERE workspace_id=$1", [foreignWorkspaceId]);
   });
 
-  // A write token reaches the spaces its actor is a member of (and only those
-  // with external_ai on); it carries no space list of its own.
+  // A write key reaches the spaces its actor is a member of (a person's: and an
+  // AI is in); it carries no space list of its own.
   async function tokenIdentity() {
     const token = await createToken(actor.id, { allowedTools: ["createNode"], access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     return { token, identity: (await resolveBearerActor(token.plaintext, workspaceId))! };
@@ -143,33 +144,29 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
   });
 
   it.skipIf(needsSecondConnection)("creates a first note with its tag and authorized parent under both the human's and the token's space access", async () => {
+    const ai = await letAiIn(workspaceId, defaultSpace); // a person's key opens only a space an AI is in
     const { identity } = await tokenIdentity();
     const result = await callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId },
       { actor: identity, workspaceId }) as { id: string; event_id: string };
     expect((await q("SELECT parent_id FROM content_nodes WHERE id=$1", [result.id])).rows[0].parent_id).toBe(parentId);
     expect((await q("SELECT tag_id FROM node_tags WHERE node_id=$1", [result.id])).rows).toEqual([{ tag_id: allowedTag }]);
     expect((await q("SELECT actor_id FROM domain_events WHERE id=$1::bigint", [result.event_id])).rows[0].actor_id).toBe(actor.id);
+    await q("DELETE FROM space_members WHERE actor_id=$1::uuid", [ai]);
   });
 
   it.skipIf(needsSecondConnection).each(["human", "token"] as const)("refuses a child of a parent the %s may not write even when the other allows it", async deniedScope => {
     // The token is the human's own (it reaches the human's memberships), so the
-    // two can only differ where a token-only gate applies: external_ai off.
+    // two can only differ where a token-only gate applies: no AI in the space.
+    let ai: string | undefined;
     if (deniedScope === "human") {
+      ai = await letAiIn(workspaceId, defaultSpace);
       await q("UPDATE space_members SET permission='view' WHERE actor_id=$1::uuid AND space_id=$2", [actor.id, defaultSpace]);
     }
-    const aiWas = (await q<{ ai: boolean }>(
-      "SELECT (capabilities->>'external_ai')::boolean AS ai FROM spaces WHERE id=$1", [defaultSpace])).rows[0]!.ai;
-    if (deniedScope === "token") {
-      await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities,'{external_ai}','false') WHERE id=$1`, [defaultSpace]);
-    }
-    try {
-      const { identity } = await tokenIdentity();
-      const before = await totals();
-      await expect(callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId }, { actor: identity, workspaceId }))
-        .rejects.toMatchObject({ name: "AuthorityError" });
-      expect(await totals()).toEqual(before);
-    } finally {
-      await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities,'{external_ai}',$2::jsonb) WHERE id=$1`, [defaultSpace, String(aiWas ?? false)]);
-    }
+    const { identity } = await tokenIdentity();
+    const before = await totals();
+    await expect(callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId }, { actor: identity, workspaceId }))
+      .rejects.toMatchObject({ name: "AuthorityError" });
+    expect(await totals()).toEqual(before);
+    if (ai) await q("DELETE FROM space_members WHERE actor_id=$1::uuid", [ai]);
   });
 });

@@ -25,10 +25,10 @@ import { withIdempotencyClaim } from "../spine/idempotency.js";
 import { canReadNode } from "./readPolicy.js";
 import { slugForTitle } from "./nodes.js";
 import { makeInversePatch, bodyConflictPayload, type BodyConflict } from "./eventLog/index.js";
-import { mergeSavedText, movesOfSave } from "./noteMerge/index.js";
+import { mergeSave } from "./noteMerge/index.js";
 import type { MoveNote } from "@onden/contract";
 import { putBlob } from "./blobs.js";
-import { bodyTextNotInHistory, eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
+import { eventOfVersion, hasVersionList, loadBodyVersion, recordVersion } from "../spine/noteVersions.js";
 import { heldTyping, markVersion, type TypingWrite } from "../spine/typingMarks.js";
 import { endHeadsOverStoredValue } from "../spine/noteConflicts.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
@@ -36,7 +36,7 @@ import { assertTagNameAvailable, assertTagNameShape } from "./tagHierarchy.js";
 import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange, type BodyChange } from "./bodySideEffects.js";
-import { mayNameBase, watchHeldVersions } from "./bodyLineage.js";
+import { watchHeldVersions } from "./bodyLineage.js";
 import { noteSaveMerge } from "./bodyShadow/index.js";
 import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
@@ -577,56 +577,32 @@ async function saveNodeChange(
     // Capture the actual predecessor under the event lock: both merge and undo
     // must describe the state this write replaces, including earlier queued edits.
     const oldBody = (oldRow.markdown as string) ?? "";
-    let newBody = "markdown" in nodeInput ? ((nodeInput.markdown as string) ?? oldBody) : oldBody;
     // Concurrent-edit merge (services/noteMerge, paragraph by paragraph). When the client supplies the body it BASED its edit on and the
     // server has moved since, both writers' changes to different paragraphs, or to different lines of one, land.
     // Lines both changed differently are conflicts: the merged body keeps this
     // writer's text there, and BODY_CONFLICT keeps the other writer's text so
     // the inbox can offer it back.
-    let bodyConflicts: BodyConflict[] = [];
-    let mergeNotes: readonly MoveNote[] = [];
-    // The text the writer sent, when the merge below stores another one: the edit log keeps the writer's edit as made (services/bodyEdits.ts).
-    let writerSent: string | undefined;
-    // The server held newer text than the writer's base: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole).
-    const overNewer = "markdown" in nodeInput && baseMarkdown !== undefined && oldBody !== baseMarkdown;
+    const merge = await mergeSave({ workspaceId, id },
+      { base: baseMarkdown, sent: "markdown" in nodeInput ? ((nodeInput.markdown as string) ?? oldBody) : undefined, held: oldBody },
+      {
+        by: record.agentRunRevert ? "run" : "person", keep: record.keepOnConflict, claimedMoves: record.bodyChange?.moves,
+        sideBySide: viewText === undefined ? undefined : async () => (await shownBodyKinds(workspaceId, [id])).get(id) !== "merged",
+      });
+    const { body: newBody, conflicts: bodyConflicts, unmerged, namedBase, keepApart } = merge;
+    if (record.onConflict === "refuse" && bodyConflicts.length > 0) throw new BodyConflictError(bodyConflicts);
+    if ("markdown" in nodeInput) next.markdown = newBody;
     // Both sides changed the text: the shadow mode replays this merge later (services/bodyShadow). An undo or a restore is not counted.
-    let shadowed: Omit<Parameters<typeof noteSaveMerge>[1], "writerKey"> | null = null;
-    if (
-      "markdown" in nodeInput && baseMarkdown !== undefined &&
-      oldBody !== baseMarkdown && oldBody !== newBody
-    ) {
-      const bothWrote = newBody !== baseMarkdown && record.eventType === "NODE_UPDATED" && !record.agentRunRevert;
-      // incoming === base (a title-only save re-sends the body it started
-      // from) merges to the server's body: skipping it wrote the stale body back.
-      const { merged, conflicts, moveNotes = [] } = mergeSavedText(baseMarkdown, newBody, oldBody,
-        { by: record.agentRunRevert ? "run" : "person", keep: record.keepOnConflict,
-          moves: record.agentRunRevert ? undefined : await movesOfSave(id, baseMarkdown, newBody, oldBody, record.bodyChange?.moves) });
-      if (record.onConflict === "refuse" && conflicts.length > 0) throw new BodyConflictError(conflicts);
-      if (merged !== newBody) writerSent = newBody;
-      newBody = merged;
-      next.markdown = merged;
-      bodyConflicts = conflicts;
-      mergeNotes = moveNotes;
-      if (bothWrote) shadowed = { baseHash: sha256Hex(baseMarkdown), headHash: sha256Hex(oldBody), conflict: conflicts.length > 0 };
-    }
+    const shadowed = merge.bothChanged && record.eventType === "NODE_UPDATED"
+      ? { baseHash: sha256Hex(baseMarkdown!), headHash: sha256Hex(oldBody), conflict: bodyConflicts.length > 0 } : null;
     // An undo or redo of an AI run that would change nothing, every paragraph of it being mixed with what the note holds, is no undo: refused, so it
     // is not recorded as one (which a redo would then put back over the text still there).
     if (record.agentRunRevert && bodyConflicts.length > 0 && newBody === oldBody) throw new NodeUpdateError("the run's change is mixed with later edits", 409, "agent_run_mixed");
     // asked here too, not only as the body is stored: a dry run stores nothing
     if ("markdown" in nodeInput) assertNoteSize({ markdown: newBody }, record.held ?? { markdown: oldBody });
-    // The base the EVENT names, which is what lets two heads be joined without asking: the base sent, but not where what is stored does not carry every
-    // line of it the writer kept (services/bodyLineage.ts mayNameBase; a cleanly merged view shows both versions): then the event names the note's last body
-    // event instead (db.ts) and the two versions just stay two. The change record below is told the base sent, as it is: it says which versions the writer
-    // saw, and choosing between two of them needs that. A base that is what the note holds now needs no question: what is stored is what the writer sent.
-    const namedBase = viewText !== undefined && baseMarkdown !== undefined && "markdown" in nodeInput && newBody !== baseMarkdown && baseMarkdown !== oldBody
-      && (await shownBodyKinds(workspaceId, [id])).get(id) !== "merged" && !(await mayNameBase(id, baseMarkdown, writerSent ?? newBody, newBody))
-      ? undefined : baseMarkdown;
     // for its change record: asked now, while the heads still stand
     const written = await writing({ body: "markdown" in nodeInput ? newBody : null, editor: { base: baseMarkdown, conflicted: bodyConflicts.length > 0 } });
-    // History keeps every word: the text this writer sent is a version of its own when the merge stores another one and no version holds it yet,
-    // whatever the merge made of it. An unchanged base re-sent wrote nothing, and an undo's text ("current") is one history already held.
-    const sentAlone = writerSent !== undefined && writerSent !== baseMarkdown && record.keepOnConflict !== "current"
-      && await bodyTextNotInHistory(workspaceId, id, sha256Hex(writerSent)) ? writerSent : null;
+    // History keeps every word: a version of the writer's own text, beside the merge's (services/noteMerge keepApart).
+    const sentAlone = keepApart?.kind === "updated" ? keepApart.text : null;
     // Nothing to save: the note already holds every field sent (typed and typed
     // back, a rename to the same name, a move to where it is). No event, so no
     // history point; the idempotency key is still claimed so a retry of this
@@ -673,11 +649,7 @@ async function saveNodeChange(
     const bodyHash = changed.some((k) => k === "markdown" || k === "title") || sentAlone !== null || record.marksAreNews
       ? await putBlob(newBody) : null;
     const sentHash = sentAlone === null ? null : await putBlob(sentAlone);
-    // An undo that keeps the note's text where both changed (keepOnConflict "current") leaves out lines of the text it was putting back:
-    // that text is set aside as a version of its own (review of PR #1935 round 1, point 10). When the incoming text wins, what the inbox
-    // offers back is the body this save replaces, which is already a version.
-    const setAsideHash = bodyConflicts.length > 0 && record.keepOnConflict === "current" && typeof nodeInput.markdown === "string"
-      ? await putBlob(nodeInput.markdown) : null;
+    const setAsideHash = keepApart?.kind === "set_aside" ? await putBlob(keepApart.text) : null;
     // The event (NODE_UPDATED / NODE_RESTORED) + the UPDATE + the in-tx sync are one atomic,
     // attributed unit through the spine. A reparent stays inside the note's
     // space (a parent in another space is refused above), so nobody's readable
@@ -756,9 +728,9 @@ async function saveNodeChange(
             markdown: updated.markdown as string, bodyChange: record.bodyChange, adoptAnchors: record.adoptAnchors, held: record.held, eventId, actor,
             // the edit log (services/bodyEdits.ts): the text the editor started from, and what it sent when the merge above stored another text
             ...("markdown" in nodeInput && baseMarkdown !== undefined && record.basedOnVersion !== undefined ? { basedOnVersion: record.basedOnVersion } : {}),
-            ...(writerSent !== undefined ? { intendedMarkdown: writerSent } : {}),
-            ...(overNewer ? { overNewer } : {}),
-            moveNotes: [...made.moveNotes ?? [], ...mergeNotes],
+            ...(unmerged !== undefined ? { intendedMarkdown: unmerged } : {}),
+            ...(merge.overNewer ? { overNewer: true } : {}),
+            moveNotes: [...made.moveNotes ?? [], ...merge.moveNotes],
             renamed: updated.title !== oldRow.title || updated.slug !== oldRow.slug,
             cascadeLabel: record.cascadeLabel, backupPrefix: record.backupPrefix,
           }),

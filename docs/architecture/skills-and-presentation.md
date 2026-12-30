@@ -58,7 +58,7 @@ ai: manual          # 選填：manual＝只在點名時用；沒有這個鍵或 
 ## 不手寫 frontmatter 的建立方式
 
 建立技能筆記的唯一入口是前端的 `createSkillNote()`（`lib/createSkillNote.ts`，元件用 `useCreateSkillNote()`）；設定寫進 frontmatter，格式由 `@onden/markdown` 的 `skillNoteMarkdown()` 負責，
-與上面的手寫格式相同。技能功能預設開著；擁有者關掉後，建立技能會把它重新打開。筆記放在新筆記一般會放的位置（預設只有自己）；技能要在開啟 `external_ai` 的空間才會送給 AI。
+與上面的手寫格式相同。技能功能預設開著；擁有者關掉後，建立技能會把它重新打開。筆記放在新筆記一般會放的位置（預設只有自己）；技能要在有 AI 加入的空間才會送給 AI。
 
 - **匯入 SKILL.md**（設定 › 功能 › 技能、⌘K）：`parseSkillMd()` 讀 frontmatter（`name` 當標題、`description`、`output`、`applies_to`、`ai`），其他欄位略過並列出；
   正文提到腳本或附帶檔案時只匯入文字並說明。不讀 .zip。

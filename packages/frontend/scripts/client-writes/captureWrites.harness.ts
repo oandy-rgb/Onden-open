@@ -413,7 +413,7 @@ scenario("view.remove", [{ view: { owner: ID.tag, id: ID.view, fields: null } }]
 
 scenario("space.rename and capabilities", [{ space: ID.space, fields: { name: "Study group 2" } }], async ({ load }) => {
   const spaceApi = await spaceApiOf(load);
-  return (spaceApi as any).update(ID.space, { name: "Study group 2", capabilities: { external_ai: false } });
+  return (spaceApi as any).update(ID.space, { name: "Study group 2", capabilities: { publish: false } });
 }, { onlineOnly: true });
 
 scenario("space.move a note into a space", [{ node: ID.alpha, fields: { space_id: ID.space } }], async ({ load }) => {

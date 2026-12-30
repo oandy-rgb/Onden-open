@@ -15,7 +15,7 @@ const permissionOf = (m: FixtureMember): "view" | "edit" => m.permission ?? (m.r
 /** A shared space with exactly these members. */
 export async function makeSpace(
   workspaceId: string, name: string, members: FixtureMember[],
-  capabilities: Record<string, boolean> = { publish: false, external_ai: true, backup: true },
+  capabilities: Record<string, boolean> = { publish: false, backup: true },
 ): Promise<string> {
   const id = (await q<{ id: string }>(
     `INSERT INTO spaces (workspace_id, name, kind, capabilities) VALUES ($1, $2, 'shared', $3) RETURNING id::text`,
@@ -24,6 +24,15 @@ export async function makeSpace(
     await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode)
              VALUES ($1, $2::uuid, $3, (SELECT write_mode FROM actors WHERE id = $2::uuid))`, [id, m.id, permissionOf(m)]);
   }
+  return id;
+}
+
+/** Put an AI in each space, as the owner does before anything there is sent to one (a person's key and a person's skills
+ *  reach only such spaces). Returns the AI's id. */
+export async function letAiIn(workspaceId: string, ...spaceIds: string[]): Promise<string> {
+  const id = (await q<{ id: string }>(
+    `INSERT INTO actors (workspace_id, name, type) VALUES ($1, 'Fixture AI ' || gen_random_uuid(), 'agent') RETURNING id::text`, [workspaceId])).rows[0]!.id;
+  await q(`INSERT INTO space_members (space_id, actor_id, permission) SELECT unnest($1::uuid[]), $2::uuid, 'edit'`, [spaceIds, id]);
   return id;
 }
 

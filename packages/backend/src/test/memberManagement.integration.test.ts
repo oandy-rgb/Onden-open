@@ -91,12 +91,12 @@ describe.skipIf(!isTestDatabase())("member management is the owner's", () => {
   it("an editing member cannot change the space's name or switches, nor delete it", async () => {
     as(editor);
     expect((await call("PATCH", `/api/spaces/${team}`, { name: "renamed by an editor" })).status).toBe(403);
-    expect((await call("PATCH", `/api/spaces/${team}`, { capabilities: { external_ai: true } })).status).toBe(403);
+    expect((await call("PATCH", `/api/spaces/${team}`, { capabilities: { publish: true } })).status).toBe(403);
     expect((await call("GET", `/api/spaces/${team}/delete-preview`)).status).toBe(403);
     expect((await call("DELETE", `/api/spaces/${team}`)).status).toBe(403);
     const row = await q<{ name: string; capabilities: Record<string, boolean> }>(`SELECT name, capabilities FROM spaces WHERE id = $1`, [team]);
     expect(row.rows[0]!.name).toBe(`mm-team-${stamp}`);
-    expect(row.rows[0]!.capabilities.external_ai).toBe(true); // makeSpace's default; unchanged
+    expect(row.rows[0]!.capabilities.publish).toBe(false); // makeSpace's default; unchanged
   });
 
   it("an editing member cannot permanently delete a space's trash", async () => {

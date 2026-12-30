@@ -7,7 +7,7 @@
 // cannot reach one gate and miss another.
 //
 //   read(actor, S)   = S is not deleted ∧ actor is a member of S
-//                      ∧ (token: S.external_ai is on)
+//                      ∧ (a person's key: an AI is a member of S)
 //   write(actor, S)  = read ∧ the member's permission is 'edit'
 //                      ∧ (token: its access is 'write')
 //   manage(actor, S) = the workspace owner on a SHARED space, or a person on
@@ -15,8 +15,10 @@
 //
 // Members are people, AI agents and temporary sessions alike: one table, one permission. A temporary session is also never wider than
 // the person who opened it (temporarySql in spaceAccessSql). An
-// agent's reach is its own membership; its token only narrows it (read-only,
-// or "no external AI" via the space switch).
+// agent's reach is its own membership; its token only narrows it (read-only).
+// A key made for a PERSON is still a program reading with that person's name,
+// so it opens only spaces an AI was let into (aiInSpaceSql): never a personal
+// space, never a space the owner put no AI in.
 //
 // A `manage` holder may act at every level through the spine `space`
 // authority (the owner steps into a shared space without being a member), but
@@ -55,6 +57,23 @@ export function workspaceOwnerSql(actorIdAlias = "a", workspaceAlias = "w"): str
   return `(${workspaceAlias}.owner_actor_id = ${actorIdAlias}.id OR ${actorIdAlias}.external_id = ${SYSTEM_EXTERNAL_ID_SQL})`;
 }
 
+/** SQL predicate over an `actors` alias: a real AI. The built-in System account is stored with type 'agent' too, but it is
+ *  the native app's owner, not an AI: it never makes a space "have an AI" and is never moved out as one. `external_id` may be
+ *  NULL, hence IS DISTINCT FROM. The one place this is written: aiInSpaceSql, spaceScope.filterToAiReachable,
+ *  services/spaces.ts aiMemberships and migration 364 use the same condition. */
+export function realAiSql(actorAlias: string): string {
+  return `(${actorAlias}.type = 'agent' AND ${actorAlias}.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL})`;
+}
+
+/** SQL predicate: a real AI (realAiSql) is a member of the space whose id is `spaceIdSql`, i.e. its notes may be sent to a model. */
+function aiInSpaceSql(spaceIdSql: string): string {
+  return `EXISTS (SELECT 1 FROM space_members am JOIN actors aa ON aa.id = am.actor_id
+                   WHERE am.space_id = ${spaceIdSql} AND ${realAiSql("aa")})`;
+}
+
+/** aiInSpaceSql over a content_nodes row `n`: a real AI is a member of the note's space. */
+export const AI_IN_NOTE_SPACE_SQL = aiInSpaceSql("n.space_id");
+
 /** The rule as a subquery body: one row per live space of the actor's
  *  workspace, `(space_id, can_read, can_write, can_manage)`, with `$n` bound
  *  into `params`. Filter it (`WHERE can_read`) rather than re-deriving it.
@@ -62,7 +81,7 @@ export function workspaceOwnerSql(actorIdAlias = "a", workspaceAlias = "w"): str
 export function spaceAccessSql(actor: ActorCtx | null, params: unknown[], opts: { manage?: boolean } = {}): string {
   const a = params.push(actor?.id ?? "");
   const token = actor?.tokenScope;
-  // A token reaches only spaces that let external AI in, and writes only when
+  // An AI's token reaches the spaces the AI is a member of, and writes only when
   // its access is 'write'.
   // A session token (services/agentSessions.ts claimSession) reaches only the
   // space of the note it was sent from, and only while the person who sent it
@@ -80,8 +99,9 @@ export function spaceAccessSql(actor: ActorCtx | null, params: unknown[], opts: 
     return ` AND EXISTS (SELECT 1 FROM participant_sessions ps JOIN space_members om ON om.actor_id = ps.opened_by AND om.space_id = s.id
                           WHERE ps.actor_id::text = $${a}${permission})`;
   };
-  const tokenRead = token ? ` AND s.capabilities->>'external_ai' = 'true'${sessionSql("")}` : temporarySql("");
-  const tokenWrite = token ? ` AND s.capabilities->>'external_ai' = 'true'${sessionSql(" AND sm.permission = 'edit'")} AND ${token.access === "write" ? "true" : "false"}` : temporarySql(" AND om.permission = 'edit'");
+  const personKey = token && actor?.type !== "agent" ? ` AND ${aiInSpaceSql("s.id")}` : "";
+  const tokenRead = token ? `${personKey}${sessionSql("")}` : temporarySql("");
+  const tokenWrite = token ? `${personKey}${sessionSql(" AND sm.permission = 'edit'")} AND ${token.access === "write" ? "true" : "false"}` : temporarySql(" AND om.permission = 'edit'");
   // can_manage is computed only when asked for (it consults the owner row); the
   // readable / writable subqueries that run inside every list query skip it.
   const manage = token || !opts.manage
@@ -132,7 +152,6 @@ export async function writableSpaceIds(actor: ActorCtx): Promise<string[]> {
 export type AgentAccessFacts = {
   liveTokens: number;
   writeTokens: number;
-  externalAi: boolean;
   /** The agent's permission in the space; null = not a member. */
   permission: SpacePermission | null;
 };
@@ -146,9 +165,7 @@ export function explainAccess(
 ): { readBlockedBy: AccessBlock | null; writeBlockedBy: AccessBlock | null } {
   const readBlockedBy: AccessBlock | null = gate.read ? null
     : facts.liveTokens === 0 ? "no_live_token"
-    : facts.permission === null ? "not_member"
-    : !facts.externalAi ? "external_ai_off"
-    : "not_member"; // unreachable while the gate and the facts agree
+    : "not_member";
   const writeBlockedBy: AccessBlock | null = gate.write ? null
     : readBlockedBy ?? (facts.permission === "view" ? "view_only" : facts.writeTokens === 0 ? "token_read_only" : "view_only");
   return { readBlockedBy, writeBlockedBy };

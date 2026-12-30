@@ -5,6 +5,7 @@
 // Real actors: a token resolved from its plaintext (resolveBearerActor) and a session resolved from its credential, each in its own workspace.
 //
 // SAFETY: only runs against a *_test database; skips otherwise. Each test makes its own workspace (shared database; tests run shuffled).
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
@@ -42,6 +43,7 @@ const BODY = "第一段。\n\n要搬出去的一段。\n";
 async function world(label: string, who: "token" | "session") {
   const w = await standardWorld(label);
   ownWorkspace = w.ws;
+  await letAiIn(w.ws, w.spaceA, w.spaceB);
   const off = await newNote(w.ws, `${label} off`, w.spaceA, BODY);
   const on = await newNote(w.ws, `${label} on`, w.spaceA);
   await setNodeAttribute({ workspaceId: w.ws, actor: w.owner.ctx, nodeId: off, attribute: { key: "_published", value: "false" } });

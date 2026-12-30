@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // the same write-through contract as propertyWriter.set:
 //   offline  → queue for the reconnect drain
 //   online   → sendOrQueue (transport/5xx queues; 4xx toasts, never queues)
-//   always   → mirror the value locally (cold-start reload survival)
+//   accepted → mirror the server's stored value locally (cold-start reload survival)
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("../lib/api", async (importOriginal) => {
@@ -42,7 +42,7 @@ import { memoryQueue } from "./helpers/memoryQueue";
 
 // What is left queued once a write settled (every save is recorded first; see helpers/memoryQueue).
 let queue: { rows: unknown[] };
-import { saveInk } from "../lib/data/inkWriter";
+import { saveInk, withQueuedInk } from "../lib/data/inkWriter";
 import { wholeBody } from "../lib/data/patchedBody";
 import type { InkDocument } from "../lib/ink/types";
 import type { InkMultiPageDoc } from "../lib/pdf/pdfAdapter";
@@ -68,7 +68,7 @@ describe("saveInk durability", () => {
     setOnline(true);
   });
 
-  it("mirrors the value locally on every save (cold-start survival)", async () => {
+  it("mirrors the value locally after the server accepts it (cold-start survival)", async () => {
     apiMock.mockResolvedValueOnce({});
     saveInk("node-1", PAGE);
     await flush();
@@ -129,6 +129,23 @@ describe("saveInk durability", () => {
     await flush();
     expect(queue.rows).toHaveLength(1);
     expect(getPendingCount()).toBe(1);
+  });
+
+  it("keeps the existing local drawing when a new save cannot be sent", async () => {
+    const previous = { ...PAGE, strokes: [{ id: "old", points: [[0, 0]], color: "#000", size: 2, toolId: "pen" }] };
+    const newer = JSON.stringify({ ...previous, strokes: [...previous.strokes, { id: "new", points: [[1, 1]], color: "#000", size: 2, toolId: "pen" }] });
+    const previousText = JSON.stringify(previous);
+    apiMock.mockImplementationOnce(transportFail);
+
+    await saveInk("node-1", newer, previousText);
+    await flush();
+
+    expect(vi.mocked(upsertAttributeLocal)).not.toHaveBeenCalled();
+    // A reload overlays the durable queue row on the old local copy, so both strokes remain visible.
+    expect(queue.rows).toHaveLength(1);
+    expect(JSON.parse(String((queue.rows[0] as { body?: string }).body)).value).toBe(newer);
+    const reopened = await withQueuedInk("node-1", (row) => row.path.endsWith("/ink_data"), async () => ({ ink_data: previousText }));
+    expect(JSON.parse(String(reopened.ink_data)).strokes.map((stroke: { id: string }) => stroke.id)).toEqual(["old", "new"]);
   });
 
   it("online 5xx: queues (worth retrying)", async () => {
@@ -198,7 +215,7 @@ describe("saveInk base", () => {
     // are the save's own, and its result is given once the local copy holds the merge.
     const result = await saveInk("node-1", drawn, PAGE);
     expect(result).toMatchObject({ status: "synced", stored: merged });
-    expect(vi.mocked(upsertAttributeLocal).mock.calls.map((call) => call[2])).toEqual([JSON.stringify(drawn), merged]);
+    expect(vi.mocked(upsertAttributeLocal).mock.calls.map((call) => call[2])).toEqual([merged]);
   });
 
   it("a drawing too large to send twice is queued with its base and goes whole without it (stored as sent)", async () => {

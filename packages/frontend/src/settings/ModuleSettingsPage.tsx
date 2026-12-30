@@ -8,6 +8,7 @@ import { useModuleFilter } from "../hooks/useModuleFilter";
 import { moduleTagOf } from "../lib/tagModules";
 import { useIsOwner } from "../lib/capabilities";
 import { requestOpenFeature } from "../lib/featureRequest";
+import UnlistedNotes from "../components/UnlistedNotes";
 import RemovedModuleTags from "../components/RemovedModuleTags";
 import { SettingRow } from "./SettingRenderer";
 import type { SettingContext } from "../lib/settingsTypes";
@@ -104,6 +105,7 @@ export default function ModuleSettingsPage({ id, ctx }: { id: string; ctx: Setti
       <FeatureSwitchNotes id={id} name={name} state={state} />
       {/* The tags it left behind show only here, on the page of the feature that is off. */}
       {!on && <RemovedModuleTags moduleId={id} openTag={ctx.openTag} />}
+      {!on && <UnlistedNotes moduleId={id} online={ctx.online} openNote={ctx.openNote} />}
       {on && (
         <>
           {SettingsPreview && <Suspense fallback={null}><SettingsPreview /></Suspense>}

@@ -162,6 +162,7 @@ describe("resolveBearerActor", () => {
         access: "write",
         expiresAt: expires,
         issuedBy: "owner-1",
+        writeMode: "suggest", directSpaceIds: [],
       },
     });
     await new Promise((res) => setImmediate(res));
@@ -187,7 +188,7 @@ describe("resolveBearerActor", () => {
       allowedTools: null,
       access: "read",
       expiresAt: null,
-      issuedBy: null,
+      issuedBy: null, writeMode: "suggest", directSpaceIds: [],
     });
   });
 });

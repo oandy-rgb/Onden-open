@@ -441,6 +441,8 @@ const setMember = (si: number, who: Member, perm: Perm | null) => command(
       : await call(r, m, "owner", "PUT", `/api/spaces/${s.id}/members/${r.ids[who]}`, { permission: perm });
     if (!is2xx(res.status)) fail(`set member: ${res.status} ${JSON.stringify(res.json)}`);
     if (perm === null) s.members.delete(who); else s.members.set(who, perm);
+    // the model is about who reads and writes: an AI here writes directly (which way it writes is aiWritePerSpace.integration.test.ts)
+    if (perm === "edit") await q(`UPDATE space_members m SET ai_write_mode = 'apply' FROM actors a WHERE a.id = m.actor_id AND a.type = 'agent' AND m.actor_id = $1`, [r.ids[who]]);
     // The very next reads already follow the change.
     await sweepReads(r, m, who === "G" ? (["tok0", "tok1"] as Who[]) : [who]);
   });

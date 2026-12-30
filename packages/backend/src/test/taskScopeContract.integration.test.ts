@@ -69,7 +69,7 @@ describe.skipIf(!isTestDatabase())("TASK-07 task access follows the host's space
   async function credentials(human: string[] | null, token: string[] | "own" | undefined, permission: "view" | "edit" = "edit") {
     await db.q("DELETE FROM space_members WHERE actor_id=$1", [actor.id]);
     for (const spaceId of human ?? [scope, otherScope]) {
-      await db.q("INSERT INTO space_members(space_id,actor_id,permission) VALUES($1,$2,$3)", [spaceId, actor.id, permission]);
+      await db.q("INSERT INTO space_members(space_id,actor_id,permission,ai_write_mode) VALUES($1,$2,$3,'apply')", [spaceId, actor.id, permission]);
     }
     await db.bumpMembershipEpoch(ws);
     actor = { ...actor, tokenScope: undefined };
@@ -80,7 +80,7 @@ describe.skipIf(!isTestDatabase())("TASK-07 task access follows the host's space
       if (token !== "own") {
         holder = (await db.q<{ id: string }>("INSERT INTO actors(workspace_id,name,type) VALUES($1,'Task agent','agent') RETURNING id", [ws])).rows[0].id;
         for (const spaceId of token) {
-          await db.q("INSERT INTO space_members(space_id,actor_id,permission) VALUES($1,$2,'edit')", [spaceId, holder]);
+          await db.q("INSERT INTO space_members(space_id,actor_id,permission,ai_write_mode) VALUES($1,$2,'edit','apply')", [spaceId, holder]);
         }
         await db.bumpMembershipEpoch(ws);
       }

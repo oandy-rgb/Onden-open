@@ -213,7 +213,7 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
           )}
           <PickRow icon={<Lock size={20} />} title={t("Permission")} value={access} shown={access === "write" ? t("Read and write") : t("Read only")}
             hint={access === "write"
-              ? (existing?.writes_directly ? t("This AI changes notes directly (you can undo).") : t("Its changes wait for you to accept them."))
+              ? (existing?.writes_directly ? t("This AI changes notes directly in some spaces (you can undo).") : t("Its changes wait for you to accept them."))
               : details.asked_access === "write" ? t("The program asked to read and write.") : undefined}
             onChange={(value) => setAccess(value === "write" ? "write" : "read")}>
             <option value="read">{t("Read only")}</option>

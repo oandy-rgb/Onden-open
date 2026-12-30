@@ -6,15 +6,16 @@
 // `editing`, which keeps the box and says why it is empty).
 import type { ElementType, ReactNode } from "react";
 import { bodyAfterTitle, compareText, noteSummary } from "@onden/markdown";
+import { firstParagraph, firstSentence } from "@onden/markdown/note-cuts";
 import {
   BOX_SPECS, WIDGETS, isListBox, picksOf, widgetReady, type BoxId, type BoxPick, type SiteBoxes, type SiteTagPage, type WidgetFacts, type WidgetRegistry,
 } from "@onden/site";
-import { RowsView, firstParagraph, type SiteRenderMeta } from "@onden/site/react";
+import { RowsView, type SiteRenderMeta } from "@onden/site/react";
 import { HeadingBar } from "../HeadingBar";
 import { Link, Pressable } from "../ui";
 import { formatSiteDay, makeT, type PublishedNode } from "../templates";
 import {
-  type articleContent, articlesOf, byUpdated, featuredOf, firstOf, firstSentence, groupByYear, introNoteOf, maturityOf, metaPieces, recentOf, topicsOf, WIDGET_LIST_MAX, yearOfDay, listDay,
+  type articleContent, articlesOf, byUpdated, featuredOf, firstOf, groupByYear, introNoteOf, maturityOf, metaPieces, recentOf, topicsOf, WIDGET_LIST_MAX, yearOfDay, listDay,
 } from "./siteWidgetData";
 import {
   adjacentNotes, backlinksOf, hasBody, noteTree, notePath, pathIfAmbiguous, tagPageByName, tagPath, type Backlink, type SiteData, type TreeItem,

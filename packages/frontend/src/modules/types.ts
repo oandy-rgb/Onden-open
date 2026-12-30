@@ -51,6 +51,25 @@ export type ModuleScreenProps = {
   inTab?: boolean;
 };
 
+/** A feature's row on a space's own page (modules/spacepage), and where it opens narrowed to that space. */
+export type SpaceFeature = {
+  order: number;
+  /** The row's name (i18n key). */
+  label: string;
+  Icon: LucideIcon;
+  /** Listed on a shared space before anyone chose. A person's own space lists every feature. */
+  inShared?: true;
+  /** What to write beside the name (a count, a date); null: nothing. A hook, called once per row drawn. */
+  useSummary: (spaceId: string) => string | null;
+} & (
+  /** The page is drawn inside the space page. */
+  | { Page: ComponentType<SpacePageProps>; open?: never }
+  /** The page is elsewhere: narrow it, then go. */
+  | { open: (spaceId: string, shell: { spaceIds: readonly string[]; openView: (id: string) => void }) => void; Page?: never }
+);
+
+export type SpacePageProps = { spaceId: string; onOpenNode: (id: string) => void };
+
 /** What a module may read to know its own notes. */
 export type FeatureNoteContext = {
   /** The tag catalog. */
@@ -61,9 +80,10 @@ export type FeatureNoteContext = {
 
 /** A module's claim on a note: null = not one of its notes. `filedUnder` is the note it sits under in the tree
  *  (null at the top). A note the person has filed somewhere is theirs, unless the module says otherwise.
- *  `listedInTree`: the tree still lists it. Called once per set of data, so it may work things out first. */
+ *  `listedInTree`: the tree still lists it. `keepsUnder`: the claim is for this note alone, not for what is under it.
+ *  Called once per set of data, so it may work things out first. */
 type FeatureNotes = (context: FeatureNoteContext) =>
-  (note: ContentNode, filedUnder: string | null) => { spaceId: string | null; listedInTree?: boolean } | null;
+  (note: ContentNode, filedUnder: string | null) => { spaceId: string | null; listedInTree?: boolean; keepsUnder?: true } | null;
 
 /** A module's full-page destination, listed in the app navigation while
  *  the module is imported (hooks/shellNavigation) and addressable as
@@ -396,6 +416,8 @@ export type FrontendModule = {
   suggestsLinks?: boolean;
   /** How this module knows its own notes (lib/featureNotes). */
   featureNotes?: FeatureNotes;
+  /** Its row on a space's page, loaded when such a page opens. */
+  spaceFeature?: () => Promise<{ default: SpaceFeature }>;
   tagFunction?: TagFunctionSpec | readonly TagFunctionSpec[];
   /** A layout of a tag's saved views (a view module). */
   view?: ViewModuleSpec;
@@ -538,6 +560,8 @@ export type BuiltInModule = {
    *  is here). `useActive` answers from state the app already holds whether it is wanted at all: a part that is not is never
    *  downloaded. The editor reaches it through `BUILT_IN_MODULES` (modules/index), never by name. */
   noteEditorCompanion?: { useActive: () => boolean; Component: LazyExoticComponent<ComponentType<NoteEditorCompanionProps>> };
+  /** Its row on a space's page, loaded when such a page opens. */
+  spaceFeature?: () => Promise<{ default: SpaceFeature }>;
 };
 
 /** What a companion may ask of the note editor (the markdown editor's handle has these two among its own). */

@@ -267,6 +267,10 @@
       "tier": "block",
       "reason": "AI 回答者能叫的工具名與 MCP 工具一致（AI 權限邊界）"
     },
+    "packages/backend/src/test/guards/aiDirectEvents.guard.test.ts": {
+      "tier": "block",
+      "reason": "AI 能直接寫哪些事件是權限邊界：新事件沒人決定就不能合併"
+    },
     "packages/backend/src/test/guards/aiRuntime.guard.test.ts": {
       "tier": "block",
       "reason": "模型 SDK 只在 agentRuntime/api 內（AI 執行邊界，擁有者列為 BLOCK）"

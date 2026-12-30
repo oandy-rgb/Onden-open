@@ -6,7 +6,10 @@ import { emitWindowEvent } from "../../lib/globalEvents";
 
 export const OPEN_QUICK_CAPTURE_EVENT = "onden-open-quick-capture";
 
+/** `intoSpace`: a space's own page asked, so the words wait in that space's inbox unless a place is picked. */
+export type OpenQuickCapture = { intoSpace?: string };
+
 /** Open the capture box (focused, ready to type). */
-export function openQuickCapture(): void {
-  emitWindowEvent(OPEN_QUICK_CAPTURE_EVENT);
+export function openQuickCapture(intoSpace?: string): void {
+  emitWindowEvent(OPEN_QUICK_CAPTURE_EVENT, typeof intoSpace === "string" ? { intoSpace } : undefined);
 }

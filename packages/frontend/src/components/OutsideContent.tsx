@@ -6,7 +6,7 @@
 // Mermaid draws from text in its own sealed frame (lib/drawDiagram); a program runs only when Run is pressed.
 
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { MEDIA_URL_PREFIX } from "@onden/markdown";
+import { isOutsideAddress } from "@onden/markdown/outside";
 import { pageOrigin } from "../lib/pageUrl";
 import { useT } from "../lib/i18n";
 import { Button } from "./ui";
@@ -14,22 +14,12 @@ import { Button } from "./ui";
 /** True inside text whose outside addresses wait for the reader. */
 export const HoldOutside = createContext(false);
 
-function isOutside(address: string): boolean {
-  try {
-    const url = new URL(address, pageOrigin());
-    if (url.protocol === "data:" || url.protocol === "blob:") return false;
-    return !(url.origin === pageOrigin() && url.pathname.startsWith(MEDIA_URL_PREFIX));
-  } catch {
-    return true;
-  }
-}
-
 /** `children`, which request `addresses` once mounted. */
 export function Outside({ addresses, children }: { addresses: ReadonlyArray<string | undefined>; children: ReactNode }) {
   const t = useT();
   const hold = useContext(HoldOutside);
   const [asked, setAsked] = useState<string | null>(null);
-  const outside = hold ? [...new Set(addresses.filter((a): a is string => !!a && isOutside(a)))].join("\n") : "";
+  const outside = hold ? [...new Set(addresses.filter((a): a is string => !!a && isOutsideAddress(a, pageOrigin())))].join("\n") : "";
   if (outside === "" || asked === outside) return <>{children}</>;
   return (
     <span className="md-outside">

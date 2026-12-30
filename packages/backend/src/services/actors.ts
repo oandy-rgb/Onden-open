@@ -186,8 +186,7 @@ export async function createActor(authenticated: ActorCtx | null, readInput: () 
         return db.insertInto("actors").values({
           workspace_id: workspaceId, name: input.name, type: input.type, external_id: input.external_id ?? null,
           invite_email: inviteEmail, invite_token_hash: link?.hash ?? null, invite_expires_at: link?.expiresAt ?? null,
-          // A new agent starts in suggest mode: its note edits are suggestions a
-          // person accepts. (Agents made before suggestions keep writing directly.)
+          // Kept for the column only: what an AI may do is set per space (space_members.ai_write_mode).
           write_mode: sql<string>`CASE WHEN ${input.type}::text = 'agent' THEN 'suggest' ELSE 'apply' END`,
         }).returning([
           "id", "name", "type", "external_id", "invite_email", "invite_expires_at", "created_at",

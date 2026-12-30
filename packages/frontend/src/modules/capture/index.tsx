@@ -34,6 +34,7 @@ export const captureModule: BuiltInModule = {
   appliesOwnTag: true,
   featureNotes: ({ tags }) => (note, filedUnder) =>
     filedUnder === null && isPendingCapture(note, tags) ? { spaceId: note.space_id ?? null } : null,
+  spaceFeature: () => import("./spaceFeature"),
   screen: { label: "Inbox", Icon: Inbox, Component: lazyWithReload(() => import("./InboxScreen")), inNav: false },
   NavIndicator: CaptureNavIndicator,
   settings: [{

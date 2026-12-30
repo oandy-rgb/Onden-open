@@ -17,7 +17,8 @@
 // A drawing is only known once its ink_data is loaded, so a "note" embed
 // whose note turns out to be a drawing is drawn as one.
 
-import { embedLabel, fenceScanner, embedMatches, extractBlock, extractSection, nodeRefId, parseEmbed, stripFrontmatter, type EmbedKind, type EmbedRef } from "@onden/markdown";
+import { embedLabel, embedMatches, extractBlock, extractSection, nodeRefId, parseEmbed, stripFrontmatter, type EmbedKind, type EmbedRef } from "@onden/markdown";
+import { excerptHead } from "@onden/markdown/note-cuts";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "./wikilinks";
 import { anchorSpansOf } from "./blockAnchorStore";
 import { loadedPartLinks } from "./partLinkModule";
@@ -107,9 +108,6 @@ export function taskVersion(task: TaskRef): string {
   return `task:${task.title}:${JSON.stringify(task.task)}`;
 }
 
-/** How many lines of a whole-note embed show before "Show more". */
-export const NOTE_EXCERPT_LINES = 20;
-
 export type EmbedExcerpt = { text: string; /** Whole-note embed with lines left out. */ more: boolean; full: string };
 
 /** `![[x]]` inside embedded text becomes `[[x]]`: a link, not a second level
@@ -140,12 +138,6 @@ export function embedExcerpt(embed: Exclude<ResolvedEmbed, { kind: "missing" | "
     return part === null ? null : { text: flattenEmbeds(part), more: false, full: "" };
   }
   const body = stripFrontmatter(markdown).trim();
-  const lines = body.split("\n");
-  if (lines.length <= NOTE_EXCERPT_LINES) return { text: flattenEmbeds(body), more: false, full: "" };
-  const head = lines.slice(0, NOTE_EXCERPT_LINES);
-  // A cut inside a code fence would swallow the rest of the page: close it.
-  const fence = fenceScanner();
-  const states = head.map(fence);
-  const open = states[states.length - 1] === "open" || states[states.length - 1] === "inside";
-  return { text: flattenEmbeds(head.join("\n") + (open ? "\n```" : "")), more: true, full: flattenEmbeds(body) };
+  const head = excerptHead(body);
+  return { text: flattenEmbeds(head.text), more: head.more, full: head.more ? flattenEmbeds(body) : "" };
 }

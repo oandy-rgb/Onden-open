@@ -2,8 +2,8 @@
 // unpublished nodes, scrubbed unpublished parents, and the published tag list.
 // Extracted verbatim from the former publish route.
 
-import { embedMatches, formatInkRegion, nodeRefId, aliasLinksBySlug, linkNamesNote, type FrozenQueryBlock, splitWikilink, scanWikilinks, wikilinkTarget, parseInkRegion } from "@onden/markdown";
-import { readerView, withoutHtmlComments } from "@onden/markdown/reader";
+import { embedMatches, formatInkRegion, nodeRefId, aliasLinksBySlug, linkNamesNote, type FrozenQueryBlock } from "@onden/markdown";
+import { readerView, withInertLinks, withoutHtmlComments, type InertLink } from "@onden/markdown/reader";
 import { q } from "../../../db.js";
 import { takeDownDesign } from "./siteRows.js";
 import { presentationWords } from "./siteWords.js";
@@ -27,9 +27,6 @@ import { liveNodeSql, tagNodeSql } from "../../../spine/nodeSql.js";
 // links or embeds a task; @onden/markdown nodeRef) names no title, slug or
 // alias, so it is always inert here — the id never reaches the site, and
 // tasks are never published. publishRedaction.property pins it.
-/** A wikilink that was made inert: its target as written, and what readers see instead. */
-type InertLink = { target: string; shownAs: string };
-
 /** A published note as the link rule reads it. `aliases` comes from
  *  publishedAliases(); it is not part of the published payload. */
 export type PublishedName = { title?: unknown; slug?: unknown; aliases?: readonly string[] };
@@ -54,26 +51,6 @@ function publishedResolver(published: ReadonlyArray<PublishedName>): (target: st
   };
 }
 
-function inertWith(markdown: string, isPublished: (target: string) => boolean, privateText: string, onInert?: (link: InertLink) => void): string {
-  if (typeof markdown !== "string" || !markdown.includes("[[")) return markdown;
-  let out = "", last = 0;
-  for (const m of scanWikilinks(markdown)) {
-    // The note part only, as edges resolve it: `#Heading` and `#^block`
-    // point inside the note. `[[#Heading]]` stays in this note.
-    const target = wikilinkTarget(m.body);
-    if (target === "" || isPublished(target)) continue;                    // published → keep
-    const alias = splitWikilink(m.body).alias?.trim();
-    // inert: alias or redacted. A quoted region of a drawing (`|ink=頁@x,y,w,h`) is no label: it never shows.
-    const shownAs = alias && !parseInkRegion(alias) ? alias : privateText;
-    onInert?.({ target, shownAs });
-    // An embed (`![[…]]`) of it reads the same, without its `!`.
-    const start = m.start > 0 && markdown[m.start - 1] === "!" ? m.start - 1 : m.start;
-    out += markdown.slice(last, start) + shownAs;
-    last = m.end;
-  }
-  return last === 0 ? markdown : out + markdown.slice(last);
-}
-
 /** Typed text (a field value, a block label, a design's words) as readers see it: no HTML comment, and no name of a
  *  note that is not on the site. `privateText`: what readers see for a link with no text of its own (siteWords privateText). */
 export function typedTextForReaders(
@@ -84,7 +61,7 @@ export function typedTextForReaders(
 ): string {
   if (typeof markdown !== "string") return markdown;
   const text = withoutHtmlComments(markdown);
-  return text.includes("[[") ? inertWith(text, publishedResolver(published), privateText, onInert) : text;
+  return text.includes("[[") ? withInertLinks(text, publishedResolver(published), privateText, onInert) : text;
 }
 
 /** The `aliases` attribute of each node in `ids` (wikilinkEdges reads them the same way). */
@@ -174,7 +151,7 @@ export function redactPayloadNodes(
   for (const n of pub) {
     keepReaderText(n);
     if (typeof n.markdown === "string") n.markdown = nameRegionEmbedsBySlug(n.markdown, slugById);
-    if (typeof n.markdown === "string") n.markdown = inertWith(n.markdown, isPublished, privateText, onInert && ((link) => onInert(n, link)));
+    if (typeof n.markdown === "string") n.markdown = withInertLinks(n.markdown, isPublished, privateText, onInert && ((link) => onInert(n, link)));
   }
 }
 

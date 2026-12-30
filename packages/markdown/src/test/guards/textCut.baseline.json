@@ -47,7 +47,6 @@
   "frontend/src/lib/data/taskAgenda.ts": 1,
   "frontend/src/lib/editorCompletion.ts": 3,
   "frontend/src/lib/editorFrontmatter.ts": 1,
-  "frontend/src/lib/embeds.ts": 1,
   "frontend/src/lib/hintsSeenStore.ts": 2,
   "frontend/src/lib/history/changeSummaryText.ts": 1,
   "frontend/src/lib/ink/palette.ts": 2,

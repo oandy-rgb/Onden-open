@@ -104,3 +104,21 @@ export function toEmbedUrl(src: string | null | undefined): string | null {
   }
   return null;
 }
+
+/** The address a raw `<iframe src>` is framed with, or null when it is dropped (only trusted video hosts are framed). */
+export function framedAddressOf(src: string | null | undefined): string | null {
+  return toEmbedUrl(src) ?? (isAllowedEmbedSrc(src) ? (src as string) : null);
+}
+
+/** The embed a link draws as instead: a video address on its own (its text the address, or none). A labelled link
+ *  stays a link. */
+export function linkedVideoOf(href: string | null | undefined, text: string): string | null {
+  const embed = toEmbedUrl(href);
+  return embed && (text === href || text === "") ? embed : null;
+}
+
+/** Whether `address` is on a site whose videos are framed or embedded. */
+export function isVideoSiteAddress(address: string): boolean {
+  const host = hostOf(address);
+  return !!host && (host === "youtu.be" || TRUSTED_EMBED_HOSTS.some((h) => isHostOrSubdomain(host, h)));
+}

@@ -130,7 +130,7 @@ describe.skipIf(!isTestDatabase())("a request whose actor is removed while it ru
     describe("the owner's real removal commits while the request waits behind it (two connections)", () => {
       async function agentWithToken() {
         const agent = (await q<{ id: string }>(`INSERT INTO actors (workspace_id, name, type) VALUES ($1, $2, 'agent') RETURNING id::text`, [w.ws, `agent-${randomUUID()}`])).rows[0]!.id;
-        await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [w.spaceA, agent]);
+        await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2, 'edit', 'apply')`, [w.spaceA, agent]);
         const token = await createToken(agent, { access: "write", allowedTools: toolsForAccess("write"), expiresAt: null, issuedBy: null, sessionId: null });
         return { agent, token: token.plaintext, tokenId: token.id };
       }

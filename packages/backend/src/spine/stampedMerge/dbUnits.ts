@@ -362,7 +362,7 @@ const PRODUCT_UNIT_SOURCES: readonly RowSource[] = [
   // anything is written (spine/spaceSealing.ts spaceSealingProblem, called by the import's form checks)
   { label: "spaces", table: "spaces", key: uuidKey(), workspace: ws(), fields: { name: "name", kind: "kind", owner: "owner_actor_id", deleted: "written_deleted_at", sealing: "sealing" }, rows: true,
     check: { row: (r) => textsAreText("name")(r) ?? idsAreIds("owner")(r) } },
-  { label: "space_members", table: "space_members", key: [{ column: "space_id", type: "uuid" }, { column: "actor_id", type: "uuid" }], workspace: { viaSpace: "space_id" }, fields: { permission: "permission" }, rows: true, check: NO_RULES_OF_ITS_OWN },
+  { label: "space_members", table: "space_members", key: [{ column: "space_id", type: "uuid" }, { column: "actor_id", type: "uuid" }], workspace: { viaSpace: "space_id" }, fields: { permission: "permission+ai_write_mode" }, rows: true, check: NO_RULES_OF_ITS_OWN },
   { label: "content_nodes", table: "content_nodes", key: uuidKey(), workspace: ws(),
     // `space` is the space a person WROTE (migration 218); space_id, the space the note is in, is derived after the write-back (dbRows.ts deriveNoteSpaces) and is no unit
     // `slug` is the slug the write chose (migration 235); slug, the one the note has, is settled after the write-back (spine/noteSlugs.ts settleReceivedSlugs) and is no unit

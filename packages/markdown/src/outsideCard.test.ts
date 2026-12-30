@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mediaOnlyCard } from "../lib/cardBody";
+import { mediaOnlyCard } from "./outside.js";
 
 describe("mediaOnlyCard", () => {
   it("detects a body that is exactly one image", () => {

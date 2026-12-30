@@ -32,5 +32,25 @@ export const dayNoteParentPref = createAccountPrefOver<string>(dataIo, {
 
 export const dayNoteParentStore = dayNoteParentPref.store;
 
+export const MAX_PARENTS_BEFORE = 32;
+
+function parseParentsBefore(value: unknown): string[] | null {
+  return Array.isArray(value) ? value.filter((id): id is string => parseDayNoteParent(id) !== null).slice(-MAX_PARENTS_BEFORE) : null;
+}
+
+/** The notes the setting above named before (written by dayNotes.dayNoteParentSetting.set): without them a diary
+ *  started under an earlier choice looks the same as one a person filed. */
+export const dayNoteParentsBeforePref = createAccountPrefOver<string[]>(dataIo, {
+  serverKey: "dayNoteParentsBefore",
+  follows: "account",
+  copy: PREFS.dayNoteParentsBeforeCopy,
+  parse: parseParentsBefore,
+  merge: (theirs, mine) => [...new Set([...(theirs ?? []), ...mine])].slice(-MAX_PARENTS_BEFORE),
+});
+
+export const dayNoteParentsBeforeStore = dayNoteParentsBeforePref.store;
+
+export const useDayNoteParentsBefore = dayNoteParentsBeforePref.useValue;
+
 /** The parent note id and a way to change it (lib/syncedPrefStore useSyncedPref). */
 export const useDayNoteParent = dayNoteParentPref.useValue;

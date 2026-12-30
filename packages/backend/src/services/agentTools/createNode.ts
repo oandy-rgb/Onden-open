@@ -45,7 +45,8 @@ export const createNode: AgentTool<z.infer<typeof Args>, CreateNodeResult> = {
     "Create a new note, optionally tagged (tag_ids), with attributes, and nested " +
     "under a parent_id you can write. A note under a parent is in the parent's space " +
     "(a different space_id is refused). A top-level note goes into space_id, or the " +
-    "only space you may write. Returns the new id, slug and space_id.",
+    "only space you may write. Returns the new id, slug and space_id. A new note cannot carry a picture, video or embed " +
+    "from outside Onden: create it without, then add that with updateNode, which saves it as a suggestion.",
   inputSchema: Args,
   async handler(args, { actor, workspaceId, dryRun }) {
     const tagIds = [...new Set([...(args.tag_id ? [args.tag_id] : []), ...(args.tag_ids ?? [])])];

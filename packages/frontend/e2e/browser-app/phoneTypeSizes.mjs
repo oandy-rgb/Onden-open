@@ -1,6 +1,7 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneTypeSizes.mjs [--shots <dir> --prefix <name> --dir <dist>]
 // A phone's text sizes (styles/global.css `.phone-*`, docs/agents/appearance-rules.md §4.2), measured in real Chromium (Pixel 5 at 390×844):
-//   title    every page in phoneScreens.json names itself at one size (16, semibold)
+//   title    every page in phoneScreens.json names itself at one size (16, semibold); a head of tabs, by the chosen tab
+//   unread   an article not yet read is semibold, a read one regular
 //   screens  its list rows are 15 regular, dates／sources／group headings 13, tabs and secondary buttons 14; the same
 //            for search, the command palette, backlinks, the info panel, a tag page, 更多 and the settings list
 //   search   a long title among the results ends in 「…」; the first matched word in every result line, sidebar and
@@ -26,6 +27,7 @@ import { accountRow, accountSettings, listHead, listMore, moreTab } from "./help
 const SCREENS = JSON.parse(readFileSync(new URL("./phoneScreens.json", import.meta.url), "utf8"));
 const FEED = { title: "範例來源", etag: null, lastModified: null, notModified: false, items: [
   { guid: "1", title: "作業系統的排程器是怎麼決定下一個行程的", url: "https://feed.example.test/1", publishedAt: "2026-12-24T01:00:00Z", contentHtml: "<p>固定的摘要。</p>", author: null },
+  { guid: "2", title: "讀過的一則：虛擬記憶體與分頁置換", url: "https://feed.example.test/2", publishedAt: "2026-12-23T01:00:00Z", contentHtml: "<p>固定的摘要。</p>", author: null },
 ] };
 const TITLES = ".app-page-name, .phone-page-title, .panel-header-title, .node-lens-title";
 /** A phone's History tabs are in the page's head. */
@@ -70,6 +72,9 @@ const addData = async (page) => {
   await post("/api/nodes", { title: "English note", markdown: "This fairly long English sentence keeps going for a while before the deadline and a few words after it." });
   await post("/api/pointers", { target_id: IDS.childA, parent_id: IDS.long, order_key: "a0" });
   await post("/api/rss/subscribe", { url: "https://feed.example.test/rss.xml", title: "範例來源" });
+  // One row read and one not: the two are told apart by weight.
+  const read = await page.evaluate(async () => (await (await fetch("/api/rss/items")).json()).items.find((i) => i.title.startsWith("讀過的一則")).id);
+  await post(`/api/rss/items/${read}/seen`, {});
 };
 
 
@@ -279,6 +284,7 @@ const ROLES = {
   tabs: { px: 15, weight: "600" }, // a head of tabs names the page with the chosen one
   spaces: { px: 12.5 }, // a space's name over its notes
   rows: { px: 15, weight: "400" },
+  unread: { px: 15, weight: "600" }, // an article not yet read
   labels: { px: 13 },
   controls: { px: 14 },
 };

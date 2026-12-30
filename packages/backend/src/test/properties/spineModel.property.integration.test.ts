@@ -56,6 +56,7 @@ import {
   type Access, type Member, type Model, type MNote, type MSpace, type Perm, type Who,
 } from "../helpers/spaceModel.js";
 import { turnModuleOn } from "../helpers/setModulesOn.js";
+import { setAiWrite } from "../helpers/setAiWrite.js";
 
 // The file's own workspace, not the shared 'default' one: every read path here (bootstrap, search, export) reads the
 // whole workspace, and in a full run 'default' holds what every other file left there (a 5 s timeout with 3000 notes).
@@ -542,6 +543,8 @@ const setMember = (si: number, who: Exclude<Member, "owner">, perm: Perm | null)
       : await call(r, m, "owner", "PUT", `/api/spaces/${s.id}/members/${id}`, { permission: perm });
     if (!is2xx(res.status)) fail(`set member: ${res.status} ${res.text.slice(0, 120)}`);
     if (perm === null) s.members.delete(who); else s.members.set(who, perm);
+    // the model is about who reads and writes: an AI here writes directly (which way it writes is aiWritePerSpace.integration.test.ts)
+    if (who === "G" && perm === "edit") await setAiWrite(id, "apply");
     await sweep(r, m, who === "G" ? "tok" : who); // the very next reads already follow the change
   });
 

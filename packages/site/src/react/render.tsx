@@ -3,7 +3,8 @@
 // root element carries `data-node="<component id>"`, which per-part CSS
 // (scopedCss) and the studio's click-to-select read.
 import { Fragment, type ReactNode } from "react";
-import { bodyAfterTitle, compareTitles, extractBlock, firstImage, noteSummary } from "@onden/markdown";
+import { compareTitles, extractBlock, firstImage, noteSummary } from "@onden/markdown";
+import { firstParagraph } from "@onden/markdown/note-cuts";
 import { partTypeOf, usedSlots, type PartType } from "../registry.js";
 import { EMPTY_META, type SiteNote, type SiteRenderMeta } from "./meta.js";
 import type { SiteRow } from "../rows.js";
@@ -17,14 +18,6 @@ const text = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallbac
 const cx = (...names: (string | false | undefined | null)[]) => names.filter(Boolean).join(" ");
 
 // ── Parts ───────────────────────────────────────────────────────────────
-
-/** The first paragraph of a note's body (under its title): the first block that is prose. */
-export function firstParagraph(note: Pick<SiteNote, "markdown" | "title">): string {
-  const blocks = bodyAfterTitle(note.markdown, note.title).split(/\n[ \t]*\n/);
-  const first = blocks.map((b) => b.trim()).find((b) => b !== "" && !/^(#{1,6}\s|!\[|---|\|)/.test(b)) ?? "";
-  // The paragraph is shown without the footnote definitions, so a reference to one would print as `[^a]`.
-  return first.replace(/\[\^[^\]\s]+\](?!:)/g, "");
-}
 
 export function renderPart(type: PartType, props: RenderProps): ReactNode {
   const used = usedSlots(type, props);

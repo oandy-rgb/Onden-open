@@ -263,6 +263,7 @@
   /* The title span has a weight of its own (global.css .phone-list-text). */
   :root .obsidian-sidebar .obsidian-group-title > .phone-list-text { font-weight: var(--ac-fw-semibold); }
   :root .obsidian-sidebar .sb-space-heading { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
+  .obsidian-sidebar .sb-space-heading__open { min-height: var(--ac-tap); min-width: var(--ac-tap); }
   .sb-folder-count { flex: none; padding-inline: var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-caption); font-variant-numeric: tabular-nums; }
   .obsidian-sidebar .obsidian-page-button {
     position: relative;
@@ -342,4 +343,13 @@
   /* The grab strip of the pane's edge (ui.css .pane-resizer, 24px on touch) lies over the pane's last 24px: the rows
      and the header's buttons stop short of it, so it never takes a tap meant for them. */
   .obsidian-sidebar:has(> .pane-resizer) { padding-inline-end: var(--ac-space-8); }
+}
+
+/* The space's name is the way to its page, and reads as the heading it is. */
+.obsidian-sidebar .sb-space-heading__open {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
 }

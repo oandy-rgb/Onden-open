@@ -252,7 +252,7 @@ const textOf = (p: Peer, id: string) => onNode(p.node, async () => (await q<{ ma
 async function makeAgent(a: Peer): Promise<ActorCtx> {
   const id = randomUUID();
   await writeAsOwner(a, `INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Helper AI', 'agent')`, [id, a.ws]);
-  await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit') ON CONFLICT (space_id, actor_id) DO NOTHING`, [a.space, id]);
+  await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2, 'edit', 'apply') ON CONFLICT (space_id, actor_id) DO NOTHING`, [a.space, id]);
   const token = await createToken(id, { access: "write", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
   return { id, name: "Helper AI", role: "editor", type: "agent", tokenScope: { tokenId: token.id, allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } };
 }

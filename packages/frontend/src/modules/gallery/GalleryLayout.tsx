@@ -10,7 +10,8 @@
 // scheme, not absolute) is served from /api/media/<id>.
 
 import { Pressable } from "../../components/ui";
-import { BUILT_IN_FIELDS, mediaSrc, graphemes, isImageName, isSafeImageSrc, SAFE_DATA_IMAGE_SRC } from "@onden/markdown";
+import { BUILT_IN_FIELDS, mediaSrc, graphemes } from "@onden/markdown";
+import { isCoverField, looksLikeImage } from "@onden/markdown/outside";
 import { getApiBase } from "../../lib/api";
 import type { ExecResponse } from "../../lib/viewExec";
 import { fieldDisplayName, fieldValue } from "../../components/viewLayoutKit";
@@ -26,19 +27,7 @@ type Props = {
   onSelectNode?: (id: string) => void;
 };
 
-// Field names that, by convention, hold a cover/preview image.
-const COVER_FIELD_HINTS = ["cover", "image", "thumbnail", "thumb", "photo", "banner"];
-
-// A value looks like an image if it is an absolute http(s) or site-relative
-// address ending in an image extension, or a data: image URL. Anything else is
-// treated as a bare media id (resolved through /api/media/) only when its
-// field name hints that it is media.
-
 const resolveMediaSrc = (src: string) => mediaSrc(src, { apiBase: getApiBase() });
-
-function looksLikeImage(value: string): boolean {
-  return (isSafeImageSrc(value) && isImageName(value)) || SAFE_DATA_IMAGE_SRC.test(value);
-}
 
 // Pick the cover image src for a card: the view's own `cover_field` (chosen
 // when the cards view was added) when set, else scanning the visible fields:
@@ -49,8 +38,7 @@ function pickCover(row: ExecRow, fields: string[], configured?: unknown): string
   if (typeof configured === "string" && configured) return row.attributes[configured] || null;
   for (const f of fields) {
     if (BUILT_IN_FIELDS.has(f)) continue;
-    const name = f.toLowerCase();
-    if (COVER_FIELD_HINTS.some((h) => name.includes(h))) {
+    if (isCoverField(f)) {
       const v = row.attributes[f];
       if (v) return v;
     }
@@ -77,11 +65,7 @@ export default function GalleryLayout({ exec, onSelectNode }: Props) {
 
   // Cover field(s) are shown as the card image, not repeated as a badge.
   const visible = exec.view.visible_fields;
-  const badgeFields = visible.filter((f) => {
-    if (f === "title") return false;
-    const name = f.toLowerCase();
-    return !COVER_FIELD_HINTS.some((h) => name.includes(h));
-  });
+  const badgeFields = visible.filter((f) => f !== "title" && !isCoverField(f));
 
   return (
     <div className="cv-gallery">

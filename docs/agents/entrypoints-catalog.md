@@ -586,7 +586,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（167）
+## 共用邏輯（168）
 
 ### 筆記的字要離開 app 給別人看（發布網站、摘要、RSS、匯出網頁）：去掉 HTML 註解和隱藏的 key:: 行
 
@@ -1261,6 +1261,12 @@ const refresh = (calendarId: string) => calendarWriter.refresh(calendarId);`
 - 入口：`frontend/src/lib/data/writeQueue.ts`（`sendOrQueue`、`queueWrite`、`submitWrite`、`flushPendingWrites`、`hasPendingWrite`）　項目 `write-queue`
 - 寫法：`import { sendOrQueue } from "./lib/data/writeQueue";`
 - 為什麼：送出寫入、離線時排隊用它；只有它知道怎麼在恢復連線後照順序重送且不重複。
+
+### 要把這台裝置記下、還沒送的打字送到伺服器
+
+- 入口：`frontend/src/lib/data/typingSender.ts`（`typingSender`）　項目 `typing-sender`
+- 寫法：`import { typingSender } from "./lib/data/typingSender";`
+- 為什麼：何時問打字紀錄要送哪一份、回覆與拒絕各去哪裡（字一律進伺服器或復原面板）只由它決定；不打開筆記也送。
 
 ### 要把寫入失敗變成使用者看得懂的一句話
 
@@ -1989,7 +1995,14 @@ export const label = (all: { id: string; name: string; at: string }[]) => all.ma
 - 取代：各畫面自己比對同名、各自加日期
 - 為什麼：只有同名時才加上加入時間（含年份到秒），沒有同名的名稱不變。
 
-## 功能模組接口（29）
+## 功能模組接口（30）
+
+### 要讓一個功能出現在空間自己的頁上（一列，打開只看那個空間）
+
+- 入口：`frontend/src/modules/types.ts`（`SpaceFeature`、`SpacePageProps`、`FrontendModule`）　項目 `module-slot:spaceFeature`
+- 寫法：`export const spaceFeature = () => import("./modules/rss/spaceFeature"); // 預設匯出一個 SpaceFeature`
+- 取代：在空間頁裡指名某個功能
+- 為什麼：空間頁不認識任何功能的名字；列什麼、打開哪裡由模組自己登記，模組關掉就不列。
 
 ### 要在筆記的分頁列加一個「只畫這篇筆記本身」的視角（簡報）
 

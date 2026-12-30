@@ -132,7 +132,7 @@ export function storedTextHash(writer: string): string | null {
 
 /** Whether the note marks the delivering writer, or one it takes over, under another login: the record is not this person's to deliver. What it
  *  holds may be in the note already, edited since, and marks of another login say nothing about what this person typed. */
-export const anothersTyping = ({ writer, record, after }: TypingDelivery, by: string, mark: MarkRead): boolean => [writer, ...after].some((w) => {
+const anothersTyping = ({ writer, record, after }: TypingDelivery, by: string, mark: MarkRead): boolean => [writer, ...after].some((w) => {
   const held = mark(w, record.born[w] ?? "");
   return held !== null && held !== "unknown" && held.by !== by;
 });

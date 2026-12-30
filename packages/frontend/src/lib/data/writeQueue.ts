@@ -24,6 +24,7 @@ import type { SavedTasks } from "@onden/contract";
 import { isInkPageAttr } from "@onden/markdown/contract";
 import { later, serverTruth } from "./serverTruthLoad";
 import { splitEditedSinceQueued } from "./queuedSplit";
+import { SENDS_TYPING, typingDueNote, typingDueRequest } from "./typingDue";
 import { replacedWrites, writesNeeding } from "./queuedRelations";
 import { settleReplayedSiteMarks } from "./siteMarks";
 import { accountStorageKey } from "../accountStorage";
@@ -454,7 +455,11 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
   // In queue order (when each was made), not by id: another tab's older row can carry a higher id here. Only rows
   // waiting in the queue count: a save of another note still on its way (its row is its page's own) is not ahead.
   const before = queue === null ? null : own ? queue.slice(0, queue.indexOf(own)) : queue;
-  const ahead = before === null || (await waitingIn(before)).length > 0;
+  // (typing to send of another note holds nothing back: it can wait for an editor that is still there)
+  const ahead = before === null || (await waitingIn(before)).some((write) => {
+    const due = typingDue(write);
+    return due === null || targetIds(request, "node").includes(due);
+  });
   let retryOnOwn = false;
   if (request.online !== false && !ahead) {
     try {
@@ -535,7 +540,7 @@ async function setAsideNeeding(refused: TargetedWrite, later: readonly PendingWr
   await holdPlaces(needing.flatMap(refusedDrawings));
   await holdTaskEdits(needing);
   for (const write of needing) {
-    await preserveRejectedWrite(write, t("Not sent: it needs a change that was not accepted."));
+    await setAside(write, t("Not sent: it needs a change that was not accepted."));
     settleUnconfirmed(write.idem_key!);
     tellReplayAnswer(write.idem_key, null);
   }
@@ -557,6 +562,33 @@ async function flushIfWaiting(idemKey: string, { absorb = false } = {}): Promise
   if (absorb) await absorbOtherTabs();
   const queue = await getPendingWrites().catch(() => []);
   if ((await waitingIn(queue.filter((write) => write.idem_key !== idemKey))).length) void flushPendingWrites();
+}
+
+/** Recorded typing's sender (typingSender.ts). Behind the build constant at every use, so a build that does not send has none of it. */
+let loadingSender: Promise<typeof import("./typingSender")> | null = null;
+const typingSender = () => (loadingSender ??= import("./typingSender").catch((error) => { loadingSender = null; throw error; })).then((m) => m.typingSender);
+
+/** The note a queued row says has typing to send; null for any other row, and while typing is not sent. */
+const typingDue = (write: PendingWrite): string | null => (SENDS_TYPING ? typingDueNote(write) : null);
+
+/** Gives the note its row saying it has typing to send, unless it has one. In the queue's lane; `andSend`: drain after. */
+export async function queueTypingDue(noteId: string, { andSend = false } = {}): Promise<void> {
+  const mark = async () => {
+    if ((await getPendingWrites()).some((write) => typingDueNote(write) === noteId)) return;
+    await enqueue({ ...typingDueRequest(noteId), idemKey: randomUUID() });
+  };
+  // without `andSend` the caller is the drain, which holds the lane
+  if (!andSend) return mark();
+  await serialized(mark);
+  void flushPendingWrites();
+}
+
+/** A queued row that will not be sent goes to recovery: its request, or for typing to send, the recorded words. */
+async function setAside(write: PendingWrite, reason: string): Promise<void> {
+  const due = typingDue(write);
+  if (due === null) return preserveRejectedWrite(write, reason);
+  await (await typingSender()).giveUp(due, reason);
+  await clearPendingWrite(write.id, write.idem_key);
 }
 
 /** Compatibility for callers which handle durable-queue failure via recovery. */
@@ -677,6 +709,8 @@ async function drain(): Promise<void> {
   try {
     await absorbOtherTabs();
     await adoptLeftWrites();
+    // Best effort: a record that cannot be read now does not hold up the queue.
+    if (SENDS_TYPING) await typingSender().then((sender) => sender.queueDue()).catch((error) => console.warn("[onden] typing to send could not be listed", error));
     // Rows this pass has dealt with: each is tried once.
     const tried = new Set<string>();
     for (;;) {
@@ -696,6 +730,9 @@ async function drain(): Promise<void> {
       if (isSendingHere(write.idem_key)) continue;
       if (refusedHere(write)) { await storageStep(refusedWriteStep(write.idem_key!), () => clearPendingWrite(write.id, write.idem_key)); continue; }
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
+      const due = typingDue(write);
+      // Typing goes after the note's create and whatever else was queued for it, one still on its way from a live page too.
+      if (due !== null && queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && targetIds(row, "node").includes(due))) continue;
       // Never sent in an earlier form (pageLeave.ts). A row that cannot be rewritten (a full disk) still goes in the later
       // form: it is one key, the earlier page's record of it stays until the answer, and the queue behind it does not stop.
       const left = leftFormOf(write);
@@ -708,6 +745,11 @@ async function drain(): Promise<void> {
       const before = getAppState().data;
       let answer: unknown;
       try {
+        if (due !== null) {
+          // "held": the page that has the words is still there and sends them: its row stays for it.
+          if (await (await typingSender()).send(due) === "done") await clearPendingWrite(write.id, write.idem_key).then(() => settleUnconfirmed(write.idem_key!));
+          continue;
+        }
         const refusal = splitEditedSinceQueued(write, queue.slice(queue.indexOf(write) + 1));
         if (refusal) throw refusal;
         noteLocalWrite();
@@ -914,7 +956,7 @@ export function moveStuckWritesToRecovery(): Promise<number> {
     const moving = writes.filter((write, index) => index === 0 || writeTargets(write).some((target) => stuckTargets.has(targetKey(target))));
     try {
       await holdTaskEdits(moving);
-      for (const write of moving) await preserveRejectedWrite(write, t("This change could not be sent for a long time. It was moved to recovery."));
+      for (const write of moving) await setAside(write, t("This change could not be sent for a long time. It was moved to recovery."));
     } finally { await refreshPendingCount(); }
     return moving.length;
   });

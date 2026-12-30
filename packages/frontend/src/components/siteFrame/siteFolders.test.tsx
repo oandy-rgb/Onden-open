@@ -5,7 +5,8 @@ import { renderToString } from "react-dom/server";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadAllEnhancers } from "@onden/markdown";
 import { ArticleFrame, HomeBody, SiteHeader } from "./SiteFrames";
-import { coverOf, readSiteData, siteDescription, type SiteData } from "./siteModel";
+import { coverOf } from "@onden/markdown/outside";
+import { readSiteData, siteDescription, type SiteData } from "./siteModel";
 import { articleContent } from "./siteWidgetData";
 import type { PublishedNode } from "../templates/publishedCore";
 

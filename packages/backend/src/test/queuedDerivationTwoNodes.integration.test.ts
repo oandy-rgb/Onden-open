@@ -122,7 +122,7 @@ describe.skipIf(!isTestDatabase())("a save's queued derivation meets a change bu
     const reply = await onNode(a.node, async () => {
       const agent = await persistActor(a.ws, { id: "", name: `Claude ${handle}`, role: "editor", type: "agent",
         tokenScope: { tokenId: "", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } });
-      await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2::uuid, 'edit') ON CONFLICT DO NOTHING`, [a.space, agent.id]);
+      await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2::uuid, 'edit', 'apply') ON CONFLICT DO NOTHING`, [a.space, agent.id]);
       await configureRunner(a.ws, agent.id, { handle }, { actor: a.owner });
       await setRunnerEnabled(a.ws, agent.id, true, { actor: a.owner });
       const { session } = await startSession(a.ws, { actor: a.owner, nodeId: note, target: { blockText: `@${handle} 整理進度` } });

@@ -25,8 +25,8 @@ export async function spaceOverview(authenticated: ActorCtx | null, workspaceId:
     const spaces = (await q<{ id: string; name: string; is_default: boolean; capabilities: Record<string, boolean> }>(
       `SELECT id::text, name, is_default, capabilities FROM spaces
         WHERE workspace_id = $1 AND kind = 'shared' AND deleted_at IS NULL ORDER BY is_default DESC, name, id`, [workspaceId])).rows;
-    const members = (await q<{ space_id: string; actor_id: string; name: string; type: "human" | "agent"; permission: SpacePermission }>(
-      `SELECT m.space_id::text, a.id::text AS actor_id, a.name, a.type, m.permission
+    const members = (await q<{ space_id: string; actor_id: string; name: string; type: "human" | "agent"; permission: SpacePermission; ai_write_mode: "suggest" | "apply" }>(
+      `SELECT m.space_id::text, a.id::text AS actor_id, a.name, a.type, m.permission, m.ai_write_mode
          FROM space_members m JOIN actors a ON a.id = m.actor_id JOIN spaces s ON s.id = m.space_id
         WHERE s.workspace_id = $1 AND s.kind = 'shared' AND s.deleted_at IS NULL
           AND a.external_id IS DISTINCT FROM ${SYSTEM_EXTERNAL_ID_SQL} AND a.type <> 'session'
@@ -47,7 +47,7 @@ export async function spaceOverview(authenticated: ActorCtx | null, workspaceId:
       const t = tokens.get(agent.id);
       if (!t) continue;
       const ctx: ActorCtx = { id: agent.id, name: agent.name, type: "agent",
-        tokenScope: { tokenId: "overview", allowedTools: null, access: t.writes > 0 ? "write" : "read", writeMode: "apply", expiresAt: null } };
+        tokenScope: { tokenId: "overview", allowedTools: null, access: t.writes > 0 ? "write" : "read", writeMode: "apply", directSpaceIds: [], expiresAt: null } };
       const params: unknown[] = [];
       const rows = (await q<{ space_id: string; can_read: boolean; can_write: boolean | null }>(
         `SELECT space_id::text, can_read, can_write FROM (${spaceAccessSql(ctx, params)}) x`, params)).rows;
@@ -60,7 +60,7 @@ export async function spaceOverview(authenticated: ActorCtx | null, workspaceId:
     const placed = new Set<string>();
     for (const m of members) {
       placed.add(m.actor_id);
-      const row: OverviewMember = { actor_id: m.actor_id, name: m.name, type: m.type, permission: m.permission };
+      const row: OverviewMember = { actor_id: m.actor_id, name: m.name, type: m.type, permission: m.permission, ...(m.type === "agent" ? { ai_write: m.ai_write_mode } : {}) };
       if (m.type === "agent") {
         const t = tokens.get(m.actor_id) ?? { live: 0, writes: 0 };
         const g = gate.get(m.actor_id)?.get(m.space_id) ?? { read: false, write: false };

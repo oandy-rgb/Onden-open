@@ -10,6 +10,7 @@
 
 import { CalendarDays, NotebookPen } from "lucide-react";
 import { dayNoteDate } from "@onden/markdown";
+import { dayNoteId, spaceDiaryDate } from "../../lib/dayNode";
 import type { FrontendModule } from "../types";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { captureDayItems } from "./dayItems";
@@ -35,16 +36,25 @@ export const dailyModule: FrontendModule = {
   shellFeature: "day-notes",
   noteFunctionRows: () => import("./noteFunctionRows"),
   // A day note is someone's own (dayNode.findDayNode): dated, in their personal space, at the top or under the note
-  // the setting names (the app puts it there; filed anywhere else, the person did). The tree still lists it. A screen
-  // whose tree depends on this must also follow the setting (useDayNoteParent).
+  // the setting names (the app puts it there; filed anywhere else, the person did). A note the setting named before
+  // still counts for the diaries the app made there (their derived id): a dated note a person wrote there is theirs.
+  // A shared space's diary is the one with its derived id (dayNode.spaceDiaryDate). A diary leaves the tree alone:
+  // what a person put under it stays. A screen whose tree depends on this must also follow the setting
+  // (useDayNoteParent, useDayNoteParentsBefore).
   featureNotes: ({ spaces }) => {
     const own = spaces.find((space) => space.kind === "personal")?.id;
     const parent = dayNoteParentSetting.get();
+    const before = new Set(dayNoteParentSetting.before());
     return (note, filedUnder) => {
-      if (!own || (note.space_id && note.space_id !== own) || (filedUnder !== null && filedUnder !== parent)) return null;
-      return dayNoteDate(note) ? { spaceId: own, listedInTree: true } : null;
+      const date = dayNoteDate(note);
+      if (!date) return null;
+      if (filedUnder !== null && filedUnder !== parent
+        && !(own && before.has(filedUnder) && note.id === dayNoteId(own, date))) return null;
+      if (own && (!note.space_id || note.space_id === own)) return { spaceId: own, keepsUnder: true };
+      return spaceDiaryDate(note) ? { spaceId: note.space_id!, keepsUnder: true } : null;
     };
   },
+  spaceFeature: () => import("./spaceFeature"),
   dayItems: captureDayItems,
   // The 日記 page: one day's note, what happened and who mentions it, with a month to pick the day. While the tasks
   // module is on it is the 日程 page's 日記 (業主 2026-12-13: hostedBy) and no destination of its own; with

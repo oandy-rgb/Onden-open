@@ -44,7 +44,7 @@ describe.skipIf(!isTestDb)("agent createNode tool (DB)", () => {
     });
     await q(`DELETE FROM space_members WHERE actor_id=$1`, [agent.id]);
     for (const spaceId of editSpaceIds) {
-      await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1,$2,'edit')`, [spaceId, agent.id]);
+      await q(`INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1,$2,'edit','apply')`, [spaceId, agent.id]);
     }
     return agent;
   };

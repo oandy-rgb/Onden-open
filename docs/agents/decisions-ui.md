@@ -432,3 +432,5 @@
 > 2026-11-18：標籤頁 ⋯ 選單與筆記動作清單對「在用模組的標籤」不顯示刪除與合併（選單改顯示一句說明），判斷在 `lib/systemNodes.ts` 的 `isTagDefinitionLocked`；命令面板只是多傳一個事實給既有的動作清單。
 
 > 2026-12-07：連到其他筆記的懸浮預覽只限滑鼠和觸控筆、只能看，手指之後量過再決定。何時開關的規則在 `lib/linkHoverPreview.ts`（手指永遠不觸發），編輯器與閱讀畫面共用 `components/LinkHoverPreview.tsx`；目標沿用 `editorLinkFollow` 的解析（`previewTargetOf`），不另寫一套（issue #2474）。
+
+> 2026-12-30：業主「套到註腳應該是套用目前的懸浮預覽」。註腳編號用同一個窗、同一份開關規則（`lib/linkHoverPreview.ts`）；預覽的目標是「一則筆記或這篇的一條註腳」，內容取自這篇現在的文字、不送請求（`@onden/markdown` 的 `readFootnotes`）。手指只有閱讀畫面的註腳編號點一下就開（原本跳到文末）；編輯器裡手指點仍是放游標，滑鼠點仍是跳到文末。嵌入的別篇文字裡的編號沒有預覽。匯出與公開網站不變。

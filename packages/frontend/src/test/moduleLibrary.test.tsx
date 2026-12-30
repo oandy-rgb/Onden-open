@@ -268,7 +268,7 @@ describe("a feature's page", () => {
     expect(document.querySelector(".module-row-description")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open Review" }));
     expect(ctx.onClose).toHaveBeenCalled();
-    expect(heard).toHaveBeenCalledWith("review");
+    expect(heard).toHaveBeenCalledWith({ moduleId: "review" });
   });
 
   it("a feature that is off shows only its switch", () => {

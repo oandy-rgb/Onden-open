@@ -54,13 +54,17 @@ export type MovePreview = {
 /** What a member may do in a space. */
 export type SpacePermission = "view" | "edit";
 
-export type SpaceCapability = "publish" | "external_ai" | "backup" | "shared_seen" | "members_can_move_out";
+/** `page:<feature>`: whether the space's own page lists that feature (absent = the default for its kind). It hides
+ *  or lists a row only; nothing about who reads or writes. */
+export type SpaceCapability = "publish" | "external_ai" | "backup" | "shared_seen" | "members_can_move_out" | `page:${string}`;
 
 export type OverviewMember = {
   actor_id: string;
   name: string;
   type: "human" | "agent";
   permission: SpacePermission;
+  /** An agent's way of writing in this space: its changes wait to be accepted, or go straight in. Absent for a person. */
+  ai_write?: "suggest" | "apply";
   /** An agent's effective reach through its tokens; absent for a person. */
   effective?: { read: EffectiveReach; write: EffectiveReach };
 };

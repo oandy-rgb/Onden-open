@@ -280,6 +280,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   not_claimable: "Someone else is already handling this request, or it has ended.",
   reply_too_long: "The AI's reply was too long to add to the note.",
   suggest_only: "This AI helper can only suggest changes. It can't change the note by itself.",
+  not_an_ai: "Only an AI has this setting. Reload the page and try again.",
   suggestion_too_large: "The AI's suggestion is too large to review one place at a time.",
   too_many_running: "The AI helper is already busy with other requests. Try again soon.",
   session_open: "Wait until the AI has finished before undoing it.",

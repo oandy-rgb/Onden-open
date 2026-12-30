@@ -194,7 +194,10 @@
 //     not know.
 // 52 (typing delivered with a save, no migration). A typing mark may say its writer ended (spine/typingMarks.ts `end`) and may count no edits: a node
 //     of version 51 takes no version whose marks are those.
-export const SYNC_DATA_SHAPE_VERSION = 52;
+// 53 (what an AI may do is set per space, migration 362). The unit `permission` of space_members is the composite
+//     `permission+ai_write_mode`: a node of version 52 cannot read it and keeps reading the AI-wide `actors.write_mode`, so an AI could
+//     write directly there where it only suggests here.
+export const SYNC_DATA_SHAPE_VERSION = 53;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

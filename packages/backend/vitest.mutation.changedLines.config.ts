@@ -67,6 +67,7 @@ export default defineConfig({
       "src/test/noteMergeMoved.test.ts",
       "src/test/noteMergeRuleSix.test.ts",
       "src/test/noteMergeSwitchedOn.test.ts",
+      "src/test/noteMergeSave.test.ts",
       "src/test/properties/noteMergeApart.property.test.ts",
       "src/test/properties/noteMergeKinds.property.test.ts",
       "src/test/properties/undoRunParagraphs.property.test.ts",

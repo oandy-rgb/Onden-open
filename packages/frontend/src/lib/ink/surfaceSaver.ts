@@ -35,7 +35,7 @@
 
 import { useCallback, useRef } from "react";
 import { onAppResume } from "../appResume";
-import { mergeInk, encodeInk } from "@onden/markdown/ink";
+import { decodeInk, mergeInk, encodeInk } from "@onden/markdown/ink";
 import { mergeDropsSent, saveInk, keepUnsentInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult, type KeptWrite } from "../data";
 
 type InkSend = (nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options?: InkSaveOptions) => Promise<InkSaveResult>;
@@ -104,6 +104,7 @@ export class InkSaver {
   private seq = 0;
   private readonly nodes = new Map<string, NodeState>();
   private readonly keeping = new Map<string, Keeping>();
+  private readonly loading = new Set<string>();
   /** Pointers pressed on the page while a kept row waits for its save (KEPT_UNCLAIMED_MS). */
   private readonly pressed = new Set<number>();
   private unwatchPointers: (() => void) | null = null;
@@ -141,6 +142,7 @@ export class InkSaver {
     this.watchPointers();
     const letGo = () => {
       if (this.keeping.get(nodeId) !== mine) return;
+      if (this.loading.has(nodeId)) { mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS); return; }
       if (this.pressed.size > 0) { mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS); return; }
       const { row, sealed } = this.takeKept(nodeId);
       for (const r of [...sealed, ...(row ? [row] : [])]) void r.drop();
@@ -207,8 +209,12 @@ export class InkSaver {
   }
 
   /** What a surface loaded (a note opened, a version restored): the base of its next save (null: the note had no drawing). */
-  rebase(nodeId: string, doc: InkSaveBase | null): void {
+  rebase(nodeId: string, doc: InkSaveBase | null, discardAdded = false): void {
     const state = this.state(nodeId);
+    if (discardAdded) {
+      const kept = this.takeKept(nodeId);
+      for (const row of [...kept.sealed, ...(kept.row ? [kept.row] : [])]) void row.drop();
+    }
     state.server = state.own = doc;
     state.unsent = [];
     // Saves answered from now on were made before this: they say nothing about what the surface holds.
@@ -245,13 +251,39 @@ export class InkSaver {
     this.sendNow(nodeId, next, options, row, sealed);
   }
 
+  saveAdditive(nodeId: string, next: InkSaveDoc, options?: InkSaveOptions): void {
+    const { row, sealed } = this.takeKept(nodeId);
+    this.sendNow(nodeId, next, options, row, sealed, null);
+  }
+
+  saveWithBase(nodeId: string, next: InkSaveDoc, base: InkSaveBase | null, options?: InkSaveOptions): void {
+    const { row, sealed } = this.takeKept(nodeId);
+    this.sendNow(nodeId, next, options, row, sealed, base);
+  }
+
+  setLoading(nodeId: string, loading: boolean): void {
+    if (loading) this.loading.add(nodeId); else this.loading.delete(nodeId);
+  }
+
+  /** Send only pen-up additions when the surface leaves before its whole drawing has loaded. */
+  flushAdded(nodeId: string, options?: InkSaveOptions): void {
+    const keeping = this.keeping.get(nodeId);
+    if (!keeping) return;
+    const added = keeping.added;
+    const { row, sealed } = this.takeKept(nodeId);
+    const decoded = decodeInk(added);
+    if (decoded.kind === "page") this.sendNow(nodeId, decoded.doc, options, row, sealed, null);
+  }
+
   /** `kept`: the change's kept row this save is made under (none for the re-save after a refusal: a drawing waiting
    *  meanwhile keeps its own). */
-  private sendNow(nodeId: string, next: InkSaveDoc, options: InkSaveOptions | undefined, kept: KeptWrite | null, sealed: KeptWrite[] = []): void {
+  private sendNow(nodeId: string, next: InkSaveDoc, options: InkSaveOptions | undefined, kept: KeptWrite | null, sealed: KeptWrite[] = [], forcedBase?: InkSaveBase | null): void {
     const state = this.state(nodeId);
     // Unanswered saves (sent, or held by the queue): this one is made from the newest of them, else from what the server holds.
     const from = state.pending.size > 0 || state.queued.size > 0 ? state.latest : 0;
-    const { value, base, merged, replayed } = from ? { value: next, base: state.sent.get(from)!.doc, merged: false, replayed: [] } : this.fromServer(state, next);
+    const { value, base, merged, replayed } = forcedBase !== undefined
+      ? { value: next, base: forcedBase, merged: false, replayed: [] as Change[] }
+      : from ? { value: next, base: state.sent.get(from)!.doc, merged: false, replayed: [] } : this.fromServer(state, next);
     const seq = ++this.seq;
     state.pending.add(seq);
     state.sent.set(seq, { doc: next, madeFrom: from, merged, replayed });
@@ -270,7 +302,10 @@ export class InkSaver {
    *  server has. */
   private fromServer(state: NodeState, next: InkSaveDoc): { value: InkSaveBase; base: InkSaveBase | null | undefined; merged: boolean; replayed: Change[] } {
     const { own, server, unsent } = state;
-    if (typeof server !== "string") return { value: next, base: server, merged: false, replayed: [] };
+    // A surface may draw before its first load answers.  An absent base must
+    // still use the additive empty-document contract; leaving it undefined
+    // makes the writer treat the value as a full replacement.
+    if (typeof server !== "string") return { value: next, base: server ?? null, merged: false, replayed: [] };
     const nextText = encodeInk(next);
     if (unsent.length > 0) {
       // Each step checked (PR #1783 round 4): a step that leaves out this surface's version of something another device

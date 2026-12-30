@@ -10,6 +10,7 @@ import { settingFor, startElsewherePref, useStartSettings, withSetting, type Sta
 import type { SettingContext } from "../../lib/settingsTypes";
 import { FieldError, TextField } from "../../components/ui";
 import { DataRow, RowSelect } from "../DataRow";
+import "./ai.css";
 import "./strings";
 
 export default function StartElsewhereSettings({ ctx }: { ctx: SettingContext }) {
@@ -22,7 +23,7 @@ export default function StartElsewhereSettings({ ctx }: { ctx: SettingContext })
   const mine = spaces.filter((space) => space.permission !== null);
 
   return (
-    <section className="settings-section" aria-label={t("Start in another app")}>
+    <section className="settings-section ai-start-elsewhere" aria-label={t("Start in another app")}>
       <h3 className="settings-section-title phone-small-label">{t("Start in another app")}</h3>
       <p className="setting-note">{t("Notes of a space with a way of opening get “Start in another app” in their menu.")}</p>
       {mine.map((space) => (

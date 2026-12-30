@@ -456,10 +456,7 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
   // waiting in the queue count: a save of another note still on its way (its row is its page's own) is not ahead.
   const before = queue === null ? null : own ? queue.slice(0, queue.indexOf(own)) : queue;
   // (typing to send of another note holds nothing back: it can wait for an editor that is still there)
-  const ahead = before === null || (await waitingIn(before)).some((write) => {
-    const due = typingDue(write);
-    return due === null || targetIds(request, "node").includes(due);
-  });
+  const ahead = before === null || (await waitingIn(before)).some((write) => typingDue(write) === null || goesFirst(write, request));
   let retryOnOwn = false;
   if (request.online !== false && !ahead) {
     try {
@@ -569,7 +566,17 @@ let loadingSender: Promise<typeof import("./typingSender")> | null = null;
 const typingSender = () => (loadingSender ??= import("./typingSender").catch((error) => { loadingSender = null; throw error; })).then((m) => m.typingSender);
 
 /** The note a queued row says has typing to send; null for any other row, and while typing is not sent. */
-const typingDue = (write: PendingWrite): string | null => (SENDS_TYPING ? typingDueNote(write) : null);
+const typingDue = (write: TargetedWrite): string | null => (SENDS_TYPING ? typingDueNote(write) : null);
+
+/** Whether `earlier` has to be sent before `later`, a write queued after it: a note's typing to send and its other writes keep
+ *  their order (the words may be held by a page that is still there, so what was done to the note after them waits). Writes of
+ *  other notes, and two writes neither of which is typing to send, are the queue's ordinary order. */
+function goesFirst(earlier: PendingWrite, later: TargetedWrite): boolean {
+  const note = typingDue(earlier);
+  if (note !== null) return targetIds(later, "node").includes(note);
+  const after = typingDue(later);
+  return after !== null && targetIds(earlier, "node").includes(after);
+}
 
 /** Gives the note its row saying it has typing to send, unless it has one. In the queue's lane; `andSend`: drain after. */
 export async function queueTypingDue(noteId: string, { andSend = false } = {}): Promise<void> {
@@ -710,7 +717,10 @@ async function drain(): Promise<void> {
     await absorbOtherTabs();
     await adoptLeftWrites();
     // Best effort: a record that cannot be read now does not hold up the queue.
-    if (SENDS_TYPING) await typingSender().then((sender) => sender.queueDue()).catch((error) => console.warn("[onden] typing to send could not be listed", error));
+    if (SENDS_TYPING) await typingSender().then((sender) => sender.queueDue()).catch((error) => {
+      retryDelayCap = Infinity;
+      console.warn("[onden] typing to send could not be listed or sent", error);
+    });
     // Rows this pass has dealt with: each is tried once.
     const tried = new Set<string>();
     for (;;) {
@@ -731,8 +741,8 @@ async function drain(): Promise<void> {
       if (refusedHere(write)) { await storageStep(refusedWriteStep(write.idem_key!), () => clearPendingWrite(write.id, write.idem_key)); continue; }
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
       const due = typingDue(write);
-      // Typing goes after the note's create and whatever else was queued for it, one still on its way from a live page too.
-      if (due !== null && queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && targetIds(row, "node").includes(due))) continue;
+      // A note's typing and its other writes keep their order, one still on its way from a live page too.
+      if (queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && goesFirst(row, write))) continue;
       // Never sent in an earlier form (pageLeave.ts). A row that cannot be rewritten (a full disk) still goes in the later
       // form: it is one key, the earlier page's record of it stays until the answer, and the queue behind it does not stop.
       const left = leftFormOf(write);

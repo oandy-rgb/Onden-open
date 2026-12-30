@@ -65,7 +65,7 @@ export async function giveCode(actorId: string, name: string, alreadyViaCode: bo
     if (!alreadyViaCode) await aiRoleWriter.useConnectionCode(actorId);
     const minted = await aiRoleWriter.mintCode(actorId, { name, access }, idemKey);
     if ("token" in minted && minted.token) return minted.token;
-    addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
+    addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's connection page."), "error");
     return null;
   } catch (error) { writeErrors.report(error, addToast); return null; }
 }

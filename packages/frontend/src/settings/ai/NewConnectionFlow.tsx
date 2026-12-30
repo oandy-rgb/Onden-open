@@ -102,7 +102,7 @@ export default function NewConnectionFlow({ data, online, aiOn, forRole, firstUs
         writeKeys.current.role = randomUUID();
         done = true;
         if (made.token) onFresh({ aiName: newName.trim(), plaintext: made.token });
-        else addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
+        else addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's connection page."), "error");
       }
     } else {
       const token = await giveCode(roleTarget!.actor_id, codeName.trim() || roleTarget!.name, roleTarget!.default_runtime === "mcp", writeKeys.current.code);

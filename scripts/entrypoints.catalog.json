@@ -6502,12 +6502,13 @@
         {
           "file": "packages/backend/src/services/noteMerge/index.ts",
           "exports": [
-            "mergeSavedText",
-            "mergeHeads"
+            "mergeSave",
+            "mergeHeads",
+            "mergeSavedText"
           ]
         }
       ],
-      "use": "import { mergeSavedText } from \"./services/noteMerge/index.js\";\ndeclare const base: string, sent: string, held: string;\nconst { merged, conflicts } = mergeSavedText(base, sent, held, { by: \"person\" });\nvoid merged; void conflicts;",
+      "use": "import { mergeSave } from \"./services/noteMerge/index.js\";\ndeclare const note: { workspaceId: string; id: string };\ndeclare const base: string, sent: string, held: string;\nconst { body, conflicts, keepApart } = await mergeSave(note, { base, sent, held }, { by: \"person\" });\nvoid body; void conflicts; void keepApart;",
       "replaces": "各入口直接呼叫 mergeBody 或自己判斷用哪一種合併",
       "rules": [],
       "why": "用哪一種演算法、共同版本怎麼找、什麼時候改問人只在這裡決定；段落合併的兩個開關目前都是開的。"

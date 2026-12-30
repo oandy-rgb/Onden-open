@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `npm run desktop:check`：桌面版進測試流程，一個指令、一個結果。
 //   1. 裝桌面依賴（packages/desktop 自己的 npm ci；Electron 不在根目錄 workspaces 裡）
-//   2. test:leaving（真的 Electron，不需要打包）
+//   2. test:leaving、test:applinks（真的 Electron，不需要打包）
 //   3. 打包（stage.mjs 建 markdown／site／contract／backend／frontend → electron-builder 只產 release/linux-unpacked），
 //      之後 test:orphan（真的 Electron 用 stage/）、desktop:test（node --test，不需要 Electron）
 //   4. 對「打包後、複製到 repo 外」的執行檔跑 test/smoke.mjs --app（沒有螢幕就用 xvfb-run）
@@ -37,6 +37,9 @@ const installed = step("裝桌面依賴", () => {
   return true;
 });
 if (installed) step("離開前詢問（真的 Electron）", () => sh("npm", ["run", "test:leaving", "--prefix", "packages/desktop"]));
+if (installed) step("別的 App 的連結（真的 Electron）", () =>
+  sh("npm", ["run", "build", "-w", "@onden/markdown"])
+  && sh("npm", ["run", "test:applinks", "--prefix", "packages/desktop"]));
 const packed = installed && step("打包（stage + electron-builder，只產 linux-unpacked）", () => sh("npm", ["run", "pack", "--prefix", "packages/desktop"]));
 if (packed) step("主程序被強制結束後再打開（真的 Electron）", () => sh("npm", ["run", "test:orphan", "--prefix", "packages/desktop"]));
 step("desktop:test（資料夾與金鑰、找埠、靜態檔與代理）", () => sh("npm", ["run", "test", "--prefix", "packages/desktop"]));

@@ -37,9 +37,9 @@ export const codesOf = (role: AiRoleInfo, data: AiPageData): CodeConnection[] =>
 
 /** Whether something stands in the AI's way altogether. `off` carries the server's reason code (null = the connection
  *  itself is missing). What it can do when nothing does is `abilitiesOf`. */
-export type RoleState = { state: "ready" } | { state: "paused" } | { state: "off"; reason: "key_deleted" | "no_connection" | string };
+type RoleState = { state: "ready" } | { state: "paused" } | { state: "off"; reason: "key_deleted" | "no_connection" | string };
 
-export function roleState(role: AiRoleInfo, connection: RoleConnection): RoleState {
+function roleState(role: AiRoleInfo, connection: RoleConnection): RoleState {
   if (connection.kind === "lost") return { state: "off", reason: "key_deleted" };
   if (connection.kind === "none") return { state: "off", reason: "no_connection" };
   if (!role.enabled) return { state: "paused" };
@@ -70,6 +70,32 @@ export function abilitiesOf(role: AiRoleInfo, data: AiPageData): Abilities {
     : role.default_runtime === "mcp" ? { state: "needs_program", seenAt: way?.answerer_seen_at ?? null }
     : { state: "off" };
   return { tools, answering };
+}
+
+/** The one thing that stands between the owner and using an AI, and the step that fixes it: what the list's row and
+ *  the AI's own page say and offer. Only one is said at a time, the first that has to be fixed; `ready` has no step.
+ *  `change_connection`: give it another connection. `connect`: make it a connection code. `resume`: un-pause it.
+ *  `add_to_space` / `choose_spaces`: what it may do where. `answer`: start the program that answers in Onden.
+ *  `open_connection`: its connection's own settings (model, monthly limit, key). */
+export type Situation =
+  | { kind: "ready"; step: null }
+  | { kind: "off"; reason: string; step: "change_connection" | "connect" | "choose_spaces" | "open_connection" }
+  | { kind: "paused"; step: "resume" }
+  | { kind: "no_space"; step: "add_to_space" }
+  | { kind: "needs_program"; seenAt: string | null; step: "answer" };
+
+export function situationOf(role: AiRoleInfo, data: AiPageData): Situation {
+  const state = roleState(role, connectionOf(role, data));
+  const reason = state.state === "off" ? state.reason : null;
+  if (reason === "key_deleted") return { kind: "off", reason, step: "change_connection" };
+  if (reason === "no_connection" || reason === "no_token") return { kind: "off", reason, step: "connect" };
+  if (state.state === "paused" || reason === "agent_disabled") return { kind: "paused", step: "resume" };
+  // A new AI is in no space (the server never adds one): the next step is the owner's, whatever the connection, and
+  // it says more than the API's own "needs a space" reason.
+  if (Object.keys(role.spaces).length === 0) return { kind: "no_space", step: "add_to_space" };
+  if (reason !== null) return { kind: "off", reason, step: reason === "external_ai_off" ? "choose_spaces" : "open_connection" };
+  const { answering } = abilitiesOf(role, data);
+  return answering.state === "needs_program" ? { kind: "needs_program", seenAt: answering.seenAt, step: "answer" } : { kind: "ready", step: null };
 }
 
 /** AIs in the order the server lists them (by @name). */

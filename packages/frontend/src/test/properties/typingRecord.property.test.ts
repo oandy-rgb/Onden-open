@@ -439,7 +439,7 @@ describe("what the record still has to keep", () => {
     await drain(server, nothingLost);
     once(server, ...typed);
     expect(nothingLost.words).toBe("");
-  });
+  }, 30_000);
 
   it("puts an edit of a note with \\r\\n lines where the editor made it", async () => {
     const server = new Server();

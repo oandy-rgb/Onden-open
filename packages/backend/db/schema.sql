@@ -13369,4 +13369,16 @@ CREATE OR REPLACE FUNCTION onden_uuid5(p_ns uuid, p_name text) RETURNS uuid AS $
 $$ LANGUAGE sql IMMUTABLE;
 INSERT INTO schema_migrations (version) VALUES ('363_derived_ids_without_pgcrypto') ON CONFLICT (version) DO NOTHING;
 
+-- 364: an AI reads a space only as its member (db/migrations/364_ai_reads_as_member.sql)
+INSERT INTO space_members (space_id, actor_id, permission)
+SELECT s.id, a.id, 'view' FROM spaces s JOIN actors a ON a.workspace_id = s.workspace_id AND a.type = 'agent'
+   AND a.external_id IS DISTINCT FROM 'system'
+ WHERE s.kind = 'shared' AND s.deleted_at IS NULL AND s.capabilities->>'external_ai' IS DISTINCT FROM 'true'
+ON CONFLICT (space_id, actor_id) DO NOTHING;
+
+DELETE FROM space_members m USING actors a, spaces s
+ WHERE a.id = m.actor_id AND s.id = m.space_id AND a.type = 'agent' AND a.external_id IS DISTINCT FROM 'system'
+   AND s.capabilities->>'external_ai' IS DISTINCT FROM 'true';
+INSERT INTO schema_migrations (version) VALUES ('364_ai_reads_as_member') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

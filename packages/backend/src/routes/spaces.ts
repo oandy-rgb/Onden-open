@@ -4,7 +4,7 @@ import { requireActor } from "../spine/mutate.js";
 import { isPerson, isWorkspaceOwner } from "../spine/authority.js";
 import { z } from "zod";
 import {
-  createSharedSpace, deleteSpace, isCapabilityKey, listMembers, memberCandidates, membershipEpoch, moveToSpace, previewMove, previewSpaceDelete, setMember,
+  createSharedSpace, deleteSpace, isCapabilityKey, RETIRED_AI_SWITCH, listMembers, memberCandidates, membershipEpoch, moveToSpace, previewMove, previewSpaceDelete, setMember,
   spacesForActor, updateSpace,
 } from "../services/spaces.js";
 import type { ActorCtx } from "../types.js";
@@ -72,7 +72,7 @@ router.post("/", async (c) => {
 });
 
 const capabilitiesSchema = z.record(z.string(), z.boolean()).refine(
-  (caps) => Object.keys(caps).every(isCapabilityKey), { message: "unknown capability" });
+  (caps) => Object.keys(caps).every((k) => isCapabilityKey(k) || k === RETIRED_AI_SWITCH), { message: "unknown capability" });
 
 // PATCH /api/spaces/:id {name?, capabilities?} — whoever manages it: the owner
 // for a shared space, its person for a personal one.

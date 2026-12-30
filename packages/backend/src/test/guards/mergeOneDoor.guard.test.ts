@@ -19,9 +19,9 @@ const rel = (f: string) => relative(SRC, f).split("\\").join("/");
 /** Where it is defined and passed on, and who may use it. */
 const MAY_NAME = [/^services\/eventLog\/(bodyMergeMoves|index)\.ts$/, /^services\/noteMerge\//, /^services\/eventRestore\/restore\.ts$/];
 /** Read from the syntax tree: a comment names it freely, and a comment opener inside a string hides nothing. */
-function namesIt(text: string): boolean {
+function namesIt(text: string, name = "mergeBody"): boolean {
   const visit = (n: ts.Node): boolean =>
-    ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === "mergeBody") || (ts.forEachChild(n, visit) ?? false);
+    ((ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && n.text === name) || (ts.forEachChild(n, visit) ?? false);
   return visit(ts.createSourceFile("f.ts", text, ts.ScriptTarget.Latest));
 }
 const outside = (file: string, text: string) => namesIt(text) && !MAY_NAME.some((allowed) => allowed.test(file));
@@ -39,5 +39,16 @@ describe("mergeBody is used by the note merge only", () => {
     expect(outside("services/noteMerge/index.ts", "mergeBody(base, a, b)")).toBe(false);
     // a comment opener inside a string hides nothing after it
     expect(outside("app.ts", 'app.use("/api/sync/*", x);\nmergeBody(base, a, b);\n/* end */')).toBe(true);
+  });
+});
+
+// `mergeSavedText` merges texts no stored note's history speaks for. A write over a stored note goes through `mergeSave`, which also reads the moves its
+// writers recorded and says what to keep beside the body: a writer that merged the texts itself would merge them worse, with nothing failing.
+const TEXTS_ONLY = [/^services\/noteMerge\//, /^services\/paragraphUnion\.ts$/, /^services\/history\/agentRunUndo\.ts$/];
+
+describe("a write over a stored note is merged by mergeSave", () => {
+  it("no other product file merges three texts itself", () => {
+    const found = sourceFiles(SRC).filter((f) => namesIt(readFileSync(f, "utf8"), "mergeSavedText") && !TEXTS_ONLY.some((may) => may.test(rel(f)))).map(rel);
+    expect(found, "merge a write over a stored note through services/noteMerge mergeSave").toEqual([]);
   });
 });

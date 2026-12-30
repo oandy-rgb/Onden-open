@@ -208,7 +208,8 @@ try {
     return { status: res.status, json, text };
   }, { path, method, body });
   await page.goto(site.base);
-  await page.locator(".cm-content, .user-chip").first().waitFor({ state: "attached", timeout: 180_000 });
+  // The app is up: a note's editor, or a phone's bottom bar (a phone's first open is the list of notes).
+  await page.locator(".cm-content, .mobile-bottom-nav").first().waitFor({ state: "attached", timeout: 180_000 });
   await join_("browser", inPage, centreBase);
 
   // ── the page of the browser version ──

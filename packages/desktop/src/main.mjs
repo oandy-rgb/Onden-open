@@ -6,12 +6,13 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, safeStorage, session, shell } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { AI_CHANNELS, createAiHandlers, isTrustedSender } from "./aiAnswering/bridge.mjs";
+import { AI_CHANNELS, createAiHandlers, isOwnPage } from "./aiAnswering/bridge.mjs";
 import { createAiAnsweringController, unavailableAiAnswering } from "./aiAnswering/controller.mjs";
 import { createAiAnsweringStore, safeStorageCipher } from "./aiAnswering/store.mjs";
 import { startBackend } from "./backendProcess.mjs";
 import { dataLayout, writeSettings } from "./dataLayout.mjs";
 import { createLeaving } from "./leaving.mjs";
+import { guardNavigation, registerLinkBridge, restrictSession } from "./outsideLinks.mjs";
 import { shellLocale, shellMessages } from "./messages.mjs";
 import { settleRejoin } from "./rejoin.mjs";
 import { freePort, LOOPBACK } from "./ports.mjs";
@@ -79,7 +80,7 @@ async function run() {
       return shutdown();
     },
   });
-  restrictSession();
+  restrictSession(session.defaultSession);
   installMenu();
   createWindow();
   const ok = await runStartup({
@@ -151,7 +152,10 @@ async function boot() {
   web = await startWebServer({ webRoot, webPort, backendPort, headers: await loadAppHeaders(serverRoot) });
   registerAppBridge(webPort);
   const url = `http://${LOOPBACK}:${webPort}/`;
-  guardNavigation(url);
+  // 哪些是「別的 App 的連結」跟網頁、後端用同一個判斷（和 loadAppHeaders 一樣讀打包進來的那份 @onden/markdown）。
+  const { isAppLink } = await import(pathToFileURL(join(serverRoot, "node_modules/@onden/markdown/dist/urlSchemes.js")).href);
+  registerLinkBridge({ ipcMain, shell, origin: new URL(url).origin, isAppLink });
+  if (mainWindow) guardNavigation(mainWindow.webContents, url, shell);
   await mainWindow?.loadURL(url);
   log(`window ready ${Date.now() - startedAt} ms after main started; ${url}`);
 }
@@ -260,36 +264,6 @@ async function restoreAndExit(layout, chosen) {
   app.exit(0);
 }
 
-/** 視窗只該待在自己的網址；外部連結交給系統瀏覽器。 @param {string} appUrl */
-function guardNavigation(appUrl) {
-  const origin = new URL(appUrl).origin;
-  const contents = mainWindow?.webContents;
-  if (!contents) return;
-  const openOutside = (/** @type {string} */ target) => {
-    try {
-      const parsed = new URL(target);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "mailto:") void shell.openExternal(target);
-    } catch { /* 不是網址就不開 */ }
-  };
-  contents.setWindowOpenHandler(({ url }) => {
-    if (new URL(url).origin === origin) return { action: "allow" };
-    openOutside(url);
-    return { action: "deny" };
-  });
-  contents.on("will-navigate", (event, url) => {
-    if (new URL(url).origin === origin) return;
-    event.preventDefault();
-    openOutside(url);
-  });
-}
-
-/** Electron 預設放行所有權限（相機、麥克風、定位…）；只放行 App 現有功能要用的。 */
-function restrictSession() {
-  const allowed = new Set(["clipboard-sanitized-write", "clipboard-read", "notifications", "fullscreen"]);
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(allowed.has(permission)));
-  session.defaultSession.setPermissionCheckHandler((_contents, permission) => allowed.has(permission));
-}
-
 /** 「用這台電腦上的 AI 回答」：控制器＋網頁能呼叫的幾個動作（bridge.mjs）。回答迴圈在後端就緒後才開始。 @param {import("./dataLayout.mjs").DataLayout} layout @param {number} backendPort */
 async function startAiAnswering(layout, backendPort, webPort) {
   // 選用功能：載入失敗不能讓 App 開不起來，按鈕只會說「現在不能用」。
@@ -310,8 +284,7 @@ async function startAiAnswering(layout, backendPort, webPort) {
   const trustedOrigin = `http://${LOOPBACK}:${webPort}`; // 固定：App 自己的位址，不看視窗現在在哪
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args) => {
-      // 只回應 App 自己的畫面的主框架（不是 loading 畫面、別的網址、子框架或 /api/ 底下的使用者內容）。
-      if (event.senderFrame !== event.sender.mainFrame || !isTrustedSender(event.senderFrame?.url, trustedOrigin)) throw new Error("bridge: untrusted sender");
+      if (!isOwnPage(event, trustedOrigin)) throw new Error("bridge: untrusted sender");
       return handler(...args);
     });
   }
@@ -324,7 +297,7 @@ function registerAppBridge(webPort) {
   const trustedOrigin = `http://${LOOPBACK}:${webPort}`;
   ipcMain.removeHandler(APP_RELAUNCH_CHANNEL);
   ipcMain.handle(APP_RELAUNCH_CHANNEL, async (event) => {
-    if (event.senderFrame !== event.sender.mainFrame || !isTrustedSender(event.senderFrame?.url, trustedOrigin)) throw new Error("bridge: untrusted sender");
+    if (!isOwnPage(event, trustedOrigin)) throw new Error("bridge: untrusted sender");
     if (quitting) return { ok: false };
     const layout = /** @type {NonNullable<typeof activeLayout>} */ (activeLayout);
     const left = await leaving.leaveThen(async () => {

@@ -10,7 +10,7 @@ import type { AgentTool } from "./types.js";
 // attributes. createNote owns every check, re-run under the workspace event
 // lock for writes and dry runs alike: the parent must be readable and writable,
 // the note lands in a space the caller may write (services/spaces.ts
-// newNoteSpace; for a token, within its write scope with external_ai on), and
+// newNoteSpace; for a token, within its write scope), and
 // each tag goes through the tag-apply policy (a refusal fails the whole create).
 // The NODE_CREATED event, the derived state, the tags and the attributes commit
 // together.

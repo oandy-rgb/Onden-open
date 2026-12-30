@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import type { PoolClient } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pool, q } from "../db.js";
 import { callTool } from "../services/agentTools/index.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
@@ -12,9 +12,10 @@ import { seedClassTag } from "./helpers/seedClassTag.js";
 import { deleteWorkspaceActors } from "./helpers/setOwner.js";
 import { needsSecondConnection } from "./helpers/pgliteSkips.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { letAiIn } from "./helpers/spaceFixtures.js";
 
 describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create authority after the event lock", () => {
-  let workspaceId: string, actor: ActorCtx, allowedTag: string, parentId: string, defaultSpace: string;
+  let workspaceId: string, actor: ActorCtx, allowedTag: string, parentId: string, defaultSpace: string, ai: string;
   let foreignWorkspaceId: string, foreignParentId: string, foreignTagId: string;
   beforeAll(async () => {
     workspaceId = (await q<{ id: string }>(
@@ -31,6 +32,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
       "SELECT id FROM spaces WHERE workspace_id=$1 AND is_default", [workspaceId])).rows[0].id;
   });
   beforeEach(async () => {
+    ai = await letAiIn(workspaceId, defaultSpace); // a person's key opens only a space an AI is in
     actor = await persistActor(workspaceId, { id: "fixture", name: "Creator", type: "human", role: "editor" });
     allowedTag = (await seedClassTag(workspaceId, { name: randomUUID() })).tagId;
     parentId = randomUUID();
@@ -39,14 +41,15 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
       VALUES($1::uuid,$2,'manual','content','Parent',($1::uuid)::text,'')`, [parentId,workspaceId]);
     await seedQ("INSERT INTO node_tags(node_id,tag_id) VALUES($1,$2)", [parentId,allowedTag]);
   });
+  afterEach(async () => { await q("DELETE FROM space_members WHERE actor_id=$1::uuid", [ai]); });
   afterAll(async () => {
     await seedQ("DELETE FROM content_nodes WHERE workspace_id=$1", [workspaceId]);
     await deleteWorkspaceActors(workspaceId);
     await seedQ("DELETE FROM content_nodes WHERE workspace_id=$1", [foreignWorkspaceId]);
   });
 
-  // A write token reaches the spaces its actor is a member of (and only those
-  // with external_ai on); it carries no space list of its own.
+  // A write key reaches the spaces its actor is a member of (a person's: and an
+  // AI is in); it carries no space list of its own.
   async function tokenIdentity() {
     const token = await createToken(actor.id, { allowedTools: ["createNode"], access: "write", expiresAt: null, issuedBy: null, sessionId: null });
     return { token, identity: (await resolveBearerActor(token.plaintext, workspaceId))! };
@@ -153,23 +156,14 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("MCP create aut
 
   it.skipIf(needsSecondConnection).each(["human", "token"] as const)("refuses a child of a parent the %s may not write even when the other allows it", async deniedScope => {
     // The token is the human's own (it reaches the human's memberships), so the
-    // two can only differ where a token-only gate applies: external_ai off.
+    // two can only differ where a token-only gate applies: no AI in the space.
     if (deniedScope === "human") {
       await q("UPDATE space_members SET permission='view' WHERE actor_id=$1::uuid AND space_id=$2", [actor.id, defaultSpace]);
-    }
-    const aiWas = (await q<{ ai: boolean }>(
-      "SELECT (capabilities->>'external_ai')::boolean AS ai FROM spaces WHERE id=$1", [defaultSpace])).rows[0]!.ai;
-    if (deniedScope === "token") {
-      await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities,'{external_ai}','false') WHERE id=$1`, [defaultSpace]);
-    }
-    try {
-      const { identity } = await tokenIdentity();
-      const before = await totals();
-      await expect(callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId }, { actor: identity, workspaceId }))
-        .rejects.toMatchObject({ name: "AuthorityError" });
-      expect(await totals()).toEqual(before);
-    } finally {
-      await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities,'{external_ai}',$2::jsonb) WHERE id=$1`, [defaultSpace, String(aiWas ?? false)]);
-    }
+    } else await q("DELETE FROM space_members WHERE actor_id=$1::uuid", [ai]);
+    const { identity } = await tokenIdentity();
+    const before = await totals();
+    await expect(callTool("createNode", { title: randomUUID(), tag_id: allowedTag, parent_id: parentId }, { actor: identity, workspaceId }))
+      .rejects.toMatchObject({ name: "AuthorityError" });
+    expect(await totals()).toEqual(before);
   });
 });

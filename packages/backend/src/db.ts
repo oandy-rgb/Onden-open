@@ -659,7 +659,7 @@ export async function ensureShellWorkspace(client: ShellClient, seedNativeActor:
       await client.query(
         `INSERT INTO spaces (id, workspace_id, name, kind, is_default, capabilities)
          SELECT CASE WHEN EXISTS (SELECT 1 FROM spaces WHERE id = $2) THEN gen_random_uuid() ELSE $2::uuid END,
-                $1, '共用', 'shared', true, '{"publish": false, "external_ai": true, "backup": true, "shared_seen": false}'::jsonb
+                $1, '共用', 'shared', true, '{"publish": false, "backup": true, "shared_seen": false}'::jsonb
          ON CONFLICT DO NOTHING`,
         [id, derived],
       );

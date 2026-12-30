@@ -5,8 +5,8 @@
 //                        space — changing it is the workspace owner's
 //                        (spine/authority.ts)
 //
-// What "a space is readable / writable" means — member roles, the token's
-// lists, the external_ai switch — is spaceAccess.ts and nowhere else; this
+// What "a space is readable / writable" means — member roles and the token's
+// lists — is spaceAccess.ts and nowhere else; this
 // module only applies it to notes. No dependency on readPolicy.ts (which calls
 // into this module).
 
@@ -15,7 +15,7 @@ import { sql } from "kysely";
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
-import { readableSpaceIdsSql, spaceAccess, workspaceOwnerSql, writableSpaceIds, writableSpaceIdsSql } from "./spaceAccess.js";
+import { AI_IN_NOTE_SPACE_SQL, readableSpaceIdsSql, realAiSql, spaceAccess, workspaceOwnerSql, writableSpaceIds, writableSpaceIdsSql } from "./spaceAccess.js";
 import { taskHostLiveSql } from "./taskIdentity.js";
 import { liveNodeSql, tagNodeSql, trashedNodeSql } from "./nodeSql.js";
 
@@ -128,18 +128,23 @@ export async function publishableSpaceNodeIds(workspaceId: string): Promise<Set<
   return new Set(r.rows.map((row) => row.id));
 }
 
-/** The subset of `ids` whose space allows `capability`. */
-export async function filterByCapability(workspaceId: string, capability: "backup" | "external_ai", ids: Set<string>): Promise<Set<string>> {
-  const r = await q<{ id: string }>(
-    `SELECT n.id FROM content_nodes n JOIN spaces s ON s.id = n.space_id
-      WHERE n.workspace_id = $1 AND (s.capabilities->>$2) = 'true'`, [workspaceId, capability]);
-  const allowed = new Set(r.rows.map((row) => row.id));
+/** The subset of `ids` (notes) whose text may be sent to the model `actor` asks: an AI's own request is judged by its
+ *  membership (the same rule as every read, spaceAccess.ts); a person's, who has no answering AI yet, by whether an AI
+ *  is in the note's space at all. A personal space has no AI member, so its notes are never sent. */
+export async function filterToAiReachable(actor: ActorCtx | null, workspaceId: string, ids: Set<string>): Promise<Set<string>> {
+  // The built-in System account is stored as an agent but is not an AI (realAiSql): it asks as a person does.
+  const isRealAi = actor?.type === "agent" && !!(await db.selectFrom("actors as a").select("a.id")
+    .where(sql<boolean>`a.id::text = ${actor.id}`).where(sql<boolean>`${sql.raw(realAiSql("a"))}`).executeTakeFirst());
+  const allowed = isRealAi && actor
+    ? await spaceReadableNodeIds(actor, workspaceId, "any")
+    : new Set((await q<{ id: string }>(
+        `SELECT n.id FROM content_nodes n WHERE n.workspace_id = $1 AND ${AI_IN_NOTE_SPACE_SQL}`,
+        [workspaceId])).rows.map((row) => row.id));
   return new Set([...ids].filter((id) => allowed.has(id)));
 }
 
 /** Can `actor` write in at least one space? Every person can (they manage
- *  their personal space); a token needs a space in its write scope with
- *  external_ai on. The bar for creating content before its space is chosen
+ *  their personal space); a token needs a space in its write scope. The bar for creating content before its space is chosen
  *  (spine `any_space_write`) and for writes not tied to one note yet. */
 export async function canWriteSomewhere(actor: ActorCtx): Promise<boolean> {
   return (await writableSpaceIds(actor)).length > 0;

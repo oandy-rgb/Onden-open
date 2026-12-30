@@ -38,7 +38,7 @@ type ServerNote = { id: string; title: string; markdown: string; at: number };
 const TOKEN = /T\d+x/g;
 export const tokensIn = (text: string): string[] => text.match(TOKEN) ?? [];
 
-/** The same guard as nodeUpdate.ts: the merge only runs when the server moved
+/** The same guard as the backend's mergeSave (services/noteMerge): the merge only runs when the server moved
  *  since the writer's base AND the writer changed the body. */
 export function mergeGuard(oldBody: string, baseMarkdown: string, newBody: string): boolean {
   return oldBody !== baseMarkdown && oldBody !== newBody;

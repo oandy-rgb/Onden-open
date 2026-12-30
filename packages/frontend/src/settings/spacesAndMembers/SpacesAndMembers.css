@@ -61,7 +61,6 @@
 .sm-switches { display: grid; gap: var(--ac-space-5); padding: var(--ac-space-5); border: var(--ac-border-thin) solid var(--ac-line); border-radius: var(--ac-radius-lg); }
 .sm-switch { display: flex; align-items: flex-start; gap: var(--ac-space-5); cursor: pointer; }
 .sm-switch-text { display: grid; gap: var(--ac-space-1); font-size: var(--ac-fs-small); }
-.sm-switch-text small { color: var(--ac-muted); font-size: var(--ac-fs-caption); }
 .sm-switches-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 
 .person-detail { display: grid; gap: var(--ac-space-4); justify-items: start; }

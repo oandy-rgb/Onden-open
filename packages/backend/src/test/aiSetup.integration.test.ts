@@ -64,7 +64,7 @@ const newKey = (label = "my key") => ({
 });
 
 describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
-  it("first connection: one AI named AI, suggest-only, in no space at all (not even where AI reading is on)", async () => {
+  it("first connection: one AI named AI, suggest-only, in no space at all", async () => {
     process.env.ONDEN_AI_BASE_URL_OVERRIDE = fake.url;
     const w = await agentWorld("setup-first");
     const open = await makeSpace(w.ws, `open ${w.stamp}`, [{ id: w.owner.id, role: "manager" }], { publish: false, external_ai: true, backup: true });
@@ -96,7 +96,7 @@ describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
     expect(role.api?.model).toBe("test-model");
     expect(role.spaces).toEqual({});
     // Not ready until the owner puts it in a space: the page shows that step.
-    expect(role.runtimes.find((r) => r.kind === "api")).toMatchObject({ available: false, unavailable_reason: "external_ai_off" });
+    expect(role.runtimes.find((r) => r.kind === "api")).toMatchObject({ available: false, unavailable_reason: "no_space" });
   });
 
   it("the owner adds the new AI to a space by hand and picks its role there; with 可編輯 it can run", async () => {
@@ -108,7 +108,7 @@ describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
 
     await setMember(w.owner, w.ws, open, made.actor_id, "view");
     expect(await standing(open, made.actor_id)).toBe("view");
-    expect(await apiWay()).toMatchObject({ available: false, unavailable_reason: "external_ai_off" }); // 可看 only: it can't suggest yet
+    expect(await apiWay()).toMatchObject({ available: false, unavailable_reason: "no_space" }); // 可看 only: it can't suggest yet
     await setMember(w.owner, w.ws, open, made.actor_id, "edit");
     expect(await standing(open, made.actor_id)).toBe("edit");
     expect(await apiWay()).toMatchObject({ available: true, unavailable_reason: null });

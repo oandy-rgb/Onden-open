@@ -213,14 +213,13 @@ export async function mayDirect(initiator: ActorCtx, agentActorId: string): Prom
   return issued.length > 0;
 }
 
-/** The agent can write in the note's space and that space lets external AI in:
- *  the same two facts a session token's reach rests on (spaceScope.ts). */
+/** The agent can write in the note's space: the fact a session token's reach
+ *  rests on (spaceScope.ts). */
 export async function agentCanWriteSpace(agentActorId: string, spaceId: string): Promise<boolean> {
   const r = await db.selectFrom("space_members as m")
     .innerJoin("spaces as s", (join) => join.onRef("s.id", "=", "m.space_id").on("s.deleted_at", "is", null))
     .select(sql<number>`1`.as("one"))
-    .where("m.actor_id", "=", agentActorId).where("m.space_id", "=", spaceId).where("m.permission", "=", "edit")
-    .where(sql<boolean>`s.capabilities->>'external_ai' = 'true'`).execute();
+    .where("m.actor_id", "=", agentActorId).where("m.space_id", "=", spaceId).where("m.permission", "=", "edit").execute();
   return r.length > 0;
 }
 
@@ -732,7 +731,7 @@ export async function claimSession(sessionId: string, { actor, acceptsImage, ans
     rendered = await renderSessionPrompt(delivered, runnerActor);
     if (delivered.skill_node_id) skill = { id: delivered.skill_node_id };
   } catch (error) {
-    // The note cannot be sent (unreadable, external AI off): say so now.
+    // The note cannot be sent (unreadable, the AI is not in its space): say so now.
     await endSession(workspaceId, sessionId, "failed", { failCode: "cannot_read_note" });
     throw new AgentSessionError("cannot_read_note", error instanceof Error ? error.message : "the note cannot be sent to the agent", 409);
   }

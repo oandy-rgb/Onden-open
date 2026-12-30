@@ -22,7 +22,7 @@ export function useRuntimeText() {
   const reason = (code: string | null) => ({
     no_model: t("Choose a model."), model_retired: t("The model was retired. Choose another."), cap_unanswered: t("Choose a monthly limit."),
     cap_reached: t("This month's limit is used up."),
-    external_ai_off: t("No space lets this AI read and edit with AI allowed."), agent_disabled: t("Paused."), no_token: t("No key for your own AI yet."),
+    no_space: t("This AI may not edit in any space."), agent_disabled: t("Paused."), no_token: t("No key for your own AI yet."),
     no_key: t("No API key."), key_unchosen: t("Choose an API key."),
   } as Record<string, string>)[code ?? ""] ?? t("Not available right now.");
   /** One sentence on how a way of running is doing. */

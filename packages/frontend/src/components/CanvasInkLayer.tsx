@@ -1,13 +1,13 @@
 import { isInkReadOnly, loadInkPage, notifyInkReadOnly } from "../lib/ink/store";
 import { useReactFlow, useStore, useViewport } from "@xyflow/react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { BOARD_INK_ATTR, inkHasContent } from "@onden/markdown/ink";
+import { BOARD_INK_ATTR, decodeInk, encodeInk, inkHasContent, mergeInk } from "@onden/markdown/ink";
 import { createCommittedRenderer, type ICommittedRenderer } from "../lib/ink/committed";
 import { InkEngine } from "../lib/ink/engine";
 import { useDrawingRestoreSerial } from "../hooks/useDrawingRestoreSerial";
 import { SaveStickerButton, StickerPanelButton, type PlaceSticker } from "./stickers";
 import { useInkSelectionScale } from "../hooks/useInkSelectionScale";
-import { InkSaver, isEmptyInkClip, pageWithOnly, registerInkEdit, usePenShortcutTool, type InkAdded, type InkClip, type InkSelection } from "../lib/ink";
+import { InkSaver, emptyInkDocument, isEmptyInkClip, pageWithOnly, registerInkEdit, usePenShortcutTool, type InkAdded, type InkClip, type InkSelection } from "../lib/ink";
 import { flowInkTransform } from "../lib/ink/flowTransform";
 import type { InkActiveTool, InkDocument } from "../lib/ink/types";
 import type { BoardHistory } from "../hooks/useBoardHistory";
@@ -101,6 +101,8 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   const disposePointersRef = useRef<(() => void) | null>(null);
   const darkRef = useRef(false);
   const initStartedRef = useRef(false);
+  const inkLoadedRef = useRef(false);
+  const readOnlyRef = useRef(false);
 
   const reactFlow = useReactFlow();
   const viewport = useViewport();
@@ -143,16 +145,48 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   inkSaver.current ??= new InkSaver(BOARD_INK_ATTR);
   // A version put back from History: the pen layer loads it again, into the engine when it is already running.
   const drawingRestored = useDrawingRestoreSerial(canvasId);
+  const restoreSerialRef = useRef(drawingRestored);
+  const restoreBaseRef = useRef<InkDocument | undefined>(undefined);
+  const hasLoadedOnceRef = useRef(false);
+  if (restoreSerialRef.current !== drawingRestored) {
+    restoreSerialRef.current = drawingRestored;
+    restoreBaseRef.current = engineRef.current?.serialize() ?? doc ?? emptyInkDocument();
+  }
   useEffect(() => {
     let cancelled = false;
+    const initialLoad = !hasLoadedOnceRef.current;
+    initialLoadRef.current = initialLoad;
+    const restoreBase = restoreBaseRef.current;
+    inkLoadedRef.current = false;
+    inkSaver.current!.setLoading(canvasId, true);
     void loadInkPage(canvasId, BOARD_INK_ATTR).then((page) => {
       if (cancelled) return;
-      inkSaver.current!.rebase(canvasId, page);
-      engineRef.current?.load(page);
+      const current = engineRef.current?.serialize();
+      const readOnly = isInkReadOnly(page);
+      readOnlyRef.current = readOnly;
+      // The first load starts with an empty engine, so its current document is
+      // the local additive delta. A history reload starts with the document
+      // already on screen; only changes made while the request was pending
+      // belong in the merge.
+      const changedWhileLoading = initialLoad
+        ? current
+        : current && restoreBase && encodeInk(current) !== encodeInk(restoreBase) ? current : undefined;
+      const merged = !readOnly && changedWhileLoading
+        ? (() => {
+          const decoded = decodeInk(mergeInk(initialLoad ? null : encodeInk(restoreBase!), page ? encodeInk(page) : "", encodeInk(changedWhileLoading)).value);
+          return decoded.kind === "page" ? decoded.doc : page;
+        })()
+        : page;
+      inkSaver.current!.rebase(canvasId, page, readOnly);
+      inkSaver.current!.setLoading(canvasId, false);
+      engineRef.current?.load(merged);
       // Made with a newer version: the engine shows it and refuses edits, and
       // saveInk would not write it; tell the person once.
-      if (isInkReadOnly(page)) notifyInkReadOnly();
-      setDoc(page);
+      if (readOnly) notifyInkReadOnly();
+      inkLoadedRef.current = true;
+      hasLoadedOnceRef.current = true;
+      setDoc(merged);
+      if (!readOnly && changedWhileLoading && inkHasContent(changedWhileLoading)) persistRef.current(merged ?? changedWhileLoading);
     });
     return () => { cancelled = true; };
   }, [canvasId, drawingRestored]);
@@ -165,7 +199,9 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   // surfaces a toast (definitive rejection — can't cleanly roll back strokes
   // mid-session). Replaces the raw fetch that silently dropped offline saves.
   const leavingRef = useRef(false);
+  const initialLoadRef = useRef(true);
   const persist = useCallback((next: InkDocument) => {
+    if (!inkLoadedRef.current || readOnlyRef.current) return;
     inkSaver.current!.save(canvasId, next, leavingRef.current ? { keepalive: true } : undefined);
   }, [canvasId]);
   const persistRef = useRef(persist);
@@ -173,6 +209,7 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   // At pen-up, before the engine's debounce: only the strokes just drawn, kept on the device at once (lib/ink/surfaceSaver
   // keepAdded); the whole layer follows with the debounced save above.
   const keepAdded = useCallback((added: InkAdded) => {
+    if (readOnlyRef.current) return;
     const engine = engineRef.current;
     if (engine) inkSaver.current!.keepAdded(canvasId, pageWithOnly(engine.pageSettings(), added));
   }, [canvasId]);
@@ -202,7 +239,7 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
   // ── Lazy boot: first pen activation OR an opened canvas that has ink ─────
   const wantInk = penActive || (doc != null && inkHasContent(doc));
   useEffect(() => {
-    if (!wantInk || initStartedRef.current || doc === undefined) return;
+    if (!wantInk || initStartedRef.current) return;
     initStartedRef.current = true;
     const layer = layerRef.current;
     const surface = surfaceRef.current;
@@ -264,7 +301,7 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
     });
     engineRef.current = engine;
     engine.setDarkMode(darkRef.current);
-    engine.load(doc);
+    engine.load(doc ?? null);
     engine.setTool(toolRef.current);
     disposePointersRef.current = engine.addPointerHandlers(capture);
     setRendererKind(renderer.kind);
@@ -278,25 +315,45 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
 
   useApplyPen(() => engineRef.current, pen, engineReady);
 
+  const flushLeaving = useCallback((keepalive: boolean) => {
+    const engine = engineRef.current;
+    if (!engine || engine.readOnly || inkLoadedRef.current) {
+      engine?.flush();
+      if (engine && !engine.readOnly) inkSaver.current?.flushAdded(canvasId, keepalive ? { keepalive: true } : undefined);
+      return;
+    }
+    const current = engine.serialize();
+    if (initialLoadRef.current) {
+      inkSaver.current?.saveWithBase(canvasId, current, null, keepalive ? { keepalive: true } : undefined);
+      return;
+    }
+    const restoreBase = restoreBaseRef.current;
+    if (restoreBase && encodeInk(current) !== encodeInk(restoreBase)) {
+      inkSaver.current?.saveWithBase(canvasId, current, restoreBase, keepalive ? { keepalive: true } : undefined);
+    }
+  }, [canvasId]);
+
   // Teardown on unmount (canvas switch / leaving the canvas lens): flush the
   // debounced save first so the last strokes never die in the timer.
   useEffect(() => () => {
-    engineRef.current?.flush();
+    flushLeaving(true);
     disposePointersRef.current?.();
     disposePointersRef.current = null;
     engineRef.current?.destroy();
     engineRef.current = null;
     rendererRef.current?.destroy();
     rendererRef.current = null;
-  }, []);
+  }, [flushLeaving]);
 
   // The page going away (close, navigate, a phone switching apps) must not take strokes still
   // waiting for the engine's debounce: save them now, as a save that outlives the page (the same
   // leaving save as the handwriting page and the PDF).
   useEffect(() => onPageHide(() => {
     leavingRef.current = true;
-    try { engineRef.current?.flush(); } finally { leavingRef.current = false; }
-  }), []);
+    try {
+      flushLeaving(true);
+    } finally { leavingRef.current = false; }
+  }), [flushLeaving]);
 
   // ── Tool / color / size sync (toolbar + P/E keys live in the workspace) ──
   useEffect(() => {

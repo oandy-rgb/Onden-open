@@ -9,20 +9,18 @@
 // small reference model written from docs/architecture/proposals/
 // roles-owner-member-2026-10-22.md §3.3 (spine/spaceAccess.ts header):
 //
-//   read(actor, S)  = member of S                       (token: and S.external_ai on)
+//   read(actor, S)  = member of S                       (token: the agent's membership)
 //   write(actor, S) = read ∧ permission 'edit'          (token: and its access is 'write')
 //   manage          = the workspace owner, on a shared space; never a token
 //
-// Model. Spaces (members and their view/edit permission, the "AI can read"
-// switch), notes (space, parent, title, body, deleted, tagged), the agent's
+// Model. Spaces (members and their view/edit permission), notes (space, parent, title, body, deleted, tagged), the agent's
 // tokens (access, revoked). Actors: the owner, members A and B, and one agent
 // G reached through up to two bearer tokens. The owner is a member (edit) of
 // every space they create and is never removed from one, so "owner steps into
 // a space" is not exercised here.
 //
 // State commands (all by the owner, via the real routes): create a space,
-// create a note, add / change / remove a member (A, B or the agent), switch
-// "AI can read", mint / revoke / re-access a token, move a note with its subtree.
+// create a note, add / change / remove a member (A, B or the agent), mint / revoke / re-access a token, move a note with its subtree.
 // Probes (by a random actor, the model predicts the outcome): read a note,
 // bootstrap / membership / sync delta listings, the spaces list, edit the
 // body, rename, tag / untag, move, delete, restore, MCP read and write tools,
@@ -86,7 +84,7 @@ type Who = "owner" | "A" | "B" | "tok0" | "tok1";
 const WHO: Who[] = ["owner", "A", "B", "tok0", "tok1"];
 type Access = "read" | "write";
 
-type MSpace = { id: string; externalAi: boolean; members: Map<Member, Perm> };
+type MSpace = { id: string; members: Map<Member, Perm> };
 type MNote = { id: string; space: string; parent: string | null; title: string; body: string; deleted: boolean; deletedBy: string | null; tagged: boolean };
 type MToken = { id: string; plaintext: string; access: Access; revoked: boolean };
 type Model = { spaces: MSpace[]; notes: MNote[]; tokens: Array<MToken | null>; counter: number };
@@ -105,8 +103,7 @@ const revoked = (m: Model, w: Who) => isTok(w) && (tokenOf(m, w)?.revoked ?? tru
 function canReadIn(m: Model, w: Who, space: string): boolean {
   if (revoked(m, w)) return false;
   const s = spaceOf(m, space);
-  if (!s.members.has(memberOf(w))) return false;
-  return !isTok(w) || s.externalAi;
+  return s.members.has(memberOf(w));
 }
 function canWriteIn(m: Model, w: Who, space: string): boolean {
   if (!canReadIn(m, w, space)) return false;
@@ -191,8 +188,6 @@ async function assertDatabaseMatchesModel(m: Model, ctx: string): Promise<void> 
     const want = [...s.members].map(([k, p]) => `${k}:${p}`).sort().join(",");
     const have = [...real].map(([id, p]) => `${Object.entries(currentIds).find(([, v]) => v === id)?.[0] ?? id}:${p}`).sort().join(",");
     if (want !== have) fail(`${ctx}: members of a space are ${have}, the model says ${want}`);
-    const ai = (await q<{ ai: string | null }>(`SELECT capabilities->>'external_ai' AS ai FROM spaces WHERE id = $1`, [s.id])).rows[0]?.ai;
-    if ((ai === "true") !== s.externalAi) fail(`${ctx}: external_ai is ${ai}, the model says ${s.externalAi}`);
   }
   for (const t of m.tokens) {
     if (!t) continue;
@@ -309,7 +304,6 @@ async function probeSpaces(r: Real, m: Model, who: Who): Promise<void> {
     if (!row) { fail(`${who} spaces: a space the model says ${who} is in is missing`); continue; }
     if (row.permission !== (mine ?? null)) fail(`${who} spaces: permission is ${row.permission}, the model says ${mine}`);
     if (row.can_manage !== (who === "owner")) fail(`${who} spaces: can_manage is ${row.can_manage}`);
-    if ((row.capabilities?.external_ai === true) !== s.externalAi) fail(`${who} spaces: capabilities.external_ai is ${row.capabilities?.external_ai}`);
     if (row.kind !== "shared") fail(`${who} spaces: kind is ${row.kind}`);
   }
 }
@@ -372,11 +366,11 @@ async function probeMove(r: Real, m: Model, who: Who, n: MNote, to: MSpace): Pro
 }
 
 /** A person who is not the owner (or a token) tries to manage a space: refused, nothing changes. */
-async function probeManage(r: Real, m: Model, who: Who, s: MSpace, kind: "join" | "ai" | "rename"): Promise<void> {
+async function probeManage(r: Real, m: Model, who: Who, s: MSpace, kind: "join" | "switch" | "rename"): Promise<void> {
   const label = `${who} tries to manage a space (${kind})`;
   let res: Res;
   if (kind === "join") res = await call(r, m, who, "PUT", `/api/spaces/${s.id}/members/${r.ids[memberOf(who)]}`, { permission: "edit" });
-  else if (kind === "ai") res = await call(r, m, who, "PATCH", `/api/spaces/${s.id}`, { capabilities: { external_ai: !s.externalAi } });
+  else if (kind === "switch") res = await call(r, m, who, "PATCH", `/api/spaces/${s.id}`, { capabilities: { backup: false } });
   else res = await call(r, m, who, "PATCH", `/api/spaces/${s.id}`, { name: `renamed by ${who}` });
   expectOutcome(label, res, false, revoked(m, who));
 }
@@ -417,7 +411,7 @@ function command(name: string, check: (m: Model) => boolean, run: (m: Model, r: 
 const createSpace = () => command("owner creates a space", (m) => m.spaces.length < 3, async (m, r) => {
   const res = await call(r, m, "owner", "POST", "/api/spaces", { name: `props space ${++m.counter}` });
   if (res.status !== 201) fail(`create space: ${res.status} ${JSON.stringify(res.json)}`);
-  m.spaces.push({ id: res.json.id, externalAi: false, members: new Map([["owner", "edit"]]) });
+  m.spaces.push({ id: res.json.id, members: new Map([["owner", "edit"]]) });
 });
 
 const createNote = (si: number, withParent: boolean, pi: number) => command(`owner creates a note (in space ${si}${withParent ? ", under a note" : ""})`,
@@ -445,15 +439,6 @@ const setMember = (si: number, who: Member, perm: Perm | null) => command(
     if (perm === "edit") await q(`UPDATE space_members m SET ai_write_mode = 'apply' FROM actors a WHERE a.id = m.actor_id AND a.type = 'agent' AND m.actor_id = $1`, [r.ids[who]]);
     // The very next reads already follow the change.
     await sweepReads(r, m, who === "G" ? (["tok0", "tok1"] as Who[]) : [who]);
-  });
-
-const toggleAi = (si: number, on: boolean) => command(`owner turns "AI can read" ${on ? "on" : "off"} in space ${si}`,
-  (m) => m.spaces.length > 0, async (m, r) => {
-    const s = pick(m.spaces, si);
-    const res = await call(r, m, "owner", "PATCH", `/api/spaces/${s.id}`, { capabilities: { external_ai: on } });
-    if (!is2xx(res.status)) fail(`toggle AI: ${res.status} ${JSON.stringify(res.json)}`);
-    s.externalAi = on;
-    await sweepReads(r, m, ["tok0", "tok1"]);
   });
 
 const mintToken = (slot: 0 | 1, access: Access) => command(`owner mints token ${slot} (${access})`,
@@ -521,7 +506,7 @@ const move = (w: Who, ni: number, si: number) => command(`${w} moves note ${ni} 
     await probeMove(r, m, w, n, to);
     await sweepReads(r, m, everyone(m));
   });
-const manage = (w: Exclude<Who, "owner">, si: number, kind: "join" | "ai" | "rename") => command(`${w} tries to manage space ${si} (${kind})`,
+const manage = (w: Exclude<Who, "owner">, si: number, kind: "join" | "switch" | "rename") => command(`${w} tries to manage space ${si} (${kind})`,
   (m) => m.spaces.length > 0 && needsToken(w)(m), (m, r) => probeManage(r, m, w, pick(m.spaces, si), kind));
 
 // generators ---------------------------------------------------------------
@@ -536,7 +521,6 @@ const commandArb = fc.oneof(...[
   { w: 3, a: fc.constant(null).map(createSpace) },
   { w: 4, a: fc.tuple(idx, fc.boolean(), idx).map(([s, p, i]) => createNote(s, p, i)) },
   { w: 6, a: fc.tuple(idx, memberArb, fc.constantFrom<Perm | null>("view", "edit", "view", "edit", null)).map(([s, m, p]) => setMember(s, m, p)) },
-  { w: 3, a: fc.tuple(idx, fc.boolean()).map(([s, on]) => toggleAi(s, on)) },
   { w: 3, a: fc.tuple(slotArb, accessArb).map(([s, a]) => mintToken(s, a)) },
   { w: 2, a: slotArb.map(revokeToken) },
   { w: 3, a: fc.tuple(slotArb, accessArb).map(([s, a]) => setTokenAccess(s, a)) },
@@ -548,7 +532,7 @@ const commandArb = fc.oneof(...[
   { w: 3, a: fc.tuple(whoArb, idx, idx).map(([w, i, s]) => move(w, i, s)) },
   { w: 3, a: fc.tuple(whoArb, idx).map(([w, i]) => del(w, i)) },
   { w: 3, a: fc.tuple(whoArb, idx).map(([w, i]) => undelete(w, i)) },
-  { w: 2, a: fc.tuple(nonOwner, idx, fc.constantFrom<"join" | "ai" | "rename">("join", "ai", "rename")).map(([w, s, k]) => manage(w, s, k)) },
+  { w: 2, a: fc.tuple(nonOwner, idx, fc.constantFrom<"join" | "switch" | "rename">("join", "switch", "rename")).map(([w, s, k]) => manage(w, s, k)) },
 ].map(({ w, a }) => ({ weight: w, arbitrary: a as fc.Arbitrary<Cmd> })));
 
 // ── The world of one run ────────────────────────────────────────────────────
@@ -585,7 +569,6 @@ async function freshWorld(): Promise<{ model: Model; real: Real }> {
   await setMember(0, "A", "view").run(model, real);
   await setMember(0, "G", "edit").run(model, real);
   await setMember(1, "B", "edit").run(model, real);
-  await toggleAi(0, true).run(model, real);
   await createNote(0, false, 0).run(model, real);
   await createNote(0, true, 0).run(model, real);
   await createNote(1, false, 0).run(model, real);

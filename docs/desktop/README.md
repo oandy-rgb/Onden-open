@@ -36,7 +36,7 @@ Electron 主程序（packages/desktop/src/main.mjs）
   - 限制：裝上這一版之前就留下的舊後端沒有鎖，認不出來（重新開機就沒了）。
   - 測試：`test/dataOwner.test.mjs`、`test/shutdown.test.mjs`、`test/orphan.mjs`（真的 Electron，`npm run test:orphan`，用 `/proc` 找後端）。**只在 Linux 跑過**；macOS、Windows 沒有跑，named pipe 那條路沒有跑過。
 - **離開前詢問**（`src/leaving.mjs`，「App 怎麼離開」只在這裡）：頁面擋下 `beforeunload` 時 Electron 只會默默取消，所以外殼問「留下／離開」（預設與 Esc 是留下）；要不要擋由頁面決定。關視窗、結束、重新整理走同一條；「這台重新加入」的重新開啟與選單的還原先關視窗（`leaveThen`），關成了才停後端。後端一律等視窗關掉才停，所以按「留下」之後照常能存（詢問開著的當下不能：同步對話框停住主程序，代理也停著）。自己出錯時的結束（後端停了、啟動失敗）不問。測試：`packages/desktop/test/leaving.mjs`（真的 Electron，`npm run test:leaving`）。
-- **安全**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`；不動 `webSecurity`。有一個 preload（`src/preload.cjs`），只用 `contextBridge` 對網頁暴露 `window.ondenDesktop.ai`（見下一節「AI 橋」），沒有通用的 `invoke`／`send`，網頁拿不到 `ipcRenderer`。外部連結用系統瀏覽器開，視窗不會被導到別的網址；只放行剪貼簿、通知、全螢幕權限；網頁伺服器檢查 `Host`（防 DNS rebinding）並蓋掉用戶端自帶的 `X-Real-IP`；只允許一個實例（再雙擊會把原視窗叫到前面）。
+- **安全**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`；不動 `webSecurity`。有一個 preload（`src/preload.cjs`），只用 `contextBridge` 對網頁暴露 `window.ondenDesktop` 上列名的幾個動作（AI 橋見下一節），沒有通用的 `invoke`／`send`，網頁拿不到 `ipcRenderer`。視窗不會被導到別的網址；什麼能交給系統打開只在 `src/outsideLinks.mjs`：頁面導覽與開新視窗只放行 http、https、mailto；別的 App 的連結只走 `app.openLink`，要是 App 自己的畫面、在人按下的那一次處理裡呼叫（一次按壓開一個），而且是 `isAppLink` 認可的（測試：`packages/desktop/test/appLinks.mjs`，真的 Electron，`npm run test:applinks`）；只放行剪貼簿、通知、全螢幕權限；網頁伺服器檢查 `Host`（防 DNS rebinding）並蓋掉用戶端自帶的 `X-Real-IP`；只允許一個實例（再雙擊會把原視窗叫到前面）。
 
 ### AI 橋：用這台電腦上的 AI 回答
 

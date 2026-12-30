@@ -110,9 +110,11 @@ describe("task page space filter on a phone", () => {
     fireEvent.click(sheet.getByRole("button", { name: "Close" }));
     const note = await waitFor(() => { const el = container.querySelector(".space-filter-note"); expect(el).not.toBeNull(); return el!; });
     expect(note).toHaveTextContent("Only: Club");
-    expect(screen.getByRole("button", { name: "Filter (filtered)" })).toHaveClass("is-on");
+    const filterButton = screen.getByRole("button", { name: "Filter (filtered)" });
+    expect(filterButton).toHaveAttribute("data-action", "filter");
+    expect(filterButton.querySelector(".phone-page-head__dot")).not.toBeNull();
     fireEvent.click(note.querySelector("button")!);
     await waitFor(() => expect(container.querySelector(".space-filter-note")).toBeNull());
-    expect(screen.getByRole("button", { name: "Filter" })).not.toHaveClass("is-on");
+    expect(screen.getByRole("button", { name: "Filter" }).querySelector(".phone-page-head__dot")).toBeNull();
   });
 });

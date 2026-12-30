@@ -113,12 +113,6 @@ describe.skipIf(!isTestDb)("membership_epoch bump invariant (DB)", () => {
   it("removing a space member bumps", () =>
     expectBump(() => req(`/api/spaces/${spaceId}/members/${actorId}`, { method: "DELETE" }), true, "space member remove"));
 
-  // A token only reads spaces whose external_ai switch is on (spine/spaceAccess.ts
-  // spaceAccessSql), so flipping it moves every token's readable set: updateSpace
-  // declares affectsMembership when the switch moves.
-  it("turning a space's external_ai switch off bumps (it moves what tokens read)", () =>
-    expectBump(() => req(`/api/spaces/${spaceId}`, { method: "PATCH", body: JSON.stringify({ capabilities: { external_ai: false } }) }), true, "external_ai off"));
-
   // ── DECLARATION: an event of a kind that can move the readable set must say
   // whether it did (spine/mutate.ts MEMBERSHIP_EVENTS). ──────────────────────
   const renameSpace = (type: string, extra: { affectsMembership?: boolean } = {}) =>

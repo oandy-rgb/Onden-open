@@ -307,7 +307,7 @@ describe("a quoted area of a page (an embed)", () => {
     const { pdfRegionPicture } = await import("../lib/pdf/regionPicture");
     server.offline = true;
     getDocument.mockClear();
-    await pdfRegionPicture("/api/media/a.pdf", 1, area);
+    await expect(pdfRegionPicture("/api/media/a.pdf", 1, area)).rejects.toThrow(); // the stand-in file draws nothing
     expect(given()).toEqual(["%PDF v1"]);
     server.offline = false;
     server.size = 150 * 1024 * 1024;
@@ -319,9 +319,19 @@ describe("a quoted area of a page (an embed)", () => {
   it("without a copy, pdf.js is given the address and takes what it needs of it, as ever", async () => {
     await page();
     const { pdfRegionPicture } = await import("../lib/pdf/regionPicture");
-    await pdfRegionPicture("/api/media/a.pdf", 1, area);
+    await expect(pdfRegionPicture("/api/media/a.pdf", 1, area)).rejects.toThrow(); // the stand-in file draws nothing
     expect(given()).toEqual(["/api/media/a.pdf"]);
     expect([asked.length, store.kept()]).toEqual([0, []]);
+  });
+
+  it("a page the file does not have is no page; a file that cannot be read now is not said to be gone", async () => {
+    await page();
+    const { pdfRegionPicture } = await import("../lib/pdf/regionPicture");
+    expect(await pdfRegionPicture("/api/media/a.pdf", 2, area)).toBeNull();
+    server.offline = true;
+    await expect(pdfRegionPicture("/api/media/a.pdf", 1, area)).rejects.toThrow("Failed to fetch");
+    getDocument.mockReturnValueOnce({ promise: Promise.reject(Object.assign(new Error("404"), { missing: true })), destroy: async () => {} });
+    expect(await pdfRegionPicture("/api/media/a.pdf", 1, area)).toBeNull();
   });
 
   it("is not drawn for someone refused", async () => {

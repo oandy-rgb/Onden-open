@@ -13,8 +13,8 @@
 import { createElement } from "react";
 import type { Root } from "react-dom/client";
 import { blockHome } from "./blockHome";
-import { embedExcerpt, type EmbedExcerpt, type ResolvedEmbed } from "./embeds";
-import { drawingRegion, drawingSvg, embedSource } from "./embedSources";
+import { embedExcerpt, quotedArea, type EmbedExcerpt, type ResolvedEmbed } from "./embeds";
+import { drawingRegion, drawingSvg, embedSource, lastDrawingRegion } from "./embedSources";
 import { loadedOnFirstUse } from "./loadedOnFirstUse";
 import { onDrawingChange } from "./drawingChanges";
 import { requestInkRegionFocus } from "./inkRegionFocus";
@@ -370,14 +370,25 @@ export function mountEmbed(el: HTMLElement, embed: ResolvedEmbed, host: EmbedHos
     });
   };
   // `![[drawing|ink=頁@x,y,w,h]]`: one region of one page, redrawn when the drawing is saved here.
-  const region = embed.kind === "drawing" || (embed.kind === "note" && !embed.heading) ? embed.ref.inkRegion : null;
-  const drawRegion = (quoted: InkRegion) => {
-    drawingRegion(embed.node.id, quoted).then((picture) => {
-      if (!live) return;
-      if (picture.kind === "picture") renderDrawing(el, picture.svg, embed, host, quoted);
-      else renderNotice(el, regionNotice(picture), picture.kind);
-    }, () => { if (live) renderLink(el, embed, host); });
+  const region = quotedArea(embed);
+  let shown: InkRegionPicture | null = null;
+  const showRegion = (picture: InkRegionPicture, quoted: InkRegion) => {
+    if (picture === shown) return;
+    shown = picture;
+    if (picture.kind === "picture") renderDrawing(el, picture.svg, embed, host, quoted);
+    else renderNotice(el, regionNotice(picture), picture.kind);
   };
+  const drawRegion = (quoted: InkRegion) => {
+    drawingRegion(embed.node.id, quoted).then((picture) => { if (live) showRegion(picture, quoted); }, () => {
+      if (!live) return;
+      shown = null;
+      renderLink(el, embed, host);
+    });
+  };
+  // Drawn before on this page (its line was moved, or scrolled away and back): that picture stands from the first moment, at its
+  // full height, and is only replaced if asking again gives another.
+  const last = region && lastDrawingRegion(embed.node.id, region);
+  if (region && last) showRegion(last, region);
   const draw = () => {
     if (region) {
       drawRegion(region);

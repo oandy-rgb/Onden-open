@@ -45,12 +45,11 @@ import { parseBlocks, type ParsedBlock } from "@onden/markdown";
 import { db } from "../dbKysely.js";
 import { sha256Hex } from "../utils.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js";
-import { anchorsOfVersion, bodyBaseHashOf, compareStamps, readUnit, resolveBodyAnchors, shownHeadsOf, type AnchorFact } from "../spine/stampedMerge/index.js";
+import { anchorsOfVersion, readUnit, resolveBodyAnchors, shownHeadsOf, type AnchorFact } from "../spine/stampedMerge/index.js";
 import { deriveChangeSet, listNoteAnchors, moveAnchorFacts } from "./blockAnchors/index.js";
 import { commonBaseOf, mergeHeads } from "./noteMerge/index.js";
 import { putBlob } from "./blobs.js";
 import { linkShownText } from "../spine/historyLayer.js";
-import { noteViewMerge } from "./bodyShadow/index.js";
 import { notesWithIds } from "./wikilinkEdges.js";
 import type { MoveNote } from "@onden/contract";
 
@@ -165,9 +164,6 @@ export async function refreshShownBodies(workspaceId: string, noteIds?: readonly
     await db.insertInto("note_shown_bodies").values(values).onConflict((oc) => oc.column("node_id").doUpdateSet({
       markdown: values.markdown, kind: values.kind, head_origin: values.head_origin, head_seq: values.head_seq, head_content_hash: values.head_content_hash, move_notes: values.move_notes,
     })).execute();
-    // counted beside it, compared later (the shadow mode); a view that did not merge the heads has no merged text to compare with
-    const { kind, of } = shown.row;
-    await noteViewMerge(id, { ...of, shownHash: kind === "needs-decision" ? null : shownHash, conflict: kind === "conflict" });
   }
   return out;
 }
@@ -180,9 +176,7 @@ async function rowHolds(noteId: string, text: string, row: NonNullable<WorkedOut
 }
 
 /** What one note shows and, when it has a row, what the row holds. */
-type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string }; of: ShownOf; moveNotes?: MoveNote[] } | null };
-/** The heads the text was made of, as noteViewMerge takes them. */
-type ShownOf = Pick<Parameters<typeof noteViewMerge>[1], "heads" | "baseHash" | "headHash">;
+type WorkedOut = { text: string; row: { kind: ShownBodyKind; head: { origin: string; seq: number; contentHash: string }; moveNotes?: MoveNote[] } | null };
 
 async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> {
   const unit = await readUnit(workspaceId, { table: "content_nodes", row: noteId, field: "body" });
@@ -191,7 +185,6 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
   const stored = typeof unit[0]?.value === "string" ? unit[0].value : "";
   const heads = shownHeadsOf(unit);
   if (new Set(heads.map((h) => h.value as string)).size < 2) return { text: stored, row: null };
-  const baseHash = bodyBaseHashOf(heads);
   const { resolution: r, moveNotes } = await mergeHeads(noteId, unit, baseTextOf);
   if (r.kind === "single") return { text: r.text, row: null };
   // the row hangs on one of the other heads (the winner has no row there): the first of them, by the order the unit holds them
@@ -200,12 +193,7 @@ async function workOut(workspaceId: string, noteId: string): Promise<WorkedOut> 
     .where("row_key", "=", noteId).where("field", "=", "body").where("origin", "=", other.stamp.origin).where("seq", "=", String(other.stamp.seq)).orderBy("content_hash").executeTakeFirst();
   // a head this node holds only as the winner's twin is no row of sync_stamp_heads: nothing to hang a row on, and nothing else to show
   if (!stamp) return { text: stored, row: null };
-  // one head per text, the oldest stamp's: the writes resolveBody merges
-  const written = new Map([...heads].sort((a, b) => compareStamps(b.stamp, a.stamp)).map((h) => [h.value as string, h.stamp] as const));
-  const of = {
-    baseHash, headHash: sha256Hex(stored), heads: [...written].map(([text, s]) => ({ origin: s.origin, seq: s.seq, hash: sha256Hex(text) })),
-  };
-  return { text: r.text, row: { kind: r.kind, head: { origin: other.stamp.origin, seq: other.stamp.seq, contentHash: stamp.content_hash }, of, moveNotes } };
+  return { text: r.text, row: { kind: r.kind, head: { origin: other.stamp.origin, seq: other.stamp.seq, contentHash: stamp.content_hash }, moveNotes } };
 }
 
 /**

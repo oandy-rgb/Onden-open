@@ -3,7 +3,7 @@
 // Run from packages/backend: npx tsx scripts/measure-paragraph-merge-rules.mts [histories per cell] [seed ...]
 import { makeRng, type Rng } from "../src/test/helpers/distSim/rng.js";
 import { mergeBody, type BodyMerge } from "../src/services/eventLog/index.js";
-import { mergeHeadsByParagraphs } from "../src/services/noteMerge/index.js";
+import { answerByParagraphs } from "../src/services/noteMerge/paragraphs.js";
 
 // ---- the notes ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -231,9 +231,7 @@ async function answer(rule: Rule, base: string, texts: readonly string[]): Promi
       return { merged: r.merged, clean: so.clean && r.clean, conflicts: [...so.conflicts, ...r.conflicts], path: "lines" };
     }, { merged: oldest!, clean: true, conflicts: [], path: "lines" });
   }
-  const heads = texts.map((text, k) => ({ text, stamp: { wall: 100 - k, counter: 0, origin: "abc"[k]!, seq: 1 } }));
-  const r = await mergeHeadsByParagraphs("measure", heads, base, rule === "rule6");
-  if ("reason" in r) throw new Error(`no answer: ${r.reason}`);
+  const r = answerByParagraphs(base, texts.map((text, k) => ({ writer: { origin: "abc"[k]!, seq: 1 }, text })));
   return { ...r.merge, path: r.path };
 }
 

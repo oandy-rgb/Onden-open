@@ -114,6 +114,18 @@ describe.skipIf(!isTestDatabase())("each write path records the edit of its vers
     });
   }, 120_000);
 
+  it("a save over a newer text that the writer wins whole is still a server merge: the edit log says merged, though the text stored is the writer's own", async () => {
+    const n = await node("edits-won-whole");
+    const world = await buildSourceWorld(n);
+    await onNode(n, async () => {
+      const id = await newNote(world, "a one\n\nb two");
+      await world.call("PATCH", `/api/nodes/${id}`, { markdown: "a FIRST\n\nb two" });
+      await world.call("PATCH", `/api/nodes/${id}`, { markdown: "a SECOND\n\nb two", base_markdown: "a one\n\nb two" });
+      expect(await lastEdit(id)).toMatchObject({ text: "a SECOND\n\nb two", lands: "merged" });
+      await expectLogHolds(id);
+    });
+  }, 120_000);
+
   it("a writer that knows the version it started from (a collaboration room) names it: parent_by editor; a key that does not hold that text is not taken", async () => {
     const n = await node("edits-named");
     const world = await buildSourceWorld(n);

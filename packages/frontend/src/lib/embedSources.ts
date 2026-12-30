@@ -59,7 +59,8 @@ const drawn = new Map<string, Drawn>();
  *  row). `pages`/`pagesInk`: its page list and the strokes of those pages, whose PDF pages an area can quote. */
 type DrawingValues = { stored: NoteHandwritingSource; text: string | null; images: string | null; pages: string | null; pagesInk: string | null };
 const pending = new Map<string, { at: number; serial: number; done: Promise<DrawingValues> }>();
-const regions = new Map<string, { version: string; picture: InkRegionPicture }>();
+/** The last picture of each quoted area. `complete`: false for one with a hole in it, which is drawn again when next asked for. */
+const regions = new Map<string, { version: string; picture: InkRegionPicture; complete: boolean }>();
 
 /** The note's stored handwriting (and the text boxes and pictures laid on its pages). */
 function drawingValues(nodeId: string): Promise<DrawingValues> {
@@ -97,13 +98,13 @@ export function drawingSvg(nodeId: string): Promise<string | null> {
 /** The part of one page of the note's drawing inside `region` (`![[drawing|ink=…]]`): the picture, or
  *  why there is none (the page is gone, nothing is drawn there now, the rectangle is off the page). */
 export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkRegionPicture> {
-  const key = `${nodeId}|${formatInkRegion(region)}`;
+  const key = regionKey(nodeId, region);
   return drawingValues(nodeId).then(async ({ stored, text, images, pages, pagesInk }) => {
     const pdf = pdfPageOf(pages, region.page);
     const ink = pdf ? null : pageHandwriting(stored, region.page);
     const version = `${ink}\u0000${text}\u0000${images}\u0000${pdf ? `${pages}\u0000${pagesInk}` : ""}`;
     const cached = regions.get(key);
-    if (cached && cached.version === version) return cached.picture;
+    if (cached?.complete && cached.version === version) return cached.picture;
     await loadEdgeCovers(images);
     const imageSrc = (src: string) => mediaSrc(src, { apiBase: getApiBase() });
     const stickerSrc = Object.assign((src: string) => imageSrc(src), { cover: stickerCoverOf });
@@ -117,10 +118,16 @@ export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkReg
       complete = !drawn?.unshown;
       picture = drawn ? inkRegionToSvg(pagesInk, region, { ...layers, backdrop: { href: drawn.href, at: region, page: drawn.page } }) : { kind: "page" };
     } else picture = inkRegionToSvg(ink, region, layers);
-    if (complete) regions.set(key, { version, picture }); // one with a hole in it is drawn again next time
+    regions.set(key, { version, picture, complete });
     return picture;
   });
 }
+
+/** The picture `drawingRegion` last gave for this area, to show at once while it is asked again; null when there is none. */
+export function lastDrawingRegion(nodeId: string, region: InkRegion): InkRegionPicture | null {
+  return regions.get(regionKey(nodeId, region))?.picture ?? null;
+}
+const regionKey = (nodeId: string, region: InkRegion) => `${nodeId}|${formatInkRegion(region)}`;
 
 /** The file and page number of the PDF page `key` of a note's page list, or null when the list names no such page. */
 function pdfPageOf(list: string | null, key: string): { file: string; page: number } | null {

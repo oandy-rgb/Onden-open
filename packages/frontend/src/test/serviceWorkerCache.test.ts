@@ -366,6 +366,48 @@ describe("service worker offline cache", () => {
 // How a broken or old worker gets out of the way (docs/agents/decisions-core-sync.md, 「壞掉的 service worker 怎麼自救」):
 // after a deploy the offline shell is that deploy's page from the first opening that reaches the server, and never a build
 // this device has not opened (its code files would not be cached: e2e/fullstack/offlineShell.spec.ts).
+// Handing the page one branch of the network's stream while the other goes to the cache makes Chromium drop the page's
+// request now and then, and an open workspace then shows its error screen (the file is not asked for twice).
+describe("a build file is handed to the page only once it has all arrived", () => {
+  /** The network answers with a body this test feeds by hand. */
+  function fedByHand() {
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    (globalThis as unknown as { swFetch: { mockImplementationOnce: (f: () => Promise<Response>) => void } }).swFetch
+      .mockImplementationOnce(async () => new Response(new ReadableStream<Uint8Array>({ start: (c) => { body = c; } })));
+    return {
+      send: (text: string) => body.enqueue(new TextEncoder().encode(text)),
+      end: () => body.close(),
+      cut: () => body.error(new TypeError("network error")),
+    };
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("waits for the whole file, then keeps the same bytes", async () => {
+    const network = fedByHand();
+    let answered = false;
+    const answer = request("/_astro/part.js").then((res) => { answered = true; return res; });
+    await settled();
+    network.send("export default ");
+    await settled();
+    expect(answered).toBe(false);
+    network.send("1;");
+    network.end();
+    expect(await (await answer)!.text()).toBe("export default 1;");
+    expect(await (await request("/_astro/part.js"))!.text()).toBe("export default 1;");
+    expect(fetched).not.toContain("/_astro/part.js"); // the second answer is the kept copy (the first was fed by hand)
+  });
+
+  it("a file that is cut off on the way fails, and nothing of it is kept", async () => {
+    const network = fedByHand();
+    const answer = request("/_astro/part.js");
+    await settled();
+    network.send("export def");
+    network.cut();
+    expect((await answer)!.type).toBe("error");
+    expect((await (await request("/_astro/part.js"))!.text())).toBe("body of /_astro/part.js");
+  });
+});
+
 describe("after a deploy the offline shell follows the first opening that reaches the server", () => {
   const shell = () => caches.api.match("/").then((r) => r?.text());
   /** A device that used build v1 for a while: its shell and its HTTP cache both hold v1's page. */

@@ -1,10 +1,13 @@
 // A paragraph only one side moved (services/noteMerge/moved.ts) and the check every "merged" answer passes (lineCheck.ts):
 // docs/architecture/proposals/blocks-moves-conflicts-2026-12-24.md §4.2. The numbered rows are that section's fixed cases.
 import { describe, expect, it } from "vitest";
-import { mergeSavedTextByParagraphs } from "../services/noteMerge/index.js";
+import { answerByParagraphs } from "../services/noteMerge/paragraphs.js";
 
-/** What a save gets with the paragraph switch on. `x` is the side a conflict shows. */
-const run = (base: string, x: string, y: string) => mergeSavedTextByParagraphs(base, x, y, undefined);
+/** What a save gets from the paragraph merge, and which way it was reached. `x` is the side a conflict shows. */
+const run = (base: string, x: string, y: string) => {
+  const { merge, path } = answerByParagraphs(base, [{ writer: { origin: "sent", seq: 1 }, text: x }, { writer: { origin: "held", seq: 1 }, text: y }]);
+  return { ...merge, path };
+};
 
 const [甲, 乙, 丙, 丁, 戊, 己, 新] = ["甲段講天氣很好。", "乙段說午餐吃麵。", "丙段記下週要考試。", "丁段寫回家作業。", "戊段是晚上的事。", "己段最後收尾。", "新段是另外一件事。"];
 const P = (...p: string[]) => p.join("\n\n");

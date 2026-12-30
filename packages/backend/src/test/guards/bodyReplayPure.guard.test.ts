@@ -1,6 +1,5 @@
 // Guard: the Eg-walker replay (services/bodyReplay) stays a pure function that no write path can reach (proposal eg-walker-step2-2026-12-20
-// §3.1). It reads no database, clock or randomness. It is reached through one caller in the product, the paragraph merge (services/noteMerge/compose.ts),
-// behind a switch that is off (eg-walker-step3-2026-12-24); the shadow mode asks that module what it would answer.
+// §3.1). It reads no database, clock or randomness. It is reached through one caller in the product, the paragraph merge (services/noteMerge/compose.ts).
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";

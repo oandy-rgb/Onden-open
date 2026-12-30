@@ -1,6 +1,6 @@
 // A note's versions read as a history of edits (note_body_edits, migration 307): what each version was made from, and whether that can be trusted.
 // Read only. Its readers are the merge of a note's heads (services/noteMerge: mergeByHistory, through merges), the saves that record what they hold
-// (watchHeldVersions), and the shadow comparison (services/bodyShadow/compare.ts), which replays one line of edits (editsBack).
+// (watchHeldVersions).
 // Everything read here travels between nodes with the versions, so two nodes holding the same history answer the same.
 import { sql } from "kysely";
 import type { BodyMerge } from "./eventLog/index.js";
@@ -15,14 +15,19 @@ import { movesAcross, type Drag } from "./blockMoves/index.js";
 import { deriveBodyEditOps } from "./bodyEditOps.js";
 import { REPLAY_BUDGET } from "./bodyReplay/index.js";
 
-/** Why a run of edits cannot be followed (services/bodyShadow/compare.ts says what each means). */
+/** Why a run of edits cannot be followed:
+ *    chain_broken    a text needed is not held here, or the sides cannot be traced to one version through edits this node holds
+ *    merged_on_path  a version on the way is one the server merged: its row names one of its two parents
+ *    parent_latest   the writer's edit is on another text than the one it started from
+ *    parent_guessed  an edit on the way found its parent by its text, and an earlier version holds the same text
+ *    too_large       over the replay's budget */
 export type Unreplayable = "chain_broken" | "merged_on_path" | "parent_latest" | "parent_guessed" | "too_large";
 export type Edit = { version_key: string; parent: string; parent_by: string; source: "typed" | "derived" | "system"; lands: string; ops: BodyEditOp[]; moves: BlockMoveRecord[] | null; guessed: boolean };
 
 /** The edits from `from` back towards `to`, newest first: the walk stops at `to`, at a version with no edit, after a merged one (nothing behind it can be
  *  replayed), or after `steps` more rows than the first.
  *  `guessed`: found by its text's hash while an earlier version of the note holds that text too, so it may be the wrong one. */
-export async function editsBack(noteId: string, from: string, to: string, steps: number): Promise<Edit[]> {
+async function editsBack(noteId: string, from: string, to: string, steps: number): Promise<Edit[]> {
   return (await sql<Edit>`
     WITH RECURSIVE walk AS (
       SELECT e.version_key, e.parent_keys[1] AS parent, e.parent_by, e.source, e.lands, e.ops, e.moves, e.gen, 1 AS depth
@@ -42,9 +47,9 @@ export async function editsBack(noteId: string, from: string, to: string, steps:
       FROM walk w ORDER BY w.depth`.execute(db)).rows;
 }
 
-export const doubt = (edit: Edit): Unreplayable | null => (edit.parent_by === "latest" ? "parent_latest" : edit.guessed ? "parent_guessed" : null);
+const doubt = (edit: Edit): Unreplayable | null => (edit.parent_by === "latest" ? "parent_latest" : edit.guessed ? "parent_guessed" : null);
 
-export async function versionText(noteId: string, key: string): Promise<{ text: string; hash: string } | null> {
+async function versionText(noteId: string, key: string): Promise<{ text: string; hash: string } | null> {
   return (await sql<{ text: string; hash: string }>`
     SELECT b.content AS text, v.content_hash AS hash FROM note_versions v JOIN blobs b ON b.hash = v.content_hash
      WHERE v.note_id = ${noteId}::uuid AND v.unit = 'body' AND v.version_key = ${key}`.execute(db)).rows[0] ?? null;

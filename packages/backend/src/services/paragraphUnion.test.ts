@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitUnits, unitDice } from "./eventLog/index.js";
-import { mergeSavedTextByParagraphs, sameParagraph } from "./noteMerge/index.js";
+import { mergeSavedText, sameParagraph } from "./noteMerge/index.js";
 import { noteWith, paragraphUnion, withoutRepeats, wordsOfBoth } from "./paragraphUnion.js";
 
 const HEAP_MB = 256;
@@ -335,7 +335,7 @@ describe("noteWith", () => {
   // `\r` hid the block behind the list mark: the item was merged line by line, each time with twice the blank lines, until the memory was gone
   it("a code block in a list item of a note with Windows line breaks: two saves that each change a line of it are asked about", () => {
     const note = (a: number, b: number) => `作業\n\n- \`\`\`js\n  let a = ${a}\n  let b = ${b}\n  \`\`\`\n- 記得複習\n`.replaceAll("\n", "\r\n");
-    const got = mergeSavedTextByParagraphs(note(1, 2), note(10, 2), note(1, 20), undefined);
+    const got = mergeSavedText(note(1, 2), note(10, 2), note(1, 20), { by: "person" });
     expect([got.merged, got.conflicts.length]).toEqual([note(10, 2), 1]);
   });
 
@@ -348,13 +348,13 @@ describe("noteWith", () => {
 
   it("a formula being typed, not closed yet, does not make one paragraph of what stands after it", () => {
     const note = (first: string, last: string) => `${first}上課筆記\n\n記得複習\n\n${last}\n`;
-    expect(mergeSavedTextByParagraphs(note("", "買牛奶"), note("$$\n\n", "買牛奶"), note("", "買牛奶和蛋"), undefined))
+    expect(mergeSavedText(note("", "買牛奶"), note("$$\n\n", "買牛奶"), note("", "買牛奶和蛋"), { by: "person" }))
       .toMatchObject({ merged: note("$$\n\n", "買牛奶和蛋"), conflicts: [] });
   });
 
   it("a formula not closed yet in a list item does not take in the items after it", () => {
     const note = (first: string, last: string) => `- 第一題\n${first}- 第二題\n  $$\n  b\n  $$\n- ${last}\n`;
-    expect(mergeSavedTextByParagraphs(note("", "第三題"), note("  $$\n", "第三題"), note("", "第三題（要交）"), undefined))
+    expect(mergeSavedText(note("", "第三題"), note("  $$\n", "第三題"), note("", "第三題（要交）"), { by: "person" }))
       .toMatchObject({ merged: note("  $$\n", "第三題（要交）"), conflicts: [] });
   });
 

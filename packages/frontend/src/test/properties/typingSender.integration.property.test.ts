@@ -715,11 +715,13 @@ describe.runIf(enabled)("sending recorded typing", () => {
 
 // ── through the editor's draft (draftActions.ts, draftTyping.ts) ────────────
 
-type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions") };
+type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions"); rooms: typeof import("../../lib/data/draftRoomHold") };
 
 async function editorPage(options?: { offline: boolean }): Promise<EditorPage> {
   const page = await openPage(options);
-  return { ...page, drafts: await import("../../lib/data/draftActions") };
+  const drafts = await import("../../lib/data/draftActions");
+  const rooms = await import("../../lib/data/draftRoomHold");
+  return { ...page, drafts, rooms };
 }
 const nodeOn = async (_page: EditorPage, note: string) => ({ ...JSON.parse((await direct("GET", `/api/nodes/${note}`)).text), id: note });
 /** The page opens the note's editor, on the note as the server has it (or as this page last read it: `markdown`). */
@@ -901,4 +903,347 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     expect(count(await bodyOf(note), "w-left")).toBe(1);
     expect(await queued(page)).toEqual([]);
   });
+
+  // ── leaving, rooms, rewrites ─────────────────────────────────────────────
+
+  /** Both kinds of page: one that queues writes, and one whose writes count on this device. */
+  const KINDS = [["a web page", false], ["a page whose writes count on this device", true]] as const;
+  async function asKind(device: boolean, body: () => Promise<void>): Promise<void> {
+    const host = await import("../../lib/hostCapabilities");
+    const real = host.hostCan;
+    const spy = device ? vi.spyOn(host, "hostCan").mockImplementation((name) => name === "deviceSync" || real(name)) : null;
+    try { await body(); } finally { spy?.mockRestore(); }
+  }
+  const rowOn = (page: EditorPage, note: string) => tabContext.run(page.tab, () => page.tab.mods.appStore.getNode(note)?.markdown ?? "");
+  const unsentCards = async (page: EditorPage) => (await recovery(page)).map((card) => card.body);
+
+  it.each(KINDS)("sends what is typed after leaving a note and coming straight back: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      await show(page, note);
+      press(page, note, "w-one");
+      // away and back in one go, before anything of the first record's closing has happened
+      const rows = [await nodeOn(page, other), await nodeOn(page, note)];
+      tabContext.run(page.tab, () => {
+        page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== other), rows[0]] }));
+        page.drafts.resetDraftForNode(rows[0]);
+        page.drafts.resetDraftForNode({ ...rows[1], markdown: rowOn(page, note) });
+      });
+      press(page, note, "w-two");
+      await rest(page);
+      await flush(page);
+      const body = await bodyOf(note);
+      expect([count(body, "w-one"), count(body, "w-two")], body).toEqual([1, 1]);
+      expect(status(page)).toBe("saved");
+    });
+  });
+
+  it.each(KINDS)("keeps what was typed before the record opened through leaving and coming back: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      await show(page, other);
+      const rows = [await nodeOn(page, note), await nodeOn(page, other)];
+      tabContext.run(page.tab, () => {
+        page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), rows[0]] }));
+        page.drafts.resetDraftForNode(rows[0]);
+        page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-early" });
+        page.drafts.resetDraftForNode(rows[1]);
+        page.drafts.resetDraftForNode(rows[0]);
+      });
+      expect(onScreen(page, note)).toContain("w-early");
+      await rest(page);
+      expect(onScreen(page, note)).toContain("w-early");
+      press(page, note, "w-next");
+      await rest(page);
+      await flush(page);
+      const body = await bodyOf(note);
+      expect([count(body, "w-early"), count(body, "w-next")], body).toEqual([1, 1]);
+    });
+  });
+
+  it.each(KINDS)("keeps what was typed when the page leaves before the record is open: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    await asKind(device, async () => {
+      let page = await editorPage();
+      const row = await nodeOn(page, note);
+      tabContext.run(page.tab, () => {
+        page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes, row] }));
+        page.drafts.resetDraftForNode(row);
+      });
+      // (a key comes a moment after the editor, the record's storage has not answered yet)
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      press(page, note, "w-quick");
+      page.tab.fire("pagehide");
+      kill(page);
+      page = await editorPage();
+      await flush(page);
+      expect(count(await bodyOf(note), "w-quick")).toBe(1);
+    });
+  });
+
+  it.each(KINDS)("sends the body on a manual save without waiting for a pause: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      await show(page, note);
+      await rest(page);
+      tabContext.run(page.tab, () => page.tab.mods.appStore.setAppState({ selectedId: note }));
+      press(page, note, "w-manual");
+      await drive(inPage(page, () => page.drafts.saveDraft(note)));
+      expect(count(await bodyOf(note), "w-manual")).toBe(1);
+    });
+  });
+
+  it.each(KINDS)("records what is typed after a room lets go of a note opened again while it held it: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      await show(page, note);
+      await rest(page);
+      const hold = tabContext.run(page.tab, () => page.rooms.holdNoteForRoom(note))!;
+      await show(page, other);
+      await show(page, note);
+      await run(page, async () => { hold.release({ stored: true }); });
+      press(page, note, "w-after");
+      expect(status(page)).toBe("unsaved");
+      await rest(page);
+      await flush(page);
+      expect(count(await bodyOf(note), "w-after")).toBe(1);
+      expect(status(page)).toBe("saved");
+    });
+  });
+
+  it.each(KINDS)("records the room's unstored words when the room lets go: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      await show(page, note);
+      await rest(page);
+      const hold = tabContext.run(page.tab, () => page.rooms.holdNoteForRoom(note))!;
+      press(page, note, "w-room");
+      await run(page, async () => { hold.release({ stored: false, base: "start" }); });
+      press(page, note, "w-after");
+      await rest(page);
+      await flush(page);
+      const body = await bodyOf(note);
+      expect([count(body, "w-room"), count(body, "w-after")], body).toEqual([1, 1]);
+    });
+  });
+
+  it.each(KINDS)("shows words typed offline on the note's row, also after a reload: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    await asKind(device, async () => {
+      let page = await editorPage();
+      await show(page, note);
+      await show(page, other);
+      await show(page, note);
+      tabContext.run(page.tab, () => page.tab.goOffline());
+      press(page, note, "w-away");
+      await show(page, other);
+      await rest(page, "net");
+      expect(rowOn(page, note)).toContain("w-away");
+      // the server's copy put over the row meanwhile does not take the unsent words off it
+      await run(page, async () => { page.tab.mods.appStore.setData((state) => ({ ...state, nodes: state.nodes.map((n) => (n.id === note ? { ...n, markdown: "start" } : n)) })); });
+      await rest(page, "net");
+      expect(rowOn(page, note)).toContain("w-away");
+      kill(page);
+      page = await editorPage({ offline: true });
+      const row = await nodeOn(page, note);
+      await run(page, async () => { page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), row] })); });
+      await rest(page, "net");
+      expect(rowOn(page, note)).toContain("w-away");
+      page.tab.goOnline();
+      await rest(page);
+      await flush(page);
+      expect(count(await bodyOf(note), "w-away")).toBe(1);
+    });
+  });
+
+  it("shows a rewrite of the whole body made offline while typed words wait, and keeps every word once", async () => {
+    start();
+    const note = await makeNote("start\n\nmiddle");
+    const page = await editorPage();
+    await show(page, note);
+    await rest(page);
+    tabContext.run(page.tab, () => page.tab.goOffline());
+    press(page, note, "w-before");
+    await rest(page, "net");
+    const session = tabContext.run(page.tab, () => page.drafts.beginNoteSession(note));
+    const from = onScreen(page, note);
+    const to = from.replace("middle", "w-rewritten");
+    await drive(inPage(page, () => page.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${note}`, body: JSON.stringify({ markdown: to, base_markdown: from }), online: false, idemKey: randomUUID() })), "net");
+    await run(page, async () => { session.adopt(to); });
+    expect(onScreen(page, note)).toBe(to);
+    press(page, note, "w-next");
+    await rest(page, "net");
+    page.tab.goOnline();
+    await rest(page);
+    await flush(page);
+    await flush(page);
+    const body = await bodyOf(note);
+    expect([count(body, "w-before"), count(body, "w-rewritten"), count(body, "w-next"), count(body, "middle")], body).toEqual([1, 1, 1, 0]);
+    expect(await unsentCards(page)).toEqual([]);
+  });
+
+  it.each(KINDS)("in any order of leaving, a room coming and going, offline, reloads, another device, composition and a rewrite, every word is there once: %s", async (_kind, device) => {
+    const tally = { typed: 0, rooms: 0, switches: 0, reloads: 0, offline: 0, composed: 0, rewrites: 0, others: 0 };
+    const paragraphs = ["p1;", "p2;", "p3;", "p4;"];
+    for (let round = 0; round < Math.ceil(RUNS / 2); round++) {
+      const seed = PROPS_SEED + round;
+      let state = (Math.imul(seed, 0x9e3779b1) >>> 0) || 1;
+      const below = (n: number) => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor((state / 2 ** 32) * n); };
+      const trace: string[] = [];
+      start();
+      // (each round's world counts its keys from the start again, and the database would answer a key it has seen with the old answer)
+      await q(`DELETE FROM idempotency_keys`);
+      await asKind(device, async () => {
+        const note = await makeNote(`start\n\n${paragraphs.join("\n\n")}`);
+        const other = await makeNote("other");
+        let page = await editorPage();
+        await show(page, note);
+        let shown = true;
+        let offline = false;
+        let composing = false;
+        let words = 0;
+        let rewritten = 0;
+        /** This page rewrote the body: what is typed next may go the draft's ordinary way, as with the switch off. */
+        let rewroteHere = false;
+        /** The room holding the note, with the text it last stored. */
+        let room: { hold: NonNullable<ReturnType<EditorPage["rooms"]["holdNoteForRoom"]>>; stored: string } | null = null;
+        const typed: string[] = [];
+        const owner = Symbol("ime");
+        const net = (): Fate => (offline ? "net" : "deliver");
+        const compose = (on: boolean) => { composing = on; tabContext.run(page.tab, () => page.drafts.setEditorComposing(note, on, owner)); };
+        const endRoom = async (stores: boolean) => {
+          const { hold, stored } = room!;
+          room = null;
+          const text = shown ? onScreen(page, note) : null;
+          if (stores && text !== null && !offline) {
+            await direct("PATCH", `/api/nodes/${note}`, { markdown: text, base_markdown: stored });
+            await run(page, async () => { hold.release({ stored: true }); });
+          } else await drive(inPage(page, async () => { hold.release({ stored: false, base: stored }); }), net());
+        };
+        for (let step = 0; step < 30; step++) {
+          // (keys are apart in time: what a key started by itself gets going; the device's storage answers only when driven)
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          const act = below(14);
+          if (act < 4 && shown) {
+            const word = `w${round}x${++words};`;
+            trace.push(`type ${word}`);
+            press(page, note, word);
+            typed.push(word);
+            tally.typed++;
+          } else if (act === 4) {
+            trace.push("wait");
+            await rest(page, net());
+          } else if (act === 5) {
+            trace.push(shown ? "leave" : "back");
+            if (composing) compose(false);
+            const to = shown ? other : note;
+            const row = { ...await nodeOn(page, to), ...(shown ? {} : { markdown: rowOn(page, note) || await bodyOf(note) }) };
+            tabContext.run(page.tab, () => {
+              page.tab.mods.appStore.setData((data) => ({ ...data, nodes: [...data.nodes.filter((n) => n.id !== to), row] }));
+              page.drafts.resetDraftForNode(row);
+            });
+            shown = !shown;
+            tally.switches++;
+            if (below(2)) await rest(page, net());
+          } else if (act === 6 && !room && shown && !offline && !composing) {
+            trace.push("room starts");
+            if (!await drive(inPage(page, () => page.drafts.flushPendingSave()))) continue;
+            const stored = await bodyOf(note);
+            const hold = tabContext.run(page.tab, () => page.rooms.holdNoteForRoom(note));
+            if (!hold) continue;
+            room = { hold, stored };
+            tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown: stored }));
+            tally.rooms++;
+          } else if (act === 7 && room) {
+            const stores = below(2) === 0;
+            trace.push(`room ends, ${stores ? "stored" : "not stored"}`);
+            await endRoom(stores);
+          } else if (act === 8) {
+            offline = !offline;
+            trace.push(offline ? "offline" : "online");
+            tabContext.run(page.tab, () => (offline ? page.tab.goOffline() : page.tab.goOnline()));
+            if (offline) tally.offline++; else await rest(page);
+          } else if (act === 9 && !room) {
+            trace.push("reload");
+            composing = false;
+            // (the ordinary save's own page-leaving order is saveTiming's to test, not this one's)
+            if (rewroteHere) await rest(page, net());
+            rewroteHere = false;
+            // (a reload, not a crash: the page is told it is going)
+            // (as useOverviewMode has a leaving page do)
+            tabContext.run(page.tab, () => { void page.drafts.flushPendingSave({ keepalive: true }); });
+            page.tab.fire("pagehide");
+            // (a browser runs what the listeners started before it goes on)
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            kill(page, below(2) === 0);
+            page = await editorPage({ offline });
+            await show(page, note);
+            shown = true;
+            tally.reloads++;
+          } else if (act === 10 && !offline && !room) {
+            const base = await bodyOf(note);
+            trace.push(`other device ${step}`);
+            await direct("PATCH", `/api/nodes/${note}`, { markdown: `${base}\n\nother${step};`, base_markdown: base });
+            tally.others++;
+          } else if (act === 11 && shown) {
+            trace.push(composing ? "composition ends" : "composition starts");
+            compose(!composing);
+            if (composing) tally.composed++;
+          } else if (act === 12 && shown && !room && !composing && rewritten < paragraphs.length) {
+            const row = await nodeOn(page, note);
+            const rewrite = await drive(inPage(page, () => page.drafts.beginBodyRewrite(row)), net());
+            if (!rewrite || !rewrite.body.includes(paragraphs[rewritten]!)) continue;
+            trace.push(`rewrite ${paragraphs[rewritten]}`);
+            const to = rewrite.body.replace(paragraphs[rewritten]!, `z${++rewritten};`);
+            await drive(inPage(page, () => page.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${note}`, body: JSON.stringify({ markdown: to, base_markdown: rewrite.body }), online: !offline, idemKey: randomUUID() })), net());
+            await run(page, async () => { rewrite.adopt(to); });
+            tally.rewrites++;
+            rewroteHere = true;
+          }
+        }
+        if (composing) compose(false);
+        if (room) await endRoom(true);
+        if (offline) tabContext.run(page.tab, () => page.tab.goOnline());
+        await rest(page);
+        for (let i = 0; i < 6; i++) await flush(page);
+        await rest(page);
+        const body = await bodyOf(note);
+        const cards = await recovery(page);
+        const why = `seed ${seed}\n${trace.join("\n")}\n${body}\n${w.backend.log.slice(-30).join("\n")}`;
+        for (const word of typed) expect(count(body, word), `${word}\n${why}`).toBe(1);
+        for (let i = 0; i < paragraphs.length; i++) expect([count(body, paragraphs[i]!), count(body, `z${i + 1};`)], why).toEqual(i < rewritten ? [0, 1] : [1, 0]);
+        expect(cards, why).toEqual([]);
+        expect(await queued(page), why).toEqual([]);
+        expect(await unsent(page), why).toEqual([]);
+        // (what a sync would do: the server's row into the store, and offered to the open editor)
+        if (shown) {
+          const row = await nodeOn(page, note);
+          await run(page, async () => {
+            page.tab.mods.appStore.setData((data) => ({ ...data, nodes: data.nodes.map((n) => (n.id === note ? row : n)) }));
+            page.drafts.applyRemoteNode(row);
+          });
+          expect(onScreen(page, note), why).toBe(body);
+        }
+      });
+      w.uninstall();
+    }
+    process.stdout.write(`[typing-editor] ${JSON.stringify(tally)}\n`);
+    expect(tally.typed).toBeGreaterThan(0);
+  }, 600_000);
 });

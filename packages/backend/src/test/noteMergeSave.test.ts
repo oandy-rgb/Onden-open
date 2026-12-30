@@ -25,7 +25,7 @@ const both = milk.replace("倒垃圾。", "倒回收。");
 const person = { by: "person", keep: undefined } as const;
 const undo = { by: "person", keep: "current" } as const;
 const run = { by: "run", keep: "current" } as const;
-const nothing = { conflicts: [], moveNotes: [], unmerged: undefined, overNewer: false, bothChanged: false, namedBase: undefined, keepApart: null };
+const nothing = { conflicts: [], moveNotes: [], unmerged: undefined, overNewer: false, namedBase: undefined, keepApart: null };
 
 describe("a write the note did not change under", () => {
   it.each([
@@ -44,7 +44,7 @@ describe("a write the note did not change under", () => {
 describe("a person's save over a newer text", () => {
   it("keeps both changes; the text as sent is a version of its own", async () => {
     expect(await mergeSave(NOTE, { base: BASE, sent: milk, held: trash }, person)).toEqual({
-      ...nothing, body: both, unmerged: milk, overNewer: true, bothChanged: true, namedBase: BASE, keepApart: { text: milk, kind: "updated" },
+      ...nothing, body: both, unmerged: milk, overNewer: true, namedBase: BASE, keepApart: { text: milk, kind: "updated" },
     });
     expect(history.asked).toEqual([["w", "n", sha256Hex(milk)]]);
   });
@@ -54,7 +54,7 @@ describe("a person's save over a newer text", () => {
     expect(await mergeSave(NOTE, { base: BASE, sent: milk, held: trash }, person)).toMatchObject({ body: both, unmerged: milk, keepApart: null });
   });
 
-  it("base re-sent unchanged (a title-only save) stores what the note holds, and is no change of the writer's", async () => {
+  it("base re-sent unchanged (a title-only save) stores what the note holds", async () => {
     expect(await mergeSave(NOTE, { base: BASE, sent: BASE, held: trash }, person)).toEqual({
       ...nothing, body: trash, unmerged: BASE, overNewer: true, namedBase: BASE,
     });
@@ -63,7 +63,7 @@ describe("a person's save over a newer text", () => {
 
   it("the same paragraph changed twice: the sent one is stored, the note's is handed back, nothing is set aside", async () => {
     const saved = await mergeSave(NOTE, { base: BASE, sent: milk, held: coffee }, person);
-    expect(saved).toMatchObject({ body: milk, unmerged: undefined, overNewer: true, bothChanged: true, namedBase: BASE, keepApart: null });
+    expect(saved).toMatchObject({ body: milk, unmerged: undefined, overNewer: true, namedBase: BASE, keepApart: null });
     expect(saved.conflicts.map((c) => c.current.trim())).toEqual(["買咖啡。"]);
   });
 });
@@ -71,7 +71,7 @@ describe("a person's save over a newer text", () => {
 describe("an undo over a newer text", () => {
   it("keeps what the note held where both changed, and sets the text it was putting back aside", async () => {
     const saved = await mergeSave(NOTE, { base: BASE, sent: milk, held: coffee }, undo);
-    expect(saved).toMatchObject({ body: coffee, unmerged: milk, bothChanged: true, keepApart: { text: milk, kind: "set_aside" } });
+    expect(saved).toMatchObject({ body: coffee, unmerged: milk, keepApart: { text: milk, kind: "set_aside" } });
     expect(saved.conflicts.map((c) => c.current.trim())).toEqual(["買豆漿。"]);
   });
 
@@ -80,8 +80,8 @@ describe("an undo over a newer text", () => {
     expect(history.asked).toEqual([]);
   });
 
-  it("an AI run's undo takes its change back without asking what was dragged, and is no person's change", async () => {
-    expect(await mergeSave(NOTE, { base: milk, sent: BASE, held: both }, run)).toMatchObject({ body: trash, conflicts: [], overNewer: true, bothChanged: false });
+  it("an AI run's undo takes its change back without asking what was dragged", async () => {
+    expect(await mergeSave(NOTE, { base: milk, sent: BASE, held: both }, run)).toMatchObject({ body: trash, conflicts: [], overNewer: true });
     // the paragraphs changed order since: a person's save would ask the history who dragged them
     await mergeSave(NOTE, { base: milk, sent: BASE, held: "寫作業。\n\n買豆漿。\n\n倒垃圾。\n" }, run);
     expect(history.dragsRead).toBe(0);
@@ -91,7 +91,7 @@ describe("an undo over a newer text", () => {
 describe("a block the writer says it dragged", () => {
   const dragged = "寫作業。\n\n買牛奶。\n\n倒垃圾。\n";
   it("is read for a person's save, with what the note changed kept", async () => {
-    expect(await mergeSave(NOTE, { base: BASE, sent: dragged, held: trash }, person)).toMatchObject({ body: dragged.replace("倒垃圾。", "倒回收。"), conflicts: [], bothChanged: true });
+    expect(await mergeSave(NOTE, { base: BASE, sent: dragged, held: trash }, person)).toMatchObject({ body: dragged.replace("倒垃圾。", "倒回收。"), conflicts: [] });
     expect(history.dragsRead).toBeGreaterThan(0);
   });
 });

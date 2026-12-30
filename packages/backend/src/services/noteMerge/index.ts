@@ -12,8 +12,6 @@
 //   withStretchesBack(base, version, shown)   `shown` without what it did where it removed or joined paragraphs `version` rewrote: a choice's text is merged with it
 //   inWordsOf(shown, base, version)         `version` with what only `shown` reworded in `shown`'s words: a choice that keeps both does not have it twice
 //
-//   mergeSavedTextByParagraphs, mergeHeadsByParagraphs   the same two answers with the switches on, whatever they are: what the shadow mode reports.
-//
 // An AI run's undo and redo merge by paragraphs whatever the switches say (undo.ts). Otherwise by paragraphs (paragraphs.ts, over the version the edit log
 // traces the heads back to), behind two switches (switches.ts), both on; off, by lines (mergeBody, what there was before). Where the paragraph merge cannot
 // answer, a person is asked about the whole text. All are pure functions of the synced state: the versions, their edits and the heads' stamps.
@@ -25,7 +23,7 @@ import { mayNameBase, mergeByHistory, movesBetween, type Unreplayable } from "..
 import { movedParagraphs, verifiedMoves, type Drag } from "../blockMoves/index.js";
 import { CURRENT_BODY_MERGE_RULE, mergeBody, splitUnits, type BodyMerge } from "../eventLog/index.js";
 import type { MergeSide } from "./compose.js";
-import { answerByParagraphs, mergeParagraphs, MOVED_MERGE_RULE, type Answer } from "./paragraphs.js";
+import { answerByParagraphs, mergeParagraphs, MOVED_MERGE_RULE } from "./paragraphs.js";
 import { mergeUndo } from "./undo.js";
 export { inWordsOf, withStretchesBack } from "./removedTogether.js";
 export { sameParagraph } from "./same.js";
@@ -73,15 +71,9 @@ async function movesOfWrite(noteId: string, base: string, sent: string, held: st
 
 /** A person's save by paragraphs. The writers' names only fix which of two insertions at one point comes first (the merge is computed once and
  *  stored): the text already held. */
-function savedByParagraphs(base: string, sent: string, held: string, { keep, moves: known }: Pick<Save, "keep" | "moves">): Answer {
+function savedByParagraphs(base: string, sent: string, held: string, { keep, moves: known }: Pick<Save, "keep" | "moves">): BodyMerge {
   const sides: MergeSide[] = [{ writer: { origin: "sent", seq: 1 }, text: sent, moves: known?.sent }, { writer: { origin: "held", seq: 1 }, text: held, moves: known?.held }];
-  return answerByParagraphs(base, keep === "current" ? sides.reverse() : sides);
-}
-
-/** The same with the switches on, the moves told by the order of the paragraphs: what the shadow mode reports. */
-export function mergeSavedTextByParagraphs(base: string, sent: string, held: string, keep: Save["keep"]): BodyMerge & { path: Answer["path"] } {
-  const { merge, path } = savedByParagraphs(base, sent, held, { keep });
-  return { ...merge, path };
+  return answerByParagraphs(base, keep === "current" ? sides.reverse() : sides).merge;
 }
 
 export function mergeSavedText(base: string, sent: string, held: string, how: Omit<Save, "moves">): BodyMerge {
@@ -91,7 +83,7 @@ export function mergeSavedText(base: string, sent: string, held: string, how: Om
 function mergeTexts(base: string, sent: string, held: string, { by, keep, moves }: Save): BodyMerge {
   if (by === "run") return mergeUndo(base, sent, held);
   if (!SAVE_MERGES_BY_PARAGRAPH) return keep === "current" ? mergeBody(base, held, sent) : mergeBody(base, sent, held);
-  return savedByParagraphs(base, sent, held, { keep, moves }).merge;
+  return savedByParagraphs(base, sent, held, { keep, moves });
 }
 
 /** A write over a stored note's body. */
@@ -111,8 +103,6 @@ type SaveMerge = {
   unmerged?: string;
   /** The note held another text than `base`: a server merge whatever it gave, and the edit log says so (also the writer's text winning whole). */
   overNewer: boolean;
-  /** A person and the note both changed the text since `base`. */
-  bothChanged: boolean;
   /** The version the write's event names as the one it was made from, which is what lets two heads be joined without asking: `base`, but not where the
    *  note shows two versions side by side and what is stored does not carry every line of `base` the writer kept (services/bodyLineage.ts mayNameBase).
    *  The event then names the note's last body event instead (db.ts) and the two versions just stay two. The change record is told `base` as it is. */
@@ -130,7 +120,7 @@ export async function mergeSave(
   { base, sent, held }: { base: string | undefined; sent: string | undefined; held: string },
   { by, keep, claimedMoves, sideBySide }: Write,
 ): Promise<SaveMerge> {
-  let body = sent ?? held, conflicts: BodyMerge["conflicts"] = [], moveNotes: readonly MoveNote[] = [], unmerged: string | undefined, bothChanged = false;
+  let body = sent ?? held, conflicts: BodyMerge["conflicts"] = [], moveNotes: readonly MoveNote[] = [], unmerged: string | undefined;
   const overNewer = sent !== undefined && base !== undefined && held !== base;
   // a `sent` equal to `base` (a title-only save re-sends the body it started from) merges to `held`: skipping it wrote the stale body back
   if (overNewer && held !== sent) {
@@ -138,7 +128,6 @@ export async function mergeSave(
     const merge = mergeTexts(base, body, held, { by, keep, moves });
     ({ merged: body, conflicts, moveNotes = [] } = merge);
     if (body !== sent) unmerged = sent;
-    bothChanged = sent !== base && by !== "run";
   }
   const namedBase = sideBySide && sent !== undefined && base !== undefined && body !== base && base !== held
     && await sideBySide() && !(await mayNameBase(note.id, base, unmerged ?? body, body)) ? undefined : base;
@@ -146,21 +135,19 @@ export async function mergeSave(
   const keepApart: SaveMerge["keepApart"] = conflicts.length > 0 && keep === "current" ? { text: sent!, kind: "set_aside" }
     : unmerged !== undefined && unmerged !== base && keep !== "current" && await bodyTextNotInHistory(note.workspaceId, note.id, sha256Hex(unmerged))
       ? { text: unmerged, kind: "updated" } : null;
-  return { body, conflicts, moveNotes, unmerged, overNewer, bothChanged, namedBase, keepApart };
+  return { body, conflicts, moveNotes, unmerged, overNewer, namedBase, keepApart };
 }
 
 /** One head's text and the stamp of the write that made it. */
 type HeadText = { stamp: Pick<Stamp, "wall" | "counter" | "origin" | "seq">; text: string };
 
-/** What the view of `heads` (one per text) comes to with the paragraph rule, whatever rule this build runs: the merged text, the version it was merged
- *  from (`named`, the one the heads name, or the one the edit log traces them back to) and how it was reached, or why there is no such version. */
-export async function mergeHeadsByParagraphs(noteId: string, heads: readonly HeadText[], named: string | null): Promise<(Answer & { base: string }) | { reason: Unreplayable | "bases_conflict" }> {
+/** What the view of `heads` (one per text) comes to with the paragraph rule: the merged text and the version it was merged from (`named`, the one
+ *  the heads name, or the one the edit log traces them back to), or why there is no such version. */
+async function headsByParagraphs(noteId: string, heads: readonly HeadText[], named: string | null): Promise<{ merge: BodyMerge; base: string } | { reason: Unreplayable | "bases_conflict" }> {
   const newestFirst = [...heads].sort((a, b) => compareStamps(b.stamp as Stamp, a.stamp as Stamp));
-  if (named !== null) return { ...answerByParagraphs(named, await withMoves(noteId, named, newestFirst.map((h) => ({ writer: h.stamp, text: h.text })))), base: named };
+  if (named !== null) return { merge: mergeParagraphs(named, await withMoves(noteId, named, newestFirst.map((h) => ({ writer: h.stamp, text: h.text })))), base: named };
   const writes = newestFirst.map((h) => ({ o: h.stamp.origin, s: h.stamp.seq, h: sha256Hex(h.text), wall: h.stamp.wall, counter: h.stamp.counter }));
-  const traced = await mergeByHistory(noteId, writes, async (base, sides) => mergeParagraphs(base, await withMoves(noteId, base, sides)));
-  // the trace does not say which way the answer was reached, and the view does not ask
-  return "reason" in traced ? traced : { merge: traced.merge, path: "paragraphs", base: traced.base };
+  return mergeByHistory(noteId, writes, async (base, sides) => mergeParagraphs(base, await withMoves(noteId, base, sides)));
 }
 
 const byLines: BodyMergeFn = (base, incoming, current) => {
@@ -196,7 +183,7 @@ export async function mergeHeads(noteId: string, unit: Unit, textOf: (hash: stri
   const oldestFirst = [...heads].sort((a, b) => compareStamps(a.stamp, b.stamp));
   const distinct = oldestFirst.filter((h, i) => oldestFirst.findIndex((o) => o.value === h.value) === i).reverse();
   if (distinct.length < 2) return asBefore();
-  const answer = await mergeHeadsByParagraphs(noteId, distinct.map((h) => ({ stamp: h.stamp, text: h.value as string })), named);
+  const answer = await headsByParagraphs(noteId, distinct.map((h) => ({ stamp: h.stamp, text: h.value as string })), named);
   if ("reason" in answer) return asBefore();
   const { merge: merged, base } = answer;
   const resolution: BodyResolution = merged.clean ? { kind: "merged", text: merged.merged } : { kind: "conflict", text: merged.merged, offered: distinct.slice(1) };

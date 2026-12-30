@@ -39,7 +39,7 @@ import { OpenOnlyLinks } from "../hooks/followWikilink";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "../lib/wikilinks";
 import { loadedPartLinks, usePartLinks } from "../lib/partLinkModule";
 import { setPendingCursor } from "../lib/cursorHandoff";
-import { embedSourceVersion, resolveEmbed, taskVersion } from "../lib/embeds";
+import { embedVersion, resolveEmbed } from "../lib/embeds";
 import { resolveTaskRef, taskRefById, useTaskRefs } from "../lib/taskRefs";
 import { NO_LINE_TASKS, lineTasksOf, taskBoxesShown } from "../lib/taskLineBoxes";
 import { getLocale, useT } from "../lib/i18n";
@@ -249,10 +249,10 @@ function EmbedBlock({ body, from, nodes, onNavigate }: {
   const partLinks = loadedPartLinks();
   const embed = useMemo(() => resolveEmbed(body, { id: fromId, space_id: fromSpace }, nodes, tasks), [body, fromId, fromSpace, nodes, tasks, partLinks]); // eslint-disable-line react-hooks/exhaustive-deps -- resolveEmbed reads the module through loadedPartLinks()
   // Re-render only when what is shown changes, not on every new nodes array.
-  // The source's text is part of it: a changed source (sync, local edit) redraws.
+  // What it is drawn from is part of it: a changed source (sync, local edit) redraws.
   const key = embed.kind === "missing" ? `missing:${body}`
-    : embed.kind === "task" ? `task:${body}:${embed.task ? taskVersion(embed.task) : "none"}`
-    : `${embed.kind}:${embed.node.id}:${embed.node.title}:${body}:${embedSourceVersion(embed.node)}`;
+    : embed.kind === "task" ? `task:${body}:${embedVersion(embed)}`
+    : `${embed.kind}:${embed.node.id}:${embed.node.title}:${body}:${embedVersion(embed)}`;
   const navigate = useRef(onNavigate);
   useEffect(() => { navigate.current = onNavigate; });
   const embedRef = useRef(embed);

@@ -1,17 +1,23 @@
 // What the two callers of the paragraph merge (services/noteMerge) get with its switches on, database-free: the save's merge, the view of a note's
-// heads, and the shadow comparison's version of both. The integration tests reach these only through Postgres.
+// heads. The integration tests reach these only through Postgres.
 import { describe, expect, it, vi } from "vitest";
-import { mergeHeads, mergeHeadsByParagraphs, mergeSavedText, mergeSavedTextByParagraphs, notesHistoryMayChange, storedViewsRule } from "../services/noteMerge/index.js";
+import { mergeHeads, mergeSavedText, notesHistoryMayChange, storedViewsRule } from "../services/noteMerge/index.js";
+import { answerByParagraphs } from "../services/noteMerge/paragraphs.js";
 import type { Unit } from "../spine/stampedMerge/unit.js";
 import { sha256Hex } from "../utils.js";
 import { mergeBody } from "../services/eventLog/index.js";
+import type { mergeByHistory } from "../services/bodyLineage.js";
 
 // no database here: no history says what was dragged
-vi.mock("../services/bodyLineage.js", async (original) => ({ ...(await original<typeof import("../services/bodyLineage.js")>()), movesBetween: async () => [] }));
+vi.mock("../services/bodyLineage.js", async (original) => ({ ...(await original<typeof import("../services/bodyLineage.js")>()), movesBetween: async () => [], mergeByHistory: byHistory }));
+/** Stands in for the edit log: what it gives for heads that name no version. */
+const byHistory = vi.hoisted(() => vi.fn());
 
 const BASE = "買牛奶。\n\n寫作業。\n\n倒垃圾。\n";
 const mine = BASE.replace("買牛奶。", "買豆漿。");
 const theirs = BASE.replace("買牛奶。", "買咖啡。");
+/** Which way the paragraph merge reached its answer. */
+const pathOf = (base: string, sent: string, held: string) => answerByParagraphs(base, [{ writer: { origin: "sent", seq: 1 }, text: sent }, { writer: { origin: "held", seq: 1 }, text: held }]).path;
 /** A paragraph moved. */
 const moved = "寫作業。\n\n買牛奶。\n\n倒垃圾。\n";
 
@@ -21,7 +27,7 @@ describe("a save's merge with the switch on", () => {
     expect(merge.merged).toBe(mine);
     expect(merge.clean).toBe(false);
     expect(merge.conflicts.map((c) => c.current.trim())).toEqual(["買咖啡。"]);
-    expect(mergeSavedTextByParagraphs(BASE, mine, theirs, undefined)).toEqual({ ...merge, path: "paragraphs" });
+    expect(pathOf(BASE, mine, theirs)).toBe("paragraphs");
   });
 
   it("keeps what the note held where the caller says so (an undo must not overwrite it)", () => {
@@ -33,11 +39,13 @@ describe("a save's merge with the switch on", () => {
 
   it("carries a paragraph one side moved, and asks about the whole text where it cannot answer", () => {
     const held = BASE.replace("倒垃圾。", "倒回收。");
-    expect(mergeSavedTextByParagraphs(BASE, moved, held, undefined)).toMatchObject({ path: "moved", clean: true, merged: "寫作業。\n\n買牛奶。\n\n倒回收。\n" });
+    expect(mergeSavedText(BASE, moved, held, { by: "person" })).toMatchObject({ clean: true, merged: "寫作業。\n\n買牛奶。\n\n倒回收。\n" });
+    expect(pathOf(BASE, moved, held)).toBe("moved");
     // one side has a paragraph twice that the other took to another place: no version holds it as often as an answer would
     const [base, copied, gone] = ["- 清單二\n\n- 清單一\n", "- 清單一\n\n- 清單一\n\n- 清單二\n", "- 清單二\n"];
-    expect(mergeSavedTextByParagraphs(base, copied, gone, undefined)).toEqual({
-      path: "whole", merged: copied, clean: false, conflicts: [{ base, incoming: copied, current: gone, before: "", after: "" }],
+    expect(pathOf(base, copied, gone)).toBe("whole");
+    expect(mergeSavedText(base, copied, gone, { by: "person" })).toEqual({
+      merged: copied, clean: false, conflicts: [{ base, incoming: copied, current: gone, before: "", after: "" }],
     });
     expect(mergeSavedText(base, copied, gone, { by: "person", keep: "current" }).merged).toBe(gone);
   });
@@ -48,7 +56,7 @@ describe("a save's merge with the switch on", () => {
     const base = text("Week 1.0", "Week 1.1", "Week 1.3"), added = text("Week 1.0", "Week 1.1", "Week 1.2", "Week 1.3"), removed = text("Week 1.1", "Week 1.3");
     const want = { merge: text("Week 1.1", "Week 1.2", "Week 1.3"), clean: true };
     for (const [one, other] of [[added, removed], [removed, added]] as const) {
-      const { merged, clean } = mergeSavedTextByParagraphs(base, one, other, undefined);
+      const { merged, clean } = mergeSavedText(base, one, other, { by: "person" });
       expect({ merge: merged, clean }).toEqual(want);
     }
   });
@@ -132,11 +140,13 @@ describe("the view of two heads with the paragraph rule", () => {
     expect(got.resolution).toMatchObject({ text: "寫作業。\n\n買牛奶。\n\n倒回收。\n" });
   });
 
-  it("the shadow comparison gets the same text and base, newest write first, and how it was reached", async () => {
-    const heads = [{ text: theirs, stamp: { wall: 1, counter: 0, origin: "b", seq: 1 } }, { text: mine, stamp: { wall: 2, counter: 0, origin: "a", seq: 1 } }];
-    const answer = await mergeHeadsByParagraphs("note", heads, BASE);
-    expect(answer).toMatchObject({ base: BASE, merge: { merged: mine, clean: false } });
-    expect(await mergeHeadsByParagraphs("note", [{ ...heads[0]!, text: moved }, { ...heads[1]!, text: BASE.replace("倒垃圾。", "倒回收。") }], BASE))
-      .toMatchObject({ base: BASE, path: "moved", merge: { merged: "寫作業。\n\n買牛奶。\n\n倒回收。\n" } });
+  it("heads that name no version are merged over the one the edit log finds, by the same rule", async () => {
+    const other = BASE.replace("倒垃圾。", "倒回收。");
+    byHistory.mockImplementation(async (_noteId: string, heads: Array<{ o: string; s: number }>, combine: Parameters<typeof mergeByHistory>[2]) => ({
+      merge: await combine(BASE, heads.map((h, i) => ({ writer: { origin: h.o, seq: h.s }, text: [mine, other][i]! }))), base: BASE,
+    }));
+    const got = await mergeHeads("note", unit({ text: mine, wall: 2, base: null }, { text: other, wall: 1, base: null }), held);
+    expect(got).toEqual({ resolution: { kind: "merged", text: mine.replace("倒垃圾。", "倒回收。") }, base: BASE });
+    expect(byHistory.mock.calls[0]![1].map((h: { h: string }) => h.h)).toEqual([sha256Hex(mine), sha256Hex(other)]);
   });
 });

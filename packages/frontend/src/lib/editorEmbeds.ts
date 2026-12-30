@@ -4,7 +4,7 @@ import { embedLine, fenceScanner, frontmatterEndLine, isHttpUrl, mediaSrc, type 
 import { parsedTree } from "./editorSyntax";
 import { redrawRegions, regionsToRedo } from "./editorRegions";
 import { docString } from "./editorDocText";
-import { embedSourceVersion, resolveEmbed, taskVersion } from "./embeds";
+import { embedVersion, resolveEmbed } from "./embeds";
 import { setEmbeddedTaskDone } from "./embedTasks";
 import { mountEmbed, pressSelectsExcerpt, type EditableEmbed } from "./embedDom";
 import type { WikilinkNode, WikilinkSource } from "./wikilinks";
@@ -77,7 +77,7 @@ function keepCaretOnPress(el: HTMLElement) {
 
 class EmbedWidget extends WidgetType {
   private cleanup: (() => void) | null = null;
-  /** `version`: the embedded note's text (embedSourceVersion), so a sync or
+  /** `version`: what the embed is drawn from (embedVersion), so a sync or
    *  local edit of the source redraws the widget and nothing else does. */
   constructor(readonly body: string, readonly version: string, readonly context: () => EmbedContext) { super(); }
   eq(other: EmbedWidget) { return other.body === this.body && other.version === this.version; }
@@ -191,7 +191,7 @@ export function embedLineRanges(state: EditorState, context: () => EmbedContext,
     if (nodes === null) ({ nodes, from } = context());
     const embed = resolveEmbed(ref.body, from, nodes);
     if (embed.kind === "missing") continue;
-    out.push({ from: line.from, to: line.to, body: ref.body, version: embed.kind === "task" ? (embed.task ? taskVersion(embed.task) : "task:none") : embedSourceVersion(embed.node) });
+    out.push({ from: line.from, to: line.to, body: ref.body, version: embedVersion(embed) });
   }
   return out;
 }

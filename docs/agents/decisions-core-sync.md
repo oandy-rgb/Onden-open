@@ -501,8 +501,8 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   這一版和 `created` 一樣是重播的起點，不寫修改、也不算漏記。
 - **換算是純函式**：`deriveBodyEditOps`（`blockAnchors/changes.ts` 的 `deriveChangeSet(…, { joinNear: false })`，相隔幾個字的兩處不合成一處，沒改的字不換身分）；從空白開始直接記成一筆插入。
 - **沒動的（第 1 批當時）**：合併規則與結果、修改包、快照、資料形狀（`syncClasses.json` 登記為 `separate`、第 3 批起跟著版本帶，見下一節）。永久刪除靠外鍵連鎖（`note_versions` → `note_body_edits`），不另寫清理。
-- **影子模式**（第 2 步第 1、2 批，2026-12-24，migration 322）：背景逐列驗這張表；存檔合併了兩份文字時，`updateNode` 多呼叫一句 `noteSaveMerge`（`services/bodyShadow`），背景用 `services/noteMerge` 的段落合併再算一次比對、只記計數與雜湊。永遠不改存檔結果。記錄那一句自己的錯誤（含等鎖超過 200 毫秒）留在函式裡、存檔照常；語句被取消（逾時、關機）或斷線時，它和存檔裡任何一句一樣會讓存檔失敗。
-  第 3 批（migration 323）：兩個頭的檢視也算。`refreshShownBodies` 多呼叫一句 `noteViewMerge`，同樣只記、不能讓收包失敗。
+- **影子模式已拿掉**（2026-12-30 起不再有）：段落合併打開後，它比的是同一個演算法和自己。背景比對、逐列驗修改紀錄的那一步、兩個寫入點與 `shadow-report` 指令都刪了。
+  逐列驗不獨立留下：它只餵那份報告；本機寫入的修改由 `bodyEdits` 的測試看住，收進來的由 `spine/historyLayer.ts` 收件時驗。migration 322／323 的兩張表與兩個函式還在、沒有程式讀寫，等另一個 migration 移除。
 
 ## 內文的修改紀錄：第 3 批跟著版本帶（2026-12-20，資料形狀 40；Eg-walker 第 1 步）
 

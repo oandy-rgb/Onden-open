@@ -11,6 +11,10 @@
 // Words not sent are also laid on the note's row in the store, so a list or a card reads them, as it reads a queued save. Only the
 // records on this device say which notes those are: nothing of it is written to the local copy.
 //
+// A record that cannot be opened (its code did not load, the device will not give it) is tried once more; then the body goes to
+// the draft's own saves (`seam.keep`), with everything typed and the text it was typed on. So do words a leaving page has no
+// other way to keep yet.
+//
 // The editor's text (`shown`) and the record's (`session.text`) can differ for a moment: before the record is open, while an IME
 // composition keeps the editor on its old text, and when the server's merge is waiting to be shown. A change of the editor's is
 // therefore always moved onto the record's text before it is recorded, so nothing the server or an earlier page added is lost.
@@ -42,6 +46,11 @@ type TypingSeam = {
   lay(noteId: string, markdown: string): void;
   /** The note's row has a body and it is not `markdown`, and no editor shows the note. */
   differs(noteId: string, markdown: string): boolean;
+  /** No record holds this note's typing: the draft's own saves keep the body from here on, and `text`, typed on `base`, is saved
+   *  now (`leaving`: the page is going). True once the device or the server has it. */
+  keep(noteId: string, base: string, text: string, leaving: boolean): Promise<boolean>;
+  /** Waits for the draft's own saves of the note; false when one was refused. */
+  settled(noteId: string): Promise<boolean>;
 };
 
 type Note = {
@@ -56,6 +65,8 @@ type Note = {
   /** What keeps the typing of a page that leaves before the record is open. */
   leaving: { keep(base: string, screen: string): void; drop(): void } | null;
   debounce: ReturnType<typeof createSaveDebounce>;
+  /** The draft keeps the body now (`giveBack`): nothing is opened or recorded for this one any more. */
+  givenBack: boolean;
 };
 
 const lines = (text: string) => text.replaceAll("\r\n", "\n");
@@ -69,20 +80,50 @@ export function makeDraftTyping(seam: TypingSeam) {
   const closing = new Map<string, Promise<void>>();
   /** The unsent words last laid on each note's row. */
   const laid = new Map<string, string>();
+  /** For notes with words no record holds yet: the text the first of those were typed on. Not the row, which may read them. */
+  const bases = new Map<string, string>();
   const record = () => import("./typingRecord");
   const sender = () => import("./typingSender").then((m) => m.typingSender);
   // (fetched with the draft, not at the first key: that one can be typed offline)
   void record().catch(() => {});
   void sender().catch(() => {});
-  /** Editors (open, or closed again) whose typing no record holds yet. */
-  const unrecorded = new Set<Note>();
+  /** Editors (open, or closed again) whose typing no record holds yet, and the note of each. */
+  const unrecorded = new Map<Note, string>();
   let watching = false;
   /** (from the first note opened on) */
   const watchLeaving = () => {
     if (watching) return;
     watching = true;
-    onPageHide(() => { for (const note of unrecorded) if (!note.session) note.leaving?.keep(note.start, note.shown); });
+    onPageHide(() => {
+      for (const [note, noteId] of unrecorded) {
+        if (note.session) continue;
+        if (note.leaving) note.leaving.keep(note.start, note.shown);
+        else if (note.shown !== note.start) giveBack(noteId, note, true);
+      }
+    });
   };
+
+  /** The body goes to the draft's own saves: what the editor of the note shows, or what a closed one had typed. */
+  function giveBack(noteId: string, note: Note, leaving = false): void {
+    if (note.givenBack) return;
+    const current = notes.get(noteId);
+    const text = current?.shown ?? left.get(noteId)?.text ?? note.shown;
+    const base = bases.get(noteId) ?? note.start;
+    const captures: NonNullable<Note["leaving"]>[] = [];
+    for (const each of current ? [note, current] : [note]) {
+      each.givenBack = true;
+      each.debounce.cancel();
+      unrecorded.delete(each);
+      if (each.leaving) captures.push(each.leaving);
+    }
+    // the page may go before the draft's save is on the device: kept as a leaving page keeps it, until that save is
+    captures[0]?.keep(base, text);
+    notes.delete(noteId);
+    left.delete(noteId);
+    bases.delete(noteId);
+    laid.delete(noteId);
+    void seam.keep(noteId, base, text, leaving).then((held) => { if (held) for (const capture of captures) capture.drop(); });
+  }
 
   /** A send of the note waits for `done`: the words are not on the device yet. */
   const holdSends = (noteId: string, done: Promise<unknown>) => void sender().then((s) => s.editorComing(noteId, done), () => {});
@@ -144,10 +185,16 @@ export function makeDraftTyping(seam: TypingSeam) {
   }
 
   async function open(noteId: string, note: Note, text: string, day: string, after: Promise<void>): Promise<void> {
-    void record().then(({ leavingBeforeOpen }) => { if (!note.session) note.leaving = leavingBeforeOpen(noteId, day); }, () => {});
+    void record().then(({ leavingBeforeOpen }) => { if (!note.session && !note.givenBack) note.leaving = leavingBeforeOpen(noteId, day); })
+      .catch((error) => console.warn("[onden] typing cannot be kept for a leaving page yet", error));
     await after;
-    const [{ openTyping }, typingSender] = await Promise.all([record(), sender()]);
-    const session = await openTyping(noteId, { text, day });
+    if (note.givenBack) return;
+    const attempt = async () => {
+      const [{ openTyping }, typingSender] = await Promise.all([record(), sender()]);
+      return { typingSender, session: await openTyping(noteId, { text, day }) };
+    };
+    const { session, typingSender } = await attempt().catch(attempt);
+    if (note.givenBack) { await session.close(); return; }
     note.session = session;
     const typed = note.shown;
     if (typed !== note.start) {
@@ -157,6 +204,7 @@ export function makeDraftTyping(seam: TypingSeam) {
     await session.written();
     unrecorded.delete(note);
     note.leaving?.drop();
+    if (session.onDevice) bases.delete(noteId);
     // the editor left while the record opened: what was typed is in it now, and closing it is `leave`'s
     if (notes.get(noteId) !== note) return;
     note.unregister = typingSender.editorOpened(noteId, { session, show: () => converge(noteId, note), told: (outcome) => told(noteId, note, outcome) });
@@ -171,7 +219,8 @@ export function makeDraftTyping(seam: TypingSeam) {
     note.debounce.cancel();
     try {
       await note.opening;
-      const session = note.session!;
+      const { session } = note;
+      if (!session || note.givenBack) return;
       await session.written();
       if (!session.unsent) { if (note.status !== "rejected") mark(noteId, note, "saved"); return; }
       mark(noteId, note, !session.onDevice ? "unsaved" : seam.online() ? "saving" : "queued");
@@ -190,14 +239,18 @@ export function makeDraftTyping(seam: TypingSeam) {
     const start = lines(before?.text ?? text);
     const note: Note = {
       shown: start, start, session: null, opening: Promise.resolve(), status: before ? "queued" : "saved",
-      unregister: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
+      unregister: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), givenBack: false,
     };
+    if (!bases.has(noteId)) bases.set(noteId, start);
     notes.set(noteId, note);
-    unrecorded.add(note);
+    unrecorded.set(note, noteId);
     watchLeaving();
     note.opening = open(noteId, note, text, day, closing.get(noteId) ?? Promise.resolve());
     holdSends(noteId, note.opening);
-    note.opening.catch((error) => console.warn("[onden] the typing record could not be opened", error));
+    note.opening.catch((error) => {
+      console.warn("[onden] the typing record could not be opened", error);
+      giveBack(noteId, note);
+    });
   }
 
   /** The editor closed: the record stays on the device and is sent as any gone page's is. */
@@ -208,10 +261,11 @@ export function makeDraftTyping(seam: TypingSeam) {
     notes.delete(noteId);
     let unsent = false;
     const stored = note.opening.then(async () => {
-      unsent = note.session!.unsent;
+      if (!note.session) return;
+      unsent = note.session.unsent;
       // (this page's sender no longer offers it: the next delivery takes the closed record in)
       note.unregister?.();
-      await note.session!.close();
+      await note.session.close();
     });
     holdSends(noteId, stored);
     const free = stored.then(() => {}, () => {});
@@ -235,6 +289,7 @@ export function makeDraftTyping(seam: TypingSeam) {
     const note = notes.get(noteId);
     if (!note) return { ok: true, text: "" };
     await deliver(noteId, note);
+    if (note.givenBack) return { ok: await seam.settled(noteId), text: note.shown };
     // (with a queue, the row's turn comes after the writes made before it: wait for that round)
     if (!hostCan("deviceSync")) await flushPendingWrites().catch(() => {});
     const { session } = note;
@@ -256,6 +311,8 @@ export function makeDraftTyping(seam: TypingSeam) {
 
     join,
     leave,
+    /** The draft keeps the body of a closed note now: its unsent words are not shown from here any more. */
+    forget(noteId: string): void { left.delete(noteId); bases.delete(noteId); laid.delete(noteId); },
     settle,
 
     rowsChanged(): void {
@@ -310,6 +367,7 @@ export function makeDraftTyping(seam: TypingSeam) {
       closing.clear();
       laid.clear();
       unrecorded.clear();
+      bases.clear();
       looked = false;
     },
   };

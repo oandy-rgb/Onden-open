@@ -21,6 +21,25 @@ vi.mock("../../../../backend/src/auth", () => ({
     $context: Promise.resolve({ runMigrations: async () => {} }),
   },
 }));
+/** `failing`: how many of the next openings of a typing record fail; more than 100 stands for the record's code not being had at
+ *  all, so a leaving page cannot keep anything for it either. `hanging`: as that, but the openings never answer. An opening's first
+ *  step is its page's lock (the record's module itself cannot be mocked: two fetches of it at once can hand one the real module). */
+const records = vi.hoisted(() => ({ failing: 0, hanging: false }));
+vi.mock("../../lib/webLock", async (original) => {
+  const real = await original<typeof import("../../lib/webLock")>();
+  return {
+    ...real,
+    holdLockUntilReleased: (name: string, signal?: AbortSignal) => {
+      if (name.startsWith("onden-typing-page:") && (records.failing > 0 || records.hanging)) {
+        const leaving = new Error().stack!.includes("leavingBeforeOpen");
+        if (leaving && (records.hanging || records.failing > 100)) throw new Error("no typing record");
+        if (!leaving && records.hanging) return new Promise<() => void>(() => {});
+        if (!leaving) { records.failing--; throw new Error("no typing record"); }
+      }
+      return real.holdLockUntilReleased(name, signal);
+    },
+  };
+});
 vi.mock("../../lib/data/typingDue", async (original) => ({ ...await original<typeof import("../../lib/data/typingDue")>(), SENDS_TYPING: true }));
 
 import { ChangeSet } from "@codemirror/state";
@@ -69,7 +88,8 @@ beforeAll(async () => {
   w = new RealBackendWorld(app, { userId: USER.id, origin: ORIGIN });
   await (await import("sql.js")).default();
 }, 120_000);
-afterEach(() => { if (w) w.uninstall(); });
+// (each test's world counts its keys from the start again, and the database would answer a key it has seen with the old answer)
+afterEach(async () => { records.failing = 0; records.hanging = false; if (w) w.uninstall(); if (enabled && q) await q(`DELETE FROM idempotency_keys`); });
 afterAll(async () => { if (enabled && app) await (await backend<{ pool: { end(): Promise<void> } }>("db")).pool.end().catch(() => {}); });
 
 /** A request of the same account that does not go through a page: set-up, and the other device. */
@@ -1098,8 +1118,178 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     expect(await unsentCards(page)).toEqual([]);
   });
 
+  it("shows the newest words of a note rewritten offline, on its row and on opening it again", async () => {
+    start();
+    const note = await makeNote("start\n\nmiddle");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await show(page, note);
+    await rest(page);
+    tabContext.run(page.tab, () => page.tab.goOffline());
+    press(page, note, "w-before");
+    await rest(page, "net");
+    const session = tabContext.run(page.tab, () => page.drafts.beginNoteSession(note));
+    const from = onScreen(page, note);
+    const to = from.replace("middle", "w-rewritten");
+    await drive(inPage(page, () => page.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${note}`, body: JSON.stringify({ markdown: to, base_markdown: from }), online: false, idemKey: randomUUID() })), "net");
+    await run(page, async () => { session.adopt(to); });
+    press(page, note, "w-next");
+    await rest(page, "net");
+    const latest = onScreen(page, note);
+    await show(page, other);
+    await rest(page, "net");
+    expect(rowOn(page, note)).toBe(latest);
+    await show(page, note, rowOn(page, note));
+    expect(onScreen(page, note)).toBe(latest);
+    page.tab.goOnline();
+    await rest(page);
+    await flush(page);
+    await flush(page);
+    const body = await bodyOf(note);
+    expect([count(body, "w-before"), count(body, "w-rewritten"), count(body, "w-next")], body).toEqual([1, 1, 1]);
+  });
+
+  // ── the record cannot be opened ──────────────────────────────────────────
+
+  const FAILURES = [["once", 1], ["twice", 2], ["every time", 1000]] as const;
+  const BOTH = KINDS.flatMap(([kind, device]) => FAILURES.map(([often, times]) => [`${often}, ${kind}`, device, times] as const));
+
+  it.each(BOTH)("sends what is typed when the record fails to open %s", async (_kind, device, times) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      records.failing = times;
+      await show(page, note);
+      press(page, note, "w-x");
+      await rest(page);
+      await show(page, other);
+      await show(page, note, rowOn(page, note));
+      expect(onScreen(page, note)).toContain("w-x");
+      press(page, note, "w-y");
+      await rest(page);
+      await flush(page);
+      const body = await bodyOf(note);
+      expect([count(body, "w-x"), count(body, "w-y")], body).toEqual([1, 1]);
+      expect(status(page)).toBe("saved");
+      expect(await unsentCards(page)).toEqual([]);
+    });
+  });
+
+  it.each(BOTH)("keeps the words when the editor leaves while the record fails to open %s", async (_kind, device, times) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      await show(page, other);
+      await rest(page);
+      // (a page whose writes count on this device has no network between it and them)
+      const net: Fate = device ? "deliver" : "net";
+      if (!device) tabContext.run(page.tab, () => page.tab.goOffline());
+      const rows = [await nodeOn(page, note), await nodeOn(page, other)];
+      records.failing = times;
+      tabContext.run(page.tab, () => {
+        page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), rows[0]] }));
+        page.drafts.resetDraftForNode(rows[0]);
+        page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-x" });
+        page.drafts.resetDraftForNode(rows[1]);
+      });
+      await rest(page, net);
+      expect(rowOn(page, note)).toContain("w-x");
+      await show(page, note, rowOn(page, note));
+      expect(onScreen(page, note)).toContain("w-x");
+      await rest(page, net);
+      // (only what the server has is called saved)
+      if (status(page) === "saved") expect(count(await bodyOf(note), "w-x")).toBe(1);
+      if (!device) page.tab.goOnline();
+      await rest(page);
+      await flush(page);
+      expect(count(await bodyOf(note), "w-x")).toBe(1);
+      expect(await unsentCards(page)).toEqual([]);
+    });
+  });
+
+  it.each(BOTH)("keeps the words when the page closes and the record fails to open %s", async (_kind, device, times) => {
+    start();
+    const note = await makeNote("start");
+    await asKind(device, async () => {
+      let page = await editorPage();
+      await show(page, note);
+      await rest(page);
+      kill(page);
+      page = await editorPage();
+      records.failing = times;
+      await show(page, note);
+      tabContext.run(page.tab, () => page.tab.goOffline());
+      press(page, note, "w-x");
+      await rest(page, "net");
+      expect(status(page)).toBe("queued");
+      tabContext.run(page.tab, () => { void page.drafts.flushPendingSave({ keepalive: true }); });
+      page.tab.fire("pagehide");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      kill(page);
+      page = await editorPage();
+      await flush(page);
+      await rest(page);
+      expect(count(await bodyOf(note), "w-x")).toBe(1);
+    });
+  });
+
+  it.each(KINDS)("keeps what was typed when the page leaves while an opening that cannot end still hangs: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    await asKind(device, async () => {
+      let page = await editorPage();
+      records.hanging = true;
+      await show(page, note);
+      press(page, note, "w-x");
+      tabContext.run(page.tab, () => { void page.drafts.flushPendingSave({ keepalive: true }); });
+      page.tab.fire("pagehide");
+      // (the leaving page's save gets on its way)
+      await rest(page);
+      records.hanging = false;
+      kill(page);
+      page = await editorPage();
+      await flush(page);
+      await rest(page);
+      expect(count(await bodyOf(note), "w-x")).toBe(1);
+    });
+  });
+
+  it.each(KINDS.flatMap(([kind, device]) => [["at once", false], ["while the opening hangs", true]].map(([when, hangs]) => [`${when as string}, ${kind}`, device, hangs as boolean] as const)))(
+    "keeps the words of a note already left when the page closes before anything could be recorded: %s", async (_kind, device, hangs) => {
+      start();
+      const note = await makeNote("start");
+      const other = await makeNote("other");
+      await asKind(device, async () => {
+        let page = await editorPage();
+        await show(page, other);
+        const rows = [await nodeOn(page, note), await nodeOn(page, other)];
+        records.hanging = hangs;
+        tabContext.run(page.tab, () => {
+          page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), rows[0]] }));
+          page.drafts.resetDraftForNode(rows[0]);
+          page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-x" });
+          page.drafts.resetDraftForNode(rows[1]);
+          void page.drafts.flushPendingSave({ keepalive: true });
+        });
+        page.tab.fire("pagehide");
+        // (the leaving page's save gets on its way)
+        await rest(page);
+        records.hanging = false;
+        kill(page);
+        page = await editorPage();
+        await flush(page);
+        await rest(page);
+        expect(count(await bodyOf(note), "w-x")).toBe(1);
+        expect(await unsentCards(page)).toEqual([]);
+      });
+    });
+
   it.each(KINDS)("in any order of leaving, a room coming and going, offline, reloads, another device, composition and a rewrite, every word is there once: %s", async (_kind, device) => {
-    const tally = { typed: 0, rooms: 0, switches: 0, reloads: 0, offline: 0, composed: 0, rewrites: 0, others: 0 };
+    const tally = { typed: 0, rooms: 0, switches: 0, reloads: 0, offline: 0, composed: 0, rewrites: 0, others: 0, failures: 0 };
     const paragraphs = ["p1;", "p2;", "p3;", "p4;"];
     for (let round = 0; round < Math.ceil(RUNS / 2); round++) {
       const seed = PROPS_SEED + round;
@@ -1119,8 +1309,11 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
         let composing = false;
         let words = 0;
         let rewritten = 0;
-        /** This page rewrote the body: what is typed next may go the draft's ordinary way, as with the switch off. */
-        let rewroteHere = false;
+        /** This page rewrote the body, or a room let go of words it had not stored: what is typed next may go the draft's ordinary
+         *  way, as with the switch off. */
+        let ordinary = false;
+        /** A record failed to open: what is typed may go the draft's ordinary way, as after a rewrite. */
+        let failed = false;
         /** The room holding the note, with the text it last stored. */
         let room: { hold: NonNullable<ReturnType<EditorPage["rooms"]["holdNoteForRoom"]>>; stored: string } | null = null;
         const typed: string[] = [];
@@ -1134,12 +1327,15 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
           if (stores && text !== null && !offline) {
             await direct("PATCH", `/api/nodes/${note}`, { markdown: text, base_markdown: stored });
             await run(page, async () => { hold.release({ stored: true }); });
-          } else await drive(inPage(page, async () => { hold.release({ stored: false, base: stored }); }), net());
+          } else {
+            await drive(inPage(page, async () => { hold.release({ stored: false, base: stored }); }), net());
+            ordinary = true;
+          }
         };
         for (let step = 0; step < 30; step++) {
           // (keys are apart in time: what a key started by itself gets going; the device's storage answers only when driven)
           await new Promise<void>((resolve) => setImmediate(resolve));
-          const act = below(14);
+          const act = below(15);
           if (act < 4 && shown) {
             const word = `w${round}x${++words};`;
             trace.push(`type ${word}`);
@@ -1182,9 +1378,9 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
           } else if (act === 9 && !room) {
             trace.push("reload");
             composing = false;
-            // (the ordinary save's own page-leaving order is saveTiming's to test, not this one's)
-            if (rewroteHere) await rest(page, net());
-            rewroteHere = false;
+            // (the ordinary save's own page-leaving order, which `ordinary` or a failed record brings in, is saveTiming's to test)
+            if (ordinary || failed) await rest(page, net());
+            ordinary = false;
             // (a reload, not a crash: the page is told it is going)
             // (as useOverviewMode has a leaving page do)
             tabContext.run(page.tab, () => { void page.drafts.flushPendingSave({ keepalive: true }); });
@@ -1214,9 +1410,15 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
             await drive(inPage(page, () => page.tab.mods.writeQueue.submitWrite({ method: "PATCH", path: `/api/nodes/${note}`, body: JSON.stringify({ markdown: to, base_markdown: rewrite.body }), online: !offline, idemKey: randomUUID() })), net());
             await run(page, async () => { rewrite.adopt(to); });
             tally.rewrites++;
-            rewroteHere = true;
+            ordinary = true;
+          } else if (act === 14) {
+            const times = [1, 2, 1000][below(3)]!;
+            records.failing = records.failing > 0 ? 0 : times;
+            trace.push(records.failing ? `records fail ${times > 2 ? "from now" : times}` : "records open again");
+            if (records.failing) { tally.failures++; failed = true; }
           }
         }
+        records.failing = 0;
         if (composing) compose(false);
         if (room) await endRoom(true);
         if (offline) tabContext.run(page.tab, () => page.tab.goOnline());

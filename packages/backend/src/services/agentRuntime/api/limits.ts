@@ -26,7 +26,7 @@ export async function monthTokensUsed(agentActorId: string): Promise<number> {
 async function reachesAnySpace(agentActorId: string): Promise<boolean> {
   return (await q(
     `SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
-      WHERE m.actor_id = $1 AND m.permission = 'edit' AND s.capabilities->>'external_ai' = 'true' LIMIT 1`,
+      WHERE m.actor_id = $1 AND m.permission = 'edit' LIMIT 1`,
     [agentActorId])).rows.length > 0;
 }
 
@@ -46,6 +46,6 @@ export async function apiAvailability(role: AiRole): Promise<Availability> {
   if (role.api_cap_choice === "capped") {
     if ((await monthTokensUsed(role.actor_id)) >= (role.monthly_cap_tokens ?? 0)) return no("cap_reached");
   }
-  if (!(await reachesAnySpace(role.actor_id))) return no("external_ai_off");
+  if (!(await reachesAnySpace(role.actor_id))) return no("no_space");
   return { ok: true };
 }

@@ -28,7 +28,7 @@ export type AiConnectionInput =
 /** POST /api/ai/roles: make an AI and everything it needs in one step (nothing is left half done).
  *  It starts suggest-only and answers to `@handle` (the first free one starting with `ai` when none is given).
  *  It is in no space (owner 2026-12-11): the owner adds it space by space and picks 可看 or 可編輯 there
- *  (PUT /api/spaces/:id/members/:actorId). It never turns a space's "AI can read" switch on. */
+ *  (PUT /api/spaces/:id/members/:actorId). */
 export type SetUpAiRequest = { name: string; handle?: string; connection: AiConnectionInput };
 export type SetUpAiResult = {
   actor_id: string; handle: string;

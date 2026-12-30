@@ -9,6 +9,7 @@
 // itself lives in spaceScope.ts.
 
 import { q } from "../db.js";
+import { sql } from "kysely";
 import { db, numberedSql } from "../dbKysely.js";
 import { relinkTarget } from "./nodes.js";
 import { syncWikilinkEdges } from "./wikilinkEdges.js";
@@ -16,7 +17,7 @@ import { settleSlugs } from "../spine/noteSlugs.js";
 import { canReadNode, readableSpaceScopeSql } from "./readPolicy.js";
 import { canWriteSomewhere, spaceReadableNodeIds, spaceScopeSql, spaceWritable } from "../spine/spaceScope.js";
 import { hasTaskRefSql } from "../spine/taskIdentity.js";
-import { spaceAccess, writableSpaceIds, type StoredSpacePermission } from "../spine/spaceAccess.js";
+import { realAiSql, spaceAccess, writableSpaceIds, type StoredSpacePermission } from "../spine/spaceAccess.js";
 export { canWriteSomewhere, spaceReadableNodeIds, spaceScopeSql, spaceWritable };
 import { mutate } from "../spine/mutate.js";
 import { systemJobOf } from "../spine/systemJobs.js";
@@ -43,6 +44,8 @@ export type SpaceRow = {
   is_default: boolean;
   owner_actor_id: string | null;
   capabilities: Record<string, boolean>;
+  /** An AI is a member: its notes may be sent to one (spine/spaceAccess.ts aiInSpaceSql). */
+  has_ai: boolean;
   /** The caller's permission here; null for a shared space the owner manages without being in it. */
   permission: SpacePermission | null;
   /** The caller may change this space's members and switches. */
@@ -156,9 +159,22 @@ export async function spacesForActor(actor: ActorCtx, workspaceId: string): Prom
         WHERE s.workspace_id = $1 AND s.deleted_at IS NULL AND s.kind = 'shared'
           AND NOT EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = s.id)
         ORDER BY s.name, s.id`, [workspaceId]);
-    return [...r.rows, ...orphans.rows];
+    return withHasAi([...r.rows, ...orphans.rows]);
   }
-  return r.rows;
+  return withHasAi(r.rows);
+}
+
+/** The memberships of real AIs (spine/spaceAccess.ts realAiSql: not the built-in System account) in `spaceIds`, as
+ *  `{ actor_id, space_id }` rows. */
+async function aiMemberships(spaceIds: string[]): Promise<Array<{ space_id: string; actor_id: string }>> {
+  if (!spaceIds.length) return [];
+  return db.selectFrom("space_members as m").innerJoin("actors as a", "a.id", "m.actor_id")
+    .select(["m.space_id", "m.actor_id"]).where(sql<boolean>`${sql.raw(realAiSql("a"))}`).where("m.space_id", "in", spaceIds).execute();
+}
+
+async function withHasAi(rows: Array<Omit<SpaceRow, "has_ai">>): Promise<SpaceRow[]> {
+  const withAi = new Set((await aiMemberships(rows.map((row) => row.id))).map((m) => m.space_id));
+  return rows.map((row) => ({ ...row, has_ai: withAi.has(row.id) }));
 }
 
 // ── Moving a note to another space ─────────────────────────────────────────
@@ -467,11 +483,15 @@ export async function relinkAfterMove(workspaceId: string, ids: string[]): Promi
 // roles-owner-member-2026-10-22.md decisions 2, 3). A personal space has
 // exactly its owner and no one else, and its switches are theirs.
 
-const CAPABILITY_KEYS = ["publish", "external_ai", "backup", "shared_seen", "members_can_move_out"] as const;
+const CAPABILITY_KEYS = ["publish", "backup", "shared_seen", "members_can_move_out"] as const;
 export type CapabilityKey = (typeof CAPABILITY_KEYS)[number] | `page:${string}`;
 /** `page:<feature>` only lists a row on the space's page; no reader or writer changes with it. */
 export const isCapabilityKey = (k: string): k is CapabilityKey =>
   (CAPABILITY_KEYS as readonly string[]).includes(k) || /^page:[a-z_]{1,40}$/.test(k);
+
+/** The switch older versions had (「AI 可以讀」). An old app may still send it: `false` takes every AI out of the space, `true`
+ *  changes nothing, so what it sends can only narrow who reads. Never stored. */
+export const RETIRED_AI_SWITCH = "external_ai";
 
 export async function createSharedSpace(authenticated: ActorCtx, workspaceId: string, name: string, opts: { id?: string } = {}): Promise<{ id: string }> {
   return withEventTransaction(workspaceId, async () => {
@@ -487,7 +507,7 @@ export async function createSharedSpace(authenticated: ActorCtx, workspaceId: st
       apply: async () => {
         const r = await q<{ id: string }>(
           `INSERT INTO spaces (id, workspace_id, name, kind, capabilities)
-           VALUES (COALESCE($3::uuid, gen_random_uuid()), $1, $2, 'shared', '{"publish": false, "external_ai": false, "backup": true, "shared_seen": false}'::jsonb)
+           VALUES (COALESCE($3::uuid, gen_random_uuid()), $1, $2, 'shared', '{"publish": false, "backup": true, "shared_seen": false}'::jsonb)
            ON CONFLICT (id) DO NOTHING
            RETURNING id::text`,
           [workspaceId, name, opts.id ?? null],
@@ -506,7 +526,7 @@ export async function createSharedSpace(authenticated: ActorCtx, workspaceId: st
 
 export async function updateSpace(
   authenticated: ActorCtx, workspaceId: string, spaceId: string,
-  changes: { name?: string; capabilities?: Partial<Record<CapabilityKey, boolean>> },
+  changes: { name?: string; capabilities?: Partial<Record<CapabilityKey | typeof RETIRED_AI_SWITCH, boolean>> },
 ): Promise<void> {
   let egressSwitched = false;
   await withEventTransaction(workspaceId, async () => {
@@ -515,26 +535,26 @@ export async function updateSpace(
     if (!space) throw new SpaceMoveError(404, "not_found", "space not found");
     // A personal space's switches belong to its owner alone.
     if (space.kind === "personal" && space.owner_actor_id !== actor.id) throw new SpaceMoveError(404, "not_found", "space not found");
+    const { [RETIRED_AI_SWITCH]: oldAiReads, ...wanted } = changes.capabilities ?? {};
     // The site is the workspace owner's (owner 2026-11-14): a member's personal
     // space cannot be switched onto it (switching it off stays allowed). The
     // served set ignores such a space regardless (spaceScope.publishableSpaceNodeIds).
-    if (space.kind === "personal" && changes.capabilities?.publish === true && space.capabilities.publish !== true && !(await isWorkspaceOwner(actor))) {
+    if (space.kind === "personal" && wanted.publish === true && space.capabilities.publish !== true && !(await isWorkspaceOwner(actor))) {
       throw new SpaceMoveError(403, "owner_only", "only the workspace owner can put a space on the site");
     }
     const name = changes.name === undefined || space.kind !== "personal" ? changes.name : personalSpaceNameToStore(changes.name);
-    const caps = { ...space.capabilities, ...(changes.capabilities ?? {}) };
+    const caps: Record<string, boolean> = { ...space.capabilities, ...wanted };
     const switched = (key: (typeof CAPABILITY_KEYS)[number]) =>
-      changes.capabilities?.[key] !== undefined && (caps[key] === true) !== (space.capabilities[key] === true);
-    // external_ai decides what agent tokens read, publish what anonymous
-    // readers see: flipping either changes someone's readable set.
-    const audienceChanged = switched("external_ai") || switched("publish");
+      wanted[key] !== undefined && (caps[key] === true) !== (space.capabilities[key] === true);
+    // publish decides what anonymous readers see: flipping it changes someone's readable set.
+    const audienceChanged = switched("publish");
     egressSwitched = audienceChanged || switched("backup");
     await mutate({
       actor, workspaceId,
       authority: { kind: "space", spaceId, need: "manage" },
       affectsMembership: audienceChanged,
       event: { type: "SPACE_UPDATED", targetType: "space", targetId: spaceId,
-        payload: { ...(name ? { name } : {}), ...(changes.capabilities ? { capabilities: changes.capabilities } : {}) },
+        payload: { ...(name ? { name } : {}), ...(changes.capabilities ? { capabilities: wanted } : {}) },
         txMeta: { prev_field_values: { name: space.name, capabilities: space.capabilities } } },
       apply: async () => {
         await q(`UPDATE spaces SET name = COALESCE($2, name), capabilities = $3 WHERE id = $1`,
@@ -542,11 +562,14 @@ export async function updateSpace(
       },
     });
     if (egressSwitched) await spaceAudienceCommitted({ workspaceId, actor: authenticated });
+    if (oldAiReads === false && space.kind === "shared") {
+      for (const ai of await aiMemberships([spaceId])) await setMember(authenticated, workspaceId, spaceId, ai.actor_id, null);
+    }
   });
 }
 
 /** Every switch a left member's space loses. */
-const ORPHANED_CAPABILITIES = { publish: false, external_ai: false, backup: false, shared_seen: false } as const;
+const ORPHANED_CAPABILITIES = { publish: false, backup: false, shared_seen: false } as const;
 
 /** A removed member's personal space would be left with no owner and no
  *  member, its notes out of every API's reach. It becomes a shared space
@@ -556,7 +579,7 @@ const ORPHANED_CAPABILITIES = { publish: false, external_ai: false, backup: fals
  *  Called by services/actors.ts removeActor INSIDE its ACTOR_DELETED
  *  mutation's apply: each space change is a nested SPACE_UPDATED (triggered
  *  by the removal, with prev_field_values like updateSpace), and a space
- *  whose publish, external_ai or backup was on tells the space-audience hook
+ *  whose publish or backup was on tells the space-audience hook
  *  in the same transaction, so the website module takes the leaver's pages
  *  off the static host at once (D118). */
 export async function orphanPersonalSpace(
@@ -571,7 +594,7 @@ export async function orphanPersonalSpace(
     const name = `${ownerName} (left)`;
     const caps = { ...space.capabilities, ...ORPHANED_CAPABILITIES };
     const wasOn = (key: CapabilityKey) => space.capabilities[key] === true;
-    const audienceChanged = wasOn("publish") || wasOn("external_ai");
+    const audienceChanged = wasOn("publish");
     egressSwitched ||= audienceChanged || wasOn("backup");
     await mutate({
       actor, workspaceId,

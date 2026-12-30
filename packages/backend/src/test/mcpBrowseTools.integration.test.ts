@@ -394,8 +394,8 @@ describe.skipIf(!isTestDb)("listChildren / listSpaces", () => {
     await setAiWrite(w.agent.id, "suggest");
     const suggester = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     expect((await call("listSpaces", {}, suggester, w.ws) as S).spaces.find((s) => s.id === w.space)).toMatchObject({ permission: "suggest" });
-    // a space that does not let external AI in is not listed for a token
-    await q(`UPDATE spaces SET capabilities = jsonb_set(capabilities, '{external_ai}', 'false') WHERE id = $1`, [w.space]);
+    // a space the AI is taken out of is not listed for it
+    await q(`DELETE FROM space_members WHERE space_id = $1 AND actor_id = $2`, [w.space, w.agent.id]);
     expect((await call("listSpaces", {}, w.agent, w.ws) as S).spaces.map((s) => s.id)).not.toContain(w.space);
   });
 });

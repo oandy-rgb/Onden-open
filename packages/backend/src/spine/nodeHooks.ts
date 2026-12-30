@@ -32,7 +32,7 @@ export type NodeAttributeCommit = {
 };
 
 /** Which notes may leave the server through a space switch changed: notes
- *  moved between spaces, or a space's publish / external_ai / backup switch
+ *  moved between spaces, or a space's publish / backup switch
  *  turned on or off. */
 export type SpaceAudienceCommit = {
   workspaceId: string;

@@ -76,10 +76,9 @@ describe.skipIf(!isTestDatabase())("spaces before inviting a second person", () 
     expect(await canWriteSomewhere(agent)).toBe(false);
   });
 
-  it("a token reaches only its agent's own spaces: viewing is not writing, and a closed external-AI switch hides a space", async () => {
+  it("a token reaches only its agent's own spaces: viewing is not writing, and a space it is not in stays hidden", async () => {
     const lab = await makeSpace(ws, `Lab ${randomUUID()}`, [{ id: agent.id, permission: "view" }]);
-    const closed = await makeSpace(ws, `Closed ${randomUUID()}`, [{ id: agent.id, permission: "edit" }],
-      { publish: false, external_ai: false, backup: true });
+    const closed = await makeSpace(ws, `Closed ${randomUUID()}`, [{ id: owner.id, permission: "edit" }]);
     const labNote = await note("Lab note", lab);
     const closedNote = await note("Closed note", closed);
     const sharedNote = await note("Shared note", defaultSpace);

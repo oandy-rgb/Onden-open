@@ -29,7 +29,7 @@ import skillsRouter from "../routes/skills.js";
 import { createToken } from "../services/agentTokens.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { persistActor } from "./helpers/persistActor.js";
-import { joinDefaultSpace, makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { joinDefaultSpace, letAiIn, makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { agentWorld, sessionActor } from "./helpers/agentSessionFixture.js";
 import { markDelivered } from "../services/agentSessions.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
@@ -67,6 +67,8 @@ describe.skipIf(!isTestDb)("skills the AI picks by itself (DB)", () => {
     Object.assign(other, await persistActor(WS, other));
     await joinDefaultSpace(WS, me.id);
     await joinDefaultSpace(WS, other.id);
+    // Skills are sent to a model only from a space an AI is in.
+    await letAiIn(WS, (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [WS])).rows[0]!.id);
     ids.tag = (await seedQ<{ id: string }>(
       `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, tag_schema)
        VALUES ($1, 'manual', 'class_tag', $2, $3, '{"module":"skills"}'::jsonb) RETURNING id::text`,

@@ -14,11 +14,27 @@ const CHANNEL = {
 };
 /** 「重新開啟 Onden」（main.mjs registerAppBridge）：「這台重新加入」寫好標記之後用。 */
 const RELAUNCH = "onden:app:relaunch";
+/** 打開別的 App 的連結（outsideLinks.mjs）。 */
+const OPEN_LINK = "onden:app:open-link";
+
+// 「人按下去的那一次」：真的點擊（滑鼠、觸控、鍵盤按按鈕；程式呼叫的 click() 不算）開一次，用掉或那一輪事件處理完就收回。
+// 網頁只能在自己的 click 處理裡同步呼叫 openLink；計時器、等回應之後的自動跳轉都拿不到。
+let pressed = false;
+window.addEventListener("click", (event) => {
+  if (!event.isTrusted) return;
+  pressed = true;
+  setTimeout(() => { pressed = false; });
+}, true);
 
 contextBridge.exposeInMainWorld("ondenDesktop", {
   version: 1,
   app: {
     relaunch: () => ipcRenderer.invoke(RELAUNCH),
+    openLink: (/** @type {string} */ url) => {
+      const byPerson = pressed;
+      pressed = false;
+      return byPerson ? ipcRenderer.invoke(OPEN_LINK, url) : Promise.resolve({ ok: false });
+    },
   },
   ai: {
     detect: () => ipcRenderer.invoke(CHANNEL.detect),

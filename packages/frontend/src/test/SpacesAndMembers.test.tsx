@@ -17,18 +17,18 @@ import type { SpaceOverview } from "@onden/contract";
 const apiMock = vi.mocked(api);
 const ctx = { online: true, onClose: vi.fn(), onImportDone: vi.fn(), onConnect: vi.fn() } as unknown as SettingContext;
 
-const LAB = { id: "lab", name: "Lab", kind: "shared", is_default: false, owner_actor_id: null, capabilities: { external_ai: true }, permission: "edit", can_manage: true };
-const CLUB = { id: "club", name: "Club", kind: "shared", is_default: false, owner_actor_id: null, capabilities: { external_ai: true }, permission: "edit", can_manage: true };
+const LAB = { id: "lab", name: "Lab", kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: true };
+const CLUB = { id: "club", name: "Club", kind: "shared", is_default: false, owner_actor_id: null, capabilities: {}, permission: "edit", can_manage: true };
 const MINE = { id: "mine", name: "personal", kind: "personal", is_default: false, owner_actor_id: "owner", capabilities: {}, permission: "edit", can_manage: true };
 
 const overview = (over: Partial<SpaceOverview> = {}): SpaceOverview => ({
   owner_id: "owner",
   spaces: [
-    { id: "lab", name: "Lab", kind: "shared", is_default: false, capabilities: { external_ai: true }, members: [
+    { id: "lab", name: "Lab", kind: "shared", is_default: false, capabilities: {}, members: [
       { actor_id: "owner", name: "Andy", type: "human", permission: "edit" },
       { actor_id: "ming", name: "Ming", type: "human", permission: "view" },
     ] },
-    { id: "club", name: "Club", kind: "shared", is_default: false, capabilities: { external_ai: true }, members: [
+    { id: "club", name: "Club", kind: "shared", is_default: false, capabilities: {}, members: [
       { actor_id: "owner", name: "Andy", type: "human", permission: "edit" },
     ] },
   ],
@@ -293,16 +293,18 @@ describe("空間與成員 (owner, two columns)", () => {
     expect(screen.queryByRole("switch", { name: /AI can read/ })).toBeNull(); // a switch that does not apply is hidden
   });
 
-  it("the three switches write the space's switches, and rename and delete are under them", async () => {
+  it("the switches write the space's switches, and rename and delete are under them", async () => {
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
     await waitFor(() => space("lab"));
-    expect(screen.getByRole("switch", { name: /AI can read/ })).toBeChecked();
     expect(screen.getByRole("switch", { name: /Publish to the website/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole("switch", { name: /Publish to the website/ }));
     await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/spaces/lab", body: { capabilities: { publish: true } } }));
-    fireEvent.click(screen.getByRole("switch", { name: /AI can read/ }));
-    await waitFor(() => expect(writes()).toContainEqual({ method: "PATCH", path: "/api/spaces/lab", body: { capabilities: { external_ai: false } } }));
+    // No switch says who may read for an AI, and nothing is folded away.
+    expect(screen.queryByRole("switch", { name: /AI/ })).toBeNull();
+    expect(screen.getByRole("switch", { name: /Shared “seen”/ })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /may move notes out/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /More settings/ })).toBeNull();
     expect(screen.getByRole("switch", { name: /Include in backups/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     fireEvent.change(screen.getByLabelText("Space name"), { target: { value: "Lab 2" } });
@@ -417,7 +419,7 @@ describe("空間與成員 (owner, two columns)", () => {
     expect(within(person("Claude")).getByRole("alert")).toHaveTextContent("Claude is not in any space");
   });
 
-  it("a key is issued read-only or read-and-write, and its plaintext is shown once", async () => {
+  it("a key is issued without asking read or write, sent as write, and its plaintext is shown once", async () => {
     botIn("lab", "edit");
     serve();
     render(<SpacesAndMembers ctx={ctx} />);
@@ -426,13 +428,27 @@ describe("空間與成員 (owner, two columns)", () => {
     const bot = person("Claude");
     fireEvent.click(within(bot).getByRole("button", { name: "Settings of the role Claude" }));
     fireEvent.change(within(bot).getByLabelText("Key name (optional)"), { target: { value: "laptop" } });
-    fireEvent.click(within(bot).getByLabelText(/^Read and write: /));
+    expect(within(bot).queryAllByRole("radio", { name: /Read/ })).toEqual([]);
     fireEvent.click(within(bot).getByRole("button", { name: "Issue key" }));
     const fresh = await within(bot).findByText("onden_PLAINTEXT_once");
     expect(writes()).toContainEqual({ method: "POST", path: "/api/actors/bot/tokens", body: { name: "laptop", access: "write" } });
     expect(fresh.closest("[role=status]")).toHaveTextContent("It will never be shown again");
     fireEvent.click(within(bot).getByRole("button", { name: "Done" }));
     expect(within(bot).queryByText("onden_PLAINTEXT_once")).toBeNull();
+  });
+
+  it("a key issued read-only before stays listed as read-only; a new kind of key says nothing extra", async () => {
+    botIn("lab", "edit");
+    const row = { last_used_at: null, expires_at: null, revoked_at: null };
+    serve();
+    keys = [{ ...row, id: "k1", name: "old", access: "read" }, { ...row, id: "k2", name: "new", access: "write" }];
+    render(<SpacesAndMembers ctx={ctx} />);
+    await waitFor(() => space("lab"));
+    selectPerson("Claude");
+    const bot = person("Claude");
+    fireEvent.click(within(bot).getByRole("button", { name: "Settings of the role Claude" }));
+    expect((await within(bot).findByText("old")).closest("li")).toHaveTextContent("Read-only · Never used");
+    expect(within(bot).getByText("new").closest("li")).not.toHaveTextContent(/Read/);
   });
 
   it("a new AI role is made from the last row, step by step, and shows its key once", async () => {
@@ -464,7 +480,7 @@ describe("空間與成員 (owner, two columns)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add AI role" }));
     expect(await screen.findByText("onden_PLAINTEXT_once")).toBeInTheDocument();
     expect(writes().map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/ai/roles", "PUT /api/spaces/lab/members/new1"]);
-    expect(writes()[0]!.body).toEqual({ name: "Gemma", handle: "gemma", connection: { kind: "mcp", key_name: "desk", key_access: "read" } });
+    expect(writes()[0]!.body).toEqual({ name: "Gemma", handle: "gemma", connection: { kind: "mcp", key_name: "desk", key_access: "write" } });
     expect(writes()[1]!.body).toEqual({ permission: "view" });
   });
 
@@ -485,7 +501,7 @@ describe("空間與成員 (owner, two columns)", () => {
     await toTheEndOfTheWizard("Second");
     add();
     await screen.findByText("onden_PLAINTEXT_once");
-    expect(writes()[0]!.body).toEqual({ name: "Second", connection: { kind: "mcp", key_name: "Read-only key", key_access: "read" } });
+    expect(writes()[0]!.body).toEqual({ name: "Second", connection: { kind: "mcp", key_access: "write" } });
   });
 
   it("a refused role leaves nothing half made: the wizard stays filled in, and trying again is the same request", async () => {

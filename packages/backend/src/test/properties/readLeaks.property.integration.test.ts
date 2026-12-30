@@ -392,11 +392,10 @@ type Command =
   | { k: "add"; space: number; who: PersonName; perm: Perm }
   | { k: "remove"; space: number; who: PersonName }
   | { k: "view"; space: number; who: PersonName }
-  | { k: "ai"; space: number; on: boolean }
   | { k: "move"; note: string; to: number }
   | { k: "dropSpace"; space: number; how: "move" | "purge" };
 
-type Space = { id: string; dropped: boolean; ai: boolean; members: Map<PersonName | "bot", Perm> };
+type Space = { id: string; dropped: boolean; members: Map<PersonName | "bot", Perm> };
 type Note = {
   key: string; id: string; space: number; parent: string | null; body: string; title: string;
   /** every word of this note's own */
@@ -421,7 +420,7 @@ function memberOf(who: Who, at: number): boolean {
   if (space.dropped) return false;
   if (who === "anon") return false;
   if (who === "temp") return TEMP_SPACES.includes(at) && space.members.has("owner");
-  if (who === "bot") return space.ai && space.members.has("bot");
+  if (who === "bot") return space.members.has("bot");
   return space.members.has(who);
 }
 const mayReadNote = (who: Who, n: Note) => !n.purged && memberOf(who, n.space);
@@ -537,11 +536,11 @@ async function buildWorld(): Promise<void> {
   ];
   for (const [i, list] of members.entries()) {
     const id = await makeSpace(own.ws, `space ${i}`, list.map(([who, permission]) => ({ id: actorIds[who]!, permission })));
-    spaces.push({ id, dropped: false, ai: true, members: new Map(list) });
+    spaces.push({ id, dropped: false, members: new Map(list) });
   }
   for (const name of PEOPLE) {
     const id = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE owner_actor_id = $1 AND kind = 'personal'`, [actorIds[name]!])).rows[0]!.id;
-    spaces.push({ id, dropped: false, ai: false, members: new Map([[name, "edit"]]) });
+    spaces.push({ id, dropped: false, members: new Map([[name, "edit"]]) });
   }
 
   // Each shared space: a parent, a child that quotes another space's title, and a task.
@@ -850,7 +849,6 @@ function draw(kind: Command["k"], rng: Rng): Command | null {
       const editors = memberships.filter((m) => spaces[m.space]!.members.get(m.who) === "edit");
       return editors.length ? { k: "view", ...rng.pick(editors) } : null;
     }
-    case "ai": { const space = rng.pick(open); return { k: "ai", space, on: !spaces[space]!.ai }; }
     case "move": {
       const movable = notes.filter((n) => /^[pc]\d$/.test(n.key) && !n.trashed && !n.purged && SHARED.includes(n.space));
       if (!movable.length || open.length < 2) return null;
@@ -881,9 +879,6 @@ async function make(c: Command): Promise<void> {
   } else if (c.k === "remove") {
     await must("owner", "DELETE", `/api/spaces/${space.id}/members/${actorIds[c.who]}`);
     space.members.delete(c.who);
-  } else if (c.k === "ai") {
-    await must("owner", "PATCH", `/api/spaces/${space.id}`, { capabilities: { external_ai: c.on } });
-    space.ai = c.on;
   } else {
     // A space is deleted only when empty: the owner bins its notes, then chooses what happens to the bin.
     const inside = notes.filter((n) => n.space === c.space);
@@ -905,7 +900,7 @@ async function make(c: Command): Promise<void> {
 // ── The test ───────────────────────────────────────────────────────────────
 /** Every run makes these, each followed by a sweep; one of the others is made as well, just before one of those sweeps. */
 const ALWAYS: Command["k"][] = ["remove", "move", "dropSpace"];
-const SOMETIMES: Command["k"][] = ["add", "view", "ai"];
+const SOMETIMES: Command["k"][] = ["add", "view"];
 /** Sweeps after changes (3: a CI run stays short). PROPS_RUNS asks for more, each after a change of any kind; past 20
  *  the two deletable spaces are gone and the changes repeat on the last one. */
 const STEPS = Math.min(Math.max(Number(process.env.PROPS_RUNS) || ALWAYS.length, ALWAYS.length), 20);

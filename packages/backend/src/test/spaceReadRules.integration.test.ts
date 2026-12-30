@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
 import { canReadNode, canReadRetainedNode, canSeeTag, readableNodeIdSet, readableScopeSql, readableTrashedNodeIds, restrictRowsToScope,
   bundleScopeFor, liveReadableTags, readableAmong, readableSpaceScopeSql, snapshotScope, snapshotScopeFor } from "../services/readPolicy.js";
-import { canWriteSomewhere, filterByCapability, hiddenTagIds, publishableSpaceNodeIds, spaceCanRead, spaceCanWrite, spaceReadableNodeIds, spaceWritable } from "../spine/spaceScope.js";
+import { canWriteSomewhere, hiddenTagIds, publishableSpaceNodeIds, spaceCanRead, spaceCanWrite, spaceReadableNodeIds, spaceWritable } from "../spine/spaceScope.js";
 import { explainAccess, spaceAccess, workspaceOwnerSql, writableSpaceIds, type AgentAccessFacts } from "../spine/spaceAccess.js";
 import { IdempotentReplay } from "../spine/idempotency.js";
 import type { ActorCtx } from "../types.js";
@@ -55,7 +55,7 @@ describe.skipIf(!isTestDb)("the read rule, asked as a set, as SQL and one node a
     stranger = await persistActor(ws, { id: "", name: "stranger", role: "editor", type: "human" });
     readAgent = await persistActor(ws, { id: "", name: "read agent", role: "editor", type: "agent", tokenScope: { tokenId: "", allowedTools: null, access: "read", writeMode: "apply", expiresAt: null } });
     writeAgent = await persistActor(ws, { id: "", name: "write agent", role: "editor", type: "agent", tokenScope: { tokenId: "", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } });
-    await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": true}'::jsonb WHERE workspace_id = $1 AND is_default`, [ws]);
+    await q(`UPDATE spaces SET capabilities = capabilities || '{"backup": true}'::jsonb WHERE workspace_id = $1 AND is_default`, [ws]);
     // a shared space only the owner is in
     closedSpace = await makeSpace(ws, "closed", [{ id: owner.id, permission: "edit" }]);
     note = await insert("note", "content");
@@ -244,27 +244,26 @@ describe.skipIf(!isTestDb)("an agent session's token reaches one space, for as l
 
 describe("explainAccess says why an agent cannot, and only where the gate says no", () => {
   const facts = (over: Partial<AgentAccessFacts> = {}): AgentAccessFacts =>
-    ({ liveTokens: 1, writeTokens: 1, externalAi: true, permission: "edit", ...over });
+    ({ liveTokens: 1, writeTokens: 1, permission: "edit", ...over });
   const open = { read: true, write: true };
 
   it("gives no reason when the gate lets the agent through", () => {
     expect(explainAccess(facts(), open)).toEqual({ readBlockedBy: null, writeBlockedBy: null });
     // facts that look bad do not matter once the gate has said yes: the explanation never contradicts the rule
-    expect(explainAccess(facts({ liveTokens: 0, permission: null, externalAi: false }), open)).toEqual({ readBlockedBy: null, writeBlockedBy: null });
+    expect(explainAccess(facts({ liveTokens: 0, permission: null }), open)).toEqual({ readBlockedBy: null, writeBlockedBy: null });
   });
 
-  it("explains a refused read in the order: no token, not a member, external AI off", () => {
+  it("explains a refused read in the order: no token, not a member", () => {
     const shut = { read: false, write: false };
-    expect(explainAccess(facts({ liveTokens: 0, permission: null, externalAi: false }), shut).readBlockedBy).toBe("no_live_token");
-    expect(explainAccess(facts({ permission: null, externalAi: false }), shut).readBlockedBy).toBe("not_member");
-    expect(explainAccess(facts({ externalAi: false }), shut).readBlockedBy).toBe("external_ai_off");
-    // all three facts fine yet the gate says no: it cannot be explained, and says "not_member"
+    expect(explainAccess(facts({ liveTokens: 0, permission: null }), shut).readBlockedBy).toBe("no_live_token");
+    expect(explainAccess(facts({ permission: null }), shut).readBlockedBy).toBe("not_member");
+    // both facts fine yet the gate says no: it cannot be explained, and says "not_member"
     expect(explainAccess(facts(), shut).readBlockedBy).toBe("not_member");
   });
 
   it("a refused read also blocks writing, for the same reason", () => {
     const shut = { read: false, write: false };
-    for (const f of [facts({ liveTokens: 0 }), facts({ permission: null }), facts({ externalAi: false })]) {
+    for (const f of [facts({ liveTokens: 0 }), facts({ permission: null })]) {
       const r = explainAccess(f, shut);
       expect(r.writeBlockedBy).toBe(r.readBlockedBy);
     }
@@ -536,12 +535,6 @@ describe.skipIf(!isTestDb)("what may go on the public website", () => {
   it("only live notes of a publishing space of this workspace, never somebody else's personal one", async () => {
     const ids = await publishableSpaceNodeIds(ws);
     expect(ids).toEqual(new Set([notes.on, notes.ownerPersonal]));
-  });
-
-  it("filterByCapability keeps only ids whose space has the switch, of this workspace", async () => {
-    const all = new Set(Object.values(notes));
-    expect(await filterByCapability(ws, "external_ai", all)).toEqual(new Set([notes.off]));
-    expect(await filterByCapability(ws, "backup", all)).toEqual(new Set([notes.off]));
   });
 });
 

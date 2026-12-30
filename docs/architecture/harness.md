@@ -19,7 +19,7 @@
 AI 在 Onden 是一個角色，只有兩種跑法：**API**（伺服器用使用者的金鑰呼叫任何服務的模型）、**MCP**（使用者自己的
 AI 用戶端用限權 token 連進來；可以手動開，也可以放在某台機器上自動領排隊中的工作，見 [自動領工作](../self-host/ai-client-on-a-machine.md)）。兩者共用同一組工具（`services/agentTools` registry 與 `callTool`）、同一個寫入路徑（`spine/mutate`）與同一份
 工作階段紀錄。**API 跑法永遠只能提建議，不能直接改內容**：它的 session 寫入模式 `suggest` 由資料庫欄位決定，`mutate()` 對這種身分只放行
-`AI_SUGGESTION_CREATED`（`spine/toolScope.ts`）。其他 AI 能否直接寫、寫在哪些空間，見 [AI 協作決定](../agents/decisions-ai-collaboration.md)「權限跟著空間」。**送給模型的筆記內容只經 `harness.prompt()`**（讀取政策 ∩ 空間 `external_ai`）；
+`AI_SUGGESTION_CREATED`（`spine/toolScope.ts`）。其他 AI 能否直接寫、寫在哪些空間，見 [AI 協作決定](../agents/decisions-ai-collaboration.md)「權限跟著空間」。**送給模型的筆記內容只經 `harness.prompt()`**（讀取政策 ∩ 有 AI 加入的空間）；
 沒有預設模型，沒有 `ONDEN_SECRET_KEY` 或沒有金鑰時 API 跑法整個不出現。
 
 ## 留下來的：`services/harness/`

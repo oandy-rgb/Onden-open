@@ -2751,11 +2751,12 @@ await recordVersion({ workspaceId, noteId, unit: "body", contentHash, kind: "upd
 
 ### 兩邊改過同一則筆記的文字，要合成一份並知道哪裡衝突（存檔合併、兩個頭的檢視）
 
-- 入口：`backend/src/services/noteMerge/index.ts`（`mergeSavedText`、`mergeHeads`）　項目 `note-version-merge`
-- 寫法：`import { mergeSavedText } from "./services/noteMerge/index.js";
+- 入口：`backend/src/services/noteMerge/index.ts`（`mergeSave`、`mergeHeads`、`mergeSavedText`）　項目 `note-version-merge`
+- 寫法：`import { mergeSave } from "./services/noteMerge/index.js";
+declare const note: { workspaceId: string; id: string };
 declare const base: string, sent: string, held: string;
-const { merged, conflicts } = mergeSavedText(base, sent, held, { by: "person" });
-void merged; void conflicts;`
+const { body, conflicts, keepApart } = await mergeSave(note, { base, sent, held }, { by: "person" });
+void body; void conflicts; void keepApart;`
 - 取代：各入口直接呼叫 mergeBody 或自己判斷用哪一種合併
 - 為什麼：用哪一種演算法、共同版本怎麼找、什麼時候改問人只在這裡決定；段落合併的兩個開關目前都是開的。
 

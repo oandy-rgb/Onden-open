@@ -12,9 +12,10 @@ vi.mock("@capacitor/core", () => ({
 
 // Each test starts from a fresh boot: the module that styles the bars keeps what it watches (the inset listener and
 // its last answer) for the life of the page, so the modules are loaded anew per test and the window listeners they
-// added are taken away afterwards; otherwise the order the tests run in decides the result.
+// added are taken away afterwards; otherwise the order the tests run in decides the result. Only the file that applies
+// the theme is loaded, not the settings registry: that one brings every settings page with it, five times over.
 let setRootStyle: typeof import("../lib/documentAccess").setRootStyle;
-let applyThemeMode: typeof import("../settings/registry").applyThemeMode;
+let applyThemeMode: typeof import("../settings/appearance").applyThemeMode;
 const listeners: Array<[string, EventListenerOrEventListenerObject]> = [];
 const addListener = window.addEventListener.bind(window);
 
@@ -29,7 +30,7 @@ describe("the native system bars follow the app's theme", () => {
       addListener(type, listener, options);
     });
     ({ setRootStyle } = await import("../lib/documentAccess"));
-    ({ applyThemeMode } = await import("../settings/registry"));
+    ({ applyThemeMode } = await import("../settings/appearance"));
     native = true; setStyle.mockClear(); setRootStyle("--onden-safe-top", "24px");
   });
   afterEach(() => {

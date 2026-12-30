@@ -18,7 +18,7 @@ import "./strings";
 // (an AI is given, `forRole`). It asks: the kind (an API key, or a connection code for your own AI) → for a key its
 // address and key and 「測試」 (only a passed test may be saved) → who uses it: an AI that exists, a new AI, or nobody
 // yet (a key only) → for an AI on a key, its model (from the list that key reports) and monthly limit.
-// Nothing here opens a space's 「AI 可以讀」 switch or puts an AI in a space: a new AI is in none until the owner adds it.
+// Nothing here puts an AI in a space: a new AI is in none until the owner adds it.
 
 type Kind = "key" | "code";
 type Target = "existing" | "new" | "none";
@@ -102,7 +102,7 @@ export default function NewConnectionFlow({ data, online, aiOn, forRole, firstUs
         writeKeys.current.role = randomUUID();
         done = true;
         if (made.token) onFresh({ aiName: newName.trim(), plaintext: made.token });
-        else addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
+        else addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's connection page."), "error");
       }
     } else {
       const token = await giveCode(roleTarget!.actor_id, codeName.trim() || roleTarget!.name, roleTarget!.default_runtime === "mcp", writeKeys.current.code);

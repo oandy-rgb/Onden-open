@@ -37,6 +37,8 @@ export type Space = {
   can_manage: boolean;
   /** I am in it and nobody else is. Absent from an older server, or a list this device kept before it said so. */
   only_me?: boolean;
+  /** An AI is a member. Absent from an older server, or a list this device kept before it said so. */
+  has_ai?: boolean;
 };
 export type SpaceMember = { id: string; name: string; type: "human" | "agent"; permission: SpacePermission; ai_write?: "suggest" | "apply" };
 /** MovePreview as the app holds it: the wire sends the epoch as a digit string

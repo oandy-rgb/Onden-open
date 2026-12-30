@@ -5,7 +5,7 @@
 // The rule is spine/spaceAccess.ts's header (docs/architecture/proposals/
 // roles-owner-member-2026-10-22.md §3.3):
 //
-//   read(actor, S)  = member of S                       (token: and S.external_ai on)
+//   read(actor, S)  = member of S                       (token: the agent's membership)
 //   write(actor, S) = read ∧ permission 'edit'          (token: and its access is 'write')
 //
 // A revoked or missing token reads and writes nothing. Deleted notes are not
@@ -19,7 +19,7 @@ export type Who = "owner" | "A" | "B" | "tok";
 export const WHO: Who[] = ["owner", "A", "B", "tok"];
 export type Access = "read" | "write";
 
-export type MSpace = { id: string; externalAi: boolean; members: Map<Member, Perm> };
+export type MSpace = { id: string; members: Map<Member, Perm> };
 export type MNote = {
   id: string;
   /** Unique text inside the title and body, so a leak is found by searching a response for it. */
@@ -47,8 +47,7 @@ export const tokenDead = (m: Model, w: Who): boolean => w === "tok" && (m.token 
 export function canReadIn(m: Model, w: Who, spaceId: string): boolean {
   if (tokenDead(m, w)) return false;
   const s = m.spaces.find((x) => x.id === spaceId);
-  if (!s || !s.members.has(memberOf(w))) return false;
-  return w !== "tok" || s.externalAi;
+  return !!s && s.members.has(memberOf(w));
 }
 
 export function canWriteIn(m: Model, w: Who, spaceId: string): boolean {

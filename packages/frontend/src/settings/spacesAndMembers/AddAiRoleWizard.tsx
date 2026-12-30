@@ -4,7 +4,7 @@ import type { AiConnectionInput } from "@onden/contract";
 
 import { addToast } from "../../lib/appStore";
 import { writeErrors } from "../../lib/data";
-import { t as translate, useT } from "../../lib/i18n";
+import { useT } from "../../lib/i18n";
 import { refreshSpaces, spaceLabel } from "../../lib/spaces";
 import { spaceApi } from "../../lib/spaceApi";
 import { randomUUID } from "../../lib/uuid";
@@ -19,7 +19,7 @@ import { SpaceStandingList } from "./SpaceStandingList";
 // connects, by hand or kept on a machine). A way is a title, one plain sentence, its
 // settings and what to do after the role exists.
 
-type Setup = { handle: string; keyName: string; keyAccess: "read" | "write"; api: ApiSettings };
+type Setup = { handle: string; keyName: string; api: ApiSettings };
 type RunModeId = "api" | "mcp";
 /** A role the server has made. `keyName`/`token`: its connection code, shown once; `placed`: it is in every chosen space. */
 type Made = { actorId: string; name: string; keyName: string; token: string | null; placed: boolean };
@@ -34,9 +34,6 @@ type RunMode = {
   connection: (setup: Setup) => AiConnectionInput;
 };
 
-/** The connection code's name when the owner typed none. */
-const keyNameOf = (setup: Setup) => setup.keyName.trim() || (setup.keyAccess === "read" ? translate("Read-only key") : translate("Read and write key"));
-
 const RUN_MODES: RunMode[] = [
   {
     id: "api",
@@ -50,7 +47,7 @@ const RUN_MODES: RunMode[] = [
     title: "MCP",
     about: "Your own AI client connects with a key, opened by hand or kept on a machine that picks up waiting requests.",
     ready: () => true,
-    connection: (s) => ({ kind: "mcp", key_name: keyNameOf(s), key_access: s.keyAccess }),
+    connection: (s) => ({ kind: "mcp", key_name: s.keyName.trim() || undefined }),
   },
 ];
 
@@ -66,12 +63,12 @@ export default function AddAiRoleWizard({ spaces, online, defaultSpaceId, onCrea
 }) {
   const t = useT();
   const standingLabel = useStandingLabel();
-  const ids = { name: useId(), handle: useId(), keyName: useId(), handleHint: useId(), access: useId(), mode: useId() };
+  const ids = { name: useId(), handle: useId(), keyName: useId(), handleHint: useId(), mode: useId() };
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const { offered: apiOffered, keys: apiKeys } = useApiKeys();
   const [modeId, setModeId] = useState<RunModeId>("mcp");
-  const [setup, setSetup] = useState<Setup>({ handle: "", keyName: "", keyAccess: "read", api: EMPTY_API_SETTINGS });
+  const [setup, setSetup] = useState<Setup>({ handle: "", keyName: "", api: EMPTY_API_SETTINGS });
   const [standing, setStanding] = useState<Record<string, Standing>>(defaultSpaceId ? { [defaultSpaceId]: "view" } : {});
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
@@ -161,10 +158,6 @@ export default function AddAiRoleWizard({ spaces, online, defaultSpaceId, onCrea
         <>
           <label htmlFor={ids.keyName}>{t("Key name (optional)")}</label>
           <TextField id={ids.keyName} value={setup.keyName} maxLength={80} onChange={(e) => setSetup({ ...setup, keyName: e.target.value })} />
-          <div className="member-key-access" role="radiogroup" aria-label={t("What the key may do")}>
-            <label><Radio name={ids.access} checked={setup.keyAccess === "read"} onChange={() => setSetup({ ...setup, keyAccess: "read" })} /> {t("Read-only: can look things up, changes nothing")}</label>
-            <label><Radio name={ids.access} checked={setup.keyAccess === "write"} onChange={() => setSetup({ ...setup, keyAccess: "write" })} /> {t("Read and write: can add and change notes where {name} can edit", { name: name.trim() })}</label>
-          </div>
         </>
       )}
 

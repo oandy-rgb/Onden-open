@@ -2,7 +2,7 @@
 // (roles-owner-member proposal §3.3, §8.1): who reads / writes / manages which
 // space, as a person and through an agent token.
 //
-//   read   = member (+ token: the space's external_ai is on)
+//   read   = member (a person's key: and an AI is a member)
 //   write  = member with `edit` (+ token: access `write`)
 //   manage = the workspace owner on a shared space; a person on their own
 //            personal space; never a token
@@ -21,7 +21,7 @@ import { createToken } from "../services/agentTokens.js";
 import { toolsForAccess } from "../services/agentTools/index.js";
 import { assertAuthority } from "../spine/authority.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
-import { updateSpace } from "../services/spaces.js";
+import { setMember } from "../services/spaces.js";
 import { currentAccessSnapshot, type AccessSnapshot, type AccessSubject } from "./helpers/accessSnapshot.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import type { ActorCtx } from "../types.js";
@@ -60,13 +60,12 @@ describe.skipIf(!isTestDatabase())("space access: owner / member vocabulary", ()
     for (const a of [owner, mgr, ed, vw, outsider]) {
       personal[a.id] = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE owner_actor_id = $1 AND kind = 'personal'`, [a.id])).rows[0]!.id;
     }
-    // A: AI on. B: AI off. C: AI on, mgr not in it. D: AI on, the agent only views.
-    // E: AI on, the owner is NOT a member (decision 8: the owner must add self to read).
+    // B: the agent is not in it. C: mgr is not in it. D: the agent only views.
+    // E: the owner is NOT a member (decision 8: the owner must add self to read).
     A = await makeSpace(WS, `sa-A-${stamp}`, [
       { id: owner.id, permission: "edit" }, { id: mgr.id, permission: "edit" }, { id: ed.id, permission: "edit" },
       { id: vw.id, permission: "view" }, { id: bot.id, permission: "edit" }]);
-    B = await makeSpace(WS, `sa-B-${stamp}`, [{ id: owner.id, permission: "edit" }, { id: ed.id, permission: "edit" }, { id: bot.id, permission: "edit" }],
-      { publish: false, external_ai: false, backup: true });
+    B = await makeSpace(WS, `sa-B-${stamp}`, [{ id: owner.id, permission: "edit" }, { id: ed.id, permission: "edit" }]);
     C = await makeSpace(WS, `sa-C-${stamp}`, [
       { id: owner.id, permission: "edit" }, { id: ed.id, permission: "edit" }, { id: vw.id, permission: "view" }, { id: bot.id, permission: "edit" }]);
     D = await makeSpace(WS, `sa-D-${stamp}`, [{ id: owner.id, permission: "edit" }, { id: bot.id, permission: "view" }]);
@@ -108,8 +107,8 @@ describe.skipIf(!isTestDatabase())("space access: owner / member vocabulary", ()
 
   // ── tokens ──────────────────────────────────────────────────────────────
 
-  it("a write token reaches its agent's spaces whose external_ai is on; it writes where the agent edits", async () => {
-    // bot: A edit, B edit (AI off), C edit, D view, E edit.
+  it("a write token reaches its agent's spaces; it writes where the agent edits", async () => {
+    // bot: A edit, not in B, C edit, D view, E edit.
     expect(await currentAccessSnapshot(WS, token("write"), mine())).toEqual(snap([A, C, D, E], [A, C, E], []));
   });
 
@@ -132,19 +131,15 @@ describe.skipIf(!isTestDatabase())("space access: owner / member vocabulary", ()
     await expect(assertAuthority(t, { kind: "review" })).rejects.toThrow(); // agents never review (§8.1.9)
   });
 
-  // ── external_ai switch ──────────────────────────────────────────────────
+  // ── membership is the only switch ───────────────────────────────────────
 
-  it("turning external_ai off cuts tokens at once and leaves people alone; turning it on opens only member spaces (§8.1.5)", async () => {
+  it("taking the agent out of a space cuts its tokens at once and leaves people alone; putting it back opens it", async () => {
     const before = await currentAccessSnapshot(WS, token("write"), mine());
     expect(before.read).toContain(A);
-    await updateSpace(owner, WS, A, { capabilities: { external_ai: false } });
+    await setMember(owner, WS, A, bot.id, null);
     expect(await currentAccessSnapshot(WS, token("write"), mine())).toEqual(snap([C, D, E], [C, E], []));
     expect((await currentAccessSnapshot(WS, person(ed), mine())).read).toContain(A); // people are not affected
-    await updateSpace(owner, WS, A, { capabilities: { external_ai: true } });
-    expect(await currentAccessSnapshot(WS, token("write"), mine())).toEqual(before);
-    await updateSpace(owner, WS, B, { capabilities: { external_ai: true } });
-    expect(await currentAccessSnapshot(WS, token("write"), mine())).toEqual(snap([A, B, C, D, E], [A, B, C, E], [])); // B: bot is a member
-    await updateSpace(owner, WS, B, { capabilities: { external_ai: false } });
+    await setMember(owner, WS, A, bot.id, "edit");
     expect(await currentAccessSnapshot(WS, token("write"), mine())).toEqual(before);
   });
 
@@ -173,7 +168,7 @@ describe.skipIf(!isTestDatabase())("space access: owner / member vocabulary", ()
     const tw = await tokenActor("write");
     expect(await writeOk(tw, D)).toBe(false);                  // agent only views D
     expect(await writeOk(tw, A)).toBe(true);
-    expect(await writeOk(tw, B)).toBe(false);                  // AI off
+    expect(await writeOk(tw, B)).toBe(false);                  // not a member
     expect(await writeOk(await tokenActor("read"), A)).toBe(false); // a read token writes nowhere
     const anyWrite = (actor: ActorCtx) => assertAuthority(actor, { kind: "any_space_write" }).then(() => true, () => false);
     expect(await anyWrite(vw)).toBe(true);                     // everyone writes in their personal space

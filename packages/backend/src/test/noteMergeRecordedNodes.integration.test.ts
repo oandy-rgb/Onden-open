@@ -1,4 +1,4 @@
-// The moves an editor recorded, read by the merge of a save and by the view of two devices' versions (services/noteMerge movesOfSave and withMoves,
+// The moves an editor recorded, read by the merge of a save and by the view of two devices' versions (services/noteMerge mergeSave and withMoves,
 // services/bodyLineage.ts movesBetween): a dragged section takes along what the other wrote at its end, which its text alone does not tell.
 // realPostgresAlso: the history is read by a recursive query
 import { afterEach, describe, expect, it } from "vitest";

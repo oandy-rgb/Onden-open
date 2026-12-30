@@ -60,12 +60,12 @@ export async function setAiKey(actorId: string, credentialId: string, settings: 
 }
 
 /** Let an AI be reached by the owner's own AI with a connection code: the code (shown once) or null (reported). */
-export async function giveCode(actorId: string, name: string, alreadyViaCode: boolean, idemKey: string, access: "read" | "write" = "write"): Promise<string | null> {
+export async function giveCode(actorId: string, name: string, alreadyViaCode: boolean, idemKey: string): Promise<string | null> {
   try {
     if (!alreadyViaCode) await aiRoleWriter.useConnectionCode(actorId);
-    const minted = await aiRoleWriter.mintCode(actorId, { name, access }, idemKey);
+    const minted = await aiRoleWriter.mintCode(actorId, name, idemKey);
     if ("token" in minted && minted.token) return minted.token;
-    addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card."), "error");
+    addToast(t("The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's connection page."), "error");
     return null;
   } catch (error) { writeErrors.report(error, addToast); return null; }
 }

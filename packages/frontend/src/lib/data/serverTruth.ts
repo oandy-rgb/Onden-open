@@ -27,6 +27,7 @@ import { applySyncDelta, dropNode, dropNodeAttr, patchNode, serverCopyOver, setN
 import { pendingCreateIds, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { parseFields } from "./patchedBody";
 import { actsOnNoteTasks } from "./taskWriteTargets";
+import { typingDueNote } from "./typingDue";
 import { nodeIndexOf, nodeOf } from "../nodeIndex";
 import type { DataCtx } from "./types";
 import { pendingFields } from "./optimisticFields";
@@ -65,7 +66,8 @@ export async function takeSavedTasks(ctx: Pick<DataCtx, "data" | "setData">, id:
   if (!current(ctx.data)) return;
   const waiting = [...await getPendingWrites(), ...getRecoveryWrites().filter(write => !write.rejection)];
   const affects = actsOnNoteTasks(id, affected);
-  if (!current(ctx.data) || waiting.some(write => affects(write) && !onlyRenamesHost(write, id))) return;
+  // (a row saying a note has typing to send changes nothing by itself: it is the row the answer in hand was asked for)
+  if (!current(ctx.data) || waiting.some(write => affects(write) && typingDueNote(write) === null && !onlyRenamesHost(write, id))) return;
   const delta: AppliedSyncDelta = {
     last_event_id: 0, head_event_id: saved.head, server_id: saved.server_id,
     tasks: { upsert: saved.rows, delete: previous.filter(row => !present.has(row.id)).map(row => row.id) },

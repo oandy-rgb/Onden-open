@@ -7,6 +7,7 @@ import { useT } from "../lib/i18n";
 import { addToast } from "../lib/appStore";
 import { copyText } from "../lib/clipboard";
 import { leaveFor } from "../lib/pageUrl";
+import { desktopOpenLink } from "../lib/desktopBridge";
 import { openInNewTab } from "../lib/pressFeedback";
 import { startPrompt, wayOf } from "../lib/startElsewhere";
 import { settingFor, useStartSettings } from "../lib/startElsewherePref";
@@ -26,7 +27,10 @@ export function StartElsewhereMenuItem({ nodeId, spaceId, group }: { nodeId: str
     if ("copy" in opening) { copy(); return; }
     // A web page opens beside Onden; any other link goes to its app and this page stays.
     if (isHttpUrl(opening.link)) { openInNewTab(opening.link); return; }
-    leaveFor(opening.link);
+    // The desktop window drops an app's link it navigates to; its shell takes it from this press.
+    const openInShell = desktopOpenLink();
+    if (openInShell) void openInShell(opening.link);
+    else leaveFor(opening.link);
     // A browser says nothing when no app takes the link, so the ways round it are offered, never taken by themselves.
     addToast(t("Opening the app. If nothing happens, it may not be installed."), "info", { label: t("Copy text"), onClick: copy });
     const { web } = opening;

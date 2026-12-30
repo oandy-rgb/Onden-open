@@ -44,7 +44,6 @@ test("TOKEN-04: token access, space scope and rate limit across all tools", asyn
   const stamp = Date.now();
   spaces.in = await defaultSpaceId(page.request);
   spaces.out = await createSpace(page.request, `t04out-${stamp}`);
-  expect((await page.request.patch(`/api/spaces/${spaces.out}`, { ...H, data: { capabilities: { external_ai: true } } })).ok()).toBe(true);
   const imp = async (name: string) => (await (await page.request.post("/api/tags/import", { ...H, data: { name, fields: [] } })).json()).id as string;
   const tIn = await imp(`t04in-${stamp}`), tIn2 = await imp(`t04in2-${stamp}`), tOut = await imp(`t04out-${stamp}`);
   requireAdmin(!!tIn && !!tOut, "tag import needs admin");

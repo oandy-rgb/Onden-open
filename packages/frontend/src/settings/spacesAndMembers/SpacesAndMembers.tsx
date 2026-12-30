@@ -19,7 +19,7 @@ import type { NewPerson } from "./AddMemberForm";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
 import PeopleList from "./PeopleList";
 import PersonDetail from "./PersonDetail";
-import { useAllowAiRead, useStandingWriter } from "../ai";
+import { useStandingWriter } from "../ai";
 import SpaceList from "./SpaceList";
 import SpaceSwitches from "./SpaceSwitches";
 import TransferOwnershipDialog from "./TransferOwnershipDialog";
@@ -96,11 +96,9 @@ export default function SpacesAndMembers({ ctx }: { ctx: SettingContext }) {
     reload: () => reloadNow.current(),
   });
   const { change: changeStanding, busyCell } = standing;
-  const allowAiRead = useAllowAiRead(() => reloadNow.current());
 
   const actions: RowActions = {
     changeStanding,
-    allowAiRead: async (space) => { await allowAiRead(space); },
     async remove(person) {
       const message = person.type === "agent"
         ? t("Remove {name}? Its keys stop working and it leaves every space.", { name: person.name })

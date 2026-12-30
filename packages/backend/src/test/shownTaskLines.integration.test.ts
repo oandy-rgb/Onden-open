@@ -10,6 +10,7 @@
 // Negative control: a reader that skips step 1 (reads the stored body) loses the line, so its column turns red; the stored text through step 2 alone is
 // checked here too.
 // SAFETY: databases made from the migrated template; nothing shared is touched.
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { q } from "../db.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
@@ -64,7 +65,8 @@ async function zipText(archive: NodeJS.ReadableStream): Promise<string> {
 describe.skipIf(!isTestDatabase())("a task line only the losing head has: every reader shows it, with its task's box", () => {
   it("search, export, website and the AI's reads show the line from the merged text, the box from the task", async () => {
     const [a, b] = (await threePeers(open)) as unknown as [Peer, Peer];
-    for (const p of [a, b]) await on(p, async () => { await p.call("PATCH", `/api/spaces/${p.space}`, { capabilities: { publish: true, external_ai: true } }); await awaitAllDispatchers(); });
+    for (const p of [a, b]) await on(p, async () => { await p.call("PATCH", `/api/spaces/${p.space}`, { capabilities: { publish: true } }); await awaitAllDispatchers(); });
+    await on(a, () => letAiIn(a.ws, a.space));
     const made = await on(a, () => a.call("POST", "/api/nodes", { title: "Plan", markdown: BASE, space_id: a.space })) as { id?: string; node?: { id: string } };
     const id = made.id ?? made.node!.id;
     await exchange(a, b);

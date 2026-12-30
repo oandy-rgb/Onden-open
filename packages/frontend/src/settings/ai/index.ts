@@ -16,5 +16,5 @@ export { MentionSetup, toggleMention, useMentionRunner } from "./HelperMention";
 export { default as PermissionControl, useStandingLabel } from "./PermissionControl";
 export type { Standing } from "./PermissionControl";
 export { apiConnection, createAiWithConnection, deleteKey, revokeCode, saveKey } from "./actions";
-export { useAllowAiRead, useStandingWriter } from "./standing";
+export { useStandingWriter } from "./standing";
 export { useAiPage } from "./useAiPage";

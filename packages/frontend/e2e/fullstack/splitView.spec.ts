@@ -5,7 +5,7 @@
 // top bar use HTML5 drag, which Playwright's mouse drives too).
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
-import { ready, dragDividerTo, H, closeSideBySide, scrollToSidebarRow, expectTitleFitted } from "./helpers";
+import { ready, dragDividerTo, H, closeSideBySide, scrollToSidebarRow, expectTitleFitted, pressableAcross } from "./helpers";
 import { rng } from "./faults/randomSyncKit";
 import { runSeed } from "../runSeed";
 import { keysSeen, startIme } from "./imeHelpers";
@@ -510,32 +510,46 @@ test("tag pages fit both panes, including the long title, field and tag actions"
   const fit = async (singleWidth?: number) => {
     // Playwright can resize the window before ResizeObserver has laid out both panes.
     await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-    const sizes = await tag.evaluateAll(pages => pages.map(el => {
+    // A phone's window (900px and under) lists the field names alone, without their types, and ⋯ is in its top row.
+    const phone = singleWidth !== undefined && singleWidth <= 900;
+    const sizes = await tag.evaluateAll((pages, phone) => pages.map(el => {
       const box = el.getBoundingClientRect();
-      const controls = [...el.querySelectorAll(".schema-lens-icon-btn, .tag-field-add, .tag-field-item")];
+      const controls = [...el.querySelectorAll(phone ? ".tag-field-add, .tag-field-item" : ".schema-lens-icon-btn, .tag-field-add, .tag-field-item")];
       const label = el.querySelector(".tag-page-row-label")!.getBoundingClientRect();
       const field = el.querySelector(".tag-field-item")!.getBoundingClientRect();
       const type = document.createRange();
       type.selectNodeContents(el.querySelector(".tag-field-type")!);
+      // The phone's chip is its name: one line, none of it outside the chip.
+      const whole = (chip: Element) => {
+        const name = document.createRange();
+        name.selectNodeContents(chip.lastChild!);
+        const lines = name.getClientRects(), r = chip.getBoundingClientRect();
+        return lines.length === 1 && lines[0]!.left >= r.left - 1 && lines[0]!.right <= r.right + 1;
+      };
       const title = el.querySelector(".schema-lens-title")!.getBoundingClientRect();
       return {
         width: box.width,
         overflow: el.scrollWidth - el.clientWidth,
         stacked: field.top >= label.bottom,
         titleTop: title.top,
-        typeFits: type.getClientRects().length === 1,
-        fits: controls.length >= 4 && controls.every(c => {
+        typeFits: phone ? [...el.querySelectorAll(".tag-field-item")].every(whole) : type.getClientRects().length === 1,
+        fits: controls.length >= (phone ? 2 : 4) && controls.every(c => {
           const r = c.getBoundingClientRect();
           return r.width > 0 && r.height > 0 && r.left >= box.left - 1 && r.right <= box.right + 1;
         }),
       };
-    }));
+    }), phone);
     expect(sizes).toHaveLength(singleWidth ? 1 : 2);
     if (!singleWidth && sizes[0]!.width === sizes[1]!.width) {
       expect(Math.abs(sizes[0]!.titleTop - sizes[1]!.titleTop)).toBeLessThan(1);
     }
     for (const size of sizes) {
       expect(size, JSON.stringify(sizes)).toMatchObject({ overflow: 0, fits: true, typeFits: true, stacked: (singleWidth ?? size.width) <= 600 });
+    }
+    if (phone) {
+      const controls = await tag.locator(".tag-field-add, .tag-field-item").all();
+      for (const control of controls) expect(await pressableAcross(control, 43.5), await control.innerText()).toBe(true);
+      await page.getByRole("button", { name: "Tag actions" }).click({ trial: true });
     }
   };
   await closeSideBySide(page.request, page);

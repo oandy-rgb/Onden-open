@@ -35,6 +35,18 @@ function plainly(before: string, after: string): ChangeSet {
   return ChangeSet.of(changes, before.length);
 }
 
+/** One line rewritten among lines that repeat: what is answered without a diff. */
+const oneLine = fc.tuple(text, line, line, text).map(([start, was, is, end]) => {
+  const before = start && !start.endsWith("\n") ? `${start}\n` : start;
+  return [`${before}${was}\n${end}`, `${before}${is}\n${end}`] as const;
+});
+
+it("one line rewritten: the derived change is the one a diff of every line gives", () => {
+  check(fc.property(oneLine, ([before, after]) => {
+    expect(deriveChangeSet(before, after).toJSON()).toEqual(plainly(before, after).toJSON());
+  }));
+});
+
 it("the derived change is the one a diff of every line gives", () => {
   check(fc.property(pair, ([before, after]) => {
     expect(deriveChangeSet(before, after).toJSON()).toEqual(plainly(before, after).toJSON());

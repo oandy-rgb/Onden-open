@@ -20,16 +20,14 @@ const LINE_BUDGET = 2000;
  *  asks on every save, so the note is not scanned once per anchor. */
 function placesIn(text: string): (quote: string) => Span[] {
   const starts = new Map<string, number[]>();
-  let at = 0;
-  for (const line of text.split("\n")) {
+  const ended = `${text}\n`; // so that every line has an end to look for
+  for (let at = 0, end; (end = ended.indexOf("\n", at)) >= 0; at = end + 1) {
     // read by hand, and no list call per question below: this runs on every line and every anchor of the note, on each save
-    let indent = 0;
-    while (line[indent] === " " || line[indent] === "\t") indent++;
-    const words = line.slice(indent);
-    const from = at + indent;
+    let from = at;
+    while (text[from] === " " || text[from] === "\t") from++;
+    const words = text.slice(from, end);
     const same = starts.get(words);
     if (same) same.push(from); else starts.set(words, [from]);
-    at += line.length + 1;
   }
   return (quote) => {
     const found = starts.get(quote.split("\n", 1)[0]!);

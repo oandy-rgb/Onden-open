@@ -13,7 +13,7 @@ import { applyTag } from "../services/agentTools/applyTag.js";
 import { removeTag } from "../services/agentTools/removeTag.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import { seedClassTag, type SeedClassTagOpts } from "./helpers/seedClassTag.js";
-import { adminOnlySpace, joinDefaultSpace, makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
+import { adminOnlySpace, joinDefaultSpace, letAiIn, makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { AuthorityError } from "../spine/authority.js";
 import { ScopeError } from "../spine/toolScope.js";
 import type { ActorCtx } from "../types.js";
@@ -190,6 +190,7 @@ describe.skipIf(!isTestDatabase())("tag membership authorization across REST and
 
   it.skipIf(needsSecondConnection)("MCP preserves token enrollment of an untagged readable/writable note", async () => {
     const capability = await tag(), target = await node();
+    await letAiIn(workspaceId, await defaultSpace()); // a person's token opens only a space an AI is in
     expect((await invoke("MCP","apply",await delegated(),target,capability)).status).toBe(200);
     expect(await membership(target,capability)).toBe(true);
   });

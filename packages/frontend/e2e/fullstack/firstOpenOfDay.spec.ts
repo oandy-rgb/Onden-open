@@ -97,8 +97,13 @@ test("first open of a new day on a page older than the server reaches the worksp
 
     const { page, tookMs } = await openAt(context, dayTwo);
     expect(tookMs).toBeLessThan(WORKSPACE_WITHIN_MS);
-    // The copy is on screen with yesterday's note, and the page offers its update (components/DeviceNotices).
-    await expect(page.getByText(taipeiDay(dayOne), { exact: true }).first()).toBeVisible();
+    // The copy is on screen with yesterday's note, and the page offers its update (components/DeviceNotices). Day notes
+    // are not listed in the notes tree, so yesterday's is opened from the copy by search.
+    await expect(page.locator(".obsidian-sidebar").getByText(parent.title, { exact: true })).toBeVisible();
+    await page.keyboard.press("Control+k");
+    await page.locator(".palette-input-wrap input").fill(taipeiDay(dayOne));
+    await page.locator(".palette-item").filter({ has: page.getByText(taipeiDay(dayOne), { exact: true }) }).click();
+    await expect(page.locator(".obsidian-title-input")).toHaveValue(taipeiDay(dayOne));
     await expect(page.getByRole("button", { name: /^(New version available — reload|有新版，重新載入)$/ })).toBeVisible();
     // Nothing the page is held from goes out, and it does not keep trying: no reconnect every few seconds.
     const settled = asked.length;

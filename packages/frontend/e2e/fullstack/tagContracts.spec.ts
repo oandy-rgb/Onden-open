@@ -47,14 +47,13 @@ test("an agent token cannot edit a tag's schema", async ({ page }) => {
 // (c) space scope: an agent's token reaches the spaces its agent is a member
 //     of (2026-10-22: token scopes were removed in favour of memberships). An
 //     agent in the default space can apply a tag there, but not on a note in
-//     another space that allows external AI yet does not have it as a member.
+//     another space that does not have it as a member.
 test("an agent cannot touch a note in a space it is not a member of", async ({ page }) => {
   const stamp = Date.now();
   const tagA = await importTag(page, `tagA${stamp}`, {});
   const shared = await defaultSpaceId(page.request);
   const agentH = await agentToken(page, `Scoped ${stamp}`);
   const other = await createSpace(page.request, `Other ${stamp}`);
-  expect((await page.request.patch(`/api/spaces/${other}`, { ...H, data: { capabilities: { external_ai: true } } })).ok()).toBe(true);
   const inNode = await (await page.request.post("/api/nodes", { ...H, data: { title: `AN ${stamp}`, markdown: "x", space_id: shared } })).json();
   const outNode = await (await page.request.post("/api/nodes", { ...H, data: { title: `AO ${stamp}`, markdown: "x", space_id: other } })).json();
   const inScope = await page.request.post("/api/mcp/tools/applyTag", { headers: agentH.headers, data: { args: { nodeId: inNode.id, tagId: tagA.id } } });

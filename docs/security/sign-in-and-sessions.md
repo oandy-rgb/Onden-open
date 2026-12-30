@@ -17,7 +17,7 @@
 | 邀請連結 `ondi_`（`packages/backend/src/services/actorInvites.ts`） | 受邀的人 | 只用來註冊並認領成員 | 只存雜湊、一次性、綁受邀 email | 14 天 |
 | 臨時工作階段 `onds_`（`packages/backend/src/services/participantSessions.ts`） | 擁有者在別人的電腦上 | 只有開的時候選的空間；不能做收不回的事、不能備份匯出、不能叫伺服器對外抓資料 | 開之前要重新輸入密碼；只存雜湊；請求數與傳入位元組有上限；權限永遠不超過開的人當下的權限 | 預設 3 小時、最長 24 小時 |
 | AI 金鑰 `ondt_`（`packages/backend/src/services/agentTokens.ts`） | AI 程式 | `/api/mcp`，另可讀附件（照它讀得到的筆記）與匿名也能讀的公開路徑；唯讀或可寫；工具清單 | 只存雜湊、可撤銷（它接下、未結束的工作一起結束）、工具呼叫限速（[上限](inputs-and-limits.md)） | 建立時可設到期；**不設就不到期** |
-| AI 登入（`packages/backend/src/services/aiSignIn.ts`） | AI 程式 | 同 AI 金鑰 | 要擁有者在同意頁答應；只在 https 或本機位址開放；依來源位址限速 | 連線期限由擁有者在同意頁選 1／7／30／90／365 天；存取憑證 1 小時，用換發憑證續；換發憑證每次更換，舊的再出現就結束整條連線（剛換掉 30 秒內的上一個只拒絕、不結束） |
+| AI 登入（`packages/backend/src/services/aiSignIn.ts`） | AI 程式 | 同 AI 金鑰 | 要擁有者在同意頁答應（能讀或能改照程式自己要求的，只要求讀的只給讀，同意頁與伺服器同一條）；只在 https 或本機位址開放；依來源位址限速 | 連線期限由擁有者在同意頁選 1／7／30／90／365 天；存取憑證 1 小時，用換發憑證續；換發憑證每次更換，舊的再出現就結束整條連線（剛換掉 30 秒內的上一個只拒絕、不結束） |
 | 裝置憑證 `ondp_`（`packages/backend/src/services/peerAdmission.ts`） | 擁有者自己的其他裝置 | 只有 `/api/peer/*`，**讀得到也寫得進整個工作區** | 擁有者確認配對碼並重新輸入密碼才發；伺服器端只存雜湊 | **不到期**，要手動移除（在伺服器網頁移除不用密碼；從另一台裝置移除要擁有者密碼） |
 | 原生來源後門（`packages/backend/src/nativeBypass.ts`） | 本機開發 | 以系統帳號操作（等於擁有者） | 正式環境（`NODE_ENV=production`）一律關閉 | — |
 | 瀏覽器版、內建的本機帳號（`packages/backend/src/browser/localSession.ts`） | 這個瀏覽器裡的那一個人 | 本機資料 | 密碼是公開常數，刻意的：資料庫只在這個瀏覽器裡 | — |

@@ -104,15 +104,31 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
     ...(bell ? [bell] : []),
   ];
 
+  // A slow direct save has no queue badge. Offline and refused writes
+  // already have their own notices in the shell and recovery panel.
+  const notice = <>
+    {phone && <SpaceFilterNote {...spaceFilter} />}
+    {status === "pending" && <p className="tasks-waiting" role="status">{t("Waiting for changes to be confirmed…")}</p>}
+  </>;
+
+  const calendar = tasksOn ? (
+    <Suspense fallback={null}>
+      <TaskCalendar onOpenNode={onSelectNode} todo={todo} todoCount={todoCount} phoneActions={bell ? [bell] : []} notice={notice}
+        onCreate={() => openQuickAddTask()}
+        spaces={spaces.length >= 2 ? spaces.map((sp) => ({ id: sp.id, name: spaceLabel(sp) })) : []}
+        actions={phone ? undefined : <ReminderToggle permission={reminderPermission} onEnable={onEnableReminders} />} />
+    </Suspense>
+  ) : null;
+
   return (
     <>
-    <PhonePageHead title={t("Schedule")} actions={headActions}
-      primary={{ id: "add-task", label: t("Add task"), Icon: Plus, onSelect: () => openQuickAddTask() }} />
+    {!tasksOn && <PhonePageHead title={t("Schedule")} actions={headActions}
+      primary={{ id: "add-task", label: t("Add task"), Icon: Plus, onSelect: () => openQuickAddTask() }} />}
     <section className={`tasks-mode tasks-page${tasksOn ? "" : " tasks-mode--list"}`}>
-      {/* A phone has no header row: the note below shows only while narrowed to one space.
+      {/* A phone has no header row: the notice below says when it is narrowed to one space.
           A computer's calendar has its own top bar for these buttons; the plain list (module off) keeps the title row. */}
       {phone ? (
-        <>{phoneSpace.menu}<SpaceFilterNote {...spaceFilter} /></>
+        phoneSpace.menu
       ) : tasksOn ? null : (
         <header className="tasks-mode-header">
           <h2 className="tasks-mode-title">{t("Schedule")}</h2>
@@ -124,17 +140,10 @@ export default function TasksMode({ online, onSelectNode, onRefresh, onError, re
         </header>
       )}
 
-      {/* A slow direct save has no queue badge. Offline and refused writes
-          already have their own notices in the shell and recovery panel. */}
-      {status === "pending" && <p className="tasks-waiting" role="status">{t("Waiting for changes to be confirmed…")}</p>}
+      {/* The calendar owns the phone's head, so it draws the notice under it. */}
+      {!tasksOn && notice}
       <div className="tasks-mode-body">
-        {tasksOn ? (
-          <Suspense fallback={null}>
-            <TaskCalendar onOpenNode={onSelectNode} todo={todo} todoCount={todoCount} onCreate={phone ? undefined : () => openQuickAddTask()}
-              spaces={spaces.length >= 2 ? spaces.map((sp) => ({ id: sp.id, name: spaceLabel(sp) })) : []}
-              actions={phone ? undefined : <ReminderToggle permission={reminderPermission} onEnable={onEnableReminders} />} />
-          </Suspense>
-        ) : (
+        {tasksOn ? calendar : (
           <>
             {todayPage.today.length + todayPage.evening.length + todayPage.dueSoon.length === 0 && (loading ?? unreadable ?? <p className="tags-mode-empty">{t("Nothing for today.")}</p>)}
             {todayPage.today.length > 0 && <TaskSection title={t("Today")}><ul className="tasks-list">{todayPage.today.map((task) => rowFor(task))}</ul></TaskSection>}

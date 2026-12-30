@@ -117,7 +117,7 @@ export function saveInk(nodeId: string, doc: InkSaveBase, base?: InkSaveBase | n
     idemKey,
     ...(options.keepalive ? { init: { keepalive: true } } : {}),
   }, {
-    mirror: () => upsertAttribute(nodeId, attr, mirrored, "text", false, "ui"),
+    mirror: () => answered ? upsertAttribute(nodeId, attr, mirrored, "text", false, "ui") : Promise.resolve(),
     accepted: (result) => {
       if (result.status !== "accepted") return;
       answered = synced(result.value);

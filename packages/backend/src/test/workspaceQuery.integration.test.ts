@@ -10,6 +10,7 @@
 //   5. an onden-query block, run as a spec, answers what runNodeQuery answers.
 //
 // SAFETY: only runs against a *_test database; skips otherwise. Each run makes its own workspace.
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { queryFromQueryBlock, type QueryBlockBody, type WorkspaceQuery } from "@onden/markdown/contract";
@@ -79,9 +80,8 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
     await setAttr(w.ws, a1, "status", "open", "text");
     await setAttr(w.ws, bSecret, "status", "open", "text");
 
-    // AI: a read token of the owner; space A lets external AI in, B does not.
-    await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": true}'::jsonb WHERE id = $1`, [w.spaceA]);
-    await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": false}'::jsonb WHERE id = $1`, [w.spaceB]);
+    // AI: a read key of the owner; an AI is in space A, none in B.
+    await letAiIn(w.ws, w.spaceA);
     const token = await createToken(w.owner.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null });
     aiOn = (await resolveBearerActor(token.plaintext, w.ws))!;
     expect(aiOn.tokenScope).toBeTruthy();
@@ -275,13 +275,14 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       expect(ids(await runWorkspaceQuery(w.owner.ctx, w.ws, tagQuery, { within: null, published: false }))).not.toContain(aTrashed);
     });
 
-    it("AI: a space that does not let external AI in is not read, though the token's person is in it", async () => {
-      await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": false}'::jsonb WHERE id = $1`, [w.spaceA]);
+    it("AI: a space no AI is in is not read by a person's key, though the person is in it", async () => {
+      const ais = (await q<{ actor_id: string }>(
+        `DELETE FROM space_members m USING actors a WHERE a.id = m.actor_id AND a.type = 'agent' AND m.space_id = $1 RETURNING m.actor_id::text`, [w.spaceA])).rows;
       try {
         const ai = (await resolveBearerActor((await createToken(w.owner.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext, w.ws))!;
         expect(ids(await runWorkspaceQuery(ai, w.ws, { source: { kind: "tag", tagId }, filters: [], sorts: [], page }, { within: null, published: false }))).toEqual([]);
       } finally {
-        await q(`UPDATE spaces SET capabilities = capabilities || '{"external_ai": true}'::jsonb WHERE id = $1`, [w.spaceA]);
+        for (const { actor_id } of ais) await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [w.spaceA, actor_id]);
       }
     });
 

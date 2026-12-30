@@ -12,6 +12,7 @@
 
 import { ApiError, api } from "../api";
 import { getAccountStorageScope } from "../accountStorage";
+import { getAppState, setData } from "../appStore";
 import { hostCan } from "../hostCapabilities";
 import { noteLocalWrite } from "../liveInvalidation";
 import { t } from "../i18n";
@@ -19,11 +20,13 @@ import { todayId } from "../localDate";
 import { registerModuleState } from "../moduleState";
 import { randomUUID } from "../uuid";
 import { withTabLock } from "../webLock";
+import type { SavedTasks } from "@onden/contract";
 import { carriedBy } from "./cardFate";
+import { serverTruth } from "./serverTruthLoad";
 import { openTyping, strandedTyping, unsentTypingNotes, type TypingSend, type TypingSession } from "./typingRecord";
 import { classifyWriteFailure, writeFailureMessage } from "./writeErrors";
 import { WRITE_ATTEMPT_DEADLINE_MS, queueTypingDue } from "./writeQueue";
-import { preserveDirectRejection, rememberPartlyInNote, settleAcceptedSave } from "./writeRecovery";
+import { getRecoveryWrites, preserveDirectRejection, refreshRecoveryWrites, rememberPartlyInNote, removeRecoveryWrite, settleAcceptedSave } from "./writeRecovery";
 
 /** A note open in this page: its record, and how to show a text the server made of it. */
 type OpenEditor = { session: TypingSession; show: (markdown: string) => void };
@@ -35,7 +38,7 @@ const SAME_SEND_TRIES = 3;
 
 const pathOf = (noteId: string) => `/api/nodes/${noteId}`;
 
-type Answer = { markdown: string; updated_at?: string; typing_taken?: { writer: string; n: number } };
+type Answer = { markdown: string; updated_at?: string; typing_taken?: { writer: string; n: number }; saved_tasks?: SavedTasks };
 type Refusal = { code: "typing_unusable" | "typing_out_of_order"; waiting?: string[]; error: unknown };
 
 /** What a failed send means for the record: a refusal of it, or (thrown again) nothing yet. A refusal that is not about the record
@@ -55,17 +58,31 @@ async function textNow(noteId: string, otherwise: string): Promise<string> {
   }
 }
 
+/** The card of the record `writer`'s words. One record keeps one card: giving up again, after more was typed or on a later
+ *  page, replaces it. */
+const cardKeyOf = (writer: string) => `typing-lost-${writer}-`;
+
+/** Removes the earlier cards of `writer`, once one holding `body` is there (it is stored first, so no moment has none). */
+async function dropEarlierCards(writer: string, body: string): Promise<void> {
+  await refreshRecoveryWrites();
+  const cards = getRecoveryWrites();
+  if (!cards.some((card) => card.body === body)) return;
+  for (const card of cards) if (card.body !== body && card.idemKey?.startsWith(cardKeyOf(writer))) await removeRecoveryWrite(card.id);
+}
+
 /** Puts words that will not go into the note by themselves in the recovery panel; resolves once they are kept. */
-async function keep(noteId: string, lost: { base: string; text: string }[], noteNow: string, reason: string, error?: unknown): Promise<void> {
+async function keep(noteId: string, lost: { writer: string; base: string; text: string }[], noteNow: string, reason: string, error?: unknown): Promise<void> {
   const kept = new Set<string>();
-  for (const { base, text } of lost) {
+  for (const { writer, base, text } of lost) {
     // (records built on one another can hold the same text; a text typed back to its base has nothing to keep)
     if (text === base || kept.has(text)) continue;
     kept.add(text);
-    const idemKey = randomUUID();
+    const idemKey = cardKeyOf(writer) + randomUUID().slice(-12);
+    const body = JSON.stringify({ markdown: text, base_markdown: base });
     // the card says so where the note already holds a line of these words
     if (carriedBy({ base, markdown: text }, { base, markdown: noteNow }) !== "not") rememberPartlyInNote([idemKey]);
-    await preserveDirectRejection({ method: "PATCH", path: pathOf(noteId), body: JSON.stringify({ markdown: text, base_markdown: base }), idemKey }, reason, error);
+    await preserveDirectRejection({ method: "PATCH", path: pathOf(noteId), body, idemKey }, reason, error);
+    await dropEarlierCards(writer, body);
   }
 }
 
@@ -86,10 +103,18 @@ async function patch(noteId: string, send: TypingSend): Promise<Answer> {
   const path = pathOf(noteId);
   const sent = { markdown: send.markdown, base_markdown: send.typing.record.base };
   noteLocalWrite();
+  const before = getAppState().data;
   // (not sendWithDeadline: it turns a long text and its base into a patch, and a save with `typing` carries the whole text)
-  const answer = await api<Answer>(path, { method: "PATCH", body: JSON.stringify({ ...sent, typing: send.typing }), signal: AbortSignal.timeout(WRITE_ATTEMPT_DEADLINE_MS) });
+  const answer = await api<Answer>(path, { method: "PATCH", body: JSON.stringify({ ...sent, return_tasks: true, typing: send.typing }), signal: AbortSignal.timeout(WRITE_ATTEMPT_DEADLINE_MS) });
   noteLocalWrite();
   await settleAcceptedSave({ method: "PATCH", path, body: JSON.stringify(sent), idemKey: randomUUID() }, answer);
+  if (answer.saved_tasks) {
+    // (the save is taken either way; the next sync brings what this could not)
+    try {
+      const store = { get data() { return getAppState().data; }, setData };
+      await (await serverTruth()).takeSavedTasks(store, noteId, before, answer.saved_tasks);
+    } catch (error) { console.warn("[onden] the tasks of a taken save could not be shown yet", error); }
+  }
   return answer;
 }
 
@@ -103,7 +128,12 @@ async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promi
     const key = JSON.stringify(send);
     again = key === previous ? again + 1 : 0;
     previous = key;
-    if (again >= SAME_SEND_TRIES) return;
+    if (again >= SAME_SEND_TRIES) {
+      // Unlike words another page holds, nothing else will send these: a failed attempt, so the queue tries again
+      // and in the end shows its row as stuck. (Giving up, the record is changing under it: left for the next try.)
+      if (stop !== undefined) return;
+      throw new ApiError(503, JSON.stringify({ error: "typing_no_progress" }));
+    }
     if (stop !== undefined) { await giveUp(noteId, editor, send, { code: "typing_unusable", error: undefined }, stop); continue; }
     let answer: Answer;
     try { answer = await patch(noteId, send); }
@@ -138,7 +168,9 @@ export const typingSender = {
   /** Sends the note's unsent typing. "held": some is left, with a page that is still there. Throws as a queued write's send does. */
   async send(noteId: string): Promise<"done" | "held"> {
     await withRecords(noteId);
-    return (await unsentTypingNotes()).includes(noteId) ? "held" : "done";
+    // A device that cannot list its records now holds no other note back: the row stays and is asked again.
+    const left = await unsentTypingNotes().catch(() => null);
+    return left === null || left.includes(noteId) ? "held" : "done";
   },
 
   /** The note's typing will not be sent (its create was refused, or it could not be sent for a long time): to the person. */
@@ -149,10 +181,15 @@ export const typingSender = {
   /** Gives every note with words not sent yet its row in the queue (the queue's lane is the caller's). A page whose writes count on
    *  this device has no queue: they go to its backend now. */
   async queueDue(): Promise<void> {
+    // one note's failure does not stop the others; the first is thrown once all were tried
+    let failed: { error: unknown } | null = null;
     for (const noteId of await unsentTypingNotes()) {
-      if (hostCan("deviceSync")) await typingSender.send(noteId);
-      else await queueTypingDue(noteId);
+      try {
+        if (hostCan("deviceSync")) await typingSender.send(noteId);
+        else await queueTypingDue(noteId);
+      } catch (error) { failed ??= { error }; }
     }
+    if (failed) throw failed.error;
   },
 
   /** The editor has words of `noteId` on the device to be sent. */

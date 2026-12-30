@@ -4,6 +4,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
+import { letAiIn } from "./helpers/spaceFixtures.js";
 import { describe, it, expect, beforeAll } from "vitest";
 import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
@@ -15,7 +16,7 @@ import { seedClassTag } from "./helpers/seedClassTag.js";
 import { canReadNode, readableNodeIdSet } from "../services/readPolicy.js";
 import { assertAuthority } from "../spine/authority.js";
 import { createSharedSpace, moveToSpace, setMember } from "../services/spaces.js";
-import { filterByCapability } from "../spine/spaceScope.js";
+import { filterToAiReachable } from "../spine/spaceScope.js";
 import { backupTarget } from "../services/outbox.js";
 import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -100,18 +101,19 @@ describe.skipIf(!isTestDb)("spaces decide access", () => {
     expect(await canReadNode(admin, id)).toBe(false); // not even the owner sees someone's personal space
   });
 
-  it("a token only reaches spaces whose external_ai switch is on", async () => {
+  it("a person's key only reaches spaces an AI is in", async () => {
     const token: ActorCtx = { ...admin, tokenScope: { tokenId: "t", allowedTools: null, access: "write", writeMode: "apply", expiresAt: null } };
     const def = (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [WS])).rows[0]!.id;
-    expect(await canReadNode(token, open)).toBe(true); // the default space was created with external_ai on
-    expect(await canReadNode(token, labNote)).toBe(false); // a new shared space starts with it off
+    await letAiIn(WS, def);
+    expect(await canReadNode(token, open)).toBe(true);
+    expect(await canReadNode(token, labNote)).toBe(false); // no AI in the lab
     await expect(assertAuthority(token, { kind: "node", nodeId: labNote, op: "write_node" })).rejects.toThrow();
-    expect(def).toBeTruthy();
   });
 
   it("content leaves the server only from spaces whose switch allows it", async () => {
-    // AI: the lab started with external_ai off; the default space has it on.
-    const allowed = await filterByCapability(WS, "external_ai", new Set([open, labNote]));
+    // AI: there is one in the default space and none in the lab (the built-in account there is not an AI).
+    await letAiIn(WS, (await q<{ id: string }>(`SELECT id::text FROM spaces WHERE workspace_id = $1 AND is_default`, [WS])).rows[0]!.id);
+    const allowed = await filterToAiReachable(admin, WS, new Set([open, labNote]));
     expect([...allowed]).toEqual([open]);
     // Backup: a member's personal space is out of the owner's backup by default.
     currentActor = viewer;

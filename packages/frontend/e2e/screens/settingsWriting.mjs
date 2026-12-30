@@ -1,11 +1,10 @@
 // 設定 › 書寫：預覽與文字大小、手寫那一組、打開「觸控筆」的選項、我的貼紙那一頁。貼紙是編的假資料。
-// 手機從筆記列表右上的帳號鈕進設定，桌面用頂列的齒輪。
+// 手機從「更多」的帳號進設定，桌面用頂列的齒輪。
+import { openSettings as openPhoneSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 const openSettings = async (page, { phone }) => {
-  if (!phone) { await page.locator(".app-topbar .topbar-settings").click(); return; }
-  await page.getByRole("button", { name: "返回筆記列表" }).click();
-  await page.getByRole("button", { name: /^我/ }).first().click();
-  const settings = page.getByRole("button", { name: "設定", exact: true });
-  await settings.click();
+  if (phone) await openPhoneSettings(page);
+  else await page.locator(".app-topbar .topbar-settings").click();
 };
 
 /** Two made-up stickers, saved through the app's own API. */

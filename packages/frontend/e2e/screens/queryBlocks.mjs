@@ -1,5 +1,6 @@
 // 筆記裡的兩種查詢區塊：列出符合的筆記，被列到的筆記改名後區塊自己跟著更新。
 import { IDS } from "../layout-audit/seed.mjs";
+import { noteMore } from "../browser-app/helpers/phoneShell.mjs";
 
 const NOTE = "00000000-0000-4000-8000-000000000901";
 const BODY = [
@@ -21,7 +22,7 @@ export default {
       await page.goto(new URL(`?view=notes&node=${NOTE}&lens=editor`, page.url()).href);
       // 手機的預覽在「⋯」面板裡；桌面是標題列的切換。
       if (phone) {
-        await page.getByRole("button", { name: "更多動作" }).click();
+        await noteMore(page).click();
         await page.getByRole("menuitem", { name: "預覽" }).click();
       } else {
         await page.getByRole("radio", { name: /預覽|閱讀/ }).first().click();

@@ -1,18 +1,21 @@
-// The phone has no big page title: the top bar names the page, with the same
-// name the bottom bar and 更多 use (hooks/shellNavigation), and the
-// buttons the title row held sit in the bar beside search
-// (lib/phoneTopbarActions). A computer keeps the wordmark and the title rows.
+// A phone has no top bar: each page's own head (components/phone/PhonePageHead) names it once, with the same
+// name the bottom bar and 更多 use (hooks/shellNavigation), and holds its buttons beside search. A computer keeps
+// the top bar and the title rows.
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { lazy } from "react";
-import { BookOpen } from "lucide-react";
-import AppTopbar from "../components/AppTopbar";
+import { BookOpen, Bell } from "lucide-react";
+import { PhonePageHead } from "../components/phone";
+import { onSearchRequest } from "../lib/searchRequest";
 import ReadingScreen from "../components/ReadingScreen";
 import TimelineLens from "../components/TimelineLens";
+import ModuleNotImported from "../components/ModuleNotImported";
 import TasksMode from "../modules/tasks/TasksMode";
+import LocalGraphLens from "../modules/graph/LocalGraphLens";
+import ReviewStatusPage from "../modules/review/ReviewStatusPage";
 import { reminderAction } from "../modules/tasks/ReminderToggle";
 import { viewLabel, getNavDestinations } from "../hooks/shellNavigation";
 import { importedFeatures } from "../hooks/useImportedFeatures";
@@ -28,12 +31,9 @@ vi.mock("../lib/auth-client", () => ({
 }));
 vi.mock("../lib/accountStorage", async (original) => ({ ...await original<typeof import("../lib/accountStorage")>(), boundAccountId: () => "u1" }));
 vi.mock("../lib/localDb", () => ({ getPendingWrites: vi.fn(async () => []) }));
+vi.mock("../modules/graph/AllCardsGraph", () => ({ default: () => <p>graph</p> }));
 vi.mock("../components/history", () => ({ WorkspaceHistory: () => <p>changes</p> }));
 
-const topbar = (mode: string) => (
-  <AppTopbar mode={mode} setMode={vi.fn()} onOpenModule={vi.fn()} onOpenFeature={vi.fn()} onOpenPalette={vi.fn()}
-    onOpenMembers={vi.fn()} onOpenSettings={vi.fn()} />
-);
 const tasksPage = (permission: "default" | "denied" | "granted" | "unsupported" = "unsupported", onEnable = vi.fn()) => (
   <TasksMode online onSelectNode={vi.fn()} onRefresh={vi.fn()} onError={vi.fn()} reminderPermission={permission} onEnableReminders={onEnable} />
 );
@@ -42,7 +42,9 @@ const screenProps = { online: true, target: null, onOpenNode: vi.fn(), onRefresh
 beforeEach(() => { resetAppState({ data: { ...noWorkspaceData }, online: true }); openQuickAddTask.mockReset(); });
 afterEach(() => { cleanup(); clearPhoneLayout(); });
 
-describe("the phone top bar names the page", () => {
+const head = (container: HTMLElement) => container.querySelector<HTMLElement>(".phone-page-head")!;
+
+describe("the phone page head", () => {
   it("uses the name the navigation already has for each destination", () => {
     setPhoneLayout(true);
     const nav = getNavDestinations({ mode: "notes" }, { setMode() {}, onOpenModule() {}, onOpenFeature() {} },
@@ -56,59 +58,98 @@ describe("the phone top bar names the page", () => {
     }
   });
 
-  it("shows that name in place of the wordmark", () => {
-    setPhoneLayout(true);
-    const { container, rerender } = render(topbar("tasks"));
-    expect(container.querySelector(".app-logo")).toHaveTextContent("Schedule");
-    rerender(topbar("notes"));
-    expect(container.querySelector(".app-logo")).toHaveTextContent("Notes");
-    rerender(topbar("capture"));
-    expect(container.querySelector(".app-logo")).toHaveTextContent("Inbox");
-    expect(container).not.toHaveTextContent("Onden");
+  it("is not drawn on a computer", () => {
+    const { container } = render(<PhonePageHead title="Map" />);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("a computer keeps the wordmark", () => {
-    const { container } = render(topbar("tasks"));
-    expect(container.querySelector(".app-logo")).toHaveTextContent("Onden");
-    expect(container.querySelector(".app-page-name")).toBeNull();
+  it("names the page, holds search, and a lone action beside it", () => {
+    setPhoneLayout(true);
+    const searched = vi.fn();
+    const stop = onSearchRequest(searched);
+    const onSelect = vi.fn();
+    render(<PhonePageHead title="Map" actions={[{ id: "bell", label: "Ring", Icon: Bell, onSelect }]} />);
+    expect(screen.getByRole("heading", { name: "Map" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(searched).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Ring" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    stop();
+  });
+
+  it("never shows more than two icons: everything else goes behind ⋯", () => {
+    setPhoneLayout(true);
+    const ring = vi.fn(), pick = vi.fn();
+    const { container } = render(<PhonePageHead title="Map"
+      actions={[{ id: "bell", label: "Ring", Icon: Bell, onSelect: ring }]}
+      menu={[{ id: "sort", label: "By name", checked: true, onSelect: pick }]} />);
+    expect(head(container).querySelectorAll("button")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Ring" }));
+    expect(ring).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "By name" }));
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the head's tab row", () => {
+  // jsdom lays nothing out: a row 300px wide at the left edge, tabs 100px each, moved by the row's scrollLeft.
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.getAttribute("role") === "tablist") return { left: 0, right: 300 } as DOMRect;
+      const left = [...this.parentElement!.children].indexOf(this) * 100 - this.parentElement!.scrollLeft;
+      return { left, right: left + 100 } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const row = (current: number) => <PhonePageHead label="Feeds"
+    tabs={Array.from({ length: 8 }, (_, i) => ({ id: `t${i}`, label: `t${i}`, current: i === current, onSelect: () => {} }))} />;
+
+  it("shows the chosen tab when the row appears, and when the choice changes", () => {
+    setPhoneLayout(true);
+    const { rerender } = render(row(7));
+    expect(screen.getByRole("tablist").scrollLeft).toBe(500);
+    rerender(row(1));
+    expect(screen.getByRole("tablist").scrollLeft).toBe(100);
+  });
+});
+
+describe("a page whose function is off", () => {
+  it("phone: still has its head, so search is not lost", () => {
+    setPhoneLayout(true);
+    render(<ModuleNotImported moduleId="website" />);
+    expect(screen.getByRole("button", { name: "Search" })).toBeTruthy();
   });
 });
 
 describe("Tasks page", () => {
-  it("phone: no title row; the ＋ is in the top bar and opens the quick add", () => {
+  it("phone: no title row; the ＋ is the head's one filled button and opens the quick add", () => {
     setPhoneLayout(true);
     setAppState({ data: { ...noWorkspaceData } });
-    const { container } = render(<>{topbar("tasks")}{tasksPage()}</>);
+    const { container } = render(tasksPage());
     expect(container.querySelector(".tasks-mode-header")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Schedule" })).toBeNull();
     const add = screen.getByRole("button", { name: "Add task" });
-    expect(container.querySelector(".app-topbar")).toContainElement(add);
+    expect(head(container)).toContainElement(add);
     fireEvent.click(add);
     expect(openQuickAddTask).toHaveBeenCalledTimes(1);
   });
 
-  it("phone: the ＋ leaves the bar when the page closes", () => {
-    setPhoneLayout(true);
-    const { container, rerender } = render(<>{topbar("tasks")}{tasksPage()}</>);
-    expect(screen.queryByRole("button", { name: "Add task" })).not.toBeNull();
-    rerender(<>{topbar("notes")}</>);
-    expect(container.querySelector(".topbar-phone-action")).toBeNull();
-  });
-
   it("phone: blocked notifications are a quiet bell that says why when tapped; allowed ones show nothing", () => {
     setPhoneLayout(true);
-    const { container, rerender } = render(<>{topbar("tasks")}{tasksPage("denied")}</>);
+    const { container, rerender } = render(tasksPage("denied"));
     const bell = screen.getByRole("button", { name: "Reminders blocked" });
-    expect(container.querySelector(".app-topbar")).toContainElement(bell);
-    expect(container).not.toHaveTextContent("Reminders blocked ");
-    rerender(<>{topbar("tasks")}{tasksPage("granted")}</>);
+    expect(head(container)).toContainElement(bell);
+    rerender(tasksPage("granted"));
     expect(screen.queryByRole("button", { name: /Reminders|Remind me/ })).toBeNull();
   });
 
   it("phone: while notifications can still be asked, the bell asks", () => {
     setPhoneLayout(true);
     const enable = vi.fn();
-    render(<>{topbar("tasks")}{tasksPage("default", enable)}</>);
+    render(tasksPage("default", enable));
     fireEvent.click(screen.getByRole("button", { name: "Remind me when due" }));
     expect(enable).toHaveBeenCalledTimes(1);
   });
@@ -133,15 +174,17 @@ describe("Tasks page", () => {
 describe("Reading and History", () => {
   const section = (id: string) => ({ id, label: id, Icon: BookOpen, order: 0, Component: lazy(async () => ({ default: (_: ModuleScreenProps) => <p>body</p> })) });
 
-  it("phone: no 「Reading」 title; the section row stays when there are several sections", () => {
+  it("phone: the head says 「Reading」 once, or holds the sections as tabs", () => {
     setPhoneLayout(true);
     const one = render(<ReadingScreen activeId="a" onSelect={vi.fn()} {...screenProps} sections={[section("a")]} />);
-    expect(screen.queryByRole("heading", { name: "Reading" })).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Reading" })).toHaveLength(1);
     expect(one.container.querySelector(".reading-hub-head")).toBeNull();
     one.unmount();
-    const two = render(<ReadingScreen activeId="a" onSelect={vi.fn()} {...screenProps} sections={[section("a"), section("b")]} />);
+    const onSelect = vi.fn();
+    render(<ReadingScreen activeId="a" onSelect={onSelect} {...screenProps} sections={[section("a"), section("b")]} />);
     expect(screen.queryByRole("heading", { name: "Reading" })).toBeNull();
-    expect(two.container.querySelector(".reading-hub-sections")).not.toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "b" }));
+    expect(onSelect).toHaveBeenCalledWith("b");
   });
 
   it("desktop: the 「Reading」 title stays", () => {
@@ -157,5 +200,24 @@ describe("Reading and History", () => {
     clearPhoneLayout();
     render(<TimelineLens />);
     expect(screen.getByRole("heading", { name: "History" })).toBeTruthy();
+  });
+});
+
+// Each of these pages has a title row of its own on a computer; a phone's head stands in for it, so the page leaves it out.
+describe("pages with their own title row", () => {
+  const pages = [
+    ["Graph", (phone: boolean) => <LocalGraphLens phone={phone} selectedNodeId={null} nodes={[]} edges={[]} tags={[]} onSelectNode={vi.fn()} />, ".node-lens-header"],
+    ["Review status", () => <ReviewStatusPage online={false} onBack={vi.fn()} onOpenNode={vi.fn()} />, ".panel-header"],
+  ] as const;
+
+  it.each(pages)("%s: a phone draws only the head, a computer only the row", (_name, page, row) => {
+    setPhoneLayout(true);
+    const phone = render(page(true));
+    expect(head(phone.container)).toBeTruthy();
+    expect(phone.container.querySelector(row)).toBeNull();
+    phone.unmount();
+    clearPhoneLayout();
+    const computer = render(page(false));
+    expect(computer.container.querySelector(row)).not.toBeNull();
   });
 });

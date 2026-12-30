@@ -2,8 +2,9 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { mergeSavedTextByParagraphs } from "./noteMerge/index.js";
-import { noteWith, paragraphUnion, wordsOfBoth } from "./paragraphUnion.js";
+import { splitUnits, unitDice } from "./eventLog/index.js";
+import { mergeSavedTextByParagraphs, sameParagraph } from "./noteMerge/index.js";
+import { noteWith, paragraphUnion, withoutRepeats, wordsOfBoth } from "./paragraphUnion.js";
 
 const HEAP_MB = 256;
 
@@ -28,6 +29,25 @@ describe("paragraphUnion", () => {
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     expect(out).toBe("40003");
   }, 120_000);
+});
+
+describe("sameParagraph", () => {
+  // paragraphUnion.ts asks it only about paragraphs at least 0.6 alike
+  it("never says yes to two paragraphs less than 0.6 alike", () => {
+    const unit = (text: string) => splitUnits(text).units[0]!;
+    const shared = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉";
+    let near = 0;
+    for (let n = 1; n <= shared.length; n++) {
+      for (let k = 1; k <= 30; k++) {
+        const [a, b] = [unit(shared.slice(0, n)), unit(shared.slice(0, n) + "天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏".repeat(2).slice(0, k))];
+        const alike = unitDice(a, b);
+        if (alike >= 0.6) continue;
+        if (alike > 0.55) near++;
+        expect(sameParagraph(a, b), `${a.text} / ${b.text}`).toBe(false);
+      }
+    }
+    expect(near).toBeGreaterThan(0);
+  });
 });
 
 describe("noteWith", () => {
@@ -184,6 +204,40 @@ describe("noteWith", () => {
     }
   });
 
+  it("both kept: a copy written beside what the other side joined is kept, where it was written", () => {
+    const [x, q, p, y, z] = ["x一", "q二", "p三", "y四", "z五"];
+    for (const got of bothWays(note(x, q, p, y, z), note(x, `${q}${p}`, y, z), note(x, q, p, y, p, z))) expect(got).toEqual([x, `${q}${p}`, y, p, z]);
+  });
+
+  it("both kept: paragraphs copied under another heading, which the other side joined where they stood, are kept", () => {
+    const [run, water] = ["跑步三公里。", "喝水兩公升。"];
+    const base = note("## 週一", run, water, "## 週二"), joined = note("## 週一", `${run}${water}`, "## 週二");
+    for (const got of bothWays(base, joined, note("## 週一", run, water, "## 週二", run, water))) {
+      expect(got).toEqual(["## 週一", `${run}${water}`, "## 週二", run, water]);
+    }
+  });
+
+  it("both kept: paragraphs standing twice, joined in both places, are there in both", () => {
+    const [run, water] = ["跑步三公里。", "喝水。"];
+    const base = note("## 週一", run, water, "## 週二", run, water), pair = `${run}${water}`;
+    for (const got of bothWays(base, note("## 週一", pair, "## 週二", pair), note("## 週一", `${run}改`, water, "## 週二", run, water))) {
+      expect(got.filter((p) => p === pair)).toHaveLength(2);
+      expect(got).toContain(`${run}改`);
+    }
+  });
+
+  it("both kept: words standing twice in the original, one joined away by one side and copied once more by the other, are there as often as written", () => {
+    const [run, books] = ["跑步三公里。", "明天去圖書館還書。"];
+    const base = note("## 週一", run, "## 週二", books, run), joined = note("## 週一", run, "## 週二", `${books}${run}`);
+    const copied = note("## 週一", run, "## 週二", books, run, "## 週三", run);
+    for (const got of bothWays(base, joined, copied)) expect(got).toEqual(["## 週一", run, "## 週二", `${books}${run}`, "## 週三", run]);
+  });
+
+  it("both kept: a paragraph written once more stays though the writer moved another, so that its original cannot be told", () => {
+    const [ding, jia] = ["丁。", "甲。"];
+    for (const got of bothWays(note(ding, jia), note(ding), note(jia, ding, ding))) expect(got.filter((p) => p === ding)).toHaveLength(2);
+  });
+
   // the rewrite holds a deleted neighbour's word, and is still the rewrite of the one it stood for
   it("both kept: a copy stays when the rewrite in its place holds the word of a paragraph that was deleted", () => {
     const [bread, milk] = ["買牛奶和麵包", "牛奶"];
@@ -221,6 +275,53 @@ describe("noteWith", () => {
     }
     for (const [short, long, rewritten] of [["## 作業", "作業第三題要交", "作業第四題要交"], ["數學", "數學作業第三題", "數學作業第四題"]] as const) {
       keeps(note(short, long, "英文"), note(`${short} ${long}`, "英文"), note(`${short}（週五要考）`, rewritten, "英文"), [`${short} ${long}`, `${short}（週五要考）`, rewritten, "英文"]);
+    }
+  });
+
+  // the merge can leave a heading on the line right after a list item ("- 跑步三公里。\n## 週一"): the two are still two paragraphs, each counted on its own
+  it("both kept: a heading right under a list item is not one more copy of either, whichever side is shown", () => {
+    const base = "## 週一\n\n- 跑步三公里。\n- 明天去圖書館還書。\n- 寫作業\n\n讀書\n";
+    const first = "## 週一\n\n- 跑步三公里。\n- 明天去圖書館還書。\n\n## 週一\n\n- 跑步三公里。\n- 寫作業\n- 寫作業\n\n讀書甲\n";
+    const later = "- 明天去圖書館還書。\n\n## 週一\n\n- 跑步三公里。\n- 寫作業\n\n讀書乙\n";
+    for (const [shown, version] of [[first, later], [later, first]] as const) {
+      const both = withoutRepeats(wordsOfBoth(shown, [{ text: version, body: version, base }]), [shown, version]);
+      const times = (line: string) => both.split("\n").filter((l) => l === line).length;
+      expect([times("## 週一"), times("- 跑步三公里。"), times("- 寫作業")], both).toEqual([2, 2, 2]);
+      expect(both).toContain("讀書甲");
+      expect(both).toContain("讀書乙");
+    }
+  });
+
+  it("both kept: words set tight under a heading are no part of it: the heading is not one more copy, whichever side is shown", () => {
+    const base = "## 週二\n## 週一\n\n## 週二\n## 週二\n\n- 明天去圖書館還書。\n\n讀書\n";
+    const first = "## 週一\n## 週二\n\n## 週二\n## 週二\n\n- 明天去圖書館還書。\n\n讀書甲\n";
+    const later = "## 週二\n## 週二\n\n- 明天去圖書館還書。\n## 週一\n\n讀書乙\n";
+    for (const [shown, version] of [[first, later], [later, first]] as const) {
+      const both = withoutRepeats(wordsOfBoth(shown, [{ text: version, body: version, base }]), [shown, version]);
+      expect(both.split("\n").filter((l) => l === "## 週一").length, both).toBe(1);
+      expect(both).toContain("讀書甲");
+      expect(both).toContain("讀書乙");
+    }
+  });
+
+  it("both kept: what stood tight under a heading stays tight under it where paragraphs are put together again", () => {
+    const got = paragraphUnion("## 週一\n跑步三公里。\n## 週二\n## 週三\n", "## 週一\n跑步三公里。\n## 週二\n## 週三\n\n## 週四\n寫作業\n");
+    expect(got).toBe("## 週一\n跑步三公里。\n\n## 週二\n## 週三\n\n## 週四\n寫作業\n");
+  });
+
+  it("a heading taken out as a repeat does not leave the words under it joined to the line above", () => {
+    expect(withoutRepeats("## 週一\n\n讀書\n## 週一\n寫作業\n", ["## 週一\n\n讀書\n\n寫作業\n"])).toBe("## 週一\n\n讀書\n\n寫作業\n");
+  });
+
+  it("both kept: a `#` line inside a code block is no heading: the block is not cut there nor written once more", () => {
+    const block = "```py\n# 讀檔\nrows = load()\n## 不是標題\nprint(rows)\n```";
+    const base = `## 作業\n\n${block}\n\n讀書\n`;
+    const copied = `## 作業\n\n${block}\n\n## 別處\n\n${block}\n\n讀書\n`, edited = `## 作業\n\n${block}\n\n讀書一小時\n`;
+    for (const [shown, version] of [[copied, edited], [edited, copied]] as const) {
+      const both = withoutRepeats(wordsOfBoth(shown, [{ text: version, body: version, base }]), [shown, version]);
+      expect(both.split(block).length - 1, both).toBe(2);
+      expect(both.split("# 讀檔").length - 1, both).toBe(2);
+      expect(both).toContain("讀書一小時");
     }
   });
 

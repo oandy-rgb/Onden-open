@@ -21,6 +21,7 @@ export default defineConfig({
       "src/test/failedWriteRecovery.test.tsx",
       "src/test/inkRemoteStrokes.test.ts",
       "src/test/inkSaverQueued.test.ts",
+      "src/test/lastWordsOnPageEnd.test.ts",
       "src/test/letGoRefused.test.ts",
       "src/test/localNodeWrites.test.ts",
       "src/test/notePagesPane.test.tsx",

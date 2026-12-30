@@ -6,7 +6,7 @@ import { tn, useT } from "../../lib/i18n";
 import { dateLabel } from "../../lib/timeLabels";
 import { groupStories } from "./storyGroups";
 import type { RssDisplayMode } from "./useRssUnread";
-import { listRows, type DaySection } from "./rssSections";
+import { daySection, listRows, type DaySection } from "./rssSections";
 
 // The article list: cut by day, a faint line where you left off last time,
 // and — when something new arrived while you are further down — a small
@@ -70,6 +70,10 @@ export default function RssItemList({ items, today, lastReadId, activeId, single
     // Many feeds open the summary with the title again; skip that copy.
     const text = (it.excerpt ?? "").startsWith(it.title) ? (it.excerpt ?? "").slice(it.title.length).replace(/^[\s—–\-:：|·]+/, "") : it.excerpt ?? "";
     const cover = mode === "image" && it.image;
+    const source = singleSource ? "" : sourceTitle(it.source_id);
+    const date = dateLabel(it.published_at, "short");
+    // Under 今天／昨天 the heading already says the day: a phone hides such a date (RssReaderPanel.css).
+    const underDayHeading = daySection(it.published_at ?? it.fetched_at, today) !== "earlier";
     return (
       <div key={it.id} className="rss-item-wrap">
         <Pressable data-item-id={it.id}
@@ -80,7 +84,8 @@ export default function RssItemList({ items, today, lastReadId, activeId, single
             <span className="rss-item-title phone-list-text" data-user-content>{it.title}</span>
             {text && !cover ? <span className="rss-item-excerpt phone-small-label" data-user-content>{text}</span> : null}
             <span className="rss-item-meta phone-small-label">
-              {singleSource ? dateLabel(it.published_at, "short") : [sourceTitle(it.source_id), dateLabel(it.published_at, "short")].filter(Boolean).join(" · ")}
+              {source ? <span>{source}</span> : null}
+              {date ? <span className={underDayHeading ? "rss-item-date--headed" : undefined}>{source ? ` · ${date}` : date}</span> : null}
             </span>
           </span>
           {it.image && !cover && <Img className="rss-item-thumb" src={it.image} alt="" loading="lazy" referrerPolicy="no-referrer" />}

@@ -81,3 +81,58 @@ describe.skipIf(!isTestDatabase())("keeping both after one device joined two lin
     expect(got.join("\n")).toContain(run);
   }, 300_000);
 });
+
+describe.skipIf(!isTestDatabase())("keeping both after one device joined two lines and another wrote them once more", () => {
+  const [run, water] = ["跑步三公里。", "喝水兩公升。"];
+  const note = (...paragraphs: string[]) => `${paragraphs.join("\n\n")}\n`;
+  const base = note("## 週一", run, water, "## 週二");
+  const joined = note("## 週一", `${run}${water}`, "## 週二");
+  const copied = note("## 週一", run, water, "## 週二", run, water);
+
+  it.each([["the copy is saved later", joined, copied], ["the joining is saved later", copied, joined]])("the copies stay: %s", async (_, first, later) => {
+    const { peers, id } = await mergeWorld(open, 2);
+    const [a, b] = peers as [Peer, Peer];
+    await savedFrom(a, id, () => base);
+    await exchange(a, b);
+    await savedFrom(a, id, () => first);
+    await new Promise((r) => setTimeout(r, 10));
+    await savedFrom(b, id, () => later);
+    await exchange(a, b);
+    await exchange(b, a);
+    if ((await kindOn(a, id)) === "conflict") {
+      await on(a, async () => {
+        const { token } = await readNoteConflict(a.owner, a.ws, id);
+        await resolveNoteConflict(a.owner, a.ws, id, { token, choice: "both" });
+      });
+    }
+    const got = (await loaded(a, id)).trimEnd().split("\n\n");
+    expect(got.slice(got.indexOf("## 週二"))).toEqual(["## 週二", run, water]);
+  }, 300_000);
+});
+
+describe.skipIf(!isTestDatabase())("keeping both when the words stood twice: one device joined one of them away, the other wrote them once more", () => {
+  const [run, books] = ["跑步三公里。", "明天去圖書館還書。"];
+  const note = (...paragraphs: string[]) => `${paragraphs.join("\n\n")}\n`;
+  const base = note("## 週一", run, "## 週二", books, run);
+  const joined = note("## 週一", run, "## 週二", `${books}${run}`);
+  const copied = note("## 週一", run, "## 週二", books, run, "## 週三", run);
+
+  it.each([["the copy is saved later", joined, copied], ["the joining is saved later", copied, joined]])("each is there as often as written: %s", async (_, first, later) => {
+    const { peers, id } = await mergeWorld(open, 2);
+    const [a, b] = peers as [Peer, Peer];
+    await savedFrom(a, id, () => base);
+    await exchange(a, b);
+    await savedFrom(a, id, () => first);
+    await new Promise((r) => setTimeout(r, 10));
+    await savedFrom(b, id, () => later);
+    await exchange(a, b);
+    await exchange(b, a);
+    if ((await kindOn(a, id)) === "conflict") {
+      await on(a, async () => {
+        const { token } = await readNoteConflict(a.owner, a.ws, id);
+        await resolveNoteConflict(a.owner, a.ws, id, { token, choice: "both" });
+      });
+    }
+    expect((await loaded(a, id)).trimEnd().split("\n\n")).toEqual(["## 週一", run, "## 週二", `${books}${run}`, "## 週三", run]);
+  }, 300_000);
+});

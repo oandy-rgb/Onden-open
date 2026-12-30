@@ -1,5 +1,6 @@
 // 選位置的畫面（PlacePicker）：建立面板的「放在」、側欄筆記選單的「移動到…」、標題上方路徑列的「移到…」，
 // 和日記設定的「選一則筆記…」。手機 390 是底部面板，桌面是彈出或置中的卡片。
+import { listMore, openSettings } from "../browser-app/helpers/phoneShell.mjs";
 import { IDS } from "../layout-audit/seed.mjs";
 
 const openNoteList = async (page, phone) => { if (phone) await page.getByRole("button", { name: "筆記列表" }).click(); };
@@ -29,15 +30,17 @@ export default {
     ["關掉路徑列的清單", closeTop],
     ["打開建立面板", async (page, { phone }) => {
       await openNoteList(page, phone);
-      await page.getByRole("button", { name: "建立", exact: true }).click();
+      if (phone) {
+        await listMore(page).click();
+        await page.getByRole("menuitem", { name: "建立", exact: true }).click();
+      } else await page.getByRole("button", { name: "建立", exact: true }).click();
     }],
     ["建立面板的「放在」", (page) => page.getByRole("button", { name: /^放在/ }).click()],
     ["回到建立面板", (page) => page.getByRole("button", { name: "返回", exact: true }).click()],
     ["關掉建立面板，打開設定", async (page, { phone }) => {
       await closeTop(page);
       if (phone) {
-        await page.getByRole("button", { name: /^我|^帳號/ }).first().click();
-        await page.getByRole("button", { name: "設定", exact: true }).click();
+        await openSettings(page);
       } else await page.locator(".app-topbar .topbar-settings").click();
     }],
     ["設定的「功能」→ 日記", async (page) => {

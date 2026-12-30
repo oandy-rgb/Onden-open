@@ -42,7 +42,7 @@
 //        one round with exactly these operations (the list a failure prints)
 // Run:  packages/frontend/e2e/fullstack/run.sh fullstack/faults/randomSync.spec.ts --grep @faults
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { H, ensureInbox, fillWhenReady, openQuickCapture, pendingCount, ready, reloadColdStart, saveQuickCapture } from "../helpers";
+import { H, ensureInbox, fillWhenReady, OFFLINE_MARK, openQuickCapture, pendingCount, ready, reloadColdStart, saveQuickCapture } from "../helpers";
 import {
   BASE, FAULTS_TAG, editor, openNote, offlineIndicator, setPageOffline, skipUnlessRequested,
 } from "./faultKit";
@@ -321,7 +321,7 @@ class Round {
       // Connected is the quiet state: the sync status sits in the account panel and the avatar shows a badge only for
       // trouble. Offline is the one that means "not connected"; an error badge ("Recovery inputs") is a rejected write kept
       // for the person, which this test's deletes and renames produce on purpose.
-      await expect(tab.page.locator(".user-badge--offline"), "back online once settled").toHaveCount(0, { timeout: 60_000 });
+      await expect(tab.page.locator(OFFLINE_MARK), "back online once settled").toHaveCount(0, { timeout: 60_000 });
       // And the positive state, where the app shows it: the account dialog's sync line says what the badge says, so it reads
       // Connected, or counts the rejected writes kept for the person.
       await tab.page.locator(".user-chip").first().click();

@@ -27,3 +27,29 @@ describe("choosing between versions of a long note", () => {
     expect(compared.times).toBeLessThan(count * 20);
   });
 });
+
+describe("keeping both where the two versions each joined the paragraphs in pairs", () => {
+  it("does not compare every paragraph with every one the other version wrote", () => {
+    const count = 500;
+    const lines = Array.from({ length: count }, (_, i) => `${String.fromCodePoint(0x4e00 + i * 7, 0x5e00 + i * 5, 0x6e00 + i * 3)}第${i}段`);
+    const text = (all: readonly string[]) => `${all.join("\n\n")}\n`;
+    const pairs = (from: number) => text(Array.from({ length: count / 2 - from }, (_, i) => `${lines[2 * i + from]}${lines[2 * i + 1 + from]}`));
+    expect(wordsOfBoth(pairs(0), [{ text: pairs(1), body: pairs(1), base: text(lines) }])).toContain(`${lines[1]}${lines[2]}`);
+    expect(compared.times).toBeLessThan(count * 20);
+  });
+});
+
+describe("keeping both where one version joined a note of one repeated line in pairs", () => {
+  // every joined paragraph reads the same, so each is made of every pair the original had: the joins come back once per copy of what they went into
+  it("works it out without running out of stack, and in reasonable time", () => {
+    for (const count of [1_000, 2_000]) {
+      const text = (all: readonly string[]) => `${all.join("\n\n")}\n`;
+      const base = text(Array.from({ length: count }, () => "同一行。")), paired = text(Array.from({ length: count / 2 }, () => "同一行。同一行。"));
+      const started = performance.now();
+      for (const [shown, version] of [[paired, base], [base, paired]]) {
+        expect(wordsOfBoth(shown, [{ text: version, body: version, base }])).toContain("同一行。同一行。");
+      }
+      expect(performance.now() - started).toBeLessThan(20_000);
+    }
+  });
+});

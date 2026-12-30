@@ -32,7 +32,7 @@ import type { BackupExtras } from "./backupExtras.js";
 import type { BackupHistoryInfo, RestoreMovePreview } from "@onden/contract";
 import { isTag, UNNAMED_PERSONAL_SPACE } from "@onden/markdown/contract";
 
-/** Tags every database starts with (browser/sampleNotes.ts UNUSED_SEED_TAG_NAMES): not the person's own. */
+/** Tags every database starts with (browser/seedTags.ts UNUSED_SEED_TAG_NAMES): not the person's own. */
 const SEED_TAG_NAMES = new Set(["admin-only", "archive", "book", "meeting", "person", "project"]);
 
 export type TargetFacts = {

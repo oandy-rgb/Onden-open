@@ -4,21 +4,22 @@
 // the boot JS.
 import { replacePendingWrite, clearPendingWrite, takeBackPendingWrite, getPendingWrites, getRejectedWrites } from "../localDb";
 import { setLocalCopyUnavailable } from "../localCopyStatus";
-import { keyedPref, keyedPrefIds } from "../keyedPrefs";
-import { PREFS, getPrefJson, removePref, setPrefJson } from "../prefs";
+import { keyedPref } from "../keyedPrefs";
+import { PREFS, setPrefJson } from "../prefs";
 import { randomUUID } from "../uuid";
 import { markTyping } from "../typingMarks";
+import { dropKeptCopy, holdsMoreThan, keptCopies, keptCopy, type KeptCopy } from "./pageLeave";
 import { sendingElsewhere, stopSendingHere } from "./sendingHere";
 import { settleUnconfirmed } from "./syncStatus";
 import { thisPageLife } from "./writeRecovery";
 import { classifyWriteFailure } from "./writeErrors";
-import { enqueue, inRowOrder, keptRows, recordWrite, type WriteMethod, type WriteRequest } from "./writeQueue";
+import { enqueue, inRowOrder, keptRows, recordWrite, type WriteRequest } from "./writeQueue";
 
 /** Kept rows an earlier page life copied at pen-up (keepUnsentWrite's `hold`) whose queue row it never wrote, queued under
  *  their keys. After the recovery entries (writeQueue's adoption): a save left on the way out under the same key holds more,
  *  and the queue takes one row per key. A key another live tab holds is that tab's to write. */
 export async function adoptKeptWrites(): Promise<void> {
-  const left = keptHeld().filter(({ entry }) => entry.life !== thisPageLife());
+  const left = keptCopies().filter(({ entry }) => entry.life !== thisPageLife());
   if (!left.length) return;
   // Read now: the recovery entries may have just been queued under the same keys.
   const rows = await getPendingWrites().catch(() => null);
@@ -32,34 +33,10 @@ export async function adoptKeptWrites(): Promise<void> {
     const row = rows.find((write) => write.idem_key === idemKey);
     try {
       if (!row) await enqueue({ method: entry.method, path: entry.path, body: entry.body, idemKey });
-      // Both made from nothing: each holds every stroke kept since the change's last save, so the later one holds the
-      // earlier one's strokes and more, and is the longer. Only a copy that holds more replaces the row: a copy left
-      // behind while a newer version reached the row (its own copy refused by storage, or the page gone before the copy
-      // was let go) must not take strokes out of it. A row the change's save rewrote (not made from nothing) holds
-      // everything kept before it and stays.
-      else if (madeFromNothing(row.body) && (entry.body ?? "").length > (row.body ?? "").length) {
-        await replacePendingWrite(entry.method, entry.path, entry.body, idemKey);
-      }
+      else if (holdsMoreThan(entry, row)) await replacePendingWrite(entry.method, entry.path, entry.body, idemKey);
     } catch { return; /* stays held for the next page life */ }
     letGoKept(idemKey, Infinity);
   }
-}
-/** A kept row's request: a save made from nothing (`base_value` ""), as keepUnsentWrite's callers make it. */
-function madeFromNothing(body: string | null): boolean {
-  try { return (JSON.parse(body ?? "null") as { base_value?: unknown } | null)?.base_value === ""; } catch { return false; }
-}
-
-type HeldKept = { method: WriteMethod; path: string; body: string | null; life: string; v: number };
-/** The synchronous copies of kept rows (PREFS.keptWrites, one keyed entry per row key: a tab writes only its own). */
-function keptHeld(): Array<{ idemKey: string; entry: HeldKept }> {
-  return keyedPrefIds(PREFS.keptWrites).flatMap((idemKey) => {
-    const entry = keptEntry(idemKey);
-    return entry ? [{ idemKey, entry }] : [];
-  });
-}
-function keptEntry(idemKey: string): HeldKept | null {
-  const raw = getPrefJson(keyedPref(PREFS.keptWrites, idemKey));
-  return raw && typeof raw === "object" ? raw as HeldKept : null;
 }
 /** What all copies together may hold (characters): a row holds at most about 32 KB of strokes (KEPT_ROW_MAX_CHARS) and a
  *  copy lives only until its row is written, so this is reached only when the queue has stopped taking rows (its storage
@@ -68,17 +45,17 @@ const KEPT_COPIES_MAX_CHARS = 1_500_000;
 /** Copy a kept row's request now, in the caller's event handler: it outlasts the page however it ends (localStorage),
  *  while the queue row is still on its way. The copy's version, or 0 when storage cannot take it. */
 function holdKept(idemKey: string, request: WriteRequest, v: number): number {
-  const others = keptHeld().reduce((sum, held) => sum + (held.idemKey === idemKey ? 0 : held.entry.body?.length ?? 0), 0);
+  const others = keptCopies().reduce((sum, held) => sum + (held.idemKey === idemKey ? 0 : held.entry.body?.length ?? 0), 0);
   if (others + (request.body?.length ?? 0) > KEPT_COPIES_MAX_CHARS) return 0;
-  const entry: HeldKept = { method: request.method, path: request.path, body: request.body, life: thisPageLife(), v };
+  const entry: KeptCopy = { method: request.method, path: request.path, body: request.body, life: thisPageLife(), v };
   // The mark first: a boot looks for copies only where it is set (writeQueue's adoption).
   return setPrefJson(PREFS.keptMade, true) && setPrefJson(keyedPref(PREFS.keptWrites, idemKey), entry) ? v : 0;
 }
 /** The queue row holds the copy's content (version `v` or later), or the write has its answer: the copy goes. */
 function letGoKept(idemKey: string, v: number): void {
-  const entry = keptEntry(idemKey);
+  const entry = keptCopy(idemKey);
   if (!entry || entry.v > v) return;
-  removePref(keyedPref(PREFS.keptWrites, idemKey));
+  dropKeptCopy(idemKey);
 }
 
 /** A change kept on this device before its write is made (docs/architecture/note-writes.md「筆跡：抬筆就記下」).

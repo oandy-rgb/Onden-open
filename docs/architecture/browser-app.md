@@ -70,9 +70,11 @@ worker 回 `ready` 之後頁面才開始載 App 的程式、開頁面自己的�
 開啟畫面照著換字（`browserApp/startingText.ts`）。`STARTING_STALL_MS`（30 秒）內沒有進到下一步，畫面說「可能卡住了，筆記沒有被動到」並給「重試」（重新載入頁面）；
 worker 下載內建資料庫的 `fetch` 另有 90 秒逾時，不讓開啟畫面永遠停著。頁面先掛上 App 時，同步列在試用版提示回報之前先顯示「啟動中…」（`lib/localOnlyStatus.ts`），不會被當成「伺服器沒回應」。
 
-**內建英文標籤改成隱藏**（2026-12-11，`backend/src/browser/sampleNotes.ts`）：第一次開啟時用不到的內建標籤（`UNUSED_SEED_TAG_NAMES`）設成隱藏，不再放進垃圾桶，
-所以「最近刪除」只會有使用者自己刪的東西。以前開過、標籤已在垃圾桶裡的副本，開啟時一次性（`hideRetiredSeedTags`，記號 `seed-tags-hidden`）
-把其中確實是標籤定義的（`deletedTagsAmong` 用 SQL 核對，同名的一般筆記不動）救回並隱藏；有一個失敗就不寫記號，下次開啟再試。
+**內建英文標籤改成隱藏**（2026-12-11 起；`backend/src/browser/seedTags.ts` 一處決定，和有沒有範例筆記無關）：用不到的內建標籤（`UNUSED_SEED_TAG_NAMES`）在打包資料庫裡就設成隱藏
+（`hidePackagedSeedTags`），第一次打開不寫任何東西，所以等著「加入我的裝置」的空副本仍然收得下另一台的筆記；不放進垃圾桶，所以「最近刪除」只會有使用者自己刪的東西。
+更早開的副本在開啟時補藏（`hideUnusedSeedTags`）：只藏安裝時就有的那幾列（migration 建的：建立時間等於某筆 `schema_migrations.applied_at`，自己建的同名標籤不算）、而且沒掛在任何筆記上（含垃圾桶）、底下沒東西、建立後沒改過的；等著另一台的筆記時不寫，加入過別台的不動。
+以前開過、標籤已在垃圾桶裡的副本，開啟時一次性（`hideRetiredSeedTags`，記號 `seed-tags-hidden`）
+把其中確實是內建標籤的（`deletedSeedTagsAmong` 用 SQL 核對，同名的一般筆記和自己建的同名標籤不動）救回並隱藏；有一個失敗就不寫記號，下次開啟再試。
 
 已知的邊界：只有 OPFS 被清掉、localStorage 與頁面副本還在時，先畫出的是已經不見的筆記；`ready` 回報 `firstOpen` 後照舊顯示「筆記不見了」的提示，
 同步發現是另一份資料後換成內建筆記；若內建資料庫的帳號與記號不同（不同建置），畫面是既有的「帳號已變更，請重新整理」。
@@ -116,7 +118,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 
 - 所有 `/api` 請求、週期工作（`useJobRunner`，`backgroundJobs.ts` 唯一的新增）、存檔都進同一個 `queue`；這是可攜後端 §3 說的「串行堆疊 context provider 夠用的前提」。
 - **同時只有一個分頁**：頁面以 Web Locks 搶 `onden-browser-app-owner`，搶不到的分頁顯示「已在另一個分頁開啟」（兩個 worker 寫同一份副本會互相蓋掉），並繼續排隊等鎖（`webLock.ts` 的 `holdTabLock`）：那個分頁關掉後，這一頁自己打開。沒有 Web Locks 的舊瀏覽器（Safari 15.4、Firefox 96 以前）**不打開存的資料**，畫面說「這個瀏覽器太舊」並提供「暫時試用」（`?temp=1`，什麼都不存）：存檔改成映像＋變更紀錄之後，兩個 worker 各自記著自己的世代與序號，混寫會把一邊的紀錄套到另一邊的映像上，資料庫就打不開了，不再是「最後存的贏」（`BrowserAppShell.tsx`、`webLock.ts` 的 `canHoldTabLock`）。另外 IndexedDB 的紀錄用 `add`（同一序號已有紀錄就失敗、改寫映像），但這只是補強，不能代替單一分頁。
-- **上一頁／下一頁快取（bfcache）**：頁面進快取時是凍結、不是關掉，鎖和 worker 都還握著，同一分頁再開同一個網址就被擋在外面（#2165，業主的 Chrome 142 平板）。所以一般模式把「進快取」當成關分頁：`lib/pageHide.ts` 的 `onPageCached` 在 `pagehide`（`persisted`）時，本機版的外殼結束後端 worker、放開分頁鎖。頁面自己的那一半在 `components/BuilderWorkspace.tsx`（工作區那一包載入時掛上；登入頁沒有本機副本和寫入鎖，不掛、也不為此載入資料層），**連伺服器的頁面也一樣**：結束本機副本的 worker（`endLocalCopyWithPage`），並用 `lib/data/sendingHere.ts` 的 `stopAllSendingHere` 放開送出中寫入的鎖（凍結的頁若還握著，新頁的排空會一直等它，Chromium 則會因 `weblocks-contention` 把它趕出快取）。本機副本的 worker 要結束，是因為離開時它正把整份副本寫進 IndexedDB，WebKit 不會放開凍結頁面沒寫完的交易，下一頁就打不開副本，剛打的字留在「待確認」紀錄裡送不出去；從快取回來（`pageshow`，`persisted`）就重新載入，跟重新打開一樣。已經送進 worker 但還沒存進副本的修改在 worker 的日誌裡；同一個 `pagehide` 裡、排在這之後的存檔已經送不到 worker，靠的是頁面端的佇列列與「待確認」紀錄（`writeQueue.ts` 的 `recordWrite`、`submitWrite`），下次開機補送。這和真的關分頁不完全一樣（關分頁時 worker 還來得及收到最後一則），差在由哪一層補回，不差在會不會留下。裝置頁（§21 的 `localNode`）沒有頁面端佇列，對它來說進快取就和關分頁一樣。臨時模式不取鎖、資料只在 worker 記憶體，所以不受影響，快取照樣整頁保留。e2e：`e2e/browser-app/sameTabReopen.mjs`（Playwright 預設關掉 bfcache，腳本用完整 Chromium 把它打開）。
+- **上一頁／下一頁快取（bfcache）**：頁面進快取時是凍結、不是關掉，鎖和 worker 都還握著，同一分頁再開同一個網址就被擋在外面（#2165，業主的 Chrome 142 平板）。所以一般模式把「進快取」當成關分頁：`lib/pageHide.ts` 的 `onPageCached` 在 `pagehide`（`persisted`）時，本機版的外殼結束後端 worker、放開分頁鎖。頁面自己的那一半是 `lib/data/pageLeave.ts` 的 `endPageInBackForwardCache`（`components/BuilderWorkspace.tsx` 在工作區那一包載入時呼叫；登入頁沒有本機副本和寫入鎖，不掛、也不為此載入資料層），**連伺服器的頁面也一樣**：結束本機副本的 worker（`endLocalCopyWithPage`），並用 `lib/data/sendingHere.ts` 的 `stopAllSendingHere` 放開送出中寫入的鎖（凍結的頁若還握著，新頁的排空會一直等它，Chromium 則會因 `weblocks-contention` 把它趕出快取）。本機副本的 worker 要結束，是因為離開時它正把整份副本寫進 IndexedDB，WebKit 不會放開凍結頁面沒寫完的交易，下一頁就打不開副本，剛打的字留在「待確認」紀錄裡送不出去；從快取回來（`pageshow`，`persisted`）就重新載入，跟重新打開一樣。已經送進 worker 但還沒存進副本的修改在 worker 的日誌裡；同一個 `pagehide` 裡、排在這之後的存檔已經送不到 worker，靠的是頁面端的佇列列與「待確認」紀錄（`writeQueue.ts` 的 `recordWrite`、`submitWrite`），下次開機補送。這和真的關分頁不完全一樣（關分頁時 worker 還來得及收到最後一則），差在由哪一層補回，不差在會不會留下。裝置頁（§21 的 `localNode`）沒有頁面端佇列，對它來說進快取就和關分頁一樣。臨時模式不取鎖、資料只在 worker 記憶體，所以不受影響，快取照樣整頁保留。e2e：`e2e/browser-app/sameTabReopen.mjs`（Playwright 預設關掉 bfcache，腳本用完整 Chromium 把它打開）。
 - 啟動的週期工作只有：工作區時鐘、dispatcher catch-up、任務模組的排程（週期任務滾動）。**沒有**：outbox（git／GitHub 備份）、RSS 抓取、推播提醒、事件修剪。
 
 ## 4. 持久化：記憶體優先，只把改過的位元組存到 OPFS／IndexedDB
@@ -654,7 +656,7 @@ interface MediaFiles {
 
 | 層 | 做法 | 檔案 |
 | --- | --- | --- |
-| worker | 儲存種類強制 `"none"`（`openSnapshotStore("none")` 完全不碰 OPFS／IndexedDB，連「清除」都不做）、不開日誌、附件放記憶體（`memoryMediaFiles`，上限 200 MB `TEMP_SESSION_MEDIA_LIMIT_BYTES`，超過整個檔案拒絕，錯誤碼 `temporary_session_full`，白話在 `serverErrors`）、不放範例筆記，只退掉用不到的內建標籤並建一則標題是占位標題（「未命名」或 Untitled，看瀏覽器語言）的空白筆記 | `backend/src/browser/worker.ts`、`snapshotStore.ts`、`mediaStorage.ts`、`temporarySession.ts` |
+| worker | 儲存種類強制 `"none"`（`openSnapshotStore("none")` 完全不碰 OPFS／IndexedDB，連「清除」都不做）、不開日誌、附件放記憶體（`memoryMediaFiles`，上限 200 MB `TEMP_SESSION_MEDIA_LIMIT_BYTES`，超過整個檔案拒絕，錯誤碼 `temporary_session_full`，白話在 `serverErrors`）、不放範例筆記，建一則標題是占位標題（「未命名」或 Untitled，看瀏覽器語言）的空白筆記 | `backend/src/browser/worker.ts`、`snapshotStore.ts`、`mediaStorage.ts`、`temporarySession.ts` |
 | 頁面 | 在任何模組載入前（`browserApp/temporaryEntry.ts` 是 `main.tsx` 的第一個 import）把 `localStorage`／`sessionStorage` 換成記憶體、`indexedDB`／`caches`／`navigator.storage.getDirectory` 設為不存在；頁面本機副本（sql.js）的 worker 收到每個請求都帶 `temporary`，副本只留在它的記憶體、不讀寫 IndexedDB、不寫日誌 | `lib/temporaryStorage.ts`（旗標在 `lib/temporarySession.ts`，小到可以進開機包）、`lib/localDb.ts`、`lib/localDbWorker.ts`、`lib/sessionPrefs.ts`、`lib/storagePersist.ts` |
 | 一般模式 | 不讀、不寫、不刪：臨時模式不取一個分頁一把的鎖（`BROWSER_APP_LOCK`）、不用 `?store`、不跑「有新版就重新載入」（會丟掉寫的東西）。e2e 在同一個瀏覽器先開一般模式並存檔，再開臨時模式寫入，比對 OPFS 檔案、IndexedDB 資料庫與日誌、localStorage、Cache 完全沒變 | `e2e/browser-app/smoke.mjs` 第 11 段 |
 | 畫面 | 帳號選單的存檔那一行常駐說「不會留在這台電腦」，有沒下載的內容時變成「關掉分頁前請先下載」；按下去開說明＋「下載我寫的內容」；關分頁前若有沒下載的內容，用瀏覽器自己的離開提醒（`warnBeforeLeaving`） | `browserApp/TemporaryNotice.tsx`、`lib/pageHide.ts` |

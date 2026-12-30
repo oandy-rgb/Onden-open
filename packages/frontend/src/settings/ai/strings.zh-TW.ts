@@ -28,7 +28,6 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "The test did not work. Check the address and the key.": "測試沒有通過。請檢查位址和金鑰。",
   "Delete the key “{name}”": "刪除金鑰「{name}」",
   "Delete the key “{name}”? AIs that run on it stop until you give them another connection.": "刪除金鑰「{name}」？用它的 AI 會停用，直到你給它們別的連線。",
-  "Runs on the key “{name}” (ends in {last4})": "用「{name}」這把金鑰（末四碼 {last4}）",
   "Model: {model}": "模型：{model}",
   "Change connection": "換連線",
   "The key it used was deleted.": "它用的金鑰已刪除。",
@@ -37,7 +36,6 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "It isn't in any space yet, so it can't read any notes. Add it to a space and choose what it may do there.": "它還不在任何空間，所以讀不到任何筆記。把它加進空間，並選它在那裡能做什麼。",
   "Add {name} to a space": "把 {name} 加進空間",
   "Stopped": "停用中",
-  "Not ready yet": "還不能用",
 
   // 連線碼的步驟（「怎麼接」與剛建好的那一屏共用）
   "Connection code of {name}": "{name} 的連線碼",
@@ -164,8 +162,6 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "Notes in this app, as {name}": "這個 App 的筆記，由 {name} 回答",
 
   // 連線碼的動作
-  "How to connect this AI": "怎麼把這個 AI 接進來",
-  "Lost the code? Make a new one": "連線碼弄丟了？做一組新的",
   "Make a connection code": "做一組連線碼",
   "Disconnect": "中斷連線",
   "Disconnect the connection code “{name}”": "中斷連線碼「{name}」",
@@ -173,10 +169,9 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "Connection codes of {name}": "{name} 的連線碼",
   "Last used {date}": "上次使用 {date}",
   "Never used": "還沒用過",
-  "Use the connection code you copied when it was made. Lost it? Choose “Lost the code? Make a new one”.": "用建立時複製下來的連線碼。弄丟了？按「連線碼弄丟了？做一組新的」。",
-  "This is enough for your AI software to use your notes. For questions you ask inside Onden, a computer also has to run the answering program: the AI’s card says how.": "這樣你的 AI 軟體就能使用你的筆記。要讓它回答你在 Onden 裡問的問題，還要有一台電腦開著回答程式：作法在這個 AI 的卡片上。",
-  "You haven't copied the connection code yet, and it can't be shown again. If you lose it, make a new one on the AI's card. Leave anyway?": "你還沒複製連線碼，而且它不會再顯示。弄丟了就在這個 AI 的卡片上做一組新的。要直接離開嗎？",
-  "The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's card.": "連線碼已經產生了，但回應遺失，沒辦法再顯示一次。請在這個 AI 的卡片上做一組新的。",
+  "This is enough for your AI software to use your notes. For questions you ask inside Onden, a computer also has to run the answering program: the AI’s page says how.": "這樣你的 AI 軟體就能使用你的筆記。要讓它回答你在 Onden 裡問的問題，還要有一台電腦開著回答程式：作法在這個 AI 的頁面上。",
+  "You haven't copied the connection code yet, and it can't be shown again. If you lose it, make a new one on the AI's connection page. Leave anyway?": "你還沒複製連線碼，而且它不會再顯示。弄丟了就在這個 AI 的「連線」裡做一組新的。要直接離開嗎？",
+  "The connection code was already made, but its reply was lost, so it can't be shown again. Make a new one on the AI's connection page.": "連線碼已經產生了，但回應遺失，沒辦法再顯示一次。請在這個 AI 的「連線」裡做一組新的。",
 
   // 回答程式的步驟
   "On a computer that stays on, with an AI tool installed and signed in:": "找一台會一直開著、已經安裝並登入 AI 工具的電腦：",
@@ -197,8 +192,8 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "＋ New connection": "＋ 新增連線",
 
   // 用這台電腦上的 AI 回答：連線碼的說明
-  "The AI was made but could not start. Disconnect it on the AI's card above, then try again.": "AI 已建立，但沒能啟動。請先在上面那張 AI 卡片中斷連線，再重試。",
-  "It stopped here, but its connection code could not be disconnected. Disconnect it on the AI's card.": "這裡已經停止，但它的連線碼沒能中斷。請到那個 AI 的卡片中斷連線。",
+  "The AI was made but could not start. Disconnect it on the AI's connection page, then try again.": "AI 已建立，但沒能啟動。請先到那個 AI 的「連線」中斷連線，再重試。",
+  "It stopped here, but its connection code could not be disconnected. Disconnect it on the AI's connection page.": "這裡已經停止，但它的連線碼沒能中斷。請到那個 AI 的「連線」中斷連線。",
   "The connection code cannot be shown again. To stop it working altogether, disconnect it on that server.": "連線碼不會再顯示。要讓它完全失效，請到那台伺服器中斷連線。",
   "That server does not accept this connection code. Check that it is complete and has not been disconnected.": "那台伺服器不接受這組連線碼。請確認貼得完整、沒有被中斷。",
   "The server does not accept the connection code (it may have been disconnected). Turn this off and on again.": "伺服器不接受這組連線碼（可能已被中斷）。請關掉再重新打開。",
@@ -210,4 +205,14 @@ export const AI_SETTINGS_ZH_TW: Record<string, string> = {
   "Its changes take effect when saved. Each one can be undone": "存了就生效，每次都能復原",
   "Let {name} write directly in “{space}”? Its changes take effect when saved, without waiting for you. Each one can be undone from the history.": "讓 {name} 在「{space}」直接寫？它的修改存了就生效，不等你接受，每次都能從歷史復原。",
   "Let it write directly": "讓它直接寫",
+
+  // 一個 AI 一列、它的頁與連線頁
+  "Ready to use": "可以用",
+  "It isn't in any space, so it can't read any notes.": "還不在任何空間，讀不到任何筆記。",
+  "Can't be asked inside Onden: its answering program is not connected (last connected {when}).": "在 Onden 裡還不能問：回答程式沒連上（上次連上是 {when}）。",
+  "Can't be asked inside Onden: no answering program has connected.": "在 Onden 裡還不能問：沒有開回答程式。",
+  "Choose what it may do": "選它能做什麼",
+  "Fix the connection": "修正連線",
+  "Connect another program": "再連一個程式",
+  "Connect a program": "連一個程式",
 };

@@ -16,7 +16,7 @@
   "backend/src/services/linkIndexLookup.ts": 1,
   "backend/src/services/newNoteProof.ts": 2,
   "backend/src/services/nodePromote.ts": 1,
-  "backend/src/services/nodeUpdate.ts": 2,
+  "backend/src/services/nodeUpdate.ts": 1,
   "backend/src/services/noteViews.ts": 1,
   "backend/src/services/participantSessions.ts": 1,
   "backend/src/services/receivedDerivation.ts": 2,

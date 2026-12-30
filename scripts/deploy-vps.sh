@@ -364,11 +364,12 @@ esac
 take_lock "build $5 $sha $(date -u +%FT%TZ)"
 keep_rollback 1
 echo "rollback sets kept for this build: $(docker images 'onden-vps-backend' --format '{{.Tag}}' | grep '^before-' | tr '\n' ' ')"
-# Reclaim build cache before the disk guard. A build can temporarily need several GB, and
+# Reclaim build cache before the disk guard. `-a`: without it layers that count as shared with an
+# image are skipped (2026-12-30: 45 MB of 23 GB went; with it, 20 GB of the disk came back). A build can temporarily need several GB, and
 # the post-switch prune is too late when the host is already near the limit. Prod is still running here, so a
 # damaged running or rollback image stops the build before anything else changes.
 echo "-- prune build cache before disk check"
-docker builder prune -f 2>&1 | tail -1 || true
+docker builder prune -af 2>&1 | tail -1 || true
 images_still_run || { echo "an image that runs or can be rolled back to was damaged by the prune: not building"; exit 1; }
 todo=""
 for svc in $svcs; do
@@ -396,7 +397,7 @@ if ! ONDEN_VERSION="pre-$tree-$sha" ONDEN_BUILD_ID="$sha" docker compose -p onde
   # What it left would keep the disk full: the images of this release that no container runs, and the cache only they used.
   # Before anything is printed: when the connection is gone, the first line written ends this script.
   for svc in $todo; do docker rmi "onden-vps-$svc:pre-$tree-$sha" > /dev/null 2>&1 || true; done
-  docker builder prune -f > /dev/null 2>&1 || true
+  docker builder prune -af > /dev/null 2>&1 || true
   tail -40 "$log"; echo "build failed, log $log"
   images_still_run || true # says which one; the build has failed either way
   echo "disk after removing what the failed build left: $(df -BM --output=avail / | tail -1 | tr -d ' ') free"; exit 1
@@ -464,7 +465,7 @@ keep_rollback 2
 keep_releases || true
 # Build cache only (owner, 2026-11-14: after every deploy): two builds regrow it by ~18% of the disk. Images, the
 # before-* rollback tags are not touched; the next build is slower by the cold cache.
-docker builder prune -f 2>&1 | tail -1 || true
+docker builder prune -af 2>&1 | tail -1 || true
 # A loss does not undo this deploy; it has to be seen.
 images_still_run || true
 echo "PREV=$prev"

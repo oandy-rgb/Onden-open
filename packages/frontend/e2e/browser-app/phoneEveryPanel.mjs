@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { launch, startSite, openApp, waitSaved } from "../layout-audit/env.mjs";
 import { IDS, seedInkNote } from "../layout-audit/seed.mjs";
 import { AI_STAND_IN } from "./helpers/aiStandIn.mjs";
+import { accountRow, listMore, moreTab } from "./helpers/phoneShell.mjs";
 import { keyboard, sampleFrames, windowKeyboard } from "./helpers/panelMotion.mjs";
 
 const flag = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
@@ -155,8 +156,8 @@ const PANELS = [
     open: () => tap(button("捕捉")), field: ".quick-capture-textarea",
     change: () => tap(page.locator(".quick-capture-place")), changedField: sheet("quick-capture-sheet") + " .ui-search__input",
     back: () => tap(button("返回", page.locator("dialog[open]"))) },
-  { id: "create", name: "建立（含選位置）", card: sheet("create-sheet"), base: async () => { await go(note(IDS.long)); await list(); },
-    open: () => tap(button("建立")),
+  { id: "create", name: "建立（含選位置）", card: sheet("create-sheet"), base: async () => { await go(note(IDS.long)); await list(); await tap(listMore(page)); },
+    open: () => tap(page.getByRole("menuitem", { name: "建立", exact: true })),
     change: () => tap(page.locator(".create-sheet-place")), changedField: sheet("create-sheet") + " .ui-search__input",
     back: () => tap(button("返回", page.locator("dialog[open]"))) },
   { id: "place", name: "放到…（選位置）", card: sheet("move-to-dialog"), base: () => go(note(IDS.long)),
@@ -169,8 +170,8 @@ const PANELS = [
   // A question that must be answered, as a sheet: a second focus while one runs.
   { id: "confirm", name: "確認框（先結束目前的專注？）", card: sheet("focus-sheet"), base: focusRunning,
     open: () => tap(page.locator(".cal-todo").getByRole("button", { name: /^開始專注/ }).nth(1)) },
-  { id: "account", name: "帳號面板", card: sheet("account-dialog"), base: async () => { await go(note(IDS.long)); await list(); },
-    open: () => tap(page.getByRole("button", { name: /^我/ }).or(button("帳號"))) },
+  { id: "account", name: "帳號面板", card: sheet("account-dialog"), base: async () => { await go(note(IDS.long)); await list(); await tap(moreTab(page)); await settled(); },
+    open: () => tap(accountRow(page)) },
   { id: "more", name: "更多", card: sheet("mobile-more-sheet"), base: () => go(note(IDS.long)),
     open: () => tap(page.locator(".mobile-bottom-nav").getByRole("button", { name: "更多" })) },
   { id: "board", name: "白板手機導覽", card: sheet("board-note-sheet"), base: () => go(note(IDS.parent, "canvas")),

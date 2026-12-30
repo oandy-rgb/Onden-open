@@ -22,6 +22,10 @@ type Rect = { x: number; y: number; w: number; h: number };
 export function createLabelPlacer() {
   const placed: Rect[] = [];
   return {
+    /** Keep names off a rectangle that is already drawn on. */
+    block(rect: Rect): void {
+      placed.push(rect);
+    },
     /** Claim the rectangle (centre x, top y); false when it overlaps an earlier name. */
     tryPlace(rect: Rect): boolean {
       const left = rect.x - rect.w / 2;

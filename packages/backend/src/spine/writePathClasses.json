@@ -1797,6 +1797,12 @@
    "note": "hides the retired seed tags by ordinary requests to the routes; not run",
    "notRun": "its writes are ordinary requests to routes (each of those is run under routes); running the whole step needs the browser app's first-open state, which the test world does not have"
   },
+  "hideUnusedSeedTags": {
+   "class": "event+stamp",
+   "seen": "static",
+   "note": "hides the built-in tags nobody used or changed, in a copy made before the packaged database hid them, by ordinary requests to the routes; not run",
+   "notRun": "its writes are ordinary requests to routes (each of those is run under routes); browserSeedTagsHidden.integration.test.ts runs the step"
+  },
   "startTemporarySession": {
    "class": "event+stamp",
    "seen": "static",
@@ -1814,6 +1820,12 @@
    "seen": "derived",
    "note": "the same function as boot.backfillModuleImports, called here at the worker's start and at build time by prepareSnapshot; the test runs it once under both names (the finding below is boot's)",
    "finding": "RECEIVED_EVENTS says workspaces.modules_confirmed travels with WORKSPACE_UPDATED, and this write appends none; it is also a write outside mutate() (its stamp is the trigger's own, marked bypass and counted in sync_clock.writes_without_mutate). Other nodes get the stamp; a /api/sync client already connected is not told. It runs once before the server takes requests, so a client rarely holds the old value. Not fixed here"
+  },
+  "hidePackagedSeedTags": {
+   "class": "none",
+   "seen": "static",
+   "note": "build time only (prepareSnapshot): hides the empty built-in tags in the packaged database, before stampPackagedRowsAsGenesis takes its rows as genesis; writes no event",
+   "notRun": "a build step on the packaged database: browserSeedTagsHidden.integration.test.ts runs prepareSnapshot and reads what it wrote"
   },
   "forgetNodeId": {
    "class": "none",

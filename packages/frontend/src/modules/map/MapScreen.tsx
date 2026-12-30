@@ -8,6 +8,7 @@
 // lists the newest few thousand); with none at all, the page says how to add one. Where the server has no base map
 // (the browser app, a server nobody put a file on) there is no map to draw: the page is the list and its card, and
 // says why the map is missing.
+import { withPhoneHead } from "../../components/phone";
 import { useEffect, useMemo, useState } from "react";
 import { MapPin } from "lucide-react";
 import { useDismiss } from "../../hooks/useEscapeKey";
@@ -31,7 +32,7 @@ type Data = MapPlacesResponse;
 /** MM/DD of a YYYY-MM-DD day. */
 const shortDay = (day: string) => `${day.slice(5, 7)}/${day.slice(8, 10)}`;
 
-export default function MapScreen({ online, onOpenNode }: ModuleScreenProps) {
+function MapPage({ online, onOpenNode }: ModuleScreenProps) {
   const t = useT();
   const today = useToday();
   const { spaces } = useSpaces(online);
@@ -139,3 +140,5 @@ export default function MapScreen({ online, onOpenNode }: ModuleScreenProps) {
     </section>
   );
 }
+
+export default withPhoneHead("Map", MapPage);

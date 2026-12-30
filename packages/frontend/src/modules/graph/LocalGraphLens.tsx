@@ -12,6 +12,7 @@ import { navigate } from "../../lib/historyIntent";
 import { graphRoles, noteNeighborhood } from "../../lib/noteNeighborhood";
 import "../../components/NodeLenses.css";
 import { useT } from "../../lib/i18n";
+import { PhonePageHead } from "../../components/phone";
 import { displayTitle } from "../../lib/noteLabel";
 
 // THE graph page: the whole workspace on one force graph (what the All Cards
@@ -28,9 +29,11 @@ type Props = {
   tags: Tag[];
   /** Open a note in the notes page. */
   onSelectNode: (id: string) => void;
+  /** The window is in its phone layout. */
+  phone?: boolean;
 };
 
-export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onSelectNode }: Props) {
+export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onSelectNode, phone = false }: Props) {
   const t = useT();
   const pane = useContext(PanePageContext);
   const mainFocus = useGraphFocus();
@@ -53,26 +56,37 @@ export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onS
     [center, neighborhood],
   );
 
+  const title = center ? t("Relations · {title}", { title: displayTitle(center.title) }) : t("Graph");
+  // A phone: both of the header's buttons open the note in the middle, so its menu says it once.
+  const menu = center ? [{ id: "open-note", label: t("Back to note"), onSelect: () => onSelectNode(center.id) }] : [];
+
   return (
-    <div className="node-lens-pane node-lens-graph">
-      <header className="node-lens-header">
-        <h2 className="node-lens-title phone-page-title">
-          {center ? t("Relations · {title}", { title: displayTitle(center.title) }) : t("Graph")}
-        </h2>
-        {center ? (
-          <div className="node-lens-actions">
-            <Pressable type="button" className="node-lens-action" onClick={() => onSelectNode(center.id)}>
-              <ArrowLeft size={16} aria-hidden="true" /><span>{t("Back to note")}</span>
-            </Pressable>
-            <Pressable type="button" className="node-lens-action" onClick={() => onSelectNode(center.id)}>
-              <ExternalLink size={16} aria-hidden="true" /><span>{t("Open this one")}</span>
-            </Pressable>
-          </div>
-        ) : <span className="node-lens-sub">{t("every note and how they connect")}</span>}
-      </header>
+    <>
+    <PhonePageHead title={title} menu={menu} />
+    <div className="node-lens-pane node-lens-graph phone-page-window">
+      {/* A phone's head names the page and holds its actions. */}
+      {!phone && (
+        <header className="node-lens-header">
+          <h2 className="node-lens-title">
+            {title}
+          </h2>
+          {center ? (
+            <div className="node-lens-actions">
+              <Pressable type="button" className="node-lens-action" onClick={() => onSelectNode(center.id)}>
+                <ArrowLeft size={16} aria-hidden="true" /><span>{t("Back to note")}</span>
+              </Pressable>
+              <Pressable type="button" className="node-lens-action" onClick={() => onSelectNode(center.id)}>
+                <ExternalLink size={16} aria-hidden="true" /><span>{t("Open this one")}</span>
+              </Pressable>
+            </div>
+          ) : <span className="node-lens-sub">{t("every note and how they connect")}</span>}
+        </header>
+      )}
       <div className="node-lens-graph-body">
         {center && neighborhood && focus ? (
           <AllCardsGraph
+            key="relations"
+            phone={phone}
             nodes={neighborhood.localNodes}
             edges={neighborhood.localEdges}
             tags={tags}
@@ -87,6 +101,8 @@ export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onS
           />
         ) : (
           <AllCardsGraph
+            key="workspace"
+            phone={phone}
             nodes={graphNodes}
             edges={edges}
             tags={tags}
@@ -96,5 +112,6 @@ export default function LocalGraphLens({ selectedNodeId, nodes, edges, tags, onS
         )}
       </div>
     </div>
+    </>
   );
 }

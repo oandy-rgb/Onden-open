@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { serve } from "./serve.mjs";
+import { accountOpener, openAccountAnyWidth } from "./helpers/phoneShell.mjs";
 import { contextOptions, VIEWPORTS } from "../layout-audit/env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,10 +50,10 @@ const watchGate = () => page.evaluate(() => {
 const gateSeen = () => page.evaluate(() => window.__gateSeen + (document.querySelector(".membership-gate") ? 1 : 0));
 
 await page.goto(`${site.base}?view=tasks`);
-await page.locator(".user-chip").filter({ visible: true }).first().waitFor({ timeout: 120_000 });
+await accountOpener(page).waitFor({ timeout: 120_000 });
 
 // 1. No way to sign out: neither the account menu nor Settings › Account offers it.
-await page.locator(".user-chip").filter({ visible: true }).first().click();
+await openAccountAnyWidth(page);
 const accountDialog = page.locator(".account-dialog");
 await accountDialog.waitFor({ timeout: 10_000 });
 check(await accountDialog.getByText("登出", { exact: true }).count() === 0, "the account menu has no 「登出」");
@@ -68,7 +69,7 @@ await page.evaluate((flag) => { localStorage.removeItem("onden_verified_account"
 await page.goto(`${site.base}?view=tasks`);
 await page.waitForSelector("body");
 await watchGate();
-await page.locator(".user-chip").filter({ visible: true }).first().waitFor({ timeout: 120_000 });
+await accountOpener(page).waitFor({ timeout: 120_000 });
 // The gate used to come up within seconds of the start, and again on any press; give it that time and more.
 await page.waitForTimeout(12_000);
 check(await gateSeen() === 0, "after the reload the workspace is never locked behind 「正在確認工作區資料…」");

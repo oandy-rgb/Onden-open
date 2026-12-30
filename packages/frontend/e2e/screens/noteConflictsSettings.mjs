@@ -1,5 +1,7 @@
 // 「有兩個版本的筆記」（設定 › 資料與備份）：只在兩台裝置各改過同一則筆記時出現。瀏覽器版是沒有伺服器的試用版，不會有兩個版本，
 // 所以最後一步照清單的結構放一列進頁面（套正式樣式），看很長又沒有空格的屬性值會不會超出框。文字內容由元件測試看。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 export default {
   name: "資料與備份（試用版沒有兩個版本的筆記）",
   open: "?view=notes",
@@ -11,8 +13,7 @@ export default {
     ["打開設定", async (page, { phone }) => {
       if (!phone) await page.locator(".app-topbar .topbar-settings").click();
       else {
-        await page.getByRole("button", { name: /^我/ }).or(page.getByRole("button", { name: "帳號" })).click();
-        await page.getByRole("button", { name: "設定", exact: true }).click();
+        await openSettings(page);
       }
     }],
     ["打開「資料與備份」", (page) => page.getByRole("dialog").getByRole("button", { name: /^資料與備份/ }).first().click()],

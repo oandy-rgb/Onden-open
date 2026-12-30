@@ -7,7 +7,7 @@ import { phoneNotesHome, ready, seedNodes } from "./helpers";
 // near the top, one header row, ~40px rows), not measured pixels.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-test("phone list: one header row, the first note within 200px of the topbar, slim rows", async ({ page }) => {
+test("phone list: one header row, the first note within 200px of the head, slim rows", async ({ page }) => {
   const token = `dens-${Date.now()}`;
   await seedNodes(page, 8, { title: (i) => `Density ${token} ${i}`, token });
   // /?view=notes opens the landing note (today's) full screen; the list is one step back.
@@ -16,23 +16,27 @@ test("phone list: one header row, the first note within 200px of the topbar, sli
   // No separate "Notes" title strip at the list level.
   await expect(page.locator(".overview-mobile-tabs")).toHaveCount(0);
 
-  const topbar = (await page.locator(".app-topbar").boundingBox())!;
+  const head = page.locator(".obsidian-sidebar .phone-page-head");
+  const top = (await head.boundingBox())!;
   const firstRow = page.locator(".obsidian-sidebar [data-sb-id] .obsidian-page-button, .obsidian-sidebar .obsidian-group-title").first();
   await expect(firstRow).toBeVisible();
   const row = (await firstRow.boundingBox())!;
-  expect(row.y - (topbar.y + topbar.height), "first note row within 200px below the top bar").toBeLessThan(200);
+  expect(row.y - (top.y + top.height), "first note row within 200px below the page's head").toBeLessThan(200);
   // ~40px rows (the 44px reach is an invisible ::after).
   expect(row.height).toBeGreaterThanOrEqual(36);
   expect(row.height).toBeLessThanOrEqual(46);
 
   // Tabs and tools are ONE row: same vertical band.
-  const header = page.locator(".obsidian-sidebar-header");
-  const tab = (await header.getByRole("button", { name: "Inbox" }).boundingBox())!;
-  // A phone's tools are 🔍 ＋ ⋯ (OverviewSidebar: the ⋯ menu holds the order and 全部展開).
-  for (const name of ["Search notes", "Create", "More"]) {
-    const tool = (await header.getByRole("button", { name, exact: true }).boundingBox())!;
+  await expect(page.locator(".app-topbar")).toHaveCount(0);
+  const tab = (await head.getByRole("tab", { name: "Inbox" }).boundingBox())!;
+  // A phone's tools are search and ⋯ (OverviewSidebar: ⋯ holds search in the list, create, the order and expand all).
+  for (const name of ["Search", "More actions"]) {
+    const tool = (await head.getByRole("button", { name, exact: true }).boundingBox())!;
     expect(Math.abs((tool.y + tool.height / 2) - (tab.y + tab.height / 2)), `${name} shares the tabs' row`).toBeLessThan(10);
   }
+  await head.getByRole("button", { name: "More actions" }).click();
+  for (const name of ["Search notes", "Create"]) await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".sidebar-sort-bar")).toHaveCount(0);
 
   // The removed switch, and the kept tag block.

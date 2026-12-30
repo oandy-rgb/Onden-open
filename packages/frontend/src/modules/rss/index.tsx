@@ -45,7 +45,7 @@ export const rssModule: FrontendModule = {
     group: { id: "reading", order: 1 },
   },
   readingSections: [
-    { id: "rss", label: "RSS", Icon: Rss, order: 10, Component: lazyWithReload(() => import("./RssScreen")), Badge: RssNavIndicator },
+    { id: "rss", label: "RSS", Icon: Rss, order: 10, ownsPhoneHead: true, Component: lazyWithReload(() => import("./RssScreen")), Badge: RssNavIndicator },
   ],
   NavIndicator: RssNavIndicator,
   openCommand: { id: "a-rss", label: "Go to Reading", keywords: ["rss", "feed", "subscriptions", "read", "news", "reader", "閱讀", "訂閱", "新聞", "文章"], group: "Navigate", hint: "place" },

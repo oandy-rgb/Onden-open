@@ -16,6 +16,7 @@ import { getLocale, useT } from "../../lib/i18n";
 import { dayAndClock } from "../../lib/localDate";
 import { agoLabel } from "../../lib/timeLabels";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { PhonePageHead } from "../../components/phone";
 import { useTasksEnabled } from "../../hooks/useModuleFilter";
 import { Button, Pressable } from "../../components/ui";
 import MoveToDialog from "../../components/MoveToDialog";
@@ -93,10 +94,12 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
   }
 
   return (
+    <>
+    {!inTab && <PhonePageHead title={t("Inbox")} />}
     <section className="capture-inbox" aria-labelledby={inTab || phone ? undefined : "capture-inbox-title"} aria-label={inTab || phone ? t("Inbox") : undefined}>
       {!inTab && (
         <header className="capture-inbox-header">
-          {/* A phone names the page in the top bar. */}
+          {/* A phone names the page in its head. */}
           {!phone && <h1 id="capture-inbox-title" className="capture-inbox-title">{t("Inbox")}</h1>}
           <p className="capture-inbox-sub">{t("Things you jotted down that are not filed yet.")}</p>
         </header>
@@ -153,5 +156,6 @@ export default function InboxScreen({ onOpenNode, inTab = false }: ModuleScreenP
           })} />
       )}
     </section>
+    </>
   );
 }

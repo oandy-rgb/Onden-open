@@ -858,6 +858,7 @@ h3 {
  * fall away too — only the words remain. The zen toggle itself stays so the
  * user always has a way back. */
 body.onden-zen .app-topbar,
+body.onden-zen .phone-page-head,
 body.onden-zen .overview-mobile-tabs,
 body.onden-zen .mobile-bottom-nav,
 body.onden-zen .overview-activity,
@@ -1397,7 +1398,10 @@ button.wikilink-token {
   .workspace-grid {
     padding-left: 0;
     padding-bottom: calc(64px + var(--onden-safe-bottom));
+    /* No top bar: a page's head is in the flow and covers the status bar's strip itself. A screen without one keeps clear of the strip. */
+    padding-top: var(--onden-safe-top);
   }
+  .workspace-grid:has(.phone-page-head) { padding-top: 0; }
 }
 
 .panel-header {
@@ -1635,6 +1639,9 @@ pre {
 }
 
 @media (max-width: 900px) {
+  /* A phone's page is one flat colour. */
+  body { background: var(--ac-bg); }
+
   .app-shell {
     padding: 0 var(--onden-safe-right) 0 var(--onden-safe-left);
   }
@@ -2434,6 +2441,8 @@ pre {
 @media (max-width: 900px) {
   /* A page's name: the top bar's, or a heading a page draws itself. */
   :root .phone-page-title { font-size: var(--ac-fs-prose); font-weight: var(--ac-fw-semibold); }
+  /* The map with no place yet: its title in the app's own type, not the note serif. */
+  :root .map-screen--empty .onden-empty-state-title { font-family: var(--ac-font-ui); }
   /* A row's name in a list or tree: regular weight also where the row has notes under it. */
   :root .phone-list-text { font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-regular); }
   /* A search result's title is as wide as its row, not as its words, so a long one ends in 「…」. */

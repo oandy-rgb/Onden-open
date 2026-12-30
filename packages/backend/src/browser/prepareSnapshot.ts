@@ -34,6 +34,10 @@ await auth.api.signUpEmail({ body: { ...LOCAL_ACCOUNT } });
 const { q } = await import("../db.js");
 await q(`UPDATE workspaces SET modules_off = $1::jsonb`, [JSON.stringify(["skills", "external_calendars"])]);
 
+// The empty built-in English tags are not listed in a new copy, with sample notes or without.
+const { hidePackagedSeedTags } = await import("./seedTags.js");
+await hidePackagedSeedTags();
+
 // Last: every copy starts from this file, so what it holds is stamped as genesis and it carries no node id
 // (browser/nodeIdentity.ts).
 const identity = await import("./nodeIdentity.js");

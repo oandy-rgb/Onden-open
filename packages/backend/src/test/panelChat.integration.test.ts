@@ -23,6 +23,7 @@ import { noteFunctionWords } from "../services/noteFunctionsPrompt.js";
 import { agentWorld, sessionActor } from "./helpers/agentSessionFixture.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { persistActor } from "./helpers/persistActor.js";
+import { installStatementFaults, underFault } from "./helpers/statementFaults.js";
 import { startFakeMessagesService, textMessage, toolUseMessage } from "./helpers/fakeMessagesService.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 
@@ -156,6 +157,23 @@ describe.skipIf(!isTestDb)("files added to a question", () => {
     }
     expect(await kept(nodeId)).toBe(3);
     expect(await askWith(w, nodeId, [first])).toMatchObject({ sessionId: expect.any(String) });
+  });
+
+  it("a save that fails deletes no other file; one whose reply is lost has kept the file and spent its key", async () => {
+    await installStatementFaults();
+    const w = await apiWorld("chat-file-fault");
+    const nodeId = await w.note("筆記");
+    const old = await addText(w, nodeId, w.owner, ["舊的"]);
+    await q(`UPDATE question_files SET created_at = now() - interval '2 days' WHERE id = $1`, [old]);
+    const ids = async () => (await q<{ id: string }>(`SELECT id::text FROM question_files WHERE node_id = $1`, [nodeId])).rows.map((r) => r.id);
+    const id = randomUUID(), key = randomUUID();
+    const save = () => withIdempotencyKey(key, () => saveQuestionFile(w.ws, nodeId, { id, name: "新.txt", pages: ["新的"], pdf: null }, { actor: w.owner }));
+    await expect(underFault(1, "disk_full", save, /INSERT INTO "question_files"/i)).rejects.toThrow();
+    expect(await ids()).toEqual([old]);
+    expect(await committedIdempotencyKey(w.ws, key)).toBeNull();
+    await expect(underFault(1, "lost_reply", save, /^\s*COMMIT/i)).rejects.toThrow();
+    expect(await ids()).toEqual([id]);
+    expect(await committedIdempotencyKey(w.ws, key)).not.toBeNull();
   });
 });
 

@@ -70,9 +70,11 @@ worker 回 `ready` 之後頁面才開始載 App 的程式、開頁面自己的�
 開啟畫面照著換字（`browserApp/startingText.ts`）。`STARTING_STALL_MS`（30 秒）內沒有進到下一步，畫面說「可能卡住了，筆記沒有被動到」並給「重試」（重新載入頁面）；
 worker 下載內建資料庫的 `fetch` 另有 90 秒逾時，不讓開啟畫面永遠停著。頁面先掛上 App 時，同步列在試用版提示回報之前先顯示「啟動中…」（`lib/localOnlyStatus.ts`），不會被當成「伺服器沒回應」。
 
-**內建英文標籤改成隱藏**（2026-12-11，`backend/src/browser/sampleNotes.ts`）：第一次開啟時用不到的內建標籤（`UNUSED_SEED_TAG_NAMES`）設成隱藏，不再放進垃圾桶，
-所以「最近刪除」只會有使用者自己刪的東西。以前開過、標籤已在垃圾桶裡的副本，開啟時一次性（`hideRetiredSeedTags`，記號 `seed-tags-hidden`）
-把其中確實是標籤定義的（`deletedTagsAmong` 用 SQL 核對，同名的一般筆記不動）救回並隱藏；有一個失敗就不寫記號，下次開啟再試。
+**內建英文標籤改成隱藏**（2026-12-11 起；`backend/src/browser/seedTags.ts` 一處決定，和有沒有範例筆記無關）：用不到的內建標籤（`UNUSED_SEED_TAG_NAMES`）在打包資料庫裡就設成隱藏
+（`hidePackagedSeedTags`），第一次打開不寫任何東西，所以等著「加入我的裝置」的空副本仍然收得下另一台的筆記；不放進垃圾桶，所以「最近刪除」只會有使用者自己刪的東西。
+更早開的副本在開啟時補藏（`hideUnusedSeedTags`）：只藏安裝時就有的那幾列（migration 建的：建立時間等於某筆 `schema_migrations.applied_at`，自己建的同名標籤不算）、而且沒掛在任何筆記上（含垃圾桶）、底下沒東西、建立後沒改過的；等著另一台的筆記時不寫，加入過別台的不動。
+以前開過、標籤已在垃圾桶裡的副本，開啟時一次性（`hideRetiredSeedTags`，記號 `seed-tags-hidden`）
+把其中確實是內建標籤的（`deletedSeedTagsAmong` 用 SQL 核對，同名的一般筆記和自己建的同名標籤不動）救回並隱藏；有一個失敗就不寫記號，下次開啟再試。
 
 已知的邊界：只有 OPFS 被清掉、localStorage 與頁面副本還在時，先畫出的是已經不見的筆記；`ready` 回報 `firstOpen` 後照舊顯示「筆記不見了」的提示，
 同步發現是另一份資料後換成內建筆記；若內建資料庫的帳號與記號不同（不同建置），畫面是既有的「帳號已變更，請重新整理」。
@@ -654,7 +656,7 @@ interface MediaFiles {
 
 | 層 | 做法 | 檔案 |
 | --- | --- | --- |
-| worker | 儲存種類強制 `"none"`（`openSnapshotStore("none")` 完全不碰 OPFS／IndexedDB，連「清除」都不做）、不開日誌、附件放記憶體（`memoryMediaFiles`，上限 200 MB `TEMP_SESSION_MEDIA_LIMIT_BYTES`，超過整個檔案拒絕，錯誤碼 `temporary_session_full`，白話在 `serverErrors`）、不放範例筆記，只退掉用不到的內建標籤並建一則標題是占位標題（「未命名」或 Untitled，看瀏覽器語言）的空白筆記 | `backend/src/browser/worker.ts`、`snapshotStore.ts`、`mediaStorage.ts`、`temporarySession.ts` |
+| worker | 儲存種類強制 `"none"`（`openSnapshotStore("none")` 完全不碰 OPFS／IndexedDB，連「清除」都不做）、不開日誌、附件放記憶體（`memoryMediaFiles`，上限 200 MB `TEMP_SESSION_MEDIA_LIMIT_BYTES`，超過整個檔案拒絕，錯誤碼 `temporary_session_full`，白話在 `serverErrors`）、不放範例筆記，建一則標題是占位標題（「未命名」或 Untitled，看瀏覽器語言）的空白筆記 | `backend/src/browser/worker.ts`、`snapshotStore.ts`、`mediaStorage.ts`、`temporarySession.ts` |
 | 頁面 | 在任何模組載入前（`browserApp/temporaryEntry.ts` 是 `main.tsx` 的第一個 import）把 `localStorage`／`sessionStorage` 換成記憶體、`indexedDB`／`caches`／`navigator.storage.getDirectory` 設為不存在；頁面本機副本（sql.js）的 worker 收到每個請求都帶 `temporary`，副本只留在它的記憶體、不讀寫 IndexedDB、不寫日誌 | `lib/temporaryStorage.ts`（旗標在 `lib/temporarySession.ts`，小到可以進開機包）、`lib/localDb.ts`、`lib/localDbWorker.ts`、`lib/sessionPrefs.ts`、`lib/storagePersist.ts` |
 | 一般模式 | 不讀、不寫、不刪：臨時模式不取一個分頁一把的鎖（`BROWSER_APP_LOCK`）、不用 `?store`、不跑「有新版就重新載入」（會丟掉寫的東西）。e2e 在同一個瀏覽器先開一般模式並存檔，再開臨時模式寫入，比對 OPFS 檔案、IndexedDB 資料庫與日誌、localStorage、Cache 完全沒變 | `e2e/browser-app/smoke.mjs` 第 11 段 |
 | 畫面 | 帳號選單的存檔那一行常駐說「不會留在這台電腦」，有沒下載的內容時變成「關掉分頁前請先下載」；按下去開說明＋「下載我寫的內容」；關分頁前若有沒下載的內容，用瀏覽器自己的離開提醒（`warnBeforeLeaving`） | `browserApp/TemporaryNotice.tsx`、`lib/pageHide.ts` |

@@ -99,7 +99,7 @@ const surfaces: Surface[] = [
       onOpenMembers={noop} onOpenSettings={noop} />);
   } },
   { name: "bottom navigation (phone)", phone: true, async show() {
-    render(<MobileNav mode="notes" setMode={noop} onCapture={noop} onOpenFeature={noop} />);
+    render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} mode="notes" setMode={noop} onCapture={noop} onOpenFeature={noop} />);
   } },
   { name: "sidebar", async show() {
     render(<WorkspaceSidebar

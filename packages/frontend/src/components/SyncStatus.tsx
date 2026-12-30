@@ -86,6 +86,11 @@ function useSyncState(): SyncState {
   return state("ok", t("Connected"));
 }
 
+/** The save line in one sentence, for a place that only names it (a phone's 「更多」). */
+export function useSyncSentence(): string {
+  return useSyncState().title;
+}
+
 export type SyncTrouble = { kind: "offline" | "pending" | "error"; label: string };
 
 /** What is wrong with saving right now, or null when nothing is. The avatar

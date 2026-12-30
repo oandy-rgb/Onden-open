@@ -8,6 +8,8 @@
 
 /* On a phone the title row takes the page gutter. */
 @media (max-width: 900px) {
+  /* The same ground as the page's head (components/phone): no band where the two meet. */
+  .node-lens-pane.history-lens-pane { background: var(--ac-bg); }
   .node-lens-header.history-lens-header { padding: var(--ac-space-4) var(--ac-phone-gutter); }
   .history-lens-header .node-lens-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

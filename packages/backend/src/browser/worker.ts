@@ -42,7 +42,8 @@ import { canvasImageCodec } from "./imageCodec.js";
 import { startTemporarySession } from "./temporarySession.js";
 import { ensureOwnNodeId, ownNodeFingerprint } from "./nodeIdentity.js";
 import { answerOutsideQueue, settlePeerSwitch, startPeerNode } from "./peerNode.js";
-import { clearSampleNotes, hideRetiredSeedTags, personalNoteCount, sampleNoteCount, sampleNotesState, seedSampleNotes, welcomeNoteId } from "./sampleNotes.js";
+import { clearSampleNotes, personalNoteCount, sampleNoteCount, sampleNotesState, seedSampleNotes, welcomeNoteId } from "./sampleNotes.js";
+import { hideRetiredSeedTags, hideUnusedSeedTags } from "./seedTags.js";
 import { backfillMediaHashes } from "../services/mediaHashBackfill.js";
 
 const post = (message: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
@@ -247,6 +248,12 @@ async function boot() {
     });
     replayed++;
     if (performance.now() - saidAt > 250 || replayed === logged.length) { say(); saidAt = performance.now(); }
+  }
+
+  // After the replay, so a tag the last page used or changed is seen as used or changed (seedTags.ts).
+  if (!temporary) {
+    hiddenSeedTags += await queue.run(() => hideUnusedSeedTags((request) => session.fetchAsLocalUser(request), session.origin))
+      .catch((error) => { log.warn("browser", `hiding the unused built-in tags failed: ${String(error)}`); return 0; });
   }
 
   // Background work is limited to what makes sense with the page open and no network:

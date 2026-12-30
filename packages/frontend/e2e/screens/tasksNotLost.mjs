@@ -1,5 +1,7 @@
 // 日期過了、還在等回覆的任務列在「待辦」的「隨時」；刪掉還有之後任務的日記會先問。任務與日記是編的假資料。
 
+import { noteMore } from "../browser-app/helpers/phoneShell.mjs";
+
 const DAY = "2026-01-05";
 const NOTE = "00000000-0000-4000-8000-0000000f0001";
 
@@ -46,9 +48,9 @@ export default {
       url.searchParams.set("node", NOTE);
       url.searchParams.set("lens", "editor");
       await page.goto(url.href);
-      await page.getByRole("button", { name: "更多動作" }).first().waitFor();
+      await noteMore(page).waitFor();
     }],
-    ["打開更多動作", (page) => page.getByRole("button", { name: "更多動作" }).first().click()],
+    ["打開更多動作", (page) => noteMore(page).click()],
     ["刪除，先被問", async (page) => {
       await page.getByRole("menuitem", { name: /刪除/ }).click();
       await page.getByRole("alertdialog").waitFor();

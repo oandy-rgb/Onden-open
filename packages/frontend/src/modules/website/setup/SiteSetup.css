@@ -65,8 +65,30 @@
 .ss-picker__slot, .ss-picker__actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 .ss-picker__actions { position: sticky; inset-block-end: 0; padding-block: var(--ac-space-4); background: var(--ac-elevated); }
 
+/* A phone's rows and its 「⋯」 sheet (PhoneSetupBar, drawn only in the phone layout). */
+.ss-phone__width { flex: none; min-height: var(--ac-tap); }
+.ss-phone__pages { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); padding: 0 var(--ac-space-6) 0 var(--ac-space-2); border-bottom: var(--ac-border-thin) solid var(--ac-line); background: var(--ac-bg); }
+.ss-phone__pages > .view-tabs-list { flex: none; gap: 0; }
+/* The same line and gaps as the head above: names start at 16px, 24px apart, the underline as wide as the name. */
+.ss-phone__pages .view-tab { border-inline: 0; }
+.ss-phone__pages .view-tab::after { inset-inline: var(--ac-space-5); }
+.ss-phone__pages > select { flex: 0 1 auto; min-width: 0; min-height: var(--ac-tap); }
+.ss-phone__status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ac-space-4); padding: 0 var(--ac-space-6); background: var(--ac-bg); }
+.ss-phone__link { display: inline-flex; align-items: center; min-height: var(--ac-tap); margin-inline-start: auto; color: var(--ac-accent); font-size: var(--ac-fs-caption); }
+/* Below 601px ui/Sheet docks and caps the card; wider phones (landscape, a small tablet) get the same cap here. */
+.ss-phone__card { box-sizing: border-box; inline-size: min(32rem, 100%); max-block-size: calc(100% - var(--ac-space-6)); overflow-y: auto; padding-inline: var(--ac-space-6); }
+.ss-phone__options { display: grid; gap: var(--ac-space-4); padding-block: var(--ac-space-2) var(--ac-space-6); }
+.ss-phone__row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-5); min-height: var(--ac-tap); }
+.ss-phone__row select { min-height: var(--ac-tap); }
+.ss-phone__look > summary, .ss-phone__options .ss-advanced > summary { display: list-item; min-height: var(--ac-tap); line-height: var(--ac-tap); cursor: pointer; }
+.ss-phone__options .ss-advanced { border: 0; padding: 0; background: none; }
+.ss-phone__options .ss-advanced > summary { padding: 0; color: inherit; font-size: inherit; }
+
 @media (max-width: 600px) {
   .ss-bar { padding: var(--ac-space-4) var(--ac-space-5); }
   .ss-scroll { padding: var(--ac-space-4); }
   .ss-picker { inline-size: auto; max-block-size: 70dvh; }
 }
+/* The phone layout: the preview keeps the 16px side margin and takes all the height the rows leave. */
+.ss--phone .ss-scroll { display: flex; flex-direction: column; padding: var(--ac-space-4) var(--ac-space-6); }
+.ss--phone .ss-frame { flex: 1 0 auto; box-sizing: border-box; }

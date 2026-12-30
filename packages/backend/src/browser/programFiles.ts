@@ -1,0 +1,74 @@
+// The files the worker downloads before the database can start: the packaged database, PGlite's engine and its extensions
+// (scripts/build-browser.mjs puts them beside worker.js). A phone that changes from Wi-Fi to mobile data drops every download
+// that is running; PGlite asks for each file once and, when the engine's own file is the one dropped, never answers again.
+// Here each of them is downloaded whole, tried again after a drop, and `lost` says when one is not coming.
+// Docs: docs/architecture/browser-app.md §1.1.
+
+/** Waits between one try and the next: long enough together for a phone to be back on another network. */
+const WAITS_MS = [500, 1_500, 4_000, 8_000];
+/** A try that receives nothing for this long is given up (a slow download that keeps arriving never is). */
+const SILENCE_MS = 30_000;
+
+/** Its kinds of file, directly beside the worker. Not initdb.wasm: PGlite asks for it, the build leaves it out, and
+ *  nothing waits for it (the packaged database is already made). */
+const STARTS_WITH_IT = /^(?!initdb\.wasm$)[\w-]+\.(bin|wasm|data)$/;
+
+const after = (ms: number) => new Promise<void>((resolve) => { AbortSignal.timeout(ms).addEventListener("abort", () => resolve(), { once: true }); });
+
+export type ProgramFiles = {
+  /** `fetch` for the whole worker: a program file is answered whole or not at all, everything else goes through untouched. */
+  fetch: typeof fetch;
+  /** Rejects when a program file could not be had after every try; otherwise never settles. */
+  lost: Promise<never>;
+};
+
+export function programFiles(folder: URL, download: typeof fetch, timing: { waitsMs: readonly number[]; silenceMs: number } = { waitsMs: WAITS_MS, silenceMs: SILENCE_MS }): ProgramFiles {
+  let tellLost!: (error: Error) => void;
+  const lost = new Promise<never>((_resolve, reject) => { tellLost = reject; });
+  lost.catch(() => {}); // the start listens; a file that is lost with nobody listening is still an ordinary failed fetch
+
+  const isProgramFile = (url: URL) => url.href.startsWith(folder.href) && STARTS_WITH_IT.test(url.pathname.slice(folder.pathname.length));
+
+  /** `step`, or a failure when nothing has come of it in time. */
+  const beforeSilence = <T>(step: Promise<T>) => Promise.race([step, after(timing.silenceMs).then((): never => { throw new Error("it went silent"); })]);
+
+  async function whole(url: URL): Promise<Response> {
+    const request = new AbortController();
+    try {
+      const response = await beforeSilence(download(url, { credentials: "same-origin", signal: request.signal }));
+      if (!response.ok || !response.body) throw new Error(`answered ${response.status}`);
+      const reader = response.body.getReader();
+      const chunks: Uint8Array<ArrayBuffer>[] = [];
+      for (let part = await beforeSilence(reader.read()); !part.done; part = await beforeSilence(reader.read())) chunks.push(part.value);
+      // The type stays: the engine is compiled only from an answer that says it is WebAssembly.
+      return new Response(new Blob(chunks), { status: 200, headers: { "content-type": response.headers.get("content-type") ?? "application/octet-stream" } });
+    } finally {
+      request.abort(); // a try that was given up lets go of its connection; one that ended has nothing left to stop
+    }
+  }
+
+  async function untilItComes(url: URL): Promise<Response> {
+    for (let tried = 0; ; tried++) {
+      try {
+        return await whole(url);
+      } catch (error) {
+        const wait = timing.waitsMs[tried];
+        if (wait === undefined) {
+          const failure = new TypeError(`${url.pathname} could not be downloaded: ${error instanceof Error ? error.message : String(error)}`);
+          tellLost(failure);
+          throw failure;
+        }
+        await after(wait);
+      }
+    }
+  }
+
+  return {
+    lost,
+    fetch: (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, folder);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      return method === "GET" && isProgramFile(url) ? untilItComes(url) : download(input, init);
+    },
+  };
+}

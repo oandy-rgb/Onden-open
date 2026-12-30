@@ -68,7 +68,15 @@ worker 回 `ready` 之後頁面才開始載 App 的程式、開頁面自己的�
 
 **開啟畫面說明做到哪一步**（2026-12-11）：worker 每進入一步送 `boot-phase`（`browserBridge.ts` 的 `BootPhase`：讀取存的資料、啟動資料庫、檢查升級、準備畫面），
 開啟畫面照著換字（`browserApp/startingText.ts`）。`STARTING_STALL_MS`（30 秒）內沒有進到下一步，畫面說「可能卡住了，筆記沒有被動到」並給「重試」（重新載入頁面）；
-worker 下載內建資料庫的 `fetch` 另有 90 秒逾時，不讓開啟畫面永遠停著。頁面先掛上 App 時，同步列在試用版提示回報之前先顯示「啟動中…」（`lib/localOnlyStatus.ts`），不會被當成「伺服器沒回應」。
+下載停住的不會讓開啟畫面永遠停著（見下一段）。頁面先掛上 App 時，同步列在試用版提示回報之前先顯示「啟動中…」（`lib/localOnlyStatus.ts`），不會被當成「伺服器沒回應」。
+
+**啟動時的下載斷了會再要一次**（2026-12-30）：手機從 Wi-Fi 換到行動網路時，瀏覽器會中斷正在跑的下載。以前每個檔案只要一次：
+內建資料庫或引擎的資料檔斷了，畫面說「資料升級沒有成功」；引擎本身（`pglite.wasm`）斷了，PGlite 不再回應，畫面一直停著；`worker.js` 斷了，說「這個瀏覽器沒辦法開啟」。現在：
+- worker 自己要的檔案（`worker.js` 旁邊的 `.bin`、`.wasm`、`.data`）都經 `backend/src/browser/programFiles.ts`：整個下載完才交出去；斷了，或 30 秒什麼都沒收到，就再要，最多五次（中間等 0.5、1.5、4、8 秒）。
+  它換掉 worker 的 `fetch`，因為 PGlite 的下載寫在套件裡，沒有別的地方可以接。`initdb.wasm` 不算（本來就沒有這個檔，也沒有東西等它）。
+- `worker.js` 由頁面再開（`lib/browserAppWorker.ts`，最多四次）；worker 說第一句話之前，頁面要送的訊息先留著，不會跟著沒載到的 worker 一起不見。
+- 都要不到時，開機以 `not-downloaded` 失敗，畫面說「程式沒有下載完」，並說資料沒有被動到；不再說成升級失敗。`worker.js` 下載得到卻開不起來，才說這個瀏覽器不行。
+- 測試：`browserProgramFiles.test.ts`、`browserAppWorkerLoads.test.ts`，真瀏覽器的 `e2e/browser-app/startDownloadDropped.mjs`（把每個檔案在一半切斷）。
 
 **內建英文標籤改成隱藏**（2026-12-11 起；`backend/src/browser/seedTags.ts` 一處決定，和有沒有範例筆記無關）：用不到的內建標籤（`UNUSED_SEED_TAG_NAMES`）在打包資料庫裡就設成隱藏
 （`hidePackagedSeedTags`），第一次打開不寫任何東西，所以等著「加入我的裝置」的空副本仍然收得下另一台的筆記；不放進垃圾桶，所以「最近刪除」只會有使用者自己刪的東西。
@@ -118,7 +126,7 @@ worker 變慢約 0.4 秒是同一台 4 核機器上頁面與 worker 搶 CPU（�
 
 - 所有 `/api` 請求、週期工作（`useJobRunner`，`backgroundJobs.ts` 唯一的新增）、存檔都進同一個 `queue`；這是可攜後端 §3 說的「串行堆疊 context provider 夠用的前提」。
 - **同時只有一個分頁**：頁面以 Web Locks 搶 `onden-browser-app-owner`，搶不到的分頁顯示「已在另一個分頁開啟」（兩個 worker 寫同一份副本會互相蓋掉），並繼續排隊等鎖（`webLock.ts` 的 `holdTabLock`）：那個分頁關掉後，這一頁自己打開。沒有 Web Locks 的舊瀏覽器（Safari 15.4、Firefox 96 以前）**不打開存的資料**，畫面說「這個瀏覽器太舊」並提供「暫時試用」（`?temp=1`，什麼都不存）：存檔改成映像＋變更紀錄之後，兩個 worker 各自記著自己的世代與序號，混寫會把一邊的紀錄套到另一邊的映像上，資料庫就打不開了，不再是「最後存的贏」（`BrowserAppShell.tsx`、`webLock.ts` 的 `canHoldTabLock`）。另外 IndexedDB 的紀錄用 `add`（同一序號已有紀錄就失敗、改寫映像），但這只是補強，不能代替單一分頁。
-- **上一頁／下一頁快取（bfcache）**：頁面進快取時是凍結、不是關掉，鎖和 worker 都還握著，同一分頁再開同一個網址就被擋在外面（#2165，業主的 Chrome 142 平板）。所以一般模式把「進快取」當成關分頁：`lib/pageHide.ts` 的 `onPageCached` 在 `pagehide`（`persisted`）時，本機版的外殼結束後端 worker、放開分頁鎖。頁面自己的那一半在 `components/BuilderWorkspace.tsx`（工作區那一包載入時掛上；登入頁沒有本機副本和寫入鎖，不掛、也不為此載入資料層），**連伺服器的頁面也一樣**：結束本機副本的 worker（`endLocalCopyWithPage`），並用 `lib/data/sendingHere.ts` 的 `stopAllSendingHere` 放開送出中寫入的鎖（凍結的頁若還握著，新頁的排空會一直等它，Chromium 則會因 `weblocks-contention` 把它趕出快取）。本機副本的 worker 要結束，是因為離開時它正把整份副本寫進 IndexedDB，WebKit 不會放開凍結頁面沒寫完的交易，下一頁就打不開副本，剛打的字留在「待確認」紀錄裡送不出去；從快取回來（`pageshow`，`persisted`）就重新載入，跟重新打開一樣。已經送進 worker 但還沒存進副本的修改在 worker 的日誌裡；同一個 `pagehide` 裡、排在這之後的存檔已經送不到 worker，靠的是頁面端的佇列列與「待確認」紀錄（`writeQueue.ts` 的 `recordWrite`、`submitWrite`），下次開機補送。這和真的關分頁不完全一樣（關分頁時 worker 還來得及收到最後一則），差在由哪一層補回，不差在會不會留下。裝置頁（§21 的 `localNode`）沒有頁面端佇列，對它來說進快取就和關分頁一樣。臨時模式不取鎖、資料只在 worker 記憶體，所以不受影響，快取照樣整頁保留。e2e：`e2e/browser-app/sameTabReopen.mjs`（Playwright 預設關掉 bfcache，腳本用完整 Chromium 把它打開）。
+- **上一頁／下一頁快取（bfcache）**：頁面進快取時是凍結、不是關掉，鎖和 worker 都還握著，同一分頁再開同一個網址就被擋在外面（#2165，業主的 Chrome 142 平板）。所以一般模式把「進快取」當成關分頁：`lib/pageHide.ts` 的 `onPageCached` 在 `pagehide`（`persisted`）時，本機版的外殼結束後端 worker、放開分頁鎖。頁面自己的那一半是 `lib/data/pageLeave.ts` 的 `endPageInBackForwardCache`（`components/BuilderWorkspace.tsx` 在工作區那一包載入時呼叫；登入頁沒有本機副本和寫入鎖，不掛、也不為此載入資料層），**連伺服器的頁面也一樣**：結束本機副本的 worker（`endLocalCopyWithPage`），並用 `lib/data/sendingHere.ts` 的 `stopAllSendingHere` 放開送出中寫入的鎖（凍結的頁若還握著，新頁的排空會一直等它，Chromium 則會因 `weblocks-contention` 把它趕出快取）。本機副本的 worker 要結束，是因為離開時它正把整份副本寫進 IndexedDB，WebKit 不會放開凍結頁面沒寫完的交易，下一頁就打不開副本，剛打的字留在「待確認」紀錄裡送不出去；從快取回來（`pageshow`，`persisted`）就重新載入，跟重新打開一樣。已經送進 worker 但還沒存進副本的修改在 worker 的日誌裡；同一個 `pagehide` 裡、排在這之後的存檔已經送不到 worker，靠的是頁面端的佇列列與「待確認」紀錄（`writeQueue.ts` 的 `recordWrite`、`submitWrite`），下次開機補送。這和真的關分頁不完全一樣（關分頁時 worker 還來得及收到最後一則），差在由哪一層補回，不差在會不會留下。裝置頁（§21 的 `localNode`）沒有頁面端佇列，對它來說進快取就和關分頁一樣。臨時模式不取鎖、資料只在 worker 記憶體，所以不受影響，快取照樣整頁保留。e2e：`e2e/browser-app/sameTabReopen.mjs`（Playwright 預設關掉 bfcache，腳本用完整 Chromium 把它打開）。
 - 啟動的週期工作只有：工作區時鐘、dispatcher catch-up、任務模組的排程（週期任務滾動）。**沒有**：outbox（git／GitHub 備份）、RSS 抓取、推播提醒、事件修剪。
 
 ## 4. 持久化：記憶體優先，只把改過的位元組存到 OPFS／IndexedDB

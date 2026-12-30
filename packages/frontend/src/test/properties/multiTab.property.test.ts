@@ -226,6 +226,14 @@ function rowsUnsure(run: Run): void {
   if ("told" in run) for (const rec of w.writes) rec.rowUnsure = true;
 }
 
+/** The tab is gone. An answer it had not taken in when it died (its save still runs) is one no "sent" record was written for: the
+ *  same key is offered again, and the server answers it from its own record. */
+function die(run: Run, tab: Tab, commitStorage: boolean, deliverKeepalive: boolean): void {
+  for (const rec of w.writes) if (rec.owner === tab && rec.status === "started") rec.answerMissed = true;
+  w.kill(tab, commitStorage, deliverKeepalive);
+  if (!commitStorage) rowsUnsure(run);
+}
+
 /** pagehide, a moment for the unload flush, then the tab is gone. */
 async function leave(run: Run, tab: Tab, waitSteps: number, sd: number, commitStorage: boolean, deliverKeepalive: boolean): Promise<Record<NoteId, number[]>> {
   const unsent = unsentWrites();
@@ -234,8 +242,7 @@ async function leave(run: Run, tab: Tab, waitSteps: number, sd: number, commitSt
   w.start(tab, () => tab.mods.localDb.flushLocalDbSync());
   tab.fire("pagehide");
   await w.pump(waitSteps, sd);
-  w.kill(tab, commitStorage, deliverKeepalive);
-  if (!commitStorage) rowsUnsure(run);
+  die(run, tab, commitStorage, deliverKeepalive);
   return unsent;
 }
 const Reload = cmd((s: Slot, steps: number, sd: number, commit: boolean, keepalive: boolean) => `reload(${s}) flushPump(${steps},${sd})${commit ? " commit" : " rollback"}${keepalive ? " keepalive-arrives" : ""}`, async (run, s, steps, sd, commit, keepalive) => {
@@ -251,13 +258,22 @@ const Close = cmd((s: Slot, steps: number, sd: number, commit: boolean, keepaliv
   if (!tab) return;
   await leave(run, tab, steps, sd, commit, keepalive);
 });
+/** The tab saves, the server answers, and the tab dies before it takes in that answer: not in any number of steps, which how
+ *  busy the machine is can move, but at that moment. Only for a fixed test. */
+const DieAsAnswered = cmd((s: Slot, n: NoteId) => `type(${s}, ${n}) answered, and the tab dies`, async (run, s, id) => {
+  const tab = alive(run, s)!;
+  startTyping(run, tab, id, false);
+  const sent = () => w.server.open.find((req) => req.tab === tab && req.method === "PATCH");
+  while (!sent()) await w.pump(1); // the test's own time limit ends this
+  w.server.respond(sent()!, "deliver");
+  die(run, tab, true, false);
+});
 /** The tab dies with no pagehide (a crash, the OS killing the page): nothing gets a last word. */
 const Crash = cmd((s: Slot, steps: number, sd: number, commit: boolean) => `crash(${s}) pump(${steps},${sd})${commit ? " commit" : " rollback"}`, async (run, s, steps, sd, commit) => {
   const tab = alive(run, s);
   if (!tab) return;
   await w.pump(steps, sd);
-  w.kill(tab, commit, false); // its sessionStorage goes with it: each tab of this world has its own
-  if (!commit) rowsUnsure(run);
+  die(run, tab, commit, false); // its sessionStorage goes with it: each tab of this world has its own
   // An edit on the wire when the page died had been queued before it was sent: it must survive the crash.
   for (const rec of w.writes) {
     if (rec.owner !== tab || rec.status !== "started") continue;
@@ -351,7 +367,15 @@ async function check(run: Run): Promise<string[]> {
   // 2 no duplicate sends
   // Storage that could not record "sent" offers the write again after a reload: the same key, which the server answers from
   // its record (the fake server applies it once). Only that is excused; one write on the wire from two tabs is not.
-  const offeredAgain = (violation: string) => violation.includes("after a success was already delivered") && w.writes.some((rec) => rec.rowUnsure && rec.n === versionNamed(violation));
+  // A page that died before it took in the answer wrote no "sent" either: that excuses one more send, not every later one.
+  const excused = new Set<WriteRecord>();
+  const offeredAgain = (violation: string) => violation.includes("after a success was already delivered") && w.writes.some((rec) => {
+    if (rec.n !== versionNamed(violation)) return false;
+    if (rec.rowUnsure) return true;
+    if (!rec.answerMissed || excused.has(rec)) return false;
+    excused.add(rec);
+    return true;
+  });
   for (const violation of w.server.violations) if (!offeredAgain(violation)) problems.push(`#2 ${violation}`);
   // 3 the same content everywhere, no leftover queue. A note with a write that
   // only recovery holds (the page hid before the answer) shows that text on purpose.
@@ -433,6 +457,11 @@ describe("two tabs over one local database", () => {
   }, Number(process.env.PROPS_TIMEOUT ?? 120_000));
 
   // ── minimal reproductions of what the property found ──
+
+  it("a tab closed before it took in the answer: the write is offered again under its key and applied once", async () => {
+    await execute([DieAsAnswered("B", "n0"), Refresh("A", 0, 0)]);
+    expect(w.server.arrivals.filter((x) => x.afterAck).map((x) => x.applied)).toEqual([false]);
+  });
 
   // Root cause guess: the journal of one queue is replayed in (seq, session) order, but every session
   // counts seq from its own start, so one tab's "sent" record (pw.del) can sort before the other tab's

@@ -1661,6 +1661,12 @@
    "note": "sets environment values before anything loads",
    "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
   },
+  "programFiles": {
+   "class": "none",
+   "seen": "static",
+   "note": "downloads the program's own files again when a download is cut (browser/programFiles.ts); takes no database",
+   "notRun": "it takes no database"
+  },
   "settlePeerSwitch": {
    "class": "none",
    "seen": "static",

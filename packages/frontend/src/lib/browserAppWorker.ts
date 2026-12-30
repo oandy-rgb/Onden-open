@@ -59,9 +59,19 @@ type Pending = {
 
 const NO_BODY = new Set([101, 204, 205, 304]);
 
+/** Waits before the worker's program is asked for again, when it did not load. */
+const RELOAD_WAITS_MS = [500, 2_000, 5_000];
+
+const CAN_DOWNLOAD_MS = 20_000;
+/** Whether the program can be had at all now; asked once the tries are used up, to say which of the two went wrong. */
+const downloads = (url: URL) => fetch(url, { signal: AbortSignal.timeout(CAN_DOWNLOAD_MS) }).then(async (response) => { await response.arrayBuffer(); return response.ok; }).catch(() => false);
+
 /** `onReplayProgress`: the start is re-running changes a closed page left in the log (`done` of `total`). `onBootPhase`: the start entered its next step. */
 export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: number, total: number) => void, onBootPhase?: (phase: BootPhase) => void): WorkerClient {
-  const worker = new Worker(workerUrl, { type: "module" });
+  let worker: Worker;
+  // What is sent before the worker's first word waits here: a worker whose program did not load takes its messages with it.
+  let unsent: Array<[ToWorker, Transferable[]]> | null = [];
+  let ended = false;
   let nextId = 1;
   const pending = new Map<number, Pending>();
   const done = new Map<number, (failed: boolean) => void>();
@@ -73,9 +83,14 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
   let rejectReady!: (error: Error) => void;
   const ready = new Promise<ReadyInfo>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
 
-  const send = (message: ToWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
+  const send = (message: ToWorker, transfer: Transferable[] = []) => { if (unsent) unsent.push([message, transfer]); else worker.postMessage(message, transfer); };
 
-  worker.onmessage = (event: MessageEvent<FromWorker>) => {
+  const heard = (event: MessageEvent<FromWorker>) => {
+    if (unsent) {
+      const waiting = unsent;
+      unsent = null;
+      for (const [message, transfer] of waiting) worker.postMessage(message, transfer);
+    }
     const message = event.data;
     switch (message.t) {
       case "ready": resolveReady(message); return;
@@ -114,8 +129,21 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     }
   };
   const workerLost = () => { for (const join of joins.values()) join.lost(new WorkerLost()); joins.clear(); };
-  worker.onerror = () => { rejectReady(new WorkerStartFailure("other", "the worker could not be loaded")); workerLost(); };
-  worker.onmessageerror = workerLost;
+  const failStart = (kind: BootFailureKind) => { rejectReady(new WorkerStartFailure(kind, "the worker could not be loaded")); workerLost(); };
+  const open = (tried: number) => {
+    if (ended) return;
+    worker = new Worker(workerUrl, { type: "module" });
+    worker.onmessage = heard;
+    worker.onmessageerror = workerLost;
+    worker.onerror = (event) => {
+      // An error with words is the program's own; one without, before its first word, is a program that did not load.
+      if (!unsent || event.message) { failStart("other"); return; }
+      const wait = RELOAD_WAITS_MS[tried];
+      if (wait === undefined) void downloads(workerUrl).then((can) => failStart(can ? "other" : "not-downloaded"));
+      else setTimeout(() => open(tried + 1), wait);
+    };
+  };
+  open(0);
 
   async function request(request: Request): Promise<Response> {
     const id = nextId++;
@@ -159,6 +187,6 @@ export function startWorkerClient(workerUrl: URL, onReplayProgress?: (done: numb
     }),
     onSaveState(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     lastSaveState: () => saveState,
-    end: () => worker.terminate(),
+    end: () => { ended = true; worker.terminate(); },
   };
 }

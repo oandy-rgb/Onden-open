@@ -90,7 +90,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/partLinkModule.ts",
   "lib/pdf/pdfjs.ts",
   "lib/pendingWriteTargets.ts",
-  "lib/phoneTopbarActions.ts",
   "lib/protocolGate.ts",
   "lib/serverErrors.ts",
   "lib/sessionPrefs.ts",

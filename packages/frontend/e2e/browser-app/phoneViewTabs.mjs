@@ -127,7 +127,11 @@ await open(`view=notes&node=${IDS.long}&lens=editor`, ".obsidian-title-input");
 {
   await page.getByRole("button", { name: "筆記列表" }).tap().catch(() => {});
   await page.waitForTimeout(600);
-  await page.getByRole("button", { name: "標籤", exact: true }).first().tap().catch(() => {});
+  // The list's three tabs stand the same distance apart, word to word.
+  const words = await page.locator(".obsidian-sidebar .phone-page-head__label").evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; }));
+  const gaps = words.slice(1).map((w, i) => Math.round(w.left - words[i].right));
+  check(gaps.length === 2 && Math.abs(gaps[0] - gaps[1]) <= 1, "tag: the list's tabs are evenly spaced", JSON.stringify(gaps));
+  await page.getByRole("tab", { name: "標籤", exact: true }).tap();
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /打開 #專案/ }).or(page.getByRole("link", { name: /打開 #專案/ })).first().tap().catch(() => {});
   await page.waitForSelector(".schema-lens-title", { timeout: 20_000 }).catch(() => {});
@@ -135,6 +139,13 @@ await open(`view=notes&node=${IDS.long}&lens=editor`, ".obsidian-title-input");
   const title = await rect(".schema-lens-title");
   check(row && title && row.bottom <= title.top + 1, "tag: a tag page has the tab row above its title", JSON.stringify({ row, title }));
   await shot("phone-tag-page");
+}
+
+// ── graph: the canvas fills the window under the head, so the page has nothing to scroll
+await open("view=graph", ".node-lens-graph-body");
+{
+  const spare = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  check(spare <= 0, "graph: the page does not scroll past the canvas", `${spare}px`);
 }
 
 // ── full-screen board

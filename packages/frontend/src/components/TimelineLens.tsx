@@ -20,8 +20,8 @@ export default function TimelineLens({ online = true, onOpen }: Props) {
   const t = useT();
   const phone = useIsMobile();
   return (
-    <div className="node-lens-pane history-lens-pane">
-      {/* A phone names the page in the top bar. */}
+    <div className="node-lens-pane history-lens-pane phone-page-window">
+      {/* A phone's head is WorkspaceHistory's: it holds the screen's tabs. */}
       {!phone && (
         <header className="node-lens-header history-lens-header">
           <h2 className="node-lens-title">{t("History")}</h2>

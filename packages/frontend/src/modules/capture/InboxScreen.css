@@ -11,6 +11,8 @@
   gap: var(--ac-space-6);
 }
 
+/* Under a phone's head it starts on the head's line, on an upright tablet too. */
+.phone-page-head ~ .capture-inbox { max-width: none; }
 /* As .review-panel: on a computer (and a tablet turned sideways) a page without a column of its own lands in the 0-wide first one. */
 .workspace-grid > .capture-inbox { grid-column: 2; }
 
@@ -45,6 +47,8 @@
 .capture-inbox-excerpt { font-size: var(--ac-fs-small); color: var(--ac-muted); overflow-wrap: anywhere; }
 .capture-inbox-when { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 
+/* The note's tag row pulls itself up under a title; here it is one more row of the card. */
+.capture-inbox-item > .title-tag-row { margin: 0; }
 .capture-inbox-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
 
 .capture-decide { display: flex; flex-direction: column; gap: var(--ac-space-4); }

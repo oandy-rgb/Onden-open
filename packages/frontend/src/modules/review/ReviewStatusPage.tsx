@@ -2,6 +2,7 @@ import { Suspense, useState, type CSSProperties } from "react";
 import { ArrowLeft, GraduationCap } from "lucide-react";
 import type { ReviewStatus, ReviewStatusCard } from "@onden/contract";
 import { Button, TextField } from "../../components/ui";
+import { PhonePageHead } from "../../components/phone";
 import PanelHeader from "../../components/PanelHeader";
 import EmptyState from "../../components/EmptyState";
 import { sendWrite, writeErrors } from "../../lib/data";
@@ -56,8 +57,10 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
   };
 
   return (
+    <>
+    <PhonePageHead title={t("Review status")} actions={[{ id: "back", label: t("Back to review"), Icon: ArrowLeft, onSelect: onBack }]} />
     <div className="review-panel review-status-panel">
-      <PanelHeader icon={<GraduationCap size={16} />} title={t("Review status")}>
+      <PanelHeader icon={<GraduationCap size={16} />} title={t("Review status")} phoneHead>
         <Button type="button" variant="ghost" size="sm" className="review-status-link phone-control-text" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {t("Back to review")}</Button>
       </PanelHeader>
       {!status ? (
@@ -122,6 +125,7 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
         </Suspense>
       )}
     </div>
+    </>
   );
 }
 

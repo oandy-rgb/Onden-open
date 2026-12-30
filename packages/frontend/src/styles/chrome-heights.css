@@ -11,8 +11,9 @@
                          Android window that lies under the status bar while the browser reports 0. It counts only while env() is 0 (the 1000×
                          term drops it below env() for any real inset): the two are never added, and a real inset wins as soon as it appears.
                          The bottom one takes --onden-assumed-safe-bottom the same way (the gesture strip over the same window).
-   --ac-topbar-height   the top bar (global.css .app-topbar) plus the top inset it grows by: its own 48px, then the status bar's strip, which the bar's
-                         background fills. A phone's note page hides the bar, the rest of the app shows it
+   --ac-topbar-height   the row at the top of a page plus the top inset it grows by, which its background fills: a computer's top bar
+                         (global.css .app-topbar, 48px), a phone's page head (components/phone/PhonePageHead, 52px). A phone's note page
+                         has its own row instead
    --ac-workspace-height  the window below the top bar and above the bottom inset: what a page that fills the screen under the bar is tall (the notes
                          workspace, the tasks page, a studio; on a phone the bottom bar's share is --ac-mobile-dock-base)
    --ac-page-height     what a page that is exactly the screen under the top bar is tall, on a computer and on a phone (there the bottom bar takes its
@@ -46,3 +47,5 @@
   --ac-mobile-bar-room: 0px;
   --ac-page-height: calc(var(--ac-workspace-height) - var(--ac-mobile-bar-room));
 }
+/* A phone has no top bar: the row is each page's own head, which only a phone draws. */
+:root:has(.phone-page-head) { --ac-topbar-height: calc(52px + var(--onden-safe-top)); }

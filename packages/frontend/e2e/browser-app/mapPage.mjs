@@ -77,7 +77,7 @@ for (const { name, vp } of RUNS) {
   // No place yet: the page is the screen between the bars, and says so in its middle (a phone's page was 0 tall, and the title sat under the top bar).
   const between = () => page.evaluate(() => {
     const box = (s) => { const r = [...document.querySelectorAll(s)].map((el) => el.getBoundingClientRect()).find((b) => b.height > 0); return r ? { top: r.top, bottom: r.bottom } : null; };
-    return { screen: box(".map-screen"), bar: box(".app-topbar"), nav: box(".mobile-bottom-nav"), text: box(".map-screen .onden-empty-state-title"), height: innerHeight, scrolls: document.documentElement.scrollHeight - innerHeight };
+    return { screen: box(".map-screen"), bar: box(".app-topbar, .phone-page-head"), nav: box(".mobile-bottom-nav"), text: box(".map-screen .onden-empty-state-title"), height: innerHeight, scrolls: document.documentElement.scrollHeight - innerHeight };
   });
   const fills = (at) => !!at.screen && Math.abs(at.screen.top - at.bar.bottom) <= 1 && Math.abs(at.screen.bottom - (at.nav?.top ?? at.height)) <= 2 && at.scrolls <= 1;
   await page.goto(`${site.base}?view=map`);

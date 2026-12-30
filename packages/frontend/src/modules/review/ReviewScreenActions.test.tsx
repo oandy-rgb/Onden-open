@@ -146,10 +146,23 @@ describe("review screen: after the answer", () => {
     await showAnswer();
     await userEvent.click(screen.getByRole("button", { name: label }));
     await screen.findByText("Card 2");
-    expect(screen.getByRole("status")).toHaveTextContent(notice);
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent(notice);
     expect(calls.some(call => call.url.endsWith(`/api/review/note-1/${route}`) && call.init?.method === "POST")).toBe(true);
     expect(calls.some(call => call.url.includes("/grade"))).toBe(false);
     expect(screen.queryByRole("button", { name: "Undo last grade" })).toBeNull(); // nothing was graded
+  });
+
+  // A phone's foot block (the sticky answer button) is painted over whatever lies under it, so the notice and its way
+  // back have to be part of that block too. Which copy shows is the stylesheet's (e2e/screens/phoneReviewMap.mjs).
+  it("the foot block carries the notice and \"Bring it back\"", async () => {
+    queued = [noteCard(1), noteCard(2)];
+    render(<ReviewPanel online onOpenNode={() => {}} />);
+    await showAnswer();
+    await userEvent.click(screen.getByRole("button", { name: "Tomorrow" }));
+    await screen.findByText("Card 2");
+    const foot = document.querySelector<HTMLElement>(".review-card-prompt")!;
+    expect(within(foot).getByRole("status")).toHaveTextContent("Put off until tomorrow.");
+    expect(within(foot).getByRole("button", { name: "Bring it back" })).toBeEnabled();
   });
 
   it("works on a paragraph card's own route", async () => {

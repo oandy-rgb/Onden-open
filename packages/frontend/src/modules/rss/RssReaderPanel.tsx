@@ -12,7 +12,7 @@ import { swipeIntent, type TouchPoint } from "../../lib/swipe";
 import RssSourceSheet from "./RssSourceSheet";
 import RssWeekCard from "./RssWeekCard";
 import RssItemList from "./RssItemList";
-import RssSourceBar, { VOICES_VIEW } from "./RssSourceBar";
+import RssSourceBar, { RssSourceHead, VOICES_VIEW } from "./RssSourceBar";
 import RssSourcesSheet from "./RssSourcesSheet";
 import RssSaveSheet from "./RssSaveSheet";
 import RssSaveControl from "./RssSaveControl";
@@ -162,6 +162,7 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
   const pageExcerpts = useRef<KnownExcerpt[]>([]);
   const storeNodes = useAllNodes();
   const listRef = useRef<HTMLElement>(null);
+  const readerRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLDivElement>(null);
   const openedInitial = useRef(false);
   // The open article's automatic full text: running, loaded, failed, or not
@@ -685,9 +686,19 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
   );
 
   return (
-    <div className="rss-reader" data-reading={article ? "1" : "0"}>
+    <div ref={readerRef} className="rss-reader" data-reading={article ? "1" : "0"}>
       {onClose && (
         <PanelHeader icon={<Rss size={16} />} title={t("Reader")} onClose={onClose} />
+      )}
+
+      {/* The list's own top row; an article has its back button instead. */}
+      {!onClose && !article && (
+        <RssSourceHead sources={sources} active={activeSource} counts={counts}
+          onPick={(id) => {
+            setActiveSource(id);
+            // A phone scrolls the whole page, and this row stays put while it does: the new list starts at its top.
+            readerRef.current?.scrollIntoView?.({ block: "start" });
+          }} onOpenSources={() => setSourcesOpen(true)} />
       )}
 
       {notice && <p className="rss-notice">{notice}</p>}
@@ -738,7 +749,8 @@ export default function RssReaderPanel({ online, onClose, onOpenNode, onRefresh,
 
           <RssWeekCard today={today} destination={{ tagIds: moduleDefault?.tag_ids ?? [], parentId: moduleDefault?.parent_id ?? null }}
             onOpenDraft={(id) => { onOpenNode(id); onClose?.(); }} />
-          <RssItemList items={items} today={today} lastReadId={lastReadId} activeId={article?.id ?? null}
+          {/* Each view has its own list, so picking another starts at the top. */}
+          <RssItemList key={activeSource ?? ""} items={items} today={today} lastReadId={lastReadId} activeId={article?.id ?? null}
             singleSource={activeSource !== null && activeSource !== VOICES_VIEW} sourceTitle={sourceTitle}
             displayModeOf={(id) => sources?.find((x) => x.id === id)?.display_mode ?? "text"} hasNewer={hasNewer}
             nextCursor={nextCursor} loadingMore={loadingMore} onOpen={(id) => history.go({ id })}

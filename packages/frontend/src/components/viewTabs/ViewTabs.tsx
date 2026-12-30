@@ -12,7 +12,7 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 import { useViewTabActions } from "./useViewTabActions";
 import { loadAddViewMenu } from "../collections";
 import { useOwnerTabs } from "./useOwnerTabs";
-import "./ViewTabs.css";
+import { VIEW_TAB_LIST, viewTabClass } from "./tabLook";
 import { isEnterKey, isEscapeKey } from "../../lib/keys";
 import { holdSurface, beginTouchHold, createEdgeAutoScroll, createTouchPressGuard } from "../../lib/touchHold";
 import { VIEW_NAME_MAX } from "@onden/markdown";
@@ -119,7 +119,7 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
   const touchGuard = useRef(createTouchPressGuard()).current;
   const rowRef = useRef<HTMLDivElement | null>(null);
   const rowEl = useCallback((el: HTMLDivElement | null) => { rowRef.current = el; holdSurface(el); }, []);
-  const listEl = () => rowRef.current?.querySelector<HTMLElement>(".view-tabs-list") ?? null;
+  const listEl = () => rowRef.current?.querySelector<HTMLElement>(`.${VIEW_TAB_LIST}`) ?? null;
   const autoScroll = useRef(createEdgeAutoScroll(() => liftedRef.current !== null, (x) => setOverKey(tabKeyAt(x)), { list: () => listEl(), axis: "x" })).current;
   const liftedRef = useRef<string | null>(null);
   useEffect(() => touchGuard.cancel, [touchGuard]); // unmounted with a tab held
@@ -191,7 +191,7 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
 
   return (
     <div ref={rowEl} className="view-tabs">
-      <TabList className="view-tabs-list" label={t("Views of {name}", { name: owner.name })}>
+      <TabList className={VIEW_TAB_LIST} label={t("Views of {name}", { name: owner.name })}>
       {tabs.map((tab, index) => {
         const Icon = iconOf(tab);
         const active = tab.key === activeKey;
@@ -209,7 +209,7 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
             ref={active ? activeRef : undefined}
             selected={active}
             tapTarget={false}
-            className={classNames("view-tab", active && "view-tab--active", overKey === tab.key && dragKey !== tab.key && "view-tab--drop", (dragKey === tab.key || liftedKey === tab.key) && "view-tab--dragging", liftedKey === tab.key && "view-tab--lifted")}
+            className={classNames(viewTabClass(active), overKey === tab.key && dragKey !== tab.key && "view-tab--drop", (dragKey === tab.key || liftedKey === tab.key) && "view-tab--dragging", liftedKey === tab.key && "view-tab--lifted")}
             data-tab-key={tab.key}
             draggable={!actions.busy && !touchPress}
             title={tab.inheritedName !== null ? t("via #{name}", { name: tab.inheritedName }) : undefined}

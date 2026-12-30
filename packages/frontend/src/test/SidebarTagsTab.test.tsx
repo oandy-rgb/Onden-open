@@ -48,10 +48,10 @@ afterEach(() => { window.matchMedia = originalMatchMedia; resetAppState(); local
 const tabs = () => [...document.querySelectorAll(".sidebar-tab")].map((el) => el.textContent?.trim());
 const activeTab = () => document.querySelector(".sidebar-tab.active")?.textContent?.trim();
 
-describe("phone Notes home: 標籤 | 筆記 | 收件匣", () => {
+describe("phone Notes home: 筆記 | 標籤 | 收件匣", () => {
   it("shows the tabs in that order with 筆記 selected by default", () => {
     render(<OverviewSidebar {...sidebarGroups()} />);
-    expect(tabs()).toEqual(["Tags", "Notes", "Inbox"]);
+    expect(tabs()).toEqual(["Notes", "Tags", "Inbox"]);
     expect(activeTab()).toBe("Notes");
   });
 
@@ -75,7 +75,7 @@ describe("phone Notes home: 標籤 | 筆記 | 收件匣", () => {
 
   it("the 標籤 tab lists only tags; ▸ opens child tags only; each row has its count", () => {
     const { container } = render(<OverviewSidebar {...sidebarGroups()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Tags" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
     const list = screen.getByRole("list", { name: "Your tags" });
     const row = (name: string) => within(list).getByRole("button", { name: `Open #${name}` });
     expect(row("proj").textContent).toBe("#proj1");
@@ -92,14 +92,14 @@ describe("phone Notes home: 標籤 | 筆記 | 收件匣", () => {
   it("tapping a tag name opens that tag's page", () => {
     const props = sidebarGroups();
     render(<OverviewSidebar {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "Tags" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
     fireEvent.click(screen.getByRole("button", { name: "Open #proj" }));
     expect(props.nav.openTag).toHaveBeenCalledWith("t-proj");
   });
 
   it("remembers the last tab on this device", () => {
     const first = render(<OverviewSidebar {...sidebarGroups()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Tags" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
     first.unmount();
     // A fresh page load: the store starts at its default again.
     resetAppState({ data: { ...ownerData, nodes, tags: [PROJ, DRAFT, SOLO] }, online: true });
@@ -120,7 +120,7 @@ describe("phone 標籤 tab: rows, order, long-press menu, filter", () => {
     data: { ...ownerData, actor_is_owner: true, nodes, tags: [PROJ, DRAFT, SOLO, tag("t-big", "big", { color: "#b77973" })] }, online: true,
   });
   const names = () => [...document.querySelectorAll(".sb-tagtree-list > li .sb-tagtree-label")].map((el) => el.textContent);
-  const openTab = () => fireEvent.click(screen.getByRole("button", { name: "Tags" }));
+  const openTab = () => fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
   // A mouse right click: the press, then the contextmenu (a long press ends in the same menu).
   const rightClick = (name: string) => {
     const row = screen.getByRole("button", { name });
@@ -202,23 +202,23 @@ describe("phone 標籤 tab: rows, order, long-press menu, filter", () => {
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Pin to top", "Hide from sidebar"]);
   });
 
-  it("the ＋ and the filter sit in the tabs' row; the filter opens on demand and clears when closed", () => {
+  it("the ＋ and the filter are in the head's ⋯; the filter opens on demand and clears when closed", () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => tag(`t${i}`, `tag${String(i).padStart(2, "0")}`));
     resetAppState({ data: { ...ownerData, nodes: [], tags: many(3) }, online: true, overviewPane: "tags" });
     const props = sidebarGroups();
     render(<OverviewSidebar {...props} onCreateTag={vi.fn()} />);
-    const header = document.querySelector(".obsidian-sidebar-header")!;
-    // No 「你的標籤」 heading above the list: the tools are in the header row.
+    const pick = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+    };
+    // No 「你的標籤」 heading above the list, and no tag-only ＋ of the old header.
     expect(document.querySelector(".sb-tagtree-heading")).toBeNull();
-    // ＋ opens the create sheet; the tag-only ＋ of the old header is gone.
-    expect(within(header as HTMLElement).getByRole("button", { name: "Create" })).toBeInTheDocument();
-    expect(within(header as HTMLElement).queryByRole("button", { name: "New tag" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New tag" })).toBeNull();
     expect(screen.queryByRole("searchbox", { name: "Search tags…" })).toBeNull();
-    const toggle = within(header as HTMLElement).getByRole("button", { name: "Search tags…" });
-    fireEvent.click(toggle);
+    pick("Search tags…");
     fireEvent.change(screen.getByRole("searchbox", { name: "Search tags…" }), { target: { value: "tag01" } });
     expect(names()).toEqual(["tag01"]);
-    fireEvent.click(toggle);
+    pick("Search tags…");
     expect(screen.queryByRole("searchbox", { name: "Search tags…" })).toBeNull();
     expect(names()).toHaveLength(3);
   });
@@ -236,7 +236,7 @@ describe("phone 標籤 tab: only your own tags", () => {
   const SKILLS = tag("m-skills", "技能", { schema_module: "skills" });
   const ENGLISH = tag("t-en", "英文", { schema_extends: ["m-review"] });
   const labels = (list: HTMLElement) => [...list.querySelectorAll(".sb-tagtree-label")].map((el) => el.textContent);
-  const openTab = () => fireEvent.click(screen.getByRole("button", { name: "Tags" }));
+  const openTab = () => fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
 
   it("has no 功能 block, divider or #function row, even when a function is in use", () => {
     // 複習 is added by #英文 and carried by a note; 技能 is carried by a note: both in use.

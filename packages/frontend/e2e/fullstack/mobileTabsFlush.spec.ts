@@ -1,22 +1,23 @@
 import { test, expect } from "@playwright/test";
-import { ready, seedNodes } from "./helpers";
+import { phoneNotesHome, seedNodes } from "./helpers";
 
-// Regression: the mobile List/Edit/Info sub-tabs must sit flush under the 48px
-// fixed topbar — no blank band. .workspace-grid's overflow-x:hidden promoted
-// overflow-y to `auto` (scroll-container), so the sticky tabs' top:48 offset
-// stacked on top of the grid's own padding-top:48 → a 48px empty band above
-// the tabs. Fixed by overflow-x:clip on mobile (clips without making a scroll
-// container). Guard the tabs' top position directly.
+// Regression: the notes list's own tabs row must be the first thing on a phone screen, with the list right under it, and
+// no blank band above either. .workspace-grid's overflow-x:hidden promoted overflow-y to `auto` (a scroll container), so
+// the sticky row's top offset stacked on top of the grid's own padding. Fixed by overflow-x:clip on mobile. The row is
+// the page head now (components/phone/PhonePageHead): there is no top bar above it.
 test.use({ viewport: { width: 390, height: 844 } });
 
-test("mobile: the list header sits flush under the topbar (no blank band)", { tag: "@critical" }, async ({ page }) => {
+test("mobile: the list's tabs row is at the top of the screen, the list right under it", { tag: "@critical" }, async ({ page }) => {
   await seedNodes(page, 6, { title: (i) => `Flush ${i}`, token: `flush-${Date.now()}` });
-  await ready(page, "/?view=notes");
+  await phoneNotesHome(page);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(150);
-
-  // The list level has no "Notes" strip any more: its own tabs row is the first
-  // thing under the 48px topbar. The old band was a second 48px of padding.
-  const top = await page.locator(".obsidian-sidebar-header").evaluate((el) => Math.round(el.getBoundingClientRect().top));
-  expect(top, "the list's tabs row must sit right under the 48px topbar").toBeLessThanOrEqual(64);
+  const head = page.locator(".obsidian-sidebar > .phone-page-head");
+  const box = () => head.evaluate((el) => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return { top: Math.round(top), gap: Math.round(el.nextElementSibling!.getBoundingClientRect().top - bottom) };
+  });
+  await expect.poll(async () => (await box()).top, { message: "no band above the tabs row" }).toBe(0);
+  const { gap } = await box();
+  expect(gap, "the list starts under the row, not behind it").toBeGreaterThanOrEqual(0);
+  expect(gap, "no band between the row and the list").toBeLessThanOrEqual(16);
 });

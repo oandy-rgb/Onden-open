@@ -11,6 +11,7 @@
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { serve } from "./serve.mjs";
+import { openAccountAnyWidth } from "./helpers/phoneShell.mjs";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -115,24 +116,12 @@ async function dismissWhatsNew(p) {
   const title = p.getByText("這次更新", { exact: true }).first();
   if (await title.isVisible().catch(() => false)) await title.locator("xpath=following-sibling::button").first().click().catch(() => {});
 }
-/** The avatar's menu: the desktop has the avatar chip in the top bar; the phone has the avatar on the notes list
- *  (the note that is open is left with its back button first). */
+/** The account menu: a computer's avatar in the top bar; on a phone, the first row of 「更多」. */
 async function openAccountMenu(p) {
   await dismissWhatsNew(p);
-  const chip = p.locator(".user-chip").first();
-  // A phone with a note open shows the note's own top bar (no avatar): go back to the list, whose bar has it. The
-  // note slides away first, and a back press made while the page is still settling can be lost, so try a few times.
-  // On a phone the app can also open a note a moment after the list first shows, covering the avatar mid-click.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    if (await chip.isVisible().catch(() => false)) {
-      try { await chip.click({ timeout: 3_000 }); return; } catch { /* covered by a note that just opened: go back */ }
-    }
-    await p.getByRole("button", { name: "返回" }).first().click({ timeout: 3_000 }).catch(() => {});
-    await chip.waitFor({ state: "visible", timeout: 5_000 }).catch(() => {});
-  }
-  await chip.click();
+  await openAccountAnyWidth(p);
 }
-/** Settings: a computer has the gear at the end of the top bar; a phone has a row in the avatar's sheet. */
+/** Settings: a computer has the gear at the end of the top bar; a phone has a row in the account sheet. */
 async function openSettings(p) {
   await dismissWhatsNew(p);
   const gear = p.locator(".app-topbar .topbar-settings");

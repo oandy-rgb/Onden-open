@@ -126,24 +126,26 @@ try {
         const todo = page.getByRole("button", { name: /^待辦/, expanded: false });
         if (await todo.waitFor({ timeout: 60_000 }).then(() => true, () => false)) await todo.click();
       }
+      // The bar at the top: a computer's app top bar (48px); a phone has none, each page draws its own head (52px, components/phone).
+      const BAR = vp.mobile ? { q: ".phone-page-head", h: 52 } : { q: ".app-topbar", h: 48 };
       // The screen is the one the check is about, not the app still starting up, restoring, or showing the module-off notice.
       const SCREEN_IS = {
-        notes: [`the notes screen's bars (and, from a tablet up, its note) are on the page`, () => !document.body.innerText.includes("正在恢復") && !!document.querySelector(".app-topbar") && getComputedStyle(document.querySelector(".app-topbar")).display !== "none" && (innerWidth < 900 || !!document.querySelector(".obsidian-title-input, .note-document, .obsidian-main"))],
+        notes: [`the notes screen's bars (and, from a tablet up, its note) are on the page`, (bar) => !document.body.innerText.includes("正在恢復") && [...document.querySelectorAll(bar)].some((e) => e.getClientRects().length > 0) && (innerWidth < 900 || !!document.querySelector(".obsidian-title-input, .note-document, .obsidian-main"))],
         note: [`the long note is on the page (its text is what makes the page long)`, () => !document.body.innerText.includes("正在恢復") && !!document.querySelector(".overview-mobile-tabs, .app-topbar") && document.documentElement.scrollHeight > innerHeight * 1.2],
-        tasks: [`the tasks screen's bar is on the page`, () => !document.body.innerText.includes("正在恢復") && !!document.querySelector(".app-topbar") && !!document.querySelector(".tasks-page, .workspace-grid")],
-        focus: [`the tasks screen is on the page`, () => !document.body.innerText.includes("正在恢復") && !!document.querySelector(".app-topbar") && !!document.querySelector(".tk-focus")],
-        readingOff: [`the "module is off" notice is on the page`, () => !!document.querySelector(".module-not-imported") && !!document.querySelector(".app-topbar")],
-        reading: [`the reader (.reading-hub with its .rss-reader) is on the page`, () => !!document.querySelector(".reading-hub .rss-reader") && !!document.querySelector(".app-topbar")],
+        tasks: [`the tasks screen's bar is on the page`, (bar) => !document.body.innerText.includes("正在恢復") && !!document.querySelector(bar) && !!document.querySelector(".tasks-page, .workspace-grid")],
+        focus: [`the tasks screen is on the page`, (bar) => !document.body.innerText.includes("正在恢復") && !!document.querySelector(bar) && !!document.querySelector(".tk-focus")],
+        readingOff: [`the "module is off" notice is on the page`, (bar) => !!document.querySelector(".module-not-imported") && !!document.querySelector(bar)],
+        reading: [`the reader (.reading-hub with its .rss-reader) is on the page`, (bar) => !!document.querySelector(".reading-hub .rss-reader") && !!document.querySelector(bar)],
       };
       const [needText, needProbe] = SCREEN_IS[screen];
-      let there = await ready(page, `${label}: ${needText}`, needProbe);
+      let there = await ready(page, `${label}: ${needText}`, needProbe, BAR.q);
       if (there && vp.mobile && screen === "notes") { // the app may still bring the note it last had open back, late on a slow machine: stay on the list until five quiet seconds
         for (let quiet = 0, tries = 0; quiet < 5 && tries < 60; tries++) {
           await page.waitForTimeout(1000);
           const back = page.locator(".overview-mobile-tabs .omt-back").first();
           if (await back.isVisible().catch(() => false)) { await back.click(); quiet = 0; } else quiet++;
         }
-        there = await ready(page, `${label}: still the list after the app has settled`, needProbe, null, 30_000);
+        there = await ready(page, `${label}: still the list after the app has settled`, needProbe, BAR.q, 30_000);
       }
       if (!there) { await page.close().catch(() => {}); break; }
       await page.waitForTimeout(300); await installHelpers(page);
@@ -173,23 +175,27 @@ try {
       }
 
       // 1. No insets: the layout is what it was.
-      const plain = await page.evaluate(() => { const shown = (q) => { const e = document.querySelector(q); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height > 0; }; return {
-        bar: shown(".app-topbar") ? document.querySelector(".app-topbar").getBoundingClientRect().height : null,
-        barTop: shown(".app-topbar") ? document.querySelector(".app-topbar").getBoundingClientRect().top : null,
-        nav: shown(".mobile-bottom-nav") ? document.querySelector(".mobile-bottom-nav").getBoundingClientRect().height : null,
+      const plain = await page.evaluate((q) => { const shown = (q) => [...document.querySelectorAll(q)].find((e) => getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height > 0); const bar = shown(q); return {
+        bar: bar ? bar.getBoundingClientRect().height : null,
+        barTop: bar ? bar.getBoundingClientRect().top : null,
+        nav: shown(".mobile-bottom-nav")?.getBoundingClientRect().height ?? null,
         scrollW: document.documentElement.scrollWidth, w: innerWidth,
-      }; });
+      }; }, BAR.q);
       // Every screen but a phone's note page has the top bar (that page has its strip), and a phone has the bottom bar everywhere.
       if (screen !== "note") check(plain.bar !== null, `${label}: the top bar is on the page`, plain.bar === null ? await where(page) : "");
       else console.log(`SKIP  ${label}: no top bar here: a phone's note page has its strip instead`);
       if (vp.mobile) check(plain.nav !== null, `${label}: the phone's bottom bar is on the page`, plain.nav === null ? await where(page) : "");
       else console.log(`SKIP  ${label}: no bottom bar at this width (a phone's only)`);
-      if (plain.bar !== null) check(plain.bar === 48 && plain.barTop === 0, `${label}: with no insets the top bar is the same 48px at the top edge`, `height ${plain.bar}, top ${plain.barTop}`);
+      if (plain.bar !== null) check(plain.bar === BAR.h && plain.barTop === 0, `${label}: with no insets the top bar is the same ${BAR.h}px at the top edge`, `height ${plain.bar}, top ${plain.barTop}`);
       if (plain.nav !== null) check(plain.nav === 57 || plain.nav === 56, `${label}: with no insets the phone's bottom bar is its own height`, `height ${plain.nav}`);
       check(plain.scrollW <= plain.w, `${label}: no sideways scroll without insets`);
       await settle(page);
       const plainOverflow = await overflow(page);
 
+      if (screen === "reading" && vp.mobile) { // the head is inside the hub, so the hub reaches the bottom bar: no more, no less
+        const gap = await page.evaluate(() => document.querySelector(".mobile-bottom-nav").getBoundingClientRect().top - document.querySelector(".reading-hub").getBoundingClientRect().bottom);
+        check(Math.abs(gap) <= 2, `${label}: with no insets the reading page ends at the bottom bar`, `${gap}px short of it`);
+      }
       // 2. With insets.
       await setInsets(page, INSETS);
       await page.waitForTimeout(500); await settle(page);
@@ -203,12 +209,13 @@ try {
       const clash = await inBands(page, INSETS);
       check(clash.length === 0, `${label}: nothing pressable sits under the status bar, home bar or side cut-outs`, clash.slice(0, 6).join(" | "));
       if (screen !== "note") { const fx = await fixtureBands(page, INSETS, vp.mobile); check(fx.length === 0, `${label}: toasts, the typing bar, dialogs, sheets and the login page stay inside the insets`, fx.join(" | ")); }
-      const bar = await page.evaluate(() => { const b = document.querySelector(".app-topbar"); if (!b || getComputedStyle(b).display === "none" || !b.getBoundingClientRect().height) return null;
-        const r = b.getBoundingClientRect(); const next = document.querySelector(".overview-workspace, .tasks-page, .workspace-grid > :not(header)");
-        return { top: r.top, bottom: r.bottom, nextTop: next ? next.getBoundingClientRect().top : null }; });
+      const bar = await page.evaluate((q) => { const b = [...document.querySelectorAll(q)].find((e) => getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height); if (!b) return null;
+        const r = b.getBoundingClientRect(); // a phone's head is inside its page: what follows it is the rest of that page
+        const next = q === ".phone-page-head" ? b.nextElementSibling : document.querySelector(".overview-workspace, .tasks-page, .workspace-grid > :not(header)");
+        return { top: r.top, bottom: r.bottom, nextTop: next?.getClientRects().length ? next.getBoundingClientRect().top : null }; }, BAR.q);
       if (!bar && screen !== "note") check(false, `${label}: the top bar is still on the page when the insets are measured`, await where(page));
       if (bar) {
-        check(bar.top === 0 && Math.round(bar.bottom) === 48 + INSETS.top, `${label}: the top bar starts at the window's edge and is 48px plus the status bar tall`, `top ${bar.top}, bottom ${bar.bottom}`);
+        check(bar.top === 0 && Math.round(bar.bottom) === BAR.h + INSETS.top, `${label}: the top bar starts at the window's edge and is ${BAR.h}px plus the status bar tall`, `top ${bar.top}, bottom ${bar.bottom}`);
         if (bar.nextTop !== null) check(bar.nextTop >= bar.bottom - 0.5, `${label}: the page starts below the top bar`, `page ${bar.nextTop}, bar bottom ${bar.bottom}`);
       }
       const nav = await page.evaluate(() => { const n = document.querySelector(".mobile-bottom-nav"); if (!n || getComputedStyle(n).display === "none" || !n.getBoundingClientRect().height) return null;
@@ -234,8 +241,11 @@ try {
             const shell = document.querySelector(".app-shell"), hub = document.querySelector(".reading-hub"), rdr = document.querySelector(".rss-reader");
             const missing = [!shell && ".app-shell", !hub && ".reading-hub", !rdr && ".rss-reader"].filter(Boolean);
             shell?.classList.add("rss-reading"); hub?.setAttribute("data-immersive", "1"); rdr?.setAttribute("data-reading", "1");
+            // An immersive reader draws no page head (ReadingScreen): take it out the same way, to be put back after.
+            window.__heads = [...document.querySelectorAll(".reading-hub .phone-page-head")].map((head) => [head, head.parentNode, head.nextSibling]);
+            for (const [head] of window.__heads) head.remove();
             return missing;
-          }, () => { document.querySelector(".app-shell")?.classList.remove("rss-reading"); document.querySelector(".reading-hub")?.setAttribute("data-immersive", "0"); document.querySelector(".rss-reader")?.removeAttribute("data-reading"); }, "strict"],
+          }, () => { document.querySelector(".app-shell")?.classList.remove("rss-reading"); document.querySelector(".reading-hub")?.setAttribute("data-immersive", "0"); document.querySelector(".rss-reader")?.removeAttribute("data-reading"); for (const [head, parent, next] of window.__heads ?? []) parent.insertBefore(head, next); }, "strict"],
         ],
       };
       for (const [mode, on, off, strict] of MODES[screen === "note" ? "notes" : screen] ?? []) {
@@ -250,7 +260,9 @@ try {
         await settle(page);
         const base = await overflow(page);
         await setInsets(page, INSETS); await page.waitForTimeout(300);
-        if (strict) await page.waitForFunction((t) => getComputedStyle(document.querySelector(".workspace-grid")).paddingTop === `${t}px`, INSETS.top, { timeout: 5000 }).catch(() => {}); // the check below reports it if it never comes
+        // Where the workspace starts: at the status bar's edge; at the window's when the phone's page head is there and covers that strip itself.
+        const startTop = await page.evaluate(({ t, zen }) => !zen && document.querySelector(".workspace-grid .phone-page-head") && innerWidth <= 900 ? "0px" : `${t}px`, { t: INSETS.top, zen: mode === "zen" }); // zen puts the strip back itself
+        if (strict) await page.waitForFunction((t) => getComputedStyle(document.querySelector(".workspace-grid")).paddingTop === t, startTop, { timeout: 5000 }).catch(() => {}); // the check below reports it if it never comes
         await settle(page);
         const now = await overflow(page);
         // The mode's own rules must be in force, or everything below measures a page that is not in the mode (the reading module's stylesheets load with
@@ -260,8 +272,8 @@ try {
           const rdr = await page.evaluate(() => { const r = document.querySelector(".rss-reader[data-reading='1']"); return r ? { min: parseFloat(getComputedStyle(r).minHeight), h: innerHeight } : null; });
           check(!!rdr && Math.abs(rdr.min - (rdr.h - INSETS.top)) <= 1, `${label}: ${mode}: the reader is the window's height less the status bar`, rdr ? `min-height ${rdr.min}, window ${rdr.h}` : "no reader");
         }
-        if (strict) check(gridTop === `${INSETS.top}px`, `${label}: ${mode}: the workspace starts at the status bar's edge (the mode's rules are loaded and apply)`, `padding-top ${gridTop}`);
-        else if (gridTop !== `${INSETS.top}px`) console.log(`SKIP  ${label}: ${mode}: the workspace's padding-top is ${gridTop} here, so this mode does not take the top bar away on this layout`);
+        if (strict) check(gridTop === startTop, `${label}: ${mode}: the workspace starts at the status bar's edge (the mode's rules are loaded and apply)`, `padding-top ${gridTop}`);
+        else if (gridTop !== startTop) console.log(`SKIP  ${label}: ${mode}: the workspace's padding-top is ${gridTop} here, so this mode does not take the top bar away on this layout`);
         if (base.y > FITS) console.log(`SKIP  ${label}: ${mode}: the page is ${base.y}px taller than the window to begin with`);
         if (base.y <= FITS) check(now.y <= base.y + 0.5, `${label}: ${mode}: the insets add nothing to how far the page scrolls`, `${base.y} → ${now.y}`);
         const t = await page.evaluate(() => { const first = document.querySelector(".obsidian-title-input, .note-document, .obsidian-main, .rss-reader"); return { first: first ? first.getBoundingClientRect().top : null }; });

@@ -107,6 +107,8 @@ export type ReadingSection = {
   /** A small mark after the section's label (RSS: its NavIndicator).
    *  Renders nothing when there is nothing new. */
   Badge?: ComponentType;
+  /** The section draws the phone's top row itself (its own tabs). Without it, a section that is the only one gets the hub's 「閱讀」 row. */
+  ownsPhoneHead?: boolean;
 };
 
 export type HomeSectionProps = {

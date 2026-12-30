@@ -226,7 +226,7 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
       .toEqual([{ space_id: openSpace, permission: "edit" }, { space_id: closedSpace, permission: "view" }]);
   });
 
-  it("write allowed for an AI that only read: the named space lets it write; spaces not named, and a read consent, change nothing", async () => {
+  it("write allowed for an AI that only reads a space: naming the space again raises nothing, and it still cannot write there", async () => {
     const other = (await db.q<{ id: string }>(
       "INSERT INTO spaces(workspace_id,name,kind,capabilities) VALUES($1,'Lab','shared',$2) RETURNING id", [ws, JSON.stringify({ external_ai: true })])).rows[0]!.id;
     const standing = async (actorId: string) => Object.fromEntries((await db.q<{ space_id: string; permission: string }>(
@@ -249,17 +249,12 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     const actorId = (await connectionOf(reader)).actor_id;
     expect(await write(reader, inOpen)).toBe(403);
 
-    // A read consent that names the spaces again upgrades nothing.
-    await allowed({ ai: { actor_id: actorId }, access: "read", space_ids: [openSpace, other], upgrade_space_ids: [openSpace, other] });
-    expect(await standing(actorId)).toEqual({ [openSpace]: "view", [other]: "view" });
-
-    const again = await allowed({ ai: { actor_id: actorId }, access: "write", space_ids: [openSpace], upgrade_space_ids: [openSpace] });
+    // Allowing read and write and naming the spaces again raises nothing: where it stands is changed in settings.
+    const again = await allowed({ ai: { actor_id: actorId }, access: "write", space_ids: [openSpace, other] });
     const writer = (await tokensOf(await again.collect())).access_token;
-    expect(await write(writer, inOpen)).toBe(200);
-    expect(await standing(actorId)).toEqual({ [openSpace]: "edit", [other]: "view" });
+    expect(await standing(actorId)).toEqual({ [openSpace]: "view", [other]: "view" });
+    expect(await write(writer, inOpen)).toBe(403);
     expect(await write(writer, inOther)).toBe(403);
-    // The earlier read-only connection stays read-only.
-    expect(await write(reader, inOpen)).toBe(403);
   });
 
   it("a program that asked only to read gets only that, even when the answer says write", async () => {
@@ -276,7 +271,7 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
     expect(made.status).toBe(403);
   });
 
-  it("read and write never gives back a space the owner took the AI out of, and a deleted space neither shows nor breaks the answer", async () => {
+  it("a deleted space is not offered, and the answer raises nothing and gives back nothing the owner took away while the page was open", async () => {
     const space = async (name: string) => (await db.q<{ id: string }>(
       "INSERT INTO spaces(workspace_id,name,kind,capabilities) VALUES($1,$2,'shared',$3) RETURNING id", [ws, name, JSON.stringify({ external_ai: true })])).rows[0]!.id;
     const [kept, taken, deleted] = [await space("Kept"), await space("Taken"), await space("Gone")];
@@ -292,11 +287,11 @@ describe.skipIf(!isTestDb)("signing an AI program in", () => {
 
     // While the page is open the owner takes the AI out of one space.
     await db.q("DELETE FROM space_members WHERE actor_id = $1 AND space_id = $2", [actorId, taken]);
-    const answer = await owner(asked.id, allow({ ai: { actor_id: actorId }, access: "write", upgrade_space_ids: [...seen, deleted] }));
+    const answer = await owner(asked.id, allow({ ai: { actor_id: actorId }, access: "write", space_ids: [] }));
     expect(answer.status).toBe(200);
     const standing = (await db.q<{ space_id: string; permission: string }>(
       "SELECT space_id, permission FROM space_members WHERE actor_id = $1 AND space_id = ANY($2::uuid[])", [actorId, [kept, taken]])).rows;
-    expect(standing).toEqual([{ space_id: kept, permission: "edit" }]);
+    expect(standing).toEqual([{ space_id: kept, permission: "view" }]);
   });
 
   it("a refusal tells the program no and makes nothing", async () => {

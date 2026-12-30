@@ -167,8 +167,6 @@ async function bundleWorker() {
   for (const f of ["pglite.wasm", "pglite.data"]) copyFileSync(join(pg, f), join(outDir, f));
   for (const name of ["pg_trgm", "pgcrypto", "amcheck"]) copyFileSync(join(pg, `${name}.tar.gz`), join(outDir, `${name}.bin`));
   copyFileSync(join(findPackageDir("@electric-sql/pglite-pgvector", backend), "dist/vector.tar.gz"), join(outDir, "vector.bin"));
-  // initdb only runs for an empty data directory; the packaged snapshot means it never does.
-  if (process.argv.includes("--with-initdb")) copyFileSync(join(pg, "initdb.wasm"), join(outDir, "initdb.wasm"));
 }
 
 function packageSnapshot() {

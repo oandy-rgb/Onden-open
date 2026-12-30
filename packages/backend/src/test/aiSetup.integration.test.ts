@@ -109,10 +109,13 @@ describe.skipIf(!isTestDb)("設定 › AI: setting up an AI", () => {
     await setMember(w.owner, w.ws, open, made.actor_id, "view");
     expect(await standing(open, made.actor_id)).toBe("view");
     expect(await apiWay()).toMatchObject({ available: false, unavailable_reason: "no_space" }); // 可看 only: it can't suggest yet
+    const second = await makeSpace(w.ws, `second ${w.stamp}`, [{ id: w.owner.id, role: "manager" }], { publish: false, external_ai: true, backup: true });
+    await setMember(w.owner, w.ws, second, made.actor_id, "view");
+    expect(await apiWay()).toMatchObject({ available: false, unavailable_reason: "no_space" }); // every space it is in: 可看
     await setMember(w.owner, w.ws, open, made.actor_id, "edit");
     expect(await standing(open, made.actor_id)).toBe("edit");
     expect(await apiWay()).toMatchObject({ available: true, unavailable_reason: null });
-    expect(await membershipCount(made.actor_id)).toBe(1); // only the space it was put in
+    expect(await membershipCount(made.actor_id)).toBe(2); // only the spaces it was put in
   });
 
   it("a second AI on the same key gets the next free @name and the closed space stays closed", async () => {

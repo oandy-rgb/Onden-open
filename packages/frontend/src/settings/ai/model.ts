@@ -7,7 +7,7 @@ export { AI_NAME_MAX } from "@onden/markdown";
 
 export type KeyConnection = { kind: "key"; id: string; label: string; last4: string; baseUrl: string; createdAt: string };
 /** A connection code belongs to one AI: it reaches the spaces that AI stands in. */
-export type CodeConnection = { kind: "code"; id: string; actorId: string; name: string; createdAt: string; lastUsedAt: string | null; access: "read" | "write" };
+export type CodeConnection = { kind: "code"; id: string; actorId: string; name: string; createdAt: string; lastUsedAt: string | null };
 export type Connection = KeyConnection | CodeConnection;
 
 export type AiPageData = { offered: boolean; keys: KeyConnection[]; codes: CodeConnection[]; roles: AiRoleInfo[] };

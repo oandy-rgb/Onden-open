@@ -220,7 +220,7 @@ function Consent({ details, explain, onOver }: { details: ConnectDetails; explai
         </div>
 
         <section className="connect-spaces" aria-labelledby={spacesId}>
-          <h2 className="connect-section" id={spacesId}>{access === "write" ? t("Spaces it can read and change") : t("Spaces it can read")}</h2>
+          <h2 className="connect-section" id={spacesId}>{t("Spaces it can read")}</h2>
           {details.spaces.length > 0 && (
             <div className="connect-card">
               {details.spaces.map((space) => {

@@ -8,13 +8,15 @@ import { INK_COLORS } from "../components/InkToolbar";
 import { INK_SIZES } from "../lib/inkSizes";
 import { useInkPen } from "../hooks/useInkPen";
 import { announceDrawingRestored } from "../lib/drawingChanges";
-import { idleBoardHistory } from "./helpers/boardHistory";
+import type { BoardHistory, BoardHistoryEntry } from "../hooks/useBoardHistory";
 
 const saved = vi.hoisted(() => vi.fn());
+const keptRow = vi.hoisted(() => ({ drop: vi.fn() }));
 const loads = vi.hoisted(() => ({ pending: [] as Array<(doc: InkDocument | null) => void> }));
 vi.mock("../lib/data", async (original) => ({
   ...await original<typeof import("../lib/data")>(),
   saveInk: saved,
+  keepUnsentInk: vi.fn(() => ({ kept: keptRow, written: Promise.resolve(true) })),
 }));
 vi.mock("../lib/ink/store", async (original) => ({
   ...await original<typeof import("../lib/ink/store")>(),
@@ -34,15 +36,23 @@ function pointer(type: string, y: number): Event {
 async function openBoard(penActive = true) {
   const { default: CanvasInkLayer } = await import("../components/CanvasInkLayer");
   let active = penActive;
+  const undoStack: BoardHistoryEntry[] = [];
+  const history: BoardHistory = {
+    push: (entry) => { undoStack.push(entry); },
+    batch: (fn) => fn(),
+    undo: async () => undoStack.pop()?.undo() ?? false,
+    redo: async () => false,
+    canUndo: true, canRedo: false,
+  };
   function Host() {
     const pen = useInkPen({ color: INK_COLORS[0].value, sizeId: INK_SIZES[1].id });
-    return <ReactFlowProvider><CanvasInkLayer canvasId="c1" boardHistory={idleBoardHistory} penActive={active} spaceHeld={false} pen={pen} /></ReactFlowProvider>;
+    return <ReactFlowProvider><CanvasInkLayer canvasId="c1" boardHistory={history} penActive={active} spaceHeld={false} pen={pen} /></ReactFlowProvider>;
   }
   const view = render(<Host />);
   await waitFor(() => expect(view.container.querySelector(".canvas-ink-capture")).toBeTruthy());
   const capture = view.container.querySelector(".canvas-ink-capture") as HTMLElement;
   Object.assign(capture, { setPointerCapture: () => {}, releasePointerCapture: () => {} });
-  return { view, capture, activate: () => { active = true; view.rerender(<Host />); } };
+  return { view, capture, activate: () => { active = true; view.rerender(<Host />); }, undo: async () => { await history.undo(); } };
 }
 
 function draw(capture: HTMLElement, y = 20): void {
@@ -168,5 +178,66 @@ describe("CanvasInkLayer loading boundaries", () => {
     expect(saved).toHaveBeenCalledTimes(1);
     expect(saved.mock.calls[0]![2]).toEqual(expect.objectContaining({ version: 1, strokes: [] }));
     view.unmount();
+  });
+
+  it("does not save or revive an untouched empty board when leaving before load", async () => {
+    const { view } = await openBoard();
+    leave();
+    expect(saved).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  // The page may end before a row can be removed, so an undone stroke goes by a save under its row's key, not by a removal.
+  it("sends the empty board under the kept row's key when a pre-load stroke is undone", async () => {
+    const { view, capture, undo } = await openBoard();
+    draw(capture);
+    await act(async () => { await undo(); });
+    leave();
+    expect(saved).toHaveBeenCalledTimes(1);
+    const [, value, base, options] = saved.mock.calls[0]!;
+    expect(value.strokes).toEqual([]);
+    expect(base).toBeNull();
+    expect(options.kept).toBe(keptRow);
+    view.unmount();
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves strokes drawn after pagehide when the layer remains mounted", async () => {
+    const { view, capture } = await openBoard();
+    act(() => loads.pending.shift()!(null));
+    await act(async () => { await Promise.resolve(); });
+    draw(capture, 20);
+    leave();
+    draw(capture, 60);
+    view.unmount();
+    expect(saved).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the drawing again under the kept row's key when a stroke drawn after coming back is undone", async () => {
+    const { view, capture, undo } = await openBoard();
+    draw(capture, 20);
+    leave();
+    draw(capture, 60);
+    await act(async () => { await undo(); });
+    leave();
+    expect(saved).toHaveBeenCalledTimes(2);
+    const [, value, , options] = saved.mock.calls[1]!;
+    expect(value.strokes).toHaveLength(1);
+    expect(options.kept).toBe(keptRow);
+    view.unmount();
+    expect(saved).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves the remaining pre-load stroke once when pagehide is followed by unmount", async () => {
+    const { view, capture, undo } = await openBoard();
+    draw(capture, 20);
+    draw(capture, 60);
+    await act(async () => { await undo(); });
+    leave();
+    view.unmount();
+    expect(saved).toHaveBeenCalledTimes(1);
+    const [, value, base] = saved.mock.calls[0]!;
+    expect(value.strokes).toHaveLength(1);
+    expect(base).toBeNull();
   });
 });

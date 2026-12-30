@@ -283,6 +283,7 @@
 .day-section { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 /* 「還有 N 篇」 under the list: clear of the last row, whose tap its finger-sized reach would otherwise take. */
 .day-section > .ui-btn--sm { align-self: flex-start; margin-top: var(--ac-space-4); padding-inline: 0; }
+.day-pane.is-phone .day-section > .ui-btn--sm { min-height: var(--ac-tap); }
 .day-section-title { margin: 0; font-family: var(--ac-font-ui); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-bold); color: var(--ac-muted); }
 /* 還有 N 件要做 / 排了 N 件: one framed row, the text on the left and the way to Tasks on the right (44px+ tall). */
 .ui-btn.day-todo-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); width: 100%; min-height: var(--ac-tap); padding: var(--ac-space-2) var(--ac-space-4); border-radius: var(--ac-radius-lg); font-size: var(--ac-fs-small); text-align: left; }

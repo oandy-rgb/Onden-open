@@ -42,8 +42,8 @@ type Scope =
 
 - **消費者只有兩個**：`routes/mcpProtocol.ts`（MCP `prompts/list`、`prompts/get`，外接 AI 自己執行 prompt），
   與 `routes/skills.ts`（`GET /api/skills` 技能目錄、`GET /api/skills/:id/skill.md` 匯出 SKILL.md）。
-- **取材仍受權限管**：`scope.ts` 用讀取權限 ∩ 空間的「外部 AI」開關（`aiReadable`）；技能筆記本身也要過
-  （只收自己寫的、讀得到、所在空間外部 AI 開關打開的筆記）。範圍外的筆記讀起來跟不存在一樣。
+- **取材仍受權限管**：`scope.ts` 用讀取權限 ∩「AI 是該空間成員」（`aiReadable`）；技能筆記本身也要過
+  （只收自己寫的、讀得到、所在空間有 AI 成員的筆記）。範圍外的筆記讀起來跟不存在一樣。
 - **每則筆記的區塊**（`scope.ts` 的 `numberedNotes` 與搜尋範圍）的文字由 `services/noteTextForAi.ts` 的 `noteTextForAi` 組：
   內文在前；PDF 筆記（`note_pages` 有 PDF 段）接著標明「PDF 抽出的文字」再放 `pdf_text`（其中有掃描辨識的頁時，標題下第一行先說「N 頁是辨識的、可能有錯」，`recognisedTextNote`，讀 `pdf_lines`），抽不出文字的放 `pdfNoteSummary` 那句；
   舊形狀（`pdf_url`，文字在內文）只放內文。一般筆記截在 `NOTE_BLOCK_UNITS`（4,000），`focus`（AI 面板開著的那則、@提及所在的那則）
@@ -93,11 +93,11 @@ type Scope =
   的系統提示叫它不要為了讀這則而再呼叫 `getNode`。其他筆記的區塊不帶 id。
 - **提示**：沒有點名技能的 mention session，`renderSessionPrompt` 在 `<request>` 前多一個 `<available_skills>` 區塊
   （`agentSessionPrompt.ts` 的 `skillsListBlock`，由 `availableSkills` 供料）。只列：開著「給 AI 用」、session actor 讀得到、
-  所在空間的「外部 AI」開著的技能；每個只有 id、名稱、什麼時候用；套用在本筆記標籤（`applies_to`）的標成「適合這則筆記」並排前面。
+  所在空間有 AI 成員的技能；每個只有 id、名稱、什麼時候用；套用在本筆記標籤（`applies_to`）的標成「適合這則筆記」並排前面。
   最多 20 個、約 4000 字，超過就截掉後面的；區塊宣告自己是資料不是指示，名稱與說明裡的 `<` `>` 會被拿掉，所以關不掉區塊。
   點名技能的 session（`@ai /[[技能]]`）、選取文字動作不加這個區塊。
 - **載入**：唯讀工具 `loadSkill({ skillId, reason? })`（`services/agentTools/loadSkill.ts`，工具只有 registry 這一份，MCP 與 API 跑法共用）。
-  走 `loadNoteSkill`／內建，同一套讀取權限與外部 AI 開關；**關著的技能、別人的技能、讀不到或不准送出的技能都回 `null`**。
+  走 `loadNoteSkill`／內建，同一套讀取權限與 AI 的成員資格；**關著的技能、別人的技能、讀不到或不准送出的技能都回 `null`**。
   在 session 裡載入會記到 `agent_sessions.picked_skill_*`（技能名稱快照＋AI 自己給的一句理由），這是建議卡標頭的來源。
 - **只有點名才用**：關著的技能不在 `<available_skills>`、不在 MCP `prompts/list` 與 `GET /api/skills?for_ai=1`，但用 id 點名
   （`@ai /[[技能]]`、`prompts/get skill-<id>`）照常可用。`GET /api/skills` 本身列出全部，每列有 `aiUse`（設定頁要顯示關著的）。

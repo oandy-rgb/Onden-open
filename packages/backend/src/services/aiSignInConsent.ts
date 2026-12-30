@@ -94,7 +94,7 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
     if (choice.access !== "read" && choice.access !== "write") throw new StatusError(400, "invalid_access");
     if (!CONNECTION_DAYS.includes(choice.days as (typeof CONNECTION_DAYS)[number])) throw new StatusError(400, "invalid_duration");
     const uuids = (ids: unknown) => Array.isArray(ids) && ids.every((id) => typeof id === "string" && isUuid(id));
-    if (!uuids(choice.space_ids) || (choice.upgrade_space_ids !== undefined && !uuids(choice.upgrade_space_ids))) throw new StatusError(400, "invalid_spaces");
+    if (!uuids(choice.space_ids)) throw new StatusError(400, "invalid_spaces");
     // The body comes from outside: its shape is checked, not assumed from the type.
     const ai = choice.ai as { new_name?: unknown; actor_id?: unknown } | null | undefined;
     if (typeof ai !== "object" || !ai || typeof ("new_name" in ai ? ai.new_name : ai.actor_id) !== "string") throw new StatusError(400, "invalid_ai");
@@ -114,20 +114,12 @@ export async function answerRequest(actor: ActorCtx, requestId: string, choice: 
       if (await isAiPaused(agent.id)) throw new StatusError(409, "ai_paused");
       actorId = agent.id;
     }
-    // Spaces belong to the AI, not to this connection. Two separate lists, both read against what is true now, under the
-    // workspace's event lock: `space_ids` only adds spaces it is not in; `upgrade_space_ids` (read and write only) turns
-    // "view" into "edit" where it still is "view". So a space the owner took it out of while
-    // the page was open is not given back, and nothing is lowered.
-    const has = new Map((await db.selectFrom("space_members").select(["space_id", "permission"]).where("actor_id", "=", actorId).execute())
-      .map((m) => [m.space_id, m.permission]));
+    // Spaces belong to the AI, not to this connection: `space_ids` only adds spaces it is not in, read against what is
+    // true now, under the workspace's event lock. Where it already stands is left as it is, neither raised nor lowered.
+    const has = new Set((await db.selectFrom("space_members").select("space_id").where("actor_id", "=", actorId).execute())
+      .map((m) => m.space_id));
     for (const spaceId of new Set(choice.space_ids)) {
       if (!has.has(spaceId)) await setMember(owner, workspaceId, spaceId, actorId, access === "write" ? "edit" : "view");
-    }
-    const asked = access === "write" ? (choice.upgrade_space_ids ?? []).filter((id) => has.get(id) === "view") : [];
-    if (asked.length) {
-      const open = await db.selectFrom("spaces").select("id").where("workspace_id", "=", workspaceId).where("kind", "=", "shared")
-        .where("deleted_at", "is", null).where("id", "in", asked).execute();
-      for (const { id } of open) await setMember(owner, workspaceId, id, actorId, "edit");
     }
     // The connection: an ordinary token, listed and revoked on the AI's card like any other. Its secret is thrown away
     // here and the sign-in row marks it unusable until the program collects (aiSignIn.ts issue).

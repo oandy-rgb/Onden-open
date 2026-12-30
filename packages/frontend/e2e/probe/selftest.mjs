@@ -5,6 +5,7 @@
 // without secrets. No network, no site.
 import { createRequire } from "node:module";
 import { execFile, execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +22,8 @@ const check = (name, ok) => { console.log(`${ok ? "PASS" : "FAIL"}  ${name}`); i
 // English detection
 check("an English sentence is caught", englishUiStrings(["Checking your workspace…"]).length === 1);
 check("an English button label is caught", englishUiStrings(["Sign out"]).length === 1);
+check("a language named in itself, alone, is not", englishUiStrings(["English"]).length === 0);
+check("the same word in a sentence is caught", englishUiStrings(["Switch to English"]).length === 1);
 check("Chinese is not", englishUiStrings(["正在確認工作區資料…", "歡迎來到 Onden 本機版"]).length === 0);
 check("product and format names are allowed", englishUiStrings(["匯出 PDF 與 Markdown", "Onden"]).length === 0);
 check("an address is not a word", englishUiStrings(["https://onden.o-andy.com/app"]).length === 0);
@@ -83,11 +86,33 @@ for (const [path, flashes] of [["/", true], ["/clean", false]]) {
 // console errors: a page that logs one is caught, a clean page is not, and a listed one is known while a new one is fresh
 for (const [label, html, expect] of [["a console.error is caught", "<body>x<script>console.error('boom')</script>", 1], ["an uncaught exception is caught", "<body>x<script>setTimeout(()=>{throw new Error('oops')},0)</script>", 1], ["a clean page has no console errors", "<body>x", 0]]) {
   const page = await browser.newPage();
-  const names = collectConsoleErrors(page);
+  const watched = collectConsoleErrors(page);
   await page.setContent(html);
   await page.waitForTimeout(300);
-  check(label, names.length === expect);
+  check(label, watched.errors().length === expect);
   await page.close();
+}
+// what the probe's own reload cuts off (WebKit's wording, so a stand-in page sends the events)
+{
+  const page = new EventEmitter();
+  const watched = collectConsoleErrors(page);
+  const request = (url) => ({ url: () => url });
+  const fail = (url) => page.emit("pageerror", `Fetch API cannot load https: //${url} due to access control checks.`);
+  page.emit("request", request("https://x.test/assets/before.js"));
+  const done = request("https://x.test/assets/done.js");
+  page.emit("request", done);
+  page.emit("requestfinished", done);
+  await watched.leaving(async () => { page.emit("request", request("https://x.test/")); });
+  page.emit("request", request("https://x.test/assets/after.js"));
+  fail("x.test/assets/before.js");
+  fail("x.test/");
+  page.emit("console", { type: () => "error", text: () => "Fetch API cannot load https://x.test/ due to access control checks.", location: () => ({ url: "https://x.test/" }) });
+  check("loads cut off by the page change do not count", watched.errors().length === 0);
+  fail("x.test/assets/done.js");
+  fail("x.test/assets/after.js");
+  page.emit("pageerror", "TypeError: undefined is not an object");
+  page.emit("console", { type: () => "error", text: () => "Failed to load resource: the server responded with a status of 404 (Not Found)", location: () => ({ url: "https://x.test/assets/before.js" }) });
+  check("every other error still counts (a finished or later load, another error, a status answer)", watched.errors().length === 4);
 }
 check("a failed request is named by its path, not host or query", consoleErrorName("Failed to load resource", "https://x.test/assets/initdb.wasm?v=3") === "/assets/initdb.wasm");
 {

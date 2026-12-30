@@ -17,15 +17,10 @@ if (shots) mkdirSync(shots, { recursive: true });
 // Saved widths alone no longer open both sides of a window this narrow: 「左右側欄 → 允許同時開啟」 does.
 const profile = { ...TABLET_PROFILES[0], storage: { ...TABLET_PROFILES[0].storage, "appearance.side_panels": "both" } };
 
-// The harmless miss dayWalk.mjs lets through (the database engine asks for initdb.wasm, which the packaged database never needs).
-const ALLOWED_PROBLEMS = [
-  { kinds: ["http", "requestfailed", "console"], match: /initdb\.wasm/, reason: "the database engine asks for initdb.wasm on start; the packaged database never runs initdb (scripts/build-browser.mjs), so nothing waits for it" },
-];
-
 const TODAY = [s.makesSpace, s.firstNoteInNewSpace, s.typesTheNote, s.handwritingNote, s.addsATask, s.searchesForIt, s.tagsTheNote, s.slidesTabAndPlay, s.tableTab, s.opensHistory];
 
 const t0 = Date.now();
-const walk = await startWalk({ profile, dir, allowedProblems: ALLOWED_PROBLEMS });
+const walk = await startWalk({ profile, dir, allowedProblems: [] });
 const { report, page } = walk;
 report.log(`走一趟：${profile.label}，${dir}`);
 await page.goto(walk.site.base);

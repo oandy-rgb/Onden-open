@@ -324,7 +324,7 @@ const CanvasInkLayer = forwardRef<CanvasInkHandle, Props>(function CanvasInkLaye
     }
     const current = engine.serialize();
     if (initialLoadRef.current) {
-      inkSaver.current?.saveWithBase(canvasId, current, null, keepalive ? { keepalive: true } : undefined);
+      inkSaver.current?.saveBeforeLoad(canvasId, current, keepalive ? { keepalive: true } : undefined);
       return;
     }
     const restoreBase = restoreBaseRef.current;

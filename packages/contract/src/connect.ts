@@ -11,8 +11,8 @@ export type ConnectDetails = {
   /** Where the answer is sent: this computer, or a website. null for `device`. */
   returns_to: { this_computer: boolean; host: string } | null;
   asked_access: "read" | "write";
-  /** `space_ids`: every space the AI is in. `view_only_space_ids`: those of them it can only read; allowing read and
-   *  write changes one of these only when the choice names it in `upgrade_space_ids`. */
+  /** `space_ids`: every space the AI is in. `view_only_space_ids`: those of them it can only read, which allowing
+   *  a connection does not change. */
   agents: Array<{ id: string; name: string; writes_directly: boolean; created_at: string; space_ids: string[]; view_only_space_ids: string[] }>;
   /** Shared spaces. */
   spaces: Array<{ id: string; name: string }>;
@@ -22,8 +22,8 @@ export type ConnectDetails = {
 
 export type ConnectChoice =
   | { allow: false }
-  /** `space_ids`: spaces to put the AI in. `upgrade_space_ids`: spaces it only reads that read and write may change. */
-  | { allow: true; ai: { actor_id: string } | { new_name: string }; access: "read" | "write"; space_ids: string[]; upgrade_space_ids?: string[]; days: number };
+  /** `space_ids`: spaces to put the AI in. */
+  | { allow: true; ai: { actor_id: string } | { new_name: string }; access: "read" | "write"; space_ids: string[]; days: number };
 
 /** `redirect_to`: where the browser goes so a `code` program hears the answer; null for `device`. */
 export type ConnectAnswer = { redirect_to: string | null };

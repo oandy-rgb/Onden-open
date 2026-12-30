@@ -19,7 +19,7 @@ export function useSituationText() {
   const offReason = (code: string): string =>
     code === "key_deleted" ? t("The key it used was deleted.")
     : code === "no_connection" ? t("It has no connection yet.")
-    : code === "no_space" ? t("Give it “Can edit” in a space, so it can suggest changes there.")
+    : code === "no_space" ? t("Set it to “Suggests” in a space, so it can suggest changes there.")
     : reason(code);
   return (situation: Situation): string => {
     switch (situation.kind) {

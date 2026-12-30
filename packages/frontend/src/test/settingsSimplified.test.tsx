@@ -18,7 +18,7 @@ import SettingsModal from "../settings/SettingsModal";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { resetShortcuts } from "../lib/shortcuts";
 import { MODULES, MODULE_SETTINGS } from "../modules";
-import { SETTINGS, TABS, settingsSections } from "../settings/registry";
+import { SETTINGS, TABS, applyPersistedSettings, settingsSections } from "../settings/registry";
 import { isOnThisDevice } from "../settings/SettingRenderer";
 import { settingMatches } from "../settings/SettingRenderer";
 import { writeValue } from "../settings/useOption";
@@ -77,7 +77,7 @@ describe("what stays on this device", () => {
 
   it("is these settings and no others", () => {
     expect([...SETTINGS, ...MODULE_SETTINGS].filter(isOnThisDevice).map((def) => def.id).sort()).toEqual([
-      "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location", "data.pdf_ahead",
+      "appearance.folder_counts", "appearance.preview", "appearance.side_panels", "data.backup", "data.backup_restore", "data.location", "data.pdf_ahead",
       "handwriting.finger", "handwriting.pen", "home.landing", "language.app", "note.fluid_text", "note.font", "note.measure",
       "note.text_size", "notes.preview", "notes.shortcuts", "notifications.push", "server.url", "shortcuts.keys", "theme.colors",
       "theme.mode", "theme.motion", "theme.ui_size",
@@ -91,6 +91,7 @@ const SETTINGS_BEFORE = [
   "account.identity|custom||",
   "account.sign_out|custom||",
   "ai.manage|custom||",
+  "appearance.folder_counts|boolean||false",
   "appearance.preview|custom||",
   "appearance.side_panels|enum||auto",
   "capture.destination|custom||",
@@ -348,6 +349,23 @@ describe("Appearance", () => {
     // The font and base size are not here any more.
     expect(screen.queryByRole("slider", { name: "Base font size" })).toBeNull();
     expect(screen.queryByText("Interface font")).toBeNull();
+  });
+});
+
+describe("Note count beside folders", () => {
+  it("is off until chosen, shows at once, and comes back after a reload", async () => {
+    const user = open(true, "appearance");
+    const shown = () => document.documentElement.hasAttribute("data-folder-counts");
+    const toggle = screen.getByRole("switch", { name: "Note count beside folders" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(shown()).toBe(false);
+    await user.click(toggle);
+    expect(shown()).toBe(true);
+    document.documentElement.removeAttribute("data-folder-counts");
+    applyPersistedSettings();
+    expect(shown()).toBe(true);
+    await user.click(toggle);
+    expect(shown()).toBe(false);
   });
 });
 

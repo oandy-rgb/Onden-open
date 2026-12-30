@@ -362,7 +362,8 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                     onCommit={() => actions.renameNode(item.id, rename.draft)} onCancel={() => rename.setNodeId(null)} />
                 : <NoteTitle item={item} isTagNode={isTagNode} shortcuts={shortcutsOf.get(item.id) ?? 0} />}
             </Pressable>
-            {mobileLayout && !expanded && <span className="sb-folder-count">{children.length + pointerChildren.length}</span>}
+            {/* Shown only while 設定 › 外觀 「資料夾旁顯示筆記數」 is on (settings/appearance.ts). */}
+            <span className="sb-folder-count">{children.length + pointerChildren.length}</span>
             {canDeleteRow(item) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(item.id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
           </div>
           {!flat && expanded && (children.length > 0 || pointerChildren.length > 0) && (
@@ -650,7 +651,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                     <span className="search-result-path phone-small-label">{path.join(" › ")}</span>
                   )}
                   <span className="sb-item-title phone-list-text">{node_type === TAG_NODE_TYPE && <span className="sb-tag-hash" aria-hidden>#</span>}<SnippetText snippet={{ text: title, ranges: titleIndices }} markClassName="search-hl" /></span>
-                  {snippet && <span className="obsidian-search-snippet phone-small-label"><SnippetText snippet={snippet} oneLine /></span>}
+                  {snippet && <span className="obsidian-search-snippet phone-small-label"><SnippetText snippet={snippet} markClassName="search-hl" oneLine /></span>}
                 </Pressable>
                 {node && canDeleteRow(node) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
               </div>

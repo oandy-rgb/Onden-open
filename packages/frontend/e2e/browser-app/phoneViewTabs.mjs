@@ -5,7 +5,8 @@
 //   scroll   scrolling down takes the row off screen with the title (it is not fixed)
 //   bar      the top bar has no 「內容 ⌄」 button and no tab sheet
 //   swipe    with many tabs the row scrolls sideways; a swipe opens no menu, the row does not move the page; a hold opens the menu
-//   tag      a tag page has the row above its title too
+//   tag      a tag page has the tabs in the one top row (PhonePageHead), above its title; with 32 notes, two swipes up
+//            scroll the page and that row stays at the top; a row with field values has its date where a plain row has it
 //   board    a full-screen board keeps the title sheet, which switches back to 內容
 // Exit code 1 when a check fails.
 import { mkdirSync } from "node:fs";
@@ -36,6 +37,12 @@ await call("POST", "/api/nodes", { id: MANY, title: "分頁很多的筆記", mar
 for (const [i, layout] of Array(6).fill("table").entries()) {
   await call("POST", `/api/nodes/${MANY}/views`, { name: `第${i + 1}個檢視分頁`, layout, visible_fields: ["title"] });
 }
+// The tag page needs more notes than fit, and one row with field values, to scroll it and to line the rows up.
+for (let i = 0; i < 32; i++) {
+  await call("POST", "/api/nodes", { id: `00000000-0000-4000-8000-0000000c1${String(i).padStart(3, "0")}`, title: `專案筆記 ${i + 1}`, markdown: "一段。", tag_ids: [IDS.projectTag] });
+}
+await call("PATCH", `/api/tags/${IDS.projectTag}/schema`, { fields: [{ name: "status", label: "狀態", type: "select", options: ["在讀", "讀完"] }] });
+await call("PUT", `/api/nodes/${IDS.parent}/attributes/status`, { value: "在讀", value_type: "text" });
 await waitSaved(page);
 
 const open = async (query, ready) => {
@@ -135,10 +142,33 @@ await open(`view=notes&node=${IDS.long}&lens=editor`, ".obsidian-title-input");
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /打開 #專案/ }).or(page.getByRole("link", { name: /打開 #專案/ })).first().tap().catch(() => {});
   await page.waitForSelector(".schema-lens-title", { timeout: 20_000 }).catch(() => {});
-  const row = await rect(".phone-view-tabs");
+  const row = await rect(".phone-page-head__row");
   const title = await rect(".schema-lens-title");
-  check(row && title && row.bottom <= title.top + 1, "tag: a tag page has the tab row above its title", JSON.stringify({ row, title }));
+  check(row && title && row.bottom <= title.top + 1, "tag: a tag page has its tabs in the top row, above its title", JSON.stringify({ row, title }));
+  check((await page.locator(".phone-view-tabs").count()) === 0, "tag: a tag page has no second tab row");
   await shot("phone-tag-page");
+  // The date sits the same distance from the name on every row, values under it or not.
+  const offsets = await page.locator(".tag-member-list--phone button").evaluateAll((els) => els.map((el) => {
+    const name = el.querySelector(".tag-member-title")?.getBoundingClientRect();
+    const when = el.querySelector(".tag-member-when")?.getBoundingClientRect();
+    return name && when ? { values: !!el.querySelector(".tag-member-values"), dy: Math.round(when.top - name.top) } : null;
+  }).filter(Boolean));
+  const withValues = offsets.filter((o) => o.values).map((o) => o.dy);
+  const plain = offsets.filter((o) => !o.values).map((o) => o.dy);
+  check(withValues.length > 0 && plain.length > 0 && withValues.every((dy) => Math.abs(dy - plain[0]) <= 1), "tag: a row with values has its date in line with the name, as a plain row", JSON.stringify({ withValues, plain: plain[0] }));
+  // Two swipes up: the page moves, the one top row stays at the top (docs/agents/appearance-rules.md, 手機最上面一排).
+  for (let i = 0; i < 2; i++) {
+    const steps = Array.from({ length: 8 }, (_, k) => ({ x: 200, y: 700 - k * 60 }));
+    await touch("touchStart", [steps[0]]);
+    for (const p of steps.slice(1)) await touch("touchMove", [p]);
+    await touch("touchEnd", []);
+    await page.waitForTimeout(500);
+  }
+  const head = await rect(".phone-page-head:has(.phone-page-head__row)");
+  const after = await rect(".schema-lens-title");
+  check(title && after && title.top - after.top > 200, "tag: two swipes scroll the tag page", JSON.stringify({ before: title?.top, after: after?.top }));
+  check(head && head.height > 0 && Math.abs(head.top) <= 1, "tag: the top row stays at the top while the page scrolls", JSON.stringify(head));
+  await shot("phone-tag-page-scrolled");
 }
 
 // ── graph: the canvas fills the window under the head, so the page has nothing to scroll

@@ -248,9 +248,14 @@
   border-radius: var(--ac-radius-md);
   border: var(--ac-border-thin) solid transparent;
 }
-.obsidian-group-header:hover {
-  background: var(--ac-overlay-hover);
-  border-color: var(--ac-line);
+/* Only where a pointer really hovers: on a touch screen the wash would stay on the row last tapped. */
+@media (hover: hover) {
+  .obsidian-group-header:hover,
+  .obsidian-page-row:hover {
+    background: var(--ac-overlay-hover);
+    border-color: var(--ac-line);
+  }
+  .obsidian-group-toggle:hover { background: var(--ac-overlay-hover); }
 }
 .obsidian-group-header:hover .obsidian-delete-btn { opacity: 1; }
 .obsidian-group-toggle {
@@ -268,9 +273,6 @@
      its column, clear of the selected bar at the row's edge. */
   text-align: center;
   border-radius: var(--ac-radius-md) 0 0 var(--ac-radius-md);
-}
-.obsidian-group-toggle:hover {
-  background: var(--ac-overlay-hover);
 }
 .obsidian-group-title {
   font-weight: var(--ac-fw-semibold);
@@ -294,10 +296,6 @@
   border-radius: var(--ac-radius-md);
   border: var(--ac-border-thin) solid transparent;
   gap: 0;
-}
-.obsidian-page-row:hover {
-  border-color: var(--ac-line);
-  background: var(--ac-overlay-hover);
 }
 .obsidian-page-row:hover .obsidian-delete-btn {
   opacity: 1;

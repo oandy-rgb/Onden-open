@@ -13,4 +13,7 @@ export const TAG_PAGE_ZH_TW: Record<string, string> = {
   "Unfold description": "展開",
   "Fold description": "收起",
   "Tagged notes": "已標記的筆記",
+  "No notes use this tag yet.": "還沒有筆記用這個標籤",
+  "Add a note": "加筆記",
+  "{n} in this tag": "{n} 篇",
 };

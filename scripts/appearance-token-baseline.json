@@ -233,7 +233,6 @@
   "z-index": [
     "--z-backdrop",
     "--z-bar",
-    "--z-bar-over-dock",
     "--z-base",
     "--z-board-menu",
     "--z-bubble",

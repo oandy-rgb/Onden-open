@@ -639,6 +639,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Same as the system": "跟系統一樣",
   "Small": "小",
   "UI size": "介面大小",
+  "Note count beside folders": "資料夾旁顯示筆記數",
   "Turn a held stroke into a shape": "畫完停住，自動修成形狀",
   "Stylus pen": "觸控筆",
   "My stickers": "我的貼紙",

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { useT } from "../lib/i18n";
 import { isEscapeKey, isImeComposing } from "../lib/keys";
 import { useFieldDraft } from "../hooks/useFieldDraft";
 import { Pressable, TextArea } from "./ui";
+import { usePhonePage } from "./viewTabs";
 
 // A tag's description is its own body (the class_tag node's markdown), shown
 // under the title on its page and as the row's line on 全部標籤. The owner
@@ -25,6 +27,7 @@ const isLong = (text: string) => text.trim().split("\n").length > FOLD_LINES || 
 
 export default function TagDescription({ markdown, canEdit, onSave }: Props) {
   const t = useT();
+  const phone = usePhonePage();
   const [editing, setEditing] = useState(false);
   // The text typed so far; saved when the box is left, the tag page goes away or the page is hidden (useFieldDraft).
   const draft = useFieldDraft<Props["onSave"]>({
@@ -62,9 +65,11 @@ export default function TagDescription({ markdown, canEdit, onSave }: Props) {
       }} />
   ) : (
     <>
-      <Pressable type="button" className={`tag-description tag-description-edit${markdown.trim() ? "" : " is-empty"}${folded ? " is-folded" : ""}`} onClick={start}
+      <Pressable type="button" className={`tag-description tag-description-edit${markdown.trim() ? "" : phone ? " is-empty tag-description-add" : " is-empty"}${folded ? " is-folded" : ""}`} onClick={start}
         aria-label={markdown.trim() ? t("Edit the description") : undefined} title={t("The description is this tag's own text. Click to edit it.")}>
-        {markdown.trim() || t("No description yet. Click to add one.")}
+        {markdown.trim() || (phone
+          ? <><Plus size={16} aria-hidden="true" />{t("Description")}</>
+          : t("No description yet. Click to add one."))}
       </Pressable>
       {foldToggle}
     </>

@@ -190,6 +190,17 @@ export const APPEARANCE_SETTINGS: SettingDef[] = [
     },
   },
 
+  {
+    // The notes list always holds the number (OverviewSidebar.tsx); its stylesheet shows it by this attribute.
+    id: "appearance.folder_counts",
+    tab: "appearance",
+    label: "Note count beside folders",
+    keywords: ["number", "sidebar", "notes list", "數字", "篇數", "筆記數", "資料夾", "筆記清單", "側欄"],
+    type: "boolean",
+    default: false,
+    apply: (v) => setRootAttribute("data-folder-counts", v ? "true" : null),
+  },
+
   // ── 書寫: how note text looks. Also reachable from a note's 「文字樣式」. ──
   {
     // 黑體 / 明體 / 楷體 / 等寬, each drawn in its own face, plus a font from this computer when

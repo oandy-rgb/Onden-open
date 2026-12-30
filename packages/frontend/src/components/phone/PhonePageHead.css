@@ -121,3 +121,13 @@
 .workspace-grid:has(> .phone-page-window .phone-page-head, > .phone-page-head ~ .phone-page-window) { padding-bottom: 0; min-height: 0; }
 .workspace-grid > .phone-page-window:has(.phone-page-head) { height: calc(var(--ac-page-height) + var(--ac-topbar-height)); min-height: 0; }
 .workspace-grid > .phone-page-head ~ .phone-page-window { height: var(--ac-page-height); min-height: 0; }
+
+/* A way back and a page's own tab row (`row`). The back glyph starts on the page's edge, its 44px box almost at it. */
+.phone-page-head:has(.phone-page-head__back) { padding-left: var(--ac-space-1); }
+.phone-page-head > .phone-page-head__back { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding: 0; }
+.phone-page-head__row { display: flex; flex: 1; align-items: center; min-width: 0; }
+.phone-page-head__slot { display: flex; align-items: center; }
+
+/* A tag page's head sits inside .notes-center-wrap, which hides its overflow and so would be the head's sticky scroller:
+   clip cuts the same overflow without being a scroller, so the head sticks to the page as it scrolls. */
+.notes-center-wrap:has(> .phone-page-head) { overflow: clip; }

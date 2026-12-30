@@ -44,7 +44,9 @@
 2. 左邊：有分頁的頁面放分頁；沒有分頁的放頁名（17px、600）。頁名在一個畫面只出現一次。
 3. 右邊：最多兩個圖示加一個實心按鈕。搜尋在，少用的收進「⋯」。
 4. 分頁一律是文字＋2px 強調色底線，不用膠囊、不用灰底。放不下就左右滑，右緣淡出。
-5. 左右留 16px，標題、清單、分組字、按鈕的左緣對齊同一條線。
+5. 左右留 16px，標題、清單、分組字、按鈕的左緣對齊同一條線。**例外：手機的筆記清單左右留 24px**，最上面那排在這個畫面也跟著對齊 24。
+   筆記清單分資料夾與筆記靠明暗：兩者都是一般字重，資料夾用 `--ac-ink`，筆記用暗一階（`--ac-ink` 30% 混 `--ac-muted`，對底色至少 4.5:1）；不畫縮排直線。資料夾旁的筆記數預設不顯示，由「設定 › 外觀」決定（`:root[data-folder-counts]`，手機與電腦同一個開關）。
+   空間名用襯線、15px、一般字重、`--ac-muted`，靠近自己的筆記（第一列緊接在下面），和上一個空間隔 24px。清單底部淡出；底部導覽列上方不畫線，中間的 ＋ 收在列裡（44px、淡強調色底）。
 6. 一頁最多一個實心按鈕（底部的「＋」不算）。能用間距分開就不畫線、不加框。
 7. 點擊高度 44px，字級、間距、顏色只用現有 token。說明文字對比至少 4.5。
 8. 打開一篇筆記時的那排（返回、AI、側欄、⋯）照舊。
@@ -75,7 +77,7 @@
 | 觸控目標 `tap-target`（實際可點的大小） | 觸控螢幕（`pointer: coarse`）：可點的範圍寬與高**都** ≥ 44 | `scripts/tap-target-baseline.json`：只減不增（`npm run style:census -- --check-taps`，手動，需要瀏覽器） | 真機（業主的平板）：每個畫面 60–90% 的控制項不到 44 |
 | 圖示尺寸 `icon-size` | 12、16、20、24 | `fe-icon-size`：**0 處**（2026-11-30 第二十批從 336 降到 0，已轉嚴格模式；圖示元素的 `size={n}` 字面值（含 `x ? 18 : 15` 每個分支）不是這四個數字就失敗，沒有保留的例外；圖示元素＝lucide 匯入的名字、名字以 `Icon` 結尾的元件（`<Icon>`、`<k.Icon>`、`<ToolIcon>`）、指到圖示的區域名字（`const Chevron = a ? B : C`、型別 `LucideIcon`）；`size={n}` 是變數、沒寫 `size` 的預設 24 只能由普查看到，見 §五。2026-11-30 補漏洞：舊偵測器只看 lucide 匯入的字面值，漏掉動態圖示與運算式，實際還有 35 處不在四個尺寸上，已全部歸位） | `size={n}` 15 種（13、14、15、16 就占約 380 處） |
 | 圖示線寬 `icon-stroke` | 1.5 | `fe-icon-stroke`：**0 處**（2026-11-30 第十七批清到 0，已轉嚴格模式；lucide 圖示的 `strokeWidth={n}` 不是 1.5 就失敗）；沒寫 `strokeWidth` 的預設 2 只能由普查看到 | 預設 2＋少數 1.5、3 |
-| 層級 `z-index` | 15 個命名層（§4.13） | `fe-css-z-index`（只擋寫死，基準 0） | 28 個 `--z-*` 名字（含 `--z-local-1..7`；2026-11-19 對過 main） |
+| 層級 `z-index` | 14 個命名層（§4.13） | `fe-css-z-index`（只擋寫死，基準 0） | 27 個 `--z-*` 名字（含 `--z-local-1..7`；2026-11-19 對過 main） |
 | 最大寬度 `max-width` | 320、400、560、640、720 | `fe-css-max-width`：**63 條／41 檔**（2026-11-30 第十七批從 82 降下來；所有 `max-width`，分不出是不是文字欄，見 §五。剩下的不是那五種：視窗邊距的 `calc(100vw - n)`、`calc(100% - n)`、`min(…ch, …vw)` 護欄；頭像名稱、麵包屑、標籤膠囊、縮圖、選單說明、空狀態文字等小元件的截斷寬度；`ch`／`em` 限制一行字數的說明；寬於 720 的外框〔860、56rem、48rem、1200、1320〕） | 53 種 |
 | 透明度 `opacity` | 0、0.5、0.7（1 是預設） | `fe-css-opacity`：**8 條／4 檔**（2026-11-30 第十四批從 149 降下來；剩下 3 條是動畫中途的一格：`rss-enter-*` 進場的 0.4 與 `phone-ai-pulse` 呼吸的 0.35，換成 0.5 會讓動畫幾乎看不出變化；另 5 條在與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`，網站外觀凍結） | 15 種（0.25–0.96）；剩 0.35、0.4（只在動畫裡） |
 | 動畫時間 `transition-ms` | 120、200（0 即無動畫）；一種緩動 | `fe-css-duration`：**10 條／7 檔**；緩動 `fe-css-easing`：**11 條／8 檔**（2026-11-30 第十三批從 66、29 降下來；剩下的是刻意拉長的提示：找到的字閃一下 1.8 秒、手寫範圍標記 2.4 秒、新加的行亮 1 秒、畫布樹淡出前停 4.6 秒、登入遮罩延遲 1.5 秒出現、側欄彈開的進度線用等速，以及與已發布網站共用的 `MarkdownRenderer.css`、`StepsFigure.css`） | 原本 21 種時間；現在互動一律 `--onden-motion-fast`，面板與展開 `--ac-duration-panel`，緩動 `--onden-motion-ease` |
@@ -293,7 +295,7 @@ A 幾乎沒有陰影：層次靠留白與細線。
 
 ### 4.13 層級 `z-index`
 
-保留 15 個命名層（先前寫 13 是我數錯，實際 14，再加下面的 310）：`--z-base`(0)、`--z-local-1..4`、`--z-sticky`(10)、`--z-dropdown`(30)、`--z-bar`(100)、`--z-kb-toolbar`(120)、`--z-floating-panel`(300)、`--z-bar-over-dock`(310，#1805 加的：手機底部列在底部面板停靠時要蓋過它，不能併入 300)、`--z-toast`(400)、`--z-popover`(1000)、`--z-drawer`(4000)、`--z-gate`(9999)。
+保留 14 個命名層（先前寫 13 是我數錯）：`--z-base`(0)、`--z-local-1..4`、`--z-sticky`(10)、`--z-dropdown`(30)、`--z-bar`(100)、`--z-kb-toolbar`(120)、`--z-floating-panel`(300)、`--z-toast`(400)、`--z-popover`(1000)、`--z-drawer`(4000)、`--z-gate`(9999)。
 併入：`--z-raised`(20)→sticky；`--z-pane-float`(40)、`--z-pane-overlay`(50)、`--z-pane-top`(60)→dropdown；`--z-local-5..7`→`--z-local-4`；`--z-board-menu`(200)→floating-panel；`--z-notice-low`(350)、`--z-notice-top`(420)→toast；`--z-pane-expand`(900)、`--z-backdrop`(999)→popover；`--z-bubble`(3000)→popover。
 **這個併法會改變誰蓋住誰，每併一個要用 layout-audit 的 R1（可點的東西被蓋住）逐畫面驗。**
 
@@ -440,6 +442,6 @@ A 幾乎沒有陰影：層次靠留白與細線。
 - `shadow`（31）：`--ac-bar-bottom`、`--ac-bar-start`、`--ac-bar-start-thin`、`--ac-bar-top`、`--ac-edge-up`、`--ac-inset-ring`、`--ac-inset-ring-drop`、`--ac-inset-ring-thin`、`--ac-ring`、`--ac-ring-focus`、`--ac-ring-halo`、`--ac-ring-halo-wide`、`--ac-ring-soft`、`--ac-ring-thin`、`--ac-ring-wide`、`--ac-shadow-bar-up`、`--ac-shadow-card-editing`、`--ac-shadow-card-hover`、`--ac-shadow-card-lifted`、`--ac-shadow-card-selected`、`--ac-shadow-float`、`--ac-shadow-modal`、`--ac-shadow-picker-thumb`、`--ac-shadow-sheet`、`--ac-shadow-sm`、`--ac-shadow-swatch-chosen`、`--ac-shadow-swatch-chosen-panel`、`--ac-shadow-swatch-gloss`、`--ac-shadow-swatch-rim`、`--ac-shadow-thumb`、`--shadow`
 - `spacing`（8）：`--ac-space-1`、`--ac-space-10`、`--ac-space-2`、`--ac-space-4`、`--ac-space-5`、`--ac-space-6`、`--ac-space-8`、`--ac-space-9`
 - `transition-ms`（4）：`--ac-duration-panel`、`--onden-motion-base`、`--onden-motion-fast`、`--onden-motion-instant`
-- `z-index`（28）：`--z-backdrop`、`--z-bar`、`--z-bar-over-dock`、`--z-base`、`--z-board-menu`、`--z-bubble`、`--z-drawer`、`--z-dropdown`、`--z-floating-panel`、`--z-gate`、`--z-kb-toolbar`、`--z-local-1`、`--z-local-2`、`--z-local-3`、`--z-local-4`、`--z-local-5`、`--z-local-6`、`--z-local-7`、`--z-notice-low`、`--z-notice-top`、`--z-pane-expand`、`--z-pane-float`、`--z-pane-overlay`、`--z-pane-top`、`--z-popover`、`--z-raised`、`--z-sticky`、`--z-toast`
+- `z-index`（27）：`--z-backdrop`、`--z-bar`、`--z-base`、`--z-board-menu`、`--z-bubble`、`--z-drawer`、`--z-dropdown`、`--z-floating-panel`、`--z-gate`、`--z-kb-toolbar`、`--z-local-1`、`--z-local-2`、`--z-local-3`、`--z-local-4`、`--z-local-5`、`--z-local-6`、`--z-local-7`、`--z-notice-low`、`--z-notice-top`、`--z-pane-expand`、`--z-pane-float`、`--z-pane-overlay`、`--z-pane-top`、`--z-popover`、`--z-raised`、`--z-sticky`、`--z-toast`
 
 <!-- appearance-tokens:end -->

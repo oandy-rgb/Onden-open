@@ -86,11 +86,11 @@ button.nav-reorder-handle:hover { background: var(--ac-overlay-hover); }
   min-height: 52px; padding: var(--ac-space-2) var(--ac-space-1); border-radius: var(--ac-radius-lg); color: var(--ac-ink); font-size: var(--ac-fs-xs); text-align: center;
 }
 .nav-bar-preview-slot span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The bar's raised ＋ (MobileNav .mobile-nav-capture), small. */
+/* The bar's ＋ (MobileNav .mobile-nav-capture), small. */
 .nav-bar-preview-capture { flex: 0 0 auto; min-width: 44px; }
 .nav-bar-preview-plus {
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
-  border-radius: var(--ac-radius-full); background: var(--ac-accent); color: var(--ac-accent-ink);
+  border-radius: var(--ac-radius-full); background: var(--ac-accent-muted); color: var(--ac-accent);
 }
 .nav-bar-preview-slot.is-free { border: var(--ac-border-thin) dashed var(--ac-line); }
 

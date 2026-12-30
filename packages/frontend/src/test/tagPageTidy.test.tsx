@@ -5,6 +5,7 @@ import MemberList from "../components/MemberList";
 import { api, type ContentNode, type Tag } from "../lib/api";
 import { resetAppState } from "../lib/appStore";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
+import { ViewStripProvider } from "../components/viewTabs";
 
 // The tag page tidied for the phone: the breadcrumb only with parents, a quiet
 // save state, empty items left out, no 加功能 / 編輯結構, and a
@@ -55,17 +56,21 @@ describe("tag page header", () => {
 });
 
 describe("the title row and the ⋯ menu by layout", () => {
-  it("on the phone and on a wide screen alike, the title row has no 加功能 and no 編輯結構, but keeps pin and ⋯", () => {
+  it("the title row has no 加功能 and no 編輯結構; a wide screen has pin and ⋯ there, a phone has pin inside ⋯", () => {
     for (const phone of [true, false]) {
       setPhoneLayout(phone);
-      render(<SchemaLens tag={book} online canManage allTags={[book]} nodes={[]} />);
+      render(<ViewStripProvider value={{ present: !phone, moreOnly: phone, tools: null, more: document.body }}><SchemaLens tag={book} online canManage allTags={[book]} nodes={[]} /></ViewStripProvider>);
       const row = screen.getByRole("heading", { level: 1 }).parentElement!;
       expect(within(row).queryByRole("button", { name: "Add function" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Edit structure" })).toBeNull();
-      expect(within(row).getByRole("button", { name: "Pin tag" })).toBeInTheDocument();
-      expect(within(row).getByRole("button", { name: "Tag actions" })).toBeInTheDocument();
+      expect(within(row).queryByRole("button", { name: "Pin tag" }) === null).toBe(phone);
+      expect(screen.getByRole("button", { name: "Tag actions" })).toBeInTheDocument();
       // Fields keep their own entry.
       expect(screen.getByRole("button", { name: /Add field/ })).toBeInTheDocument();
+      if (phone) {
+        fireEvent.click(screen.getByRole("button", { name: "Tag actions" }));
+        expect(screen.getByRole("menuitem", { name: "Pin tag" })).toBeInTheDocument();
+      }
       cleanup();
     }
   });

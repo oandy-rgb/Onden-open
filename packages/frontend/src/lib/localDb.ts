@@ -218,7 +218,7 @@ export function reopenStalledLocalCopy(): Promise<boolean> {
   return reopening;
 }
 
-/** The page goes into the back/forward cache and is opened anew if it comes back (components/BuilderWorkspace.tsx, which says why): end
+/** The page goes into the back/forward cache and is opened anew if it comes back (lib/data/pageLeave.ts, which says why): end
  *  its worker, as closing the tab would. Calls fail from here on: a write that cannot be queued stays in its recovery entry, which the next page takes over. */
 export function endLocalCopyWithPage(): void {
   pageEnded = true;

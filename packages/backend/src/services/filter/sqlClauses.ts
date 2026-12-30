@@ -222,7 +222,9 @@ export function appendFilterClauses(
           break;
         case "contains":
           params.push(containsPattern(f.value ?? ""));
-          where.push(`${alias}.${sqlIdentifier(key)}::text ILIKE $${params.length}`);
+          // Never the bare column: PGroonga's index on the title would answer ILIKE too, and it misses one or two characters
+          // inside a word ("100%" for "0"), so which notes a view lists would hang on the plan (services/textSearch.ts).
+          where.push(`coalesce(${alias}.${sqlIdentifier(key)}::text, '') ILIKE $${params.length}`);
           break;
         case "empty":
           where.push(`(${alias}.${sqlIdentifier(key)} IS NULL OR ${alias}.${sqlIdentifier(key)}::text = '')`);

@@ -11,10 +11,7 @@ import { fontsPref } from "../lib/fontPrefs";
 import "./ObsidianImport.css";
 import "../styles/sidebar.css";
 import { focusSidebarTags, setSelectedId, useSelectedId, useNode, useAccessRevoked, useMembershipGated, addToast } from "../lib/appStore";
-import { canvasWriter, dayNoteParentPref, nodeActions, registerDeleteQuestion, taskWriter, writeErrors, endLocalCopyWithPage, stopAllSendingHere } from "../lib/data";
-import { onPageCached } from "../lib/pageHide";
-import { reloadPage } from "../lib/api";
-import { isTemporarySession } from "../lib/temporarySession";
+import { canvasWriter, dayNoteParentPref, nodeActions, registerDeleteQuestion, taskWriter, writeErrors, endPageInBackForwardCache } from "../lib/data";
 import { inkAutoShapePref } from "../lib/inkPrefs";
 import { useAppData } from "../lib/useAppData";
 import { useRegisterTaskRefs } from "../lib/taskRefs.app";
@@ -71,16 +68,9 @@ export { confirmBuildRuns } from "./workspace";
 import { useWorkspaceChunks, useOfflineWarmup, NotesWorkspace, NotesCenter, PaneView, loadWorkspaceContextMenu, WorkspaceInspector, WorkspaceOverlays, WorkspaceSidebar } from "./workspace";
 import { useShownBodies } from "../hooks/useShownBodies";
 
-// A page put into the back/forward cache is over, as if closed, and is opened anew if it comes back: WebKit keeps a
-// cached page's IndexedDB transaction open (the whole-copy save that leaving starts), and the next page then cannot
-// open the local copy, so what was typed just before is not sent. Its write locks go too (lib/data/sendingHere.ts).
-// Here and not in bootApp: the copy and the locks exist only once the workspace is loaded, the server's page and the
-// browser app's alike, and the sign-in page must not load the data layer.
-// A temporary session keeps its page whole: its copy is only in memory (docs/architecture/browser-app.md §3).
-onPageCached({
-  leave: () => { if (!isTemporarySession()) { stopAllSendingHere(); endLocalCopyWithPage(); } },
-  back: () => { if (!isTemporarySession()) reloadPage(); },
-});
+// Here and not in bootApp: the local copy and the write locks it lets go of exist only once the workspace is loaded, the
+// server's page and the browser app's alike, and the sign-in page must not load the data layer.
+endPageInBackForwardCache();
 
 // A delete that must ask first (lib/data/nodeActions) asks with the app's own dialog.
 registerDeleteQuestion((message, confirmLabel) => confirmDialog(message, { confirmLabel, danger: true }));

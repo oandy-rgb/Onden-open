@@ -48,6 +48,9 @@ import { PaneCommandsActive } from "../lib/paneCommands";
 import { dayIdLabel } from "../lib/timeLabels";
 
 const today = todayId();
+/** A day `n` days from today that this month's board shows: near the month's end that is before today, since days on may
+ *  lie past the last week it draws. */
+const dayInMonth = (n: number): string => addDays(today, Number(today.slice(8)) > 15 ? -n : n);
 const note = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
   id, title: id, slug: id, markdown: "", source_type: "manual", node_type: "content", ...extra,
 });
@@ -169,9 +172,9 @@ describe("the Tasks page as a calendar, wide screen", () => {
   });
 
   it("「日記」 shows the day being looked at: its note in full (a tap opens it), and follows the day chosen on the month", async () => {
-    const yesterday = addDays(today, -1);
+    const day = dayInMonth(1);
     seed([]);
-    setData((s) => ({ ...s, nodes: [...s.nodes, note("day-y", { title: yesterday, markdown: "昨天去了 DevFest" })] }));
+    setData((s) => ({ ...s, nodes: [...s.nodes, note("day-y", { title: day, markdown: "那天去了 DevFest" })] }));
     const onSelectNode = vi.fn();
     render(<TasksMode online onSelectNode={onSelectNode} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />);
     const pane = await planner();
@@ -179,10 +182,10 @@ describe("the Tasks page as a calendar, wide screen", () => {
     await userEvent.click(within(side).getByRole("tab", { name: "Journal" }));
     // Today has no note: one line to start it.
     expect(within(side).getByRole("button", { name: "Write something…" })).toBeTruthy();
-    // Yesterday, picked on the month: its words.
+    // The day beside it, picked on the month: its words.
     const month = within(pane).getByRole("complementary", { name: "Month and to do" });
-    await userEvent.click(within(month).getByRole("gridcell", { name: (name) => name.startsWith(dayIdLabel(yesterday)) }));
-    const words = await within(side).findByText("昨天去了 DevFest");
+    await userEvent.click(within(month).getByRole("gridcell", { name: (name) => name.startsWith(dayIdLabel(day)) }));
+    const words = await within(side).findByText("那天去了 DevFest");
     await userEvent.click(words);
     expect(onSelectNode).toHaveBeenCalledWith("day-y");
   });
@@ -260,7 +263,7 @@ describe("the Tasks page as a calendar, wide screen", () => {
   });
 
   it("the month says what is due in each day (two lines, then +N); a task dropped on a day is planned for it, with no time", async () => {
-    const day = addDays(today, 3);
+    const day = dayInMonth(3);
     seed([
       ...["r1", "r2", "r3"].map((id) => taskRow(id, null, { due_date: null, deadline: day })),
       taskRow("loose", null, { due_date: null }),
@@ -278,7 +281,7 @@ describe("the Tasks page as a calendar, wide screen", () => {
   });
 
   it("a task that already has a day, dropped on a month day: only the date changes (time kept), told without a raw date, and 復原 gives the old day back; a done task stays", async () => {
-    const day = addDays(today, 3);
+    const day = dayInMonth(3);
     seed([taskRow("dated", today, { time: "10:00" }), taskRow("finished", today, { status: "done" })]);
     const { container } = renderTasks();
     await userEvent.click(within(await planner()).getByRole("radio", { name: "Month" }));
@@ -448,8 +451,7 @@ describe("the Tasks page as a calendar, on a phone", () => {
     const { container } = renderTasks();
     await planner();
     await userEvent.click(screen.getByRole("radio", { name: "Month" }));
-    // A day of this month: near its end, five days on may lie past the last week the month shows.
-    const day = addDays(today, Number(today.slice(8)) > 15 ? -5 : 5);
+    const day = dayInMonth(5);
     await userEvent.click(container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!);
     expect(screen.getByRole("radio", { name: "Day" }).getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(day);

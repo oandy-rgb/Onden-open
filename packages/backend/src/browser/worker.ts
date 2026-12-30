@@ -32,6 +32,7 @@ import { isJournaled, MAX_BODY_BYTES, withCallerId } from "./journal.js";
 import { withIdSeed } from "../services/madeIds.js";
 import { bootFailure, bootFailureKind, judgeSchema } from "./schemaCheck.js";
 import { createSaveLoop, mayBeSaidDone, savingJobRunner, type SaveLoop } from "./saveLoop.js";
+import { programFiles } from "./programFiles.js";
 import { createRestoreRelay, isRestoreApply, type RestoreRelay } from "./restoreKept.js";
 import { checkDatabase, checkSavedDatabase, type RunSlice } from "./integrityCheck.js";
 import { createIntegrityWatch, damageRefusal, memoryIntegrityMarks, NO_MARK, openIntegrityMarks, type IntegrityWatch } from "./integrityWatch.js";
@@ -88,16 +89,16 @@ let savingRefused = false;
 /** When the page last sent a request: the background check waits for a quiet moment. */
 let lastRequestAt = performance.now();
 
-const PACKAGED_SNAPSHOT_TIMEOUT_MS = 90_000;
+// Before anything is downloaded: a dropped download is tried again, for PGlite's own fetches too.
+const program = programFiles(new URL("./", import.meta.url), self.fetch.bind(self));
+self.fetch = program.fetch;
 
 /** The packaged, already-migrated database (scripts/build-browser.mjs): a first open starts from it
  *  instead of running every migration in the browser. The file is a gzip tar named "snapshot.bin", not "*.gz": Android's
  *  asset packager unpacks ".gz" assets and drops the suffix. PGlite decides "compressed" from the blob's type, which a
  *  host gives by file name, so the type is set here and does not depend on the host. */
 async function packagedSnapshot(): Promise<Blob> {
-  // A fetch that never answers would hold the opening screen forever; the page's own timer only says it is stuck.
-  const response = await fetch(new URL("./snapshot.bin", import.meta.url), { signal: AbortSignal.timeout(PACKAGED_SNAPSHOT_TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`the packaged database could not be loaded (${response.status})`);
+  const response = await fetch(new URL("./snapshot.bin", import.meta.url));
   return new Blob([await response.arrayBuffer()], { type: "application/x-gzip" });
 }
 
@@ -292,7 +293,10 @@ async function appliedMigrations(): Promise<string[]> {
 }
 
 const bootMs0 = performance.now();
-const ready = boot();
+/** A program file that never came fails the start as what it is, whatever the step that needed it makes of it (PGlite may
+ *  wait forever, `migrate` would say the upgrade failed). */
+const programLost = program.lost.catch((error: unknown) => { throw bootFailure("not-downloaded", String(error)); });
+const ready = Promise.race([boot(), programLost]);
 ready.then(
   (running) => {
     post({ t: "ready", firstOpen: running.firstOpen, bootMs: Math.round(performance.now() - bootMs0), store: running.home.store.kind, otherCopy: running.home.otherCopy, unsureOfCopy: running.home.unsureOfCopy, forOtherCopy: running.home.forOtherCopy, seeded: running.seeded, temporary: running.temporary, welcomeNoteId: running.welcome, ...running.report });

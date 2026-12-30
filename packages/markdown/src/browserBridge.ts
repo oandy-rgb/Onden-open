@@ -49,7 +49,9 @@ export type BridgeDamage = "saved-copy-intact" | "saved-copy-damaged";
  *  or Postgres does not start on it). The page offers its download and 「重新開始」. */
 export type BootFailureKind = "newer-copy" | "upgrade-failed" | "damaged-copy"
   /** The notes are in a place this start cannot open: nothing was read, made or changed (backend browser/notesHome.ts). */
-  | "unreachable-copy" | "other";
+  | "unreachable-copy"
+  /** Part of the program could not be downloaded (backend browser/programFiles.ts, frontend lib/browserAppWorker.ts): the notes were not touched. */
+  | "not-downloaded" | "other";
 
 /** Whether this browser holds a second copy of the notes besides the one this start opens (backend browser/notesHome.ts):
  *  none, one that could be read, or one that is there but cannot be read. */

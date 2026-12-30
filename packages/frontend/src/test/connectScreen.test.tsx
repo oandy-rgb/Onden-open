@@ -61,7 +61,8 @@ describe("the consent page", () => {
   it("an AI that only reads a space says so on that row, and allowing never raises it", async () => {
     await open();
     fireEvent.change(screen.getByRole("combobox", { name: "Identity" }), { target: { value: "a1" } });
-    expect(screen.getByRole("heading", { name: "Spaces it can read and change" })).toBeInTheDocument();
+    // The heading claims no more than is true of every row under it.
+    expect(screen.getByRole("heading", { name: "Spaces it can read" })).toBeInTheDocument();
     expect(screen.getByText(/It can only read here/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", { allow: true, ai: { actor_id: "a1" }, access: "write", space_ids: [], days: 30 }));

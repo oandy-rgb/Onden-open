@@ -223,6 +223,14 @@ describe("設定 › AI: one row per AI", () => {
     expect(rowOf("MUSE").textContent).not.toContain("@muse");
   });
 
+  it("only reads in every space it is in: says where to change that, and the step opens the spaces", async () => {
+    keys = [key("k1")];
+    roles = [role("ai", { spaces: { open: "view", closed: "view" }, runtimes: [{ kind: "api", available: false, unavailable_reason: "no_space", answerer_seen_at: null }] })];
+    await openPage();
+    expect(sentenceOf(rowOf("AI"))).toBe("Set it to “Suggests” in a space, so it can suggest changes there.");
+    expect(steps(rowOf("AI"))).toEqual(["Choose what it may do"]);
+  });
+
   it("「Resume」 turns it on again", async () => {
     roles = [ownAi("muse", { enabled: false, paused: true }, true)]; codes = { muse: [code("muse")] };
     const user = await openPage();
@@ -427,7 +435,7 @@ describe("設定 › AI: a new AI is in no space until the owner adds it", () =>
     const user = await openPage();
     expect(screen.getByText(notInAnySpace)).toBeInTheDocument();
     // The next step replaces the API's own "needs a space" sentence; it is not said twice.
-    expect(screen.queryByText("Give it “Can edit” in a space, so it can suggest changes there.")).toBeNull();
+    expect(screen.queryByText("Set it to “Suggests” in a space, so it can suggest changes there.")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add AI to a space" }));
     const dialog = page();
     const open = within(dialog).getAllByRole("listitem").find((li) => within(li).queryByRole("button", { name: "AI in Lab: Not in" }) !== null)!;

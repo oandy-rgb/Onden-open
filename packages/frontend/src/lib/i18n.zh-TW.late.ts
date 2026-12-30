@@ -5076,7 +5076,6 @@ export const ZH_TW_LATE: Record<string, string> = {
   "{name} wants to connect to Onden": "{name} 想連到 Onden",
   "Allow only if you have just opened it.": "是你剛剛打開的，才按同意",
   "Spaces it can read": "可以讀的空間",
-  "Spaces it can read and change": "可以讀和修改的空間",
   "The program asks to read and change notes.": "這個程式要求讀取和修改筆記。",
   "The program only gets to read.": "這個程式只能讀取，不能修改筆記。",
   "It can only read here. Change that in Settings › AI.": "它在這裡只能看。要讓它修改，到設定 › AI 改。",

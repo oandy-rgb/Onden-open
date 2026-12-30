@@ -73,9 +73,17 @@ describe("the files the worker downloads to start", () => {
     expect(asked).toHaveLength(3);
   });
 
+  it("never asks the host for initdb.wasm, which the build does not ship, and does not call it lost", async () => {
+    const { asked, download } = answering(() => new Response("no", { status: 404 }));
+    const files = programFiles(FOLDER, download, TIMING);
+    expect((await files.fetch(new URL("initdb.wasm", FOLDER))).status).toBe(404);
+    expect(asked).toHaveLength(0);
+    expect(await isLost(files.lost)).toBe(false);
+  });
+
   it("leaves everything else alone: one ask, its answer as it is, nothing told", async () => {
     for (const [input, init] of [
-      [new URL("initdb.wasm", FOLDER)], ["https://notes.example/pglite.wasm"], ["https://other.example/onden/pglite.wasm"],
+      ["https://notes.example/pglite.wasm"], ["https://other.example/onden/pglite.wasm"],
       ["https://notes.example/onden/ocr/engine.wasm"], ["https://notes.example/onden/api/sync"], [new URL("pglite.wasm", FOLDER), { method: "HEAD" }],
     ] as Array<[URL | string, RequestInit?]>) {
       const { asked, download } = answering(() => new Response("no", { status: 404 }));

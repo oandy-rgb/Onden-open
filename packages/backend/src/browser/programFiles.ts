@@ -9,9 +9,11 @@ const WAITS_MS = [500, 1_500, 4_000, 8_000];
 /** A try that receives nothing for this long is given up (a slow download that keeps arriving never is). */
 const SILENCE_MS = 30_000;
 
-/** Its kinds of file, directly beside the worker. Not initdb.wasm: PGlite asks for it, the build leaves it out, and
- *  nothing waits for it (the packaged database is already made). */
-const STARTS_WITH_IT = /^(?!initdb\.wasm$)[\w-]+\.(bin|wasm|data)$/;
+/** Its kinds of file, directly beside the worker. */
+const STARTS_WITH_IT = /^[\w-]+\.(bin|wasm|data)$/;
+/** PGlite asks for it as it starts and only ever runs it to make a database from nothing, which the packaged database
+ *  never does, so the build leaves it out. It is answered here: asked of the host it was a 404 on every start. */
+const NEVER_SHIPPED = "initdb.wasm";
 /** Only the background damage check uses it: the notes open without it. Every other file here is part of the database. */
 const NOT_NEEDED_TO_OPEN = "amcheck.bin";
 
@@ -77,7 +79,8 @@ export function programFiles(folder: URL, download: typeof fetch, timing: { wait
     fetch: (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input, folder);
       const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-      return method === "GET" && isProgramFile(url) ? untilItComes(url) : download(input, init);
+      if (method !== "GET" || !isProgramFile(url)) return download(input, init);
+      return url.pathname.endsWith(`/${NEVER_SHIPPED}`) ? Promise.resolve(new Response(null, { status: 404 })) : untilItComes(url);
     },
   };
 }

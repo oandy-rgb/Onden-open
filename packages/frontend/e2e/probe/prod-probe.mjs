@@ -99,7 +99,7 @@ async function localEngine(engineName, url) {
     record(id("note-saved"), saved, saved ? "" : `${SAVE_LIMIT_MS / 1000} 秒內瀏覽器沒有存好`);
     if (!saved) await evidence("save");
 
-    await page.goto(url, { waitUntil: "commit" });
+    await consoleErrors.leaving(() => page.goto(url, { waitUntil: "commit" }));
     const again = await sampleBoot(page, { done: bootDone(page), limitMs: BOOT_LIMIT_MS });
     again.lines.forEach((l) => english.add(l)); gateSeen ||= again.gateSeen;
     const survived = again.doneAt !== null && (await search(page, word).catch(() => 0)) >= 1;
@@ -116,8 +116,10 @@ async function localEngine(engineName, url) {
     const flash = englishUiStrings([...english]);
     record(id("no-english-flash"), flash.length === 0, flash.length ? `畫面上出現英文：${flash.slice(0, 5).join(" ／ ")}` : "");
     record(id("no-member-gate"), !gateSeen, gateSeen ? "看到「正在確認工作區資料」閘門" : "");
-    const seenErrors = [...new Set(consoleErrors)];
-    for (const name of seenErrors) record(id(`console-error ${name}`), false, "主控台出現錯誤");
+    const firstText = new Map();
+    for (const e of consoleErrors.errors()) if (!firstText.has(e.name)) firstText.set(e.name, e.text);
+    const seenErrors = [...firstText.keys()];
+    for (const [name, text] of firstText) record(id(`console-error ${name}`), false, `主控台出現錯誤：${text.replace(/\s+/g, " ").slice(0, 200)}`);
     for (const listed of Object.keys(known)) if (listed.startsWith(id("console-error ")) && !seenErrors.includes(listed.slice(id("console-error ").length))) record(listed, true);
     if (!seenErrors.length) record(id("console-clean"), true);
     if (flash.length || gateSeen || seenErrors.length) await evidence("seen");

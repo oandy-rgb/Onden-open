@@ -31,7 +31,6 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 // Requests and errors the walk lets through, each with its reason. Anything else fails the last step.
 const ALLOWED_PROBLEMS = [
-  { kinds: ["http", "requestfailed", "console"], match: /initdb\.wasm/, reason: "the database engine asks for initdb.wasm on start; the packaged database never runs initdb (scripts/build-browser.mjs), so nothing waits for it — the same kind of miss as the PDF worker, but harmless today (a 404, the aborted request and the console line that go with it)" },
   // Found by the sub-path run (--prefix): the faces' stylesheet asks for /fonts/… from the host's root (src/styles/fonts.css), so a copy served
   // from a sub-folder loses its fonts. Not fixed here; allowed only on that run so the run shows everything else.
   ...(prefix !== "/" ? [{ kinds: ["http", "requestfailed", "console"], match: /\/fonts\/[\w.-]+\.woff2/, reason: "sub-path run: the fonts are asked for at the host's root (src/styles/fonts.css), so they are missing when the page is served from a sub-folder — the same kind of miss as the PDF worker, found by this run and not fixed here" }] : []),

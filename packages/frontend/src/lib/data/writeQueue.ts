@@ -578,16 +578,16 @@ function goesFirst(earlier: PendingWrite, later: TargetedWrite): boolean {
   return after !== null && targetIds(earlier, "node").includes(after);
 }
 
-/** Gives the note its row saying it has typing to send, unless it has one. In the queue's lane; `andSend`: drain after. */
+/** Gives the note its row saying it has typing to send, unless it has one. The row takes its place in the order of the call, as
+ *  any write's row does (recordWrite): what is written after this call (a delete) is behind the typing. `andSend`: drain after. */
 export async function queueTypingDue(noteId: string, { andSend = false } = {}): Promise<void> {
-  const mark = async () => {
+  const idemKey = randomUUID();
+  handedAt(idemKey);
+  await inRowOrder(async () => {
     if ((await getPendingWrites()).some((write) => typingDueNote(write) === noteId)) return;
-    await enqueue({ ...typingDueRequest(noteId), idemKey: randomUUID() });
-  };
-  // without `andSend` the caller is the drain, which holds the lane
-  if (!andSend) return mark();
-  await serialized(mark);
-  void flushPendingWrites();
+    await enqueue({ ...typingDueRequest(noteId), idemKey });
+  });
+  if (andSend) void flushPendingWrites();
 }
 
 /** A queued row that will not be sent goes to recovery: its request, or for typing to send, the recorded words. */
@@ -723,6 +723,8 @@ async function drain(): Promise<void> {
     });
     // Rows this pass has dealt with: each is tried once.
     const tried = new Set<string>();
+    // Rows left waiting behind a note's typing: what needs one of them waits too (writesNeeding), or it would arrive first.
+    const waiting: PendingWrite[] = [];
     for (;;) {
       // The queue is the only list, read again for each row: one may have left it (refused here or by the app's own
       // check of a newer save, moved to recovery), been rewritten in place (keptWrites.ts) or written late, ahead.
@@ -742,7 +744,11 @@ async function drain(): Promise<void> {
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
       const due = typingDue(write);
       // A note's typing and its other writes keep their order, one still on its way from a live page too.
-      if (queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && goesFirst(row, write))) continue;
+      if (queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && goesFirst(row, write))
+        || waiting.some((row) => writesNeeding(row, [write]).length)) {
+        waiting.push(write);
+        continue;
+      }
       // Never sent in an earlier form (pageLeave.ts). A row that cannot be rewritten (a full disk) still goes in the later
       // form: it is one key, the earlier page's record of it stays until the answer, and the queue behind it does not stop.
       const left = leftFormOf(write);

@@ -160,7 +160,7 @@ CREATE TABLE spaces (
   name text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('personal', 'shared', 'system')),
   owner_actor_id uuid REFERENCES actors(id) ON DELETE SET NULL,  -- personal 的主人
-  capabilities jsonb NOT NULL DEFAULT '{}',  -- {"publish": false, "external_ai": false, "backup": true}
+  capabilities jsonb NOT NULL DEFAULT '{}',  -- {"publish": false, "backup": true}
   deleted_at timestamptz
 );
 
@@ -506,7 +506,7 @@ v3 已依調查給出建議，以下請確認或推翻：
 3. **移除 reviewer 角色**：agent 寫入由發 token 者審核。
 4. **跨空間連結**：不露標題、看起來跟不存在一樣；邊與指標維持兩端可讀才顯示。
 5. **白板**：看不到的卡片不出現。
-6. **新共享空間的預設**：`publish` 關、`external_ai` 關、`backup` 開、`shared_seen` 關。
+6. **新共享空間的預設**：`publish` 關、`backup` 開、`shared_seen` 關。
 7. **agent**：改變可見範圍的動作只能提案，由具備該權限的人核准。
 8. **模組的個人進度**：每人一份（複習、RSS 已讀、稍後讀），共享空間可選「共享已讀」。代價：三個模組各改讀寫路徑。
 9. **移出共享空間**：預設只限管理者；管理者可在空間設定開放給編輯者。

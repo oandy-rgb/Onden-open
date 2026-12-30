@@ -22,7 +22,8 @@ export async function monthTokensUsed(agentActorId: string): Promise<number> {
   return r.rows[0]!.spent;
 }
 
-/** A space where the role is an editor and external AI is allowed in. */
+/** A space where the AI is a member who can edit. Membership alone is what lets an AI read a space; suggesting
+ *  a change there needs edit. */
 async function reachesAnySpace(agentActorId: string): Promise<boolean> {
   return (await q(
     `SELECT 1 FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL

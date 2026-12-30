@@ -240,6 +240,5 @@ self.addEventListener("fetch", (event) => {
   if (file) {
     if (ownComplete !== false) event.respondWith(fromKeptProgram(request, file));
   }
-  else if (PROGRAM.absent.some((path) => url.href === addressOf(path))) event.respondWith(new Response("not part of this program", { status: 404 }));
   else if (PROGRAM.onDemand.some((folder) => url.href.startsWith(addressOf(folder)))) event.respondWith(onDemandFile(request));
 });

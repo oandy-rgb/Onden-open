@@ -35,7 +35,7 @@
 
 import { useCallback, useRef } from "react";
 import { onAppResume } from "../appResume";
-import { decodeInk, mergeInk, encodeInk } from "@onden/markdown/ink";
+import { decodeInk, inkHasContent, mergeInk, encodeInk, type InkDocument } from "@onden/markdown/ink";
 import { mergeDropsSent, saveInk, keepUnsentInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult, type KeptWrite } from "../data";
 
 type InkSend = (nodeId: string, doc: InkSaveBase, base: InkSaveBase | null | undefined, options?: InkSaveOptions) => Promise<InkSaveResult>;
@@ -105,6 +105,8 @@ export class InkSaver {
   private readonly nodes = new Map<string, NodeState>();
   private readonly keeping = new Map<string, Keeping>();
   private readonly loading = new Set<string>();
+  /** The drawing the surface last left with before its first load answered, as text (saveBeforeLoad). */
+  private readonly leftWith = new Map<string, string>();
   /** Pointers pressed on the page while a kept row waits for its save (KEPT_UNCLAIMED_MS). */
   private readonly pressed = new Set<number>();
   private unwatchPointers: (() => void) | null = null;
@@ -144,8 +146,7 @@ export class InkSaver {
       if (this.keeping.get(nodeId) !== mine) return;
       if (this.loading.has(nodeId)) { mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS); return; }
       if (this.pressed.size > 0) { mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS); return; }
-      const { row, sealed } = this.takeKept(nodeId);
-      for (const r of [...sealed, ...(row ? [row] : [])]) void r.drop();
+      this.discardKept(nodeId);
     };
     mine.unclaimed = setTimeout(letGo, KEPT_UNCLAIMED_MS);
     if (!mine.busy) this.writeKept(nodeId, mine);
@@ -212,9 +213,9 @@ export class InkSaver {
   rebase(nodeId: string, doc: InkSaveBase | null, discardAdded = false): void {
     const state = this.state(nodeId);
     if (discardAdded) {
-      const kept = this.takeKept(nodeId);
-      for (const row of [...kept.sealed, ...(kept.row ? [kept.row] : [])]) void row.drop();
+      this.discardKept(nodeId);
     }
+    this.leftWith.delete(nodeId);
     state.server = state.own = doc;
     state.unsent = [];
     // Saves answered from now on were made before this: they say nothing about what the surface holds.
@@ -251,14 +252,25 @@ export class InkSaver {
     this.sendNow(nodeId, next, options, row, sealed);
   }
 
-  saveAdditive(nodeId: string, next: InkSaveDoc, options?: InkSaveOptions): void {
-    const { row, sealed } = this.takeKept(nodeId);
-    this.sendNow(nodeId, next, options, row, sealed, null);
-  }
-
   saveWithBase(nodeId: string, next: InkSaveDoc, base: InkSaveBase | null, options?: InkSaveOptions): void {
     const { row, sealed } = this.takeKept(nodeId);
     this.sendNow(nodeId, next, options, row, sealed, base);
+  }
+
+  /** The surface leaves with `current` before its first load has answered: added to whatever the server holds. A page can
+   *  leave more than once (hidden, then closed), and an untouched board has nothing to say: neither is sent. While strokes are
+   *  kept, the drawing always goes, an empty one too: it is made under their row's key and replaces it, so a stroke undone
+   *  before leaving is gone even when the page ends at once (removing the row takes longer than the page may have). */
+  saveBeforeLoad(nodeId: string, current: InkDocument, options?: InkSaveOptions): void {
+    const text = encodeInk(current);
+    if (!this.keeping.has(nodeId) && (!inkHasContent(current) || this.leftWith.get(nodeId) === text)) return;
+    this.leftWith.set(nodeId, text);
+    this.saveWithBase(nodeId, current, null, options);
+  }
+
+  private discardKept(nodeId: string): void {
+    const { row, sealed } = this.takeKept(nodeId);
+    for (const kept of [...sealed, ...(row ? [row] : [])]) void kept.drop();
   }
 
   setLoading(nodeId: string, loading: boolean): void {

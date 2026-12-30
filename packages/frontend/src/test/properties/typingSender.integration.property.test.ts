@@ -117,14 +117,17 @@ const run = async <T,>(page: Page, step: () => Promise<T>): Promise<T> => (await
 const flush = (page: Page) => run(page, () => page.tab.mods.writeQueue.flushPendingWrites());
 
 let opened = 0;
-async function openPage(): Promise<Page> {
+/** `offline`: the page opens with no network. */
+async function openPage({ offline = false } = {}): Promise<Page> {
   const tab = await w.createTab(`page${opened++}`, "devA");
   // (while this page is the newest: a module loaded later would be the newest page's)
   const record = await import("../../lib/data/typingRecord");
   const { typingSender } = await import("../../lib/data/typingSender");
   const page: Page = { tab, sender: typingSender, record };
-  await run(page, () => tab.mods.syncEngine.boot());
-  await flush(page);
+  if (offline) tabContext.run(tab, () => tab.goOffline());
+  const fate = offline ? "net" : "deliver";
+  await drive(inPage(page, () => tab.mods.syncEngine.boot()), fate);
+  await drive(inPage(page, () => tab.mods.writeQueue.flushPendingWrites()), fate);
   return page;
 }
 
@@ -192,6 +195,35 @@ describe.runIf(enabled)("sending recorded typing", () => {
     await flush(writer);
     expect(count(await bodyOf(note), "w-live")).toBe(1);
     expect(await queued(writer)).toEqual([]);
+  });
+
+  it.each([
+    ["a task added to it, then ticked", (note: string, made: string) => [
+      { method: "POST" as const, path: `/api/nodes/${note}/tasks`, body: JSON.stringify({ id: made, title: "made" }) },
+      { method: "PATCH" as const, path: `/api/tasks/${made}`, body: JSON.stringify({ status: "done" }) },
+    ], async (made: string) => (await q<{ value: string }>(`SELECT value FROM node_attributes WHERE node_id = $1 AND key = $2`, [made, "_task_status"])).rows[0]?.value, "done"],
+    ["a copy of it, then renamed", (note: string, made: string) => [
+      { method: "POST" as const, path: `/api/nodes/${note}/duplicate`, body: JSON.stringify({ id: made }) },
+      { method: "PATCH" as const, path: `/api/nodes/${made}`, body: JSON.stringify({ title: "changed" }) },
+    ], async (made: string) => (JSON.parse((await direct("GET", `/api/nodes/${made}`)).text) as { title: string }).title, "changed"],
+  ])("does not let a write that needs a waiting one overtake it: %s", async (_name, requests, read, expected) => {
+    start();
+    const note = await makeNote("start\n");
+    const writer = await openPage();
+    await edit(writer, note);
+    await type(writer, "w-held");
+    const other = await openPage();
+    await run(other, () => other.sender.queueDue());
+    const made = randomUUID();
+    // (a key of this run's own: the world's are counted from the start of each, and the database keeps the earlier answers)
+    for (const request of requests(note, made)) await run(other, () => other.tab.mods.writeQueue.submitWrite({ ...request, idemKey: randomUUID() }));
+    await flush(other);
+    await run(writer, () => writer.sender.noteTypingDue(note));
+    await flush(writer);
+    await flush(other);
+    expect(await recovery(other)).toEqual([]);
+    expect(await read(made)).toBe(expected);
+    expect(await queued(other)).toEqual([]);
   });
 
   it("sends typing after the note's create that is still waiting", async () => {
@@ -528,6 +560,39 @@ describe.runIf(enabled)("sending recorded typing", () => {
     expect(await unsent(page)).toEqual([]);
   });
 
+  // "rejected:" is the id of a card the local database holds; before that, this browser's storage alone holds it
+  it.each([["in browser storage", ""], ["in the local database", "rejected:"]])("keeps the words and one card when the page closes as soon as the card is %s", async (_where, id) => {
+    start();
+    const note = await makeNote("start\n");
+    const first = await openPage();
+    await edit(first, note, "never on the server\n");
+    await type(first, "w-closing");
+    kill(first);
+    // the next page sends the record, is refused, and closes once the card is there
+    const tab = await w.createTab("closing", "devA");
+    const writeRecovery = tab.mods.writeRecovery;
+    void w.start(tab, () => tab.mods.syncEngine.boot()).then(() => w.start(tab, () => tab.mods.writeQueue.flushPendingWrites()));
+    let stored = false;
+    for (let i = 0; i < 4000 && !stored; i++) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      stored = tabContext.run(tab, () => writeRecovery.getRecoveryWrites().some((card) => card.id.startsWith(id) && !!card.body?.includes("w-closing")));
+      if (stored) break;
+      if (w.idb.io.length) { const item = w.idb.io.shift()!; tabContext.run(item.tab as Tab, item.run); continue; }
+      const open = w.backend.inflight[0];
+      if (open) { await w.backend.respond(open, "deliver"); continue; }
+      await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
+      if (i % 10 === 9) await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(stored).toBe(true);
+    w.kill(tab, true, false);
+    const next = await openPage();
+    await flush(next);
+    const cards = await recovery(next);
+    expect(cards.filter((card) => card.body?.includes("w-closing")), JSON.stringify(cards)).toHaveLength(1);
+    expect(await unsent(next)).toEqual([]);
+    expect(await queued(next)).toEqual([]);
+  });
+
   it("takes the next words after the server saved a whole screen and merged it with another device's", async () => {
     start();
     const note = await makeNote("start\n\nmiddle\n\nend\n");
@@ -646,4 +711,194 @@ describe.runIf(enabled)("sending recorded typing", () => {
     process.stdout.write(`[typing-sender] ${JSON.stringify(tally)}\n`);
     expect(tally.typed).toBeGreaterThan(RUNS);
   }, 600_000);
+});
+
+// ── through the editor's draft (draftActions.ts, draftTyping.ts) ────────────
+
+type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions") };
+
+async function editorPage(options?: { offline: boolean }): Promise<EditorPage> {
+  const page = await openPage(options);
+  return { ...page, drafts: await import("../../lib/data/draftActions") };
+}
+const nodeOn = async (_page: EditorPage, note: string) => ({ ...JSON.parse((await direct("GET", `/api/nodes/${note}`)).text), id: note });
+/** The page opens the note's editor, on the note as the server has it (or as this page last read it: `markdown`). */
+async function show(page: EditorPage, note: string, markdown?: string): Promise<void> {
+  const node = await nodeOn(page, note);
+  await run(page, async () => {
+    const { setData } = page.tab.mods.appStore;
+    const row = { ...node, ...(markdown === undefined ? {} : { markdown }) };
+    setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), row] }));
+    page.drafts.resetDraftForNode(row);
+  });
+}
+const onScreen = (page: EditorPage, note: string) => tabContext.run(page.tab, () => page.drafts.readOverviewDraft(note)!.markdown);
+const status = (page: EditorPage) => tabContext.run(page.tab, () => page.tab.mods.appStore.getAppState().saveStatus);
+/** A key press: the whole text of the editor, with `word` on a new line after what it shows. */
+const press = (page: EditorPage, note: string, word: string) =>
+  tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown: `${page.drafts.readOverviewDraft(note)!.markdown}\n\n${word}` }));
+const settle = (page: EditorPage, note: string, fate: Fate = "deliver") => drive(inPage(page, () => page.drafts.settleNoteSaves(note)), fate);
+/** Time passes, with every request answered by `fate`, until the page is quiet. */
+const rest = (page: EditorPage, fate: Fate = "deliver") => drive(inPage(page, () => new Promise<void>((resolve) => setTimeout(resolve, 30_000))), fate);
+const bodyWrites = () => w.backend.log.filter((line) => / sends PATCH \/api\/nodes\//.test(line));
+
+describe.runIf(enabled)("the editor with recorded typing", () => {
+  it("sends the body and the title as two writes, and says saved", async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    press(page, note, "w-body");
+    tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { title: "named" }));
+    expect(status(page)).toBe("unsaved");
+    await rest(page);
+    expect(count(await bodyOf(note), "w-body")).toBe(1);
+    expect(JSON.parse((await direct("GET", `/api/nodes/${note}`)).text).title).toBe("named");
+    expect(bodyWrites().filter((line) => line.includes("title")).every((line) => !line.includes("markdown"))).toBe(true);
+    expect(status(page)).toBe("saved");
+    expect(await queued(page)).toEqual([]);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("holds each word once after typing offline, two reloads and more of the same paragraph", async () => {
+    start();
+    const note = await makeNote("start");
+    let page = await editorPage();
+    await show(page, note);
+    for (const word of ["w-one", "w-two", "w-three"]) {
+      tabContext.run(page.tab, () => page.tab.goOffline());
+      press(page, note, word);
+      await rest(page, "net");
+      expect(status(page)).toBe("queued");
+      expect(onScreen(page, note)).toContain(word);
+      kill(page);
+      page = await editorPage({ offline: true });
+      await show(page, note, "start");
+      await rest(page, "net");
+      expect(onScreen(page, note)).toContain(word);
+    }
+    page.tab.goOnline();
+    await rest(page);
+    await flush(page);
+    const body = await bodyOf(note);
+    for (const word of ["w-one", "w-two", "w-three"]) expect(count(body, word)).toBe(1);
+    expect(onScreen(page, note)).toBe(body);
+    expect(await recovery(page)).toEqual([]);
+    expect(await queued(page)).toEqual([]);
+  });
+
+  it("holds the words once when the answer is lost and the page reloads and types on", async () => {
+    start();
+    const note = await makeNote("start");
+    let page = await editorPage();
+    await show(page, note);
+    press(page, note, "w-lost");
+    await rest(page, "lose");
+    expect(count(await bodyOf(note), "w-lost")).toBe(1);
+    kill(page);
+    page = await editorPage();
+    await show(page, note);
+    await rest(page);
+    press(page, note, "w-after");
+    await rest(page);
+    const body = await bodyOf(note);
+    expect([count(body, "w-lost"), count(body, "w-after")]).toEqual([1, 1]);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("records what is typed before the record is open", async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-first" }));
+    await rest(page);
+    expect(count(await bodyOf(note), "w-first")).toBe(1);
+  });
+
+  it("shows another device's words only once its own are taken, and keeps both", async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    tabContext.run(page.tab, () => page.tab.goOffline());
+    press(page, note, "w-mine");
+    await rest(page, "net");
+    const theirs = await direct("PATCH", `/api/nodes/${note}`, { markdown: "w-theirs\n\nstart", base_markdown: "start" });
+    expect(theirs.status).toBe(200);
+    expect(onScreen(page, note)).toBe("start\n\nw-mine");
+    page.tab.goOnline();
+    await rest(page);
+    await flush(page);
+    const body = await bodyOf(note);
+    expect([count(body, "w-theirs"), count(body, "w-mine")]).toEqual([1, 1]);
+    expect(onScreen(page, note)).toBe(body);
+    // and the next words go onto the text now shown
+    press(page, note, "w-next");
+    await rest(page);
+    const after = await bodyOf(note);
+    expect([count(after, "w-theirs"), count(after, "w-mine"), count(after, "w-next")]).toEqual([1, 1, 1]);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("says rejected and gives the words to the person when the note is gone", async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    expect((await direct("DELETE", `/api/nodes/${note}`)).status).toBe(200);
+    press(page, note, "w-gone");
+    expect(await settle(page, note)).toBe(false);
+    await rest(page);
+    expect(status(page)).toBe("rejected");
+    expect((await recovery(page)).some((card) => card.body?.includes("w-gone"))).toBe(true);
+  });
+
+  it("is safe to reload and to sign out offline, and the words come back", async () => {
+    start();
+    const note = await makeNote("start");
+    let page = await editorPage();
+    await show(page, note);
+    tabContext.run(page.tab, () => page.tab.goOffline());
+    press(page, note, "w-kept");
+    expect((await drive(inPage(page, () => page.drafts.prepareEditorForReload()), "net"))!.kind).toBe("safe");
+    expect(await drive(inPage(page, () => page.drafts.prepareEditorForExit()), "net")).toBe(true);
+    kill(page);
+    page = await editorPage();
+    await flush(page);
+    expect(count(await bodyOf(note), "w-kept")).toBe(1);
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("sends the words before a delete that follows them", async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    press(page, note, "w-before");
+    await run(page, async () => {
+      page.drafts.sendNoteEditsNow(note);
+      await page.tab.mods.writeQueue.submitWrite({ method: "DELETE", path: `/api/nodes/${note}`, body: null, idemKey: randomUUID() });
+    });
+    await rest(page);
+    await flush(page);
+    const sent = w.backend.log.filter((line) => line.includes(` sends `) && line.includes(note));
+    expect(sent.findIndex((line) => line.includes("w-before"))).toBeGreaterThanOrEqual(0);
+    expect(sent.findIndex((line) => line.includes("w-before"))).toBeLessThan(sent.findIndex((line) => line.includes("sends DELETE")));
+    expect(await recovery(page)).toEqual([]);
+  });
+
+  it("sends the words of an editor that closes before its save is due", async () => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await show(page, note);
+    press(page, note, "w-left");
+    await show(page, other);
+    await rest(page);
+    await flush(page);
+    expect(count(await bodyOf(note), "w-left")).toBe(1);
+    expect(await queued(page)).toEqual([]);
+  });
 });

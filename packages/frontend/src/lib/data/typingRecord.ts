@@ -306,6 +306,8 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
   return {
     /** The text the editor shows. */
     get text(): string { return doc.toString(); },
+    /** Whether any of it is still to be taken by the server (its own edits, or the words of an earlier page it was made on). */
+    get unsent(): boolean { return !!pending || made(slot) > 0 || (slot.after.length > 0 && slot.screen !== slot.base); },
     /** Whether all of it is on the device (false: say so, and ask before leaving). */
     get onDevice(): boolean { return !pending && onDisk === slot; },
 

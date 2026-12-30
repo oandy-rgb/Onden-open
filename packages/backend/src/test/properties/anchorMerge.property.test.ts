@@ -144,9 +144,21 @@ describe("one head's text wins outright: its anchors are taken as they are (reso
 
 // review of PR #1853, point 14: the property must reach the rules it states, not only pass
 describe("the scenarios reach the branches of the rule", () => {
+  /** Two writers place one paragraph's anchor differently. The random scenarios meet this about once in 150, so a run can miss it: this one always runs. */
+  const PLACED_DIFFERENTLY: Parameters<typeof build>[0] = {
+    paras: [
+      ["宇壬盈午亥壬。", "來乙丙收丙寒地未暑。"],
+      ["玄癸張甲往戊地冬丁月。", "藏盈子寒來未辰。", "天子壬洪黃己亥玄。"],
+      ["丑巳秋寅暑。", "月秋洪月壬寒辛黃申來午亥。", "月甲天宙戌酉子。"],
+    ],
+    heads: [
+      [{ para: 0, sentence: 0, text: "宙收玄卯來。" }, { para: 6, sentence: 3, text: "丑申列午列昃往寅地亥辰宿。" }],
+      [{ insertAfter: 1, text: ["洪未辰宇張亥寒。", "來亥戊庚藏日地。", "宙丁申日宇宿洪戌盈未辛己。", "丑丁寒癸己。"] }, { para: 9, sentence: 0, text: "往辛乙丁秋癸。" }],
+    ],
+  };
   it("anchors only one head holds, and anchors two writers place differently (the `maybe` rule), both occur", () => {
     let single = 0, disagree = 0, settled = 0;
-    check(fc.property(scenario, (s) => {
+    const look = (s: Parameters<typeof build>[0]) => {
       const { base, heads, merged } = build(s);
       const out = new Map(mergeAnchors({ base, heads, merged }, moveFacts).map((a) => [a.anchorId, a] as const));
       const writers = heads.filter((h) => h.text !== base.text);
@@ -164,7 +176,9 @@ describe("the scenarios reach the branches of the rule", () => {
         const placeSays = new Set([...says].map((t) => { const x = JSON.parse(t) as AnchorFact; return canonical({ s: x.status, f: x.from, t: x.to, c: x.candidate }); }));
         if (placeSays.size > 1) { disagree++; expect(out.get(id)!.status).toBe("maybe"); expect([out.get(id)!.from, out.get(id)!.to]).toEqual([0, 0]); }
       }
-    }), 150);
+    };
+    look(PLACED_DIFFERENTLY);
+    check(fc.property(scenario, look), 150);
     expect(single, "no scenario had an anchor only one head holds").toBeGreaterThan(0);
     expect(disagree, "no scenario reached the disagreement rule").toBeGreaterThan(0);
     expect(settled, "no scenario had a writer that knows beside one that guesses").toBeGreaterThan(0);

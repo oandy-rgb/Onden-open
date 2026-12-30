@@ -37,7 +37,7 @@ function device() {
 }
 
 const BUILD = (build: string, files: Record<string, string>) => ({
-  program: { build, files: Object.entries(files).map(([path, body]) => ({ path, size: body.length, sha256: sha(body) })), onDemand: ["ocr/1/"], absent: ["initdb.wasm"] },
+  program: { build, files: Object.entries(files).map(([path, body]) => ({ path, size: body.length, sha256: sha(body) })), onDemand: ["ocr/1/"] },
   files,
 });
 
@@ -119,7 +119,6 @@ describe("the program kept on a device", () => {
     expect(await sw.get("worker.js?temp=1")).toBe(v1.files["worker.js"]);
     expect(await sw.get("?view=notes", "navigate")).toBe("page 1");
     expect(await sw.get("index.html", "navigate")).toBe("page 1");
-    expect(await sw.get("initdb.wasm")).toBe("not part of this program");
     expect(await sw.get("build.json")).toBeNull();
   });
 

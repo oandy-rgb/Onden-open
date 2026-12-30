@@ -11,10 +11,7 @@ const SERVICE_WORKER = "media-sw.js";
  *  and pdf.js's decoders for scanned pictures and character maps (~2 MB, of which a file asks for a few). */
 const ON_DEMAND = ["ocr/", "pdfjs/"];
 /** Not part of the program a page loads: the worker itself, what must always be asked of the host, what the build leaves behind. */
-const NOT_KEPT = (path) => path === SERVICE_WORKER || path === "build.json" || path === "_headers" || path.endsWith(".meta.json") || path === "initdb.wasm";
-/** Asked for although the build does not ship it (PGlite fetches initdb as it starts and never needs it: the packaged database). A host
- *  answers 404; with no network the Service Worker says the same, where a failed request would be an error on every start. */
-const ABSENT = ["initdb.wasm"];
+const NOT_KEPT = (path) => path === SERVICE_WORKER || path === "build.json" || path === "_headers" || path.endsWith(".meta.json");
 /** What the local backend fetches as it starts, by names that stay the same from build to build (scripts/build-browser.mjs
  *  bundleWorker, packageSnapshot): the index does not name them, so the kept copy is given up for a newer build only once
  *  the host answers for these too (browser-sw/kept-program.js hostServesPage). */
@@ -40,7 +37,7 @@ export function programManifest(dir, build) {
   // A renamed file must fail the build, not quietly drop out of the check.
   const missing = STARTUP.filter((path) => !files.some((file) => file.path === path));
   if (missing.length) throw new Error(`the browser build has no ${missing.join(", ")}: update STARTUP in scripts/browserProgram.mjs`);
-  return { build, files, onDemand: [...onDemand], startup: STARTUP, absent: ABSENT.filter((path) => !files.some((file) => file.path === path)) };
+  return { build, files, onDemand: [...onDemand], startup: STARTUP };
 }
 
 export function writeServiceWorker(outDir, build, frontend) {

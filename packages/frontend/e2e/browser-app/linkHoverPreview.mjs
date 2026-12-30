@@ -114,6 +114,10 @@ try {
   await page.mouse.move(5, 5);
   const plainLink = await linkInEditor("目標筆記");
   check("editor: the link is on screen", !!plainLink);
+  // Just after the page opened something may still cover it for a moment, and a mouse that never moves again then opens
+  // nothing (moving it does). Start once the link has been what is under the mouse for half a second.
+  let onTop = 0;
+  await until(page, async () => (onTop = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".cm-md-link"), plainLink) ? onTop + 1 : 0) >= 5, 10_000);
   await page.mouse.move(plainLink.x, plainLink.y);
   await page.waitForTimeout(OPEN_MS - 200);
   check("editor, mouse: nothing before the delay", !(await cardOpen(page)));

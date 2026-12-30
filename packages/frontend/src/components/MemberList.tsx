@@ -5,6 +5,7 @@ import { dateLabel } from "../lib/timeLabels";
 import { snippetPlainText } from "@onden/markdown";
 import { displayTitle } from "../lib/noteLabel";
 import "./MemberList.css";
+import { classNames } from "../lib/utils";
 import { Pressable } from "./ui";
 
 // A set of notes as the 「全部」 tab lists it — a tag page's members, a note's
@@ -44,22 +45,24 @@ export default function MemberList({ nodes, fields, onOpenNode, flat }: Props) {
   const columns = fields.filter((field) => fieldKey(field) && field.type !== "media"
     && nodes.some((node) => String(valueOf(node, field)).trim() !== ""));
   if (columns.length === 0 || (phone && !flat)) {
-    // The phone has no room for columns: each member is its title and, under
-    // it, the values it has on one faint line (field names stay out of it).
-    const showValues = phone && !flat && columns.length > 0;
+    // The phone has no room for columns: each member is its title with when it
+    // changed at the right and, under it, the values it has on one faint line
+    // (field names stay out of it).
+    const stacked = phone && !flat;
     // Wide titles-only list: each row also says when it changed and how it begins.
     const rich = !phone && !flat;
     return (
-      <ul className={flat ? "tag-member-list tag-member-list--flat" : rich ? "tag-member-list tag-member-list--rich" : "tag-member-list"}>
+      <ul className={classNames("tag-member-list", flat && "tag-member-list--flat", rich && "tag-member-list--rich", stacked && "tag-member-list--phone")}>
         {nodes.map((node) => {
           const date = !flat ? dateLabel(node.updated_at, "short") : "";
-          const values = showValues ? [date, ...columns.map((field) => String(valueOf(node, field)).trim())].filter(Boolean) : [];
-          const meta = rich ? [date, bodyExcerpt(node)].filter(Boolean).join(" · ") : "";
+          const meta = rich ? [date, bodyExcerpt(node)].filter(Boolean).join(" · ")
+            : stacked ? columns.map((field) => String(valueOf(node, field)).trim()).filter(Boolean).join(" · ") : "";
           return (
             <li key={node.id}>
               <Pressable type="button" onClick={() => onOpenNode?.(node.id)}>
                 <span className="tag-member-title phone-list-text">{displayTitle(node.title)}</span>
-                {(values.length > 0 || meta) && <span className="tag-member-values phone-small-label">{meta || values.join(" · ")}</span>}
+                {stacked && date && <span className="tag-member-when">{date}</span>}
+                {meta && <span className="tag-member-values phone-small-label">{meta}</span>}
               </Pressable>
             </li>
           );

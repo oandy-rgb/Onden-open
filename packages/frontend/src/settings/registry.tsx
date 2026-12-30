@@ -19,7 +19,7 @@ import { moduleDeclaration } from "../modules/manifests";
 import { getLocalePref, setLocalePref, t, useT, type LocalePref } from "../lib/i18n";
 import { DEVICE_COPY_SECTION, isOnThisDevice } from "./SettingRenderer";
 import SpacesAndMembers from "./spacesAndMembers";
-import AiSettings from "./ai";
+import AiSettings, { StartElsewhereSettings } from "./ai";
 import ModulesSetting from "./ModulesSetting";
 import TimeSetting, { DayStartSetting } from "./TimeSetting";
 import ShortcutsSetting from "./ShortcutsSetting";
@@ -63,8 +63,8 @@ export const TABS: TabSpec[] = [
   // Who can see which notes (docs/architecture/spaces.md).
   { id: "spaces",     label: "Spaces and members", icon: <Users size={16} />, listSection: "workspace" },
   // The owner's AI: connections (API keys, connection codes) and the AIs that use them. Visible even while the
-  // AI feature is off: it is where it is turned on.
-  { id: "ai",         label: "AI",         icon: <Bot size={16} />, listSection: "workspace", ownerOnly: true },
+  // AI feature is off: it is where it is turned on. Everyone else has only their own settings here (「在外部 App 開始」).
+  { id: "ai",         label: "AI",         icon: <Bot size={16} />, listSection: "workspace" },
   // The feature list: what this workspace has on, and each feature's own page
   // (docs/architecture/module-library.md).
   { id: "modules",    label: "Features",   icon: <Blocks size={16} />, listSection: "workspace" },
@@ -438,6 +438,15 @@ export const SETTINGS: SettingDef[] = [
     frame: "own",
     type: "custom",
     component: AiSettings,
+  },
+  {
+    id: "ai.startElsewhere",
+    tab: "ai",
+    label: "",
+    keywords: ["app", "link", "copy", "develop", "code", "repo", "T3 Code", "外部", "連結", "開發", "寫程式", "專案"],
+    frame: "own",
+    type: "custom",
+    component: StartElsewhereSettings,
   },
 
   // ── Features ──

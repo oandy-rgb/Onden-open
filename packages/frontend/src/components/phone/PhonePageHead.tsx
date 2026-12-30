@@ -1,4 +1,4 @@
-import { MoreHorizontal, Search, type LucideIcon } from "lucide-react";
+import { ChevronLeft, MoreHorizontal, Search, type LucideIcon } from "lucide-react";
 import { Fragment, isValidElement, useLayoutEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useT } from "../../lib/i18n";
@@ -13,7 +13,8 @@ import "./PhonePageHead.css";
 //   <PhonePageHead title={t("Review")} note={t("{n} left", { n })} actions={[…]} menu={[…]} />
 //   <PhonePageHead tabs={[{ id, label, current, onSelect }]} label={t("Reading")} primary={…} />
 //
-// Left: the tabs (the chosen one is always in view), or the page's name (once on a screen). Right: at most two icons and one filled
+// Left: the tabs (the chosen one is always in view), the page's name (once on a screen), or a way back and the
+// page's own tab row (`row`: a tag page's views), whose ⋯ the page puts in the slot (`slotRef`). Right: at most two icons and one filled
 // button. Search is always the first icon and the head adds it itself; the second is the page's one
 // action, or ⋯ when there is more than one thing to hold (the other actions, then `menu`).
 // Its height, with the top safe area, is --ac-topbar-height (styles/chrome-heights.css): a page
@@ -62,8 +63,9 @@ type Common = {
 };
 
 type Props = Common & (
-  | { title: string; /** A quiet word beside the name (「剩 14 張」), or one small control. */ note?: ReactNode; tabs?: never; label?: never }
-  | { tabs: readonly PhoneHeadTab[]; /** The tab row's accessible name. */ label: string; title?: never; note?: never }
+  | { title: string; /** A quiet word beside the name (「剩 14 張」), or one small control. */ note?: ReactNode; tabs?: never; label?: never; row?: never; back?: never; slotRef?: never }
+  | { tabs: readonly PhoneHeadTab[]; /** The tab row's accessible name. */ label: string; title?: never; note?: never; row?: never; back?: never; slotRef?: never }
+  | { row: ReactNode; back: { label: string; onBack: () => void }; /** Where the page draws what follows search. */ slotRef?: (el: HTMLElement | null) => void; title?: never; note?: never; tabs?: never; label?: never }
 );
 
 export default function PhonePageHead(props: Props) {
@@ -109,7 +111,15 @@ function Head({ actions = [], menu = [], primary, ...left }: Props) {
   }, [currentTab]);
   return (
     <header ref={header} className="phone-page-head" {...{ [TOP_BAR_ATTR]: "" }}>
-      {left.tabs ? (
+      {left.back ? (
+        <>
+          <Button type="button" variant="icon" size="sm" className="phone-page-head__back" onClick={left.back.onBack}
+            title={left.back.label} aria-label={left.back.label}>
+            <ChevronLeft size={20} aria-hidden="true" />
+          </Button>
+          <div className="phone-page-head__row">{left.row}</div>
+        </>
+      ) : left.tabs ? (
         <TabList className="phone-page-head__tabs" label={left.label}>
           {left.tabs.map((tab) => (
             <Tab key={tab.id} id={tab.domId} controls={tab.controls} selected={tab.current} tapTarget={false} onClick={tab.onSelect}
@@ -129,6 +139,7 @@ function Head({ actions = [], menu = [], primary, ...left }: Props) {
           title={t("Search")} aria-label={t("Search")}>
           <Search size={20} aria-hidden="true" />
         </Button>
+        {left.slotRef && <div className="phone-page-head__slot" ref={left.slotRef} />}
         {lone && <HeadAction action={lone} />}
         {folded.length > 0 && (
           <Button ref={popover.anchor} type="button" variant="icon" size="sm" className="phone-page-head__more"

@@ -55,6 +55,7 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
       headerActions={headerActions}
       inspectorToggle={wiring.inspectorToggle}
       actions={actions}
+      place={node.space_id ? { nodeId: node.id, spaceId: node.space_id } : undefined}
       displayRows={editor?.displayRows}
       onDuplicate={() => { void nodeActions.duplicate(node.id); }}
       onExport={wiring.exportNote}

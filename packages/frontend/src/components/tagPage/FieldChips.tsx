@@ -12,6 +12,7 @@ import { Pressable } from "../ui";
 import type { FieldModel } from "./fieldModel";
 import type { TagTreeModel } from "./tagTreeModel";
 import type { useSchemaDraft } from "./structure/useSchemaDraft";
+import { usePhonePage } from "../viewTabs";
 
 const keyOf = (f: FieldDef) => f.name || f.key || "";
 
@@ -28,6 +29,8 @@ export default function FieldChips({ tag, draft, fieldModel, tree, canManage }: 
   canManage: boolean;
 }) {
   const t = useT();
+  // A phone lists the names on one faint line; with names there, the add button is its ＋ alone.
+  const phone = usePhonePage();
   const { fields, setFields, save, flush } = draft;
   const { inheritedFields, promotable, clashesOf, fieldClashes } = fieldModel;
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -104,8 +107,8 @@ export default function FieldChips({ tag, draft, fieldModel, tree, canManage }: 
           );
         })}
         {canManage && (
-          <Pressable type="button" className="tag-field-add" onClick={(event) => open(null, event.currentTarget)}>
-            <Plus size={16} aria-hidden="true" />{t("Add field")}
+          <Pressable type="button" className="tag-field-add" aria-label={t("Add field")} onClick={(event) => open(null, event.currentTarget)}>
+            <Plus size={16} aria-hidden="true" />{!phone ? t("Add field") : fields.length + inheritedFields.length === 0 && t("Fields")}
           </Pressable>
         )}
       </div>

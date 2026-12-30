@@ -699,7 +699,16 @@ export function stripXmlForbidden(xml: string): string {
   return xml.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "");
 }
 export { escapeRegExp } from "./escapeRegExp.js";
+// Here, not the root entry: whether a link the person typed may be handed to another app (the list is in urlSchemes).
+export { isAppLink } from "./urlSchemes.js";
 /** Whether a text of `length` UTF-16 units may not be written where one of `was` units stood (0: nothing, a new note). A
  *  note can be over a cap already (two devices' words merged, or stored before the cap): it is still written while it does
  *  not get longer, or nobody could edit it down. */
 export const grewPastCap = (length: number, was: number, cap: number): boolean => length > cap && length > was;
+
+/** A preference kept per space (`aiAnswerer`, `startElsewhere`) holds at most this many entries. */
+export const SPACE_PREF_MAX = 200;
+/** 「在外部 App 開始」: the longest id of a way of opening, value of a way (a link of one's own), and project. */
+export const START_WAY_MAX = 40;
+export const START_VALUE_MAX = 2000;
+export const START_PROJECT_MAX = 500;

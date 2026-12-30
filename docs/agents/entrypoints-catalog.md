@@ -586,7 +586,16 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（168）
+## 共用邏輯（169）
+
+### 帳號偏好裡每個空間一筆（兩台各改不同空間都留著、同一空間後改的贏、關掉留記號）
+
+- 入口：`frontend/src/lib/spaceMarks.ts`（`createSpaceMarks`）　項目 `space-marks`
+- 寫法：`import { createSpaceMarks } from "./lib/spaceMarks";
+const marks = createSpaceMarks<{ on: boolean; at: number }>({ isKey: (key) => key !== "", read: (raw, at) => ({ on: raw.on === true, at }), forgotten: (e) => !e.on, tie: (e) => String(e.on) });
+const next = marks.put(null, "space", { on: true });`
+- 取代：每個「按空間記住」的偏好各寫一套解析、合併、清舊記號
+- 為什麼：兩台合併的規則只有一份；後端 services/actorPrefs.ts 的 perSpace 守同樣的上限。
 
 ### 筆記的字要離開 app 給別人看（發布網站、摘要、RSS、匯出網頁）：去掉 HTML 註解和隱藏的 key:: 行
 

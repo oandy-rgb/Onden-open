@@ -2,6 +2,7 @@
 // cards and add form, the same connection-code and AI blocks, the one way an AI is made, and the ONE standing writer, so the two screens
 // never keep two copies. Nothing here imports 「空間與成員」.
 export { default } from "./AiSettings";
+export { default as StartElsewhereSettings } from "./StartElsewhereSettings";
 export { default as AiActivity } from "./AiActivity";
 export { default as AiRoleStatus } from "./AiRoleStatus";
 export { default as ApiConnectionForm, connectionFields, connectionPrices, EMPTY_CONNECTION } from "./ApiConnectionForm";

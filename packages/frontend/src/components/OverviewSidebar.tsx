@@ -362,7 +362,8 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                     onCommit={() => actions.renameNode(item.id, rename.draft)} onCancel={() => rename.setNodeId(null)} />
                 : <NoteTitle item={item} isTagNode={isTagNode} shortcuts={shortcutsOf.get(item.id) ?? 0} />}
             </Pressable>
-            {mobileLayout && !expanded && <span className="sb-folder-count">{children.length + pointerChildren.length}</span>}
+            {/* Shown only while 設定 › 外觀 「資料夾旁顯示筆記數」 is on (settings/appearance.ts). */}
+            <span className="sb-folder-count">{children.length + pointerChildren.length}</span>
             {canDeleteRow(item) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(item.id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
           </div>
           {!flat && expanded && (children.length > 0 || pointerChildren.length > 0) && (
@@ -650,7 +651,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                     <span className="search-result-path phone-small-label">{path.join(" › ")}</span>
                   )}
                   <span className="sb-item-title phone-list-text">{node_type === TAG_NODE_TYPE && <span className="sb-tag-hash" aria-hidden>#</span>}<SnippetText snippet={{ text: title, ranges: titleIndices }} markClassName="search-hl" /></span>
-                  {snippet && <span className="obsidian-search-snippet phone-small-label"><SnippetText snippet={snippet} oneLine /></span>}
+                  {snippet && <span className="obsidian-search-snippet phone-small-label"><SnippetText snippet={snippet} markClassName="search-hl" oneLine /></span>}
                 </Pressable>
                 {node && canDeleteRow(node) && <Pressable className="obsidian-delete-btn" onClick={() => actions.deleteNode(id)} aria-label={t("Delete")} title={t("Delete")}><Trash2 size={12} /></Pressable>}
               </div>
@@ -664,7 +665,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                 <div className="sb-virt-spacer" style={{ "--sb-spacer-h": `${start * virtRow}px` } as React.CSSProperties} />
                 {flatRows.slice(start, end).map((row: FlatRow) =>
                   row.kind === "space"
-                    ? row.label ? <SpaceHeading key={`space-${row.spaceId}`} spaceId={row.spaceId} label={row.label} shared={sharedSpaceIds.has(row.spaceId)} dropping={tree.dropSpaceId === row.spaceId} /> : null
+                    ? row.label ? <SpaceHeading first={row === flatRows[0]} key={`space-${row.spaceId}`} spaceId={row.spaceId} label={row.label} shared={sharedSpaceIds.has(row.spaceId)} dropping={tree.dropSpaceId === row.spaceId} /> : null
                     : row.kind === "spaceEmpty"
                     ? <SpaceEmptyRow key={`empty-${row.spaceId}`} spaceId={row.spaceId} label={spaceLabels.get(row.spaceId) ?? ""} noNotes={!spacesWithNotes.has(row.spaceId)} dropping={tree.dropSpaceId === row.spaceId} onCreate={createInSpace} />
                     : row.kind === "pointer"
@@ -688,7 +689,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
             if (spaceGroups) {
               return <>{spaceGroups.map((g) => (
                 <div key={`space-${g.spaceId}`} className="sb-space-group">
-                  {g.label && <SpaceHeading spaceId={g.spaceId} label={g.label} shared={sharedSpaceIds.has(g.spaceId)} dropping={tree.dropSpaceId === g.spaceId} />}
+                  {g.label && <SpaceHeading first={g === spaceGroups[0]} spaceId={g.spaceId} label={g.label} shared={sharedSpaceIds.has(g.spaceId)} dropping={tree.dropSpaceId === g.spaceId} />}
                   {g.roots.length === 0 && <SpaceEmptyRow spaceId={g.spaceId} label={g.label} noNotes={!spacesWithNotes.has(g.spaceId)} dropping={tree.dropSpaceId === g.spaceId} onCreate={createInSpace} />}
                   {g.roots.map((item) => renderItem(item, 0, new Set()))}
                 </div>

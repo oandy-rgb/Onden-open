@@ -9,75 +9,38 @@
 // list no longer has at all (deleted, not in this space) is forgotten, and only once the account's own value has been
 // read (useNoteChat), so an older copy never overwrites a newer choice made on another device.
 //
-// One entry per space with the time it was set, merged entry by entry (`merge`): two devices choosing in different
-// spaces both keep theirs, and for one space the later choice wins. A forgotten entry stays as a dated mark
-// (`roleId: null`) for a month, otherwise the merge would bring the other device's older copy of it back.
+// One entry per space with the time it was set, merged entry by entry (lib/spaceMarks); a forgotten choice is the
+// mark `roleId: null`.
 
 import { isUuid } from "@onden/markdown";
 import { createAccountPref } from "../../lib/accountPrefStore";
 import { PREFS } from "../../lib/prefs";
+import { createSpaceMarks, type SpaceMarks } from "../../lib/spaceMarks";
 import { usableRoles, type HandOptions, type HandPick } from "../../lib/handToAi";
 
 type Entry = { roleId: string | null; runtime?: "api" | "mcp"; at: number };
-/** Space id → that space's choice. The server refuses more than MAX_SPACES (services/actorPrefs.ts). */
-type AnswererPicks = Record<string, Entry>;
-const MAX_SPACES = 200;
-const MARK_MS = 30 * 24 * 3600 * 1000;
-/** A time further ahead than this is a clock that runs fast (or a damaged value): it counts as now, so one device can never win for good. */
-const CLOCK_SLACK_MS = 5 * 60 * 1000;
+/** Space id → that space's choice. */
+type AnswererPicks = SpaceMarks<Entry>;
 /** A note outside any space (none today) shares one key. */
 const NO_SPACE = "-";
 
-const isSpaceKey = (key: string): boolean => key === NO_SPACE || isUuid(key);
-
-function parseAnswererPicks(value: unknown): AnswererPicks | null {
-  const now = Date.now();
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const out: AnswererPicks = {};
-  for (const [space, entry] of Object.entries(value)) {
-    const e = entry as { roleId?: unknown; runtime?: unknown; at?: unknown } | null;
-    if (!isSpaceKey(space) || !e || typeof e.at !== "number" || !Number.isSafeInteger(e.at) || e.at <= 0) continue;
-    if (e.roleId !== null && !(typeof e.roleId === "string" && isUuid(e.roleId))) continue;
-    const at = e.at > now + CLOCK_SLACK_MS ? now : e.at;
-    out[space] = e.roleId === null ? { roleId: null, at }
-      : e.runtime === "api" || e.runtime === "mcp" ? { roleId: e.roleId as string, runtime: e.runtime, at } : { roleId: e.roleId as string, at };
-  }
-  return out;
-}
-
-/** Old forgotten marks go, and past MAX_SPACES the oldest entries do. */
-function compact(picks: AnswererPicks, now: number): AnswererPicks {
-  const kept = Object.entries(picks).filter(([, e]) => e.roleId !== null || now - e.at < MARK_MS);
-  kept.sort(([ka, a], [kb, b]) => b.at - a.at || (ka < kb ? -1 : ka > kb ? 1 : 0));
-  return Object.fromEntries(kept.filter((_, i) => i < MAX_SPACES));
-}
-
-/** Which of two entries for one space stands: the later one; at the same time the one that sorts higher (the AI's id, then
- *  the way), so merging gives the same answer whichever device saves first. */
-const stands = (a: Entry, b: Entry): boolean => {
-  if (a.at !== b.at) return a.at > b.at;
-  const key = (e: Entry) => `${e.roleId ?? ""}|${e.runtime ?? ""}`;
-  return key(a) >= key(b);
-};
-
-/** Per space, the entry that stands; times ahead of now are taken as now (parse), so a fast clock does not win for good. */
-function mergePicks(theirs: AnswererPicks | null, mine: AnswererPicks): AnswererPicks {
-  const merged: AnswererPicks = { ...theirs };
-  const now = Date.now();
-  for (const [space, entry] of Object.entries(mine)) {
-    const fixed = entry.at > now + CLOCK_SLACK_MS ? { ...entry, at: now } : entry;
-    const other = merged[space];
-    if (!other || stands(fixed, other)) merged[space] = fixed;
-  }
-  return compact(merged, now);
-}
+const marks = createSpaceMarks<Entry>({
+  isKey: (key) => key === NO_SPACE || isUuid(key),
+  read: (e, at) => {
+    if (e.roleId === null) return { roleId: null, at };
+    if (typeof e.roleId !== "string" || !isUuid(e.roleId)) return null;
+    return e.runtime === "api" || e.runtime === "mcp" ? { roleId: e.roleId, runtime: e.runtime, at } : { roleId: e.roleId, at };
+  },
+  forgotten: (entry) => entry.roleId === null,
+  tie: (entry) => `${entry.roleId ?? ""}|${entry.runtime ?? ""}`,
+});
 
 export const answererPref = createAccountPref<AnswererPicks>({
   serverKey: "aiAnswerer",
   follows: "account", // who the person likes to ask: about their AIs, not the screen; the same on every device
   copy: PREFS.aiAnswererCopy,
-  parse: parseAnswererPicks,
-  merge: mergePicks,
+  parse: marks.parse,
+  merge: marks.merge,
 });
 
 export const spaceKeyOf = (spaceId: string | null | undefined): string => spaceId || NO_SPACE;
@@ -91,12 +54,10 @@ export function pickIn(picks: AnswererPicks | null, space: string): HandPick {
 
 /** `picks` with this space's choice set (an empty pick forgets it, leaving a dated mark); only this space's entry changes. */
 export function withPick(picks: AnswererPicks | null, space: string, pick: HandPick, now = Date.now()): AnswererPicks | null {
-  const before = picks?.[space];
-  if (!pick.roleId && !before?.roleId) return picks;
-  const at = Math.max(now, (before?.at ?? 0) + 1); // later than what it replaces, even if the clock stood still
+  if (!pick.roleId && !picks?.[space]?.roleId) return picks;
   const way = pick.runtime === "api" || pick.runtime === "mcp" ? (pick.runtime as "api" | "mcp") : undefined;
-  const entry: Entry = !pick.roleId ? { roleId: null, at } : way ? { roleId: pick.roleId, runtime: way, at } : { roleId: pick.roleId, at };
-  const next = compact({ ...picks, [space]: entry }, now);
+  const entry = !pick.roleId ? { roleId: null } : way ? { roleId: pick.roleId, runtime: way } : { roleId: pick.roleId };
+  const next = marks.put(picks, space, entry, now);
   return Object.keys(next).length === 0 ? null : next;
 }
 

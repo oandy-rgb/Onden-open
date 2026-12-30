@@ -21,7 +21,8 @@ export function reopenWithQuery(search: string): void {
   window.location.assign(window.location.pathname + search);
 }
 
-/** Leave the app for another address: the consent page sending the browser back to the program that asked (the server checked it). */
+/** Leave the app for another address: the consent page sending the browser back to the program that asked (the server
+ *  checked it), or a link another app on this device takes (the page stays). */
 export function leaveFor(url: string): void {
   window.location.assign(url);
 }

@@ -265,6 +265,8 @@ export const PREFS = {
   /** This device's copy of who the AI panel's 「誰來回答」 picker was last set to, per space
    *  (components/infoAi/answererPref): the server keeps the account's. */
   aiAnswererCopy: { key: "onden.aiAnswererCopy", scope: "account" },
+  /** This device's copy of which spaces offer 「在外部 App 開始」 and how (lib/startElsewherePref): the server keeps the account's. */
+  startElsewhereCopy: { key: "onden.startElsewhere", scope: "account" },
   /** This device's copy of the daily review cap (modules/review/reviewCapPref): the server keeps the account's. */
   reviewsPerDay: { key: "onden.reviewsPerDay", scope: "account" },
   /** This device's copy of how the review status page groups cards (modules/review/reviewGroupPref): the server keeps the account's. */

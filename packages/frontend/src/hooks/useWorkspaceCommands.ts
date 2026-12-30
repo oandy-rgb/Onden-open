@@ -1,3 +1,5 @@
+import { onSearchRequest } from "../lib/searchRequest";
+import { useEffect } from "react";
 import { openOverviewSearch, setOverviewView, setSelectedId, useOnline, useSelectedId, useAllNodes, useActiveCanvasId, useCanvases } from "../lib/appStore";
 import { drafts } from "../lib/data";
 import { useCapabilities } from "../lib/capabilities";
@@ -101,6 +103,8 @@ export function useWorkspaceCommands({
     openSettings,
   };
   const openPalette = useStableCallback(() => { paletteState.setPaletteOpen(true); paletteState.setPaletteQuery(""); });
+  // A phone page's head asks for search (lib/searchRequest).
+  useEffect(() => onSearchRequest(openPalette), [openPalette]);
 
   // Global keyboard shortcuts + context-menu dismiss.
   useKeyboardShortcuts({

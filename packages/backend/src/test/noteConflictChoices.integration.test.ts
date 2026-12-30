@@ -229,7 +229,7 @@ describe.skipIf(!isTestDb)("a repeated list item is dropped and the list still e
 });
 
 describe.skipIf(!isTestDb)("a short paragraph both sides wrote twice", () => {
-  it("both lists as many copies as its result does not have", async () => {
+  it("both keeps as many as the side that wrote more, and the other choices list each copy they do not have", async () => {
     const { a, b, id } = await made("Start.\n");
     const day = (date: string, words: string) => note(`## ${date}`, "- 運動", "### 心得", words);
     await save(b, id, note(day("12/24", "b.").trim(), day("12/25", "c.").trim()), "Start.\n");
@@ -239,11 +239,17 @@ describe.skipIf(!isTestDb)("a short paragraph both sides wrote twice", () => {
     const got = await choose(a, id, "both");
     const count = (text: string, part: string) => text.trim().split(/\n\n+/).filter((p) => p === part).length;
     const screens = [v.current.text, ...v.versions.map((x) => x.text!)];
+    let listed = 0;
     for (const part of ["- 運動", "### 心得"]) {
-      const short = Math.max(...screens.map((s) => count(s, part))) - count(got, part);
-      expect(short, part).toBeGreaterThan(0);
-      expect(v.both_drops.filter((p) => p === part), part).toHaveLength(short);
+      const most = Math.max(...screens.map((s) => count(s, part)));
+      expect(count(got, part), part).toBe(most);
+      expect(v.both_drops.filter((p) => p === part), part).toHaveLength(0);
+      for (const [text, drops] of [[v.current.text, v.keep_drops], [v.versions[0]!.text!, v.versions[0]!.drops]] as const) {
+        expect(drops.filter((p) => p === part), part).toHaveLength(most - count(text, part));
+        listed += most - count(text, part);
+      }
     }
+    expect(listed).toBeGreaterThan(0);
   }, 600_000);
 });
 

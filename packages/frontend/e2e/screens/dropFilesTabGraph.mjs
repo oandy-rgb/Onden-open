@@ -44,20 +44,17 @@ export default {
         }
       });
       await page.goto(`${base}?view=graph`);
-      await page.locator(".all-cards-graph-cap-notice").waitFor();
+      await page.locator(".all-cards-graph-wrap canvas").waitFor();
     }],
     ["打開「顯示」", async (page) => {
       await page.getByRole("button", { name: "顯示", exact: true }).click();
       await page.getByRole("menuitemradio").first().waitFor();
     }],
-    ["關掉選單，左下角的總數沒被底部列蓋住", async (page) => {
+    // A phone keeps the total inside 「顯示」; a computer draws it on the graph.
+    ["關掉選單，總數沒被底部列蓋住", async (page, { phone }) => {
       await page.keyboard.press("Escape");
       await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
-      const covered = await page.locator(".all-cards-graph-cap-notice").evaluate((el) => {
-        const bar = document.querySelector(".mobile-bottom-nav")?.getBoundingClientRect();
-        return !!bar && bar.height > 0 && el.getBoundingClientRect().bottom > bar.top;
-      });
-      if (covered) throw new Error("底部列蓋住了總數提示");
-    }],
+      if (!phone) await page.locator(".all-cards-graph-cap-notice").waitFor();
+    }, { still: "手機上總數收在「顯示」裡，關掉選單後就是打開前的畫面" }],
   ],
 };

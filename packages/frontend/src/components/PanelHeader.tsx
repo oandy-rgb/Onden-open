@@ -17,17 +17,20 @@ import "./PanelHeader.css";
  *
  *   <PanelHeader icon={<Users size={16} />} title={t("Users & Agents")} onClose={onClose} />
  */
-export default function PanelHeader({ icon, title, onClose, closeAs = "text", children }: {
+export default function PanelHeader({ icon, title, onClose, closeAs = "text", phoneHead = false, children }: {
   icon: ReactNode;
   title: string;
   onClose?: () => void;
   /** Desktop close control: the word 「關閉」, or just an × (Ask's slim drawer). */
   closeAs?: "text" | "icon";
+  /** A phone's page head (components/phone) names this page: a phone draws no header here. */
+  phoneHead?: boolean;
   children?: ReactNode;
 }) {
   const t = useT();
   const phone = useIsMobile();
   const heading = <h2 className="panel-header-title phone-page-title">{icon}{title}</h2>;
+  if (phone && phoneHead) return null;
   if (phone) {
     return (
       <div className="panel-header compact panel-header--phone">

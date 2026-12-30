@@ -16,7 +16,7 @@ import {
   test,
 } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { BASE, H, openNoteEditor, ready } from "../helpers";
+import { BASE, H, OFFLINE_MARK, openNoteEditor, ready } from "../helpers";
 
 export const FAULTS_TAG = "@faults";
 export { BASE };
@@ -109,7 +109,7 @@ export async function setPageOffline(page: Page, offline: boolean): Promise<void
 /** The offline indicator where the top bar shows: the avatar's badge (or the status
  *  dot in its open sheet). A phone's note page has no top bar, so nothing there matches. */
 export const offlineIndicator = (page: Page): Locator =>
-  page.locator(".sync-status .status-dot.offline, .user-badge--offline").filter({ visible: true }).first();
+  page.locator(`.sync-status .status-dot.offline, ${OFFLINE_MARK}`).filter({ visible: true }).first();
 
 // ── the app's own IndexedDB stores ──────────────────────────────────────────
 

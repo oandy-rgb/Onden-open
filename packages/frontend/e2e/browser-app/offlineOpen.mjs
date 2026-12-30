@@ -15,6 +15,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { seedFrom } from "../../../../scripts/lib/testSeed.mjs";
 import { serve } from "./serve.mjs";
+import { accountOpener, openAccountAnyWidth } from "./helpers/phoneShell.mjs";
 import { contextOptions, playwright, VIEWPORTS, READY_TEXT } from "../layout-audit/env.mjs";
 import { makePdfPagesNote, openPagesTab, uploadPdf, apiOf } from "./lib/pdfNote.mjs";
 import { scanSampleBytes } from "./lib/scanSample.mjs";
@@ -127,11 +128,11 @@ async function lazyParts(pdfTab) {
   await openSettingsDialog();
 }
 async function openSettingsDialog() {
-  await page.locator(".user-chip").filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => {});
+  await accountOpener(page).waitFor({ timeout: 60_000 }).catch(() => {});
   const gear = page.locator(".app-topbar .topbar-settings");
   if (await gear.isVisible().catch(() => false)) await gear.click();
   else {
-    await page.locator(".user-chip").filter({ visible: true }).first().click({ timeout: 30_000 }).catch(() => {});
+    await openAccountAnyWidth(page, { timeout: 30_000 }).catch(() => {});
     // (on a phone the 「有新版」 button floats over the middle of this row: pressed on its label, as a person would)
     await page.getByRole("button", { name: "設定", exact: true }).first().click({ timeout: 10_000, position: { x: 24, y: 12 } }).catch(() => {});
   }
@@ -144,7 +145,7 @@ async function openSettingsDialog() {
 /** The line in the local edition's dialog (the save line of the account menu opens it). */
 async function keptLine() {
   await goto("?view=tasks");
-  await page.locator(".user-chip").filter({ visible: true }).first().click({ timeout: 60_000 });
+  await openAccountAnyWidth(page, { timeout: 60_000 });
   await page.getByRole("button", { name: /只存在這個瀏覽器/ }).first().click();
   const line = page.locator("[data-kept-program]");
   if (!(await line.waitFor({ timeout: 10_000 }).then(() => true, () => false))) return { state: null, text: "" };

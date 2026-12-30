@@ -1,6 +1,8 @@
 // The texts a person's choice between versions writes, and what each leaves out (services/noteConflicts.ts). Pure.
 // A paragraph is a run of lines between blank lines; a fenced code or formula block stays whole, and each top-level list item counts as its own paragraph
-// (a list with one changed item gains that item, not a second list). The frontmatter block is not a paragraph: it is merged key by key and stays on top.
+// (a list with one changed item gains that item, not a second list), and so does each heading, though no blank line parts it from the line above
+// or below (a merge can leave "- item\n## Heading"); where paragraphs are put together again, what stood tight under a heading stays tight under one.
+// The frontmatter block is not a paragraph: it is merged key by key and stays on top.
 //
 // Contract:
 //   paragraphUnion(shown, other)          → `shown` with each paragraph only `other` has placed where it stands in `other`, after what `shown` has there.
@@ -11,37 +13,38 @@
 //   wordsOfBoth(shown, versions)          → what "keep both" writes: where one side changed something that change, where both did both; one frontmatter
 //                                           block, `shown`'s value where both gave a key another. No words are moved from one paragraph into another.
 //                                           A paragraph one side left as it was, in place or dragged, is not repeated beside the one the other side joined
-//                                           it into; the same words written somewhere else as well stay, and so does whatever cannot be told apart.
+//                                           it into; what cannot be told apart stays. The same words written once more, by either side, stay as
+//                                           often as that side wrote them (asOftenAsWritten).
 //   withoutRepeats(text, versions)        → `text` with no paragraph more often than the one of `versions` holding it most (once where none holds it).
 //                                           The first of `versions` says which occurrences stay. EVERY text a choice writes goes through this.
 //   leftOut(result, screens)              → the paragraphs and frontmatter entries `result` has fewer of than one of `screens` does, each once per copy
 //                                           it is short: what a choice says.
 // Example: paragraphUnion("a\n\nb1\n", "a\n\nb2\n") === "a\n\nb1\n\nb2\n"
 import { readFrontmatter, writeFrontmatter, type FrontmatterEntry } from "@onden/markdown";
-import { lineHunks, splitUnits, unitDice, type Unit } from "./eventLog/index.js";
-import { inWordsOf, mergeSavedText, sameParagraph, withStretchesBack } from "./noteMerge/index.js";
+import { lineHunks, splitUnits } from "./eventLog/index.js";
+import { inWordsOf, mergeSavedText, withStretchesBack } from "./noteMerge/index.js";
+import { joinedAway, LIST_MARK, memo, movedFrom, originalIn, placesOf, type Piece } from "./paragraphOriginals.js";
 
 const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 
-/** A paragraph, whether a blank line stood before it (list items of one list have none), and the lines it stands on: [from, to). */
-type Piece = { text: string; spaced: boolean; from: number; to: number };
-
 const breaksIn = (text: string) => text.split("\n").length - 1;
 
-/** The merge's units, those no blank line parts put together, except at a top-level list item. */
+/** The merge's units, those no blank line parts put together, except at a top-level list item and on both sides of a heading (a `#` line inside a code
+ *  block is not one). */
 function piecesOf(markdown: string): Piece[] {
   const { lead, units } = splitUnits(markdown);
-  const runs: Array<{ raw: string; spaced: boolean; from: number }> = [];
+  const runs: Array<{ raw: string; spaced: boolean; heading: boolean; under: boolean; from: number }> = [];
   let at = breaksIn(lead), before = lead ? 2 : 0; // the line the next unit begins on, the line breaks before it
   for (const u of units) {
-    if (runs.length === 0 || before > 1 || LIST_ITEM.test(u.text)) runs.push({ raw: "", spaced: before > 1, from: at });
+    const last = runs.at(-1), heading = u.kind === "heading";
+    if (!last || before > 1 || LIST_ITEM.test(u.text) || heading || last.heading) runs.push({ raw: "", spaced: before > 1, heading, under: before === 1 && !!last?.heading, from: at });
     runs.at(-1)!.raw += u.text + u.gap;
     before = breaksIn(u.gap);
     at += breaksIn(u.text) + before;
   }
-  return runs.map(({ raw, spaced, from }) => {
+  return runs.map(({ raw, from, ...run }) => {
     const text = raw.replace(/(?:\r?\n[ \t]*)+$/, "");
-    return { text, spaced, from, to: from + breaksIn(text) + 1 };
+    return { ...run, text, from, to: from + breaksIn(text) + 1 };
   });
 }
 
@@ -49,12 +52,17 @@ export const noteWith = (base: string, version: string, shown: string): string =
   mergeSavedText(base, version, withStretchesBack(base, version, shown), { by: "person" }).merged;
 
 export function paragraphUnion(shown: string, other: string): string {
+  const held = new Set(piecesOf(shown).map((p) => p.text));
+  return placedFrom(shown, other, ({ text }) => !held.has(text) && !!held.add(text));
+}
+
+/** `shown` with the paragraphs `take` picks among those `other` has and `shown` has not at that place, each after what `shown` has there; `at`: the
+ *  paragraph's place in `other`. */
+function placedFrom(shown: string, other: string, take: (p: Piece, at: number) => boolean): string {
   const a = piecesOf(shown), b = piecesOf(other);
   const texts = (pieces: Piece[]) => pieces.map((p) => p.text);
-  const held = new Set(texts(a));
   const out: Piece[] = [];
   let added = false;
-  const take = (p: Piece) => { if (!held.has(p.text)) { held.add(p.text); out.push(p); added = true; } };
   // the same paragraphs at the start and at the end need no comparing
   let head = 0, tail = 0;
   while (head < a.length && head < b.length && a[head]!.text === b[head]!.text) head++;
@@ -66,11 +74,13 @@ export function paragraphUnion(shown: string, other: string): string {
     j += hunk.start - i;
     i = hunk.end;
     while (done < head + hunk.end) out.push(a[done++]!);
-    for (let n = 0; n < hunk.lines.length; n++) take(theirs[j++]!);
+    for (let n = 0; n < hunk.lines.length; n++, j++) if (take(theirs[j]!, head + j)) { out.push(theirs[j]!); added = true; }
   }
   while (done < a.length) out.push(a[done++]!);
   if (!added) return shown;
-  const joined = out.map((p, n) => (n === 0 ? "" : p.spaced || !LIST_ITEM.test(p.text) || !LIST_ITEM.test(out[n - 1]!.text) ? "\n\n" : "\n") + p.text).join("");
+  // tight where it was: an item under an item of its list, and whatever stood right under a heading, while a heading is still above it
+  const tight = (p: Piece, above: Piece) => !p.spaced && ((p.under && above.heading) || (LIST_ITEM.test(p.text) && LIST_ITEM.test(above.text)));
+  const joined = out.map((p, n) => (n === 0 ? "" : tight(p, out[n - 1]!) ? "\n" : "\n\n") + p.text).join("");
   return shown.endsWith("\n") || other.endsWith("\n") ? `${joined}\n` : joined;
 }
 
@@ -118,23 +128,11 @@ export function wordsOfBoth(shown: string, versions: readonly Side[]): string {
     } else {
       entries = mergeEntries(entries, theirs.entries, base.entries);
       const beside = (version: string, other: string) => inWordsOf(other, base.body, noteWith(base.body, version, other));
-      kept = withoutJoined(paragraphUnion(beside(kept, theirs.body), beside(theirs.body, kept)), base.body, [kept, theirs.body]);
+      kept = asOftenAsWritten(paragraphUnion(beside(kept, theirs.body), beside(theirs.body, kept)), base.body, [kept, theirs.body]);
     }
   }
   const same = entries.length === start.entries.length && entries.every((e, i) => e === start.entries[i]);
   return `${same ? start.top : writeFrontmatter(entries)}${kept}`;
-}
-
-/** The places in `pieces` of the paragraphs that do not stand where the paragraphs `from` have them. */
-function movedFrom(from: string[], pieces: readonly Piece[]): Set<number> {
-  const moved = new Set<number>();
-  let at = 0, done = 0;
-  for (const hunk of lineHunks(from, pieces.map((p) => p.text))) {
-    at += hunk.start - done;
-    done = hunk.end;
-    for (let n = 0; n < hunk.lines.length; n++) moved.add(at++);
-  }
-  return moved;
 }
 
 export function withoutRepeats(text: string, versions: readonly string[]): string {
@@ -165,131 +163,98 @@ const partsOf = (text: string) => { const { entries, body } = apart(text); retur
 /** How often each part stands in a text. */
 const counted = (parts: readonly string[]) => parts.reduce((all, part) => all.set(part, (all.get(part) ?? 0) + 1), new Map<string, number>());
 
-const LIST_MARK = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
-
-/** What may stand between two paragraphs joined into one: no letter and no digit. */
-const BETWEEN = /^[^\p{L}\p{N}]*$/u;
-
 /**
- * The paragraphs of `base` that `side` joined into one: none stands in `side` any more, and one paragraph it wrote holds two or more that stood next to
- * each other in `base`, each whole and in that order. Anything less certain (a paragraph rewritten on the way in) is no join.
+ * The one answer to "how often does keeping both hold a paragraph". The same words may stand several times: what each side has beyond the originals it
+ * still has (originalIn) it wrote, and all of the side that wrote more is kept, beside the originals neither side used up.
+ *   removed: the originals of the paragraphs one side joined into another, where the joined one is in `union`; never under that count
+ *   added:   a side's copies that the steps before left out, up to the originals that stay plus what it has over `base` (a paragraph that stands no
+ *            more often than in `base` may be an original that could not be told, and is not brought back), each where that side has it
  */
-function joinedAway(base: readonly Piece[], side: readonly Piece[]): Array<{ into: string; paragraphs: string[] }> {
-  const was = new Set(base.map((p) => p.text)), held = new Set(side.map((p) => p.text));
-  return side.filter((p) => !was.has(p.text)).flatMap(({ text }) => {
-    const found: Array<{ into: string; paragraphs: string[] }> = [];
-    let run: string[] = [], end = 0;
-    const close = () => { if (run.length > 1) found.push({ into: text, paragraphs: run }); run = []; };
-    for (const p of base) {
-      const words = p.text.replace(LIST_MARK, "");
-      let at = held.has(p.text) || !words ? -1 : text.indexOf(words, end);
-      if (run.length && (at < 0 || !BETWEEN.test(text.slice(end, at)))) {
-        close();
-        end = 0;
-        at = held.has(p.text) || !words ? -1 : text.indexOf(words);
-      }
-      if (at < 0) continue;
-      run.push(p.text);
-      end = at + words.length;
-    }
-    close();
-    return found;
+function asOftenAsWritten(union: string, base: string, sides: readonly [string, string]): string {
+  const from = piecesOf(base), pieces = piecesOf(union), inBase = placesOf(from), there = placesOf(pieces);
+  const read = sides.map((side) => {
+    const its = piecesOf(side), places = placesOf(its);
+    let original: ((i: number) => number | undefined) | undefined;
+    /** Where this side has `p` as `base` had it. */
+    const asWas = memo((p: string) => new Set((inBase.get(p) ?? []).map((i) => (original ??= originalIn(from, its))(i)).filter((at) => at !== undefined)));
+    return { side, its, places, asWas, count: (p: string) => places.get(p)?.length ?? 0 };
   });
-}
-
-/** `read`, worked out once per place. */
-function memo<T>(read: (at: number) => T): (at: number) => T {
-  const known = new Map<number, T>();
-  return (at) => {
-    if (!known.has(at)) known.set(at, read(at));
-    return known.get(at)!;
+  const stood = (p: string) => Math.min(...read.map((r) => r.asWas(p).size));
+  /** The originals an added copy stands beside: all of them where neither side has the words less often than `base` or wrote them into another
+   *  paragraph, told apart or not. */
+  const stays = (p: string) => {
+    const before = inBase.get(p)?.length ?? 0, words = p.replace(LIST_MARK, "");
+    if (before === 0) return 0;
+    const untouched = read.every((r) => r.count(p) >= before && !r.its.some((q) => !inBase.has(q.text) && q.text.includes(words)));
+    return untouched ? before : stood(p);
   };
-}
-
-/**
- * The one answer to "which paragraph of `across` is `base`'s paragraph `i`, as it was": the one in its place, or the only copy when it was dragged.
- * Undefined: used up (edited, joined, deleted), or it cannot be told, and then nothing is taken for it. A paragraph written elsewhere reads like the
- * original, so a copy out of place is the original only where `across` wrote nothing new that no other paragraph accounts for. Deleted and written
- * elsewhere reads as dragged.
- */
-function originalIn(base: readonly Piece[], across: readonly Piece[]): (i: number) => number | undefined {
-  const was = new Set(base.map((p) => p.text)), moved = movedFrom(base.map((p) => p.text), across);
-  const units = new Map<string, Unit>();
-  const unit = ({ text }: Piece) => units.get(text) ?? units.set(text, splitUnits(text).units[0]!).get(text)!;
-  /** Whether `now`, a paragraph `base` has not, was made of `p`: holds its words, or is like it. */
-  const madeOf = (now: Piece, p: Piece) => {
-    const words = p.text.replace(LIST_MARK, "");
-    return !!words && (now.text.includes(words) || sameParagraph(unit(now), unit(p)));
-  };
-  const typed = across.flatMap((p, at) => (was.has(p.text) ? [] : [at]));
-  const stands = new Set(across.map((p) => p.text));
-  /** Where `across` holds `base`'s paragraph `j`: as it was, or else made into another. */
-  const images = memo((j) => across.flatMap((p, at) => ((stands.has(base[j]!.text) ? p.text === base[j]!.text : !was.has(p.text) && madeOf(p, base[j]!)) ? [at] : [])));
-  /** Whether what `across` has at `at` is new writing where `p` stood: not made of another paragraph gone from its own place, more than of `p`. */
-  const newWords = (at: number, p: Piece) => {
-    const now = across[at];
-    if (!now || was.has(now.text)) return false;
-    return !base.some((q) => !stands.has(q.text) && madeOf(now, q) && unitDice(unit(now), unit(q)) > unitDice(unit(now), unit(p)));
-  };
-  /** Where the nearest paragraph of `base` that way still in `across` stands; else the note's own start or end. */
-  const beside = (i: number, step: 1 | -1) => {
-    for (let j = i + step; j >= 0 && j < base.length; j += step) if (images(j).length) return images(j);
-    return [step < 0 ? -1 : across.length];
-  };
-  return (i) => {
-    const p = base[i]!;
-    if (typed.some((at) => madeOf(across[at]!, p))) return undefined;
-    const copies = across.flatMap((q, at) => (q.text === p.text ? [at] : []));
-    const above = beside(i, -1), below = beside(i, 1);
-    const inPlace = copies.find((at) => !moved.has(at) && (above.includes(at - 1) || (below.includes(at + 1) && at + 1 < across.length && !newWords(at - 1, p))));
-    if (inPlace !== undefined) return inPlace;
-    // dragged, or rewritten and moved too far from its words to be known: any new writing may be that rewrite
-    if (typed.some((at) => newWords(at, p))) return undefined;
-    return copies.length === 1 && base.filter((q) => q.text === p.text).length === 1 ? copies[0] : undefined;
-  };
-}
-
-/**
- * `union` without the originals of the paragraphs one side joined into another, where the joined one is in `union`: one for each the other side still
- * has as it was (originalIn). What that side wrote of one beyond the copies `base` has stays.
- */
-function withoutJoined(union: string, base: string, [one, other]: readonly [string, string]): string {
-  const from = piecesOf(base), pieces = piecesOf(union);
-  const texts = (all: readonly Piece[]) => all.map((p) => p.text);
-  const inBase = counted(texts(from)), there = counted(texts(pieces));
-  const gone = new Map<string, number>(); // how many copies of each go
-  for (const [side, across] of [[one, other], [other, one]] as const) {
-    const joined = counted(joinedAway(from, piecesOf(side)).flatMap((j) => (there.has(j.into) ? j.paragraphs : [])));
-    if (joined.size === 0) continue;
-    const theirs = piecesOf(across), theirCount = counted(texts(theirs)), original = originalIn(from, theirs);
+  const gone = new Map<string, number>(); // how many of each go
+  const joins: Array<{ into: string; paragraphs: string[] }> = [];
+  for (const [{ its }, across] of [[read[0]!, read[1]!], [read[1]!, read[0]!]]) {
+    const own = joinedAway(from, its).filter((j) => there.has(j.into));
+    // the same join comes back once for each copy of what it went into (counted below); the order after the loop asks only which joins there are
+    for (const j of new Set(own)) joins.push(j);
+    const joined = counted(own.flatMap((j) => j.paragraphs));
     for (const [p, n] of joined) {
-      const asWas = new Set(from.flatMap((q, i) => (q.text === p ? [original(i)] : [])).filter((at) => at !== undefined));
-      const written = Math.max(0, (theirCount.get(p) ?? 0) - inBase.get(p)!);
-      gone.set(p, Math.max(gone.get(p) ?? 0, Math.min(n, asWas.size, there.get(p)! - written)));
+      const keep = stood(p) + Math.max(...read.map((r) => r.count(p) - r.asWas(p).size));
+      gone.set(p, Math.max(gone.get(p) ?? 0, Math.min(n, across.asWas(p).size, (there.get(p)?.length ?? 0) - keep)));
     }
   }
-  const moved = movedFrom(texts(from), pieces);
-  const order = pieces.map((_, i) => i).sort((x, y) => Number(moved.has(x)) - Number(moved.has(y)) || x - y);
-  return without(union, pieces, order.filter((i) => {
-    const left = gone.get(pieces[i]!.text) ?? 0;
-    if (left > 0) gone.set(pieces[i]!.text, left - 1);
-    return left > 0;
+  // those standing beside what they were joined into go first (they are the ones joined away), then those in their place, before any elsewhere
+  const moved = movedFrom(from.map((p) => p.text), pieces);
+  const paragraphsJoined = new Set(joins.flatMap((j) => j.paragraphs));
+  const byJoined = (at: number) => joins.some(({ into, paragraphs }) => [-1, 1].some((step) => {
+    for (let k = at + step; k >= 0 && k < pieces.length; k += step) {
+      if (pieces[k]!.text === into) return true;
+      if (!paragraphs.includes(pieces[k]!.text)) return false;
+    }
+    return false;
   }));
+  const rank = memo((at: number) => (paragraphsJoined.has(pieces[at]!.text) && byJoined(at) ? 0 : moved.has(at) ? 2 : 1));
+  const order = pieces.map((_, i) => i).sort((x, y) => rank(x) - rank(y) || x - y);
+  const left = new Map(gone);
+  let out = without(union, pieces, order.filter((i) => {
+    const n = left.get(pieces[i]!.text) ?? 0;
+    if (n > 0) left.set(pieces[i]!.text, n - 1);
+    return n > 0;
+  }));
+
+  for (const writer of read) {
+    const has = counted(piecesOf(out).map((p) => p.text)), missing = new Map<string, number>();
+    for (const p of writer.places.keys()) {
+      const before = inBase.get(p)?.length ?? 0, over = writer.count(p) - before, now = has.get(p) ?? 0;
+      // words `base` had not, and the union has none of: they went into other words, and are not put beside them
+      if (over <= 0 || (before === 0 && now === 0) || now >= stays(p) + over) continue;
+      missing.set(p, stays(p) + over - now);
+    }
+    if (missing.size === 0) continue;
+    const wanted = (p: Piece) => {
+      const n = missing.get(p.text) ?? 0;
+      if (n > 0) missing.set(p.text, n - 1);
+      return n > 0;
+    };
+    // first from where this side wrote them, then, for any still short, from wherever else it has them
+    out = placedFrom(out, writer.side, (p, at) => !writer.asWas(p.text).has(at) && wanted(p));
+    if ([...missing.values()].some((n) => n > 0)) out = placedFrom(out, writer.side, wanted);
+  }
+  return out;
 }
 
 /** `body` without the paragraphs of it at `out`. */
 function without(body: string, pieces: readonly Piece[], out: readonly number[]): string {
   if (out.length === 0) return body;
   const lines = body.split("\n");
-  const gone = new Set<number>();
+  const gone = new Set<number>(), parted = new Set<number>(); // `parted`: lines of `gone` that stay as blank ones
   for (const i of out) {
-    const { from, to, spaced } = pieces[i]!;
+    const { from, to, spaced, heading } = pieces[i]!;
     for (let n = from; n < to; n++) gone.add(n);
+    // a heading tight on both sides leaves a blank line, or the words under it would go on the paragraph above
+    if (heading && !spaced && pieces[i + 1]?.under) parted.add(from);
     // with the blank lines after it, when it had its own before it (or starts the text): an item set tight under the one above leaves those lines, or
     // what followed it would join the list
     if (spaced || i === 0) for (let n = to; n < lines.length && lines[n]!.trim() === ""; n++) gone.add(n);
   }
-  const rest = lines.filter((_, n) => !gone.has(n)).join("\n").replace(/\n+$/, "");
+  const rest = lines.flatMap((line, n) => (parted.has(n) ? [""] : gone.has(n) ? [] : [line])).join("\n").replace(/\n+$/, "");
   return `${rest}${body.endsWith("\n") ? "\n" : ""}`;
 }
 

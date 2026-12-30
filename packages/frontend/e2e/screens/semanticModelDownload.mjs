@@ -1,5 +1,6 @@
 // 語意搜尋的模型下載：打開功能 → 設定 › 功能 › 語意搜尋 裡看到「下載模型」→ 按下去看到進度。
 // 瀏覽器版的本機後端不跑模型，所以狀態由這支腳本代答（和伺服器回的形狀相同）；按鈕、按下之後的畫面是真的。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
 
 const fakeServer = (page) => page.evaluate(() => {
   const real = window.fetch;
@@ -29,9 +30,7 @@ export default {
     ["打開設定的功能頁", async (page, { phone }) => {
       await fakeServer(page);
       if (phone) {
-        await page.getByRole("button", { name: "筆記列表" }).click();
-        await page.getByRole("button", { name: /^我/ }).or(page.getByRole("button", { name: "帳號" })).first().click();
-        await page.getByRole("button", { name: "設定", exact: true }).first().click();
+        await openSettings(page);
       } else {
         await page.locator(".app-topbar .topbar-settings").click();
       }

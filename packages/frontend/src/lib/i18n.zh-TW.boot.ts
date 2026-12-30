@@ -655,6 +655,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Syncing…": "同步中…",
   "Show in sidebar": "在側欄顯示",
   "1 more hidden tag": "還有 1 個隱藏的標籤",
+  "Hide sub-notes": "收起子筆記",
+  "Show sub-notes": "展開子筆記",
   "Hide sub-tags of #{name}": "收合 #{name} 的子標籤",
   "A note title can't be longer than 500 characters.": "筆記標題不能超過 500 個字元。",
   "The text contains a character that can't be saved (U+0000). Remove it and try again.": "文字中有無法儲存的字元（U+0000），請移除後再試。",

@@ -42,9 +42,10 @@ function multipartPng(filename: string): { bytes: Uint8Array; contentType: strin
   return { bytes: Buffer.concat([head, PNG_1X1, tail]), contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
-/** A text file for a question (POST /api/ai/panel-chat/:nodeId/files). */
+/** A text file for a question (POST /api/ai/panel-chat/:nodeId/files), with an id of its own as the app gives it: an id
+ *  already kept in another workspace is left as it is, and this request would write nothing. */
 const questionFile = (): { bytes: Uint8Array; contentType: string } => ({
-  bytes: Buffer.from(`------sweepboundary\r\nContent-Disposition: form-data; name="meta"\r\n\r\n${JSON.stringify({ id: "33333333-3333-4333-8333-333333333333", name: "sweep.txt", pages: ["sweep"] })}\r\n------sweepboundary--\r\n`),
+  bytes: Buffer.from(`------sweepboundary\r\nContent-Disposition: form-data; name="meta"\r\n\r\n${JSON.stringify({ id: randomUUID(), name: "sweep.txt", pages: ["sweep"] })}\r\n------sweepboundary--\r\n`),
   contentType: "multipart/form-data; boundary=----sweepboundary",
 });
 

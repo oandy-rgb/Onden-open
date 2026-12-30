@@ -1,5 +1,7 @@
 // 匯入一個有壞標籤和非 UTF-8 檔的資料夾，看匯入結果。
 // 資料夾在頁面裡組出來再交給選擇框（setInputFiles 給整個資料夾時在無頭瀏覽器會停住）。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
+
 const chooseVault = (input) => input.evaluate((el) => {
   const file = (name, parts) => Object.defineProperty(new File(parts, name), "webkitRelativePath", { value: `示範資料夾/${name}` });
   const files = new DataTransfer();
@@ -16,8 +18,7 @@ export default {
     ["打開設定的資料頁", async (page, { phone }) => {
       if (phone) {
         await page.getByRole("button", { name: "返回筆記列表" }).click();
-        await page.getByRole("button", { name: /^我/ }).first().click();
-        await page.getByRole("button", { name: "設定", exact: true }).click();
+        await openSettings(page);
         while (await page.locator(".settings-back").count()) await page.locator(".settings-back").click();
       } else await page.locator(".app-topbar .topbar-settings").click();
       await page.locator('[data-tab="data"]').first().click();

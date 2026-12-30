@@ -8,7 +8,7 @@ import { sidebarGroups } from "./fixtures/sidebarGroups";
 import { ownerData } from "./ownerData";
 import type { ContentNode, Tag } from "../lib/api";
 
-// The inbox is a tab beside 筆記: the phone's third (標籤 | 筆記 | 收件匣), the
+// The inbox is a tab beside 筆記: the phone's third (筆記 | 標籤 | 收件匣), the
 // desktop sidebar's second (筆記 | 收件匣). It is no longer a nav destination.
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
@@ -51,21 +51,21 @@ beforeEach(() => {
 });
 afterEach(() => { window.matchMedia = originalMatchMedia; resetAppState(); localStorage.clear(); });
 
-describe("phone Notes home: 標籤 | 筆記 | 收件匣", () => {
+describe("phone Notes home: 筆記 | 標籤 | 收件匣", () => {
   it("has the inbox as the third tab, with the waiting count", () => {
     renderSidebar();
-    expect(tabs()).toEqual(["Tags", "Notes", "Inbox2"]);
+    expect(tabs()).toEqual(["Notes", "Tags", "Inbox2"]);
   });
 
   it("shows no number when nothing waits", () => {
     resetAppState({ data: { ...ownerData, nodes: [], tags: [INBOX_TAG] }, online: true });
     renderSidebar();
-    expect(tabs()).toEqual(["Tags", "Notes", "Inbox"]);
+    expect(tabs()).toEqual(["Notes", "Tags", "Inbox"]);
   });
 
   it("the inbox tab shows the inbox page itself, 「等你決定」 section and the captures", async () => {
     renderSidebar();
-    fireEvent.click(screen.getByRole("button", { name: /^Inbox/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Inbox/ }));
     expect(getAppState().overviewPane).toBe("inbox");
     // The tab names it: the page leaves out its own title.
     expect(await screen.findByRole("region", { name: "Inbox" })).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("phone Notes home: 標籤 | 筆記 | 收件匣", () => {
 
   it("remembers the inbox tab on this device", async () => {
     const first = renderSidebar();
-    fireEvent.click(screen.getByRole("button", { name: /^Inbox/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Inbox/ }));
     first.unmount();
     resetAppState({ data: { ...ownerData, nodes: [], tags: [INBOX_TAG] }, online: true });
     renderSidebar();
@@ -88,7 +88,7 @@ describe("phone Notes home: 標籤 | 筆記 | 收件匣", () => {
     filter.inboxOff = true;
     localStorage.setItem("onden.sidebar.pane", "inbox");
     renderSidebar();
-    expect(tabs()).toEqual(["Tags", "Notes"]);
+    expect(tabs()).toEqual(["Notes", "Tags"]);
     expect(document.querySelector(".sidebar-tab.active")?.textContent).toBe("Notes");
   });
 });

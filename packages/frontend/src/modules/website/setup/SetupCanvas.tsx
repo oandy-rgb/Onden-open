@@ -4,7 +4,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
 import { BOX_SPECS, type BoxId, type SiteBoxes, type SiteDesign, type WidgetFacts } from "@onden/site";
 import { Popover, Sheet, usePopover } from "../../../components/ui";
-import { useIsMobile } from "../../../hooks/useIsMobile";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
 import { useT } from "../../../lib/i18n";
 import type { SiteData } from "../../../components/siteFrame";
@@ -24,6 +23,8 @@ export function boxSlotAt(element: Element | null): { target: BoxTarget; element
 }
 
 type Props = {
+  /** The replace picker is a sheet on a phone, a popover beside the page on a computer. */
+  phone: boolean;
   data: SiteData;
   design: SiteDesign;
   page: SitePage;
@@ -34,9 +35,8 @@ type Props = {
   onBoxes: (boxes: SiteBoxes) => void;
 };
 
-export default function SetupCanvas({ data, design, page, width, facts, readerOnly, onBoxes }: Props) {
+export default function SetupCanvas({ phone: mobile, data, design, page, width, facts, readerOnly, onBoxes }: Props) {
   const t = useT();
-  const mobile = useIsMobile();
   const [slot, setSlot] = useState<BoxTarget | null>(null);
   const [candidate, setCandidate] = useState<Candidate | undefined>(undefined);
   const close = useCallback(() => { setSlot(null); setCandidate(undefined); }, []);

@@ -247,7 +247,23 @@
   .obsidian-sidebar .obsidian-page-list { gap: 0; }
   .obsidian-sidebar .obsidian-group { gap: 0; }
   .obsidian-sidebar .obsidian-page-row,
-  .obsidian-sidebar .obsidian-group-header { min-height: 40px; }
+  .obsidian-sidebar .obsidian-group-header { min-height: var(--ac-tap); }
+  /* The head (PhonePageHead) runs edge to edge; under it, 8px at each side puts the space names and the ▸ column on
+     the head's 16px line. */
+  .obsidian-workspace .obsidian-sidebar:has(> .phone-page-head) { padding: 0 var(--ac-space-4) var(--ac-space-6); }
+  .obsidian-sidebar > .phone-page-head { margin-inline: calc(-1 * var(--ac-space-4)); width: calc(100% + 2 * var(--ac-space-4)); }
+  /* The ▸ column: its glyph on the 16px line, 36px wide so that its 44px reach starts at the screen's edge and ends
+     where the title begins (the touch rules below read these). */
+  .obsidian-sidebar { --sb-toggle-w: calc(var(--ac-space-9) + var(--ac-space-2)); --sb-toggle-reach: calc(-1 * var(--ac-space-4)); --sb-toggle-inset: var(--ac-space-4); --sb-toggle-justify: flex-start; --sb-end-justify: flex-end; --sb-end-pad: 0; }
+  /* The indent line runs under the middle of the ▸ above it. */
+  .obsidian-sidebar .sb-group-children::before { left: calc(var(--sb-guide-x) + var(--ac-space-4) - var(--ac-space-1)); }
+  /* Folders are told from notes by weight alone. */
+  .obsidian-sidebar .obsidian-page-button { font-weight: var(--ac-fw-regular); }
+  .obsidian-sidebar .obsidian-group-title { font-weight: var(--ac-fw-semibold); }
+  /* The title span has a weight of its own (global.css .phone-list-text). */
+  :root .obsidian-sidebar .obsidian-group-title > .phone-list-text { font-weight: var(--ac-fw-semibold); }
+  :root .obsidian-sidebar .sb-space-heading { font-size: var(--ac-fs-caption); color: var(--ac-muted); }
+  .sb-folder-count { flex: none; padding-inline: var(--ac-space-4); color: var(--ac-muted); font-size: var(--ac-fs-caption); font-variant-numeric: tabular-nums; }
   .obsidian-sidebar .obsidian-page-button {
     position: relative;
     min-height: var(--ac-tap);
@@ -273,11 +289,13 @@
  * a group's, and the ▸'s reach lies 12px left of the column to end where the title begins, so it never covers the
  * title's first letters. */
 @media (pointer: coarse) {
-  .obsidian-sidebar .obsidian-page-row:not(.obsidian-search-row):not(.sb-tagtree-item) > .obsidian-page-button { padding-left: var(--ac-space-9); }
+  .obsidian-sidebar .obsidian-page-row:not(.obsidian-search-row):not(.sb-tagtree-item) > .obsidian-page-button { padding-left: var(--sb-toggle-w, var(--ac-space-9)); }
   .obsidian-sidebar .obsidian-group-toggle {
     position: relative;
     z-index: var(--z-local-1);
-    width: var(--ac-space-9);
+    justify-content: var(--sb-toggle-justify, center);
+    width: var(--sb-toggle-w, var(--ac-space-9));
+    padding-inline-start: var(--sb-toggle-inset, 0);
     font-size: var(--ac-fs-caption);
   }
   .obsidian-sidebar .obsidian-group-title { padding-left: 0; }
@@ -285,7 +303,7 @@
   .obsidian-sidebar .obsidian-group-toggle::after {
     content: "";
     position: absolute;
-    left: -12px;
+    left: var(--sb-toggle-reach, -12px);
     top: 50%;
     width: var(--onden-tap);
     height: max(100%, var(--onden-tap));
@@ -303,10 +321,14 @@
 
 /* A space with no notes yet: a quiet line under its heading (EmptyState, inline) and the ＋ that makes the first note there. */
 .sb-space-none { display: flex; align-items: center; justify-content: space-between; gap: var(--ac-space-4); padding: 0 var(--ac-space-4); }
-.sb-space-none .onden-empty-state--inline { min-width: 0; padding: 0; text-align: start; }
+.sb-space-none .onden-empty-state--inline { min-width: 0; margin-inline: 0 auto; padding: 0; text-align: start; }
 .sb-space-none__add { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 32px; min-height: 32px; border: 0; background: none; border-radius: var(--ac-radius-sm); color: var(--ac-muted); cursor: pointer; }
 .sb-space-none__add:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
 @media (pointer: coarse) { .sb-space-none__add { min-width: var(--ac-tap); min-height: var(--ac-tap); } }
+/* On a phone (where --sb-toggle-w and --sb-end-* are set) the words start where the notes' names do, and the icons end on
+ * the page's 16px line, under the head's. */
+.sb-space-none { padding-inline-start: var(--sb-toggle-w, var(--ac-space-4)); }
+.sb-space-none__add, .obsidian-sidebar .sb-space-members { justify-content: var(--sb-end-justify, center); padding-inline-end: var(--sb-end-pad, var(--ac-space-2)); }
 
 /* Touch screen of any width (a tablet in landscape is wider than the phone list level above): the tree's rows, the
  * ▸ toggles and the bar buttons reach 44px, by the row's own height where the row is full width, by an invisible reach

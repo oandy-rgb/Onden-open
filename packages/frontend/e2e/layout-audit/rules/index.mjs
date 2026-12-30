@@ -19,7 +19,8 @@ import r18 from "./r18-short-scroller.mjs";
 import r19 from "./r19-focus-ring.mjs";
 import r20 from "./r20-forced-state.mjs";
 import r21 from "./r21-touch-focus-ring.mjs";
+import r22 from "./r22-phone-one-row.mjs";
 
 /** Every rule: { id, name, severity (1 broken · 2 hard to use · 3 off by a pixel or two), when?(viewport), run(page, ctx) }. */
 // R9 is last because it taps rows: a tap may leave a sheet open, and a rule after it would measure that sheet, not the screen.
-export const RULES = [r1, r2, r3, r4, r5, r6, r7, r8, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20, r21, r9];
+export const RULES = [r1, r2, r3, r4, r5, r6, r7, r8, r10, r11, r12, r13, r14, r15, r16, r17, r18, r19, r20, r21, r22, r9];

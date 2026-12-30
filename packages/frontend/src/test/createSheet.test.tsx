@@ -56,7 +56,14 @@ afterEach(() => { window.matchMedia = originalMatchMedia; resetAppState(); local
 
 // The sheet loads on first use (lazyWithReload), so it appears a moment after the click.
 const findSheet = () => screen.findByRole("dialog", { name: "Create" });
-const openSheet = async () => { fireEvent.click(screen.getByRole("button", { name: "Create" })); return findSheet(); };
+/** The ＋ of the list: a button on a computer, an entry of the head's ⋯ on a phone. */
+const pressCreate = () => {
+  const button = screen.queryByRole("button", { name: "Create" });
+  if (button) return fireEvent.click(button);
+  fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Create" }));
+};
+const openSheet = async () => { pressCreate(); return findSheet(); };
 /** A kind's name; a note's start is 「筆記 · 文字」 (its button says only the start, its name says both). */
 const radioName = (r: HTMLElement) => r.getAttribute("aria-label") ?? r.textContent?.trim();
 const kindChecked = (sheet: HTMLElement) => within(sheet).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map(radioName);
@@ -263,7 +270,7 @@ describe("the ＋ create sheet", () => {
 
   it("the ⋯ menu's 新筆記放在… opens the picker at once", async () => {
     render(<OverviewSidebar {...sidebarGroups()} />);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Where new notes go…" }));
     const sheet = await findSheet();
     expect(within(sheet).getByRole("combobox", { name: "Search places…" })).toBeInTheDocument();
@@ -274,13 +281,13 @@ describe("the ＋ create sheet", () => {
   });
 });
 
-it.each(["More", "Sort", "Create"])("%s closes when a draggable note handles the outside press", async (name) => {
-  phone(name === "More");
+it.each(["More actions", "Sort", "Create"])("%s closes when a draggable note handles the outside press", async (name) => {
+  phone(name === "More actions");
   const groups = sidebarGroups({ tree: { onPointerDown: (event) => event.stopPropagation() } });
   const { container } = render(<OverviewSidebar {...groups} />);
   fireEvent.click(screen.getByRole("button", { name }));
   const panel = name === "Create" ? await findSheet() : screen.getByRole("menu", { name });
-  fireEvent.pointerDown(container.querySelector(".obsidian-page-button")!, { pointerType: name === "More" ? "touch" : "mouse" });
+  fireEvent.pointerDown(container.querySelector(".obsidian-page-button")!, { pointerType: name === "More actions" ? "touch" : "mouse" });
   await waitFor(() => expect(panel).not.toBeInTheDocument());
 });
 
@@ -301,7 +308,7 @@ describe("the desktop ＋", () => {
     const opened = vi.fn(); window.addEventListener("onden-open-quick-capture", opened);
     try {
       render(<OverviewSidebar {...sidebarGroups()} />);
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      pressCreate();
       const link = within(await findSheet()).getByRole("button", { name: /^Just one line\? Quick capture / });
       fireEvent.click(link);
       expect(opened).toHaveBeenCalledTimes(1);
@@ -338,27 +345,30 @@ describe("the phone sheet", () => {
 });
 
 describe("the phone toolbar", () => {
-  const headerNames = () => [...document.querySelector(".obsidian-sidebar-header")!.querySelectorAll("button:not(.sidebar-tab)")]
-    .map((b) => b.getAttribute("aria-label"));
+  const entries = () => {
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    return within(screen.getByRole("menu", { name: "More actions" })).getAllByRole("menuitem").map((i) => i.textContent);
+  };
 
-  it("is exactly 🔍 ＋ ⋯ on the 筆記 tab and on the 標籤 tab", async () => {
+  it("is search and ⋯ in the head, and ⋯ holds what the list's row held, on the 筆記 tab and on the 標籤 tab", () => {
     const view = render(<OverviewSidebar {...sidebarGroups()} />);
-    expect(headerNames()).toEqual(["Search notes", "Create", "More"]);
+    expect([...document.querySelectorAll(".phone-page-head__tools button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Search", "More actions"]);
+    expect(entries()).toEqual(["Search notes", "Create", "Expand all", "Where new notes go…"]);
     view.unmount();
     seed({ pane: "tags" });
     render(<OverviewSidebar {...sidebarGroups()} />);
-    expect(headerNames()).toEqual(["Search tags…", "Create", "More"]);
+    expect(entries()).toEqual(["Search tags…", "Create", "Expand all"]);
   });
 
   it("⋯ on 筆記 sorts (remembered) and expands or collapses all", async () => {
     const props = sidebarGroups();
     render(<OverviewSidebar {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const menu = screen.getByRole("menu", { name: "More" });
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu", { name: "More actions" });
     expect(within(menu).getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["Order", "Modified", "Title", "Created date"]);
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Title" }));
     expect(getPref(PREFS.sidebarSort)).toBe("title");
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.getByRole("menuitemradio", { name: "Title" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("menuitem", { name: "Expand all" }));
     expect(props.tree.expandAll).toHaveBeenCalled();
@@ -373,15 +383,15 @@ describe("the phone toolbar", () => {
     render(<OverviewSidebar {...sidebarGroups()} />);
     const labels = () => [...document.querySelectorAll(".sb-tagtree-list .sb-tagtree-label")].map((el) => el.textContent);
     expect(labels()).toEqual(["zebra", "apple"]);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["Note count", "Name"]);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Name" }));
     expect(getPref(PREFS.sidebarTagSort)).toBe("name");
     expect(labels()).toEqual(["apple", "zebra"]);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Expand all" }));
     expect(labels()).toEqual(["apple", "kid", "zebra"]);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Collapse all" }));
     expect(labels()).toEqual(["apple", "zebra"]);
     expect(screen.queryByRole("menuitem", { name: "Where new notes go…" })).toBeNull();

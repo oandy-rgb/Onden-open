@@ -27,6 +27,7 @@ import { connect, createServer as createTcpServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
+import { accountOpener, openAccountAnyWidth } from "./helpers/phoneShell.mjs";
 import { contextOptions, playwright, VIEWPORTS } from "../layout-audit/env.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -160,10 +161,10 @@ const sqlJsSeen = async () => {
   const workers = await page.evaluate(() => globalThis.__workerUrls.slice());
   return { workers: workers.filter((u) => /localDbWorker/.test(u)), files: fetched.filter((u) => /sql-wasm|localDbWorker/.test(u)) };
 };
-// On a phone the account chip is on the pages' top bar (not a note's): the tasks page has it.
+// The account opens from 「更多」 on a phone, from the top bar's avatar on a computer (helpers/phoneShell.mjs).
 const TASKS = () => `${site.base}?view=tasks`;
 const NOTE = () => `${site.base}?view=notes&node=${noteId}&lens=editor`;
-const chip = () => page.locator(".user-chip").filter({ visible: true }).first();
+const chip = () => accountOpener(page);
 const openPage = async (url = TASKS()) => {
   fetched = [];
   await page.goto(url);
@@ -180,7 +181,7 @@ const saveLine = async () => {
     await page.getByRole("navigation", { name: "主要" }).getByText("日程", { exact: true }).click();
   }
   await chip().waitFor({ timeout: 15_000 });
-  await chip().click();
+  await openAccountAnyWidth(page);
   const dialog = page.locator(".account-dialog");
   await dialog.waitFor({ timeout: 10_000 });
   const line = await dialog.locator(".sync-status").first().getAttribute("aria-label").catch(() => null);
@@ -216,7 +217,7 @@ try {
 
   // accounts and members: the screens are there, and the people are the server's
   await openPage(TASKS());
-  await chip().click();
+  await openAccountAnyWidth(page);
   const dialog = page.locator(".account-dialog");
   await dialog.waitFor({ timeout: 10_000 });
   await shot("2-account-menu");
@@ -242,7 +243,7 @@ try {
   // Settings › My devices on a device: the server's list (this device is on it); removing one asks for the owner's password of the server. Only looked at
   // and cancelled here: removing a device is checked against the server in peerOwnerDevicesForDevice.integration.test.ts
   await openPage(TASKS());
-  await chip().click();
+  await openAccountAnyWidth(page);
   await page.locator(".account-dialog .sync-status").first().click();
   const listed = await until(async () => (await page.locator(".my-devices-name", { hasText: "手機的瀏覽器" }).count()) > 0, 30_000);
   check("Settings › My devices lists the server's devices, this one included", listed);
@@ -351,7 +352,7 @@ try {
 
   // signing out: nothing on this device is deleted; the page stays signed out until the person goes back (it says that is no lock)
   await openPage(TASKS());
-  await chip().click();
+  await openAccountAnyWidth(page);
   await page.locator(".account-dialog").getByText("登出", { exact: true }).click();
   // with something not sent the menu asks first (「同步後登出」); with nothing it signs out at once
   const syncFirst = page.getByRole("button", { name: "同步後登出" });
@@ -372,7 +373,7 @@ try {
   // a setting that needs "a connection" (an online-only write) changes on this device with the network off. The screen is opened
   // first (its code is fetched from the network the first time: that is the app's files, not the notes), then the network goes.
   await openPage(TASKS());
-  await chip().click();
+  await openAccountAnyWidth(page);
   await page.locator(".account-dialog").getByRole("button", { name: "設定", exact: true }).first().click();
   await page.locator('[data-tab="language"]').first().click(); // 「語言與時間」: the day's start is under 日期與時間 there
   const dayStart = page.locator('select[aria-label="一天從幾點開始"]').first();

@@ -66,7 +66,7 @@ async function goList(h) {
     return;
   }
   await click(h.page.getByRole("button", { name: "筆記列表" }), "筆記列表"); await settle(h);
-  const tab = h.page.getByRole("button", { name: "筆記", exact: true });
+  const tab = h.page.getByRole("tab", { name: "筆記", exact: true });
   if (await tab.count()) await tab.first().click().catch(() => {});
   await settle(h, 400);
 }
@@ -175,7 +175,8 @@ export const SCREENS = [
   { id: "search-sidebar", name: "搜尋（側欄）", async go(h) {
     await open(h, note(IDS.long));
     await goList(h);
-    await click(h.page.getByRole("button", { name: "搜尋筆記" }), "搜尋筆記");
+    if (h.phone) { await click(h.page.getByRole("button", { name: "更多動作" }), "更多動作"); await click(h.page.getByRole("menuitem", { name: "搜尋筆記" }), "搜尋筆記"); }
+    else await click(h.page.getByRole("button", { name: "搜尋筆記" }), "搜尋筆記");
     await h.page.keyboard.type("版面"); await settle(h, 1200);
   } },
   { id: "search-palette", name: "搜尋（指令面板）", async go(h) {
@@ -244,7 +245,9 @@ export const SCREENS = [
   { id: "account-menu", name: "帳號選單／帳號面板", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) await goList(h);
-    await click(h.page.getByRole("button", { name: /^我/ }).or(h.page.getByRole("button", { name: "帳號" })), "帳號"); await settle(h);
+    if (h.phone) { await click(h.page.locator(".mobile-bottom-nav").getByRole("button", { name: /^(更多|More)/ }), "更多"); await settle(h); await click(h.page.locator(".mobile-more-who"), "帳號"); }
+    else await click(h.page.getByRole("button", { name: /^我/ }).or(h.page.getByRole("button", { name: "帳號" })), "帳號");
+    await settle(h);
   } },
   // ── The note's AI bar docked on the bottom bar. Last on purpose: it installs the AI stand-in for the rest of the run. ──
   { id: "ai-bar-bar", name: "手機：AI 面板收成一條（停在底部導覽列上）", go: (h) => openAiBar(h, "bar") },
@@ -360,7 +363,7 @@ async function infoTab(h, name) {
 }
 async function openTag(h) {
   await open(h, note(IDS.long));
-  if (h.phone) { await click(h.page.getByRole("button", { name: "筆記列表" }), "筆記列表"); await settle(h); await click(h.page.getByRole("button", { name: "標籤", exact: true }), "標籤"); await settle(h); }
+  if (h.phone) { await click(h.page.getByRole("button", { name: "筆記列表" }), "筆記列表"); await settle(h); await click(h.page.getByRole("tab", { name: "標籤", exact: true }), "標籤"); await settle(h); }
   else await goList(h);
   // The sidebar's 標籤 section stays folded once something folded it (the 「展開」 button of the tree does).
   if (!(await h.page.getByRole("button", { name: /打開 #專案/ }).count())) { await h.page.getByRole("button", { name: "標籤", exact: true }).first().click().catch(() => {}); await settle(h, 500); }
@@ -369,10 +372,10 @@ async function openTag(h) {
 async function openSettings(h, which = 1) {
   await open(h, note(IDS.long));
   if (h.phone) await goList(h);
-  // A computer has the gear at the end of the top bar; a phone has the row in the avatar's sheet.
+  // A computer has the gear at the end of the top bar; a phone has it in the first row of the bottom bar's 「更多」.
   if (!h.phone) { await click(h.page.locator(".app-topbar .topbar-settings"), "設定"); await settle(h, 1000); }
   else {
-    await click(h.page.getByRole("button", { name: /^我/ }).or(h.page.getByRole("button", { name: "帳號" })), "帳號選單"); await settle(h);
+    await click(h.page.locator(".mobile-bottom-nav").getByRole("button", { name: /^(更多|More)/ }), "更多"); await settle(h);
     await click(h.page.getByRole("button", { name: "設定", exact: true }), "設定"); await settle(h, 1000);
   }
   if (which === 2) {
@@ -412,7 +415,7 @@ export const CENSUS_SCREENS = [
     if (!h.phone) skip("只有手機版面有底部列");
     await open(h, note(IDS.long));
     // The long note has a 「更多」 of its own above the bar's.
-    await click(h.page.locator(".mobile-bottom-nav").getByRole("button", { name: /^(更多|More)$/ }), "更多"); await settle(h);
+    await click(h.page.locator(".mobile-bottom-nav").getByRole("button", { name: /^(更多|More)/ }), "更多"); await settle(h);
   } },
   { id: "tasks-sheet", name: "任務：打開一則任務", async go(h) {
     await open(h, "?view=tasks");

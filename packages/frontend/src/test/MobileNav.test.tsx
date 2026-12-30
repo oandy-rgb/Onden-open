@@ -17,7 +17,7 @@ function renderNav(overrides: Partial<Parameters<typeof MobileNav>[0]> = {}) {
    
     ...overrides,
   };
-  render(<MobileNav {...props} />);
+  render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} {...props} />);
   return props;
 }
 
@@ -43,7 +43,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
     // Tasks is on in each (its page is the bar's default slot); the others vary.
     for (const modules of [["tasks"], ["tasks", "rss"], ["tasks", "rss", "review", "website", "canvas"]]) {
       resetAppState({ data: { ...noWorkspaceData, ...usedFixture(modules), workspace: { ...noWorkspaceData.workspace, modules }, actor_is_owner: false } });
-      const { unmount } = render(<MobileNav mode="notes" setMode={vi.fn()} onCapture={vi.fn()}
+      const { unmount } = render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} mode="notes" setMode={vi.fn()} onCapture={vi.fn()}
         onOpenFeature={vi.fn()} />);
       expect(within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label")))
         .toEqual(["Notes", "Capture", "Schedule", "More"]);
@@ -53,7 +53,7 @@ describe("MobileNav (wave-2 mobile shell)", () => {
 
   it("a page reached from More (History, a module's page) lights More", () => {
     renderNav({ mode: "timeline" });
-    expect(screen.getByRole("button", { name: "More" })).toHaveClass("active");
+    expect(screen.getByRole("button", { name: /^More($| —)/ })).toHaveClass("active");
     expect(screen.getByRole("button", { name: "Notes" })).not.toHaveAttribute("aria-current");
   });
 
@@ -103,14 +103,14 @@ describe("MobileNav (wave-2 mobile shell)", () => {
     expect(within(menu).queryByRole("button", { name: "Schedule" })).toBeNull();
   });
 
-  it("More has no account block, connection row, Settings or Refresh (they are behind the avatar)", () => {
+  it("More's first row has Settings; sign-out, spaces and Refresh are not rows of More", () => {
     renderNav();
     fireEvent.click(screen.getByText("More"));
     const menu = screen.getByRole("dialog");
-    for (const name of ["Settings", "Refresh", "Sign out", "Spaces and members"]) {
+    expect(within(menu).getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    for (const name of ["Refresh", "Sign out", "Spaces and members"]) {
       expect(within(menu).queryByRole("button", { name })).toBeNull();
     }
-    expect(within(menu).queryByText("Connected")).toBeNull();
   });
 
   it("the workspace timeline is listed as History, not as a Timeline entry", () => {

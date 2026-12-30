@@ -28,6 +28,7 @@ import { createNoteSaves } from "./noteSaves";
 import { SENDS_TYPING } from "./typingDue";
 import { makeDraftTyping, type TypingStatus } from "./draftTyping";
 import { noteSizeProblem } from "@onden/markdown";
+import { todayId } from "../localDate";
 import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision, onNoteSaveTaken } from "./writeRecovery";
 import { getPendingCount, hasUnconfirmedWrite, onPendingWritesChange } from "./syncStatus";
 import { targetsEntity } from "../pendingWriteTargets";
@@ -82,7 +83,7 @@ function publish(d: Draft, status: SaveStatus): void {
   d.saveStatus = status;
   if (open.get(d.id) !== d) return;
   // (`d.saveStatus` is the draft's own saves; where the body is recorded typing, what is shown is the worse of the two)
-  const shown = typing?.has(d.id) ? worse(status, typing.status(d.id)) : status;
+  const shown = bodyKeeper(d.id) === "record" ? worse(status, typing!.status(d.id)) : status;
   d.snapshot = { markdown: d.overviewDraft, title: d.overviewTitleDraft, status: shown };
   if (d === overview) setAppState({ overviewDraft: d.overviewDraft, overviewTitleDraft: d.overviewTitleDraft, saveStatus: shown });
   subscribers.get(d.id)?.forEach(notify => notify());
@@ -95,7 +96,7 @@ const worse = (a: SaveStatus, b: TypingStatus): SaveStatus => (STATUS_ORDER.inde
 const typing = SENDS_TYPING ? makeDraftTyping({
   show(nodeId, markdown) {
     const d = open.get(nodeId);
-    if (!d || rooms?.has(nodeId)) return;
+    if (!d || bodyKeeper(nodeId) === "room") return;
     d.overviewDraft = markdown;
     publish(d, d.saveStatus);
   },
@@ -113,7 +114,26 @@ const typing = SENDS_TYPING ? makeDraftTyping({
     setData((current) => ({ ...current, nodes: current.nodes.map((n) => n.id === nodeId ? { ...n, markdown } : n) }));
   },
   online: () => getAppState().online,
+  lay(nodeId, markdown) {
+    const node = getNode(nodeId);
+    if (!node || nodeNeedsBody(node) || node.markdown === markdown) return;
+    setData((current) => ({ ...current, nodes: current.nodes.map((n) => n.id === nodeId ? { ...n, markdown } : n) }));
+  },
+  differs(nodeId, markdown) {
+    const node = getNode(nodeId);
+    return !open.has(nodeId) && !!node && !nodeNeedsBody(node) && node.markdown !== markdown;
+  },
 }) : null;
+if (typing) subscribeApp(() => { if (getAppState().data.nodes.length) typing.rowsChanged(); });
+
+/** Who keeps the note's body on this page: a live-editing room, the typing record, or the draft's own saves. Every place that
+ *  has to know asks here. */
+function bodyKeeper(nodeId: string): "room" | "record" | "draft" {
+  return rooms?.has(nodeId) ? "room" : typing?.has(nodeId) ? "record" : "draft";
+}
+/** Notes rewritten while typed words were still to be sent. The queue has those words ahead of the rewrite, so what is typed
+ *  next has to queue behind it, which the draft's own saves do: the draft keeps the body until the queue is empty. */
+const draftKept = new Set<string>();
 
 // Per note: the server text its draft was derived from (GAP-186). A save sends
 // it as the three-way-merge base. It is NOT the store row's current markdown:
@@ -175,9 +195,9 @@ const remoteSkipped = new Set<string>();
 export function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean } = {}): Promise<boolean> {
   const d = open.get(nodeId);
   let ordinary = d?.pending ? flushOne(d, opts) : saves.settled(nodeId) ?? Promise.resolve(true);
-  if (typing?.has(nodeId) && !rooms?.has(nodeId)) ordinary = Promise.all([ordinary, typing.settle(nodeId)]).then(([ok, typed]) => ok && typed.ok);
-  if (!rooms?.has(nodeId)) return ordinary;
-  return Promise.all([ordinary, rooms.settle(nodeId)]).then(([ok, unstored]) => {
+  if (bodyKeeper(nodeId) === "record") ordinary = Promise.all([ordinary, typing!.settle(nodeId)]).then(([ok, typed]) => ok && typed.ok);
+  if (bodyKeeper(nodeId) !== "room") return ordinary;
+  return Promise.all([ordinary, rooms!.settle(nodeId)]).then(([ok, unstored]) => {
     // A refused save was told by the writer; a shared note's room that has not stored the text tells nobody.
     if (ok && unstored.length) addToast(t("Your latest text has not reached the server yet. Try again in a moment."), "info");
     return ok && !unstored.length;
@@ -195,11 +215,11 @@ export function settleNoteSaves(nodeId: string, opts: { retryRejected?: boolean 
 export function sendNoteEditsNow(nodeId: string): void {
   const d = open.get(nodeId);
   if (d?.pending) void flushOne(d, { now: true });
-  if (!rooms?.has(nodeId)) typing?.sendNow(nodeId);
+  if (bodyKeeper(nodeId) === "record") typing!.sendNow(nodeId);
 }
 
 function snapshot(d: Draft, node: ContentNode): void {
-  d.pending = { titleOnly: rooms?.has(d.id) || !!typing, node, title: d.overviewTitleDraft, draft: d.overviewDraft };
+  d.pending = { titleOnly: bodyKeeper(d.id) !== "draft", node, title: d.overviewTitleDraft, draft: d.overviewDraft };
   d.revision = ++draftRevision;
 }
 
@@ -216,17 +236,17 @@ export function typeIntoDraft(nodeId: string, change: { markdown?: string; title
   if (change.markdown !== undefined && rooms?.type(nodeId, change.markdown)) {
     if (change.title === undefined) return;
     change = { title: change.title };
-  } else if (change.markdown !== undefined && typing?.has(nodeId)) {
+  } else if (change.markdown !== undefined && bodyKeeper(nodeId) === "record") {
     d.overviewDraft = change.markdown;
     d.revision = ++draftRevision;
-    typing.type(nodeId, change.markdown);
+    typing!.type(nodeId, change.markdown);
     if (change.title === undefined) { publish(d, d.saveStatus); return; }
     change = { title: change.title };
   }
   d.overviewDraft = change.markdown ?? d.overviewDraft;
   d.overviewTitleDraft = change.title ?? d.overviewTitleDraft;
   snapshot(d, node);
-  if (!rooms?.has(nodeId)) keepTyped(d, draftJournal.typed, typedBack(d));
+  if (bodyKeeper(nodeId) !== "room") keepTyped(d, draftJournal.typed, typedBack(d));
   d.autosave.run(() => { void flushOne(d); });
   publish(d, "unsaved");
 }
@@ -307,14 +327,15 @@ function startDraft(node: ContentNode): Draft {
   if (!(inFlight && bases.has(node.id))) {
     bases.set(node.id, baseOf(node.id, markdown, node.title ?? ""));
   }
+  if (draftKept.has(node.id) && getPendingCount() === 0) draftKept.delete(node.id);
   // (a note with a room is the room's: draftRoomHold.ts)
-  if (typing && !rooms?.has(node.id)) typing.join(node.id, node.markdown ?? "", node.updated_at?.split("T")[0]);
+  if (typing && bodyKeeper(node.id) !== "room" && !draftKept.has(node.id)) typing.join(node.id, node.markdown ?? "", node.updated_at?.split("T")[0]);
   // An older save finishing must not touch this draft (it checks the revision).
   const d: Draft = {
     id: node.id, node, views: 0, revision: ++draftRevision, pending: null, rejected: null,
     composing: new Set(), composed: [], autosave: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
     saveStatus: inFlight ? "saving" : draftStatusFor(node?.id),
-    overviewDraft: (node && rooms?.get(node.id)?.text) ?? typing?.text(node.id) ?? newest?.markdown ?? markdown,
+    overviewDraft: (node && rooms?.get(node.id)?.text) ?? (draftKept.has(node.id) ? undefined : typing?.text(node.id)) ?? newest?.markdown ?? markdown,
     overviewTitleDraft: typedTitle ?? node?.title ?? "",
   };
   open.set(node.id, d);
@@ -487,8 +508,12 @@ type FlushOptions = { keepalive?: boolean; retryRejected?: boolean; now?: boolea
 /** False means a write was rejected or could not be persisted; its draft stays
  * recoverable. Also waits for the current node's already-started autosave. */
 export function flushPendingSave(opts: FlushOptions = {}): Promise<boolean> {
-  typing?.ids().forEach(id => typing.send(id));
   const flushed = [...open.values()].map(d => flushOne(d, opts));
+  // (a leaving page does not wait; anyone else asks so as to act on the server's text next)
+  for (const id of typing?.ids() ?? []) {
+    if (opts.keepalive) typing!.send(id);
+    else if (typing!.unsent(id)) flushed.push(typing!.settle(id).then((typed) => typed.ok));
+  }
   return flushed.length === 1 ? flushed[0] : Promise.all(flushed).then(results => results.every(Boolean));
 }
 
@@ -655,7 +680,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
     // the user is still on this node and hasn't typed again since, and the page does not show a room's text: a record a
     // closed tab left was taken up meanwhile (draftRoomHold resumeLeftRooms) and its hold owns what is shown until it is
     // handed back, which then merges onto the note as it is.
-    if (rooms?.has(nodeId)) return true;
+    if (bodyKeeper(nodeId) === "room") return true;
     if (!keepalive && stillVisible() && !d.pending && d.revision === revision &&
       saved && typeof saved.markdown === "string" && saved.markdown !== pending.draft && d.composing.size > 0) {
       // An IME composition is open: the merged text waits for its end like any outside text (setEditorComposing);
@@ -716,13 +741,15 @@ export function beginNoteSession(nodeId: string): NoteSession {
   const revision = d?.revision;
   const roomText = rooms?.get(nodeId)?.text;
   const shown = () => open.has(nodeId);
-  const untouched = () => !!d && open.get(nodeId) === d && d.revision === revision && !d.pending && rooms?.get(nodeId)?.text === roomText && !typing?.unsent(nodeId);
+  // (typed words queued for later do not count, as a queued save does not)
+  const typedNotQueued = () => !!typing?.unsent(nodeId) && typing.status(nodeId) !== "queued";
+  const untouched = () => !!d && open.get(nodeId) === d && d.revision === revision && !d.pending && rooms?.get(nodeId)?.text === roomText && !typedNotQueued();
   return {
     nodeId, shown, untouched,
     edit: (change) => editNoteText(nodeId, change),
     adopt(markdown, title) {
       // An active editor receives a rewrite through its ordered room stream, including any intervening typing.
-      if (d && !rooms?.has(nodeId) && untouched()) applyRestoredDraft(d, markdown, title ?? d.overviewTitleDraft);
+      if (d && bodyKeeper(nodeId) !== "room" && untouched()) applyRestoredDraft(d, markdown, title ?? d.overviewTitleDraft);
     },
   };
 }
@@ -968,7 +995,8 @@ export async function saveDraft(nodeId: string): Promise<void> {
   const node = getNode(nodeId);
   if (!d || !node || (d === overview && getAppState().selectedId !== nodeId && d.views === 1)) return;
   snapshot(d, node);
-  await flushOne(d, { retryRejected: true });
+  if (bodyKeeper(nodeId) === "record") await settleNoteSaves(nodeId, { retryRejected: true });
+  else await flushOne(d, { retryRejected: true });
 }
 
 /** A restore changes the body in place (same node id), so the draft-reset
@@ -982,7 +1010,10 @@ function applyRestoredDraft(d: Draft, markdown: string, title: string): void {
   bases.set(d.id, baseOf(d.id, markdown, title));
   d.overviewDraft = markdown;
   d.overviewTitleDraft = title;
-  typing?.adopt(d.id, markdown);
+  if (bodyKeeper(d.id) === "record") {
+    if (!typing!.unsent(d.id)) typing!.adopt(d.id, markdown);
+    else { typing!.leave(d.id); draftKept.add(d.id); }
+  }
   publish(d, draftStatusFor(d.id));
 }
 
@@ -1021,9 +1052,17 @@ type RoomHolds = {
 };
 let rooms: RoomHolds | null = null;
 
+/** A room let go of the note: the typing record takes the body over, on `base`, the text the server has. */
+function takeOver(nodeId: string, base: string): void {
+  if (open.has(nodeId) && !draftKept.has(nodeId) && bodyKeeper(nodeId) === "draft") typing?.join(nodeId, base, todayId(), true);
+}
+
 /** What draftRoomHold.ts reads and moves of this draft. Nothing else uses it. */
 export const roomSeam = {
   bases,
+  takeOver,
+  /** A room takes the note's body: the record closes, and what it has not sent goes as a gone page's does. */
+  handOver(nodeId: string): void { typing?.leave(nodeId); },
   /** Sends what is typed and unsent now; resolves when that save (or the one already under way) has its answer. */
   sendNow(nodeId: string): Promise<unknown> {
     sendNoteEditsNow(nodeId);
@@ -1048,6 +1087,7 @@ export const roomSeam = {
     const draft = open.get(nodeId);
     if (!draft) return;
     bases.set(nodeId, { markdown, title: bases.get(nodeId)?.title ?? draft.overviewTitleDraft });
+    takeOver(nodeId, markdown);
     draft.overviewDraft = markdown;
     publish(draft, draft.pending ? draft.saveStatus : draftStatusFor(nodeId));
   },
@@ -1072,7 +1112,7 @@ export const roomSeam = {
  *  (blockChildWriter, noteHistoryWriter) put the server's row in the store without the door: a known limit, listed in
  *  docs/agents/decisions-core-sync.md. */
 export function applyRemoteNode(node: ContentNode | null): void {
-  if (node && rooms?.has(node.id)) return; // the room's text is newer than any row the store holds
+  if (node && bodyKeeper(node.id) === "room") return; // the room's text is newer than any row the store holds
   const base = node ? bases.get(node.id) : undefined;
   const state = node && open.get(node.id);
   if (!node || !state || !base) return;
@@ -1101,6 +1141,7 @@ export function __resetDraftStateForTests(): void {
   for (const d of open.values()) { d.autosave.cancel(); compositionOver(d); }
   open.clear();
   typing?.clear();
+  draftKept.clear();
   subscribers.forEach(listeners => listeners.forEach(notify => notify()));
   overview = releaseOverview = undefined;
   remoteSkipped.clear();

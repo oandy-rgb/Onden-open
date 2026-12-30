@@ -6,6 +6,10 @@
 //   typing.type(noteId, markdown)          // every change of the editor's
 //   await typing.settle(noteId)            // before an operation or leaving: recorded, and sent or queued
 //   typing.status(noteId) / unsent(noteId)
+//   typing.rowsChanged()                   // the store's rows changed: unsent words are laid on them again
+//
+// Words not sent are also laid on the note's row in the store, so a list or a card reads them, as it reads a queued save. Only the
+// records on this device say which notes those are: nothing of it is written to the local copy.
 //
 // The editor's text (`shown`) and the record's (`session.text`) can differ for a moment: before the record is open, while an IME
 // composition keeps the editor on its old text, and when the server's merge is waiting to be shown. A change of the editor's is
@@ -16,6 +20,7 @@ import { changedSpan } from "../changedSpan";
 import { hostCan } from "../hostCapabilities";
 import { createSaveDebounce, SAVE_DEBOUNCE_MS } from "../persistScheduler";
 import { todayId } from "../localDate";
+import { onPageHide } from "../pageHide";
 import type { TypingSession } from "./typingRecord";
 import type { TypingOutcome } from "./typingSender";
 import { flushPendingWrites, queueTypingDue } from "./writeQueue";
@@ -33,6 +38,10 @@ type TypingSeam = {
   /** The server holds all of what was typed, as `markdown`. */
   stored(noteId: string, markdown: string): void;
   online(): boolean;
+  /** Put unsent words on the note's row (nothing where the row is not there, or has no body). */
+  lay(noteId: string, markdown: string): void;
+  /** The note's row has a body and it is not `markdown`, and no editor shows the note. */
+  differs(noteId: string, markdown: string): boolean;
 };
 
 type Note = {
@@ -44,6 +53,8 @@ type Note = {
   opening: Promise<void>;
   status: TypingStatus;
   unregister: (() => void) | null;
+  /** What keeps the typing of a page that leaves before the record is open. */
+  leaving: { keep(base: string, screen: string): void; drop(): void } | null;
   debounce: ReturnType<typeof createSaveDebounce>;
 };
 
@@ -52,13 +63,26 @@ const changes = (from: string, to: string) => ChangeSet.of(changedSpan(from, to)
 
 export function makeDraftTyping(seam: TypingSeam) {
   const notes = new Map<string, Note>();
-  /** Notes whose editor closed with words not sent: what to show on opening again, and when their record is free. */
-  const left = new Map<string, { text: string; closed: Promise<void> }>();
+  /** Notes whose editor closed with words not sent: what to show on opening again. */
+  const left = new Map<string, { text: string }>();
+  /** Records being closed. A new one of the note waits for that, never for the send: a send waits for the record being opened. */
+  const closing = new Map<string, Promise<void>>();
+  /** The unsent words last laid on each note's row. */
+  const laid = new Map<string, string>();
   const record = () => import("./typingRecord");
   const sender = () => import("./typingSender").then((m) => m.typingSender);
   // (fetched with the draft, not at the first key: that one can be typed offline)
   void record().catch(() => {});
   void sender().catch(() => {});
+  /** Editors (open, or closed again) whose typing no record holds yet. */
+  const unrecorded = new Set<Note>();
+  let watching = false;
+  /** (from the first note opened on) */
+  const watchLeaving = () => {
+    if (watching) return;
+    watching = true;
+    onPageHide(() => { for (const note of unrecorded) if (!note.session) note.leaving?.keep(note.start, note.shown); });
+  };
 
   /** A send of the note waits for `done`: the words are not on the device yet. */
   const holdSends = (noteId: string, done: Promise<unknown>) => void sender().then((s) => s.editorComing(noteId, done), () => {});
@@ -98,17 +122,44 @@ export function makeDraftTyping(seam: TypingSeam) {
     } else mark(noteId, note, outcome);
   }
 
+  function lay(noteId: string, text: string): void {
+    laid.set(noteId, text);
+    seam.lay(noteId, text);
+  }
+
+  let reading = false;
+  let looked = false;
+  /** Lays what the records of gone pages hold unsent, and forgets the notes that have nothing unsent any more. */
+  async function relay(): Promise<void> {
+    if (reading) return;
+    reading = true;
+    try {
+      const screens = await (await record()).unsentScreens();
+      for (const id of laid.keys()) if (!screens.has(id) && !notes.has(id) && !left.has(id)) laid.delete(id);
+      for (const [id, text] of screens) if (!notes.has(id)) lay(id, lines(text));
+    } catch (error) {
+      looked = false;
+      console.warn("[onden] unsent typing could not be read to be shown", error);
+    } finally { reading = false; }
+  }
+
   async function open(noteId: string, note: Note, text: string, day: string, after: Promise<void>): Promise<void> {
+    void record().then(({ leavingBeforeOpen }) => { if (!note.session) note.leaving = leavingBeforeOpen(noteId, day); }, () => {});
     await after;
     const [{ openTyping }, typingSender] = await Promise.all([record(), sender()]);
     const session = await openTyping(noteId, { text, day });
     note.session = session;
-    note.unregister = typingSender.editorOpened(noteId, { session, show: () => converge(noteId, note), told: (outcome) => told(noteId, note, outcome) });
     const typed = note.shown;
     if (typed !== note.start) {
       const truth = lines(session.text);
       session.record(truth === note.start ? changes(note.start, typed) : changes(note.start, typed).map(changes(note.start, truth)));
     }
+    await session.written();
+    unrecorded.delete(note);
+    note.leaving?.drop();
+    // the editor left while the record opened: what was typed is in it now, and closing it is `leave`'s
+    if (notes.get(noteId) !== note) return;
+    note.unregister = typingSender.editorOpened(noteId, { session, show: () => converge(noteId, note), told: (outcome) => told(noteId, note, outcome) });
     left.delete(noteId);
     converge(noteId, note);
     // words an earlier page left, or typed while this one opened
@@ -124,6 +175,7 @@ export function makeDraftTyping(seam: TypingSeam) {
       await session.written();
       if (!session.unsent) { if (note.status !== "rejected") mark(noteId, note, "saved"); return; }
       mark(noteId, note, !session.onDevice ? "unsaved" : seam.online() ? "saving" : "queued");
+      if (session.onDevice && notes.get(noteId) === note) lay(noteId, note.shown);
       if (hostCan("deviceSync")) await (await sender()).send(noteId);
       else await queueTypingDue(noteId, { andSend: true });
     } catch (error) {
@@ -131,16 +183,19 @@ export function makeDraftTyping(seam: TypingSeam) {
     }
   }
 
-  function join(noteId: string, text: string, day = todayId()): void {
+  /** `given`: `text` is what to build on, whatever a closed editor of the note showed. */
+  function join(noteId: string, text: string, day = todayId(), given = false): void {
     if (notes.has(noteId)) return;
-    const before = left.get(noteId);
+    const before = given ? undefined : left.get(noteId);
     const start = lines(before?.text ?? text);
     const note: Note = {
       shown: start, start, session: null, opening: Promise.resolve(), status: before ? "queued" : "saved",
-      unregister: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
+      unregister: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview),
     };
     notes.set(noteId, note);
-    note.opening = open(noteId, note, text, day, before?.closed ?? Promise.resolve());
+    unrecorded.add(note);
+    watchLeaving();
+    note.opening = open(noteId, note, text, day, closing.get(noteId) ?? Promise.resolve());
     holdSends(noteId, note.opening);
     note.opening.catch((error) => console.warn("[onden] the typing record could not be opened", error));
   }
@@ -159,16 +214,20 @@ export function makeDraftTyping(seam: TypingSeam) {
       await note.session!.close();
     });
     holdSends(noteId, stored);
-    const closed = stored.then(async () => {
+    const free = stored.then(() => {}, () => {});
+    closing.set(noteId, free);
+    void free.then(() => { if (closing.get(noteId) === free) closing.delete(noteId); });
+    const entry = unsentOf(note) ? { text: note.shown } : null;
+    if (entry) {
+      left.set(noteId, entry);
+      lay(noteId, note.shown);
+    }
+    void stored.then(async () => {
       if (!unsent) return;
       if (hostCan("deviceSync")) await (await sender()).send(noteId);
       else await queueTypingDue(noteId, { andSend: true });
-    }).catch((error) => console.warn("[onden] typing of a closed note could not be sent yet", error));
-    if (unsentOf(note)) {
-      const entry = { text: note.shown, closed };
-      left.set(noteId, entry);
-      void closed.then(() => { if (left.get(noteId) === entry) left.delete(noteId); });
-    }
+    }).catch((error) => console.warn("[onden] typing of a closed note could not be sent yet", error))
+      .then(() => { if (entry && left.get(noteId) === entry) left.delete(noteId); });
   }
 
   /** Recorded, and accepted or queued. `ok` false: refused, or held by nothing that outlives the page. */
@@ -199,6 +258,12 @@ export function makeDraftTyping(seam: TypingSeam) {
     leave,
     settle,
 
+    rowsChanged(): void {
+      // the first rows of the page: what an earlier one left unsent is not on them yet
+      if (!looked) { looked = true; void relay(); return; }
+      for (const [noteId, text] of laid) if (!notes.has(noteId) && seam.differs(noteId, text)) { void relay(); return; }
+    },
+
     /** A change of the editor's: `markdown` is its whole text now. */
     type(noteId: string, markdown: string): void {
       const note = notes.get(noteId);
@@ -228,19 +293,24 @@ export function makeDraftTyping(seam: TypingSeam) {
       void deliver(noteId, note);
     },
 
-    /** The server's `text` replaced the note (a restore, another writer's version of an idle note): a new record starts on it. */
+    /** The server's `text` replaced the note (a restore, another writer's version of an idle note): a new record starts on it.
+     *  Only for a note with nothing unsent: unsent words are in the old record and `text` does not have them. */
     adopt(noteId: string, text: string): void {
       const note = notes.get(noteId);
       if (!note || note.shown === lines(text)) return;
       leave(noteId);
       left.delete(noteId);
-      join(noteId, text);
+      join(noteId, text, todayId(), true);
     },
 
     clear(): void {
       for (const note of notes.values()) { note.debounce.cancel(); note.unregister?.(); }
       notes.clear();
       left.clear();
+      closing.clear();
+      laid.clear();
+      unrecorded.clear();
+      looked = false;
     },
   };
 }

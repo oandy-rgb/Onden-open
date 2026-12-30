@@ -2,7 +2,7 @@
 // none stands in it more often than in one of them, nor in another order than both have it, whatever the two sides dragged, edited, added and deleted (#3623).
 import fc from "fast-check";
 import { describe, it } from "vitest";
-import { inWordsOf, mergeSavedTextByParagraphs } from "../../services/noteMerge/index.js";
+import { inWordsOf, mergeSavedText } from "../../services/noteMerge/index.js";
 import { noteWith, paragraphUnion, withoutRepeats, wordsOfBoth } from "../../services/paragraphUnion.js";
 import { fenceScanner } from "@onden/markdown";
 import { check } from "../helpers/propsConfig.js";
@@ -295,7 +295,7 @@ describe("one paragraph both sides changed, among others that read alike", () =>
       held[theirs!] = d(base[theirs!]!, "zd");
       const want = [...sent];
       want[theirs!] = held[theirs!]!;
-      const got = mergeSavedTextByParagraphs(text(base), text(sent), text(held), undefined);
+      const got = mergeSavedText(text(base), text(sent), text(held), { by: "person" });
       if (got.merged !== text(want) || got.conflicts.length !== 1) throw new Error(JSON.stringify({ sent, held, got: got.merged, conflicts: got.conflicts.length }));
     }));
   });

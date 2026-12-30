@@ -37,7 +37,6 @@ import { writeTagIdentity } from "./tagIdentity.js";
 import { assertReparent, ReparentError } from "./nodeTree.js";
 import { applyBodyChange, type BodyChange } from "./bodySideEffects.js";
 import { watchHeldVersions } from "./bodyLineage.js";
-import { noteSaveMerge } from "./bodyShadow/index.js";
 import { SHOWN_BODY_VERSION_OF_N } from "./bodyVersionSql.js";
 import { retireAnchor, type EditorBodyChange } from "./blockAnchors/index.js";
 import type { AdoptAnchor } from "./blockAnchors/index.js";
@@ -591,9 +590,6 @@ async function saveNodeChange(
     const { body: newBody, conflicts: bodyConflicts, unmerged, namedBase, keepApart } = merge;
     if (record.onConflict === "refuse" && bodyConflicts.length > 0) throw new BodyConflictError(bodyConflicts);
     if ("markdown" in nodeInput) next.markdown = newBody;
-    // Both sides changed the text: the shadow mode replays this merge later (services/bodyShadow). An undo or a restore is not counted.
-    const shadowed = merge.bothChanged && record.eventType === "NODE_UPDATED"
-      ? { baseHash: sha256Hex(baseMarkdown!), headHash: sha256Hex(oldBody), conflict: bodyConflicts.length > 0 } : null;
     // An undo or redo of an AI run that would change nothing, every paragraph of it being mixed with what the note holds, is no undo: refused, so it
     // is not recorded as one (which a redo would then put back over the text still there).
     if (record.agentRunRevert && bodyConflicts.length > 0 && newBody === oldBody) throw new NodeUpdateError("the run's change is mixed with later edits", 409, "agent_run_mixed");
@@ -613,7 +609,6 @@ async function saveNodeChange(
     const changed = differingKeys(oldRow, nodeInput, newBody);
     if (!dryRun && tagRename === null && changed.length === 0 && bodyConflicts.length === 0 && !record.within && sentAlone === null && !record.marksAreNews) {
       await claim();
-      if (shadowed) await noteSaveMerge(id, { ...shadowed, writerKey: null });
       return { node: oldRow, eventId: null, bodyConflicts: [], noop: true, bodyVersion: await shownBodyVersion(workspaceId, id) };
     }
     const inversePatch = "markdown" in nodeInput ? makeInversePatch(oldBody, newBody) : "";
@@ -704,7 +699,6 @@ async function saveNodeChange(
         // Whose typing the note now holds (the writer's own, and a live room's that this text already contains), on the newest version minted here.
         const markKey = madeVersion ?? lastKey;
         if (markKey !== null) await markVersion(workspaceId, id, markKey, [...record.typing ?? [], ...heldTyping(workspaceId, id, next.markdown as string)]);
-        if (shadowed) await noteSaveMerge(id, { ...shadowed, writerKey: madeVersion });
         // Overlapping concurrent edits: what each conflict left out, for the
         // inbox (the whole overridden body is also a version in history).
         if (bodyConflicts.length > 0) {

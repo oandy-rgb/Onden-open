@@ -164,11 +164,11 @@
  },
  "body_shadow_edit_checks": {
   "class": "node-local",
-  "note": "which rows of this node's edit log the shadow mode has checked and what it found (migration 322, services/bodyShadow/checkLog.ts): a code per row, no text; each node checks what it holds"
+  "note": "retired: nothing reads or writes it; kept until a migration drops it (migration 322). A code per edit-log row of this node, no text"
  },
  "body_shadow_merges": {
   "class": "node-local",
-  "note": "the saves of this node that merged two writers' texts, and how the replay compared (migration 322, services/bodyShadow): keys, hashes, codes and flags, no text; an observation of this node, never sent"
+  "note": "retired: nothing reads or writes it; kept until a migration drops it (migrations 322, 323). Keys, hashes, codes and flags of this node's merges, no text"
  },
  "note_base_links": {
   "class": "node-local",

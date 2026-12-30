@@ -43,7 +43,7 @@
 //     hashed name never changes content, so a cached copy is never stale; a
 //     NEW build's chunk is simply a cache miss that goes to the network. (The
 //     old "cache-first broke lazy imports" problem was a miss that never fell
-//     back to the network; here a miss always does.)
+//     back to the network; here a miss always does.) A miss is read to the end before the page gets it (see below).
 //     The text recognition files (/ocr/<version>/*) are kept the same way: their
 //     folder is the version, so a cached copy is never stale. So are the files
 //     pdf.js decodes scans and reads fonts' character maps with (/pdfjs/<version>/*).
@@ -290,12 +290,14 @@ self.addEventListener("fetch", (event) => {
 
   if (isHashedAsset(url)) {
     event.respondWith(
-      caches.match(request).then((cached) => cached ?? fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          event.waitUntil(store(request, copy).then(trimHashed).catch(() => {}));
-        }
-        return response;
+      caches.match(request).then((cached) => cached ?? fetch(request).then(async (response) => {
+        if (!response.ok) return response;
+        // The whole file first, then one copy each. Cloning the arriving response (one branch to the page, one to the
+        // cache) made Chromium drop the page's request now and then, and a lost file is an error screen.
+        const whole = new Response(await response.arrayBuffer(), response);
+        const copy = whole.clone();
+        event.waitUntil(store(request, copy).then(trimHashed).catch(() => {}));
+        return whole;
       })).catch(() => Response.error()),
     );
     return;

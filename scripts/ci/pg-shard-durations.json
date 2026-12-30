@@ -193,8 +193,6 @@
   "src/test/bodyPatch.test.ts": 1,
   "src/test/bodyPatchGuard.test.ts": 1,
   "src/test/bodyReplay.test.ts": 2,
-  "src/test/bodyShadow.integration.test.ts": 53,
-  "src/test/bodyShadowHeads.integration.test.ts": 379,
   "src/test/bodyShownView.integration.test.ts": 718,
   "src/test/bodyShownView.test.ts": 4,
   "src/test/bodySideEffects.integration.test.ts": 1,

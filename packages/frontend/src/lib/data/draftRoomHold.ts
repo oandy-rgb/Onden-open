@@ -185,6 +185,7 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
   signedOut = false;
   const mine: RoomHeld = { nodeId, status: "saved", made: true, text: readOverviewDraft(nodeId)?.markdown ?? "" };
   holds.set(nodeId, mine);
+  roomSeam.handOver(nodeId);
   return {
     handoff(left) {
       mine.leaving = mine.text;
@@ -227,7 +228,7 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
       const storedBody = row && !nodeNeedsBody(row) ? row.markdown ?? "" : null;
       // Only the text frozen on departure belongs to this acknowledgement. A reopened draft may already be newer.
       const base = stored ? mine.leaving ?? mine.text : known ?? storedBody;
-      if (base === null) return;
+      if (base === null) { roomSeam.takeOver(nodeId, mine.text); return; }
       handToOrdinarySaving(nodeId, mine.text, base);
     },
   };
@@ -325,6 +326,7 @@ function handToOrdinarySaving(nodeId: string, text: string, base: string): void 
   roomSeam.bases.set(nodeId, { markdown: base, title: roomSeam.bases.get(nodeId)?.title ?? getNode(nodeId)?.title ?? "" });
   // The room no longer holds it: the text goes back to ordinary saving like a keystroke.
   const shown = readOverviewDraft(nodeId)?.markdown ?? "";
+  roomSeam.takeOver(nodeId, base);
   if (shown !== base) typeIntoDraft(nodeId, { markdown: shown });
   else roomSeam.refresh(nodeId);
 }

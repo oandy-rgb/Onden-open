@@ -95,16 +95,24 @@ export function resolveEmbed<T extends WikilinkNode>(
  *  when slim, with `body_len` saying a body exists). */
 export type SourceNode = WikilinkNode & { markdown?: string; body_len?: number };
 
-/** What the embed was last drawn from. Equal versions draw the same text, so
- *  a widget / mount is kept until this changes (a sync or a local edit). */
-export function embedSourceVersion(node: WikilinkNode): string {
-  if (isTaskRef(node)) return taskVersion(node);
-  const { markdown, body_len } = node as SourceNode;
+/** What the embed was last drawn from. Equal versions draw the same, so a widget / mount is kept until this changes (a sync or
+ *  a local edit). A quoted area shows handwriting or a PDF page, never the note's text, and redraws itself when those change
+ *  (lib/embedDom, onDrawingChange): a note quoting its own PDF must not lose every picture at each save of its text. */
+export function embedVersion(embed: Exclude<ResolvedEmbed, { kind: "missing" }>): string {
+  if (embed.kind === "task") return embed.task ? taskVersion(embed.task) : "task:none";
+  if (quotedArea(embed)) return `area:${embed.node.id}`; // the same words may come to name another note
+  if (isTaskRef(embed.node)) return taskVersion(embed.node);
+  const { markdown, body_len } = embed.node as SourceNode;
   return markdown ? markdown : `slim:${body_len ?? 0}`;
 }
 
+/** The area of a page `embed` shows (`![[note|ink=page@x,y,w,h]]`), or null when it shows something else. */
+export function quotedArea(embed: ResolvedEmbed): EmbedRef["inkRegion"] {
+  return embed.kind === "drawing" || (embed.kind === "note" && !embed.heading) ? embed.ref.inkRegion : null;
+}
+
 /** What a task row was drawn from: its title and facts, so a change redraws it. */
-export function taskVersion(task: TaskRef): string {
+function taskVersion(task: TaskRef): string {
   return `task:${task.title}:${JSON.stringify(task.task)}`;
 }
 

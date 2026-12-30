@@ -321,7 +321,7 @@
     },
     "packages/backend/src/test/guards/bodyReplayPure.guard.test.ts": {
       "tier": "block",
-      "reason": "重播引擎不得被寫入路徑引用；影子模式不改任何行為靠這一條"
+      "reason": "重播引擎保持純函式，只給段落合併用"
     },
     "packages/backend/src/test/guards/browserFsShim.guard.test.ts": {
       "tier": "block",

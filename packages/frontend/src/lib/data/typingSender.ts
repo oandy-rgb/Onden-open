@@ -104,6 +104,10 @@ async function giveUp(noteId: string, { session, show }: OpenEditor, send: Typin
   const shown = answer.discard(current);
   if (shown === false) return false;
   if (shown !== null) show(shown);
+  // no editor has the note open here: its row must not keep showing words the server refused
+  if (refusal.error !== undefined && !editors.get(noteId)?.size) {
+    setData((data) => ({ ...data, nodes: data.nodes.map((n) => (n.id === noteId ? { ...n, markdown: current } : n)) }));
+  }
   return true;
 }
 

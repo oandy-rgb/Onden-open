@@ -1,7 +1,7 @@
 // The Eg-walker replay: several writers' edits of one note's text, made without seeing each other, merged into one text. Step 2 of the route
 // (docs/architecture/proposals/eg-walker-step2-2026-12-20.md, batch 0). PURE: no database, no clock, no randomness, no import outside this folder
-// but the edit's own shape; its one caller in the product is the shadow mode, which only compares (services/bodyShadow; guards/bodyReplayPure.guard.test.ts
-// holds both). The merge people see is still services/eventLog/bodyMerge.ts.
+// but the edit's own shape; its one caller in the product is the paragraph merge (services/noteMerge/compose.ts), which asks it for the order of
+// paragraphs inserted at one point. guards/bodyReplayPure.guard.test.ts holds both.
 //
 //   const result = replayMerge({
 //     base: { key: "g:…", text: "ab" },                    // any version's full text: the replay starts there, not at the note's creation

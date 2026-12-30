@@ -192,6 +192,18 @@ export async function unsentTypingNotes(): Promise<string[]> {
   return [...new Set([...all.filter((s) => needed(s, all)).map((s) => s.noteId), ...tails])];
 }
 
+/** For each note with typing no page here is editing: the text the newest such record draws. */
+export async function unsentScreens(): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const noteId of await unsentTypingNotes()) {
+    await takeInTails(noteId);
+    const { slots, isGone } = await goneRecords(noteId);
+    const last = slots.filter((s) => isGone(s) && needed(s, slots) && !slots.some((o) => o.after.includes(s.writer))).sort((a, b) => b.at - a.at)[0];
+    if (last) found.set(noteId, last.screen);
+  }
+  return found;
+}
+
 // ── one editor's typing ─────────────────────────────────────────────────────
 
 export type TypingSession = Awaited<ReturnType<typeof openTyping>>;
@@ -394,6 +406,26 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
       if (made(slot) === 0) later(() => drop(slot.writer));
       await queue;
       release();
+    },
+  };
+}
+
+/** For what is typed before the editor's record is open: `keep`, as the page is leaving, leaves it for the next page as a tail
+ *  with its record; `drop` once the editor's own record holds it. */
+export function leavingBeforeOpen(noteId: string, day: string): { keep(base: string, screen: string): void; drop(): void } {
+  const page = randomUUID();
+  const writer = randomUUID();
+  const lock = holdLockUntilReleased(LOCK + page);
+  return {
+    keep(base, screen) {
+      if (screen === base) return;
+      const edit = liveEditOf(writer, 1, [], ChangeSet.of(changedSpan(base, screen), base.length), textOf(base));
+      const record: Slot = { noteId, writer, page, base, heads: [], edits: [edit], born: { [writer]: day }, after: [], screen, at: Date.now() };
+      setPrefJson(tailOf(writer), { noteId, page, from: [], record, ...(canHoldTabLock() ? {} : { text: screen }) } satisfies Tail);
+    },
+    drop() {
+      removePref(tailOf(writer));
+      void lock.then((release) => release());
     },
   };
 }

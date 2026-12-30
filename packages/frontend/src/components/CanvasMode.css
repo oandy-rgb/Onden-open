@@ -230,6 +230,7 @@
 /* Full screen (hooks/useBoardFullscreen): the app's top bar and the side lists step aside; the page's title strip
    stays (its 「顯示」 and the way out of full screen are there). */
 body.onden-board-fullscreen .app-topbar,
+body.onden-board-fullscreen .phone-page-head,
 body.onden-board-fullscreen .overview-mobile-tabs { display: none; }
 @media (width > 900px) {
   body.onden-board-fullscreen .obsidian-workspace { --onden-sidebar-track: 0px; }

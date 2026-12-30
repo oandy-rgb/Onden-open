@@ -32,21 +32,22 @@ describe("the CPU clock of the linear-time tests", () => {
 
   it("typicalMs() sizes its batch from the run and answers a finite, non-negative number", () => {
     // Not a timing assertion (the per-thread clock is only as fine as the kernel's accounting): it checks the batching runs the
-    // function more than once for a tiny run, and once per batch (plus the sizing run) for a long one.
+    // function more than once for a tiny run, and once per batch (plus the two sizing runs) for a long one.
     let tinyCalls = 0, longCalls = 0;
     const tiny = typicalMs(() => { tinyCalls++; });
     const long = typicalMs(() => { longCalls++; work(30_000_000); }, 3);
     expect(tinyCalls).toBeGreaterThan(3 * 100);
-    expect(longCalls).toBe(1 + 3);
+    expect(longCalls).toBe(2 + 3);
     for (const ms of [tiny, long]) expect(Number.isFinite(ms) && ms >= 0).toBe(true);
     expect(timed(() => { work(1_000); })).toBeGreaterThanOrEqual(0);
   });
 
-  it("a slow first run does not make the batch short: every batch lasts several clock ticks", () => {
+  // 10 ms: one tick or two. 30 ms: as long as a whole batch, the first run on a slow machine.
+  it.each([10, 30])("a slow first run (%i ms) does not make the batch short: every batch lasts several clock ticks", (firstMs) => {
     let calls = 0, now = 0;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
-      typicalMs(() => { now += calls++ === 0 ? 10 : 1; }, 3);
+      typicalMs(() => { now += calls++ === 0 ? firstMs : 1; }, 3);
     } finally { clock.mockRestore(); }
     // 1 ms a run once it is warm: the three measured batches alone take this many runs
     expect(calls).toBeGreaterThan(3 * 6 * CLOCK_TICK_MS);

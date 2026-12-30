@@ -232,11 +232,19 @@ export async function seedNodes(
  *  every search box became one SearchField, 2026-11-01), found by its label in either locale. */
 export const sidebarSearch = (page: Page) => page.getByRole("searchbox", { name: /^(Search notes…|搜尋筆記…)$/ });
 
+/** Press what opens and closes that box: the list's own magnifier on a computer; on a phone 「搜尋筆記」 in the list's ⋯. */
+export async function pressSidebarSearch(page: Page): Promise<void> {
+  const more = page.locator(".obsidian-sidebar > .phone-page-head .phone-page-head__more").filter({ visible: true });
+  const toggle = page.locator(".sidebar-search-toggle").filter({ visible: true });
+  await toggle.or(more).waitFor();
+  if (await toggle.isVisible()) return toggle.click();
+  await more.click();
+  await page.getByRole("menuitem", { name: /^(Search notes|搜尋筆記)$/ }).click();
+}
+
 export async function openSidebarSearch(page: Page) {
   const search = sidebarSearch(page);
-  if (!(await search.isVisible())) {
-    await page.locator(".sidebar-search-toggle").filter({ visible: true }).click();
-  }
+  if (!(await search.isVisible())) await pressSidebarSearch(page);
   await expect(search).toBeVisible();
   return search;
 }
@@ -903,21 +911,28 @@ export async function boardMoreItem(page: Page, name: string): Promise<Locator> 
   return page.getByRole("menuitem", { name }).or(page.getByRole("menuitemcheckbox", { name }));
 }
 
-// The sync state as the app shows it. The top bar has no standing sync dot
-// (AppTopbar, 2026-10-29): offline, waiting and stuck changes show as a badge
-// on the avatar, whose label carries the count ("2 changes waiting to sync",
-// "Offline — 2 changes will sync on reconnect"). The full status sits in the
-// avatar's dialog.
-export const syncBadge = (page: Page): Locator => page.locator(".user-chip .user-badge");
+// Where the account, Settings and the sync state are, said once. A computer: the avatar at the end of the top bar.
+// A phone has no top bar: they are in 「更多」 (components/MobileNav), whose first row opens the same account sheet.
+// The sync state has no standing dot: offline, waiting and stuck changes show as a badge on the avatar (a phone:
+// a dot on 「更多」), and the label beside it carries the count ("2 changes waiting to sync").
+const accountChip = (page: Page): Locator => page.locator(".app-topbar .user-chip");
+const moreTab = (page: Page): Locator => page.locator(".mobile-bottom-nav").getByRole("button", { name: /^(More|更多)/ });
+export const syncBadge = (page: Page): Locator => page.locator(".user-chip .user-badge, .mobile-nav-trouble");
+export const OFFLINE_MARK = ".user-badge--offline, .mobile-nav-trouble--offline";
 
-/** The avatar badge's label, "" when there is no trouble. */
+/** The trouble's label, "" when there is none. */
 export async function syncLabel(page: Page): Promise<string> {
   // One read: a badge counted and then read can be gone in between (the drain
   // removes it), and getAttribute would then wait for one to come back.
-  return syncBadge(page).evaluateAll((badges) => badges[0]?.getAttribute("aria-label") ?? "");
+  return syncBadge(page).evaluateAll((badges) => {
+    const badge = badges[0];
+    if (!badge) return "";
+    // A phone's dot says nothing itself: its 「更多」 is named 「More — why」.
+    return badge.getAttribute("aria-label") ?? badge.closest("button")?.getAttribute("aria-label")?.split(" — ").slice(1).join(" — ") ?? "";
+  });
 }
 
-/** Changes waiting to sync, as the avatar badge counts them (0 without a badge). */
+/** Changes waiting to sync, as that label counts them (0 without one). */
 export async function pendingCount(page: Page): Promise<number> {
   const label = await syncLabel(page);
   if (/recovery/i.test(label)) return 0;
@@ -925,9 +940,30 @@ export async function pendingCount(page: Page): Promise<number> {
   return n ? Number(n[0]) : 0;
 }
 
-/** The account panel (the avatar's dialog) says `text` this many times; opens it, looks, closes it. */
+/** Open the account sheet the way a person does: the avatar, or 「更多」 › its first row. */
+export async function openAccountSheet(page: Page): Promise<void> {
+  // A phone reopens on the note it last had open: go back to the list when neither way in is on screen.
+  const chip = accountChip(page);
+  const more = moreTab(page);
+  const back = page.getByRole("button", { name: /^(Back to notes list|返回筆記列表)$/ }).filter({ visible: true }).first();
+  // Which one is on screen is read only once it has stayed the same for two looks in a row: one look can catch a
+  // screen that is about to be replaced, and a click aimed at it then waits on a control that is gone.
+  let seen = "";
+  await expect.poll(async () => {
+    const now = (await chip.isVisible()) ? "chip" : (await more.isVisible()) ? "more" : (await back.isVisible()) ? "back" : "";
+    const settled = now !== "" && now === seen;
+    seen = now;
+    return settled;
+  }, { message: "the avatar, 「More」 or a way back to the list, staying on screen", intervals: [250] }).toBe(true);
+  if (seen === "back") await back.click();
+  if (seen === "chip") { await chip.click(); return; }
+  await more.click();
+  await page.locator(".mobile-more-who").click();
+}
+
+/** The account sheet says `text` this many times; opens it, looks, closes it. */
 export async function expectInSyncPanel(page: Page, text: string, count: number): Promise<void> {
-  await page.locator(".user-chip").first().click();
+  await openAccountSheet(page);
   const dialog = page.locator(".account-dialog");
   await expect(dialog.locator(".account-sync")).toBeVisible();
   await expect(dialog.getByText(text)).toHaveCount(count);
@@ -936,12 +972,12 @@ export async function expectInSyncPanel(page: Page, text: string, count: number)
 }
 
 export async function expectOnline(page: Page): Promise<void> {
-  await expect(page.locator(".user-chip").first()).toBeVisible();
-  await expect(page.locator(".user-chip .user-badge--offline")).toHaveCount(0);
+  await expect(accountChip(page).or(moreTab(page)).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator(OFFLINE_MARK)).toHaveCount(0);
 }
 
 export async function expectOffline(page: Page): Promise<void> {
-  await expect(page.locator(".user-chip .user-badge--offline").first()).toBeVisible();
+  await expect(page.locator(OFFLINE_MARK).filter({ visible: true }).first()).toBeVisible();
 }
 
 export async function expectPending(page: Page, { timeout }: { timeout?: number } = {}): Promise<void> {
@@ -975,37 +1011,22 @@ export function taskRow(page: Page, title: string): Locator {
 }
 
 /** Open Settings the way a person does — a computer: the gear at the end of the top bar; a phone: the
- *  avatar's account sheet › 「Settings」 — then, when given, one section of its side list. */
+ *  account sheet › 「Settings」 — then, when given, one section of its side list. */
 export async function openSettingsFromAvatar(page: Page, section?: string): Promise<void> {
   const gear = page.locator(".app-topbar .topbar-settings");
-  // The bar draws the gear and the avatar in one render: wait for the bar before asking which layout this is,
+  // The bar draws the gear and the avatar in one render: wait for a way in before asking which layout this is,
   // or a page that has only just loaded reads as "no gear" and is sent down the phone path.
-  // A phone that reopens on the note it last had open keeps BOTH in the page (the top bar is only hidden), so ask which
-  // one is visible instead of a `.or()` locator, which is a strict-mode error when two elements match.
-  const chip = page.locator(".app-topbar .user-chip");
-  const back = page.getByRole("button", { name: "Back to notes list" });
-  await expect.poll(async () => (await chip.isVisible()) || (await back.isVisible()), { message: "the top bar or a way back to it" }).toBe(true);
+  const back = page.getByRole("button", { name: /^(Back to notes list|返回筆記列表)$/ }).filter({ visible: true }).first();
+  await expect.poll(async () => (await accountChip(page).isVisible()) || (await moreTab(page).isVisible()) || (await back.isVisible()),
+    { message: "the avatar, 「More」 or a way back to the list" }).toBe(true);
   if (await gear.isVisible()) await gear.click();
   else await accountSheetAction(page, /^(Settings|設定)$/);
   if (section) await page.locator(".settings-nav-item", { hasText: section }).click();
 }
 
-/** Open the account sheet (the avatar in the top bar, desktop and phone) and press one of its buttons. */
+/** Open the account sheet and press one of its buttons. */
 async function accountSheetAction(page: Page, name: RegExp): Promise<void> {
-  // A phone shows an open note instead of the top bar: go back to the list first.
-  const chip = page.locator(".app-topbar .user-chip");
-  const back = page.getByRole("button", { name: "Back to notes list" });
-  // Which one is on screen is read only once it has stayed the same for two looks in a row: one look can catch a
-  // screen that is about to be replaced, and a click aimed at it then waits on a control that is gone.
-  let seen = "";
-  await expect.poll(async () => {
-    const now = (await chip.isVisible()) ? "chip" : (await back.isVisible()) ? "back" : "";
-    const settled = now !== "" && now === seen;
-    seen = now;
-    return settled;
-  }, { message: "the top bar or a way back to it, staying on screen", intervals: [250] }).toBe(true);
-  if (seen === "back") await back.click();
-  await chip.click();
+  await openAccountSheet(page);
   await page.locator(".account-dialog").getByRole("button", { name }).click();
 }
 
@@ -1075,7 +1096,7 @@ export async function acceptAgentSuggestions(request: APIRequestContext, nodeId:
  *  the specs used to carry had a truncated IDAT chunk. */
 export const PNG_1X1_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/** Phone: the notes home (the list with 標籤｜筆記｜收件匣). /?view=notes first
+/** Phone: the notes home (the list with 筆記｜標籤｜收件匣). /?view=notes first
  *  opens the note the launch setting picks (today's by default,
  *  useLandingNote) full screen; the list is one step back. */
 export async function phoneNotesHome(page: Page): Promise<void> {

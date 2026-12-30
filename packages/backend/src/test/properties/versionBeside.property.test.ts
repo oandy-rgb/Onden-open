@@ -188,6 +188,79 @@ describe("one side joined two paragraphs, the other changed several, added some 
   });
 });
 
+describe("paragraphs written once more, beside a side that joined some", () => {
+  it("every copy a side wrote is there beside the originals both still have, both ways", () => {
+    const line = fc.constantFrom("跑步三公里。", "喝水兩公升。", "讀書一小時。", "寫作業", "## 週一", "## 週二", "---");
+    const story = fc.record({
+      base: fc.array(line, { minLength: 2, maxLength: 7 }), joins: fc.array(fc.nat(6), { maxLength: 3 }),
+      from: fc.nat(6), count: fc.integer({ min: 1, max: 3 }), to: fc.nat(9), heading: fc.boolean(), edit: fc.option(fc.nat(6)), joinsToo: fc.boolean(),
+    });
+    check(fc.property(story, ({ base, joins, from, count, to, heading, edit, joinsToo }) => {
+      const joined = (all: readonly string[]) => joins.reduce((out: string[], at) => {
+        const i = at % Math.max(1, out.length - 1);
+        return out.length < 2 ? out : [...out.slice(0, i), `${out[i]}${out[i + 1]}`, ...out.slice(i + 2)];
+      }, [...all]);
+      const one = joined(base), other = edit === null ? [...base] : base.map((p, i) => (i === edit % base.length ? `${p} 改` : p));
+      const times = (all: readonly string[], p: string) => all.filter((q) => q === p).length;
+      // the originals each side still has, before the copies; with the copier's own joins after them, which copies it kept cannot be told
+      const before = [...other], stood = (p: string) => (joinsToo ? 0 : Math.min(times(one, p), times(before, p)));
+      const start = from % base.length, copied = base.slice(start, start + count);
+      other.splice(to % (other.length + 1), 0, ...(heading ? ["## 別處"] : []), ...copied);
+      const written = [text(base), text(one), text(joinsToo ? joined(other) : other)] as const;
+      // two dividers at the top of a note are its frontmatter block, not paragraphs
+      if (written.some((t) => t.startsWith("---"))) return;
+      for (const [shown, version] of [[written[1], written[2]], [written[2], written[1]]] as const) {
+        const both = paragraphsOf(withoutRepeats(wordsOfBoth(shown, [{ text: version, body: version, base: written[0] }]), [shown, version]));
+        for (const p of new Set(paragraphsOf(shown).concat(paragraphsOf(version)))) {
+          const more = Math.max(...[shown, version].map((t) => times(paragraphsOf(t), p) - times(base, p)));
+          if (!(more > 0 && times(base, p) > 0)) continue;
+          if (times(both, p) < stood(p) + more) throw new Error(`a copy written is gone: ${p}\n${JSON.stringify({ written, both })}`);
+          // where nothing else touched them, an original the other side joined away is not there again beside the copies (a divider joined into
+          // the text before it is left out: which of two dividers it was is not told)
+          if (!joinsToo && edit === null && !base.includes("---") && times(both, p) > stood(p) + more) throw new Error(`an original joined away is back: ${p}\n${JSON.stringify({ written, both })}`);
+        }
+      }
+    }));
+  });
+});
+
+describe("lists and headings mixed: one side copies a heading with its items, the other moves an item above it", () => {
+  // the merge can leave a heading on the line under a list item; what counts as a paragraph must still part the two
+  it("with both kept no line stands more often than in either side, both ways", () => {
+    const ITEMS = ["- 跑步三公里。", "- 明天去圖書館還書。", "- 寫作業", "- 喝水"];
+    // `tight`: what follows a heading stands on the next line, words and headings alike
+  const written = (lines: readonly string[], tight: boolean) => `${lines.map((l, k) => (k === 0 ? "" : (l.startsWith("- ") && lines[k - 1]!.startsWith("- ")) || (tight && lines[k - 1]!.startsWith("#")) ? "\n" : "\n\n") + l).join("")}\n`;
+    type Step = { kind: "copy" | "delete" | "drag" | "change"; at: number; count: number; to: number };
+    const steps = fc.array(fc.record<Step>({ kind: fc.constantFrom("copy", "copy", "delete", "drag", "change"), at: fc.nat(12), count: fc.integer({ min: 1, max: 3 }), to: fc.nat(12) }), { minLength: 1, maxLength: 2 });
+    /** `base` after `done`, its last line changed with `who`'s word as well. */
+    const edited = (base: readonly string[], done: readonly Step[], who: string) => {
+      const out = [...base];
+      done.forEach(({ kind, at, count, to }, n) => {
+        const i = at % out.length;
+        if (kind === "copy") out.splice(to % (out.length + 1), 0, ...out.slice(i, i + count));
+        else if (kind === "delete" && out.length > 1) out.splice(i, 1);
+        else if (kind === "drag" && out.length > 1) out.splice(to % out.length, 0, ...out.splice(i, 1));
+        else if (kind === "change" && !out[i]!.startsWith("#")) out[i] += `${who}${n}`;
+      });
+      out[out.length - 1] += who;
+      return out;
+    };
+    const shape = fc.record({ twoHeadings: fc.boolean(), words: fc.boolean(), heads: fc.boolean(), tight: fc.boolean() });
+    check(fc.property(fc.shuffledSubarray(ITEMS, { minLength: 2, maxLength: 4 }), shape, steps, steps, (items, { twoHeadings, words, heads, tight }, one, two) => {
+      const base = [...(heads ? ["## 週三"] : []), "## 週一", ...(words ? ["今天很忙"] : []), ...items, ...(twoHeadings ? ["## 週二", items[0]!] : []), "讀書"];
+      const a = written(edited(base, [{ kind: "copy", at: Number(heads), count: 2, to: base.length - 1 }, ...one], "甲"), tight);
+      const b = written(edited(base, [{ kind: "drag", at: 2 + Number(heads), count: 1, to: 0 }, ...two], "乙"), tight);
+      for (const [shown, version] of [[a, b], [b, a]] as const) {
+        const both = withoutRepeats(wordsOfBoth(shown, [{ text: version, body: version, base: written(base, tight) }]), [shown, version]);
+        const times = (t: string, line: string) => t.split("\n").filter((l) => l === line).length;
+        for (const line of new Set(both.split("\n").filter(Boolean))) {
+          if (times(both, line) > Math.max(times(shown, line), times(version, line))) throw new Error(`more often than in either: ${line}\n${JSON.stringify({ base, shown, version, both })}`);
+        }
+      }
+    }));
+  });
+});
+
 describe("one side rewrote a paragraph, the other removed it with its neighbours and rewrote others", () => {
   it("with both kept every paragraph is there once, in the words of the side that changed it, and none has become part of a list item", () => {
     const change = fc.record({ first: fc.nat(8), count: fc.integer({ min: 1, max: 3 }), one: fc.nat(3), others: fc.subarray([0, 1, 2, 3, 4, 5]), items: fc.subarray([0, 1, 2, 3, 4, 5]), swapped: fc.boolean() });

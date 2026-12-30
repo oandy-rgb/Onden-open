@@ -1,4 +1,5 @@
 // 鍵盤焦點只有一圈（原本按鈕是兩圈、資訊欄分頁沒有圈），以及高對比模式（forced-colors）下焦點和選中都看得到。
+import { openSettings } from "../browser-app/helpers/phoneShell.mjs";
 import { IDS } from "../layout-audit/seed.mjs";
 
 /** 讓這一個元素得到「鍵盤的」焦點：先按一下 Shift，之後的 focus() 就算鍵盤操作。 */
@@ -6,11 +7,10 @@ const focusByKeyboard = async (page, target) => {
   await page.keyboard.press("Shift");
   await target.focus();
 };
-const openSettings = async (page, { phone }) => {
+const openSettingsHere = async (page, { phone }) => {
   if (!phone) { await page.locator(".app-topbar .topbar-settings").click(); return; }
   await page.getByRole("button", { name: "返回筆記列表" }).click();
-  await page.getByRole("button", { name: /^我/ }).first().click();
-  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await openSettings(page);
 };
 
 export default {
@@ -22,7 +22,7 @@ export default {
       await focusByKeyboard(page, button);
     }],
     ["打開設定，焦點在搜尋框", async (page, ctx) => {
-      await openSettings(page, ctx);
+      await openSettingsHere(page, ctx);
       await focusByKeyboard(page, page.locator(".settings-search input"));
     }],
     ["打開外觀，焦點在一個分段選擇上", async (page) => {

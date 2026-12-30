@@ -12,13 +12,17 @@
 這個資料夾的 `searchNotes.mjs` 就是例子：
 
 ```js
+import { listMenu } from "../browser-app/helpers/phoneShell.mjs";
+
 export default {
   name: "搜尋筆記",
   open: "?view=notes",
   steps: [
     ["打開搜尋", async (page, { phone }) => {
-      if (phone) await page.getByRole("button", { name: "筆記列表" }).click();
-      await page.getByRole("button", { name: "搜尋筆記" }).click();
+      if (phone) {
+        await page.getByRole("button", { name: "筆記列表" }).click();
+        await listMenu(page, "搜尋筆記");
+      } else await page.getByRole("button", { name: "搜尋筆記" }).click();
     }],
     ["打「版面」", (page) => page.keyboard.type("版面")],
     ["點結果裡的長筆記", (page) => page.getByText("版面檢查用的長筆記").first().click()],

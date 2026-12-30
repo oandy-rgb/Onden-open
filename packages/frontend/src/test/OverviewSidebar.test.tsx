@@ -552,18 +552,29 @@ describe("OverviewSidebar header rows", () => {
   };
   afterEach(() => { window.matchMedia = originalMatchMedia; });
 
-  it("on a phone the tabs and the tools share one row, every tool named", () => {
+  it("on a phone the tabs share the head with search and ⋯, every tool named", () => {
     phone(true);
     const { container } = render(<OverviewSidebar {...defaultProps()} />);
-    const header = container.querySelector(".obsidian-sidebar-header") as HTMLElement;
+    const head = container.querySelector(".phone-page-head") as HTMLElement;
     expect(container.querySelector(".sidebar-sort-bar")).toBeNull();
-    expect(header.querySelector(".sidebar-tabs")).not.toBeNull();
-    const names = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-    // The tools are exactly 🔍 ＋ ⋯; the order and expand tools are in ⋯.
-    expect(names.slice(names.indexOf("Notes") + 1)).toEqual(["Inbox", "Search notes", "Create", "More"]);
-    // No bare text buttons for the tools: icons with accessible names.
-    for (const label of ["Search notes", "Create", "More"]) {
-      expect(within(header).getByRole("button", { name: label }).textContent?.trim()).toBe("");
+    expect(within(head).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Notes", "Tags", "Inbox"]);
+    // The order, expand and ＋ are in ⋯.
+    const tools = [...head.querySelectorAll(".phone-page-head__tools button")];
+    expect(tools.map((b) => b.getAttribute("aria-label"))).toEqual(["Search", "More actions"]);
+    for (const tool of tools) expect(tool.textContent?.trim()).toBe("");
+  });
+
+  it("on a phone a newly chosen tab starts at the top of the page", () => {
+    phone(true);
+    const page = document.documentElement;
+    let top = 900;
+    Object.defineProperty(page, "scrollTop", { configurable: true, get: () => top, set: (y: number) => { top = y; } });
+    try {
+      render(<OverviewSidebar {...defaultProps()} />);
+      fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
+      expect(top).toBe(0);
+    } finally {
+      Reflect.deleteProperty(page, "scrollTop");
     }
   });
 
@@ -571,7 +582,7 @@ describe("OverviewSidebar header rows", () => {
     phone(true);
     seed([makeNode({ id: "p", title: "Parent" }), makeNode({ id: "c", title: "Child", parent_id: "p" })]);
     render(<OverviewSidebar {...defaultProps()} />);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(screen.getByRole("menuitem", { name: "Expand all" })).toBeInTheDocument();
   });
 

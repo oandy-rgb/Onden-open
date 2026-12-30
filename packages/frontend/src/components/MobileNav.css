@@ -102,9 +102,62 @@
     position: sticky;
     top: -8px;
     z-index: var(--z-local-1);
-    padding: var(--ac-space-4) var(--ac-space-2) var(--ac-space-5);
+    padding: var(--ac-space-4) var(--ac-space-2) var(--ac-space-5) var(--ac-space-4);
     background: var(--ac-elevated);
   }
+  .mobile-more-account {
+    display: flex;
+    align-items: center;
+    gap: var(--ac-space-4);
+    margin-bottom: var(--ac-space-6);
+  }
+  .mobile-more-who {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--ac-space-5);
+    min-width: 0;
+    min-height: var(--ac-tap);
+    padding: var(--ac-space-2) var(--ac-space-4);
+    border: 0;
+    border-radius: var(--ac-radius-md);
+    background: transparent;
+    color: var(--ac-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mobile-more-who:active { background: var(--ac-overlay-press); }
+  .mobile-more-avatar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--ac-space-9);
+    height: var(--ac-space-9);
+    border-radius: var(--ac-radius-full);
+    background: var(--ac-accent);
+    color: var(--ac-accent-ink);
+    font-weight: var(--ac-fw-semibold);
+  }
+  .mobile-more-who-text { display: grid; min-width: 0; }
+  .mobile-more-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ac-fw-semibold); }
+  .mobile-more-status { color: var(--ac-muted); font-size: var(--ac-fs-caption); overflow-wrap: anywhere; }
+  .mobile-more-settings { flex: none; margin-inline-start: auto; min-width: var(--ac-tap); min-height: var(--ac-tap); }
+
+  /* Syncing is stuck or waiting: its own dot and colour, apart from the news dot (NavMarks). */
+  .mobile-nav-trouble {
+    position: absolute;
+    top: -2px;
+    left: -6px;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--ac-radius-full);
+    background: var(--ac-warning);
+  }
+  .mobile-nav-trouble--error { background: var(--ac-danger); }
+  .mobile-nav-icon { position: relative; }
+
   .mobile-more-grid {
     padding: 0; margin: 0; border: 0; min-width: 0;
     display: grid;

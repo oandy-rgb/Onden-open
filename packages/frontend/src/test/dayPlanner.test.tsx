@@ -448,7 +448,8 @@ describe("the Tasks page as a calendar, on a phone", () => {
     const { container } = renderTasks();
     await planner();
     await userEvent.click(screen.getByRole("radio", { name: "Month" }));
-    const day = addDays(today, 5);
+    // A day of this month: near its end, five days on may lie past the last week the month shows.
+    const day = addDays(today, Number(today.slice(8)) > 15 ? -5 : 5);
     await userEvent.click(container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!);
     expect(screen.getByRole("radio", { name: "Day" }).getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector("[data-grid-day]")!.getAttribute("data-grid-day")).toBe(day);
@@ -807,7 +808,7 @@ describe("日程 on a phone: two tabs, one row of controls", () => {
     const setMode = vi.fn();
     const openModule = vi.fn((id: string) => { viewShownAs(id); });
     render(<><TasksMode online onSelectNode={vi.fn()} onRefresh={() => {}} onError={vi.fn()} reminderPermission="unsupported" onEnableReminders={() => {}} />
-      <MobileNav mode="tasks" setMode={setMode} onCapture={vi.fn()} onOpenFeature={vi.fn()} onOpenModule={openModule} /></>);
+      <MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} mode="tasks" setMode={setMode} onCapture={vi.fn()} onOpenFeature={vi.fn()} onOpenModule={openModule} /></>);
     await planner();
     await press("Next day");
     const slot = within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Schedule" });
@@ -824,7 +825,7 @@ describe("日程 on a phone: two tabs, one row of controls", () => {
   it("with 日記 off a long press on 日程 offers the slot's own menu, as on any bar entry", async () => {
     seed([], ["tasks"]);
     const openModule = vi.fn();
-    render(<MobileNav mode="tasks" setMode={vi.fn()} onCapture={vi.fn()} onOpenFeature={vi.fn()} onOpenModule={openModule} />);
+    render(<MobileNav account={{ onOpenSettings: () => {}, onOpenMembers: () => {} }} mode="tasks" setMode={vi.fn()} onCapture={vi.fn()} onOpenFeature={vi.fn()} onOpenModule={openModule} />);
     const bar = screen.getByRole("navigation", { name: "Primary" });
     fireEvent.contextMenu(within(bar).getByRole("button", { name: "Schedule" }));
     expect(openModule).not.toHaveBeenCalled();

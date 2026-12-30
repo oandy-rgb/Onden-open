@@ -1,6 +1,8 @@
 .wh-frame { width: 100%; height: 100%; min-height: 0; }
 .wh-split { height: 100%; min-height: 0; }
 .wh-root { display: flex; flex-direction: column; gap: var(--ac-space-6); max-width: var(--ac-list-max); width: 100%; margin: 0 auto; padding: var(--ac-space-6); box-sizing: border-box; }
+/* Under a phone's head (up to 900px: a tablet held upright) the page starts on the head's line, not in the middle. */
+.phone-page-head ~ .wh-frame .wh-root { max-width: none; }
 /* Two columns: each scrolls on its own, so a long list never pushes the detail away. */
 .wh-split { display: grid; grid-template-columns: minmax(380px, 5fr) minmax(0, 7fr); }
 .wh-pane { min-height: 0; min-width: 0; overflow-y: auto; box-sizing: border-box; }
@@ -72,6 +74,8 @@
 .wh-blank-toggle:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); border-radius: var(--ac-radius-md); }
 .wh-chevron { transition: transform var(--onden-motion-fast); flex: 0 0 auto; }
 .wh-chevron.open { transform: rotate(90deg); }
+/* One column: no row is tinted as picked, so the words start on the page's own line, as the day's name does. */
+.wh-single :is(.wh-note-link, .wh-deleted-row, .wh-blank-row) { padding-inline: 0; }
 /* A mouse needs no 44px rows. */
 @media (pointer: fine) { .wh-deleted-row .wh-touch, .wh-blank-row .wh-touch, .wh-tab.wh-touch { min-height: var(--ac-control-md); } }
 /* ui/Sheet (docked to the bottom edge on desktop too); this is the card's content. */

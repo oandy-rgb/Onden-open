@@ -9,10 +9,10 @@ import { NODE_TYPE, localPlaceWords, type LocalPlace } from "@onden/markdown/con
 import { getWorkspaceId } from "../db.js";
 import { db } from "../dbKysely.js";
 import { subtreeIds } from "../services/nodeTree.js";
-import { liveNodeSql, tagNodeSql } from "../spine/nodeSql.js";
+import { liveNodeSql } from "../spine/nodeSql.js";
 import { readAppState, writeAppState } from "./appState.js";
+import { requestLocal, type Fetch } from "./localRequest.js";
 
-type Fetch = (request: Request) => Promise<Response>;
 type SampleRows = { notes: string[]; tags: string[] };
 
 const STATE_KEY = "sample-notes";
@@ -43,71 +43,7 @@ export async function personalNoteCount(): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
-async function call<T>(fetchLocal: Fetch, origin: string, method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetchLocal(new Request(new URL(path, origin).href, {
-    method,
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  }));
-  if (!response.ok) throw new Error(`${method} ${path} → ${response.status}`);
-  return (await response.json().catch(() => ({}))) as T;
-}
-
 const newId = () => crypto.randomUUID();
-
-/** The built-in tags every database starts with (migrations 012/015/020). A new trial has no use for them yet and an empty
- *  English tag list, in a Chinese-first first open, only confuses. They are hidden (a hidden tag is out of the lists and the
- *  graph but is not a deleted note, so 「最近刪除」 never shows something the person did not delete); a template or a starter
- *  pack that uses the tag still finds it. #admin-only can never be applied here (the trial has no administrator).
- *  Workspaces that already exist are not touched, except by `hideRetiredSeedTags` below. */
-export const UNUSED_SEED_TAG_NAMES = ["admin-only", "archive", "book", "meeting", "person", "project"] as const;
-
-const isUnusedSeedTag = (name: string) => (UNUSED_SEED_TAG_NAMES as readonly string[]).includes(name);
-
-export async function retireUnusedSeedTags(fetchLocal: Fetch, origin: string): Promise<void> {
-  const listed = await call<{ tags?: Array<{ id: string; name: string }> } | Array<{ id: string; name: string }>>(fetchLocal, origin, "GET", "/api/tags");
-  const tags = Array.isArray(listed) ? listed : listed.tags ?? [];
-  for (const tag of tags) {
-    if (!isUnusedSeedTag(tag.name)) continue;
-    await call(fetchLocal, origin, "PATCH", `/api/nodes/${tag.id}`, { hidden: true }).catch(() => undefined);
-  }
-}
-
-const SEED_TAGS_HIDDEN_KEY = "seed-tags-hidden";
-
-/** Which of `ids` are deleted tag definitions (「最近刪除」 lists every kind of note and does not say which). */
-export async function deletedTagsAmong(ids: string[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set();
-  const { rows } = await sql<{ id: string }>`SELECT id::text AS id FROM content_nodes
-    WHERE ${sql.raw(tagNodeSql())} AND deleted_at IS NOT NULL AND id = ANY(${ids}::uuid[])`.execute(db);
-  return new Set(rows.map((r) => r.id));
-}
-
-/** Copies opened before the seed tags were hidden instead of deleted have them in 「最近刪除」. Once per copy: bring each such
- *  tag back from the trash and hide it, so the trash holds only what the person deleted. Only tags: a plain note titled
- *  「book」 or 「meeting」 stays in the trash. A tag the person deleted on purpose and that carries one of these six names is
- *  brought back hidden too (hidden = out of every list, nothing lost), which is the harmless side of not being able to tell
- *  the two apart. When one fails the copy is not marked done, so the next open tries again. */
-export async function hideRetiredSeedTags(fetchLocal: Fetch, origin: string, tagsAmong = deletedTagsAmong): Promise<number> {
-  if ((await readAppState<boolean>(SEED_TAGS_HIDDEN_KEY)) === true) return 0;
-  const page = await call<{ notes?: Array<{ id: string; title: string }> }>(fetchLocal, origin, "GET", "/api/history/deleted?days=365");
-  const named = (page.notes ?? []).filter((note) => isUnusedSeedTag(note.title));
-  const tags = await tagsAmong(named.map((note) => note.id));
-  let changed = 0;
-  let failed = false;
-  for (const note of named) {
-    if (!tags.has(note.id)) continue;
-    try {
-      await call(fetchLocal, origin, "POST", `/api/nodes/${note.id}/undelete`);
-      await call(fetchLocal, origin, "PATCH", `/api/nodes/${note.id}`, { hidden: true });
-      changed++;
-    } catch {
-      failed = true;
-    }
-  }
-  if (!failed) await writeAppState(SEED_TAGS_HIDDEN_KEY, true);
-  return changed;
-}
 
 type SampleNote = { id: string; title: string; markdown: string; tags: string[] };
 
@@ -198,10 +134,9 @@ export function sampleNoteDrafts(place: LocalPlace, sampleTag: string, readingTa
 
 /** Zh-TW sample notes: a welcome, a how-to, tasks, a reading note with a tag, and links between them. */
 export async function seedSampleNotes(fetchLocal: Fetch, origin: string, place: LocalPlace = "browser"): Promise<void> {
-  const post = <T>(path: string, body: unknown) => call<T>(fetchLocal, origin, "POST", path, body);
+  const post = <T>(path: string, body: unknown) => requestLocal<T>(fetchLocal, origin, "POST", path, body);
   const sampleTag = newId();
   const readingTag = newId();
-  await retireUnusedSeedTags(fetchLocal, origin);
   await post("/api/tags", { id: sampleTag, name: "範例" });
   await post("/api/tags", { id: readingTag, name: "讀書" });
 
@@ -243,11 +178,11 @@ export async function clearSampleNotes(fetchLocal: Fetch, origin: string): Promi
   const attempt = async (id: string, purge: boolean) => {
     if (stay.has(id)) return;
     try {
-      await call(fetchLocal, origin, "DELETE", `/api/nodes/${id}`);
+      await requestLocal(fetchLocal, origin, "DELETE", `/api/nodes/${id}`);
       if (purge) {
         // The trash's own 「永久刪除」: the preview lists what would go, and the purge must name exactly that.
-        const { ids } = await call<{ ids: string[] }>(fetchLocal, origin, "GET", `/api/nodes/${id}/purge-preview`);
-        await call(fetchLocal, origin, "POST", `/api/nodes/${id}/purge`, { expected_ids: ids });
+        const { ids } = await requestLocal<{ ids: string[] }>(fetchLocal, origin, "GET", `/api/nodes/${id}/purge-preview`);
+        await requestLocal(fetchLocal, origin, "POST", `/api/nodes/${id}/purge`, { expected_ids: ids });
       }
       cleared++;
     } catch {

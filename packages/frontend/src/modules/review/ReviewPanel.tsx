@@ -14,6 +14,7 @@ import { useLinkNodes } from "../../hooks/useLinkNodes";
 import { register } from "../../lib/liveInvalidation";
 import "./ReviewPanel.css";
 import { Button, Pressable } from "../../components/ui";
+import { PhonePageHead } from "../../components/phone";
 import PanelHeader from "../../components/PanelHeader";
 import { displayTitle } from "../../lib/noteLabel";
 import EmptyState from "../../components/EmptyState";
@@ -401,9 +402,22 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
   }, [commandsActive, current, revealed, grade]);
 
   const remaining = queueChecked && !membershipGated ? cards?.length ?? 0 : 0;
+  // A phone's page names itself in its head; a panel that can be closed keeps its own header.
+  const headed = !onClose;
+  // Drawn in two places, of which the stylesheet shows one: above the card, and (a phone) inside the foot block, which
+  // is painted over whatever lies under it, so the way back has to be part of it.
+  const noticeLine = notice && (
+    <p className="review-notice" role="status">
+      {notice}
+      {putAsideKey && <Button type="button" variant="ghost" size="sm" disabled={busy || !online} onClick={() => void takeBack()}>{t("Bring it back")}</Button>}
+    </p>
+  );
   return (
+    <>
+    {headed && <PhonePageHead title={t("Review")} note={remaining > 0 ? t("{n} left", { n: remaining }) : undefined}
+      menu={onOpenStatus ? [{ id: "review-status", label: t("Review status"), onSelect: onOpenStatus }] : []} />}
     <div className="review-panel">
-      <PanelHeader icon={<GraduationCap size={16} />} title={t("Review")} onClose={onClose}>
+      <PanelHeader icon={<GraduationCap size={16} />} title={t("Review")} onClose={onClose} phoneHead={headed}>
         {cards !== null && remaining > 0 && (
           <span className="review-count">{t("{n} left", { n: remaining })}</span>
         )}
@@ -425,12 +439,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
       )}
       {error && <p className="review-error">{error}</p>}
       {queueError && <p className="review-error">{queueError}</p>}
-      {notice && (
-        <p className="review-notice" role="status">
-          {notice}
-          {putAsideKey && <Button type="button" variant="ghost" size="sm" disabled={busy || !online} onClick={() => void takeBack()}>{t("Bring it back")}</Button>}
-        </p>
-      )}
+      {noticeLine}
 
       {confirmWithoutCard ? (
         <div className="review-empty">
@@ -510,6 +519,7 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
           ) : (
             <div className="review-card-prompt">
               {/* The back stays hidden until you recall, then reveal it. */}
+              {noticeLine}
               <p className="review-recall-hint">{t(current.block ? "Try to recall the answer, then reveal it." : "Try to recall this note, then reveal it.")}</p>
               <Pressable className="review-reveal" onClick={() => setRevealed(true)}>
                 {t("Show answer")}
@@ -543,5 +553,6 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
         </Suspense>
       )}
     </div>
+    </>
   );
 }

@@ -12,7 +12,9 @@ import { EditorView } from "@codemirror/view";
 import { ApiError, type ContentNode } from "../lib/api";
 
 const { reads } = await import("../lib/data");
-const { embedExcerpt, resolveEmbed, flattenEmbeds, NOTE_EXCERPT_LINES } = await import("../lib/embeds");
+const { embedExcerpt, resolveEmbed, flattenEmbeds } = await import("../lib/embeds");
+/** How many lines of a whole note an embed shows (@onden/markdown/note-cuts). */
+const NOTE_EXCERPT_LINES = 20;
 const { resetDrawingCache } = await import("../lib/embedSources");
 const { editorEmbeds, embedLineRanges, refreshEmbeds, embedEditorFocus } = await import("../lib/editorEmbeds");
 const { holdLegacyNote, holdAnchored } = await import("./helpers/anchoredText");

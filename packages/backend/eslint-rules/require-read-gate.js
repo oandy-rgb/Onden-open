@@ -104,6 +104,7 @@ const GATED = {
 // relative path → documented reason the FROM/JOIN content_nodes is NOT a served,
 // actor-facing read (so it's exempt from a read-policy primitive).
 const INTERNAL = {
+  "spine/aiWrite.ts": "write path of an AI: which space the written notes (and the ends of a written link) are in, to allow or refuse the write; returns nothing of them",
   "spine/noteSlugs.ts": "write path of a slug (a move, a restore, a change bundle): looks up which live note of a space holds a slug, to give the writing note a free one; serves nothing",
   "services/history/bodyEvents.ts": "saveOnDaySql joins content_nodes only to tell a tag's or system note's saves (events) from a note's (versions: spine/noteVersions.ts hasVersionList's rule); the day lens that uses it scopes the notes itself (readableScopeSql); serves nothing",
   "spine/noteVersions.ts": "write path: recordVersion reads the note's node kind (whether it has a version list) inside the write that changes it; its content_nodes read serves nothing (the version lookups are a STORES entry)",
@@ -310,6 +311,7 @@ const STORES = {
 
 // relative path → why its existing GATED / INTERNAL / DEFERRED entry is also true of its reads of the note data tables
 const NOTE_DATA_COVERED = {
+  "spine/aiWrite.ts": "reads the two note ids of the link being written, for the same space check as its content_nodes read; serves nothing",
   "services/exportLeftOut.ts": "counts only: whether a readable task line carries a date attribute (the same readableScopeSql row); serves a number",
   "modules/importers/shared/identity.ts": "import write path: the hash of the note being imported (its attributes and `_import_*` stamps), read in the import's transaction; serves nothing",
   "modules/rss/destination.ts": "the workspace config note's two default keys (tag and parent ids) place a new saved article; ids for a write, never served as data",

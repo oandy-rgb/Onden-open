@@ -180,6 +180,8 @@ export const PREFS = {
   /** This device's copy of the note new day notes go under
    *  (lib/data/dayNoteParentStore): the server keeps the account's. */
   dayNoteParentCopy: { key: "onden.dayNoteParentCopy", scope: "account" },
+  /** This device's copy of the notes new day notes went under before (lib/data/dayNoteParentStore). */
+  dayNoteParentsBeforeCopy: { key: "onden.dayNoteParentsBeforeCopy", scope: "account" },
   /** This device's copy of the focus length last chosen (minutes; 0 = no timer). */
   focusMinutesCopy: { key: "onden.focusMinutesCopy", scope: "account" },
   /** This device's copy of the focus cycle chosen (null: none; else rest minutes and long-break interval). */
@@ -192,6 +194,8 @@ export const PREFS = {
   roomLeft: { key: "onden.collab.left", scope: "account" },
   /** Such a record was ever made here: only then does a boot load draftRoomHold.ts to look for one. */
   roomLeftMade: { key: "onden.collab.leftMade", scope: "account" },
+  /** What a leaving page had typed and not written to its record yet (lib/data/typingRecord.ts): a keyed family, per writer. */
+  typingTail: { key: "onden.typing.tail", scope: "account" },
   lostWrites: { key: "onden.lostWrites", scope: "account" },
   /** The request keys of the recovery cards whose words are only partly in the note (lib/data/writeRecovery.ts). */
   partlyCards: { key: "onden.partlyCards", scope: "account" },

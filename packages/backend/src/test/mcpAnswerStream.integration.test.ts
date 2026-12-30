@@ -40,7 +40,7 @@ function panelStream(owner: ActorCtx, sessionId: string) {
     (await r.text()).split("\n").filter((l) => l.startsWith("data: ")).map((l) => JSON.parse(l.slice(6)) as Record<string, unknown>));
 }
 async function take(w: Awaited<ReturnType<typeof agentWorld>>, sessionId: string): Promise<ActorCtx> {
-  const session = (await markDelivered(sessionId, randomUUID()))!;
+  const session = (await markDelivered(sessionId, w.agent.tokenScope!.tokenId))!;
   const actor = await sessionActor(session, w.agent);
   await appendEvent(sessionId, { actor, seq: 0, kind: "ack" });
   return actor;

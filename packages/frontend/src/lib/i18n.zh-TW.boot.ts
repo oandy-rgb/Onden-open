@@ -672,4 +672,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // Interactive explainers: its card in the module list
   "Interactive explainers": "互動講解",
   "Your latest text has not reached the server yet. Try again in a moment.": "剛打的字還沒送到伺服器。等一下再試。",
+  "Space page": "空間頁",
 };

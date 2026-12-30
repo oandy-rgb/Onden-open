@@ -1058,20 +1058,20 @@ export async function createAgent(
   const made = await request.post("/api/actors", { ...H, data: { name, type: "agent" } });
   expect(made.ok(), `POST /api/actors ${made.status()} ${await made.text()}`).toBe(true);
   const { id } = await made.json() as { id: string };
-  // A new agent's note edits are suggestions (services/aiRoles). "apply" makes
-  // it an AI role (an @handle) whose review rule is 「直接編輯」, as Settings ›
-  // Spaces and members does, so its edits land directly.
+  if (space) await addToDefaultSpace(request, id);
+  // A new agent's note edits are suggestions. "apply" makes it an AI role (an
+  // @handle) that writes 共用 directly (「直接寫」, set per space), as Settings ›
+  // Spaces and members does, so its edits land. It needs `space`.
   if (reviewRule === "apply") {
     const handle = `e2e${id.replace(/-/g, "").slice(0, 12)}`;
     const runner = await request.put(`/api/agent-sessions/runners/${id}`, { ...H, data: { handle } });
     expect(runner.ok(), `PUT runner ${runner.status()} ${await runner.text()}`).toBe(true);
-    const rule = await request.patch(`/api/ai/roles/${id}`, { ...H, data: { review_rule: "apply" } });
+    const rule = await request.patch(`/api/ai/roles/${id}`, { ...H, data: { space_write: { space_id: await defaultSpaceId(request), ai_write: "apply" } } });
     expect(rule.ok(), `PATCH role ${rule.status()} ${await rule.text()}`).toBe(true);
   }
   const minted = await request.post(`/api/actors/${id}/tokens`, { ...H, data: { name: `${name} token`, access } });
   expect(minted.ok(), `POST /api/actors/…/tokens ${minted.status()} ${await minted.text()}`).toBe(true);
   const { token } = await minted.json() as { token: string };
-  if (space) await addToDefaultSpace(request, id);
   return { id, token, headers: { origin: BASE, "content-type": "application/json", authorization: `Bearer ${token}` } };
 }
 

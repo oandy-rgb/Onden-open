@@ -8,7 +8,7 @@
 import { hostCan } from "../lib/hostCapabilities";
 import { functionModule, moduleTagOf, tagHasModule, type TagAbilities, type TagFunctionSpec } from "../lib/tagModules";
 import { sortDayItems, type DayItem } from "@onden/markdown";
-import type { BuiltInModule, NoteViewModule, DayItemsContext, DialogEntry, FrontendModule, NoteSwitchSpec, TagPageSectionProps, ModuleScreen, NoteCommand, ReadingSection, SitePublisher } from "./types";
+import type { BuiltInModule, NoteViewModule, DayItemsContext, DialogEntry, FrontendModule, NoteSwitchSpec, TagPageSectionProps, ModuleScreen, NoteCommand, ReadingSection, SitePublisher, SpaceFeature } from "./types";
 import { Sparkles, type LucideIcon } from "lucide-react";
 import type { Tag } from "../lib/api";
 import type { SettingDef } from "../lib/settingsTypes";
@@ -34,6 +34,8 @@ import { explainersModule } from "./explainers";
 import { tasksModule, loadQuickAddSheet } from "./tasks";
 import { importersModule } from "./importers";
 import { graphModule } from "./graph";
+import { loadSpacePage, spacePageModule } from "./spacepage";
+export { openSpacePage } from "./spacepage";
 import { captureModule, loadQuickCapture } from "./capture";
 import { handwritingModule } from "./handwriting";
 import { collabModule } from "./collab";
@@ -58,7 +60,7 @@ export { QuickCapture, openQuickCapture, isPendingCapture, pendingCaptures, capt
 
 /** Modules that are always available (no switch, not in Settings › Features).
  *  Their backend twins are the backend modules without `library`. */
-export const BUILT_IN_MODULES: readonly BuiltInModule[] = [importersModule, graphModule, captureModule, handwritingModule, collabModule];
+export const BUILT_IN_MODULES: readonly BuiltInModule[] = [importersModule, graphModule, captureModule, handwritingModule, collabModule, spacePageModule];
 
 
 /** The inbox page (modules/capture). It is no nav destination: the shell shows it as
@@ -104,6 +106,8 @@ export async function loadOfflineModuleScreens(): Promise<void> {
   // Each module's rows on the info panel's 功能 tab (hooks/useNoteFunctions loads them when the panel opens).
   await Promise.all(MODULES.map((mod) => mod.noteFunctionRows?.()));
   await loadQuickAddSheet();
+  // The space pages and every row on them.
+  await Promise.all([loadSpacePage(), loadSpaceFeatures()]);
   await Promise.all([loadTableLayout(), loadCalendarLayout(), loadKanbanLayout(), loadGalleryLayout()]);
 }
 
@@ -166,6 +170,13 @@ export const SITE_PUBLISHER: SitePublisher | null = siteModule?.sitePublisher ??
  *  notes back in the tree. */
 export const FEATURE_NOTES: ReadonlyArray<{ feature: string; featureNotes: NonNullable<FrontendModule["featureNotes"]> }> =
   [...MODULES, ...BUILT_IN_MODULES].flatMap((m) => m.featureNotes ? [{ feature: m.id, featureNotes: m.featureNotes }] : []);
+
+/** The rows a space's page can list, in the page's order, for the modules `isImported`. */
+export async function loadSpaceFeatures(isImported: ModuleFilter = ALL_MODULES): Promise<Array<{ id: string; spaceFeature: SpaceFeature }>> {
+  const loaded = await Promise.all([...MODULES.filter((m) => isImported(m.id)), ...BUILT_IN_MODULES]
+    .flatMap((m) => m.spaceFeature ? [m.spaceFeature().then((file) => ({ id: m.id, spaceFeature: file.default }))] : []));
+  return loaded.sort((a, b) => a.spaceFeature.order - b.spaceFeature.order);
+}
 
 /** The imported modules, in registry order. */
 export function importedModules(isImported: ModuleFilter = ALL_MODULES): FrontendModule[] {

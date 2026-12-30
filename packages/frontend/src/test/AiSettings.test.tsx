@@ -40,7 +40,7 @@ const key = (id: string, label = id) => ({ id, label, last4: "1234", created_at:
 const role = (id: string, over: Record<string, unknown> = {}) => ({
   actor_id: id, handle: id, name: id.toUpperCase(), enabled: true, default_runtime: "api",
   runtimes: [{ kind: "api", available: true, unavailable_reason: null, answering: true, answerer_seen_at: null }, { kind: "mcp", available: false, unavailable_reason: "no_token", answerer_seen_at: null }],
-  review_rule: "suggest", review_rule_locked: true, spaces: { open: "view" },
+  review_rule_locked: true, direct_space_ids: [], spaces: { open: "view" },
   usage_this_month: { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null },
   api: { model: "m-1", model_retired: false, small_actions_only: false, web_search: false, credential_id: "k1", key_label: "k1", key_last4: "1234", cap: "unlimited", monthly_cap_tokens: null, used_this_month_tokens: 0 },
   ...over,
@@ -403,7 +403,7 @@ describe("設定 › AI: a new AI is in no space until the owner adds it", () =>
     const dialog = await screen.findByRole("dialog", { name: "Edit AI" });
     const open = within(dialog).getAllByRole("listitem").find((li) => li.dataset.aiRead === "on")!;
     fireEvent.click(within(open).getByRole("button", { name: "AI in Lab: Not in" }));
-    const entry = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((el) => /^Can edit/.test(el.textContent ?? ""))!;
+    const entry = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((el) => /^Suggests/.test(el.textContent ?? ""))!;
     fireEvent.click(entry);
     await waitFor(() => expect(spaceWrites()).toHaveLength(1));
     expect(spaceWrites()[0]).toMatchObject({ method: "PUT", path: "/api/spaces/open/members/ai", body: { permission: "edit" } });
@@ -540,7 +540,7 @@ describe("設定 › AI: a standing that is stored in a closed space", () => {
     await user.click(screen.getByRole("button", { name: "Edit AI" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit AI" });
     const closed = within(dialog).getAllByRole("listitem").find((li) => li.dataset.aiRead === "off")!;
-    expect(within(closed).getByRole("button", { name: /AI in Diary: Can edit/ })).toBeDisabled();
+    expect(within(closed).getByRole("button", { name: /AI in Diary: Suggests/ })).toBeDisabled();
     expect(within(closed).getByText(/has no effect now/)).toBeInTheDocument();
     confirmMock.mockResolvedValueOnce(false);
     await user.click(within(closed).getByRole("button", { name: "Let AI read here" }));

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { expectOfflineReady, ready, reloadColdStart, renderSettled, openNoteHistory, openNavDestination, openDisplayMenu, switchNoteView, BASE, sidebarSearch, closeSideBySide, scrollToSidebarRow, expectTitleFitted, H } from "./helpers";
+import { expectOfflineReady, ready, reloadColdStart, renderSettled, openNoteHistory, openNavDestination, openDisplayMenu, switchNoteView, BASE, openSidebarSearch, sidebarSearch, closeSideBySide, scrollToSidebarRow, expectTitleFitted, H } from "./helpers";
 import { makeOlderNote } from "./handwritingFixtures";
 import { onePagePdf } from "./onePagePdf";
 
@@ -225,8 +225,11 @@ test("phone note, tags and back controls fit 390px and 320px without losing the 
       await page.screenshot({ path: testInfo.outputPath(`navigation-${width}.png`) });
 
       await mobile.getByRole("button", { name: "Back to notes list", exact: true }).click();
-      await expect(page.locator(".sidebar-search-toggle")).toBeVisible();
+      // The list's search box is shut until 「Search notes」 in the list's ⋯ opens it.
+      await expect(page.locator(".obsidian-sidebar > .phone-page-head .phone-page-head__more")).toBeVisible();
       await expect(sidebarSearch(page)).toBeHidden();
+      await expectNoPageOverflow(page, width);
+      await openSidebarSearch(page);
       await expectNoPageOverflow(page, width);
     }
   });

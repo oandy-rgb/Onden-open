@@ -25,10 +25,11 @@ describe("AiAnswer with something from outside", () => {
     expect(box.textContent).toContain(`${OUT}.mp4`);
   });
 
-  it("holds a video link whatever its words look like", () => {
-    const box = answer("[**watch**](https://youtu.be/abcdefghijk)");
+  it("holds a video's bare address, and leaves a link with words a link, however they look", () => {
+    const box = answer("https://youtu.be/abcdefghijk\n\n[**watch**](https://youtu.be/lmnopqrstuv)");
     expect(box.querySelector("img")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Load" })).not.toBeNull();
+    expect(screen.getAllByRole("button", { name: "Load" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "watch" }).getAttribute("href")).toBe("https://youtu.be/lmnopqrstuv");
   });
 
   it("shows the address of every picture inside a link before loading any", () => {

@@ -148,7 +148,7 @@ describe.skipIf(!isTestDb)("runner side", () => {
   it("ack moves delivered → running; a re-sent seq changes nothing; a foreign token is refused", async () => {
     const w = await agentWorld("log");
     const { session } = await started(w, `@${w.handle} log`);
-    expect(await rejection(markDelivered(session.id, "00000000-0000-0000-0000-000000000000").then((r) => { if (!r) throw new Error("claimed"); }))).toBeNull(); // queued: any token may claim
+    expect(await rejection(markDelivered(session.id, w.agent.tokenScope!.tokenId).then((r) => { if (!r) throw new Error("claimed"); }))).toBeNull(); // queued: the runner claims it
     const delivered = (await loadSession(session.id))!;
     expect(delivered).toMatchObject({ status: "delivered", attempt: 1 });
     const runner = await sessionActor(delivered, w.agent);

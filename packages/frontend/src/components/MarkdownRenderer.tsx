@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../lib/blockAnchorStore";
 import { MediaPlayer } from "./MediaPlayer";
 import { HoldOutside, Outside } from "./OutsideContent";
+import { framedAddressOf, linkedVideoOf } from "@onden/markdown/outside";
 import { lazyWithReload } from "../lib/lazyWithReload";
 
 // The live query block reads through the app's data layer (writers, write
@@ -43,7 +44,7 @@ import { resolveTaskRef, taskRefById, useTaskRefs } from "../lib/taskRefs";
 import { NO_LINE_TASKS, lineTasksOf, taskBoxesShown } from "../lib/taskLineBoxes";
 import { getLocale, useT } from "../lib/i18n";
 import { Pressable, Img, Link } from "./ui";
-import { linkPreviewAttrs } from "../lib/linkPreviewAttrs";
+import { footnoteRefAttrs, linkPreviewAttrs } from "../lib/linkPreviewAttrs";
 import type { StepsFigureProps, StepsLabels } from "./StepsFigure";
 import { observeRootAttributes, rootAttribute } from "../lib/documentAccess";
 import { matchesMedia } from "../lib/mediaQuery";
@@ -52,9 +53,8 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 // ContentNode and PublishedNode (lib/wikilinks).
 type LinkNode = WikilinkNode;
 
-// Extract the raw text of a rendered code block from react-markdown's
-// `pre` children (a single `<code>` element whose children are the text).
-function codeTextOf(node: ReactNode): string {
+/** All the words of rendered children, however deep the marks around them go. */
+function wordsOf(node: ReactNode): string {
   let out = "";
   const walk = (n: ReactNode): void => {
     if (n == null || typeof n === "boolean") return;
@@ -64,8 +64,12 @@ function codeTextOf(node: ReactNode): string {
     if (el.props) walk(el.props.children);
   };
   walk(node);
-  return out.replace(/\n$/, "");
+  return out;
 }
+
+// Extract the raw text of a rendered code block from react-markdown's
+// `pre` children (a single `<code>` element whose children are the text).
+const codeTextOf = (node: ReactNode): string => wordsOf(node).replace(/\n$/, "");
 
 // Langs the `code` override turns into their own custom elements (not a plain
 // <code>); a <pre> wrapping one of these must NOT get a copy button. mermaid is
@@ -305,6 +309,8 @@ export type MarkdownRendererProps = {
   /** The words of the footnote section for the published profile (the site's language, from its
    *  locale); without them the published pages would say "Footnotes" in English whatever the site speaks. */
   footnoteLabels?: { heading: string; back: (referenceNumber: number) => string };
+  /** Draw only this footnote of the text (@onden/markdown footnoteKey). */
+  onlyFootnote?: string;
   /** The alt of a handwriting page of a published note (page number → words in the
    *  site's language). The page is the image whose address carries the mark the
    *  publisher writes (@onden/markdown handwritingPageNumber): it is drawn as a
@@ -521,6 +527,7 @@ export default function MarkdownRenderer({
   handwritingAlt,
   profile = "app",
   footnoteLabels,
+  onlyFootnote,
   queryBlocks,
   blockAnchors: givenAnchors,
   math = true,
@@ -585,6 +592,7 @@ export default function MarkdownRenderer({
     profile,
     math,
     blockAnchors,
+    onlyFootnote,
     // `![[…]]` embeds draw in the app (EmbedBlock). The published site's
     // come from the server, already as pictures or placeholders.
     embeds: profile === "app" && linksOn,
@@ -621,11 +629,11 @@ export default function MarkdownRenderer({
           return blockId ? `#wl:${base}?bid=${blockId}` : heading ? `#wl:${base}?h=${encodeURIComponent(heading)}` : `#wl:${base}`;
         }
       : undefined,
-  }), [profile, math, blockAnchors, nodes, tasks, fromId, fromSpace, linksOn, locale, partLinks]); // eslint-disable-line react-hooks/exhaustive-deps -- t() reads the current locale
+  }), [profile, math, blockAnchors, onlyFootnote, nodes, tasks, fromId, fromSpace, linksOn, locale, partLinks]); // eslint-disable-line react-hooks/exhaustive-deps -- t() reads the current locale
 
   const components = useMemo<Components>(() => ({
     ...(profile === "published" ? { table: PublishedTable } : {}),
-    a: ({ href, id, className: cls, children: ch }) => {
+    a: ({ href, id, className: cls, children: ch, ...rest }) => {
       // Wikilinks are tagged by a `#wl:` href sentinel (pageResolver), NOT by
       // className — rehype-sanitize strips the plugin's class in the raw
       // pipeline that preview/published use, so a class-based check rendered a
@@ -701,22 +709,27 @@ export default function MarkdownRenderer({
       }
       // Bare YouTube/Vimeo link on its own — render as an inline embed instead
       // of a plain link. Only when the link TEXT equals the URL (autolink /
-      // pasted bare URL), so explicit `[label](url)` links stay links.
-      const embedUrl = toEmbedUrl(href);
-      const childText = typeof ch === "string" ? ch : Array.isArray(ch) ? ch.join("") : "";
-      if (embedUrl && (childText === href || childText === "")) {
+      // pasted bare URL) or is missing, so explicit `[label](url)` links stay
+      // links, also one whose label is all emphasised, or a picture.
+      const childText = wordsOf(ch);
+      const embedUrl = childText || !Children.count(ch) ? linkedVideoOf(href, childText) : null;
+      if (embedUrl) {
         return <EmbedIframe src={embedUrl} title={childText || undefined} />;
       }
       // In-page fragments (footnotes and their back-links) stay in the page,
       // keeping their id so the back-link has a target.
-      if ((href ?? "").startsWith("#")) return <Link href={href} id={id}>{ch}</Link>;
+      if ((href ?? "").startsWith("#")) {
+        // A footnote number also has a preview in the app (components/LinkHoverPreview).
+        const footnote = profile === "app" && "data-footnote-ref" in rest ? footnoteRefAttrs(href!) : undefined;
+        return <Link href={href} id={id} {...footnote}>{ch}</Link>;
+      }
       return <Link href={href} target="_blank" rel="noreferrer">{ch}</Link>;
     },
     // Raw-HTML <iframe> (e.g. pasted YouTube embed code). Survives sanitize as
     // an allowed tag, but its host is gated HERE — only trusted providers are
     // framed; anything else is dropped. Always sandboxed.
     iframe: ({ src, title }) => {
-      const embed = toEmbedUrl(src ?? "") ?? (isAllowedEmbedSrc(src) ? (src as string) : null);
+      const embed = framedAddressOf(src);
       if (!embed) return null;
       return <EmbedIframe src={embed} title={title as string | undefined} />;
     },

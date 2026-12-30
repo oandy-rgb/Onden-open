@@ -38,7 +38,7 @@ async function pair(beforeJoin?: (w: World) => Promise<unknown>): Promise<World>
   let from = "", to = "";
   await onNode(a.node, async () => {
     await writeAsOwner(a, `INSERT INTO actors (id, workspace_id, name, type) VALUES ($1, $2, 'Helper AI', 'agent')`, [agentId, a.ws]);
-    await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'edit')`, [a.space, agentId]);
+    await writeAsOwner(a, `INSERT INTO space_members (space_id, actor_id, permission, ai_write_mode) VALUES ($1, $2, 'edit', 'apply')`, [a.space, agentId]);
     await writeAsOwner(a, `INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, tag_schema)
       VALUES ($1, $2, 'manual', 'class_tag', 'skill', $3, '{"module":"skills"}'::jsonb)`, [skillTag, a.ws, `skill-${skillTag.slice(0, 8)}`]);
     await writeAsOwner(a, `INSERT INTO function_refs (workspace_id, function_id, holder_node_id, config) VALUES ($1, 'skills', $2, '{}'::jsonb)`, [a.ws, skillTag]);

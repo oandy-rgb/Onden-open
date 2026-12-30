@@ -217,6 +217,14 @@ class FakeTx {
         const i = find(key);
         return i < 0 ? undefined : structuredClone(this.store[i]!.value);
       }),
+      /** Every entry in key order, one `onsuccess` each, then one with null. */
+      openCursor: () => {
+        let i = 0;
+        const at = (): unknown => i >= this.store.length ? null
+          : { key: this.store[i]!.key, value: structuredClone(this.store[i]!.value), continue: () => { i++; this.queue.push(() => { req.result = at(); req.onsuccess?.(); }); } };
+        const req: { result: unknown; error: unknown; onsuccess: null | (() => void); onerror: null | (() => void) } = this.request(at);
+        return req;
+      },
       getAll: (range?: FakeKeyRange) => this.request(() => {
         const [database, storeName] = this.where.split("/");
         this.idb.onRead(this.owner, database!, storeName!, null);

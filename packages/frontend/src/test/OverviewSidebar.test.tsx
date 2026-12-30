@@ -608,3 +608,21 @@ describe("OverviewSidebar header rows", () => {
     expect(narrow.container.querySelector(".sb-tagtree--section")).toBeNull();
   });
 });
+
+describe("OverviewSidebar rows drawn under another parent", () => {
+  it("says on the row where it is drawn, for the drag to drop beside it", async () => {
+    resetSpacesForTest();
+    vi.spyOn(reads.people, "spaces").mockResolvedValue({ spaces: [
+      { id: "mine", kind: "personal", permission: "edit", can_manage: true, name: "Mine", is_default: false, capabilities: {} },
+    ] } as never);
+    const note = (id: string, title: string, parent_id?: string) => makeNode({ id, title, parent_id, space_id: "mine" });
+    seed([note("diary", "2026-01-02"), note("exam", "Exam", "diary"), note("plain", "Plain")]);
+    const { container } = render(<OverviewSidebar {...defaultProps()} />);
+    const row = (id: string) => container.querySelector(`[data-sb-id="${id}"]`);
+    await vi.waitFor(() => expect(row("diary")).toBeNull());
+    expect(row("exam")!.getAttribute("data-sb-drawn-parent")).toBe("");
+    expect(row("plain")!.hasAttribute("data-sb-drawn-parent")).toBe(false);
+    vi.restoreAllMocks();
+    resetSpacesForTest();
+  });
+});

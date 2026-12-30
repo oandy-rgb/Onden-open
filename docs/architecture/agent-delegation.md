@@ -32,7 +32,7 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 - 它透過 MCP 讀寫 Onden，權限被 token 限住：token 是唯讀（`read`）或可寫（`write`），能碰哪些空間跟著它的 agent 的空間成員資格（再受空間的「外部 AI」開關限制，見 [空間](spaces.md)）。
 - 它出事最多影響它自己的環境，以及 token 允許碰的筆記；碰不到 Onden 的資料庫或伺服器。
 - 擁有者在設定 › AI 暫停一個角色後，它的每一把連線碼都回 401，恢復後照舊。「是否被人暫停」只由 `spine/aiPause.ts` 回答：`agent_runners.enabled` 關著**而且**最後一筆開關紀錄是關。只取了 @ 名稱、從沒開啟過的 AI 不算暫停，連線碼照用；沒有 @ 名稱的 AI 沒有「暫停」，只能撤銷 token。
-- 撤銷或刪除一把連線碼（含登入方式的連線、以及發碼的人被移除），由它接下、還沒結束的工作在同一個交易裡一起結束（`services/agentTokens.ts`）。
+- 撤銷或刪除一把連線碼（含登入方式的連線、以及發碼的人被移除），由它接下、還沒結束的工作在同一個交易裡一起結束（`services/agentTokens.ts`）。接下工作的連線碼改成唯讀或到期後，那份工作的金鑰也跟著只能讀或失效（`spine/currentActor.ts` 每次都看那把連線碼現在的權限與期限）。
 
 所以「把能力外包給代理」等於拿到 Emacs 式的「什麼都能做」，但所有執行都發生在安全邊界外。
 
@@ -42,12 +42,12 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 
 例如 命令列或桌面的 MCP 用戶端：本身有終端機和檔案存取，透過 Onden 的 MCP 接進來。
 
-> （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 1 題：AI 只能建議。下面「既有角色維持 `apply`，寫入立即生效」描述今天的程式。）
+> （2026-12-08 起以 [coediting-phase-2.md](../decisions/coediting-phase-2.md) 為準：第 1 題：AI 只能建議。2026-12-29 起可以逐空間改成直接寫，下面描述今天的程式。）
 
 - 使用者在 Onden 寫技能筆記：「讀這個專案的程式碼，產生架構說明，存成筆記」。
 - 代理從 MCP 的 prompts 拿到技能（[harness](harness.md)），在使用者自己的電腦上讀程式碼、跑指令，結果用 MCP 的 createNode／updateNode 寫回。
-- Onden 這邊看到的是「某個 token 新增了一則筆記」。**結果怎麼生效看該角色的審核規則**（`actors.write_mode`，見 [AI 協作決定](../agents/decisions-ai-collaboration.md)）：
-  新建立的角色預設 `suggest`，`updateNode` 變成待審建議、`createNode`／`applyTag`／`removeTag` 被拒絕（改用 `commentOnNote`）；既有角色維持 `apply`，寫入立即生效，收件匣事後列出供檢視，拒絕時會撤銷這次寫入。
+- Onden 這邊看到的是「某個 token 新增了一則筆記」。**結果怎麼生效看被寫的筆記在哪個空間、那個空間給它什麼**（`space_members.ai_write_mode`：建議或直接寫，見 [AI 協作決定](../agents/decisions-ai-collaboration.md)「權限跟著空間」；2026-12-29 業主「同意直接寫」）：
+  新加入的空間預設 `suggest`，`updateNode` 變成待審建議、`createNode`／`applyTag`／`removeTag` 被拒絕（改用 `commentOnNote`）；升級前就直接寫的角色升級後也是 `suggest`，要直接寫的空間由擁有者重新選。直接寫的空間裡寫入立即生效，收件匣事後列出供檢視，拒絕時會撤銷這次寫入。
   只有「暫緩的副作用」（outbox 的 `pending_approval`，目前只有 `proposeTagPack` 的 `tag_pack`）是先核准才執行。
   提出的 AI 被移除（`DELETE /api/actors/:id`）時，它還沒核准的提案在同一個交易裡撤回（`services/outbox.ts` `withdrawHeldEffectsOf`，業主 2026-11-23 決定）：
   不再列在待核准清單，核准或拒絕都回 409 `proposal_withdrawn`，歷史裡記成 `EFFECT_REJECTED`、`reason: "requester_removed"`、由 `ACTOR_DELETED` 引起。
@@ -127,12 +127,12 @@ Onden 的 AI 只有兩條路，共用同一組工具、權限、寫入與紀錄�
 
 1. **終端機和程式碼絕不在 Onden 伺服器上執行**，只在代理自己的環境。
 2. **代理的權限只透過 token 給**：唯讀或可寫，空間範圍跟著 agent 的空間成員資格；預設最小。不給一般 REST 存取（現有邊界：bearer token 只能用 `/api/mcp/*`）。
-3. **寫回要能檢視、能復原**：代理的寫入走正常的權限檢查與事件紀錄；角色的審核規則（`suggest`／`apply`）決定是先給人審、還是立即生效後事後檢視（拒絕即撤銷）。需要「先核准才生效」的動作，要做成暫緩的提案（像 `proposeTagPack` 那樣）。
+3. **寫回要能檢視、能復原**：代理的寫入走正常的權限檢查與事件紀錄；每個空間的寫法（`suggest`／`apply`）決定是先給人審、還是立即生效後事後檢視（拒絕即撤銷）。需要「先核准才生效」的動作，要做成暫緩的提案（像 `proposeTagPack` 那樣）。
 4. **送出的資料受「外部 AI」開關限制**：開關關著的空間，筆記不會送給代理。
 5. **沒有預設模型、Onden 不選模型**：MCP 的代理用哪個模型由使用者在自己的 AI 選，Onden 沒有設定；API 跑法的服務、金鑰與模型由擁有者自己在設定 › AI 填，金鑰只存在伺服器、加密保存，模型沒有預設。
 6. **花費看得到、有上限**：API 跑法每個 session 最多 12 回合、每月 token 上限（或擁有者明確選「不限」），用量記在 session；MCP 的花費在使用者自己的訂閱，Onden 看不到。長時間任務（做法 2）若做，要同樣記錄用量並設上限。
 7. **技能是指令、筆記是資料**：只有使用者自己寫的技能筆記能當指令；讀進來的其他筆記一律當資料（和 harness 的規則一致）。
-8. **AI 寫的、還沒被接受的內容不自己載入外部資源**：AI 面板的回答顯示網址和「載入」按鈕，按了才抓；只有 `data:`／`blob:` 位址和上傳到 Onden 的檔案直接顯示（`packages/frontend/src/components/OutsideContent.tsx`，只套在 `AiAnswer`；編輯器裡的建議、建議列與比較畫面本來就只顯示文字）。使用者自己筆記裡的圖片照常載入；回答放進筆記、建議被接受、或角色直接寫進筆記（`apply`）之後，就和筆記的其他內容一樣自己載入。
+8. **AI 寫的、還沒被接受的內容不自己載入外部資源**：AI 面板的回答顯示網址和「載入」按鈕，按了才抓；只有 `data:`／`blob:` 位址和上傳到 Onden 的檔案直接顯示（`packages/frontend/src/components/OutsideContent.tsx`，只套在 `AiAnswer`；編輯器裡的建議、建議列與比較畫面本來就只顯示文字）。使用者自己筆記裡的圖片照常載入；回答放進筆記、建議被接受之後，就和筆記的其他內容一樣自己載入。角色直接寫（`apply`）時，一次寫入若讓筆記多出原本沒有的外部圖片、影音或嵌入（含被畫成封面的屬性），整次不寫進筆記：改內文的存成建議，新筆記回拒絕（`spine/aiWrite.ts`；哪些算外部內容由 `@onden/markdown/outside-content` 回答）。
 
 ### 負責範圍
 

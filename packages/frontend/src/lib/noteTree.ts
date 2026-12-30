@@ -20,7 +20,8 @@ export type NoteTree<Row = ContentNode> = {
   childrenByParent: Map<string, Row[]>;
 };
 
-function compareIn(order: NoteOrder): (a: ContentNode, b: ContentNode) => number {
+/** How siblings compare in `order`. */
+export function compareIn(order: NoteOrder): (a: ContentNode, b: ContentNode) => number {
   return (a, b) => {
     // Pinned notes (⋯ › 釘選) lead their siblings, whatever the order.
     const pin = Number(isPinned(b)) - Number(isPinned(a));

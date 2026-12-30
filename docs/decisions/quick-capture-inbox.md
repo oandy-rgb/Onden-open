@@ -1,6 +1,6 @@
 # 快速捕捉是內建模組；未分類進收件匣；待審合進「等你決定」
 
-> 狀態：現行（最後確認 2026-11-01）
+> 狀態：現行（最後確認 2026-12-30）
 > 涵蓋：packages/frontend/src/modules/capture/index.tsx, packages/frontend/src/modules/capture/DecideSection.tsx, packages/backend/src/modules/capture/index.ts
 > 驗證：packages/frontend/src/test/captureModule.test.tsx#is a built-in module with a backend twin, not a library module；packages/frontend/src/test/notesHomeInbox.test.tsx#the inbox tab shows the inbox page itself, 「等你決定」 section and the captures
 
@@ -12,6 +12,8 @@
 ## 決定
 
 快速捕捉是內建模組，記下的未分類內容進收件匣。AI 的待審建議合併到收件匣的「等你決定」區。
+
+收件匣有兩個看法：筆記旁那一頁列出所有看得到的捕捉；空間的頁只列那個空間的（2026-12-29）。
 
 ## 為什麼
 

@@ -1,11 +1,12 @@
 // What the site's widgets list and the facts that decide whether they draw —
 // pure functions over the published snapshot (SiteData). No React here.
-import { bodyAfterTitle, compareText, compareTitles, parseGfmTree, readingMinutes } from "@onden/markdown";
+import { bodyAfterTitle, compareText, compareTitles, readingMinutes } from "@onden/markdown";
 import { FEATURED_TAGS, MATURITY_TAGS, NO_FACTS, type WidgetFacts } from "@onden/site";
-import { firstParagraph } from "@onden/site/react";
 import { byUpdatedDesc } from "../../lib/noteOrder";
 import { extractTOC, formatSiteDay, type PublishedNode } from "../templates";
-import { adjacentNotes, backlinksOf, coverOf, isoDay, noteDate, showsDate, type SiteData } from "./siteModel";
+import { coverOf } from "@onden/markdown/outside";
+import { firstParagraph, withoutCover } from "@onden/markdown/note-cuts";
+import { adjacentNotes, backlinksOf, isoDay, noteDate, showsDate, type SiteData } from "./siteModel";
 import { nodeOf } from "../../lib/nodeIndex";
 
 /** The most notes one list widget writes out. */
@@ -31,12 +32,6 @@ export function introNoteOf(data: SiteData): PublishedNode | null {
   const home = nodeOf(data, data.homeNodeId);
   const about = data.nodes.find((n) => ABOUT_TITLE.test(n.title.trim()) || n.slug === "about");
   return [home, about].find((n): n is PublishedNode => !!n && firstParagraph(n) !== "") ?? null;
-}
-
-/** The first sentence of a paragraph (to the first 。！？ or . ! ? followed by a space). */
-export function firstSentence(paragraph: string): string {
-  const match = /^[\s\S]*?(?:[。！？]|[.!?](?=\s|$))/.exec(paragraph.trim());
-  return (match ? match[0] : paragraph).trim();
 }
 
 export type Topic = { id: string; name: string; slug: string; count: number };
@@ -98,27 +93,12 @@ export function siteFacts(data: SiteData): WidgetFacts {
   };
 }
 
-/** A standalone first-image paragraph is the cover; it leaves the body so the
- *  picture is not shown twice. An image inside text stays where it is. */
-function splitCover(body: string, image: string | undefined): string {
-  if (!image) return body;
-  for (const block of parseGfmTree(body).children) {
-    if (block.type !== "paragraph" || block.children.length !== 1 || !block.position) continue;
-    const picture = block.children[0];
-    if (picture?.type !== "image" || picture.url !== image) continue;
-    const { start, end } = block.position;
-    if (start.offset === undefined || end.offset === undefined) continue;
-    return (body.slice(0, start.offset) + body.slice(end.offset)).replace(/^\s*\n/, "");
-  }
-  return body;
-}
-
 /** Removing the title can change duplicate heading ids. Read the outline
  * from the very text that the published renderer will turn into headings. */
 export function articleContent(data: SiteData, node: PublishedNode) {
   const { cover } = data.design.reading;
   const image = cover ? coverOf(node.markdown) : undefined;
-  const body = splitCover(bodyAfterTitle(node.markdown, node.title), image);
+  const body = withoutCover(bodyAfterTitle(node.markdown, node.title), image);
   const toc = extractTOC(body);
   return { body, image, toc };
 }

@@ -3,6 +3,8 @@
 // change any of it. No test reaches the real API.
 //
 // SAFETY: skips entirely unless DATABASE_URL points at a *_test database.
+import { setMember } from "../services/spaces.js";
+import { makeSpace } from "./helpers/spaceFixtures.js";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { pool, q } from "../db.js";
@@ -33,26 +35,45 @@ const events = async (type: string, targetId: string) =>
   (await q<{ n: number }>(`SELECT count(*)::int AS n FROM domain_events WHERE event_type = $1 AND target_id = $2`, [type, targetId])).rows[0]!.n;
 
 describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
-  it("lists the review rule, spaces and an empty month for a fresh role", async () => {
+  const writeModeOf = async (w: Awaited<ReturnType<typeof agentWorld>>) => {
+    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
+    return (await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: token.id } }, w.ws)).tokenScope!;
+  };
+
+  it("lists the spaces, where it writes directly and an empty month for a fresh role", async () => {
     const w = await agentWorld("rr-list");
     const role = await roleOf(w);
-    expect(role.review_rule).toBe("apply"); // the fixture agent predates suggestions
+    expect(role.direct_space_ids).toContain(w.space); // the fixture agent predates suggestions
     expect(role.review_rule_locked).toBe(false);
     expect(role.spaces[w.space]).toBe("edit");
     expect(role.usage_this_month).toEqual({ input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null });
   });
 
-  it("owner switches the rule both ways; each change is an event and reaches the token's actor", async () => {
+  it("the owner switches a space both ways; each change is an event and reaches the token's actor", async () => {
     const w = await agentWorld("rr-set");
-    await patchRole(w.ws, w.agent.id, { reviewRule: "suggest" }, { actor: w.owner });
-    expect((await roleOf(w)).review_rule).toBe("suggest");
-    expect(await events("AI_ROLE_REVIEW_RULE_SET", w.agent.id)).toBe(1);
-    const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
-    const current = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: token.id } }, w.ws);
-    expect(current.tokenScope?.writeMode).toBe("suggest"); // read at use, not copied at mint
-    await patchRole(w.ws, w.agent.id, { reviewRule: "apply" }, { actor: w.owner });
-    expect((await roleOf(w)).review_rule).toBe("apply");
-    expect(await events("AI_ROLE_REVIEW_RULE_SET", w.agent.id)).toBe(2);
+    await patchRole(w.ws, w.agent.id, { spaceWrite: { spaceId: w.space, aiWrite: "suggest" } }, { actor: w.owner });
+    expect((await roleOf(w)).direct_space_ids).not.toContain(w.space);
+    expect(await events("SPACE_MEMBER_SET", w.space)).toBe(1);
+    expect((await writeModeOf(w)).directSpaceIds).not.toContain(w.space); // read at use, not copied at mint
+    await setMember(w.owner, w.ws, w.space, w.agent.id, "edit", "apply");
+    expect((await roleOf(w)).direct_space_ids).toContain(w.space);
+    expect(await writeModeOf(w)).toMatchObject({ writeMode: "apply", directSpaceIds: expect.arrayContaining([w.space]) });
+  });
+
+  it("a space joined, and one given back the right to edit, only suggests until the owner says otherwise", async () => {
+    const w = await agentWorld("rr-default");
+    const other = await makeSpace(w.ws, `other-${w.stamp}`, [{ id: w.owner.id, permission: "edit" }]);
+    await setMember(w.owner, w.ws, other, w.agent.id, "edit");
+    expect((await roleOf(w)).direct_space_ids).not.toContain(other);
+    await setMember(w.owner, w.ws, w.space, w.agent.id, "view");
+    await setMember(w.owner, w.ws, w.space, w.agent.id, "edit");
+    expect((await roleOf(w)).direct_space_ids).not.toContain(w.space);
+  });
+
+  it("only an AI has a way of writing", async () => {
+    const w = await agentWorld("rr-human");
+    const member = await persistActor(w.ws, { id: "", name: `Member ${w.stamp}`, role: "editor", type: "human" });
+    await expect(setMember(w.owner, w.ws, w.space, member.id, "edit", "apply")).rejects.toMatchObject({ code: "not_an_ai" });
   });
 
   it("an API role shows suggest as locked", async () => {
@@ -68,19 +89,20 @@ describe.skipIf(!isTestDb)("AI role review rule and settings", () => {
     const w = await agentWorld("rr-deny");
     const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
     const asToken = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: token.id } }, w.ws);
-    await expect(patchRole(w.ws, w.agent.id, { reviewRule: "suggest" }, { actor: asToken })).rejects.toBeInstanceOf(AuthorityError);
+    await expect(patchRole(w.ws, w.agent.id, { enabled: false }, { actor: asToken })).rejects.toBeInstanceOf(AuthorityError);
+    await expect(setMember(asToken, w.ws, w.space, w.agent.id, "edit", "suggest")).rejects.toBeInstanceOf(AuthorityError);
     await expect(roleRuntimes(w.ws, { actor: asToken })).rejects.toBeInstanceOf(AuthorityError);
     const member = await persistActor(w.ws, { id: "", name: `Member ${w.stamp}`, role: "editor", type: "human" });
-    await expect(patchRole(w.ws, w.agent.id, { reviewRule: "suggest" }, { actor: member })).rejects.toBeInstanceOf(AuthorityError);
-    await expect(patchRole(w.ws, member.id, { reviewRule: "suggest" }, { actor: w.owner })).rejects.toMatchObject({ code: "unknown_agent" });
-    expect((await roleOf(w)).review_rule).toBe("apply");
-    expect(await events("AI_ROLE_REVIEW_RULE_SET", w.agent.id)).toBe(0);
+    await expect(setMember(member, w.ws, w.space, w.agent.id, "edit", "suggest")).rejects.toBeInstanceOf(AuthorityError);
+    await expect(patchRole(w.ws, member.id, { enabled: false }, { actor: w.owner })).rejects.toMatchObject({ code: "unknown_agent" });
+    expect((await roleOf(w)).direct_space_ids).toContain(w.space);
+    expect(await events("SPACE_MEMBER_SET", w.space)).toBe(0);
   });
 
   it("pause and runtime go through the same PATCH; an API runtime without key and model is refused first", async () => {
     const w = await agentWorld("rr-patch");
-    await expect(patchRole(w.ws, w.agent.id, { defaultRuntime: "api", reviewRule: "suggest" }, { actor: w.owner })).rejects.toBeTruthy();
-    expect((await roleOf(w)).review_rule).toBe("apply"); // refused before the rule was written
+    await expect(patchRole(w.ws, w.agent.id, { defaultRuntime: "api", enabled: false }, { actor: w.owner })).rejects.toBeTruthy();
+    expect((await roleOf(w)).enabled).toBe(true); // refused before anything else was written
     await patchRole(w.ws, w.agent.id, { enabled: false, defaultRuntime: "mcp" }, { actor: w.owner });
     const role = await roleOf(w);
     expect(role.enabled).toBe(false);
@@ -143,19 +165,19 @@ describe.skipIf(!isTestDb)("PATCH /api/ai/roles/:actor_id over HTTP", () => {
   };
 
   it("a malformed id is 400, an empty or unknown body is 400", async () => {
-    expect((await call("/api/ai/roles/not-a-uuid", { method: "PATCH", json: { review_rule: "suggest" } })).status).toBe(400);
+    expect((await call("/api/ai/roles/not-a-uuid", { method: "PATCH", json: { review_rule: "suggest" } })).status).toBe(400); // the old role-wide rule is gone
     const id = "00000000-0000-4000-8000-000000000000";
     expect((await call(`/api/ai/roles/${id}`, { method: "PATCH", json: {} })).status).toBe(400);
-    expect((await call(`/api/ai/roles/${id}`, { method: "PATCH", json: { review_rule: "open" } })).status).toBe(400);
+    expect((await call(`/api/ai/roles/${id}`, { method: "PATCH", json: { enabled: "open" } })).status).toBe(400);
     expect((await call(`/api/ai/roles/${id}`, { method: "PATCH", json: { write_mode: "apply" } })).status).toBe(400);
   });
 
   it("a delegated token gets 403 and the rule is unchanged", async () => {
     const w = await agentWorld("rr-http");
     const token = await createToken(w.agent.id, { access: "write", issuedBy: w.owner.id, allowedTools: null, expiresAt: null, sessionId: null });
-    const res = await call(`/api/ai/roles/${w.agent.id}`, { method: "PATCH", json: { review_rule: "suggest" }, bearer: token.plaintext });
+    const res = await call(`/api/ai/roles/${w.agent.id}`, { method: "PATCH", json: { enabled: false }, bearer: token.plaintext });
     expect([401, 403]).toContain(res.status);
-    expect((await roleOf(w)).review_rule).toBe("apply");
+    expect((await roleOf(w)).enabled).toBe(true);
     const list = await call("/api/ai/roles", { bearer: token.plaintext });
     expect([401, 403]).toContain(list.status);
   });

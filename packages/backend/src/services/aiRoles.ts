@@ -3,7 +3,6 @@
 //   roleRuntimes(ws, { actor })        every role with what each runtime can do now
 //   setRoleRuntime(ws, id, input, …)   choose the runtime and, for the API, key + model + limits
 //
-//   setRoleReviewRule(ws, id, rule, …) "show me first" (suggest) or "edit directly" (apply)
 //   touchRunnerSeen(actorId)           an answerer just did something (any call it makes while it holds a question)
 //   recordAnswererReport(actorId, r)   a poll or a claim: it is seen, and what it said about how it runs (none = cleared)
 //   setExternalServiceName(ws, id, …)  the owner's own name for the external service that answers for a role
@@ -11,7 +10,7 @@
 // The runtime does not change what the role may do — only who executes it and who
 // pays — so permissions and spaces stay where they were (spine/spaceAccess.ts).
 // There is NO default model: the API needs one the owner picked from the key's list.
-import type { ActorCtx, WriteMode } from "../types.js";
+import type { ActorCtx } from "../types.js";
 import { q } from "../db.js";
 import { db } from "../dbKysely.js";
 import { sql } from "kysely";
@@ -26,6 +25,7 @@ import {
   type ApiModel, type RuntimeKind, type UnavailableReason,
 } from "./agentRuntime/index.js";
 import { isAiPaused } from "../spine/aiPause.js";
+import { setMember, type AiWrite } from "./spaces.js";
 
 export type RoleRuntimes = {
   actor_id: string; handle: string; name: string; enabled: boolean;
@@ -40,10 +40,9 @@ export type RoleRuntimes = {
   /** The latest use of any connection code of this role, revoked ones included (it did happen); a question's own session
    *  key does not count. null = never used. An answering program polls with a code, so its polls count. */
   program_used_at: string | null;
-  /** What the role's edits do: `suggest` = shown to the owner first, `apply` = written
-   *  directly (undoable from history). `review_rule_locked`: runs through the API, where
-   *  edits are always suggestions whatever this says (the rule still applies to its MCP keys). */
-  review_rule: WriteMode; review_rule_locked: boolean;
+  /** It runs through the API, where its edits are always suggestions whatever a space says (a connection code of it still
+   *  follows the space). */
+  review_rule_locked: boolean;
   /** Who answers, as the answerer program last said (AnswererReport), for the one line in Settings › AI; null = none
    *  has said. `service_name` (external): the owner's own name when set, else the reported one. Informational only. */
   answerer: { mode: "managed"; tool: string | null; host: string | null } | { mode: "external"; service_name: string | null } | null;
@@ -51,6 +50,8 @@ export type RoleRuntimes = {
   external_service_name: string | null;
   /** Per shared space; a space the role is not in is absent. */
   spaces: Record<string, "view" | "edit">;
+  /** The spaces where its changes go straight in (spine/aiWrite.ts); in the others it only suggests. */
+  direct_space_ids: string[];
   /** This UTC month. Tokens as the runtimes reported them; the money is only present
    *  when every API session ran on a key whose owner wrote prices for it. */
   usage_this_month: { input_tokens: number; output_tokens: number; cost_estimate_micro_usd: number | null };
@@ -82,11 +83,11 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
   requirePerson(actor, "ai_role");
   if (!(await isWorkspaceOwner(actor))) throw new AuthorityError("principal_admin", "only the workspace owner manages AI roles");
   const usage = await monthUsage(workspaceId);
-  const memberships = (await q<{ actor_id: string; space_id: string; permission: "view" | "edit" }>(
-    `SELECT m.actor_id::text, m.space_id::text, m.permission FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
+  const memberships = (await q<{ actor_id: string; space_id: string; permission: "view" | "edit"; ai_write_mode: string }>(
+    `SELECT m.actor_id::text, m.space_id::text, m.permission, m.ai_write_mode FROM space_members m JOIN spaces s ON s.id = m.space_id AND s.deleted_at IS NULL
       WHERE s.workspace_id = $1 AND m.actor_id IN (SELECT actor_id FROM agent_runners WHERE workspace_id = $1)`, [workspaceId])).rows;
-  const rows = (await q<{ actor_id: string; name: string; write_mode: WriteMode; credential_id: string | null; key_label: string | null; key_last4: string | null }>(
-    `SELECT r.actor_id::text, a.name, a.write_mode, c.id::text AS credential_id, c.label AS key_label, c.secret_last4 AS key_last4
+  const rows = (await q<{ actor_id: string; name: string; credential_id: string | null; key_label: string | null; key_last4: string | null }>(
+    `SELECT r.actor_id::text, a.name, c.id::text AS credential_id, c.label AS key_label, c.secret_last4 AS key_last4
        FROM agent_runners r JOIN actors a ON a.id = r.actor_id
        LEFT JOIN ai_credentials c ON c.id = r.api_credential_id AND c.revoked_at IS NULL
       WHERE r.workspace_id = $1 ORDER BY r.handle`, [workspaceId])).rows;
@@ -110,7 +111,7 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
     out.push({
       actor_id: role.actor_id, handle: role.handle, name: row.name, enabled: role.enabled, paused: await isAiPaused(role.actor_id),
       default_runtime: role.default_runtime, runtimes, program_used_at: iso(used.get(row.actor_id) ?? null),
-      review_rule: row.write_mode, review_rule_locked: role.default_runtime === "api",
+      review_rule_locked: role.default_runtime === "api",
       // Only while this role answers through a connection code: on the api runtime the server's model answers, not the program that reported.
       answerer: role.default_runtime !== "mcp" ? null
         : report?.answerer_mode === "managed" ? { mode: "managed", tool: report.answerer_tool, host: report.answerer_host }
@@ -118,6 +119,7 @@ export async function roleRuntimes(workspaceId: string, { actor }: { actor: Acto
         : null,
       external_service_name: report?.external_service_name ?? null,
       spaces: Object.fromEntries(memberships.filter((m) => m.actor_id === row.actor_id).map((m) => [m.space_id, m.permission])),
+      direct_space_ids: memberships.filter((m) => m.actor_id === row.actor_id && m.permission === "edit" && m.ai_write_mode === "apply").map((m) => m.space_id),
       usage_this_month: usage.get(row.actor_id) ?? { input_tokens: 0, output_tokens: 0, cost_estimate_micro_usd: null },
       api: apiShown ? {
         model: role.api_model, model_retired: role.api_model_retired_at !== null,
@@ -208,32 +210,6 @@ export async function setRoleRuntime(
   });
 }
 
-const REVIEW_RULES: readonly WriteMode[] = ["suggest", "apply"];
-export const isReviewRule = (value: unknown): value is WriteMode => REVIEW_RULES.includes(value as WriteMode);
-
-/** How the role's edits take effect. The rule lives on the agent (actors.write_mode),
- *  where mutate() reads it for every token of the role; a role that runs through the API
- *  stays suggest-only whatever is stored (agentRuntime/api/actor.ts). Switching to `apply`
- *  changes nothing already suggested; what it writes later is undone from history. */
-export async function setRoleReviewRule(
-  workspaceId: string, agentActorId: string, rule: WriteMode, { actor }: { actor: ActorCtx },
-): Promise<WriteMode> {
-  requirePerson(actor, "ai_role");
-  if (!isReviewRule(rule)) throw invalid("unknown review rule");
-  return mutate({
-    actor, workspaceId,
-    authority: { kind: "principal_admin" },
-    event: { type: "AI_ROLE_REVIEW_RULE_SET", targetType: "actor", targetId: agentActorId, payload: { review_rule: rule } },
-    apply: async () => {
-      const r = await q<{ write_mode: WriteMode }>(
-        `UPDATE actors SET write_mode = $3 WHERE id = $2 AND workspace_id = $1 AND type = 'agent'
-            AND EXISTS (SELECT 1 FROM agent_runners WHERE actor_id = $2) RETURNING write_mode`, [workspaceId, agentActorId, rule]);
-      if (!r.rows[0]) throw new AgentSessionError("unknown_agent", "this agent has no @handle yet", 404);
-      return r.rows[0].write_mode;
-    },
-  });
-}
-
 /**
  * How an answerer program says it runs (packages/ai-answerer protocol.mjs `AnswererReport`), sent with every poll and claim:
  *   managed   it launched the AI tool itself, locked to Onden's tools: which tool, on which computer
@@ -303,7 +279,11 @@ export async function setExternalServiceName(
   });
 }
 
-export type RolePatch = { reviewRule?: WriteMode; defaultRuntime?: RuntimeKind; enabled?: boolean; externalServiceName?: string | null };
+export type RolePatch = {
+  defaultRuntime?: RuntimeKind; enabled?: boolean; externalServiceName?: string | null;
+  /** How its changes to one space's notes take effect (spine/aiWrite.ts): it may edit there either way. */
+  spaceWrite?: { spaceId: string; aiWrite: AiWrite };
+};
 
 /** The role-level switches the settings page flips one at a time. Every change is its
  *  own recorded event; what cannot be done (an API role without key and model) is
@@ -315,7 +295,7 @@ export async function patchRole(
   if (!(await isWorkspaceOwner(actor))) throw new AuthorityError("principal_admin", "only the workspace owner manages AI roles");
   if (!(await loadRunner(workspaceId, { actorId: agentActorId }))) throw new AgentSessionError("unknown_agent", "this agent has no @handle yet", 404);
   if (patch.defaultRuntime !== undefined) await setRoleRuntime(workspaceId, agentActorId, { defaultRuntime: patch.defaultRuntime }, { actor });
-  if (patch.reviewRule !== undefined) await setRoleReviewRule(workspaceId, agentActorId, patch.reviewRule, { actor });
+  if (patch.spaceWrite !== undefined) await setMember(actor, workspaceId, patch.spaceWrite.spaceId, agentActorId, "edit", patch.spaceWrite.aiWrite);
   if (patch.enabled !== undefined) await setRunnerEnabled(workspaceId, agentActorId, patch.enabled, { actor });
   if (patch.externalServiceName !== undefined) await setExternalServiceName(workspaceId, agentActorId, patch.externalServiceName, { actor });
 }

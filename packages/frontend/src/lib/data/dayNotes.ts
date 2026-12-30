@@ -48,9 +48,9 @@
 
 import { TASKS_NOTE_TITLE, dayNoteDate, isCalendarDay } from "@onden/markdown";
 import { ApiError, nodeNeedsBody, type ContentNode } from "../api";
-import { dailyNotesEnabledIn, dayNoteId, findDayNode, tasksNoteId } from "../dayNode";
+import { SPACE_DIARY_IDS, dailyNotesEnabledIn, dayNoteId, findDayNode, spaceDiaryId, tasksNoteId } from "../dayNode";
 import { settledWithin } from "../syncedPrefStore";
-import { dayNoteParentStore } from "./dayNoteParentStore";
+import { dayNoteParentStore, dayNoteParentsBeforeStore, MAX_PARENTS_BEFORE } from "./dayNoteParentStore";
 import { personalSpaceId, spacesHeardFromServer } from "../spacesState";
 import { refreshSpaces } from "./spaceList";
 import { t } from "../i18n";
@@ -73,6 +73,9 @@ export type OpenToday = {
   /** Start today's note when there is none: `true` (empty), a seed, or
    *  `false` to only look. Default `true`. */
   create?: boolean | DayNoteSeed;
+  /** Whose diary: absent or the person's own space is their day note; a shared space has one of its own per day
+   *  (spaceDiaryId), written by whoever may write there. */
+  space?: string;
 };
 
 /** Today's note. `created`: this call started it — "accepted" when the server
@@ -115,7 +118,16 @@ export class DailyNotesDisabledError extends Error {
  *  copy draws before the server answers); `set` saves it and sends it. */
 export const dayNoteParentSetting = {
   get: (): string | null => dayNoteParentStore.get().value,
-  set: (id: string | null): void => dayNoteParentStore.save(id),
+  set: (id: string | null): void => {
+    const was = dayNoteParentStore.get().value;
+    if (was && was !== id) {
+      const kept = (dayNoteParentsBeforeStore.get().value ?? []).filter((old) => old !== was);
+      dayNoteParentsBeforeStore.save([...kept, was].slice(-MAX_PARENTS_BEFORE));
+    }
+    dayNoteParentStore.save(id);
+  },
+  /** The notes the setting named before, on any of the account's devices: diaries started then are still under them. */
+  before: (): readonly string[] => dayNoteParentsBeforeStore.get().value ?? [],
 };
 
 type NoteRow = Pick<ContentNode, "id" | "hidden" | "node_type" | "parent_id"> & { deleted_at?: string | null; space_id?: string | null };
@@ -189,6 +201,7 @@ export function makeDayNotes(ctx: DataCtx, {
       if (create === false) return null;
       throw new DailyNotesDisabledError();
     }
+    if (options.space && options.space !== personalSpaceId()) return openSpaceDay(options.space, date, create);
     const found = findDayNode(ctx.data.nodes, date);
     if (found) return { node: found, created: false };
     if (create === false) return null;
@@ -199,6 +212,23 @@ export function makeDayNotes(ctx: DataCtx, {
     const parent = await settingParent(spaceId);
     const seed: DayNoteSeed = { ...(parent ? { parent_id: parent } : {}), ...(create === true ? {} : create) };
     return startNote({ id: dayNoteId(spaceId, date), title: date, seed, find: () => findDayNode(ctx.data.nodes, date, spaceId) });
+  }
+
+  /** A shared space's diary for `date`: at that space's top level, under the first of its ids that is not a deleted
+   *  note. */
+  async function openSpaceDay(spaceId: string, date: string, create: boolean | DayNoteSeed, again = 0): Promise<OpenedDayNote | null> {
+    const id = spaceDiaryId(spaceId, date, again);
+    const find = () => {
+      const node = nodeOf(ctx.data, id);
+      return node && isShownNote(node) ? node : undefined;
+    };
+    const found = find();
+    if (found) return { node: found, created: false };
+    if (create === false) return null;
+    const seed: DayNoteSeed = { ...(create === true ? {} : create), space_id: spaceId };
+    const next = again + 1;
+    return startNote({ id, title: date, seed, find,
+      taken: next < SPACE_DIARY_IDS ? async () => (await openSpaceDay(spaceId, date, create, next))! : undefined });
   }
 
   /** The setting's parent when a note may go under it, else null. Online, a
@@ -228,7 +258,11 @@ export function makeDayNotes(ctx: DataCtx, {
    *  earlier attempt) already made. The server already having the id means the
    *  note was started elsewhere, or since deleted or renamed: re-read and open
    *  it; when it is not live any more, start a new one under a random id. */
-  async function startNote({ id, title, seed, find }: { id: string; title: string; seed: DayNoteSeed; find: () => ContentNode | undefined }): Promise<OpenedDayNote> {
+  async function startNote({ id, title, seed, find, taken }: {
+    id: string; title: string; seed: DayNoteSeed; find: () => ContentNode | undefined;
+    /** In place of the random id, when `id` is a note that is not live. */
+    taken?: () => Promise<OpenedDayNote>;
+  }): Promise<OpenedDayNote> {
     try {
       // A seed with text is the person's own scaffold: if that create is
       // refused it stays in recovery, so only an empty start is "fine".
@@ -241,6 +275,7 @@ export function makeDayNotes(ctx: DataCtx, {
     await ctx.refresh();
     const existing = find();
     if (existing) return { node: existing, created: false };
+    if (taken) return taken();
     const fresh = await writer.create({ ...seed, id: randomUUID(), title });
     return { node: fresh.node, created: true, status: fresh.status };
   }

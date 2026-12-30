@@ -1048,6 +1048,7 @@ export interface SnapshotMedia {
 
 export interface SpaceMembers {
   actor_id: string;
+  ai_write_mode: Generated<string>;
   created_at: Generated<Timestamp>;
   permission: string;
   space_id: string;

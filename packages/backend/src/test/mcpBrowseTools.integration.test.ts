@@ -18,6 +18,7 @@ import { makeSpace } from "./helpers/spaceFixtures.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
+import { setAiWrite } from "./helpers/setAiWrite.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -42,9 +43,11 @@ async function world(label: string) {
   // A reader: in the shared space (and every other it joined) with view rights only.
   await q(`INSERT INTO space_members (space_id, actor_id, permission) VALUES ($1, $2, 'view') ON CONFLICT (space_id, actor_id) DO UPDATE SET permission = 'view'`, [w.space, reader.id]);
   await q(`UPDATE space_members SET permission = 'view' WHERE actor_id = $1`, [reader.id]);
+  await setAiWrite(w.agent.id, "apply"); // direct in the spaces the world put it in
   const asReader = await resolveCurrentActor({ id: reader.id, tokenScope: { tokenId: reader.tokenScope!.tokenId } }, w.ws);
   const private_ = await makeSpace(w.ws, `private ${w.stamp}`, [{ id: w.owner.id }]);
-  return { ...w, reader: asReader, private_ };
+  const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
+  return { ...w, agent, reader: asReader, private_ };
 }
 
 describe("the new tools are registered with the right access", () => {
@@ -177,7 +180,7 @@ describe.skipIf(!isTestDb)("getSlides / setSlideLayout", () => {
     const w = await world("setsuggest");
     const id = await w.note(DECK);
     const key = (await call("getSlides", { id }, w.agent, w.ws) as Slides).pages[0]!.key;
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const agent = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     const real = await rejection(call("setSlideLayout", { id, key, layout: "text" }, agent, w.ws));
     expect(real).toBeInstanceOf(ScopeError);
@@ -388,7 +391,7 @@ describe.skipIf(!isTestDb)("listChildren / listSpaces", () => {
     const reader = await call("listSpaces", {}, w.reader, w.ws) as S;
     expect(reader.spaces.find((s) => s.id === w.space)).toMatchObject({ permission: "view" });
     expect(Object.keys(mine.spaces[0]!).sort()).toEqual(["id", "kind", "name", "permission"]);
-    await q(`UPDATE actors SET write_mode = 'suggest' WHERE id = $1`, [w.agent.id]);
+    await setAiWrite(w.agent.id, "suggest");
     const suggester = await resolveCurrentActor({ id: w.agent.id, tokenScope: { tokenId: w.agent.tokenScope!.tokenId } }, w.ws);
     expect((await call("listSpaces", {}, suggester, w.ws) as S).spaces.find((s) => s.id === w.space)).toMatchObject({ permission: "suggest" });
     // a space that does not let external AI in is not listed for a token

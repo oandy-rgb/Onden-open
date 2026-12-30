@@ -1,6 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ContentNode, Tag } from "./api";
-import { tasksNoteId } from "./dayNode";
+import { dayNoteId, spaceDiaryId, tasksNoteId } from "./dayNode";
 import { seedFrom } from "../test/helpers/propsConfig";
 import { featureNotesOf } from "./featureNotes";
 import { noteTreeOf, orderedNoteTree, type NoteTree } from "./noteTree";
@@ -35,8 +35,69 @@ const tidied = (nodes: ContentNode[], options: { tags?: Tag[]; spaces?: Space[] 
   return drawn(tidySidebarTree(orderedNoteTree(nodes), featureNotesOf({ nodes, tags, spaces })));
 };
 
+/** Each row the tree draws with every note opened, as "id" or "parent>id". */
+const placed = (nodes: ContentNode[], order: "natural" | "title" = "natural") => {
+  const tree = tidySidebarTree(noteTreeOf({ listed: nodes, held: nodes, tags: [INBOX], order }),
+    featureNotesOf({ nodes, tags: [INBOX], spaces: SPACES }), order);
+  return flattenSidebarTree(tree.roots, tree.childrenByParent, new Map(), new Set(tree.childrenByParent.keys()))
+    .flatMap((row) => row.kind !== "node" ? [] : [row.depth
+      ? `${[...tree.childrenByParent].find(([, kids]) => kids.includes(row.item))![0]}>${row.item.id}` : row.item.id]);
+};
+
 let diaryParent: string | null = null;
-beforeEach(() => { diaryParent = null; vi.spyOn(dayNoteParentSetting, "get").mockImplementation(() => diaryParent); });
+let formerParents: string[] = [];
+beforeEach(() => {
+  diaryParent = null; formerParents = [];
+  vi.spyOn(dayNoteParentSetting, "get").mockImplementation(() => diaryParent);
+  vi.spyOn(dayNoteParentSetting, "before").mockImplementation(() => formerParents);
+});
+
+describe("what a person put under a diary", () => {
+  it("stays in the tree at the top: a note, one further down, and a folder", () => {
+    expect(placed([
+      node("2026-01-02"), node("exam", { parent_id: "2026-01-02" }), node("exam-sub", { parent_id: "exam" }),
+      node("folder", { parent_id: "2026-01-02" }), node("in-folder", { parent_id: "folder" }),
+    ])).toEqual(["exam", "exam>exam-sub", "folder", "folder>in-folder"]);
+  });
+
+  it("goes under the nearest note above that the tree still shows, in the order asked for", () => {
+    diaryParent = "journal";
+    const nodes = [
+      node("journal"), node("2026-01-02", { parent_id: "journal" }), node("zz", { parent_id: "journal" }),
+      node("exam", { parent_id: "2026-01-02" }),
+    ];
+    expect(placed(nodes)).toEqual(["journal", "journal>zz", "journal>exam"]);
+    expect(placed(nodes, "title")).toEqual(["journal", "journal>exam", "journal>zz"]);
+  });
+
+  it("is under a shared space's diary too", () => {
+    const diary = spaceDiaryId(SHARED, "2026-01-02");
+    expect(placed([node(diary, { title: "2026-01-02", space_id: SHARED }), node("kid", { parent_id: diary, space_id: SHARED })]))
+      .toEqual(["kid"]);
+  });
+
+  it("still leaves with the 任務 note or a waiting capture it sits under", () => {
+    expect(placed([
+      node(tasksId), node("a", { parent_id: tasksId }), node("jot", { class_tag_ids: ["inbox"] }), node("b", { parent_id: "jot" }),
+      node("2026-01-02", { class_tag_ids: ["inbox"] }), node("c", { parent_id: "2026-01-02" }),
+    ])).toEqual([]);
+  });
+});
+
+describe("a diary left in a folder new diaries no longer go under", () => {
+  const made = dayNoteId(MINE, "2026-01-02");
+  const nodes = () => [node("old"), node("new"), node(made, { title: "2026-01-02", parent_id: "old" }), node("2026-01-03", { parent_id: "old" })];
+
+  it("is still a diary when the app made it; a dated note a person made there stays theirs", () => {
+    diaryParent = "new"; formerParents = ["old"];
+    expect(tidied(nodes())).toEqual(["old", "2026-01-03", "new"]);
+  });
+
+  it("is left in the tree in a folder that never was the diary folder", () => {
+    diaryParent = "new";
+    expect(tidied(nodes())).toContain(made);
+  });
+});
 
 describe("featureNotesOf", () => {
   it("answers each feature's own note", () => {
@@ -48,7 +109,7 @@ describe("featureNotesOf", () => {
     expect(of(tasksId)).toEqual({ feature: "tasks", spaceId: MINE, listedInTree: false });
     expect(of("feed")).toEqual({ feature: "rss", spaceId: MINE, listedInTree: false });
     expect(of("jot")).toEqual({ feature: "capture", spaceId: MINE, listedInTree: false });
-    expect(of("day")).toEqual({ feature: "daily", spaceId: MINE, listedInTree: true });
+    expect(of("day")).toEqual({ feature: "daily", spaceId: MINE, listedInTree: false, keepsUnder: true });
     expect(of("mine")).toBeNull();
   });
 
@@ -61,6 +122,17 @@ describe("featureNotesOf", () => {
     const of = ask([node(sharedTasksId, { space_id: SHARED }), node("d", { title: "2026-01-02", space_id: SHARED })]);
     expect(of(sharedTasksId)).toMatchObject({ feature: "tasks", spaceId: SHARED });
     expect(of("d")).toBeNull();
+  });
+
+  it("knows a shared space's diary by its derived id, and leaves a note someone only dated there in the tree", () => {
+    const diary = spaceDiaryId(SHARED, "2026-01-02");
+    const again = spaceDiaryId(SHARED, "2026-01-02", 1);
+    const nodes = [
+      node(diary, { title: "2026-01-02", space_id: SHARED }), node(again, { title: "2026-01-02", space_id: SHARED }),
+      node("dated", { title: "2026-01-02", space_id: SHARED }),
+    ];
+    for (const id of [diary, again]) expect(ask(nodes)(id)).toEqual({ feature: "daily", spaceId: SHARED, listedInTree: false, keepsUnder: true });
+    expect(tidied(nodes)).toEqual(["dated"]);
   });
 
   it("gives a note the person filed back to them", () => {
@@ -110,9 +182,10 @@ describe("tidySidebarTree", () => {
     ])).toEqual(["a", "filed"]);
   });
 
-  it("leaves the 任務 note out under the diary parent too, and keeps the diary", () => {
-    expect(tidied([node("diary"), node(tasksId, { parent_id: "diary" }), node("2026-01-02", { parent_id: "diary" })]))
-      .toEqual(["diary", "2026-01-02"]);
+  it("leaves the diaries and the 任務 note out, under the diary parent too, and keeps the parent", () => {
+    diaryParent = "diary";
+    expect(tidied([node("diary"), node(tasksId, { parent_id: "diary" }), node("2026-01-02", { parent_id: "diary" }), node("2026-01-03")]))
+      .toEqual(["diary"]);
   });
 
   it("lists a row still held as node_type 'canvas' like any note, in order", () => {
@@ -120,8 +193,8 @@ describe("tidySidebarTree", () => {
   });
 });
 
-// The rules the sidebar had before every feature answered for its own notes, kept here word for word: whatever the
-// notes, the tree draws the same rows in the same order.
+// The rules the sidebar had before every feature answered for its own notes, kept here word for word: for notes that
+// are no diary (those left the tree since), the tree draws the same rows in the same order.
 describe("tidySidebarTree against the three rules it replaced", () => {
   const before = (tree: NoteTree, tags: Tag[], spaces: Space[]): NoteTree => {
     const tasksIds = new Set(spaces.map((s) => tasksNoteId(s.id)));
@@ -141,7 +214,7 @@ describe("tidySidebarTree against the three rules it replaced", () => {
       for (const special of [tasksId, sharedTasksId]) if (pick(2)) ids[pick(size)] = special;
       const nodes = ids.map((id) => node(id, {
         parent_id: pick(3) ? [...ids, "gone"][pick(ids.length + 1)] : null,
-        title: pick(5) ? id : "2026-01-02",
+        title: id,
         source_type: pick(5) ? "manual" : "rss",
         class_tag_ids: pick(5) ? [] : ["inbox"],
         hidden: pick(10) === 0,

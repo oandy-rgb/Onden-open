@@ -186,6 +186,7 @@ describe("a switched-off module leaves no trace on any entry", () => {
       "sitePublisher", // the first-run offer: hooks/useWelcomeBanner checks isModuleImported
       "suggestsLinks", // linkSuggestionsShown(isImported)
       "featureNotes", // sidebar tidy (not filtered by import: a feature turned off does not put its notes back)
+      "spaceFeature", // the space page lists imported modules only (modules/spacepage)
       "leftPublic", // asked only while the module is being turned off (components/FeatureSwitch.tsx)
       "view", // view layouts are always on (isAlwaysOn)
       "settings", "SettingsPreview", // only on Settings › 功能 › the module (below)
@@ -247,7 +248,7 @@ describe("the registry and the module folders agree", () => {
   });
 
   it("every backend module folder is registered (backend/src/test/moduleRegistry.test.ts holds the other direction)", () => {
-    const frontendBackendTwins = registered.filter((id) => id !== "graph");
+    const frontendBackendTwins = registered.filter((id) => id !== "graph" && id !== "spacepage");
     expect(backendDirs.sort()).toEqual([...frontendBackendTwins].sort());
   });
 });

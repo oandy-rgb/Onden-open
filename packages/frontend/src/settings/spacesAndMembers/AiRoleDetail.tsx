@@ -51,7 +51,7 @@ export default function AiRoleDetail({ person, roster, spaces, editable, online,
         </ul>
       </section>
 
-      <AiRoleStatus person={person} editable={editable} online={online} refreshKey={settingsVersion} />
+      <AiRoleStatus person={person} editable={editable} refreshKey={settingsVersion} />
 
       {inSpaces.length === 0 && (
         <p className={editable ? "member-warning" : "member-hint"} role={editable ? "alert" : undefined}>

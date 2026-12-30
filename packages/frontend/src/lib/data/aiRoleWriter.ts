@@ -1,8 +1,8 @@
 import type { SetUpAiRequest, SetUpAiResult } from "@onden/contract";
 import { sendWrite } from "./onlineWrite";
 
-// What the owner does to an AI helper: make it, connect it to a key or a connection code, set how its suggestions are
-// reviewed, let it answer to an @name, take it away. Online only (the server decides; nothing is queued). A retry of the
+// What the owner does to an AI helper: make it, connect it to a key or a connection code, set where it writes
+// directly, let it answer to an @name, take it away. Online only (the server decides; nothing is queued). A retry of the
 // same form passes the same `idemKey`, so a lost reply cannot make two. Callers report failures through writeErrors.
 type RuntimeBody = { default_runtime: string; api?: Record<string, unknown> };
 
@@ -12,7 +12,9 @@ export const aiRoleWriter = {
   rename: (actorId: string, name: string) => sendWrite("PATCH", `/api/actors/${actorId}`, { name }),
   /** Remove the AI (or any member): its keys stop and it leaves every space. */
   remove: (actorId: string) => sendWrite("DELETE", `/api/actors/${actorId}`),
-  setReviewRule: (actorId: string, reviewRule: "suggest" | "apply") => sendWrite("PATCH", `/api/ai/roles/${actorId}`, { review_rule: reviewRule }),
+  /** Whether its changes to one space's notes wait to be accepted or go straight in; it may edit there either way. */
+  setSpaceWrite: (actorId: string, spaceId: string, aiWrite: "suggest" | "apply") =>
+    sendWrite("PATCH", `/api/ai/roles/${actorId}`, { space_write: { space_id: spaceId, ai_write: aiWrite } }),
   /** The owner's own name for the outside AI service that answers for this AI; null = the name it reports. */
   setExternalServiceName: (actorId: string, name: string | null) => sendWrite("PATCH", `/api/ai/roles/${actorId}`, { external_service_name: name }),
   /** Run on the owner's own client with a connection code. */

@@ -21,7 +21,7 @@ type OpenLink = (slug: string, nodeId: string | null, blockId?: string, heading?
 /** A note's text, read in the app: its [[links]] and ![[embeds]] resolve among
  *  `nodes` (a link to no note is dimmed) from the note `from`, a click goes to
  *  `onNavigate`. The note preview, the daily page, a slide, an embed's body. */
-export function NotePreview({ children, nodes, from, onNavigate, onToggleTask, runPrograms = false }: {
+export function NotePreview({ children, nodes, from, onNavigate, onToggleTask, runPrograms = false, onlyFootnote }: {
   children: string;
   nodes: WikilinkNode[];
   from?: WikilinkSource | null;
@@ -30,9 +30,11 @@ export function NotePreview({ children, nodes, from, onNavigate, onToggleTask, r
   onToggleTask?: (checkboxIndex: number) => void;
   /** The note's own reading view: ```explainer blocks get a Run button (while the feature is on). */
   runPrograms?: boolean;
+  /** Draw only this footnote of the note (its number's hover preview). */
+  onlyFootnote?: string;
 }) {
   const explainers = useExplainerEnabled();
-  return <MarkdownRenderer nodes={nodes} from={from} onNavigate={onNavigate} onToggleTask={onToggleTask} programs={runPrograms && explainers}>{children}</MarkdownRenderer>;
+  return <MarkdownRenderer nodes={nodes} from={from} onNavigate={onNavigate} onToggleTask={onToggleTask} programs={runPrograms && explainers} onlyFootnote={onlyFootnote}>{children}</MarkdownRenderer>;
 }
 
 /** An AI's answer: text the AI wrote, so it is untrusted. Drawn with the published reading (`profile="published"`):

@@ -13,9 +13,8 @@ export type TokenAccess = "read" | "write";
 
 /** How an agent's edits to a note take effect. `suggest`: nothing is written;
  *  the edit is saved as a suggestion a person accepts (services/aiSuggestions.ts).
- *  `apply`: written directly, reviewed afterwards in the inbox (the behaviour of
- *  agents that existed before suggestions). Set on the agent (actors.write_mode),
- *  never by a request. */
+ *  `apply`: written directly. Set per space on the AI's membership
+ *  (space_members.ai_write_mode), never by a request of the AI. */
 export type WriteMode = "suggest" | "apply";
 
 // Populated only when the actor was authenticated via a bearer token.
@@ -30,6 +29,9 @@ export type TokenScope = {
   access: TokenAccess;
   /** The agent's own setting, read with the token (spine/currentActor.ts); mutate() enforces it. */
   writeMode: WriteMode;
+  /** The spaces whose notes this AI writes directly (spine/aiWrite.ts); in any other it only suggests. `writeMode` is
+   *  'apply' exactly when this is not empty. Absent = none (only currentActor.ts fills it). */
+  directSpaceIds?: readonly string[];
   expiresAt: Date | null;
   /** The person who issued the token (agent_tokens.issued_by): whose own
    *  notes count as the token's own (skill notes). Null/absent for a token

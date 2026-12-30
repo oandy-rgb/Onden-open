@@ -5,7 +5,8 @@
 
 import { withoutFences } from "./fences.js";
 
-const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*<?([^)\s>]+)/g;
+// The words are capped: a text of `![` with no end would be read to its end from each one.
+const MARKDOWN_IMAGE = /!\[[^\]]{0,2000}\]\(\s*<?([^)\s>]+)/g;
 const HTML_IMAGE = /<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi;
 
 /** The address of the first image in `markdown`, or undefined. With `accept`,

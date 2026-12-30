@@ -11,6 +11,7 @@
 
 import { targetsEntity, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
 import { t } from "../i18n";
+import { typingDueNote } from "./typingDue";
 import { WriteActionError } from "./writeErrors";
 
 /** The note a queued split cuts (POST /api/nodes/<id>/split), or null for any other write. */
@@ -22,6 +23,7 @@ function splitNoteId(write: TargetedWrite): string | null {
 /** A save of the note's text: a PATCH of the note itself that carries its body. */
 function savesTextOf(write: TargetedWrite, noteId: string): boolean {
   if (write.method !== "PATCH" || !targetsEntity(write, "node", noteId) || !write.body) return false;
+  if (typingDueNote(write) !== null) return true;
   try {
     const fields = JSON.parse(write.body) as Record<string, unknown> | null;
     return !!fields && (typeof fields.markdown === "string" || fields.markdown_patch !== undefined);

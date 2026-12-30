@@ -113,6 +113,7 @@ export const WRITE_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
 
 /** Reviewed: a typed read of a watched table that is not scoped in its own statement, and why that is fine. The count is exact: one more read in the function fails. */
 export const REVIEWED_UNSCOPED_READS: Readonly<Record<string, { count: number; why: string }>> = {
+  "spine/aiWrite.ts#spacesOfNotes": { count: 1, why: "which space each note a write names is in, inside that write, only to refuse an AI that does not write there directly; nothing of a note is returned to it" },
   "services/mediaOwners.ts#mediaOwner": { count: 1, why: "whether the note an upload's claim names is still here (live or in the trash): ids only, the read gate is the caller's (mediaAccess.canReadMedia asks canReadRetainedNode of the answer)" },
   "services/tasksStore.ts#occurrenceOf": { count: 1, why: "whether one occurrence of a repeating task is there and its status, inside a write of that task or its line (modules/tasks/currentLine.ts): used to move a line's pointer, nothing served" },
   "services/tasksStore.ts#finishedRepeatingLines": { count: 2, why: "which finished repeating tasks a shown line still points at (the scheduler's pass and a note's save, modules/tasks/currentLine.ts): ids only, nothing served" },

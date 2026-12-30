@@ -1,7 +1,7 @@
 // Which file extension is which kind of media — the one table. The backend's
 // upload allowlist, Content-Type and size caps (services/mediaStore.ts), the
 // renderers' audio/video players (mediaEmbed.ts classifyMedia), the canvas
-// card's media card (frontend lib/cardBody.ts) and the app's file pickers
+// card's media card (outside.ts) and the app's file pickers
 // (acceptFor) all read it, so a file the app offers to upload is one the
 // server takes, and a file the server takes is drawn as what it is.
 //

@@ -6,7 +6,7 @@
 // A row is built from a PUBLISHED note's REDACTED markdown (snapshot.ts runs
 // redactPayloadNodes first), so an excerpt can never name a private note.
 
-import { bodyAfterTitle, firstImage, noteSummary, slugify, isSystemAttr } from "@onden/markdown";
+import { bodyAfterTitle, firstImage, isSafeImageSrc, noteSummary, slugify, isSystemAttr } from "@onden/markdown";
 import { localDayId } from "../../../localDay.js";
 import { siteViewKindOf } from "../../../services/viewLayouts.js";
 import { walkHome, type FrozenDesign, type PuckData, type SiteRow, type ViewKind } from "@onden/site";
@@ -22,10 +22,7 @@ export function viewKindFor(layout: string | null | undefined): ViewKind {
 /** `url` when a published page may show it as an image, else "": only
  *  `https://`, `http://` and a site-relative `/…` pass (not `//host`). */
 export function safeImageUrl(url: string): string {
-  const trimmed = url.trim();
-  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) return trimmed;
-  if (/^\/(?!\/)[^\s]*$/.test(trimmed)) return trimmed;
-  return "";
+  return isSafeImageSrc(url) ? url.trim() : "";
 }
 
 /** The first image of `markdown` a page may show (`firstImage`, then `safeImageUrl`), or "". */

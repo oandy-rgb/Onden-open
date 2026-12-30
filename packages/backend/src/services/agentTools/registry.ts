@@ -1,4 +1,5 @@
 import { z } from "zod";
+import "../outsideContentRead.js";
 import type { ActorCtx } from "../../types.js";
 import { strictArgs } from "./strictArgs.js";
 import { actorGoneDuring, appendEventAsCurrentActor } from "../../spine/currentActor.js";

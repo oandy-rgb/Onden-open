@@ -22,6 +22,8 @@ export type RosterPerson = {
   inviteExpiresAt: string | null;
   /** Their permission in each shared space they are in; absent = 不在. */
   permissions: Record<string, SpacePermission>;
+  /** An AI: the shared spaces where its changes go straight in (直接寫). Absent = none. */
+  direct?: Record<string, true>;
   /** AI helpers: live keys, and how many of them can write. */
   liveKeys: number;
   writeKeys: number;
@@ -30,6 +32,12 @@ export type RosterPerson = {
   /** Has signed in at least once (an invited person has not; ownership can only go to one who has). */
   signedIn: boolean;
 };
+
+const writesDirectly = (m: { permission: SpacePermission; ai_write?: "suggest" | "apply" }) => m.permission === "edit" && m.ai_write === "apply";
+
+/** What the standing menu shows for a member of `spaceId`: an AI that writes there directly reads as 直接寫. */
+export const standingOf = (person: RosterPerson, spaceId: string, presence: SpacePermission): SpacePermission | "direct" =>
+  person.direct?.[spaceId] ? "direct" : presence;
 
 /** `meId`: the person looking at this screen (the owner, or a member's own id). */
 export type Roster = { spaces: RosterSpace[]; people: RosterPerson[]; ownerId: string | null; meId: string | null };
@@ -52,9 +60,11 @@ export type ActorRow = {
 export function ownerRoster(overview: SpaceOverview, actors: ActorRow[]): Roster {
   const permissions = new Map<string, Record<string, SpacePermission>>();
   const reach = new Map<string, RosterPerson["reach"]>();
+  const direct = new Map<string, Record<string, true>>();
   for (const space of overview.spaces) {
     for (const m of space.members) {
       permissions.set(m.actor_id, { ...permissions.get(m.actor_id), [space.id]: m.permission });
+      if (writesDirectly(m)) direct.set(m.actor_id, { ...direct.get(m.actor_id), [space.id]: true });
       if (m.effective) reach.set(m.actor_id, { ...reach.get(m.actor_id), [space.id]: m.effective });
     }
   }
@@ -70,6 +80,7 @@ export function ownerRoster(overview: SpaceOverview, actors: ActorRow[]): Roster
       inviteEmail: a.invite_email ?? null,
       inviteExpiresAt: a.invite_expires_at ?? null,
       permissions: permissions.get(a.id) ?? {},
+      direct: direct.get(a.id),
       liveKeys: keys.get(a.id)?.live_tokens ?? 0,
       writeKeys: keys.get(a.id)?.write_tokens ?? 0,
       reach: reach.get(a.id) ?? {},
@@ -97,6 +108,7 @@ export async function loadMemberRoster(spaces: readonly Space[], myId: string | 
         permissions: {}, liveKeys: 0, writeKeys: 0, reach: {}, signedIn: true,
       };
       person.permissions[space.id] = m.permission;
+      if (writesDirectly(m)) person.direct = { ...person.direct, [space.id]: true };
       people.set(m.id, person);
     }
   });

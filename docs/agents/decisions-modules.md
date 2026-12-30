@@ -192,3 +192,12 @@
   不是讓任務模組 import 日記：日記分頁的元件經註冊表交給任務頁，模組之間照舊不互相 import。
 - 只有一條規則決定「開某個畫面時實際開哪一頁」：`modules/index` 的 `viewShownAs`。導覽、網址解析、`openModule` 都經過它；主頁關著時回到畫面自己（日記頁照舊）。
 - 不寫 migration、不改資料：既有日記筆記、存著的導覽版型都不動，版型裡的 `daily` 在主頁開著時不顯示。
+
+## 空間頁是內建模組（`spacepage`，2026-12-29）
+
+- 純前端（`frontendOnly`），畫面 `?view=spacepage&m=<空間>[.<功能>]`，不列在導覽裡。
+- 頁上的功能列由各模組的 `spaceFeature` 登記（`modules/index` 的 `SPACE_FEATURES`），空間頁不認識任何功能的名字；
+  一個功能給 `Page`（畫在空間頁裡）或 `open`（收窄別的頁再過去）二選一。
+- 「這個空間列不列某功能」存在 `spaces.capabilities` 的 `page:<模組 id>`：沒寫就照預設（自己的空間全列，共用空間只列任務）。
+  只影響列不列，不改誰能讀寫、不刪筆記。用既有欄位所以不需要 migration；沒有用另開資料表。
+

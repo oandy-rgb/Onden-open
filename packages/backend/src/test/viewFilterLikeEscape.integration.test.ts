@@ -7,7 +7,7 @@
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { q, getWorkspaceId } from "../db.js";
+import { q, getWorkspaceId, withTransaction } from "../db.js";
 import { executeView } from "../services/collectionViewQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -54,5 +54,13 @@ describe.skipIf(!isTestDb)("view filter contains escapes LIKE wildcards", () => 
   });
   it("a numeric filter value is read as its text instead of failing", async () => {
     expect((await titlesFor(100)).sort()).toEqual([ids.literal, ids.plain].sort());
+  });
+  // The planner reads a small table row by row and a big one through the title's full-text index, which finds no part of a word.
+  it("finds a character inside a word whatever plan the server picks", async () => {
+    const found = await withTransaction(async () => {
+      for (const plan of ["enable_seqscan", "enable_indexscan", "enable_indexonlyscan"]) await q(`SET LOCAL ${plan} = off`);
+      return [await titlesFor("0"), await titlesFor("b")];
+    });
+    expect(found.map((rows) => rows.sort())).toEqual([[ids.literal, ids.plain].sort(), [ids.under, ids.other].sort()]);
   });
 });

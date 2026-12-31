@@ -17,7 +17,8 @@ vi.mock("../lib/localDb", () => ({
 const { noWorkspaceData, api } = await import("../lib/api");
 const { resetAppState, getAppState, setData } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
-const { beginBodyRewrite, restoreOverviewDraft, editNoteText, resetDraftForNode, typeIntoDraft, flushPendingSave, applyRemoteNode, prepareEditorForExit, __resetDraftStateForTests } = await import("../lib/data/draftActions");
+const { editNoteText, resetDraftForNode, typeIntoDraft, flushPendingSave, applyRemoteNode, prepareEditorForExit, __resetDraftStateForTests } = await import("../lib/data/draftActions");
+const { beginBodyRewrite, restoreOverviewDraft } = await import("../lib/data/draftRewrite");
 const { holdNoteForRoom } = await import("../lib/data/draftRoomHold");
 
 const note = { id: "a", title: "A", slug: "a", markdown: "stored", source_type: "manual" as const, node_type: "content" as const };

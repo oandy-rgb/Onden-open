@@ -6,10 +6,10 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ChangeSet } from "@codemirror/state";
-import { Replica, type LiveEdit } from "@onden/markdown/replay";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedFrom } from "../../../../../scripts/lib/testSeed.mjs";
 import { bindAccountStorage } from "../../lib/accountStorage";
+import { judgeDelivery, writerOf, type TypingRefusal } from "../helpers/typingServer";
 import { openTyping, strandedTyping, unsentTypingNotes, type TypingSend, type TypingSession } from "../../lib/data/typingRecord";
 
 // The most earlier writers one delivery may name (64 in the product): small here, so that a note reopened a few times passes it, in
@@ -110,11 +110,8 @@ const merge = (base: string, incoming: string, current: string) => {
   const removed = new Set(lines(base).filter((l) => !lines(incoming).includes(l)));
   return [...lines(current).filter((l) => !removed.has(l)), ...added].map((l) => `${l}\n`).join("");
 };
-const writerOf = (e: LiveEdit) => e.id.slice(0, e.id.lastIndexOf(":"));
-const lastOf = (edits: LiveEdit[], writer: string) => edits.filter((e) => writerOf(e) === writer).reduce((n, e) => Math.max(n, Number(e.id.slice(writer.length + 1))), 0);
-
 type Answer = { kind: "saved"; markdown: string; typing_taken?: { writer: string; n: number }; day: string }
-  | { kind: "typing_unusable" } | { kind: "typing_out_of_order"; waiting: string[] };
+  | TypingRefusal;
 
 class Server {
   current = "start\n";
@@ -131,22 +128,11 @@ class Server {
       this.save(merge(record.base, markdown, this.current), markdown);
       return { kind: "saved", markdown: this.current, day: DAY };
     }
-    const last = lastOf(record.edits, writer);
-    for (const w of new Set([writer, ...after, ...record.edits.map(writerOf)])) {
-      if ((this.marks.get(w)?.n ?? 0) > lastOf(record.edits, w)) return { kind: "typing_unusable" };
-    }
-    const own = this.marks.get(writer);
-    if (own?.followed && last > own.n) return { kind: "typing_unusable" };
-    const waiting = after.filter((w) => (this.marks.get(w)?.n ?? -1) < lastOf(record.edits, w));
-    if (waiting.length) return { kind: "typing_out_of_order", waiting };
-    if (!this.held.has(record.base)) return { kind: "typing_unusable" };
-    const covered = (e: LiveEdit) => Number(e.id.slice(e.id.lastIndexOf(":") + 1)) <= (this.marks.get(writerOf(e))?.n ?? 0);
-    const read = Replica.render(record, covered, (e) => writerOf(e) === writer);
-    if (!read.ok || read.screen !== markdown || read.touchesUncovered) return { kind: "typing_unusable" };
+    const read = judgeDelivery(this.marks, markdown, typing, (base) => this.held.has(base));
+    if ("kind" in read) return read;
     this.save(merge(read.base, read.incoming, this.current));
-    this.marks.set(writer, { ...own, n: last });
-    for (const w of after) this.marks.set(w, { n: this.marks.get(w)!.n, followed: true });
-    return { kind: "saved", markdown: this.current, typing_taken: { writer, n: last }, day: DAY };
+    read.commit();
+    return { kind: "saved", markdown: this.current, typing_taken: { writer, n: read.last }, day: DAY };
   }
 
   save(text: string, ...linked: string[]) {

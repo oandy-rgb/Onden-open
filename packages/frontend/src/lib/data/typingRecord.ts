@@ -332,6 +332,15 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
       debounce.run(settle);
     },
 
+    /** The editor's text went from `before` to `after` (both as it counts line breaks). Where the record holds something else
+     *  by now (the server's merge, words an earlier page left), the change is moved onto that, so nothing of it is lost. */
+    typed(before: string, after: string): void {
+      const truth = doc.toString().replaceAll("\r\n", "\n");
+      const span = (from: string, to: string) => ChangeSet.of(changedSpan(from, to), from.length);
+      const change = span(before, after);
+      this.record(truth === before ? change : change.map(span(before, truth)));
+    },
+
     /** Resolves once what is settled so far has been tried on the device. */
     async written(): Promise<void> { settle(); if (onDisk !== slot) save(); await queue; },
 

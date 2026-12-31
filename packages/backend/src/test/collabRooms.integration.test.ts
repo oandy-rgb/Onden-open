@@ -71,6 +71,8 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     stranger = await persistActor(ws, { id: "", name: "stranger", role: "editor", type: "human" });
     await q(`DELETE FROM space_members WHERE actor_id = $1 AND space_id IN (SELECT id FROM spaces WHERE workspace_id = $2 AND is_default)`, [stranger.id, ws]);
     collabTiming.flush = { idleFlushMs: 600_000, maxFlushMs: 600_000 };
+    // A slow machine lets the periodic check of the members come due between two lines of a test: those that need it ask for it.
+    collabTiming.recheckMs = 600_000;
     listenForBodyCommits();
     registerModuleEffects(collabModule); // its trash hook (spine/nodeHooks)
   });
@@ -259,16 +261,12 @@ describe.skipIf(!isTestDb)("live-editing room (DB)", () => {
     const frames: CollabFrame[] = [];
     await joinRoom({ ...actor, tokenScope: { tokenId: revoked.id } } as ActorCtx, ws, id, () => {}, { admit: null });
     await joinRoom({ ...actor, tokenScope: { tokenId: kept.id } } as ActorCtx, ws, id, (f) => frames.push(f), { admit: null });
-    const saved = collabTiming.recheckMs;
-    collabTiming.recheckMs = 60_000;
-    try {
-      await recheckMembers(entryOf(ws, id)!, id); // looked at just now: the next look is not due, so the revoked member is still listed
-      await revokeToken(actor.id, revoked.id);
-      await seedQ(`UPDATE content_nodes SET markdown = 'from another node' WHERE id = $1`, [id]);
-      collabRooms.rereadNote(ws, id);
-      await collabRooms.reactionsSettled();
-      expect(roomOf(ws, id)!.text).toBe("from another node");
-    } finally { collabTiming.recheckMs = saved; }
+    await recheckMembers(entryOf(ws, id)!, id); // looked at just now: the next look is not due, so the revoked member is still listed
+    await revokeToken(actor.id, revoked.id);
+    await seedQ(`UPDATE content_nodes SET markdown = 'from another node' WHERE id = $1`, [id]);
+    collabRooms.rereadNote(ws, id);
+    await collabRooms.reactionsSettled();
+    expect(roomOf(ws, id)!.text).toBe("from another node");
   });
 
   it("a permission change is acted on when it commits, not at the next periodic check: the person removed gets no more text", async () => {

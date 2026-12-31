@@ -14,7 +14,7 @@ import { useLongPress } from "../hooks/useLongPress";
 import { useIsOwner } from "../lib/capabilities";
 import { openSettings } from "../lib/settingsRequest";
 import NavMarks from "./NavMarks";
-import AccountSheet from "./AccountSheet";
+import { loadAccountSheet } from "./lateShell";
 import { useSyncSentence, useSyncTrouble, type SyncAction } from "./SyncStatus";
 import { useAccountSession } from "../lib/accountSession";
 import { lazyWithReload } from "../lib/lazyWithReload";
@@ -23,6 +23,7 @@ import { useDismiss } from "../hooks/useEscapeKey";
 
 // 「換掉哪一個」 opens only when a long-pressed item is pinned to a full bar: the nav editor's code loads then.
 const NavSwapDialog = lazyWithReload(() => import("./NavLayoutEditor").then((m) => ({ default: m.NavSwapDialog })));
+const AccountSheet = lazyWithReload(loadAccountSheet);
 
 // The bottom bar: Notes, up to three pinned destinations with the central
 // Capture among them, and More (hooks/shellNavigation, lib/navLayout).
@@ -178,7 +179,7 @@ export default function MobileNav({
         </ShellDialog>
       )}
 
-      {accountOpen && <AccountSheet onClose={() => setAccountOpen(false)} {...account} />}
+      {accountOpen && <Suspense fallback={null}><AccountSheet onClose={() => setAccountOpen(false)} {...account} /></Suspense>}
 
       {swapFor && byId.get(swapFor) && (
         <Suspense fallback={null}>

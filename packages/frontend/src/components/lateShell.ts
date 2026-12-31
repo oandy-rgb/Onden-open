@@ -14,7 +14,8 @@ export const loadTimeZoneAsk = () => import("./TimeZoneAsk");
 export const loadConfirmDialog = () => import("./ConfirmDialogRoot");
 export const loadNoteColorDialog = () => import("./NoteColorDialogRoot");
 export const loadNoteParentPicker = () => import("./NoteParentPicker");
-// The account sheet behind the top bar's avatar (components/AppTopbar.tsx): only after a tap.
+// The account sheet behind the top bar's avatar (components/AppTopbar.tsx) and its panel: only after a tap.
+export const loadAccountSheet = () => import("./AccountSheet");
 export const loadAccountPanel = () => import("./AccountPanel");
 
 const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
@@ -27,6 +28,7 @@ const LATE_SHELL_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   loadNoteParentPicker,
   loadConfirmDialog,
   loadNoteColorDialog,
+  loadAccountSheet,
   loadAccountPanel,
 ];
 

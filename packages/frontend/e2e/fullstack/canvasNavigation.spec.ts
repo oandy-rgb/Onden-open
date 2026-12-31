@@ -84,6 +84,55 @@ for (const swapped of [false, true]) {
   });
 }
 
+for (const phone of [false, true]) {
+  test(`a board opened from a note's relations is a page: Back returns to the note (${phone ? "phone" : "desktop"})`, async ({ page }) => {
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    await withBoards(page, async ({ a, boardB }) => {
+      const update = await seedLayout(page.request, boardB.id, { ...H, data: { data: { nodes: [{ nodeId: a.id, x: 60, y: 60, width: 280 }] } } });
+      expect(update.ok()).toBe(true);
+      await ready(page, `/?view=notes&node=${a.id}`);
+      const text = page.locator(".note-document .cm-content");
+      const board = page.locator(".note-relations .ov-link-row", { hasText: boardB.title });
+      await expect(text).toContainText(`${a.title} body`);
+      for (let round = 0; round < 2; round++) { // twice: the way back leaves the note as it was, to go from again
+        await board.click();
+        await expect(card(page, a.id)).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`node=${boardB.id}.*lens=canvas`));
+        await page.goBack();
+        await expect(text).toContainText(`${a.title} body`);
+        await expect(page.locator(".kw-canvas-wrap")).toHaveCount(0);
+        await expect(page).toHaveURL(new RegExp(`node=${a.id}`));
+      }
+      await page.goForward();
+      await expect(card(page, a.id)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`node=${boardB.id}.*lens=canvas`));
+    });
+  });
+}
+
+test("a board opened from the phone's Info screen shows, and Back returns to that screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withBoards(page, async ({ a, boardA }) => {
+    await ready(page, `/?view=notes&node=${a.id}`);
+    await expect(page.locator(".note-document .cm-content")).toContainText(`${a.title} body`);
+    await page.getByRole("button", { name: "Info", exact: true }).filter({ visible: true }).click();
+    const info = page.locator(".overview-activity");
+    const open = info.getByRole("button", { name: "Open the whiteboard" });
+    await info.getByRole("button", { name: /^Canvas/ }).click();
+    await open.click();
+    await expect(card(page, a.id)).toBeVisible();
+    await expect(info).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`node=${boardA.id}.*lens=canvas`));
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`node=${a.id}`));
+    await expect(page.locator(".kw-canvas-wrap")).toHaveCount(0);
+    await expect(info).toBeVisible();
+    await page.goBack();
+    await expect(page.locator(".note-document .cm-content")).toContainText(`${a.title} body`);
+    await expect(info).toBeHidden();
+  });
+});
+
 test("note navigation and card selection keep their distinct views", async ({ page }) => {
   test.setTimeout(90_000);
   await withBoards(page, async ({ a, b, boardA, boardB }) => {

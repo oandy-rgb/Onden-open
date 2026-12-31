@@ -725,6 +725,9 @@ async function drain(): Promise<void> {
     const tried = new Set<string>();
     // Rows left waiting behind a note's typing: what needs one of them waits too (writesNeeding), or it would arrive first.
     const waiting: PendingWrite[] = [];
+    // Typing rows whose record cannot be had: they stay, and nothing waits behind them (the words are safe in the record; a
+    // later write of the note that reaches the server first is merged with them when they are sent).
+    const stuckRecords = new Set<string>();
     for (;;) {
       // The queue is the only list, read again for each row: one may have left it (refused here or by the app's own
       // check of a newer save, moved to recovery), been rewritten in place (keptWrites.ts) or written late, ahead.
@@ -744,7 +747,7 @@ async function drain(): Promise<void> {
       if (write.idem_key && elsewhere.has(write.idem_key)) { drainWhenSentElsewhere(write.idem_key); continue; }
       const due = typingDue(write);
       // A note's typing and its other writes keep their order, one still on its way from a live page too.
-      if (queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && goesFirst(row, write))
+      if (queue.slice(0, queue.indexOf(write)).some((row) => !replaced.has(row) && !refusedHere(row) && goesFirst(row, write) && !stuckRecords.has(rowKey(row)))
         || waiting.some((row) => writesNeeding(row, [write]).length)) {
         waiting.push(write);
         continue;
@@ -763,7 +766,10 @@ async function drain(): Promise<void> {
       try {
         if (due !== null) {
           // "held": the page that has the words is still there and sends them: its row stays for it.
-          if (await (await typingSender()).send(due) === "done") await clearPendingWrite(write.id, write.idem_key).then(() => settleUnconfirmed(write.idem_key!));
+          // (the sender's code not loading is the record not being had, too)
+          const sent = await typingSender().then((sender) => sender.send(due), () => "unreadable" as const);
+          if (sent === "done") await clearPendingWrite(write.id, write.idem_key).then(() => settleUnconfirmed(write.idem_key!));
+          else if (sent === "unreadable") { stuckRecords.add(rowKey(write)); retryDelayCap = Infinity; }
           continue;
         }
         const refusal = splitEditedSinceQueued(write, queue.slice(queue.indexOf(write) + 1));

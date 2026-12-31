@@ -333,10 +333,10 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   // but it does end the forward trail, as a browser's new page does.
   type Place = TrailPlace<typeof mode>;
   const [trail, setTrail] = useState(emptyTrail<typeof mode>);
-  /** Remember the focused node for Back, just before a link follow switches
-   *  away. Does nothing without a focused node. */
+  /** Remember the page for Back, just before a link follow switches
+   *  away. Does nothing without one (the notes list). */
   const pushNav = useStableCallback(() => {
-    if (!selectedId) return;
+    if (!pageId) return;
     const at = openTrailEntry(); // the browser's Back returns here too
     setTrail((trail) => followFrom(trail, currentPlace(at)));
   });
@@ -344,12 +344,13 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
    *  the editor (a sticky non-editor lens would hide what was tapped). */
   const followLink = useStableCallback((id: string) => {
     // A link to the note already open is no page to come back to (the address would not change either).
-    if (id !== selectedId || mode !== "notes") pushNav();
+    if (id !== pageId || mode !== "notes") pushNav();
     openNote(id, { content: true });
   });
   // Always a place, the list included: every trail step has a history entry, so a step that left from a page with no note
   // (its note was deleted) must still be one stop on the way back or forward.
-  const currentPlace = (at: number | null): Place => ({ id: selectedId, tab: activeTabKey({ lens: notesView, viewTab }), view: mode, at });
+  // The page, as the address names it: the board, not the card picked on it.
+  const currentPlace = (at: number | null): Place => ({ id: pageId, tab: activeTabKey({ lens: notesView, viewTab }), view: mode, at });
   const restorePlace = (place: Place) => {
     setMode(place.view); // a link followed from the tasks page returns to it
     // A note deleted since is not a place to return to: the list stands in for it, as for a page of the browser's history.
@@ -450,9 +451,12 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
     tabByNode.current[canvasId] = CANVAS_TAB;
     navigate(() => setSelectedId(canvasId), { history: "replace" }); // the board just made, shown where the user already is
   };
-  /** Show a board in the canvas lens without changing the focused node. */
+  /** Show a board in the canvas lens without changing the focused node. It is a page of its own, reached from the one
+   *  open now: Back returns to that page and its tab (the address names the focused node until the board has loaded). */
   const showBoardInLens = useStableCallback((canvasId: string) => {
+    if (pageId !== canvasId || !boardShown) pushNav();
     setMode("notes");
+    setOverviewMobileTab("edit"); // a phone's Info screen has the button too: the board shows, not the screen it was pressed on
     // The focused note is not asked for its own board: the one named is shown.
     autoCanvasRef.current = getSelectedId();
     setNotesView("canvas");

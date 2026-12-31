@@ -2,7 +2,12 @@
 // (A2): reading it, typing, saving and flushing it, sessions, remote changes
 // and rewrites. The work is in draftActions.ts; the getters read its exports
 // when used (so a test that fakes part of draftActions loads fine).
+import type { ContentNode } from "../api";
 import * as actions from "./draftActions";
+
+const rewriting = () => import("./draftRewrite");
+/** Fetched ahead for offline (lib/offlineWarmup.ts): a split made offline rewrites the note. */
+export const loadDraftRewrite = (): Promise<unknown> => rewriting();
 
 export const drafts = {
   get useSnapshot() { return actions.useDraftSnapshot; },
@@ -25,7 +30,7 @@ export const drafts = {
   get sendEditsNow() { return actions.sendNoteEditsNow; },
   /** Change the saved body of a note (open or not) through one edit function. */
   get editText() { return actions.editNoteText; },
-  get beginRewrite() { return actions.beginBodyRewrite; },
+  beginRewrite: (node: ContentNode) => rewriting().then((m) => m.beginBodyRewrite(node)),
   /** The newest body this tab had the server accept for `nodeId` (undefined: never saved here). */
   get acceptedBody() { return actions.ownAcceptedBody; },
   get applyRemote() { return actions.applyRemoteNode; },
@@ -33,7 +38,7 @@ export const drafts = {
   get composing() { return actions.setEditorComposing; },
   get queuedOutcome() { return actions.queuedDraftOutcome; },
   get reset() { return actions.resetDraftForNode; },
-  get restore() { return actions.restoreOverviewDraft; },
+  restore: (nodeId: string, run: () => Promise<ContentNode | void>) => rewriting().then((m) => m.restoreOverviewDraft(nodeId, run)),
   get prepareExit() { return actions.prepareEditorForExit; },
   /** The sign-out is granted: a shared note's text leaves this device, unless it holds unstored words of this person. */
   get signedOut() { return actions.forgetStoredRoomText; },

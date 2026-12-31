@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 let WS = "";
 let USER: { id: string; email: string; name: string } | null = null;
 const ORIGIN = "http://localhost";
+vi.mock("../../lib/data/typingDue", async (original) => ({ ...await original<typeof import("../../lib/data/typingDue")>(), SENDS_TYPING: true }));
 vi.mock("../../../../backend/src/db", async (original) => ({ ...await original<Record<string, unknown>>(), getWorkspaceId: async () => WS }));
 vi.mock("../../../../backend/src/auth", () => ({
   auth: {
@@ -40,7 +41,6 @@ vi.mock("../../lib/webLock", async (original) => {
     },
   };
 });
-vi.mock("../../lib/data/typingDue", async (original) => ({ ...await original<typeof import("../../lib/data/typingDue")>(), SENDS_TYPING: true }));
 
 import { ChangeSet } from "@codemirror/state";
 import { CLIENT_PROTOCOL, CLIENT_PROTOCOL_HEADER, NODE_MARKDOWN_MAX } from "@onden/markdown";
@@ -737,11 +737,11 @@ describe.runIf(enabled)("sending recorded typing", () => {
 
 // ── through the editor's draft (draftActions.ts, draftTyping.ts) ────────────
 
-type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions"); rooms: typeof import("../../lib/data/draftRoomHold") };
+type EditorPage = Page & { drafts: typeof import("../../lib/data/draftActions") & typeof import("../../lib/data/draftRewrite"); rooms: typeof import("../../lib/data/draftRoomHold") };
 
 async function editorPage(options?: { offline: boolean }): Promise<EditorPage> {
   const page = await openPage(options);
-  const drafts = await import("../../lib/data/draftActions");
+  const drafts = { ...await import("../../lib/data/draftActions"), ...await import("../../lib/data/draftRewrite") };
   const rooms = await import("../../lib/data/draftRoomHold");
   return { ...page, drafts, rooms };
 }
@@ -1290,6 +1290,64 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
       });
     });
 
+  it("sends this and other notes on while an earlier page's record cannot be opened, and its words arrive once it can", async () => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    let page = await editorPage();
+    await show(page, note);
+    tabContext.run(page.tab, () => page.tab.goOffline());
+    press(page, note, "w-old");
+    await rest(page, "net");
+    kill(page);
+    page = await editorPage({ offline: true });
+    records.failing = 1000;
+    await show(page, note, "start");
+    press(page, note, "w-x");
+    await rest(page, "net");
+    press(page, note, "w-y");
+    await rest(page, "net");
+    page.tab.goOnline();
+    await rest(page);
+    await flush(page);
+    await show(page, other);
+    press(page, other, "w-other");
+    await rest(page);
+    await flush(page);
+    expect([count(await bodyOf(note), "w-x"), count(await bodyOf(note), "w-y")]).toEqual([1, 1]);
+    expect(count(await bodyOf(other), "w-other")).toBe(1);
+    records.failing = 0;
+    kill(page);
+    page = await editorPage();
+    await flush(page);
+    await rest(page);
+    const body = await bodyOf(note);
+    expect([count(body, "w-old"), count(body, "w-x"), count(body, "w-y")], body).toEqual([1, 1, 1]);
+    expect(await recovery(page)).toEqual([]);
+    expect(await queued(page)).toEqual([]);
+  });
+
+  it("does not put a closed editor's older words over a room's text when the page is hidden, and sends them on their own", async () => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await show(page, other);
+    records.hanging = true;
+    await show(page, note);
+    press(page, note, "w-x");
+    await show(page, other);
+    await show(page, note, "start");
+    tabContext.run(page.tab, () => page.rooms.holdNoteForRoom(note));
+    tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { markdown: "start\n\nw-theirs\n\nw-room" }));
+    page.tab.fire("pagehide");
+    await rest(page);
+    expect(onScreen(page, note)).toContain("w-room");
+    expect(onScreen(page, note)).toContain("w-theirs");
+    expect(count(await bodyOf(note), "w-x")).toBe(1);
+    records.hanging = false;
+  });
+
   it.each(KINDS)("in any order of leaving, a room coming and going, offline, reloads, another device, composition and a rewrite, every word is there once: %s", async (_kind, device) => {
     const tally = { typed: 0, rooms: 0, switches: 0, reloads: 0, offline: 0, composed: 0, rewrites: 0, others: 0, failures: 0 };
     const paragraphs = ["p1;", "p2;", "p3;", "p4;"];
@@ -1336,7 +1394,7 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
         for (let step = 0; step < 30; step++) {
           // (keys are apart in time: what a key started by itself gets going; the device's storage answers only when driven)
           await new Promise<void>((resolve) => setImmediate(resolve));
-          const act = below(15);
+          const act = below(16);
           if (act < 4 && shown) {
             const word = `w${round}x${++words};`;
             trace.push(`type ${word}`);
@@ -1412,6 +1470,11 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
             await run(page, async () => { rewrite.adopt(to); });
             tally.rewrites++;
             ordinary = true;
+          } else if (act === 15 && shown) {
+            trace.push("hidden");
+            tabContext.run(page.tab, () => { void page.drafts.flushPendingSave({ keepalive: true }); });
+            page.tab.fire("pagehide");
+            await new Promise<void>((resolve) => setImmediate(resolve));
           } else if (act === 14) {
             const times = [1, 2, 1000][below(3)]!;
             records.failing = records.failing > 0 ? 0 : times;

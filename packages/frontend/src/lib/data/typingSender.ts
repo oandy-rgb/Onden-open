@@ -165,11 +165,14 @@ async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promi
   }
 }
 
+/** The device would not give a record to send through: no answer of the server's, so no attempt of the queue's. */
+class RecordUnavailable extends Error {}
+
 /** Runs the delivery of `noteId` through the editors open here and then a record of its own, which takes in what gone pages left.
  *  One page at a time. */
 function withRecords(noteId: string, stop?: string): Promise<void> {
   return withTabLock(`onden-typing-send:${getAccountStorageScope()}`, async () => {
-    const closed = await openTyping(noteId, { text: "", day: todayId() });
+    const closed = await openTyping(noteId, { text: "", day: todayId() }).catch((cause: unknown) => { throw new RecordUnavailable(undefined, { cause }); });
     try {
       for (const editor of [...(editors.get(noteId) ?? []), { session: closed, show: () => {} }]) await deliver(noteId, editor, stop);
       // (on the device before closing, or the close would keep a second copy of what this record took over)
@@ -183,13 +186,19 @@ function withRecords(noteId: string, stop?: string): Promise<void> {
 }
 
 export const typingSender = {
-  /** Sends the note's unsent typing. "held": some is left, with a page that is still there. Throws as a queued write's send does. */
-  async send(noteId: string): Promise<"done" | "held"> {
+  /** Sends the note's unsent typing. "held": some is left, with a page that is still there. "unreadable": this device cannot open
+   *  or list the records now, so nothing was tried: the words stay, and nothing waits behind them. Throws as a queued write's
+   *  send does. */
+  async send(noteId: string): Promise<"done" | "held" | "unreadable"> {
     await Promise.allSettled(coming.get(noteId) ?? []);
-    await withRecords(noteId);
-    // A device that cannot list its records now holds no other note back: the row stays and is asked again.
+    try { await withRecords(noteId); }
+    catch (error) {
+      if (!(error instanceof RecordUnavailable)) throw error;
+      console.warn("[onden] the typing record could not be opened to send it", error.cause);
+      return "unreadable";
+    }
     const left = await unsentTypingNotes().catch(() => null);
-    return left === null || left.includes(noteId) ? "held" : "done";
+    return left === null ? "unreadable" : left.includes(noteId) ? "held" : "done";
   },
 
   /** The note's typing will not be sent (its create was refused, or it could not be sent for a long time): to the person. */

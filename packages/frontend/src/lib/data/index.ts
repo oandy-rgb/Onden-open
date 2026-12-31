@@ -35,7 +35,7 @@ export type { BlockChildOutcome, UnwritableReferences } from "./blockChildWriter
 export type { SplitChoice, SplitOutcome, SplitPreviewAnswer } from "./noteSplitWriter";
 export type { BoundPartLink, PartToLink } from "./blockLinkWriter";
 export { retryLocalCopySave } from "./deviceStatus";
-export { drafts } from "./drafts";
+export { drafts, loadDraftRewrite } from "./drafts";
 export type { ReloadGate } from "./draftActions";
 export { mergeDropsSent } from "./inkMergeLoss";
 export { saveInk, keepUnsentInk, keepReplacedPdfInk, type InkSaveBase, type InkSaveDoc, type InkSaveOptions, type InkSaveResult } from "./inkWriter";

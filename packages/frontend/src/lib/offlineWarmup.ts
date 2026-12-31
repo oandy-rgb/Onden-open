@@ -18,7 +18,7 @@
 // modules, which costs a phone noticeable main-thread time).
 
 import { serviceWorkerContainer } from "./storagePersist";
-import { isBrowserOnline, loadDeviceCode, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, loadTypoRows, prefersSavedData } from "./data";
+import { isBrowserOnline, loadDeviceCode, loadDraftRewrite, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, loadTypoRows, prefersSavedData } from "./data";
 import { BUILD_ID, takeUnwarmedScreens } from "./lazyWithReload";
 import { PREFS, getPref, setPref } from "./prefs";
 
@@ -101,6 +101,8 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => loadKeptWrites(),
   // An excerpt or a quoted area appended to a note offline (lib/data noteBodyEdits).
   () => loadNoteBodyEdits(),
+  // What a split queued offline rewrites the note with (lib/data draftRewrite).
+  () => loadDraftRewrite(),
   // A new tag (lib/data tagWriter.create: its derived id and the answer's reconciliation), so a first tag made offline still queues.
   () => loadTagCreate(),
   // What takes a share from the phone, and what shows due-soon reminders once notifications are allowed.

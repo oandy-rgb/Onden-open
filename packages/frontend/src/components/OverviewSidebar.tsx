@@ -8,7 +8,7 @@ import "./OverviewSidebar.css";
 import MissingNoteNotice from "./MissingNoteNotice";
 import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
-import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, type FlatRow } from "../lib/sidebarFlatten";
+import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, windowScroll, type FlatRow } from "../lib/sidebarFlatten";
 import { featureNotesOf } from "../lib/featureNotes";
 import { tidySidebarTree } from "../lib/sidebarTidy";
 import { displayTitle, noteLabel, untitledTitle } from "../lib/noteLabel";
@@ -237,11 +237,17 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   const virtualized = flatRows.length > VIRT_THRESHOLD;
   // Re-measure the real row pitch from the contiguous rendered slice.
   function measureRowPitch(list: HTMLElement) {
-    const pitch = sidebarRowPitch(Array.from(list.querySelectorAll<HTMLElement>("[data-sb-id]"), (row) => row.getBoundingClientRect().top));
+    const pitch = sidebarRowPitch(Array.from(list.querySelectorAll("[data-sb-id] + [data-sb-id]"),
+      (row) => row.getBoundingClientRect().top - row.previousElementSibling!.getBoundingClientRect().top));
     if (pitch !== null && pitch > 8 && Math.abs(pitch - virtRow) > 0.5) setVirtRow(pitch);
   }
-  const measureRowPitchRef = useRef(measureRowPitch);
-  measureRowPitchRef.current = measureRowPitch;
+  /** The list is at `top` in a box `viewport` high: what the window is taken from. */
+  function listScrolled(list: HTMLElement, top: number, viewport: number) {
+    measureRowPitch(list);
+    setVirtScroll((prev) => windowScroll(prev, { top, viewport }, virtRow));
+  }
+  const listScrolledRef = useRef(listScrolled);
+  listScrolledRef.current = listScrolled;
   const pageScrolledWindow = virtualized && mobileLayout;
   useEffect(() => {
     if (!pageScrolledWindow) return;
@@ -252,10 +258,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
       // Hidden (a note is open full-screen): nothing to window, and measuring
       // would only force layouts while the person types.
       if (!list || list.getClientRects().length === 0) return;
-      measureRowPitchRef.current(list);
-      const top = Math.max(0, -list.getBoundingClientRect().top);
-      const viewport = windowHeight();
-      setVirtScroll((prev) => (prev.top === top && prev.viewport === viewport ? prev : { top, viewport }));
+      listScrolledRef.current(list, Math.max(0, -list.getBoundingClientRect().top), windowHeight());
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
     update();
@@ -617,8 +620,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
         className="obsidian-page-list"
         onScroll={virtualized && !mobileLayout ? (e) => {
           const el = e.currentTarget;
-          measureRowPitch(el);
-          setVirtScroll({ top: el.scrollTop, viewport: el.clientHeight });
+          listScrolled(el, el.scrollTop, el.clientHeight);
         } : undefined}
       >
         {overviewPane === "inbox" && InboxPage ? (

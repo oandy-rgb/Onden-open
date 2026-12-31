@@ -61,13 +61,13 @@ export function flattenSidebarTree(
   return out;
 }
 
-/** One row's height plus gap, from the tops of the rendered rows in order; null with too few rows. It is the
- *  middle of the gaps, not their average: a space heading between two rows is taller, so an average depends on
- *  the headings in view. That moved the window, which changed the headings in view again, without end. */
-export function sidebarRowPitch(rowTops: readonly number[]): number | null {
-  if (rowTops.length < 2) return null;
-  const gaps = rowTops.slice(1).map((top, i) => top - rowTops[i]).sort((a, b) => a - b);
-  return gaps[Math.floor((gaps.length - 1) / 2)];
+/** One row's height plus gap, from the distances between rendered notes that directly follow one another; null with none.
+ *  Two notes with a space heading between them say nothing about it: an answer that depended on the headings in view moved
+ *  the window, which changed the headings in view again, without end. The middle one, so a row held open (a rename, a
+ *  drop) does not count. */
+export function sidebarRowPitch(gaps: readonly number[]): number | null {
+  const sorted = [...gaps].sort((a, b) => a - b);
+  return sorted[Math.floor((sorted.length - 1) / 2)] ?? null;
 }
 
 /** The slice of `rowCount` flat rows to render, with `overscan` extra rows on
@@ -83,4 +83,15 @@ export function sidebarWindow(
   const start = Math.min(rowCount, Math.max(0, Math.floor(Math.max(0, offsetTop) / pitch) - overscan));
   const end = Math.min(rowCount, start + Math.ceil(Math.max(0, viewport) / pitch) + 2 * overscan);
   return { start, end };
+}
+
+/** How far the list moves, in rows, before the window follows it. */
+const WINDOW_STEP_ROWS = 4;
+
+/** The scroll position to take the window from: `prev` until the list has moved a few rows (well inside the overscan).
+ *  A window that followed every pixel could move for ever by itself: a space heading that leaves it is replaced by a
+ *  spacer one row high, the browser moves the scroll by the difference to keep what is on screen in place, and that
+ *  brings the heading back. */
+export function windowScroll<S extends { top: number; viewport: number }>(prev: S, next: S, rowPitch: number): S {
+  return prev.viewport === next.viewport && Math.abs(next.top - prev.top) < WINDOW_STEP_ROWS * rowPitch ? prev : next;
 }

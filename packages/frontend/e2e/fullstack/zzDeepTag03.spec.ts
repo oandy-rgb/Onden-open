@@ -159,8 +159,8 @@ test("TAG-03: field edits with existing values, rejected saves, drafts vs refres
   expect(await labelOf("f_num")).toBeNull();
   await page.unroute(`**/api/tags/${tagId}/schema`);
   await expect.poll(() => labelOf("f_num"), { timeout: 45_000 }).toBe("Num label 503");
-  // pinned: today's behaviour, no written rule (after the queue has drained the label still says "Waiting to sync" until the next save)
-  await expect(meta()).toHaveText("Waiting to sync");
+  // The server has it: nothing is said to be waiting any more.
+  await expect(meta()).toHaveCount(0);
   await closePopover();
 
   // D) Another tab adds a field while this page is open, then this tab edits a label.

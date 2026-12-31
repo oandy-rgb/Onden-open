@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow } from "../lib/sidebarFlatten";
+import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, windowScroll } from "../lib/sidebarFlatten";
 import type { ContentNode, NotePointer } from "../lib/api";
 
 const n = (id: string, parent: string | null = null) =>
@@ -62,17 +62,59 @@ describe("sidebarWindow", () => {
   });
 });
 
-describe("sidebarRowPitch", () => {
-  const tops = (...gaps: number[]) => gaps.reduce((out, gap) => [...out, out[out.length - 1] + gap], [100]);
+describe("windowScroll", () => {
+  const ROW = 46, OVERSCAN = 12, VIEWPORT = 844;
+  /** A page scrolled from `y - 400` to `y`, where the browser keeps the row on screen in place when what is above it changes
+   *  height. Returns how often the window then moves with nobody touching the screen. */
+  function movesByItself(heights: number[], y: number, follow: typeof windowScroll): number {
+    const windowAt = (top: number) => sidebarWindow(heights.length, top, VIEWPORT, ROW, OVERSCAN);
+    const above = (start: number, row: number) => start * ROW + heights.slice(start, row).reduce((sum, h) => sum + h, 0);
+    let taken = { top: Math.max(0, y - 400), viewport: VIEWPORT };
+    let top = y;
+    for (let moves = 0; moves < 40; moves++) {
+      const next = follow(taken, { top, viewport: VIEWPORT }, ROW);
+      const from = windowAt(taken.top), to = windowAt(next.top);
+      taken = next;
+      if (from.start === to.start) return Math.max(0, moves - 1);
+      const onScreen = Math.max(from.start, to.start) + 1;
+      top += above(to.start, onScreen) - above(from.start, onScreen);
+    }
+    return Infinity;
+  }
+  const everyPixel: typeof windowScroll = (_prev, next) => next;
+  const list = Array.from({ length: 400 }, (_, i) => (i === 200 ? ROW + 12 : ROW));
 
-  it("is the same whether or not a taller space heading is among the rendered rows", () => {
-    // A changing answer re-windows the list, which changes what is rendered, which changes the answer.
-    expect(sidebarRowPitch(tops(46, 46, 46, 46))).toBe(46);
-    expect(sidebarRowPitch(tops(46, 90, 46, 90, 46))).toBe(46);
+  it("the page stands still wherever it is scrolled, with a taller space heading in the list", () => {
+    const places = Array.from({ length: 400 * ROW / 4 }, (_, i) => i * 4);
+    expect(places.filter((y) => movesByItself(list, y, windowScroll) > 1)).toEqual([]);
+    // (the page this models does move for ever where the window follows every pixel)
+    expect(places.some((y) => movesByItself(list, y, everyPixel) === Infinity)).toBe(true);
   });
 
-  it("has no answer for fewer than two rows", () => {
-    expect(sidebarRowPitch([100])).toBeNull();
+  it("follows a move of a few rows, and a box of another size at once", () => {
+    const at = { top: 1000, viewport: 800 };
+    expect(windowScroll(at, { top: 1183, viewport: 800 }, ROW)).toBe(at);
+    expect(windowScroll(at, { top: 1184, viewport: 800 }, ROW).top).toBe(1184);
+    expect(windowScroll(at, { top: 816, viewport: 800 }, ROW).top).toBe(816);
+    expect(windowScroll(at, { top: 1001, viewport: 500 }, ROW)).toEqual({ top: 1001, viewport: 500 });
+  });
+
+  it("every row on screen is rendered while the window waits", () => {
+    for (let y = 0; y < 183; y++) {
+      const taken = windowScroll({ top: 4600, viewport: VIEWPORT }, { top: 4600 + y, viewport: VIEWPORT }, ROW);
+      const { start, end } = sidebarWindow(400, taken.top, VIEWPORT, ROW, OVERSCAN);
+      expect(start * ROW).toBeLessThan(4600 + y);
+      expect(end * ROW).toBeGreaterThan(4600 + y + VIEWPORT);
+    }
+  });
+});
+
+describe("sidebarRowPitch", () => {
+  it("is the usual distance between two notes, whatever one row held open says", () => {
+    expect(sidebarRowPitch([46, 46, 90, 46])).toBe(46);
+  });
+
+  it("has no answer without two notes one after the other", () => {
     expect(sidebarRowPitch([])).toBeNull();
   });
 });

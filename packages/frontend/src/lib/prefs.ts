@@ -182,6 +182,8 @@ export const PREFS = {
   dayNoteParentCopy: { key: "onden.dayNoteParentCopy", scope: "account" },
   /** This device's copy of the notes new day notes went under before (lib/data/dayNoteParentStore). */
   dayNoteParentsBeforeCopy: { key: "onden.dayNoteParentsBeforeCopy", scope: "account" },
+  /** This device's copy of the notes hidden from the person's tree (lib/hiddenFromTree). */
+  hiddenFromTreeCopy: { key: "onden.hiddenFromTreeCopy", scope: "account" },
   /** This device's copy of the focus length last chosen (minutes; 0 = no timer). */
   focusMinutesCopy: { key: "onden.focusMinutesCopy", scope: "account" },
   /** This device's copy of the focus cycle chosen (null: none; else rest minutes and long-break interval). */
@@ -296,6 +298,8 @@ export const PREFS = {
   fontsCopy: { key: "onden.fontsCopy", scope: "account" },
   /** The places picked lately in the place picker (lib/recentPlaces): note or tag ids, newest first. */
   recentPlaces: { key: "onden.recentPlaces", scope: "account" },
+  /** Where the workspace graph's folders and points were drawn on this device, so they stay there (modules/graph/WorkspaceGraph). */
+  graphPlaces: { key: "onden.graph.places", scope: "account" },
   /** The note 「引用到筆記」 appends to by default (the last one chosen). */
   rssQuoteTarget: { key: "onden.rss.quoteTarget", scope: "account" },
   /** The week (its Monday, a date id) whose 「這週讀到的」 card was closed, on this device. */

@@ -253,7 +253,7 @@ export default function TimeGrid({ days, today, nowMs, narrow = false, onOpen, o
   const showsDates = days.length > 1;
 
   return (
-    <div ref={(el) => { scroller.current = el; holdSurface(el); }} className={classNames("tg", narrow && "is-narrow", days.length === 1 && "is-one")}
+    <div ref={(el) => { scroller.current = el; holdSurface(el); }} className={classNames("tg phone-page-fade", narrow && "is-narrow", days.length === 1 && "is-one")}
       style={{ "--days": days.length } as CSSProperties} data-testid="day-timeline"
       onPointerDown={(event) => { if (!(event.target as Element).closest(BLOCK_SELECTOR)) blocks.deselect(); }}>
       <p className="day-live" role="status" aria-live="polite">{said}</p>

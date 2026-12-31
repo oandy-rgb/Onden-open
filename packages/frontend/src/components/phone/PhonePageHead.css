@@ -12,9 +12,9 @@
   width: 100%;
   min-width: 0;
   height: var(--ac-topbar-height);
-  /* The shell already keeps the side insets (global.css .app-shell): only the status bar's strip is added here. At the right
-     the last icon's strokes end on the page's 16px line, as a note's ⋯ does, its 44px box nearly at the edge. */
-  padding: var(--onden-safe-top) max(0px, calc(var(--ac-space-1) - var(--onden-safe-right))) 0 var(--ac-space-6);
+  /* The shell already keeps the side insets (global.css .app-shell): only the status bar's strip is added here. The first
+     word and the last icon stand on the page's line (--ac-phone-gutter); an icon's 20px glyph sits 12px inside its 44px box. */
+  padding: var(--onden-safe-top) max(0px, calc(var(--ac-phone-gutter) - var(--ac-space-5) - var(--onden-safe-right))) 0 var(--ac-phone-gutter);
   background: var(--ac-bg);
 }
 .phone-page-head__name {
@@ -43,7 +43,7 @@
   align-self: stretch;
   gap: 0;
   min-width: 0;
-  /* Each tab carries half the gap on both sides (below): the first tab's words still start on the page's 16px line. */
+  /* Each tab carries half the gap on both sides (below): the first tab's words still start on the page's line. */
   margin-inline-start: calc(-1 * var(--ac-space-5));
   padding-top: 0;
   overflow-x: auto;
@@ -104,8 +104,10 @@
   padding: 0;
 }
 /* A filled button is drawn to its box: it keeps its distance from the edge. */
-.phone-page-head:has(.phone-page-head__primary) { padding-right: var(--ac-space-4); }
+.phone-page-head:has(.phone-page-head__primary) { padding-right: calc(var(--ac-phone-gutter) - var(--ac-space-2)); }
 .phone-page-head__tools > .phone-page-head__primary { margin-inline: var(--ac-space-2) var(--ac-space-2); }
+/* A plain icon in that place (the graph's 顯示) has no box to see: its 20px glyph stands on the line, as a last icon does. */
+.phone-page-head__primary > .ui-btn--icon { min-width: var(--ac-tap); min-height: var(--ac-tap); padding: 0; margin-right: calc(-1 * var(--ac-space-5)); }
 .phone-page-head__dot {
   position: absolute;
   top: var(--ac-space-4);
@@ -123,7 +125,7 @@
 .workspace-grid > .phone-page-head ~ .phone-page-window { height: var(--ac-page-height); min-height: 0; }
 
 /* A way back and a page's own tab row (`row`). The back glyph starts on the page's edge, its 44px box almost at it. */
-.phone-page-head:has(.phone-page-head__back) { padding-left: var(--ac-space-1); }
+.phone-page-head:has(.phone-page-head__back) { padding-left: calc(var(--ac-phone-gutter) - var(--ac-space-5)); }
 .phone-page-head > .phone-page-head__back { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding: 0; }
 .phone-page-head__row { display: flex; flex: 1; align-items: center; min-width: 0; }
 .phone-page-head__slot { display: flex; align-items: center; }

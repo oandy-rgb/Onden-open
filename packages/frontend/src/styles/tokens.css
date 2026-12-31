@@ -108,7 +108,7 @@
      left edge a wide view (表格…) keeps. One width and gutter, so switching tabs moves nothing. */
   --ac-page-gutter:  24px;
   --ac-list-max:     720px;  /* lists read as one column: 全部標籤 */
-  --ac-phone-gutter: 20px;
+  --ac-phone-gutter: 24px;  /* a phone page's left and right line: its head and what is under it (components/phone/phonePage.css) */
 
   /* ── Look scale: levels the css-* guards name (docs/agents/appearance-rules.md §七) ──
      Defined so a rule has a token to point at; nothing reads them yet, so no computed style changes.

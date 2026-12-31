@@ -3,7 +3,7 @@
     "notes": { "tabs": [".obsidian-sidebar .sidebar-tab"], "rows": [".obsidian-sidebar .obsidian-page-row .sb-item-title", ".obsidian-page-row--pointer .obsidian-page-button"], "spaces": [".sb-space-heading__label"] },
     "tasks": { "exempt": "日程頁：另一個改版在做，這份清單不含" },
     "daily": { "exempt": "任務頁裡的日記分頁（日程頁）" },
-    "timeline": { "tabs": [".history-lens-pane .phone-page-head [role=tab]"], "rows": [".wh-note-title"], "labels": [".wh-day-title", ".wh-note-space", ".wh-note-time", ".wh-note-meta", ".wh-note-sample"] },
+    "timeline": { "tabs": [".history-lens-pane .phone-page-head [role=tab]"], "rows": [".wh-note-title"], "labels": [".wh-note-space", ".wh-note-time", ".wh-note-meta", ".wh-note-sample"] },
     "capture": { "title": [".phone-page-head__title"], "rows": [".capture-inbox-item-title"], "labels": [".capture-inbox-when"], "controls": [".capture-inbox-actions .ui-btn"] },
     "rss": { "tabs": [".rss-source-head .phone-page-head [role=tab]"], "unread": [".rss-item:not(.read) .rss-item-title"], "rows": [".rss-item.read .rss-item-title"], "labels": [".rss-item-meta", ".rss-item-excerpt"] },
     "review": { "title": [".phone-page-head__title"] },

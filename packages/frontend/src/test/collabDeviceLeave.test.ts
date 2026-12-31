@@ -29,7 +29,7 @@ describe("what a device's page may write before it has asked the room", () => {
   const left: RoomLeft = { noteId: "n", clientId: "c", version: 1, own: true, base: "start\n", steps: [], others: 0, pending: [], end: "start\n", since: null, text: "start\nmine", ownCopy: { mayBeInRoom: false } };
   const never = { handBack: () => Promise.reject(new Error("asked")), current: () => Promise.resolve("theirs"), failure: () => "offline" as const };
   it("nothing sent and nothing taken in: written onto the text the device has", async () => {
-    expect(await askAboutLeft(left, never, true)).toEqual({ kind: "save", base: "start\n" });
+    expect(await askAboutLeft(left, never, true)).toEqual({ kind: "save", base: "start\n", read: false });
   });
   it("once a batch may be in the room, or something was taken in from it, the room is asked first", async () => {
     expect(await askAboutLeft({ ...left, ownCopy: { mayBeInRoom: true } }, never, true)).toEqual({ kind: "wait" });

@@ -708,6 +708,8 @@ export const grewPastCap = (length: number, was: number, cap: number): boolean =
 
 /** A preference kept per space (`aiAnswerer`, `startElsewhere`) holds at most this many entries. */
 export const SPACE_PREF_MAX = 200;
+/** The most notes one account keeps hidden from its tree (pref `hiddenFromTree`, frontend lib/hiddenFromTree). */
+export const HIDDEN_FROM_TREE_MAX = 1000;
 /** 「在外部 App 開始」: the longest id of a way of opening, value of a way (a link of one's own), and project. */
 export const START_WAY_MAX = 40;
 export const START_VALUE_MAX = 2000;

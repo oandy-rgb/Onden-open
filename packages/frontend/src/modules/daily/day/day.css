@@ -5,7 +5,7 @@
 /* On a phone only the grid gives up height: the head and the date row keep theirs; unfolded, 待辦 takes at most its share and scrolls. */
 .cal-panel > .cal-nav, .day-pane > .space-filter-note { flex: none; }
 /* 「只看：…」 starts where the date does. */
-.day-pane > .space-filter-note { padding-inline: var(--ac-space-4); }
+.day-pane > .space-filter-note { padding-inline: var(--cal-line, var(--ac-space-4)); }
 .day-pane.is-phone { gap: 0; }
 .day-pane.is-phone > .phone-page-head { margin-inline: calc(-1 * var(--ac-space-4)); width: auto; }
 .day-pane.is-phone .cal-main { flex: 1 1 0; min-height: 120px; }
@@ -55,14 +55,18 @@
 .cal-aside-body:has(> .cal-journal) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .cal-aside-body > .cal-journal { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--ac-space-4); }
 .cal-journal-date { margin: 0; font-family: var(--ac-font-display); font-size: var(--ac-fs-lg); font-weight: var(--ac-fw-semibold); }
-.cal-journal-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 var(--ac-space-2) var(--ac-space-6); }
+/* On a phone what stands on the page's line (--ac-phone-gutter) starts that far in from the pane, which is itself 8px in (TasksMode.css). */
+.day-pane.is-phone { --cal-line: calc(var(--ac-phone-gutter) - var(--ac-space-4)); }
+.cal-journal-scroll { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 var(--cal-line); --ac-phone-fade-bottom: 0px; --ac-phone-fade-bleed: var(--cal-line); }
+.cal-journal-scroll > * { flex: none; }
 .cal-views .ui-segment { white-space: nowrap; }
 /* A phone's one row (only a phone draws it): the date on the page's line at the left; the controls keep their places at the right,
    each a full touch target, and only the date gives way. */
-.cal-nav { display: flex; align-items: center; min-width: 0; padding-inline-start: var(--ac-space-4); }
+.cal-nav { display: flex; align-items: center; min-width: 0; padding-inline-start: var(--cal-line); }
 .cal-nav > .ui-btn--icon { flex: none; width: var(--ac-tap); min-width: var(--ac-tap); height: var(--ac-tap); color: var(--ac-muted); }
 .cal-nav > .cal-date { flex: 1 1 0; min-width: var(--ac-tap); min-height: var(--ac-tap); padding: 0; justify-content: flex-start; white-space: nowrap; font-size: var(--ac-fs-ui-touch); color: var(--ac-ink); }
-.cal-back-today { flex: none; min-height: var(--ac-tap); }
+/* No wider than the finger needs: at 360 a week across two months takes all the row has left. */
+.cal-nav > .cal-back-today { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding-inline: 0; }
 .cal-nav-label { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ac-fw-semibold); line-height: var(--ac-lh-title); font-variant-numeric: tabular-nums; }
 /* 「回到今天」 with today already in view: not drawn, but in its place and still able to hold the focus that pressed it. */
 .cal-back-today[aria-disabled="true"], .cal-back-today[aria-disabled="true"]:hover { cursor: default; background: transparent; }
@@ -71,9 +75,9 @@
 .cal-filter-sheet .cal-sources { padding: 0 var(--ac-space-4) var(--ac-space-6); }
 .cal-filter-sheet .cal-source { min-height: var(--ac-tap); }
 .cal-nav-today { color: var(--ac-accent); }
-.cal-span-menu { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding-inline: var(--ac-space-4); gap: var(--ac-space-1); font-size: var(--ac-fs-ui-touch); color: var(--ac-muted); }
+.cal-span-menu { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding-inline: var(--ac-space-2) var(--ac-space-4); gap: var(--ac-space-1); font-size: var(--ac-fs-ui-touch); color: var(--ac-muted); }
 /* The week over 天: a letter, the day's number in a circle when it is the one shown, a dot when it holds something. */
-.cal-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: none; margin-inline: calc(-1 * var(--ac-space-4)); padding-bottom: var(--ac-space-4); }
+.cal-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: none; padding-bottom: var(--ac-space-4); }
 .cal-week-day { display: flex; min-width: 0; min-height: var(--ac-tap); flex-direction: column; align-items: center; gap: var(--ac-space-1); padding: 0; border: 0; background: none; font: inherit; color: var(--ac-ink); cursor: pointer; }
 .cal-weekday { font-size: var(--ac-fs-xs); color: var(--ac-muted); }
 .cal-week-number { display: grid; place-items: center; width: var(--ac-control-md); height: var(--ac-control-md); border-radius: var(--ac-radius-full); font-size: var(--ac-fs-ui-touch); font-variant-numeric: tabular-nums; }
@@ -92,7 +96,9 @@
 /* A phone's 待辦 is a docked panel (PhoneTodoDock). The strip at its foot is where the bottom bar's raised ＋
    overlaps it (MobileNav.css), so the ＋ covers nothing. */
 .cal-todo-dock { padding-bottom: var(--ac-space-4); }
-.cal-todo-bar { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ac-space-4); min-height: var(--ac-tap); padding: 0 var(--ac-space-4) 0 var(--ac-space-2); border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); cursor: pointer; }
+.cal-todo-dock .ui-sheet-header { padding-left: var(--ac-phone-gutter); }
+.cal-todo-dock .tk-group { padding-inline: calc(var(--ac-phone-gutter) - var(--ac-space-4) - var(--ac-border-thin)); }
+.cal-todo-bar { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ac-space-4); min-height: var(--ac-tap); padding: 0 var(--ac-space-4) 0 var(--ac-space-5); border: 0; background: transparent; font: inherit; font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); cursor: pointer; }
 .ui-btn.cal-todo-add { flex: none; width: var(--ac-tap); height: var(--ac-tap); }
 .cal-todo-dock .tasks-mode-count { padding: 0; border: 0; background: none; font-weight: var(--ac-fw-regular); }
 .cal-todo-dock .cal-todo { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--ac-space-4) var(--ac-space-4); }
@@ -191,6 +197,7 @@
 .day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-head { display: contents; }
 .day-pane.is-phone .tg:not(.is-narrow):not(.is-one) .tg-head-holds { border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 /* One day on a phone lies on the page itself: a frame around it reads as one more box. */
+.day-pane.is-phone .tg { --ac-phone-fade-bottom: 0px; }
 .day-pane.is-phone .tg.is-one { border: 0; border-radius: 0; }
 /* Sideways is the calendar's own (a swipe pages), up and down the grid's. */
 .day-pane.is-phone :is(.tg.is-narrow, .tg.is-one, .month-board) { touch-action: pan-y pinch-zoom; }

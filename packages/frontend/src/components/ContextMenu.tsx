@@ -16,6 +16,8 @@ import MoveToDialog from "./MoveToDialog";
 import { displayTitle } from "../lib/noteLabel";
 import { canDuplicateOnBoard, duplicateCardOnBoard } from "../lib/boardClipboard";
 import "./ContextMenu.css";
+import { hiddenSpaceOf, setHiddenFromTree, useHiddenNoteIds } from "../lib/hiddenFromTree";
+import { spaceLabel, useSpaces } from "../lib/spaces";
 import { isNote } from "@onden/markdown/contract";
 import { nodeIndexOf } from "../lib/nodeIndex";
 
@@ -140,8 +142,18 @@ function MenuContents({
   const caps = useCapabilities(online);
   const tags = useTagRows();
   const moduleFilter = useModuleFilter();
+  const { spaces } = useSpaces(online);
+  const hidden = useHiddenNoteIds();
+  // Only the chosen note is remembered; what is under it leaves and comes back with it (lib/hiddenFromTree).
+  const hideFromTree = (node: ContentNode) => {
+    const spaceId = hiddenSpaceOf(node, spaces);
+    const space = spaces.find((s) => s.id === spaceId);
+    setHiddenFromTree(node.id, true);
+    addToast(space ? t("Hidden. You can find it in “{space}”.", { space: spaceLabel(space) }) : t("Hidden from the tree."), "success",
+      { label: t("Undo"), onClick: () => setHiddenFromTree(node.id, false) });
+  };
   const edgeKinds = useEdgeKinds();
-  const actionsOf = (node: ContentNode) => noteActionsFor(node, { canEdit: caps.canEdit(node), isOwner: caps.isOwner, online, tags, isImported: moduleFilter });
+  const actionsOf = (node: ContentNode) => noteActionsFor(node, { canEdit: caps.canEdit(node), isOwner: caps.isOwner, online, tags, isImported: moduleFilter, hiddenFromTree: hidden.has(node.id) });
   // 「隱藏標籤」 / 「取消隱藏」 (D104): only a tag, never a reserved one, by who
   // may edit tags — noteActionList decides.
   const tagHideItem = (node: ContentNode, actions: ReturnType<typeof actionsOf>) => actions.has("toggle-tag-hidden") ? (
@@ -286,6 +298,7 @@ function MenuContents({
             {onCreatePointer && (
               <MenuItem keepOpen onSelect={() => onPinUnder(node.id)}>{t("Also place under…")}</MenuItem>
             )}
+            {actions.has("hide-from-tree") && <MenuItem onSelect={() => hideFromTree(node)}>{t(actions.label("hide-from-tree"))}</MenuItem>}
             {/* One line between groups: none is left around a group that is empty here. */}
             {hideItem && <><MenuSeparator />{hideItem}</>}
             <MenuSeparator />

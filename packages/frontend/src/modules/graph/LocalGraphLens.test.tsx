@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 type GraphProps = { nodes: ContentNode[]; focus?: { centerId: string; roles: Record<string, string> }; arrows?: boolean; selectedNodeId: string | null; onNodeClick: (id: string) => void };
 const graph = vi.hoisted(() => ({ props: {} as GraphProps, mounts: 0 }));
-vi.mock("./AllCardsGraph", () => ({
-  default: function Graph(props: GraphProps) {
-    graph.props = props;
-    useState(() => ++graph.mounts);
-    return <div data-testid="graph" />;
-  },
-}));
+/** Both graphs stand in as this one: what each was handed, and how many times one was started. */
+const standIn = vi.hoisted(() => (use: typeof import("react").useState) => function Graph(props: GraphProps) {
+  graph.props = props;
+  use(() => ++graph.mounts);
+  return <div data-testid="graph" />;
+});
+vi.mock("./AllCardsGraph", async () => ({ default: standIn((await import("react")).useState) }));
+vi.mock("./WorkspaceGraph", async () => ({ default: standIn((await import("react")).useState) }));
 import LocalGraphLens from "./LocalGraphLens";
 import { PanePageContext } from "../../lib/moduleAddress";
 import { useSplitView } from "../../hooks/useSplitView";
@@ -46,12 +46,6 @@ describe("the graph page", () => {
     expect(change).toHaveBeenCalledWith({ kind: "page", mode: "graph", focusId: "kid" });
     expect(focusNow()).toBe("far");
   });
-  it("without focus the header says 'Graph', the name the menu uses", () => {
-    lens();
-    expect(screen.getByRole("heading", { name: "Graph" })).toBeInTheDocument();
-    expect(screen.queryByText("Links")).toBeNull();
-  });
-
   it("without focus draws the whole workspace, as before", () => {
     lens();
     expect(graph.props.nodes).toHaveLength(nodes.length);

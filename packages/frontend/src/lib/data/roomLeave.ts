@@ -64,13 +64,14 @@ export type RoomLeft = {
   at?: number;
 };
 
+/** `read`: the text given is the note's as the server read it out. False: the best this page knows, which the note may never have been. */
 export type LeaveVerdict =
   /** The server has the list; `current` is the note as it reads now (with anyone else's words). */
-  | { kind: "stored"; current: string }
+  | { kind: "stored"; current: string; read: boolean }
   /** The ordinary save is safe, merged onto `base`. */
-  | { kind: "save"; base: string }
+  | { kind: "save"; base: string; read: boolean }
   /** It cannot be told: write nothing, keep the version for the person, show `current`. */
-  | { kind: "keep"; current: string }
+  | { kind: "keep"; current: string; read: boolean }
   /** The server cannot be asked now. */
   | { kind: "wait" };
 
@@ -124,12 +125,12 @@ const onlyHere = (left: RoomLeft): boolean => !!left.ownCopy && !left.ownCopy.ma
 /** Hands `left`'s list to the server. `maker`: this page made its `clientId` (only that page may save onto what the note reads). */
 export async function askAboutLeft(left: RoomLeft, server: LeaveServer, maker: boolean, tries = 0): Promise<LeaveVerdict> {
   // (decided before the room is asked: once the list has gone to it, the words may be there)
-  if (maker && onlyHere(left)) return { kind: "save", base: left.base };
+  if (maker && onlyHere(left)) return { kind: "save", base: left.base, read: false };
   try {
     // (more than the server reads: it would refuse the whole of it, so the note itself answers)
     if (left.pending.length <= HANDBACK_MAX_UPDATES && await server.handBack(left.noteId, left.clientId, left.version, left.pending)) {
       // (only to show others' words at once; the sync brings them in any case)
-      return { kind: "stored", current: await server.current(left.noteId).catch(() => left.end) };
+      return await server.current(left.noteId).then((current) => ({ kind: "stored", current, read: true }), () => ({ kind: "stored", current: left.end, read: false }));
     }
   } catch (error) {
     const why = server.failure(error);
@@ -141,14 +142,14 @@ export async function askAboutLeft(left: RoomLeft, server: LeaveServer, maker: b
   catch (error) {
     const why = server.failure(error);
     if (why !== "refused" && why !== "gone") return { kind: "wait" };
-    return maker && !left.ownCopy ? { kind: "save", base: left.base } : { kind: "keep", current: left.base };
+    return maker && !left.ownCopy ? { kind: "save", base: left.base, read: false } : { kind: "keep", current: left.base, read: false };
   }
   // nothing of this editor's to bring: the others' words are their pages' to keep
-  if (current === left.end || !left.own) return { kind: "stored", current };
+  if (current === left.end || !left.own) return { kind: "stored", current, read: true };
   try {
-    if (maker && !left.ownCopy && ownLineage(left).has(current)) return { kind: "save", base: current };
+    if (maker && !left.ownCopy && ownLineage(left).has(current)) return { kind: "save", base: current, read: true };
   } catch { /* a record that does not add up tells nothing */ }
-  return { kind: "keep", current };
+  return { kind: "keep", current, read: true };
 }
 
 // ── the records on this device ─────────────────────────────────────────────

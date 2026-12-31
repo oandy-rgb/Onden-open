@@ -1,0 +1,19 @@
+/* What every phone page looks like alike, measured against each other by the layout audit's R30. The page's line is
+   --ac-phone-gutter (styles/tokens.css): the head stands on it (PhonePageHead.css) and each page starts its content on it.
+   The head is only drawn on a phone, so its presence is the condition. */
+/* The name of a group in a list (a space, a day, a part of a page). `:root` outranks an element's own one-class rule. */
+:root:has(.phone-page-head) .phone-section-heading { font-family: var(--ac-font-ui); font-size: var(--ac-fs-small); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); text-transform: none; letter-spacing: normal; }
+/* A list that scrolls fades out at its bottom instead of being cut: a strip that stays there and takes no tap. It goes on
+   the list's column (flex, not grid: a grid row is too short to stick in). --ac-phone-fade-bottom is where it stays (0 in a
+   list that scrolls by itself; above the bottom bar where the page scrolls), --ac-phone-fade-bleed how far the column is inset. */
+:root:has(.phone-page-head) .phone-page-fade::after {
+  content: "";
+  display: block;
+  position: sticky;
+  bottom: var(--ac-phone-fade-bottom, var(--ac-mobile-dock-base));
+  flex: none;
+  height: var(--ac-space-10);
+  margin-inline: calc(-1 * var(--ac-phone-fade-bleed, 0px));
+  background: linear-gradient(to bottom, transparent, var(--ac-bg));
+  pointer-events: none;
+}

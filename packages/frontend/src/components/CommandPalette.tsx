@@ -15,6 +15,7 @@ import { SearchOfflineNotice } from "./SearchOfflineNotice";
 import type { NoteSearchOutcome } from "../lib/data";
 import EmptyState from "./EmptyState";
 import { useHasKeyboard } from "../hooks/useKbdHint";
+import { useHiddenBy } from "../hooks/useHiddenBy";
 
 // The node_type badge is a raw slug (e.g. "content", "task", "daily").
 // Render a short, human label so every Recent row doesn't read an identical
@@ -86,6 +87,9 @@ export default function CommandPalette({
   useLayoutEffect(() => {
     if (!searching && listRef.current) listHeight.current = listRef.current.offsetHeight;
   });
+
+  // A found note the person hid from the tree says so.
+  const hiddenBy = useHiddenBy();
 
   if (!open) return null;
 
@@ -213,6 +217,7 @@ export default function CommandPalette({
                   </div>
                   <div className="palette-item-meta">
                     {chord && <kbd className="palette-kbd">{chord}</kbd>}
+                    {item.kind === "node" && hiddenBy(item.id) !== null && <span className="palette-item-hint phone-small-label">{t("Hidden")}</span>}
                     {item.kind === "node" && <span className="palette-item-hint phone-small-label">{kindBadge(item.hint)}</span>}
                     {item.kind === "canvas" && <span className="palette-item-hint phone-small-label">{t(item.hint === "current" ? "Current canvas" : "Canvas")}</span>}
                   </div>

@@ -136,10 +136,10 @@ it("runs a note's actions through nodeActions, by id", async () => {
   }
 });
 
-it("offers no Hide for a note, on the board or in the sidebar (D104: only tags can be hidden)", () => {
+it("offers no tag hide for a note, on the board or in the sidebar (D104)", () => {
   for (const kind of ["graph-node", "sidebar-node"] as const) {
     const { unmount } = render(<ContextMenu {...props()} menu={{ kind, nodeId: "note", x: 10, y: 10 }} />);
-    expect(screen.queryByRole("menuitem", { name: /Hide|Unhide/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^(Hide|Unhide) tag$/ })).toBeNull();
     unmount();
   }
 });

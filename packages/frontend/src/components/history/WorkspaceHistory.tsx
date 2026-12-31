@@ -58,7 +58,7 @@ export default function WorkspaceHistory({ online, onOpenNote, onOpenNoteHistory
       }))} />
     <div ref={setFrame} className="wh-frame">
       <div className={wide ? "wh-split" : "wh-single"}>
-        <div className={wide ? "wh-pane wh-list-pane" : "wh-root"}>
+        <div className={wide ? "wh-pane wh-list-pane" : "wh-root phone-page-fade"}>
           {!phone && <div className="wh-head">
           <TabList className="wh-tabs" label={t("History")}>
             {TABS.map((id) => (

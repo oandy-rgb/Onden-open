@@ -274,13 +274,14 @@ async function recount(run) {
   await recover(run);
   await run.page.waitForTimeout(1500);
   await saved(run);
+  // 編輯器停手 1.5 秒才存，出過事的重試更晚（量到過 5 秒）；那之前存起來的還是按之前的字，記下來之後就會被當成掉字。
+  const still = run.faulted ? 12 : 4;
   let last = await stored(run);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0, same = 0; i < 40 && same < still; i++) {
     await sleep(700);
     const next = await stored(run);
-    const same = next.text === last.text;
+    same = next.text === last.text ? same + 1 : 0;
     last = next;
-    if (same) break;
   }
   for (const [token] of run.ledger) {
     run.ledger.set(token, count(last.text, token));

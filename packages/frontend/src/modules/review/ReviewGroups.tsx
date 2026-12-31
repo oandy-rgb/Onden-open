@@ -23,7 +23,7 @@ export default function ReviewGroups({ online, onPractise }: Props) {
 
   return (
     <section aria-label={t("Groups")}>
-      <h3>{t("Groups")}</h3>
+      <h3 className="phone-section-heading">{t("Groups")}</h3>
       <Segmented<ReviewGroupBy> label={t("Group by")} value={mode} onChange={save} className="review-groups-switch"
         options={[{ value: "tag", label: t("By tag") }, { value: "note", label: t("By note") }]} />
       {rows === null ? <p className="review-status-note">{online ? t("Loading…") : t("Review status needs a connection.")}</p>

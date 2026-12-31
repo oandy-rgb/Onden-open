@@ -23,7 +23,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Stop using this note as a review card": "這篇筆記不再當複習卡",
   "Study the cards in this note and under it": "複習這篇筆記和它底下的卡片",
   "This note": "這篇筆記",
-  "Account": "帳號",
   "Your note changed while preparing to sign out. Review it and try again.": "準備登出時筆記又有變更。請確認內容後再試一次。",
   "Sync could not finish. Check your connection and try again.": "同步尚未完成。請確認連線後再試一次。",
 
@@ -228,7 +227,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Website changes saved locally": "網站變更已存本機，待同步",
   "Search is unavailable. Your query is still here.": "搜尋暫時無法使用，已保留查詢文字。",
   "Version restored": "已還原版本",
-  "The draft changed while preparing the restore. Keep your edits and try again.": "準備還原時草稿又有變更，已保留你的編輯。請確認後重試。",
   "Batch review failed": "批次審核失敗",
   "{n} rejected, {m} skipped": "已退回 {n} 項，略過 {m} 項",
 

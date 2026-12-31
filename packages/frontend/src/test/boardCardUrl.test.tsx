@@ -101,4 +101,32 @@ describe("a note's whiteboard address", () => {
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("node")).toBe("other"));
     expect(window.history.length).toBe(before + 1);
   });
+
+  // The place a link was followed from is the page, as the address has it: the board, not the card picked on it.
+  it("goes back to the board and forward again when a link was followed with a card picked", async () => {
+    const { result } = renderHook(() => useScreen());
+    act(() => result.current.selectInWorkspace("card"));
+    act(() => result.current.followLink("other"));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("node")).toBe("other"));
+    expect(result.current.canGoBack).toBe(true);
+    act(() => result.current.goBack());
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("node")).toBe("w9"));
+    expect(result.current.notesView).toBe("canvas");
+    expect(result.current.canGoBack).toBe(false);
+    expect(result.current.canGoForward).toBe(true);
+    act(() => result.current.goForward());
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("node")).toBe("other"));
+    expect(result.current.canGoBack).toBe(true);
+    expect(result.current.canGoForward).toBe(false);
+  });
+
+  it("remembers the board when a link was followed with nothing picked on it", async () => {
+    const { result } = renderHook(() => useScreen());
+    act(() => result.current.selectInWorkspace(null));
+    act(() => result.current.followLink("other"));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("node")).toBe("other"));
+    act(() => result.current.goBack());
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("node")).toBe("w9"));
+    expect(result.current.notesView).toBe("canvas");
+  });
 });

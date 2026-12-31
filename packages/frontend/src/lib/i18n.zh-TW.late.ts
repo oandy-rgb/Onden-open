@@ -5326,4 +5326,6 @@ export const ZH_TW_LATE: Record<string, string> = {
   "{prompt} becomes the draft text and must be there. {note} becomes the note's address.": "{prompt} 換成草稿文字（必填）；{note} 換成筆記網址。",
   "The link needs {prompt}. This has not been saved.": "連結裡要有 {prompt}。這一格還沒存。",
   "This kind of link is not allowed. This has not been saved.": "不能用這種連結。這一格還沒存。",
+  "The draft changed while preparing the restore. Keep your edits and try again.": "準備還原時草稿又有變更，已保留你的編輯。請確認後重試。",
+  "Account": "帳號",
 };

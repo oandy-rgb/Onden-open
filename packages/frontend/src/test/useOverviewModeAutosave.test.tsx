@@ -19,7 +19,8 @@ vi.mock("../lib/localDb", () => ({
 import { api, ApiError, noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
 import { useOverviewMode } from "../hooks/useOverviewMode";
 import { resetAppState, setSelectedId, getAppState, setData } from "../lib/appStore";
-import { typeIntoDraft, restoreOverviewDraft, prepareEditorForExit, editNoteText, saveNoteBody, beginBodyRewrite, __resetDraftStateForTests } from "../lib/data/draftActions";
+import { typeIntoDraft, prepareEditorForExit, editNoteText, saveNoteBody, __resetDraftStateForTests } from "../lib/data/draftActions";
+import { restoreOverviewDraft, beginBodyRewrite } from "../lib/data/draftRewrite";
 import { addPendingWrite, clearPendingWrite, getPendingWrites, upsertNode, flushLocalDbSync } from "../lib/localDb";
 import { memoryQueue } from "./helpers/memoryQueue";
 

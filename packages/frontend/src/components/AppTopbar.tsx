@@ -2,7 +2,7 @@ import { ChevronDown, PanelLeft, PanelRight, Pin, PinOff, Search, Settings, Slid
 import { Suspense, memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { useAccountSession } from "../lib/accountSession";
 import { useSyncTrouble, type SyncAction } from "./SyncStatus";
-import AccountSheet from "./AccountSheet";
+import { loadAccountSheet } from "./lateShell";
 import { useT } from "../lib/i18n";
 import type { AppMode as Mode } from "../hooks/useUiMode";
 import "./CommandPalette.css";
@@ -23,6 +23,7 @@ import { requestSplitOpen, splitDrag } from "../lib/splitViewStore";
 
 // 「接下來」 is a hint that may show a moment after the app: it and the day
 // timeline it reads load on use, outside the boot JS (check-boot-bundle).
+const AccountSheet = lazyWithReload(loadAccountSheet);
 const NextUpTag = lazyWithReload(() => import("./NextUpTag"));
 /** Tasks is a core destination, so it opens through the active pane's setMode. */
 const NEXT_UP_TARGET = "tasks";
@@ -303,8 +304,8 @@ function AppTopbar({ mode, setMode, activePanel, onOpenModule, onOpenFeature, on
         </span>
         <span className="user-name topbar-desktop-only">{session.user.name || session.user.email}</span>
       </Pressable>
-      {userMenuOpen && <AccountSheet onClose={() => setUserMenuOpen(false)} onOpenMembers={onOpenMembers}
-        onSyncNow={onSyncNow} onOpenNote={onOpenNote} />}
+      {userMenuOpen && <Suspense fallback={null}><AccountSheet onClose={() => setUserMenuOpen(false)} onOpenMembers={onOpenMembers}
+        onSyncNow={onSyncNow} onOpenNote={onOpenNote} /></Suspense>}
     </div>
   );
   return (

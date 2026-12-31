@@ -1,6 +1,7 @@
 // Two or more real tabs of a shared note for the tests: each in its own module registry (the session, the draft, the
 // hand-back), against the real server room (backend modules/collab/room.ts) and the real merge the save uses; only the
 // network between them is this file's. A tab can be cut off, frozen as the system stops a background one, closed or killed.
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -12,6 +13,8 @@ import { createRoomEngine } from "../../../../backend/src/modules/collab/engine"
 import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 import type { RoomLeft } from "../../lib/data/roomLeave";
+import { SENDS_TYPING } from "../../lib/data/typingDue";
+import { judgeDelivery, type TypingMarks } from "./typingServer";
 
 /** Versions kept in the recovery panel (a refused or unmatched save). */
 export const keptVersions: { markdown: string }[] = [];
@@ -19,11 +22,17 @@ export const keptVersions: { markdown: string }[] = [];
 export const conflicted: { markdown: string }[] = [];
 /** Every notice any page showed. */
 export const told: string[] = [];
+// A file that sets the flag (the *.typing.test.ts twins) runs the same tests with recorded typing sent.
+vi.mock("../../lib/data/typingDue", async (original) => {
+  const real = await original<typeof import("../../lib/data/typingDue")>();
+  return { ...real, SENDS_TYPING: (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping === true || real.SENDS_TYPING };
+});
 // (plain functions, not vi.fn: the runner keeps every mock with the promises it returned, and each of those holds the tab
 // that asked, with its whole module registry)
 vi.mock("../../lib/localDb", () => ({
   getPendingWrites: async () => [],
-  addPendingWrite: async () => null,
+  addPendingWrite: async () => { running.getStore()?.sendTypingSoon(); return null; },
+  getPlaceReads: async () => [],
   upsertNode: async () => null,
   flushLocalDbSync: async () => {},
   keepSentText: async () => {},
@@ -42,17 +51,28 @@ export const rooms: { kind: CollabEngineKind } = { kind: "ot" };
 /** The server: the note, its room, and the rooms that closed idle. */
 export class NoteServer {
   body = "start\n";
+  /** Every text the note has had: what a record can have been made on. */
+  private held = new Set([this.body]);
   private event = 1;
   room: Room | null = null;
   private retired: Room[] = [];
   /** The room's own save timers. */
   timing = { idleFlushMs: 1500, maxFlushMs: 5000 };
+  // What recorded typing needs of the browser, only where it is sent. A new server is a new run: the one before may have
+  // ended with timers cleared, and the fake database's work runs on timers, so it would never answer again.
+  constructor() {
+    if (!SENDS_TYPING) return;
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+    locks();
+  }
   private store: RoomStore = { write: async ({ base, text }) => ({ markdown: this.save(text, base), eventId: String(++this.event) }) };
 
   save(text: string, base: string): string {
     const { merged, conflicts } = mergeBody(base, text, this.body);
     // lines both changed: the real save keeps the writer's and puts the other's in the inbox, where the person is asked
     for (const c of conflicts) conflicted.push({ markdown: c.current });
+    this.held.add(base).add(text).add(merged);
     return (this.body = merged);
   }
   /** An ordinary PATCH from a page: the room hears of it, as announceBodyCommitted tells it. */
@@ -61,6 +81,15 @@ export class NoteServer {
     this.save(text, base);
     if (this.body !== before) await this.room?.external(this.body, String(++this.event));
     return this.body;
+  }
+  marks: TypingMarks = new Map();
+  /** A save of recorded typing (services/typingDelivery.ts). */
+  async takeTyping(markdown: string, typing: Parameters<typeof judgeDelivery>[2]): Promise<{ markdown: string; typing_taken?: { writer: string; n: number }; error?: string; waiting?: string[] }> {
+    const read = judgeDelivery(this.marks, markdown, typing, (base) => this.held.has(base));
+    if ("kind" in read) return { markdown: this.body, error: read.kind, ..."waiting" in read ? { waiting: read.waiting } : {} };
+    await this.patch(read.incoming, read.base);
+    read.commit();
+    return { markdown: this.body, typing_taken: { writer: typing.writer, n: read.last } };
   }
   open(): Room {
     if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing, undefined, createRoomEngine(rooms.kind, this.body, { maxLength: 1e7 }));
@@ -159,6 +188,28 @@ function timersPerPage(): void {
       remove(type, own ?? listener!, options);
     };
   }
+}
+
+/** The browser's Web Locks, held by a tab until it lets go or is gone. */
+const heldLocks = new Map<string, { page: Page | undefined; free: () => void; over: Promise<void> }>();
+export function freeLocksOf(page: Page): void { for (const lock of [...heldLocks.values()]) if (lock.page === page) lock.free(); }
+function locks(): void {
+  heldLocks.clear();
+  const request = (name: string, a: unknown, b?: unknown): Promise<unknown> => {
+    const run = (typeof a === "function" ? a : b) as (lock: object | null) => unknown;
+    const page = running.getStore();
+    if (page?.dead) return new Promise(() => {});
+    return (async () => {
+      if (heldLocks.has(name) && (a as { ifAvailable?: boolean }).ifAvailable) return run(null);
+      while (heldLocks.has(name)) await heldLocks.get(name)!.over;
+      let free!: () => void;
+      const gone = new Promise<void>((r) => { free = () => { if (heldLocks.get(name) === mine) heldLocks.delete(name); r(); }; });
+      const mine = { page, free: () => free(), over: gone };
+      heldLocks.set(name, mine);
+      try { return await Promise.race([Promise.resolve(run({ name })), gone]); } finally { free(); }
+    })();
+  };
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request, query: async () => ({ held: [...heldLocks.keys()].map((name) => ({ name })), pending: [] }) } });
 }
 
 /** When the next request dies: before the server sees it, or after, with the answer lost. */
@@ -299,6 +350,13 @@ export class Page {
     if (init?.method === undefined) return through(() => row(this.server.body));
     // the ordinary save: offline it waits in the queue, which the page counts as kept
     if (body.markdown === undefined) return row(this.server.body);
+    const typed = (body as unknown as { typing?: Parameters<NoteServer["takeTyping"]>[1] }).typing;
+    if (typed) return through(async () => {
+      const answer = await this.server.takeTyping(body.markdown!, typed);
+      if (answer.error) throw new m.api.ApiError(409, JSON.stringify(answer));
+      await this.meanwhile("save");
+      return { ...row(answer.markdown), typing_taken: answer.typing_taken };
+    });
     if (!this.online) { this.queue.push({ text: body.markdown, base: body.base_markdown! }); return row(body.markdown); }
     const saved = row(await this.server.patch(body.markdown, body.base_markdown!));
     await this.meanwhile("save");
@@ -370,7 +428,14 @@ export class Page {
     void m.hold.resumeLeftRooms?.().catch(() => {});
     await vi.advanceTimersByTimeAsync(TAKE_UP_MS);
     if (!this.online || this.session) return;
-    await m.draft.flushPendingSave();
+    // (sending recorded typing takes turns on timers, which run while a browser waits)
+    const flushed = m.draft.flushPendingSave();
+    if (SENDS_TYPING) {
+      let done = false;
+      void flushed.finally(() => { done = true; });
+      for (let turn = 0; turn < 500 && !done; turn++) await vi.advanceTimersByTimeAsync(20);
+    }
+    await flushed;
     await vi.advanceTimersByTimeAsync(20);
     const slot = new Compartment();
     this.view?.destroy();
@@ -437,7 +502,14 @@ export class Page {
   async reconnect(): Promise<void> {
     this.online = true; this.cut = "none"; this.signedOut = false;
     if (this.device) { this.device.linked = true; await this.device.exchange(); }
+    this.sendTypingSoon();
     for (const save of this.queue.splice(0)) await this.server.patch(save.text, save.base);
+  }
+
+  /** The queue's turn for the row that says there is typing to send. */
+  sendTypingSoon(): void {
+    if (!this.m.typingDue.SENDS_TYPING) return;
+    this.run(() => { setTimeout(() => { if (this.online && !this.dead) void this.m.sender.typingSender.send(NOTE).catch(() => {}); }, 0); });
   }
 
   /** The tab is closed (no goodbye reaches anyone when offline) and the note opened again in a new one. `killed`: the
@@ -466,6 +538,7 @@ export class Page {
   async close(): Promise<void> {
     // the tab is gone: nothing of it runs again (its timers are still the test's, so what they belong to is emptied)
     this.dead = true; this.frames = null; this.frozen = false; this.parked = [];
+    freeLocksOf(this);
     (this.session as unknown as { quiet(): void } | null)?.quiet();
     this.session = null;
     // (an editor left alive stays observed by the window's document)
@@ -528,6 +601,8 @@ async function load() {
     store: await import("../../lib/appStore"),
     account: await import("../../lib/accountStorage"),
     draft: await import("../../lib/data/draftActions"),
+    typingDue: await import("../../lib/data/typingDue"),
+    sender: await import("../../lib/data/typingSender"),
     hold: await import("../../lib/data/draftRoomHold"),
     leave: await import("../../lib/data/roomLeave"),
     session: await import("../../modules/collab/session"),

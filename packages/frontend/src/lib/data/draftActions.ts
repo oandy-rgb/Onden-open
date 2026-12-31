@@ -44,6 +44,8 @@ import { onSignOutElsewhere } from "../sessionStore";
 // copied at load: domainWriters → nodeMutations → drafts → this module is an import cycle, and a copy taken while
 // domainWriters is still loading would be undefined.
 let draftRevision = 0;
+// (draftRewrite.ts, loaded when first used)
+const rewriting = () => import("./draftRewrite");
 
 // The latest unsaved edit, snapshotted with the node it belongs to. A flush
 // can then save the RIGHT node even after selection moved on (node switch)
@@ -141,6 +143,9 @@ const kept = new Set<string>();
 
 /** The draft's own saves take over `text`, typed on `base`, which no record holds (draftTyping.ts). */
 function keepInDraft(nodeId: string, base: string, text: string, leaving: boolean): Promise<boolean> {
+  // A room has the note now: its text is not replaced by the draft's older one. The older words are saved on their own, and the
+  // room takes them in as anyone else's save.
+  if (bodyKeeper(nodeId) === "room") return text === base ? Promise.resolve(true) : saveNoteBody(nodeId, text, base, { keepalive: leaving }).then(() => true, () => false);
   kept.add(nodeId);
   const shown = open.get(nodeId);
   const node = getNode(nodeId) ?? shown?.node;
@@ -799,79 +804,19 @@ export function editNoteText(nodeId: string, edit: (body: string) => string): Pr
     return Promise.resolve("applied");
   }
   const previous = saves.settled(nodeId);
-  const editing = (async (): Promise<NoteTextEdit> => {
-    if (previous) await previous;
-    const node = getNode(nodeId);
-    const base = bases.get(nodeId)?.markdown ?? (node && !nodeNeedsBody(node) ? node.markdown ?? "" : null);
-    if (base === null) return "missing";
-    const edited = edit(base);
-    if (edited === base) return "applied";
-    const markdown = edited;
-    try {
-      const saved = await noteWriter.patch(nodeId, { markdown }, { baseMarkdown: base });
-      failedTexts.delete(nodeId);
-      if (bases.has(nodeId)) bases.set(nodeId, baseOf(nodeId, markdown, saved.node.title ?? ""));
-      return "applied";
-    } catch {
-      failedTexts.set(nodeId, { markdown });
-      return "refused"; // the writer reported it
-    }
-  })();
+  const editing = rewriting().then((m) => m.editClosedNote(nodeId, edit, previous));
   void saves.track(nodeId, () => editing.then((result) => result === "applied"));
   return editing;
 }
 
-/** Preserve this note's pre-restore edits as an acknowledged save before restore;
- * an unrelated note's draft is left alone.
- * New input while that save is pending cancels preparation. New input after
- * restore starts remains editable and must never be replaced by its response. */
-export async function restoreOverviewDraft(nodeId: string, restore: () => Promise<ContentNode | void>): Promise<boolean> {
-  const before = beginNoteSession(nodeId);
-  const editingTarget = before.shown();
-  // The workspace history may restore a different note. Its operation must not
-  // depend on saving an unrelated editor's draft (which may be rejected/offline).
-  const saved = await settleNoteSaves(nodeId, { retryRejected: true });
-  if (!saved) return false;
-  if (editingTarget && !before.untouched()) {
-    addToast(t("The draft changed while preparing the restore. Keep your edits and try again."), "info");
-    return false;
-  }
-  const receiptBefore = queuedDrafts.get(nodeId);
-  const restored = await restore();
-  // The server accepted the restore, as it accepts a save: the queue receipt this note had before it ends here, so
-  // it is not shown as "queued" (then "rejected") again. A write queued while the restore was on its way has its own
-  // receipt and keeps it. A refused replay of the earlier write goes to recovery; it is no longer the save status.
-  if (restored && receiptBefore && queuedDrafts.get(nodeId) === receiptBefore) queuedDrafts.delete(nodeId);
-  if (restored && getAppState().selectedId === nodeId) before.adopt(restored.markdown, restored.title);
-  return true;
-}
+/** What draftRewrite.ts reads and moves of a note no editor shows. Nothing else uses it. */
+export const closedNoteSeam = { bases, baseOf, failedTexts };
 
-/** An operation that rewrites a note's whole body (split, merge, send
- *  checklist to Tasks), started by `beginBodyRewrite`. */
-export type BodyRewrite = NoteSession & {
-  /** The text to transform: the note's draft when the editor shows it,
-   *  otherwise its stored body. Already saved. Call `adopt(final)` once the
-   *  server accepted the rewrite and holds `final`. */
-  body: string;
-};
-
-/** Start rewriting `node`'s body: save its pending edit first, then return the
- *  text to transform. Null when that save was refused (the writer has reported
- *  it); the operation must not run on text the server never accepted.
- *
- *  const rewrite = await beginBodyRewrite(node);
- *  if (!rewrite) return;
- *  const final = await rewriteBody(submit, node.id, transform(rewrite.body), rewrite.body);
- *  rewrite.adopt(final);
- */
-export async function beginBodyRewrite(node: ContentNode): Promise<BodyRewrite | null> {
-  const saved = await settleNoteSaves(node.id, { retryRejected: true });
-  if (!saved) return null;
-  const session = beginNoteSession(node.id);
-  const body = readOverviewDraft(node.id)?.markdown
-    ?? getNode(node.id)?.markdown
-    ?? node.markdown ?? "";
-  return { ...session, body };
+/** Ends the queue receipt the note has now (the server has since accepted something that replaces it); a receipt made after
+ *  this call keeps its own. */
+export function queueReceiptEnding(nodeId: string): () => void {
+  const before = queuedDrafts.get(nodeId);
+  return () => { if (before && queuedDrafts.get(nodeId) === before) queuedDrafts.delete(nodeId); };
 }
 
 /** Save a body edited outside the overview editor (a canvas card) as one of
@@ -1076,7 +1021,11 @@ let rooms: RoomHolds | null = null;
 
 /** A room let go of the note: the typing record takes the body over, on `base`, the text the server has. */
 function takeOver(nodeId: string, base: string): void {
-  if (open.has(nodeId) && bodyKeeper(nodeId) === "draft") typing?.join(nodeId, base, todayId(), true);
+  const draft = open.get(nodeId);
+  if (!typing || !draft || bodyKeeper(nodeId) !== "draft") return;
+  typing.join(nodeId, base, todayId(), true);
+  // (the "unsaved" the room left is not the draft's own to finish: what it has to save from here on is the record's to say)
+  if (!draft.pending && !saves.editorSaves(nodeId)) publish(draft, draftStatusFor(nodeId));
 }
 
 /** What draftRoomHold.ts reads and moves of this draft. Nothing else uses it. */

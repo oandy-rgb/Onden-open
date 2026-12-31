@@ -22,7 +22,8 @@ const { noWorkspaceData, api, ApiError } = await import("../lib/api");
 const { resetAppState, getAppState, setSelectedId } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
 const { setPending } = await import("../lib/data/syncStatus");
-const { resetDraftForNode, queuedDraftOutcome, saveDraft, typeIntoDraft, __resetDraftStateForTests, joinDraft, readOverviewDraft, flushPendingSave, restoreOverviewDraft } = await import("../lib/data/draftActions");
+const { resetDraftForNode, queuedDraftOutcome, saveDraft, typeIntoDraft, __resetDraftStateForTests, joinDraft, readOverviewDraft, flushPendingSave } = await import("../lib/data/draftActions");
+const { restoreOverviewDraft } = await import("../lib/data/draftRewrite");
 
 const note = { id: "a", title: "A", slug: "a", markdown: "before", source_type: "manual" as const, node_type: "content" as const };
 

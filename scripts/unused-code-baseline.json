@@ -336,7 +336,7 @@
       "packages/frontend/src/lib/data/dayNotes.ts": ["InvalidDayNoteDateError", "OpenToday", "isDayNoteDate", "makeDayNotes"],
       "packages/frontend/src/lib/data/deviceStatus.ts": ["_resetDeviceStatusForTests"],
       "packages/frontend/src/lib/data/domainWriters.ts": ["createDomainContext"],
-      "packages/frontend/src/lib/data/draftActions.ts": ["BodyRewrite", "NoteSession", "NoteTextEdit", "__resetDraftStateForTests"],
+      "packages/frontend/src/lib/data/draftActions.ts": ["__resetDraftStateForTests"],
       "packages/frontend/src/lib/data/incomingStatus.ts": ["IncomingProblem", "getIncomingProblem"],
       "packages/frontend/src/lib/data/membershipReconcile.ts": ["MembershipVersion", "ReconcileDeps", "ReconcileResult"],
       "packages/frontend/src/lib/data/nodeActions.ts": ["NodeSelection"],

@@ -5,6 +5,7 @@
 // before the server converted it — a stale local copy, or a server not yet
 // migrated — so both read as one.
 
+import { nodeIndexOf } from "./nodeIndex";
 import type { ContentNode } from "./api";
 import { isCanvas } from "@onden/markdown/contract";
 
@@ -54,4 +55,11 @@ export const opensOnWhiteboardView = (view: { layout_config?: Record<string, unk
 /** The note holds a whiteboard: it has the tab (even hidden) or is still of the retired kind. */
 export function isWhiteboardNote(node: NodeViews): boolean {
   return isRetiredBoardKind(node) || whiteboardTabOf(node) !== null;
+}
+
+/** The space a board lives in: what a note made on it must be created in, so everybody who sees the
+ *  board can see its new cards (an existing note placed on it goes through lib/boardCardAudience).
+ *  Null for a tag's board and when unknown: the usual default applies. */
+export function boardSpaceId(nodes: readonly ContentNode[], boardId: string | null | undefined): string | null {
+  return (boardId ? nodeIndexOf(nodes).get(boardId)?.space_id : null) ?? null;
 }

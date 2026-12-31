@@ -18,7 +18,7 @@
 // modules, which costs a phone noticeable main-thread time).
 
 import { serviceWorkerContainer } from "./storagePersist";
-import { isBrowserOnline, loadDeviceCode, loadDraftRewrite, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, loadTypoRows, prefersSavedData } from "./data";
+import { isBrowserOnline, loadBoardWriter, loadDeviceCode, loadDraftRewrite, loadKeptWrites, loadNoteBodyEdits, loadNoteSplitWriter, loadOnlineWriters, loadTagCreate, loadTypoRows, prefersSavedData } from "./data";
 import { BUILD_ID, takeUnwarmedScreens } from "./lazyWithReload";
 import { PREFS, getPref, setPref } from "./prefs";
 
@@ -64,11 +64,13 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => import("../components/CanvasInkLayer"),
   // Also brings @onden/markdown/note-pages, which lib/createKinds loads to make the first page of a handwritten note started offline.
   () => import("../components/InkNodeView"),
-  // A note's sub-notes with their view tabs (NoteRelations).
+  // A note's sub-notes with their view tabs (NoteSubNotes).
   () => import("../components/SubNotesList"),
   // 「拆成幾則」: its dialog and writer, so a split can be queued offline.
   () => import("../components/NoteSplitDialog"),
   loadNoteSplitWriter,
+  // The board writer (lib/data boardWriterDoor.ts): a new board, and a card added from a note.
+  loadBoardWriter,
   // What modules load on use and works offline: the capture box, the quick-add
   // task sheet and the view layouts.
   () => import("../modules").then((m) => m.loadOfflineModuleScreens()),

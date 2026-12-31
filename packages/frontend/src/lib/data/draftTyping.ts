@@ -281,7 +281,12 @@ export function makeDraftTyping(seam: TypingSeam) {
     },
 
     clear(): void {
-      for (const note of held.values()) { note.editor?.debounce.cancel(); note.editor?.unregister?.(); }
+      for (const { editor, unrecorded } of held.values()) {
+        editor?.debounce.cancel();
+        editor?.unregister?.();
+        // (a record still being opened has no note to go to any more)
+        for (const each of unrecorded) each.givenBack = true;
+      }
       held.clear();
       core.relayed = false;
     },

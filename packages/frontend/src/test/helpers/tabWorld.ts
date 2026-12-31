@@ -19,6 +19,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { vi } from "vitest";
 import { READ_HEAD_HEADER } from "@onden/markdown/contract";
+import { judgeDelivery, type TypingMarks } from "./typingServer";
 import { FakeIdb, FakeKeyRange } from "./fakeIndexedDb";
 import type { DataCtx } from "../../lib/data/types";
 
@@ -116,6 +117,8 @@ type Req = {
   /** A single note read: where the server read it (READ_HEAD_HEADER), told through the caller's onHeaders. */
   readHead?: number; onHeaders?: (headers: Headers) => void;
   resolve(value: unknown): void; reject(error: unknown): void;
+  /** Recorded typing the server does not take: what its 409 says. */
+  refusal?: { error: string; waiting?: string[] };
 };
 
 export class Server {
@@ -128,6 +131,10 @@ export class Server {
   /** Keys for which a success response reached a live tab. */
   ackedKeys = new Set<string>();
   appliedNs = new Set<number>();
+  /** How often a save changed each note. */
+  changes = new Map<string, number>();
+  /** Per note: how far each writer of recorded typing was taken, and the texts it has had. */
+  private typing = new Map<string, { marks: TypingMarks; had: Set<string> }>();
   /** Texts another device saved (remoteEdit). */
   remoteNs = new Set<number>();
   /** Texts the server refused for good (their key answers 422 from then on). */
@@ -144,6 +151,8 @@ export class Server {
     // A real workspace's event log never starts empty: cursor 0 means "this device has no cursor".
     this.head = 10; this.requests = []; this.seq = 0; this.cache.clear(); this.refusedKeys.clear();
     this.ackedKeys.clear(); this.appliedNs.clear(); this.remoteNs.clear(); this.refusedNs.clear(); this.arrivals = []; this.violations = []; this.log = []; this.nextN = 1;
+    this.changes.clear();
+    this.typing = new Map(NOTES.map((id) => [id, { marks: new Map(), had: new Set([noteText(0)]) }]));
   }
 
   row(id: string) {
@@ -157,6 +166,7 @@ export class Server {
     this.remoteNs.add(n);
     const note = this.notes.get(id)!;
     note.n = Math.max(note.n, n);
+    this.typing.get(id)!.had.add(noteText(n));
     note.lastEvent = ++this.head;
     return n;
   }
@@ -207,7 +217,8 @@ export class Server {
     req.arrived = true;
     if (req.method === "PATCH" && /^\/api\/nodes\/[^/]+$/.test(req.path)) {
       const id = req.path.split("/").pop()!;
-      const n = noteVersion((JSON.parse(req.body ?? "{}") as { markdown?: string }).markdown);
+      const body = JSON.parse(req.body ?? "{}") as { markdown?: string; typing?: Parameters<typeof judgeDelivery>[2] };
+      const n = noteVersion(body.markdown);
       if (req.key && this.refusedKeys.has(req.key)) { req.refused = true; return; }
       const cached = req.key ? this.cache.get(req.key) : undefined;
       if (req.key) this.arrivals.push({ key: req.key, tab: req.tab.name, afterAck: this.ackedKeys.has(req.key), applied: !cached, n });
@@ -219,12 +230,19 @@ export class Server {
         this.violations.push(`write ${req.key} (v${n}) reached the server again from ${req.tab.name} after a success was already delivered`);
       }
       if (cached) { req.payload = cached; return; }
+      const { marks, had } = this.typing.get(id)!;
+      const read = body.typing && judgeDelivery(marks, body.markdown!, body.typing, (base) => had.has(base));
+      if (read && "kind" in read) { req.refusal = { error: read.kind, ..."waiting" in read ? { waiting: read.waiting } : {} }; return; }
+      read?.commit();
+      had.add(noteText(n));
       const note = this.notes.get(id)!;
       // A lower value than the server's is a merge the server resolved in favor of the newer text; either way the note changed (an event).
+      if (n > note.n) this.changes.set(id, (this.changes.get(id) ?? 0) + 1);
       note.n = Math.max(note.n, n);
       note.lastEvent = ++this.head;
       this.appliedNs.add(n);
-      req.payload = this.row(id);
+      had.add(noteText(note.n));
+      req.payload = { ...this.row(id), ...(read ? { typing_taken: { writer: body.typing!.writer, n: read.last } } : {}) };
       if (req.key) this.cache.set(req.key, req.payload);
       return;
     }
@@ -259,6 +277,7 @@ export class Server {
       case "deliver": {
         this.arrive(req);
         req.state = "done";
+        if (req.refusal) { if (!tab.dead) req.reject(new tab.mods.api.ApiError(409, JSON.stringify(req.refusal))); return; }
         if (req.refused) { if (!tab.dead) req.reject(new tab.mods.api.ApiError(422, JSON.stringify({ error: "x" }))); return; }
         // An answer to an attempt the page already gave up on (the 25 s deadline) tells nobody anything.
         if (req.key && req.method === "PATCH" && !req.abandoned && !tab.dead) this.ackedKeys.add(req.key);

@@ -1,5 +1,5 @@
 import { randomUUID } from "../lib/uuid";
-import { boardSpaceId } from "../lib/boardLayout";
+import { boardSpaceId } from "../lib/whiteboardNote";
 import { markdownExportUrl, nodeNeedsBody, type Bootstrap, type Canvas, type ContentNode } from "../lib/api";
 import { canvasWriter, dayNotes, nodeActions, noteWriter, propertyWriter, drafts, resolveTagPaths, tagWriter, uploadMedia, writeErrors, pins, recovery, PersonalSpaceUnknownError, writeAckMessage } from "../lib/data";
 import type { CreateNote, DayNoteSeed } from "../lib/data";

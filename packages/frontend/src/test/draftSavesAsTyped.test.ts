@@ -6,9 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // (Before, the page added ids to the draft, held them back while the caret sat in the block, and a merge could move
 // one onto a neighbour's line.)
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
+const rows = vi.hoisted(() => [] as { id: number; idem_key?: string }[]);
 vi.mock("../lib/localDb", () => ({
-  getPendingWrites: vi.fn(async () => []),
-  addPendingWrite: vi.fn(async () => null),
+  getPendingWrites: vi.fn(async () => [...rows]),
+  addPendingWrite: vi.fn(async (method: string, path: string, body: string | null, idem_key?: string) => {
+    if (!rows.some((row) => row.idem_key === idem_key)) rows.push(Object.assign({ id: rows.length + 1, idem_key }, { method, path, body, attempts: 0 }));
+  }),
+  clearPendingWrite: vi.fn(async (_id: number, idem_key?: string) => { rows.splice(0, rows.length, ...rows.filter((row) => row.idem_key !== idem_key)); }),
+  bumpPendingWriteAttempt: vi.fn(async () => 1),
+  getOldestPendingWriteAt: vi.fn(async () => null),
   upsertNode: vi.fn(async () => null),
   flushLocalDbSync: vi.fn(async () => {}),
 }));
@@ -39,6 +45,7 @@ beforeEach(() => {
   bindAccountStorage("unit-test-account", "");
   __resetDraftStateForTests();
   sent.length = 0;
+  rows.length = 0;
   serverStoresWhatItGets();
 });
 afterEach(() => { __resetDraftStateForTests(); resetAppState(); vi.mocked(api).mockReset(); });

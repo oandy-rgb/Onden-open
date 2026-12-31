@@ -17,12 +17,15 @@ import { openTyping, strandedTyping, unsentTypingNotes, type TypingSend, type Ty
 const AFTER_MAX = 8;
 vi.mock("@onden/markdown/contract", async (original) => ({ ...await original<object>(), TYPING_AFTER_MAX: 8 }));
 
+// (every page here is one module: which of them is frozen is asked by the page that runs)
+vi.mock("../../lib/webLock", async (original) => ({ ...await original<object>(), tabLocksEnded: () => context.getStore()?.frozen ?? false }));
+
 const ROUNDS = Number(process.env.TYPING_RECORD_ROUNDS) || 60;
 const DAY = "2026-12-29";
 
 // ── a browser: pages, their Web Locks and their listeners ───────────────────
 
-type Page = { name: number; dead: boolean; hide: (() => void)[]; locks: Set<() => void>; typing: TypingSession };
+type Page = { name: number; dead: boolean; frozen: boolean; hide: (() => void)[]; locks: Map<() => void, string>; typing: TypingSession };
 const context = new AsyncLocalStorage<Page>();
 const held = new Map<string, number>();
 const inPage = <T>(page: Page, run: () => T): T => context.run(page, run);
@@ -31,14 +34,14 @@ const fakeLocks = {
   request(name: string, a: unknown, b?: unknown): Promise<unknown> {
     const run = (typeof a === "function" ? a : b) as (lock: object) => unknown;
     const page = context.getStore();
-    // a page that died is granted nothing more
-    if (page?.dead) return new Promise(() => {});
+    // a page that died is granted nothing more, and a frozen one asks for nothing (endTabLocks)
+    if (page?.dead || page?.frozen) return new Promise(() => {});
     const exclusive = async () => {
       while (held.has(name)) await new Promise((r) => setTimeout(r, 0));
       held.set(name, page?.name ?? 0);
       let free!: () => void;
       const dead = new Promise<void>((r) => { free = () => { held.delete(name); r(); }; });
-      page?.locks.add(free);
+      page?.locks.set(free, name);
       try { return await Promise.race([Promise.resolve(run({ name })), dead]); } finally { free(); page?.locks.delete(free); }
     };
     return exclusive();
@@ -89,7 +92,7 @@ function reset() {
 }
 
 async function openPage(server: Server): Promise<Page> {
-  const page = { name: ++names, dead: false, hide: [], locks: new Set<() => void>() } as unknown as Page;
+  const page = { name: ++names, dead: false, frozen: false, hide: [], locks: new Map<() => void, string>() } as unknown as Page;
   page.typing = await inPage(page, () => openTyping("note", { text: server.current, day: DAY }));
   pages.push(page);
   return page;
@@ -97,8 +100,18 @@ async function openPage(server: Server): Promise<Page> {
 const hide = (page: Page) => inPage(page, () => page.hide.forEach((fn) => fn()));
 function kill(page: Page) {
   page.dead = true;
-  for (const free of page.locks) free();
+  for (const free of page.locks.keys()) free();
   pages = pages.filter((p) => p !== page);
+}
+/** The page goes into the back/forward cache: it is not over, and what it still holds it keeps. The tab locks are let go for it
+ *  (lib/webLock.ts endTabLocks); the lock that says an editor is there is this module's to let go. */
+async function freeze(page: Page, leave = hide) {
+  page.frozen = true;
+  for (const [free, name] of page.locks) if (!name.startsWith("onden-typing-page:")) free();
+  leave(page);
+  pages = pages.filter((p) => p !== page);
+  await new Promise((r) => setTimeout(r, 0));
+  expect([...held].filter(([, holder]) => holder === page.name)).toEqual([]);
 }
 
 // ── the server ──────────────────────────────────────────────────────────────
@@ -191,6 +204,30 @@ const once = (server: Server, ...typed: string[]) => expect(typed.map((w) => cou
 describe("the record of this device's typing", () => {
   const nothingLost = { words: "" };
   beforeEach(() => { nothingLost.words = ""; });
+
+  it.each([true, false])("a page in the back/forward cache is gone: the next one shows what was typed right before, and nothing is written under it (its record on the device: %s)", async (written) => {
+    const server = new Server();
+    const first = await openPage(server);
+    const settled = type(first, 0.5);
+    if (written) await settle(first);
+    const late = type(first, 0.5);
+    await freeze(first);
+    const second = await openPage(server);
+    expect(second.typing.text).toContain(settled);
+    expect(second.typing.text).toContain(late);
+    // what the frozen page still had to do is not done: brought back, it is opened anew
+    inPage(first, () => { type(first, 0.5); void first.typing.written(); });
+    // (its words kept twice would be taken in twice, under two writers)
+    hide(first);
+    void inPage(first, () => first.typing.close());
+    expect(Object.keys(localStorage).filter((key) => key.includes("onden.typing"))).toEqual([]);
+    await new Promise((r) => setTimeout(r, 20));
+    await drain(server, nothingLost);
+    once(server, settled, late);
+    expect(nothingLost.words).toBe("");
+    const last = await openPage(server);
+    expect(await inPage(last, () => unsentTypingNotes())).toEqual([]);
+  });
 
   it("gives a reloaded page the words not sent yet, and sends the earlier page's record first", async () => {
     const server = new Server();
@@ -463,6 +500,21 @@ describe("what the record still has to keep", () => {
     for (const word of ["P", "Q", "R", "one", "two", "three", "top", "end"]) expect(count(page.typing.text, word), `${word} in ${page.typing.text}`).toBe(1);
   });
 
+  it("carries the way to the record's text from key to key: a letter taken back on a line that differs goes, and is not typed again", async () => {
+    const server = new Server();
+    const start = "ab\ncd\n";
+    server.save(start);
+    const first = await openPage(server);
+    inPage(first, () => first.typing.typed(start, "2ab\ncd1\n"));
+    await settle(first);
+    kill(first);
+    const page = await openPage(server);
+    // (found by comparing with a difference taken anew at every key, which gives "cd1XZ")
+    const steps = [start, "aXb\ncd\n", start, "abZ\ncd\n"];
+    inPage(page, () => steps.reduce((before, after) => { page.typing.typed(before, after); return after; }));
+    expect(page.typing.text).toBe("2ab\ncd1Z\n");
+  });
+
   it("writes again by itself after the device refused a write", async () => {
     const server = new Server();
     const page = await openPage(server);
@@ -609,7 +661,17 @@ it("in any order of typing, reloading, dying, closing, two pages and lost answer
         await openPage(server);
       }
       else if (roll < 0.91) { did("die"); kill(page); await openPage(server); }
-      else if (roll < 0.95) {
+      else if (roll < 0.93) {
+        did("into the back/forward cache");
+        if (random() < 0.5) await settle(page);
+        if (random() < 0.7) typed.push(type(page, random()));
+        await freeze(page, leave);
+        keep(page.typing.text);
+        await openPage(server);
+        // brought back, it is opened anew; until then its editor may still close
+        if (random() < 0.3) void inPage(page, () => page.typing.close());
+      }
+      else if (roll < 0.96) {
         // the page may go before the closing editor has written what it typed
         const waits = random() < 0.5;
         did(`close waits=${waits}`);

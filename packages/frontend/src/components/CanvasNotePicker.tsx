@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { addToast, useAllNodes, useOnline } from "../lib/appStore";
 import { useBoardPane } from "../hooks/useBoardPane";
-import { boardSpaceId } from "../lib/boardLayout";
+import { boardSpaceId } from "../lib/whiteboardNote";
 import { spaceLabel, useSpaces } from "../lib/spaces";
 import { spaceIcon } from "./spaceIcon";
 import { writeErrors } from "../lib/data";

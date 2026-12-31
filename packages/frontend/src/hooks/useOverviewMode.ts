@@ -9,7 +9,7 @@
 //
 // What remains: the node-switch draft reset, the pagehide flush, version
 // history fetching and the wikilink opener (card extraction lives in
-// modules/review). The mini-graph neighbours moved to NoteRelations (under the note body).
+// modules/review). The mini-graph neighbours moved to 「有關」 (NoteMargin).
 
 import { randomUUID } from "../lib/uuid";
 import { usePageVersions } from "./usePageVersions";

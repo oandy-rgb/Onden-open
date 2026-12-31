@@ -47,8 +47,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This note is no longer available. Keep your draft and reopen the note.": "這篇筆記目前無法使用。請保留草稿，並重新開啟筆記。",
   "The local copy could not be updated. Keep your changes and retry.": "無法更新本機副本。請保留變更並重試。",
   "The change is saved. Refresh to load the latest details.": "變更已儲存。請重新整理以載入最新資料。",
-  "This canvas is not available on this device. Reconnect and reopen it.": "此裝置沒有這張白板的副本。請恢復連線後重新開啟。",
-  "The canvas is open, but its local copy could not be updated.": "白板已開啟，但無法更新本機副本。",
   // ── Settings chrome ──
   "Settings": "設定",
   "Import and export": "匯入與匯出",
@@ -255,7 +253,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Go to Reading": "前往閱讀",
   // group headers
   "Navigate": "導覽",
-  "The canvas is no longer available. Your note has been kept.": "這張白板已無法使用，筆記仍保留。",
   "Created “{title}” from a link": "已從連結建立「{title}」",
   "Delete #{name}": "刪除 #{name}",
   "System tag — it can be renamed but not merged or deleted.": "系統標籤：可以改名，但不能合併或刪除。",
@@ -405,7 +402,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "boolean": "是／否",
   "select": "單選",
   "media": "媒體",
-  "relation": "關聯",
   "bool": "是／否",
   "Bold": "粗體",
   "Italic": "斜體",

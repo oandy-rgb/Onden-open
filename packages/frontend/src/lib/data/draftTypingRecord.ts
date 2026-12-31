@@ -62,9 +62,11 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   if (editor.givenBack) { await session.close(); return; }
   editor.session = session;
   editor.converge = () => converge(core, noteId, editor);
+  const left = session.unsent;
   // (one by one: the record may hold another text, and one change from the first to the last would also carry what lies between)
   editor.early.splice(0).reduce((before, after) => { session.typed(before, after); return after; }, editor.start);
   await session.written();
+  if (editor.givenBack) { await session.close(); return; }
   // (the record holds them now: the note is no longer one of those typed on text nothing holds)
   const note = core.held.get(noteId)!;
   note.unrecorded.delete(editor);
@@ -76,8 +78,8 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   // (the open editor's record shows the note: what a closed one had is not shown from here any more)
   note.left = undefined;
   editor.converge();
-  // words an earlier page left, or typed while this one opened
-  if (session.unsent) void deliver(core, noteId, editor);
+  // words an earlier page left (what was typed while this one opened has its own wait, as any key has)
+  if (left) void deliver(core, noteId, editor);
 }
 
 /** Nothing of the note is sent until `done`: an editor of it is opening. */

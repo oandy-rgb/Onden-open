@@ -1,4 +1,4 @@
-// collabJoinCut.test.ts again, with recorded typing sent (lib/data/typingDue.ts SENDS_TYPING).
+// collabJoinCut.test.ts again, with recorded typing sent (lib/data/typingDue.ts RECORDS_TYPING).
 import { vi } from "vitest";
 vi.hoisted(() => { (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping = true; });
 import "./collabJoinCut.test";

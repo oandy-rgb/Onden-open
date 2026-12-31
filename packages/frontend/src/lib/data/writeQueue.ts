@@ -1,6 +1,6 @@
 import { api, ApiError } from "../api";
 import { noteLocalWrite } from "../liveInvalidation";
-import { holdRejectedTask, holdPlaceRead, getPlaceReads, donePlaceRead, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, reopenStalledLocalCopy, clearPendingWrite, bumpPendingWriteAttempt, type PendingWrite } from "../localDb";
+import { holdRejectedTask, holdPlaceRead, getPlaceReads, donePlaceRead, addPendingWrite, replacePendingWrite, catchUpWithOtherTabs, getPendingWrites, reopenStalledLocalCopy, clearPendingWrite, type PendingWrite } from "../localDb";
 import { getLocalCopyState } from "../localCopyState";
 import { writeTargets, targetIds, targetsEntity, pendingCreateIds, type TargetedWrite, type WriteTarget } from "../pendingWriteTargets";
 import { addToast, getAppState, setData } from "../appStore";
@@ -24,8 +24,9 @@ import type { SavedTasks } from "@onden/contract";
 import { isInkPageAttr } from "@onden/markdown/contract";
 import { later, serverTruth } from "./serverTruthLoad";
 import { splitEditedSinceQueued } from "./queuedSplit";
-import { SENDS_TYPING, typingDueNote, typingDueRequest } from "./typingDue";
+import { RECORDS_TYPING, typingDueNote, typingDueRequest } from "./typingDue";
 import { replacedWrites, writesNeeding } from "./queuedRelations";
+import { countFailedSend, holdRow, holdsRowOf, holdsRows, isHeldRow, letGoRow, queueRows, removeRow } from "./queueRows";
 import { settleReplayedSiteMarks } from "./siteMarks";
 import { accountStorageKey } from "../accountStorage";
 import { readSession, removeSession, SESSION_KEYS } from "../sessionPrefs";
@@ -286,7 +287,7 @@ async function absorbOtherTabs(): Promise<void> {
   try { await catchUpWithOtherTabs(); } catch { /* own view */ }
 }
 
-export async function enqueue(request: WriteRequest & { idemKey: string }): Promise<void> {
+async function addRow(request: WriteRequest & { idemKey: string }): Promise<void> {
   bumpPending(1);
   noteUnconfirmed(request);
   try {
@@ -294,6 +295,13 @@ export async function enqueue(request: WriteRequest & { idemKey: string }): Prom
   } catch (cause) {
     bumpPending(-1);
     settleUnconfirmed(request.idemKey);
+    throw cause;
+  }
+}
+
+export async function enqueue(request: WriteRequest & { idemKey: string }): Promise<void> {
+  try { await addRow(request); }
+  catch (cause) {
     rememberUnconfirmedWrite(request);
     // Recovery keeps the SAME key: should the server have it already (a write sent before it was queued), the
     // resend is answered from the server's record. The worker took its row back out (addPendingWrite).
@@ -449,7 +457,13 @@ async function sendRecorded<T>(request: WriteRequest, idemKey: string, durable: 
   // Consult the queue itself, not the UI's asynchronously refreshed counter.
   // If storage cannot be read, do not risk sending this edit ahead of unknown older work.
   if (olderWritesOutOfReach()) await reopenStalledLocalCopy();
-  const queue = olderWritesOutOfReach() ? null : await getPendingWrites().catch(() => null);
+  let queue = olderWritesOutOfReach() ? null : await queueRows().catch(() => null);
+  // Neither this write nor the note's typing to send has a row on this device (its storage is full), so the write cannot wait in a queue
+  // behind it: the typing goes first, now. What cannot go stays held, and the write goes as if it were not there.
+  if (!durable && request.online !== false && queue?.some((row) => isHeldRow(row) && goesFirst(row, request))) {
+    await drain();
+    queue = (await queueRows().catch(() => null))?.filter((row) => !isHeldRow(row)) ?? null;
+  }
   // Recorded and not in the queue (no other live tab takes it: storage lost it): it goes as if unrecorded, under its key.
   const own = durable ? queue?.find((write) => write.idem_key === idemKey) : undefined;
   // In queue order (when each was made), not by id: another tab's older row can carry a higher id here. Only rows
@@ -525,7 +539,7 @@ function isUnneededRefusal(error: unknown): boolean {
 
 /** Waiting rows of other writes than `idemKey`; none when the queue cannot be read (they are then sent and refused). */
 async function laterWaiting(idemKey: string): Promise<PendingWrite[]> {
-  const queue = await getPendingWrites().catch(() => []);
+  const queue = await queueRows().catch(() => []);
   return waitingIn(queue.filter((write) => write.idem_key !== idemKey));
 }
 
@@ -557,16 +571,16 @@ function drainWhenSentElsewhere(idemKey: string): void {
  *  first (after a refusal: no answer of this save's will bring the drain otherwise). */
 async function flushIfWaiting(idemKey: string, { absorb = false } = {}): Promise<void> {
   if (absorb) await absorbOtherTabs();
-  const queue = await getPendingWrites().catch(() => []);
+  const queue = await queueRows().catch(() => []);
   if ((await waitingIn(queue.filter((write) => write.idem_key !== idemKey))).length) void flushPendingWrites();
 }
 
-/** Recorded typing's sender (typingSender.ts). Behind the build constant at every use, so a build that does not send has none of it. */
+/** Recorded typing's sender (typingSender.ts), loaded when the queue first runs. Not asked on a page with no typing records. */
 let loadingSender: Promise<typeof import("./typingSender")> | null = null;
 const typingSender = () => (loadingSender ??= import("./typingSender").catch((error) => { loadingSender = null; throw error; })).then((m) => m.typingSender);
 
-/** The note a queued row says has typing to send; null for any other row, and while typing is not sent. */
-const typingDue = (write: TargetedWrite): string | null => (SENDS_TYPING ? typingDueNote(write) : null);
+/** The note a queued row says has typing to send; null for any other row, and on a page with no typing records. */
+const typingDue = (write: TargetedWrite): string | null => (RECORDS_TYPING ? typingDueNote(write) : null);
 
 /** Whether `earlier` has to be sent before `later`, a write queued after it: a note's typing to send and its other writes keep
  *  their order (the words may be held by a page that is still there, so what was done to the note after them waits). Writes of
@@ -581,11 +595,18 @@ function goesFirst(earlier: PendingWrite, later: TargetedWrite): boolean {
 /** Gives the note its row saying it has typing to send, unless it has one. The row takes its place in the order of the call, as
  *  any write's row does (recordWrite): what is written after this call (a delete) is behind the typing. `andSend`: drain after. */
 export async function queueTypingDue(noteId: string, { andSend = false } = {}): Promise<void> {
-  const idemKey = randomUUID();
-  handedAt(idemKey);
+  const request = { ...typingDueRequest(noteId), idemKey: randomUUID() };
+  handedAt(request.idemKey);
   await inRowOrder(async () => {
-    if ((await getPendingWrites()).some((write) => typingDueNote(write) === noteId)) return;
-    await enqueue({ ...typingDueRequest(noteId), idemKey });
+    try {
+      if (!(await getPendingWrites()).some((write) => typingDueNote(write) === noteId)) await addRow(request);
+      letGoRow(noteId);
+    } catch (cause) {
+      console.warn("[onden] typing to send could not be queued on this device; this page sends it", cause);
+      if (!holdsRowOf(noteId)) holdRow(noteId, { id: 0, ...typingDueRequest(noteId), idem_key: request.idemKey, attempts: 0, handed_at: handedAt(request.idemKey) });
+      // (not waited for: the copy that did not answer may take as long again, and the rows after this one wait on this step)
+      void refreshPendingCount();
+    }
   });
   if (andSend) void flushPendingWrites();
 }
@@ -595,7 +616,7 @@ async function setAside(write: PendingWrite, reason: string): Promise<void> {
   const due = typingDue(write);
   if (due === null) return preserveRejectedWrite(write, reason);
   await (await typingSender()).giveUp(due, reason);
-  await clearPendingWrite(write.id, write.idem_key);
+  await removeRow(write);
 }
 
 /** Compatibility for callers which handle durable-queue failure via recovery. */
@@ -717,7 +738,7 @@ async function drain(): Promise<void> {
     await absorbOtherTabs();
     await adoptLeftWrites();
     // Best effort: a record that cannot be read now does not hold up the queue.
-    if (SENDS_TYPING) await typingSender().then((sender) => sender.queueDue()).catch((error) => {
+    if (RECORDS_TYPING) await typingSender().then((sender) => sender.queueDue()).catch((error) => {
       retryDelayCap = Infinity;
       console.warn("[onden] typing to send could not be listed or sent", error);
     });
@@ -731,7 +752,7 @@ async function drain(): Promise<void> {
     for (;;) {
       // The queue is the only list, read again for each row: one may have left it (refused here or by the app's own
       // check of a newer save, moved to recovery), been rewritten in place (keptWrites.ts) or written late, ahead.
-      const queue = await getPendingWrites();
+      const queue = await queueRows();
       const elsewhere = await sendingElsewhere();
       // Sent with, or instead of, the newer write that replaces it (queuedRelations.ts).
       const replaced = replacedWrites(queue, (row) => isWaiting(row, elsewhere));
@@ -768,8 +789,8 @@ async function drain(): Promise<void> {
           // "held": the page that has the words is still there and sends them: its row stays for it.
           // (the sender's code not loading is the record not being had, too)
           const sent = await typingSender().then((sender) => sender.send(due), () => "unreadable" as const);
-          if (sent === "done") await clearPendingWrite(write.id, write.idem_key).then(() => settleUnconfirmed(write.idem_key!));
-          else if (sent === "unreadable") { stuckRecords.add(rowKey(write)); retryDelayCap = Infinity; }
+          if (sent === "unreadable") { stuckRecords.add(rowKey(write)); retryDelayCap = Infinity; }
+          else if (sent === "done") await removeRow(write).then(() => settleUnconfirmed(write.idem_key!));
           continue;
         }
         const refusal = splitEditedSinceQueued(write, queue.slice(queue.indexOf(write) + 1));
@@ -823,10 +844,10 @@ async function drain(): Promise<void> {
         if (kind === "retryable" && backendReachable()) {
           retryDelayCap = Infinity;
           failure = sendFailureReason(error);
-          let attempts = await bumpPendingWriteAttempt(write.id, write.idem_key);
+          let attempts = await countFailedSend(write);
           // A replaced row at the head waits for this send too: it counts the failures, so the head still gets stuck.
           const head = queue.find((row) => isWaiting(row, elsewhere));
-          if (head && replaced.has(head)) attempts = Math.max(attempts, await bumpPendingWriteAttempt(head.id, head.idem_key));
+          if (head && replaced.has(head)) attempts = Math.max(attempts, await countFailedSend(head));
           if (error instanceof ApiError && error.status === 500 && attempts < STUCK_AFTER_ATTEMPTS) {
             const notes = targetIds(write, "node");
             if (notes.length && queue.slice(queue.indexOf(write) + 1).some((later) =>
@@ -847,10 +868,8 @@ async function drain(): Promise<void> {
       // Storage failure is not a server rejection. Keep the same replay key
       // rather than misclassifying a failed local acknowledgement as HTTP.
       // The rows it replaced leave in the same step: one of them left alone would be sent later, over the newer value.
-      if (older.length) {
-        await clearPendingWrite(write.id, write.idem_key, older.map((row) => row.idem_key!));
-        for (const row of older) tellReplayAnswer(row.idem_key, { value: answer });
-      } else await clearPendingWrite(write.id, write.idem_key);
+      await removeRow(write, older);
+      for (const row of older) tellReplayAnswer(row.idem_key, { value: answer });
       await left?.taken();
       // The acknowledged row must be gone before takeSavedTasks checks for a
       // newer queued edit. A failed local update cannot undo or retry the save.
@@ -869,6 +888,8 @@ async function drain(): Promise<void> {
   } catch (error) {
     console.error("Local write queue could not be read or acknowledged", error);
     addToast(t("Could not read or update the local sync queue. Keep this page open and retry syncing."), "error");
+    // (what this page alone holds has no other way out: the next read may find the copy answering again)
+    if (holdsRows()) retryDelayCap = Infinity;
   } finally {
     if (retryDelayCap !== null) scheduleRetry(retryDelayCap); else stopRetry();
     await refreshPendingCount(failure);
@@ -910,7 +931,7 @@ async function holdPlaces(ids: string[]): Promise<void> {
 async function settleReplayedPlaces(): Promise<void> {
   for (const id of await getPlaceReads().catch(() => [])) unsettled.add(id);
   if (!unsettled.size && !unsettledFields.size) return;
-  const queued = await getPendingWrites().catch(() => null);
+  const queued = await queueRows().catch(() => null);
   if (!queued) return;
   for (const id of unsettled) {
     if (queued.some((write) => targetIds(write, "node").includes(id))) continue;
@@ -940,7 +961,7 @@ subscribeApp(() => {
 async function retryIfWaiting(): Promise<void> {
   let queue: PendingWrite[];
   // An unreadable queue has nothing to schedule: the drain that reads it says so.
-  try { queue = await getPendingWrites(); } catch { return; }
+  try { queue = await queueRows(); } catch { return; }
   // Another tab's row counts too: the drain waits for its lock, so it is sent even if that tab dies.
   if (queue.some((write) => !isSendingHere(write.idem_key))) scheduleRetry(WRITE_RETRY_DELAYS_MS[0]);
 }
@@ -968,7 +989,7 @@ const targetKey = (target: WriteTarget) => `${target.kind}:${target.id}`;
  *  how many moved; 0 when the head is not stuck any more. */
 export function moveStuckWritesToRecovery(): Promise<number> {
   return serialized(async () => {
-    const writes = await getPendingWrites();
+    const writes = await queueRows();
     const head = writes[0];
     if (!head || head.attempts < STUCK_AFTER_ATTEMPTS) return 0;
     // When the head is a replaced row, what fails is the first row that is sent.
@@ -987,7 +1008,7 @@ export function moveStuckWritesToRecovery(): Promise<number> {
 /** Whether a durable queued write matches. Callers judge a write by what it
  *  acts on (writeTargets in lib/pendingWriteTargets), never by parsing its path. */
 export async function hasPendingWrite(matches: (write: PendingWrite) => boolean): Promise<boolean> {
-  return (await getPendingWrites()).some(matches);
+  return (await queueRows()).some(matches);
 }
 
 // Each page starts with its own queue lanes and refusal counter. In tests a

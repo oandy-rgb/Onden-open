@@ -7,6 +7,7 @@ const frozen = new AbortController();
  *  lock `withTabLock` holds, withdraws the ones it waits for and asks for none after. A frozen page would keep a lock, or be
  *  given one, and the next page would wait on it; a browser that sees that throws the frozen page out of its cache. */
 export function endTabLocks(): void { frozen.abort(); }
+export function tabLocksEnded(): boolean { return frozen.signal.aborted; }
 
 /** Run `operation` while holding the named cross-tab lock (Web Locks), so two tabs never run it at once.
  *  Where the browser has no Web Locks the operation just runs: one tab at a time is then the best we can do.

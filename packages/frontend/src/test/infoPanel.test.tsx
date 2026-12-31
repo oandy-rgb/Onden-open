@@ -143,27 +143,30 @@ describe("where 「有關」 is drawn", () => {
     panel(dune, { onScreen: false });
     expect(document.querySelector(".note-margin")).toBeNull();
   });
-  it("in a phone's bottom sheet it has the tabs row with the ＋, and ×, Back and a followed link close it", () => {
+  it("in a phone's bottom sheet its header holds the tabs and the ＋, and ×, Back and a followed link close it", () => {
     seed([dune], [book, novel, review]);
     const close = vi.fn();
     const onSelectNode = vi.fn();
     panel(dune, { sheet: close, onSelectNode });
     const sheet = screen.getByRole("region", { name: "Info" });
     expect(sheet).toHaveAttribute("data-height", "half");
-    expect(within(sheet).getByRole("tab", { name: "Related" })).toBeInTheDocument();
-    expect(within(sheet).getByRole("button", { name: "Actions for this note" })).toBeInTheDocument();
+    const header = sheet.querySelector<HTMLElement>(".ui-sheet-header")!;
+    expect(within(header).getByRole("tab", { name: "Related" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Actions for this note" })).toBeInTheDocument();
+    expect(sheet.querySelector(".note-margin-bar")).toBeNull();
     expect(sheet.querySelector(".note-margin")).not.toBeNull();
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(close).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(close).toHaveBeenCalledTimes(2);
   });
-  it("with AI off the sheet has no tab row under its 「資訊」: the ＋ sits in the header and still opens the list", () => {
+  it("with AI off the sheet's header says 「有關」 and has no tabs: the ＋ sits in the header and still opens the list", () => {
     resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: [] } }, online: true });
     panel(dune, { sheet: () => {} });
     const sheet = screen.getByRole("region", { name: "Info" });
     expect(within(sheet).queryByRole("tablist")).toBeNull();
     expect(within(sheet).queryByRole("tabpanel")).toBeNull();
+    expect(within(sheet).getByText("Related")).toBeInTheDocument();
     expect(sheet.querySelector(".note-margin-bar")).toBeNull();
     const add = within(sheet).getByRole("button", { name: "Actions for this note" });
     expect(add.closest(".ui-sheet-header__actions")).not.toBeNull();

@@ -1,7 +1,7 @@
 // This device's record of what was typed into a note with no live-editing room, and how far each part of it got
 // (docs/architecture/proposals/offline-typing-one-record-2026-12-28.md §2, §3). The one owner of: what is on the device, when an
-// editor takes a new writer, which writers a delivery follows, and what is dropped once the server has it. Nothing sends through it
-// yet: saving goes the queue's and the draft journal's way.
+// editor takes a new writer, which writers a delivery follows, and what is dropped once the server has it. An open editor reaches it
+// through draftTyping.ts; typingSender.ts sends it.
 //
 //   const typing = await openTyping(noteId, { text: serverText, day });   // typing.text: what to show (words not sent yet are in it)
 //   typing.record(changes);                                              // every edit of the editor's, from typing.text
@@ -18,6 +18,10 @@
 //    as they are, and a tail is only handed out as lost words, for the person.
 //  - A write the device refuses is tried again by itself; a record another took over from stays until that one is written.
 //  - A record is dropped only when the server has all of it, or its words were given to the person.
+//  - A page frozen in the back/forward cache is gone (webLock.ts endTabLocks): it lets go of its lock once its tail is kept, and does nothing on
+//    the device after that. Its transactions are ended too: WebKit keeps a frozen page's open, and the next page waits on them.
+//  - Losing the workspace (forgetTyping) ends all of it: nothing of its notes stays on the device, and an editor still open here
+//    neither writes its words back nor offers them for sending. The page stays closed to the workspace until it is loaded again.
 
 import { ChangeSet, Text } from "@codemirror/state";
 import { TYPING_AFTER_MAX } from "@onden/markdown/contract";
@@ -26,11 +30,12 @@ import { editsOfChanges, liveEditOf, type EditOp, type LiveEdit, type ReplicaSna
 import { getAccountStorageScope } from "../accountStorage";
 import { changedSpan } from "../changedSpan";
 import { keyedPref, keyedPrefIds } from "../keyedPrefs";
+import { registerModuleState } from "../moduleState";
 import { onPageHide } from "../pageHide";
-import { createSaveDebounce, SAVE_DEBOUNCE_MS } from "../persistScheduler";
+import { createSaveDebounce, draftKeepDelayMs, SAVE_DEBOUNCE_MS } from "../persistScheduler";
 import { getPrefJson, PREFS, removePref, setPrefJson } from "../prefs";
 import { randomUUID } from "../uuid";
-import { canHoldTabLock, heldLockNames, holdLockUntilReleased, withTabLock } from "../webLock";
+import { canHoldTabLock, heldLockNames, holdLockUntilReleased, tabLocksEnded, withTabLock } from "../webLock";
 
 type Slot = ReplicaSnapshot & {
   noteId: string;
@@ -43,6 +48,8 @@ type Slot = ReplicaSnapshot & {
   after: string[];
   /** The text the record draws. */
   screen: string;
+  /** Which state of this writer's record it is: the last edit grows under its number until it settles. */
+  rev: number;
   at: number;
 };
 /** Words that will not go into the note by themselves: `text` as it was on screen, typed on `base`. */
@@ -53,7 +60,8 @@ type Tail = {
   page: string;
   /** The writer it is being recorded under, decided before the record is written: doing it again writes the same record. */
   next?: string;
-  from: { made: number; ops: EditOp[] }[];
+  /** What to add to the record, by the state of it that is found. */
+  from: { rev: number; ops: EditOp[] }[];
   text?: string;
   /** The whole record, only where the page left before it was ever written. */
   record?: Slot;
@@ -68,6 +76,9 @@ export type TypingSend = {
 
 const LOCK = "onden-typing-page:";
 const tailOf = (writer: string) => keyedPref(PREFS.typingTail, writer);
+/** This page forgot the workspace's typing: it keeps none from here on. */
+let forgotten = false;
+const putTail = (writer: string, tail: Tail) => { if (!forgotten) setPrefJson(tailOf(writer), tail); };
 const textOf = (value: string) => Text.of(value.split("\n"));
 /** The number of the last edit `writer` itself has in the record (0: none). */
 const made = (slot: { writer: string; edits: readonly LiveEdit[] }): number => {
@@ -121,18 +132,29 @@ function onKeptText(changes: ChangeSet, text: string): ChangeSet {
 
 // ── the records on IndexedDB, one per account and writer ────────────────────
 
+/** This page's transactions under way. */
+const running = new Set<IDBTransaction>();
+/** The page is frozen from here on (its tail is kept, and says what each state of the record on the device lacks). */
+function endTransactions(): void {
+  for (const tx of running) try { tx.abort(); } catch { /* it has just ended by itself */ }
+}
+
 function disk<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, key: (writer: string) => IDBValidKey) => () => T): Promise<T> {
   const scope = getAccountStorageScope();
+  // (never answered: the page is opened anew when it comes back)
+  if (tabLocksEnded()) return new Promise(() => {});
   return new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open("onden-typing", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("records");
     open.onsuccess = () => resolve(open.result);
     open.onerror = () => reject(open.error);
   }).then((db) => new Promise<T>((resolve, reject) => {
+    if (tabLocksEnded()) { db.close(); return; }
     const tx = db.transaction("records", mode);
+    running.add(tx);
     const result = run(tx.objectStore("records"), (writer) => [scope, writer]);
-    tx.oncomplete = () => { db.close(); resolve(result()); };
-    tx.onabort = () => { db.close(); reject(tx.error ?? new DOMException("typing record transaction aborted", "AbortError")); };
+    tx.oncomplete = () => { running.delete(tx); db.close(); resolve(result()); };
+    tx.onabort = () => { running.delete(tx); db.close(); reject(tx.error ?? new DOMException("typing record transaction aborted", "AbortError")); };
   }));
 }
 
@@ -149,7 +171,7 @@ const allSlots = (): Promise<Slot[]> => disk("readonly", (store) => {
   return () => found;
 });
 const slotsOf = async (noteId: string): Promise<Slot[]> => (await allSlots()).filter((s) => s.noteId === noteId);
-const put = (slot: Slot) => disk("readwrite", (store, key) => { store.put(slot, key(slot.writer)); return () => {}; });
+const put = (slot: Slot) => disk("readwrite", (store, key) => { if (!forgotten) store.put(slot, key(slot.writer)); return () => {}; });
 /** Drops `writer`'s record. With `upTo`, only where it has nothing past that edit, on disk or in a tail (its page writes on). */
 const drop = (writer: string, upTo?: number) => disk("readwrite", (store, key) => {
   const read = store.get(key(writer));
@@ -159,6 +181,16 @@ const drop = (writer: string, upTo?: number) => disk("readwrite", (store, key) =
   };
   return () => {};
 });
+
+/** Access to the workspace ended: every record and tail this account has here goes, and this page keeps no more (see the rules above). */
+export async function forgetTyping(): Promise<void> {
+  forgotten = true;
+  for (const writer of keyedPrefIds(PREFS.typingTail)) removePref(tailOf(writer));
+  const scope = getAccountStorageScope();
+  // (every [scope, writer] key: an array sorts after any string)
+  await disk("readwrite", (store) => { store.delete(IDBKeyRange.bound([scope], [scope, []])); return () => {}; });
+}
+registerModuleState({ name: "typingRecord", scope: "page", clear: () => { forgotten = false; running.clear(); } });
 
 // ── what pages that are gone left ───────────────────────────────────────────
 
@@ -175,7 +207,7 @@ async function goneRecords(noteId: string): Promise<{ slots: Slot[]; isGone: (of
 
 /** What a tail adds to its record: null where the record has moved on since (it holds those words). */
 function tailText(slot: Slot, tail: Tail): string | null {
-  const from = tail.from.find((t) => t.made === made(slot));
+  const from = tail.from.find((t) => t.rev === slot.rev);
   return from ? applied(slot.screen, from.ops) : null;
 }
 
@@ -192,9 +224,9 @@ function takeInTails(noteId: string): Promise<void> {
       const screen = slot ? tailText(slot, tail) : null;
       if (slot && screen !== null && screen !== slot.screen) {
         const next = tail.next ?? randomUUID();
-        setPrefJson(tailOf(writer), { ...tail, next });
+        putTail(writer, { ...tail, next });
         const edit = liveEditOf(next, 1, headsOf(slot), ChangeSet.of(changedSpan(slot.screen, screen), slot.screen.length), textOf(slot.screen));
-        await put({ ...slot, writer: next, page: "", edits: [...slot.edits, edit], born: { ...slot.born, [next]: slot.born[writer]! }, after: [...slot.after, writer], screen, at: Date.now() });
+        await put({ ...slot, writer: next, page: "", edits: [...slot.edits, edit], born: { ...slot.born, [next]: slot.born[writer]! }, after: [...slot.after, writer], screen, rev: 0, at: Date.now() });
       }
       removePref(tailOf(writer));
     }
@@ -231,7 +263,7 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
   const page = randomUUID();
   const fresh = (base: string): Slot => {
     const writer = randomUUID();
-    return { noteId, writer, page, base, heads: [], edits: [], born: { [writer]: day }, after: [], screen: base, at: Date.now() };
+    return { noteId, writer, page, base, heads: [], edits: [], born: { [writer]: day }, after: [], screen: base, rev: 0, at: Date.now() };
   };
   let slot = fresh(text);
   const release = await holdLockUntilReleased(LOCK + page);
@@ -252,7 +284,14 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
   /** Where the editor goes on typing on a text behind this one (`typed`): the way from its text to this one. Carried from key to
    *  key, never found anew: a difference would take in what was typed on the same line, and a letter taken back would stay. */
   let behind: { at: string; to: string; by: ChangeSet } | null = null;
+  /** The record with what is not settled yet as its last edit: what goes to the device. No page sends it before it settles (one
+   *  that takes it up from the device does so once this page is gone, and then it grows no more). */
+  const whole = (): Slot => {
+    const edit = pending && liveEditOf(slot.writer, made(slot) + 1, headsOf(slot), pending, textOf(slot.screen));
+    return edit?.ops.length ? { ...slot, edits: [...slot.edits, edit], screen: doc.toString() } : slot;
+  };
   let onDisk: Slot | null = null;
+  const isOnDisk = () => onDisk?.writer === slot.writer && onDisk.rev === slot.rev;
   let writing: Slot | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   const later = (step: () => Promise<unknown>) => { queue = queue.then(step).catch(() => {}); };
@@ -264,9 +303,8 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
   const debounce = createSaveDebounce(SAVE_DEBOUNCE_MS.overview);
 
   const save = () => later(async () => {
-    const next = slot;
-    if (next === onDisk) return;
-    writing = next;
+    if (isOnDisk()) return;
+    const next = writing = whole();
     try { await put(next); onDisk = next; }
     catch (error) {
       // the words must not stay in memory alone: written again by itself
@@ -274,39 +312,56 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
       throw error;
     } finally { writing = null; }
     for (const old of replaced.splice(0)) { await drop(old); removePref(tailOf(old)); }
-    if (next === slot && !pending) removePref(tailOf(next.writer));
+    if (isOnDisk()) removePref(tailOf(next.writer));
   });
   save();
 
   const settle = () => {
     debounce.cancel();
     if (!pending) return;
-    const edit = liveEditOf(slot.writer, made(slot) + 1, headsOf(slot), pending, textOf(slot.screen));
+    // (typed and taken back: an edit of nothing is one the server does not take, and `whole` has none)
+    slot = whole();
     pending = null;
-    // (typed and taken back: an edit of nothing is one the server does not take)
-    if (edit.ops.length === 0) return;
-    slot = { ...slot, edits: [...slot.edits, edit], screen: doc.toString() };
     save();
   };
 
+  let soon: ReturnType<typeof setTimeout> | null = null;
+  /** As soon after a key as the draft's own saves keep theirs (draftJournal.ts): a browser that is ended sends no event. */
+  const keepSoon = () => {
+    soon ??= setTimeout(() => {
+      soon = null;
+      // (without Web Locks any page may send what it finds, so nothing there may grow)
+      if (canHoldTabLock()) save(); else settle();
+    }, draftKeepDelayMs(slot.base.length + doc.length));
+  };
+
+  /** The page was frozen: the next one has the words from here on, and this one keeps nothing more. */
+  let left = false;
   /** The page is going: what the disk may not have, at once. Against both what is written and what is being written. */
   const keepTail = () => {
+    if (left) return;
     const screen = doc.toString();
     const from = [onDisk, writing].flatMap((s) => (s && s.writer === slot.writer && s.screen !== screen
-      ? [{ made: made(s), ops: editsOfChanges([changedSpan(s.screen, screen)], textOf(s.screen)) }] : []));
+      ? [{ rev: s.rev, ops: editsOfChanges([changedSpan(s.screen, screen)], textOf(s.screen)) }] : []));
     const unwritten = onDisk?.writer !== slot.writer;
     // (nothing to keep: all of it is on the device, or nothing was typed. A tail kept earlier says words since taken back)
-    if (!from.length && !(unwritten && (screen !== slot.base || slot.edits.length > 0))) { removePref(tailOf(slot.writer)); return; }
-    setPrefJson(tailOf(slot.writer), {
+    if (!from.length && !(unwritten && whole().edits.length > 0)) { removePref(tailOf(slot.writer)); return; }
+    putTail(slot.writer, {
       noteId,
       page,
-      // never written: the record being written stays a starting point (a leaving calls this twice, settling in between)
-      from: unwritten ? [...from, { made: made(slot), ops: editsOfChanges([changedSpan(slot.screen, screen)], textOf(slot.screen)) }] : from,
-      ...(unwritten ? { record: slot } : {}),
+      from,
+      ...(unwritten ? { record: whole() } : {}),
       ...(canHoldTabLock() ? {} : { text: screen }),
-    } satisfies Tail);
+    });
   };
-  let unhook = onPageHide(() => { keepTail(); settle(); });
+  const leave = () => {
+    keepTail();
+    if (!tabLocksEnded()) { settle(); return; }
+    left = true;
+    endTransactions();
+    release();
+  };
+  const unhook = onPageHide(leave);
 
   /** A new writer on `base`, showing `screen`; the old one's record goes once the new one is written. */
   const renew = (base: string, screen: string) => {
@@ -328,6 +383,7 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
   /** The records this editor may deliver or give up: its own, as it is in memory, and those of pages that are gone (a tail taken in
    *  first). A page that is still there delivers its own: dropping it from here would take the ground from under its next tail. */
   const records = async (): Promise<Slot[]> => {
+    if (forgotten) return [];
     await takeInTails(noteId).catch(() => {});
     const read = await goneRecords(noteId).catch(() => ({ slots: [], isGone: () => false }));
     // (without Web Locks no page is known to be there: any record may be delivered, as it is)
@@ -342,7 +398,7 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
     /** Whether any of it is still to be taken by the server (its own edits, or the words of an earlier page it was made on). */
     get unsent(): boolean { return !!pending || made(slot) > 0 || (slot.after.length > 0 && slot.screen !== slot.base); },
     /** Whether all of it is on the device (false: say so, and ask before leaving). */
-    get onDevice(): boolean { return !pending && onDisk === slot; },
+    get onDevice(): boolean { return isOnDisk(); },
 
     /** One change of the editor's to `text`. */
     record(edit: ChangeSet): void {
@@ -350,7 +406,10 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
       const changes = onKeptText(edit, doc.toString());
       pending = pending ? pending.compose(changes) : changes;
       doc = changes.apply(doc);
+      slot = { ...slot, rev: slot.rev + 1 };
       debounce.run(settle);
+      // (all of it taken back: at once, or a page ended now would bring it again)
+      if (doc.length === slot.base.length && doc.toString() === slot.base) save(); else keepSoon();
     },
 
     /** The editor's text went from `before` to `after` (both as it counts line breaks). Where the record holds something else
@@ -366,7 +425,7 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
     },
 
     /** Resolves once what is settled so far has been tried on the device. */
-    async written(): Promise<void> { settle(); if (onDisk !== slot) save(); await queue; },
+    async written(): Promise<void> { settle(); if (!isOnDisk()) save(); await queue; },
 
     /** The next delivery: the oldest record here whose earlier ones are all taken. Sent after it is on the device (and where the
      *  device takes nothing, all the same). */
@@ -427,17 +486,17 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
       };
     },
 
-    /** The editor closes: what it typed stays on the device for a later page to deliver. The tail first: the page may go
-     *  (or the device refuse the write) before the record is written, and nothing listens for the leaving after this. */
+    /** The editor closes: what it typed stays on the device for a later page to deliver. The tail first: the page may be ended
+     *  (or the device refuse the write) before the record is written. */
     async close(): Promise<void> {
       keepTail();
-      unhook();
-      unhook = () => {};
       await this.written();
       closed = true;
       again.cancel();
+      if (soon) clearTimeout(soon);
       if (made(slot) === 0) later(() => drop(slot.writer));
       await queue;
+      unhook();
       release();
     },
   };
@@ -449,12 +508,15 @@ export function leavingBeforeOpen(noteId: string, day: string): { keep(base: str
   const page = randomUUID();
   const writer = randomUUID();
   const lock = holdLockUntilReleased(LOCK + page);
+  let left = false;
   return {
     keep(base, screen) {
+      if (left) return;
+      if (tabLocksEnded()) { left = true; void lock.then((release) => release()); }
       if (screen === base) return;
       const edit = liveEditOf(writer, 1, [], ChangeSet.of(changedSpan(base, screen), base.length), textOf(base));
-      const record: Slot = { noteId, writer, page, base, heads: [], edits: [edit], born: { [writer]: day }, after: [], screen, at: Date.now() };
-      setPrefJson(tailOf(writer), { noteId, page, from: [], record, ...(canHoldTabLock() ? {} : { text: screen }) } satisfies Tail);
+      const record: Slot = { noteId, writer, page, base, heads: [], edits: [edit], born: { [writer]: day }, after: [], screen, rev: 0, at: Date.now() };
+      putTail(writer, { noteId, page, from: [], record, ...(canHoldTabLock() ? {} : { text: screen }) });
     },
     drop() {
       removePref(tailOf(writer));

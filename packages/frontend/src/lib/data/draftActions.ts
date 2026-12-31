@@ -25,7 +25,7 @@ import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./wri
 import { type WriteRequest } from "./writeQueue";
 import { draftJournal } from "./draftJournal";
 import { createNoteSaves } from "./noteSaves";
-import { SENDS_TYPING } from "./typingDue";
+import { RECORDS_TYPING } from "./typingDue";
 import { makeDraftTyping, type TypingStatus } from "./draftTyping";
 import { noteSizeProblem } from "@onden/markdown";
 import { todayId } from "../localDate";
@@ -91,9 +91,9 @@ function publish(d: Draft, status: SaveStatus): void {
 const STATUS_ORDER: SaveStatus[] = ["saved", "queued", "held", "saving", "unsaved", "rejected"];
 const worse = (a: SaveStatus, b: TypingStatus): SaveStatus => (STATUS_ORDER.indexOf(b) > STATUS_ORDER.indexOf(a) ? b : a);
 
-// The one place the switch of recorded typing is read for the editor: on, a note in no live-editing room keeps its body in this
-// device's typing record (draftTyping.ts) and the draft's saves carry the title only; off, `typing` is null and nothing differs.
-const typing = SENDS_TYPING ? makeDraftTyping({
+// A note in no live-editing room keeps its body in this device's typing record (draftTyping.ts), and the draft's saves carry the title
+// only. Null on a page with no place for such a record: there the draft's saves carry both.
+const typing = RECORDS_TYPING ? makeDraftTyping({
   show(nodeId, markdown) {
     const d = open.get(nodeId);
     if (!d || bodyKeeper(nodeId) === "room") return;

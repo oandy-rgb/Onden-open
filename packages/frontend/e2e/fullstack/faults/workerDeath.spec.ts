@@ -15,7 +15,7 @@
 // unit level.
 import { test, expect } from "@playwright/test";
 import {
-  FAULTS_TAG, expectColdConvergence, openNote, seedNote, serverMarkdown, skipUnlessRequested, typeInNote, uniqueToken,
+  FAULTS_TAG, expectColdConvergence, expectServerHas, openNote, seedNote, serverMarkdown, skipUnlessRequested, typeInNote, uniqueToken,
 } from "./faultKit";
 
 test.beforeEach(skipUnlessRequested);
@@ -45,5 +45,7 @@ test("7: a dead local-db worker must not hang saving", { tag: FAULTS_TAG }, asyn
     }, { timeout: 30_000, message: "within 30 s of the worker dying the text must be saved or the app must say why not" })
     .not.toBe("hung");
 
+  // The save goes on by itself after the notice; the cold probe closes this page, so it is waited for here.
+  await expectServerHas(page, id, [text]);
   await expectColdConvergence(page.context(), id, [text]);
 });

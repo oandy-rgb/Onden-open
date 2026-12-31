@@ -1,7 +1,7 @@
 /* 「有關」 (NoteMargin): sentences like margin notes, a quiet paragraph, then tags and paragraphs. */
-.note-margin { display: flex; flex-direction: column; gap: var(--ac-space-8); padding-top: var(--ac-space-8); min-width: 0; }
+.note-margin { display: flex; flex-direction: column; gap: var(--ac-space-9); padding-top: var(--ac-space-8); min-width: 0; }
 .info-panel:has(.note-margin) { padding-inline: var(--ac-space-8); }
-.note-margin-sentences { display: flex; flex-direction: column; gap: var(--ac-space-10); }
+.note-margin-sentences { display: flex; flex-direction: column; gap: var(--ac-space-8); }
 .note-margin-quote { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .note-margin .note-margin-sentence { padding: 0; border: 0; background: transparent; color: var(--ac-ink); font-family: var(--ac-font-serif); font-size: var(--ac-fs-prose); line-height: var(--ac-lh-quote); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 @media (pointer: coarse) { .note-margin .note-margin-sentence { min-height: var(--ac-tap); } }
@@ -39,7 +39,9 @@
 .note-margin-action-name { font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-regular); color: var(--ac-muted); }
 
 /* Phone: the bottom sheet (NoteInfoSheet). The panel scrolls inside it; its ＋ list takes part of the sheet's room. */
-.note-info-sheet .info-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The header starts on the line both tabs' text starts on. */
+.note-info-sheet .ui-sheet-header { padding-left: var(--ac-space-8); }
+.note-info-sheet .info-panel { flex: 1; padding-inline: var(--ac-space-8); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .note-info-sheet .info-panel--ai { overflow: hidden; }
 .note-info-sheet .info-panel-tabs { background: var(--ac-elevated); }
 .note-info-sheet .info-panel-tabs > .note-margin-actions { max-height: calc(var(--ui-dock-room) * .4); }

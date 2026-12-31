@@ -55,7 +55,6 @@ beforeEach(() => {
 describe("reads an open screen waits on, on a network that never answers", () => {
   it.each([
     ["the note's saved views", () => reads.views.list({ kind: "node", id: NOTE })],
-    ["a view's rows", () => reads.views.run({ kind: "node", id: NOTE }, "v1")],
     ["the spaces", () => reads.people.spaces()],
     ["the note itself", () => reads.notes.full(NOTE)],
     ["the note's versions", () => reads.notes.rawVersions(NOTE)],

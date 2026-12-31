@@ -4,12 +4,12 @@ import { useTagRows, useAllNodes } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
 import { displayTitle } from "../../lib/noteLabel";
 import { nodeIndexOf } from "../../lib/nodeIndex";
-import { CANVAS_TAB, CONTENT_TAB } from "../../lib/viewTabs";
+import { CANVAS_TAB } from "../../lib/viewTabs";
 import type { PaneTarget } from "../../lib/splitView";
 import { viewLabel } from "../../hooks/shellNavigation";
 import { usePaneSize } from "../../hooks/usePaneSize";
 import { NoteTabActions, type NoteActionsWiring } from "../WiredNoteActions";
-import { ViewTabs, ViewStripBar, ViewStripProvider, useViewStripHost, useViewOwner } from "../viewTabs";
+import { ViewTabs, ViewStripBar, ViewStripProvider, useDrawnViewLayout, useViewStripHost, useViewOwner } from "../viewTabs";
 import EmptyState from "../EmptyState";
 import { PaneEditor, PaneView, type FunctionPageProps } from "../workspace";
 import type { useOverviewMode } from "../../hooks/useOverviewMode";
@@ -68,6 +68,8 @@ function PaneNote({ target, home, openModule, board, swapped, openWikilink, open
   const tag = tags?.find((g) => g.id === target.id) ?? null;
   const info = useViewOwner(node, tag);
   const activeKey = target.tab;
+  // The editor is the body unless the board or a drawn view tab is; its header then has the note's ⋯.
+  const drawnView = useDrawnViewLayout(info?.owner ?? null, activeKey);
   const selectTab = (tab: string) => onChangeTarget({ ...target, tab });
   const strip = useViewStripHost(true);
   const versions = usePageVersions(node);
@@ -84,7 +86,6 @@ function PaneNote({ target, home, openModule, board, swapped, openWikilink, open
         <PaneEditor key={node.id} paneNode={node}
           home={{ ...home, onOpenNode: follow, onOpenTagView: follow, onOpenModule: openModule }}
           noteActions={noteActions} nodeVersions={versions} onCreateFirst={() => {}} onFollowLink={follow}
-          onOpenCanvas={id => onChangeTarget({ kind: "note", id, tab: CANVAS_TAB })}
           onOpenWikilink={(label, targetId, blockId) => void openWikilink(label, targetId, node, blockId, { openNote: destination() })} />
       </div>
     );
@@ -96,14 +97,14 @@ function PaneNote({ target, home, openModule, board, swapped, openWikilink, open
         <ViewStripBar toolsRef={strip.toolsRef} moreRef={strip.moreRef} page={{ target, name, atLeft: swapped === true }}>
           {info && (
             <ViewTabs opposite={swapped ? "right" : "left"} owner={info.owner} activeKey={activeKey} earnsWhiteboard={info.hasBoard} retiredBoard={info.retiredBoard}
-              canManage={info.canManage} fields={info.fields} onSelect={selectTab} />
+              canManage={info.canManage} onSelect={selectTab} />
           )}
         </ViewStripBar>
-        {node && !tag && activeKey !== CONTENT_TAB && noteActions && (
+        {node && !tag && (activeKey === CANVAS_TAB || drawnView) && noteActions && (
           <NoteTabActions node={node} wiring={noteActions} nodeVersions={versions} onSelectNode={follow} />
         )}
         <div className="split-pane-body">
-          <PaneView owner={info} tag={tag} activeKey={activeKey} onOpenNote={follow} onOpenView={selectTab}
+          <PaneView owner={info} tag={tag} activeKey={activeKey} onOpenNote={follow}
             refresh={refresh} openTagsOverview={openTagsOverview}>{body}</PaneView>
         </div>
       </ViewStripProvider>

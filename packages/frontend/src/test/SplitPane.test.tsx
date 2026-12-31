@@ -85,6 +85,13 @@ describe("SplitPane", () => {
     }
   });
 
+  it("a tab that is not drawn leaves the note with one ⋯, the editor's", async () => {
+    const noteActions = { exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false };
+    render(<SplitPane target={{ kind: "note", id: "n1", tab: "gone" }} {...handlers()} noteActions={noteActions} />);
+    await screen.findByRole("textbox", { name: /title/i });
+    expect(screen.getAllByTitle("More actions")).toHaveLength(1);
+  });
+
   it("a function page is the same outlet the left uses, named in the header", () => {
     const h = handlers();
     render(<SplitPane target={{ kind: "page", mode: "tasks" }} {...h} />);
@@ -140,18 +147,6 @@ describe("SplitPane", () => {
     expect(h.destination).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledWith("parent");
     expect(screen.queryByRole("dialog", { name: "All tags" })).toBeNull();
-  });
-
-  it("opens the named board from a note's relationships in the same pane", async () => {
-    const h = handlers();
-    resetAppState({ data: {
-      ...noWorkspaceData, nodes: [node("n1", "Reading notes"), node("n2", "Other")],
-      canvas_memberships: [{ node_id: "n1", canvas_id: "n2", canvas_title: "Other" }],
-    }, online: true });
-    render(<SplitPane swapped target={{ kind: "note", id: "n1", tab: "content" }} {...h} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Other" }));
-    expect(h.onChangeTarget).toHaveBeenCalledWith({ kind: "note", id: "n2", tab: "canvas" });
-    expect(h.destination).not.toHaveBeenCalled();
   });
 
   it("joins the right note without changing the left draft", async () => {

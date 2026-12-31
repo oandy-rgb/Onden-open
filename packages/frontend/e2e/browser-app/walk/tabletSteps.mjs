@@ -218,13 +218,13 @@ export const slidesTabAndPlay = step("8 加簡報分頁並播放", async (w) => 
   await reach(w, TAB_ROW_ADD(w), "新增檢視（＋）");
 });
 
-/** 9. A table tab. */
-export const tableTab = step("9 加表格分頁", async (w) => {
+/** 9. A handwriting tab. */
+export const inkTab = step("9 加手寫分頁", async (w) => {
   const { page, report } = w;
   await use(w, TAB_ROW_ADD(w));
-  await use(w, dialog(w).getByText("表格", { exact: true }).first());
-  await page.getByRole("tab", { name: "表格" }).first().waitFor({ state: "visible", ...WAIT });
-  report.check(true, "分頁列多了「表格」");
+  await use(w, dialog(w).getByText("手寫", { exact: true }).first());
+  await page.getByRole("tab", { name: "手寫" }).first().waitFor({ state: "visible", ...WAIT });
+  report.check(true, "分頁列多了「手寫」");
   await use(w, page.getByRole("tab", { name: "內容" }).first()); // the note's history is on its text page, so a person goes back to it
   const history = page.getByRole("button", { name: /打開這篇筆記的歷史/ });
   await settledRect(history.first()); // the text page has finished laying out

@@ -93,15 +93,13 @@ export type TagPageProps = {
   canManage?: boolean;
   /** 「全部標籤」 in the breadcrumb: the Tags page. */
   onOpenTagsOverview?: () => void;
-  /** A phone's table or board tab of the tag: only the path, the title and what ⋯ opens; the view is drawn under it. */
-  headOnly?: boolean;
 };
 
 export default function SchemaLens(props: TagPageProps) {
   return <TagPage key={props.tag.id} {...props} />;
 }
 
-function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], onDeleteNode, canManage = false, onOpenTagsOverview, headOnly = false }: TagPageProps) {
+function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], onDeleteNode, canManage = false, onOpenTagsOverview }: TagPageProps) {
   const isImported = useModuleFilter();
   const t = useT();
   const phone = usePhonePage();
@@ -176,7 +174,7 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
   }
 
   return (
-    <div className={classNames(!headOnly && "schema-lens", "tag-page", phone && "tag-page--phone")}>
+    <div className={classNames("schema-lens", "tag-page", phone && "tag-page--phone")}>
       <div className="tag-page-main">
       <TagBreadcrumb tagName={tagDisplayName(tag)} ancestors={tree.ancestors} onOpenNode={onOpenNode} onOpenTagsOverview={onOpenTagsOverview} />
       <TagHead tag={tag} parentPath={tree.parentPath} savingLabel={structure.savingNotice}
@@ -196,13 +194,13 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
 
       <HiddenTagNote hide={hide} />
 
-      {!headOnly && <div className="tag-page-lead">
+      <div className="tag-page-lead">
       <TagDescription markdown={tagNode?.markdown ?? tag.markdown ?? ""} canEdit={canManage && !!tagNode} onSave={saveDescription} />
 
       <div ref={fieldsRow}>
         <FieldChips tag={tag} draft={structure.draft} fieldModel={fieldModel} tree={tree} canManage={canEditStructure} />
       </div>
-      </div>}
+      </div>
       {(!phone || functionsOpen || openPanel !== null) && <FunctionsRow tag={tag} online={online} canManage={canEditStructure} fns={fns} tree={tree}
         openPanel={openPanel} busy={structure.changeDisabled || structure.functionBusy !== null}
         onTogglePanel={(id) => setOpenPanel((open) => open === id ? null : id)}
@@ -222,7 +220,7 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
         </p>
       )}
 
-      {!headOnly && tagPageSectionsOf(isImported).map(({ moduleId, Section }) => (
+      {tagPageSectionsOf(isImported).map(({ moduleId, Section }) => (
         <Suspense key={moduleId} fallback={null}>
           <Section tag={tag} online={online} canManage={canManage} onOpenNode={(id) => onOpenNode?.(id)} />
         </Suspense>
@@ -236,15 +234,14 @@ function TagPage({ tag, online, onSaved, nodes = [], onOpenNode, allTags = [], o
         </div>
       )}
 
-      {!headOnly && <TagMembers tag={tag} instances={instances}
+      <TagMembers tag={tag} instances={instances}
         childTags={childTagIds.flatMap((id) => tree.tagById.get(id) ?? [])}
         extenderTags={extenderIds.flatMap((id) => tree.tagById.get(id) ?? [])}
-        fieldModel={fieldModel} onOpenNode={onOpenNode} onSaved={onSaved} />}
+        fieldModel={fieldModel} onOpenNode={onOpenNode} onSaved={onSaved} />
 
       </div>
 
-      {/* The view tabs have their own (TagFieldsHost). */}
-      {!headOnly && <FieldPopover tag={tag} draft={structure.draft} fieldModel={fieldModel} fieldUsage={fieldUsage} canManage={canEditStructure} />}
+      <FieldPopover tag={tag} draft={structure.draft} fieldModel={fieldModel} fieldUsage={fieldUsage} canManage={canEditStructure} />
     </div>
   );
 }

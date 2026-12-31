@@ -27,6 +27,7 @@ import { setLocalePref } from "../lib/i18n";
 import { todayId } from "../lib/localDate";
 import type { LiveTick } from "../lib/liveEvents";
 import { ECHO_MS, _resetLiveInvalidationForTests, noteLocalWrite } from "../lib/liveInvalidation";
+import type { NoteFunctionRow } from "../modules";
 import { useNoteFunctions } from "../hooks/useNoteFunctions";
 import { useNextUp } from "../hooks/useNextUp";
 import { useTaskBoard } from "../modules/tasks/useTaskBoard";
@@ -96,8 +97,14 @@ const nav = { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() };
 const today = () => todayId();
 const task = (id: string, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: "n1", title: id, status: "todo", when_date: today(), time: "23:58", ...extra } as NodeTask);
 
-type Seen = { panel: number | undefined; details: string[]; ids: string[]; board: string[]; planned: boolean; day: string[]; timeline: string[]; next: string | null };
-/** Every render of each place that shows tasks (the panel badge and details, the task read, the Tasks page, the day, the timeline, Next up), side by side. */
+/** How many tasks the panel's sentence names; undefined when it names none. */
+const countSaid = (row: NoteFunctionRow | undefined): number | undefined => {
+  const said = (row?.line ?? []).map((part) => (typeof part === "string" ? part : part.text)).join("");
+  const found = /has (\d+) tasks?/.exec(said);
+  return found ? Number(found[1]) : undefined;
+};
+type Seen = { panel: number | undefined; ids: string[]; board: string[]; planned: boolean; day: string[]; timeline: string[]; next: string | null };
+/** Every render of each place that shows tasks (the panel sentence, the task read, the Tasks page, the day, the timeline, Next up), side by side. */
 function openScreens(tasks: NodeTask[], nodes = [note]) {
   resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_id: "member", actor_role: "admin", actor_is_owner: true, nodes, tasks, workspace: { ...noWorkspaceData.workspace, id: "work", modules: ["tasks", "daily"] } } });
   const renders: Seen[] = [];
@@ -110,7 +117,7 @@ function openScreens(tasks: NodeTask[], nodes = [note]) {
     const planned = useDayMarks(true).planned.has(today());
     const next = useNextUp()?.item.title ?? null;
     const timeline = useGridDays([today()], today(), today()).days[0]!.items.flatMap((item) => item.ref?.type === "task" ? [item.ref.id] : []).sort();
-    const seen = { status: read.status, panel: row?.badge?.n, details: [...(row?.details ?? [])].sort(), ids, board, planned, day, timeline, next };
+    const seen = { status: read.status, panel: countSaid(row), ids, board, planned, day, timeline, next };
     renders.push(seen);
     return seen;
   });
@@ -159,7 +166,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
       expect(seen.timeline).toEqual(seen.board);
       expect(seen.day).toEqual(seen.board);
       expect(seen.ids).toEqual(seen.board);
-      expect(seen.details).toEqual(seen.board);
+      expect(seen.panel ?? 0).toBe(seen.board.length);
       expect(seen.panel ?? 0).toBe(seen.board.length);
     }
     expect(server.rereads).toBe(0);
@@ -173,7 +180,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     await flush();
     const start = renders.length;
     const showing = (row: NodeTask) => ({
-      panel: 1, details: [row.title], ids: [row.id], board: [row.id], day: [row.id], timeline: [row.id], next: row.title,
+      panel: 1, ids: [row.id], board: [row.id], day: [row.id], timeline: [row.id], next: row.title,
     });
     let release!: () => void;
     const delayed = new Promise<void>(resolve => { release = resolve; });
@@ -217,7 +224,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     await act(async () => { setAppState({ online: true }); await flushPendingWrites(); });
     expect(await getPendingWrites()).toEqual([]);
     expect(result.current).toMatchObject({
-      status: "current", panel: 1, details: ["saved"], ids: ["saved"], board: ["saved"],
+      status: "current", panel: 1, ids: ["saved"], board: ["saved"],
       day: ["saved"], timeline: ["saved"], next: "saved",
     });
     expect(JSON.parse(create.mock.calls[0]![0].body)).toMatchObject({ return_tasks: true });
@@ -304,7 +311,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     expect(patch).toHaveBeenCalledTimes(later ? 2 : 1);
     expect(getAppState().data.tasks).toEqual([actual]);
     expect(applySync).toHaveBeenCalledWith(expect.objectContaining({ tasks: { upsert: [actual], delete: [] } }));
-    expect(result.current).toMatchObject({ status: "current", details: [actual.title], next: actual.title,
+    expect(result.current).toMatchObject({ status: "current", next: actual.title,
       board: ["read"], day: ["read"], timeline: ["read"] });
   });
 
@@ -362,9 +369,9 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     expect(getAppState().data.tasks).toEqual([original]);
     expect(readProjection).toHaveBeenCalledWith(["read"]);
     // The server row is current, but the recovery entries still signal an unsaved edit.
-    expect(result.current).toMatchObject({ status: "failed", details: ["read"], next: "read" });
+    expect(result.current).toMatchObject({ status: "failed", next: "read" });
     await act(async () => { for (const card of cards) await removeRecoveryWrite(card.id); });
-    expect(result.current).toMatchObject({ status: "current", details: ["read"], next: "read" });
+    expect(result.current).toMatchObject({ status: "current", next: "read" });
   });
 
   it("a lost reply and a deduplicated retry leave the task replacement to reconnect sync", async () => {
@@ -409,7 +416,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
       expect(readDelta.mock.calls).toEqual([[0], [1]]);
       expect(setLastEventId).toHaveBeenCalledWith(1);
       expect(patch).toHaveBeenCalledTimes(2);
-      expect(result.current).toMatchObject({ status: "current", ids: ["saved"], board: ["saved"], details: ["saved"],
+      expect(result.current).toMatchObject({ status: "current", ids: ["saved"], board: ["saved"],
         panel: 1, day: ["saved"], timeline: ["saved"], next: "saved" });
       for (const view of renders) {
         expect(view.ids).toEqual(view.board);
@@ -493,7 +500,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     expect(JSON.parse(patch.mock.calls[0]![0].body)).toMatchObject({ return_tasks: true });
     expect(await getPendingWrites()).toEqual([]);
     expect(result.current).toMatchObject({
-      status: "current", panel: 1, details: ["saved"], ids: ["saved"], board: ["saved"],
+      status: "current", panel: 1, ids: ["saved"], board: ["saved"],
       day: ["saved"], timeline: ["saved"], next: "saved",
     });
     expect(server.rereads).toBe(0);
@@ -510,7 +517,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     expect(await getPendingWrites()).toEqual([]);
     expect(getNode(note.id)?.label_tag_ids).toContain("topic");
     expect(result.current).toMatchObject({
-      status: "current", panel: 1, details: ["saved"], ids: ["saved"], board: ["saved"],
+      status: "current", panel: 1, ids: ["saved"], board: ["saved"],
       day: ["saved"], timeline: ["saved"], next: "saved",
     });
     expect(server.rereads).toBe(0);
@@ -530,7 +537,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
     expect(await getPendingWrites()).toEqual([]);
     expect(getNode(note.id)?.title).toBe("Books");
     expect(result.current).toMatchObject({
-      status: "current", panel: 1, details: ["saved"], ids: ["saved"], board: ["saved"],
+      status: "current", panel: 1, ids: ["saved"], board: ["saved"],
       day: ["saved"], timeline: ["saved"], next: "saved",
     });
     expect(server.rereads).toBe(0);
@@ -657,7 +664,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
       expect(seen.timeline).toEqual(seen.board);
       expect(seen.day).toEqual(seen.board);
       expect(seen.ids).toEqual(seen.board);
-      expect(seen.details).toEqual(seen.board);
+      expect(seen.panel ?? 0).toBe(seen.board.length);
       const shown = [seen.panel === 1, seen.board.length === 1, seen.planned, seen.next !== null];
       expect(new Set(shown).size, JSON.stringify(seen)).toBe(1);
     }

@@ -219,7 +219,7 @@ test("view tab rename: Enter mid-composition keeps the field open; Escape mid-co
   await ready(page, `/?view=notes&node=${parent}`);
   const tabs = page.getByRole("tablist", { name: new RegExp(`視圖${stamp}`) });
   await page.locator(".view-tabs .view-tab--add").click();
-  await page.getByRole("dialog").getByRole("button", { name: /表格|Table/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: /簡報|Slides/ }).first().click();
   const tab = tabs.getByRole("tab").nth(1);
   await expect(tab).toHaveAttribute("aria-selected", "true");
   await tab.click({ button: "right" });

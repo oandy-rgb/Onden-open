@@ -74,7 +74,6 @@ describe("a month of days to pick from (components/ui/MonthGrid)", () => {
   it("one component draws a month to pick a day from; the diary and the date picker both use it", () => {
     // A second hand-drawn month went crooked on the phone (2026-11-01): numbers off-centre, a fixed 308px grid.
     expectOnlyOwner(/\bbuildMonthGrid\(/, ["components/ui/MonthGrid.tsx"], {
-      "modules/calendar/CalendarLayout.tsx": "the calendar view: a page-size month whose cells hold the notes of each day, not a day picker",
     });
   });
 });

@@ -1,8 +1,6 @@
 // D66: list paging has one contract (services/paging.ts). Real PostgreSQL:
 //   (1) /api/versions/recent?limit=abc reached SQL as LIMIT 'NaN' → 500;
-//   (2) a tag view with ?limit=-5 became LIMIT -4 → 500;
-//   (3) a saved view of a 350-note tag answered 200 rows and no total, so the
-//       table summed 200 rows with no "more";
+//   (2), (3) were about running a saved view; that route went with the retired view layouts;
 //   (4) a query block's count was the page length ("50 matches" for 120).
 // Bad input is now a 400; paged lists answer { rows, total?, next }.
 //
@@ -13,13 +11,11 @@ import { Hono } from "hono";
 import { q, getWorkspaceId } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import type { ActorCtx } from "../types.js";
-import tagsRouter from "../routes/tags.js";
 import versionsRouter from "../routes/versions.js";
 import queryRouter from "../routes/query.js";
 import eventsRouter from "../routes/events.js";
 import inboxRouter from "../routes/inbox.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
-import { seedView } from "./helpers/seedView.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
 
@@ -29,18 +25,15 @@ let currentActor: ActorCtx | null = null;
 const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 app.onError(apiOnError);
 app.use("*", async (c, next) => { c.set("actor", currentActor); await next(); });
-app.route("/api/tags", tagsRouter);
 app.route("/api/versions", versionsRouter);
 app.route("/api/query", queryRouter);
 app.route("/api/events", eventsRouter);
 app.route("/api/inbox", inboxRouter);
 
-type ExecPage = { rows: Array<{ id: string; attributes: Record<string, string | null> }>; total: number; next: number | null };
-
 describe.skipIf(!isTestDb)("list paging contract (D66)", () => {
   const STAMP = Date.now();
   const TAG = `paging-${STAMP}`;
-  let tagId = "", viewId = "";
+  let tagId = "";
 
   beforeAll(async () => {
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
@@ -50,7 +43,6 @@ describe.skipIf(!isTestDb)("list paging contract (D66)", () => {
       name: TAG, slug: TAG, title: TAG, nodeSlug: `tag-${TAG}`,
       fields: [{ name: "price", type: "number" }],
     })).tagId;
-    viewId = await seedView(tagId, { name: "All", layout: "table", visible_fields: ["title", "price"] });
     // 350 tagged notes, each with price 1.
     await seedQ(
       `WITH made AS (
@@ -77,29 +69,6 @@ describe.skipIf(!isTestDb)("list paging contract (D66)", () => {
     expect(Array.isArray(body.rows)).toBe(true);
     expect(body.rows.length).toBeLessThanOrEqual(5);
     expect(body).toHaveProperty("next");
-  });
-
-  it("(2) a tag view with ?limit=-5 (or abc, or offset=x) is a 400, not a 500", async () => {
-    for (const qs of ["limit=-5", "limit=abc", "limit=0", "offset=x", "offset=99999999999"]) {
-      const res = await app.request(`/api/tags/${tagId}/views/${viewId}/exec?${qs}`);
-      expect(res.status, qs).toBe(400);
-    }
-  });
-
-  it("(3) a saved view of a 350-note tag says total 350 and pages on to the rest", async () => {
-    const first = await (await app.request(`/api/tags/${tagId}/views/${viewId}/exec`)).json() as ExecPage;
-    expect(first.rows.length).toBe(200);
-    expect(first.total).toBe(350);
-    expect(first.next).toBe(200);
-    const second = await (await app.request(`/api/tags/${tagId}/views/${viewId}/exec?offset=${first.next}`)).json() as ExecPage;
-    expect(second.rows.length).toBe(150);
-    expect(second.total).toBe(350);
-    expect(second.next).toBeNull();
-    const ids = new Set([...first.rows, ...second.rows].map((r) => r.id));
-    expect(ids.size).toBe(350);
-    // Past the end: no rows, the total still known.
-    const past = await (await app.request(`/api/tags/${tagId}/views/${viewId}/exec?offset=400`)).json() as ExecPage;
-    expect(past).toMatchObject({ rows: [], total: 350, next: null });
   });
 
   it("(4) a query block's answer carries the whole match count, not the page length", async () => {

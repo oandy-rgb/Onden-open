@@ -31,7 +31,7 @@ async function observeReplay(page: Page) {
   return async (ids: string[], tasks: Locator) => {
     await expect.poll(() => applied.evaluate((seen, wanted) => wanted.every(id => seen.has(id)), ids)).toBe(true);
     await expect(page.locator(".membership-gate")).toBeVisible();
-    await expect(tasks.locator(".info-fn-count")).toHaveCount(0);
+    await expect(tasks).toHaveCount(0);
   };
 }
 
@@ -98,8 +98,8 @@ test("the local copy accepts the replayed task before sync and shows it after me
     const editor = page.locator(".cm-content");
     await expect(editor).toContainText("Notes");
     await openInfoFunctions(page);
-    await expect(page.locator(".info-fn")).toBeVisible();
-    const tasks = page.locator(".info-fn-head").filter({ has: page.locator(".info-fn-name", { hasText: "Tasks" }) });
+    await expect(page.locator(".note-margin")).toBeVisible();
+    const tasks = page.locator(".note-margin-prose > span", { hasText: "This note has" });
     await expect(tasks).toHaveCount(0);
     await expectOfflineReady(page);
     await context.setOffline(true);
@@ -109,7 +109,7 @@ test("the local copy accepts the replayed task before sync and shows it after me
     await page.keyboard.press("Control+End");
     await page.keyboard.insertText(`\n- [ ] ${title} {task}\n`);
     await expectPending(page);
-    const status = page.locator(".info-fn-sync");
+    const status = page.locator(".note-margin-status");
     await expect(status).toContainText("Offline");
     await expect(tasks).toHaveCount(0);
 
@@ -132,10 +132,8 @@ test("the local copy accepts the replayed task before sync and shows it after me
     release();
     await expectOnline(page);
     await expectNoPending(page);
-    await expect(tasks.locator(".info-fn-count")).toHaveText("1");
+    await expect(tasks).toContainText("1 task");
     await expect(status).toHaveCount(0);
-    await tasks.click();
-    await expect(page.locator(".info-fn-detail").filter({ hasText: title })).toBeVisible();
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
   } finally {
     release();
@@ -166,11 +164,11 @@ test("two offline notes keep their own tasks on replay, pane swap and reload", a
     await ready(page, `/?view=notes&lens=editor&node=${a.id}&right=note:${b.id}:content`);
     const editor = (note: typeof a) => page.locator(".note-document .cm-content[contenteditable=true]").filter({ hasText: note.body });
     const panel = (note: typeof a) => page.locator(`.info-panel[data-note-id="${note.id}"]`);
-    const tasks = (note: typeof a) => panel(note).locator(".info-fn-head").filter({ has: page.locator(".info-fn-name", { hasText: "Tasks" }) });
+    const tasks = (note: typeof a) => panel(note).locator(".note-margin-prose > span", { hasText: "This note has" });
     const focus = async (note: typeof a) => {
       await editor(note).click();
       await openInfoFunctions(page);
-      await expect(panel(note).locator(".info-fn")).toBeVisible();
+      await expect(panel(note).locator(".note-margin")).toBeVisible();
     };
     await expect(editor(b)).toBeVisible();
     await focus(a);
@@ -184,7 +182,7 @@ test("two offline notes keep their own tasks on replay, pane swap and reload", a
       await page.keyboard.press("Control+End");
       await page.keyboard.insertText(`\n${note.line}\n`);
       await expect.poll(() => pendingCount(page)).toBe(index + 1);
-      await expect(panel(note).locator(".info-fn-sync")).toContainText("Offline");
+      await expect(panel(note).locator(".note-margin-status")).toContainText("Offline");
       await expect(tasks(note)).toHaveCount(0);
       expect((await (await request.get(`/api/nodes/${note.id}`)).json()).markdown).toBe(note.body);
     }
@@ -219,10 +217,9 @@ test("two offline notes keep their own tasks on replay, pane swap and reload", a
         await focus(note);
         await expect(editor(note)).toContainText(note.title);
         await expect(editor(note)).not.toContainText(other.title);
-        await expect(panel(note).locator(".info-fn-sync")).toHaveCount(0);
-        await expect(tasks(note).locator(".info-fn-count")).toHaveText("1");
+        await expect(panel(note).locator(".note-margin-status")).toHaveCount(0);
+        await expect(tasks(note)).toContainText("1 task");
         if (await tasks(note).getAttribute("aria-expanded") !== "true") await tasks(note).click();
-        await expect(panel(note).locator(".info-fn-detail", { hasText: note.title })).toBeVisible();
         await expect(panel(note)).not.toContainText(other.title);
         await page.screenshot({ path: info.outputPath(`${phase}-${note === a ? "a" : "b"}.png`) });
       }

@@ -62,21 +62,16 @@ describe("NodeInspector labels are i18n-wired", () => {
     act(() => setLocalePref("zh-TW"));
     renderInspector();
 
-    // Section header (the relationships moved under the note body and the
-    // edited time into the note header: noteRelations / noteHeaderHistory
-    // tests cover their labels).
-    expect(screen.getByRole("tab", { name: "標籤" })).toBeTruthy(); // Tags
-    expect(screen.getByRole("tab", { name: "功能" })).toBeTruthy(); // Functions
+    expect(screen.getByRole("tab", { name: "有關" })).toBeTruthy(); // Related
 
     // English originals must be gone for these chrome strings.
-    expect(screen.queryByText("Functions")).toBeNull();
+    expect(screen.queryByText("Related")).toBeNull();
   });
 
   it("English locale keeps the literal labels (identity)", () => {
     act(() => setLocalePref("en"));
     renderInspector();
-    expect(screen.getByRole("tab", { name: "Tags" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Functions" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Related" })).toBeTruthy();
   });
 
   it("empty-node placeholder translates under zh-TW", () => {

@@ -79,7 +79,7 @@ export async function queryArea(api) {
   await q("查詢：不認得的欄位名稱（拒絕）", { tag: "查詢對照" });
   await q("查詢：不認得的運算（拒絕）", { tags: ["查詢對照"], where: { score: { op: "like", value: "1" } } });
 
-  // 存成檢視 → 讀回 → 執行 → 改 → 刪
+  // 存成檢視 → 讀回 → 改 → 刪
   const mkView = await call("檢視：存成標籤檢視", "POST", `/api/tags/${tag}/views`, {
     json: { name: "高分論文", layout: "table", filters: [{ field: "score", op: "gte", value: "6" }], sorts: [{ field: "score", dir: "desc" }], visible_fields: ["score", "kind"], layout_config: {} },
     project: (r) => ({ status: r.status, has_id: !!r.body?.id }),
@@ -87,14 +87,11 @@ export async function queryArea(api) {
   const viewId = nameIf(api, "view:高分", mkView.body?.id);
   await call("檢視：同名檢視（衝突）", "POST", `/api/tags/${tag}/views`, { json: { name: "高分論文", layout: "table" }, project: (r) => ({ status: r.status, error: r.body?.error }) });
   await get("檢視：讀回標籤的檢視", `/api/tags/${tag}/views`, { project: (r) => ({ views: (r.body?.views ?? r.body ?? []).map((v) => ({ name: v.name, layout: v.layout, filters: v.filters, sorts: v.sorts, visible_fields: v.visible_fields })) }) });
-  await get("檢視：執行", `/api/tags/${tag}/views/${viewId}/exec`, { project: (r) => ({ status: r.status, keys: Object.keys(r.body ?? {}).sort(), titles: (r.body?.rows ?? r.body?.nodes ?? []).map((x) => x.title ?? x.node?.title) }) });
   await call("檢視：改成只看論文", "PATCH", `/api/tags/${tag}/views/${viewId}`, { json: { name: "論文", filters: [{ field: "kind", op: "eq", value: "論文" }] } });
-  await get("檢視：改後再執行", `/api/tags/${tag}/views/${viewId}/exec`, { project: (r) => ({ titles: (r.body?.rows ?? r.body?.nodes ?? []).map((x) => x.title ?? x.node?.title).sort() }) });
   const noteView = nameIf(api, "view:筆記上", (await call("檢視：存在一篇筆記上", "POST", `/api/nodes/${ids["Q-甲"]}/views`, { json: { name: "筆記檢視", layout: "table", filters: [], sorts: [], visible_fields: [] }, project: (r) => ({ status: r.status }) })).body?.id);
   await get("檢視：筆記上的檢視清單", `/api/nodes/${ids["Q-甲"]}/views`, { project: (r) => ({ names: (r.body?.views ?? []).map((v) => v.name) }) });
   await call("檢視：刪除筆記上的檢視", "DELETE", `/api/nodes/${ids["Q-甲"]}/views/${noteView}`);
   await call("檢視：刪除標籤檢視", "DELETE", `/api/tags/${tag}/views/${viewId}`);
-  await get("檢視：刪除後執行（找不到）", `/api/tags/${tag}/views/${viewId}/exec`, { project: (r) => ({ status: r.status }) });
 }
 
 export async function dayArea(api) {

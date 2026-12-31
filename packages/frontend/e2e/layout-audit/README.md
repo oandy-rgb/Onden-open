@@ -15,7 +15,6 @@ npm run layout:audit -- --shots /tmp/shots # 違規的裁切截圖（紅框）�
 npm run layout:audit -- --layers           # 每個畫面上有哪些固定層（selector、z-index、位置）：誰能蓋住誰，從這裡讀
 npm run layout:audit -- --update-baseline  # 把目前的結果寫進 baseline.json（只在審核過、確定要記下時用）
 npm run layout:audit:selftest              # 規則自己的測試（假頁面，不用建置）
-SHOTS=/tmp/pane-owner node e2e/layout-audit/pane-owner.mjs # 同標籤雙開、已存表格、交換與各側選單。驗欄位焦點只回原側，交換前後兩側列表與表格普通點擊留原側、Control 或 Meta 點擊開另一側。
 ```
 
 結束碼：0 通過；1 有基準外的新違規，或審核本身出問題（畫面打不開、規則丟例外、頁面有腳本錯誤）。

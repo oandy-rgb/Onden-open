@@ -13,11 +13,12 @@ const { api, noWorkspaceData } = await import("../lib/api");
 const { resetAppState } = await import("../lib/appStore");
 const { setLocalePref } = await import("../lib/i18n");
 const { drafts } = await import("../lib/data");
-const { toggleNoteAi, dismissNoteAi, setNoteAiHeight } = await import("../lib/notePhoneAi");
+const { toggleNoteAi, dismissNoteAi, setNoteAiHeight, openNoteInfo, closeNoteInfo, useNoteInfoOpen, useNoteAiPanel, yieldNoteAiToEdit } = await import("../lib/notePhoneAi");
 const { default: InfoAiTab } = await import("../components/infoAi/InfoAiTab");
 const { PhoneAiPanel } = await import("../components/infoAi");
 const { default: NotePhoneAiHost } = await import("../components/NotePhoneAiHost");
 const { default: NodeInspector } = await import("../components/NodeInspector");
+const { noteChatDraft } = await import("../components/infoAi/noteChatDraft");
 // The info panel asks for its modules' files with import() as it mounts; they are loaded first so that no test ends while one is still on its way.
 await loadNoteFunctionModules();
 
@@ -86,9 +87,21 @@ beforeEach(() => {
   seed();
   route();
 });
-afterEach(() => { cleanup(); newVisit(); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.matchMedia = originalMatchMedia; resetAppState(); });
+afterEach(() => { cleanup(); newVisit(); noteChatDraft(note.id).write(""); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.matchMedia = originalMatchMedia; resetAppState(); });
 
 const phone = () => render(<PhoneAiPanel node={note} onSelectNode={() => {}} />);
+
+// Back reaches a page as the browser's close request (CloseWatcher), through the one dismiss stack (useDismiss).
+const fakeCloseWatchers = () => {
+  const live: Array<{ onclose: (() => void) | null; destroyed: boolean }> = [];
+  class FakeCloseWatcher {
+    onclose: (() => void) | null = null; destroyed = false;
+    constructor() { live.push(this); }
+    destroy() { this.destroyed = true; }
+  }
+  vi.stubGlobal("CloseWatcher", FakeCloseWatcher);
+  return { back: () => { const w = [...live].reverse().find((x) => !x.destroyed)!; act(() => w.onclose?.()); }, open: () => live.filter((x) => !x.destroyed).length };
+};
 
 describe("one conversation, two frames", () => {
   it("what is asked in the phone's panel is there in the info panel's tab after a width change, and the other way round", async () => {
@@ -107,9 +120,11 @@ describe("one conversation, two frames", () => {
   });
 
   it("the info panel has no AI tab on a phone (the AI is the panel over the note), and keeps it beside the note", () => {
+    // 「有關」 reads the note's properties and the relation kinds as it mounts.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } })));
     const panel = () => render(<NodeInspector node={note} onSelectNode={() => {}} onRunNoteCommand={() => {}} />);
     const phoneView = panel();
-    expect(screen.getByRole("tab", { name: "Functions" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Related" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "AI" })).toBeNull();
     phoneView.unmount();
     setPhone(false);
@@ -117,6 +132,134 @@ describe("one conversation, two frames", () => {
     expect(screen.getByRole("tab", { name: "AI" })).toBeInTheDocument();
   });
 });
+
+describe("what is typed in the AI box and not sent yet", () => {
+  // The phone's 「資訊」 panel the way the workspace mounts it: open while the header's button says so (BuilderWorkspace).
+  function InfoSheetHost() {
+    const open = useNoteInfoOpen();
+    return open ? <NodeInspector node={note} onSelectNode={() => {}} onRunNoteCommand={() => {}} sheet={closeNoteInfo} /> : null;
+  }
+  const sheet = () => screen.queryByRole("region", { name: "Info" });
+  const aiBox = async () => {
+    const tab = await screen.findByRole("tab", { name: "AI" });
+    if (tab.getAttribute("aria-selected") !== "true") fireEvent.click(tab);
+    return screen.findByLabelText<HTMLTextAreaElement>("Ask the AI");
+  };
+  const openAndType = async (text: string) => {
+    act(() => openNoteInfo());
+    const box = await aiBox();
+    fireEvent.change(box, { target: { value: text } });
+    expect(box).toHaveValue(text);
+  };
+  const reopened = async () => {
+    if (!sheet()) act(() => openNoteInfo());
+    return (await aiBox()).value;
+  };
+  const dragDown = () => {
+    const handle = sheet()!.querySelector(".ui-sheet-handle")!;
+    fireEvent.pointerDown(handle, { clientY: 100, button: 0 });
+    fireEvent.pointerMove(handle, { clientY: 250 });
+    fireEvent.pointerUp(handle, { clientY: 250 });
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } })));
+  });
+  afterEach(() => { act(() => closeNoteInfo()); });
+
+  it.each([
+    ["dragged down", () => dragDown()],
+    ["×", () => fireEvent.click(within(sheet()!).getByRole("button", { name: "Close" }))],
+    ["Back", (watchers: { back: () => void }) => watchers.back()],
+    ["the header's 「資訊」 again", () => act(() => closeNoteInfo())],
+    ["Esc", () => fireEvent.keyDown(window, { key: "Escape" })],
+  ])("the 「資訊」 panel closed (%s) and opened again: the text is still in the box", async (how, close) => {
+    // Back is the browser's close request; Esc is a key only where there is no CloseWatcher.
+    const watchers = how === "Back" ? fakeCloseWatchers() : { back() {} };
+    render(<InfoSheetHost />);
+    await openAndType("打到一半的問題");
+    close(watchers);
+    expect(sheet()).toBeNull();
+    expect(await reopened()).toBe("打到一半的問題");
+  });
+
+  it("switched to 「有關」 and back to 「AI」: the text is still in the box", async () => {
+    render(<InfoSheetHost />);
+    await openAndType("打到一半的問題");
+    fireEvent.click(screen.getByRole("tab", { name: "Related" }));
+    expect(screen.queryByLabelText("Ask the AI")).toBeNull();
+    expect(await reopened()).toBe("打到一半的問題");
+  });
+
+  it("closed while a question is on its way and opened again: it can't be sent again, and the server gets it once", async () => {
+    let answer = () => {};
+    const held = new Promise<void>((done) => { answer = done; });
+    const served = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path, init) => {
+      if (path === "/api/ai/panel-chat" && init?.method === "POST") await held; // a slow connection
+      return served(path, init);
+    });
+    render(<InfoSheetHost />);
+    await openAndType("這題只問一次");
+    const send = () => screen.getByRole("button", { name: "Send question" });
+    await waitFor(() => expect(send()).toBeEnabled());
+    fireEvent.click(send());
+    await waitFor(() => expect(sent("/panel-chat")).toHaveLength(1));
+    fireEvent.click(within(sheet()!).getByRole("button", { name: "Close" }));
+    expect(await reopened()).toBe("這題只問一次");
+    // Who answers is known again, so only the sending holds the button.
+    await waitFor(() => expect(screen.getByLabelText("Ask the AI").getAttribute("placeholder")).toContain("小助手"));
+    await act(async () => { await Promise.resolve(); });
+    expect(send()).toBeDisabled();
+    fireEvent.click(send());
+    fireEvent.keyDown(screen.getByLabelText("Ask the AI"), { key: "Enter" });
+    await act(async () => { answer(); await held; });
+    // The panel that is open now learns of the question: it shows it, and the box is empty.
+    await waitFor(() => expect(screen.getByLabelText("Ask the AI")).toHaveValue(""));
+    await waitFor(() => expect(document.querySelectorAll(".note-ai-turn")).toHaveLength(1));
+    expect(sent("/panel-chat")).toHaveLength(1);
+  });
+
+  it("the ✦ panel and the 「資訊」 panel's AI tab are one box for the note; another note has its own", async () => {
+    const view = render(<InfoSheetHost />);
+    await openAndType("從資訊打的");
+    act(() => closeNoteInfo());
+    view.unmount();
+    toggleNoteAi(note.id);
+    phone();
+    const box = await screen.findByLabelText<HTMLTextAreaElement>("Ask the AI");
+    expect(box).toHaveValue("從資訊打的");
+    fireEvent.change(box, { target: { value: "從 ✦ 改的" } });
+    cleanup();
+    render(<PhoneAiPanel node={{ ...note, id: "other", title: "別的筆記" }} onSelectNode={() => {}} />);
+    act(() => toggleNoteAi("other"));
+    expect(await screen.findByLabelText("Ask the AI")).toHaveValue("");
+    cleanup();
+    render(<InfoSheetHost />);
+    expect(await reopened()).toBe("從 ✦ 改的");
+  });
+});
+
+describe("typing in the note leaves the panels over it", () => {
+  it("the 「資訊」 panel closes; a half AI panel it covered goes down to the bar instead of coming back over the text", () => {
+    const seen = renderHookState();
+    act(() => { toggleNoteAi(note.id); openNoteInfo(); });
+    expect(seen()).toEqual({ info: true, ai: "half" });
+    act(() => yieldNoteAiToEdit(note.id));
+    expect(seen()).toEqual({ info: false, ai: "bar" });
+    act(() => { openNoteInfo(); setNoteAiHeight(note.id, "full"); openNoteInfo(); });
+    act(() => yieldNoteAiToEdit(note.id));
+    expect(seen()).toEqual({ info: false, ai: "full" }); // a full AI panel was raised on purpose, and covers the note anyway
+  });
+});
+
+function renderHookState() {
+  let info = false; let ai: string | undefined;
+  function Probe() { info = useNoteInfoOpen(); ai = useNoteAiPanel(note.id)?.height; return null; }
+  render(<Probe />);
+  return () => ({ info, ai });
+}
 
 describe("the phone's panel: three heights", () => {
   it("opens at half; the header goes full and back; Esc goes down one height at a time, and stops at the bar", async () => {
@@ -134,17 +277,6 @@ describe("the phone's panel: three heights", () => {
     expect(dock()).not.toBeNull();
   });
 
-  // Back reaches a page as the browser's close request (CloseWatcher), through the one dismiss stack (useDismiss).
-  const fakeCloseWatchers = () => {
-    const live: Array<{ onclose: (() => void) | null; destroyed: boolean }> = [];
-    class FakeCloseWatcher {
-      onclose: (() => void) | null = null; destroyed = false;
-      constructor() { live.push(this); }
-      destroy() { this.destroyed = true; }
-    }
-    vi.stubGlobal("CloseWatcher", FakeCloseWatcher);
-    return { back: () => { const w = [...live].reverse().find((x) => !x.destroyed)!; act(() => w.onclose?.()); }, open: () => live.filter((x) => !x.destroyed).length };
-  };
 
   it("system Back goes full → half → bar and then is no longer the panel's (the page's own Back leaves the note)", async () => {
     const watchers = fakeCloseWatchers();

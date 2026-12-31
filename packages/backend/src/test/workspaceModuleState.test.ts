@@ -19,7 +19,7 @@ describe("module state", () => {
     expect(modulesOn(fresh)).toEqual(libraryModuleIds().filter((id) => !CONFIRM_ONCE.includes(id) && !NEEDS_AI.includes(id)));
     expect(modulesToConfirm(fresh).sort()).toEqual(CONFIRM_ONCE);
     // Nothing needs importing: the built-in ones the app always had, and the new ones.
-    for (const id of ["calendar", "canvas", "gallery", "kanban", "table", "review", "slides", "daily"]) {
+    for (const id of ["canvas", "review", "slides", "daily"]) {
       expect(isModuleImported(modulesOn(fresh), id), id).toBe(true);
     }
   });
@@ -28,7 +28,7 @@ describe("module state", () => {
     const state = moduleStateOf({ modules_off: ["review"], modules_confirmed: [] });
     const on = modulesOn(state);
     expect(on).not.toContain("review");
-    expect(on).toContain("kanban");
+    expect(on).toContain("daily");
   });
 
   it("the whiteboard is always on: a workspace that turned it off earlier has it again", () => {
@@ -37,9 +37,10 @@ describe("module state", () => {
     expect(on).not.toContain("review");
   });
 
-  it("the view modules are on whatever the stored decisions say", () => {
-    const on = modulesOn(moduleStateOf({ modules_off: ["table", "calendar", "kanban", "gallery"], modules_confirmed: [] }));
-    for (const id of ["table", "calendar", "kanban", "gallery"]) expect(on, id).toContain(id);
+  it("a stored decision about a retired module (table, kanban…) is ignored: the workspace opens as before", () => {
+    const on = modulesOn(moduleStateOf({ modules_off: ["table", "calendar", "kanban", "gallery", "review"], modules_confirmed: ["table"] }));
+    expect(on).toEqual(modulesOn(moduleStateOf({ modules_off: ["review"], modules_confirmed: [] })));
+    for (const id of ["table", "calendar", "kanban", "gallery"]) expect(on, id).not.toContain(id);
   });
 
   it("a confirm-once module is on after the yes, off again when turned off, and never asks twice", () => {
@@ -52,7 +53,7 @@ describe("module state", () => {
 
   it("a module added in a later release is on without any stored change", () => {
     // The state only lists decisions, so a module nobody decided about is on.
-    expect(modulesOn(moduleStateOf({ modules_off: ["review"], modules_confirmed: null }))).toContain("table");
+    expect(modulesOn(moduleStateOf({ modules_off: ["review"], modules_confirmed: null }))).toContain("daily");
   });
 
   it("the wire row carries what is on and what waits for a yes, not the stored decisions", () => {

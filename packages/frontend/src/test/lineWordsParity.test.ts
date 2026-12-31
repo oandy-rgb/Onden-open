@@ -47,16 +47,28 @@ describe("a checkbox line carrying a word: server and editor agree", () => {
       for (const word of WORDS_TO_TRY) {
         const line = `- [ ] 週五前讀完第 9 章 {${word}}`;
         const block = parseBlocks(line)[0]!;
-        const server = lineIsTask({ checkbox: !!block.checkbox, tags: block.tags }, taskLineWords(world, "task", "任務"), world.on);
+        const server = lineIsTask({ checkbox: !!block.checkbox, tags: block.tags, functions: block.functions }, taskLineWords(world, "task", "任務"), world.on);
         expect(editorDrawsTask(line, world), `{${word}}`).toBe(server);
       }
     });
   }
 
+  it("`{{task}}` is a task wherever the module is on, whatever the tags are called, on both sides", () => {
+    for (const world of WORLDS) {
+      for (const mark of ["{{task}}", "{{任務}}", "｛｛task｝｝", "{考點} {{task}}", "{{task}} {考點}"]) {
+        const line = `- [ ] 週五前讀完第 9 章 ${mark}`;
+        const block = parseBlocks(line)[0]!;
+        expect(block.functions, mark).toEqual(["task"]);
+        expect(lineIsTask({ checkbox: true, tags: block.tags, functions: block.functions }, taskLineWords(world, "task", "任務"), world.on), mark).toBe(world.on);
+        expect(editorDrawsTask(line, world), `${world.name}: ${mark}`).toBe(world.on);
+      }
+    }
+  });
+
   it("the cases are not all the same answer", () => {
     const answers = WORLDS.flatMap((world) => WORDS_TO_TRY.map((word) => {
       const block = parseBlocks(`- [ ] x {${word}}`)[0]!;
-      return lineIsTask({ checkbox: !!block.checkbox, tags: block.tags }, taskLineWords(world, "task", "任務"), world.on);
+      return lineIsTask({ checkbox: !!block.checkbox, tags: block.tags, functions: block.functions }, taskLineWords(world, "task", "任務"), world.on);
     }));
     expect(answers).toContain(true);
     expect(answers).toContain(false);
@@ -65,6 +77,6 @@ describe("a checkbox line carrying a word: server and editor agree", () => {
   it("a plain paragraph with the word is not a task line (no box), on both sides", () => {
     const world = WORLDS[0]!;
     const block = parseBlocks("週五前讀完 {task}")[0]!;
-    expect(lineIsTask({ checkbox: !!block.checkbox, tags: block.tags }, taskLineWords(world, "task", "任務"), true)).toBe(false);
+    expect(lineIsTask({ checkbox: !!block.checkbox, tags: block.tags, functions: block.functions }, taskLineWords(world, "task", "任務"), true)).toBe(false);
   });
 });

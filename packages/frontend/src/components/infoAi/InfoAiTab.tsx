@@ -2,9 +2,9 @@ import type { ContentNode } from "../../lib/api";
 import { NoteAiConversation } from "./NoteAiConversation";
 import { useNoteAi } from "./useNoteAi";
 
-// The conversation's place where the info panel sits beside the note: its 「AI」 tab (loaded when the tab is
-// opened, never at boot). Where the Info screen would replace the note (a phone) there is no such tab: the AI
-// is the bottom panel over the note instead (PhoneAiPanel). Same conversation component in both.
+// The conversation in the info panel's 「AI」 tab (loaded when the tab is opened, never at boot): beside the note, or
+// in a phone's info sheet. A phone's header button also opens it as its own bottom panel (PhoneAiPanel).
+// Same conversation component in both.
 
 export default function InfoAiTab({ node, onSelectNode }: {
   node: ContentNode;

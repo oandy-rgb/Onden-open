@@ -338,14 +338,14 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
 
   // The owner asked for questions to go "into review" and got a "## 複習" heading: the prompt now says how a paragraph
   // takes a function, and the suggestion the AI files that way becomes a real card once the owner accepts it.
-  it("tells the AI how a paragraph becomes a review card or a task; a suggested {複習} is a card after the owner accepts", async () => {
+  it("tells the AI how a paragraph becomes a review card or a task; a suggested {{review}} is a card after the owner accepts", async () => {
     const w = await apiWorld("chat-functions");
     const nodeId = await w.note("第一題：什麼是詞彙分析？\n\n答：把字元切成 token。");
     const before = await w.body(nodeId);
     const { sessionId } = await ask(w, nodeId, "把第一題放進複習");
     const words = await noteFunctionWords(w.ws);
-    expect(words.review).toEqual(expect.any(String));
-    const marked = before.replace("第一題：什麼是詞彙分析？", `第一題：什麼是詞彙分析？ {${words.review}}`);
+    expect(words.review).toBe(true);
+    const marked = before.replace("第一題：什麼是詞彙分析？", "第一題：什麼是詞彙分析？ {{review}}");
     fake.state.script.push(
       () => toolUseMessage("updateNode", { id: nodeId, markdown: marked, base_markdown: before }),
       () => textMessage("提了 1 處修改"),
@@ -354,8 +354,8 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
 
     const system = JSON.stringify(fake.requests[0]!.body.system);
     expect(system).toContain("<note_functions>");
-    expect(system).toContain(`{${words.review}}`);
-    if (words.task) expect(system).toContain(`{${words.task}}`);
+    expect(system).toContain("{{review}}");
+    if (words.task) expect(system).toContain("{{task}}");
     expect(system).toMatch(/Do not create a note or a heading named after the function/);
 
     // Nothing is a card until the owner accepts.
@@ -367,7 +367,7 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
     const turn = (await panelChatThread(w.ws, nodeId, { actor: w.owner })).turns[0]!;
     expect(turn.suggestions).toEqual({ pending: 1, accepted: 0, rejected: 0 });
     await acceptSuggestionItems(w.ws, { actor: w.owner, suggestionId: turn.pending[0]!.suggestion_id, itemIds: "all" });
-    expect(await w.body(nodeId)).toContain(`{${words.review}}`);
+    expect(await w.body(nodeId)).toContain("{{review}}");
     expect(await cards()).toBe(1);
   });
 

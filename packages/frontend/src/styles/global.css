@@ -1774,18 +1774,6 @@ pre {
   .overview-workspace[data-mobile-tab="edit"] .obsidian-main { display: flex; }
   .overview-workspace[data-mobile-tab="edit"] .overview-activity { display: none; }
 
-  .overview-workspace[data-mobile-tab="info"] .obsidian-sidebar { display: none; }
-  .overview-workspace[data-mobile-tab="info"] .notes-center-wrap { display: none; }
-  .overview-workspace[data-mobile-tab="info"] .obsidian-main { display: none; }
-  /* Belt-and-braces with the Info tab's click handler (which force-opens the
-     inspector): even while .inspector-hidden still lingers, the chosen Info
-     tab must show the pane — a blank tab is never the right answer. GRID, not
-     flex: the pane's sections stack (the desktop single column); the old
-     `display: flex` defaulted to row and squeezed Properties/Backlinks/
-     History side-by-side into 390px. */
-  .overview-workspace[data-mobile-tab="info"] .overview-activity,
-  .overview-workspace.inspector-hidden[data-mobile-tab="info"] .overview-activity { display: grid; }
-
   .obsidian-page-list {
     grid-template-columns: minmax(0, 1fr);
   }

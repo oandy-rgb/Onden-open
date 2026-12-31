@@ -98,7 +98,6 @@ const GATED = {
   "services/agentTools/getNode.ts": /readableNote/,   // agent single-node read: through the one gated lookup below (its tag join only follows a note already read)
   "services/history/noteVersions.ts": /canReadNode/, // one note's versions: canReadNode before any query (unreadable = null); reads note_versions and the stored texts (blobs) of that note
   "modules/slides/deckTools.ts": /readableNote/, // both agent tools take the note through readableNote before slidesDataOf reads its `slides_data` attribute
-  "services/agentTools/queryView.ts": /executeTagView\(/, // agent view query: finds the holder tag id only, then the app's own view function (rows bounded by the read scope there)
 };
 
 // relative path → documented reason the FROM/JOIN content_nodes is NOT a served,

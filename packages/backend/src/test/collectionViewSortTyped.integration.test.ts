@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { q, getWorkspaceId } from "../db.js";
-import { executeView } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
@@ -55,7 +55,7 @@ describe.skipIf(!isTestDb)("collection view typed sort", () => {
   });
 
   it("sorts a number field 9,10,100 ascending — not 10,100,9 (text order)", async () => {
-    const { rows } = await executeView({
+    const { rows } = await runFilteredQuery({
       workspaceId: WS, tagId,
       filters: [],
       sorts: [{ field: "amount", dir: "asc" }],
@@ -67,7 +67,7 @@ describe.skipIf(!isTestDb)("collection view typed sort", () => {
   });
 
   it("sorts a number field descending 100,10,9", async () => {
-    const { rows } = await executeView({
+    const { rows } = await runFilteredQuery({
       workspaceId: WS, tagId,
       filters: [],
       sorts: [{ field: "amount", dir: "desc" }],

@@ -9,7 +9,7 @@ import { parseCsv } from "../modules/importers/csv/import.js";
 import {
   inferColumnType,
   inferSchemaFields,
-  defaultViews,
+  titleFieldOf,
   rowToItem,
   parseNotionId,
   cleanNotionTitle,
@@ -70,13 +70,10 @@ describe("inferSchemaFields", () => {
   });
 });
 
-describe("defaultViews", () => {
-  it("picks a title, a group (select), and a date field", () => {
-    const fields = inferSchemaFields(parseCsv("Name,Status,Due\nA,Todo,2026-01-01\nB,Done,2026-02-01\nC,Todo,2026-03-01")!);
-    const v = defaultViews(fields);
-    expect(v.title_field).toBe("Name");
-    expect(v.group_field).toBe("Status");
-    expect(v.date_field).toBe("Due");
+describe("titleFieldOf", () => {
+  it("picks the first text column", () => {
+    const fields = inferSchemaFields(parseCsv("Due,Name,Status\n2026-01-01,A,Todo\n2026-02-01,B,Done\n2026-03-01,C,Todo")!);
+    expect(titleFieldOf(fields)).toBe("Name");
   });
 });
 

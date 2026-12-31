@@ -142,7 +142,7 @@ export type KnowledgeWorkspaceProps = {
   board: BoardView;
   actions: BoardActions;
   mobileView: string;
-  /** The board is the screen being shown (a phone's Info screen or note list hides it). */
+  /** The board is the screen being shown (a phone's note list hides it). */
   onScreen?: boolean;
   onClickWikilink: (target: string, fromId: string) => void;
 };

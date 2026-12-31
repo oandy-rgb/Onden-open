@@ -24,7 +24,7 @@ describe("nav labels are i18n-wired (ViewTabs + HomeStart)", () => {
     // A feed is subscribed, so Reading is in the nav (it lists functions in use).
     act(() => resetAppState({ data: { ...ownerData, ...usedFixture(["rss"]) } }));
     render(
-      <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} fields={[]} onSelect={() => {}} />
+      <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} onSelect={() => {}} />
         <AppNavigation mode="notes" setMode={() => {}} onOpenModule={() => {}} onOpenFeature={() => {}} /></>,
     );
     expect(screen.getByText("內容")).toBeTruthy();
@@ -41,7 +41,7 @@ describe("nav labels are i18n-wired (ViewTabs + HomeStart)", () => {
   it("the rest of the top bar translates under zh-TW", () => {
     act(() => setLocalePref("zh-TW"));
     render(
-      <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} fields={[]} onSelect={() => {}} />
+      <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} onSelect={() => {}} />
         <AppNavigation mode="notes" setMode={() => {}} onOpenModule={() => {}} onOpenFeature={() => {}} /></>,
     );
     expect(screen.getByText("日程")).toBeTruthy();   // Schedule
@@ -53,7 +53,7 @@ describe("nav labels are i18n-wired (ViewTabs + HomeStart)", () => {
   it("English locale keeps the literal labels (identity)", () => {
     act(() => setLocalePref("en"));
     render(
-      <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} fields={[]} onSelect={() => {}} />
+      <><ViewTabs owner={{ kind: "node", id: "n1", name: "N" }} activeKey="content" earnsWhiteboard={false} canManage={false} onSelect={() => {}} />
         <AppNavigation mode="notes" setMode={() => {}} onOpenModule={() => {}} onOpenFeature={() => {}} /></>,
     );
     expect(screen.getByText("Content")).toBeTruthy();

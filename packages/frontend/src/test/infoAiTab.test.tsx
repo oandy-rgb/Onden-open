@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// What is typed in the AI box lives per note for the page's life (noteChatDraft): each test starts with none.
+import { noteChatDraft } from "../components/infoAi/noteChatDraft";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ContentNode } from "../lib/api";
 
@@ -81,7 +83,7 @@ beforeEach(() => {
   clearReveal();
   route();
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); resetAppState(); });
+afterEach(() => { cleanup(); noteChatDraft("open").write(""); vi.unstubAllGlobals(); vi.restoreAllMocks(); resetAppState(); });
 
 describe("the conversation comes back with the note", () => {
   it("shows the earlier question, answer and sources after a reopen, and a source opens its note at the paragraph", async () => {

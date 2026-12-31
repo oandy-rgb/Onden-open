@@ -21,7 +21,7 @@ vi.mock("../db.js", () => ({
   q: poolQuery,
 }));
 
-const { executeView } = await import("../services/collectionViewQuery.js");
+const { runFilteredQuery } = await import("./helpers/runFilteredQuery.js");
 
 beforeEach(() => {
   queries.length = 0;
@@ -29,7 +29,7 @@ beforeEach(() => {
   poolQuery.mockClear();
 });
 
-// L1: executeView issues a `descendantsOf` SQL before the main SELECT.
+// L1: runFilteredQuery issues a `descendantsOf` SQL before the main SELECT.
 // All tests need an empty descendants result primed first so the main
 // query runs against the original tag id only. mainQuery() returns
 // the SELECT n.id ... query (filters out the CTE).
@@ -40,11 +40,11 @@ function mainQuery() {
   return queries.find((q) => q.sql.includes("SELECT n.id, n.title")) ?? queries[queries.length - 1];
 }
 
-describe("M3.2 executeView — base query", () => {
+describe("M3.2 runFilteredQuery — base query", () => {
   it("scopes to workspace + tag, excludes soft-deleted + hidden", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
     });
@@ -61,7 +61,7 @@ describe("M3.2 executeView — base query", () => {
   it("default order is title, then id (not the manual order)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
     });
@@ -69,13 +69,13 @@ describe("M3.2 executeView — base query", () => {
   });
 });
 
-describe("executeView — the order is total", () => {
+describe("runFilteredQuery — the order is total", () => {
   it("ends every ORDER BY with the id, whatever the sort keys are", async () => {
     for (const sorts of [[], [{ field: "title", dir: "desc" as const }], [{ field: "status", dir: "asc" as const }]]) {
       queries.length = 0;
       primeDescendants();
       resultQueue.push({ rows: [], rowCount: 0 });
-      await executeView({ workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"], filters: [], sorts, visibleFields: [] });
+      await runFilteredQuery({ workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"], filters: [], sorts, visibleFields: [] });
       expect(mainQuery().sql).toMatch(/ORDER BY[\s\S]*, n\.id ASC\s+LIMIT/);
     }
   });
@@ -85,7 +85,7 @@ describe("M3.2 filter ops — built-in fields", () => {
   it("eq → exact match on built-in", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "eq", value: "hello" }],
       sorts: [], visibleFields: [],
@@ -97,7 +97,7 @@ describe("M3.2 filter ops — built-in fields", () => {
   it("contains → ILIKE %?% on built-in", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "contains", value: "foo" }],
       sorts: [], visibleFields: [],
@@ -109,7 +109,7 @@ describe("M3.2 filter ops — built-in fields", () => {
   it("empty → IS NULL OR '' on built-in", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "empty" }],
       sorts: [], visibleFields: [],
@@ -122,7 +122,7 @@ describe("M3.2 filter ops — attribute fields", () => {
   it("eq → EXISTS subquery against node_attributes", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "priority", op: "eq", value: "high" }],
       sorts: [], visibleFields: [],
@@ -137,7 +137,7 @@ describe("M3.2 filter ops — attribute fields", () => {
   it("ne → NOT EXISTS subquery (missing attribute counts as ne)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "status", op: "ne", value: "doing" }],
       sorts: [], visibleFields: [],
@@ -148,7 +148,7 @@ describe("M3.2 filter ops — attribute fields", () => {
   it("nempty → EXISTS with na.value <> ''", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "due", op: "nempty" }],
       sorts: [], visibleFields: [],
@@ -164,7 +164,7 @@ describe("M3.2 filter ops — attribute fields", () => {
     // the row-side regex guard still excludes mistyped stored values.
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "rating", op: "gte", value: "5" }],
       sorts: [], visibleFields: [],
@@ -181,7 +181,7 @@ describe("M3.2 filter ops — attribute fields", () => {
   it("gte with a date-time value → date arm ONLY (single typed cast)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "due", op: "gte", value: "2020-01-01T00:00Z" }],
       sorts: [], visibleFields: [],
@@ -194,7 +194,7 @@ describe("M3.2 filter ops — attribute fields", () => {
   it("lt on attribute → < comparator", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "rating", op: "lt", value: "3" }],
       sorts: [], visibleFields: [],
@@ -207,7 +207,7 @@ describe("M3.2 range ops — built-in fields", () => {
   it("gt on date column with a date-time casts the param to timestamptz", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "created_at", op: "gt", value: "2026-01-01T08:00Z" }],
       sorts: [], visibleFields: [],
@@ -219,7 +219,7 @@ describe("M3.2 range ops — built-in fields", () => {
   it("a bare date is a workspace day: eq is [its start, the next day's start) on the column itself", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "updated_at", op: "eq", value: "2026-11-14" }],
       sorts: [], visibleFields: [],
@@ -232,7 +232,7 @@ describe("M3.2 range ops — built-in fields", () => {
   it("a bare date against a date property compares workspace days, not instants", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "due", op: "lte", value: "2026-11-14" }],
       sorts: [], visibleFields: [],
@@ -244,7 +244,7 @@ describe("M3.2 range ops — built-in fields", () => {
   it("lte on sort_order (Manual order) compares the order key as text, by byte", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "sort_order", op: "lte", value: "10" }],
       sorts: [], visibleFields: [],
@@ -255,7 +255,7 @@ describe("M3.2 range ops — built-in fields", () => {
   it("gte on text column (title) compares lexicographically, no cast", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [{ field: "title", op: "gte", value: "m" }],
       sorts: [], visibleFields: [],
@@ -268,7 +268,7 @@ describe("M3.2 sorts", () => {
   it("built-in sort field → n.<field> DIR NULLS LAST", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [],
       sorts: [{ field: "updated_at", dir: "desc" }],
@@ -280,7 +280,7 @@ describe("M3.2 sorts", () => {
   it("attribute sort field → correlated subquery", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [],
       sorts: [{ field: "rating", dir: "asc" }],
@@ -296,7 +296,7 @@ describe("M3.2 sorts", () => {
     // bad data sorts NULL rather than 500-ing the query.
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [],
       sorts: [{ field: "rating", dir: "asc" }],
@@ -327,7 +327,7 @@ describe("M3.2 visible_fields hydration", () => {
       rowCount: 1,
     });
     // Attribute hydration: skipped because no attr fields requested.
-    const result = await executeView({
+    const result = await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [],
       visibleFields: ["title", "updated_at"],
@@ -355,7 +355,7 @@ describe("M3.2 visible_fields hydration", () => {
       ],
       rowCount: 3,
     });
-    const result = await executeView({
+    const result = await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [],
       visibleFields: ["title", "status", "priority"],
@@ -379,7 +379,7 @@ describe("M3.2 visible_fields hydration", () => {
       rowCount: 1,
     });
     resultQueue.push({ rows: [], rowCount: 0 });
-    const result = await executeView({
+    const result = await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [],
       visibleFields: ["nonexistent"],
@@ -396,7 +396,7 @@ describe("M3.2 limit", () => {
   it("default limit is 200 (fetches 201 to probe for more), bound as parameters", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
     });
@@ -407,7 +407,7 @@ describe("M3.2 limit", () => {
   it("caller limit is hard-capped at 500 (fetches 501 to probe)", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [],
       limit: 9999,
@@ -418,7 +418,7 @@ describe("M3.2 limit", () => {
   it("a negative or fractional limit/offset from an internal caller is clamped, never reaching SQL", async () => {
     primeDescendants();
     resultQueue.push({ rows: [], rowCount: 0 });
-    await executeView({
+    await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [], limit: -5, offset: -2.5,
     });
@@ -429,7 +429,7 @@ describe("M3.2 limit", () => {
     primeDescendants();
     // 3 base rows for a limit of 2 → one is the probe.
     resultQueue.push({ rows: [{ id: "a", total: "7" }, { id: "b", total: "7" }, { id: "c", total: "7" }], rowCount: 3 });
-    const r = await executeView({
+    const r = await runFilteredQuery({
       workspaceId: "ws-1", tagId: "tag-1", actor: null, within: ["allow-1"],
       filters: [], sorts: [], visibleFields: [], limit: 2, offset: 4,
     });

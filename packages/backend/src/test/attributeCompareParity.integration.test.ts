@@ -11,7 +11,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { q } from "../db.js";
-import { executeView, type FilterClause } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
+import type { FilterClause } from "../services/filter/index.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
 
@@ -31,7 +32,7 @@ describe.skipIf(!isTestDb)("attribute comparisons match the frontend's Bases (DB
   let tagId = "";
   const keyOf = new Map<string, string>();
   const view = async (filters: FilterClause[], sorts: Array<{ field: string; dir: "asc" | "desc" }>) =>
-    executeView({ workspaceId, tagId, filters, sorts, visibleFields: [], limit: 200, actor: await nativeOwnerActor(workspaceId), within: [...keyOf.keys()] });
+    runFilteredQuery({ workspaceId, tagId, filters, sorts, visibleFields: [], limit: 200, actor: await nativeOwnerActor(workspaceId), within: [...keyOf.keys()] });
 
   beforeAll(async () => {
     workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('Compare',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;

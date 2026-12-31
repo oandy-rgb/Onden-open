@@ -15,7 +15,7 @@
 2. **資料核心**：功能共用的節點、屬性、標籤、關聯與媒體引用。
 3. **共用服務**：儲存、同步、錯誤回報、權限、事件與背景工作。
 
-桌面、手機、指令面板是功能的不同入口。表格、看板、關係圖可以呈現同一份資料，
+桌面、手機、指令面板是功能的不同入口。清單、白板、關係圖可以呈現同一份資料，
 不必各自發明一套保存規則。資料共用也不代表領域規則要集中成一個巨大的服務。
 
 ```mermaid
@@ -40,7 +40,7 @@ flowchart TB
 | 功能 | 使用者操作 | 應由它負責的規則 | 主要依賴 | 現有程式入口 |
 | --- | --- | --- | --- | --- |
 | 筆記與捕捉 | 新增、編輯、改名（有筆記用 `[[舊名]]` 連過來時，可按鈕把舊名加成別名）、刪除、還原 | 草稿生命週期、保存確認、筆記歷史 | 節點、媒體、共用提交 | `modules/capture/QuickCapture.tsx`、`components/OverviewEditorHost.tsx`、`lib/data/draftActions.ts`、`lib/data/noteWriter.ts`、`lib/data/noteHistoryWriter.ts`、`lib/data/renameStart.ts` |
-| 標籤、屬性與集合 | 套標籤、填欄位、建 schema、切表格／看板 | 欄位定義與值、成員關係、查詢／檢視設定 | 節點、屬性、標籤 | `components/NodeAttributesPanel.tsx`、`components/tagPage/`、`components/collections/`、`lib/data/propertyWriter.ts`、`lib/data/tagWriter.ts`、`lib/data/tagSchemaWriter.ts` |
+| 標籤、屬性與集合 | 套標籤、填欄位、建 schema、看標籤清單 | 欄位定義與值、成員關係、查詢／檢視設定 | 節點、屬性、標籤 | `components/NodeAttributesPanel.tsx`、`components/tagPage/`、`components/collections/`、`lib/data/propertyWriter.ts`、`lib/data/tagWriter.ts`、`lib/data/tagSchemaWriter.ts` |
 | 任務 | 新增、完成、延期、設定重複 | 任務狀態、日期清單、重複任務規則 | 筆記、任務屬性、背景排程 | `modules/tasks/TasksMode.tsx`、`lib/data/taskWriter.ts`、`lib/data/taskAgenda.ts`、後端 `modules/tasks/`（[任務模組](tasks-module.md)、[日子時間線](day-timeline.md)） |
 | RSS 閱讀 | 訂閱、略過、保存文章、把重點放進筆記 | 文章暫存、已看狀態、保存成筆記、來源關聯 | 筆記、關聯、背景抓取 | 前後端 `modules/rss/`（保存：後端 `modules/rss/save.ts`；摘錄：前端 `modules/rss/rssQuote.ts`） |
 | 功能的開關與既有的標籤功能引用 | 在設定開關內建功能；標籤頁只顯示、移除舊的功能引用（2026-11-12 起標籤頁沒有「＋ 加功能」，使用者的標籤只帶欄位與檢視） | 哪些功能開著、功能引用的保存；不授予額外讀寫權 | 工作區設定、功能引用表 | `lib/tagModules.ts`、後端 `services/functionRefs.ts`、`services/tagCatalog.ts`、`components/tagPage/`、`lib/data/tagConfigWriter.ts`（[模組庫](module-library.md)） |

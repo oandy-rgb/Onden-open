@@ -52,7 +52,7 @@ async function dragToRight(page: Page, from: ReturnType<Page["locator"]>) {
 test("a view tab dragged to the right half opens that view on the right", async ({ page }) => {
   await closeSideBySide(page.request, page);
   const id = await note(page, `Split tab ${Date.now()}`);
-  const res = await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name: "Shelf", layout: "table" } });
+  const res = await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name: "Shelf", layout: "slides" } });
   test.skip(!res.ok(), "creating a view needs the views module");
   await ready(page, `/?view=notes&node=${id}`);
   const tab = page.getByRole("tab", { name: "Shelf" });
@@ -77,7 +77,7 @@ test("dragging a tab within the row only reorders", async ({ page }, testInfo) =
   await closeSideBySide(page.request, page);
   const id = await note(page, `Split reorder ${Date.now()}`);
   for (const name of ["First", "Second"]) {
-    const view = await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name, layout: "table" } });
+    const view = await page.request.post(`/api/nodes/${id}/views`, { ...H, data: { name, layout: "slides" } });
     expect(view.ok(), await view.text()).toBe(true);
   }
   await ready(page, `/?view=notes&node=${id}`);

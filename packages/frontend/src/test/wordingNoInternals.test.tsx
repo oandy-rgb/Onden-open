@@ -73,7 +73,7 @@ describe("zh-TW dictionary wording", () => {
 
 describe("a sync conflict names the property", () => {
   it("each task property has its own plain name, never the stored key", async () => {
-    const { fieldDisplayName } = await import("../components/viewLayoutKit/builtInFieldLabels");
+    const { fieldDisplayName } = await import("../lib/builtInFieldLabels");
     const { TASK_ATTR } = await import("@onden/markdown/contract");
     const names = Object.values(TASK_ATTR).map((key) => fieldDisplayName(key, t));
     expect(names.filter((name) => name.startsWith("_"))).toEqual([]);

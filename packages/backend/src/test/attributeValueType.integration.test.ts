@@ -22,7 +22,7 @@ import { q } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
 import importRouter from "../modules/importers/routes.js";
-import { executeView } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
 import { restoreEvent } from "../services/eventRestore/index.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -83,12 +83,12 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
     expect(await stored(early, "due")).toEqual({ value: "2026-03-01", value_type: "date" });
 
     const readableIds = [early, late];
-    const after = await executeView({
+    const after = await runFilteredQuery({
       workspaceId, tagId, sorts: [], visibleFields: ["due"], actor, within: readableIds,
       filters: [{ field: "due", op: "gte", value: "2026-06-01" }],
     });
     expect(after.rows.map((r) => r.id)).toEqual([late]);
-    const sorted = await executeView({
+    const sorted = await runFilteredQuery({
       workspaceId, tagId, filters: [], visibleFields: ["due"], actor, within: readableIds,
       sorts: [{ field: "due", dir: "desc" }],
     });
@@ -100,7 +100,7 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
     // The editor's old copy of the rule had no rating case: it sent 'text'.
     expect((await send(`/nodes/${id}/attributes/stars`, "PUT", { value: "4", value_type: "text" })).status).toBe(200);
     expect(await stored(id, "stars")).toEqual({ value: "4", value_type: "number" });
-    const { rows } = await executeView({
+    const { rows } = await runFilteredQuery({
       workspaceId, tagId, sorts: [], visibleFields: ["stars"], actor, within: [id],
       filters: [{ field: "stars", op: "gte", value: "3" }],
     });
@@ -152,7 +152,7 @@ describe.skipIf(!isTestDb)("attribute value_type follows the schema field (DB)",
     expect((await send(`/nodes/${free}/attributes/due`, "PUT", { value: "2026-10-01" })).status).toBe(200);
     expect((await send(`/nodes/${free}/attributes/at`, "PUT", { value: "2026-10-16T10:00+9999", value_type: "date" })).status).toBe(200);
     expect(await stored(free, "at")).toMatchObject({ value_type: "text" });
-    const { rows } = await executeView({
+    const { rows } = await runFilteredQuery({
       workspaceId, tagId, sorts: [], visibleFields: ["at"], actor, within: [id, free],
       filters: [{ field: "at", op: "gte", value: "2026-01-01" }],
     });

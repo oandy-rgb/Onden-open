@@ -30,7 +30,6 @@ describe("a blank title is named in one place", () => {
   const PENDING: Record<string, string> = {
     "modules/tasks/TaskSheet.tsx": "refactor/dates-unify",
     "modules/daily/DayNoteParentSetting.tsx": "refactor/dates-unify",
-    "modules/calendar/CalendarLayout.tsx": "refactor/dates-unify",
     "components/OverviewEditor.tsx": "refactor/dates-unify",
     "components/HomeStart.tsx": "refactor/dates-unify",
   };

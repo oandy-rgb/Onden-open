@@ -338,7 +338,7 @@ describe("full screen Esc", () => {
     expect(inFullscreen()).toBe(false);
   });
 
-  it("ends when the board stops being on screen: a phone's Info screen, or no open board", () => {
+  it("ends when the board stops being on screen: a phone's note list, or no open board", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("900px"), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
     try {
       const { showBoard } = mount({ onScreen: true }); enter();

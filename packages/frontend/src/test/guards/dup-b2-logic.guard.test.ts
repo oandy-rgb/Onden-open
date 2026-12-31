@@ -56,7 +56,7 @@ const SPACE_RIGHTS = /\.can_manage\b|\b(?:space|s)\.permission\s*===\s*"edit"/;
 describe("#1 the workspace's now and today are lib/localDate's (pages: hooks/useToday)", () => {
   it("no clock read of the device's hours, minutes or weekday", () => {
     expect(onlyOwnerAnd(files, NOW_OF_DEVICE, [
-      "lib/localDate.ts", "lib/workspaceTime.ts", "components/viewLayoutKit/calendarGrid.ts",
+      "lib/localDate.ts", "lib/workspaceTime.ts",
     ], {
       "modules/capture/QuickCapture.tsx": "nowTimeString() reads the device clock; its file is being changed by another open PR",
     })).toEqual(clean);

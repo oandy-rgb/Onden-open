@@ -166,25 +166,25 @@ describe.skipIf(!isTestDb)("site design v2: stored with the chrome, frozen at pu
     const [charlie, bravo] = resolved["c-new"]!;
     expect(charlie).toEqual({
       id: note.charlie, title: "Charlie", slug: "charlie", date: "2026-10-03",
-      fields: { status: "done" }, image: "/api/media/c.png", excerpt: "Charlie body.",
+      fields: {}, image: "/api/media/c.png", excerpt: "Charlie body.",
     });
     expect(bravo).toEqual({
       id: note.bravo, title: "Bravo", slug: "bravo", date: "2026-10-02",
-      fields: { status: "wip" }, image: "", excerpt: "Bravo body.",
+      fields: {}, image: "", excerpt: "Bravo body.",
     });
     expect(resolved["c-new"]).toHaveLength(2);
     // sort "title", limit 1.
     expect(resolved["c-title"]!.map((r) => r.title)).toEqual(["Alpha"]);
-    // timeline: members newest first, no view fields.
+    // timeline: members newest first.
     expect(resolved["c-time"]!.map((r) => r.title)).toEqual(["Charlie", "Bravo"]);
     expect(resolved["c-time"]![0]!.fields).toEqual({});
     // Nothing unpublished anywhere in the frozen design.
     expect(JSON.stringify(resolved)).not.toContain("Delta");
     expect(resolved["c-note"]).toBeUndefined();
 
-    // The tag page: the first saved view over published members, the tag's name and a URL slug.
-    expect(tag_pages[tagId]).toMatchObject({ name: "Garden", slug: "garden", viewKind: "table" });
-    expect(tag_pages[tagId]!.rows.map((r) => r.title)).toEqual(["Alpha", "Bravo", "Charlie"]);
+    // The tag page: a plain list of the published members, newest first (the stored table view is not drawn), the tag's name and a URL slug.
+    expect(tag_pages[tagId]).toMatchObject({ name: "Garden", slug: "garden", viewKind: "list" });
+    expect(tag_pages[tagId]!.rows.map((r) => r.title)).toEqual(["Charlie", "Bravo", "Alpha"]);
     expect(tag_names[tagId]).toBe("Garden");
     // The old Studio's fields are not in a new snapshot.
     const presentation = (await stored()).payload.presentation;

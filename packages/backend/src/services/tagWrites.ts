@@ -37,7 +37,7 @@
 // the ambient transaction.
 
 import { assertModuleTagEdge, assertParentKind } from "./parentKind.js";
-import { isViewLayout } from "./viewLayouts.js";
+import { isRetiredViewLayout } from "@onden/markdown/contract";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { q, requireTransaction } from "../db.js";
@@ -155,7 +155,7 @@ function keepStoredAutomation(behaviour: unknown, stored: unknown): unknown {
  *  calendar, gallery) are here too: their module tags went with migration 196 — a view is a reference of a tag or note, never a tag.
  *  (review and tasks have no mark to drop here: their tags are not restored from a backup, backupRestore `review_tag` / `tasks_tag`.) */
 const RETIRED_MODULES: readonly string[] = ["read_later", "citations"];
-const isRetiredModule = (id: string): boolean => RETIRED_MODULES.includes(id) || isViewLayout(id);
+const isRetiredModule = (id: string): boolean => RETIRED_MODULES.includes(id) || isRetiredViewLayout(id);
 
 export function withoutRetiredModules<T extends Record<string, unknown>>(schema: T): T {
   const marker = schema.module;
@@ -277,7 +277,7 @@ export async function insertTagRow(
 /** 模組標籤自己提供它的功能：寫入 tag_schema.module 時補上自己的引用列（已有就不動）。
  *  視角模組標籤不在引用表（B2）。 */
 export async function ensureModuleSelfRef(workspaceId: string, tagId: string, module: unknown): Promise<void> {
-  if (typeof module !== "string" || module.length === 0 || module.length > 64 || isViewLayout(module)) return;
+  if (typeof module !== "string" || module.length === 0 || module.length > 64 || isRetiredViewLayout(module)) return;
   await q(
     `INSERT INTO function_refs (workspace_id, function_id, holder_node_id) VALUES ($1, $2, $3)
      ON CONFLICT DO NOTHING`,

@@ -1,12 +1,32 @@
 import { onAppResume } from "./appResume";
 
+/** Aborted once this page is frozen for good (endTabLocks). */
+const frozen = new AbortController();
+
+/** This page goes into the back/forward cache and is opened anew if it comes back (lib/data/pageLeave.ts): it lets go of every
+ *  lock `withTabLock` holds, withdraws the ones it waits for and asks for none after. A frozen page would keep a lock, or be
+ *  given one, and the next page would wait on it; a browser that sees that throws the frozen page out of its cache. */
+export function endTabLocks(): void { frozen.abort(); }
+
 /** Run `operation` while holding the named cross-tab lock (Web Locks), so two tabs never run it at once.
- *  Where the browser has no Web Locks the operation just runs: one tab at a time is then the best we can do. */
+ *  Where the browser has no Web Locks the operation just runs: one tab at a time is then the best we can do.
+ *  Never answers once the page is frozen (endTabLocks): the operation was cut short, as in a closed page. */
 export async function withTabLock<T>(name: string, operation: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== "undefined" && navigator.locks?.request) {
-    return await navigator.locks.request(name, operation);
-  }
-  return await operation();
+  if (typeof navigator === "undefined" || !navigator.locks?.request) return await operation();
+  const { signal } = frozen;
+  const never = new Promise<never>(() => {});
+  if (signal.aborted) return never;
+  let letGo = () => {};
+  const cut = new Promise<void>((resolve) => { letGo = resolve; });
+  signal.addEventListener("abort", letGo);
+  let result: { value: T } | undefined;
+  try {
+    await navigator.locks.request(name, { signal }, () => Promise.race([operation().then((value) => { result = { value }; }), cut]));
+  } catch (error) {
+    if (signal.aborted) return never;
+    throw error;
+  } finally { signal.removeEventListener("abort", letGo); }
+  return result && !signal.aborted ? result.value : never;
 }
 
 /** Whether this browser has Web Locks, the one way `holdTabLock` can keep a second tab out. */

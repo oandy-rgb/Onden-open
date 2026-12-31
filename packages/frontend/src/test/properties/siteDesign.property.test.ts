@@ -450,7 +450,7 @@ describe("site editor moves: every block exactly once, undo back to the original
   it("once + inverse: insertPattern adds one pattern with its own fresh ids at the clamped position; deleting it restores the page", () => {
     const choiceArb = (kind: "note" | "tag_view"): fc.Arbitrary<SlotChoice> => kind === "note"
       ? refArb.map((noteId) => ({ kind: "note", noteId }))
-      : fc.record({ kind: fc.constant("tag_view" as const), tagId: refArb, viewId: refArb, viewKind: fc.constantFrom("list" as const, "cards" as const, "table" as const) });
+      : fc.record({ kind: fc.constant("tag_view" as const), tagId: refArb, viewId: refArb, viewKind: fc.constantFrom("list" as const, "cards" as const) });
     fc.assert(fc.property(homeArb(), fc.constantFrom(...PATTERN_TYPES), fc.integer({ min: -3, max: 12 }), fc.nat({ max: 3 }), fc.context(), (home, type: PatternType, position, chosen, ctx) => {
       const slots = patternSlots(type);
       const choices = fc.sample(fc.tuple(...slots.map((s) => choiceArb(s.kind))), { numRuns: 1, seed: chosen })[0] ?? [];

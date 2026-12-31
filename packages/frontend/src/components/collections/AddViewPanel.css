@@ -1,0 +1,13 @@
+/* 「＋」 (AddViewPanel): the ways of seeing the page that can be added. */
+.cv-add-view-panel { min-width: 220px; padding: var(--ac-space-4); }
+.cv-add-view-list { list-style: none; margin: 0; padding: 0; }
+.cv-add-view-option {
+  display: flex; align-items: center; gap: var(--ac-space-4); width: 100%;
+  padding: var(--ac-space-4) var(--ac-space-5); border: 0; border-radius: var(--ac-radius-md); background: none;
+  font: inherit; font-size: var(--ac-fs-small); color: var(--ac-ink); text-align: left; cursor: pointer;
+}
+.cv-add-view-have { margin-left: auto; color: var(--ac-muted); font-size: var(--ac-fs-caption); }
+.cv-add-view-option:hover { background: var(--ac-overlay-hover); }
+@media (pointer: coarse) {
+  .cv-add-view-option { min-height: var(--ac-tap); }
+}

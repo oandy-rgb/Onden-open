@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ready, openSavedViewTab, H } from "./helpers";
+import { ready, H } from "./helpers";
 
 // D3 node lenses — timeline (History), local-graph (Links), table (Table) as
 // per-node center-pane lenses on the strip. Contracts pinned here:
@@ -112,18 +112,10 @@ test("tag page lists tagged notes with schema-field values", async ({ page }) =>
     return attrs.find((a) => a.key === "status")?.value ?? "";
   }, { timeout: 10_000 }).toBe("todo");
 
-  const view = await page.request.post(`/api/tags/${tag.id}/views`, {
-    ...H, data: { name: `Tagged ${stamp} table`, layout: "table", visible_fields: ["title", "status"] },
-  });
-  expect(view.ok(), await view.text()).toBeTruthy();
-
-  // The tag's page has its saved views as tabs after 「全部」.
+  // The tag's page lists its notes with their fields.
   await ready(page, `/?view=notes&node=${tag.id}`);
-  await openSavedViewTab(page, new RegExp(`Tagged ${stamp} table`));
-  const table = page.locator(".cv-table");
-  await expect(table).toBeVisible({ timeout: 15_000 });
-  await expect(table.locator("td", { hasText: `Tagged ${stamp}` })).toBeVisible();
-  await expect(table.locator("th", { hasText: "status" })).toBeVisible();
-  await expect(table.locator("tr", { hasText: `Tagged ${stamp}` }).locator("td", { hasText: "todo" })).toBeVisible();
+  const members = page.locator(".tag-members-section");
+  await expect(members.getByText(`Tagged ${stamp}`)).toBeVisible({ timeout: 15_000 });
+  await expect(members).toContainText("todo");
   await page.screenshot({ path: `${SHOTS}/tag-page-instances.png` });
 });

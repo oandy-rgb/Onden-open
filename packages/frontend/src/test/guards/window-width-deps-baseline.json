@@ -86,8 +86,8 @@
       "fixedLayer": 0
     },
     "tag-page": {
-      "mediaWidth": 5,
-      "viewportUnit": 1,
+      "mediaWidth": 3,
+      "viewportUnit": 0,
       "widthCheck": 0,
       "fixedLayer": 0
     },

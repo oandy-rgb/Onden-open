@@ -2,7 +2,7 @@ import type { ViewDef } from "@onden/markdown";
 import type { EvalNode } from "../../lib/basesEval";
 import { useT } from "../../lib/i18n";
 import { Pressable } from "../ui";
-import { fieldDisplayName } from "../viewLayoutKit";
+import { fieldDisplayName } from "../../lib/builtInFieldLabels";
 
 type Props = {
   rows: EvalNode[];

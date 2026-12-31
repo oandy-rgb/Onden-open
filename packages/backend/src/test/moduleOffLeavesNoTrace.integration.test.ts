@@ -43,8 +43,8 @@ import { seedQ } from "./helpers/seedQ.js";
 registerShippedModules();
 const { app } = await import("../app.js");
 
-/** The modules the owner can switch off: in the library, not always on (a view layout and the whiteboard have no switch). */
-const SWITCHABLE = MODULES.filter((m) => m.library && !m.library.alwaysOn && !m.viewLayout && !m.noteViewLayout);
+/** The modules the owner can switch off: in the library, not always on (a note view and the whiteboard have no switch). */
+const SWITCHABLE = MODULES.filter((m) => m.library && !m.library.alwaysOn && !m.noteViewLayout);
 
 const fetchCalls: string[] = [];
 /** Downloads the calendar module asked for (its test seam replaces the network). */

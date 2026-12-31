@@ -48,8 +48,7 @@ test("NAV-03: back across wikilink / search / graph, scroll restore, phone", asy
 
   // Graph relation list → note → Back.
   await ready(page, `/?view=notes&node=${B}`);
-  await page.getByRole("tab", { name: "Relations", exact: true }).click();
-  await page.locator(".links-relation-row", { hasText: `NavC ${stamp}` }).click();
+  await page.locator(".note-margin-name", { hasText: `NavC ${stamp}` }).click();
   await expectTitleSoon(page, `NavC ${stamp}`);
   await back(page);
   await expectTitleSoon(page, `NavB ${stamp}`);

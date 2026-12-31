@@ -59,6 +59,6 @@ export const tasksModule: FrontendModule = {
     title: "Tasks",
     Icon: ListChecks,
     group: { id: "time", order: 2 },
-    paragraphAction: { id: "tasks_line", label: "Make this block a task", Icon: ListChecks },
+    paragraphAction: { id: "tasks_line", label: "Make this block a task", Icon: ListChecks, writes: "task" },
   },
 };

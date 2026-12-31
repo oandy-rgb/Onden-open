@@ -62,7 +62,6 @@ test("a note's sub-notes: ONE header row, slim rows, no view menu or repeated 't
   await expect(heading).toBeVisible();
   const h = (await heading.boundingBox())!;
   expect(h.height, "the sub-notes header is one row").toBeLessThan(48);
-  await expect(section.locator(".cv-bar, .cv-view-chip")).toHaveCount(0);
   await expect(section.getByRole("button", { name: /View options|檢視選項/ })).toHaveCount(0);
   await expect(section.getByRole("table")).toHaveCount(0);
   await expect(section.getByText(/^(table|Table|表格)$/)).toHaveCount(0);

@@ -1,23 +1,22 @@
-// Property test of saved views and filters: executeTagView (services/tagViews.ts → collectionViewQuery.ts
-// executeView → services/filter appendFilterClauses) and runNodeQuery (services/nodeQuery.ts, the
-// onden-query block), read through the real saved-view storage (createTagView → function_refs) as the
-// workspace owner.
+// Property test of stored view settings and filters: filters and sorts read back from the real saved-view storage
+// (createTagView → function_refs) and run by runWorkspaceQuery (services/collectionViewQuery.ts → services/filter
+// appendFilterClauses), and runNodeQuery (services/nodeQuery.ts, the
+// onden-query block), as the workspace owner.
 //
 // Each run writes ONE workspace of its own (never another file's rows): a tag with random schema fields
 // (text, number, rating, date, boolean, select, multi-value), 3–10 notes with random attribute values —
 // missing, empty, invalid dates (2026-11-31), numbers stored as text, CJK, LIKE wildcards, `["a","b"]`
 // lists, very long strings — random sort_order / created_at / updated_at (many ties), and a note or two
 // that must never list (hidden, trashed, another tag). Then a random saved view: filters with every
-// operator, sorts, group_by, visible_fields, a layout_config placement field. Checked:
+// operator, sorts, visible_fields. Checked:
 //   1. a saved view a person could type never answers an error;
 //   2. the rows equal the local evaluation the app uses offline (@onden/markdown compareAttribute, the
 //      model `localMatches` below; built-in columns by the rule written in filter/sqlClauses.ts), and
 //      `total` counts them; typed sorts come out in compareAttributeOrder's order;
 //   3. paging: reading every page by limit/offset returns each row exactly once, and the order is the same
 //      on every read — also after the rows are rewritten without changing a value;
-//   4. a group_by or placement field (calendar date_field, gallery cover_field) and every visible built-in
-//      field gets its value whether or not the view lists it in visible_fields;
-//   5. the same 1–3 for nodeQuery where it applies (it has no group_by, visible_fields or layout).
+//   4. every visible built-in field gets its value;
+//   5. the same 1–3 for nodeQuery where it applies (it has no visible_fields).
 //
 // Known defects on main (fix: branch fix/views-severe-2026-11-14). Like tags.property.integration.test.ts,
 // each is pinned below as a named `it.fails` with its scenario, and the random properties leave those
@@ -26,12 +25,11 @@
 // to `it` and drop the exclusions marked `KNOWN`.
 //   K1 an attribute range filter whose value looks like a date but is not one (2026-11-31) → 500
 //   K2 ORDER BY has no id tail: rows tied on every sort key change order between reads
-//   K3 a group_by or placement field missing from visible_fields has no value in the rows
 //   K4 rows carry no created_at (nor sort_order) when the view lists it
 //   K5 a saved view sorted by slug is not sorted (slug is missing from its sort whitelist; nodeQuery sorts it)
 //
 // Not covered: see the PR description (title/slug range order depends on the database collation, text
-// sorts likewise; read policy and spaces are viewReadPolicy's; NUL characters cannot be typed).
+// sorts likewise; read policy and spaces are workspaceQuery.integration.test.ts's; NUL characters cannot be typed).
 //
 // Replay: PROPS_SEED=<seed> PROPS_RUNS=<n> npx vitest run src/test/properties/viewQuery.property.integration.test.ts
 // SAFETY: only runs against a *_test database; skips otherwise. Each run's workspace is dropped after it.
@@ -45,7 +43,9 @@ import {
   storedNumber, type FilterOpName,
 } from "@onden/markdown";
 import { pool, q, withTransaction } from "../../db.js";
-import { createTagView, executeTagView, viewCreateSchema } from "../../services/tagViews.js";
+import { createTagView, listTagViews, viewCreateSchema } from "../../services/tagViews.js";
+import { runFilteredQuery, type SortClause } from "../helpers/runFilteredQuery.js";
+import type { FilterClause } from "../../services/filter/index.js";
 import { runNodeQuery } from "../../services/nodeQuery.js";
 import { MAX_OFFSET } from "../../services/paging.js";
 import type { ActorCtx } from "../../types.js";
@@ -137,8 +137,7 @@ const worldArb: fc.Arbitrary<World> = fc.subarray(FIELD_POOL, { minLength: 2, ma
 type Clause = { field: string; op: FilterOpName; value?: string };
 type Sort = { field: string; dir: "asc" | "desc" };
 type View = {
-  layout: "table" | "calendar" | "gallery"; filters: Clause[]; sorts: Sort[]; group_by: string | null; visible_fields: string[];
-  layout_config: Record<string, unknown>;
+  filters: Clause[]; sorts: Sort[]; visible_fields: string[];
 };
 const OPS: FilterOpName[] = ["eq", "ne", "contains", "empty", "nempty", "gt", "gte", "lt", "lte"];
 const RANGE: FilterOpName[] = ["gt", "gte", "lt", "lte"];
@@ -157,25 +156,11 @@ const viewArbOf = (world: World): fc.Arbitrary<View> => {
   }, { requiredKeys: ["field", "op"] });
   const sortable = fc.constantFrom(...BUILT_INS, ...names, "nope");
   return fc.record({
-    layout: fc.constantFrom<View["layout"]>("table", "table", "calendar", "gallery"),
     filters: fc.array(clause, { maxLength: 3 }).map((list) => INCLUDE_KNOWN ? list
       : list.filter((c) => !(RANGE.includes(c.op) && !BUILT_INS.includes(c.field as never) && dateShaped(c.value ?? "")))),
     sorts: fc.array(fc.record({ field: sortable, dir: fc.constantFrom<"asc" | "desc">("asc", "desc") }), { maxLength: 3 }),
-    group_by: fc.option(fc.constantFrom(...BUILT_INS, ...names, "nope"), { nil: null }),
     visible_fields: fc.subarray([...BUILT_INS, ...names, "nope"], { maxLength: 6 }),
-    placement: fc.option(fc.constantFrom("created_at", "updated_at", ...names), { nil: undefined }),
-  }).map(({ placement: p0, ...v0 }) => {
-    let v = v0;
-    const placement = !INCLUDE_KNOWN && p0 === "created_at" ? undefined : p0; // KNOWN K4
-    const layout_config: Record<string, unknown> = placement === undefined ? {} : v.layout === "calendar" ? { date_field: placement } : v.layout === "gallery" ? { cover_field: placement } : {};
-    let visible = v.visible_fields;
-    if (!INCLUDE_KNOWN && (v.group_by === "created_at" || v.group_by === "sort_order")) v = { ...v, group_by: null }; // KNOWN K4
-    if (!INCLUDE_KNOWN) { // KNOWN K3 + K4: the view lists its group and placement field; no created_at / sort_order column
-      visible = visible.filter((f) => f !== "created_at" && f !== "sort_order");
-      for (const f of [v.group_by, placement]) if (f && f !== "created_at" && f !== "sort_order" && !visible.includes(f)) visible = [...visible, f];
-    }
-    return { ...v, visible_fields: visible, layout_config };
-  });
+  }).map((v) => INCLUDE_KNOWN ? v : { ...v, visible_fields: v.visible_fields.filter((f) => f !== "created_at" && f !== "sort_order") }); // KNOWN K4
 };
 
 // ── The database side ───────────────────────────────────────────────────────
@@ -240,11 +225,14 @@ async function saveView(b: Built, view: View): Promise<string> {
   return made.id;
 }
 
-type Exec = NonNullable<Awaited<ReturnType<typeof executeTagView>>>;
+type Exec = Awaited<ReturnType<typeof runFilteredQuery>>;
 async function run(b: Built, viewId: string, limit = 500, offset = 0): Promise<Exec> {
-  const exec = await executeTagView(b.actor, b.ws, b.tagId, viewId, { limit, offset }, null);
-  if (!exec) throw new Error("the saved view was not found");
-  return exec;
+  const stored = (await listTagViews(b.actor, b.ws, b.tagId) as Array<{ id: string; filters: FilterClause[]; sorts: SortClause[]; visible_fields: string[] }>).find((v) => v.id === viewId);
+  if (!stored) throw new Error("the saved view was not found");
+  return runFilteredQuery({
+    actor: b.actor, workspaceId: b.ws, tagId: b.tagId, filters: stored.filters, sorts: stored.sorts, visibleFields: stored.visible_fields,
+    limit, offset, within: null,
+  });
 }
 
 /** Every page of the view, read with `limit`; the rows in the order they arrive. */
@@ -413,20 +401,17 @@ async function checkPaging(world: World, b: Built, view: View, limit: number): P
   expect((await run(b, viewId)).rows.map((r) => r.id), "order of one big page after the rewrite").toEqual(all);
 }
 
-/** 4: group_by, a placement field and every visible built-in field has its value, listed in visible_fields or not. */
+/** 4: every visible built-in field has its value. */
 async function checkFieldValues(world: World, b: Built, view: View): Promise<void> {
   const viewId = await saveView(b, view);
   const exec = await run(b, viewId);
-  expect(exec.view.group_by).toBe(view.group_by);
   const wanted = new Set<string>(view.visible_fields);
-  if (view.group_by) wanted.add(view.group_by);
-  for (const f of [view.layout_config.date_field, view.layout_config.cover_field]) if (typeof f === "string") wanted.add(f);
   const noteOf = new Map(b.ids.map((id, i) => [id, { note: world.notes[i]!, slug: b.slugs[i]! }]));
   for (const row of exec.rows) {
     const { note, slug } = noteOf.get(row.id)!;
     for (const f of wanted) {
       const got = row.attributes[f];
-      const where = `${f} of "${note.title}" in ${JSON.stringify(view.layout_config)} group_by=${view.group_by} visible=${JSON.stringify(view.visible_fields)}`;
+      const where = `${f} of "${note.title}" visible=${JSON.stringify(view.visible_fields)}`;
       switch (f) {
         case "title": expect(got, where).toBe(note.title); break;
         case "slug": expect(got, where).toBe(slug); break;
@@ -491,8 +476,8 @@ async function checkNodeQuery(world: World, b: Built, body: NodeQueryBody, limit
 // For the whole file: the two groups below run in a shuffled order, and both need the pool.
 afterAll(async () => { if (isTestDb) await pool.end(); });
 
-describe.skipIf(!isTestDb)("saved views and filters properties (executeTagView, runNodeQuery)", () => {
-  beforeAll(() => { registerShippedModules(); }); // the view layouts are modules
+describe.skipIf(!isTestDb)("stored view settings and filters properties (runWorkspaceQuery, runNodeQuery)", () => {
+  beforeAll(() => { registerShippedModules(); });
 
   it("the generators reach the interesting cases", async () => {
     const worlds = fc.sample(worldArb, { numRuns: 200, seed: fixedCase(1, "a reach check of the generator, not a property: one fixed sample") });
@@ -505,13 +490,13 @@ describe.skipIf(!isTestDb)("saved views and filters properties (executeTagView, 
     const views = fc.sample(viewArbOf(worlds[0]!), { numRuns: 400, seed: fixedCase(2, "a reach check of the generator, not a property: one fixed sample") });
     const ops = new Set(views.flatMap((v) => v.filters.map((c) => c.op)));
     expect([...ops].sort()).toEqual([...OPS].sort());
-    expect(views.some((v) => v.group_by !== null && v.sorts.length > 1 && v.layout === "calendar")).toBe(true);
+    expect(views.some((v) => v.filters.length > 1 && v.sorts.length > 1)).toBe(true);
   });
 
   it("the model's own tag-less world is listed (the owner reads every row the view may list)", async () => {
     const world = fc.sample(worldArb, { numRuns: 1, seed: fixedCase(7, "a reach check of the generator, not a property: one fixed sample") })[0]!;
     await withWorld(world, async (b) => {
-      const viewId = await saveView(b, { layout: "table", filters: [], sorts: [], group_by: null, visible_fields: [], layout_config: {} });
+      const viewId = await saveView(b, { filters: [], sorts: [], visible_fields: [] });
       const exec = await run(b, viewId);
       expect(sortedIds(exec.rows.map((r) => r.id))).toEqual(sortedIds(b.ids.filter((_, i) => world.notes[i]!.listed)));
     });
@@ -529,7 +514,7 @@ describe.skipIf(!isTestDb)("saved views and filters properties (executeTagView, 
     }), runsCap(Infinity));
   }, 900_000);
 
-  it("4: a group_by or placement field gets its value whether or not it is in visible_fields", async () => {
+  it("4: every visible built-in field gets its value", async () => {
     await checkAsync(fc.asyncProperty(worldArb.chain((w) => fc.tuple(fc.constant(w), viewArbOf(w))), async ([world, view]) => {
       await withWorld(world, (b) => checkFieldValues(world, b, view));
     }), runsCap(Infinity));
@@ -544,7 +529,7 @@ describe.skipIf(!isTestDb)("saved views and filters properties (executeTagView, 
   it("the page offset past the end answers an empty page with the total (not an error)", async () => {
     const world = fc.sample(worldArb, { numRuns: 1, seed: fixedCase(3, "a reach check of the generator, not a property: one fixed sample") })[0]!;
     await withWorld(world, async (b) => {
-      const viewId = await saveView(b, { layout: "table", filters: [], sorts: [], group_by: null, visible_fields: [], layout_config: {} });
+      const viewId = await saveView(b, { filters: [], sorts: [], visible_fields: [] });
       const first = await run(b, viewId);
       const past = await run(b, viewId, 5, Math.min(MAX_OFFSET, 100_000));
       expect(past.rows).toEqual([]);
@@ -562,7 +547,7 @@ const note = (over: Partial<Note> = {}): Note => ({
   title: "a", sortOrder: 0, createdAt: IMPORTED_AT[0]!, updatedAt: IMPORTED_AT[0]!, listed: true, fate: "live", attrs: {}, ...over,
 });
 const dateField: Field = { name: "到期", kind: "date", options: [] };
-const view = (over: Partial<View>): View => ({ layout: "table", filters: [], sorts: [], group_by: null, visible_fields: [], layout_config: {}, ...over });
+const view = (over: Partial<View>): View => ({ filters: [], sorts: [], visible_fields: [], ...over });
 
 describe.skipIf(!isTestDb)("known view defects (fix/views-severe-2026-11-14)", () => {
   beforeAll(() => { registerShippedModules(); });
@@ -599,23 +584,7 @@ describe.skipIf(!isTestDb)("known view defects (fix/views-severe-2026-11-14)", (
     });
   }, 60_000);
 
-  // K3. Scenario: a kanban/table view groups by 狀態 but lists only 作者 as a column; a calendar view places rows by
-  // 到期 without listing it. Expected: each row carries the value of its group / placement field. Actual: null for
-  // every row, so every card lands in the "no value" column / no day.
-  // Cause: packages/backend/src/services/collectionViewQuery.ts:176-188 read attributes only for `opts.visibleFields`;
-  // tagViews.ts:367 passes `view.visible_fields` and never adds group_by or layout_config.date_field/cover_field. seed 20261023.
-  it("K3: group_by outside visible_fields has no value in the rows", async () => {
-    const status: Field = { name: "狀態", kind: "select", options: OPTIONS };
-    const world: World = { fields: [status], notes: [note({ attrs: { 狀態: { raw: "todo", type: "text" } } })] };
-    await withWorld(world, (b) => checkFieldValues(world, b, view({ group_by: "狀態", visible_fields: ["title"] })));
-  }, 60_000);
-
-  it("K3b: a calendar's date_field outside visible_fields has no value in the rows", async () => {
-    const world: World = { fields: [dateField], notes: [note({ attrs: { 到期: { raw: "2026-01-15", type: "date" } } })] };
-    await withWorld(world, (b) => checkFieldValues(world, b, view({ layout: "calendar", layout_config: { date_field: "到期" }, visible_fields: ["title"] })));
-  }, 60_000);
-
-  // K4. Scenario: a view lists created_at (or sort_order), or a calendar places rows by 「建立日期」. Expected: each row
+  // K4. Scenario: a view lists created_at (or sort_order). Expected: each row
   // has the note's created_at. Actual: null — the SELECT reads id, title, slug and updated_at only, and the row
   // builder takes a built-in field from that record.
   // Cause: packages/backend/src/services/collectionViewQuery.ts:149 (the SELECT lists id, title, slug, updated_at) and :197
@@ -646,7 +615,7 @@ describe.skipIf(!isTestDb)("known view defects (fix/views-severe-2026-11-14)", (
     });
   }, 60_000);
 
-  itFailsBecause(/sort_order of "a" in \{\} group_by=null visible=\["sort_order"\]: expected 0 to be/)("K4b: a visible sort_order has no value in the rows", async () => {
+  itFailsBecause(/sort_order of "a" visible=\["sort_order"\]: expected 0 to be/)("K4b: a visible sort_order has no value in the rows", async () => {
     const world: World = { fields: [], notes: [note({ sortOrder: 2 })] };
     await withWorld(world, (b) => checkFieldValues(world, b, view({ visible_fields: ["sort_order"] })));
   }, 60_000);

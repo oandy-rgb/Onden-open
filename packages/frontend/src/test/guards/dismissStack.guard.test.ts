@@ -24,7 +24,7 @@ const ESC_IN_FIELD = [
   "components/SelectionToolbar.tsx", "components/TagDescription.tsx", "components/TimeZonePicker.tsx", "components/TitleTagRow.tsx",
   "components/attributes/CustomRow.tsx", "components/attributes/SchemaRow.tsx", "components/attributes/TextValueField.tsx",
   "components/page/PageImageLayer.tsx", "components/page/TextBoxLayer.tsx", "components/ui/SearchField.tsx",
-  "components/viewTabs/ViewTabs.tsx", "modules/rss/RssDestinationFields.tsx", "modules/table/TableLayout.tsx",
+  "components/viewTabs/ViewTabs.tsx", "modules/rss/RssDestinationFields.tsx",
   "modules/tasks/QuickAddPanel.tsx", "settings/ShortcutsSetting.tsx", "components/MarkdownEditor.tsx",
 ];
 

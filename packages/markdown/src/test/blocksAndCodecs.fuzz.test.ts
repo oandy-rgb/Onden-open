@@ -43,7 +43,7 @@ describe("block nodes", () => {
             expect(b.start).toBeGreaterThanOrEqual(0);
             expect(b.end).toBeLessThanOrEqual(md.length);
             expect(b.start).toBeLessThanOrEqual(b.end);
-            for (const span of [b.marks.tags, b.marks.ref]) if (span) expect(span.from >= 0 && span.from <= span.to && span.to <= md.length).toBe(true);
+            for (const span of [b.marks.run, b.marks.tagSlot, b.marks.ref]) if (span) expect(span.from >= 0 && span.from <= span.to && span.to <= md.length).toBe(true);
             if (b.parent !== null) expect(b.parent).toBeLessThan(blocks.length);
           }
         }

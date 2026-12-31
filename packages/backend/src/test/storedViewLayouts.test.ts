@@ -1,18 +1,21 @@
-// A saved view's layout may be a view module's or the whiteboard's (a tab
-// that keeps its name and place; services/viewLayouts.ts). No database.
+// A stored view's layout may be the whiteboard's, a note view's, or a retired one (kept and accepted, never drawn;
+// services/viewLayouts.ts). No database.
 import { beforeAll, describe, expect, it } from "vitest";
 import { assertLayoutForTag, viewCreateSchema, viewPatchSchema } from "../services/tagViews.js";
-import { CONTENT_LAYOUT } from "@onden/markdown/contract";
-import { isNoteOnlyViewLayout, isStoredViewLayout, isViewLayout, viewLayouts, WHITEBOARD_LAYOUT } from "../services/viewLayouts.js";
+import { CONTENT_LAYOUT, retiredViewLayouts } from "@onden/markdown/contract";
+import { isNoteOnlyViewLayout, isStoredViewLayout, WHITEBOARD_LAYOUT } from "../services/viewLayouts.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 
 beforeAll(() => registerShippedModules());
 
 describe("stored view layouts", () => {
-  it("are the view modules and the whiteboard; only the modules make module tags", () => {
-    for (const layout of viewLayouts()) expect(isStoredViewLayout(layout)).toBe(true);
+  it("accept what an older app or a backup still sends: the retired layouts, on a tag and on a note", () => {
+    expect(retiredViewLayouts()).toEqual(["table", "kanban", "calendar", "gallery"]);
+    for (const layout of retiredViewLayouts()) {
+      expect(viewCreateSchema.parse({ name: "x", layout }).layout).toBe(layout);
+      expect(isNoteOnlyViewLayout(layout)).toBe(false);
+    }
     expect(isStoredViewLayout(WHITEBOARD_LAYOUT)).toBe(true);
-    expect(isViewLayout(WHITEBOARD_LAYOUT)).toBe(false);
   });
 
   it("a canvas view can be created and patched with its place and hidden flag", () => {
@@ -21,24 +24,23 @@ describe("stored view layouts", () => {
     expect(viewPatchSchema.parse({ pin_order: 0 })).toEqual({ pin_order: 0 });
   });
 
-  it("the slides' 「簡報」 is a stored layout of a note's views, not a view module (no module tag)", () => {
+  it("the slides' 「簡報」 is a stored layout of a note's views, not a retired one", () => {
     expect(isStoredViewLayout("slides")).toBe(true);
-    expect(isViewLayout("slides")).toBe(false);
+    expect(retiredViewLayouts()).not.toContain("slides");
     expect(viewCreateSchema.parse({ name: "Slides", layout: "slides" })).toMatchObject({ layout: "slides", visible_fields: [] });
   });
 
   it("only a note's tab row takes the slides view: a tag's views refuse it, with every other layout allowed", () => {
     expect(isNoteOnlyViewLayout("slides")).toBe(true);
-    for (const layout of [...viewLayouts(), WHITEBOARD_LAYOUT, undefined]) expect(isNoteOnlyViewLayout(layout)).toBe(false);
+    for (const layout of [...retiredViewLayouts(), WHITEBOARD_LAYOUT, undefined]) expect(isNoteOnlyViewLayout(layout)).toBe(false);
     expect(() => assertLayoutForTag("slides")).toThrowError(expect.objectContaining({ status: 422, code: "view_layout_not_for_tags" }));
     expect(() => assertLayoutForTag("canvas")).not.toThrow();
     expect(() => assertLayoutForTag(undefined)).not.toThrow();
   });
 
-  it("a note's own 「內容」 tab is a stored layout of a note's views: not a view module, and a tag's views refuse it", () => {
+  it("a note's own 「內容」 tab is a stored layout of a note's views: and a tag's views refuse it", () => {
     expect(CONTENT_LAYOUT).toBe("content");
     expect(isStoredViewLayout(CONTENT_LAYOUT)).toBe(true);
-    expect(isViewLayout(CONTENT_LAYOUT)).toBe(false);
     expect(isNoteOnlyViewLayout(CONTENT_LAYOUT)).toBe(true);
     expect(viewCreateSchema.parse({ name: "Content", layout: "content", pin_order: 3 })).toMatchObject({ layout: "content", pin_order: 3, visible_fields: [] });
     expect(() => assertLayoutForTag(CONTENT_LAYOUT)).toThrowError(expect.objectContaining({ status: 422, code: "view_layout_not_for_tags" }));

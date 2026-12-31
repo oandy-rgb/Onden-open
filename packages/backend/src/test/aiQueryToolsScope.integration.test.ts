@@ -1,13 +1,11 @@
-// The AI's two listing tools answer only what the caller's scope and permission allow (query unification step 2):
-// queryView (through runWorkspaceQuery, with its total and pages) and searchNodes, for an AI token and for a temporary
-// session opened on one space.
+// The AI's listing tool (searchNodes) answers only what the caller's scope and permission allow, for an AI token and
+// for a temporary session opened on one space.
 //
 // SAFETY: only runs against a *_test database; skips otherwise. Each run makes its own workspace.
 import { letAiIn } from "./helpers/spaceFixtures.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
-import { queryView } from "../services/agentTools/queryView.js";
 import { searchNodes } from "../services/agentTools/searchNodes.js";
 import { createTagView, viewCreateSchema } from "../services/tagViews.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
@@ -23,7 +21,7 @@ vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../d
 
 afterAll(async () => { await pool.end(); });
 
-describe.skipIf(!isTestDatabase())("the AI's listing tools keep to the caller's scope", () => {
+describe.skipIf(!isTestDatabase())("the AI's listing tool keeps to the caller's scope", () => {
   let w: Awaited<ReturnType<typeof standardWorld>>;
   let viewId = "";
   const word = `scopeword${randomUUID().slice(0, 6)}`;
@@ -54,19 +52,6 @@ describe.skipIf(!isTestDatabase())("the AI's listing tools keep to the caller's 
 
   afterAll(async () => {
     if (w?.ws) await seedQ(`DELETE FROM content_nodes WHERE workspace_id = $1`, [w.ws]);
-  });
-
-  it("queryView: every page, and the total, hold only what the caller may read", async () => {
-    for (const { name, actor, sees } of readers) {
-      const seen: string[] = [];
-      for (let offset: number | null = 0; offset !== null;) {
-        const page: Awaited<ReturnType<typeof queryView.handler>> = await queryView.handler({ viewId, limit: 1, offset }, { actor, workspaceId: w.ws });
-        expect(page.total, name).toBe(sees().length);
-        seen.push(...page.rows.map((r) => r.id));
-        offset = page.next;
-      }
-      expect(seen.sort(), name).toEqual([...sees()].sort());
-    }
   });
 
   it("searchNodes: finds only what the caller may read", async () => {

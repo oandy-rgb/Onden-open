@@ -14,8 +14,8 @@ import { FUNCTION_EXAMPLES } from "../../components/functionCatalog/examples";
 const TAG_WITHOUT_FUNCTION = ["tasks"];
 
 describe("tag function catalog", () => {
-  it("every module with a module tag registers a tagFunction, except view layouts and the listed leftovers", () => {
-    const missing = MODULES.filter((mod) => mod.library.moduleTag && !mod.view && !mod.tagFunction && !TAG_WITHOUT_FUNCTION.includes(mod.id)).map((mod) => mod.id);
+  it("every module with a module tag registers a tagFunction, except the listed leftovers", () => {
+    const missing = MODULES.filter((mod) => mod.library.moduleTag && !mod.tagFunction && !TAG_WITHOUT_FUNCTION.includes(mod.id)).map((mod) => mod.id);
     expect(missing, `Register a tagFunction (modules/<id>/tagFunction.ts) for: ${missing.join(", ")}`).toEqual([]);
   });
 

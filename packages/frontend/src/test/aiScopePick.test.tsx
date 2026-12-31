@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// What is typed in the AI box lives per note for the page's life (noteChatDraft): each test starts with none.
+import { noteChatDraft } from "../components/infoAi/noteChatDraft";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ContentNode } from "../lib/api";
 
@@ -87,7 +89,7 @@ beforeEach(() => {
   seed();
   route();
 });
-afterEach(() => { cleanup(); newVisit(); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.matchMedia = originalMatchMedia; resetAppState(); });
+afterEach(() => { cleanup(); newVisit(); noteChatDraft(note.id).write(""); vi.unstubAllGlobals(); vi.restoreAllMocks(); window.matchMedia = originalMatchMedia; resetAppState(); });
 
 
 

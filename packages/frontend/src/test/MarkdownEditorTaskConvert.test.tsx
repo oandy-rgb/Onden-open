@@ -78,7 +78,7 @@ describe("checkbox → task in the editor", { timeout: 30_000 }, () => {
 });
 
 describe("checkbox → task line (B4)", { timeout: 30_000 }, () => {
-  it("writes {task} on the line instead of minting a separate task; the box stays open", async () => {
+  it("writes {{task}} on the line instead of minting a separate task; the box stays open", async () => {
     const onCreateTask = vi.fn(async (_title: string) => true);
     const utils = render(<MarkdownEditor nodeKey="note-b" value={"- [ ] call Sam\n- [ ] other"} onChange={vi.fn()} nodes={[]}
       onMediaInsert={vi.fn(async () => null)} onCreateTask={onCreateTask} taskWords={["任務"]} />);
@@ -87,7 +87,8 @@ describe("checkbox → task line (B4)", { timeout: 30_000 }, () => {
     fireEvent.keyDown(view.contentDOM, { key: "Enter", ctrlKey: true, shiftKey: true });
     await act(async () => {});
     expect(onCreateTask).not.toHaveBeenCalled();
-    expect(view.state.doc.toString()).toBe("- [ ] call Sam {任務}\n- [ ] other");
+    // the function is written by its English name, whatever the workspace calls the task word
+    expect(view.state.doc.toString()).toBe("- [ ] call Sam {{task}}\n- [ ] other");
   });
 });
 
@@ -107,8 +108,8 @@ describe("a line that is already a task", { timeout: 30_000 }, () => {
 // The line is judged and made a task at one place, so a caret at the line's start does not reach the block around it.
 describe("a caret at the start of a checkbox line", { timeout: 30_000 }, () => {
   it.each([
-    ["in a quote", "> - [ ] a", 1, "> - [ ] a {task}"],
-    ["under a task", "- [ ] a {task}\n  - [ ] b", 2, "- [ ] a {task}\n  - [ ] b {task}"],
+    ["in a quote", "> - [ ] a", 1, "> - [ ] a {{task}}"],
+    ["under a task", "- [ ] a {task}\n  - [ ] b", 2, "- [ ] a {task}\n  - [ ] b {{task}}"],
   ])("makes that line a task: %s", async (_, body, line, after) => {
     const utils = render(<MarkdownEditor nodeKey="note-c" value={body} onChange={vi.fn()} nodes={[]}
       onMediaInsert={vi.fn(async () => null)} onCreateTask={vi.fn(async () => true)} taskWords={["task"]} />);

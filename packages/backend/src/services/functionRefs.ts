@@ -15,7 +15,7 @@
 // （業主 2026-11-02 第 1 題）；設定來自哪個標籤記在 config.source_tag_id（沒有＝標籤自己）。
 //
 // 已存檢視（B2）也是引用：holder_node_id 是標籤或筆記，function_id 是版面（table／kanban／calendar／
-// gallery／canvas／slides），instance 是檢視 id，config 是名稱、篩選、排序、釘選順序、版面參數。
+// canvas／slides，以及已退役的版面），instance 是檢視 id，config 是名稱、篩選、排序、釘選順序、版面參數。
 // 標籤與筆記用同一組函式（viewRecordsOf、insertView、patchView、removeView）；tagViews.ts、noteViews.ts 只管
 // 各自的權限、事件與路由形狀。有 instance 的引用才是檢視，沒有 instance 的是一般功能。
 // 一個標籤有某版面的檢視，就有那個版面的功能（取代舊的「extends 視角模組標籤」）。
@@ -38,7 +38,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { StatusError } from "../statusError.js";
 import { canReadNode, canSeeTag } from "./readPolicy.js";
-import { isViewLayout, viewLayouts, WHITEBOARD_LAYOUT } from "./viewLayouts.js";
+import { WHITEBOARD_LAYOUT } from "./viewLayouts.js";
 import { extendsIdsOf } from "./tagExtendsList.js";
 import { buildTagSchema, writeTagSchema } from "./tagWrites.js";
 import {
@@ -47,7 +47,7 @@ import {
 } from "./restoreContract.js";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
 import { withoutBookkeeping } from "./nodeRowProjection.js";
-import { CONTENT_LAYOUT, TAG_NODE_TYPE, isTag, tagIdsExtending } from "@onden/markdown/contract";
+import { CONTENT_LAYOUT, TAG_NODE_TYPE, isRetiredViewLayout, isTag, retiredViewLayouts, tagIdsExtending } from "@onden/markdown/contract";
 
 // ── 型別 ────────────────────────────────────────────────────────────────────
 
@@ -97,9 +97,6 @@ type RefRow = { id: string; function_id: string; instance: string; config: Recor
 
 /** The columns of a reference as RefRow carries them (from function_refs, unaliased). */
 const REF_COLUMNS = ["id", "function_id", "instance", "config", "holder_node_id"] as const;
-/** A reference's settings, or {} for a view (a view is a function without its filters). */
-const REF_CONFIG = sql<Record<string, unknown>>`CASE WHEN instance = '' THEN config ELSE '{}'::jsonb END`;
-const REF_CONFIG_OF_R = sql<Record<string, unknown>>`CASE WHEN r.instance = '' THEN r.config ELSE '{}'::jsonb END`;
 const LIVE_TAG = sql<boolean>`${sql.raw(liveTagNodeSql())}`;
 
 async function liveTags(workspaceId: string): Promise<TagRow[]> {
@@ -152,11 +149,10 @@ function indexOf(byTag: Map<string, FunctionUse[]>): FunctionIndex {
 export async function functionIndex(_actor: ActorCtx | null, workspaceId: string): Promise<FunctionIndex> {
   const tags = await liveTags(workspaceId);
   const live = new Set(tags.map((tag) => tag.id));
-  // 檢視只在「版面是已登錄的檢視版面」時算功能，且不帶設定（一個標籤可有很多檢視，目錄不需要它們的篩選）。
   const refs = await db.selectFrom("function_refs as r").innerJoin("content_nodes as n", "n.id", "r.holder_node_id")
-    .select(["r.id", "r.function_id", "r.instance", REF_CONFIG_OF_R.as("config"), "r.holder_node_id"])
+    .select(["r.id", "r.function_id", "r.instance", "r.config", "r.holder_node_id"])
     .where("r.workspace_id", "=", workspaceId).where(sql<boolean>`${sql.raw(liveTagNodeSql("n"))}`)
-    .where(sql<boolean>`(r.instance = '' OR r.function_id = ANY(${viewLayouts()}::text[]))`)
+    .where("r.instance", "=", "")
     .orderBy("r.created_at").orderBy("r.function_id").orderBy("r.id")
     .execute() as RefRow[];
   const byTag = new Map<string, FunctionUse[]>();
@@ -185,8 +181,8 @@ export async function functionsOf(actor: ActorCtx, holder: FunctionHolder): Prom
   }
   if (!(await canSeeTag(actor, holder.id))) return null;
   const refs = await db.selectFrom("function_refs")
-    .select(["id", "function_id", "instance", REF_CONFIG.as("config"), "holder_node_id"])
-    .where("holder_node_id", "=", holder.id).where(sql<boolean>`(instance = '' OR function_id = ANY(${viewLayouts()}::text[]))`)
+    .select(["id", "function_id", "instance", "config", "holder_node_id"])
+    .where("holder_node_id", "=", holder.id).where("instance", "=", "")
     .orderBy("created_at").orderBy("function_id").orderBy("id")
     .execute() as RefRow[];
   const sources = [...new Set(refs.map(sourceOf))];
@@ -388,7 +384,7 @@ export function addFunction(input: {
   let tagId: string;
   try { tagId = nodeHolder(input.holder); } catch (error) { return Promise.reject(error); }
   if (!registered.has(functionId)) return Promise.reject(new FunctionRefError(400, `unknown tag function: ${functionId}`));
-  if (isViewLayout(functionId)) return Promise.reject(new FunctionRefError(400, "a view is added as a tab, not as a function"));
+  if (isRetiredViewLayout(functionId)) return Promise.reject(new FunctionRefError(400, "a view is added as a tab, not as a function"));
   const config = input.config ?? {};
   if (Object.hasOwn(config, "source_tag_id")) return Promise.reject(new FunctionRefError(400, "source_tag_id is not a setting"));
   return withEventTransaction(workspaceId, async () => {
@@ -572,12 +568,13 @@ export async function holdsBoard(workspaceId: string, holderId: string): Promise
 
 /** 這則筆記的「內容」分頁可以收起來嗎：還有別的分頁會顯示。這是唯一的答案：列出檢視時回給畫面（`content_tab_removable`），
  *  下面的保證也用它，畫面不自己再算一次。別的分頁＝沒收起來的其他檢視紀錄，或一塊有卡片卻還沒有白板紀錄的白板
- *  （畫面把它算成分頁），或已退役的白板種類；白板紀錄若收起來了就不算。紀錄還在但這台看不到的分頁（模組關著）算有：
+ *  （畫面把它算成分頁），或已退役的白板種類；白板紀錄若收起來了就不算。已退役版面（表格等）的紀錄畫面不畫，不算。紀錄還在但這台看不到的分頁（模組關著）算有：
  *  那種情況由畫面的保底算出來顯示「內容」。 */
 export async function contentTabRemovable(workspaceId: string, holderId: string): Promise<boolean> {
   const found = await sql<{ yes: boolean }>`SELECT (
       EXISTS (SELECT 1 FROM function_refs fr
                WHERE fr.workspace_id = ${workspaceId} AND fr.holder_node_id = ${holderId} AND fr.instance <> '' AND fr.function_id <> ${CONTENT_LAYOUT}
+                 AND fr.function_id <> ALL(${retiredViewLayouts()}::text[])
                  AND COALESCE(fr.config->'layout_config'->>'hidden', '') <> 'true')
       OR (
         NOT EXISTS (SELECT 1 FROM function_refs wr
@@ -622,7 +619,7 @@ export async function insertNewView(input: {
 }): Promise<void> {
   const { view } = input;
   // The id may be the caller's. A view id is one view's in the whole workspace, in any letter case: one holder's two views under
-  // one id would be edited and removed together, and a view is looked up by its id alone (agentTools/queryView.ts).
+  // one id would be edited and removed together.
   const taken = await db.selectFrom("function_refs").select("id").where("workspace_id", "=", input.workspaceId)
     .where(sql`lower(instance)`, "=", input.viewId.toLowerCase()).limit(1).executeTakeFirst();
   if (taken) throw new CodedStatusError(409, "already_exists", "a view with this id already exists");

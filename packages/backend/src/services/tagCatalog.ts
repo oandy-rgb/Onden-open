@@ -4,7 +4,7 @@ import { functionIndex, type FunctionIndex } from "./functionRefs.js";
 import { extendsIdsOf } from "./tagExtendsList.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
 import { effectiveTagFields, type EffectiveField } from "./tagFields.js";
-import { isViewLayout } from "./viewLayouts.js";
+import { isRetiredViewLayout } from "@onden/markdown/contract";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
 import { blockQuerySql } from "./blockNodes.js";
 import { SHOWN_MARKDOWN_OF_N } from "./shownBodySql.js"; // the text a note shows (services/shownBody.ts)
@@ -41,7 +41,7 @@ function withTagAbilities<T extends AbilityColumns>(
     functions: (index.byTag.get(row.id) ?? []).map((use) => ({ id: use.functionId, source_tag_id: use.sourceTagId, ref_id: use.refId })),
     effective_fields: fields.get(row.id) ?? [],
     // A view module tag (#月曆… left over from before views were function references, migration 188) has no members.
-    view_module: isViewLayout(schemaModuleOf(row.schema_module)),
+    view_module: isRetiredViewLayout(schemaModuleOf(row.schema_module)),
   }));
 }
 

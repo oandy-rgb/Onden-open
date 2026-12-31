@@ -13,14 +13,15 @@ import { siteSettingsFromConfig } from "../../lib/siteSettings";
 import { useSpaces } from "../../lib/spaces";
 import type { NoteHeaderActionProps } from "../types";
 import { PUBLISHED_ATTR, PUBLISHED_FLAG, siteStanding } from "./publishBlocker";
+import { sitePublished } from "./PublishedLine";
 import PublishPreviewDialog from "./PublishPreviewDialog";
 import { homePublishBody, usePublishReview } from "./usePublishReview";
 import { makeWebsiteWriter } from "./websiteWriter";
 import { Button, Link, Pressable } from "../../components/ui";
 import { subtreeIdsOf } from "../../lib/treeWalk";
 
-// The website module's row in the info panel's 「功能」 section
-// (FrontendModule.noteFunctionRow): where this note stands on the site, in
+// The website module's place under the info panel's ＋
+// (FrontendModule.noteFunctionRows): where this note stands on the site, in
 // words, and what can be done about it — publish, update, copy the link, keep
 // it off. The panel shows it only while the website module is imported, the
 // note is editable and in a space that publishes (noteFunctionRows.ts): every
@@ -103,6 +104,7 @@ export default function PublishNoteRow({ node, readOnly }: NoteHeaderActionProps
   const confirmPublish = async (): Promise<boolean> => {
     if (!(await review.confirm())) return false; // reported; a stale preview shows the new one
     setPublishes((n) => n + 1);
+    sitePublished();
     return true;
   };
   const keepOnlyThis = () => { setAsking(false); runBackgroundWrite(propertyWriter.set(node.id, PUBLISHED_ATTR, "false", PUBLISHED_FLAG)); };

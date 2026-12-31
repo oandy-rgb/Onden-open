@@ -24,10 +24,9 @@ vi.mock("../../../lib/capabilities", async (original) => ({
 vi.mock("../../../components/EmbedEditSheet", () => ({
   default: ({ embed }: { embed: { blockId: string } }) => <div role="dialog" aria-label="edit sheet">editing ^{embed.blockId}</div>,
 }));
-const viewsList = vi.hoisted(() => vi.fn(async (_owner: unknown) => ({ views: [] as Array<{ id: string; name: string; layout: string }> })));
 vi.mock("../../../lib/data", async (original) => ({
   ...(await original<typeof import("../../../lib/data")>()),
-  reads: { views: { list: viewsList }, notes: { full: vi.fn(async () => ({ markdown: "" })) } },
+  reads: { notes: { full: vi.fn(async () => ({ markdown: "" })) } },
 }));
 
 const { PART_TYPES, PATTERN_TYPES } = await import("@onden/site");
@@ -592,19 +591,13 @@ describe("屬性", () => {
     panel = await select("n-draft");
     expect(within(panel).queryByText("只放其中一段")).toBeNull();
   });
-  it("a tag view picks its tag and one of that tag's saved views (storing the view and its kind)", async () => {
+  it("a tag view picks its tag only: there is no saved view to choose", async () => {
     withBlocks();
-    viewsList.mockResolvedValue({ views: [{ id: "v1", name: "Gallery", layout: "gallery" }, { id: "v2", name: "Grid", layout: "table" }] });
     const site = makeSite(design);
     mount(site);
     const panel = await select("tv");
     expect(within(panel).getByText("文章", { selector: ".hs-field__current" })).toBeInTheDocument();
-    const picker = await within(panel).findByLabelText("檢視");
-    fireEvent.change(picker, { target: { value: "v1" } });
-    await waitFor(() => expect(site.setHome).toHaveBeenCalled());
-    const props = (vi.mocked(site.setHome).mock.calls.at(-1)![0].content[0]!.props.items as PuckComponentData[])[1]!.props;
-    expect(props).toMatchObject({ viewId: "v1", viewKind: "cards" });
-    expect(viewsList).toHaveBeenCalledWith({ kind: "tag", id: "tA" });
+    expect(within(panel).queryByLabelText("檢視")).toBeNull();
   });
   it("a part's settings come with a collapsed 「進階」 for its class name and CSS", async () => {
     withBlocks();

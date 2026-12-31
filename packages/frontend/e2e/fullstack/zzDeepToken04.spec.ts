@@ -12,11 +12,11 @@
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from "@playwright/test";
 import { requireAdmin, defaultSpaceId, createSpace, BASE, H } from "./helpers";
 
-const TOOLS = ["searchNodes", "getNode", "createNode", "updateNode", "applyTag", "removeTag", "queryView",
+const TOOLS = ["searchNodes", "getNode", "createNode", "updateNode", "applyTag", "removeTag", "listChildren",
   "semanticSearch", "suggestLinks", "proposeTagPack", "reviewQueue", "publishSite"] as const;
 // Tools whose registry access is "read" (a read token reaches them); the others write or, for
 // publishSite, are no agent tool any more (publishing is the owner's, not a token's).
-const READ_TOOLS: readonly string[] = ["searchNodes", "getNode", "queryView", "semanticSearch", "suggestLinks", "reviewQueue"];
+const READ_TOOLS: readonly string[] = ["searchNodes", "getNode", "listChildren", "semanticSearch", "suggestLinks", "reviewQueue"];
 const WRITE_TOOLS: readonly string[] = ["createNode", "updateNode", "applyTag", "removeTag", "proposeTagPack"];
 
 const spaces = { in: "", out: "" };
@@ -57,7 +57,7 @@ test("TOKEN-04: token access, space scope and rate limit across all tools", asyn
   const argsFor = (tool: string, node = inNode, tag = tIn2): unknown => ({
     searchNodes: { query: `word${stamp}` }, getNode: { id: node }, createNode: { title: `made ${stamp}`, tag_id: tIn },
     updateNode: { id: node, markdown: `edited ${stamp}`, base_markdown: `${node === outNode ? "Out" : "In"} ${stamp} body word${stamp}` }, applyTag: { nodeId: node, tagId: tag }, removeTag: { nodeId: node, tagId: tag },
-    queryView: { viewId: "00000000-0000-4000-8000-000000000000" }, semanticSearch: { query: `word${stamp}` },
+    listChildren: { id: node }, semanticSearch: { query: `word${stamp}` },
     suggestLinks: { nodeId: node }, proposeTagPack: { name: `pack${stamp}` }, reviewQueue: {}, publishSite: {},
   } as Record<string, unknown>)[tool];
 
@@ -97,14 +97,13 @@ test("TOKEN-04: token access, space scope and rate limit across all tools", asyn
   const rm = await call(both, "removeTag", { nodeId: inNode, tagId: tIn2 });
   const ap = await call(both, "applyTag", { nodeId: inNode, tagId: tIn2 });
   scope.applyRemoveInScope = `remove=${rm.status} apply=${ap.status}`;
-  // Saved view: views belong to (global) tags; the out-tag view's only member
-  // is in the out space, so its rows must stay invisible. Unknown view id too.
-  const vIn = await (await page.request.post(`/api/tags/${tIn}/views`, { ...H, data: { name: `v-in-${stamp}` } })).json();
-  const vOut = await (await page.request.post(`/api/tags/${tOut}/views`, { ...H, data: { name: `v-out-${stamp}` } })).json();
-  const qIn = await call(scoped, "queryView", { viewId: vIn.id });
-  const qOut = await call(scoped, "queryView", { viewId: vOut.id });
-  const qMissing = await call(scoped, "queryView", { viewId: "00000000-0000-4000-8000-000000000000" });
-  scope.queryView = `in=${qIn.status} rowsHaveIn=${qIn.body.includes(inNode) || qIn.body.includes("In ")} out=${qOut.status}${qOut.code ? ":" + qOut.code : ""} missing=${qMissing.status}${qMissing.code ? ":" + qMissing.code : ""}`;
+  // By tag: tags are global; the out tag's only member is in the out space, so it
+  // must stay invisible. Listing the out space's notes is refused too.
+  const byTagIn = await call(scoped, "searchNodes", { query: `#t04in-${stamp}` });
+  const byTagOut = await call(scoped, "searchNodes", { query: `#t04out-${stamp}` });
+  const listOut = await call(scoped, "listChildren", { spaceId: spaces.out });
+  scope.byTag = `in=${byTagIn.body.includes(inNode)} outLeak=${byTagOut.body.includes(outNode)}`;
+  scope.listChildren = `outLeak=${listOut.body.includes(outNode)}`;
   await both.dispose();
   // Search: retry for index lag.
   let found = false;

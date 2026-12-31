@@ -70,6 +70,11 @@ describe.skipIf(!isTestDb)("Notion CSV field types use the attribute value rule 
     expect(stored.get("Beta.Noted")).toEqual({ value: "2026-10-16 (draft)", value_type: "text" });
   });
 
+  it("makes the notes, the tag and its fields, and no saved view", async () => {
+    const views = await q<{ n: string }>(`SELECT count(*) AS n FROM function_refs WHERE workspace_id = $1 AND instance <> ''`, [WS]);
+    expect(Number(views.rows[0]!.n)).toBe(0);
+  });
+
   it("stores numbers and booleans typed", () => {
     expect(stored.get("Alpha.Amount")).toEqual({ value: "1200", value_type: "number" });
     expect(stored.get("Alpha.Count")).toEqual({ value: "3", value_type: "number" });

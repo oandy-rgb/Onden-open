@@ -265,17 +265,9 @@ const events = {
   failedEffects: <T, G = never>() => api<{ failed: T[]; groups?: G[]; total?: number }>("/api/inbox/failed-effects"),
 };
 
-/** Saved views of a tag or a note, and one page of a view's rows (a Page
- *  plus the view config); `offset` is the previous page's `next`. */
+/** Saved views of a tag or a note. */
 const views = {
   list: <T>(owner: ViewOwner) => timely<{ views: T[]; content_tab_removable?: boolean }>(`${viewOwnerPath(owner)}/views`),
-  run: <T>(owner: ViewOwner, viewId: string, page: { offset?: number; limit?: number } = {}) => {
-    const qs = new URLSearchParams();
-    if (page.offset) qs.set("offset", String(page.offset));
-    if (page.limit) qs.set("limit", String(page.limit));
-    const query = qs.toString();
-    return timely<T>(`${viewOwnerPath(owner)}/views/${enc(viewId)}/exec${query ? `?${query}` : ""}`);
-  },
 };
 
 /** Tags. Their saved views are `views` above. */

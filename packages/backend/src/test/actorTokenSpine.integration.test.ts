@@ -262,7 +262,7 @@ describe.skipIf(!isTestDb)("actor + token mutations via spine (DB)", () => {
     expect(body.template).toBeUndefined();
     expect(body.allowed_tools).toEqual(toolsForAccess("read"));
     expect(body.allowed_tools).toEqual(
-      expect.arrayContaining(["searchNodes", "getNode", "semanticSearch", "suggestLinks", "queryView"]),
+      expect.arrayContaining(["searchNodes", "getNode", "semanticSearch", "suggestLinks"]),
     );
     expect(body.allowed_tools).not.toContain("createNode");
     // a write token adds editing tools

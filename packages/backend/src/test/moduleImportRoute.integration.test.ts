@@ -51,7 +51,7 @@ describe.skipIf(!isTestDb)("module import authority at the route (DB)", () => {
   let editor: ActorCtx;
   let ownerToken: ActorCtx;
 
-  const VIEWS = ["canvas", "slides", "table", "calendar", "kanban", "gallery"]; // always on (the whiteboard, slides and the view modules): listed whatever was imported
+  const VIEWS = ["canvas", "slides"]; // always on (the whiteboard and slides): listed whatever was imported
   const modules = () => workspaceModules(WS);
   const importEvents = async () => Number((await q<{ n: string }>(
     `SELECT count(*)::text AS n FROM domain_events WHERE workspace_id = $1 AND event_type IN ('MODULE_IMPORTED', 'MODULE_REMOVED')`, [WS],

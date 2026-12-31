@@ -3,7 +3,7 @@
 // note's views, which both sides read from the one store (lib/ownerViews): the right side's tab list follows, and a right
 // side showing 「內容」 when it is hidden moves to the note's default tab.
 import "./helpers/offlineNetwork";
-import { TAG_NODE_TYPE } from "@onden/markdown/contract";
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { noWorkspaceData, type ContentNode } from "../lib/api";
@@ -46,7 +46,7 @@ import SplitPane from "../components/splitView/SplitPane";
 import { ViewTabs } from "../components/viewTabs";
 
 const row = (id: string): ContentNode => ({ id, title: "Shared note", slug: id, markdown: "the text", node_type: "content", source_type: "manual", parent_id: null }) as ContentNode;
-const shelf: Stored = { id: "v1", node_id: NODE, name: "Shelf", layout: "table", filters: [], sorts: [], group_by: null, visible_fields: ["title"], layout_config: {}, pin_order: 0 };
+const shelf: Stored = { id: "v1", node_id: NODE, name: "Shelf", layout: "slides", filters: [], sorts: [], group_by: null, visible_fields: ["title"], layout_config: {}, pin_order: 0 };
 const handlers = () => ({
   home: { onOpenToday: vi.fn(), onSetTodayMood: vi.fn() },
   outlet: { refresh: vi.fn(async () => {}), dueSoon: {} as never, openModule: vi.fn() },
@@ -60,27 +60,6 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-it("opens a tag’s saved table before its member list or readable body, and returns to that tag", async () => {
-  const tag = { id: NODE, name: "Science", color: "", schema_id: null };
-  const node = { ...row(NODE), node_type: TAG_NODE_TYPE };
-  store.views = [{ ...shelf, tag_id: NODE, node_id: null }];
-  resetAppState({ data: { ...noWorkspaceData, actor_is_owner: true, nodes: [node], tags: [tag] }, online: true });
-  const side = handlers();
-  const page = { kind: "note", id: NODE, tab: "v1" } as const;
-  const { rerender } = render(<SplitPane target={page} {...side} />);
-  const table = await screen.findByRole("region", { name: "Views of Science" });
-  expect(within(table).getByRole("heading")).toHaveTextContent("#Science");
-  expect(await screen.findByRole("tab", { name: /Shelf/, selected: true })).toBeVisible();
-  expect(side.onChangeTarget).not.toHaveBeenCalled();
-  const content = { ...page, tab: "content" };
-  fireEvent.click(screen.getByRole("tab", { selected: false }));
-  expect(side.onChangeTarget).toHaveBeenCalledWith(content);
-  rerender(<SplitPane target={content} {...side} />);
-  expect(await screen.findByRole("button", { name: "Tag actions" })).toBeVisible();
-  expect(table).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Edit the description" })).toHaveTextContent("the text");
-  expect(screen.queryByDisplayValue(node.title)).toBeNull();
-});
 
 // The editor is the heaviest lazy part there is: loaded here, its cold load does not spend the first test's own time limit.
 beforeAll(() => import("../components/MarkdownEditor"));
@@ -90,7 +69,7 @@ describe("hiding and adding 「內容」 with the same note on both sides", () =
     const side = handlers();
     const onSelect = vi.fn();
     const { rerender } = render(<>
-      <ViewTabs owner={{ kind: "node", id: NODE, name: "Shared note" }} activeKey="v1" earnsWhiteboard={false} canManage fields={[]} onSelect={onSelect} />
+      <ViewTabs owner={{ kind: "node", id: NODE, name: "Shared note" }} activeKey="v1" earnsWhiteboard={false} canManage onSelect={onSelect} />
       <SplitPane target={{ kind: "note", id: NODE, tab: "content" }} {...side} />
     </>);
     const rows = () => screen.getAllByRole("tablist").map(list => within(list).getAllByRole("tab").map(tab => tab.textContent));
@@ -108,7 +87,7 @@ describe("hiding and adding 「內容」 with the same note on both sides", () =
 
     // Re-render the right side on that tab: its list no longer has 「內容」.
     rerender(<>
-      <ViewTabs owner={{ kind: "node", id: NODE, name: "Shared note" }} activeKey="v1" earnsWhiteboard={false} canManage fields={[]} onSelect={onSelect} />
+      <ViewTabs owner={{ kind: "node", id: NODE, name: "Shared note" }} activeKey="v1" earnsWhiteboard={false} canManage onSelect={onSelect} />
       <SplitPane target={{ kind: "note", id: NODE, tab: "v1" }} {...side} />
     </>);
 

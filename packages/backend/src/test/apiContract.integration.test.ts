@@ -141,7 +141,7 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
     owner: "", member: "", agent: "",
     sharedSpace: "", defaultSpace: "", personalSpace: "",
     note: "", child: "", other: "", tag: "", classTag: "", mergeTarget: "", edge: "", canvas: "", task: "", inboxEvent: "",
-    trashed: "", view: "", peerRequest: "",
+    trashed: "", peerRequest: "",
   };
   let unexercised: Record<string, string> = {};
   afterAll(() => { delete process.env.ONDEN_PEER_TRANSPORT; });
@@ -199,7 +199,7 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
     await write("owner", "PATCH", `/api/tasks/${ids.task}`, "/api/tasks/:id", { status: "doing" });
 
     // A saved view on a note, a second tag to merge into, a deleted note, a preference.
-    ids.view = (await write("owner", "POST", `/api/nodes/${ids.note}/views`, "/api/nodes/:id/views", { name: "Contract table" })).id;
+    await write("owner", "POST", `/api/nodes/${ids.note}/views`, "/api/nodes/:id/views", { name: "Contract view" });
     ids.mergeTarget = (await write("owner", "POST", "/api/tags", "/api/tags", { name: "contract-merge-target" })).id;
     ids.trashed = (await write("owner", "POST", "/api/nodes", "/api/nodes", { space_id: ids.defaultSpace, title: "Contract trashed", markdown: "to trash" })).id;
     await write("owner", "DELETE", `/api/nodes/${ids.trashed}`, "/api/nodes/:id");
@@ -232,7 +232,6 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
       case "/api/stickers/import": return "/api/stickers/import?library=contract";
       case "/api/spaces/move-preview": return `/api/spaces/move-preview?node=${ids.note}&to=${ids.sharedSpace}`;
       case "/api/tags/:sourceId/merge-preview": return `/api/tags/${ids.tag}/merge-preview?target=${ids.mergeTarget}`;
-      case "/api/nodes/:id/views/:viewId/exec": return `/api/nodes/${ids.note}/views/${ids.view}/exec`;
       case "/api/nodes/:id/purge-preview": return `/api/nodes/${ids.trashed}/purge-preview`;
       case "/api/history/at": return `/api/history/at?t=${encodeURIComponent(new Date().toISOString())}`;
       case "/api/history/at/:id": return `/api/history/at/${ids.note}?t=${encodeURIComponent(new Date().toISOString())}`;

@@ -5,6 +5,7 @@
 // tag-function ids equal to the backend modules declaring `tagFunction: true`
 // (checked by test/tagFunctionRegistry.test.ts).
 
+import { isRetiredViewLayout } from "@onden/markdown/contract";
 import { hostCan } from "../lib/hostCapabilities";
 import { functionModule, moduleTagOf, tagHasModule, type TagAbilities, type TagFunctionSpec } from "../lib/tagModules";
 import { sortDayItems, type DayItem } from "@onden/markdown";
@@ -24,10 +25,6 @@ import { websiteModule } from "./website";
 import { canvasModule } from "./canvas";
 import { skillsModule } from "./skills";
 import { slidesModule } from "./slides";
-import { tableViewModule, loadTableLayout } from "./table";
-import { calendarViewModule, loadCalendarLayout } from "./calendar";
-import { kanbanViewModule, loadKanbanLayout } from "./kanban";
-import { galleryViewModule, loadGalleryLayout } from "./gallery";
 import { semanticModule } from "./semantic";
 import { dailyModule } from "./daily";
 import { explainersModule } from "./explainers";
@@ -74,7 +71,7 @@ export const INBOX_PAGE = captureModule.screen
  *  backup › Import, 快速記錄, 手寫). They are always on, so none sits on a feature's page. */
 export const BUILT_IN_SETTINGS: readonly SettingDef[] = BUILT_IN_MODULES.flatMap((m) => m.settings ?? []);
 
-export const MODULES: readonly FrontendModule[] = [reviewModule, rssModule, websiteModule, canvasModule, skillsModule, slidesModule, tableViewModule, calendarViewModule, kanbanViewModule, galleryViewModule, semanticModule, dailyModule, tasksModule, aiModule, externalCalendarsModule, mapModule, explainersModule];
+export const MODULES: readonly FrontendModule[] = [reviewModule, rssModule, websiteModule, canvasModule, skillsModule, slidesModule, semanticModule, dailyModule, tasksModule, aiModule, externalCalendarsModule, mapModule, explainersModule];
 
 // Core screens that cannot be one module screen ask for a shell feature
 // (lib/shellFeatures) the module supplies, not for the module by id.
@@ -108,7 +105,6 @@ export async function loadOfflineModuleScreens(): Promise<void> {
   await loadQuickAddSheet();
   // The space pages and every row on them.
   await Promise.all([loadSpacePage(), loadSpaceFeatures()]);
-  await Promise.all([loadTableLayout(), loadCalendarLayout(), loadKanbanLayout(), loadGalleryLayout()]);
 }
 
 /** The skills module's id, for the shell's 「存成技能」 (lib/createSkillNote). */
@@ -326,11 +322,6 @@ export function noteCommandModule(command: NoteCommand): string | null {
   return NOTE_COMMANDS.find((entry) => entry.command === command)?.moduleId ?? null;
 }
 
-/** The view modules — every layout a tag's saved views can take, the table
- *  included (docs/architecture/views-as-modules.md). */
-export const VIEW_MODULES: ReadonlyArray<FrontendModule & { view: NonNullable<FrontendModule["view"]> }> =
-  MODULES.flatMap((m) => m.view ? [{ ...m, view: m.view }] : []);
-
 /** The modules that add a tab to a NOTE's view row (the slides' 「簡報」, handwriting's 「手寫」). */
 export const NOTE_VIEW_MODULES: readonly NoteViewModule[] = [
   ...MODULES.flatMap((m) => m.noteView ? [{ id: m.id, library: m.library, noteView: m.noteView }] : []),
@@ -343,26 +334,24 @@ export function hiddenNoteViewLayouts(isImported: ModuleFilter, ownerKind: "tag"
   return new Set(NOTE_VIEW_MODULES.filter((mod) => ownerKind === "tag" || !isImported(mod.id)).map((mod) => mod.id));
 }
 
-/** A view module's tag (#表格, #月曆…): a tag extends it while it has a view
- *  of that layout, and its page gathers their notes. It describes tags, never
- *  a note (rule 6 — the server refuses), and it is not a function or an
- *  inherited tag on the tag page: tags get it by adding a view tab. */
+/** A tag left over from a retired layout (#表格, #月曆…). It describes tags, never a note (the server refuses), and
+ *  it is not a function or an inherited tag on the tag page. */
 export function isViewModuleTag(tag: Pick<Tag, "schema_module">): boolean {
-  return VIEW_MODULES.some((mod) => mod.id === tag.schema_module);
+  return isRetiredViewLayout(tag.schema_module);
 }
 
-/** Whether a module is always on: a way of looking at notes (a tag layout, or
- *  the whiteboard) that is chosen with 「＋」 on a page, has no switch and is
+/** Whether a module is always on: a way of looking at notes (the whiteboard, a
+ *  note view) that is chosen with 「＋」 on a page, has no switch and is
  *  not listed in Settings › Features. The one rule behind `moduleFilterFor`,
  *  the shell features and `inModuleLibrary`. */
-export function isAlwaysOn(mod: Pick<FrontendModule, "view" | "library">): boolean {
-  return Boolean(mod.view) || mod.library.alwaysOn === true;
+export function isAlwaysOn(mod: Pick<FrontendModule, "library">): boolean {
+  return mod.library.alwaysOn === true;
 }
 
 const ALWAYS_ON_IDS: ReadonlySet<string> = new Set(MODULES.filter(isAlwaysOn).map((m) => m.id));
 
 /** Whether Settings › Features lists a module: the always-on ones are not. */
-export function inModuleLibrary(mod: Pick<FrontendModule, "view" | "library" | "sitePublisher">): boolean {
+export function inModuleLibrary(mod: Pick<FrontendModule, "library" | "sitePublisher">): boolean {
   return !isAlwaysOn(mod) && !(mod.sitePublisher && !hostCan("publishing"));
 }
 

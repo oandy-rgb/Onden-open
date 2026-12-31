@@ -294,9 +294,6 @@ export type PeerDuty =
 const BUILT_IN_FIELD_NAMES = ["title", "slug", "updated_at", "created_at", "sort_order"] as const;
 /** The fields a note row carries on its top level, as a set: the one test of "is this field a column of the row or an attribute". */
 export const BUILT_IN_FIELDS: ReadonlySet<string> = new Set(BUILT_IN_FIELD_NAMES);
-/** The top-level fields a node query may sort by (`sort`, "-" prefix for descending): the server's whitelist
- *  (services/nodeQuery.ts) and the view editor's choices, in the order the editor lists them. */
-export const BUILT_IN_SORT_FIELDS = ["title", "updated_at", "created_at", "sort_order"] as const;
 
 // What a rollup field computes (ROLLUP_OPS) is its own module: only the schema editor, loaded late, needs it in the
 // app, and a constant defined here would sit in the boot bundle with this file.
@@ -373,6 +370,13 @@ export const HANDWRITING_LAYOUT = "handwriting";
 /** The layout of the stored view that places or hides a note's own 「內容」 tab (a note with no such view shows the built-in tab,
  *  first and always). Holds no data: the text is the note's body whether the tab shows or not. Note-only. */
 export const CONTENT_LAYOUT = "content";
+/** Layouts the app had and no longer draws (table, board, cards, calendar). A stored view may still name one: it is kept,
+ *  carried and accepted on a write exactly as before, and only never shown. This is the one place that tells "was a layout"
+ *  from "never was one". */
+const RETIRED_VIEW_LAYOUTS: readonly string[] = ["table", "kanban", "calendar", "gallery"];
+export const isRetiredViewLayout = (layout: unknown): boolean => typeof layout === "string" && RETIRED_VIEW_LAYOUTS.includes(layout);
+/** The retired layouts, for a query that leaves their records out. */
+export const retiredViewLayouts = (): string[] => [...RETIRED_VIEW_LAYOUTS];
 /** Every attribute that holds drawing data in the ink page format (large, merged on write, content-addressed in
  *  history, left out of the lean bootstrap). */
 export const INK_PAGE_ATTRS = [INK_DATA_ATTR, BOARD_INK_ATTR, NOTE_INK_ATTR] as const;
@@ -638,9 +642,9 @@ export function tagIdsExtending(tags: readonly { id: string; extendsIds: readonl
 // narrow. workspaceQuery.ts imports FILTER_OP_NAMES and isSystemAttr from here and uses them only inside its functions,
 // so the two files importing each other is safe at load time.
 export {
-  parseWorkspaceQuery, queryFromView, queryFromQueryBlock, QUERY_PAGE_MAX, QUERY_OFFSET_MAX, QUERY_BLOCK_PAGE,
+  parseWorkspaceQuery, queryFromQueryBlock, QUERY_PAGE_MAX, QUERY_OFFSET_MAX, QUERY_BLOCK_PAGE,
   type WorkspaceQuery, type QuerySource, type QueryFilter, type QuerySort, type QueryPage, type QueryProblem,
-  type ViewQueryConfig, type QueryBlockBody, type QueryMatch, QUERY_FILE_SORTS,
+  type QueryBlockBody, type QueryMatch, QUERY_FILE_SORTS,
 } from "./workspaceQuery.js";
 
 // 「拆成幾則」 (noteSplit.ts): the app shows the hint and the server keeps the mark.

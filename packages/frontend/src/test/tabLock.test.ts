@@ -20,7 +20,7 @@ function fakeLocks() {
       return new Promise<void>((resolve, reject) => {
         const run = () => {
           holders.set(name, true);
-          void Promise.resolve(callback({ name, mode: "exclusive" } as Lock)).then(() => { free(name); resolve(); });
+          void Promise.resolve(callback({ name, mode: "exclusive" } as Lock)).then(() => { free(name); resolve(); }, (error: unknown) => { free(name); reject(error); });
         };
         if (!holders.has(name)) { run(); return; }
         if (options.ifAvailable) { callback(null); resolve(); return; }
@@ -121,5 +121,34 @@ describe("stopAllSendingHere", () => {
     await startSendingHere("after");
     expect(locks.held("onden-write:after")).toBe(false);
     expect(isSendingHere("after")).toBe(false);
+  });
+});
+
+describe("endTabLocks", () => {
+  it("lets go of the lock an operation is running under, withdraws a waiting one, asks for none after, and answers none of them", async () => {
+    const locks = fakeLocks();
+    const request = vi.spyOn(locks, "request");
+    vi.stubGlobal("navigator", { locks });
+    vi.resetModules();
+    const { endTabLocks, withTabLock } = await import("../lib/webLock");
+    await expect(withTabLock("lane", async () => "sent")).resolves.toBe("sent");
+    await expect(withTabLock("lane", async () => { throw new Error("refused"); })).rejects.toThrow("refused");
+
+    const answered = vi.fn();
+    const ran = vi.fn(async () => {});
+    let finish!: () => void;
+    void withTabLock("lane", () => new Promise<void>((resolve) => { finish = resolve; })).then(answered, answered);
+    void withTabLock("lane", ran).then(answered, answered); // waits behind the first
+    await vi.waitFor(() => expect(locks.held("lane")).toBe(true));
+
+    endTabLocks();
+    await vi.waitFor(() => expect(locks.held("lane")).toBe(false));
+    const asked = request.mock.calls.length;
+    void withTabLock("lane", ran).then(answered, answered);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(request).toHaveBeenCalledTimes(asked);
+    expect(ran).not.toHaveBeenCalled();
+    expect(answered).not.toHaveBeenCalled();
   });
 });

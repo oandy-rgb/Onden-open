@@ -596,7 +596,7 @@ jobs:
       # pgroonga (FTS), pg_stat_statements (shared_preload), pgvector,
       # pgcrypto. Build the same custom image compose uses.
       - name: Build Postgres image
-        run: docker build -t onden-postgres ./docker/postgres
+        run: bash scripts/ci/buildPostgresImage.sh onden-postgres
 
       # The server lives only as long as this job and nothing here cuts its power or restarts it, so it does not wait
       # for the disk: every commit and every per-node database (CREATE DATABASE checkpoints) would otherwise pay an fsync.
@@ -706,7 +706,7 @@ jobs:
         run: npm ci
 
       - name: Build Postgres image
-        run: docker build -t onden-ci-postgres:selftest ./docker/postgres
+        run: bash scripts/ci/buildPostgresImage.sh onden-ci-postgres:selftest
 
       - name: restore.sh in compose mode, pg_dump -Fc folder (scripts/restore-ci-selftest.sh)
         env:
@@ -898,7 +898,7 @@ jobs:
       - name: Start the merge base's Postgres
         if: steps.plan.outputs.postgres == 'true'
         run: |
-          docker build -t onden-postgres ../base/docker/postgres
+          bash scripts/ci/buildPostgresImage.sh onden-postgres ../base/docker/postgres
           docker run -d --name onden-pg -p 5432:5432 -e POSTGRES_DB=onden -e POSTGRES_USER=onden -e POSTGRES_PASSWORD=onden \
             onden-postgres postgres -c shared_preload_libraries='pg_stat_statements'
           for i in $(seq 1 60); do docker exec onden-pg pg_isready -h 127.0.0.1 -U onden -d onden >/dev/null 2>&1 && exit 0; sleep 2; done
@@ -1009,7 +1009,7 @@ jobs:
 
       - name: Build Postgres image
         if: always()
-        run: docker build -t onden-postgres ./docker/postgres
+        run: bash scripts/ci/buildPostgresImage.sh onden-postgres
 
       - name: Start Postgres
         if: always()

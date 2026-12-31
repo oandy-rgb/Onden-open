@@ -7,9 +7,10 @@ import {
   canGoBackInApp, goBackInApp, historyKindFor, navigate, useUrlSync, type AppView,
 } from "../hooks/useUrlLocation";
 import { useHistoryEntry } from "../hooks/useHistoryEntry";
+import { setSelectedId } from "../lib/appStore";
 import type { NodeLens } from "../lib/nodeLens";
 
-const none = { fresh: false, intent: null, viewChanged: false, nodeChanged: false, hasNode: true } as const;
+const none = { fresh: false, intent: null, viewChanged: false, nodeChanged: false, hasNode: true, pageFound: false } as const;
 
 describe("historyKindFor (the table at the top of useUrlLocation)", () => {
   it("a place switch or another note is a page; lens/tab, clearing the selection and automatic moves are not", () => {
@@ -72,6 +73,25 @@ describe("what leaves a history entry", () => {
       await waitFor(() => expect(result.current.node).toBe(expected));
       expect(urlNode()).toBe(expected);
     }
+  });
+
+  it("a card's address that becomes its board's once the board has loaded is the same page: one Back leaves it", async () => {
+    const { result } = renderHook(() => useLocationHarness());
+    act(() => { setSelectedId("card"); result.current.setNode("card"); });
+    act(() => result.current.setNode("board")); // still selected: the card; the address now names the board it lies on
+    expect(urlNode()).toBe("board");
+    expect(depth()).toBe(1);
+    act(() => window.history.back());
+    await waitFor(() => expect(result.current.node).toBeNull());
+    act(() => setSelectedId(null));
+  });
+
+  it("a board opened from the card's own page is another page", () => {
+    const { result } = renderHook(() => useLocationHarness());
+    act(() => { setSelectedId("card"); result.current.setNode("card"); });
+    act(() => { setSelectedId("board"); result.current.setNode("board"); });
+    expect(depth()).toBe(2);
+    act(() => setSelectedId(null));
   });
 
   it("a place switch is a page, and Back returns to the place and note it left", async () => {

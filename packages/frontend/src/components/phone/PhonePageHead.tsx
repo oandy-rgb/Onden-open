@@ -6,6 +6,7 @@ import { openSearch } from "../../lib/searchRequest";
 import { classNames } from "../../lib/utils";
 import { Button, Menu, MenuItem, MenuLabel, Tab, TabList, TOP_BAR_ATTR, usePopover } from "../ui";
 import "./PhonePageHead.css";
+import "./phonePage.css";
 
 // The one row at the top of a phone page (≤900px). A page puts it first in its own content; on a
 // computer it draws nothing.
@@ -62,10 +63,12 @@ type Common = {
   primary?: PhoneHeadAction | ReactElement;
 };
 
+type PhoneHeadBack = { label: string; onBack: () => void };
+
 type Props = Common & (
-  | { title: string; /** A quiet word beside the name (「剩 14 張」), or one small control. */ note?: ReactNode; tabs?: never; label?: never; row?: never; back?: never; slotRef?: never }
+  | { title: string; /** A quiet word beside the name (「剩 14 張」), or one small control. */ note?: ReactNode; /** A page inside the page: the way out, left of the name. */ back?: PhoneHeadBack; tabs?: never; label?: never; row?: never; slotRef?: never }
   | { tabs: readonly PhoneHeadTab[]; /** The tab row's accessible name. */ label: string; title?: never; note?: never; row?: never; back?: never; slotRef?: never }
-  | { row: ReactNode; back: { label: string; onBack: () => void }; /** Where the page draws what follows search. */ slotRef?: (el: HTMLElement | null) => void; title?: never; note?: never; tabs?: never; label?: never }
+  | { row: ReactNode; back: PhoneHeadBack; /** Where the page draws what follows search. */ slotRef?: (el: HTMLElement | null) => void; title?: never; note?: never; tabs?: never; label?: never }
 );
 
 export default function PhonePageHead(props: Props) {
@@ -111,14 +114,14 @@ function Head({ actions = [], menu = [], primary, ...left }: Props) {
   }, [currentTab]);
   return (
     <header ref={header} className="phone-page-head" {...{ [TOP_BAR_ATTR]: "" }}>
-      {left.back ? (
-        <>
-          <Button type="button" variant="icon" size="sm" className="phone-page-head__back" onClick={left.back.onBack}
-            title={left.back.label} aria-label={left.back.label}>
-            <ChevronLeft size={20} aria-hidden="true" />
-          </Button>
-          <div className="phone-page-head__row">{left.row}</div>
-        </>
+      {left.back && (
+        <Button type="button" variant="icon" size="sm" className="phone-page-head__back" onClick={left.back.onBack}
+          title={left.back.label} aria-label={left.back.label}>
+          <ChevronLeft size={20} aria-hidden="true" />
+        </Button>
+      )}
+      {left.row !== undefined ? (
+        <div className="phone-page-head__row">{left.row}</div>
       ) : left.tabs ? (
         <TabList className="phone-page-head__tabs" label={left.label}>
           {left.tabs.map((tab) => (

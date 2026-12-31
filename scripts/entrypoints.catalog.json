@@ -7,14 +7,14 @@
   ],
   "entries": [
     {
-      "id": "space-marks",
-      "need": "帳號偏好裡每個空間一筆（兩台各改不同空間都留著、同一空間後改的贏、關掉留記號）",
+      "id": "dated-marks",
+      "need": "帳號偏好裡每個鍵（空間、筆記）一筆（兩台各改不同鍵都留著、同一鍵後改的贏、關掉留記號）",
       "area": "共用邏輯",
-      "entry": [{ "file": "packages/frontend/src/lib/spaceMarks.ts", "exports": ["createSpaceMarks"] }],
-      "use": "import { createSpaceMarks } from \"./lib/spaceMarks\";\nconst marks = createSpaceMarks<{ on: boolean; at: number }>({ isKey: (key) => key !== \"\", read: (raw, at) => ({ on: raw.on === true, at }), forgotten: (e) => !e.on, tie: (e) => String(e.on) });\nconst next = marks.put(null, \"space\", { on: true });",
-      "replaces": "每個「按空間記住」的偏好各寫一套解析、合併、清舊記號",
+      "entry": [{ "file": "packages/frontend/src/lib/datedMarks.ts", "exports": ["createDatedMarks"] }],
+      "use": "import { createDatedMarks } from \"./lib/datedMarks\";\nconst marks = createDatedMarks<{ on: boolean; at: number }>({ isKey: (key) => key !== \"\", read: (raw, at) => ({ on: raw.on === true, at }), forgotten: (e) => !e.on, tie: (e) => String(e.on) });\nconst next = marks.put(null, \"space\", { on: true });",
+      "replaces": "每個「按空間（或筆記）記住」的偏好各寫一套解析、合併、清舊記號",
       "rules": [],
-      "why": "兩台合併的規則只有一份；後端 services/actorPrefs.ts 的 perSpace 守同樣的上限。"
+      "why": "兩台合併的規則只有一份；後端 services/actorPrefs.ts 的 datedMarks 守同樣的上限。"
     },
     {
       "id": "reader-markdown",

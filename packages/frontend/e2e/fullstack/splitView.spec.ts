@@ -662,7 +662,7 @@ test("each graph keeps its own unlinked note across swapping and reload", async 
   const b = await note(page, second);
   try {
     await ready(page, `/?view=graph&node=${a}&right=${encodeURIComponent("view=graph&node=" + b)}`);
-    const highlights = page.locator(".all-cards-graph-wrap > ul [aria-current=true]");
+    const highlights = page.locator(".workspace-graph > ul [aria-current=true]");
     await expect(highlights).toHaveCount(2);
     await expect(highlights.first()).toContainText(first);
     await page.screenshot({ path: info.outputPath("both-graphs.png") });

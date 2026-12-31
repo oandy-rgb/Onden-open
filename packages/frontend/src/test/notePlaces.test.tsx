@@ -2,8 +2,7 @@
 // Shortcuts made visible: one reading of a note's places (lib/notePlaces) behind
 // the sidebar's 「在 N 處」 mark and the info panel's 位置 list (NoteLocations),
 // whose 「改成主要」 is off — with the reason written — where the placement
-// rule (lib/data placementRefusal) would refuse the move; and the drop choice
-// (SidebarDropChoice) with its two large buttons.
+// rule (lib/data placementRefusal) would refuse the move.
 import "./helpers/offlineNetwork";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
@@ -14,7 +13,6 @@ import { notePlaces, shortcutCounts } from "../lib/notePlaces";
 import { pins } from "../lib/data";
 import NoteLocations from "../components/NoteLocations";
 import OverviewSidebar from "../components/OverviewSidebar";
-import SidebarDropChoice from "../components/SidebarDropChoice";
 import { sidebarGroups } from "./fixtures/sidebarGroups";
 import { resetSpacesForTest } from "../lib/spaces";
 
@@ -93,28 +91,5 @@ describe("NoteLocations (資訊欄 › 關係 › 位置)", () => {
     render(<NoteLocations node={n} onOpen={() => {}} />);
     expect(screen.getByRole("button", { name: "Make main" })).toBeDisabled();
     expect(screen.getByText("Needs a connection")).toBeInTheDocument();
-  });
-});
-
-describe("SidebarDropChoice", () => {
-  const choice = { node: note("child"), target: note("host"), isGroup: false, x: 10, y: 10, moveRefusal: null, alsoRefusal: null };
-  it("offers 移到這裡 and 也放在這裡; each runs its own write", async () => {
-    seed([note("child"), note("host")], []);
-    const onMove = vi.fn(), onAlso = vi.fn(), onClose = vi.fn();
-    render(<SidebarDropChoice choice={choice} onMove={onMove} onAlso={onAlso} onClose={onClose} />);
-    await userEvent.click(screen.getByRole("menuitem", { name: /Also place here/ }));
-    // Handed the shortcut writer, so the boot bundle never holds it.
-    expect(onAlso).toHaveBeenCalledExactlyOnceWith(pins.pin);
-    expect(onMove).not.toHaveBeenCalled();
-  });
-  it("a choice that cannot work is disabled with its reason in words", () => {
-    seed([note("child"), note("host")], []);
-    render(<SidebarDropChoice choice={{ ...choice, moveRefusal: "parent_cycle", alsoRefusal: "already_here" }} onMove={() => {}} onAlso={() => {}} onClose={() => {}} />);
-    const move = screen.getByRole("menuitem", { name: /Move here/ });
-    expect(move).toBeDisabled();
-    expect(move).toHaveTextContent("A note can't go under one of its own sub-notes.");
-    const also = screen.getByRole("menuitem", { name: /Also place here/ });
-    expect(also).toBeDisabled();
-    expect(also).toHaveTextContent("It is already here");
   });
 });

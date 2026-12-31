@@ -21,7 +21,19 @@ const wideWeek = week("B", 7, 350, true);
 // A list of rows (R18): `rows` of `row` px each.
 const list = (rows, row = 60) => `<ul style="margin:0;padding:0;list-style:none">${`<li style="height:${row}px">一件事</li>`.repeat(rows)}</ul>`;
 const scroller = (height, inner, style = "") => `<div style="height:${height}px;overflow-y:auto;${style}">${inner}</div>`;
+// R30: a phone page on the shared line; `body` is what stands under the head.
+const phonePage = (body, { left = 24, right = 12, heading = "", fade = "" } = {}) => `<style>:root{--ac-phone-gutter:24px} .phone-section-heading{font:400 15px serif;color:#666;margin:0} ${fade ? ".phone-page-fade::after{content:'';display:block;height:20px;background:linear-gradient(transparent,#fff)}" : ""}</style>
+  <div class="workspace-grid ${fade}"><header class="phone-page-head" style="display:flex;justify-content:space-between;height:52px;padding:0 ${right}px 0 ${left}px"><h1 class="phone-page-head__title" style="margin:0">閱讀</h1><div class="phone-page-head__tools"><button style="width:44px;height:44px;border:0;padding:0 12px"><svg width="20" height="20"></svg></button></div></header>${body}</div>`;
+const row = (left) => `<p style="margin:0;padding-left:${left}px">一件事</p>`;
 const CASES = [
+  { rule: "R30", name: "手機：頂排、圖示、內容、分組標題都在共用的樣子", bad: false, vp: "mobile", html: phonePage(`<h3 class="phone-section-heading" style="padding-left:24px">今天</h3>${row(24)}${row(44)}`) },
+  { rule: "R30", name: "手機：頂排第一個字在 16px", bad: true, vp: "mobile", html: phonePage(row(24), { left: 16 }) },
+  { rule: "R30", name: "手機：最後一個圖示離右緣 14px", bad: true, vp: "mobile", html: phonePage(row(24), { right: 2 }) },
+  { rule: "R30", name: "手機：內容左緣在 16px，超出頂排那條線", bad: true, vp: "mobile", html: phonePage(row(16)) },
+  { rule: "R30", name: "手機：內容左緣在 28px，差一點沒對上", bad: true, vp: "mobile", html: phonePage(row(28)) },
+  { rule: "R30", name: "手機：自己寫的分組標題（黑體、粗、小）", bad: true, vp: "mobile", html: phonePage(`<h3 style="padding-left:24px;margin:0;font:600 12px sans-serif">今天</h3>${row(24)}`) },
+  { rule: "R30", name: "手機：會捲動的頁沒有漸淡", bad: true, vp: "mobile", html: phonePage(`<div style="height:2000px">${row(24)}</div>`) },
+  { rule: "R30", name: "手機：會捲動的頁有共用的漸淡", bad: false, vp: "mobile", html: phonePage(`<div style="height:2000px">${row(24)}</div>`, { fade: "phone-page-fade" }) },
   { rule: "R22", name: "手機：app 頂欄加頁面自己的標題（兩排）", bad: true, vp: "mobile",
     html: `<div class="workspace-grid"><header class="app-topbar" style="height:48px">歷史</header><h1>歷史</h1></div>` },
   { rule: "R22", name: "手機：頁面自己會捲，外層又多出 68px，捲到底把頂排帶走", bad: true, vp: "mobile",
@@ -32,11 +44,7 @@ const CASES = [
     html: `<style>[role=tab]{min-width:44px;padding:0;border:0;font:15px/1 sans-serif}[role=tab]:first-child{text-align:left}</style><div class="workspace-grid"><header class="phone-page-head" style="display:flex;gap:16px;height:52px;padding-left:16px"><button role="tab">筆記</button><button role="tab">標籤</button><button role="tab">收件匣</button></header></div>` },
   { rule: "R22", name: "手機：分頁兩邊留一樣的距離，字數不同也等距", bad: false, vp: "mobile",
     html: `<style>[role=tab]{padding:0 12px;border:0;font:15px/1 sans-serif}</style><div class="workspace-grid"><header class="phone-page-head" style="display:flex;height:52px;padding-left:4px"><button role="tab">筆記</button><button role="tab">標籤</button><button role="tab">收件匣</button></header></div>` },
-  { rule: "R22", name: "手機：筆記清單的頂排在 24px", bad: false, vp: "mobile",
-    html: `<div class="workspace-grid"><div class="obsidian-sidebar"><header class="phone-page-head" style="height:52px;padding-left:24px"><h1 class="phone-page-head__title" style="margin:0">筆記</h1></header></div><p>內容</p></div>` },
-  { rule: "R22", name: "手機：筆記清單的頂排在 16px，和清單差 8px", bad: true, vp: "mobile",
-    html: `<div class="workspace-grid"><div class="obsidian-sidebar"><header class="phone-page-head" style="height:52px;padding-left:16px"><h1 class="phone-page-head__title" style="margin:0">筆記</h1></header></div><p>內容</p></div>` },
-  { rule: "R22", name: "手機：一排、頁名一次、左邊 16px、一個實心鈕", bad: false, vp: "mobile",
+  { rule: "R22", name: "手機：一排、頁名一次、一個實心鈕", bad: false, vp: "mobile",
     html: `<style>:root{--ac-accent:#932f3e} button{height:44px;border:0} .p{background:var(--ac-accent)}</style><div class="workspace-grid"><header class="phone-page-head" style="height:52px;padding-left:16px"><h1 class="phone-page-head__title" style="margin:0">歷史</h1><button class="p">新增</button></header><p>內容</p></div>` },
   { rule: "R16", name: "工具列比視窗窄，被切掉的按鈕位置上有固定層（面外）", bad: false, vp: "mobile",
     html: `<div style="height:700px"><div style="height:640px;overflow:auto"><div style="height:1400px">內容</div></div><div style="width:160px;overflow-x:auto"><button style="height:44px;margin-left:200px">插入</button></div></div><div style="position:fixed;left:180px;top:640px;width:200px;height:60px;background:#ccc;z-index:5">side</div>` },

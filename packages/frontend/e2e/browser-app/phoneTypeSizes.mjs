@@ -1,7 +1,7 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneTypeSizes.mjs [--shots <dir> --prefix <name> --dir <dist>]
 // A phone's text sizes (styles/global.css `.phone-*`, docs/agents/appearance-rules.md §4.2), measured in real Chromium (Pixel 5 at 390×844):
 //   title    every page in phoneScreens.json names itself at one size (16, semibold); a head of tabs, by the chosen tab
-//   unread   an article not yet read is semibold, a read one regular
+//   unread   article titles are regular, read or not (the ink tells them apart)
 //   screens  its list rows are 15 regular, dates／sources／group headings 13, tabs and secondary buttons 14; the same
 //            for search, the command palette, backlinks, the info panel, a tag page, 更多 and the settings list
 //   search   a long title among the results ends in 「…」; the first matched word in every result line, sidebar and
@@ -284,7 +284,7 @@ const ROLES = {
   tabs: { px: 15, weight: "600" }, // a head of tabs names the page with the chosen one
   spaces: { px: 15 }, // a space's name over its notes
   rows: { px: 15, weight: "400" },
-  unread: { px: 15, weight: "600" }, // an article not yet read
+  unread: { px: 15, weight: "400" }, // an article not yet read
   labels: { px: 13 },
   controls: { px: 14 },
 };

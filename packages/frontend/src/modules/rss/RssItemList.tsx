@@ -110,7 +110,7 @@ export default function RssItemList({ items, today, lastReadId, activeId, single
   };
 
   return (
-    <div className="rss-item-list" ref={box} onScroll={(e) => setAtTop(e.currentTarget.scrollTop <= TOP_SLACK_PX)}>
+    <div className="rss-item-list phone-page-fade" ref={box} onScroll={(e) => setAtTop(e.currentTarget.scrollTop <= TOP_SLACK_PX)}>
       {hasNewer && !atTop && (
         <Pressable className="rss-newer" onClick={showToTop}>{t("New above")}</Pressable>
       )}
@@ -119,7 +119,7 @@ export default function RssItemList({ items, today, lastReadId, activeId, single
       ) : items.length === 0 ? (
         <EmptyState size="inline" title={t("Nothing here.")} />
       ) : listRows(stories.map((st) => st.lead), today, lastReadId).map((row) => {
-        if (row.kind === "section") return <div key={`s-${row.key}`} className="rss-day" role="presentation">{t(SECTION_LABEL[row.key])}</div>;
+        if (row.kind === "section") return <div key={`s-${row.key}`} className="rss-day phone-section-heading" role="presentation">{t(SECTION_LABEL[row.key])}</div>;
         if (row.kind === "last-read") return <div key={`l-${row.key}`} className="rss-last-read" role="separator">{t("You left off here")}</div>;
         const others = storyOf.get(row.item.id) ?? [];
         const open = expanded.has(row.item.id);

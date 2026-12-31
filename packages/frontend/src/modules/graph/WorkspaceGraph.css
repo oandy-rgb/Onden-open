@@ -1,0 +1,103 @@
+/* The workspace graph: blobs are faint ground, linked points ink, the rest dim. */
+.workspace-graph {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--ac-bg);
+  color: var(--ac-ink);
+  font-size: var(--ac-fs-ui);
+}
+.workspace-graph-canvas { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.workspace-graph-canvas svg { position: absolute; inset: 0; display: block; touch-action: none; user-select: none; cursor: grab; }
+
+.workspace-graph-blob { fill: color-mix(in srgb, var(--ac-ink) 7%, var(--ac-bg)); }
+.workspace-graph-blob.is-lit { fill: color-mix(in srgb, var(--ac-accent) 16%, var(--ac-bg)); }
+.workspace-graph-dot { fill: color-mix(in srgb, var(--ac-faint) 60%, var(--ac-bg)); }
+.workspace-graph-dot.is-linked { fill: var(--ac-ink); }
+.workspace-graph-dot.is-tag { fill: var(--ac-info); }
+.workspace-graph-dot.is-open, .workspace-graph-dot.is-lit { fill: var(--ac-accent); }
+.workspace-graph-dot.is-dim { fill: color-mix(in srgb, var(--ac-ink) 22%, var(--ac-bg)); }
+
+.workspace-graph-line { fill: none; stroke: color-mix(in srgb, var(--ac-faint) 55%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.workspace-graph-line.is-bundle { stroke: color-mix(in srgb, var(--ac-accent) 55%, transparent); }
+.workspace-graph-line.is-tag { stroke: var(--ac-info); stroke-dasharray: 2 4; stroke-linecap: round; }
+.workspace-graph-line.is-folder { stroke: color-mix(in srgb, var(--ac-muted) 45%, transparent); }
+.workspace-graph-line.is-lit { stroke: var(--ac-accent); stroke-width: 1.6; }
+.workspace-graph-line.is-tag.is-lit { stroke: var(--ac-info); }
+.workspace-graph-line.is-dim { stroke: color-mix(in srgb, var(--ac-faint) 20%, transparent); }
+
+.workspace-graph-name {
+  fill: var(--ac-ink);
+  stroke: var(--ac-bg);
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+.workspace-graph-name.is-folder { font-family: var(--ac-font-serif); }
+.workspace-graph-name.is-dim { fill: var(--ac-faint); }
+.workspace-graph-portal { fill: color-mix(in srgb, var(--ac-ink) 14%, var(--ac-bg)); }
+.workspace-graph-portal.is-lit { fill: color-mix(in srgb, var(--ac-accent) 16%, var(--ac-bg)); }
+.workspace-graph-count { fill: var(--ac-ink); text-anchor: middle; dominant-baseline: central; }
+
+/* What was just tapped, over the foot of the picture so that nothing moves to make room. */
+.workspace-graph-picked {
+  position: absolute;
+  left: var(--ac-space-6);
+  right: var(--ac-space-6);
+  bottom: var(--ac-space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ac-space-5);
+  min-height: var(--ac-tap);
+  padding: var(--ac-space-2) var(--ac-space-5);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: var(--ac-surface);
+  font-size: var(--ac-fs-small);
+}
+.workspace-graph-picked-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.workspace-graph-unlinked {
+  display: flex;
+  align-items: center;
+  min-height: var(--ac-tap);
+  padding: 0 var(--ac-space-8);
+  border-top: var(--ac-border-thin) solid var(--ac-line);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-ui);
+  text-align: left;
+}
+
+.workspace-graph-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--ac-space-8) var(--ac-space-8); }
+.workspace-graph-group-name {
+  margin: var(--ac-space-8) 0 0;
+  color: var(--ac-muted);
+  font-family: var(--ac-font-serif);
+  font-size: var(--ac-fs-ui);
+}
+
+/* A computer: the unlinked notes are a column beside the picture, which is refitted to what is left. */
+.workspace-graph:has(.workspace-graph-column) { flex-direction: row; }
+.workspace-graph-column {
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-width: 45%;
+  border-left: var(--ac-border-thin) solid var(--ac-line);
+}
+
+.workspace-graph-legend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-2);
+  padding: var(--ac-space-4) var(--ac-space-8);
+  color: var(--ac-muted);
+  font-size: var(--ac-fs-small);
+}
+
+/* One row on a computer: back, the page's name, then what can be done here. */
+.node-lens-header.workspace-graph-header .node-lens-title { flex: 1; min-width: 0; margin: 0; }

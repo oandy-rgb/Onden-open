@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLabelPlacer, labelBudget, neighbourhoodOf, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
+import { createLabelPlacer, labelBudget, nodeRadius, showsLabel, tapStep } from "./graphInteraction";
 
 describe("names by zoom level", () => {
   it("names more points the closer you are", () => {
@@ -32,9 +32,5 @@ describe("tap once to light, again to open", () => {
     expect(tapStep(null, "a")).toEqual({ lit: "a", open: null });
     expect(tapStep("a", "a")).toEqual({ lit: null, open: "a" });
     expect(tapStep("a", "b")).toEqual({ lit: "b", open: null });
-  });
-  it("lights the point and the other end of its lines, whether ends are ids or node objects", () => {
-    const lines = [{ source: "a", target: "b" }, { source: { id: "c" }, target: { id: "a" } }, { source: "x", target: "y" }];
-    expect([...neighbourhoodOf("a", lines)].sort()).toEqual(["a", "b", "c"]);
   });
 });

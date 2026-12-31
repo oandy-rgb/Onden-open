@@ -475,7 +475,7 @@ try {
       const g = await grid.boundingBox();
       let tag = "";
       await holdCarry(row, c.x + c.width / 2, g.y + g.height * 0.6, async () => { tag = await page.getByTestId("drag-tag").innerText().catch(() => ""); await shot("1b-carry-upright"); });
-      check("on a narrow column the card says the day only", /作業 3 · \d+\/\d+$/.test(tag.trim()), tag);
+      check("on a narrow column the card says the day only", (nextDay.slice(0, 4) === today.slice(0, 4) ? /作業 3 · \d+\/\d+$/ : /作業 3 · \d{4}\/\d+\/\d+$/).test(tag.trim()), tag);
       const hw = await becomes(ids.hw, (t) => !!t.when_date);
       check("let go on a narrow column: planned for that day, no time", hw.when_date?.slice(0, 10) === nextDay && !hw.time, `${hw.when_date} ${hw.time}`);
       // The click that trails a lifted finger is swallowed for a moment (lib/touchHold): a person's next tap comes later.

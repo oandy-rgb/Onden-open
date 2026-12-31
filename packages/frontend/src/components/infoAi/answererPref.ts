@@ -9,22 +9,22 @@
 // list no longer has at all (deleted, not in this space) is forgotten, and only once the account's own value has been
 // read (useNoteChat), so an older copy never overwrites a newer choice made on another device.
 //
-// One entry per space with the time it was set, merged entry by entry (lib/spaceMarks); a forgotten choice is the
+// One entry per space with the time it was set, merged entry by entry (lib/datedMarks); a forgotten choice is the
 // mark `roleId: null`.
 
 import { isUuid } from "@onden/markdown";
 import { createAccountPref } from "../../lib/accountPrefStore";
 import { PREFS } from "../../lib/prefs";
-import { createSpaceMarks, type SpaceMarks } from "../../lib/spaceMarks";
+import { createDatedMarks, type DatedMarks } from "../../lib/datedMarks";
 import { usableRoles, type HandOptions, type HandPick } from "../../lib/handToAi";
 
 type Entry = { roleId: string | null; runtime?: "api" | "mcp"; at: number };
 /** Space id → that space's choice. */
-type AnswererPicks = SpaceMarks<Entry>;
+type AnswererPicks = DatedMarks<Entry>;
 /** A note outside any space (none today) shares one key. */
 const NO_SPACE = "-";
 
-const marks = createSpaceMarks<Entry>({
+const marks = createDatedMarks<Entry>({
   isKey: (key) => key === NO_SPACE || isUuid(key),
   read: (e, at) => {
     if (e.roleId === null) return { roleId: null, at };

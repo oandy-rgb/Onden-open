@@ -130,8 +130,8 @@ test("user flow: tag style → canvas+agent → graph → timeline rollback → 
   await ready(page, `/?view=notes&node=${boardId}&lens=canvas`);
   // All Cards retired — the global graph is the top bar's Graph now.
   await page.locator(".app-primary-nav").getByRole("button", { name: "Graph", exact: true }).click();
-  // The everything-graph draws on a canvas; wait for it before shooting.
-  await page.locator(".all-cards-graph-wrap canvas").first().waitFor({ timeout: 20_000 });
+  // The everything-graph is an SVG once the pane has a size; wait for it before shooting.
+  await page.locator(".workspace-graph-canvas svg").first().waitFor({ timeout: 20_000 });
   await shot(page, "08-graph-all-cards");
   const tagEdges = page.getByRole("button", { name: "Tag edges" });
   if (await tagEdges.count()) {

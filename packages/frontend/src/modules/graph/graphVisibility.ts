@@ -2,9 +2,7 @@
 // them. The one place for it: the graph page and the 「完整關係」 view both go
 // through AllCardsGraph, which calls this, so they never keep two rules.
 //
-// Default: every note, linked or not (the page says it shows all notes; the layout
-// puts the unlinked ones on a ring). A tag with no note (and no tag under it) is left
-// out. 「顯示」 can hide the unlinked notes or bring the empty tags back. System
+// A tag with no note (and no tag under it) is left out. System
 // machinery and module tags (#task, #page, …) are never drawn: they are the app's own,
 // not the person's (decisions-modules.md).
 
@@ -15,10 +13,7 @@ import { ancestorsOf, indexById } from "../../lib/treeWalk";
 import { isSystemNode, tagsById } from "../../lib/systemNodes";
 import { isTag } from "@onden/markdown/contract";
 
-export type GraphShow = { isolatedNotes: boolean; emptyTags: boolean };
-export const GRAPH_SHOW_DEFAULT: GraphShow = { isolatedNotes: true, emptyTags: false };
-
-export type GraphLine = { source: string; target: string; type: string };
+type GraphLine = { source: string; target: string; type: string };
 
 /** Whether a tag is the person's own, listed tag: not a module's tag, not a reserved or view tag, not hidden. */
 const isOwnShownTag = (tag: Tag) => tagKind(tag) === "own" && isTagShown(tag);
@@ -50,24 +45,15 @@ export function lineCounts(lines: readonly { source: unknown; target: unknown }[
   return counts;
 }
 
-export type GraphView = {
-  nodes: ContentNode[];
-  lines: GraphLine[];
-  /** How many notes have no line, and tags no note: the 「顯示」 menu's two switches (unlinked notes start shown, empty tags start hidden). */
-  isolatedNotes: number;
-  emptyTags: number;
-  /** Which notes `isolatedNotes` counts. */
-  isolatedIds: ReadonlySet<string>;
-};
+export type GraphView = { nodes: ContentNode[]; lines: GraphLine[] };
 
 /**
- * The nodes and lines to draw. `keepId` (the 「完整關係」 centre, or the note open in the app) is not left out for
- * having no line; it is still a note that must be shown (never system machinery).
- * With `all`, nothing is dropped for being unlinked (the neighbourhood view: everything in it is linked to the centre).
+ * The nodes and lines to draw. `keepId` is not left out for being an empty tag; with `all`, nothing is (the
+ * neighbourhood view: everything in it is linked to the centre). System machinery is never drawn either way.
  */
 export function graphView(
   nodes: readonly ContentNode[], edges: readonly NodeEdge[], tags: readonly Tag[],
-  show: GraphShow, options: { keepId?: string; all?: boolean } = {},
+  options: { keepId?: string; all?: boolean } = {},
 ): GraphView {
   const tagIndex = tagsById(tags);
   const tagOf = new Map(tags.map((tag) => [tag.id, tag]));
@@ -78,7 +64,7 @@ export function graphView(
     const tag = tagOf.get(n.id);
     return !tag || isOwnShownTag(tag);
   });
-  if (options.all) return { nodes: candidates, lines: graphLines(candidates, edges, tags), isolatedNotes: 0, emptyTags: 0, isolatedIds: new Set() };
+  if (options.all) return { nodes: candidates, lines: graphLines(candidates, edges, tags) };
 
   // A tag is empty when no note carries it and no tag drawn under it has notes.
   const first = graphLines(candidates, edges, tags);
@@ -88,19 +74,6 @@ export function graphView(
   const nonEmpty = new Set(withNotes);
   for (const n of tagNodes) if (withNotes.has(n.id)) for (const up of ancestorsOf(tagById, n)) nonEmpty.add(up.id);
   const emptyTags = new Set(tagNodes.filter((n) => !nonEmpty.has(n.id) && n.id !== options.keepId));
-  const withoutEmpty = show.emptyTags ? candidates : candidates.filter((n) => !emptyTags.has(n));
-
-  const lines = graphLines(withoutEmpty, edges, tags);
-  const counts = lineCounts(lines);
-  const isolated = new Set(withoutEmpty.filter((n) => !isTag(n) && !counts.get(n.id) && n.id !== options.keepId));
-  const linked = withoutEmpty.filter((n) => !isolated.has(n));
-  // Linked first: the node cap (graphCap) keeps the first ones in order, so past it the loose notes are what is cut.
-  const shownNodes = show.isolatedNotes ? [...linked, ...withoutEmpty.filter((n) => isolated.has(n))] : linked;
-  return {
-    nodes: shownNodes,
-    lines,
-    isolatedNotes: isolated.size,
-    emptyTags: emptyTags.size,
-    isolatedIds: new Set([...isolated].map((n) => n.id)),
-  };
+  const drawn = candidates.filter((n) => !emptyTags.has(n));
+  return { nodes: drawn, lines: graphLines(drawn, edges, tags) };
 }

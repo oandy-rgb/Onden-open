@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { useVersionRestore, type VersionRestoreOutcome } from "../hooks/useVersionRestore";
-import { nodeMutations } from "../lib/data";
+import { loadDraftRewrite, nodeMutations } from "../lib/data";
 import { ApiError, noWorkspaceData, type ContentNode } from "../lib/api";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { resetDraftForNode, __resetDraftStateForTests } from "../lib/data/draftActions";
@@ -18,6 +18,8 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+// (its code comes on first use: the first test to run would otherwise look before the restore had begun)
+beforeAll(async () => { await loadDraftRewrite(); });
 beforeEach(() => {
   vi.mocked(nodeMutations.restoreVersion).mockReset();
   setLocalePref("en");

@@ -1,5 +1,6 @@
 /* 「範圍」 under the review title: one 44px button, and the sheet it opens (ui/Sheet: bottom on a phone, a card on desktop). */
-.review-scope-bar { margin: 0 var(--ac-space-6) var(--ac-space-4); }
+/* On a phone the panel sets --ac-review-edge to the page's line (ReviewPanel.css), as for its title and the words under it. */
+.review-scope-bar { margin: 0 var(--ac-review-edge, var(--ac-space-6)) var(--ac-space-4); }
 .review-scope-button {
   display: flex;
   align-items: center;

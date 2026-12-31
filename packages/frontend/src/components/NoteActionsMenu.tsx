@@ -36,6 +36,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
   const showTextStyle = offered("text-style");
   const startPlace = offered("start-elsewhere") ? props.place : undefined;
   const showDuplicate = offered("duplicate");
+  const showPutBack = offered("put-back-on-tree") && !!props.onPutBack;
   const showDelete = offered("delete");
 
   const runFileAction = async (action: () => void | Promise<boolean>) => {
@@ -110,6 +111,11 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
                 <MenuItem onSelect={() => openTextStyle(actionMenu.anchor.current)}>{t(actions.label("text-style"))}</MenuItem>
               </div>
             )}
+            {showPutBack && (
+              <div className="note-sheet-group">
+                <MenuItem onSelect={props.onPutBack!}>{t(actions.label("put-back-on-tree"))}</MenuItem>
+              </div>
+            )}
             {startPlace && <StartElsewhereMenuItem {...startPlace} group="note-sheet-group" />}
             {showDuplicate && (
               <div className="note-sheet-group">
@@ -127,6 +133,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
           <Menu popover={actionMenu} className="note-actions-pop" label={t("More actions")}>
             {statsBlock}
             {showHistory && <MenuItem onSelect={props.onVersionHistory!}>{t(actions.label("version-history"))}</MenuItem>}
+            {showPutBack && <MenuItem onSelect={props.onPutBack!}>{t(actions.label("put-back-on-tree"))}</MenuItem>}
             {startPlace && <StartElsewhereMenuItem {...startPlace} />}
             {showDuplicate && <MenuItem onSelect={props.onDuplicate}>{t(actions.label("duplicate"))}</MenuItem>}
             {showExport && (

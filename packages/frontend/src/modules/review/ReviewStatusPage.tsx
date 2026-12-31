@@ -82,14 +82,14 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
           {onPractise && <ReviewGroups online={online} onPractise={onPractise} />}
 
           <section aria-label={t("Next seven days")}>
-            <h3>{t("Next seven days")}</h3>
+            <h3 className="phone-section-heading">{t("Next seven days")}</h3>
             <WeekAhead forecast={status.forecast} />
           </section>
 
           <DailyLimit key={status.reviews_per_day ?? "none"} status={status} online={online} onSaved={() => { void refresh(); onChanged?.(); }} />
 
           <section aria-label={t("Often forgotten")}>
-            <h3>{t("Often forgotten")}</h3>
+            <h3 className="phone-section-heading">{t("Often forgotten")}</h3>
             <p className="review-status-note">{t("Cards you have forgotten {n} or more times. Rewriting them usually helps more than seeing them again.", { n: status.forgotten_min })}</p>
             {status.forgotten.length === 0 ? <p className="review-status-note">{t("No card has been forgotten that often.")}</p> : (
               <ul className="review-status-cards">
@@ -108,7 +108,7 @@ export default function ReviewStatusPage({ online, scope = { kind: "all" }, onBa
 
           {status.stopped.length > 0 && (
             <section aria-label={t("Stopped")}>
-              <h3>{t("Stopped")}</h3>
+              <h3 className="phone-section-heading">{t("Stopped")}</h3>
               <p className="review-status-note">{t("Cards you stopped reviewing. They stay in their notes.")}</p>
               <StoppedCards cards={status.stopped} online={online} busy={busy} onOpen={open} onResume={(card) => void resume(card)} />
             </section>
@@ -174,7 +174,7 @@ function DailyLimit({ status, online, onSaved }: { status: ReviewStatus; online:
 
   return (
     <section aria-label={t("Daily limit")}>
-      <h3>{t("Daily limit")}</h3>
+      <h3 className="phone-section-heading">{t("Daily limit")}</h3>
       <p className="review-status-note">
         {status.reviews_per_day === null ? t("No limit. Every card that is due is offered.")
           : t("{done} of {cap} reviews today. Cards over the limit wait for tomorrow.", { done: status.reviewed_today, cap: status.reviews_per_day })}

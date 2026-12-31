@@ -4,6 +4,8 @@ import { IDS, seedPdfNote, seedInkNote } from "./seed.mjs";
 import { installHelpers, waitSaved } from "./env.mjs";
 import { AI_STAND_IN } from "../browser-app/helpers/aiStandIn.mjs";
 import { showSpan } from "../browser-app/helpers/schedulePhone.mjs";
+import { RSS_STAND_IN } from "../browser-app/helpers/rssStandIn.mjs";
+import phoneScreens from "../browser-app/phoneScreens.json" with { type: "json" };
 import { makePdf } from "../browser-app/walk/pdf.mjs";
 
 export class Skip extends Error {}
@@ -447,3 +449,22 @@ export const CENSUS_SCREENS = [
   ...SETTINGS_PAGES.map((name, i) => ({ id: `settings-${i + 1}`, name: `設定：${name}`, go: (h) => settingsPage(h, name) })),
 ].map((s) => ({ ...s, census: true }));
 SCREENS.push(...CENSUS_SCREENS);
+
+// Every phone page of the list the type-size check uses (phoneScreens.json, which phoneScreens.guard.test.ts keeps complete),
+// opened whole for the rule that holds them to one look (R30): a new page is measured without being written down here.
+// `lookOnly`: the other rules keep the screens above. 筆記 is the list the tree screens already draw.
+const MODULE_OF = { rss: "rss", review: "review", map: "map", website: "website" };
+SCREENS.push(...Object.entries(phoneScreens.views).filter(([view, v]) => !v.exempt && view !== "notes").map(([view]) => ({
+  id: `page-${view}`, name: `手機整頁：${view}`, lookOnly: true,
+  async go(h) {
+    if (!h.phone) skip("只看手機的整頁");
+    if (view === "rss") await h.page.context().addInitScript(RSS_STAND_IN);
+    if (MODULE_OF[view]) {
+      await h.page.evaluate((module) => fetch("/api/workspace/modules", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ module, imported: true }) }), MODULE_OF[view]);
+      await waitSaved(h.page);
+    }
+    await open(h, `?view=${view}`, (page) => page.locator(".phone-page-head"));
+    await settle(h, 800);
+  },
+})));
+

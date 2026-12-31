@@ -2,7 +2,9 @@
 .wh-split { height: 100%; min-height: 0; }
 .wh-root { display: flex; flex-direction: column; gap: var(--ac-space-6); max-width: var(--ac-list-max); width: 100%; margin: 0 auto; padding: var(--ac-space-6); box-sizing: border-box; }
 /* Under a phone's head (up to 900px: a tablet held upright) the page starts on the head's line, not in the middle. */
-.phone-page-head ~ .wh-frame .wh-root { max-width: none; }
+/* The list scrolls in the lens's own box (HistoryLens.css), which ends above the bottom bar: the fade stays at that box's bottom. */
+.phone-page-head ~ .wh-frame .wh-root { max-width: none; padding-inline: var(--ac-phone-gutter); --ac-phone-fade-bleed: var(--ac-phone-gutter); --ac-phone-fade-bottom: 0px; }
+.phone-page-head ~ .wh-frame .wh-list-pane { padding-inline: var(--ac-phone-gutter); }
 /* Two columns: each scrolls on its own, so a long list never pushes the detail away. */
 .wh-split { display: grid; grid-template-columns: minmax(380px, 5fr) minmax(0, 7fr); }
 .wh-pane { min-height: 0; min-width: 0; overflow-y: auto; box-sizing: border-box; }

@@ -265,7 +265,7 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   ) : null;
   const phonePage = <>
     {nav}
-    {tab === "journal" ? <div className="cal-journal-scroll"><DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} dateHeading={false} /></div> : (
+    {tab === "journal" ? <div className="cal-journal-scroll phone-page-fade"><DayJournal date={date} today={today} tasksOn={tasksOn} onOpenNode={onOpenNode} dateHeading={false} /></div> : (
       <>
         {weekStrip}
         <div className="cal-main" {...swipe}>{body}</div>

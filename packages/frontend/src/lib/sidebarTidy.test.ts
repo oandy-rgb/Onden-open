@@ -2,7 +2,7 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import type { ContentNode, Tag } from "./api";
 import { dayNoteId, spaceDiaryId, tasksNoteId } from "./dayNode";
 import { seedFrom } from "../test/helpers/propsConfig";
-import { featureNotesOf } from "./featureNotes";
+import { featureNotesOf, listedInTreeOf } from "./featureNotes";
 import { noteTreeOf, orderedNoteTree, type NoteTree } from "./noteTree";
 import { flattenSidebarTree } from "./sidebarFlatten";
 import { tidySidebarTree } from "./sidebarTidy";
@@ -32,13 +32,13 @@ const drawn = ({ roots, childrenByParent }: NoteTree) =>
 
 const tidied = (nodes: ContentNode[], options: { tags?: Tag[]; spaces?: Space[] } = {}) => {
   const { tags = [INBOX], spaces = SPACES } = options;
-  return drawn(tidySidebarTree(orderedNoteTree(nodes), featureNotesOf({ nodes, tags, spaces })));
+  return drawn(tidySidebarTree(orderedNoteTree(nodes), listedInTreeOf({ nodes, tags, spaces, hidden: new Set() })));
 };
 
 /** Each row the tree draws with every note opened, as "id" or "parent>id". */
 const placed = (nodes: ContentNode[], order: "natural" | "title" = "natural") => {
   const tree = tidySidebarTree(noteTreeOf({ listed: nodes, held: nodes, tags: [INBOX], order }),
-    featureNotesOf({ nodes, tags: [INBOX], spaces: SPACES }), order);
+    listedInTreeOf({ nodes, tags: [INBOX], spaces: SPACES, hidden: new Set() }), order);
   return flattenSidebarTree(tree.roots, tree.childrenByParent, new Map(), new Set(tree.childrenByParent.keys()))
     .flatMap((row) => row.kind !== "node" ? [] : [row.depth
       ? `${[...tree.childrenByParent].find(([, kids]) => kids.includes(row.item))![0]}>${row.item.id}` : row.item.id]);
@@ -224,7 +224,7 @@ describe("tidySidebarTree against the three rules it replaced", () => {
       const spaces = pick(4) ? SPACES : [];
       // The sidebar's own tree: hidden notes are not listed, though the device holds them.
       const tree = noteTreeOf({ listed: nodes.filter((n) => !n.hidden), held: nodes, tags: [INBOX], order: "title" });
-      const after = tidySidebarTree(tree, featureNotesOf({ nodes, tags: [INBOX], spaces }));
+      const after = tidySidebarTree(tree, listedInTreeOf({ nodes, tags: [INBOX], spaces, hidden: new Set() }));
       expect(drawn(after), `seed ${run}, round ${round}`).toEqual(drawn(before(tree, [INBOX], spaces)));
     }
   });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { INK_PRESET_NAME_MAX, UUID_SOURCE, isHexColor, isUuid } from "@onden/markdown";
-import { INK_PRESET_SIZE_IDS, SPACE_PREF_MAX, isAppLink, START_VALUE_MAX, START_WAY_MAX } from "@onden/markdown/contract";
+import { HIDDEN_FROM_TREE_MAX, INK_PRESET_SIZE_IDS, SPACE_PREF_MAX, isAppLink, START_VALUE_MAX, START_WAY_MAX } from "@onden/markdown/contract";
 import { INK_SHAPE_KINDS } from "@onden/markdown/ink";
 import { q, getWorkspaceId } from "../db.js";
 import { mutatePersonal } from "../spine/mutate.js";
@@ -30,13 +30,13 @@ const SPLIT_PANE = z.object({
   ratio: z.number().min(0).max(1),
 }).strict();
 
-/** A preference of one dated entry per space, merged entry by entry by the frontend (lib/spaceMarks). */
-function perSpace<S extends z.ZodRawShape>(isKey: (key: string) => boolean, entry: S) {
+/** A preference of one dated entry per key (a space, a note), merged entry by entry by the frontend (lib/datedMarks). */
+function datedMarks<S extends z.ZodRawShape>(isKey: (key: string) => boolean, entry: S, max = SPACE_PREF_MAX) {
   return z.record(
-    z.string().refine(isKey, "must be a space id"),
+    z.string().refine(isKey, "must be an id"),
     z.object({ ...entry, at: z.number().int().positive() }).strict()
       .refine((value) => (value as { at: number }).at <= Date.now() + 24 * 3600_000, "a time more than a day ahead"),
-  ).refine((map) => Object.keys(map).length <= SPACE_PREF_MAX);
+  ).refine((map) => Object.keys(map).length <= max);
 }
 
 const PREF_SCHEMAS = {
@@ -191,7 +191,7 @@ const PREF_SCHEMAS = {
    *  kept as a dated mark so two devices merge entry by entry) and, when the person chose one, the way it runs, with the
    *  time it was set (ms). At most 200 entries. A remembered AI is only a wish: the note's own list of usable AIs decides
    *  who can answer. Holds ids, so a temporary session does not read it. Changes no note and grants the AI nothing. */
-  aiAnswerer: perSpace((key) => key === "-" || isUuid(key), {
+  aiAnswerer: datedMarks((key) => key === "-" || isUuid(key), {
     roleId: z.string().refine(isUuid, "must be an AI's id").nullable(),
     runtime: z.enum(["api", "mcp"]).optional(),
   }),
@@ -199,8 +199,13 @@ const PREF_SCHEMAS = {
    *  the way (an id, not checked here so a newer version's is kept; null: turned off, a dated mark so two devices merge
    *  entry by entry), its value ("": none; for an own link, the template) and the time it was set (ms). At most 200
    *  entries. Holds ids, so a temporary session does not read it. Changes no note. */
-  startElsewhere: perSpace(isUuid, { way: z.string().max(START_WAY_MAX).nullable(), value: z.string().max(START_VALUE_MAX) })
+  startElsewhere: datedMarks(isUuid, { way: z.string().max(START_WAY_MAX).nullable(), value: z.string().max(START_VALUE_MAX) })
     .refine((map) => Object.values(map).every((entry) => entry.way !== "link" || entry.value === "" || isAppLink(String(entry.value))), "not a link another app may be given"),
+  /** The notes the person took off their own note tree (frontend lib/hiddenFromTree): note id → hidden or put back
+   *  (a dated mark, so two devices merge entry by entry) and the time (ms). Only this person's tree leaves them out:
+   *  search, links, permissions, publishing and every other person are unaffected. Holds ids, so a temporary session
+   *  does not read it. Changes no note. */
+  hiddenFromTree: datedMarks(isUuid, { hidden: z.boolean() }, HIDDEN_FROM_TREE_MAX),
   /** The built-in skills (their ids, not the person's own skill notes: those
    *  keep the switch in their note) the person turned off for the AI's own
    *  picking (frontend modules/skills): off means the AI uses it only when

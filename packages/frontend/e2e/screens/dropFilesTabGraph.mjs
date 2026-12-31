@@ -1,5 +1,5 @@
 // 拖兩個文件進共用空間的筆記（新筆記要在同一個空間，最後說放了幾個、在哪裡）；`[[` 清單開著按 Tab；
-// 全域圖譜超過 400 點時「顯示」選單怎麼說沒有連結的筆記。
+// 420 篇的全域圖譜（全部都畫）和它的「顯示」選單。
 const post = (page, path, body) => page.evaluate(async ({ path, body }) => {
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`POST ${path} → ${r.status}`);
@@ -34,7 +34,7 @@ export default {
       await page.getByRole("group", { name: "候選項目" }).waitFor();
     }],
     ["按 Tab", (page) => page.keyboard.press("Tab")],
-    ["打開超過 400 個點的全域圖譜", async (page, { base }) => {
+    ["打開 420 篇的全域圖譜", async (page, { base, phone }) => {
       await page.evaluate(async () => {
         for (let i = 0; i < 420; i++) {
           const title = i < 400 ? `連著的筆記 ${i}` : `沒有連結的筆記 ${i}`;
@@ -44,17 +44,16 @@ export default {
         }
       });
       await page.goto(`${base}?view=graph`);
-      await page.locator(".all-cards-graph-wrap canvas").waitFor();
+      await page.locator(".workspace-graph-canvas svg").waitFor();
     }],
     ["打開「顯示」", async (page) => {
       await page.getByRole("button", { name: "顯示", exact: true }).click();
       await page.getByRole("menuitemradio").first().waitFor();
     }],
-    // A phone keeps the total inside 「顯示」; a computer draws it on the graph.
-    ["關掉選單，總數沒被底部列蓋住", async (page, { phone }) => {
+    // Every note is drawn, so there is no count of the ones left out: closing the menu shows the picture again.
+    ["關掉選單", async (page) => {
       await page.keyboard.press("Escape");
       await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
-      if (!phone) await page.locator(".all-cards-graph-cap-notice").waitFor();
-    }, { still: "手機上總數收在「顯示」裡，關掉選單後就是打開前的畫面" }],
+    }],
   ],
 };

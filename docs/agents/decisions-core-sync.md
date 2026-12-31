@@ -384,7 +384,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
   也沒有「資料層 → 外面的模組 → 總入口」的路。資料層需要的空間清單載入在 `lib/data/spaceList.ts`、空間清單的記憶體狀態在 `lib/spacesState.ts`
   （不 import 資料層）；總入口的 export 順序因此不再有先後要求。
 - **複習頁的「範圍」**（`reviewScope`，頁面位址文字：全部、筆記、標籤或沒有標籤；`reviewScopePref`）同樣走 `createAccountPref`；內含筆記與標籤 id，所以臨時工作階段讀成「沒設過」。
-- **在外部 App 開始的打開方式**（`startElsewhere`：空間 id → `{ way, value, at }`，最多 200 筆；`lib/startElsewherePref.ts`）：和 `aiAnswerer` 用同一套按空間合併（`lib/spaceMarks.ts`），關掉的空間留 `way: null` 記號；認不得的 `way` 原樣保留；臨時工作階段讀不到。
+- **在外部 App 開始的打開方式**（`startElsewhere`：空間 id → `{ way, value, at }`，最多 200 筆；`lib/startElsewherePref.ts`）：和 `aiAnswerer` 用同一套按空間合併（`lib/datedMarks.ts`），關掉的空間留 `way: null` 記號；認不得的 `way` 原樣保留；臨時工作階段讀不到。
 - **AI 面板「誰來回答」的選擇**（`aiAnswerer`：空間 id → `{ roleId, runtime?, at }`，最多 200 筆；`components/infoAi/answererPref.ts`）同樣走 `createAccountPref`，`follows: "account"`，
   並用 `merge` 逐空間合併（取較晚的 `at`，忘記寫成 `roleId: null` 的標記）；內含空間與 AI 的 id，臨時工作階段讀成「沒設過」。記的只是心願，什麼時候忘掉見 [decisions-ai-collaboration.md](decisions-ai-collaboration.md)。
 - **貼紙面板的「最近用過」**（`recentStickers`，貼紙 id 清單、新的在前、最多 24 個；`lib/stickerRecent.ts`）同樣走 `createAccountPref`，換裝置也跟著走；

@@ -1,8 +1,10 @@
-// The page of one space: its name, its members, one row per feature it uses, and below them the features it could add.
+// The page of one space: its name, its members, one row per feature it uses, the notes the person hid from the tree
+// (HiddenNotes), and below them the features it could add.
 // Listing a feature or not is the space's (lib/spaces spacePageLists), changed by whoever manages the space; it deletes
-// nothing and changes nobody's access. The address is `<space>` or `<space>.<feature>` (that feature's page).
+// nothing and changes nobody's access. The address is `<space>`, `<space>.<feature>` (that feature's page) or
+// `<space>.hidden` (the hidden notes).
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, MoreHorizontal, Plus, Users } from "lucide-react";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import EmptyState from "../../components/EmptyState";
@@ -21,6 +23,7 @@ import { spaceApi } from "../../lib/spaceApi";
 import { refreshSpaces, spaceLabel, spacePageLists, useSpaces, type Space } from "../../lib/spaces";
 import { loadSpaceFeatures } from "../index";
 import type { ModuleScreenProps } from "../types";
+import { HiddenNotesList, HiddenNotesRow, useHiddenNotes } from "./HiddenNotes";
 import "./SpacePageScreen.css";
 
 type Feature = Awaited<ReturnType<typeof loadSpaceFeatures>>[number];
@@ -45,32 +48,36 @@ export default function SpacePageScreen({ online, onOpenNode, onOpenView }: Modu
   const [spaceId, featureId] = (useModuleAddress() ?? "").split(".");
   // No space named (「上次看到的地方」 keeps the page, not where in it): the person's own.
   const space = spaces.find((s) => (spaceId ? s.id === spaceId : s.kind === "personal"));
+  const hiddenNotes = useHiddenNotes(spaces, space);
   const goTo = (address: string) => navigate(() => {
     if (pane) pane.change({ ...pane.page, moduleAddress: address });
     else setModuleAddress(address);
   }, { history: "push" });
 
   if (!space || !features) {
-    return <section className="space-page"><EmptyState size="inline" title={loaded && !space ? t("This space is not available.") : t("Loading…")} /></section>;
+    return <section className="space-page phone-page-fade"><EmptyState size="inline" title={loaded && !space ? t("This space is not available.") : t("Loading…")} /></section>;
   }
   const name = spaceLabel(space);
   const inside = features.find((f) => f.id === featureId)?.spaceFeature;
+  // A page of its own under the space's: a feature's, or the hidden notes.
+  const subPage = (title: string, body: ReactNode) => (
+    <>
+      <PhonePageHead title={title} />
+      <section className="space-page phone-page-fade">
+        <Button type="button" variant="ghost" size="sm" className="space-page-back" onClick={() => goTo(space.id)}>
+          <ChevronLeft size={16} aria-hidden="true" /> {name}
+        </Button>
+        <h1 className="space-page-title">{title}</h1>
+        {body}
+      </section>
+    </>
+  );
 
   if (inside?.Page) {
     const Page = inside.Page;
-    return (
-      <>
-        <PhonePageHead title={t(inside.label)} />
-        <section className="space-page">
-          <Button type="button" variant="ghost" size="sm" className="space-page-back" onClick={() => goTo(space.id)}>
-            <ChevronLeft size={16} aria-hidden="true" /> {name}
-          </Button>
-          <h1 className="space-page-title">{t(inside.label)}</h1>
-          <Page spaceId={space.id} onOpenNode={onOpenNode} />
-        </section>
-      </>
-    );
+    return subPage(t(inside.label), <Page spaceId={space.id} onOpenNode={onOpenNode} />);
   }
+  if (featureId === "hidden") return subPage(t("Hidden notes"), <HiddenNotesList notes={hiddenNotes} onOpenNode={onOpenNode} />);
 
   const open = (feature: Feature) => {
     if (feature.spaceFeature.Page) goTo(`${space.id}.${feature.id}`);
@@ -86,7 +93,7 @@ export default function SpacePageScreen({ online, onOpenNode, onOpenView }: Modu
   return (
     <>
       <PhonePageHead title={name} menu={menu} />
-      <section className="space-page">
+      <section className="space-page phone-page-fade">
         <div className="space-page-head">
           <h1 className="space-page-title">{name}</h1>
           {menu.length > 0 && <HeadMenu entries={menu} />}
@@ -100,6 +107,7 @@ export default function SpacePageScreen({ online, onOpenNode, onOpenView }: Modu
             </Pressable>
           </li>
           {listed.map((feature) => <FeatureRow key={feature.id} space={space} feature={feature} onOpen={() => open(feature)} />)}
+          {hiddenNotes.length > 0 && <HiddenNotesRow count={hiddenNotes.length} onOpen={() => goTo(`${space.id}.hidden`)} />}
         </ul>
         {canManageSpace(space) && others.length > 0 && (
           <ul className="space-page-list space-page-add">

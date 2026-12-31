@@ -325,9 +325,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   dayNoteParentPref.useKeepInSync();
   dayNoteParentsBeforePref.useKeepInSync();
   // The account's font choice (Settings › Appearance › Fonts): kept in sync here; resolving it against
-  // this device's fonts loads after the first paint (lib/fontApply).
+  // this device's fonts loads after the first paint (lib/fontApply). Its file lost: the app's own fonts stay.
   const fontChoices = fontsPref.useValue().value;
-  useEffect(() => { void import("../lib/fontApply").then((m) => m.applyFontChoices(fontChoices)); }, [fontChoices]);
+  useEffect(() => { void import("../lib/fontApply").then((m) => m.applyFontChoices(fontChoices), () => {}); }, [fontChoices]);
   // 「畫完停住自動修成形狀」 is also changed on the Handwriting settings page.
   inkAutoShapePref.useKeepInSync();
   const { landed } = useLandingNote({ initialLocation, ui: uiMode, openNote, openDailyNote });

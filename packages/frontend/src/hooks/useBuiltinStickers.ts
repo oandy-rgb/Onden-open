@@ -9,8 +9,7 @@ export function useBuiltinStickers(wanted: boolean): { module: Builtins | null; 
   useEffect(() => {
     if (!wanted || module) return;
     let live = true;
-    // Resolves empty when the file is missing and the page may reload for it (lib/lazyWithReload installChunkReloadHandler).
-    import("../lib/builtinStickers").then((m: Builtins | undefined) => { if (live) { if (m) setModule(m); else setFailed(true); } }, () => { if (live) setFailed(true); });
+    import("../lib/builtinStickers").then((m) => { if (live) setModule(m); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [wanted, module]);
   return { module, failed };

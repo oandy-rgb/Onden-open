@@ -77,7 +77,9 @@ describe("anchor path: properties", () => {
     const spread = spreadEdits(s);
     fc.pre(spread.length >= 2);
     const first = pathOf({ ...s, edits: spread }), second = pathOf({ ...s, edits: [...spread].reverse() });
-    return { start: first.start, a: walk(first.start, first.versions), b: walk(second.start, second.versions) };
+    // More lost anchors than one save looks up (FIND_BUDGET): which of them still waits depends on the order until the background pass has been.
+    const settled = (path: typeof first) => recoveryPass(walk(path.start, path.versions), path.versions.at(-1)!);
+    return { start: first.start, a: settled(first), b: settled(second) };
   };
 
   it("anchor path: edits to different paragraphs in either order end in the same state, span included — a lost anchor has no position (mapping.ts NO_POSITION), so an unrelated edit before or after the loss cannot change it", () => {

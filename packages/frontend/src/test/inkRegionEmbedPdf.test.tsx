@@ -61,7 +61,7 @@ describe("a quoted area of a PDF page of the note", () => {
     expect(svg.firstElementChild?.tagName.toLowerCase()).toBe("image");
   });
 
-  it("a page the list does not name, or a file that cannot be read: a sentence, not an empty frame", async () => {
+  it("a page the list does not name, or a file that is gone: a sentence, not an empty frame", async () => {
     stored.set("p1", { note_pages: LIST });
     pictureOf.mockResolvedValue(null);
     const { container } = render(<MarkdownRenderer nodes={[paper]} onNavigate={() => {}}>{"![[Paper|ink=r1:3@100,100,300,200]]\n\n![[Paper|ink=zz:3@1,1,100,100]]"}</MarkdownRenderer>);
@@ -165,5 +165,72 @@ describe("a note that quotes its own PDF", () => {
     unmount();
     const again = show();
     await waitFor(() => expect(pictureIn(again.container)?.getAttribute("href")).toContain("LATE"));
+  });
+
+  describe("a picture that could not be drawn whole is asked for again when the connection is back", () => {
+    const back = () => act(async () => { window.dispatchEvent(new Event("online")); await Promise.resolve(); });
+    const show = () => render(<MarkdownRenderer nodes={[paper]} onNavigate={() => {}}>{QUOTE}</MarkdownRenderer>).container;
+    const FULL = { href: "data:image/png;base64,FULL", page: { width: 1000, height: 1400 } };
+
+    it("the file could not be read: a link to the note, not that the page was deleted; then the picture", async () => {
+      pictureOf.mockRejectedValue(new Error("offline"));
+      const shown = show();
+      await waitFor(() => expect(shown.querySelector(".md-embed-link")).not.toBeNull());
+      expect(shown.querySelector(".md-embed-notice")).toBeNull();
+      pictureOf.mockResolvedValue(FULL);
+      await back();
+      await waitFor(() => expect(pictureIn(shown)?.getAttribute("href")).toContain("FULL"));
+    });
+
+    it("the handwriting could not be read", async () => {
+      vi.spyOn(reads.notes, "attributeValues").mockRejectedValue(new Error("offline"));
+      const shown = show();
+      await waitFor(() => expect(shown.querySelector(".md-embed-link")).not.toBeNull());
+      vi.spyOn(reads.notes, "attributeValues").mockImplementation(fake);
+      await back();
+      await waitFor(() => expect(pictureIn(shown)).not.toBeNull());
+    });
+
+    it("the picture had a hole; a whole one is not asked for again", async () => {
+      pictureOf.mockResolvedValue({ ...FULL, href: "data:image/png;base64,PART", unshown: true });
+      const shown = show();
+      await waitFor(() => expect(pictureIn(shown)?.getAttribute("href")).toContain("PART"));
+      pictureOf.mockResolvedValue(FULL);
+      await back();
+      await waitFor(() => expect(pictureIn(shown)?.getAttribute("href")).toContain("FULL"));
+      pictureOf.mockClear();
+      await back();
+      expect(pictureOf).not.toHaveBeenCalled();
+    });
+
+    it("the picture on the screen stays while the handwriting cannot be read", async () => {
+      const shown = show();
+      await waitFor(() => expect(pictureIn(shown)).not.toBeNull());
+      const before = pictureIn(shown);
+      const read = vi.spyOn(reads.notes, "attributeValues").mockRejectedValue(new Error("offline"));
+      read.mockClear();
+      act(() => announceDrawingChange("p1"));
+      await waitFor(() => expect(read).toHaveBeenCalled());
+      await act(() => new Promise((done) => { setTimeout(done, 20); }));
+      expect(pictureIn(shown)).toBe(before);
+    });
+
+    it("the picture on the screen stays while the file cannot be read, and follows the strokes after", async () => {
+      const shown = show();
+      await waitFor(() => expect(pictureIn(shown)).not.toBeNull());
+      const before = pictureIn(shown);
+      pictureOf.mockClear();
+      pictureOf.mockRejectedValue(new Error("offline"));
+      const doc: InkDocument = { version: 1, erased: {}, page: { width: 1000 }, strokes: [{ ...stroke, points: [[120, 220], [200, 260]] }] };
+      const pages = withPageDoc({ ...emptyInkPages(), pages: { ...emptyInkPages().pages, "r1:3": blankPageRecord("r1:3") } }, "r1:3", doc);
+      stored.set("p1", { note_pages: LIST, note_ink: encodeInk(noteDoc(pages)!) });
+      act(() => announceDrawingChange("p1"));
+      await waitFor(() => expect(pictureOf).toHaveBeenCalled());
+      await act(() => new Promise((done) => { setTimeout(done, 20); }));
+      expect(pictureIn(shown)).toBe(before);
+      pictureOf.mockResolvedValue(FULL);
+      await back();
+      await waitFor(() => expect(shown.querySelector(".md-drawing-picture--region svg path")).not.toBeNull());
+    });
   });
 });

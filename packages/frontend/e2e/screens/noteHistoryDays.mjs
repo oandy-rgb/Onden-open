@@ -69,7 +69,8 @@ export default {
       const seen = await page.locator(".nh-days").evaluate((list) => {
         const day = list.querySelector('[aria-current="date"]').getBoundingClientRect();
         const box = list.getBoundingClientRect();
-        return day.left >= box.left && day.right <= box.right;
+        // 捲動停在整數像素，日期的寬度不是：邊緣差不到 1px 是取整，不是在畫面外。
+        return day.left > box.left - 1 && day.right < box.right + 1;
       });
       if (!seen) throw new Error("選中的那一天在畫面外");
     }],

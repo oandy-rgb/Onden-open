@@ -4,9 +4,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-// Resolving without a default is how lazyWithReload sees a chunk that did not load ("resolved empty").
-vi.mock("../components/DeviceNoticesShown", () => ({ default: undefined }));
-vi.mock("../components/NoteActionsMenu", () => ({ default: undefined }));
+const { missing } = vi.hoisted(() => ({
+  missing: () => ({ get default(): never { throw new TypeError("Failed to fetch dynamically imported module: https://x/_astro/Part.abc123.js"); } }),
+}));
+vi.mock("../components/DeviceNoticesShown", missing);
+vi.mock("../components/NoteActionsMenu", missing);
 
 import AppErrorBoundary from "../components/AppErrorBoundary";
 import OptionalPartBoundary from "../components/OptionalPartBoundary";

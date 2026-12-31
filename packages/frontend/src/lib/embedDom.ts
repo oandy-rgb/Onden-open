@@ -16,6 +16,7 @@ import { blockHome } from "./blockHome";
 import { embedExcerpt, quotedArea, type EmbedExcerpt, type ResolvedEmbed } from "./embeds";
 import { drawingRegion, drawingSvg, embedSource, lastDrawingRegion } from "./embedSources";
 import { loadedOnFirstUse } from "./loadedOnFirstUse";
+import { onAppResume } from "./appResume";
 import { onDrawingChange } from "./drawingChanges";
 import { requestInkRegionFocus } from "./inkRegionFocus";
 import type { InkRegion, InkRegionPicture } from "@onden/markdown/ink";
@@ -379,10 +380,13 @@ export function mountEmbed(el: HTMLElement, embed: ResolvedEmbed, host: EmbedHos
     else renderNotice(el, regionNotice(picture), picture.kind);
   };
   let asked = 0;
+  let askAgain = false; // what is shown is not all there is: the connection may bring the rest
   const drawRegion = (quoted: InkRegion) => {
     const ask = ++asked; // only the newest answer is shown
-    drawingRegion(embed.node.id, quoted).then((picture) => { if (live && ask === asked) showRegion(picture, quoted); }, () => {
+    void drawingRegion(embed.node.id, quoted).then(({ picture, whole }) => {
       if (!live || ask !== asked) return;
+      askAgain = !whole;
+      if (picture) return showRegion(picture, quoted);
       shown = null;
       renderLink(el, embed, host);
     });
@@ -394,9 +398,12 @@ export function mountEmbed(el: HTMLElement, embed: ResolvedEmbed, host: EmbedHos
   const draw = () => {
     if (region) {
       drawRegion(region);
-      const stop = onDrawingChange(embed.node.id, () => { if (live) drawRegion(region); });
+      const stops = [
+        onDrawingChange(embed.node.id, () => { if (live) drawRegion(region); }),
+        onAppResume(() => { if (live && askAgain) drawRegion(region); }),
+      ];
       const before = unmount;
-      unmount = () => { stop(); before?.(); };
+      unmount = () => { stops.forEach((stop) => stop()); before?.(); };
       return;
     }
     // Only a whole-note embed may be a drawing; a block or section never is.

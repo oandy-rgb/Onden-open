@@ -19,7 +19,8 @@
 // back, one the run added goes, and only one both changed can conflict. Lines both changed keep `now` in the note and the other side goes
 // to the inbox as BODY_CONFLICT (updateNode keepOnConflict: "current"), so nothing a person wrote is overwritten. The merge runs inside updateNode,
 // under the workspace event lock and the current write policy; one note's
-// refusal leaves the others alone. Each save is a normal NODE_UPDATED whose
+// refusal leaves the others alone, and any other failure leaves all of them as
+// they were. Each save is a normal NODE_UPDATED whose
 // tx_meta names the run (undoes_agent_run + agent_run_action), which is also
 // how a run knows it is undone. An undo that would take nothing out, every paragraph of the run being mixed with
 // what a person wrote, saves nothing and is no undo (`mixed`): there is nothing for a redo to put back.
@@ -31,6 +32,7 @@ import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { loadSession, sessionIsOpen } from "../agentSessionStore.js";
 import { AuthorityError } from "../../spine/authority.js";
+import { withEventTransaction } from "../../spine/eventTransaction.js";
 import { ScopeError } from "../../spine/toolScope.js";
 import { NodeUpdateError, updateNode } from "../nodeUpdate.js";
 import type { ActorCtx } from "../../types.js";
@@ -97,7 +99,15 @@ export function redoAgentRun(workspaceId: string, runId: string, nodeIds: string
   return revertRun(workspaceId, runId, nodeIds, "redo", opts);
 }
 
-async function revertRun(
+/** One transaction for every note, so the request's idempotency key is spent only with all of them (spine/idempotency.ts);
+ *  a note that is refused rolls back alone (updateNode is a savepoint of it). */
+function revertRun(
+  workspaceId: string, runId: string, nodeIds: string[], action: "undo" | "redo", opts: { actor: ActorCtx },
+): Promise<RunRevertResult> {
+  return withEventTransaction(workspaceId, () => revertNotes(workspaceId, runId, nodeIds, action, opts));
+}
+
+async function revertNotes(
   workspaceId: string, runId: string, nodeIds: string[], action: "undo" | "redo", { actor }: { actor: ActorCtx },
 ): Promise<RunRevertResult> {
   const run = await findAgentRun(actor, workspaceId, runId);

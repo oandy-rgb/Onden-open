@@ -56,11 +56,8 @@ async function drag(from, steps, { release = true } = {}) {
   if (!release) return at;
   if (mobile) { await page.waitForTimeout(120); await touch("pointerup", at.x, at.y); } else await page.mouse.up();
   await page.waitForTimeout(600);
-  await moveHere();
   return at;
 }
-// A note let go on another asks what was meant (「移到這裡」 or 「也放在這裡」); these checks are about moving it.
-const moveHere = async () => { await page.getByRole("menuitem", { name: "移到這裡" }).click({ timeout: 5000 }); await page.waitForTimeout(600); };
 const toggle = async (title) => row(title).locator(".obsidian-group-toggle").first().click();
 
 try {
@@ -99,7 +96,6 @@ try {
   await page.waitForTimeout(150);
   if (mobile) await touch("pointerup", kid.x, kid.y); else await page.mouse.up();
   await page.waitForTimeout(800);
-  await moveHere();
   await shot("dropped");
   const nested = await page.evaluate(() => {
     const own = (e) => e.querySelector(".obsidian-page-button")?.textContent ?? "";

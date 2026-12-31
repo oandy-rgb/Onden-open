@@ -36,3 +36,22 @@ export function judgeDelivery(
     },
   };
 }
+
+type Typing = Parameters<typeof judgeDelivery>[2];
+export type TypingAnswer = { markdown: string; typing_taken?: { writer: string; n: number }; error?: string; waiting?: string[] };
+
+/** One backend's side of recorded typing: the texts its note has had, and how far it took each writer. */
+export class TypingDesk {
+  private marks: TypingMarks = new Map();
+  private had: Set<string>;
+  constructor(start: string) { this.had = new Set([start]); }
+  hold(...texts: string[]): void { for (const text of texts) this.had.add(text); }
+  /** `write` merges and saves as an ordinary save does; `now` is the note's text. */
+  async take(markdown: string, typing: Typing, now: () => string, write: (text: string, base: string) => unknown): Promise<TypingAnswer> {
+    const read = judgeDelivery(this.marks, markdown, typing, (base) => this.had.has(base));
+    if ("kind" in read) return { markdown: now(), error: read.kind, ..."waiting" in read ? { waiting: read.waiting } : {} };
+    await write(read.incoming, read.base);
+    read.commit();
+    return { markdown: now(), typing_taken: { writer: typing.writer, n: read.last } };
+  }
+}

@@ -501,6 +501,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "{n} more hidden tags": "還有 {n} 個隱藏的標籤",
   "Hide the hidden tags again": "收起隱藏的標籤",
   "Added #{name}": "已加上 #{name}",
+  "Moved into “{title}”": "已移到「{title}」",
   "Move #{name}": "移動 #{name}",
   "That note is in another space. Move this note to that space first, or pick a parent in this space.": "那篇筆記在另一個空間。請先把這篇筆記移到那個空間，或改選這個空間裡的上層筆記。",
   "A note can't go under a tag, and a tag only goes under another tag: tags and notes are kept in separate trees.": "筆記不能放在標籤底下，標籤也只能放在另一個標籤底下：標籤和筆記是分開的兩棵樹。",
@@ -673,4 +674,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Your latest text has not reached the server yet. Try again in a moment.": "剛打的字還沒送到伺服器。等一下再試。",
   "Space page": "空間頁",
   "Start in another app": "在外部 App 開始",
+  "Hidden": "已隱藏",
+  "Hide from the tree": "從樹上隱藏",
+  "“{title}” above it is still hidden, so it does not show yet.": "它上面的「{title}」還在隱藏，所以還看不到。",
+  "Put back on the tree": "放回樹上",
 };

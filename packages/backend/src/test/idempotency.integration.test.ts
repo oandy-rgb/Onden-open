@@ -16,7 +16,6 @@ import type { ActorCtx } from "../types.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { updateNode } from "../services/nodeUpdate.js";
-import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 
 const DB = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(DB) || /_test\b/.test(DB);
@@ -392,10 +391,9 @@ describe.skipIf(!isTestDb)("idempotency claim shares the route transaction", () 
     expect(final).toBe(before + "!!"); // unchanged by the dedupe
   });
 
-  // #3613: each note of a run is saved in a transaction of its own, and they share the request's key: the first one to commit
-  // spends it, so the retry of a request that failed half way is answered "deduped" and the rest is never carried out.
-  // The page keeps the key across a 500 and reads "deduped" as saved.
-  itFailsBecause(/FINDING partial-run-undo/)("FINDING: undoing an agent run again after it failed half way undoes the rest", async () => {
+  // The page keeps the key across a 500 and reads "deduped" as saved, so the key must not be spent by part of the undo
+  // (the other operations of several writes, at every write: oneKeyWholeOperation.integration.test.ts).
+  it("undoing an agent run again after it failed half way undoes it all", async () => {
     const workspaceId = await getWorkspaceId();
     const agent = await persistActor(workspaceId, { id: "", name: `Run ${crypto.randomUUID()}`, role: "editor", type: "agent" });
     const notes: string[] = [];
@@ -417,10 +415,10 @@ describe.skipIf(!isTestDb)("idempotency claim shares the route transaction", () 
     } finally {
       await q(`DROP FUNCTION row200_half() CASCADE`);
     }
-    expect([await bodyOf(one), await bodyOf(two)]).toEqual(["before\n", "by the agent\n"]);
+    expect([await bodyOf(one), await bodyOf(two)]).toEqual(["by the agent\n", "by the agent\n"]);
 
     expect((await undo(key)).status).toBe(200);
-    expect(await bodyOf(two), "FINDING partial-run-undo").toBe("before\n");
+    expect([await bodyOf(one), await bodyOf(two)]).toEqual(["before\n", "before\n"]);
   });
 
   it("POST /api/nodes/:id/tasks (createTaskNode) is idempotent end-to-end — replay makes no second task", async () => {

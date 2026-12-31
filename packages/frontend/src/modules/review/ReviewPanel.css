@@ -31,7 +31,7 @@
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 .review-empty {
-  padding: var(--review-empty-top, var(--ac-space-8)) var(--ac-space-6) var(--ac-space-8);
+  padding: var(--review-empty-top, var(--ac-space-8)) var(--ac-review-edge, var(--ac-space-6)) var(--ac-space-8);
   font-size: var(--ac-fs-small);
   line-height: var(--ac-lh-ui);
   color: var(--ac-muted);
@@ -244,12 +244,15 @@
   /* As a full-page mode the panel sits in the block-flow workspace, where height:100% collapses: fill the screen
      between the bars. */
   /* Under the phone head the 44px 範圍 row brings its own air. */
-  .review-panel { height: auto; min-height: var(--ac-page-height); --review-empty-top: var(--ac-space-4); padding: var(--ac-space-2) 0 0; }
+  .review-panel { height: auto; min-height: var(--ac-page-height); --review-empty-top: var(--ac-space-4); --ac-review-edge: var(--ac-phone-gutter); padding: var(--ac-space-2) 0 0; }
 
-  .review-panel > .panel-header--phone { padding-inline: var(--ac-space-6); }
+  .review-panel > .panel-header--phone { padding-inline: var(--ac-phone-gutter); }
   .review-budget { border-bottom: 0; }
-  .review-undo { align-self: flex-start; margin-inline: var(--ac-space-6); padding-inline: 0; min-height: var(--ac-tap); }
-  .review-stopped-here { margin-inline: var(--ac-space-6); }
+  .review-undo { align-self: flex-start; margin-inline: var(--ac-phone-gutter); padding-inline: 0; min-height: var(--ac-tap); }
+  .review-stopped-here { margin-inline: var(--ac-phone-gutter); }
+  /* The page's line (components/phone). */
+  .review-error, .review-budget { margin-inline: var(--ac-phone-gutter); }
+  .review-card { padding-inline: var(--ac-phone-gutter); }
   /* 範圍: a line of text with an arrow, not a box. */
   .review-panel .review-scope-button { background: none; border-inline: 0; padding-inline: 0; }
   .review-panel .review-scope-name { flex: 0 1 auto; }

@@ -21,6 +21,7 @@
 
 import { ChangeSet, Text } from "@codemirror/state";
 import { TYPING_AFTER_MAX } from "@onden/markdown/contract";
+import { linesInOrder } from "@onden/markdown/line-align";
 import { editsOfChanges, liveEditOf, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
 import { getAccountStorageScope } from "../accountStorage";
 import { changedSpan } from "../changedSpan";
@@ -78,6 +79,23 @@ const made = (slot: { writer: string; edits: readonly LiveEdit[] }): number => {
 const needed = (slot: Slot, all: readonly Slot[]): boolean => made(slot) > 0 || all.some((o) => made(o) > 0 && o.after.includes(slot.writer));
 /** The record is one line of edits: the next is made on the last. */
 const headsOf = (slot: Slot): string[] => (slot.edits.length ? [slot.edits.at(-1)!.id] : slot.heads);
+/** The way from one text to another, line by line: what both have stays, and is not taken for typed again. */
+const lineChanges = (from: string, to: string): ChangeSet => {
+  const split = (text: string) => text.split(/(?<=\n)/);
+  const a = split(from), b = split(to);
+  const specs: { from: number; to: number; insert: string }[] = [];
+  let i = 0, j = 0, at = 0;
+  for (const [nextI, nextJ] of [...linesInOrder(a, b), [a.length, b.length] as const]) {
+    const gone = a.slice(i, nextI).join(""), came = b.slice(j, nextJ).join("");
+    if (gone !== came) {
+      const span = changedSpan(gone, came);
+      specs.push({ from: at + span.from, to: at + span.to, insert: span.insert });
+    }
+    at += gone.length + (a[nextI]?.length ?? 0);
+    i = nextI + 1; j = nextJ + 1;
+  }
+  return ChangeSet.of(specs, from.length);
+};
 const applied = (text: string, ops: readonly EditOp[]): string =>
   ops.reduceRight((out, [at, gone, insert]) => out.slice(0, at) + insert + out.slice(at + gone), text);
 
@@ -231,6 +249,9 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
   /** What is typed and not settled into an edit yet, on `slot.screen`. */
   let pending: ChangeSet | null = null;
   let doc = textOf(slot.screen);
+  /** Where the editor goes on typing on a text behind this one (`typed`): the way from its text to this one. Carried from key to
+   *  key, never found anew: a difference would take in what was typed on the same line, and a letter taken back would stay. */
+  let behind: { at: string; to: string; by: ChangeSet } | null = null;
   let onDisk: Slot | null = null;
   let writing: Slot | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -335,10 +356,13 @@ export async function openTyping(noteId: string, { text, day }: { text: string; 
     /** The editor's text went from `before` to `after` (both as it counts line breaks). Where the record holds something else
      *  by now (the server's merge, words an earlier page left), the change is moved onto that, so nothing of it is lost. */
     typed(before: string, after: string): void {
-      const truth = doc.toString().replaceAll("\r\n", "\n");
-      const span = (from: string, to: string) => ChangeSet.of(changedSpan(from, to), from.length);
-      const change = span(before, after);
-      this.record(truth === before ? change : change.map(span(before, truth)));
+      const shown = () => doc.toString().replaceAll("\r\n", "\n");
+      const truth = shown();
+      if (truth === before) { behind = null; this.record(ChangeSet.of(changedSpan(before, after), before.length)); return; }
+      const change = lineChanges(before, after);
+      const by = behind?.at !== before ? lineChanges(before, truth) : behind.to === truth ? behind.by : behind.by.compose(lineChanges(behind.to, truth));
+      this.record(change.map(by));
+      behind = { at: after, to: shown(), by: by.map(change, true) };
     },
 
     /** Resolves once what is settled so far has been tried on the device. */

@@ -166,7 +166,7 @@ export default function WorkspaceHistoryChanges({ online, onOpenNote, onOpenNote
 
       {day && (
         <section key={day.date} className="wh-day-group" data-day={day.date}>
-          <h3 className="wh-day-title phone-small-label">
+          <h3 className="wh-day-title phone-section-heading">
             {dayHeading(day.date)}{" "}
             <span className="wh-day-count">· {day.notes_total > 0 ? tn("{n} note · {edits} edits", "{n} notes · {edits} edits", day.notes_total, { edits: day.edits_total }) : t("{n} edits", { n: day.edits_total })}</span>
           </h3>

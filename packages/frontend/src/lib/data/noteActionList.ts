@@ -43,6 +43,8 @@ export type NoteActionContext<C extends NoteActionCommand = NoteActionCommand> =
   locked?: boolean;
   /** A system row (lib/systemNodes isSystemNode): nothing destructive. */
   system?: boolean;
+  /** The person hid this note from their tree (lib/hiddenFromTree). */
+  hiddenFromTree?: boolean;
   /** The note carries the pin mark (lib/noteMarks isPinned). */
   pinned?: boolean;
   /** A tag hidden from lists (lib/nodeTags isTagShown is false). */
@@ -58,7 +60,7 @@ export type NoteActionContext<C extends NoteActionCommand = NoteActionCommand> =
 
 export type NoteActionId =
   | "open" | "rename" | "duplicate" | "new-inside" | "move" | "toggle-tag-hidden"
-  | "toggle-pin" | "set-color" | "version-history"
+  | "hide-from-tree" | "put-back-on-tree" | "toggle-pin" | "set-color" | "version-history"
   | "copy-markdown" | "export" | "display" | "text-style" | "start-elsewhere" | "delete";
 
 export type NoteAction<C extends NoteActionCommand = NoteActionCommand> = {
@@ -87,7 +89,7 @@ export const NOTE_ACTION_PALETTE_LABELS = {
  *  to the note as a whole. The rest stay in the list for the sidebar's
  *  context menu and the ⌘K palette (and the editor's own `/` menu, the info
  *  panel's 「功能」 section): a ⋯ that holds everything is a ⋯ nobody scans. */
-export const NOTE_HEADER_ACTIONS: readonly NoteActionId[] = ["version-history", "start-elsewhere", "duplicate", "copy-markdown", "export", "display", "text-style", "delete"];
+export const NOTE_HEADER_ACTIONS: readonly NoteActionId[] = ["version-history", "put-back-on-tree", "start-elsewhere", "duplicate", "copy-markdown", "export", "display", "text-style", "delete"];
 
 export function noteActionList<C extends NoteActionCommand>(
   node: Pick<ContentNode, "id" | "node_type" | "parent_id"> & Partial<ContentNode>,
@@ -109,6 +111,9 @@ export function noteActionList<C extends NoteActionCommand>(
     action("move", "Move to…", edit && !isTag),
     // Only a tag can be hidden — never a reserved tag — by who may edit tags (D104).
     action("toggle-tag-hidden", ctx.tagHidden ? "Unhide tag" : "Hide tag", edit && isTag && !ctx.reserved),
+    // Each person's own tree (lib/hiddenFromTree): it writes no note, so a viewer has it too. A tag is not in the tree.
+    action("hide-from-tree", "Hide from the tree", isNote(node) && !ctx.hiddenFromTree),
+    action("put-back-on-tree", "Put back on the tree", isNote(node) && !!ctx.hiddenFromTree),
     action("toggle-pin", ctx.pinned ? "Unpin" : "Pin", edit),
     action("set-color", "Set color", edit),
     ...(ctx.commands ?? []).map((command): NoteAction<C> => {
@@ -141,6 +146,7 @@ export type NoteActionFacts<C extends NoteActionCommand = NoteActionCommand> = {
   body?: string;
   commands?: readonly C[];
   hasVersions?: boolean;
+  hiddenFromTree?: boolean;
   /** Whether a module is on (hooks/useModuleFilter): without it no module tag counts as locked. */
   isImported?: (moduleId: string) => boolean;
 };
@@ -160,6 +166,7 @@ export function noteActionsFor<C extends NoteActionCommand>(node: ContentNode, f
     pinned: isPinned(node),
     tagHidden: node.node_type === TAG_NODE_TYPE && !isTagShown(tag ?? node),
     hasVersions: facts.hasVersions,
+    hiddenFromTree: facts.hiddenFromTree,
     body,
     commands: facts.commands,
   }));

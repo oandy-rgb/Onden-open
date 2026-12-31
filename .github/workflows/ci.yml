@@ -600,6 +600,11 @@ jobs:
 
       # The server lives only as long as this job and nothing here cuts its power or restarts it, so it does not wait
       # for the disk: every commit and every per-node database (CREATE DATABASE checkpoints) would otherwise pay an fsync.
+      # Its log is printed when the job is red, and says who a statement waited for (over a second) and which took over 5 s: a
+      # statement timeout alone does not tell a wait from slow work (#3956).
+      # No table is vacuumed for its dead rows: vacuum takes each dead note out of the search index by reading its whole text again,
+      # and holds the index's own lock meanwhile. After tests that save notes near the size cap many times, one small INSERT waited
+      # over 15 seconds behind it. These databases live for minutes; statistics are still gathered (autovacuum's ANALYZE stays on).
       - name: Start Postgres
         run: |
           docker run -d --name onden-pg \
@@ -610,7 +615,9 @@ jobs:
             -v "$PWD/packages/backend/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro" \
             onden-postgres \
             postgres -c shared_preload_libraries='pg_stat_statements' -c max_connections=300 \
-              -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+              -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+              -c log_lock_waits=on -c log_min_duration_statement=5000 \
+              -c autovacuum_vacuum_threshold=1000000000 -c autovacuum_vacuum_insert_threshold=-1
 
       - name: Wait for Postgres
         run: |
@@ -624,6 +631,9 @@ jobs:
             sleep 2
           done
           echo "Postgres never became ready"; docker logs onden-pg; exit 1
+
+      - name: Watch for stalled statements
+        run: nohup bash scripts/ci/watchStalledStatements.sh onden-pg > /tmp/stalled-statements.log 2>&1 &
 
       # schema.sql is the GENERATED current snapshot (it pre-seeds
       # schema_migrations), so onden_test = just load it — fast, no migration
@@ -670,6 +680,10 @@ jobs:
           ONDEN_TEST_RESULTS: ${{ github.workspace }}/test-results/frontend-database.json
           DATABASE_URL: postgres://onden:onden@localhost:5432/onden_test
         run: npx vitest run $(grep -rl --include='*.test.ts' --include='*.test.tsx' 'process.env.DATABASE_URL' src)
+
+      - name: Stalled statements
+        if: failure()
+        run: tail -n 400 /tmp/stalled-statements.log || true
 
       - name: Postgres logs (on failure)
         if: failure()

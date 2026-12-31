@@ -79,6 +79,7 @@ vi.mock("../db.js", () => ({
   event: eventFn,
   // P3.2: resolveOrCreateTagPath now mints TAG_CREATED through spine mutate().
   withTransaction: (fn: () => Promise<unknown>) => fn(),
+  withSavepoint: (fn: () => Promise<unknown>) => fn(),
   inTransaction: () => false,
   requireTransaction: () => {},
   bumpMembershipEpoch: vi.fn(async () => {}),

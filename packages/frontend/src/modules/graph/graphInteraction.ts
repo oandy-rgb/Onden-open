@@ -43,19 +43,6 @@ export function showsLabel(rank: number, scale: number, lit: boolean): boolean {
   return lit || rank < labelBudget(scale);
 }
 
-/** The ids lit when `id` is tapped: itself and the other end of each of its lines. */
-export function neighbourhoodOf(id: string, lines: readonly { source: unknown; target: unknown }[]): Set<string> {
-  const idOf = (end: unknown) => typeof end === "object" && end !== null ? (end as { id?: unknown }).id : end;
-  const lit = new Set<string>([id]);
-  for (const l of lines) {
-    const a = idOf(l.source);
-    const b = idOf(l.target);
-    if (a === id && typeof b === "string") lit.add(b);
-    if (b === id && typeof a === "string") lit.add(a);
-  }
-  return lit;
-}
-
 /** A tap on a point: the first lights it, a tap on the lit one opens it. */
 export function tapStep(lit: string | null, tapped: string): { lit: string | null; open: string | null } {
   return lit === tapped ? { lit: null, open: tapped } : { lit: tapped, open: null };

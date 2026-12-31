@@ -15,7 +15,8 @@
 //   An event with no inverse to run (a marker, already reverted) is recorded
 //   as rejected with no restore event, so it still leaves the queue.
 
-import { q, withTransaction } from "../db.js";
+import { q, withSavepoint } from "../db.js";
+import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
 import { mutate, spineErrorStatus } from "../spine/mutate.js";
 import { restoreEvent, type RestoreResult } from "./eventRestore/index.js";
@@ -86,28 +87,26 @@ async function approveOne(actor: ActorCtx, workspaceId: string, eventId: string)
   });
 }
 
+/** Undo + record in the caller's one unit (decideEach), so they cannot diverge (a restore whose review row never lands;
+ *  a concurrent reject double-running the restore). */
 async function rejectOne(actor: ActorCtx, workspaceId: string, eventId: string): Promise<RestoreResult | null> {
-  // Undo + record in ONE transaction so they can't diverge (a restore whose
-  // review row never lands; a concurrent reject double-running the restore).
-  // withTransaction is reentrant: restoreEvent's own transaction joins it.
-  return withTransaction(async () => {
-    // Re-running restore would oscillate undo/redo: bail if already decided.
-    const existing = await q(`SELECT 1 FROM event_reviews WHERE event_id = $1::bigint`, [eventId]);
-    if (existing.rows[0]) throw new AlreadyReviewed();
-    const r = await restoreEvent(eventId, { cascade: true, actor, workspaceId });
-    if ("code" in r) {
-      if (noInverse(r.code)) { await recordReview(workspaceId, eventId, "rejected", actor.id, null); return null; }
-      // Genuinely can't be inverted (external side effect, purge, diverged
-      // patch, target gone): roll back, record nothing; the change stands.
-      throw new RestoreFailed(r);
-    }
-    await recordReview(workspaceId, eventId, "rejected", actor.id, r.restore_event_id);
-    return r;
-  });
+  // Re-running restore would oscillate undo/redo: bail if already decided.
+  const existing = await q(`SELECT 1 FROM event_reviews WHERE event_id = $1::bigint`, [eventId]);
+  if (existing.rows[0]) throw new AlreadyReviewed();
+  const r = await restoreEvent(eventId, { cascade: true, actor, workspaceId });
+  if ("code" in r) {
+    if (noInverse(r.code)) { await recordReview(workspaceId, eventId, "rejected", actor.id, null); return null; }
+    // Genuinely can't be inverted (external side effect, purge, diverged
+    // patch, target gone): roll back, record nothing; the change stands.
+    throw new RestoreFailed(r);
+  }
+  await recordReview(workspaceId, eventId, "rejected", actor.id, r.restore_event_id);
+  return r;
 }
 
 /** Decide events one by one (a single id or a batch). Each is checked with
- *  the queue's read gate and decided in its own transaction, newest first. */
+ *  the queue's read gate and decided in its own savepoint, newest first: one
+ *  that is refused rolls back alone. */
 async function decideEach(actor: ActorCtx, workspaceId: string, ids: string[], decision: ReviewDecision): Promise<ReviewOutcome[]> {
   const ordered = [...new Set(ids)].sort((a, b) => (BigInt(b) < BigInt(a) ? -1 : 1));
   const outcomes: ReviewOutcome[] = [];
@@ -117,12 +116,12 @@ async function decideEach(actor: ActorCtx, workspaceId: string, ids: string[], d
       continue;
     }
     try {
-      if (decision === "approve") {
+      const restore = await withSavepoint(async () => {
+        if (decision === "reject") return rejectOne(actor, workspaceId, eventId);
         await approveOne(actor, workspaceId, eventId);
-        outcomes.push({ eventId, status: "decided", restore: null });
-      } else {
-        outcomes.push({ eventId, status: "decided", restore: await rejectOne(actor, workspaceId, eventId) });
-      }
+        return null;
+      });
+      outcomes.push({ eventId, status: "decided", restore });
     } catch (e) {
       if (e instanceof AlreadyReviewed) outcomes.push({ eventId, status: "already_reviewed", detail: "event already approved or rejected" });
       else if (e instanceof RestoreFailed) outcomes.push({ eventId, status: "restore_failed", code: e.failure.code, httpStatus: e.failure.status, detail: e.failure.detail });
@@ -157,28 +156,29 @@ async function decideGroup(actor: ActorCtx, workspaceId: string, rootEventId: st
     return outcomes;
   }
   // Reverse order: deepest/newest first, like the cascading reject of a chain.
-  await withTransaction(async () => {
-    for (const eventId of [...members].reverse()) {
-      const r = await restoreEvent(eventId, { cascade: false, actor, workspaceId });
-      if ("code" in r && !noInverse(r.code)) {
-        outcomes.push({ eventId, status: "restore_failed", code: r.code, httpStatus: r.status, detail: r.detail });
-        continue;
-      }
-      const restore = "code" in r ? null : r;
-      await recordReview(workspaceId, eventId, "rejected", actor.id, restore?.restore_event_id ?? null);
-      outcomes.push({ eventId, status: "decided", restore });
+  for (const eventId of [...members].reverse()) {
+    const r = await restoreEvent(eventId, { cascade: false, actor, workspaceId });
+    if ("code" in r && !noInverse(r.code)) {
+      outcomes.push({ eventId, status: "restore_failed", code: r.code, httpStatus: r.status, detail: r.detail });
+      continue;
     }
-  });
+    const restore = "code" in r ? null : r;
+    await recordReview(workspaceId, eventId, "rejected", actor.id, restore?.restore_event_id ?? null);
+    outcomes.push({ eventId, status: "decided", restore });
+  }
   return outcomes;
 }
 
 /** Approve or reject agent events. Without `group`, each id is checked and
- *  decided on its own; with it, `ids` are that chain's members. */
-export async function reviewEvents(
+ *  decided on its own; with it, `ids` are that chain's members. One transaction
+ *  either way: a failure that is no refusal leaves all of them undecided and
+ *  the request's key unspent (spine/idempotency.ts). */
+export function reviewEvents(
   actor: ActorCtx, workspaceId: string, ids: string[], decision: ReviewDecision,
   opts: { group?: { rootEventId: string } } = {},
 ): Promise<ReviewOutcome[]> {
-  return opts.group
-    ? decideGroup(actor, workspaceId, opts.group.rootEventId, ids, decision)
-    : decideEach(actor, workspaceId, ids, decision);
+  const { group } = opts;
+  return withEventTransaction(workspaceId, () => group
+    ? decideGroup(actor, workspaceId, group.rootEventId, ids, decision)
+    : decideEach(actor, workspaceId, ids, decision));
 }

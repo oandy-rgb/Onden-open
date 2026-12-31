@@ -1,5 +1,5 @@
 // Which spaces offer 「在外部 App 開始」 and how each opens (Settings › AI), kept for the account (pref key
-// "startElsewhere"). Per space, with the time it was set (lib/spaceMarks): two devices setting up different spaces both
+// "startElsewhere"). Per space, with the time it was set (lib/datedMarks): two devices setting up different spaces both
 // keep theirs. `way: null` is the mark of a space turned off. A way this version does not know is kept as it is, so a
 // newer device's choice survives a save from here. The server never gives it to a temporary session (it holds space ids).
 
@@ -8,14 +8,14 @@ import { isUuid } from "@onden/markdown";
 import { START_VALUE_MAX, START_WAY_MAX } from "@onden/markdown/contract";
 import { createAccountPref } from "./accountPrefStore";
 import { PREFS } from "./prefs";
-import { createSpaceMarks, type SpaceMarks } from "./spaceMarks";
+import { createDatedMarks, type DatedMarks } from "./datedMarks";
 
 /** A space's choice: the way (a key of START_WAYS, or a newer one) and its value ("": none). */
 export type StartSetting = { way: string; value: string };
 type Entry = { way: string | null; value: string; at: number };
-type Settings = SpaceMarks<Entry>;
+type Settings = DatedMarks<Entry>;
 
-const marks = createSpaceMarks<Entry>({
+const marks = createDatedMarks<Entry>({
   isKey: isUuid,
   read: ({ way, value }, at) => {
     if (way === null) return { way: null, value: "", at };

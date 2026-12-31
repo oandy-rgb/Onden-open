@@ -8,7 +8,7 @@ runs:
   steps:
     - name: Build Postgres image
       shell: bash
-      run: docker build -t onden-postgres ./docker/postgres
+      run: bash scripts/ci/buildPostgresImage.sh onden-postgres
     - name: Start Postgres and load onden_test
       shell: bash
       run: |

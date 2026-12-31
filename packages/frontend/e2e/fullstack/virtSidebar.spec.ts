@@ -47,6 +47,13 @@ test("350 notes: windowed DOM, tail reachable and clickable", async ({ page }) =
   console.log(`rows children=${WANT + 1} rendered=${rendered}`);
   expect(rendered).toBeLessThan(WANT / 2); // windowed, not materialized
 
+  // From the top, wherever the note that opened put the list (the person's wheel also ends the bringing of its row into view).
+  await list.hover();
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, -100_000);
+    return list.evaluate((el) => el.scrollTop);
+  }).toBe(0);
+
   // Scrolling moves the WINDOW: jump to the bottom and pin that new rows
   // materialized (the set of rendered ids changed). Asserting a SPECIFIC row
   // lands in the window is hopeless mid-suite — 14 parallel workers refresh
@@ -84,14 +91,18 @@ test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   // The page is the scroller on a phone, and a space heading is taller than a row: a row pitch that depended on the
-  // headings among the rendered rows moved the window back and forth for ever, with nobody touching the screen.
+  // headings among the rendered rows moved the window back and forth for ever, with nobody touching the screen. Most of
+  // the spaces here hold few notes or none, so that headings are often next to one another; the steps there are small,
+  // because which heights moved for ever depended on where between two rows the scroll stood.
   test("a windowed list stands still wherever it is scrolled, across a space heading", async ({ page }) => {
     test.setTimeout(180_000);
     const stamp = Date.now();
     await seedNodes(page, 350, { title: (i) => `vsm ${stamp}-${String(i).padStart(3, "0")}` });
-    const space = await createSpace(page.request, `vsm ${stamp}`);
-    for (let i = 0; i < 40; i++) {
-      await page.request.post("/api/nodes", { ...H, data: { title: `vsm2 ${stamp}-${i}`, markdown: "b", space_id: space } });
+    for (let k = 0; k < 14; k++) {
+      const space = await createSpace(page.request, `vsm ${stamp}-${k}`);
+      for (let i = 0; i < k % 4; i++) {
+        await page.request.post("/api/nodes", { ...H, data: { title: `vsm2 ${stamp}-${k}-${i}`, markdown: "b", space_id: space } });
+      }
     }
     await phoneNotesHome(page);
     await expect(page.locator(".sb-virt-spacer").first()).toBeAttached();
@@ -100,7 +111,8 @@ test.describe("phone", () => {
       const frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
       const height = () => document.scrollingElement!.scrollHeight;
       const found: string[] = [];
-      for (let y = 0; y < height() - innerHeight; y += 400) {
+      const small = height() - 3000;
+      for (let y = 0; y < height() - innerHeight; y += y < small ? 400 : 41) {
         scrollTo(0, y);
         await frames(12); // the window and the pitch follow the scroll
         const seen = new Set<number>();
@@ -110,5 +122,20 @@ test.describe("phone", () => {
       return found;
     });
     expect(moving, "scroll positions where the list kept changing height").toEqual([]);
+
+    // One jump far past the rows that are drawn (a dragged scrollbar, a restored position) stays where it went: the
+    // browser must not hold on to the empty space below the window and carry the page on to the end.
+    const landed = await page.evaluate(async () => {
+      const found: string[] = [];
+      for (const [from, to] of [[0, 6000], [0, 3000], [0, 9000], [8000, 1000]]) {
+        for (const y of [from!, to!]) {
+          scrollTo(0, y);
+          for (let i = 0; i < 40; i++) await new Promise((r) => requestAnimationFrame(r));
+        }
+        found.push(`${from} -> ${to}: ${Math.abs(scrollY - to!) < 200 ? "stays" : `ends at ${Math.round(scrollY)}`}`); // 200: rows of another height than guessed may shift it a little
+      }
+      return found;
+    });
+    expect(landed).toEqual(["0 -> 6000: stays", "0 -> 3000: stays", "0 -> 9000: stays", "8000 -> 1000: stays"]);
   });
 });

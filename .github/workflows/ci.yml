@@ -596,7 +596,7 @@ jobs:
       # pgroonga (FTS), pg_stat_statements (shared_preload), pgvector,
       # pgcrypto. Build the same custom image compose uses.
       - name: Build Postgres image
-        run: docker build -t onden-postgres ./docker/postgres
+        run: bash scripts/ci/buildPostgresImage.sh onden-postgres
 
       # The server lives only as long as this job and nothing here cuts its power or restarts it, so it does not wait
       # for the disk: every commit and every per-node database (CREATE DATABASE checkpoints) would otherwise pay an fsync.
@@ -706,7 +706,7 @@ jobs:
         run: npm ci
 
       - name: Build Postgres image
-        run: docker build -t onden-ci-postgres:selftest ./docker/postgres
+        run: bash scripts/ci/buildPostgresImage.sh onden-ci-postgres:selftest
 
       - name: restore.sh in compose mode, pg_dump -Fc folder (scripts/restore-ci-selftest.sh)
         env:
@@ -1009,7 +1009,7 @@ jobs:
 
       - name: Build Postgres image
         if: always()
-        run: docker build -t onden-postgres ./docker/postgres
+        run: bash scripts/ci/buildPostgresImage.sh onden-postgres
 
       - name: Start Postgres
         if: always()

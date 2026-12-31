@@ -207,7 +207,9 @@
 }
 
 /* virtualized tree spacers (>300 rows) */
-.sb-virt-spacer { height: var(--sb-spacer-h, 0px); }
+/* Never what the browser holds still while the list changes above it: the space below the rows shrinks as they are drawn,
+   and following it carried a far jump on to the end of the list. */
+.sb-virt-spacer { height: var(--sb-spacer-h, 0px); overflow-anchor: none; }
 
 /* ── Phone list level (≤900px) ───────────────────────────────────────────────
  * One header row (tabs left, tools right), ~40px tree rows, and 44px touch

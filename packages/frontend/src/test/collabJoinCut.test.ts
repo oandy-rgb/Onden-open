@@ -47,7 +47,7 @@ describe.each(["save", "join"] as const)("while the %s of a visit is under way",
     const { server, a } = await typedThenOpening("a");
     // the answer never comes: the tab is gone before it
     const there = new Promise<void>((reached) => { a.during[at] = () => { reached(); return new Promise<void>(() => {}); }; });
-    void a.open();
+    void a.open().catch(() => {}); // (never done: it may still be waiting when the test ends)
     await there;
     // (not Page.reload: that waits for the draft's save first, and a page that is going does not)
     if (!killed) window.dispatchEvent(new Event("pagehide"));

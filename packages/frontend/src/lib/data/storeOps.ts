@@ -16,6 +16,12 @@ function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
   return [...list.filter((x) => x.id !== item.id), item];
 }
 
+/** The note's whole text is `markdown` now. Its length goes with it: an emptied note whose row kept the old length reads as one whose
+ *  text is not loaded (nodeNeedsBody), and the text just taken out is fetched and shown again. */
+export function withNoteText(data: Bootstrap, nodeId: string, markdown: string): Bootstrap {
+  return { ...data, nodes: data.nodes.map((n) => (n.id === nodeId ? { ...n, markdown, body_len: markdown.length } : n)) };
+}
+
 export function patchNode(data: Bootstrap, nodeId: string, patch: Partial<ContentNode>): Bootstrap {
   const nodes = data.nodes.map((n) => (n.id === nodeId ? { ...n, ...patch } : n));
   // Tag names are another projection of this node's title. Keep existing tag

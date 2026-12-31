@@ -27,8 +27,12 @@ export { namedFields, tagSchemaPath } from "./tagSchemaWriter";
 export { viewSavePath } from "./viewWriter";
 export { workspaceDesignPath } from "./workspaceWriter";
 export { loadOnlineWriters } from "./onlineWriters";
-export { bindDomainLifecycle, blockChildWriter, blockLinkWriter, loadNoteSplitWriter, noteSplitWriter, canvasWriter, historyWriter, nodeActions, nodeMutations, onlineOperation, noteWriter, propertyWriter, relationWriter, tagWriter, taskWriter, focusWriter, viewWriter, workspaceWriter, writersFor } from "./domainWriters";
-export { graphPositionWriter, stickerWriter, tagConfigWriter, tagSchemaWriter } from "./screenWriters";
+export { connectBoardWriter, loadBoardWriter } from "./boardWriterDoor";
+// The board writer's factory and the context it is bound to, for lib/boardWriter: what loads with the board.
+export { makeCanvasWriter } from "./canvasWriter";
+export { boardContext } from "./domainWriters";
+export { bindDomainLifecycle, blockChildWriter, blockLinkWriter, loadNoteSplitWriter, noteSplitWriter, canvasWriter, historyWriter, nodeActions, nodeMutations, onlineOperation, noteWriter, propertyWriter, tagWriter, taskWriter, focusWriter, viewWriter, workspaceWriter, writersFor } from "./domainWriters";
+export { graphPositionWriter, quietRelationWriter, relationWriter, stickerWriter, tagConfigWriter, tagSchemaWriter } from "./screenWriters";
 export { registerDeleteQuestion } from "./nodeActions";
 export type { WriterOptions } from "./domainWriters";
 export type { BlockChildOutcome, UnwritableReferences } from "./blockChildWriter";

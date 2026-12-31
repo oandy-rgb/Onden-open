@@ -185,17 +185,15 @@ test("a wikilink written on one client becomes a backlink on another", async ({ 
     const sourceId = await createNote(pageA, sourceTitle);
 
     await ready(pageB, `/?view=notes&node=${targetId}`);
-    const empty = pageB.locator(".ov-panel-empty", { hasText: "No linked notes yet" });
-    if (!(await empty.isVisible())) {
-      // Reveal the inspector the way navBackStack.spec does when it starts collapsed.
-      await pageB.locator(".notes-inspector-toggle").first().click();
-    }
-    await expect(pageB.locator(".backlink-card", { hasText: sourceTitle })).toHaveCount(0);
+    const inspector = pageB.locator(".notes-inspector-toggle").first();
+    if ((await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
+    await expect(pageB.locator(".note-margin-none")).toHaveText("Nothing relates to this note yet.");
+    await expect(pageB.locator(".note-margin-quote")).toHaveCount(0);
     await shot(pageB, "09-client-b-no-backlink");
 
     const linked = await pageA.request.patch(`/api/nodes/${sourceId}`, { ...WRITE, data: { markdown: `See [[${targetTitle}]] for details.` } });
     expect(linked.ok()).toBe(true);
-    const card = pageB.locator(".backlink-card", { hasText: sourceTitle });
+    const card = pageB.locator(".note-margin-quote", { hasText: sourceTitle });
     await expect(card).toBeVisible({ timeout: 20_000 });
     await shot(pageB, "10-client-b-backlink-arrived");
 

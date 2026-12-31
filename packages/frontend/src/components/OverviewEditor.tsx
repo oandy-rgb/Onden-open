@@ -169,9 +169,8 @@ type Props = {
    *  right of the note's top row. A slot so OverviewEditor stays presentational
    *  — OverviewEditorHost builds the wired NoteActions and passes it in. */
   noteActions?: import("react").ReactNode | ((note: { previewAvailable: boolean; displayRows: readonly NoteDisplayRow[] }) => import("react").ReactNode);
-  /** This note's relationships (backlinks, mentions, canvases, parent and
-   *  children, links), shown under the body. A slot, like noteActions:
-   *  OverviewEditorHost builds the store-bound NoteRelations. */
+  /** This note's list of sub-notes, shown under the body. A slot, like noteActions:
+   *  OverviewEditorHost builds the store-bound NoteSubNotes. */
   relations?: import("react").ReactNode;
   /** Open the version compare/restore dialog; absent while the note has no
    *  saved versions. */

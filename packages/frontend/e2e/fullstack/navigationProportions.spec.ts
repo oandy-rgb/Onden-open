@@ -681,20 +681,17 @@ test("note information has one toggle and history is available on desktop and ph
       await page.setViewportSize({ width, height: 844 });
       await ready(page, `/?view=notes&node=${note.id}`);
       if (width > 900) {
-        // The info panel is one row of tabs, 功能｜標籤｜關係｜AI (2026-10-31:
-        // changes/2026-10-31-info-panel-functions, lib/infoPanel.ts), in place of
-        // the old 「Properties」 sidebar; a plain note has no switch on (NoteSwitches
-        // lists only the ones that are on), and tags are still added only in the
-        // row under the title.
+        // The info panel is one row of tabs, 有關｜AI (lib/infoPanel.ts; AI where it is on); a plain note
+        // has no switch on (NoteSwitches lists only the ones that are on), and tags are still added only
+        // in the row under the title.
         await page.locator(".notes-inspector-toggle").click();
         const info = page.locator(".overview-activity");
         await expect(info).toBeVisible();
         const infoTabs = info.getByRole("tablist", { name: "Info", exact: true });
         await expect(infoTabs).toHaveCount(1);
-        for (const name of ["Functions", "Tags", "Relations"]) await expect(infoTabs.getByRole("tab", { name, exact: true })).toBeVisible();
+        await expect(infoTabs.getByRole("tab", { name: "Related", exact: true })).toBeVisible();
         await expect(info.getByRole("switch")).toHaveCount(0);
-        await infoTabs.getByRole("tab", { name: "Tags", exact: true }).click();
-        await expect(info.getByRole("tabpanel", { name: "Tags", exact: true })).toBeVisible();
+        await expect(info.getByRole("tabpanel", { name: "Related", exact: true })).toBeVisible();
         await expect(info.locator(".title-tag-row, .prop-tag--add")).toHaveCount(0);
         await expect(page.locator(".title-tag-row .prop-tag--add")).toHaveCount(1);
       } else {

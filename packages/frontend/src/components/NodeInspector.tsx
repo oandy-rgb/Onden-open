@@ -108,8 +108,8 @@ function NodeInspector({
 
   const tab = initialInfoTab(picked, aiOn);
   const tabs = aiOn ? ["related", "ai"] as const : ["related"] as const;
-  // The phone's sheet already says 「資訊」 in its header: one tab under it would only repeat it, so the ＋ moves up there.
-  const tabRow = !noHeadings && (!sheet || tabs.length > 1);
+  // On a phone the sheet's header holds the tabs and the ＋; with one tab it only says its name.
+  const tabbed = !noHeadings && (!sheet || tabs.length > 1);
   const adding = addingFor === node.id;
   const pick = (next: InfoTab) => { setPicked(next); setPref(PREFS.infoPanelTab, next); };
   const labels: Record<InfoTab, string> = { related: t("Related"), ai: aiLabel() };
@@ -125,29 +125,32 @@ function NodeInspector({
       onAttrUpsert={onAttrUpsert} onAttrRemove={onAttrRemove} onTagsChanged={onTagsChanged} />
   );
 
+  const tabList = tabbed && (
+    <TabList className="note-margin-tablist" label={t("Info")}>
+      {tabs.map((id) => (
+        <Tab
+          key={id}
+          id={`info-tab-${id}`}
+          selected={tab === id}
+          controls="info-panel-body"
+          className={classNames("info-panel-tab phone-control-text", tab === id && "is-active")}
+          data-label={labels[id]}
+          onClick={() => pick(id)}
+        >{labels[id]}</Tab>
+      ))}
+    </TabList>
+  );
   const content = (
     <>
-      {(tabRow || actions) && (
+      {((tabbed && !sheet) || actions) && (
         <div className="info-panel-tabs note-margin-bar">
-          {tabRow && <TabList className="note-margin-tablist" label={t("Info")}>
-            {tabs.map((id) => (
-              <Tab
-                key={id}
-                id={`info-tab-${id}`}
-                selected={tab === id}
-                controls="info-panel-body"
-                className={classNames("info-panel-tab phone-control-text", tab === id && "is-active")}
-                data-label={labels[id]}
-                onClick={() => pick(id)}
-              >{labels[id]}</Tab>
-            ))}
-          </TabList>}
-          {tabRow && add}
+          {!sheet && tabList}
+          {!sheet && add}
           {/* In the stuck row, so the list is on screen wherever the panel is scrolled to when ＋ is pressed. */}
           {actions}
         </div>
       )}
-      <div className="ov-inspector-details info-panel-body" id="info-panel-body" role={tabRow ? "tabpanel" : undefined} aria-labelledby={tabRow ? `info-tab-${tab}` : undefined}>
+      <div className="ov-inspector-details info-panel-body" id="info-panel-body" role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `info-tab-${tab}` : undefined}>
         {noHeadings ? (
           <InfoTagsTab key={node.id} node={node} canEdit={canEdit} onOpen={openNote} onAttrUpsert={onAttrUpsert} onAttrRemove={onAttrRemove}
             onTagsChanged={onTagsChanged} whenEmpty={<p className="info-panel-quiet">{t("This note has no tags or fields.")}</p>} />
@@ -159,7 +162,7 @@ function NodeInspector({
   );
   const panelClass = classNames("info-panel", tab === "ai" && !noHeadings && "info-panel--ai");
 
-  if (sheet) return <NoteInfoSheet noteId={node.id} className={panelClass} onClose={sheet} actions={noHeadings || tabRow ? undefined : add}>{content}</NoteInfoSheet>;
+  if (sheet) return <NoteInfoSheet noteId={node.id} className={panelClass} onClose={sheet} title={tabList || t("Related")} actions={noHeadings ? undefined : add}>{content}</NoteInfoSheet>;
 
   return (
     <aside data-note-id={node.id} className={classNames("overview-activity", panelClass)}>

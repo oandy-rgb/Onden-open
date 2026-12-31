@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore, useState, type ReactNode } from "react";
 import { useNode } from "../../lib/appStore";
 import { canvasWriter } from "../../lib/data";
+import "../../lib/boardWriter";
 import { BoardPane } from "../../hooks/useBoardPane";
 import { useBoardWorkspace } from "../../hooks/useBoardWorkspace";
 import type { CtxMenu } from "../../lib/ctxMenu";

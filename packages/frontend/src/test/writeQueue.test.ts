@@ -228,8 +228,8 @@ describe("queue replay", () => {
   it("coalesces drains and holds a new submission until replay completes", async () => {
     const response = deferred<unknown>();
     mocks.api.mockReturnValueOnce(response.promise);
-    const first = flushPendingWrites();
-    expect(flushPendingWrites()).toBe(first);
+    // (two calls before the pass has begun: one pass)
+    const first = Promise.all([flushPendingWrites(), flushPendingWrites()]);
     await vi.waitFor(() => expect(mocks.api).toHaveBeenCalledOnce());
     const saving = submitWrite({ ...request, body: "latest" });
     response.resolve({ ok: true });

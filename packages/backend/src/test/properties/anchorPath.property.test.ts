@@ -13,7 +13,7 @@ import { dice } from "../../services/blockAnchors/similarity.js";
 import { FIND_BUDGET, moveAnchors, type AnchorState } from "../../services/blockAnchors/mapping.js";
 import { anchorOn, csOf, diffStates, recoveryPass, save, walk, type Stored } from "../helpers/anchorPath.js";
 import { lineAlign, quoteAt } from "../../services/blockAnchors/similarity.js";
-import { check } from "../helpers/propsConfig.js";
+import { check, fixedCase } from "../helpers/propsConfig.js";
 import { factsOf } from "../helpers/anchorFacts.js";
 import { canonical } from "../../spine/stampedMerge/unit.js";
 
@@ -185,7 +185,7 @@ describe("anchor path: properties", () => {
     // (anchorsReplicated.integration.test.ts), but two WRITERS that save the same edit in one save and in two still write different guesses. Design A keeps the writer's path
     // because it is the precision of today (proposal §3.5); making the guess independent of the writer's saves is design B (place is a function of the text), not chosen.
     itFailsBecause(/expected (?:null|\{ from: \d+, to: \d+ \}) to deeply equal (?:null|\{ from: \d+, to: \d+ \})/)("anchor path: an anchor that ends maybe by one save and by two saves holds the same candidate — the intermediate save refreshes the quote the guess is made from", () => {
-      check(fc.property(jumbled, (s) => { for (const [a, b] of maybeOnBothPaths(s)) expect(a.candidate).toEqual(b.candidate); }), 100);
+      check(fc.property(jumbled, (s) => { for (const [a, b] of maybeOnBothPaths(s)) expect(a.candidate).toEqual(b.candidate); }), 100, fixedCase(1, "a hundred random draws do not always hold a counterexample (1624505925 had none)"));
     });
 
     it("anchor path: however many anchors end maybe or lost, settle ends within as many passes as there are anchors, and one more pass changes nothing", () => {

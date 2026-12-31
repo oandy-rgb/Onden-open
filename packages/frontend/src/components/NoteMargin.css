@@ -1,7 +1,7 @@
 /* 「有關」 (NoteMargin): sentences like margin notes, a quiet paragraph, then tags and paragraphs. */
-.note-margin { display: flex; flex-direction: column; gap: var(--ac-space-8); padding-top: var(--ac-space-8); min-width: 0; }
+.note-margin { display: flex; flex-direction: column; gap: var(--ac-space-9); padding-top: var(--ac-space-8); min-width: 0; }
 .info-panel:has(.note-margin) { padding-inline: var(--ac-space-8); }
-.note-margin-sentences { display: flex; flex-direction: column; gap: var(--ac-space-10); }
+.note-margin-sentences { display: flex; flex-direction: column; gap: var(--ac-space-8); }
 .note-margin-quote { display: flex; flex-direction: column; gap: var(--ac-space-2); }
 .note-margin .note-margin-sentence { padding: 0; border: 0; background: transparent; color: var(--ac-ink); font-family: var(--ac-font-serif); font-size: var(--ac-fs-prose); line-height: var(--ac-lh-quote); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 @media (pointer: coarse) { .note-margin .note-margin-sentence { min-height: var(--ac-tap); } }
@@ -28,6 +28,8 @@
 /* The ＋ and what it opens. */
 .note-margin-bar { display: flex; align-items: center; gap: var(--ac-space-4); }
 .note-margin-add { margin-left: auto; padding: var(--ac-space-2); border: 0; background: transparent; color: var(--ac-muted); cursor: pointer; }
+/* Touch: as wide as its hit area, which would else lie over the last tab and past the panel's edge. */
+@media (pointer: coarse) { .info-panel-tabs > .note-margin-add { display: grid; place-items: center; min-width: var(--ac-tap); } }
 .note-margin-add[aria-expanded="true"] { color: var(--ac-ink); }
 .note-margin-actions { display: flex; flex-direction: column; gap: var(--ac-space-2); margin: var(--ac-space-6) 0 0; padding: 0 0 var(--ac-space-6); border-bottom: var(--ac-border-thin) solid var(--ac-line); list-style: none; }
 /* Desktop: the list is part of the panel's stuck tab row (its own line), and scrolls if the window is too short. */
@@ -35,11 +37,14 @@
 .info-panel-tabs > .note-margin-actions { flex: 1 0 100%; max-height: calc(var(--ac-workspace-height) - var(--ac-space-10) - var(--ac-space-10)); margin: 0; border-bottom: 0; overflow-y: auto; }
 .note-margin .info-note-switches, .note-margin-actions .info-publish { margin-block: 0; }
 .note-margin-actions .note-margin-action { justify-content: flex-start; width: 100%; height: auto; min-height: var(--ac-tap); text-align: left; white-space: normal; color: var(--ac-ink); }
+.note-margin-actions .note-margin-action:focus-visible { outline-offset: var(--ac-focus-inset); } /* the list scrolls: a ring outside the row is cut off */
 .note-margin-action-label { display: flex; flex-direction: column; min-width: 0; }
 .note-margin-action-name { font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-regular); color: var(--ac-muted); }
 
 /* Phone: the bottom sheet (NoteInfoSheet). The panel scrolls inside it; its ＋ list takes part of the sheet's room. */
-.note-info-sheet .info-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* The header starts on the line both tabs' text starts on. */
+.note-info-sheet .ui-sheet-header { padding-left: var(--ac-space-8); }
+.note-info-sheet .info-panel { flex: 1; padding-inline: var(--ac-space-8); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .note-info-sheet .info-panel--ai { overflow: hidden; }
 .note-info-sheet .info-panel-tabs { background: var(--ac-elevated); }
 .note-info-sheet .info-panel-tabs > .note-margin-actions { max-height: calc(var(--ui-dock-room) * .4); }

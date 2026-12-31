@@ -34,6 +34,7 @@ import { isBodyInUse } from "./draftActions";
 import { forgetBodyVersions } from "./bodyVersions";
 import { sendWrite } from "./onlineWrite";
 import { flushPendingWrites, getReplayRejectionRevision, hasPendingWrite, takeInLeftWrites } from "./writeQueue";
+import { RECORDS_TYPING } from "./typingDue";
 import { withoutTypedRows } from "../typingMarks";
 import { refreshPendingCount } from "./syncStatus";
 import { setIncomingProblem } from "./incomingStatus";
@@ -1591,4 +1592,6 @@ export function forgetWorkspace(): void {
   holdWorkspaceBack("removed");
   forgetVerifiedAccount();
   void wipeWorkspaceMirror().catch(() => null);
+  // What was typed is kept apart from the copy. (Where this fails, the next start is refused the same way and asks again.)
+  if (RECORDS_TYPING) void import("./typingRecord").then((record) => record.forgetTyping()).catch((error) => console.warn("[onden] could not forget what was typed", error));
 }

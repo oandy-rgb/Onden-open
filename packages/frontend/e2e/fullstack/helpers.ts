@@ -143,7 +143,8 @@ export async function openInfoTags(page: Page): Promise<void> {
   const tab = page.locator(".overview-activity").getByRole("tablist", { name: /^(Info|資訊)$/ }).getByRole("tab", { name: /^(Related|有關)$/ });
   await expect(tab).toBeVisible();
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  await expect(page.locator(".attr-panel")).toBeVisible();
+  // (a note whose tags have no fields has an empty one, which takes no room)
+  await expect(page.locator(".attr-panel")).toBeAttached();
 }
 
 export async function openPublishRow(page: Page) {

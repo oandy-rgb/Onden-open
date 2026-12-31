@@ -39,6 +39,22 @@ describe("what a device's page may write before it has asked the room", () => {
   });
 });
 
+// (recorded typing may only be made on a text the note has had: the server refuses any other)
+describe("whether the text a left room ends on is said to be the note's", () => {
+  const left: RoomLeft = { noteId: "n", clientId: "c", version: 1, own: true, base: "start\n", steps: [], others: 0, pending: [], end: "start\nmine\n", since: null, text: "start\nmine\n" };
+  const server = (over: Partial<Parameters<typeof askAboutLeft>[1]>) => ({ handBack: async () => true, current: async () => "start\nmine\ntheirs\n", failure: () => "refused" as const, ...over });
+  const unreadable = () => Promise.reject(new Error("no answer"));
+  it("read out by the server: yes", async () => {
+    expect(await askAboutLeft(left, server({}), true)).toEqual({ kind: "stored", current: "start\nmine\ntheirs\n", read: true });
+  });
+  it("the room took the words and the note could not be read after: no", async () => {
+    expect(await askAboutLeft(left, server({ current: unreadable }), true)).toEqual({ kind: "stored", current: left.end, read: false });
+  });
+  it.each([true, false])("the room has none of it and the note is refused (its maker: %s): no", async (maker) => {
+    expect(await askAboutLeft(left, server({ handBack: async () => false, current: unreadable }), maker)).toMatchObject({ kind: maker ? "save" : "keep", read: false });
+  });
+});
+
 describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
   beforeEach(() => { rooms.kind = of; });
 

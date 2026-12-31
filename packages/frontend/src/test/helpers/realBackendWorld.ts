@@ -73,7 +73,8 @@ export class RealBackend {
 
   fetch(tab: Tab, input: string, init: RequestInit = {}): Promise<Response> {
     if (tab.dead) return new Promise(() => {}); // a closed page sends nothing
-    if (this.down) return Promise.reject(netError());
+    // (what an offline page asks fails at the page: recorded typing is offered whatever the page thinks of the network)
+    if (this.down || !tab.online) return Promise.reject(netError());
     const headers = new Headers(init.headers);
     return new Promise<Response>((resolve, reject) => {
       const req: WireRequest = {

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { useActiveCanvasId, useOnline, useTagRows, useAllNodes } from "../lib/appStore";
-import { boardSpaceId } from "../lib/boardLayout";
+import { boardSpaceId } from "../lib/whiteboardNote";
 import { useCapabilities, useIsOwner } from "../lib/capabilities";
 import { createKindsFor, type CreateKind, type NoteStart } from "../lib/createKinds";
 import { initialNewNoteTarget, setNewNoteTarget, spaceTarget, topLevelSpace, type NewNoteTarget } from "../lib/newNoteTarget";

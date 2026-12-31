@@ -194,11 +194,9 @@ test("TAG-05: multi-value, relation, media, stale options, failures", async ({ p
   const phoneGeo = await pp.evaluate(() => ({
     doc: document.documentElement.scrollWidth,
     ff: [...document.querySelectorAll(".ff-cell .ff-label")].map((e) => e.textContent),
-    panel: !!document.querySelector(".attr-panel"),
   }));
   expect(phoneGeo.doc).toBeLessThanOrEqual(390);
   expect(phoneGeo.ff).toEqual(FIELDS.map((f) => f.name));
-  expect(phoneGeo.panel).toBe(true); // pinned: today's behaviour, no written rule (the Properties panel is in the page, not necessarily shown)
   await featured(pp, "s_sel").click();
   await pp.locator(".ff-cell--editing").getByRole("button", { name: "c", exact: true }).click();
   await serverIs(N, "s_sel", "c|text");

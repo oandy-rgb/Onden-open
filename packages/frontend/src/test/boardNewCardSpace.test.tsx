@@ -8,7 +8,7 @@ vi.mock("../lib/data", async (original) => {
 import { useCanvasActions } from "../hooks/useCanvasActions";
 import { useNodeCreation } from "../hooks/useNodeCreation";
 import type { Bootstrap, Canvas, ContentNode } from "../lib/api";
-import { boardSpaceId } from "../lib/boardLayout";
+import { boardSpaceId } from "../lib/whiteboardNote";
 import { getAppState, resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 

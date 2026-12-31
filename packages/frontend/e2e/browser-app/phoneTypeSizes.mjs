@@ -385,7 +385,9 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   await screen("relations", async () => {
     await open(note);
     await tap(button("資訊"));
-    await measure("relations", { rows: [".note-margin-source-title"], controls: [".info-panel-tab"] });
+    // (「有關」 is one tab, or two with AI on: alone it is the sheet's title. The quoted sentences are set as a note's text is;
+    // the name under one is a label.)
+    await measure("relations", { labels: [".note-margin-source-title"] });
   });
   await screen("sub-notes", async () => {
     await open(`view=notes&node=${IDS.parent}`);

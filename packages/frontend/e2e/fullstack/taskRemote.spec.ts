@@ -169,6 +169,8 @@ test("two offline notes keep their own tasks on replay, pane swap and reload", a
       await editor(note).click();
       await openInfoFunctions(page);
       await expect(panel(note).locator(".note-margin")).toBeVisible();
+      // (opening the ＋ gave it the focus: back to the text)
+      await editor(note).click();
     };
     await expect(editor(b)).toBeVisible();
     await focus(a);

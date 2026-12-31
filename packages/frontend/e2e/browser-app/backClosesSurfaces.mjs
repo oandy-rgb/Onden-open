@@ -4,7 +4,7 @@
 // For each surface: open it, ask the browser to close it the way Android's Back does (a close request, see below),
 // and check that only that surface went, the address is unchanged, and no history entry was added by opening it.
 //  1. a note's ⋯ menu (a sheet on the phone, a popover on the desktop)
-//  2. the phone's Info screen of a note (history Back: page.goBack(); back to the note)
+//  2. the phone's Info panel of a note (a sheet over the note)
 //  3. the notes sidebar's search box (on the phone, on the list)
 //  4. (desktop only) a browser with no CloseWatcher (Firefox): Back is history there, one entry per open surface.
 //     Back closes the ⋯ menu; and a menu item that opens a panel (the sidebar's 「在裡面新增」) or another page (the top
@@ -65,17 +65,16 @@ try {
     check("1. the note and its address stay", (await noteShown()) && (await address()) === before.address);
   }
 
-  // ── 2. The phone's Info screen ──────────────────────────────────────────────
+  // ── 2. The phone's Info panel ───────────────────────────────────────────────
   if (phone) {
-    const before = await address();
+    const before = { length: await historyLength(), address: await address() };
     await page.getByRole("button", { name: "資訊" }).first().click();
     await page.waitForTimeout(800);
-    const onInfo = !(await noteShown());
-    check("2. the Info screen replaces the note", onInfo);
-    // Info is a page-sized screen with a history entry of its own (hooks/usePhoneInfoScreen), so its Back is history.
-    await page.goBack();
-    await page.waitForTimeout(800);
-    check("2. Back returns from Info to the note", (await noteShown()) && (await address()) === before);
+    check("2. the Info panel opens over the note", (await visible(".note-info-sheet")) && (await noteShown()));
+    check("2. opening it adds no history entry", (await historyLength()) === before.length);
+    await closeRequest();
+    check("2. Back closes the panel", !(await visible(".note-info-sheet")));
+    check("2. the note and its address stay", (await noteShown()) && (await address()) === before.address);
   }
 
   // ── 3. The sidebar's search ─────────────────────────────────────────────────

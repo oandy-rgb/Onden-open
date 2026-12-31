@@ -67,6 +67,8 @@ async function bare(name: string, online = true): Promise<Tab> {
   await w.drive(w.start(tab, () => tab.mods.syncEngine.boot()));
   await w.advance(20_000);
   await w.drainStorage();
+  // (code the page loads later is still being evaluated: a test's own import of a part of the same cycle would get it half made)
+  await vi.dynamicImportSettled();
   return tab;
 }
 

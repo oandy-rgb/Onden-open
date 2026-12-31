@@ -1,12 +1,12 @@
 import { getAppState, setData, addToast, setActiveCanvas, setSelectedId } from "../appStore";
-import { tagBoardMemberIds } from "../boardLayout";
-import { makeCanvasWriter, type CanvasCtx } from "./canvasWriter";
+import { canvasWriterFor } from "./boardWriterDoor";
+import type { CanvasCtx } from "./canvasWriter";
+import type { ContentNode } from "../api";
 import { makePropertyWriter } from "./propertyWriter";
 import { makeTaskWriter } from "./taskWriter";
 import { makeFocusWriter } from "./focusWriter";
 import { makeNoteWriter } from "./noteWriter";
 import { makeTagWriter } from "./tagWriter";
-import { makeRelationWriter } from "./relationWriter";
 import { makeWorkspaceWriter } from "./workspaceWriter";
 import { blockChildWriterFor, blockLinkWriterFor, historyWriterFor } from "./onlineWriters";
 import { loadedOnFirstUse } from "../loadedOnFirstUse";
@@ -48,13 +48,12 @@ export const propertyWriter = makePropertyWriter(context);
 export const taskWriter = makeTaskWriter(context);
 /** Focus records: begin one, end it with what was done (lib/focus/focusStore). */
 export const focusWriter = makeFocusWriter(context);
-// Notes, tag membership and relations for code outside React (capture, lenses,
+// Notes and tag membership for code outside React (capture, lenses,
 // modules): one store-bound instance each, so every caller shares the same
 // save/queue/rollback contract instead of building its own writer or calling
 // the API directly.
 export const noteWriter = makeNoteWriter(context);
 export const tagWriter = makeTagWriter(context);
-export const relationWriter = makeRelationWriter(context);
 export const workspaceWriter = makeWorkspaceWriter(context);
 export const viewWriter = makeViewWriter(context);
 /** The online operation (onlineWrite.ts) for code that writes several steps
@@ -130,7 +129,6 @@ export function writersFor(options: WriterOptions = {}) {
     get tag() { return once("tag", () => makeTagWriter(ctx)); },
     get task() { return once("task", () => makeTaskWriter(ctx)); },
     get focus() { return once("focus", () => makeFocusWriter(ctx)); },
-    get relation() { return once("relation", () => makeRelationWriter(ctx)); },
     get workspace() { return once("workspace", () => makeWorkspaceWriter(ctx)); },
     /** Restoring a note's earlier version or bringing it back right after a delete (the undo toast). */
     get history() { return once("history", () => historyWriterFor(ctx)); },
@@ -139,20 +137,24 @@ export function writersFor(options: WriterOptions = {}) {
   };
 }
 
-const canvasContext: CanvasCtx = {
-  get online() { return getAppState().online; },
-  get data() { return getAppState().data; },
-  setData,
-  get activeCanvas() { return getAppState().activeCanvas; },
-  setActiveCanvas,
-  addToast,
-  scheduleUserFolderSync: () => lifecycle.scheduleUserFolderSync(),
-  tagBoard(id) {
-    const { data } = getAppState();
-    const tag = data.tags?.find((row) => row.id === id);
-    return tag ? { title: tag.name, memberIds: tagBoardMemberIds(data.nodes, id) } : null;
-  },
-};
-/** Canvas creation, the open board and its cards. The canvas list is the
- *  canvas nodes (selectCanvases); a canvas is renamed and trashed as a note. */
-export const canvasWriter = makeCanvasWriter(canvasContext);
+/** The live store as the board writer reads it (lib/boardWriter, which loads with the board). How a tag's board lists its
+ *  members is passed in, so that the board's code is not part of the boot. */
+export function boardContext(memberIds: (nodes: ContentNode[], tagId: string) => string[]): CanvasCtx {
+  return {
+    get online() { return getAppState().online; },
+    get data() { return getAppState().data; },
+    setData,
+    get activeCanvas() { return getAppState().activeCanvas; },
+    setActiveCanvas,
+    addToast,
+    scheduleUserFolderSync: () => lifecycle.scheduleUserFolderSync(),
+    tagBoard(id) {
+      const { data } = getAppState();
+      const tag = data.tags?.find((row) => row.id === id);
+      return tag ? { title: tag.name, memberIds: memberIds(data.nodes, id) } : null;
+    },
+  };
+}
+/** Canvas creation, the open board and its cards (canvasWriter.ts). The canvas list is the canvas nodes (selectCanvases);
+ *  a canvas is renamed and trashed as a note. Its code loads with the board (boardWriterDoor.ts). */
+export const canvasWriter = canvasWriterFor();

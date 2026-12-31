@@ -230,6 +230,14 @@ export function makeDraftTyping(seam: TypingSeam) {
       return editor ? unsentOf(editor) : !!held.get(noteId)?.left;
     },
 
+    /** `unsent`, asked of the device: words of an earlier page another page has sent since are not unsent any more. */
+    async unsentNow(noteId: string): Promise<boolean> {
+      const editor = editorOf(noteId);
+      if (!editor) return !!held.get(noteId)?.left;
+      await editor.opening.catch(() => {});
+      return editor.session && editorOf(noteId) === editor ? editor.session.unsentNow() : unsentOf(editor);
+    },
+
     join,
     leave,
     /** The draft keeps the body of a closed note now: its unsent words are not shown from here any more. */
@@ -281,7 +289,12 @@ export function makeDraftTyping(seam: TypingSeam) {
     },
 
     clear(): void {
-      for (const note of held.values()) { note.editor?.debounce.cancel(); note.editor?.unregister?.(); }
+      for (const { editor, unrecorded } of held.values()) {
+        editor?.debounce.cancel();
+        editor?.unregister?.();
+        // (a record still being opened has no note to go to any more)
+        for (const each of unrecorded) each.givenBack = true;
+      }
       held.clear();
       core.relayed = false;
     },

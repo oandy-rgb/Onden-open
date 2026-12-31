@@ -219,6 +219,10 @@ describe.skipIf(!isTestDb)("attribute conflicts: recorded and reverted by type (
       await q(`UPDATE sync_clock SET hlc_wall = $2, hlc_counter = 0 WHERE workspace_id = $1`, [ws, Date.now() + DAY]);
     });
     afterAll(async () => {
+      // (the stamps made meanwhile too: files after this one ask how far this database's own stamps are ahead)
+      for (const table of ["sync_stamps", "sync_stamp_heads"]) {
+        await q(`UPDATE ${table} SET hlc_wall = hlc_wall - $2 WHERE workspace_id = $1 AND hlc_wall > $3`, [await workspace(), DAY, Date.now() + DAY / 2]);
+      }
       if (clockBefore) await q(`UPDATE sync_clock SET hlc_wall = GREATEST(hlc_wall - $2, $3::bigint) WHERE workspace_id = $1`, [await workspace(), DAY, clockBefore.hlc_wall]);
     });
     const putOld = async (nodeId: string, value: string, editMadeMsBeforeSending: number) => {

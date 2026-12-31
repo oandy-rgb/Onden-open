@@ -23,6 +23,7 @@ import { withTabLock } from "../webLock";
 import type { SavedTasks } from "@onden/contract";
 import { carriedBy } from "./cardFate";
 import { serverTruth } from "./serverTruthLoad";
+import { withNoteText } from "./storeOps";
 import { openTyping, strandedTyping, unsentTypingNotes, type TypingSend, type TypingSession } from "./typingRecord";
 import { classifyWriteFailure, writeFailureMessage } from "./writeErrors";
 import { WRITE_ATTEMPT_DEADLINE_MS, queueTypingDue } from "./writeQueue";
@@ -106,7 +107,7 @@ async function giveUp(noteId: string, { session, show }: OpenEditor, send: Typin
   if (shown !== null) show(shown);
   // no editor has the note open here: its row must not keep showing words the server refused
   if (refusal.error !== undefined && !editors.get(noteId)?.size) {
-    setData((data) => ({ ...data, nodes: data.nodes.map((n) => (n.id === noteId ? { ...n, markdown: current } : n)) }));
+    setData((data) => withNoteText(data, noteId, current));
   }
   return true;
 }
@@ -130,7 +131,9 @@ async function patch(noteId: string, send: TypingSend): Promise<Answer> {
   return answer;
 }
 
-/** Sends what `editor`'s record has to send, the oldest first, until there is nothing. `stop`: send nothing, give it all up. */
+/** Sends what `editor`'s record has to send, the oldest first. What is typed while its own words are on their way waits for the editor's
+ *  next pause, as any key does: sent at once, every answer would bring one more save, and what waits for the queue would wait for as
+ *  long as the person types. `stop`: send nothing, give it all up. */
 async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promise<void> {
   let previous = "";
   let again = 0;
@@ -160,8 +163,10 @@ async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promi
       continue;
     }
     taken = true;
+    const grew = editor.session.grownSince(send);
     const shown = editor.session.taken(send, { markdown: answer.markdown, typing_taken: answer.typing_taken, day: (answer.updated_at ?? todayId()).split("T")[0]! });
     if (shown !== null) editor.show(shown);
+    if (grew) return;
   }
 }
 

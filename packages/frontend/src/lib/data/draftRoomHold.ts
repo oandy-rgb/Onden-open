@@ -228,8 +228,9 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
       const storedBody = row && !nodeNeedsBody(row) ? row.markdown ?? "" : null;
       // Only the text frozen on departure belongs to this acknowledgement. A reopened draft may already be newer.
       const base = stored ? mine.leaving ?? mine.text : known ?? storedBody;
-      if (base === null) { roomSeam.takeOver(nodeId, mine.text); return; }
-      handToOrdinarySaving(nodeId, mine.text, base);
+      if (base === null) { roomSeam.takeOver(nodeId, mine.text, false); return; }
+      // (what this page shows and the room stored can differ by others' words still on their way here)
+      handToOrdinarySaving(nodeId, mine.text, base, false);
     },
   };
 }
@@ -291,20 +292,21 @@ async function finish(mine: RoomHeld, verdict: Exclude<LeaveVerdict, { kind: "wa
   dropRecord(mine);
   holds.delete(nodeId);
   if (verdict.kind === "save") {
-    handToOrdinarySaving(nodeId, text, verdict.base);
+    handToOrdinarySaving(nodeId, text, verdict.base, verdict.read);
     return;
   }
-  if (shows(nodeId)) roomSeam.adopt(nodeId, verdict.current);
+  if (shows(nodeId)) roomSeam.adopt(nodeId, verdict.current, verdict.read);
 }
 
 /** A record another page made: its list goes to the room as it is. What cannot be placed, and words that page typed outside
- *  the list, are kept for the person. The record then leaves the device. Returns the note as it reads. */
-async function handOver(key: string, found: RoomLeft, waiting: () => void): Promise<string> {
+ *  the list, are kept for the person. The record then leaves the device. Returns the note as it reads
+ *  (`read`: LeaveVerdict's). */
+async function handOver(key: string, found: RoomLeft, waiting: () => void): Promise<{ current: string; read: boolean }> {
   for (let tries = 0; ; ) {
     // (read again before each try: the page that writes it may have added to it while this one waited)
     const now = leftRecords.entries().find(([at]) => at === key)?.[1];
     // (a device's page that saved it itself dropped it: handing it over now would put the words in twice)
-    if (!now && found.ownCopy) return server().current(found.noteId).catch(() => found.text);
+    if (!now && found.ownCopy) return server().current(found.noteId).then((current) => ({ current, read: true }), () => ({ current: found.text, read: false }));
     found = now ?? found;
     const verdict = await askAboutLeft(found, server(), false, tries);
     if (verdict.kind === "wait") { waiting(); await retryLater(tries++); continue; }
@@ -312,12 +314,12 @@ async function handOver(key: string, found: RoomLeft, waiting: () => void): Prom
     const current = verdict.kind === "save" ? found.base : verdict.current;
     if (verdict.kind !== "stored" || (found.text !== found.end && found.text !== current)) await keepForPerson(found.noteId, found.text);
     leftRecords.drop(key, found);
-    return current;
+    return { current, read: verdict.read };
   }
 }
 
-/** The note's text goes back to ordinary saving, merged onto `base`. */
-function handToOrdinarySaving(nodeId: string, text: string, base: string): void {
+/** The note's text goes back to ordinary saving, merged onto `base` (`read`: LeaveVerdict's). */
+function handToOrdinarySaving(nodeId: string, text: string, base: string, read: boolean): void {
   if (!shows(nodeId)) {
     // The editor moved on first: the text the room left is this note's own save, from that base.
     if (text !== base) void saveNoteBody(nodeId, text, base).catch(() => {});
@@ -326,7 +328,7 @@ function handToOrdinarySaving(nodeId: string, text: string, base: string): void 
   roomSeam.bases.set(nodeId, { markdown: base, title: roomSeam.bases.get(nodeId)?.title ?? getNode(nodeId)?.title ?? "" });
   // The room no longer holds it: the text goes back to ordinary saving like a keystroke.
   const shown = readOverviewDraft(nodeId)?.markdown ?? "";
-  roomSeam.takeOver(nodeId, base);
+  roomSeam.takeOver(nodeId, base, read);
   if (shown !== base) typeIntoDraft(nodeId, { markdown: shown });
   else roomSeam.refresh(nodeId);
 }
@@ -353,6 +355,9 @@ export async function resumeLeftRooms(nodeId?: string): Promise<void> {
     // is saved now, on that base, before the note shows a record's text (adopted later, a base the typing was never made on
     // would have it delete what the record brings).
     const early = roomSeam.sendNow(noteId);
+    // (the page's own record of typing is on that older text too: it ends here, and a new one starts on the text the note has
+    // once the records are handed over)
+    roomSeam.handOver(noteId);
     // the one written last is what the person saw last: shown, and typed on, until all of them are handed over
     const [, last] = records.at(-1)!;
     const mine: RoomHeld = { nodeId: noteId, status: "unsaved", made: false, text: last.text, shown: last.text, left: last };
@@ -368,22 +373,23 @@ async function takeUp(records: [string, RoomLeft][], mine: RoomHeld | null, earl
     // the note is read below and put on the page: read before that save has landed, the page would fall behind the base the
     // save leaves, and its next save would delete the words just sent
     await early?.catch(() => {});
-    let current: string | null = null;
-    for (const [key, left] of records) current = await handOver(key, left, () => { if (mine && holds.get(mine.nodeId) === mine) held(mine); });
+    let note: { current: string; read: boolean } | null = null;
+    for (const [key, left] of records) note = await handOver(key, left, () => { if (mine && holds.get(mine.nodeId) === mine) held(mine); });
     // (a page that let go of the note meanwhile has nothing more to do with it)
     if (!mine) return true;
     await betweenCompositions(mine.nodeId);
     if (holds.get(mine.nodeId) !== mine) return true;
     const { nodeId, text, shown, typed } = mine;
+    const { current, read } = note!;
     dropRecord(mine);
     holds.delete(nodeId);
     // What was typed here is this page's own: its changes, moved onto the note as it reads, saved onto that. Never onto the
     // shown text: it may have words the note does not, typed by another page, and a merge could carry them in.
     if (typed && text !== shown) {
-      const moved = typed.map(ChangeSet.of(changedSpan(shown!, current!), shown!.length)).apply(Text.of(current!.split("\n"))).toString();
+      const moved = typed.map(ChangeSet.of(changedSpan(shown!, current), shown!.length)).apply(Text.of(current.split("\n"))).toString();
       if (shows(nodeId)) roomSeam.show(nodeId, moved);
-      handToOrdinarySaving(nodeId, moved, current!);
-    } else if (shows(nodeId)) roomSeam.adopt(nodeId, current!);
+      handToOrdinarySaving(nodeId, moved, current, read);
+    } else if (shows(nodeId)) roomSeam.adopt(nodeId, current, read);
     return true;
   } catch (error) {
     console.warn("[collab] the text kept from a left room could not be handed over", error);

@@ -11,6 +11,7 @@ vi.mock("../lib/localDb", () => ({
 
 const { noWorkspaceData, api } = await import("../lib/api");
 const { resetAppState } = await import("../lib/appStore");
+const { addPendingWrite } = await import("../lib/localDb");
 const { bindAccountStorage } = await import("../lib/accountStorage");
 const { drafts } = await import("../lib/data");
 const { __resetDraftStateForTests } = await import("../lib/data/draftActions");
@@ -21,7 +22,7 @@ beforeEach(() => {
   bindAccountStorage("unit-test-account", "");
   resetAppState({ data: { ...noWorkspaceData, nodes: [row("- [ ] milk\n")] }, selectedId: null, online: true });
 });
-afterEach(() => { __resetDraftStateForTests(); resetAppState(); vi.mocked(api).mockReset(); });
+afterEach(() => { __resetDraftStateForTests(); resetAppState(); vi.mocked(api).mockReset(); vi.mocked(addPendingWrite).mockClear(); });
 
 it("a to-do ticked in a note no editor shows reaches the writer though nothing more can be loaded", async () => {
   const sent: string[] = [];
@@ -32,4 +33,11 @@ it("a to-do ticked in a note no editor shows reaches the writer though nothing m
   });
   await expect(drafts.editText("journal", (body) => body.replace("[ ]", "[x]"))).resolves.toBe("applied");
   expect(sent).toEqual(["- [x] milk\n"]);
+});
+
+it("offline, it waits on the device to be sent", async () => {
+  resetAppState({ data: { ...noWorkspaceData, nodes: [row("- [ ] milk\n")] }, selectedId: null, online: false });
+  vi.mocked(api).mockRejectedValue(new TypeError("Failed to fetch"));
+  await expect(drafts.editText("journal", (body) => body.replace("[ ]", "[x]"))).resolves.toBe("applied");
+  expect(JSON.stringify(vi.mocked(addPendingWrite).mock.calls)).toContain("- [x] milk");
 });

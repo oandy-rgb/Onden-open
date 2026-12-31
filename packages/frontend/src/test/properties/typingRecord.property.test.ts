@@ -442,6 +442,27 @@ describe("what the record still has to keep", () => {
     expect(send.markdown).toBe("onetwo\r\nw1;\nthree\r\n");
   });
 
+  it("moves the changes of an editor behind the record one by one: nothing between them is typed again, and a letter taken back goes", async () => {
+    // an earlier page typed at both ends, offline; the editor opened meanwhile on the server's text
+    const server = new Server();
+    server.save("one\ntwo\nthree\n");
+    const first = await openPage(server);
+    inPage(first, () => first.typing.typed("one\ntwo\nthree\n", "top\none\ntwo\nthree\n"));
+    inPage(first, () => first.typing.typed("top\none\ntwo\nthree\n", "top\none\ntwo\nthree\nend\n"));
+    await settle(first);
+    kill(first);
+    const page = await openPage(server);
+    expect(page.typing.text).toBe("top\none\ntwo\nthree\nend\n");
+    const steps = ["one\ntwo\nthree\n", "one\nㄋtwo\nthree\n", "one\nㄋㄧtwo\nthree\n", "one\n你two\nthree\n", "a one\n你two\nthree\n", "a one\n你two\nthree b\n"];
+    inPage(page, () => steps.reduce((before, after) => { page.typing.typed(before, after); return after; }));
+    for (const word of ["top", "one", "two", "three", "end", "你", "a ", " b"]) expect(count(page.typing.text, word), `${word} in ${page.typing.text}`).toBe(1);
+    expect(page.typing.text).not.toMatch(/[ㄋㄧ]/);
+    // several places at once (what was typed while a left room's words were handed over): the lines between them are not typed again
+    const at = steps.at(-1)!;
+    inPage(page, () => page.typing.typed(at, `P\n${at.replace("three b", "Q\nthree b")}R\n`));
+    for (const word of ["P", "Q", "R", "one", "two", "three", "top", "end"]) expect(count(page.typing.text, word), `${word} in ${page.typing.text}`).toBe(1);
+  });
+
   it("writes again by itself after the device refused a write", async () => {
     const server = new Server();
     const page = await openPage(server);

@@ -14,7 +14,7 @@ import type { CollabEngineKind } from "../../../../backend/src/services/collabFl
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 import type { RoomLeft } from "../../lib/data/roomLeave";
 import { SENDS_TYPING } from "../../lib/data/typingDue";
-import { judgeDelivery, type TypingMarks } from "./typingServer";
+import { TypingDesk, type TypingAnswer } from "./typingServer";
 
 /** Versions kept in the recovery panel (a refused or unmatched save). */
 export const keptVersions: { markdown: string }[] = [];
@@ -51,8 +51,7 @@ export const rooms: { kind: CollabEngineKind } = { kind: "ot" };
 /** The server: the note, its room, and the rooms that closed idle. */
 export class NoteServer {
   body = "start\n";
-  /** Every text the note has had: what a record can have been made on. */
-  private held = new Set([this.body]);
+  private typing = new TypingDesk(this.body);
   private event = 1;
   room: Room | null = null;
   private retired: Room[] = [];
@@ -72,7 +71,7 @@ export class NoteServer {
     const { merged, conflicts } = mergeBody(base, text, this.body);
     // lines both changed: the real save keeps the writer's and puts the other's in the inbox, where the person is asked
     for (const c of conflicts) conflicted.push({ markdown: c.current });
-    this.held.add(base).add(text).add(merged);
+    this.typing.hold(base, text, merged);
     return (this.body = merged);
   }
   /** An ordinary PATCH from a page: the room hears of it, as announceBodyCommitted tells it. */
@@ -82,14 +81,9 @@ export class NoteServer {
     if (this.body !== before) await this.room?.external(this.body, String(++this.event));
     return this.body;
   }
-  marks: TypingMarks = new Map();
   /** A save of recorded typing (services/typingDelivery.ts). */
-  async takeTyping(markdown: string, typing: Parameters<typeof judgeDelivery>[2]): Promise<{ markdown: string; typing_taken?: { writer: string; n: number }; error?: string; waiting?: string[] }> {
-    const read = judgeDelivery(this.marks, markdown, typing, (base) => this.held.has(base));
-    if ("kind" in read) return { markdown: this.body, error: read.kind, ..."waiting" in read ? { waiting: read.waiting } : {} };
-    await this.patch(read.incoming, read.base);
-    read.commit();
-    return { markdown: this.body, typing_taken: { writer: typing.writer, n: read.last } };
+  takeTyping(markdown: string, typing: Parameters<TypingDesk["take"]>[1]): Promise<TypingAnswer> {
+    return this.typing.take(markdown, typing, () => this.body, (text, base) => this.patch(text, base));
   }
   open(): Room {
     if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing, undefined, createRoomEngine(rooms.kind, this.body, { maxLength: 1e7 }));
@@ -129,13 +123,19 @@ export class JoinedDevice {
   /** The server will not take this device until its owner does something (removed, a second person, a restored server). */
   refused = false;
   private busy: Promise<unknown> = Promise.resolve();
-  constructor(readonly server: NoteServer) { this.body = this.base = server.body; }
+  private typing: TypingDesk;
+  constructor(readonly server: NoteServer) { this.body = this.base = server.body; this.typing = new TypingDesk(server.body); }
 
   /** An ordinary save by this device's page. */
   save(text: string, base: string): string {
     const { merged, conflicts } = mergeBody(base, text, this.body);
     for (const c of conflicts) conflicted.push({ markdown: c.current });
+    this.typing.hold(base, text, merged);
     return (this.body = merged);
+  }
+  /** A save of recorded typing by this device's page: the device has the marks of its own pages. */
+  takeTyping(markdown: string, typing: Parameters<TypingDesk["take"]>[1]): Promise<TypingAnswer> {
+    return this.typing.take(markdown, typing, () => this.body, (text, base) => this.save(text, base));
   }
   /** One exchange at a time, as the device's backend runs them. False: not reached, or refused. */
   exchange(): Promise<boolean> {
@@ -145,6 +145,7 @@ export class JoinedDevice {
       const theirs = mine === this.base ? this.server.body : await this.server.patch(mine, this.base);
       // (saved here while the server was taking it: still to go)
       this.body = this.body === mine ? theirs : mergeBody(mine, this.body, theirs).merged;
+      this.typing.hold(this.body);
       this.base = theirs;
       return true;
     });
@@ -198,10 +199,14 @@ function locks(): void {
   const request = (name: string, a: unknown, b?: unknown): Promise<unknown> => {
     const run = (typeof a === "function" ? a : b) as (lock: object | null) => unknown;
     const page = running.getStore();
-    if (page?.dead) return new Promise(() => {});
+    // (a tab closed and loaded again is this file's same Page: what the closed one still waited for never comes)
+    const life = page?.life;
+    const closed = () => page !== undefined && (page.dead || page.life !== life);
+    if (closed()) return new Promise(() => {});
     return (async () => {
       if (heldLocks.has(name) && (a as { ifAvailable?: boolean }).ifAvailable) return run(null);
       while (heldLocks.has(name)) await heldLocks.get(name)!.over;
+      if (closed()) return new Promise(() => {});
       let free!: () => void;
       const gone = new Promise<void>((r) => { free = () => { if (heldLocks.get(name) === mine) heldLocks.delete(name); r(); }; });
       const mine = { page, free: () => free(), over: gone };
@@ -228,6 +233,8 @@ export async function closeTabs(): Promise<void> {
 /** One tab. `reload` gives it a fresh module registry over the same account storage, as a reload does. */
 export class Page {
   dead = false;
+  /** Counts the tabs this page has been: up by one each time it closes. */
+  life = 0;
   online = true;
   /** The sign-in ran out (or another tab signed in as someone else): every request is answered 401, and an ordinary save waits
    *  in the queue until the person signs in again (`reconnect`). */
@@ -272,10 +279,24 @@ export class Page {
     return new Promise((resolve) => this.run(() => resolve(value)));
   }
 
+  /** What `work` of this tab answers. Sending recorded typing takes its turns on timers (the browser's database, the tabs' lock),
+   *  which run on while a browser waits. */
+  private async waited<T>(work: () => Promise<T>): Promise<T | "gets nowhere"> {
+    const answer = running.run(this, work);
+    if (!SENDS_TYPING) return answer;
+    let done = false;
+    const over = () => { done = true; };
+    void answer.then(over, over);
+    for (let turn = 0; turn < 500 && !done; turn++) await vi.advanceTimersByTimeAsync(20);
+    return done ? answer : "gets nowhere";
+  }
+  /** Has what is typed saved; a send that gets nowhere is waited for no longer. */
+  private async flush(): Promise<void> { await this.waited(() => this.m.draft.flushPendingSave()); }
+
   async freeze(): Promise<void> {
     if (this.frozen) return;
     // (what the ordinary editor holds is on the device already, lib/data/draftJournal.ts)
-    if (!this.session && !["saved", "queued"].includes(this.m.store.getAppState().saveStatus)) await running.run(this, () => this.m.draft.flushPendingSave());
+    if (!this.session && !["saved", "queued"].includes(this.m.store.getAppState().saveStatus)) await this.flush();
     this.frozen = true;
   }
 
@@ -320,9 +341,14 @@ export class Page {
 
   private async request(m: Page["m"], path: string, init?: RequestInit): Promise<unknown> {
     if (this.dead || m !== this.m) return new Promise(() => {});
-    const body = JSON.parse(String(init?.body ?? "{}")) as { markdown?: string; base_markdown?: string; client_id: string; version: number; updates: { changes: unknown }[] };
+    const body = JSON.parse(String(init?.body ?? "{}")) as { markdown?: string; base_markdown?: string; client_id: string; version: number; updates: { changes: unknown }[]; typing?: Parameters<TypingDesk["take"]>[1] };
+    const { typing } = body;
+    const answered = (answer: TypingAnswer) => {
+      if (answer.error) throw new m.api.ApiError(409, JSON.stringify(answer));
+      return { ...row(answer.markdown), typing_taken: answer.typing_taken };
+    };
     if (this.signedOut && this.online) {
-      if (init?.method !== undefined && body.markdown !== undefined) { this.queue.push({ text: body.markdown, base: body.base_markdown! }); return row(body.markdown); }
+      if (!typing && init?.method !== undefined && body.markdown !== undefined) { this.queue.push({ text: body.markdown, base: body.base_markdown! }); return row(body.markdown); }
       throw new m.api.ApiError(401, JSON.stringify({ error: "unauthorized" }));
     }
     const through = async <T>(work: () => Promise<T> | T): Promise<T> => {
@@ -344,18 +370,17 @@ export class Page {
     });
     if (this.device) {
       // the device's own backend: it answers with no network, and keeps what is saved
+      if (typing) { const answer = await this.device.takeTyping(body.markdown!, typing); await this.device.exchange(); return answered({ ...answer, markdown: this.device.body }); }
       if (body.markdown !== undefined) { this.device.save(body.markdown, body.base_markdown!); await this.device.exchange(); }
       return row(this.device.body);
     }
     if (init?.method === undefined) return through(() => row(this.server.body));
     // the ordinary save: offline it waits in the queue, which the page counts as kept
     if (body.markdown === undefined) return row(this.server.body);
-    const typed = (body as unknown as { typing?: Parameters<NoteServer["takeTyping"]>[1] }).typing;
-    if (typed) return through(async () => {
-      const answer = await this.server.takeTyping(body.markdown!, typed);
-      if (answer.error) throw new m.api.ApiError(409, JSON.stringify(answer));
+    if (typing) return through(async () => {
+      const answer = answered(await this.server.takeTyping(body.markdown!, typing));
       await this.meanwhile("save");
-      return { ...row(answer.markdown), typing_taken: answer.typing_taken };
+      return answer;
     });
     if (!this.online) { this.queue.push({ text: body.markdown, base: body.base_markdown! }); return row(body.markdown); }
     const saved = row(await this.server.patch(body.markdown, body.base_markdown!));
@@ -428,14 +453,7 @@ export class Page {
     void m.hold.resumeLeftRooms?.().catch(() => {});
     await vi.advanceTimersByTimeAsync(TAKE_UP_MS);
     if (!this.online || this.session) return;
-    // (sending recorded typing takes turns on timers, which run while a browser waits)
-    const flushed = m.draft.flushPendingSave();
-    if (SENDS_TYPING) {
-      let done = false;
-      void flushed.finally(() => { done = true; });
-      for (let turn = 0; turn < 500 && !done; turn++) await vi.advanceTimersByTimeAsync(20);
-    }
-    await flushed;
+    await this.flush();
     await vi.advanceTimersByTimeAsync(20);
     const slot = new Compartment();
     this.view?.destroy();
@@ -525,7 +543,7 @@ export class Page {
     if (!killed) window.dispatchEvent(new Event("pagehide"));
     // what the draft had not handed to a save yet is on this device too (lib/data/draftJournal.ts): it is in the queue
     const draft = this.m.store.getAppState();
-    if (!this.frozen && !this.session && !["saved", "queued"].includes(draft.saveStatus)) await running.run(this, () => this.m.draft.flushPendingSave());
+    if (!this.frozen && !this.session && !["saved", "queued"].includes(draft.saveStatus)) await this.flush();
     await this.close();
   }
 
@@ -537,7 +555,7 @@ export class Page {
 
   async close(): Promise<void> {
     // the tab is gone: nothing of it runs again (its timers are still the test's, so what they belong to is emptied)
-    this.dead = true; this.frames = null; this.frozen = false; this.parked = [];
+    this.dead = true; this.life++; this.frames = null; this.frozen = false; this.parked = [];
     freeLocksOf(this);
     (this.session as unknown as { quiet(): void } | null)?.quiet();
     this.session = null;
@@ -569,7 +587,7 @@ export class Page {
   }
 
   /** Whether this page would let the person sign out now (nothing of theirs only in memory or waiting on a room). */
-  exitReady(): Promise<boolean> { return this.m.draft.prepareEditorForExit(); }
+  async exitReady(): Promise<boolean> { return await this.waited(() => this.m.draft.prepareEditorForExit()) === true; }
 
   /** The account menu's sign-out, as the app does it (lib/signOut). The request fails offline, or with \`lost\`: the sign-out
    *  is then called off. True when granted: the page has reloaded and is gone, and \`load\` is the person signing in again. */

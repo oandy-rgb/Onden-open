@@ -18,18 +18,13 @@ type LineAlignment = {
 /** Beyond this many cells the order-keeping pass is skipped (equal text is still paired). */
 const LCS_CELLS_MAX = 250_000;
 
-export function alignLines(before: readonly string[], after: readonly string[]): LineAlignment {
-  const a = before.map((l) => l.trim());
-  const b = after.map((l) => l.trim());
-  const from: Array<number | null> = b.map(() => null);
-  const taken = new Array<boolean>(a.length).fill(false);
-
+/** The equal lines of two texts that keep their order, as [index in `a`, index in `b`], ascending. */
+export function linesInOrder(a: readonly string[], b: readonly string[]): [number, number][] {
   let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) { from[head] = head; taken[head] = true; head++; }
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) {
-    from[b.length - 1 - tail] = a.length - 1 - tail; taken[a.length - 1 - tail] = true; tail++;
-  }
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const pairs: [number, number][] = Array.from({ length: head }, (_, i) => [i, i]);
 
   const n = a.length - head - tail;
   const m = b.length - head - tail;
@@ -44,11 +39,21 @@ export function alignLines(before: readonly string[], after: readonly string[]):
     let i = 0;
     let j = 0;
     while (i < n && j < m) {
-      if (a[head + i] === b[head + j]) { from[head + j] = head + i; taken[head + i] = true; i++; j++; }
+      if (a[head + i] === b[head + j]) pairs.push([head + i++, head + j++]);
       else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) i++;
       else j++;
     }
   }
+  for (let k = tail; k > 0; k--) pairs.push([a.length - k, b.length - k]);
+  return pairs;
+}
+
+export function alignLines(before: readonly string[], after: readonly string[]): LineAlignment {
+  const a = before.map((l) => l.trim());
+  const b = after.map((l) => l.trim());
+  const from: Array<number | null> = b.map(() => null);
+  const taken = new Array<boolean>(a.length).fill(false);
+  for (const [i, j] of linesInOrder(a, b)) { from[j] = i; taken[i] = true; }
 
   // Moved lines: the same text, left unpaired on both sides, in order.
   const free = new Map<string, number[]>();

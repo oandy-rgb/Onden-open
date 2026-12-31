@@ -94,6 +94,92 @@ describe("lazyWithReload", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  /** What the page does when a stylesheet's request fails: Vite's link errors, and the error names one of them. */
+  const loseStyles = (...paths: string[]) => {
+    const real = Node.prototype.appendChild;
+    for (const path of paths) {
+      const link = Object.assign(document.createElement("link"), { rel: "stylesheet" });
+      // Not an attribute: happy-dom would fetch it for real.
+      Object.defineProperty(link, "href", { value: new URL(path, location.href).href });
+      real.call(document.body, link);
+      link.dispatchEvent(new Event("error"));
+      link.remove();
+    }
+    window.dispatchEvent(Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: new Error(`Unable to preload CSS for ${paths[0]}`) }));
+  };
+  const linkedPaths = (linked: { mock: { calls: unknown[][] } }) =>
+    linked.mock.calls.map(([link]) => new URL((link as HTMLLinkElement).href).pathname);
+  const answer = (linked: { mock: { calls: unknown[][] } }, from: number, kind: "onload" | "onerror") => {
+    for (const [link] of linked.mock.calls.slice(from)) (link as HTMLLinkElement)[kind]!(new Event(kind.slice(2)));
+  };
+
+  it("a screen whose stylesheets were lost while it was fetched ahead opens with all of them", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    const linked = vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+    const uninstall = installChunkReloadHandler(window);
+    try {
+      loseStyles("/_astro/day.abc123.css", "/_astro/DayPane.abc123.css");
+      expect(linkedPaths(linked)).toEqual(["/_astro/day.abc123.css", "/_astro/DayPane.abc123.css"]);
+      await act(async () => { answer(linked, 0, "onerror"); }); // still no connection
+      // Later the import succeeds: Vite does not ask for the stylesheets a second time.
+      const factory = vi.fn(async () => ({ default: () => <div>styled</div> }));
+      mount(lazyWithReload(factory));
+      await waitFor(() => expect(linkedPaths(linked).slice(2)).toEqual(["/_astro/day.abc123.css", "/_astro/DayPane.abc123.css"]));
+      expect(factory).not.toHaveBeenCalled();
+      await act(async () => { answer(linked, 2, "onload"); });
+      expect(await screen.findByText("styled")).toBeTruthy();
+      // Back for good: the next screen asks for nothing.
+      mount(lazyWithReload(async () => ({ default: () => <div>next</div> })));
+      expect(await screen.findByText("next")).toBeTruthy();
+      expect(linked).toHaveBeenCalledTimes(4);
+    } finally { uninstall(); }
+  });
+
+  it("asks for a lost stylesheet again when the network comes back, also for a screen already open", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    const linked = vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+    const uninstall = installChunkReloadHandler(window);
+    try {
+      loseStyles("/_astro/day.abc123.css");
+      window.dispatchEvent(new Event("online")); // the first request is still out: not asked twice
+      expect(linked).toHaveBeenCalledTimes(1);
+      await act(async () => { answer(linked, 0, "onerror"); });
+      window.dispatchEvent(new Event("online"));
+      expect(linked).toHaveBeenCalledTimes(2);
+      await act(async () => { answer(linked, 1, "onload"); });
+      window.dispatchEvent(new Event("online"));
+      expect(linked).toHaveBeenCalledTimes(2);
+    } finally { uninstall(); }
+  });
+
+  it("without a connection each lost stylesheet is asked for once more, not again with every further loss", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    const linked = vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+    const uninstall = installChunkReloadHandler(window);
+    try {
+      for (let i = 0; i < 20; i++) {
+        loseStyles(`/_astro/screen${i}.abc123.css`);
+        await act(async () => { answer(linked, i, "onerror"); });
+      }
+      expect(linked).toHaveBeenCalledTimes(20);
+    } finally { uninstall(); }
+  });
+
+  it("a stylesheet that gets no answer holds a screen for a few seconds, not for good", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+    const uninstall = installChunkReloadHandler(window);
+    vi.useFakeTimers();
+    try {
+      loseStyles("/_astro/other.abc123.css");
+      mount(lazyWithReload(async () => ({ default: () => <div>opened</div> })));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(screen.queryByText("opened")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+      expect(screen.getByText("opened")).toBeTruthy();
+    } finally { vi.useRealTimers(); uninstall(); }
+  });
+
   it("offline, a failed import is not a deploy: no reload, the error screen shows", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     expect(canAutoReload()).toBe(false);

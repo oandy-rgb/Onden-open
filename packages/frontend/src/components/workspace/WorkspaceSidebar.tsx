@@ -7,7 +7,7 @@ import { useStableHandlers } from "../../hooks/useStableCallback";
 import { nodeActions } from "../../lib/data";
 import { useT } from "../../lib/i18n";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import { loadMoveToSpaceConfirm, loadSidebarDropChoice } from "../lateShell";
+import { loadMoveToSpaceConfirm } from "../lateShell";
 import OverviewSidebar from "../OverviewSidebar";
 import type {
   SidebarMenuKind, SidebarNav, SidebarNodeActions, SidebarRename, SidebarTree,
@@ -43,7 +43,6 @@ type Props = {
  * when a value in it does.
  */
 const MoveToSpaceConfirm = lazyWithReload(loadMoveToSpaceConfirm);
-const SidebarDropChoice = lazyWithReload(loadSidebarDropChoice);
 
 export default function WorkspaceSidebar({ activeId, drag, rename, lifecycle, creation, nav, onCreateTag }: Props) {
   const t = useT();
@@ -85,7 +84,7 @@ export default function WorkspaceSidebar({ activeId, drag, rename, lifecycle, cr
     nodeId: renamingNodeId, setNodeId: h.setRenamingNodeId, draft: renameDraft, setDraft: h.setRenameDraft,
   }), [renamingNodeId, renameDraft, h]);
 
-  const { sbSpaceMove, sbDropChoice } = drag;
+  const { sbSpaceMove } = drag;
   return (
     <>
       <OverviewSidebar
@@ -95,12 +94,6 @@ export default function WorkspaceSidebar({ activeId, drag, rename, lifecycle, cr
         rename={renameGroup}
         onCreateTag={h.onCreateTag}
       />
-      {sbDropChoice && (
-        <Suspense fallback={null}>
-          <SidebarDropChoice choice={sbDropChoice} onMove={drag.chooseDropMove}
-            onAlso={(place) => void drag.chooseDropAlso(place)} onClose={drag.cancelDropChoice} />
-        </Suspense>
-      )}
       {sbSpaceMove && (
         <Suspense fallback={null}>
         <MoveToSpaceConfirm node={sbSpaceMove.node} to={sbSpaceMove.to}

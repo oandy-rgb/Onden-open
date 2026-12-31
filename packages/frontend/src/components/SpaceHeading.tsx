@@ -13,7 +13,7 @@ export default function SpaceHeading({ spaceId, label, shared, dropping, first }
   /** The first in the list: nothing above it to stand clear of. */ first?: boolean }) {
   const t = useT();
   return (
-    <div className={classNames("sb-space-heading phone-small-label", first && "sb-space-heading--first", dropping && "sb-drop-into")} role="heading" aria-level={3} data-sb-space-id={spaceId}
+    <div className={classNames("sb-space-heading phone-section-heading", first && "sb-space-heading--first", dropping && "sb-drop-into")} role="heading" aria-level={3} data-sb-space-id={spaceId}
       title={dropping ? t("Move to {space}", { space: label }) : undefined}>
       {spaceId ? (
         <Pressable type="button" className="sb-space-heading__label sb-space-heading__open" onClick={() => openSpacePage(spaceId)}>{label}</Pressable>

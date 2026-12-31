@@ -25,6 +25,7 @@ const SESSION_MAY_READ_PREF: Record<PrefKey, boolean> = {
   aiSkillsOff: true, // ids of the built-in skills
   aiAnswerer: false, // space and AI actor ids
   startElsewhere: false, // space ids
+  hiddenFromTree: false, // note ids
   splitPane: false, "splitPane.phone": false, "splitPane.desktop": false, // "note:<id>"
 };
 

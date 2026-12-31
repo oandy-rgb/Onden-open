@@ -81,6 +81,7 @@ export type NoteActionsProps = {
   displayRows?: readonly NoteDisplayRow[];
 
   onDuplicate: () => void;
+  onPutBack?: () => void;
   onExport: (format: ExportFormat, options?: NoteExportOptions) => void | Promise<boolean>;
   onCopyMarkdown?: () => Promise<boolean>;
   exportBusy?: boolean;

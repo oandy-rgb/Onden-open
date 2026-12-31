@@ -107,7 +107,7 @@ export function Inboxed({ onOpenNode, inTab = false, spaceId }: { onOpenNode: (i
   return (
     <>
     {titled && <PhonePageHead title={t("Inbox")} />}
-    <section className="capture-inbox" aria-labelledby={!titled || phone ? undefined : "capture-inbox-title"} aria-label={!titled || phone ? t("Inbox") : undefined}>
+    <section className="capture-inbox phone-page-fade" aria-labelledby={!titled || phone ? undefined : "capture-inbox-title"} aria-label={!titled || phone ? t("Inbox") : undefined}>
       {titled && (
         <header className="capture-inbox-header">
           {/* A phone names the page in its head. */}

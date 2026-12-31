@@ -8,6 +8,8 @@
   margin: 0 auto;
   padding: var(--ac-space-6);
   overflow-y: auto;
+  /* Its own scroll box: a phone's fade (components/phone/phonePage.css) stays at this box's bottom, so a short page shows every row clear. */
+  --ac-phone-fade-bottom: 0px;
 }
 
 .space-page-title {
@@ -22,6 +24,8 @@
 }
 
 /* A phone names the page in its head (PhonePageHead, which stands before the page only there). */
+.phone-page-head + .space-page { padding-inline: var(--ac-phone-gutter); --ac-phone-fade-bleed: var(--ac-phone-gutter); }
+
 .phone-page-head + .space-page .space-page-title,
 .phone-page-head + .space-page .space-page-head {
   display: none;
@@ -72,4 +76,8 @@
 .space-page-back {
   display: flex;
   margin-bottom: var(--ac-space-4);
+}
+
+.space-page-put-back {
+  flex: none;
 }

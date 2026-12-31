@@ -11,6 +11,8 @@ import { useModuleFilter } from "../hooks/useModuleFilter";
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { ContentNode } from "../lib/api";
 import type { NoteExportOptions } from "../lib/noteExport";
+import { putBackOnTree } from "./putBackOnTree";
+import { useHiddenNoteIds } from "../lib/hiddenFromTree";
 import NoteActions, { type ExportFormat, type NoteDisplayRow } from "./NoteActions";
 import { ViewStripEnd } from "./viewTabs";
 import { useVersionHistoryDialog, type NodeVersion } from "./NoteVersionHistory";
@@ -43,12 +45,13 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
   const view = useOverviewView();
   const caps = useCapabilities(online);
   const canEdit = caps.canEdit(node);
+  const hiddenFromTree = useHiddenNoteIds().has(node.id);
   // Modules add their own header controls (FrontendModule.noteHeaderAction: skills' 交給 AI).
   const headerActions = importedModules(isImported).flatMap(({ id, noteHeaderAction: Action }) =>
     Action ? [<Action key={id} node={node} readOnly={!canEdit} />] : []);
   // The same list the context menu, the ⌘K palette and the sidebar render from (lib/data noteActionList, D112);
   // module commands are in the info panel's 「功能」 tab, not here.
-  const actions = noteActionsFor(node, { canEdit, isOwner: caps.isOwner, online, tags: allTags, hasVersions: !!onVersionHistory, isImported });
+  const actions = noteActionsFor(node, { canEdit, isOwner: caps.isOwner, online, tags: allTags, hasVersions: !!onVersionHistory, isImported, hiddenFromTree });
   return (
     <NoteActions
       key={node.id}
@@ -58,6 +61,7 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
       place={node.space_id ? { nodeId: node.id, spaceId: node.space_id } : undefined}
       displayRows={editor?.displayRows}
       onDuplicate={() => { void nodeActions.duplicate(node.id); }}
+      onPutBack={() => putBackOnTree(node.id)}
       onExport={wiring.exportNote}
       onCopyMarkdown={wiring.copyMarkdown}
       exportBusy={wiring.exportBusy}

@@ -101,7 +101,7 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   () => loadKeptWrites(),
   // An excerpt or a quoted area appended to a note offline (lib/data noteBodyEdits).
   () => loadNoteBodyEdits(),
-  // What a split queued offline rewrites the note with (lib/data draftRewrite).
+  // What a split queued offline rewrites the note with, and what restores an earlier version (lib/data draftRewrite).
   () => loadDraftRewrite(),
   // A new tag (lib/data tagWriter.create: its derived id and the answer's reconciliation), so a first tag made offline still queues.
   () => loadTagCreate(),

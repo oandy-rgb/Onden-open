@@ -77,3 +77,6 @@
 .review-group-name { grid-area: name; min-width: 0; overflow-wrap: anywhere; font-size: var(--ac-fs-caption); color: var(--ac-ink); }
 .review-group-counts { grid-area: counts; font-size: var(--ac-fs-xs); color: var(--ac-muted); font-variant-numeric: tabular-nums; }
 .review-group-practise { grid-area: act; min-height: 44px; }
+
+/* The page's line on a phone (components/phone). */
+.phone-page-head ~ .review-status-panel .review-status { padding-inline: var(--ac-phone-gutter); }

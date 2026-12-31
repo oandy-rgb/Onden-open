@@ -58,6 +58,8 @@ export type Editor = {
   shown: string;
   /** The text `shown` was when the record was asked for: what a change made before it opened was made on. */
   start: string;
+  /** What it showed after each change made since, until the record is open. */
+  early: string[];
   session: TypingSession | null;
   opening: Promise<void>;
   status: TypingStatus;
@@ -97,8 +99,9 @@ export function makeDraftTyping(seam: TypingSeam) {
     return found;
   };
   const editorOf = (noteId: string) => held.get(noteId)?.editor;
-  const sender = () => import("./typingSender").then((m) => m.typingSender);
-  const record = () => import("./draftTypingRecord");
+  let loaded: Promise<typeof import("./draftTypingRecord")> | undefined;
+  /** Loaded once; one that failed is asked for again the next time. */
+  const record = () => (loaded ??= import("./draftTypingRecord").catch((error: unknown) => { loaded = undefined; throw error; }));
   // (fetched with the draft, not at the first key: that one can be typed offline)
   // (after this module's importers are set up: the record's code imports back into the data layer)
   queueMicrotask(() => void record().catch(() => {}));
@@ -139,7 +142,7 @@ export function makeDraftTyping(seam: TypingSeam) {
   }
 
   /** A send of the note waits for `done`: the words are not on the device yet. */
-  const holdSends = (noteId: string, done: Promise<unknown>) => void sender().then((s) => s.editorComing(noteId, done), () => {});
+  const holdSends = (noteId: string, done: Promise<unknown>) => void record().then((m) => m.holdSends(noteId, done), () => {});
   const unsentOf = (editor: Editor) => (editor.session ? editor.session.unsent : editor.shown !== editor.start);
 
   function mark(noteId: string, editor: Editor, status: TypingStatus): void {
@@ -171,7 +174,7 @@ export function makeDraftTyping(seam: TypingSeam) {
     const before = given ? undefined : note.left;
     const start = lines(before?.text ?? text);
     const editor: Editor = {
-      shown: start, start, session: null, opening: Promise.resolve(), status: before ? "queued" : "saved",
+      shown: start, start, early: [], session: null, opening: Promise.resolve(), status: before ? "queued" : "saved",
       unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), givenBack: false,
     };
     note.base ??= start;
@@ -248,7 +251,7 @@ export function makeDraftTyping(seam: TypingSeam) {
       if (editor.session) {
         editor.session.typed(before, editor.shown);
         editor.converge?.();
-      }
+      } else editor.early.push(editor.shown);
       mark(noteId, editor, "unsaved");
       editor.debounce.run(() => { void deliver(noteId, editor); });
     },

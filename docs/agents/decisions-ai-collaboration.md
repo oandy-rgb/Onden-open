@@ -363,7 +363,7 @@ AI 工作階段的整組復原，或在 `mutate` 附近加「某種操作者只�
 - 打開方式是一張表（`lib/startElsewhere.ts` 的 `START_WAYS`：T3 Code、自訂連結、只複製文字）。每一列只回答「給這篇筆記和這份設定，要打開哪個連結（或改用複製）」；選單、設定、偏好不認得個別工具，多一種工具＝多一列。
 - 草稿不提任何工具名，只寫筆記 id 與網址：AI 用自己的 Onden 連線讀，權限照舊。
 - 自訂連結要有 `{prompt}` 與協定；`javascript`、`data`、`vbscript`、`file`、`blob` 一律拒絕（`urlSchemes.ts` 的 `isAppLink`），存的時候（前後端）和按下的時候都查。
-- 哪些空間出現、怎麼打開是每個帳號自己的偏好 `startElsewhere`（`lib/startElsewherePref.ts`；按空間合併的規則在 `lib/spaceMarks.ts`，與 `aiAnswerer` 共用），所以設定 › AI 對成員也列出，只能看的成員也能按。認不得的打開方式（較新版寫的）不出現動作，也原樣保留。
+- 哪些空間出現、怎麼打開是每個帳號自己的偏好 `startElsewhere`（`lib/startElsewherePref.ts`；按空間合併的規則在 `lib/datedMarks.ts`，與 `aiAnswerer` 共用），所以設定 › AI 對成員也列出，只能看的成員也能按。認不得的打開方式（較新版寫的）不出現動作，也原樣保留。
 - 沒裝 App 時瀏覽器沒有反應，按下後的提示給「複製文字」，T3 Code 另附網頁版連結；都不自動打開。
 
 ## 面板的「誰來回答」記住上次的選擇（業主指示：「AI 使用者記住使用者正在選誰」）

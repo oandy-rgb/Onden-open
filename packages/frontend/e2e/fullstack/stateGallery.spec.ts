@@ -258,7 +258,7 @@ test("gallery: places (light/en)", async ({ page }) => {
   await shot(page, "gallery-place-tasks", ".tasks-mode");
 
   await ready(page, `/?view=graph`);
-  await shot(page, "gallery-place-graph", ".all-cards-graph-wrap");
+  await shot(page, "gallery-place-graph", ".workspace-graph");
 
   await ready(page, `/?view=tags`);
   await shot(page, "gallery-place-tags", ".node-lens-tags");
@@ -334,7 +334,7 @@ test("gallery: lenses + types (dark/en)", async ({ page }) => {
   await shot(page, "gallery-dark-type-canvas-board", ".react-flow__node, .canvas-empty-hint");
 
   await ready(page, `/?view=graph`);
-  await shot(page, "gallery-dark-place-graph", ".all-cards-graph-wrap");
+  await shot(page, "gallery-dark-place-graph", ".workspace-graph");
 });
 
 // ── 8. Published site (light) — the public face ──────────────────────────────

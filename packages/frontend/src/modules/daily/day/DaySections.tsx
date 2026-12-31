@@ -98,7 +98,7 @@ export default function DayBelow({ date, today, day, captures, nodes, tasksOn, o
       )}
       {mentions.length > 0 && (
         <section className="day-section" aria-label={t("Mentions this day")}>
-          <h3 className="day-section-title">{t("Mentions this day")}</h3>
+          <h3 className="day-section-title phone-section-heading">{t("Mentions this day")}</h3>
           <div className="day-mentions">
             {mentions.map((src) => {
               const snippet = day ? findBacklinkSnippet(src, day) : null;
@@ -137,7 +137,7 @@ function HappenedSection({ captures, finished, made, onOpenNode }: { captures: r
   );
   return (
     <section className="day-section" aria-label={t("Happened this day")}>
-      <h3 className="day-section-title">{t("Happened this day")}</h3>
+      <h3 className="day-section-title phone-section-heading">{t("Happened this day")}</h3>
       <ul className="day-happened">
         {captures.map((c) => row(c.id, displayTitle(c.title), t("Quick note"), () => onOpenNode(c.id)))}
         {finished.map((item) => row(`task-${item.ref!.id}`, t("Finished {title}", { title: displayTitle(item.title) }), itemTimeText(item), () => open(item)))}

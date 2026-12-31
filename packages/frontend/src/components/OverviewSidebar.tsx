@@ -9,7 +9,9 @@ import MissingNoteNotice from "./MissingNoteNotice";
 import "../styles/sidebar.css";
 import type { ContentNode, NotePointer } from "../lib/api";
 import { flattenSidebarTree, groupRootsBySpace, sidebarRowPitch, sidebarWindow, windowScroll, type FlatRow } from "../lib/sidebarFlatten";
-import { featureNotesOf } from "../lib/featureNotes";
+import { listedInTreeOf } from "../lib/featureNotes";
+import { hiddenNotesBySpace, useHiddenNoteIds } from "../lib/hiddenFromTree";
+import { useHiddenBy } from "../hooks/useHiddenBy";
 import { tidySidebarTree } from "../lib/sidebarTidy";
 import { displayTitle, noteLabel, untitledTitle } from "../lib/noteLabel";
 import { spaceLabel, useSpaces } from "../lib/spaces";
@@ -161,19 +163,24 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   // Tags are listed once, under TAGS below (a chip opens the tag's page), not again among the notes.
   const noteTree = useNoteTreeRead({ order: sortBy });
 
+  // A search finds hidden notes like any other; their row says why the tree does not have them.
+  const hiddenIds = useHiddenNoteIds();
+  const hiddenBy = useHiddenBy();
+
   // Look up the pointer rows whose parent_id matches a given node id —
   // the tree renderer unions these with the parent_id children to get the
-  // full visible child list. Memoised once per pointers prop change.
+  // full visible child list. Memoised once per pointers prop change. A shortcut
+  // is a row of the tree too, so one to a hidden note is not drawn.
   const pointersByParent = useMemo(() => {
     const map = new Map<string, NotePointer[]>();
     for (const p of pointers ?? []) {
-      if (!p.parent_id) continue;
+      if (!p.parent_id || hiddenBy(p.target_id) !== null) continue;
       const arr = map.get(p.parent_id) ?? [];
       arr.push(p);
       map.set(p.parent_id, arr);
     }
     return map;
-  }, [pointers]);
+  }, [pointers, hiddenBy]);
   // 「在 N 處」 on a note's own row: its shortcuts whose parent is a note held here (lib/notePlaces).
   const shortcutsOf = useMemo(() => shortcutCounts(pointers, allNodes), [pointers, allNodes]);
 
@@ -203,9 +210,9 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   const { value: dayNoteParent } = useDayNoteParent();
   const { value: dayNoteParentsBefore } = useDayNoteParentsBefore();
   const { roots: rootNodes, childrenByParent, drawnUnder } = useMemo(
-    () => tidySidebarTree(noteTree, featureNotesOf({ nodes: allNodes, tags: tags ?? [], spaces: mySpaces }), sortBy),
+    () => tidySidebarTree(noteTree, listedInTreeOf({ nodes: allNodes, tags: tags ?? [], spaces: mySpaces, hidden: hiddenIds }), sortBy),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- featureNotes reads the setting itself (modules/daily)
-    [noteTree, sortBy, allNodes, tags, mySpaces, dayNoteParent, dayNoteParentsBefore],
+    [noteTree, sortBy, allNodes, tags, mySpaces, dayNoteParent, dayNoteParentsBefore, hiddenIds],
   );
   // Top-level notes are grouped under their space (docs/architecture/spaces.md
   // 「介面」): personal first, then shared ones — once more than one space has
@@ -213,12 +220,15 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
   const sharedSpaceIds = useMemo(() => new Set(mySpaces.filter((sp) => sp.kind === "shared").map((sp) => sp.id)), [mySpaces]);
   // A space where a note may be made shows even with no notes in it yet (「還沒有筆記」 and a ＋).
   const writableSpaceIds = useMemo(() => new Set(writableSpaces(mySpaces).map((sp) => sp.id)), [mySpaces]);
+  const hiddenBySpace = useMemo(() => hiddenNotesBySpace(allNodes, hiddenIds, mySpaces), [allNodes, hiddenIds, mySpaces]);
   const spaceGroups = useMemo(() => {
     const bySpace = spacesLoaded
-      ? groupRootsBySpace(rootNodes, mySpaces.map((sp) => ({ id: sp.id, label: spaceLabel(sp) })), t("Other"), writableSpaceIds)
+      ? groupRootsBySpace(rootNodes, mySpaces.map((sp) => ({ id: sp.id, label: spaceLabel(sp) })), t("Other"), new Set([...writableSpaceIds, ...hiddenBySpace.keys()]))
       : [];
-    return bySpace.length > 1 ? bySpace : null;
-  }, [spacesLoaded, rootNodes, mySpaces, writableSpaceIds]);
+    // A hidden note is found again on its space's page, so the heading that opens it shows even with one space,
+    // and for a space this person may only read.
+    return bySpace.length > 1 || (hiddenBySpace.size > 0 && bySpace.length > 0) ? bySpace : null;
+  }, [spacesLoaded, rootNodes, mySpaces, writableSpaceIds, hiddenBySpace]);
   // 「還沒有筆記」 is said of a space that holds no note at all — not of one whose notes the tree leaves out (hidden,
   // made by a module, pending). Only the app's own hidden machinery (the 任務 note…) does not count as a note.
   const spacesWithNotes = useMemo(
@@ -570,7 +580,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
     }
   };
   return (
-    <aside className="obsidian-sidebar" ref={sidebarRootRef} onKeyDown={rowKeys}>
+    <aside className={classNames("obsidian-sidebar", mobileLayout && "phone-page-fade")} ref={sidebarRootRef} onKeyDown={rowKeys}>
       <PaneResizer side="sidebar" />
       {mobileLayout ? (
         <PhonePageHead label={t("Notes")} menu={phoneMenu} tabs={paneTabs.map((tab) => ({
@@ -652,6 +662,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                   {path.length > 0 && (
                     <span className="search-result-path phone-small-label">{path.join(" › ")}</span>
                   )}
+                  {hiddenBy(id) !== null && <span className="search-result-path phone-small-label">{t("Hidden")}</span>}
                   <span className="sb-item-title phone-list-text">{node_type === TAG_NODE_TYPE && <span className="sb-tag-hash" aria-hidden>#</span>}<SnippetText snippet={{ text: title, ranges: titleIndices }} markClassName="search-hl" /></span>
                   {snippet && <span className="obsidian-search-snippet phone-small-label"><SnippetText snippet={snippet} markClassName="search-hl" oneLine /></span>}
                 </Pressable>
@@ -669,7 +680,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
                   row.kind === "space"
                     ? row.label ? <SpaceHeading first={row === flatRows[0]} key={`space-${row.spaceId}`} spaceId={row.spaceId} label={row.label} shared={sharedSpaceIds.has(row.spaceId)} dropping={tree.dropSpaceId === row.spaceId} /> : null
                     : row.kind === "spaceEmpty"
-                    ? <SpaceEmptyRow key={`empty-${row.spaceId}`} spaceId={row.spaceId} label={spaceLabels.get(row.spaceId) ?? ""} noNotes={!spacesWithNotes.has(row.spaceId)} dropping={tree.dropSpaceId === row.spaceId} onCreate={createInSpace} />
+                    ? writableSpaceIds.has(row.spaceId) && <SpaceEmptyRow key={`empty-${row.spaceId}`} spaceId={row.spaceId} label={spaceLabels.get(row.spaceId) ?? ""} noNotes={!spacesWithNotes.has(row.spaceId)} dropping={tree.dropSpaceId === row.spaceId} onCreate={createInSpace} />
                     : row.kind === "pointer"
                     ? renderPointerRow(row.pointer, row.depth)
                     : renderItem(row.item, row.depth, new Set(), true))}
@@ -692,7 +703,7 @@ function OverviewSidebar({ activeId, nav, actions, rename, tree, create, onCreat
               return <>{spaceGroups.map((g) => (
                 <div key={`space-${g.spaceId}`} className="sb-space-group">
                   {g.label && <SpaceHeading first={g === spaceGroups[0]} spaceId={g.spaceId} label={g.label} shared={sharedSpaceIds.has(g.spaceId)} dropping={tree.dropSpaceId === g.spaceId} />}
-                  {g.roots.length === 0 && <SpaceEmptyRow spaceId={g.spaceId} label={g.label} noNotes={!spacesWithNotes.has(g.spaceId)} dropping={tree.dropSpaceId === g.spaceId} onCreate={createInSpace} />}
+                  {g.roots.length === 0 && writableSpaceIds.has(g.spaceId) && <SpaceEmptyRow spaceId={g.spaceId} label={g.label} noNotes={!spacesWithNotes.has(g.spaceId)} dropping={tree.dropSpaceId === g.spaceId} onCreate={createInSpace} />}
                   {g.roots.map((item) => renderItem(item, 0, new Set()))}
                 </div>
               ))}</>;

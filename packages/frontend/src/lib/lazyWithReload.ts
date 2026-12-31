@@ -22,6 +22,7 @@
 
 import { pageHref, reloadPage } from "./api";
 import { dictionariesReady, t } from "./i18n";
+import { onAppResume } from "./appResume";
 import { connectionForRead } from "./browserNetwork";
 import { isChunkLoadError, pageNeedsUpdate, setNewVersionAvailable } from "./newVersion";
 export { isChunkLoadError };
@@ -172,25 +173,50 @@ async function probeFile(failure: unknown): Promise<"gone" | "served" | "silent"
   }
 }
 
-/** Stylesheets that did not load. Vite asks for each one once per page: importing the screen again would
- *  succeed without its stylesheet, so asking again has to link it here first. One that is lost again is
- *  asked for with the next screen that fails: this one opens without it, rather than not at all. */
+/** Stylesheets that did not load. Vite asks for each one once per page: importing the screen again succeeds without
+ *  its stylesheet, whoever asked first (the offline warm-up, lib/offlineWarmup, loses them when the connection drops
+ *  halfway). So the page keeps the whole list and links them again itself: once right away, then when the person or the
+ *  network comes back and before a screen opens (not after every loss: a warm-up without a connection loses them all). One that stays lost opens its screen without it, rather than not at all. */
 const lostStyles = new Set<string>();
+/** The stylesheets being asked for again now. */
+const restoring = new Map<string, Promise<void>>();
+/** How long an opening screen waits for them: the lost one may belong to another screen. */
+const STYLE_WAIT_MS = 4_000;
 
+/** The error names one stylesheet, also when several were lost at once; `onStyleError` hears of each. */
 function noteLostStyle(failure: unknown): void {
   const file = failedFileUrl(failure);
   if (file?.split("?")[0]?.endsWith(".css")) lostStyles.add(file);
 }
 
-async function restoreLostStyles(): Promise<void> {
-  await Promise.all([...lostStyles].map((href) => new Promise<void>((resolve) => {
+function onStyleError(event: Event): void {
+  const link = event.target;
+  if (!(link instanceof HTMLLinkElement) || link.rel !== "stylesheet" || !link.href || lostStyles.has(link.href)) return;
+  lostStyles.add(link.href);
+  void restoreStyle(link.href);
+}
+
+function restoreStyle(href: string): Promise<void> {
+  const asked = restoring.get(href);
+  if (asked) return asked;
+  const answer = new Promise<void>((resolve) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = href;
     link.onload = () => { lostStyles.delete(href); resolve(); };
     link.onerror = () => { link.remove(); resolve(); };
     document.head.appendChild(link);
-  })));
+  }).finally(() => restoring.delete(href));
+  restoring.set(href, answer);
+  return answer;
+}
+
+async function restoreLostStyles(): Promise<void> {
+  if (lostStyles.size === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const enough = new Promise<void>((resolve) => { timer = setTimeout(resolve, STYLE_WAIT_MS); });
+  await Promise.race([Promise.all([...lostStyles].map(restoreStyle)), enough]);
+  clearTimeout(timer);
 }
 
 let reloading: Promise<boolean> | null = null;
@@ -312,6 +338,7 @@ export function lazyWithReload<T extends ComponentType<any>>(
   return lazy(async () => {
     let failure: unknown;
     try {
+      await restoreLostStyles();
       return await load();
     } catch (error) {
       if (!isChunkLoadError(error)) throw error;
@@ -347,8 +374,12 @@ export function installChunkReloadHandler(target: Window = window): () => void {
     void reloadForStaleChunk((event as Event & { payload?: unknown }).payload);
   };
   target.addEventListener("vite:preloadError", onPreloadError);
+  target.addEventListener("error", onStyleError, true); // a link's error does not bubble
+  const stopResume = onAppResume(() => { void restoreLostStyles(); });
   installed = () => {
     target.removeEventListener("vite:preloadError", onPreloadError);
+    target.removeEventListener("error", onStyleError, true);
+    stopResume();
     installed = null;
   };
   return installed;
@@ -359,5 +390,6 @@ export function resetChunkReloadForTests(): void {
   workspaceShown = false;
   reloading = null;
   lostStyles.clear();
+  restoring.clear();
   beforeReload = async () => SAFE;
 }

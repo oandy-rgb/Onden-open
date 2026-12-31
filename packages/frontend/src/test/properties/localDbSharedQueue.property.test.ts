@@ -4,7 +4,8 @@
 // A plain model says which writes are still owed. After every step:
 //   - an owed write is in some open tab or on disk (unless the storage was emptied before anything could keep it);
 //   - a tab shows its own newest text for a write it wrote;
-//   - a tab never gets back a write it ended itself;
+//   - a tab never gets back a write it ended itself (a key queued again is a later write, which the end of the earlier
+//     one does not cover: localDbWorker newQueuing);
 // and after a tab has taken in the others' changes and saved: what it holds is on disk, and, while the storage was never
 // emptied or full, it holds no ended write and no older text.
 //
@@ -60,12 +61,18 @@ const step: fc.Arbitrary<Step> = fc.record({
   tab: fc.nat(2), pick: fc.nat(11),
 });
 
+/** An open tab, and for each key it ended a write of, the newest text that end covers. */
+type Page = { tab: Tab; ended: Map<string, number> };
+/** Texts are numbered in the order they are written. */
+const textNo = (body: string) => Number(body.split(":")[1]);
+
 /** Runs one history and returns the first broken rule, with the steps that led there; null when every rule held. */
 async function broken(history: Step[]): Promise<string | null> {
   installSharedStorage();
-  const tabs: Array<{ tab: Tab; ended: Set<string> } | null> = [{ tab: await openTab(), ended: new Set() }, null, null];
-  /** Writes still owed: their newest text, the tab that keeps them, and whether it may still rewrite them. */
-  const owed = new Map<string, { body: string; owner: Tab; held: boolean }>();
+  const tabs: Array<Page | null> = [{ tab: await openTab(), ended: new Map() }, null, null];
+  /** Writes still owed: their newest text, the first text of this queuing of the key, the tab that keeps them, and
+   *  whether it may still rewrite them. */
+  const owed = new Map<string, { body: string; since: number; owner: Tab; held: boolean }>();
   const refused = new Set<string>(); // keys a full disk refused: retried under the same key
   const ended = new Set<string>();
   let keys = 0, texts = 0, full = false, emptied = false, everFull = false;
@@ -75,14 +82,20 @@ async function broken(history: Step[]): Promise<string | null> {
   const write = (tab: Tab, op: "addPendingWrite" | "replacePendingWrite", key: string, body: string) =>
     tab.attempt(op, "PATCH", `/api/nodes/${key}`, body, key);
   const open = () => tabs.flatMap((slot) => slot ? [slot] : []);
-  const queueAdd = async (at: { tab: Tab; ended: Set<string> }, key: string, held: boolean) => {
+  const queueAdd = async (at: Page, key: string, held: boolean) => {
     const body = `${key}:${++texts}`;
     if ((await write(at.tab, "addPendingWrite", key, body)).ok) {
-      refused.delete(key); ended.delete(key); for (const slot of open()) slot.ended.delete(key);
-      owed.set(key, { body, owner: at.tab, held });
+      refused.delete(key); ended.delete(key);
+      owed.set(key, { body, since: texts, owner: at.tab, held });
     } else refused.add(key);
   };
-  const end = (at: { ended: Set<string> }, key: string) => { owed.delete(key); ended.add(key); at.ended.add(key); };
+  const end = (at: Page, row: Row) => {
+    const key = row.idem_key, now = owed.get(key);
+    // Not the write owed now when that is the key queued again since: only the earlier queuing ends.
+    const earlier = now !== undefined && textNo(row.body) < now.since;
+    at.ended.set(key, earlier ? now.since - 1 : texts);
+    if (!earlier) { owed.delete(key); ended.add(key); }
+  };
 
   for (const { op, tab: slot, pick: n } of history) {
     const at = tabs[slot] ?? open()[0]!;
@@ -125,13 +138,13 @@ async function broken(history: Step[]): Promise<string | null> {
       }
     } else if (op === "send") {
       const row = pick(free, n);
-      if (row) { said += ` ${row.idem_key}`; await at.tab.attempt("clearPendingWrite", row.id, row.idem_key); end(at, row.idem_key); }
+      if (row) { said += ` ${row.idem_key}`; await at.tab.attempt("clearPendingWrite", row.id, row.idem_key); end(at, row); }
     } else if (op === "replace") {
       const newer = pick(free, n), older = pick(free.filter((row) => row !== newer), n >> 1);
       if (newer && older) {
         said += ` ${older.idem_key} by ${newer.idem_key}`;
         await at.tab.attempt("clearPendingWrite", newer.id, newer.idem_key, [older.idem_key]);
-        end(at, newer.idem_key); end(at, older.idem_key);
+        end(at, newer); end(at, older);
       }
     } else if (op === "dismiss") {
       const row = pick(free, n);
@@ -139,7 +152,7 @@ async function broken(history: Step[]): Promise<string | null> {
         said += ` ${row.idem_key}`;
         const [kept] = ((await at.tab.send("getRejectedWrites")) as Row[]).filter((one) => one.idem_key === row.idem_key);
         // A copy that could not be removed stays in recovery, outside the queue this test is about.
-        if (kept && (await at.tab.attempt("dismissRejectedWrite", kept)).ok) end(at, row.idem_key);
+        if (kept && (await at.tab.attempt("dismissRejectedWrite", kept)).ok) end(at, row);
         else owed.delete(row.idem_key);
       }
     } else if (op === "emptyAndTakeIn") {
@@ -158,7 +171,7 @@ async function broken(history: Step[]): Promise<string | null> {
       if (open().length > 1) { await at.tab.attempt("flushLocalDbSync"); await settleSaves(); tabs[tabs.indexOf(at)] = null; }
     } else if (op === "open") {
       const free = tabs.indexOf(null);
-      if (free >= 0 && !full) { said = `${"ABC"[free]} open`; tabs[free] = { tab: await openTab(), ended: new Set() }; }
+      if (free >= 0 && !full) { said = `${"ABC"[free]} open`; tabs[free] = { tab: await openTab(), ended: new Map() }; }
     } else { await settleSaves(); if (everFull) await vi.advanceTimersByTimeAsync(300_000); }
     trace.push(said);
     const fail = (rule: string) => `${rule}\n  ${trace.join("\n  ")}`;
@@ -176,7 +189,7 @@ async function broken(history: Step[]): Promise<string | null> {
       }
     }
     for (const [one, view] of views) {
-      for (const key of one.ended) if (view.has(key)) return fail(`${key} came back to the tab that ended it`);
+      for (const [key, upTo] of one.ended) if (view.has(key) && textNo(view.get(key)!) <= upTo) return fail(`${key} came back to the tab that ended it`);
     }
     // A save a full disk refused waits out its backoff before it is stored (localDbWorker noteSaveFailed).
     if ((op === "takeIn" || op === "emptyAndTakeIn") && !full && tabs.includes(at)) {

@@ -108,7 +108,9 @@ export function cutOffAddress(text, url) {
  *  `errors()` gives them as { name (see consoleErrorName), text }.
  *  `leaving(navigate)` runs a navigation the probe itself makes: the downloads still going when it starts, and those the
  *  old page starts before the new one arrives, are cut off by it. A 「could not load」 message naming one of those
- *  addresses is not a red; a message naming any other address, and any other message, still is. */
+ *  addresses is not a red; nor is one that comes while the page is leaving, whatever it names: WebKit refuses a fetch() begun
+ *  then without ever saying there was a request (the app's downloads for later go on until the page is gone). A message naming
+ *  any other address, and any other message, still is. */
 export function collectConsoleErrors(page) {
   const seen = [];
   const going = new Set();
@@ -116,15 +118,18 @@ export function collectConsoleErrors(page) {
   let navigating = false;
   page.on("request", (r) => { going.add(r); if (navigating) cut.add(r.url()); });
   for (const over of ["requestfinished", "requestfailed"]) page.on(over, (r) => going.delete(r));
-  page.on("pageerror", (e) => seen.push({ name: `uncaught: ${consoleErrorName(String(e), "")}`, text: String(e), url: "" }));
-  page.on("console", (m) => { if (m.type() === "error") seen.push({ name: consoleErrorName(m.text(), m.location().url), text: m.text(), url: m.location().url }); });
+  page.on("pageerror", (e) => seen.push({ name: `uncaught: ${consoleErrorName(String(e), "")}`, text: String(e), url: "", navigating }));
+  page.on("console", (m) => { if (m.type() === "error") seen.push({ name: consoleErrorName(m.text(), m.location().url), text: m.text(), url: m.location().url, navigating }); });
   return {
     async leaving(navigate) {
       for (const r of going) cut.add(r.url());
       navigating = true;
       try { return await navigate(); } finally { navigating = false; }
     },
-    errors: () => seen.filter((e) => !cut.has(cutOffAddress(e.text, e.url))),
+    errors: () => seen.filter((e) => {
+      const address = cutOffAddress(e.text, e.url);
+      return address === null || !(e.navigating || cut.has(address));
+    }),
   };
 }
 

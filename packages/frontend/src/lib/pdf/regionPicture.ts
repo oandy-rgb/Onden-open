@@ -12,20 +12,22 @@ const TARGET_WIDTH_PX = 1200;
 const MAX_PIXELS = 16_000_000;
 
 /** The part of page `pageNumber` of `file` inside `area` (page units, the page `unitsWide` wide) as an image address, with
- *  the page's size in units; null when the file or the page cannot be read. */
+ *  the page's size in units; null when there is no such page for this reader: the file is gone or refused, or has fewer
+ *  pages. Rejects when it could not be drawn now (no connection, no room): asked again later, it may be. */
 export async function pdfRegionPicture(file: string, pageNumber: number, area: { x: number; y: number; w: number; h: number }, unitsWide = 1000): Promise<{ href: string; page: { width: number; height: number }; unshown?: boolean } | null> {
+  const { attachmentContent, isAttachmentRefused } = await import("../pdfCopies");
   let task: { destroy(): Promise<void> } | null = null;
   let release = () => {};
   try {
     const core = await loadPdfCore();
     // The copy kept on this device when there is one, after the server's say (lib/pdfCopies); a refusal draws nothing.
-    const { attachmentContent } = await import("../pdfCopies");
     const content = await attachmentContent(file);
     release = content.release;
     const { source } = content;
     const opened = openPdf(core, typeof source === "string" ? source : await source.arrayBuffer());
     task = opened;
     const doc = await opened.promise;
+    if (pageNumber > doc.numPages) return null;
     const page = await doc.getPage(pageNumber);
     const base = page.getViewport({ scale: 1 });
     const units = unitsWide / base.width; // units per PDF point
@@ -37,7 +39,7 @@ export async function pdfRegionPicture(file: string, pageNumber: number, area: {
     canvas.width = Math.max(1, Math.round(area.w * perUnit));
     canvas.height = Math.max(1, Math.round(area.h * perUnit));
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) throw new Error("no canvas to draw on");
     // Only the area is drawn: the page shifted so the area's corner is at the canvas's.
     const scale = perUnit * units;
     const { unshown } = await drawPdfPage(page, { canvasContext: context, canvas, viewport: page.getViewport({ scale }), transform: [1, 0, 0, 1, -area.x * perUnit, -area.y * perUnit] }).promise;
@@ -54,8 +56,10 @@ export async function pdfRegionPicture(file: string, pageNumber: number, area: {
     canvas.width = 0;
     canvas.height = 0;
     return { href, page: { width: unitsWide, height: pageHeight }, ...(unshown && { unshown }) };
-  } catch {
-    return null;
+  } catch (error) {
+    // `missing`: pdf.js asked the address itself, and the server has no such file.
+    if (isAttachmentRefused(error) || (error as { missing?: boolean } | null)?.missing === true) return null;
+    throw error;
   } finally {
     void task?.destroy().catch(() => null);
     release();

@@ -95,17 +95,21 @@ export function drawingSvg(nodeId: string): Promise<string | null> {
   });
 }
 
-/** The part of one page of the note's drawing inside `region` (`![[drawing|ink=…]]`): the picture, or
- *  why there is none (the page is gone, nothing is drawn there now, the rectangle is off the page). */
-export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkRegionPicture> {
+/** What there is to show of a quoted area. `picture`: the picture, or why there is none (the page is gone, nothing is drawn
+ *  there now, the rectangle is off the page). Where it could not be read or drawn now, the last picture of it, or null when
+ *  there was none. `whole`: false when that, or a hole in the picture, makes it worth asking again. */
+type RegionAnswer = { picture: InkRegionPicture | null; whole: boolean };
+
+/** The part of one page of the note's drawing inside `region` (`![[drawing|ink=…]]`). Never rejects. */
+export function drawingRegion(nodeId: string, region: InkRegion): Promise<RegionAnswer> {
   const key = regionKey(nodeId, region);
   const serial = drawingChangeSerial(nodeId);
-  return drawingValues(nodeId).then(async ({ stored, text, images, pages, pagesInk }) => {
+  return drawingValues(nodeId).then(async ({ stored, text, images, pages, pagesInk }): Promise<RegionAnswer> => {
     const pdf = pdfPageOf(pages, region.page);
     const ink = pdf ? null : pageHandwriting(stored, region.page);
     const version = `${ink}\u0000${text}\u0000${images}\u0000${pdf ? `${pages}\u0000${pagesInk}` : ""}`;
     const cached = regions.get(key);
-    if (cached?.complete && cached.version === version) return cached.picture;
+    if (cached?.complete && cached.version === version) return { picture: cached.picture, whole: true };
     await loadEdgeCovers(images);
     const imageSrc = (src: string) => mediaSrc(src, { apiBase: getApiBase() });
     const stickerSrc = Object.assign((src: string) => imageSrc(src), { cover: stickerCoverOf });
@@ -121,8 +125,8 @@ export function drawingRegion(nodeId: string, region: InkRegion): Promise<InkReg
     } else picture = inkRegionToSvg(ink, region, layers);
     // A slow PDF page may come back after a later change was drawn: that one stays the last.
     if (serial === drawingChangeSerial(nodeId)) regions.set(key, { version, picture, complete });
-    return picture;
-  });
+    return { picture, whole: complete };
+  }).catch(() => ({ picture: lastDrawingRegion(nodeId, region), whole: false }));
 }
 
 /** The picture `drawingRegion` last gave for this area, to show at once while it is asked again; null when there is none. */

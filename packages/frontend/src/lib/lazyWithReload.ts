@@ -173,7 +173,8 @@ async function probeFile(failure: unknown): Promise<"gone" | "served" | "silent"
 }
 
 /** Stylesheets that did not load. Vite asks for each one once per page: importing the screen again would
- *  succeed without its stylesheet, so asking again has to link it here first. */
+ *  succeed without its stylesheet, so asking again has to link it here first. One that is lost again is
+ *  asked for with the next screen that fails: this one opens without it, rather than not at all. */
 const lostStyles = new Set<string>();
 
 function noteLostStyle(failure: unknown): void {
@@ -182,12 +183,12 @@ function noteLostStyle(failure: unknown): void {
 }
 
 async function restoreLostStyles(): Promise<void> {
-  await Promise.all([...lostStyles].map((href) => new Promise<void>((resolve, reject) => {
+  await Promise.all([...lostStyles].map((href) => new Promise<void>((resolve) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = href;
     link.onload = () => { lostStyles.delete(href); resolve(); };
-    link.onerror = () => { link.remove(); reject(new Error(`Unable to preload CSS for ${href}`)); };
+    link.onerror = () => { link.remove(); resolve(); };
     document.head.appendChild(link);
   })));
 }
@@ -306,29 +307,22 @@ export function lazyWithReload<T extends ComponentType<any>>(
   const load = async () => {
     // The screen's wording is registered before it first renders (lib/i18n dictionariesReady).
     const [mod] = await Promise.all([factory(), dictionariesReady()]);
-    // Vite resolves the import to undefined when a vite:preloadError
-    // listener (below) took the failure over.
-    return mod?.default ? mod : null;
+    return mod;
   };
   return lazy(async () => {
-    let failure: unknown = new Error("Failed to fetch dynamically imported module (resolved empty)");
+    let failure: unknown;
     try {
-      const mod = await load();
-      if (mod) return mod;
+      return await load();
     } catch (error) {
       if (!isChunkLoadError(error)) throw error;
       noteLostStyle(error);
       if (await reloadForStaleChunk(error)) return NEVER;
       failure = error;
     }
-    // Vite already probed the named file. A second, nameless probe of /
-    // could turn a transient failure into a spurious reload.
-    if (await reloading) return NEVER;
     // The page stays, so ask once more: a browser that keeps a failed import answers the same again.
     try {
       await restoreLostStyles();
-      const mod = await load();
-      if (mod) return mod;
+      return await load();
     } catch (error) {
       if (!isChunkLoadError(error)) throw error;
     }
@@ -338,16 +332,17 @@ export function lazyWithReload<T extends ComponentType<any>>(
 }
 
 /** Vite's own signal for a failed chunk or CSS preload (and, in Vite 7, a
- *  failed dynamic import of the module itself). Taking it over
- *  (preventDefault) makes the import resolve undefined instead of throwing;
- *  only do that when the reload will happen. Idempotent; returns an uninstaller. */
+ *  failed dynamic import of the module itself): also the plain `import()`s, which
+ *  do not go through lazyWithReload, reload the page once. The failure itself is
+ *  left as it is (no preventDefault: the import would then resolve undefined, and
+ *  every caller would read a missing file as an empty module). Idempotent; returns
+ *  an uninstaller. */
 let installed: (() => void) | null = null;
 export function installChunkReloadHandler(target: Window = window): () => void {
   if (installed) return installed;
   const onPreloadError = (event: Event) => {
     noteLostStyle((event as Event & { payload?: unknown }).payload);
     if (!canAutoReload()) return;
-    event.preventDefault();
     console.warn("[chunk] a code-split file is missing (new deploy?): reloading once", (event as Event & { payload?: unknown }).payload);
     void reloadForStaleChunk((event as Event & { payload?: unknown }).payload);
   };

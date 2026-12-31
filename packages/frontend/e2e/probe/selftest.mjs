@@ -102,17 +102,22 @@ for (const [label, html, expect] of [["a console.error is caught", "<body>x<scri
   const done = request("https://x.test/assets/done.js");
   page.emit("request", done);
   page.emit("requestfinished", done);
-  await watched.leaving(async () => { page.emit("request", request("https://x.test/")); });
+  await watched.leaving(async () => {
+    page.emit("request", request("https://x.test/"));
+    fail("x.test/assets/never-sent.css"); // no request was ever announced for it
+    page.emit("pageerror", "ReferenceError: while leaving");
+  });
   page.emit("request", request("https://x.test/assets/after.js"));
   fail("x.test/assets/before.js");
   fail("x.test/");
   page.emit("console", { type: () => "error", text: () => "Fetch API cannot load https://x.test/ due to access control checks.", location: () => ({ url: "https://x.test/" }) });
-  check("loads cut off by the page change do not count", watched.errors().length === 0);
+  check("loads cut off by the page change do not count, another error then does", watched.errors().length === 1 && watched.errors()[0].text === "ReferenceError: while leaving");
+  fail("x.test/assets/never-sent.css");
   fail("x.test/assets/done.js");
   fail("x.test/assets/after.js");
   page.emit("pageerror", "TypeError: undefined is not an object");
   page.emit("console", { type: () => "error", text: () => "Failed to load resource: the server responded with a status of 404 (Not Found)", location: () => ({ url: "https://x.test/assets/before.js" }) });
-  check("every other error still counts (a finished or later load, another error, a status answer)", watched.errors().length === 4);
+  check("every other error still counts (a finished or later load, another error, a status answer, an address refused while leaving and again later)", watched.errors().length === 6);
 }
 check("a failed request is named by its path, not host or query", consoleErrorName("Failed to load resource", "https://x.test/assets/initdb.wasm?v=3") === "/assets/initdb.wasm");
 {

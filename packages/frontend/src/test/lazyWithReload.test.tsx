@@ -81,6 +81,19 @@ describe("lazyWithReload", () => {
     expect(await screen.findByText("styled")).toBeTruthy();
   });
 
+  it("a stylesheet lost for good opens the screen without it, not the error screen", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    const factory = vi.fn<() => Promise<{ default: () => React.ReactElement }>>()
+      .mockRejectedValueOnce(new Error("Unable to preload CSS for /_astro/Foo.abc123.css"))
+      .mockResolvedValue({ default: () => <div>plain</div> });
+    const linked = vi.spyOn(document.head, "appendChild").mockImplementation((node) => node);
+    mount(lazyWithReload(factory));
+    await waitFor(() => expect(linked).toHaveBeenCalled());
+    act(() => { (linked.mock.calls[0]![0] as HTMLLinkElement).onerror!(new Event("error")); });
+    expect(await screen.findByText("plain")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("offline, a failed import is not a deploy: no reload, the error screen shows", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     expect(canAutoReload()).toBe(false);
@@ -237,14 +250,15 @@ describe("lazyWithReload", () => {
   });
 
   it("a healthy file after a Vite error does not trigger a second probe of the homepage", async () => {
-    const probe = vi.fn(async (_url: unknown) => new Response("", { status: 200 }));
+    // A request takes longer than the failure needs to reach the screen that asked.
+    const probe = vi.fn(async (_url: unknown) => { await new Promise((resolve) => setTimeout(resolve, 0)); return new Response("", { status: 200 }); });
     vi.stubGlobal("fetch", probe);
     const uninstall = installChunkReloadHandler(window);
     try {
       mount(lazyWithReload(async () => {
-        window.dispatchEvent(Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: chunkError() }));
-        await new Promise(resolve => setTimeout(resolve, 0));
-        return undefined as unknown as { default: React.ComponentType };
+        const failure = chunkError();
+        window.dispatchEvent(Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: failure }));
+        throw failure;
       }));
       await screen.findByRole("alert");
       // One probe for each of the two times the screen was asked for, always of the named file, never of "/".
@@ -286,12 +300,12 @@ describe("lazyWithReload", () => {
 });
 
 describe("vite:preloadError", () => {
-  it("takes the failure over and reloads once", async () => {
+  it("reloads once and leaves the failure an error", async () => {
     const uninstall = installChunkReloadHandler(window);
     try {
       const event = new Event("vite:preloadError", { cancelable: true });
       window.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
+      expect(event.defaultPrevented).toBe(false);
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     } finally { uninstall(); }
   });
@@ -308,16 +322,30 @@ describe("vite:preloadError", () => {
     } finally { uninstall(); }
   });
 
-  it("an import Vite resolved empty (after preventDefault) waits for the reload", async () => {
+  // Vite's own import(): it tells the page, and only a taken-over event makes it answer undefined instead of throwing.
+  const viteImport = (): Promise<{ default: React.ComponentType; ready: () => void }> => {
+    const failure = chunkError();
+    const event = Object.assign(new Event("vite:preloadError", { cancelable: true }), { payload: failure });
+    window.dispatchEvent(event);
+    return event.defaultPrevented ? Promise.resolve(undefined as never) : Promise.reject(failure);
+  };
+
+  it("a screen that reads its module before showing waits for the reload", async () => {
     const uninstall = installChunkReloadHandler(window);
     try {
-      const Lazy = lazyWithReload(async () => {
-        window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
-        return undefined as unknown as { default: React.ComponentType };
-      });
-      mount(Lazy);
+      mount(lazyWithReload(() => viteImport().then((mod) => { mod.ready(); return mod; })));
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole("alert")).toBeNull();
+    } finally { uninstall(); }
+  });
+
+  it("when no server answers, that screen says this part could not be loaded, not that something went wrong", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    const uninstall = installChunkReloadHandler(window);
+    try {
+      mount(lazyWithReload(() => viteImport().then((mod) => { mod.ready(); return mod; })));
+      expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load this part of Onden");
+      expect(reload).not.toHaveBeenCalled();
     } finally { uninstall(); }
   });
 });

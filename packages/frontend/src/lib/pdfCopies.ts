@@ -47,6 +47,8 @@ interface AttachmentContent {
 class AttachmentRefused extends Error {
   override name = "AttachmentRefused";
 }
+/** Whether `error` says this account may not have the file, not that it could not be had now. */
+export const isAttachmentRefused = (error: unknown): boolean => error instanceof AttachmentRefused;
 
 const PDF = "application/pdf";
 const SIZE = "X-Onden-Size";

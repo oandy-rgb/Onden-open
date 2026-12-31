@@ -66,18 +66,30 @@ test("the loading screen reloads once, then says so, when the app's code never a
   expect(opened).toBe(2);
 });
 
-// Lost while the app is still opening (the workspace's own file): it comes up by itself, whether this browser would ask
-// for the file again in the same page or not, and never by reloading more than once.
-for (const [name, times, error] of [["once", 1, "failed"], ["twice", 2, "failed"], ["cut off", 1, "aborted"], ["cut off twice", 2, "aborted"]] as const) {
-  test(`the workspace's file is lost ${name} while opening: the app still comes up`, { tag: FAULTS_TAG }, async ({ page }) => {
+// Lost while the app is still opening (the workspace's own file): it comes up by itself, and never by reloading more than once.
+// Where the browser keeps a failed file, each opening of the page has one try: lost in both, the screen says so and its
+// Reload brings the app.
+for (const [name, times, error] of [["once", 1, "failed"], ["twice", 2, "failed"], ["cut off once", 1, "aborted"], ["cut off twice", 2, "aborted"]] as const) {
+  test(`the workspace's file is ${name.startsWith("cut") ? name : `lost ${name}`} while opening: the app still comes up`, { tag: FAULTS_TAG }, async ({ page }) => {
+    await page.route("**/lost-once-page", (route) => route.fulfill({ contentType: "text/html", body: "<p>" }));
+    await page.goto("/lost-once-page");
+    const oneTryEach = await keepsFailedImports(page);
     let opened = 0;
     page.on("request", (request) => { if (request.isNavigationRequest()) opened++; });
     let lost = 0;
     await page.route(/\/_astro\/BuilderWorkspace\.[^/]*\.js$/, (route) =>
       (route.request().method() === "GET" && lost < times ? (lost++, route.abort(error)) : route.fallback()));
-    await ready(page);
-    expect(lost).toBe(times);
-    expect(opened).toBeLessThanOrEqual(2);
+    if (oneTryEach && times === 2) {
+      await page.goto("/?view=notes");
+      await expect(wholeAppError(page)).toBeVisible({ timeout: 30_000 });
+      expect([lost, opened]).toEqual([2, 2]);
+      await page.getByRole("button", { name: "Reload" }).click();
+      await expect(page.locator(".app-topbar nav").first()).toBeVisible({ timeout: 30_000 });
+    } else {
+      await ready(page);
+      expect(lost).toBe(times);
+      expect(opened).toBeLessThanOrEqual(2);
+    }
     await expect(wholeAppError(page)).toHaveCount(0);
   });
 }

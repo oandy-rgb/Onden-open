@@ -75,7 +75,7 @@
 .cal-filter-sheet .cal-sources { padding: 0 var(--ac-space-4) var(--ac-space-6); }
 .cal-filter-sheet .cal-source { min-height: var(--ac-tap); }
 .cal-nav-today { color: var(--ac-accent); }
-.cal-span-menu { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding-inline: var(--ac-space-2) var(--ac-space-4); gap: var(--ac-space-1); font-size: var(--ac-fs-ui-touch); color: var(--ac-muted); }
+.cal-span-menu { flex: none; min-width: var(--ac-tap); min-height: var(--ac-tap); padding-inline: var(--ac-space-1) var(--ac-space-4); gap: var(--ac-space-1); font-size: var(--ac-fs-ui-touch); color: var(--ac-muted); }
 /* The week over 天: a letter, the day's number in a circle when it is the one shown, a dot when it holds something. */
 .cal-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: none; padding-bottom: var(--ac-space-4); }
 .cal-week-day { display: flex; min-width: 0; min-height: var(--ac-tap); flex-direction: column; align-items: center; gap: var(--ac-space-1); padding: 0; border: 0; background: none; font: inherit; color: var(--ac-ink); cursor: pointer; }
@@ -263,7 +263,7 @@
 .day-now { position: absolute; top: var(--top); left: -2px; right: -2px; height: 0; border-top: var(--ac-border-medium) solid var(--ac-danger); pointer-events: none; z-index: var(--z-local-3); }
 .day-now::before { content: ""; position: absolute; left: -5px; top: -7px; width: 12px; height: 12px; border-radius: var(--ac-radius-full); background: var(--ac-danger); }
 /* Now's time in the hours' gutter, level with the line. */
-.tg-now-label { position: absolute; top: calc(var(--top) - 8px); right: var(--ac-space-2); font-size: var(--onden-text-xs, 11px); font-weight: var(--ac-fw-semibold); color: var(--ac-danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tg-now-label { position: absolute; top: calc(var(--top) - 8px); right: var(--ac-space-2); font-size: var(--onden-text-xs, 11px); color: var(--ac-danger); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 
 /* 去年今天 */

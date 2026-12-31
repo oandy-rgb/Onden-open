@@ -255,7 +255,7 @@ async function after(prepared: Prepared, bundle: ReceivedBundle): Promise<void> 
   // a note deleted for good here with no trash first on this node (both came in one bundle): its row is gone, so no hook can ask whether the site showed it; the
   // site's rebuild drops whatever it no longer finds (a request too many costs one push, a missed takedown a leak)
   const audience = moved.length > 0 || gone.length > 0 || of("spaces.capabilities").length > 0;
-  if (audience) await step("the hooks of a space's audience", [], () => spaceAudienceCommitted({ workspaceId, actor }, RECEIVED));
+  if (audience) await step("the hooks of a space's audience", [], () => spaceAudienceCommitted({ workspaceId, actor, ...(gone.length ? { purged: true as const } : {}) }, RECEIVED));
 
   // an operator the main server removed: what they asked for that waits here for the owner goes with them, by the function the removal itself uses
   // (services/actors.ts removeActor), recorded in this transaction. The queue is this node's own, so no bundle brings the withdrawal.

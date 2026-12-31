@@ -1,6 +1,7 @@
-// A database failure at the n-th writing statement of one piece of work (properties/writeFault.property.integration). It wraps the one place each engine
+// A database failure at the n-th writing statement of one piece of work (`underFault`), or at every statement that matches
+// (`timingOutEvery`). It wraps the one place each engine
 // runs a statement (pg's Client#query on a real Postgres, PglitePool#run on PGlite), as helpers/chaosSql.ts does, and counts
-// only what runs inside `underFault`'s async context, so another request or background job never takes the fault.
+// only what runs inside that work's async context, so another request or background job never takes the fault.
 //
 // The statement is REPLACED by one the server itself fails on, so the transaction is left aborted exactly as a real failure
 // leaves it (a later COMMIT rolls back; a catch that carries on finds nothing to carry on with):
@@ -15,7 +16,7 @@ export type FaultKind = "disk_full" | "timeout" | "cut" | "lost_reply";
 /** What the database says when the fault is one of the server's: a response body must never repeat it to the person. */
 export const FAULT_MESSAGE = "could not extend file onden-injected";
 
-type Plan = { at: number; kind: FaultKind; only?: RegExp; seen: number; fired: string | null; closed: boolean };
+type Plan = { at: number; kind: FaultKind; only?: RegExp; /** every statement that matches, reads too, and not only the `at`-th write */ every?: RegExp; seen: number; fired: string | null; closed: boolean };
 const context = new AsyncLocalStorage<Plan>();
 
 const WRITES = /^\s*(INSERT|UPDATE|DELETE|COMMIT)\b|^\s*WITH\b[\s\S]*?\b(INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+\w+\s+(AS\s+\w+\s+)?SET)\b/i;
@@ -27,10 +28,12 @@ const REPLACEMENT: Record<Exclude<FaultKind, "lost_reply">, string> = {
   cut: "SELECT pg_terminate_backend(pg_backend_pid()), pg_sleep(5)",
 };
 
-/** The fault this statement takes, if it is the plan's n-th write. */
+/** The fault this statement takes, if any: it is one of the plan's `every`, or its n-th write. */
 function taken(text: string): Plan | null {
   const plan = context.getStore();
-  if (!plan || plan.closed || plan.fired !== null || !WRITES.test(text) || (plan.only && !plan.only.test(text))) return null;
+  if (!plan || plan.closed) return null;
+  if (plan.every) return plan.every.test(text) ? plan : null;
+  if (plan.fired !== null || !WRITES.test(text) || (plan.only && !plan.only.test(text))) return null;
   if (++plan.seen !== plan.at) return null;
   plan.fired = text.replace(/\s+/g, " ").trim().slice(0, 100);
   return plan;
@@ -70,5 +73,12 @@ export async function installStatementFaults(): Promise<void> {
 export async function underFault<T>(at: number, kind: FaultKind, work: () => Promise<T>, only?: RegExp): Promise<{ value: T; writes: number; fired: string | null }> {
   const plan: Plan = { at, kind, only, seen: 0, fired: null, closed: false };
   try { return { value: await context.run(plan, work), writes: plan.seen, fired: plan.fired }; }
+  finally { plan.closed = true; }
+}
+
+/** Run `work`; every statement inside it that matches, read or write, times out in the database each time it is run. */
+export async function timingOutEvery<T>(statement: RegExp, work: () => Promise<T>): Promise<T> {
+  const plan: Plan = { at: 0, kind: "timeout", every: statement, seen: 0, fired: null, closed: false };
+  try { return await context.run(plan, work); }
   finally { plan.closed = true; }
 }

@@ -21,7 +21,7 @@ export async function nodeContentCommitted(change: NodeContentCommit, origin: Ho
  *  does, and the undo of one). Core first, as for content: the note claims
  *  the uploads its new value is the first to reference (a media field's
  *  cover), and new or dropped `aliases` re-link the notes that `[[name]]` it;
- *  both throw with the write. The module hooks after them never throw. */
+ *  both throw with the write. Of the module hooks after them, only takedownNotRecorded fails it (spine/nodeHooks.ts). */
 export async function nodeAttributeCommitted(change: NodeAttributeCommit, origin: HookOrigin = {}): Promise<void> {
   if (change.value !== null) await claimUploadedMedia(change.workspaceId, change.nodeId, change.value);
   if (change.key === "aliases") await relinkTarget(change.workspaceId, [change.nodeId]);

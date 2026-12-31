@@ -33,6 +33,7 @@ import { resourceMetadataUrl, signInAddress } from "./services/aiSignIn.js";
 import { actorGoneDuring } from "./spine/currentActor.js";
 import type { ActorCtx } from "./types.js";
 import { WorkspaceBusyError } from "./spine/eventLock.js";
+import { isTakedownNotRecorded, TAKEDOWN_NOT_RECORDED } from "./spine/nodeHooks.js";
 import { RateLimitError } from "./services/agentTools/index.js";
 
 import { NodeUpdateError } from "./services/nodeUpdate.js";
@@ -79,6 +80,11 @@ export async function apiOnError(err: Error, c: Context): Promise<Response> {
   if (err instanceof WorkspaceBusyError) {
     c.header("Retry-After", String(err.retryAfterSeconds));
     return c.json({ error: err.code, retry_after_seconds: err.retryAfterSeconds }, 503);
+  }
+  // The website's takedown could not be stored: nothing was written, and a queue sends it again (500).
+  if (isTakedownNotRecorded(err)) {
+    log.error("http", "takedown not recorded", { path: linePath(c.req.path), err: err.cause });
+    return c.json({ error: TAKEDOWN_NOT_RECORDED }, 500);
   }
   if (err instanceof ActorGoneError) logActorGone(c);
   const s = spineErrorStatus(err);

@@ -4318,6 +4318,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Someone with this email is already a member.": "用這個電子郵件的人已經是成員了。",
   "Use the invitation link to finish joining this workspace.": "請用邀請連結完成加入這個工作區。",
   "Only the workspace owner can do that.": "只有工作區擁有者可以這樣做。",
+  "The public website couldn't be updated, so nothing was changed. Try again.": "公開網站沒能跟著更新，所以這次什麼都沒改。請再試一次。",
   "This task is a line in a note you can't edit, so it wasn't moved. Ask someone who can edit that note to take it out first.": "這個任務是一則你不能編輯的筆記裡的一行，所以沒有搬移。請能編輯那則筆記的人先把它從筆記取出。",
   "This note's PDF is now shown as its pages, so this older change can't be put back the way it was. To get an earlier drawing back, open the note's history and choose “Go back to this drawing” on it.": "這則筆記的 PDF 已經變成它的頁面，這個較早的修改不能照原樣放回去。要找回以前的筆跡，請打開筆記的歷史，在那張筆跡上選「回到這張」。",
   "This task's line is no longer in its note, so nothing was deleted. Reopen the note and try again.": "這個任務的那一行已經不在筆記裡了，所以沒有刪除任何東西。請重新開啟筆記再試一次。",

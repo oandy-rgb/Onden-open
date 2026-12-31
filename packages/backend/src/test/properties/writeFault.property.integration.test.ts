@@ -175,9 +175,9 @@ async function faultFailures(r: MountedRoute, clean: SweepSide, side: SweepSide)
   const before = await settledSnapshot(side.ws);
   const warnings = vi.spyOn(log, "warn");
   const run = await faulted(side, at, kind, req, key);
-  // #3693: a module's hook records its follow-up work (the site's rebuild) in a savepoint of its own; when that write fails
-  // the person's change commits without it (its own case below; PROPS_INCLUDE_KNOWN=1 reports it here)
-  const hookLost = !INCLUDE_KNOWN && warnings.mock.calls.some(([where]) => where === "nodeHooks");
+  // a module's hook records its follow-up work (the site's rebuild) in a savepoint of its own; when that write fails and
+  // nothing is taken off the site, the person's change commits without it (a takedown fails whole: its own case below)
+  const hookLost = warnings.mock.calls.some(([where]) => where === "nodeHooks");
   warnings.mockRestore();
   if (!run.fired) return { failures: [], fired: false };
   const first = run.value;
@@ -337,11 +337,13 @@ describe.skipIf(!enabled)("a database failure in the middle of a write (real app
     expect(spent && unlike(whole.shape, failed.shape).length > 0).toBe(false);
   });
 
-  itFailsBecause(/to be greater than/)("KNOWN #3693: a failed site rebuild request after trashing a tag is not answered as done", async () => {
+  it("a failed site rebuild request after trashing a tag is not answered as done", async () => {
     const route = routes.find((r) => r.path === TAG_MERGE)!;
     const content = WRITE_CONTENT[keyOf(route)]!;
     const who = await sideOf("wfHook");
     const own = await buildSweepObjects(who, "H", fieldsUsed(content));
+    // a public site: with none, there is nothing a lost request would leave up
+    await q(`INSERT INTO publish_snapshots (workspace_id, title, event_cursor, payload) VALUES ($1, 'Site', 0, '{"nodes": []}')`, [who.ws]);
     const rebuilds = async () => Number((await q<{ n: string }>(`SELECT count(*) AS n FROM outbox WHERE workspace_id = $1 AND effect_kind = 'site_rebuild'`, [who.ws])).rows[0]!.n);
     const before = await rebuilds();
     let fired: string | null = null;
@@ -351,7 +353,7 @@ describe.skipIf(!enabled)("a database failure in the middle of a write (real app
       return run.value;
     });
     expect(fired).toContain("INSERT INTO outbox");
-    // either the merge is refused, or it is done with the rebuild it owes
-    if (ok(answer)) expect(await rebuilds()).toBeGreaterThan(before);
+    expect(ok(answer)).toBe(false);
+    expect(await rebuilds()).toBe(before);
   });
 });

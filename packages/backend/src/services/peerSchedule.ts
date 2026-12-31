@@ -37,6 +37,7 @@ import type { PeerHubSync } from "@onden/markdown/contract";
 import type { ExchangeOutcome } from "./peerExchange.js";
 import { normalizeHave, unsentRowsOf, type Have } from "../spine/stampedBundle.js";
 import { localNodeId } from "../spine/stamps.js";
+import { TAKEDOWN_NOT_RECORDED } from "../spine/nodeHooks.js";
 
 /** §2.4: how long the device waits after a write for the next one, and the longest a waiting write is held while the owner keeps typing. */
 const WRITE_QUIET_MS = 5_000;
@@ -73,8 +74,9 @@ export const keptRefusalCode = ({ step, code }: { step: string; code: string }):
  *  in reach, an upgrade carries a table; services/peerExchange.ts assertOwnNodeTransport), the switch off on the centre. */
 const OWNER_WAIT_CODES = ["peer_assumption_members", "peer_assumption_scope", "peer_assumption_tables", "peer_transport_off"];
 const WAIT_CODES = new Set(["peer_clock_apart", "stamp_clock_ahead", OWN_STAMPS_AHEAD, ...OWNER_WAIT_CODES]);
-/** No answer: the network's, never the centre's word. */
-const RETRY_CODES = new Set(["peer_unreachable"]);
+/** No answer: the network's, never the centre's word. And a takedown the centre could not store just now (spine/nodeHooks.ts): nothing of it was
+ *  taken, so the same bundle is offered again. */
+const RETRY_CODES = new Set(["peer_unreachable", TAKEDOWN_NOT_RECORDED]);
 /** A bundle one end could not take because of a fault in that end's code (spine/receivedDerivation.ts `deriving`; services/stuckBundle.ts keeps on which notes):
  *  the same bundle fails until that end runs a version without the fault, so it is offered again with the backoff of no answer, never stopped for good. */
 const AFTER_A_FIX_CODES = new Set(["bundle_derivation_failed"]);

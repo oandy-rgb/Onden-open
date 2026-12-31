@@ -129,7 +129,6 @@ const ERROR_PENDING: Exceptions = {
   "modules/rss/RssSheets.css": "pending: .rss-sheet-error is still used by RssSourceSheet, which an open PR is editing",
   "components/ServerSetup.css": "not migrated in this batch (first-connection screen)",
   "components/NodeAttributesPanel.css": "not migrated in this batch",
-  "components/collections/CollectionView.css": "not migrated in this batch (cv-error, cell and quick-add errors)",
   "components/views/BaseRenderer.css": "not migrated in this batch",
   "components/PdfNodeView.css": "not migrated in this batch",
   "components/OndenQueryBlock.css": "not migrated in this batch",

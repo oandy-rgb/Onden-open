@@ -5,10 +5,10 @@ import { test, expect, type Page } from "@playwright/test";
 import { ready, BASE, H } from "./helpers";
 
 const EXPECTED: Record<string, string[]> = {
-  "read-only": ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "queryView"],
-  organizer: ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "queryView", "applyTag", "removeTag", "updateNode"],
-  researcher: ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "queryView", "applyTag", "removeTag", "updateNode", "createNode", "proposeTagPack"],
-  publisher: ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "queryView", "applyTag", "removeTag", "updateNode", "createNode", "proposeTagPack", "publishSite"],
+  "read-only": ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks"],
+  organizer: ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "applyTag", "removeTag", "updateNode"],
+  researcher: ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "applyTag", "removeTag", "updateNode", "createNode", "proposeTagPack"],
+  publisher: ["searchNodes", "getNode", "getAttachment", "semanticSearch", "suggestLinks", "applyTag", "removeTag", "updateNode", "createNode", "proposeTagPack", "publishSite"],
 };
 
 async function openTokens(page: Page, agentName: string) {

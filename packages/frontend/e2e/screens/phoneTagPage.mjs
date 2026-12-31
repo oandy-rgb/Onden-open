@@ -26,11 +26,5 @@ export default {
       await page.waitForTimeout(800);
     }],
     ["打開「⋯」", async (page) => { await page.getByRole("button", { name: "標籤動作" }).click(); }],
-    ["加一個看板檢視", async (page) => {
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "新增檢視" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: /看板/ }).or(page.getByRole("menuitem", { name: /看板/ })).first().click();
-      await page.waitForTimeout(1500);
-    }],
   ],
 };

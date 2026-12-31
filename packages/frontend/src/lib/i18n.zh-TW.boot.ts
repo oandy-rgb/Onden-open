@@ -152,8 +152,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   "Review": "複習",
   "Space": "空白鍵",
-  "Board": "看板",
-  "Calendar": "月曆",
   "Review cards under this note": "複習這篇筆記底下的卡片",
   "reading": "閱讀中",
   "active": "進行中",
@@ -237,7 +235,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
 
   // ── Lens strip / nav labels (LensStrip, HomeStart) ──
   "Editor": "編輯器",
-  "Table": "表格",
   "Tasks": "任務",
   "Schedule": "日程",
   "Graph": "關係圖",
@@ -301,7 +298,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This part of Onden is not on this device yet. Reconnect, then reload. Your notes are safe.":
     "這部分還沒存到這台裝置上。連上網路後重新載入即可，你的筆記是安全的。",
   "Reload": "重新載入",
-  "Back to note": "回到筆記",
   "Resize sidebar": "調整側欄寬度",
   "Resize info pane": "調整資訊欄寬度",
   "name": "名稱",
@@ -407,12 +403,10 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "textarea": "長文字",
   "number": "數字",
   "boolean": "是／否",
-  "date": "日期",
   "select": "單選",
   "media": "媒體",
   "relation": "關聯",
   "bool": "是／否",
-  "Cards": "卡片",
   "Bold": "粗體",
   "Italic": "斜體",
   "Underline": "底線",
@@ -520,10 +514,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "via #{name}": "經由 #{name}",
   "A tag above already has a field with this name. Rename it first.": "上層標籤已有同名欄位，請先改名。",
   "Add a view": "新增檢視",
-  "Date field": "日期欄位",
-  "Columns by": "分欄依據",
-  "Cover": "封面",
-  "Last edited date": "最後編輯日期",
   "Tag actions": "標籤動作",
   "Slides": "簡報",
   "Present as slides": "播放簡報",
@@ -678,4 +668,5 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Hide from the tree": "從樹上隱藏",
   "“{title}” above it is still hidden, so it does not show yet.": "它上面的「{title}」還在隱藏，所以還看不到。",
   "Put back on the tree": "放回樹上",
+  "This version of Onden cannot show this tab.": "這個版本的 Onden 顯示不了這個分頁。",
 };

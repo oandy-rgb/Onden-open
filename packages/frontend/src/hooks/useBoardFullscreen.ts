@@ -11,7 +11,7 @@ export const BOARD_LOCKED_CLASS = "onden-board-locked";
 type Options = {
   /** The board's own tool is the plain 選取: Esc first puts the tool back to it, only the next Esc leaves. */
   toolIsSelect: boolean;
-  /** The board is on screen. A phone's Info screen or the note list hides it, and with the bars hidden too
+  /** The board is on screen. A phone's note list hides it, and with the bars hidden too
    *  the person would have no way back, so full screen ends there. */
   onScreen: boolean;
   /** A phone: the board is always full screen while it is on screen (no button, no Esc), and the person

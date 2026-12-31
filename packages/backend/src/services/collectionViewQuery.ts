@@ -1,5 +1,4 @@
-// The workspace query executor (runWorkspaceQuery) and saved views on it
-// (executeView). docs/architecture/workspace-query.md is the contract.
+// The workspace query executor (runWorkspaceQuery). docs/architecture/workspace-query.md is the contract.
 //
 // runWorkspaceQuery runs one @onden/markdown WorkspaceQuery — a source (a tag's
 // members, a note's subtree, the whole workspace), AND-ed filters, sorts and an
@@ -10,7 +9,7 @@
 // a bare date against a date is a workspace day (localDay.ts). Each row carries
 // its identity and the `columns` asked for, filled in one query (no N+1).
 //
-// It is the one entrance for saved views, onden-query blocks (services/nodeQuery.ts: block nodes in the same list)
+// It is the one entrance for onden-query blocks (services/nodeQuery.ts: block nodes in the same list)
 // and onden-base blocks (services/baseBlockQuery.ts: the filter tree, filter/matchSql.ts), and for what a publish
 // freezes of either. The read rule, the day rule, the page limits and what never lists are all in here.
 //
@@ -34,67 +33,17 @@ import { MAX_OFFSET, pageOf, pageSql, type PageInput } from "./paging.js";
 import type { ExecRow, Page } from "@onden/contract";
 import { BUILT_IN_FIELDS } from "@onden/markdown";
 import { WIKILINK_SQL_PATTERN } from "@onden/markdown/base-query";
-import { PLACE_ATTR, QUERY_PAGE_MAX, queryFromView, type QuerySort, type QuerySource, type WorkspaceQuery } from "@onden/markdown/contract";
+import { PLACE_ATTR, QUERY_PAGE_MAX, type QuerySort, type QuerySource, type WorkspaceQuery } from "@onden/markdown/contract";
 import { liveNodeSql, liveTagNodeSql } from "../spine/nodeSql.js";
 import { readableScopeSql } from "./readPolicy.js";
 import type { ActorCtx } from "../types.js";
 export type { FilterClause };
-
-export interface SortClause {
-  field: string;
-  dir: "asc" | "desc";
-}
-
-/** Where a view's rows come from (docs/architecture/views-as-modules.md
- *  「檢視的來源」): a tag's members, or a note's children. */
-export type ExecSource = { tagId: string; parentId?: never } | { parentId: string; tagId?: never };
-
-export type ExecOptions = ExecSource & {
-  /** Who reads: every row is one this actor may read (readableScopeSql). */
-  actor: ActorCtx | null;
-  workspaceId: string;
-  filters: FilterClause[];
-  sorts: SortClause[];
-  visibleFields: string[];
-  /** Fields the layout places rows by (placementFields): their values are
-   *  filled in `attributes` whether or not the view shows them as columns. */
-  placementFields?: readonly string[];
-  limit?: number;
-  /** Page offset (0-based). */
-  offset?: number;
-  /** Only these notes may be rows (the publish freeze lists published notes only), within what `actor` reads. */
-  within: readonly string[] | null;
-};
-
-/** The fields a saved view's layout places its rows by: the grouping field
- *  (board columns, table groups) and `layout_config`'s calendar date / gallery
- *  cover field. The frontend's placementChanges (LayoutChooser) adds the same
- *  fields to visible_fields; this is the server's half, so a view that does
- *  not list its grouping field still gets its values. */
-export function placementFields(view: { group_by?: string | null; layout_config?: Record<string, unknown> | null }): string[] {
-  const fields = [view.group_by, view.layout_config?.date_field, view.layout_config?.cover_field];
-  return fields.filter((f): f is string => typeof f === "string" && f !== "");
-}
-
-/** A saved view's page size: 200 rows by default, at most 500. */
-export const VIEW_PAGE = { default: 200, max: QUERY_PAGE_MAX };
 
 // Every built-in field is a column a view can sort by (the one list: @onden/markdown sharedContract).
 const SORT_WHITELIST = new Set<string>(BUILT_IN_FIELDS);
 
 /** A page of rows: `total` counts every match across pages, `next` is the next page's offset or null. */
 export type QueryResult = Page<WorkspaceRow> & { total: number; count: number };
-
-/** Run a saved view (its filters and sorts over its source) for `actor`: runWorkspaceQuery on the view's spec. */
-export async function executeView(opts: ExecOptions): Promise<QueryResult> {
-  const source = opts.parentId !== undefined ? { parentId: opts.parentId } : { tagId: opts.tagId };
-  const query = queryFromView(source, opts, { limit: opts.limit ?? VIEW_PAGE.default, offset: opts.offset ?? 0 });
-  return runWorkspaceQuery(opts.actor, opts.workspaceId, query, {
-    columns: [...opts.visibleFields, ...opts.placementFields ?? []],
-    within: opts.within,
-    published: false,
-  });
-}
 
 /** The source as a predicate on `n` (appends its params). `memberTags` receives the tags a tag source names: block
  *  nodes are listed by them. */

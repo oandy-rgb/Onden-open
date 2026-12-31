@@ -17,17 +17,17 @@ describe("buildViewTabs", () => {
   });
 
   it("a tab of a layout the page hides (a note view whose feature is off) is left out, its record kept", () => {
-    const views = [view("s", "slides"), view("a", "table")];
+    const views = [view("s", "slides"), view("a", "handwriting")];
     expect(keys({ views })).toEqual([CONTENT_TAB, "a", "s"]);
     expect(keys({ views, hiddenLayouts: new Set(["slides"]) })).toEqual([CONTENT_TAB, "a"]);
   });
 
   it("saved views become tabs after 內容, in the order given", () => {
-    expect(keys({ views: [view("a", "table"), view("b", "calendar")] })).toEqual([CONTENT_TAB, "a", "b"]);
+    expect(keys({ views: [view("a", "slides"), view("b", "handwriting")] })).toEqual([CONTENT_TAB, "a", "b"]);
   });
 
   it("a note with cards on its board lists 白板 first among the views", () => {
-    expect(keys({ earnsWhiteboard: true, views: [view("a", "table")] })).toEqual([CONTENT_TAB, CANVAS_TAB, "a"]);
+    expect(keys({ earnsWhiteboard: true, views: [view("a", "slides")] })).toEqual([CONTENT_TAB, CANVAS_TAB, "a"]);
   });
 
   it("a whiteboard record the server made (named Canvas) shows under the person's own word for it", () => {
@@ -43,7 +43,7 @@ describe("buildViewTabs", () => {
 
   it("a stored whiteboard record takes its own place and name; a hidden one is not a tab", () => {
     const stored = view("w", "canvas", { name: "My board", pin_order: 1 });
-    const tabs = buildViewTabs({ views: [view("a", "table"), stored, view("b", "kanban")], ...base });
+    const tabs = buildViewTabs({ views: [view("a", "slides"), stored, view("b", "handwriting")], ...base });
     expect(tabs.map((tab) => [tab.key, tab.name])).toEqual([[CONTENT_TAB, "內容"], ["a", "a"], ["b", "b"], [CANVAS_TAB, "My board"]]);
     expect(keys({ earnsWhiteboard: true, views: [view("w", "canvas", { layout_config: { hidden: true } })] })).toEqual([CONTENT_TAB]);
   });
@@ -55,9 +55,9 @@ describe("buildViewTabs", () => {
 
   it("an inherited view is shown but not editable; the others follow canManage", () => {
     // Views are inherited on tags, whose first tab (the list) has no record and stays where it is.
-    const tabs = buildViewTabs({ views: [view("i", "table", { inherited_from: "p", inherited_name: "Parent" }), view("o", "table")], ...base, ownerKind: "tag" });
+    const tabs = buildViewTabs({ views: [view("i", "slides", { inherited_from: "p", inherited_name: "Parent" }), view("o", "slides")], ...base, ownerKind: "tag" });
     expect(tabs.map((tab) => [tab.key, tab.editable, tab.inheritedName])).toEqual([[CONTENT_TAB, false, null], ["i", false, "Parent"], ["o", true, null]]);
-    expect(buildViewTabs({ views: [view("o", "table")], ...base, canManage: false }).every((tab) => !tab.editable)).toBe(true);
+    expect(buildViewTabs({ views: [view("o", "slides")], ...base, canManage: false }).every((tab) => !tab.editable)).toBe(true);
   });
 });
 
@@ -83,14 +83,14 @@ describe("active tab and location", () => {
 });
 
 describe("reorderTabs", () => {
-  const tabs = buildViewTabs({ views: [view("a", "table", { pin_order: 0 }), view("b", "table", { pin_order: 1 }), view("c", "table", { pin_order: 2 })], ...base });
+  const tabs = buildViewTabs({ views: [view("a", "slides", { pin_order: 0 }), view("b", "slides", { pin_order: 1 }), view("c", "slides", { pin_order: 2 })], ...base });
   // Indexes count every tab, 「內容」 included (it is index 0 here, with no record).
   it("moves a tab and returns only the places that changed", () => {
     expect(reorderTabs(tabs, "c", 1).map((c) => [c.tab.key, c.pinOrder])).toEqual([["c", 0], ["a", 1], ["b", 2]]);
     expect(reorderTabs(tabs, "a", 1)).toEqual([]);
   });
   it("a whiteboard without a record is stored with its new place", () => {
-    const withBoard = buildViewTabs({ views: [view("a", "table")], ...base, earnsWhiteboard: true });
+    const withBoard = buildViewTabs({ views: [view("a", "slides")], ...base, earnsWhiteboard: true });
     expect(reorderTabs(withBoard, CANVAS_TAB, 2).map((c) => [c.tab.key, c.pinOrder])).toEqual([[CANVAS_TAB, 1]]);
   });
   it("「內容」 with no record moves too (owner 2026-11-23): leaving the front, it is returned with its place, and every tab is numbered from it", () => {
@@ -100,14 +100,14 @@ describe("reorderTabs", () => {
     expect(reorderTabs(tabs, CONTENT_TAB, 0)).toEqual([]);
   });
   it("a tag's list (the first tab, no record to store) keeps its place: nothing moves in front of it, and it does not move", () => {
-    const tag = buildViewTabs({ views: [view("a", "table", { pin_order: 0 }), view("b", "table", { pin_order: 1 })], ...base, ownerKind: "tag" });
+    const tag = buildViewTabs({ views: [view("a", "slides", { pin_order: 0 }), view("b", "slides", { pin_order: 1 })], ...base, ownerKind: "tag" });
     expect(tag.map((tab) => [tab.key, tab.editable])).toEqual([[CONTENT_TAB, false], ["a", true], ["b", true]]);
     expect(reorderTabs(tag, "a", 0)).toEqual([]);
     expect(reorderTabs(tag, "b", 0).map((c) => [c.tab.key, c.pinOrder])).toEqual([["b", 0], ["a", 1]]);
     expect(reorderTabs(tag, CONTENT_TAB, 2)).toEqual([]);
   });
   it("「內容」 with a record moves by its record, like any tab", () => {
-    const stored = buildViewTabs({ views: [view("a", "table", { pin_order: 0 }), view("k", "content", { name: "Content", pin_order: 1 })], ...base });
+    const stored = buildViewTabs({ views: [view("a", "slides", { pin_order: 0 }), view("k", "content", { name: "Content", pin_order: 1 })], ...base });
     expect(stored.map((tab) => tab.key)).toEqual(["a", CONTENT_TAB]);
     expect(reorderTabs(stored, CONTENT_TAB, 0).map((c) => [c.tab.key, c.pinOrder])).toEqual([[CONTENT_TAB, 0], ["a", 1]]);
   });
@@ -142,15 +142,15 @@ describe("「內容」 that can be removed from the tabs (a record of layout con
   it("a note with no record shows 「內容」 first, as every note made before did; it can be moved, and removed when another tab shows", () => {
     const alone = tabsOf([]);
     expect(alone.map((tab) => [tab.key, tab.view, tab.editable, tab.hideable])).toEqual([[CONTENT_TAB, null, true, false]]);
-    const withViews = tabsOf([view("a", "table")], { contentRemovable: true });
+    const withViews = tabsOf([view("a", "slides")], { contentRemovable: true });
     expect(withViews.map((tab) => tab.key)).toEqual([CONTENT_TAB, "a"]);
     expect(withViews[0]).toMatchObject({ editable: true, hideable: true });
     // Read-only, and a tag's first tab (its list, which has no record to store): not movable.
-    expect(tabsOf([view("a", "table")], { canManage: false })[0]!.editable).toBe(false);
-    expect(tabsOf([view("a", "table")], { ownerKind: "tag" })[0]!.editable).toBe(false);
+    expect(tabsOf([view("a", "slides")], { canManage: false })[0]!.editable).toBe(false);
+    expect(tabsOf([view("a", "slides")], { ownerKind: "tag" })[0]!.editable).toBe(false);
     // Read-only, and a tag's first tab (its list): not removable.
-    expect(tabsOf([view("a", "table")], { canManage: false, contentRemovable: true })[0]!.hideable).toBe(false);
-    expect(tabsOf([view("a", "table")], { ownerKind: "tag", contentRemovable: true })[0]!.hideable).toBe(false);
+    expect(tabsOf([view("a", "slides")], { canManage: false, contentRemovable: true })[0]!.hideable).toBe(false);
+    expect(tabsOf([view("a", "slides")], { ownerKind: "tag", contentRemovable: true })[0]!.hideable).toBe(false);
   });
 
   it("whether it may be removed is the server's answer, not the number of tabs: two tabs without it offer no removal", () => {
@@ -162,12 +162,12 @@ describe("「內容」 that can be removed from the tabs (a record of layout con
   });
 
   it("a record that says hidden takes 「內容」 out of the row; the others keep their order", () => {
-    const tabs = tabsOf([content({ layout_config: { hidden: true } }), view("a", "table"), view("b", "calendar", { pin_order: 1 })]);
+    const tabs = tabsOf([content({ layout_config: { hidden: true } }), view("a", "slides"), view("b", "handwriting", { pin_order: 1 })]);
     expect(tabs.map((tab) => tab.key)).toEqual(["a", "b"]);
   });
 
   it("a record that does not say hidden puts 「內容」 where its pin_order says, and it can be moved, renamed and hidden", () => {
-    const tabs = tabsOf([view("a", "table"), content({ pin_order: 1 }), view("b", "calendar", { pin_order: 2 })]);
+    const tabs = tabsOf([view("a", "slides"), content({ pin_order: 1 }), view("b", "handwriting", { pin_order: 2 })]);
     expect(tabs.map((tab) => tab.key)).toEqual(["a", CONTENT_TAB, "b"]);
     expect(tabs[1]).toMatchObject({ editable: true, kind: "content", name: "內容" });
     // The stored name is only the English word; the row shows the person's own, and 「內容」 cannot be renamed.
@@ -177,7 +177,7 @@ describe("「內容」 that can be removed from the tabs (a record of layout con
   });
 
   it("the built-in 「內容」 stays out of a move among the others, and is part of one that takes it off the front", () => {
-    const builtIn = tabsOf([view("a", "table"), view("b", "calendar", { pin_order: 1 })]);
+    const builtIn = tabsOf([view("a", "slides"), view("b", "handwriting", { pin_order: 1 })]);
     expect(reorderTabs(builtIn, "b", 1).map(({ tab }) => tab.key)).toEqual(["b", "a"]);
     expect(reorderTabs(builtIn, CONTENT_TAB, 1).map(({ tab, pinOrder }) => [tab.key, pinOrder])).toEqual([[CONTENT_TAB, 1], ["b", 2]]);
   });
@@ -190,34 +190,34 @@ describe("「內容」 that can be removed from the tabs (a record of layout con
   });
 
   it("the default tab: the built-in 「內容」; else the whiteboard that opens first; else the first tab showing", () => {
-    expect(defaultTabKey(tabsOf([view("a", "table")]))).toBe(CONTENT_TAB);
-    expect(defaultTabKey(tabsOf([content({ layout_config: { hidden: true } }), view("a", "table"), view("b", "calendar", { pin_order: 1 })]))).toBe("a");
-    expect(defaultTabKey(tabsOf([content({ layout_config: { hidden: true } }), view("a", "table"), view("w", "canvas", { pin_order: 1, layout_config: { opens_first: true } })]))).toBe(CANVAS_TAB);
+    expect(defaultTabKey(tabsOf([view("a", "slides")]))).toBe(CONTENT_TAB);
+    expect(defaultTabKey(tabsOf([content({ layout_config: { hidden: true } }), view("a", "slides"), view("b", "handwriting", { pin_order: 1 })]))).toBe("a");
+    expect(defaultTabKey(tabsOf([content({ layout_config: { hidden: true } }), view("a", "slides"), view("w", "canvas", { pin_order: 1, layout_config: { opens_first: true } })]))).toBe(CANVAS_TAB);
     // A hidden whiteboard does not open first; 「內容」 shown but not first: the first tab is the default, no flag needed.
-    expect(defaultTabKey(tabsOf([view("a", "table"), content({ pin_order: 1 })]))).toBe("a");
-    expect(defaultTabKey(tabsOf([content({ layout_config: { hidden: true } }), view("a", "table"), view("w", "canvas", { layout_config: { opens_first: true, hidden: true } })]))).toBe("a");
+    expect(defaultTabKey(tabsOf([view("a", "slides"), content({ pin_order: 1 })]))).toBe("a");
+    expect(defaultTabKey(tabsOf([content({ layout_config: { hidden: true } }), view("a", "slides"), view("w", "canvas", { layout_config: { opens_first: true, hidden: true } })]))).toBe("a");
     expect(defaultTabKey([])).toBe(CONTENT_TAB);
   });
 
   it("the order is pin_order then name, whatever order the list came in (the note's own row lists by creation, /views by place)", () => {
-    const created = [view("t", "table", { pin_order: 1 }), content({ pin_order: 0 }), view("k", "kanban", { pin_order: 1 })];
+    const created = [view("t", "slides", { pin_order: 1 }), content({ pin_order: 0 }), view("k", "handwriting", { pin_order: 1 })];
     expect(tabsOf(created).map((tab) => tab.key)).toEqual([CONTENT_TAB, "k", "t"]);
     expect(defaultTabKey(tabsOf(created))).toBe(CONTENT_TAB);
     // 「內容」 moved after the table, created first: the table is the default, as /views says.
-    const moved = [content({ pin_order: 2 }), view("t", "table", { pin_order: 1 })];
+    const moved = [content({ pin_order: 2 }), view("t", "slides", { pin_order: 1 })];
     expect(defaultTabKey(tabsOf(moved))).toBe("t");
   });
 
   it("one default rule: an opens-first whiteboard wins over the built-in 「內容」 too, and so does a retired board with no record", () => {
     const board = view("w", "canvas", { layout_config: { opens_first: true } });
-    expect(defaultTabKey(tabsOf([board, view("a", "table")]))).toBe(CANVAS_TAB);
-    expect(defaultTabKey(tabsOf([view("a", "table")], { earnsWhiteboard: true }))).toBe(CONTENT_TAB);
-    expect(defaultTabKey(tabsOf([view("a", "table")], { earnsWhiteboard: true, retiredBoard: true }))).toBe(CANVAS_TAB);
+    expect(defaultTabKey(tabsOf([board, view("a", "slides")]))).toBe(CANVAS_TAB);
+    expect(defaultTabKey(tabsOf([view("a", "slides")], { earnsWhiteboard: true }))).toBe(CONTENT_TAB);
+    expect(defaultTabKey(tabsOf([view("a", "slides")], { earnsWhiteboard: true, retiredBoard: true }))).toBe(CANVAS_TAB);
   });
 
   it("a view list finds the record whether it is hidden or not", () => {
-    expect(contentTabIn([view("a", "table")])).toBeNull();
-    expect(contentTabIn([view("a", "table"), content()])?.id).toBe("c");
+    expect(contentTabIn([view("a", "slides")])).toBeNull();
+    expect(contentTabIn([view("a", "slides"), content()])?.id).toBe("c");
   });
 
 });

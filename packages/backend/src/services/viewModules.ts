@@ -5,7 +5,7 @@
 // Rule 6: a view module tag only describes tags. Applying one is refused (ViewModuleTagError, 409 view_module_tag).
 
 import { q } from "../db.js";
-import { isViewLayout } from "./viewLayouts.js";
+import { isRetiredViewLayout } from "@onden/markdown/contract";
 import { tagNodeSql } from "../spine/nodeSql.js";
 import { CodedStatusError } from "../statusError.js";
 
@@ -29,7 +29,7 @@ export async function moduleMarkerOfTag(workspaceId: string, tagId: string): Pro
 /** The view module a tag is the module tag of, or null. */
 export async function viewModuleOfTag(workspaceId: string, tagId: string): Promise<{ module: string; title: string } | null> {
   const found = await moduleMarkerOfTag(workspaceId, tagId);
-  return found && isViewLayout(found.module) ? found : null;
+  return found && isRetiredViewLayout(found.module) ? found : null;
 }
 
 /** Throws ViewModuleTagError when `tagId` is a view module tag. */

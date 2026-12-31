@@ -86,6 +86,7 @@ export default defineConfig({
       "src/test/properties/bodyMergeProvenance.property.test.ts",
       // paragraph anchors: moving them after an edit
       "src/test/blockAnchorsMapping.test.ts",
+      "src/test/ownWords.test.ts",
       "src/test/properties/anchorCopies.property.test.ts",
       "src/test/blockAnchorsCopies.test.ts",
       "src/test/anchorPath.test.ts",

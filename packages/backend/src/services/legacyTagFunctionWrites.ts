@@ -17,7 +17,7 @@ import {
   addFunction, lockTag, lockTagAsAdmin, FunctionRefError, functionsOf, jsonObject, loadExtendsGraph, registeredFunctionIds, removeFunction,
   wouldCreateExtendsCycle,
 } from "./functionRefs.js";
-import { isViewLayout } from "./viewLayouts.js";
+import { isRetiredViewLayout } from "@onden/markdown/contract";
 import { extendsIdsOf } from "./tagExtendsList.js";
 import { liveTagNodeSql } from "../spine/nodeSql.js";
 
@@ -47,7 +47,7 @@ export function putTagExtends(input: { actor: ActorCtx; workspaceId: string; tag
     const holder = { kind: "node" as const, id: tagId };
     const gives = (id: string) => {
       const module = targetRows.find((row) => row.id === id)?.module;
-      return module && registeredFunctionIds().includes(module) && !isViewLayout(module) ? module : null;
+      return module && registeredFunctionIds().includes(module) && !isRetiredViewLayout(module) ? module : null;
     };
     for (const id of previous.filter((candidate) => !targets.includes(candidate))) {
       for (const use of (await functionsOf(actor, holder)) ?? []) {

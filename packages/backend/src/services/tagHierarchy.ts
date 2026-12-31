@@ -36,7 +36,7 @@ import { resolveCurrentActor } from "../spine/currentActor.js";
 import { RESERVED_TAGS } from "../spine/reservedTagKeys.js";
 import { TASK_TAG_NAME } from "../spine/taskIdentity.js";
 import type { ActorCtx } from "../types.js";
-import { viewLayouts } from "./viewLayouts.js";
+import { retiredViewLayouts } from "@onden/markdown/contract";
 import { CodedStatusError } from "../statusError.js";
 import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
 import { spaceScopeSql } from "../spine/spaceScope.js";
@@ -519,7 +519,7 @@ export async function listTagTree(actor: ActorCtx | null, workspaceId: string): 
  * Every tag whose notes count as members of `tagId`: the tag, its child tags
  * (a path like 課程/演算法) and the tags that extend it (`tag_schema.extends`
  * — they inherit its fields and abilities, 「繼承」), each expanded the same way.
- * The ONE membership rule: saved views, /api/query and, on the frontend, the
+ * The ONE membership rule: /api/query and, on the frontend, the
  * tag page and sidebar (lib/nodeTags.ts memberTagIds/tagMembers) all use it
  * (docs/archive/research/unification-audit-2026-10-14.md, round 3 decision; held
  * together by frontend/src/test/fixtures/tagMembershipParity.json).
@@ -539,7 +539,7 @@ export async function memberTagIds(workspaceId: string, tagId: string): Promise<
           AND NOT EXISTS (SELECT 1 FROM content_nodes v WHERE v.id = $2::uuid AND v.tag_schema->>'module' = ANY($3::text[]))
      )
      SELECT id::text FROM members WHERE id <> $2::uuid`,
-    [workspaceId, tagId, viewLayouts()],
+    [workspaceId, tagId, retiredViewLayouts()],
   );
   return [tagId, ...result.rows.map((r) => r.id)];
 }

@@ -25,7 +25,7 @@ function renderBar(selected: ContentNode, extra: { canGoBack?: boolean; onAssign
   resetAppState({ data: { ...noWorkspaceData, nodes: extra.nodes ?? [top, meetings, weekly, lone] } as Bootstrap, bootstrapped: true, online: true });
   return render(
     <NotesWorkspace
-      sidebar={null} center={<div />} inspector={null} mobileTab="edit" onCloseInfo={() => {}}
+      sidebar={null} center={<div />} inspector={null} mobileTab="edit"
       ui={{ mode: "notes", setMode: vi.fn(), notesView: "editor", setNotesView: vi.fn(), viewTab: null, setOverviewMobileTab: extra.setTab ?? vi.fn() }}
       nav={{ goBack: vi.fn(), canGoBack: extra.canGoBack ?? false, setLens: vi.fn(), selectTab: vi.fn(), openBoardId: null, selectedNode: selected, selectedTag: null, pageNode: selected, pageTag: null }}
       panes={{ inspectorOpen: true, focusMode: false, showInspector: vi.fn() }}

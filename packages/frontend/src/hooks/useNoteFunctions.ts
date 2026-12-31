@@ -17,21 +17,21 @@ const NONE: NoteFunctionRow[] = [];
  *  not on each row). */
 type NoteFunctions = { rows: NoteFunctionRow[]; tasksStatus: ReadStatus };
 
-/** A note command with a `row`, as a row of the 「功能」 tab. Its module's name is the small text
- *  over the sentence unless the row names itself. */
+/** A note command with a `row`. Its module's name is used unless the row names itself. */
 function commandRow(command: NoteCommand, moduleId: string, env: NoteFunctionEnv, run: (command: NoteCommand) => void): NoteFunctionRow[] {
   const { row } = command;
   if (!row) return [];
   const related = row.related ? row.related(env.node, env.body) : true;
   const name = row.name ?? MODULES.find((m) => m.id === moduleId)?.library.title ?? "";
+  // A row with no tie yet says what the function would do, not how the note stands.
+  const status = related ? row.describe(env.node, env.body) : t(row.hint ?? command.label);
   return [{
     id: command.id,
     Icon: row.Icon,
     name: t(name),
     related,
-    // A row with no tie yet says what the function would do, not how the note stands.
-    status: related ? row.describe(env.node, env.body) : t(row.hint ?? command.label),
-    details: related ? row.details?.(env.node, env.body) : undefined,
+    status,
+    line: related && row.fact ? [status, t(".")] : undefined,
     action: { label: t(row.action), run: () => run(command) },
   }];
 }
@@ -59,7 +59,7 @@ function useCatalogRows(wanted: boolean) {
   return rows;
 }
 
-/** Everything the 「功能」 tab lists for the open note: the rows of the imported modules'
+/** Everything 「有關」 and its ＋ say for the open note: the rows of the imported modules'
  *  `noteFunctionRows` and of their note commands that have a `row`, for a note the person may edit
  *  (a viewer gets the rows that only read). Empty for no note. The body is the open draft when there
  *  is one (read, not subscribed: a keystroke must not re-render the panel; the next save or

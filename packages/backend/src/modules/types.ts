@@ -5,7 +5,6 @@ import type { AgentTool } from "../services/agentTools/index.js";
 import type { OutboxEffect } from "../services/outbox.js";
 import type { NodeHooks } from "../spine/nodeHooks.js";
 import type { RetrievalSource } from "../services/retrievalSources.js";
-import type { ViewLayoutSpec } from "../services/viewLayouts.js";
 import type { PublicSite } from "../services/publicSite.js";
 
 /** The app shape modules mount onto — same Variables as index.ts's `app`,
@@ -56,10 +55,6 @@ export type ModuleDefinition = {
    *  `behaviour.modules.<id>` like `tagFunction`, and acts only while this
    *  module is on. */
   tagFunctions?: readonly string[];
-  /** This module is a saved-view layout (table, kanban…): its id is the layout
-   *  name a tag's views store. Registered into services/viewLayouts, which
-   *  validates a view's layout and finds the view module tags. */
-  viewLayout?: ViewLayoutSpec;
   /** This module adds a view to a note's tab row (its id is the layout name a
    *  note's stored view takes), drawn from the note itself — the slides'
    *  「簡報」. Not a tag layout; the module must be on to add one. */
@@ -117,8 +112,7 @@ export type ModuleDefinition = {
      *  asked again, even if the module is turned off and on. */
     confirmOnce?: boolean;
     /** Always on, with no switch: a way of looking at notes that holds no
-     *  data of its own to hide (the whiteboard). A module with `viewLayout` is
-     *  one already; this is for one that is not a tag layout. */
+     *  data of its own to hide (the whiteboard). */
     alwaysOn?: boolean;
     /** A module with a tag of its own has a module tag (tag_schema.module =
      *  the module id): #複習 for review, whose ability other tags get by

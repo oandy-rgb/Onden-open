@@ -17,7 +17,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import type { ActorCtx } from "../types.js";
 import { insertTagRow } from "./tagWrites.js";
 import { TASKS_MODULE_ID, TASK_TAG_NAME } from "../spine/taskIdentity.js";
-import { isViewLayout } from "./viewLayouts.js";
+import { isRetiredViewLayout } from "@onden/markdown/contract";
 import { workspaceUsesModule } from "./workspaceModules.js";
 
 import { RESERVED_TAGS, reservedTagPredicate, type ReservedTagKey } from "../spine/reservedTagKeys.js";
@@ -112,7 +112,7 @@ export async function assertTagDefinitionChange(nodeId: string, change: TagDefin
   // Tasks: task nodes no longer depend on the tag (they reference the function, taskIdentity.hasTaskRefSql),
   // but the module still finds and makes it by its mark (function-refs-b3 proposal §4 item 5).
   if (row.module === TASKS_MODULE_ID) throw new ReservedTagError(TASK_TAG_NAME, change);
-  if (isViewLayout(row.module)) return;
+  if (isRetiredViewLayout(row.module)) return;
   // As a merge target, tagMerge.assertMergeTarget already refuses every module tag, on or off
   // (merge_into_module_tag): the wider rule, with its own sentence.
   if (change === "merge_target") return;

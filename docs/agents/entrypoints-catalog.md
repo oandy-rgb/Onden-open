@@ -1397,7 +1397,7 @@ export const current = isCurrentAnswer("12", "11");`
 
 ### 要用前後端必須一致的常數（任務模組 id、發布邊類型、密碼長度、名稱長度上限、排序欄位、彙總運算、筆的粗細）
 
-- 入口：`markdown/src/sharedContract.ts`（`TASKS_MODULE_ID`、`TASK_ATTR`、`PUBLISHED_EDGE_TYPES`、`PASSWORD_MIN_LENGTH`、`TAG_NAME_MAX`、`BUILT_IN_FIELDS`、`FILTER_OP_NAMES`、`BUILT_IN_SORT_FIELDS`、`ROLLUP_OPS`、`INK_PRESET_SIZE_IDS`）　項目 `shared-contract`
+- 入口：`markdown/src/sharedContract.ts`（`TASKS_MODULE_ID`、`TASK_ATTR`、`PUBLISHED_EDGE_TYPES`、`PASSWORD_MIN_LENGTH`、`TAG_NAME_MAX`、`BUILT_IN_FIELDS`、`FILTER_OP_NAMES`、`ROLLUP_OPS`、`INK_PRESET_SIZE_IDS`）　項目 `shared-contract`
 - 寫法：`import { PASSWORD_MIN_LENGTH } from "@onden/markdown";`
 - 取代：兩邊各寫一份的常數
 - 守門：`guard:crossPackage`、`guard:sharedStringLists`
@@ -2004,7 +2004,7 @@ export const label = (all: { id: string; name: string; at: string }[]) => all.ma
 - 取代：各畫面自己比對同名、各自加日期
 - 為什麼：只有同名時才加上加入時間（含年份到秒），沒有同名的名稱不變。
 
-## 功能模組接口（30）
+## 功能模組接口（29）
 
 ### 要讓一個功能出現在空間自己的頁上（一列，打開只看那個空間）
 
@@ -2057,12 +2057,12 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
 - 為什麼：要在標籤頁加區塊時用它。
 
-### 要在筆記資訊面板的「功能」分頁加一到數列（任務、白板、日記、網站…）
+### 要在筆記資訊面板的「有關」加一句話或一個 ＋ 裡的動作（任務、白板、日記、網站…）
 
 - 入口：`frontend/src/modules/types.ts`（`FrontendModule`）　項目 `module-slot:noteFunctionRows`
 - 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["noteFunctionRows"];`
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
-- 為什麼：要在資訊欄「功能」加列時用它：回傳 NoteFunctionRow（狀態、細節、動作、跳轉、是否已有關係）；只放跟這篇內容或狀態有關、而且現在能做事的東西。
+- 為什麼：要在「有關」說一句話時用它：回傳 NoteFunctionRow（句子裡可按的名字、＋ 裡的動作、是否已有關係）；只放跟這篇內容或狀態有關的東西。
 
 ### 要提供「第一次建立網站」的流程
 
@@ -2098,13 +2098,6 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["tagFunction"];`
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
 - 為什麼：讓標籤擁有某種能力（複習、任務、論文、技能）時用它；能力是組合上去的，不靠標籤的繼承。名稱、說明、範例與「把這段做成複習卡」這類段落動作都登記在 TagFunctionSpec，標籤頁、段落工具、資訊欄共用同一份（lib/tagFunctions）。
-
-### 要新增標籤的檢視版面（表格、看板、日曆）
-
-- 入口：`frontend/src/modules/types.ts`（`FrontendModule`）　項目 `module-slot:view`
-- 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["view"];`
-- 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
-- 為什麼：新增一種檢視版面（表格、看板、月曆）時用它，筆記子頁與標籤成員共用同一套檢視。
 
 ### 要新增一個整頁畫面（?view=模組id）
 
@@ -2167,7 +2160,7 @@ export const noteView: NoteViewSpec = { Pane: lazyWithReload(() => import("./mod
 - 入口：`frontend/src/modules/types.ts`（`FrontendModule`）　項目 `module-slot:noteCommands`
 - 寫法：`import type { FrontendModule } from "./modules/types"; export type Slot = FrontendModule["noteCommands"];`
 - 取代：在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）
-- 為什麼：對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「功能」顯示，有 inNoteMenu 時也在筆記選單。
+- 為什麼：對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「有關」的 ＋ 顯示，有 inNoteMenu 時也在筆記選單。
 
 ### 關閉一個功能後還有東西公開著，要在關的那一下問要不要下架
 
@@ -2458,7 +2451,7 @@ const sql = `SELECT n.id, ${SHOWN_MARKDOWN_OF_N} AS markdown FROM content_nodes 
 
 ### 要排序或讀取標籤的已存檢視
 
-- 入口：`backend/src/services/tagViews.ts`（`byPinThenName`、`listTagViews`、`executeTagView`）　項目 `be-tag-views`
+- 入口：`backend/src/services/tagViews.ts`（`byPinThenName`、`listTagViews`）　項目 `be-tag-views`
 - 寫法：`import { byPinThenName } from "./services/tagViews.js";`
 - 取代：各處自己排序檢視
 - 守門：`guard:dupSweep`

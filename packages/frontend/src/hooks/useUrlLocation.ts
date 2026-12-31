@@ -280,8 +280,8 @@ function pushEntry(url: string, extra: Record<string, unknown> | (() => Record<s
   });
 }
 
-/** A new page at the same address: what the page shows changes without its address changing (the note already open, shown
- *  from the phone's Info screen), so Back returns to what was there before. */
+/** A new page at the same address: what the page shows changes without its address changing (a reader's linked page
+ *  over an article), so Back returns to what was there before. */
 export function pushPageEntry(extra: Record<string, unknown> = {}): void {
   pushEntry(window.location.href, extra);
 }
@@ -342,7 +342,7 @@ export const onHistoryPop = (listener: () => void): (() => void) => {
 /** Push a history entry for a full-screen overlay (same address, `marker` in its state) so the phone's
  *  Back gesture closes the overlay instead of leaving the page. Pair it with `popOverlayEntry`. */
 export function pushOverlayEntry(marker: string): void {
-  // An overlay opened over another one (a sheet over the phone's Info screen) keeps that one: both are still open on its entry.
+  // An overlay opened over another one (a menu over a sheet) keeps that one: both are still open on its entry.
   // Read when the entry is written (pushEntry may wait), without a surface that just closed.
   pushEntry(window.location.href, () => {
     const open = overlaysOf(window.history.state).filter((m) => m !== marker && !leavingMarkers.has(m));
@@ -354,7 +354,7 @@ export function pushOverlayEntry(marker: string): void {
 export const overlayEntryShown = (marker: string): boolean =>
   marker in (window.history.state ?? {}) || overlaysOf(window.history.state).includes(marker);
 
-/** A page that was reloaded keeps its history entry, whose overlay (a sheet, the phone's Info screen) did not survive: take
+/** A page that was reloaded keeps its history entry, whose overlay (a sheet) did not survive: take
  *  the marker off the entry that is shown, so Back from a screen opened later does not mistake it for its own. */
 export function dropStaleOverlayMarker(marker: string): void {
   if (!overlayEntryShown(marker)) return;

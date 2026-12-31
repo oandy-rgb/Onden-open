@@ -1,5 +1,5 @@
 // Shared filter-clause SQL compiler — the one operator set + one clause builder
-// for the SQL query paths (executeView saved-views AND the onden-query block),
+// for the SQL query paths (runWorkspaceQuery AND the onden-query block),
 // which used to hand-roll divergent SQL. Step 1 of the query-dialect
 // unification (doc 08): collapse the two SQL dialects onto this.
 //
@@ -25,7 +25,7 @@ import { sqlIdentifier } from "../../sqlText.js";
 // Range comparisons (gt/gte/lt/lte) use typed comparison via the value_type guards
 // below (numeric / date); an attribute range whose value is neither matches
 // nothing. Built-in text columns (title/slug) compare lexicographically.
-export type FilterOp = FilterOpName;
+type FilterOp = FilterOpName;
 
 export interface FilterClause {
   field: string;

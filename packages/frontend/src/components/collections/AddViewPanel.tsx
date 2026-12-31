@@ -1,34 +1,31 @@
 import { useT } from "../../lib/i18n";
-import { Popover, type PopoverState } from "../ui";
+import { Popover, Pressable, type PopoverState } from "../ui";
 import type { AddViewSource } from "./useAddView";
-import LayoutChooser from "./LayoutChooser";
+import "./AddViewPanel.css";
 
-// The panel behind 「＋」 in the tab row: the ways of seeing the page —
-// table, calendar, board, cards, and the whiteboard when that module is on.
-// What is listed and what choosing does is `AddViewSource` (useAddView).
-// The choice and the field it asks for are the
-// LayoutChooser, the same step 「⚙」 shows when a view's layout
-// is changed. A view is added at once, placed by the field the chooser already has a default for (a date, a cover,
-// a select field); only a board with nothing to split by stops at its explanation, with a button that adds one.
+// The panel behind 「＋」 in the tab row: the ways of seeing the page that it can be given. What is listed and what
+// choosing does is `AddViewSource` (useAddView).
 
 type Props = {
   popover: PopoverState<HTMLElement>;
   source: AddViewSource;
-  /** The tag's fields can be edited here (the person may change the tag). */
-  onEditFields?: () => void;
   onClose: () => void;
 };
 
-export default function AddViewPanel({ popover, source, onEditFields, onClose }: Props) {
+export default function AddViewPanel({ popover, source, onClose }: Props) {
   const t = useT();
   return (
     <Popover popover={popover} className="cv-add-view-panel" label={t("Add a view")}>
-      <LayoutChooser
-        choices={source.choices} fields={source.fields} ownerKind={source.ownerKind} busy={source.busy} submitLabel={t("Add view")}
-        onChoose={(picked, chosen) => { onClose(); void source.add(picked, chosen); }}
-        onAddStatusField={source.addStatusField}
-        onEditFields={onEditFields && (() => { onClose(); onEditFields(); })}
-      />
+      <ul className="cv-add-view-list">
+        {source.choices.map((option) => (
+          <li key={option.layout}>
+            <Pressable type="button" className="cv-add-view-option" disabled={source.busy} onClick={() => { onClose(); void source.add(option); }}>
+              <option.Icon size={16} aria-hidden="true" />{t(option.title)}
+              {option.present && <span className="cv-add-view-have">{t("Already here")}</span>}
+            </Pressable>
+          </li>
+        ))}
+      </ul>
     </Popover>
   );
 }

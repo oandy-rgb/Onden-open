@@ -13,6 +13,7 @@ import type { Plugin } from "unified";
 import type { Root, Parent, RootContent, Text } from "mdast";
 import { childAt, treeAnchorTargets, treeMarks } from "./blocks.js";
 import type { Span } from "./blocks.js";
+import { trailingGroups } from "./blockId.js";
 
 type HProps = { data?: { hProperties?: Record<string, unknown> } };
 // mdast's types leave out the hast data path; remark-rehype reads it
@@ -72,9 +73,9 @@ function cutMark(cuts: Map<Text, Cut>, container: Parent, mark: Span, source: st
     if (cut.breaks[mid]! < mark.from) at = mid + 1; else high = mid;
   }
   const line = cut.lines[at]?.trimEnd();
-  // No braces inside a mark, so the last `{` opens it.
-  const open = line?.endsWith("}") ? line.lastIndexOf("{") : -1;
-  if (open < 0) return;
+  // The same scan finds the run in the text as drawn.
+  const open = line === undefined ? undefined : trailingGroups(line, 0, line.length)[0]?.from;
+  if (open === undefined) return;
   cut.lines[at] = line!.slice(0, open).trimEnd() || null;
 }
 

@@ -38,9 +38,9 @@ const call = (method, path, body) => page.evaluate(async ({ method, path, body }
 }, { method, path, body });
 const shot = (name) => shots ? page.screenshot({ path: join(shots, `${name}.png`) }) : Promise.resolve();
 
-for (const [name, layout] of [["表格", "table"], ["簡報", "slides"], ["卡片", "gallery"]]) await call("POST", `/api/nodes/${NOTE}/views`, { name, layout, visible_fields: ["title", "updated_at"] });
+for (const [name, layout] of [["簡報", "slides"], ["手寫", "handwriting"]]) await call("POST", `/api/nodes/${NOTE}/views`, { name, layout, visible_fields: ["title", "updated_at"] });
 await call("POST", "/api/nodes", { id: FIVE, title: "五個分頁的筆記", markdown: "內文" });
-for (const [name, layout] of [["表格", "table"], ["看板", "kanban"], ["月曆", "calendar"], ["卡片", "gallery"]]) await call("POST", `/api/nodes/${FIVE}/views`, { name, layout, visible_fields: ["title"] });
+for (const [name, layout] of [["白板", "canvas"], ["簡報", "slides"], ["手寫", "handwriting"]]) await call("POST", `/api/nodes/${FIVE}/views`, { name, layout, visible_fields: ["title"] });
 for (let i = 0; i < 6; i++) await call("POST", "/api/nodes", { id: `00000000-0000-4000-8000-0000000d01${i}0`, parent_id: BOARD, title: `白板上的子筆記 ${i + 1}`, markdown: "一段文字，讓卡片有內容可讀。" });
 await waitSaved(page);
 
@@ -56,7 +56,7 @@ const overlap = (a, b) => a && b && Math.min(a.r, b.r) - Math.max(a.x, b.x) > 0.
 const reachable = (selector) => page.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!top && e.contains(top); }, selector);
 
 // ── tabs ─────────────────────────────────────────────────────────────────────
-for (const [label, id, count] of [["3 view tabs", NOTE, 4], ["5 view tabs", FIVE, 5]]) {
+for (const [label, id, count] of [["3 view tabs", NOTE, 3], ["4 view tabs", FIVE, 4]]) {
   await open(`view=notes&node=${id}&lens=editor`, ".center-lens-bar .view-tab--add");
   const centre = await box(".notes-center-wrap");
   check(Math.abs(centre.w - 435) <= 2, `${label}: the centre column is about 435px`, `${Math.round(centre.w)}px`);
@@ -108,17 +108,6 @@ await page.waitForTimeout(500);
   const clipped = await page.$$eval(".sp *", (els) => els.filter((e) => { const s = getComputedStyle(e); return (s.overflow === "hidden" || s.overflow === "clip") && e.scrollWidth > e.clientWidth + 1 && e.textContent.trim() && s.textOverflow !== "ellipsis" && !e.closest(".sv-frame, .ui-replace-thumb, .sp-thumb-pic, .sp-big"); }).map((e) => e.className));
   check(clipped.length === 0, "slides: no text is cut off", JSON.stringify(clipped));
   await shot("tablet-slides-layout");
-}
-
-// ── cards ────────────────────────────────────────────────────────────────────
-await open(`view=notes&node=${NOTE}&lens=editor`, ".center-lens-bar .view-tab--add");
-await page.getByRole("tab", { name: "卡片" }).tap();
-await page.waitForSelector(".cv-gallery, .cv-empty, [class*=empty]", { timeout: 20_000 }).catch(() => {});
-await page.waitForTimeout(800);
-{
-  const text = await page.evaluate(() => document.querySelector(".view-pane")?.innerText ?? "");
-  check(!/updated_at|created_at/.test(text), "cards: no internal field name on the page", text.slice(0, 120).replace(/\n/g, " "));
-  await shot("tablet-cards");
 }
 
 // ── the whiteboard ───────────────────────────────────────────────────────────

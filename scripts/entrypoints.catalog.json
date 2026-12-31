@@ -3328,7 +3328,6 @@
             "TAG_NAME_MAX",
             "BUILT_IN_FIELDS",
             "FILTER_OP_NAMES",
-            "BUILT_IN_SORT_FIELDS",
             "ROLLUP_OPS",
             "INK_PRESET_SIZE_IDS"
           ]
@@ -3515,7 +3514,7 @@
     },
     {
       "id": "module-slot:noteFunctionRows",
-      "need": "要在筆記資訊面板的「功能」分頁加一到數列（任務、白板、日記、網站…）",
+      "need": "要在筆記資訊面板的「有關」加一句話或一個 ＋ 裡的動作（任務、白板、日記、網站…）",
       "area": "功能模組接口",
       "entry": [
         {
@@ -3528,7 +3527,7 @@
       "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"noteFunctionRows\"];",
       "replaces": "在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）",
       "rules": [],
-      "why": "要在資訊欄「功能」加列時用它：回傳 NoteFunctionRow（狀態、細節、動作、跳轉、是否已有關係）；只放跟這篇內容或狀態有關、而且現在能做事的東西。"
+      "why": "要在「有關」說一句話時用它：回傳 NoteFunctionRow（句子裡可按的名字、＋ 裡的動作、是否已有關係）；只放跟這篇內容或狀態有關的東西。"
     },
     {
       "id": "module-slot:sitePublisher",
@@ -3614,23 +3613,6 @@
       "replaces": "在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）",
       "rules": [],
       "why": "讓標籤擁有某種能力（複習、任務、論文、技能）時用它；能力是組合上去的，不靠標籤的繼承。名稱、說明、範例與「把這段做成複習卡」這類段落動作都登記在 TagFunctionSpec，標籤頁、段落工具、資訊欄共用同一份（lib/tagFunctions）。"
-    },
-    {
-      "id": "module-slot:view",
-      "need": "要新增標籤的檢視版面（表格、看板、日曆）",
-      "area": "功能模組接口",
-      "entry": [
-        {
-          "file": "packages/frontend/src/modules/types.ts",
-          "exports": [
-            "FrontendModule"
-          ]
-        }
-      ],
-      "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"view\"];",
-      "replaces": "在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）",
-      "rules": [],
-      "why": "新增一種檢視版面（表格、看板、月曆）時用它，筆記子頁與標籤成員共用同一套檢視。"
     },
     {
       "id": "module-slot:screen",
@@ -3783,7 +3765,7 @@
       "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"noteCommands\"];",
       "replaces": "在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）",
       "rules": [],
-      "why": "對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「功能」顯示，有 inNoteMenu 時也在筆記選單。"
+      "why": "對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「有關」的 ＋ 顯示，有 inNoteMenu 時也在筆記選單。"
     },
     {
       "id": "module-slot:leftPublic",
@@ -4588,8 +4570,7 @@
           "file": "packages/backend/src/services/tagViews.ts",
           "exports": [
             "byPinThenName",
-            "listTagViews",
-            "executeTagView"
+            "listTagViews"
           ]
         }
       ],

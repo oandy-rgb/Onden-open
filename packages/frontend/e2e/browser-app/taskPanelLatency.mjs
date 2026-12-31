@@ -47,14 +47,11 @@ try {
     for (let i = 0; i < 60; i++) { const st = await call("GET", "/api/browser-app/state"); if (!st.body.unsaved && st.body.lastSavedAt !== null) break; await page.waitForTimeout(400); }
     await page.goto(`${site.base}?view=notes&node=${note.body.id}`);
     await page.locator(".md-editor-cm .cm-content").first().waitFor({ timeout: 60_000 });
-    await page.locator(".info-panel-tab", { hasText: "功能" }).first().click({ timeout: 15_000 });
-    await page.locator(".info-fn").first().waitFor({ timeout: 15_000 });
+    await page.locator(".info-panel-tab", { hasText: "有關" }).first().click({ timeout: 15_000 });
+    await page.locator(".note-margin").first().waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1_000);
-    // The panel's task row has no count until the note has a task.
-    const countOf = () => page.evaluate(() => {
-      const row = [...document.querySelectorAll(".info-fn-head")].find((head) => /任務/.test(head.querySelector(".info-fn-name")?.textContent ?? ""));
-      return row?.querySelector(".info-fn-count")?.textContent?.trim() ?? null;
-    });
+    // The panel says nothing about tasks until the note has a task.
+    const countOf = () => page.evaluate(() => /(\d+) 個任務/.exec(document.querySelector(".note-margin-prose")?.textContent ?? "")?.[1] ?? null);
     if ((await countOf()) !== null) throw new Error("the note already shows a task count");
     // Watch for the count from inside the page, so the time is the page's own and not a polling interval.
     await page.evaluate(({ id, holdSync }) => {
@@ -85,8 +82,7 @@ try {
       window.__lastKeyAt = 0; window.__countAt = 0;
       addEventListener("keydown", () => { window.__lastKeyAt = performance.now(); }, true);
       const seen = () => {
-        const row = [...document.querySelectorAll(".info-fn-head")].find((head) => /任務/.test(head.querySelector(".info-fn-name")?.textContent ?? ""));
-        if (!window.__countAt && row?.querySelector(".info-fn-count")?.textContent?.trim() === "1") {
+        if (!window.__countAt && /(^|\D)1 個任務/.test(document.querySelector(".note-margin-prose")?.textContent ?? "")) {
           window.__countAt = performance.now();
           window.__releaseSync();
         }

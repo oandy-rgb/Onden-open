@@ -4,7 +4,7 @@
 //
 // Today that is the note's place (PLACE_ATTR): where someone was is the person's, not material for a model. A
 // withheld key is dropped wherever an attribute appears in a result: a `{ key, value }` row of an attribute list
-// (getNode), or a key of a record of attributes (queryView's rows, any `frontmatter`).
+// (getNode), or a key of a record of attributes (any `frontmatter`).
 
 import { PLACE_ATTR } from "@onden/markdown/contract";
 

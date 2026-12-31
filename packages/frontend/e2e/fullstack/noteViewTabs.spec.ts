@@ -4,13 +4,13 @@ import { ready, H, closeSideBySide, expectOfflineReady, expectOffline, seedNodes
 // JOURNEY [note-view-tabs] — the row of view tabs above a note's title.
 //
 //   1) a plain note has 「內容」 and 「＋」 only;
-//   2) 「＋」 → table adds a tab that shows the sub-notes as a table, full width;
+//   2) 「＋」 → 簡報 adds a tab that draws the note as slides, full width;
 //   3) the tab is in the URL (?tab=), survives a reload, and 內容 is one click back;
 //   4) the tab can be renamed and deleted from its menu; the sub-notes stay;
 //   5) on a phone the row is one line above the title (since 2026-11-07, #1331), with 44px targets.
 const SHOTS = "/tmp/pw-output/shots";
 
-test("note: 內容 and ＋, a table tab in the URL, renamed and deleted", async ({ page }) => {
+test("note: 內容 and ＋, a slides tab in the URL, renamed and deleted", async ({ page }) => {
   const stamp = Date.now();
   const parent = await (await page.request.post("/api/nodes", { ...H, data: { title: `Shelf ${stamp}`, markdown: "" } })).json();
   for (const n of [1, 2]) await page.request.post("/api/nodes", { ...H, data: { title: `Book ${n} ${stamp}`, markdown: "", parent_id: parent.id } });
@@ -25,21 +25,21 @@ test("note: 內容 and ＋, a table tab in the URL, renamed and deleted", async 
   await expect(page.getByRole("button", { name: "New view" })).toHaveCount(0);
 
   await row.getByRole("button", { name: "Add a view" }).click();
-  await page.getByRole("dialog", { name: "Add a view" }).getByRole("button", { name: "Table", exact: true }).click();
-  const table = tabs.getByRole("tab", { name: /^Table/ });
-  await expect(table).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("dialog", { name: "Add a view" }).getByRole("button", { name: "Slides", exact: true }).click();
+  const slides = tabs.getByRole("tab", { name: /^Slides/ });
+  await expect(slides).toHaveAttribute("aria-selected", "true");
   await expect(page).toHaveURL(/tab=/);
-  await expect(page.locator(".cv-table-title", { hasText: `Book 1 ${stamp}` })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/note-view-tabs-table.png` });
+  await expect(page.locator(".view-pane-note")).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/note-view-tabs-slides.png` });
 
   await ready(page, `/?view=notes&node=${parent.id}`);
-  await expect(tabs.getByRole("tab", { name: /^Table/ })).toHaveAttribute("aria-selected", "true");
+  await expect(tabs.getByRole("tab", { name: /^Slides/ })).toHaveAttribute("aria-selected", "true");
 
   await tabs.getByRole("tab", { name: "Content" }).click();
   await expect(page).not.toHaveURL(/tab=/);
   await expect(page.locator(".obsidian-title-input").first()).toHaveValue(`Shelf ${stamp}`);
 
-  await tabs.getByRole("tab", { name: /^Table/ }).click({ button: "right" });
+  await tabs.getByRole("tab", { name: /^Slides/ }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename" }).click();
   const field = page.getByRole("textbox", { name: "View name" });
   await field.fill(`Reading ${stamp}`);

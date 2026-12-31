@@ -16,12 +16,12 @@ test("CAN-08: local/global graph — list, navigation, refresh, revoke, scale, r
   const mk = async (title: string, extra: Record<string, unknown> = {}) => (await (await page.request.post("/api/nodes", { ...H, data: { title, markdown: `${title} body`, ...(extra.parent_id ? {} : { space_id: shared }), ...extra } })).json()).id as string;
   const link = (s: string, t: string) => page.request.post("/api/edges", { ...H, data: { source_node_id: s, target_node_id: t, edge_type: "knowledge_link" } });
   const openLinks = async (p: Page, id: string) => {
-    // A note's own connections are the info panel's 「Relations」 tab.
+    // A note's own connections are sentences and names in the info panel's 「有關」.
     await ready(p, `/?view=notes&node=${id}`);
-    await p.getByRole("tab", { name: "Relations", exact: true }).click({ timeout: 30_000 });
+    await p.locator(".note-margin").waitFor({ timeout: 30_000 });
     await p.waitForTimeout(800);
   };
-  const rows = (p: Page) => p.locator(".links-relation-row").allInnerTexts().then((a) => a.map((t) => t.replace(/\s+/g, " ").trim()));
+  const rows = (p: Page) => p.locator(".note-margin-name").allInnerTexts().then((a) => a.map((t) => t.replace(/\s+/g, " ").trim()));
   try {
   const N = await mk(`GN ${stamp}`);
   const A = await mk(`GA ${stamp}`), B = await mk(`GB ${stamp}`);
@@ -30,12 +30,12 @@ test("CAN-08: local/global graph — list, navigation, refresh, revoke, scale, r
   await openLinks(page, N);
   out.list3 = JSON.stringify({ rows: await rows(page) });
   // Open a neighbour from the list, then browser Back.
-  await page.locator(".links-relation-row", { hasText: `GA ${stamp}` }).click();
+  await page.locator(".note-margin-name", { hasText: `GA ${stamp}` }).click();
   await page.waitForTimeout(1200);
   out.openNeighbour = page.url().replace(BASE, "");
   await page.goBack();
   await page.waitForTimeout(1500);
-  out.afterBack = JSON.stringify({ url: page.url().replace(BASE, ""), tabVisible: await page.getByRole("tab", { name: "Relations", exact: true }).isVisible().catch(() => false) });
+  out.afterBack = JSON.stringify({ url: page.url().replace(BASE, ""), panelVisible: await page.locator(".note-margin").isVisible().catch(() => false) });
 
   // Delete a neighbour elsewhere: the list should drop it without a reload.
   await openLinks(page, N);
@@ -46,11 +46,12 @@ test("CAN-08: local/global graph — list, navigation, refresh, revoke, scale, r
   await page.waitForTimeout(6000);
   out.afterUndeleteNoReload = JSON.stringify(await rows(page));
 
-  // A fourth connection is still a list row (the tab never draws a graph); 「Full relations」 opens the graph page on this note.
+  // A fourth connection is still a list row (the panel never draws a graph); 「Full relations」 under the ＋ opens the graph page on this note.
   const D = await mk(`GD ${stamp}`);
   await link(N, D);
   await page.waitForTimeout(6000);
   out.fourConnections = JSON.stringify({ rows: (await rows(page)).length, canvasInTab: await page.locator("#info-panel-body canvas").count() });
+  await page.getByRole("button", { name: "Actions for this note" }).click();
   await page.getByRole("button", { name: "Full relations" }).click();
   await page.waitForTimeout(1500);
   out.fullRelations = JSON.stringify({ url: page.url().replace(BASE, ""), canvas: await page.locator(".all-cards-graph-wrap canvas").count() });

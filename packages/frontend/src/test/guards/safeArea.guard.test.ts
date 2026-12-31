@@ -20,7 +20,6 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
 const ZERO_EDGE_OK: Record<string, string> = {
   "components/InfoTagsTab.css .info-panel-tabs": "sticks in the info pane's own scroller",
   "components/MemberList.css .tag-member-table thead th": "table header in its own scroller",
-  "components/collections/CollectionView.css .cv-table th": "table header in its own scroller",
   "components/history/WorkspaceHistory.css .wh-rewind-actions": "bottom of the rewind body's own scroller",
   "components/siteFrame/siteReading.css .s-space-panel": "the published site's wide reading layout: sticks to the top of the page in a browser window. A published page's viewport has no viewport-fit=cover (packages/markdown/src/siteHead.test.ts pins it), so the browser keeps the content clear of the status bar and notch itself and env(safe-area-inset-top) is 0; the narrow layout is not sticky",
   "components/ui/ui.css .pane-resizer--inspector": "zero-height handle at the top of the pane; its strip is --ac-workspace-height tall",

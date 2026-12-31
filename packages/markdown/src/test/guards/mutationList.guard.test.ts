@@ -2,18 +2,19 @@
 // (scripts/mutation-hot-files.json) and is not listed does not run there, so the gate reports the lines it guards as untested.
 // Rule: a test that imports a protected file of its own package is in that package's list, unless it needs a database
 // (named *.integration / *.lean / *.fuzz) or is named below as too slow. An import through a helper is not followed.
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { globToRegExp } from "../../../../../scripts/mutationGateLib.mjs";
+import { checkHotList, globToRegExp } from "../../../../../scripts/mutationGateLib.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const CONFIG = "vitest.mutation.changedLines.config.ts";
 const PACKAGES = ["packages/backend", "packages/frontend", "packages/markdown"];
-const hot: RegExp[] = (JSON.parse(readFileSync(join(ROOT, "scripts/mutation-hot-files.json"), "utf8")) as { entries: { pattern: string }[] })
-  .entries.map((e) => globToRegExp(e.pattern));
+const hotList = JSON.parse(readFileSync(join(ROOT, "scripts/mutation-hot-files.json"), "utf8")) as { entries: { pattern: string }[] };
+const hot: RegExp[] = hotList.entries.map((e) => globToRegExp(e.pattern));
 
 /** Tests left out because every mutant that reaches them would pay their run time again. Seconds: the whole file, one core. */
 // ratchet:list mutationGateSlowTests
@@ -54,6 +55,12 @@ describe("the mutation gate lists the tests of the protected files", () => {
     expect(hotImports(at, `import { a } from "../spine/stampedMerge/unit.js";`)).toEqual(["packages/backend/src/spine/stampedMerge/unit.ts"]);
     expect(hotImports(at, `import type { A } from "../spine/stampedMerge/unit.js";\nimport { type B } from "../spine/stampedMerge/unit.js";`)).toEqual([]);
     expect(hotImports(at, `import { c } from "../db.js";`)).toEqual([]);
+  });
+
+  // The gate asks this of the files a branch changed; asked of every file here, a file nobody registered is red before a PR.
+  it("every file in the protected folders is in the list or left out with a reason", () => {
+    const tracked = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean);
+    expect(checkHotList(hotList, tracked, tracked)).toEqual([]);
   });
 
   for (const pkg of PACKAGES) {

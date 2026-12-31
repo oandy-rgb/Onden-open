@@ -10,7 +10,7 @@ import type { useWorkspaceFocus } from "../../hooks/useWorkspaceFocus";
 import type { useWorkspacePanes } from "../../hooks/useWorkspacePanes";
 import { markHistoryStep } from "../../lib/pageScrollRestore";
 import { goBackInApp, navigate } from "../../hooks/useUrlLocation";
-import { ViewTabs, ViewStripBar, ViewStripProvider, useViewOwner, useViewStripHost } from "../viewTabs";
+import { ViewTabs, ViewStripBar, ViewStripProvider, useDrawnViewLayout, useViewOwner, useViewStripHost } from "../viewTabs";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { usePaneSize } from "../../hooks/usePaneSize";
 import { activeTabKey } from "../../lib/viewTabs";
@@ -27,6 +27,7 @@ import { BoardPhoneNavProvider, type BoardPhoneNavValue } from "../BoardPhoneNav
 import { displayTitle } from "../../lib/noteLabel";
 import { useAiEnabled } from "../../hooks/useModuleFilter";
 import NotePhoneAiHost from "../NotePhoneAiHost";
+import { useNoteInfoOpen } from "../../lib/notePhoneAi";
 import { isNote } from "@onden/markdown/contract";
 import type { CreateFn } from "../../hooks/useNodeCreation";
 import "./NotesWorkspace.css";
@@ -39,11 +40,9 @@ type Props = {
   sidebar: ReactNode;
   center: ReactNode;
   inspector: ReactNode;
-  /** The phone's drill level: the list, or the open note's content / info. */
+  /** The phone's drill level: the list, or the open note. */
   mobileTab: OverviewMobileTab;
   ui: Pick<ReturnType<typeof useUiMode>, "mode" | "setMode" | "notesView" | "setNotesView" | "viewTab" | "setOverviewMobileTab">;
-  /** The phone's Info screen back to the note's content; also drops the history entry that screen holds. */
-  onCloseInfo: () => void;
   nav: Partial<Pick<ReturnType<typeof useWorkspaceFocus>, "followLink">> & Pick<ReturnType<typeof useWorkspaceFocus>, "goBack" | "canGoBack" | "setLens" | "selectTab" | "openBoardId" | "selectedNode" | "selectedTag" | "pageNode" | "pageTag">;
   panes: Pick<ReturnType<typeof useWorkspacePanes>, "inspectorOpen" | "focusMode" | "showInspector"> & Partial<Pick<ReturnType<typeof useWorkspacePanes>, "sidebarCollapsed">>;
   /** The open note's ⋯ wiring and saved versions: the top bar carries ⊟ ＋ ⋯ over the tabs that have no editor header. */
@@ -65,23 +64,20 @@ function showNotesList(setOverviewMobileTab: (tab: OverviewMobileTab) => void, h
 }
 
 /** The phone's step back out of an open note: the note's top bar and a full-screen board's ‹ do the same thing. */
-function usePhoneBack({ mobileTab, ui, nav, onCloseInfo }: Pick<Props, "mobileTab" | "ui" | "nav" | "onCloseInfo">) {
+function usePhoneBack({ ui, nav }: Pick<Props, "ui" | "nav">) {
   const { setOverviewMobileTab } = ui;
   const { canGoBack, goBack } = nav;
-  const infoOpen = mobileTab === "info";
   return {
-    infoOpen,
     onBack: () => {
-      if (infoOpen) onCloseInfo();
-      else if (canGoBack) goBack();
+      if (canGoBack) goBack();
       else goBackInApp(() => showNotesList(setOverviewMobileTab, "replace")); // on a phone the first entry is the list, so this fallback is only for a window without one
     },
-    label: infoOpen ? t("Back to note") : canGoBack ? t("Back") : t("Back to notes list"),
+    label: canGoBack ? t("Back") : t("Back to notes list"),
   };
 }
 
 /** The notes home: the three-pane workspace around the focused note. */
-export default function NotesWorkspace({ splitPage, sidebar, center, inspector, mobileTab, ui, onCloseInfo, nav, panes, welcomeActions, noteActions, nodeVersions, onAssignGroup }: Props) {
+export default function NotesWorkspace({ splitPage, sidebar, center, inspector, mobileTab, ui, nav, panes, welcomeActions, noteActions, nodeVersions, onAssignGroup }: Props) {
   const { setMode, notesView, setNotesView, viewTab } = ui;
   const viewOwner = useViewOwner(nav.pageNode, nav.pageTag);
   const online = useOnline();
@@ -97,6 +93,7 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
     return () => setBodyClass("onden-note-detail", false);
   }, [mobileTab]);
   const activeKey = activeTabKey({ lens: notesView, viewTab });
+  const drawnView = useDrawnViewLayout(viewOwner?.owner ?? null, viewTab);
   const focusKeys = [nav.selectedNode?.id, nav.selectedTag?.id];
   // The page's title strip (ViewStrip): on a wide screen, a full-width row over the page's tabs. A phone draws the
   // same ViewTabs as a row inside the page, above the title (it scrolls away with it); only a phone's full-screen
@@ -104,15 +101,16 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
   const phone = useIsMobile();
   const pane = usePaneSize(phone);
   const aiOn = useAiEnabled();
+  const infoOpen = useNoteInfoOpen();
   const stripShown = !phone && (!!viewOwner || nav.openBoardId !== null || notesView === "canvas");
   const phoneBoard = nav.openBoardId !== null || notesView === "canvas";
   const phoneTabsShown = phone && !!viewOwner && mobileTab === "edit" && !phoneBoard;
-  // A phone's note page has no strip: its top bar takes the "more" buttons (not on the Info screen, which has none).
+  // A phone's note page has no strip: its top bar takes the "more" buttons.
   const barHostsActions = phone && mobileTab === "edit";
   // A tag page's phone head is the shared PhonePageHead: back, the tag's views and ＋, search, then the page's ⋯.
   const tagHead = phoneTabsShown && viewOwner?.owner.kind === "tag";
   const strip = useViewStripHost(stripShown, barHostsActions);
-  const back = usePhoneBack({ mobileTab, ui, nav, onCloseInfo });
+  const back = usePhoneBack({ ui, nav });
   // The full-screen board hides the bars above; it carries ‹ and the page's title sheet itself, so the sheet also
   // holds the note's ⊟ ⋯ (the top bar that has them is hidden there). A tag's whiteboard gets the same sheet with
   // the tag's tabs: without it a phone had no way from a tag's board back to its other tabs.
@@ -125,11 +123,13 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
         <div className="board-note-sheet__tabs">
           <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
             earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-            fields={viewOwner.fields} onSelect={(key) => { close(); nav.selectTab(key); }} />
+            onSelect={(key) => { close(); nav.selectTab(key); }} />
         </div>
         {boardNote && (
           <div className="board-note-sheet__actions">
-            <NoteTabActions here node={boardNote} wiring={noteActions} nodeVersions={nodeVersions} />
+            {/* 「資訊」 opens its sheet over the board, so this title sheet goes first. */}
+            <NoteTabActions here node={boardNote} nodeVersions={nodeVersions}
+              wiring={{ ...noteActions, inspectorToggle: noteActions.inspectorToggle && { ...noteActions.inspectorToggle, onToggle: () => { close(); noteActions.inspectorToggle!.onToggle(); } } }} />
           </div>
         )}
       </div>
@@ -140,12 +140,12 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
     <ViewStripProvider value={strip.slots}>
     <section ref={pane.ref} data-pane-size={pane.size} className={classNames("overview-workspace", "obsidian-workspace", (splitPage || !panes.inspectorOpen) && "inspector-hidden", panes.focusMode && "focus-mode", panes.sidebarCollapsed && "sidebar-collapsed")} data-mobile-tab={mobileTab}>
       {!tagHead && (
-        <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup} onCloseInfo={onCloseInfo}
+        <NotesMobileTabs mobileTab={mobileTab} ui={ui} nav={nav} onAssignGroup={onAssignGroup}
           actionsRef={barHostsActions ? strip.moreRef : undefined} />
       )}
       {/* The editor's header carries ⊟ ⋯ on the content tab; every other tab of a
-          note gets the same two buttons in the same place. The Info screen has none. */}
-      {mobileTab === "edit" && nav.pageNode && !nav.pageTag && (notesView !== "editor" || viewTab || nav.openBoardId !== null) && (
+          note gets the same two buttons in the same place. */}
+      {mobileTab === "edit" && nav.pageNode && !nav.pageTag && (notesView !== "editor" || drawnView || nav.openBoardId !== null) && (
         <NoteTabActions node={nav.pageNode} wiring={noteActions} nodeVersions={nodeVersions} />
       )}
       <RegionErrorBoundary region="sidebar" resetKeys={focusKeys}>{sidebar}</RegionErrorBoundary>
@@ -158,7 +158,7 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
             {viewOwner && (
               <ViewTabs opposite={splitPage?.atLeft === false ? "left" : "right"} owner={viewOwner.owner} activeKey={activeKey}
                 earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-                fields={viewOwner.fields} onSelect={nav.selectTab} />
+                onSelect={nav.selectTab} />
             )}
           </ViewStripBar>
         )}
@@ -167,7 +167,7 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
           const tabs = (
             <ViewTabs owner={viewOwner.owner} activeKey={activeKey}
               earnsWhiteboard={viewOwner.hasBoard} retiredBoard={viewOwner.retiredBoard} canManage={viewOwner.canManage}
-              fields={viewOwner.fields} onSelect={nav.selectTab} />
+              onSelect={nav.selectTab} />
           );
           return tagHead ? <PhonePageHead back={back} row={tabs} slotRef={strip.moreRef} /> : <div className="phone-view-tabs">{tabs}</div>;
         })()}
@@ -189,8 +189,8 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
         <RegionErrorBoundary region="center" resetKeys={[...focusKeys, notesView, viewTab, nav.openBoardId]}>{center}</RegionErrorBoundary>
       </div>
       <RegionErrorBoundary region="inspector" resetKeys={focusKeys}>{inspector}</RegionErrorBoundary>
-      {/* The phone's AI: a bottom panel over the note, since the Info screen would replace it. */}
-      {phone && aiOn && mobileTab === "edit" && nav.selectedNode?.node_type === "content" && !nav.selectedTag && (
+      {/* The phone's AI: a bottom panel over the note. The info sheet covers it; it comes back when that closes. */}
+      {phone && aiOn && !infoOpen && mobileTab === "edit" && nav.selectedNode?.node_type === "content" && !nav.selectedTag && (
         <NotePhoneAiHost node={nav.selectedNode} onSelectNode={nav.followLink ?? setSelectedId} />
       )}
     </section>
@@ -206,12 +206,12 @@ export default function NotesWorkspace({ splitPage, sidebar, center, inspector, 
  * note drills in and the strip becomes a back-affordance (the note's ⊟ ⋯ sit
  * at its right end, the same on every tab).
  */
-function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo, actionsRef }: Pick<Props, "mobileTab" | "ui" | "nav" | "onAssignGroup" | "onCloseInfo"> & {
+function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, actionsRef }: Pick<Props, "mobileTab" | "ui" | "nav" | "onAssignGroup"> & {
   /** Where the open tab puts the note's buttons (`ViewStripEnd slot="more"`). */
   actionsRef?: (el: HTMLElement | null) => void;
 }) {
   const { notesView, viewTab, setOverviewMobileTab } = ui;
-  const back = usePhoneBack({ mobileTab, ui, nav, onCloseInfo });
+  const back = usePhoneBack({ ui, nav });
   const online = useOnline();
   const nodes = useAllNodes();
   const canEdit = useCapabilities(online).canEdit;
@@ -225,8 +225,7 @@ function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo, actio
   return (
     <div className="overview-mobile-tabs" data-level="note">
       {/* Single layered back (the app-topbar's back-stack chevron is hidden
-          with the topbar in this view): Info is a side screen of the open
-          note, so ‹ returns to the tab it came from; otherwise pop the link
+          with the topbar in this view): pop the link
           trail (wikilink/backlink jumps) first, then fall back to the notes
           list — so flow-linkage back survives the merge. The page's own tabs
           are a row in the page under its title bar, not here; ⊟ ⋯ sit at this bar's right end. */}
@@ -236,7 +235,6 @@ function NotesMobileTabs({ mobileTab, ui, nav, onAssignGroup, onCloseInfo, actio
         aria-label={back.label}
       >
         <ChevronLeft size={20} aria-hidden="true" />
-        {back.infoOpen && <span>{t("Content")}</span>}
       </Pressable>
       {showLocation && (
         <PhoneNoteLocation node={node} nodes={nodes} canEdit={canEdit(node)}

@@ -11,10 +11,10 @@ import { serverErrorMessage } from "../lib/serverErrors";
 import { Button, Chip } from "./ui";
 import "./NoteLocations.css";
 
-// The info panel's 「位置」, in the 關係 tab where 「上層」 is: every place the
+// 「位置」 of 「有關」: every place the
 // note is shown — its home (主要, the parent_id) and its shortcuts (note_pointers)
 // — each opening that place. Shown only when the note has a shortcut; without
-// one, the tab keeps its plain 「上層」 row (InfoRelationsTab).
+// one, 「有關」 only says which note it is under.
 //
 // A shortcut row offers 「從這裡拿掉」 (pins.unpin) and 「改成主要」
 // (pins.makePrimary: the note moves there, its old home keeps it as a

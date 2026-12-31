@@ -33,7 +33,6 @@ export const ONDEN_MCP_TOOL_NAMES = Object.freeze([
   "listSuggestions",
   "loadSkill",
   "proposeTagPack",
-  "queryView",
   "removeTag",
   "reviewQueue",
   "searchNodes",

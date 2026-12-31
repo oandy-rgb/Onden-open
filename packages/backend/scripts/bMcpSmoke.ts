@@ -64,8 +64,6 @@ async function main() {
   const otherTagId = randomUUID();
   const inScopeNodeId = randomUUID();
   const outOfScopeNodeId = randomUUID();
-  const allowedViewId = randomUUID();
-  const oosViewId = randomUUID();
 
   console.log(`B MCP smoke`);
   console.log(`  workspace (default): ${workspaceId.slice(0, 8)}…`);
@@ -108,18 +106,6 @@ async function main() {
     );
     await pool.query(`INSERT INTO node_tags (node_id, tag_id) VALUES ($1, $2)`, [outOfScopeNodeId, otherTagId]);
 
-    // Two saved CollectionViews — one per tag — for queryView smoke
-    await pool.query(
-      `INSERT INTO collection_views (id, workspace_id, tag_id, name, layout)
-       VALUES ($1, $2, $3, $4, 'table')`,
-      [allowedViewId, workspaceId, allowedTagId, `${smokeTag}-view-in`],
-    );
-    await pool.query(
-      `INSERT INTO collection_views (id, workspace_id, tag_id, name, layout)
-       VALUES ($1, $2, $3, $4, 'table')`,
-      [oosViewId, workspaceId, otherTagId, `${smokeTag}-view-oos`],
-    );
-
     // ── 1. mint validation rejects unknown tools ───────────────────────────
     section("1. mint validation");
     // Need an admin context. We'll INSERT the token directly into agent_tokens
@@ -153,7 +139,7 @@ async function main() {
       headers: { "Content-Type": "application/json", Origin: "http://localhost" },
       body: JSON.stringify({
         name: "smoke-token",
-        allowed_tools: ["searchNodes", "getNode", "createNode", "updateNode", "applyTag", "removeTag", "queryView"],
+        allowed_tools: ["searchNodes", "getNode", "createNode", "updateNode", "applyTag", "removeTag"],
         allowed_tag_ids: [allowedTagId],
       }),
     });
@@ -171,9 +157,9 @@ async function main() {
     step("GET /api/mcp/tools is 200", listRes.status === 200);
     const listBody = await listRes.json() as { tools: Array<{ name: string }> };
     const names = listBody.tools.map((t) => t.name).sort();
-    // The 6 core tools must always be present; the registry may expose MORE
+    // The 5 core tools must always be present; the registry may expose MORE
     // (semanticSearch, suggestLinks, …) so assert containment, not exact count.
-    const CORE_TOOLS = ["applyTag", "getNode", "queryView", "removeTag", "searchNodes", "updateNode"];
+    const CORE_TOOLS = ["applyTag", "getNode", "removeTag", "searchNodes", "updateNode"];
     step(`registry exposes the ${CORE_TOOLS.length} core tools (has ${names.length})`,
       CORE_TOOLS.every((t) => names.includes(t)),
     );
@@ -285,19 +271,6 @@ async function main() {
       [freshNodeId, allowedTagId],
     );
     step("DB row removed", verifyGone.rowCount === 0);
-
-    // ── 10b. queryView in-scope ─────────────────────────────────────────────
-    section("10b. queryView (allowed view tag)");
-    const qvIn = await mcp("queryView", { viewId: allowedViewId }, tokenPlaintext);
-    step("queryView in-scope is 200", qvIn.status === 200, JSON.stringify(qvIn.body).slice(0, 80));
-    const qvBody = (qvIn.body as { result: { view: { tagId: string }; rows: unknown[] } }).result;
-    step("returns view config + rows", qvBody?.view?.tagId === allowedTagId && Array.isArray(qvBody?.rows));
-
-    // ── 10c. queryView out-of-scope ─────────────────────────────────────────
-    section("10c. queryView (view tag not in scope)");
-    const qvOos = await mcp("queryView", { viewId: oosViewId }, tokenPlaintext);
-    step("queryView out-of-scope is 403", qvOos.status === 403);
-    step("error code = tag_not_allowed", qvOos.body.error === "tag_not_allowed");
 
     // ── 10d. dry-run mode ───────────────────────────────────────────────────
     section("10d. dry-run mode (write tools simulate)");

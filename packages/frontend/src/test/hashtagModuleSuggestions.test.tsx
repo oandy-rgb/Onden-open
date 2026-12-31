@@ -43,15 +43,12 @@ describe("{ suggestions", () => {
     // Tasks and review have no tag of their own any more (migrations 195, 196) and skills has a note switch: nothing is offered by a name.
     expect(tags.filter((tag) => tag.virtual).map((tag) => tag.module?.id).sort()).toEqual([]);
     const rows = getCompletions(hashtag("複"), ctx(tags));
-    expect(rows).toEqual([
-      { id: "project", name: "複雜系統", color: "", kind: "own" },
-      { id: "review-tag", name: "複習", color: "", kind: "function", module: { id: "review", title: "Review", state: "imported" } },
-    ]);
+    // Review is written `{{review}}` (the `{{` list): its tag is not a topic, so `{` never offers it, on or off.
+    expect(rows).toEqual([{ id: "project", name: "複雜系統", color: "", kind: "own" }]);
     // A turned-off function's tag (here the one #複習 left when Review was turned off).
     const removed = hashtagSuggestionTags([reviewTag], moduleStatusFor([], []), { canImport: true });
-    expect(getCompletions(hashtag("複"), ctx(removed))).toEqual([
-      { id: "review-tag", name: "複習", color: "", kind: "function", module: { id: "review", title: "Review", state: "needs-import" } },
-    ]);
+    expect(removed.map((tag) => tag.module?.state)).toEqual(["needs-import"]);
+    expect(getCompletions(hashtag("複"), ctx(removed))).toEqual([]);
   });
 
   it("a hidden tag of any kind is offered only for its full name (D104)", () => {
@@ -66,7 +63,8 @@ describe("{ suggestions", () => {
       expect(ids("")).not.toContain("project");
       expect(ids("")).not.toContain("review-tag");
       expect(ids("複雜系統")).toEqual(["project"]);
-      expect(ids("複習")).toEqual(["review-tag"]);
+      // not for its full name either: a function's tag is not a topic (`{{review}}`)
+      expect(ids("複習")).toEqual([]);
     }
   });
 

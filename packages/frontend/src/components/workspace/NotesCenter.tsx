@@ -54,7 +54,7 @@ export default function NotesCenter({
   }
   return (
     <PaneView owner={viewOwner} tag={selectedTag} activeKey={activeTabKey({ lens: notesView, viewTab })}
-      onOpenNote={openNote} onOpenView={focus.selectTab} refresh={refresh} openTagsOverview={openTagsOverview}>
+      onOpenNote={openNote} refresh={refresh} openTagsOverview={openTagsOverview}>
       {notesView === "editor" && focus.openBoardId === null ? (
         <PaneEditor
           home={{ onOpenNode: openNote, onOpenTagView: openTag, onOpenModule: openModule,
@@ -62,7 +62,6 @@ export default function NotesCenter({
           onOpenWikilink={(label, targetId, blockId) => void overview.openWikilink(label, targetId, overview.overviewSelectedNode, blockId)}
           onCreateFirst={create}
           onFollowLink={focus.followLink}
-          onOpenCanvas={focus.showBoardInLens}
           nodeVersions={nodeVersions}
           noteActions={noteActions}
         />

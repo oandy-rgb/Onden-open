@@ -16,7 +16,6 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { q, getWorkspaceId } from "../db.js";
 import { callTool } from "../services/agentTools/index.js";
 import { createEdge } from "../services/edgeWrites.js";
-import { createTagView, viewCreateSchema } from "../services/tagViews.js";
 import { AuthorityError } from "../spine/authority.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import type { ActorCtx } from "../types.js";
@@ -129,25 +128,6 @@ describe.skipIf(!isTestDb)("agent createNode tool (DB)", () => {
     expect((await q<{ value: string }>(`SELECT value FROM node_attributes WHERE node_id=$1 AND key='stage'`, [plain.id])).rows[0]?.value).toBe("draft");
     const res = await callTool("createNode", { title: `Published by a person ${stamp}`, attributes: [{ key: "_published", value: "true" }] }, ctx(human)) as { id: string };
     expect((await q<{ value: string }>(`SELECT value FROM node_attributes WHERE node_id=$1 AND key='_published'`, [res.id])).rows[0]?.value).toBe("true");
-  });
-
-  // queryView answers from the app's own view function (services/tagViews.ts executeTagView), not from a copy of its
-  // query. A tag definition is global — every caller in the workspace sees a live tag (spine/spaceScope.ts) — so today
-  // the two could not differ in who sees a view; they can no longer drift apart either. What stays hidden is a view
-  // whose tag is in the trash, and it answers with the same words as a view that does not exist.
-  it("queryView answers through the app's view function: a live tag's view with its settings, a trashed tag's view as not found", async () => {
-    const tag = (await seedQ<{ id: string }>(
-      `INSERT INTO content_nodes (workspace_id, source_type, node_type, title, slug, markdown)
-       VALUES ($1,'manual','class_tag',$2,$3,'') RETURNING id`, [WS, `viewed ${stamp}`, `tag-viewed-${stamp}`],
-    )).rows[0]!.id;
-    const view = (await createTagView(human, WS, tag, viewCreateSchema.parse({ name: `Pay ${stamp}`, layout: "table", visible_fields: ["salary"] })))!.id;
-    const member = await scoped([defaultSpace]);
-    expect(await callTool("queryView", { viewId: view }, ctx(member))).toMatchObject({ view: { id: view, tagId: tag, layout: "table", visibleFields: ["salary"] }, rows: [], count: 0 });
-
-    await seedQ(`UPDATE content_nodes SET deleted_at = now() WHERE id = $1`, [tag]);
-    const gone = await callTool("queryView", { viewId: view }, ctx(member)).then((r) => JSON.stringify(r), (e: Error) => e.message);
-    expect(gone).toBe(`view not found: ${view}`);
-    await expect(callTool("queryView", { viewId: "00000000-0000-4000-8000-000000000000" }, ctx(member))).rejects.toThrow("view not found: 00000000-0000-4000-8000-000000000000");
   });
 
   // The check lives in the service, so a caller that is not the REST route gets it too.

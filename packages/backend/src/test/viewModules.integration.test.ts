@@ -1,9 +1,6 @@
-// View modules (docs/architecture/views-as-modules.md): table, calendar,
-// kanban and gallery are library modules; a tag's saved view may only take
-// one of those layouts while the workspace has imported it. The list layout
-// is gone ("list" is taken as "table"). Reading a view whose module was
-// removed stays open (its data is kept). Migrations 109 and 111 add them to
-// workspaces that record a list.
+// The retired layouts (table, kanban, calendar, gallery; @onden/markdown isRetiredViewLayout): the app no longer draws
+// them, and a tag's stored views of those layouts are still accepted, patched and listed. The list layout is older
+// still ("list" is taken as "table"). Migrations 109 and 111 ran on workspaces that record a module list.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
@@ -15,11 +12,6 @@ import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
 import { pool, q } from "../db.js";
 import tagsRouter from "../routes/tags.js";
-import { registerModuleEffects } from "../modules/index.js";
-import { tableViewModule } from "../modules/table/index.js";
-import { calendarViewModule } from "../modules/calendar/index.js";
-import { kanbanViewModule } from "../modules/kanban/index.js";
-import { galleryViewModule } from "../modules/gallery/index.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -47,14 +39,13 @@ const post = (tagId: string, body: unknown) =>
 const patch = (tagId: string, viewId: string, body: unknown) =>
   app.request(`/api/tags/${tagId}/views/${viewId}`, { method: "PATCH", headers: json, body: JSON.stringify(body) });
 
-describe.skipIf(!isTestDb)("view modules gate a view's layout (DB)", () => {
+describe.skipIf(!isTestDb)("stored views of retired layouts (DB)", () => {
   let tagId = "";
   const stamp = Date.now();
   const setModules = (modules: string[] | null) =>
     setModulesOn(WS, modules);
 
   beforeAll(async () => {
-    for (const mod of [tableViewModule, calendarViewModule, kanbanViewModule, galleryViewModule]) registerModuleEffects(mod);
     WS = (await q<{ id: string }>(`INSERT INTO workspaces (name, slug) VALUES ('View modules', $1) RETURNING id::text`,
       [`view-modules-${randomUUID()}`])).rows[0]!.id;
     Object.assign(owner, await persistActor(WS, owner));
@@ -63,28 +54,14 @@ describe.skipIf(!isTestDb)("view modules gate a view's layout (DB)", () => {
     currentActor = owner;
   });
 
-  it("every view layout is accepted whatever the workspace imported (views are always on)", async () => {
+  const listed = async () => (await (await app.request(`/api/tags/${tagId}/views`)).json()) as { views: Array<{ id: string; layout: string; layout_config: Record<string, unknown> }> };
+
+  it("an older app adding one of them is answered as before, and the view is kept", async () => {
     await setModules(["canvas"]);
     for (const layout of ["table", "calendar", "kanban", "gallery"]) {
       expect((await post(tagId, { name: `${layout} ${stamp}`, layout })).status, layout).toBe(201);
     }
-    const table = await post(tagId, { name: `Table ${stamp}`, layout: "table" });
-    const tableId = ((await table.json()) as { id: string }).id;
-    expect((await patch(tagId, tableId, { layout: "kanban" })).status).toBe(200);
-    expect((await patch(tagId, tableId, { layout: "list" })).status).toBe(200);
-  });
-
-  it("an imported module's layout is accepted; removing the module keeps the view readable", async () => {
-    await setModules(["canvas", "calendar"]);
-    const created = await post(tagId, { name: `Calendar ${stamp}`, layout: "calendar", visible_fields: ["title", "due"], layout_config: { date_field: "due" } });
-    expect(created.status).toBe(201);
-    const viewId = ((await created.json()) as { id: string }).id;
-    await setModules(["canvas"]);
-    const exec = await app.request(`/api/tags/${tagId}/views/${viewId}/exec`);
-    expect(exec.status).toBe(200);
-    expect(((await exec.json()) as { view: { layout_config: Record<string, unknown> } }).view.layout_config).toEqual({ date_field: "due" });
-    // Other changes to it still go through; only taking a missing layout is refused.
-    expect((await patch(tagId, viewId, { name: `Calendar renamed ${stamp}` })).status).toBe(200);
+    expect([...new Set((await listed()).views.map((v) => v.layout))].sort()).toEqual(["calendar", "gallery", "kanban", "table"]);
   });
 
   // A tag's view takes the same per-key `layout_config_patch` as a note's whiteboard tab (functionRefs.patchView).
@@ -92,17 +69,12 @@ describe.skipIf(!isTestDb)("view modules gate a view's layout (DB)", () => {
     await setModules(["canvas", "calendar"]);
     const created = await post(tagId, { name: `Per key ${stamp}`, layout: "calendar", layout_config: { date_field: "due", other: 1 } });
     const viewId = ((await created.json()) as { id: string }).id;
-    const config = async () => ((await (await app.request(`/api/tags/${tagId}/views/${viewId}/exec`)).json()) as { view: { layout_config: Record<string, unknown> } }).view.layout_config;
+    const config = async () => (await listed()).views.find((v) => v.id === viewId)!.layout_config;
     expect((await patch(tagId, viewId, { layout_config_patch: { extra: { a: 1 }, other: null } })).status).toBe(200);
     expect(await config()).toEqual({ date_field: "due", extra: { a: 1 } });
     expect((await patch(tagId, viewId, { layout_config: { date_field: "due" } })).status).toBe(200);
     expect(await config()).toEqual({ date_field: "due" });
     expect((await patch(tagId, viewId, { layout_config: {}, layout_config_patch: { x: 1 } })).status).toBe(400);
-  });
-
-  it("a workspace from before the library (NULL) has every layout", async () => {
-    await setModules(null);
-    expect((await post(tagId, { name: `Board ${stamp}`, layout: "kanban" })).status).toBe(201);
   });
 
   it("migration 109 adds the three to recorded lists, once, and leaves NULL alone", async () => {

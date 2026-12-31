@@ -17,7 +17,7 @@ import OverviewEditor from "./OverviewEditor";
 import { PaneReading } from "../hooks/usePageScrollRestore";
 import type { NoteDisplayRow } from "./NoteActions";
 import { WiredNoteActions, type NoteActionsWiring } from "./WiredNoteActions";
-import NoteRelations from "./NoteRelations";
+import NoteSubNotes from "./NoteSubNotes";
 import type { OpenNoteHistory } from "./NoteEditedLine";
 import { useVersionHistoryDialog, type NodeVersion } from "./NoteVersionHistory";
 import { addToast, setSelectedId, setOverviewView, useOnline, useTagRows, useSelectedId, useAllNodes, useOverviewSelectedNode, useOverviewView } from "../lib/appStore";
@@ -40,9 +40,8 @@ type Props = {
   onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   /** Open a related note from the relations under the body (a link follow:
    *  it goes on the back stack). Stable (BuilderApp's focus handlers), so the
-   *  memoized NoteRelations skips keystroke renders. */
+   *  memoized NoteSubNotes skips keystroke renders. */
   onFollowLink?: (id: string) => void;
-  onOpenCanvas?: (canvasId: string) => void;
   /** The open note's saved versions (useOverviewMode): the header's "Version
    *  history" and the ⋯ menu open the compare/restore dialog on them. */
   nodeVersions?: NodeVersion[];
@@ -52,7 +51,7 @@ type Props = {
   noteActions?: NoteActionsWiring;
 };
 
-export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateFirst, onFollowLink, onOpenCanvas, nodeVersions = NO_VERSIONS, noteActions }: Props) {
+export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateFirst, onFollowLink, nodeVersions = NO_VERSIONS, noteActions }: Props) {
   const storedNode = useOverviewSelectedNode();
   const node = paneNode ?? storedNode;
   const leftId = useSelectedId();
@@ -141,10 +140,7 @@ export default function OverviewEditorHost({ paneNode, onOpenWikilink, onCreateF
       onOpenVersion={nodeVersions.length > 0 ? (versionId) => history.openHistory(versionId ?? undefined) : undefined}
       onAssignGroup={nodeActions.assignToGroup}
       noteActions={actionsEl}
-      relations={node && onFollowLink ? (
-        <NoteRelations node={node} onOpenNote={onFollowLink}
-          onOpenCanvas={onOpenCanvas} />
-      ) : undefined}
+      relations={node && onFollowLink ? <NoteSubNotes node={node} onOpenNote={onFollowLink} /> : undefined}
       titleDraft={titleDraft}
       onTitleChange={(title) => { if (node) drafts.type(node.id, { title }); }}
       draft={draft}

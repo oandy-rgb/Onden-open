@@ -55,39 +55,19 @@ describe.skipIf(!isTestDatabase())("saved views as function references (DB)", ()
     expect((await refsOf(t))[0]!.config).not.toHaveProperty("layout");
   });
 
-  it("the first view of a layout gives the tag that layout's function, the last one removed takes it away; no extends, no module tag", async () => {
+  it("a stored view gives the tag no function, and the function writers refuse a view's row", async () => {
     const t = await tag();
     const before = await moduleTagNodes();
-    const one = await createTagView(admin, ws, t, make({ name: "A", layout: "calendar" }));
-    const two = await createTagView(admin, ws, t, make({ name: "B", layout: "calendar" }));
-    await createTagView(admin, ws, t, make({ name: "C", layout: "kanban", group_by: "stage" }));
-    const functions = async () => [...new Set((await functionsOf(admin, { kind: "node", id: t }))!.map((use) => use.functionId))].sort();
-    expect(await functions()).toEqual(["calendar", "kanban"]);
-    expect((await functionIndex(admin, ws)).has(t, "calendar")).toBe(true);
+    await createTagView(admin, ws, t, make({ name: "A", layout: "table" }));
+    await createTagView(admin, ws, t, make({ name: "B", layout: "canvas" }));
+    expect(await functionsOf(admin, { kind: "node", id: t })).toEqual([]);
+    expect((await functionIndex(admin, ws)).has(t, "table")).toBe(false);
     expect(await extendsOf(t)).toEqual([]);
     expect(await moduleTagNodes()).toBe(before);
-    await deleteTagView(admin, ws, t, one!.id);
-    expect(await functions()).toEqual(["calendar", "kanban"]);
-    await deleteTagView(admin, ws, t, two!.id);
-    expect(await functions()).toEqual(["kanban"]);
-    expect((await functionIndex(admin, ws)).has(t, "calendar")).toBe(false);
-    // Changing the only calendar to a table moves the function with the layout.
-    const only = (await listTagViews(admin, ws, t) as Array<{ id: string; layout: string }>).find((v) => v.layout === "kanban")!;
-    await updateTagView(admin, ws, t, only.id, { layout: "table" });
-    expect(await functions()).toEqual(["table"]);
-    expect(await extendsOf(t)).toEqual([]);
-  });
-
-  it("a view is not a function the person adds or configures: the function writers refuse a view's row", async () => {
-    const t = await tag();
-    await createTagView(admin, ws, t, make({ name: "A", layout: "table" }));
-    const use = (await functionsOf(admin, { kind: "node", id: t }))!.find((u) => u.functionId === "table")!;
-    // The tag's function list shows the layout, but no row to remove and none of the view's settings.
-    expect(use).toMatchObject({ refId: null, config: {} });
-    const refId = (await q<{ id: string }>(`SELECT id::text FROM function_refs WHERE holder_node_id = $1`, [t])).rows[0]!.id;
+    const refId = (await q<{ id: string }>(`SELECT id::text FROM function_refs WHERE holder_node_id = $1 LIMIT 1`, [t])).rows[0]!.id;
     await expect(removeFunction({ actor: admin, workspaceId: ws, refId })).rejects.toThrow(/not found/);
     await expect(setFunctionConfig({ actor: admin, workspaceId: ws, refId, config: { x: 1 } })).rejects.toThrow(/not found/);
-    expect(await refsOf(t)).toHaveLength(1);
+    expect(await refsOf(t)).toHaveLength(2);
   });
 
   it("a view id that belongs to another note or tag, or to another workspace, is not found: nothing changes", async () => {
@@ -127,7 +107,7 @@ describe.skipIf(!isTestDatabase())("saved views as function references (DB)", ()
   });
 
   it("the shape of the live site: a tag extends a view module tag (#表格) and has 2 views and 4 notes — views and notes are untouched, the extends edge stays and brings nothing", async () => {
-    const { executeTagView } = await import("../services/tagViews.js");
+    const { runFilteredQuery } = await import("./helpers/runFilteredQuery.js");
     const { readableNodeIdSet } = await import("../services/readPolicy.js");
     const moduleTag = await tag("表格");
     await seedQ(`UPDATE content_nodes SET tag_schema = tag_schema || jsonb_build_object('module', 'table') WHERE id = $1`, [moduleTag]);
@@ -150,14 +130,12 @@ describe.skipIf(!isTestDatabase())("saved views as function references (DB)", ()
 
     const views = (await listTagViews(admin, ws, user)) as Array<{ id: string; name: string; layout: string }>;
     expect(views.map((v) => [v.id, v.name, v.layout]).sort()).toEqual(old.map((v) => [v.id, v.name, v.layout === "list" ? "table" : v.layout]).sort());
-    for (const v of old) {
-      const run = await executeTagView(admin, ws, user, v.id, { limit: 500, offset: 0 }, null);
-      expect(run!.rows.map((r) => r.title).sort(), v.name).toEqual(["Note 0", "Note 1", "Note 2", "Note 3"]);
-    }
+    const rows = await runFilteredQuery({ actor: admin, workspaceId: ws, tagId: user, filters: [], sorts: [], visibleFields: ["title"], within: null });
+    expect(rows.rows.map((r) => r.title).sort()).toEqual(["Note 0", "Note 1", "Note 2", "Note 3"]);
     expect(await extendsOf(user)).toEqual([moduleTag]);
-    // The edge brings no function: the tag has table only because it has table views.
+    // Neither the edge nor the stored views of a retired layout bring a function.
     const uses = (await functionsOf(admin, { kind: "node", id: user }))!;
-    expect(uses.map((u) => u.functionId)).toEqual(["table", "table"]);
+    expect(uses).toEqual([]);
     expect((await functionsOf(admin, { kind: "node", id: moduleTag }))).toEqual([]);
     expect(await readableNodeIdSet(admin, ws)).toBeInstanceOf(Set);
   });

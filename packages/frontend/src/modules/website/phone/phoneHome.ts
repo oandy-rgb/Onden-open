@@ -98,9 +98,9 @@ export function swapNote(home: PuckData, contentId: string, noteId: string): Puc
   return findComponent(home, contentId)?.type === "note" ? updateProps(home, contentId, { noteId, blockId: "" }) : home;
 }
 
-export type TagViewChoice = { tagId: string; viewId: string; viewKind: "list" | "cards" | "table" };
+export type TagViewChoice = { tagId: string; viewId: string; viewKind: "list" | "cards" };
 
-/** The tag view a block shows, replaced by another tag and one of its views (viewId "" = the tag's default). */
+/** The tag a tag block shows, replaced by another (`viewId` is always "": the tag's notes). */
 export function swapTagView(home: PuckData, contentId: string, choice: TagViewChoice): PuckData {
   return findComponent(home, contentId)?.type === "tag_view"
     ? updateProps(home, contentId, { tagId: choice.tagId, viewId: choice.viewId, viewKind: choice.viewKind })

@@ -36,7 +36,7 @@ export function blockCardSides(markdown: string, ref: string, anchors: readonly 
 function sidesOfBlock(markdown: string, block: ParsedBlock): BlockCardSides {
   // The block's text with its own markers cut out (offsets from the end, so
   // the earlier cut doesn't move the later one).
-  const cuts = [block.marks.ref, block.marks.tags].filter((s): s is NonNullable<typeof s> => !!s)
+  const cuts = [block.marks.ref, block.marks.run].filter((s): s is NonNullable<typeof s> => !!s)
     .sort((a, b) => b.from - a.from);
   let text = markdown;
   let end = block.end;

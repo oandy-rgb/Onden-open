@@ -121,29 +121,26 @@ export async function renderSettled(page: Page): Promise<void> {
   });
 }
 
-// The note's publish row: a row of the info panel's 「功能」 tab where the website module says where the note
+// The note's publish row: under the ＋ of the info panel's 「有關」, where the website module says where the note
 // stands on the site (on it, goes live with the next publish, kept off) and offers 「Keep off the site」 /
 // 「Put back」. A note in a space that publishes has it without any marking (211dda77); make one with
 // createPublishingSpace. Buttons are found by `data-action`, not by label, so the specs hold in any language.
-/** The info panel's 「網站」 row (the 功能 tab: the website module's noteFunctionRows). A note in a space that does
- *  not publish, or a hidden one, has no row. `mark` matches nothing now (marking is gone: the space decides). */
+/** Open the ＋ of 「有關」: the panel on a wide screen, under the note's text on a phone. */
 export async function openInfoFunctions(page: Page): Promise<void> {
   const inspector = page.locator(".notes-inspector-toggle").filter({ visible: true });
-  const tab = page.locator("#info-tab-functions");
-  // Wait for one of the two: a phone's Info screen covers the note's header, so once the panel is up there is no
-  // toggle to press (and right after `ready` the header may not be drawn yet).
-  await expect(tab.filter({ visible: true }).or(inspector).first()).toBeVisible();
-  if (!(await tab.isVisible()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
-  await expect(tab).toBeVisible();
-  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  const add = page.locator(".note-margin-add").filter({ visible: true });
+  await expect(add.or(inspector).first()).toBeVisible();
+  if (!(await add.first().isVisible()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
+  const tab = page.locator("#info-tab-related").filter({ visible: true });
+  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  if ((await add.first().getAttribute("aria-expanded")) !== "true") await add.first().click();
 }
 
-/** The info panel's 標籤 tab: the fields of the note's tags (`.attr-panel`, InfoTagsTab). The panel opens on 功能
- *  (lib/infoPanel.ts), so a spec that reads or edits field values opens this tab first. Desktop widths only. */
+/** The fields of the note's tags (`.attr-panel`, InfoTagsTab), in the info panel's 「有關」. Desktop widths only. */
 export async function openInfoTags(page: Page): Promise<void> {
   const inspector = page.locator(".notes-inspector-toggle");
   if ((await inspector.count()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
-  const tab = page.locator(".overview-activity").getByRole("tablist", { name: /^(Info|資訊)$/ }).getByRole("tab", { name: /^(Tags|標籤)$/ });
+  const tab = page.locator(".overview-activity").getByRole("tablist", { name: /^(Info|資訊)$/ }).getByRole("tab", { name: /^(Related|有關)$/ });
   await expect(tab).toBeVisible();
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
   await expect(page.locator(".attr-panel")).toBeVisible();
@@ -571,11 +568,6 @@ export async function clearRecoveryCopies(page: Page): Promise<number> {
   }
   await expect(panel.locator(".fwr-card")).toHaveCount(0);
   return removed;
-}
-
-/** A saved view of a tag or note: its tab after 「內容」 (the first one by default). */
-export async function openSavedViewTab(page: Page, name?: RegExp): Promise<void> {
-  await (name ? page.getByRole("tab", { name }) : page.locator(".view-tabs [role=tab]").nth(1)).click();
 }
 
 /** On a tag's page, open an existing field's settings (FieldPopover: name, type,

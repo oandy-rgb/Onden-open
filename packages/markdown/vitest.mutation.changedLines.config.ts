@@ -31,6 +31,8 @@ export default defineConfig({
       "src/legacyBlockIds.test.ts",
       "src/linkTargets.test.ts",
       "src/excerpt.test.ts",
+      "src/blockFunctions.test.ts",
+      "src/blocksMarks.test.ts",
       "src/test/tagBraces.test.ts",
       "src/textPatch.test.ts",
       "src/taskParse.test.ts",

@@ -81,7 +81,7 @@ export function hashtagSuggestionTags(tags: readonly Tag[], status: ModuleStatus
   }
   if (!canImport) return items;
   for (const mod of MODULES) {
-    if (!mod.library.moduleTag || mod.view || mod.noteSwitch || tags.some((tag) => tag.schema_module === mod.id)) continue;
+    if (!mod.library.moduleTag || mod.noteSwitch || tags.some((tag) => tag.schema_module === mod.id)) continue;
     const name = t(mod.library.moduleTag.name);
     // Turning it on adopts a top-level tag of that name; it is listed as it is.
     if (names.has(name.toLowerCase())) continue;

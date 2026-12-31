@@ -80,7 +80,7 @@ test("FIND-03: link forms across preview, publish, rename and missing target", a
   // A link by title does NOT follow a rename: the text is not rewritten and the old title reads as a link to nothing
   // (docs/research/full-feature-audit.md GAP-147, open; no decision says what a title link should do).
   await ready(page, `/?view=notes&node=${target.id}`);
-  await expect(page.locator(".backlink-card:not(.backlink-card--unlinked)").filter({ hasText: `Src${s}` }).filter({ visible: true }), "before the rename the source is a mention of the target").toHaveCount(1);
+  await expect(page.locator(".note-margin-quote").filter({ hasText: `Src${s}` }).filter({ visible: true }), "before the rename the source is a mention of the target").toHaveCount(1);
   const renamed = await page.request.patch(`/api/nodes/${target.id}`, { ...H, data: { title: `Renamed${s}` } });
   expect(renamed.ok(), await renamed.text()).toBe(true);
   const srcBody = (await (await page.request.get(`/api/nodes/${src.id}`, H)).json()).markdown as string;
@@ -99,7 +99,7 @@ test("FIND-03: link forms across preview, publish, rename and missing target", a
   // target while its title links resolved, and no longer does after the rename. A part link alone makes no mention at all
   // (wikilinkEdges.ts reads no part link), so nothing is left.
   await expect(page.locator(".obsidian-title-input"), "the renamed note is what is open").toHaveValue(`Renamed${s}`);
-  const mentions = () => page.locator(".backlink-card:not(.backlink-card--unlinked)").filter({ hasText: `Src${s}` }).filter({ visible: true });
+  const mentions = () => page.locator(".note-margin-quote").filter({ hasText: `Src${s}` }).filter({ visible: true });
   await expect(mentions(), "no mention is left once the title links no longer resolve").toHaveCount(0); // pinned: today's behaviour, no written rule (GAP-147; a part link makes no mention)
 });
 

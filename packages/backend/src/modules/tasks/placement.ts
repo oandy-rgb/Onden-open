@@ -21,7 +21,9 @@
 // there first (spaces.moveToSpace, which has its own rules for who may).
 
 import { z } from "zod";
-import { anchoredBlocks, withLineTime, BLOCK_ID, type ParsedBlock } from "@onden/markdown";
+import { anchoredBlocks, parseBlocks, withLineTime, BLOCK_ID, type ParsedBlock } from "@onden/markdown";
+import { taskSeam } from "../../services/taskSeam.js";
+import { lineIsTask } from "../../services/lineWordRules.js";
 import { anchorHolderNote, freeAnchorId } from "../../services/blockAnchors/index.js";
 import { shownBlocksOf, shownNoteBlocks } from "../../services/shownBody.js";
 import { q, getWorkspaceId } from "../../db.js";
@@ -36,7 +38,8 @@ import { canReadNode } from "../../services/readPolicy.js";
 import { canPlaceUnder } from "../../services/nodePlacement.js";
 import { updateNode } from "../../services/nodeUpdate.js";
 import { moveToSpace } from "../../services/spaces.js";
-import { taskLineWord, taskRowById, type TaskRow } from "../../services/tasksStore.js";
+import { functionWord } from "@onden/markdown/block-functions";
+import { taskRowById, type TaskRow } from "../../services/tasksStore.js";
 import type { ActorCtx } from "../../types.js";
 import { adoptTaskForLine } from "./blockTasks.js";
 import { TaskUpdateRefusal } from "./update.js";
@@ -174,6 +177,8 @@ export async function writeTaskLine(opts: {
   /** Blank lines the line had directly above and below it (blankAround): the text around it comes back as it was. Absent: placing a task, the usual spacing. */
   blank?: { above: number; below: number };
   event: { uiContext: string; cascadeLabel: string; backupPrefix: string };
+  /** The marks the line ended with before (undoing a delete), written back as they were while they still make it a task. Absent: `{{task}}`. */
+  marks?: string;
   /** The anchor id the line had before (undoing a delete): taken back for the line when it is still the note's and stands nowhere, so links to the line keep working. */
   reuseRef?: string;
 }): Promise<string> {
@@ -195,7 +200,7 @@ export async function writeTaskLine(opts: {
   const parent = underRef !== null ? anchoredBlocks(body, anchors).find((b) => b.id === underRef) : null;
   if (underRef !== null && !parent) throw new TaskUpdateRefusal(404, "block_not_found");
   const box = task.status === "done" ? "x" : " ";
-  const lineText = `- [${box}] ${withLineTime(lineTitle(task.title), task.time, task.until)} {${await taskLineWord(workspaceId)}}`;
+  const lineText = `- [${box}] ${withLineTime(lineTitle(task.title), task.time, task.until)} ${await marksOfNewLine(workspaceId, opts.marks)}`;
   // The line's block gets the anchor `ref` as the note is saved (adoptAnchors): the task is adopted for it by that id.
   let prefix: string; // everything up to where the line's text starts
   let markdown: string;
@@ -233,6 +238,12 @@ export async function writeTaskLine(opts: {
     release();
   }
   return ref;
+}
+
+async function marksOfNewLine(workspaceId: string, held: string | undefined): Promise<string> {
+  const block = held === undefined ? undefined : parseBlocks(`- [ ] x ${held}`)[0];
+  const words = block ? await taskSeam()?.lineWords(workspaceId) ?? [] : [];
+  return block && lineIsTask({ checkbox: true, tags: block.tags, functions: block.functions }, words, true) ? held! : functionWord("task");
 }
 
 type TaskNode = { parent_id: string | null; space_id: string | null; title: string; status: string; time: string | null; until: string | null };

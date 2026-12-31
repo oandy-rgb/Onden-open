@@ -4,7 +4,7 @@ import { resetAppState } from "../lib/appStore";
 
 // Fields on the tag page are chips under the title. Pressing one opens its
 // settings in a popover (name, type, required, default, delete); the chips drag
-// to reorder; a table view's column name opens the same popover. Offline, so
+// to reorder. Offline, so
 // each save is the queued PATCH body.
 
 vi.mock("../lib/api", async (importOriginal) => {
@@ -26,10 +26,8 @@ vi.mock("../lib/localDb", () => ({
 vi.mock("../components/confirmFieldRemoval", () => ({ confirmFieldRemoval: vi.fn(async () => true) }));
 
 import SchemaLens from "../components/tagPage";
-import TableLayout from "../modules/table/TableLayout";
 import { addPendingWrite } from "../lib/localDb";
 import { requestFieldEditor } from "../lib/tagFieldRequest";
-import type { ExecResponse } from "../lib/viewExec";
 import type { Tag } from "../lib/api";
 
 const BOOK = "00000000-0000-4000-8000-0000000000b0";
@@ -101,18 +99,6 @@ describe("field chips and the field popover", () => {
     fireEvent.keyDown(chip("Rating"), { key: "ArrowRight", altKey: true });
     await settle();
     expect(savedFields()?.map((f) => f.name)).toEqual(["author", "rating"]);
-  });
-
-  it("a table view's column name opens the same popover on that field", async () => {
-    await open(book(FIELDS));
-    const exec = {
-      view: { visible_fields: ["title", "rating"], field_meta: {}, layout_config: {} }, rows: [{ id: "n1", title: "A", slug: "a", updated_at: "2026-01-01T00:00:00Z", attributes: { rating: "4" } }],
-    } as unknown as ExecResponse;
-    render(<TableLayout exec={exec} editFieldsOf={BOOK} />);
-    // The built-in title column is not a field; the schema column is.
-    expect(screen.queryByRole("button", { name: "Title" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "rating" }));
-    expect(within(popover()).getByPlaceholderText(/Field name/)).toHaveProperty("value", "Rating");
   });
 
   describe("新增欄位", () => {

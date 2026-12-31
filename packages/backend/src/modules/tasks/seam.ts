@@ -26,7 +26,7 @@ export const tasksOn = (workspaceId: string): Promise<boolean> => moduleLeftOn(w
 /** See TaskSeam.lineWords. The module's tag nodes stay until the last function-reference batch; until then the word
  *  is whatever the tag is called now. */
 async function lineWords(workspaceId: string): Promise<string[]> {
-  // The user's own `task` tag stays a tag; see tasksStore.taskLineWord.
+  // The user's own `task` tag stays a tag: its `{task}` is that tag (`{{task}}` is always the function).
   return taskLineWords(await functionTagNames(workspaceId, TASKS_MODULE_ID, TASK_TAG_NAME), TASK_TAG_NAME, TASK_WORD_WHEN_TASK_IS_A_TAG);
 }
 

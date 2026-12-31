@@ -14,7 +14,7 @@ import { registerModuleState } from "./moduleState";
 // the whiteboard tab do not wait for the network, and an offline start (or a
 // network that never answers, cut by the read deadline) still shows them.
 
-/** A view module's id (modules/index VIEW_MODULES) or "canvas", the whiteboard tab. */
+/** "canvas", "content", a note view's module id, or a retired layout (@onden/markdown isRetiredViewLayout). */
 export type StoredViewLayout = string;
 
 export interface SavedView {
@@ -80,8 +80,9 @@ export function reloadOwnerViews(owner: ViewOwner): Promise<void> {
     return after;
   }
   let answered = false;
+  let keptShown = Promise.resolve();
   if (!states.get(key)?.views.length) {
-    void localCopy.keptList(`views:${key}`).then((kept) => {
+    keptShown = localCopy.keptList(`views:${key}`).then((kept) => {
       // Kept by this file from a server answer (below), so its rows are SavedView.
       if (answered || states.get(key)?.views.length || !kept?.length) return;
       put(key, { views: kept as SavedView[], status: states.get(key)?.status ?? "ready", contentRemovable: false });
@@ -95,7 +96,7 @@ export function reloadOwnerViews(owner: ViewOwner): Promise<void> {
       // The list layout was removed (migration 111 made stored ones tables);
       // one restored from an older event still shows as a table.
       const views = (Array.isArray(reply?.views) ? reply.views : [])
-        .map((view) => (view.layout as string) === "list" ? { ...view, layout: "table" as const } : view);
+        .map((view) => (view.layout as string) === "list" ? { ...view, layout: "table" } : view);
       // A read is queued behind this one because something changed after it was asked for: this answer may be
       // older than that change, so a page already showing a list waits for the queued read instead of
       // stepping back to it for a moment.
@@ -105,6 +106,8 @@ export function reloadOwnerViews(owner: ViewOwner): Promise<void> {
       // No local copy (memory-only device) or a failed save: the next start asks the server again.
       void localCopy.keepList(`views:${key}`, views).catch(() => {});
     } catch {
+      // "failed" with no views means none is kept here either: the kept list is shown first.
+      await keptShown;
       put(key, { ...(states.get(key) ?? LOADING), status: "failed" });
     } finally {
       inFlight.delete(key);

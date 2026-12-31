@@ -396,14 +396,14 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       expect(res.status).toBe(200);
       const placed = await json<Row & { block_ref: string }>(res);
       expect(placed).toMatchObject({ id: t.id, node_id: host.id, when_date: day(1), deadline: day(3), space_id: aliceSpace });
-      expect(await bodyOf(host.id)).toBe("# Plan\n\n- first {mark}\n- [ ] Pack the bags {task}\n- second {mark}\n");
+      expect(await bodyOf(host.id)).toBe("# Plan\n\n- first {mark}\n- [ ] Pack the bags {{task}}\n- second {mark}\n");
       const link = await q(`SELECT 1 FROM block_nodes WHERE note_id = $1 AND block_ref = $2 AND task_id = $3 AND hidden_at IS NULL`, [host.id, placed.block_ref, t.id]);
       expect(link.rows).toHaveLength(1);
       // adopted, not copied: still the one task
       expect((await q(`SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND title = 'Pack the bags'`, [WS])).rows).toHaveLength(1);
       // done in the task list ticks the line; ticking the line completes the task
       expect((await patch(t.id, { status: "done" })).status).toBe(200);
-      expect(await bodyOf(host.id)).toContain("- [x] Pack the bags {task}");
+      expect(await bodyOf(host.id)).toContain("- [x] Pack the bags {{task}}");
       const reopened = (await bodyOf(host.id)).replace("- [x] Pack", "- [ ] Pack");
       expect((await send("PATCH", `/api/nodes/${host.id}`, { markdown: reopened })).status).toBe(200);
       expect((await row(t.id)).status).toBe("todo");
@@ -419,7 +419,7 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
         const t = await create({ title: `After ${after}` });
         await json<Row & { block_ref: string }>(await send("POST", `/api/tasks/${t.id}/place`, { note_id: host.id, after_block_ref: refs[after] }));
         const body = await bodyOf(host.id);
-        const line = `- [ ] After ${after} {task}`;
+        const line = `- [ ] After ${after} {{task}}`;
         const at = body.indexOf(line);
         expect(at, `${after}: ${JSON.stringify(body)}`).toBeGreaterThan(0);
         // right after the block's own scope: a paragraph's blank line, a list item's nested items
@@ -437,7 +437,7 @@ describe.skipIf(!isTestDb)("tasks module (DB)", () => {
       const t = await create({ title: "Finished already" });
       await patch(t.id, { status: "done" });
       await send("POST", `/api/tasks/${t.id}/place`, { note_id: host.id });
-      expect(await bodyOf(host.id)).toBe("Some text\n\n- [x] Finished already {task}\n");
+      expect(await bodyOf(host.id)).toBe("Some text\n\n- [x] Finished already {{task}}\n");
       expect((await row(t.id)).status).toBe("done");
     });
 

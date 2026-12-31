@@ -1,22 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { StarRating, parseRating } from "../components/attributes/StarRating";
+import { StarRating } from "../components/attributes/StarRating";
 
 // Rating field type: stars are a renderer over a plain number. These pin the
-// number<->stars round-trip (parseRating), the read-only display (table /
+// number<->stars round-trip, the read-only display (table /
 // gallery cells), and the interactive editor's click/clear behaviour.
-
-describe("parseRating", () => {
-  it("coerces strings, null and junk into a non-negative number", () => {
-    expect(parseRating("3")).toBe(3);
-    expect(parseRating("4.5")).toBe(4.5);
-    expect(parseRating("")).toBe(0);
-    expect(parseRating(null)).toBe(0);
-    expect(parseRating(undefined)).toBe(0);
-    expect(parseRating("not a number")).toBe(0);
-    expect(parseRating("-2")).toBe(0); // negatives clamp to 0
-  });
-});
 
 describe("StarRating read-only", () => {
   it("renders max stars with `value` of them filled", () => {

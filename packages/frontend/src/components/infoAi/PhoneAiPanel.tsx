@@ -14,7 +14,7 @@ import { useNoteAi } from "./useNoteAi";
 import "./NoteAiConversation.css";
 
 // The phone's frame of the AI conversation: a bottom panel over the open note (ui/DockedSheet), because the
-// Info screen replaces the note and a question must not mean leaving it. Three heights — a one-row bar that
+// info sheet covers the note and a question must not mean leaving it. Three heights — a one-row bar that
 // says what is going on while the note stays editable, half the screen, and full — kept in lib/notePhoneAi.
 // Back and Esc go down one height (full → half → bar) through the dismiss stack; from the bar, Back leaves the note as usual. The bar
 // exists after the panel was opened for this note, or while an answer is pending; the conversation lives here

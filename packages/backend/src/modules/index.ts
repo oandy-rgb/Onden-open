@@ -12,7 +12,7 @@ import { registerTool, gateCoreAgentTools } from "../services/agentTools/index.j
 import { registerOutboxEffect } from "../services/outbox.js";
 import { functionInUse, registerFunctionId } from "../services/functionRefs.js";
 import { registerRetrievalSource, type RetrievalSource } from "../services/retrievalSources.js";
-import { registerNoteViewLayout, registerViewLayout } from "../services/viewLayouts.js";
+import { registerNoteViewLayout } from "../services/viewLayouts.js";
 import { registerPublicSite } from "../services/publicSite.js";
 import { registerNodeHooks } from "../spine/nodeHooks.js";
 import { registerPersonalTables, registerShippedModule } from "../services/moduleCatalog.js";
@@ -29,10 +29,6 @@ import { canvasModule } from "./canvas/index.js";
 import { skillsModule } from "./skills/index.js";
 import { slidesModule } from "./slides/index.js";
 import { handwritingModule } from "./handwriting/index.js";
-import { tableViewModule } from "./table/index.js";
-import { calendarViewModule } from "./calendar/index.js";
-import { kanbanViewModule } from "./kanban/index.js";
-import { galleryViewModule } from "./gallery/index.js";
 import { dailyModule } from "./daily/index.js";
 import { tasksModule } from "./tasks/index.js";
 import { importersModule } from "./importers/index.js";
@@ -54,10 +50,6 @@ export const MODULES: ModuleDefinition[] = [
   skillsModule,
   slidesModule,
   handwritingModule,
-  tableViewModule,
-  calendarViewModule,
-  kanbanViewModule,
-  galleryViewModule,
   dailyModule,
   tasksModule,
   importersModule,
@@ -107,14 +99,13 @@ export function registerModuleEffects(mod: ModuleDefinition): void {
   registerPersonalTables(mod.personalTables ?? []);
   for (const tool of mod.agentTools ?? []) registerTool(onlyWhenImported(mod, tool));
   for (const effect of mod.outboxEffects ?? []) registerOutboxEffect(effect);
-  if (mod.viewLayout) registerViewLayout(mod.id, mod.viewLayout);
   if (mod.noteViewLayout) registerNoteViewLayout(mod.id);
   if (mod.retrievalSource) registerRetrievalSource(retrievalWhenImported(mod));
   if (mod.publicSite) registerPublicSite(mod.publicSite);
   for (const id of moduleTagFunctionIds(mod)) registerFunctionId(id);
   if (mod.nodeHooks) registerNodeHooks(mod.id, hooksWhenImported(mod), { onReceived: mod.nodeHooksOnReceive === true });
   if (mod.gatesCoreAgentTools) gateCoreAgentTools((workspaceId) => imported(mod, workspaceId));
-  if (mod.library) registerLibraryModule(mod.id, mod.library.moduleTag, { confirmOnce: mod.library.confirmOnce, alwaysOn: Boolean(mod.viewLayout) || mod.library.alwaysOn === true, requires: mod.library.requires, whenTurnedOn: mod.library.whenTurnedOn });
+  if (mod.library) registerLibraryModule(mod.id, mod.library.moduleTag, { confirmOnce: mod.library.confirmOnce, alwaysOn: mod.library.alwaysOn === true, requires: mod.library.requires, whenTurnedOn: mod.library.whenTurnedOn });
 }
 
 // ── A library module only acts where it is on ─────────────────────────────

@@ -51,7 +51,6 @@ const CASES: Record<string, Case> = {
   commentOnNote: (t) => ({ id: t.noteId, text: "comment from outside" }),
   applyTag: (t, a) => ({ nodeId: t.noteId, tagId: a.tagId }),
   removeTag: (t, a) => ({ nodeId: t.noteId, tagId: a.tagId }),
-  queryView: (t) => ({ viewId: t.viewId }),
   loadSkill: () => ({ skillId: "no-such-skill" }),
   listMySessions: (t) => ({ nodeId: t.noteId }),
   getSessionLog: (_t, a) => ({ sessionId: a.sessionId }),

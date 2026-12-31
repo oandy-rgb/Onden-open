@@ -19,7 +19,7 @@ import { nodeIndexOf } from "./nodeIndex";
  *  note carries; `member`: a note carrying this (tag) note. */
 export type RelationDirection = "out" | "in" | "parent" | "child" | "tag" | "member";
 
-export type NoteRelation = {
+type NoteRelation = {
   direction: RelationDirection;
   /** The edge type for `out`/`in`; absent for parent and child. */
   edgeType?: string;

@@ -384,19 +384,13 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   });
   await screen("relations", async () => {
     await open(note);
-    await page.locator(".note-relations").scrollIntoViewIfNeeded();
-    await measure("relations", { rows: [".backlink-card-title"] });
+    await tap(button("資訊"));
+    await measure("relations", { rows: [".note-margin-source-title"], controls: [".info-panel-tab"] });
   });
   await screen("sub-notes", async () => {
     await open(`view=notes&node=${IDS.parent}`);
     await page.locator(".note-relations").scrollIntoViewIfNeeded();
     await measure("sub-notes", { rows: [".note-relations-children .tag-member-title"] });
-  });
-  await screen("info", async () => {
-    await open(note);
-    await tap(button("資訊"));
-    await tap(page.getByRole("tab", { name: "關係" }));
-    await measure("info", { rows: [".links-relation-title"], labels: [".info-relations-heading"], controls: [".info-panel-tab"] });
   });
   await screen("tag-page", async () => {
     await toList();

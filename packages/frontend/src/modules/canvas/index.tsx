@@ -3,7 +3,7 @@
 // whiteboard itself is core code (KnowledgeWorkspace, the board lens in
 // BuilderApp, canvas writers): its surfaces are woven into the notes screen
 // rather than one module screen, so the shell asks for the "whiteboard" shell
-// feature (lib/shellFeatures). It is always on, like the view modules: no
+// feature (lib/shellFeatures). It is always on: no
 // switch in Settings, whatever a workspace's stored list says
 // (docs/architecture/module-library.md, 「白板」).
 

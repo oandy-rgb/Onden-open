@@ -26,7 +26,7 @@ import { useModuleImportConfirm } from "./ModuleImportConfirm";
 import { t, tn, useT } from "../lib/i18n";
 import { spaceLabel } from "../lib/spaces";
 import { loadedSpaces } from "../lib/spacesState";
-import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo } from "react";
+import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo, type FocusEvent } from "react";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import OptionalPartBoundary from "./OptionalPartBoundary";
@@ -49,6 +49,7 @@ import { useAiEnabled, useModuleFilter, useModuleStatus } from "../hooks/useModu
 import { blockFunctions } from "../lib/tagFunctions";
 import { BUILT_IN_MODULES, slashInsertsOf, type BuiltInModule, type NoteEditorCompanionProps } from "../modules";
 import { activeWords } from "../lib/lineWords";
+import { functionOfWord } from "@onden/markdown/block-functions";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
 import MissingNoteNotice from "./MissingNoteNotice";
@@ -81,7 +82,7 @@ import { ellipsize } from "@onden/markdown";
 import { NOTE_SPLIT_SUGGEST_CHARS } from "@onden/markdown/contract";
 import { Segmented, Pressable, layerClass } from "./ui";
 import { isImeComposing } from "../lib/keys";
-import { yieldNoteAiToEdit } from "../lib/notePhoneAi";
+import { leaveNoteInfoForCaret, yieldNoteAiToEdit } from "../lib/notePhoneAi";
 import { queryElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
 import { randomUUID } from "../lib/uuid";
@@ -304,8 +305,8 @@ export default function OverviewEditor({
     ? slashInsertsOf(isImported)
       .map(({ insert }) => ({ kind: "module" as const, title: insert.title, Icon: insert.Icon, run: () => insert.run({ node }) }))
     : undefined, [canEdit, isImported, node]);
-  // A checkbox line becomes a task by carrying the tasks module's own word `{task}` (B4), which the module's save
-  // reads; it is never a tag. The server says which words count (lib/lineWords).
+  // A checkbox line becomes a task by carrying `{{task}}` (B4; the older `{task}` words still count), which the module's
+  // save reads; it is never a tag. The server says which words count (lib/lineWords).
   const lineWords = useLineWords();
   const taskWords = activeWords(lineWords?.tasks ?? null);
   // The { menu: own tags, tags of functions that are on, and tags a function
@@ -331,7 +332,7 @@ export default function OverviewEditor({
       } catch { return false; } // the writer reported it
     };
     if (moduleStatus(moduleId) !== "ask") await run();
-    else await importer.confirm(moduleId, { target: { kind: "insert", name: `{${name}}` }, run });
+    else await importer.confirm(moduleId, { target: { kind: "insert", name: functionOfWord(name) ? name : `{${name}}` }, run });
     return written;
   };
   // Menu and dialog actions (a module's `/` insert) insert at this editor's caret.
@@ -674,6 +675,10 @@ export default function OverviewEditor({
   // ⋯ › 顯示… (wide screens): the ways to show this note. The note's PDF and
   // handwriting surfaces fill the page already, so they have no width or split.
   const showsText = !pdfUrl && !inkActive;
+  // The title or the body text itself, not a button or a field beside them, and only where it can be typed in.
+  const leaveInfoForCaret = (event: FocusEvent<HTMLElement>) => {
+    if (node && canEdit && event.target.matches(".obsidian-title-input, .cm-content")) leaveNoteInfoForCaret(node.id);
+  };
   const setMode = (next: NoteMode) => {
     if (next === "split" && node) requestSplitOpen({ kind: "note", id: node.id, tab: CONTENT_TAB }, "right");
     setView(next === "preview" ? "preview" : "edit");
@@ -729,7 +734,7 @@ export default function OverviewEditor({
           </div>
 
           {/* Focus leaving the heading ends a title edit. The title itself is saved as typed (drafts), not here. */}
-          <div className="note-heading" onBlur={titleRename.settled}>
+          <div className="note-heading" onBlur={titleRename.settled} onFocus={leaveInfoForCaret}>
             <NoteTitleField
               fieldRef={titleInputRef}
               noteId={node?.id}
@@ -776,7 +781,7 @@ export default function OverviewEditor({
             onStep={stepSuggestion}
           />}
 
-          <div className="obsidian-tiptap-wrap">
+          <div className="obsidian-tiptap-wrap" onFocus={leaveInfoForCaret}>
             {uploadError && <div className="editor-upload-error">{uploadError}</div>}
             {uploadCount > 0 && <div className="editor-upload-progress ui-surface--float">{uploadCount > 1 ? t("Uploading {count} files…", { count: uploadCount }) : t("Uploading file…")}</div>}
 

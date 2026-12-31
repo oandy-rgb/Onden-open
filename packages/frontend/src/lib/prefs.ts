@@ -96,7 +96,6 @@ export const PREFS = {
   editorFolds: { key: "onden.editor.folds", scope: "account" },
   /** The info panel's 「關係」 tab shows its 子筆記 list (default open; one
    *  setting for every note). */
-  infoSubNotesOpen: { key: "onden.info.subNotesOpen", scope: "device" },
   /** The desktop sidebar's 標籤 section is open (default open). */
   sidebarTagsOpen: { key: "onden.sidebar.tagsOpen", scope: "device" },
   /** The Tasks calendar on a wide screen (modules/daily/day/DayPane): its right panel (待辦｜日記) shown, and 一天｜3 天｜週｜月. */

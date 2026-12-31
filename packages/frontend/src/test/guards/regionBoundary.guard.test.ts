@@ -18,11 +18,10 @@ describe("every module seam goes through RegionErrorBoundary", () => {
     expect(source).toContain('import RegionErrorBoundary from "./RegionErrorBoundary"');
     expect(source).toMatch(/<RegionErrorBoundary[^>]*>\{lenses\[mode\]\?\.\(\) \?\? null\}<\/RegionErrorBoundary>/);
   });
-  it("OwnerViewPane wraps a module's note view pane and the collection view", () => {
+  it("OwnerViewPane wraps a module's note view pane", () => {
     const source = read("components/viewTabs/OwnerViewPane.tsx");
-    expect(regions(source)).toBe(2);
+    expect(regions(source)).toBe(1);
     expect(source).toMatch(/<RegionErrorBoundary[^>]*>\s*<Suspense[^>]*><Pane /);
-    expect(source).toMatch(/<RegionErrorBoundary[^>]*>\s*<Suspense[^>]*>\s*<CollectionView /);
   });
   it("NotesWorkspace keeps sidebar, center and inspector apart", () => {
     const source = read("components/workspace/NotesWorkspace.tsx");

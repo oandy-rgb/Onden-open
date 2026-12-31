@@ -45,8 +45,8 @@ describe("module filter", () => {
   });
   it("a recorded list keeps only those modules on every surface", () => {
     const only = moduleFilterFor(["rss"]);
-    // The always-on ways of seeing (the whiteboard, slides, the view modules) stay, whatever the list says (2026-10-28/30, 2026-11-15).
-    expect(importedModules(only).map((m) => m.id)).toEqual(["rss", "canvas", "slides", "table", "calendar", "kanban", "gallery"]);
+    // The always-on ways of seeing (the whiteboard, slides) stay, whatever the list says (2026-10-28/30, 2026-11-15).
+    expect(importedModules(only).map((m) => m.id)).toEqual(["rss", "canvas", "slides"]);
     // RSS lives in the reading hub: its reader is the whole hub.
     expect(readingSectionsFor(only).map((s) => s.id)).toEqual(["rss"]);
   });

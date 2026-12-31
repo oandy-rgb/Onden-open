@@ -1,18 +1,17 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import NoteRelations from "../components/NoteRelations";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import type React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import NoteMargin from "../components/NoteMargin";
+import { sentenceOf } from "../lib/backlinks";
 import { parentPlaceGroups } from "../lib/placeGroups";
 import type { Capabilities } from "../lib/capabilities";
 import { resetAppState } from "../lib/appStore";
 import type { Bootstrap, ContentNode, NodeEdge } from "../lib/api";
 import { noWorkspaceData } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
-import type { CanvasMembership } from "@onden/contract";
 
-// This note's relationships, under the body (moved out of the right-hand
-// inspector): backlinks with their linking context, unlinked mentions
-// (collapsed), canvases, parent and children with a type-to-filter picker,
-// and outgoing links + local graph under one collapsed "More".
+// 「有關」 (NoteMargin): the sentences that link here, the quiet paragraph of mentions, links and place, and the one
+// line of a note nothing relates to. What the functions say is noteFunctions.test.
 
 const node = (over: Partial<ContentNode>): ContentNode =>
   ({ id: "n", source_type: "manual", node_type: "content", title: "T", slug: "t", markdown: "", ...over } as ContentNode);
@@ -20,127 +19,134 @@ const node = (over: Partial<ContentNode>): ContentNode =>
 const link = (id: string, source: string, target: string, origin = "wikilink"): NodeEdge =>
   ({ id, source_node_id: source, target_node_id: target, edge_type: "knowledge_link", status: "active", origin } as NodeEdge);
 
-function seed(nodes: ContentNode[], edges: NodeEdge[] = [], canvas_memberships: CanvasMembership[] = []) {
-  const data: Bootstrap = { ...noWorkspaceData, nodes, edges, canvas_memberships };
+function seed(nodes: ContentNode[], edges: NodeEdge[] = []) {
+  const data: Bootstrap = { ...noWorkspaceData, nodes, edges };
   resetAppState({ data, bootstrapped: true, online: true });
 }
 
-const noop = () => {};
-const baseProps = { onOpenNote: noop };
-
+// The tag cards read the note's properties as they mount.
+beforeEach(() => { global.fetch = vi.fn(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } })) as unknown as typeof fetch; });
 afterEach(() => {
   vi.restoreAllMocks();
   resetAppState();
   act(() => setLocalePref("system"));
 });
 
-describe("NoteRelations backlinks", () => {
-  it("shows the source title AND a quoted snippet of the linking context", () => {
-    const target = node({ id: "target", title: "Photosynthesis", slug: "photosynthesis" });
-    const source = node({
-      id: "src", title: "Plant biology", slug: "plant-biology",
-      markdown: "Energy comes from [[Photosynthesis]] in the chloroplast.",
-    });
+const margin = (target: ContentNode, extra: Partial<React.ComponentProps<typeof NoteMargin>> = {}) =>
+  render(<NoteMargin node={target} canEdit rows={[]} tasksStatus="current" switches={[]} onOpen={() => {}} {...extra} />);
+const sentences = () => [...document.querySelectorAll(".note-margin-sentence")];
+
+describe("the sentences that link here", () => {
+  const target = node({ id: "target", title: "Photosynthesis", slug: "photosynthesis" });
+
+  it("shows only the sentence the link is in, the name marked, the source's title under it", () => {
+    const source = node({ id: "src", title: "Plant biology", markdown: "Leaves are green. Energy comes from [[Photosynthesis]] in the chloroplast. Roots drink." });
     seed([target, source], [link("e1", "src", "target")]);
-
-    render(<NoteRelations {...baseProps} node={target} />);
-
-    expect(screen.getByRole("heading", { name: "Mentioned in 1 note" })).toBeInTheDocument();
+    const onOpen = vi.fn();
+    margin(target, { onOpen });
+    expect(sentences()[0]!.textContent).toBe("Energy comes from Photosynthesis in the chloroplast.");
+    expect(sentences()[0]!.querySelector("mark")!.textContent).toBe("Photosynthesis");
     expect(screen.getByText("Plant biology")).toBeInTheDocument();
-    expect(screen.getByText(/in the chloroplast/)).toBeInTheDocument();
-    expect(screen.getByText("Photosynthesis")).toBeInTheDocument();
-    expect(screen.queryByText(/linked from this note/)).not.toBeInTheDocument();
+    fireEvent.click(sentences()[0]!);
+    expect(onOpen).toHaveBeenCalledWith("src");
   });
 
-  it("degrades to title-only fallback when the source has no body snippet", () => {
-    const target = node({ id: "target", title: "Photosynthesis", slug: "photosynthesis" });
-    const source = node({ id: "src", title: "Plant biology", slug: "plant-biology", markdown: "" });
-    seed([target, source], [link("e1", "src", "target", "manual")]);
-
-    render(<NoteRelations {...baseProps} node={target} />);
-
-    expect(screen.getByText("Plant biology")).toBeInTheDocument();
-    expect(screen.getByText(/linked from this note/)).toBeInTheDocument();
+  it("a link with no text in the source says so", () => {
+    seed([target, node({ id: "src", title: "Plant biology" })], [link("e1", "src", "target", "manual")]);
+    margin(target);
+    expect(sentences()[0]!.textContent).toBe("(linked from this note)");
   });
 
-  it("shows the first five backlinks, then all of them on request", () => {
-    const target = node({ id: "target", title: "Hub" });
-    const sources = Array.from({ length: 7 }, (_, i) => node({ id: `s${i}`, title: `Source ${i}`, markdown: "See [[Hub]]." }));
+  it("shows five, then the rest behind 「再看 N 則」", () => {
+    const sources = Array.from({ length: 7 }, (_, i) => node({ id: `s${i}`, title: `Source ${i}`, markdown: "See [[Photosynthesis]]." }));
     seed([target, ...sources], sources.map((s, i) => link(`e${i}`, s.id, "target")));
+    margin(target);
+    expect(sentences()).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "2 more" }));
+    expect(sentences()).toHaveLength(7);
+  });
 
-    render(<NoteRelations {...baseProps} node={target} />);
+  it("puts the most recently edited first, whatever order the notes came in", () => {
+    const sources = [["old", "2026-01-01T00:00:00Z"], ["new", "2026-03-01T00:00:00Z"], ["mid", "2026-02-01T00:00:00Z"]]
+      .map(([id, updated_at]) => node({ id, title: id, updated_at, markdown: `${id} sees [[Photosynthesis]].` }));
+    seed([target, ...sources], sources.map((s) => link(`e-${s.id}`, s.id, "target")));
+    margin(target);
+    expect([...document.querySelectorAll(".note-margin-source-title")].map((el) => el.textContent)).toEqual(["new", "mid", "old"]);
+  });
 
-    expect(screen.getByRole("heading", { name: "Mentioned in 7 notes" })).toBeInTheDocument();
-    expect(document.querySelectorAll(".backlink-card")).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
-    expect(document.querySelectorAll(".backlink-card")).toHaveLength(7);
+  it("names the notes this one links to in the same order, most recently edited first", () => {
+    const others = [["old", "2026-01-01T00:00:00Z"], ["new", "2026-03-01T00:00:00Z"], ["mid", "2026-02-01T00:00:00Z"]]
+      .map(([id, updated_at]) => node({ id, title: id, updated_at }));
+    seed([target, ...others], others.map((o) => link(`e-${o.id}`, "target", o.id)));
+    margin(target);
+    expect([...document.querySelectorAll(".note-margin-name-text")].map((el) => el.textContent)).toEqual(["new", "mid", "old"]);
+  });
+
+  it("has 「開在旁邊」 only where there is a side to open on, and it does not move this side", () => {
+    seed([target, node({ id: "src", title: "Plant", markdown: "[[Photosynthesis]]" })], [link("e1", "src", "target")]);
+    const onOpen = vi.fn(); const onOpenBeside = vi.fn();
+    const first = margin(target);
+    expect(screen.queryByRole("button", { name: "Open beside" })).toBeNull();
+    first.unmount();
+    margin(target, { onOpen, onOpenBeside });
+    fireEvent.click(screen.getByRole("button", { name: "Open beside" }));
+    expect(onOpenBeside).toHaveBeenCalledWith("src");
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });
 
-describe("NoteRelations sections", () => {
-  it("a note without links shows no hint and no empty sections", () => {
+describe("the paragraph", () => {
+  const target = node({ id: "t", title: "Gravity", parent_id: "p" });
+  const nodes = [target, node({ id: "p", title: "Physics" }), node({ id: "m", title: "Mentioner", markdown: "Gravity pulls apples." }),
+    node({ id: "o", title: "Newton" }), node({ id: "s", title: "Sceptic" })];
+  const edges = [link("e2", "t", "o"), { ...link("e3", "s", "t", "manual"), edge_type: "supports" }];
+  const prose = () => document.querySelector(".note-margin-prose")!.textContent;
+
+  it("says only what there is: the unlinked mention, the links out, other relations with their kind, and where it sits", () => {
+    seed(nodes, edges);
+    const onOpen = vi.fn();
+    margin(target, { onOpen });
+    expect(prose()).toContain("Mentioned without a link by Mentioner.");
+    expect(prose()).toContain("This note links to Newton.");
+    expect(prose()).toMatch(/Sceptic \(.+\) also relates to this note\./);
+    expect(prose()).toContain("Under Physics.");
+    expect(screen.queryByText("Nothing relates to this note yet.")).toBeNull();
+    for (const name of ["Mentioner", "Newton", "Physics"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(onOpen.mock.calls.map(([id]) => id)).toEqual(["m", "o", "p"]);
+  });
+
+  it("keeps 「、」 and 「。」 with the name before them, so neither starts a line", () => {
+    const names = ["甲", "乙", "丙"].map((title, i) => node({ id: `o${i}`, title }));
+    const from = node({ id: "f", title: "來源" });
+    seed([from, ...names], names.map((n) => link(`e-${n.id}`, "f", n.id)));
+    act(() => setLocalePref("zh-TW"));
+    margin(from);
+    const names_ = [...document.querySelectorAll(".note-margin-name")];
+    const marks = names_.map((el) => el.querySelector(".note-margin-name-mark")?.textContent ?? "");
+    expect(marks).toEqual(["、", "", "。"]);
+    // The mark is not part of what the button is called.
+    for (const title of ["甲", "乙", "丙"]) expect(screen.getByRole("button", { name: title })).toBeInTheDocument();
+    expect(prose()).toContain("甲、乙和丙。");
+  });
+
+  it("a tag with notes says how many, not that nothing relates to it", () => {
+    const tag = node({ id: "tag", title: "專案", node_type: "class_tag" });
+    seed([tag, node({ id: "a", title: "A", label_tag_ids: ["tag"] }), node({ id: "b", title: "B", label_tag_ids: ["tag"] })]);
+    margin(tag);
+    expect(prose()).toContain("2 notes have this tag.");
+    expect(screen.queryByText("Nothing relates to this note yet.")).toBeNull();
+  });
+
+  it("a note nothing relates to has one line, in zh-TW too", () => {
     const lonely = node({ id: "a", title: "Lonely" });
     seed([lonely]);
-
-    render(<NoteRelations {...baseProps} node={lonely} />);
-
-    expect(screen.queryByText(/No linked notes yet/)).toBeNull();
-    expect(screen.queryByText(/Use \[\[ to connect/)).toBeNull();
-    expect(screen.queryByRole("heading")).toBeNull();
-  });
-
-  it("orders the sections and keeps unlinked mentions and More collapsed", async () => {
-    const target = node({ id: "t", title: "Gravity", parent_id: "p" });
-    const parent = node({ id: "p", title: "Physics" });
-    const child = node({ id: "c", title: "Orbits", parent_id: "t" });
-    const linker = node({ id: "l", title: "Linker", markdown: "About [[Gravity]]." });
-    const mentioner = node({ id: "m", title: "Mentioner", markdown: "Gravity pulls apples." });
-    const out = node({ id: "o", title: "Newton" });
-    seed([target, parent, child, linker, mentioner, out],
-      [link("e1", "l", "t"), link("e2", "t", "o")],
-      [{ canvas_id: "c1", canvas_title: "Mechanics board", node_id: "t" }]);
-    const onOpenNote = vi.fn();
-
-    render(<NoteRelations {...baseProps} node={target} onOpenNote={onOpenNote} />);
-
-    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Sub-notes1", "Mentioned in 1 note", "Unlinked mentions1", "Appears on canvases1", "More"]);
-
-    // Canvas rows look like the other relation rows: just the title, no icon.
-    expect(screen.getByRole("button", { name: "Mechanics board" }).textContent).toBe("Mechanics board");
-
-    // Unlinked mentions: closed until asked; the row still opens the source.
-    const mentions = screen.getByRole("button", { name: /Unlinked mentions/ });
-    expect(mentions).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Mentioner")).toBeNull();
-    fireEvent.click(mentions);
-    fireEvent.click(screen.getByText("Mentioner"));
-    expect(onOpenNote).toHaveBeenCalledWith("m");
-
-    // The parent is no longer here (the breadcrumb owns it); the sub-notes
-    // are their own section: a foldable plain list (the views are tabs above the note).
-    expect(screen.queryByRole("region", { name: "Parent note" })).toBeNull();
-    const subNotes = screen.getByRole("region", { name: /Sub-notes/ });
-    expect(await within(subNotes).findByRole("button", { name: "Orbits" })).toBeInTheDocument();
-    expect(within(subNotes).getByRole("button", { name: /Sub-notes/ })).toHaveAttribute("aria-expanded", "true");
-
-    // Outgoing links sit under More; the local graph is the info panel's tab.
-    expect(screen.queryByText("Newton")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("heading", { name: /Outgoing Links/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Newton" })).toBeInTheDocument();
-    expect(document.querySelector("svg.ov-mini-graph")).toBeNull();
-  });
-
-  it("translates the headings under zh-TW", () => {
+    const first = margin(lonely);
+    expect(screen.getByText("Nothing relates to this note yet.")).toBeInTheDocument();
+    expect(prose()).toBe("");
+    first.unmount();
     act(() => setLocalePref("zh-TW"));
-    const target = node({ id: "t", title: "Target", parent_id: "p" });
-    const parent = node({ id: "p", title: "Up" });
-    const src = node({ id: "s", title: "Source", markdown: "[[Target]]" });
-    seed([target, parent, src], [link("e1", "s", "t")]);
-    render(<NoteRelations {...baseProps} node={target} />);
-    expect(screen.getByRole("heading", { name: "被 1 篇筆記提到" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "上層筆記" })).toBeNull();
+    margin(lonely);
+    expect(screen.getByText("還沒有跟這篇有關的東西")).toBeInTheDocument();
   });
 });
 
@@ -182,5 +188,20 @@ describe("parent picker", () => {
     const { self, nodes } = tree();
     const loop = [node({ id: "x", title: "Loop x", parent_id: "y" }), node({ id: "y", title: "Loop y", parent_id: "x" })];
     expect(offered(self, [...nodes, ...loop])).toEqual(["root", "other", "x", "y"]);
+  });
+});
+
+describe("sentenceOf", () => {
+  const cut = (markdown: string) => {
+    const linkStart = markdown.indexOf("[[Here]]");
+    return sentenceOf({ text: markdown, linkStart, linkEnd: linkStart + 8, linkAbsStart: linkStart, truncatedStart: false, truncatedEnd: false }).text;
+  };
+  it("does not end a sentence inside a link, an embed, a picture or an address", () => {
+    for (const line of [
+      "See ![[Diagram]] and [[Here]] today",
+      "Read [[What is X?]] and [[Here]] today",
+      "From https://example.com/a?q=1 to [[Here]] today",
+      "[[Here]] then ![a picture](a.png) after",
+    ]) expect(cut(`Before. ${line}. After.`)).toBe(`${line}.`);
   });
 });

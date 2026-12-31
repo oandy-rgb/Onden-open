@@ -1,13 +1,12 @@
 // Orchestrates a deep Notion/CSV database import: a CSV table → a tag with a
-// typed schema (+ a table view + a kanban grouped on a select column) + one
+// typed schema + one
 // note per row, with each row's Notion page body (`<Title> <hash>.md`)
 // attached as the note's markdown.
 //
 // This is the actuation half of the import; the PURE schema/row derivation
 // lives in csvDatabaseImport.ts so it can be unit-tested without a database.
 // Rows are created through createNote (createImportedRow), so they land as
-// tagged content_nodes with node_attributes — the same substrate the table
-// view already renders — with NO parallel write path.
+// tagged content_nodes with node_attributes — with NO parallel write path.
 
 import { recordVersion } from "../../../spine/noteVersions.js";
 import { q } from "../../../db.js";
@@ -29,7 +28,7 @@ import {
 import {
   inferSchemaFields,
   toCollectionField,
-  defaultViews,
+  titleFieldOf,
   rowToItem,
   parseNotionId,
   cleanNotionTitle,
@@ -39,9 +38,6 @@ import {
 } from "../csv/database.js";
 import type { ActorCtx } from "../../../types.js";
 import { isImportRefusal } from "../../../services/importRefusal.js";
-import { appendTagView, type ViewCreate } from "../../../services/tagViews.js";
-import { ModuleNotImportedError } from "../../../services/workspaceModules.js";
-import { withEventTransaction } from "../../../spine/eventTransaction.js";
 import { clampNoteTitle, noteSizeProblem, normalizeText, serializeValue, slugify, storageType } from "@onden/markdown";
 
 export type CsvFile = { path: string; content: string };
@@ -242,7 +238,7 @@ export async function importNotionDatabases(
     let schemaId: string;
     const collectionFields = fields.map(toCollectionField);
     const views = buildSchemaViews(fields);
-    const titleField = defaultViews(fields).title_field;
+    const titleField = titleFieldOf(fields);
     const slug = slugify(name, "collection");
     try {
       const schema = await mutate<{ id: string }>({
@@ -280,12 +276,9 @@ export async function importNotionDatabases(
     result.collections++;
     for (const f of fields) if (f.ambiguousDate) result.ambiguousDateColumns.push({ path: file.path, column: f.name });
 
-    // 2) Seed a table view + (when a select column exists) a kanban view so the
-    //    imported database is immediately usable, not just a bag of attributes.
     const tagId = schemaId;
-    await seedDefaultViews(workspaceId, tagId, fields, actor);
 
-    // 3) One note per data row, with the page body attached.
+    // 2) One note per data row, with the page body attached.
     const seenNotionIds = new Set<string>();
     const folders = rowFolders(file.path, mdFiles);
     // A title two rows share cannot say which row its page belongs to.
@@ -358,49 +351,13 @@ export async function importNotionDatabases(
 
 /** The tag schema's views mapping (grid/detail + *_field). */
 function buildSchemaViews(fields: InferredField[]): Record<string, unknown> {
-  const v = defaultViews(fields);
+  const title = titleFieldOf(fields);
   const mapping: Record<string, unknown> = {};
-  if (v.title_field) mapping.title_field = v.title_field;
+  if (title) mapping.title_field = title;
   return {
     grid: { ...mapping },
     detail: { ...mapping },
   };
-}
-
-/** Insert a table view and (if a select column exists) a kanban view grouped on
- *  it, plus a calendar view if a date column exists. Each needs its view module
- *  imported (appendTagView's gate): a layout the workspace removed is skipped,
- *  not swapped for another — the table is seeded anyway while Table is
- *  imported, and with Table removed too the collection gets no saved view.
- *  Best-effort: a refused view never fails the import. */
-async function seedDefaultViews(
-  workspaceId: string,
-  tagId: string,
-  fields: InferredField[],
-  actor: ActorCtx,
-): Promise<void> {
-  const visible = fields.map((f) => f.name);
-  const v = defaultViews(fields);
-
-  const make = async (name: string, layout: ViewCreate["layout"], groupBy: string | null, layoutConfig: Record<string, unknown> = {}) => {
-    try {
-      // The same writer as POST /tags/:id/views: the view-module gate, the
-      // stored element and the event. A name the tag already has is skipped.
-      await withEventTransaction(workspaceId, () => appendTagView(actor, workspaceId, tagId, {
-        name, layout, filters: [], sorts: [], group_by: groupBy,
-        visible_fields: visible, layout_config: layoutConfig, pin_order: 0,
-      }, { authority: { kind: "any_space_write" }, uiContext: "import.notion.view", skipNameClash: true }));
-    } catch (error) {
-      // A layout whose view module the workspace removed is skipped, as is a
-      // refused view; a storage failure is not.
-      if (!(error instanceof ModuleNotImportedError) && !isImportRefusal(error)) throw error;
-    }
-  };
-
-  await make("Table", "table", null);
-  if (v.group_field) await make("Board", "kanban", v.group_field);
-  // The calendar's one setting is its date field (the layout's declared config), so the view says which.
-  if (v.date_field) await make("Calendar", "calendar", null, { date_field: v.date_field });
 }
 
 /** Write the page body onto an already-created item node (NODE_UPDATED + blob)

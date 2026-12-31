@@ -18,7 +18,7 @@ async function secondPerson(browser: Browser, owner: APIRequestContext, stamp: s
 async function openTagsPanel(page: Page) {
   const panel = page.locator(".info-panel");
   if (!(await panel.isVisible().catch(() => false))) await page.getByRole("button", { name: "Info", exact: true }).click();
-  await panel.getByRole("tab", { name: "Tags" }).click();
+  await panel.getByRole("tab", { name: "Related" }).click();
   return panel.getByRole("textbox", { name: "author" });
 }
 

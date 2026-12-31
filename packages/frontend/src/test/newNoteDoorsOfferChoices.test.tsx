@@ -57,7 +57,7 @@ describe("doors that start a note offer the create sheet's choices", () => {
     render(
       <NotesWorkspace
         sidebar={<div>sidebar</div>} center={<div>center</div>} inspector={<aside>inspector</aside>}
-        mobileTab="edit" onCloseInfo={() => {}} ui={ui as never} nav={nav as never}
+        mobileTab="edit" ui={ui as never} nav={nav as never}
         panes={{ inspectorOpen: false, focusMode: false, showInspector: vi.fn() }}
         noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false }}
         nodeVersions={[]}

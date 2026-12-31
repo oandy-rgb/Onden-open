@@ -1,5 +1,5 @@
 // The page's title strip (components/viewTabs/ViewStrip, NotesWorkspace): on a wide screen one full-width row
-// at the top of the centre pane, the same on the content, whiteboard and table tabs; the view tabs at its left, the
+// at the top of the centre pane, the same on the content, whiteboard and view tabs; the view tabs at its left, the
 // open tab's own buttons (the whiteboard's 「顯示」) and the note's ⋯ at its right; ＋ even for a note with only 內容.
 // The editor loads data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
@@ -15,11 +15,13 @@ import { resetOwnerViews } from "../lib/ownerViews";
 import { requestWritingMode } from "../lib/writingModeRequest";
 import { clearPhoneLayout } from "./phoneMedia";
 
+const stored = vi.hoisted(() => ({ views: [] as unknown[] }));
+const SLIDES = { id: "v1", name: "Deck", layout: "slides", filters: [], sorts: [], group_by: null, visible_fields: ["title"], layout_config: {}, pin_order: 1 };
 vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import("../lib/localDb")>(), getPendingWrites: vi.fn(async () => []) }));
 vi.mock("../lib/api", async (original) => {
   const actual = await original<typeof import("../lib/api")>();
   return { ...actual, api: vi.fn(async (path: string) => {
-    if (path.endsWith("/views")) return { views: [] };
+    if (path.endsWith("/views")) return { views: stored.views };
     throw new Error(`unexpected ${path}`);
   }) };
 });
@@ -33,7 +35,7 @@ const CONTENT: Tab = { notesView: "editor", viewTab: null };
 function renderWide({ notesView, viewTab }: Tab, center: React.ReactNode = <div />, selection: { selectedNode: ContentNode | null } = { selectedNode: note }) {
   return render(
     <NotesWorkspace
-      sidebar={null} center={center} inspector={null} mobileTab="edit" onCloseInfo={() => {}}
+      sidebar={null} center={center} inspector={null} mobileTab="edit"
       ui={{ mode: "notes", setMode: vi.fn(), notesView, setNotesView: vi.fn(), viewTab, setOverviewMobileTab: vi.fn() } as never}
       nav={{ goBack: vi.fn(), canGoBack: false, setLens: vi.fn(), selectTab: vi.fn(), openBoardId: null, selectedNode: selection.selectedNode, selectedTag: null, pageNode: note, pageTag: null }}
       panes={{ inspectorOpen: true, focusMode: false, showInspector: vi.fn() }}
@@ -51,12 +53,13 @@ describe("the title strip (wide screen)", () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note] }, online: true });
     resetOwnerViews();
+    stored.views = [];
   });
 
   it.each([
     ["content", CONTENT],
     ["whiteboard", { notesView: "canvas", viewTab: null } as Tab],
-    ["table", { notesView: "editor", viewTab: "v1" } as Tab],
+    ["slides", { notesView: "editor", viewTab: "v1" } as Tab],
   ])("the %s tab: the strip is the first thing in the centre pane, holding the tabs and ＋", async (_name, tab) => {
     const { container } = renderWide(tab);
     const wrap = container.querySelector(".notes-center-wrap") as HTMLElement;
@@ -114,5 +117,17 @@ describe("the title strip (wide screen)", () => {
     content.unmount();
     const board = renderWide({ notesView: "canvas", viewTab: null });
     expect(await within(strip(board.container)).findAllByTitle("More actions")).toHaveLength(1);
+  });
+
+  // A tab not drawn (the list still being read, or a retired layout) leaves the editor on the page, with its own ⋯.
+  it("a drawn view tab has no editor header, so the strip has the note's ⋯", async () => {
+    stored.views = [SLIDES];
+    const { container } = renderWide({ notesView: "editor", viewTab: "v1" });
+    expect(await within(strip(container)).findAllByTitle("More actions")).toHaveLength(1);
+  });
+
+  it("no ⋯ twice while the open tab is not one that is drawn", () => {
+    const { container } = renderWide({ notesView: "editor", viewTab: "gone" });
+    expect(within(strip(container)).queryByTitle("More actions")).toBeNull();
   });
 });

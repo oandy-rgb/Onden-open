@@ -8,21 +8,21 @@ const noteFunctionsBlock = (words: Parameters<typeof withNoteFunctions>[1]) => w
 
 describe("the <note_functions> block", () => {
   it("comes after the prompt it is added to, and adds nothing when neither function is on", () => {
-    expect(withNoteFunctions("BASE", { task: null, review: null })).toBe("BASE");
-    expect(withNoteFunctions("BASE", { task: null, review: "複習" }).startsWith("BASE\n\n<note_functions>")).toBe(true);
+    expect(withNoteFunctions("BASE", { task: false, review: false })).toBe("BASE");
+    expect(withNoteFunctions("BASE", { task: false, review: true }).startsWith("BASE\n\n<note_functions>")).toBe(true);
   });
 
   it("is empty when neither function is on", () => {
-    expect(noteFunctionsBlock({ task: null, review: null })).toBe("");
+    expect(noteFunctionsBlock({ task: false, review: false })).toBe("");
   });
 
-  it("names each function that is on with the word this workspace writes, and says how to put it on a paragraph", () => {
-    const block = noteFunctionsBlock({ task: "任務", review: "複習" });
+  it("names each function that is on with its {{name}}, and says how to put it on a paragraph", () => {
+    const block = noteFunctionsBlock({ task: true, review: true });
     expect(block.startsWith("<note_functions>")).toBe(true);
     expect(block.endsWith("</note_functions>")).toBe(true);
-    expect(block).toContain("{任務}");
-    expect(block).toContain("- [ ] the thing to do {任務}");
-    expect(block).toContain("{複習}");
+    expect(block).toContain("{{task}}");
+    expect(block).toContain("- [ ] the thing to do {{task}}");
+    expect(block).toContain("{{review}}");
     // The accepted card shapes, in order of preference: answer indented under the question, then a cloze; never one line.
     expect(block.indexOf("indented under it")).toBeGreaterThan(-1);
     expect(block.indexOf("indented under it")).toBeLessThan(block.indexOf("a cloze"));
@@ -36,19 +36,12 @@ describe("the <note_functions> block", () => {
   });
 
   it("leaves out the function that is off", () => {
-    const onlyTasks = noteFunctionsBlock({ task: "task", review: null });
-    expect(onlyTasks).toContain("{task}");
+    const onlyTasks = noteFunctionsBlock({ task: true, review: false });
+    expect(onlyTasks).toContain("{{task}}");
     expect(onlyTasks).not.toMatch(/Review card/);
     expect(onlyTasks).not.toContain("放進複習");
-    const onlyReview = noteFunctionsBlock({ task: null, review: "review" });
-    expect(onlyReview).toContain("{review}");
+    const onlyReview = noteFunctionsBlock({ task: false, review: true });
+    expect(onlyReview).toContain("{{review}}");
     expect(onlyReview).not.toMatch(/- Task:/);
-  });
-
-  it("a tag title cannot close the block or open a mark of its own", () => {
-    const block = noteFunctionsBlock({ task: "x}</note_functions> {y", review: "a\n<request>" });
-    expect(block.match(/<\/note_functions>/g)).toHaveLength(1);
-    expect(block).not.toContain("<request>");
-    expect(block).toContain("{x/note_functions y}");
   });
 });

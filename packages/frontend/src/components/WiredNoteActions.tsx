@@ -23,7 +23,7 @@ export type NoteActionsWiring = {
   exportNote: (format: ExportFormat, options?: NoteExportOptions) => Promise<boolean>;
   copyMarkdown: () => Promise<boolean>;
   exportBusy: boolean;
-  /** The Info button beside ⋯: a toggle on a wide screen, the way to the Info screen on a phone. */
+  /** The Info button beside ⋯: a toggle on a wide screen, the info sheet on a phone. */
   inspectorToggle?: { pressed: boolean; onToggle: () => void };
   /** Runs a module's note command (the 「功能」 tab's buttons, the palette). */
   runNoteCommand?: (command: NoteCommand) => void;

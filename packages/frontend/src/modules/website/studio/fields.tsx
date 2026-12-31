@@ -3,23 +3,23 @@
 // sets a Puck label (Puck would wrap the whole control in a second <label>). The design stores ids; these let the
 // owner choose them by name. Content is shown read-only with 「到筆記裡改」: a
 // note's words are only ever changed in the note.
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { createUsePuck, type Field } from "@puckeditor/core";
 import { extractBlock, cutToUnits } from "@onden/markdown";
 import { anchorSpansOf } from "../../../lib/blockAnchorStore";
-import { useStudioData, type SavedViewChoice } from "./studioContext";
+import { useStudioData } from "./studioContext";
 import { useT } from "../../../lib/i18n";
 import { displayTitle } from "../../../lib/noteLabel";
 import { containsTitle } from "../../../lib/noteSearch";
 import EmptyState from "../../../components/EmptyState";
-import { Chip, Pressable, Segmented, Select, TextArea, TextField, SearchField } from "../../../components/ui";
+import { Chip, Pressable, Segmented, TextArea, TextField, SearchField } from "../../../components/ui";
 
 const usePuck = createUsePuck();
 const LIST_MAX = 50;
 const PREVIEW_CHARS = 160;
 
 /** Change several props of the selected component at once (a view choice sets
- *  `viewId` and `viewKind` together; Puck's field onChange sets one prop). */
+ *  several props together; Puck's field onChange sets one prop). */
 function useSelectedProps() {
   const item = usePuck((s) => s.selectedItem);
   const getSelectorForId = usePuck((s) => s.getSelectorForId);
@@ -224,42 +224,6 @@ function TagFieldBody({ value, onChange }: { value: string; onChange: (id: strin
 export const tagField: Field = {
   type: "custom",
   render: ({ value, onChange }) => <TagFieldBody value={value ?? ""} onChange={onChange} />,
-};
-
-// ── The tag's saved views ────────────────────────────────────────────────
-
-function ViewFieldBody({ value }: { value: string }) {
-  const data = useStudioData();
-  const { props, set } = useSelectedProps();
-  const tagId = typeof props.tagId === "string" ? props.tagId : "";
-  const selectId = useId();
-  const [views, setViews] = useState<SavedViewChoice[]>([]);
-  useEffect(() => {
-    let live = true;
-    setViews([]);
-    if (tagId) void data.savedViews(tagId).then((list) => { if (live) setViews(list); }, () => {});
-    return () => { live = false; };
-  }, [tagId, data]);
-  if (!tagId || views.length === 0) return null;
-  return (
-    <FieldBox label="檢視" htmlFor={selectId}>
-      <Select
-        id={selectId} className="hs-input" value={value}
-        onChange={(e) => {
-          const view = views.find((v) => v.id === e.target.value);
-          set(view ? { viewId: view.id, viewKind: view.kind } : { viewId: "" });
-        }}
-      >
-        <option value="">標籤預設</option>
-        {views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
-      </Select>
-    </FieldBox>
-  );
-}
-
-export const viewField: Field = {
-  type: "custom",
-  render: ({ value }) => <ViewFieldBody value={value ?? ""} />,
 };
 
 // ── 進階: class name and this part's CSS, collapsed ──────────────────────

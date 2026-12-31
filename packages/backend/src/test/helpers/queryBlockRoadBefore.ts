@@ -9,14 +9,13 @@ import { memberTagIdsNamed } from "../../services/tagHierarchy.js";
 import { numericValueSql } from "../../services/attributeNumber.js";
 import { appendFilterClauses, type FilterClause } from "../../services/filter/index.js";
 import { BUILT_IN_FIELDS } from "@onden/markdown";
-import { BUILT_IN_SORT_FIELDS } from "@onden/markdown/contract";
 import { readableScopeSql } from "../../services/readPolicy.js";
 import { LISTED_NODE_SQL } from "../../spine/reservedNodes.js";
 import { blockQuerySql } from "../../services/blockNodes.js";
 import { pageOf, pageSql, type PageInput } from "../../services/paging.js";
 import { liveNodeSql } from "../../spine/nodeSql.js";
 
-const SORT_WHITELIST: ReadonlySet<string> = new Set(BUILT_IN_SORT_FIELDS);
+const SORT_WHITELIST: ReadonlySet<string> = new Set(["title", "updated_at", "created_at", "sort_order"]);
 
 const UNSORTED_ORDER_CN = "cn.title ASC, cn.id ASC";
 const manualOrder = (dir: "ASC" | "DESC") => `cn.order_key COLLATE "C" ${dir}, cn.order_stamp COLLATE "C" ${dir}, cn.id ${dir}`;

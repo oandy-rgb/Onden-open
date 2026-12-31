@@ -1,7 +1,6 @@
-// Saved views on a note: its children as rows (docs/architecture/views-as-modules.md
+// Saved views on a note: its tabs (docs/architecture/views-as-modules.md
 // 「檢視的來源」). The twin of services/tagViews.ts — same view shape, same
-// layouts and view-module gate, same exec row shape — with two differences:
-//   * the rows are the note's children, not a tag's members;
+// layouts and module gate — with one difference:
 //   * who may change the views is whoever may edit the note (authority
 //     `node` / `write_node`), not the tag administrator, and the events name
 //     the note (target_type "node"), so only its readers see them.
@@ -19,10 +18,8 @@ import { pool, q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { mutate } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { executeView, placementFields, type FilterClause, type SortClause } from "./collectionViewQuery.js";
-import { canReadNode, readableScopeSql } from "./readPolicy.js";
+import { canReadNode } from "./readPolicy.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
-import { effectiveTagFields, loadTagFieldRows } from "./tagFields.js";
 import { WHITEBOARD_LAYOUT } from "./viewLayouts.js";
 import { assertLayoutImported, byPinThenName, TagViewNameConflictError, viewCreateSchema, type ViewCreate, type ViewPatch } from "./tagViews.js";
 import { contentTabRemovable, holdsBoard, insertNewView, insertView, patchView, removeView, viewNameTaken, viewRecordById, viewRecordsOf } from "./functionRefs.js";
@@ -79,8 +76,8 @@ export function withRestoredIds<T>(value: T, ids: ReadonlyMap<string, string>): 
   return value;
 }
 
-/** Give note `nodeId` the saved views a backup held (every layout: table, kanban, calendar, gallery, the whiteboard and
- *  handwriting tabs, the slides…), for a note being created or restored inside the caller's transaction: like
+/** Give note `nodeId` the saved views a backup held (every layout: the whiteboard and handwriting
+ *  tabs, the slides, the retired ones…), for a note being created or restored inside the caller's transaction: like
  *  addNoteLayoutTab the views are part of the creation, not events of their own. Returns how many were written and how
  *  many were left out (not a view this version reads, or a name the note already has). A layout whose module is off here
  *  is still kept: the module gate is for adding a view by hand, the backup holds what the note had. */
@@ -234,77 +231,4 @@ export async function deleteNoteView(actor: ActorCtx, workspaceId: string, nodeI
     });
     return true;
   });
-}
-
-/** The fields of the tags the readable children carry (each tag's effective
- *  fields; the first tag giving a name wins): what types the columns and
- *  orders a board's columns. */
-async function childFields(actor: ActorCtx, workspaceId: string, nodeId: string) {
-  const params: unknown[] = [workspaceId, nodeId];
-  const readable = readableScopeSql(actor, "c", params);
-  const tags = (await pool.query<{ tag_id: string }>(
-    `SELECT nt.tag_id::text AS tag_id, count(*) AS n
-       FROM node_tags nt JOIN content_nodes c ON c.id = nt.node_id
-      WHERE c.workspace_id = $1 AND c.parent_id = $2 AND ${liveNodeSql("c")} AND c.hidden = false
-        AND ${readable}
-      GROUP BY nt.tag_id ORDER BY n DESC, nt.tag_id`,
-    params,
-  )).rows.map((r) => r.tag_id);
-  if (tags.length === 0) return [];
-  const effective = effectiveTagFields(await loadTagFieldRows(workspaceId));
-  const byName = new Map<string, { name: string; type?: string; max?: number; options?: string[] }>();
-  for (const tagId of tags) {
-    for (const f of (effective.get(tagId) ?? []) as Array<{ name?: string; type?: string; max?: number; options?: string[] }>) {
-      if (f?.name && !byName.has(f.name)) byName.set(f.name, { ...f, name: f.name });
-    }
-  }
-  return [...byName.values()];
-}
-
-/** Run a note's saved view over its children: the same page and row shape as
- *  executeTagView, bounded by the actor's read set. Null when the note or the
- *  view is missing or unreadable. */
-export async function executeNoteView(
-  actor: ActorCtx, workspaceId: string, nodeId: string, viewId: string,
-  page: { limit: number; offset: number },
-) {
-  if (!(await canReadNode(actor, nodeId))) return null;
-  const viewRow = await pool.query<{
-    layout: string; filters: FilterClause[]; sorts: SortClause[];
-    group_by: string | null; visible_fields: string[]; layout_config: Record<string, unknown>;
-  }>(
-    `SELECT r.function_id AS layout, r.config->'filters' AS filters, r.config->'sorts' AS sorts, r.config->>'group_by' AS group_by,
-            r.config->'visible_fields' AS visible_fields, r.config->'layout_config' AS layout_config
-       FROM function_refs r JOIN content_nodes n ON n.id = r.holder_node_id
-      WHERE n.workspace_id = $1 AND n.id = $2 AND ${notTagNodeSql("n")} AND ${liveNodeSql("n")} AND r.instance = $3`,
-    [workspaceId, nodeId, viewId],
-  );
-  const view = viewRow.rows[0];
-  if (!view) return null;
-  const fields = await childFields(actor, workspaceId, nodeId);
-  const fieldMeta: Record<string, { type: string; max?: number; options?: string[] }> = {};
-  for (const f of fields) if (f.type) fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}), ...(f.type === "select" && Array.isArray(f.options) && f.options.length ? { options: f.options } : {}) };
-  const { rows, total, next } = await executeView({
-    actor, workspaceId, parentId: nodeId,
-    filters: view.filters ?? [],
-    sorts: view.sorts ?? [],
-    visibleFields: view.visible_fields ?? [],
-    placementFields: placementFields(view),
-    limit: page.limit, offset: page.offset,
-    within: null,
-  });
-  const group = view.group_by ? fields.find((f) => f.name === view.group_by) : undefined;
-  const groupFieldOptions = group?.type === "select" && Array.isArray(group.options) && group.options.length > 0 ? group.options : null;
-  const layout = view.layout === "list" ? "table" : view.layout;
-  return {
-    rows, total, next,
-    view: {
-      layout,
-      group_by: view.group_by,
-      group_field_options: groupFieldOptions,
-      visible_fields: view.visible_fields,
-      layout_config: view.layout_config,
-      field_meta: fieldMeta,
-    },
-  };
 }

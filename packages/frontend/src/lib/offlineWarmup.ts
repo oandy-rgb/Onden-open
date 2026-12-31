@@ -51,13 +51,10 @@ export const OFFLINE_SCREENS: ReadonlyArray<() => Promise<unknown>> = [
   // The create list, which hooks/useNodeCreation loads after the first screen.
   () => import("./createKinds"),
   () => import("../components/workspace").then((m) => m.loadWorkspaceContextMenu()),
-  () => import("../components/collections").then((m) => m.loadViewBuilder()),
-  () => import("../components/collections").then((m) => m.loadCollectionView()),
   () => import("../components/NoteTagCards"),
   // The info panel's tabs load on use (components/NodeInspector): 功能, the paragraphs on 標籤 and AI.
   // Missing here, opening the panel offline failed to load InfoParagraphs and took the whole app to the
   // error screen (found by the full e2e run, 2026-11-07).
-  () => import("../components/InfoFunctions"),
   () => import("../components/infoFunctions"),
   () => import("../components/functionCatalog"),
   () => import("../components/InfoParagraphs"),

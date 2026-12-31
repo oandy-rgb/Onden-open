@@ -7,12 +7,11 @@
 // the per-row item payloads from parsed CSV text. modules/importers/routes.ts feeds the
 // results through the existing collection service (createItem) so the rows land
 // as tagged content_nodes with node_attributes — no parallel write path, and
-// the imported database renders through the already-mounted CollectionView.
+// the imported notes are ordinary tagged notes.
 //
 // What "deep" buys over the Round-2 one-node-per-row path:
 //   - column type inference (number / date / boolean / select / text), so the
-//     CollectionView can sort numbers, bucket dates on a calendar, and offer a
-//     kanban grouped on a select column;
+//     fields hold numbers, dates and choices rather than plain text;
 //   - a real collection_schema, so the database is editable as a unit and new
 //     rows can be added through the same UI;
 //   - row → page-body attachment (Notion exports one `<Title> <hash>.md` file
@@ -167,24 +166,9 @@ export function toCollectionField(f: InferredField): CollectionFieldDef {
   return f.options ? { name: f.name, type: f.type, options: f.options } : { name: f.name, type: f.type };
 }
 
-/**
- * Choose default views for the imported collection. A select column makes a
- * kanban meaningful (group-by); a date column makes the calendar useful; the
- * first text column is the card title.
- */
-export function defaultViews(fields: InferredField[]): {
-  title_field?: string;
-  group_field?: string;
-  date_field?: string;
-} {
-  const title = fields.find((f) => f.type === "text" || f.type === "select")?.name ?? fields[0]?.name;
-  const group = fields.find((f) => f.type === "select")?.name;
-  const date = fields.find((f) => f.type === "date")?.name;
-  const out: { title_field?: string; group_field?: string; date_field?: string } = {};
-  if (title) out.title_field = title;
-  if (group) out.group_field = group;
-  if (date) out.date_field = date;
-  return out;
+/** The column a row's card is named by: the first text column, else the first column. */
+export function titleFieldOf(fields: InferredField[]): string | undefined {
+  return fields.find((f) => f.type === "text" || f.type === "select")?.name ?? fields[0]?.name;
 }
 
 // ── Row → item payload ───────────────────────────────────────────────────────

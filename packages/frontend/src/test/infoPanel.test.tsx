@@ -5,7 +5,7 @@ vi.mock("../lib/localDb", () => ({
 }));
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../modules/graph/AllCardsGraph", () => { throw new Error("the 「關係」 tab must not load the graph"); });
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import NodeInspector from "../components/NodeInspector";
 import AppTopbar from "../components/AppTopbar";
@@ -14,7 +14,6 @@ import { resetAppState } from "../lib/appStore";
 import { setLocalePref } from "../lib/i18n";
 import { PREFS, getPref, setPref } from "../lib/prefs";
 import { initialInfoTab, pickedInfoTab } from "../lib/infoPanel";
-import type { NodeEdge } from "../lib/api";
 import { activeHeadingIndex, extractHeadings } from "../lib/noteOutline";
 import { useWorkspacePanes } from "../hooks/useWorkspacePanes";
 import { SIDE_PANELS } from "../settings/sidePanels";
@@ -91,69 +90,95 @@ describe("headings of the body", () => {
 });
 
 describe("which tab opens", () => {
-  const none = { hasFunctions: false, hasTags: false, hasRelations: false };
-  it("the person's own pick wins; else 功能 if it has anything; else tags, relations, and last the AI tab", () => {
-    const all = { hasFunctions: true, hasTags: true, hasRelations: true };
-    expect(initialInfoTab("relations", all)).toBe("relations");
-    expect(initialInfoTab(null, all)).toBe("functions");
-    expect(initialInfoTab(null, { ...all, hasFunctions: false })).toBe("tags");
-    expect(initialInfoTab(null, { ...all, hasFunctions: false, hasTags: false })).toBe("relations");
-    // Nothing else to show: the panel would be empty, so the AI tab opens (the person's own pick still wins).
-    expect(initialInfoTab(null, none)).toBe("ai");
-    expect(initialInfoTab("tags", none)).toBe("tags");
+  it("「有關」, unless the person picked AI", () => {
+    expect(initialInfoTab(null)).toBe("related");
+    expect(initialInfoTab("ai")).toBe("ai");
+    expect(initialInfoTab("ai", false)).toBe("related");
   });
-  it("a saved 「段落」 (the retired tab) counts as never picked", () => {
+  it("a device that saved one of the old tabs opens 「有關」; an unknown value counts as never picked", () => {
+    for (const old of ["functions", "tags", "relations"]) expect(pickedInfoTab(old)).toBe("related");
     expect(pickedInfoTab("headings")).toBeNull();
-    expect(pickedInfoTab("nonsense")).toBeNull();
-    expect(pickedInfoTab("functions")).toBe("functions");
     seed([dune], [book, novel, review]);
-    setPref(PREFS.infoPanelTab, "headings");
+    setPref(PREFS.infoPanelTab, "relations");
     panel(dune);
-    expect(screen.getByRole("tab", { name: "Tags" })).toHaveAttribute("aria-selected", "true");
-  });
-  it("a note with tags and nothing under 功能 opens on 標籤; one with nothing opens on AI", () => {
-    seed([dune], [book, novel, review]);
-    const first = panel(dune);
-    expect(screen.getByRole("tab", { name: "Tags" })).toHaveAttribute("aria-selected", "true");
-    first.unmount();
-    const plain = mk("plain", { markdown: "## Intro\n" });
-    seed([plain], [book, novel, review]);
-    panel(plain);
-    expect(screen.getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
-    // The headings are the outline beside the text now, not a tab.
-    expect(screen.queryByRole("tab", { name: "Paragraphs" })).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Related", "AI"]);
+    expect(screen.getByRole("tab", { name: "Related" })).toHaveAttribute("aria-selected", "true");
   });
   it("remembers a hand-picked tab on this device", () => {
     seed([dune], [book, novel, review]);
     const first = panel(dune);
-    fireEvent.click(screen.getByRole("tab", { name: "Relations" }));
-    expect(getPref(PREFS.infoPanelTab)).toBe("relations");
+    fireEvent.click(screen.getByRole("tab", { name: "AI" }));
+    expect(getPref(PREFS.infoPanelTab)).toBe("ai");
     first.unmount();
     panel(dune);
-    expect(screen.getByRole("tab", { name: "Relations" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
   });
 });
 
-describe("the 功能 tab", () => {
-  it("is the first tab and opens by default on an editable note (the tasks line is always offered); a hand-picked tab still wins", async () => {
+describe("the ＋ of 「有關」", () => {
+  it("opens what can be done with the note, with 「完整關係」, and closes again", async () => {
     const plain = mk("plain", { markdown: "## Intro\n" });
     seed([plain], [book]);
-    panel(plain, { onRunNoteCommand: () => {} });
-    expect(screen.getAllByRole("tab")[0]).toHaveTextContent("Functions");
-    expect(screen.getByRole("tab", { name: "Functions" })).toHaveAttribute("aria-selected", "true");
-    // The modules' rows are loaded when the panel opens.
-    expect(await screen.findByRole("button", { name: /Also usable here: .*Tasks/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
-    expect(screen.getByRole("tab", { name: "Tags" })).toHaveAttribute("aria-selected", "true");
+    const onOpenFullRelations = vi.fn();
+    panel(plain, { onRunNoteCommand: () => {}, onOpenFullRelations });
+    expect(screen.queryByRole("button", { name: /＋ Task/ })).toBeNull();
+    const add = screen.getByRole("button", { name: "Actions for this note" });
+    fireEvent.click(add);
+    expect(await screen.findByRole("button", { name: /＋ Task/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Full relations" }));
+    expect(onOpenFullRelations).toHaveBeenCalledWith("plain");
+    fireEvent.click(add);
+    expect(screen.queryByRole("button", { name: "Full relations" })).toBeNull();
   });
-  it("is not drawn for a note shown on a board's card (no text on screen)", () => {
+  it("is not there for a note shown on a board's card (no text on screen)", () => {
     seed([dune], [book, novel, review]);
     panel(dune, { noHeadings: true, onRunNoteCommand: () => {} });
-    expect(screen.queryByRole("button", { name: /Also usable here/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for this note" })).toBeNull();
   });
 });
 
-describe("tags tab", () => {
+describe("where 「有關」 is drawn", () => {
+  it("off screen, nothing is worked out", () => {
+    seed([dune], [book, novel, review]);
+    panel(dune, { onScreen: false });
+    expect(document.querySelector(".note-margin")).toBeNull();
+  });
+  it("in a phone's bottom sheet it has the tabs row with the ＋, and ×, Back and a followed link close it", () => {
+    seed([dune], [book, novel, review]);
+    const close = vi.fn();
+    const onSelectNode = vi.fn();
+    panel(dune, { sheet: close, onSelectNode });
+    const sheet = screen.getByRole("region", { name: "Info" });
+    expect(sheet).toHaveAttribute("data-height", "half");
+    expect(within(sheet).getByRole("tab", { name: "Related" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Actions for this note" })).toBeInTheDocument();
+    expect(sheet.querySelector(".note-margin")).not.toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(close).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+  it("with AI off the sheet has no tab row under its 「資訊」: the ＋ sits in the header and still opens the list", () => {
+    resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: [] } }, online: true });
+    panel(dune, { sheet: () => {} });
+    const sheet = screen.getByRole("region", { name: "Info" });
+    expect(within(sheet).queryByRole("tablist")).toBeNull();
+    expect(within(sheet).queryByRole("tabpanel")).toBeNull();
+    expect(sheet.querySelector(".note-margin-bar")).toBeNull();
+    const add = within(sheet).getByRole("button", { name: "Actions for this note" });
+    expect(add.closest(".ui-sheet-header__actions")).not.toBeNull();
+    fireEvent.click(add);
+    expect(within(sheet).getByRole("list", { name: "Actions for this note" })).toBeInTheDocument();
+    expect(sheet.querySelector(".note-margin")).not.toBeNull();
+  });
+  it("the sheet is an overlay: it asks the page under it for no room", () => {
+    seed([dune], [book, novel, review]);
+    panel(dune, { sheet: () => {} });
+    expect(document.documentElement.style.getPropertyValue("--ui-dock-clearance")).toBe("");
+  });
+});
+
+describe("the note's tags and fields", () => {
   it("one card per tag with its fields (inherited too); a module tag has no card; no free add row", async () => {
     attributes = [{ key: "status", value: "reading" }, { key: "author", value: "Herbert" }];
     seed([dune], [book, novel, review]);
@@ -224,8 +249,6 @@ describe("tags tab", () => {
     const bare = mk("bare", { markdown: "# Title\n" });
     seed([bare], [book, novel]);
     panel(bare);
-    expect(screen.getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
     expect(within(screen.getByRole("tabpanel")).queryAllByRole("region")).toHaveLength(0);
     expect(screen.getByRole("tabpanel")).not.toHaveTextContent(/suggest|add a tag/i);
   });
@@ -290,161 +313,20 @@ describe("where the note's text is not on screen", () => {
 });
 
 describe("a note with nothing to show", () => {
-  it("opens on the AI tab; the tab bar stays, and the quiet line is under a tab the person picked", async () => {
-    const bare = mk("bare");
-    seed([bare], []);
+  it("says so in one line under 「有關」, which stays open", () => {
+    const bare = mk("bare", { markdown: "# Title\n" });
+    seed([bare], [book, novel]);
     panel(bare);
-    expect(screen.getAllByRole("tab")).toHaveLength(4);
-    expect(screen.getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByText("This note has no tags, features or connections yet.")).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Tags" }));
-    expect(screen.getByText("This note has no tags, features or connections yet.")).toBeInTheDocument();
-    act(() => setLocalePref("zh-TW"));
-    expect(screen.getByText("這篇還沒有標籤、相關功能或關聯。")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Related" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Nothing relates to this note yet.")).toBeInTheDocument();
   });
   it("but not when it has old fields to show", async () => {
     attributes = [{ key: "isbn", value: "978" }];
-    const bare = mk("bare");
-    seed([{ ...bare, attrs: { isbn: "978" } }], []);
-    panel({ ...bare, attrs: { isbn: "978" } });
-    expect(screen.queryByText("This note has no tags, features or connections yet.")).toBeNull();
+    const bare = { ...mk("bare"), attrs: { isbn: "978" } };
+    seed([bare], []);
+    panel(bare);
+    expect(screen.queryByText("Nothing relates to this note yet.")).toBeNull();
     expect(await screen.findByRole("region", { name: "Properties not in any tag" })).toBeInTheDocument();
-  });
-});
-
-const link = (id: string, source: string, target: string): NodeEdge =>
-  ({ id, source_node_id: source, target_node_id: target, edge_type: "knowledge_link", status: "active", origin: "manual" });
-
-describe("the 「關係」 tab", () => {
-  const me = mk("me", { title: "Me" });
-  const others = ["a", "b", "c", "d"].map((id) => mk(id, { title: id.toUpperCase() }));
-  const seedRelations = (nodes: ContentNode[], edges: NodeEdge[]) =>
-    resetAppState({ data: { ...noWorkspaceData, nodes, edges, tags: [] }, online: true });
-
-  it("is the third tab (the AI tab follows 功能 and 標籤), and opens by itself on a note with only connections", () => {
-    seedRelations([me, others[0]!], [link("1", "me", "a")]);
-    panel(me);
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Functions", "Tags", "Relations", "AI"]);
-    expect(screen.getByRole("tab", { name: "Relations" })).toHaveAttribute("aria-selected", "true");
-  });
-
-  const sectionOf = (name: string) => within(screen.getByRole("region", { name }));
-  const rowsOf = (name: string) => sectionOf(name).queryAllByRole("button").filter((b) => b.classList.contains("links-relation-row"));
-
-  it("lists links in and out as rows that say which way they point, and a click opens the note", () => {
-    seedRelations([me, others[0]!, others[1]!], [link("1", "me", "a"), link("2", "b", "me")]);
-    const onSelectNode = vi.fn();
-    panel(me, { onSelectNode });
-    const rows = rowsOf("Links");
-    expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Links to"), expect.stringContaining("Linked from")]);
-    expect(rows[0]!.textContent).toContain("A");
-    fireEvent.click(rows[1]!);
-    expect(onSelectNode).toHaveBeenCalledWith("b");
-  });
-
-  it("names a link's kind only when it is not a plain link", () => {
-    seedRelations([me, others[0]!], [{ ...link("1", "me", "a"), edge_type: "supports" }]);
-    panel(me);
-    expect(rowsOf("Links")[0]!.textContent).toMatch(/Links to · \S+/);
-    cleanup();
-    seedRelations([me, others[0]!], [link("1", "me", "a")]);
-    panel(me);
-    expect(rowsOf("Links")[0]!.textContent).not.toContain("·");
-  });
-
-  it("shows the parent above, or 'Top level' when there is none", () => {
-    const up = mk("up", { title: "Up" });
-    seedRelations([{ ...me, parent_id: "up" }, up], []);
-    const onSelectNode = vi.fn();
-    const { unmount } = panel({ ...me, parent_id: "up" }, { onSelectNode });
-    const rows = rowsOf("Parent");
-    expect(rows.map((r) => r.textContent)).toEqual(["Up"]);
-    fireEvent.click(rows[0]!);
-    expect(onSelectNode).toHaveBeenCalledWith("up");
-    unmount();
-    seedRelations([me, others[0]!], [link("1", "me", "a")]);
-    panel(me);
-    expect(sectionOf("Parent").getByText("Top level")).toBeInTheDocument();
-  });
-
-  it("lists five sub-notes, then all of them behind 'Show all N' and back", () => {
-    const kids = Array.from({ length: 7 }, (_, i) => mk(`k${i}`, { title: `Kid ${i}`, parent_id: "me" }));
-    seedRelations([me, ...kids], []);
-    const onSelectNode = vi.fn();
-    panel(me, { onSelectNode });
-    expect(rowsOf("Sub-notes 7")).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
-    expect(rowsOf("Sub-notes 7")).toHaveLength(7);
-    fireEvent.click(rowsOf("Sub-notes 7")[6]!);
-    expect(onSelectNode).toHaveBeenCalledWith("k6");
-    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
-    expect(rowsOf("Sub-notes 7")).toHaveLength(5);
-  });
-
-  it("folds the sub-notes from their heading, and the fold holds for the next note", () => {
-    const kids = Array.from({ length: 3 }, (_, i) => mk(`k${i}`, { title: `Kid ${i}`, parent_id: "me" }));
-    const other = mk("o", { title: "Other" });
-    const otherKids = [mk("ok", { title: "Other kid", parent_id: "o" })];
-    seedRelations([me, ...kids, other, ...otherKids], []);
-    const { unmount } = panel(me);
-    const fold = screen.getByRole("button", { name: "Sub-notes 3" });
-    expect(fold).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(fold);
-    expect(fold).toHaveAttribute("aria-expanded", "false");
-    expect(rowsOf("Sub-notes 3")).toHaveLength(0);
-    unmount();
-    panel(other);
-    expect(screen.getByRole("button", { name: "Sub-notes 1" })).toHaveAttribute("aria-expanded", "false");
-    expect(rowsOf("Sub-notes 1")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Sub-notes 1" }));
-    expect(rowsOf("Sub-notes 1").map((r) => r.textContent)).toEqual(["Other kid"]);
-  });
-
-  it("has no 'Show all' for five sub-notes or fewer", () => {
-    const kids = Array.from({ length: 5 }, (_, i) => mk(`k${i}`, { parent_id: "me" }));
-    seedRelations([me, ...kids], []);
-    panel(me);
-    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
-  });
-
-  it("says in quiet words what a section lacks", () => {
-    seedRelations([me, others[0]!], [link("1", "me", "a")]);
-    panel(me);
-    expect(screen.getByText("Top level")).toBeInTheDocument();
-    expect(screen.getByText("No sub-notes")).toBeInTheDocument();
-    cleanup();
-    const kid = mk("kid", { parent_id: "me" });
-    seedRelations([me, kid], []);
-    panel(me);
-    expect(screen.getByText("No links yet")).toBeInTheDocument();
-  });
-
-  it("never draws the graph, however many connections there are", () => {
-    seedRelations([me, ...others], others.map((o, i) => link(`e${i}`, "me", o.id)));
-    panel(me);
-    expect(rowsOf("Links")).toHaveLength(4);
-    expect(document.querySelector("canvas")).toBeNull();
-  });
-
-  it("opens the full relations for this note", () => {
-    seedRelations([me, others[0]!], [link("1", "me", "a")]);
-    const onOpenFullRelations = vi.fn();
-    panel(me, { onOpenFullRelations });
-    fireEvent.click(screen.getByRole("button", { name: "Full relations" }));
-    expect(onOpenFullRelations).toHaveBeenCalledWith("me");
-  });
-
-  it("says so quietly when the note has no connections", () => {
-    seedRelations([me], []);
-    panel({ ...me, markdown: "# Heading\n" });
-    fireEvent.click(screen.getByRole("tab", { name: "Relations" }));
-    expect(screen.getByText("No connections yet.")).toBeInTheDocument();
-  });
-
-  it("is not a tab where the note's text is not on screen", () => {
-    seedRelations([me, others[0]!], [link("1", "me", "a")]);
-    panel(me, { noHeadings: true });
-    expect(screen.queryByRole("tab", { name: "Relations" })).toBeNull();
   });
 });
 

@@ -1,11 +1,11 @@
 // The rows of the site's home and tag pages (modules/website/publishing/siteRows.ts)
 // and the takedown of a frozen design. No database.
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { cleanedChrome } from "../services/siteConfig.js";
 import {
-  EXCERPT_MAX, excerptOf, isoDateOf, safeImageUrl, siteRowOf, tagSlugs, takeDownDesign, viewKindFor,
+  EXCERPT_MAX, excerptOf, isoDateOf, safeImageUrl, siteRowOf, tagSlugs, takeDownDesign,
 } from "../modules/website/publishing/siteRows.js";
 import type { SiteRow } from "@onden/site";
 import { resetDayClock, setDayClock } from "../localDay.js";
@@ -14,20 +14,6 @@ import { resetDayClock, setDayClock } from "../localDay.js";
 const firstImageUrl = (markdown: string): string => siteRowOf({ id: "n", title: "n", slug: "n", markdown }).image;
 
 const row = (id: string): SiteRow => ({ id, title: id, slug: id, date: "2026-10-01", fields: {}, image: "", excerpt: "" });
-
-describe("viewKindFor", () => {
-  // The view modules declare how a site draws their layout.
-  beforeAll(registerShippedModules);
-
-  it("maps a saved view's layout to the kind a home component draws", () => {
-    expect(viewKindFor("gallery")).toBe("cards");
-    expect(viewKindFor("table")).toBe("table");
-    expect(viewKindFor("list")).toBe("list");
-    expect(viewKindFor("calendar")).toBe("list");
-    expect(viewKindFor("kanban")).toBe("list");
-    expect(viewKindFor(undefined)).toBe("list");
-  });
-});
 
 describe("safeImageUrl / firstImageUrl", () => {
   it("keeps https, http and site-relative URLs and drops everything else", () => {

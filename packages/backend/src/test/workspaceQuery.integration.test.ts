@@ -6,7 +6,7 @@
 //   2. the read rule is inside the statement (readableScopeSql), and gives what the old way gave
 //      (readableNodeIdSet, then `id = ANY(...)`) for every kind of reader, on every page;
 //   3. what a reader may not read never shows — as a row, in `total`, or through a filter that names it;
-//   4. pages: `total` and `next` on every page, also through the AI's queryView;
+//   4. pages: `total` and `next` on every page;
 //   5. an onden-query block, run as a spec, answers what runNodeQuery answers.
 //
 // SAFETY: only runs against a *_test database; skips otherwise. Each run makes its own workspace.
@@ -19,7 +19,6 @@ import { runWorkspaceQuery } from "../services/collectionViewQuery.js";
 import { readableNodeIdSet } from "../services/readPolicy.js";
 import { runNodeQuery } from "../services/nodeQuery.js";
 import { createTagView, viewCreateSchema } from "../services/tagViews.js";
-import { queryView } from "../services/agentTools/queryView.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
 import { resolveTemporarySessionActor } from "../services/participantSessions.js";
 import { resetDayClock, setDayClock } from "../localDay.js";
@@ -317,18 +316,6 @@ describe.skipIf(!isTestDatabase())("runWorkspaceQuery", () => {
       expect(await runWorkspaceQuery(w.owner.ctx, w.ws, { ...query, page: { limit: 1, offset: 10 } }, { within: null, published: false })).toMatchObject({ rows: [], total: 4, next: null });
     });
 
-    it("the AI's queryView pages: offset in, total and next out, count still the page's rows", async () => {
-      const view = await createTagView(w.owner.ctx, w.ws, tagId, viewCreateSchema.parse({ name: `all ${randomUUID().slice(0, 4)}` }));
-      expect(view).toBeTruthy();
-      const first = await queryView.handler({ viewId: view!.id, limit: 1 }, { actor: w.owner.ctx, workspaceId: w.ws });
-      expect(first).toMatchObject({ count: 1, total: 4, next: 1 });
-      const last = await queryView.handler({ viewId: view!.id, limit: 3, offset: 1 }, { actor: w.owner.ctx, workspaceId: w.ws });
-      expect(last).toMatchObject({ count: 3, total: 4, next: null });
-      expect(new Set([...first.rows, ...last.rows].map((r) => r.id))).toEqual(new Set([a1, a2, bSecret, bChild]));
-      // A member's AI pages over what the member reads, and its total says so.
-      const memberToken = (await resolveBearerActor((await createToken(w.member.id, { access: "read", allowedTools: null, expiresAt: null, issuedBy: null, sessionId: null })).plaintext, w.ws))!;
-      expect(await queryView.handler({ viewId: view!.id }, { actor: memberToken, workspaceId: w.ws })).toMatchObject({ count: 2, total: 2, next: null });
-    });
   });
 
   describe("an onden-query block as a spec answers what runNodeQuery answers", () => {

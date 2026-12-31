@@ -111,7 +111,7 @@ describe.skipIf(!/_test\b/.test(process.env.DATABASE_URL ?? ""))("module tags an
   it("importing skills creates its module tag in the given name; again keeps it; removing keeps it", async () => {
     await setModulesOn(ws, ["ai"]); // skills needs ai
     const first = await setModuleImported({ actor: admin, workspaceId: ws, module: "skills", imported: true, tagName: "#複習" });
-    const views = ["canvas", "slides", "table", "calendar", "kanban", "gallery"]; // always on: the whiteboard, slides and the view modules
+    const views = ["canvas", "slides"]; // always on: the whiteboard and slides
     expect(first.modules).toEqual(expect.arrayContaining(["skills", ...views]));
     const created = (await q<{ title: string; module: string; publish: string }>(
       `SELECT title, tag_schema->>'module' AS module, tag_schema->>'publish_collection' AS publish

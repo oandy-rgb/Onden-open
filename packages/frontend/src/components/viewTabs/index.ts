@@ -5,5 +5,5 @@ export { default as OwnerViewPane } from "./OwnerViewPane";
 export { useViewOwner, type ViewOwnerInfo } from "./useViewOwner";
 export type { useViewTabActions } from "./useViewTabActions";
 export { ViewStripBar, ViewStripEnd, ViewStripProvider, useViewStripHost, useInViewStrip, usePhonePage } from "./ViewStrip";
-export { useHiddenLayouts, useOwnerTabs } from "./useOwnerTabs";
+export { useDrawnViewLayout, useHiddenLayouts, useOwnerTabs } from "./useOwnerTabs";
 export { VIEW_TAB_LIST, viewTabClass } from "./tabLook";

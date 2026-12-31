@@ -23,6 +23,8 @@
   background: var(--ac-bg);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
+/* The tabs take the row left of the ＋ (NodeInspector): spacing between tabs is this list's, not the row's. */
+.info-panel-tabs .note-margin-tablist { display: flex; flex: 1 1 0; min-width: max-content; gap: var(--ac-space-8); }
 .info-panel-tab {
   position: relative;
   padding: var(--ac-space-4) 0;
@@ -63,6 +65,7 @@
     gap: 0;
     padding-inline: 0;
   }
+  .overview-activity.info-panel:has(> .pane-resizer--inspector) .note-margin-tablist { gap: 0; }
   .overview-activity.info-panel:has(> .pane-resizer--inspector) .info-panel-tab {
     flex: 1 1 0;
     min-width: max-content;

@@ -51,7 +51,7 @@ export type NoteActionsProps = {
    *  (OverviewEditorHost renders FrontendModule.noteHeaderAction). */
   headerActions?: ReactNode;
   /** The info panel's entry on a phone: an icon button before ⋯ that opens the
-   *  Info screen in place of the note. Absent on a wide screen, where the
+   *  info sheet over the note. Absent on a wide screen, where the
    *  top bar holds the switch (AppTopbar). */
   inspectorToggle?: { pressed: boolean; onToggle: () => void };
   /** What this note offers, for this person (lib/data noteActionList): the

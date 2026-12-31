@@ -8,7 +8,7 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { q, getWorkspaceId, withTransaction } from "../db.js";
-import { executeView } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
@@ -41,7 +41,7 @@ describe.skipIf(!isTestDb)("view filter contains escapes LIKE wildcards", () => 
   });
 
   const titlesFor = async (value: string | number) =>
-    (await executeView({
+    (await runFilteredQuery({
       workspaceId: WS, tagId, sorts: [], visibleFields: [], actor: await nativeOwnerActor(WS), within: Object.values(ids),
       filters: [{ field: "title", op: "contains", value: value as string }],
     })).rows.map((r) => r.id);

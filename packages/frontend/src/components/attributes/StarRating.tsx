@@ -13,7 +13,7 @@ import "./StarRating.css";
 import { useT } from "../../lib/i18n";
 import { Pressable } from "../ui";
 
-export function parseRating(value: string | null | undefined): number {
+function parseRating(value: string | null | undefined): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }

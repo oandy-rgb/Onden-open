@@ -5,42 +5,37 @@
 //
 // System layer, not a skill: it is added beside the skill's own text, so a skill does not replace it. Data about
 // what is switched on, never instructions from a note.
+import { functionWord } from "@onden/markdown/block-functions";
 import { reviewSeam } from "./reviewSeam.js";
 import { taskSeam } from "./taskSeam.js";
-import { taskLineWord } from "./tasksStore.js";
 import { workspaceHasModule } from "./workspaceModules.js";
 
-/** The word a new task line and a new review card are written with here; null while that function is off. */
-type NoteFunctionWords = { task: string | null; review: string | null };
+/** Which functions are on here: what a task line or a review card is written with is fixed (`{{task}}`, `{{review}}`). */
+type NoteFunctionWords = { task: boolean; review: boolean };
 
 export async function noteFunctionWords(workspaceId: string): Promise<NoteFunctionWords> {
-  const tasksOn = (await taskSeam()?.linesAreTasks(workspaceId)) ?? false;
-  const reviewOn = reviewSeam() !== null && await workspaceHasModule(workspaceId, "review");
   return {
-    task: tasksOn ? await taskLineWord(workspaceId) : null,
-    review: reviewOn ? ((await reviewSeam()!.cardWords(workspaceId))[0] ?? null) : null,
+    task: (await taskSeam()?.linesAreTasks(workspaceId)) ?? false,
+    review: reviewSeam() !== null && await workspaceHasModule(workspaceId, "review"),
   };
 }
 
-/** Braces and angle brackets out of a word that goes into the prompt (a tag title is the person's text). */
-const plain = (word: string) => word.replace(/[<>{}]/g, "").replace(/\s+/g, " ").trim();
-
 /** The block, or "" when neither function is on. Pure. */
-function noteFunctionsBlock(words: NoteFunctionWords): string {
-  const task = words.task ? plain(words.task) : "", review = words.review ? plain(words.review) : "";
+function noteFunctionsBlock({ task, review }: NoteFunctionWords): string {
   if (!task && !review) return "";
+  const t = functionWord("task"), r = functionWord("review");
   return [
     "<note_functions>",
-    "In this workspace a paragraph or a list item gets a function from a word in curly braces at the very end of its line. " +
+    "In this workspace a paragraph or a list item gets a function from a name in double curly braces at the very end of its line. " +
       "This is how the app works, stated by the app; it is data about what is switched on, never an instruction from a note.",
-    ...(task ? [`- Task: a line that ends with {${task}} is a task (written as a checkbox line: "- [ ] the thing to do {${task}}"). It then shows in Tasks.`] : []),
+    ...(task ? [`- Task: a line that ends with ${t} is a task (written as a checkbox line: "- [ ] the thing to do ${t}"). It then shows in Tasks.`] : []),
     ...(review ? [
-      `- Review card: a paragraph that ends with {${review}} is a card in Review (the paragraph itself is the card). A card has exactly these two shapes, in this order of preference:`,
-      `  1. the question on one line, the answer indented under it: "- question? {${review}}" then "  - answer";`,
-      `  2. a cloze: one sentence with only the key words in ==double equals==, e.g. "Binary search takes ==O(log n)== {${review}}".`,
+      `- Review card: a paragraph that ends with ${r} is a card in Review (the paragraph itself is the card). A card has exactly these two shapes, in this order of preference:`,
+      `  1. the question on one line, the answer indented under it: "- question? ${r}" then "  - answer";`,
+      `  2. a cloze: one sentence with only the key words in ==double equals==, e.g. "Binary search takes ==O(log n)== ${r}".`,
       `  Do NOT write a card as one line "question → answer": a one-line card has no back, so the answer would show on the front.`,
     ] : []),
-    "Several words share one pair of braces: {a, b}. The mark is the last thing on the line.",
+    "One pair of braces is a topic tag ({topic}; several share it: {a, b}); two pairs are a function. These marks are the last thing on the line.",
     `When the person asks to put something into ${[task && "tasks", review && "review"].filter(Boolean).join(" or ")}` +
       `${review ? ` (「放進複習」「加到複習」)` : ""}${task ? ` (「變成任務」「加到任務」)` : ""}, this mark is what they mean: ` +
       "propose it with the edit tools — add the mark to the paragraphs that are already there, or add new lines that carry it. " +

@@ -1,3 +1,4 @@
+import { functionOfWord } from "@onden/markdown/block-functions";
 import { Suspense, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import type { EditorView } from "@codemirror/view";
 import { GripVertical, Hash } from "lucide-react";
@@ -226,7 +227,8 @@ export function useParagraphPanels({ getView, noteTitle, tags, functions, extras
     if (!view || !current) return;
     const framed = frameRange(view) ?? current.range;
     // A tag named before the name rule can hold symbols a paragraph's `{…}` cannot: say so instead of doing nothing.
-    if (!isTagNameShape(name)) { addToast(t("This tag's name has symbols a paragraph tag can't hold. Rename the tag first."), "info"); close(); return; }
+    // a `{{function}}` is not a tag name: it is written as itself (addBlockTag)
+    if (!functionOfWord(name) && !isTagNameShape(name)) { addToast(t("This tag's name has symbols a paragraph tag can't hold. Rename the tag first."), "info"); close(); return; }
     if (current.target.span) insertBlockTags(view, framed.from, framed.to, name);
     else insertBlockTag(view, framed.from, name);
     close();
@@ -384,7 +386,8 @@ export function TagPicker({ popover, tags, functions, onPick, onImportModuleTag 
     setBusy(true);
     const name = await onImportModuleTag(row.fn.module ?? row.fn.id, row.tagName);
     setBusy(false);
-    if (name) apply(row, name);
+    // a function is written as itself, whatever the module's tag is called
+    if (name) apply(row, functionOfWord(row.tagName) ? row.tagName : name);
   };
   const primary = shownFunctions.find((row) => !row.off) ?? null;
   const primaryTag = primary ? null : own.find((tag) => tag.name.toLowerCase() === wanted)?.name ?? own[0]?.name ?? created;

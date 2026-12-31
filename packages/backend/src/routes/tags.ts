@@ -5,8 +5,7 @@ import { getWorkspaceId } from "../services/workspaceId.js";
 import { normalizeFieldIdentifiers, exportTagPack, installTagPack, TagPackRefusal, type TagPack } from "../services/tagPacks.js";
 import { listTagTree, descendantsOf, fullTagPath, resolveOrCreateTagPath, assertTagNameAvailable, createTag } from "../services/tagHierarchy.js";
 import { pageQueryOf, parsePage } from "../services/paging.js";
-import { VIEW_PAGE } from "../services/collectionViewQuery.js";
-import { createTagView, deleteTagView, executeTagView, listTagViews, updateTagView, viewRequestSchema, viewPatchSchema } from "../services/tagViews.js";
+import { createTagView, deleteTagView, listTagViews, updateTagView, viewRequestSchema, viewPatchSchema } from "../services/tagViews.js";
 import { mergeTags, previewTagMerge } from "../services/tagMerge.js";
 import { patchTagSchema } from "../services/tagWrites.js";
 import { updateTagIdentity } from "../services/tagIdentity.js";
@@ -299,14 +298,6 @@ router.patch("/:tagId/views/:viewId", async (c) => {
   const updated = await updateTagView(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("tagId"), c.req.param("viewId"), updates);
   if (!updated) throw new StatusError(404, "not_found");
   return c.json({ updated: true });
-});
-
-router.get("/:tagId/views/:viewId/exec", async (c) => {
-  // services/paging.ts: `?limit=-5` is a 400, not `LIMIT -4` (D66).
-  const page = parsePage(pageQueryOf(c), VIEW_PAGE);
-  const result = await executeTagView(requireActor(c.get("actor")), await getWorkspaceId(), c.req.param("tagId"), c.req.param("viewId"), page, null);
-  if (!result) throw new StatusError(404, "not_found");
-  return c.json(result);
 });
 
 router.delete("/:tagId/views/:viewId", async (c) => {

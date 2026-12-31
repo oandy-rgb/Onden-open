@@ -109,7 +109,6 @@ const UNREGISTERED: readonly string[] = [
   "lib/timeLabels.ts",
   "lib/toolbarLayout.ts",
   "lib/touchHold.ts",
-  "lib/viewSettingsRequest.ts",
   "lib/webPush.ts",
 ];
 

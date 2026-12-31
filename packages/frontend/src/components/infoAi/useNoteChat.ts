@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { addToast } from "../../lib/appStore";
 import { questionImage } from "./questionImage";
 import { readQuestionFile, type QuestionFile } from "./questionFile";
@@ -19,6 +19,7 @@ import {
   type ScopeChip,
 } from "../../lib/noteChat";
 import type { ChatTurn } from "@onden/contract";
+import { noteChatDraft } from "./noteChatDraft";
 
 const POLL_MS = 3_000;
 /** How often to ask again whether something answers now. */
@@ -46,24 +47,10 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
     answererPref.store.save(withPick(answererPref.store.get().value, space, next));
   }, [space]);
   const [chips, setChips] = useState<ScopeChip[]>([]);
-  // Only the composer subscribes. Its two phone placements share a draft,
-  // without re-rendering every answer and link target for each keystroke.
-  const draft = useMemo(() => {
-    let value = "";
-    const listeners = new Set<() => void>();
-    return {
-      read: () => value,
-      write(next: string) {
-        value = next;
-        for (const notify of listeners) notify();
-      },
-      subscribe(notify: () => void) {
-        listeners.add(notify);
-        return () => { listeners.delete(notify); };
-      },
-    };
-  }, [nodeId]); // eslint-disable-line react-hooks/exhaustive-deps -- each note owns a fresh draft
-  const [sending, setSending] = useState(false);
+  // Kept outside this hook (noteChatDraft): closing the panel that shows the box must not lose what is typed.
+  const draft = useMemo(() => noteChatDraft(nodeId), [nodeId]);
+  const sending = useSyncExternalStore(draft.subscribe, draft.sending, draft.sending);
+  const ownSend = useRef(false);
   const [picture, setPicture] = useState<{ node: string; jpeg: string; key: string } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const imageRequest = useRef(0);
@@ -103,7 +90,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
   const { spaces } = useSpaces(online);
   const [rolesAsk, setRolesAsk] = useState(0);
   const stopRef = useRef<() => void>(() => {});
-  const requestRef = useRef<{ key: string; id: string } | null>(null);
+  const alive = useRef(true);
 
   const reloadThread = useCallback(async (): Promise<ChatTurn[]> => {
     const id = nodeRef.current;
@@ -116,6 +103,7 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
   }, []);
 
   const follow = useCallback((sessionId: string, opts: { eager?: boolean } = { eager: true }) => {
+    if (!alive.current) return; // the box was closed meanwhile: the next one follows it
     stopRef.current();
     // For API runs the server starts streaming immediately; for MCP runs the computer may still be
     // picking up the question (queued/delivered), so keep `live` null until the first real step/text
@@ -156,22 +144,38 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
     stopRef.current = () => source.close();
   }, [reloadThread]);
 
+  const followOpen = useCallback((all: ChatTurn[]) => {
+    const open = all.find(turnIsOpen);
+    if (open) follow(open.session_id, { eager: open.runtime === "api" });
+  }, [follow]);
+
   // A different note: nothing of the last one is kept.
   useEffect(() => {
     stopRef.current(); stopRef.current = () => {};
-    setOptions(null); setOptionsOf(null); setTurns([]); setLoaded(false); setChips([]); setLive(null); setSending(false);
+    setOptions(null); setOptionsOf(null); setTurns([]); setLoaded(false); setChips([]); setLive(null);
     imageRequest.current++; setPicture(null); setPreparing(false); setFiles([]); setReadingFile(false);
-    requestRef.current = null;
     if (!online) return;
     let cancelled = false;
     void reloadThread().then((all) => {
       // An answer still being written (this tab was closed, or another device asked): follow it.
-      const open = all.find(turnIsOpen);
-      if (open && !cancelled) follow(open.session_id, { eager: open.runtime === "api" });
+      if (!cancelled) followOpen(all);
     });
     return () => { cancelled = true; };
-  }, [nodeId, online, reloadThread, follow]);
-  useEffect(() => () => stopRef.current(), []);
+  }, [nodeId, online, reloadThread, followOpen]);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; stopRef.current(); };
+  }, []);
+
+  // A question sent from a box since closed: when it lands, this one shows it too.
+  useEffect(() => {
+    let was = draft.sending();
+    return draft.subscribe(() => {
+      const now = draft.sending();
+      if (was && !now && !ownSend.current) void reloadThread().then(followOpen);
+      was = now;
+    });
+  }, [draft, reloadThread, followOpen]);
 
   // Who can answer: asked for the note, and again whenever the spaces change, without closing the panel. The earlier
   // answer stays on screen until the new one arrives, so a refresh does not flash "looking for an AI".
@@ -228,9 +232,10 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
     const added = override === undefined ? files : [];
     const question = (override ?? original).trim() || (attachment ? t("Please explain this image.") : added.length > 0 ? t("Please explain this file.") : "");
     const target = entry.target;
-    if (!question || !target || entry.blocked || busy) return false;
+    if (!question || !target || entry.blocked || busy || draft.sending()) return false;
     const id = nodeRef.current;
-    setSending(true);
+    ownSend.current = true;
+    draft.setSending(true);
     try {
       // The server reads the saved note: the text on screen is saved first.
       if (!(await drafts.flush())) {
@@ -239,14 +244,14 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
       }
       const scope = chipsToScope(chips);
       const key = JSON.stringify([id, question, scope, target.role.actor_id, target.runtime, attachment?.key, added.map((f) => f.id)]);
-      if (requestRef.current?.key !== key) requestRef.current = { key, id: randomUUID() };
-      const requestId = requestRef.current.id;
+      if (draft.request?.key !== key) draft.request = { key, id: randomUUID() };
+      const requestId = draft.request.id;
       const result = await onlineOperation(`panel-chat:${id}:${requestId}`, t("Asking the AI needs a connection."), async (submit) => {
         for (const file of added) await uploadQuestionFile(id, file);
         return submit<{ session_id: string }>("/api/ai/panel-chat",
           JSON.stringify({ agent_actor_id: target.role.actor_id, node_id: id, text: question, request_id: requestId, runtime: target.runtime, image_jpeg: attachment?.jpeg, file_ids: added.length > 0 ? added.map((f) => f.id) : undefined, ...scope }));
       });
-      requestRef.current = null;
+      draft.request = null;
       if (nodeRef.current !== id) return true;
       if (override === undefined && draft.read() === original) draft.write("");
       if (attachment) setPicture((p) => p === attachment ? null : p);
@@ -258,7 +263,8 @@ export function useNoteChat({ nodeId, spaceId, online, canEdit, reasonText }: {
     } catch {
       return false; // the online write path already told the person why; the question stays in the box
     } finally {
-      setSending(false);
+      draft.setSending(false);
+      ownSend.current = false;
     }
   }, [draft, image, files, entry, busy, chips, reloadThread, follow]);
 

@@ -88,14 +88,15 @@ describe("offline warm-up of the main screens", () => {
     const screens = [...boot.matchAll(/import\("\.\.\/(?!\.\.\/)([^"]+)"\)/g)].map((m) => m[1]!);
     expect(screens).toEqual(expect.arrayContaining(["KnowledgeWorkspace", "NodeInspector"]));
     let parts = 0;
-    for (const screen of screens) {
+    // The info panel's 「有關」 is its own file, and loads parts of its own.
+    for (const screen of [...screens, "NoteMargin"]) {
       const source = readFileSync(resolve(__dirname, `../components/${screen}.tsx`), "utf8");
       for (const m of source.matchAll(/lazyWithReload\(\(\) => import\("\.\/([^"]+)"\)/g)) {
         parts++;
         expect(text, `components/${m[1]} (loaded by ${screen}) is warmed`).toContain(`components/${m[1]}`);
       }
     }
-    expect(parts).toBeGreaterThanOrEqual(4);
+    expect(parts).toBeGreaterThanOrEqual(3);
   });
 
   it("on a first visit it waits for the service worker to take the page over", () => {

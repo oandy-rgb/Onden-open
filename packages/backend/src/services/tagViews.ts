@@ -1,5 +1,5 @@
-// Saved views on a tag (collection views): list, create, patch, delete and
-// execute. A view is part of the global tag definition — writes need the
+// Saved views on a tag (collection views): list, create, patch and delete.
+// A view is part of the global tag definition — writes need the
 // principal admin and re-check, under the event lock, that the current actor
 // still sees the live tag (a hidden tag answers like a missing one). A view is
 // a function reference of the tag (services/functionRefs.ts, B2): storage is
@@ -14,34 +14,26 @@ import { q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { mutate, type Authority } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
-import { executeView, placementFields, type FilterClause, type SortClause } from "./collectionViewQuery.js";
 import { canSeeTag } from "./readPolicy.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { libraryModuleIds, ModuleNotImportedError, workspaceHasModule } from "./workspaceModules.js";
-import { effectiveFieldsOf } from "./tagFields.js";
 import {
   insertNewView, patchView, removeView, touchViewHolder, viewNameTaken, viewRecordById, viewRecordsOfMany, type ViewRecord,
 } from "./functionRefs.js";
 import { isNoteOnlyViewLayout, isStoredViewLayout } from "./viewLayouts.js";
 import { CodedStatusError } from "../statusError.js";
 import { extendsIdsOf } from "./tagExtendsList.js";
-import { liveNodeSql, liveTagNodeSql, tagNodeSql } from "../spine/nodeSql.js";
+import { liveTagNodeSql } from "../spine/nodeSql.js";
 
-// The list layout was removed (user, 2026-10-18: 「拿掉列表，只留表格」; the
-// table does all it did, grouping included). An older client or a stored
-// event may still say "list": it is taken as "table" (migration 111 converted
-// the stored views). Every layout is a view module (table included, imported
-// by default) — assertLayoutImported below.
+// An older client or a stored event may still say "list": it is taken as "table"
+// (migration 111 converted the stored views), itself now a retired layout.
 // The registered layouts are read when a view is parsed, not when this file loads.
 const layoutSchema = z.string()
   .refine((layout) => layout === "list" || isStoredViewLayout(layout), { message: "unknown view layout" })
   .transform((layout) => layout === "list" ? "table" : layout);
 
 const filterOpSchema = z.enum(FILTER_OP_NAMES);
-// Any value is saved: the view builder autosaves while a date is still being
-// typed ("2026-1"). A value a typed built-in column cannot take matches
-// nothing when the view runs (services/filter appendFilterClauses), so a
-// saved view never fails its cast.
+// The query settings of a retired layout: nothing runs them now, they are kept as stored.
 const filterClauseSchema = z.object({
   field: z.string().min(1),
   op: filterOpSchema,
@@ -163,10 +155,8 @@ async function visibleTagUnderLock(identity: ActorCtx, workspaceId: string, tagI
 /** The current saved view, read under the lock (for tx_meta restore). */
 const lockedView = (workspaceId: string, tagId: string, viewId: string): Promise<ViewRecord | null> => viewRecordById("tag", workspaceId, tagId, viewId);
 
-/** A layout that is a library module needs the module on, else throws
- *  ModuleNotImportedError (409 module_not_imported). The view modules (table,
- *  calendar, kanban, gallery) are always on (workspaceModules alwaysOn), so only
- *  the whiteboard can be refused. */
+/** A layout that is a library module (the whiteboard, a note view) needs the module on, else throws
+ *  ModuleNotImportedError (409 module_not_imported). */
 export async function assertLayoutImported(workspaceId: string, layout: string | undefined): Promise<void> {
   if (!layout || !libraryModuleIds().includes(layout)) return;
   if (!(await workspaceHasModule(workspaceId, layout))) throw new ModuleNotImportedError(layout);
@@ -181,7 +171,7 @@ export function assertLayoutForTag(layout: string | undefined): void {
 
 /** Append a view; null when the tag is missing or hidden. Throws
  *  TagViewNameConflictError for a name the tag already has, and
- *  ModuleNotImportedError for a layout whose view module is not imported. */
+ *  ModuleNotImportedError for a layout whose module is not imported. */
 export async function createTagView(actor: ActorCtx, workspaceId: string, tagId: string, v: ViewCreate, viewId?: string): Promise<{ id: string } | null> {
   return withEventTransaction(workspaceId, async () => {
     if (!(await visibleTagUnderLock(actor, workspaceId, tagId))) return null;
@@ -193,11 +183,11 @@ export async function createTagView(actor: ActorCtx, workspaceId: string, tagId:
   });
 }
 
-/** The one writer that adds a saved view to a tag (createTagView, the Notion
- *  import): the view-module gate, the stored element and the
+/** The one writer that adds a saved view to a tag (createTagView, a backup
+ *  restore): the module gate, the stored element and the
  *  COLLECTION_VIEW_CREATED event. Runs inside the caller's event transaction
  *  (withEventTransaction); the caller decides who may write (`authority`).
- *  Throws ModuleNotImportedError for a layout whose view module is not
+ *  Throws ModuleNotImportedError for a layout whose module is not
  *  imported — nothing is written. A name the tag already has throws
  *  TagViewNameConflictError, or with `skipNameClash` returns null and writes
  *  no view and no event. */
@@ -311,104 +301,4 @@ export async function deleteTagView(actor: ActorCtx, workspaceId: string, tagId:
     });
     return true;
   });
-}
-
-// M3.2: execute a saved view's query. Returns the same row shape that
-// the layout renderer (table, kanban, calendar, gallery) consumes:
-//   { rows: [{ id, title, slug, updated_at, attributes: {fieldKey: value} }],
-//     total, next, view: {layout, ...} }
-// — a Page (services/paging.ts): `total` counts every matching row, `next` is
-// the offset of the next page or null.
-//
-// Read-only. Soft-deleted + hidden nodes excluded server-side.
-//
-// Page size: collectionViewQuery.VIEW_PAGE (200, at most 500).
-export async function executeTagView(
-  actor: ActorCtx, workspaceId: string, tagId: string, viewId: string,
-  page: { limit: number; offset: number },
-  /** Only these notes may be rows (the publish freeze lists published notes
-   *  only): the actor's read set narrowed to them. */
-  within: readonly string[] | null,
-) {
-  // Rows below are bounded by what the actor reads (runWorkspaceQuery); this additionally
-  // hides the view CONFIG (filters, fields, layout) of a hidden tag.
-  if (!(await canSeeTag(actor, tagId))) return null;
-  // The saved view by id — the tag's own, else one it inherits (rule 5), run on its own notes.
-  const owners = [tagId, ...(await viewAncestors(actor, workspaceId, tagId)).map((a) => a.id)];
-  const viewRow = await q<{
-    id: string; layout: string; filters: FilterClause[]; sorts: SortClause[];
-    group_by: string | null; visible_fields: string[];
-    layout_config: Record<string, unknown>;
-  }>(
-    `SELECT r.instance AS id, r.function_id AS layout, r.config->'filters' AS filters,
-            r.config->'sorts' AS sorts, r.config->>'group_by' AS group_by,
-            r.config->'visible_fields' AS visible_fields, r.config->'layout_config' AS layout_config
-       FROM function_refs r JOIN content_nodes n ON n.id = r.holder_node_id
-      WHERE n.workspace_id = $1 AND r.holder_node_id = ANY($2::uuid[]) AND ${tagNodeSql("n")}
-        AND ${liveNodeSql("n")} AND r.instance = $3
-      ORDER BY array_position($2::uuid[], r.holder_node_id) LIMIT 1`,
-    [workspaceId, owners, viewId],
-  );
-  const view = viewRow.rows[0];
-  if (!view) return null;
-
-  // Resolve the tag's schema field types so numeric/rating fields sort
-  // numerically and the client can render type-aware cells (e.g. stars for
-  // rating). Map keyed by field name; `max` carried for rating widgets.
-  // The tag's effective fields — its own and those it inherits (tagFields.ts).
-  const fieldMeta: Record<string, { type: string; max?: number; options?: string[] }> = {};
-  for (const f of await effectiveFieldsOf(workspaceId, tagId) as Array<{ name?: string; type?: string; max?: number; options?: string[] }>) {
-    if (!f?.name || !f.type) continue;
-    // A select field's declared options travel with it, so a board grouped by a field the view
-    // picked on its own (no group_by) still lists every option as a column.
-    fieldMeta[f.name] = { type: f.type, ...(f.max ? { max: f.max } : {}), ...(f.type === "select" && f.options?.length ? { options: f.options } : {}) };
-  }
-
-  const { rows, total, next } = await executeView({
-    actor, workspaceId, tagId,
-    filters: view.filters ?? [],
-    sorts: view.sorts ?? [],
-    visibleFields: view.visible_fields ?? [],
-    placementFields: placementFields(view),
-    limit: page.limit, offset: page.offset,
-    within,
-  });
-
-  // Surface the group field's declared option order so layouts (Kanban)
-  // can lay out columns in the schema's sequence (e.g. Lead → Qualified →
-  // Won) rather than first-seen row order. Only select-typed fields carry
-  // a meaningful option list; anything else yields null and the layout
-  // falls back to insertion order.
-  const groupFieldOptions = await selectFieldOptions(workspaceId, tagId, view.group_by);
-
-  return {
-    rows, total, next,
-    view: {
-      layout: view.layout,
-      group_by: view.group_by,
-      group_field_options: groupFieldOptions,
-      visible_fields: view.visible_fields,
-      layout_config: view.layout_config,
-      // Per-field metadata so layout renderers can show type-aware cells
-      // (rating → stars) without a second schema roundtrip.
-      field_meta: fieldMeta,
-    },
-  };
-}
-
-// Resolve the declared `options` of a select-typed schema field on the
-// tag's collection schema. Returns null for non-select fields, missing
-// fields, schemaless tags, or built-in fields (title/slug/...) — callers
-// treat null/empty as "no declared order".
-async function selectFieldOptions(
-  workspaceId: string,
-  tagId: string,
-  fieldName: string | null,
-): Promise<string[] | null> {
-  if (!fieldName) return null;
-  // Effective fields: an inherited select field groups by its options too.
-  const field = (await effectiveFieldsOf(workspaceId, tagId) as Array<{ name?: string; type?: string; options?: string[] }>).find((f) => f?.name === fieldName);
-  if (!field || field.type !== "select") return null;
-  const opts = field.options;
-  return Array.isArray(opts) && opts.length > 0 ? opts : null;
 }

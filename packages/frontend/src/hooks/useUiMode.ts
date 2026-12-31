@@ -22,7 +22,7 @@ export type NotesView = NodeLens;
 export type MobileView = "nodes" | "graph" | "inspector" | "events";
 // D6: "tags" drawer retired — tag shaping lives on the tag node's schema lens.
 // Module screens are full pages (modes), never drawers.
-export type OverviewMobileTab = "list" | "edit" | "info";
+export type OverviewMobileTab = "list" | "edit";
 
 export function useUiMode(initialMode: AppMode = "notes", initialNotesView: NotesView = "editor", initialViewTab: string | null = null) {
   const [mode, setModeRaw] = useState<AppMode>(initialMode);

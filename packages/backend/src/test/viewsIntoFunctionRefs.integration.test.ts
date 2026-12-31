@@ -11,11 +11,9 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q, getWorkspaceId } from "../db.js";
-import { executeView } from "../services/collectionViewQuery.js";
 import { holderViewsSql } from "../services/functionRefSql.js";
-import { readableNodeIdSet } from "../services/readPolicy.js";
-import { executeNoteView, listNoteViews } from "../services/noteViews.js";
-import { executeTagView, listTagViews } from "../services/tagViews.js";
+import { listNoteViews } from "../services/noteViews.js";
+import { listTagViews } from "../services/tagViews.js";
 import { whiteboardNoteSql, whiteboardShownSql } from "../services/boardStore.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -24,7 +22,6 @@ import { seedClassTag } from "./helpers/seedClassTag.js";
 import { MIGRATION_188, moveViewsIntoRefs } from "./helpers/migration188.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
-import { nativeOwnerActor } from "./helpers/persistActor.js";
 
 registerShippedModules();
 
@@ -148,28 +145,6 @@ describe.skipIf(!isTestDatabase())("migration 188 — saved views into function_
     expect(stored.find((v) => v.name === "Name only")!.layout_config).toEqual({});
     expect(stored.find((v) => v.name === "Nothing")!.layout_config).toEqual({});
     expect(stored.find((v) => v.name === "When")!.layout_config).toEqual({ date_field: "due" });
-  });
-
-  it("every view runs to the same rows as before: the filters, sorts and fields of the old element give the page", async () => {
-    const readable = [...await readableNodeIdSet(admin, WS)];
-    for (const original of tagViews) {
-      const run = await executeTagView(admin, WS, tag, original.id, { limit: 500, offset: 0 }, null).catch((e) => { throw new Error(`${original.name}: ${e}`); });
-      const direct = await executeView({
-        workspaceId: WS, tagId: tag, filters: original.filters as never, sorts: original.sorts as never,
-        visibleFields: original.visible_fields as string[], limit: 500, offset: 0, actor: await nativeOwnerActor(WS), within: readable,
-      });
-      expect(run, original.name as string).not.toBeNull();
-      expect(run!.rows, original.name as string).toEqual(direct.rows);
-      expect(run!.total).toBe(direct.total);
-      expect(run!.view).toMatchObject({ layout: original.layout === "list" ? "table" : original.layout, group_by: original.group_by, visible_fields: original.visible_fields });
-    }
-    const tableView = noteViews.find((v) => v.layout === "table")!;
-    const runNote = await executeNoteView(admin, WS, note, tableView.id, { limit: 500, offset: 0 }).catch((e) => { throw new Error(`note view: ${e}`); });
-    const directNote = await executeView({
-      workspaceId: WS, parentId: note, filters: tableView.filters as never, sorts: [], visibleFields: ["title"], limit: 500, offset: 0, actor: await nativeOwnerActor(WS), within: readable,
-    });
-    expect(runNote!.rows).toEqual(directNote.rows);
-    expect(runNote!.rows.map((r) => r.title).sort()).toEqual(["child a", "child b"]);
   });
 
   it("the lists the routes serve read the moved views (tag and note)", async () => {

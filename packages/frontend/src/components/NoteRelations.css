@@ -1,4 +1,4 @@
-/* This note's relationships, under the note body (NoteRelations.tsx). */
+/* This note's relationships, under the note body. */
 .note-relations {
   display: flex;
   flex-direction: column;

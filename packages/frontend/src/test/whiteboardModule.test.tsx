@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, renderHook, screen, within } from "@testing-library/react";
 import ModuleLibrary from "../components/ModuleLibrary";
 import { AppNavigation } from "../components/AppTopbar";
-import NoteRelations from "../components/NoteRelations";
+import type { NoteFunctionEnv } from "../modules";
 import ShortcutsCheatsheet from "../components/ShortcutsCheatsheet";
 import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
@@ -76,18 +76,13 @@ describe("whiteboard module", () => {
     }
   });
 
-  it("a note's boards show under the note whatever the stored list says", () => {
-    const inspector = () => render(<NoteRelations node={note}
-      onOpenNote={() => {}} onOpenCanvas={() => {}} />);
-    workspace(["canvas"]);
-    const { unmount } = inspector();
-    expect(screen.getByText("Appears on canvases")).toBeInTheDocument();
-    unmount();
-    workspace([]);
-    inspector();
-    expect(screen.getByText("Appears on canvases")).toBeInTheDocument();
-    // The membership data is kept.
-    expect(getAppState().data.canvas_memberships).toEqual(memberships);
+  it("a note's boards are said in 「有關」 whatever the stored list says", async () => {
+    const [{ default: rowsOf }] = await Promise.all([import("../modules/canvas/noteFunctionRows")]);
+    for (const modules of [["canvas"], []]) {
+      workspace(modules);
+      const rows = rowsOf({ node: note, canvasMemberships: getAppState().data.canvas_memberships!, nav: { openNote: () => {}, setMode: () => {}, openCanvas: () => {} } } as unknown as NoteFunctionEnv);
+      expect(rows.map((row) => row.id)).toEqual(["canvas"]);
+    }
   });
 
   it("the shortcut list keeps the board shortcut whatever the stored list says", () => {

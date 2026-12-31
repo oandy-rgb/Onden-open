@@ -58,6 +58,7 @@ const LATE_SERVER_ERROR_MESSAGES: Record<string, string> = {
   browser_copy_damaged: "The notes stored on this device may be damaged, so nothing more can be kept here. Download a backup, then choose Start over (in the local edition's window), and try again.",
   browser_copy_damaged_reload: "The notes this page is using may be damaged, so nothing more can be kept here. Reload to go back to the copy kept earlier on this device, then try again.",
   restore_not_kept: "Onden could not store the restored notes here, so the restore is not saved yet. Free some space or allow this site to keep data (a private window does not), then reload and restore the backup again. Until then, do not edit the restored notes: what you type there may be lost.",
+  site_takedown_not_recorded: "The public website couldn't be updated, so nothing was changed. Try again.",
   snapshot_failed: "The file could not be made. Nothing usable was saved.",
   task_line_not_found: "This task's line is no longer in its note, so nothing was deleted. Reopen the note and try again.",
   browser_app_unavailable: "The local edition doesn't have this feature.",

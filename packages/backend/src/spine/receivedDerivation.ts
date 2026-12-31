@@ -11,6 +11,7 @@ import type { RowsReport } from "./stampedMerge/index.js";
 import { snapshotRows, type BundleItem } from "./snapshotSql.js";
 import { CodedStatusError } from "../statusError.js";
 import { isTransientDbError } from "../dbErrors.js";
+import { isTakedownNotRecorded } from "./nodeHooks.js";
 
 /** What the bundle wrote, as the derivation reads it after the merge. */
 export type ReceivedBundle = {
@@ -75,7 +76,7 @@ export async function deriving<T>(what: string, notes: readonly string[], fn: ()
     const sqlState = (e as { code?: unknown }).code;
     // node-postgres says a lost connection without an SQLSTATE ("Connection terminated unexpectedly", "… not queryable"): that may pass too, and refusing the
     // bundle for it would stop its sender until a new version (services/peerSchedule.ts AFTER_A_FIX_CODES); dbFaults.integration.test.ts found it
-    if (e instanceof CodedStatusError || (typeof sqlState === "string" && TRANSIENT.test(sqlState)) || isTransientDbError(e)) throw e;
+    if (e instanceof CodedStatusError || isTakedownNotRecorded(e) || (typeof sqlState === "string" && TRANSIENT.test(sqlState)) || isTransientDbError(e)) throw e;
     // the first three notes (an array, not a text: no cut of anyone's words)
     const first = notes.filter((_, i) => i < 3);
     const named = notes.length > 3 ? `${first.join(", ")} and ${notes.length - 3} more` : notes.join(", ");

@@ -84,6 +84,10 @@
       "reason": "Which of several paragraphs that read alike an anchor stands on after a write. Wrong here puts a link, tag or task on another paragraph with the same words."
     },
     {
+      "pattern": "packages/backend/src/services/blockAnchors/ownWords.ts",
+      "reason": "Which block of the new text is the block an anchor was on, told by its words. Wrong here puts a task, card or link on another paragraph, or loses it, without any error."
+    },
+    {
       "pattern": "packages/backend/src/services/blockAnchors/similarity.ts",
       "reason": "Which text counts as the same paragraph (quote, guess, threshold). Wrong here re-attaches an anchor to text the person did not link."
     },

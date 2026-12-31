@@ -39,13 +39,13 @@ const dateParts = (date: string) => date.split("-").map(Number) as [number, numb
 export const dayNumber = (date: string) => dateParts(date)[2];
 export const weekdayText = (date: string) => dayIdLabel(date, "weekdayShort");
 
-/** "11月9日 – 15日", or "10月26日 – 11月1日" across a month. */
+/** "11月9日–15日", or "10月26日–11月1日" across a month. */
 export function weekRangeLabel(date: string): string {
   const days = weekDays(date);
   const first = days[0]!;
   const last = days[6]!;
   const sameMonth = dateParts(first)[1] === dateParts(last)[1];
-  return `${dayIdLabel(first, "short")} – ${dayIdLabel(last, sameMonth ? "dayOnly" : "short")}`;
+  return `${dayIdLabel(first, "short")}–${dayIdLabel(last, sameMonth ? "dayOnly" : "short")}`;
 }
 
 export default function DayStrip({ date, today, written, planned, onPick, monthOpen, onMonthOpenChange }: Props) {

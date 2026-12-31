@@ -171,7 +171,7 @@ export default function DayPane({ onOpenNode, todo, todoCount, actions, onCreate
   </>;
   const [year, monthNumber] = date.split("-").map(Number) as [number, number];
   const rangeText = month ? monthLabel(year, monthNumber - 1)
-    : shown === "week" ? weekRangeLabel(date) : shown === "3days" ? `${landingText(dates[0]!, today, null)} – ${landingText(dates[2]!, today, null)}` : dayText;
+    : shown === "week" ? weekRangeLabel(date) : shown === "3days" ? `${landingText(dates[0]!, today, null)}–${landingText(dates[2]!, today, null)}` : dayText;
 
   // A phone's one row: the date on the left; 今天, ‹ › and 天⌄ keep their places on the right whatever the date says.
   const sameYear = today.startsWith(`${year}-`);

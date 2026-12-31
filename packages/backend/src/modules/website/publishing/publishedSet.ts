@@ -116,6 +116,12 @@ export async function publishedNodeIds(workspaceId: string): Promise<Set<string>
   return new Set(r.rows.map((row) => row.id).filter((id) => publicReadable.has(id)));
 }
 
+/** Whether one of `ids` is hidden, and so never a page. */
+export async function anyHidden(workspaceId: string, ids: readonly string[]): Promise<boolean> {
+  const r = await sql`SELECT 1 FROM content_nodes WHERE workspace_id = ${workspaceId} AND id = ANY(${[...ids]}::uuid[]) AND hidden LIMIT 1`.execute(db);
+  return r.rows.length > 0;
+}
+
 /** The drawings among `ids` whose picture a published note may carry where it
  *  embeds them (`![[drawing]]`, a quoted area `|ink=…`; owner 2026-11-20, after
  *  Quartz, which publishes the pictures a published note embeds with it). The

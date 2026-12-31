@@ -98,7 +98,8 @@ export function generateSteps(rng: Rng, model: Model, count: number, prefix = ""
       }
     }
   }
-  // chance alone can leave a run without one of the things the upgrade is checked over: every list ends with a note that has a tag, a property and a file
+  // chance alone can leave a run without one of the things the upgrade is checked over: every list ends with a note that has a tag, a property and a
+  // file, and a task (what makes a function reference)
   const last = model.notes.length;
   const tag = rng.int(model.tags);
   model.notes.push({ alive: true, parent: null, tags: new Set([tag]), attrs: new Set(["course"]), open: false, titles: name("note ") });
@@ -107,6 +108,7 @@ export function generateSteps(rng: Rng, model: Model, count: number, prefix = ""
     { k: "apply", note: last, tag },
     { k: "attr", note: last, key: "course", value: text() },
     { k: "attach", note: last, salt: name("file") },
+    { k: "task", title: name("task ") },
   );
   return steps;
 }

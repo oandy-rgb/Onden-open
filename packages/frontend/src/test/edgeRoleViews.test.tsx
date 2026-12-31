@@ -77,7 +77,7 @@ describe("every view uses its edgeRoles predicate", () => {
       observe() {}
       disconnect() {}
     });
-    render(<AllCardsGraph nodes={NODES} edges={EDGES} tags={[]} selectedNodeId={null} onNodeClick={() => {}} />);
+    render(<AllCardsGraph focus={{ centerId: "", roles: {} }} nodes={NODES} edges={EDGES} tags={[]} selectedNodeId={null} onNodeClick={() => {}} />);
     // The graph mounts once its pane has a size.
     act(() => resize([{ contentRect: { width: 600, height: 400 } }] as ResizeObserverEntry[], {} as ResizeObserver));
     const links = (capture.props.graphData as { links: Array<{ source: string; target: string; type: string }> }).links

@@ -588,14 +588,14 @@ export const dialog = ReconfirmDialog;`
 
 ## 共用邏輯（169）
 
-### 帳號偏好裡每個空間一筆（兩台各改不同空間都留著、同一空間後改的贏、關掉留記號）
+### 帳號偏好裡每個鍵（空間、筆記）一筆（兩台各改不同鍵都留著、同一鍵後改的贏、關掉留記號）
 
-- 入口：`frontend/src/lib/spaceMarks.ts`（`createSpaceMarks`）　項目 `space-marks`
-- 寫法：`import { createSpaceMarks } from "./lib/spaceMarks";
-const marks = createSpaceMarks<{ on: boolean; at: number }>({ isKey: (key) => key !== "", read: (raw, at) => ({ on: raw.on === true, at }), forgotten: (e) => !e.on, tie: (e) => String(e.on) });
+- 入口：`frontend/src/lib/datedMarks.ts`（`createDatedMarks`）　項目 `dated-marks`
+- 寫法：`import { createDatedMarks } from "./lib/datedMarks";
+const marks = createDatedMarks<{ on: boolean; at: number }>({ isKey: (key) => key !== "", read: (raw, at) => ({ on: raw.on === true, at }), forgotten: (e) => !e.on, tie: (e) => String(e.on) });
 const next = marks.put(null, "space", { on: true });`
-- 取代：每個「按空間記住」的偏好各寫一套解析、合併、清舊記號
-- 為什麼：兩台合併的規則只有一份；後端 services/actorPrefs.ts 的 perSpace 守同樣的上限。
+- 取代：每個「按空間（或筆記）記住」的偏好各寫一套解析、合併、清舊記號
+- 為什麼：兩台合併的規則只有一份；後端 services/actorPrefs.ts 的 datedMarks 守同樣的上限。
 
 ### 筆記的字要離開 app 給別人看（發布網站、摘要、RSS、匯出網頁）：去掉 HTML 註解和隱藏的 key:: 行
 

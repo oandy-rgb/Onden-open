@@ -330,10 +330,10 @@ router.post("/:event_id/:decision{approve|reject}", async (c) => {
 // The queue grows fast (a chatty agent mints dozens of small events), so the
 // review surface needs one-shot clearing of the CURRENTLY FILTERED set. The
 // client sends explicit event ids (what its filters showed) — auditable and
-// race-free against events that arrive mid-decision. Each event is decided in
-// its OWN transaction with the exact single-event semantics; one stubborn
-// event must not roll back sixty good decisions. Newest first, so rejects
-// unwind later changes before earlier ones.
+// race-free against events that arrive mid-decision. Each event is decided with
+// the exact single-event semantics; one refused event must not roll back sixty
+// good decisions (eventReview.ts). Newest first, so rejects unwind later
+// changes before earlier ones.
 const BATCH_SKIP_DETAIL: Record<Exclude<ReviewOutcome["status"], "decided" | "restore_failed">, string> = {
   not_found: "no reviewable agent event with that id",
   already_reviewed: "already reviewed",

@@ -15,13 +15,15 @@
 //
 // Invariants:
 //  F1  nothing answers a 500 (and every refusal carries a status below 500);
-//  F2  a person has at most one running record;
+//  F2  a person has at most one record without an end, until an edit moved a start. An open record that another record of the
+//      person begins after counts as ended there (decision 4.4, docs/architecture/day-timeline.md), so after such an edit a new
+//      one may begin while the moved one still has no end;
 //  F3  a record that ended has 0 <= duration <= 24 h, and none begins in the future (a minute of slack);
 //  F4  (KNOWN, itFailsBecause) from any state the person can reach "no record running" with only what the app
 //      sends (GET, then end with no time; if that is refused, end at the time of the press = now);
 //  F5  a replay of start (same id) is one record, not two; ending an ended record answers it unchanged;
 //  F6  one person's record is never reachable or changed by another (404), and each person's own running
-//      record is the one GET /focus answers.
+//      record is the one GET /focus answers: the open record no other record of the person begins after (4.4).
 //
 // Run count: PROPS_RUNS (default 10: each run is a database session), seed PROPS_SEED.
 // SAFETY: skips entirely unless DATABASE_URL points at a *_test database.
@@ -113,6 +115,9 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
   });
 
   type Row = { id: string; actor_id: string; started_at: Date; ended_at: Date | null };
+  /** The record 4.4 says is running: open, and no other of the person's begins after it. At one instant an open one is later than an ended one. */
+  const runningOf = (rows: Row[]) => rows.find((r) => r.ended_at === null && !rows.some((s) => s !== r
+    && (s.started_at > r.started_at || (s.started_at.getTime() === r.started_at.getTime() && s.ended_at === null && s.id > r.id))));
   const rowsOf = async (actor: ActorCtx) => (await q<Row>(`SELECT id::text, actor_id::text, started_at, ended_at FROM focus_sessions WHERE actor_id = $1 ORDER BY started_at`, [actor.id])).rows;
 
   /** The app's way out of a running record: read the server's truth, end with no time, then end at the time of the press (now). */
@@ -142,6 +147,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
     let lastStartId: string | null = null;
     let otherRunning: string | null = null;
     const ours = new Set<string>();
+    let startMoved = false;
 
     const answered = (res: { status: number; text: string }, what: string) => {
       trace.push(`  ${what} → ${res.status}${res.status >= 400 ? ` ${res.text.slice(0, 80)}` : ""}`);
@@ -151,8 +157,8 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
     const invariants = async () => {
       for (const actor of [me, other]) {
         const rows = await rowsOf(actor);
-        const running = rows.filter((r) => r.ended_at === null);
-        expect(running.length, fail(`F2 ${actor === me ? "me" : "other"} has ${running.length} running records`)).toBeLessThanOrEqual(1);
+        const open = rows.filter((r) => r.ended_at === null);
+        if (actor === other || !startMoved) expect(open.length, fail(`F2 ${actor === me ? "me" : "other"} has ${open.length} records without an end`)).toBeLessThanOrEqual(1);
         for (const r of rows) {
           expect(r.started_at.getTime(), fail(`F3 ${r.id} begins in the future`)).toBeLessThanOrEqual(Date.now() + MIN);
           if (r.ended_at) {
@@ -163,7 +169,7 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
         }
         const read = await send(actor, "GET", "/tasks/focus");
         answered(read, "GET /focus");
-        expect(read.body?.running?.id ?? null, fail(`F6 GET /focus running of ${actor === me ? "me" : "other"}`)).toBe(running[0]?.id ?? null);
+        expect(read.body?.running?.id ?? null, fail(`F6 GET /focus running of ${actor === me ? "me" : "other"}`)).toBe(runningOf(rows)?.id ?? null);
       }
     };
 
@@ -212,7 +218,9 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
         if (op.field === "start" || op.field === "both") patch.started_at = new Date(row.started_at.getTime() + op.shift).toISOString();
         if (op.field === "end" || op.field === "both") patch.ended_at = new Date((row.ended_at ?? new Date()).getTime() + op.shift).toISOString();
         if (op.field === "note") patch.note = `n${op.shift}`;
-        answered(await send(me, "PATCH", `/tasks/focus/${id}`, patch), `edit ${JSON.stringify(patch)}`);
+        const res = await send(me, "PATCH", `/tasks/focus/${id}`, patch);
+        answered(res, `edit ${JSON.stringify(patch)}`);
+        if (res.status === 200 && patch.started_at) startMoved = true;
       } else if (op.k === "delete") {
         const id = lastStartId ?? randomUUID();
         const res = await send(me, "DELETE", `/tasks/focus/${id}`);
@@ -268,6 +276,17 @@ describe.skipIf(!isTestDatabase())("focus records under random use (property)", 
         { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false },
       ], { checkEscape: false });
     }
+  }, 180_000);
+
+  // PROPS_SEED=1734667248: the start of the running record is moved to before a record that has ended. By 4.4 the moved one counts as
+  // ended where the other begins, so none is running and a new one may begin; without the move the first is the running one.
+  it("a running record moved to before an ended one counts as ended, and a new one may begin", async () => {
+    const start = { k: "start", dev: "A", offline: false, delay: 0, replay: false, withTask: false } as const;
+    const end = { k: "end", dev: "A", offline: false, delay: 0, note: false, diary: false, task: false, again: false } as const;
+    await play([start, end, start, { k: "edit", field: "start", shift: -26 * HOUR }], { checkEscape: false });
+    expect(runningOf(await rowsOf(me))).toBeUndefined();
+    await play([start, end, start, { k: "edit", field: "start", shift: -26 * HOUR }, start], { checkEscape: true });
+    expect((await rowsOf(me)).filter((r) => r.started_at.getTime() >= START)).toHaveLength(2);
   }, 180_000);
 
   // KNOWN (F4). A record is refused an end more than 24 h after its start (focus_too_long, MAX_FOCUS_MS), and

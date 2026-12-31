@@ -1,6 +1,6 @@
 // The sidebar tree lists what people write, nested by the real parent/child
-// relation and nothing else. A feature's notes that are read on its own page
-// (lib/featureNotes: listedInTree false) leave it, with what sits under them.
+// relation and nothing else. What it does not list (lib/featureNotes
+// listedInTreeOf: a feature's own notes, the notes the person hid) leaves it.
 // Where the claim is for the note alone (a diary), what is under it is drawn under
 // the nearest note above that the tree still shows, else at the top. Display only:
 // no parent, placement or permission changes. What left is still found by search,
@@ -11,7 +11,6 @@
 // is listed like any note.
 
 import type { ContentNode } from "./api";
-import type { FeatureNote } from "./featureNotes";
 import { isPinned } from "./noteMarks";
 import { compareIn, type NoteOrder, type NoteTree } from "./noteTree";
 
@@ -22,8 +21,7 @@ type TidiedTree = NoteTree & {
 };
 
 /** `tree` without the notes the tree does not list; `order` is the one `tree` was built in. */
-export function tidySidebarTree(tree: NoteTree, featureNoteOf: (note: ContentNode) => FeatureNote | null, order: NoteOrder = "natural"): TidiedTree {
-  const listed = (note: ContentNode) => featureNoteOf(note)?.listedInTree !== false;
+export function tidySidebarTree(tree: NoteTree, listed: (note: ContentNode) => boolean, order: NoteOrder = "natural"): TidiedTree {
   const roots = tree.roots.filter(listed);
   const childrenByParent = new Map([...tree.childrenByParent].map(([parent, kids]) => [parent, kids.filter(listed)]));
 

@@ -1,5 +1,7 @@
 // 關係圖：名字畫在圓點和線的上面。多放一群互相靠近的筆記，讓點和名字擠在一起。
 const settle = (page) => page.waitForTimeout(9000); // 版面最多跑 8 秒就停
+// 整體圖手機和電腦同一個元件（SVG）；「完整關係」是畫布。
+const whole = (page) => page.locator(".workspace-graph-canvas svg").waitFor();
 
 export default {
   name: "關係圖的名字",
@@ -18,7 +20,7 @@ export default {
         }
       });
       await page.goto(`${base}?view=graph`);
-      await page.locator(".all-cards-graph-wrap canvas").waitFor();
+      await whole(page);
       await settle(page);
     }],
     ["換成深色", async (page) => {

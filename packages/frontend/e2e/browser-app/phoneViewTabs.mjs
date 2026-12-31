@@ -171,8 +171,8 @@ await open(`view=notes&node=${IDS.long}&lens=editor`, ".obsidian-title-input");
   await shot("phone-tag-page-scrolled");
 }
 
-// ── graph: the canvas fills the window under the head, so the page has nothing to scroll
-await open("view=graph", ".node-lens-graph-body");
+// ── graph: the picture fills the window under the head, so the page has nothing to scroll
+await open("view=graph", ".workspace-graph");
 {
   const spare = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
   check(spare <= 0, "graph: the page does not scroll past the canvas", `${spare}px`);

@@ -19,7 +19,8 @@ const tabletSet = arg("--set") === "tablet";
 const screens = [...SCREENS, ...EQUAL_PANES].filter((s) => !s.census).filter((s) => (tabletSet ? s.tablet || s.tabletOnly : !s.tabletOnly)).filter((s) => !list("--screens") || list("--screens").includes(s.id));
 const rules = RULES.filter((r) => !list("--rules") || list("--rules").includes(r.id));
 // The three extra widths measure the equal pair only. Every original screen still runs at every original width.
-const screensFor = vp => screens.filter(screen => EQUAL_PANES.includes(screen) === !!vp.paneWidth);
+// A `lookOnly` screen is a whole phone page that only the cross-page rule looks at (screens.mjs).
+const screensFor = vp => screens.filter(screen => EQUAL_PANES.includes(screen) === !!vp.paneWidth && (!screen.lookOnly || !!vp.mobile));
 const widths = (tabletSet ? TABLET_PROFILES : [...VIEWPORTS, ...PANE_PROFILES]).filter((v) => !list("--widths") || list("--widths").includes(v.id)).filter(vp => screensFor(vp).length);
 if (!widths.length || !rules.length) throw new Error("沒有符合指定寬度、畫面與規則的檢查");
 const jobs = Number(arg("--jobs") ?? 3);
@@ -80,7 +81,7 @@ async function auditGroup(vp, group) {
     }
     row.layers = await page.evaluate(() => window.__audit.fixedLayers()).catch(() => []);
     for (const rule of rules) {
-      if (rule.when && !rule.when(vp)) { row.counts[rule.id] = null; continue; }
+      if ((rule.when && !rule.when(vp)) || (screen.lookOnly && rule.id !== "R30")) { row.counts[rule.id] = null; continue; }
       let hits;
       try { hits = await rule.run(page, { vp, screen }); } catch (e) { failures.push(`${rule.id} 在 ${screen.id} @ ${vp.id} 出錯：${String(e.message).split("\n")[0]}`); continue; }
       const merged = new Map();

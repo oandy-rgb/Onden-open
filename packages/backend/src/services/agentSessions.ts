@@ -876,8 +876,11 @@ export async function revertSession(sessionId: string, { actor }: { actor: Actor
     throw new AgentSessionError("forbidden", "only the workspace owner or a reviewer can revert an agent's changes", 403);
   }
   if (sessionIsOpen(session.status)) throw new AgentSessionError("session_open", "cancel the session before reverting it", 409);
-  const written = await revertChainWrites(session, actor);
-  const suggested = await revertSuggestions(session, actor);
+  // One transaction: a failure part way leaves all of it undone and the request's key unspent (spine/idempotency.ts).
+  const { written, suggested } = await withEventTransaction(session.workspace_id, async () => ({
+    written: await revertChainWrites(session, actor),
+    suggested: await revertSuggestions(session, actor),
+  }));
   return { reverted: written.reverted + suggested.reverted, skipped: [...written.skipped, ...suggested.skipped] };
 }
 

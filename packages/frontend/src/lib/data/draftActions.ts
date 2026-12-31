@@ -135,8 +135,8 @@ function bodyKeeper(nodeId: string): "room" | "record" | "kept" | "draft" {
   return rooms?.has(nodeId) ? "room" : typing?.has(nodeId) ? "record" : kept.has(nodeId) ? "kept" : "draft";
 }
 /** Notes whose body no record may take until their queued writes are gone: rewritten while typed words were still to be sent
- *  (the queue has those words ahead of the rewrite, so what is typed next has to queue behind it), or with a record that could
- *  not be opened. */
+ *  (the queue has those words ahead of the rewrite, so what is typed next has to queue behind it), with a record that could
+ *  not be opened, or left by a room with a text the server may never have had. */
 const kept = new Set<string>();
 
 /** The draft's own saves take over `text`, typed on `base`, which no record holds (draftTyping.ts). */
@@ -1031,10 +1031,13 @@ type RoomHolds = {
 };
 let rooms: RoomHolds | null = null;
 
-/** A room let go of the note: the typing record takes the body over, on `base`, the text the server has. */
-function takeOver(nodeId: string, base: string): void {
+/** A room let go of the note: the typing record takes the body over, on `base`, the text the server has. A record starts only on a
+ *  text the server is known to have had (`read`): it refuses typing made on any other. Else the draft's own saves keep the body,
+ *  and the server merges it from `base`. */
+function takeOver(nodeId: string, base: string, read: boolean): void {
   const draft = open.get(nodeId);
   if (!typing || !draft || bodyKeeper(nodeId) !== "draft") return;
+  if (!read) { kept.add(nodeId); return; }
   typing.join(nodeId, base, todayId(), true);
   // (the "unsaved" the room left is not the draft's own to finish: what it has to save from here on is the record's to say)
   if (!draft.pending && !saves.editorSaves(nodeId)) publish(draft, draftStatusFor(nodeId));
@@ -1066,11 +1069,11 @@ export const roomSeam = {
     publish(draft, draft.saveStatus);
   },
   /** The server's text replaces what a left room's hold showed; a title still to be saved stays. */
-  adopt(nodeId: string, markdown: string) {
+  adopt(nodeId: string, markdown: string, read: boolean) {
     const draft = open.get(nodeId);
     if (!draft) return;
     bases.set(nodeId, { markdown, title: bases.get(nodeId)?.title ?? draft.overviewTitleDraft });
-    takeOver(nodeId, markdown);
+    takeOver(nodeId, markdown, read);
     draft.overviewDraft = markdown;
     publish(draft, draft.pending ? draft.saveStatus : draftStatusFor(nodeId));
   },

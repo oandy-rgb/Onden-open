@@ -101,7 +101,6 @@
 .phone-page-head ~ .phone-page-window .all-cards-graph-fit { left: var(--ac-space-6); }
 .phone-page-head ~ .phone-page-window .all-cards-graph-display { left: calc(var(--ac-space-6) + var(--ac-tap) + var(--ac-space-4)); }
 .phone-page-head ~ .phone-page-window .all-cards-graph-cap-notice { bottom: var(--ac-space-4); left: var(--ac-space-6); }
-.phone-page-head ~ .phone-page-window .all-cards-graph-open-folder { bottom: var(--ac-space-4); }
 
 /* Legend: a note is a disc, a tag a diamond; size follows the number of links. */
 .all-cards-graph-legend-dot,
@@ -124,25 +123,3 @@
   font-size: var(--ac-fs-small);
   color: var(--ac-ink);
 }
-
-/* The note of the folder just tapped (the tap itself opens or closes it). */
-.all-cards-graph-open-folder {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(var(--mobile-bottom-clearance, 0px) + var(--onden-safe-bottom) + 8px);
-  z-index: var(--z-local-1);
-  max-width: 90%;
-  min-height: var(--ac-tap);
-  padding: 0 var(--ac-space-8);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-  background: var(--ac-surface);
-  color: var(--ac-ink);
-  font-size: var(--ac-fs-small);
-  cursor: pointer;
-}
-.all-cards-graph-open-folder:focus-visible { outline: var(--ac-focus-outline); outline-offset: var(--ac-focus-offset); }

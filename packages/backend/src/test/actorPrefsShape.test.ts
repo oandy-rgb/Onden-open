@@ -364,3 +364,18 @@ describe("recentStickers", () => {
     }
   });
 });
+
+describe("the notes hidden from the tree", () => {
+  const id = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const map = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [id(i), { hidden: true, at: 1 }]));
+  it("is dated marks by note id, bounded and clearable", () => {
+    const value = { [id(1)]: { hidden: true, at: 5 }, [id(2)]: { hidden: false, at: 6 } };
+    expect(parsePref("hiddenFromTree", value)).toEqual({ ok: true, value });
+    expect(parsePref("hiddenFromTree", null)).toEqual({ ok: true, value: null });
+    for (const bad of [{ x: { hidden: true, at: 1 } }, { [id(1)]: { hidden: "yes", at: 1 } }, { [id(1)]: { hidden: true } }, { [id(1)]: { hidden: true, at: 1, title: "t" } }, [id(1)]]) {
+      expect(parsePref("hiddenFromTree", bad), JSON.stringify(bad)).toEqual({ ok: false });
+    }
+    expect(parsePref("hiddenFromTree", map(1000)).ok).toBe(true);
+    expect(parsePref("hiddenFromTree", map(1001)).ok).toBe(false);
+  });
+});

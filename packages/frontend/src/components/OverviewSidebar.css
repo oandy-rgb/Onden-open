@@ -254,9 +254,7 @@
   /* The notes list keeps 24px at each side. The head (PhonePageHead) runs edge to edge; under it, 8px at each side plus
      16px inside the rows puts the space names, the ▸ column and the row ends on that line. */
   .obsidian-workspace .obsidian-sidebar:has(> .phone-page-head) { padding: 0 var(--ac-space-4) var(--ac-space-6); }
-  .obsidian-sidebar > .phone-page-head { margin-inline: calc(-1 * var(--ac-space-4)); width: calc(100% + 2 * var(--ac-space-4)); padding-left: var(--ac-space-8); }
-  /* The head's last icon ends its strokes on the same line: its 44px box holds the glyph in the middle. */
-  .obsidian-sidebar > .phone-page-head:not(:has(.phone-page-head__primary)) { padding-right: max(0px, calc(var(--ac-space-5) - var(--onden-safe-right))); }
+  .obsidian-sidebar > .phone-page-head { margin-inline: calc(-1 * var(--ac-space-4)); width: calc(100% + 2 * var(--ac-space-4)); }
   /* The ▸ column: its glyph on the 24px line, 36px wide, so that its 44px reach starts at the screen's edge and ends
      where the title begins (the touch rules below read these). */
   .obsidian-sidebar { --sb-toggle-w: calc(var(--ac-space-9) + var(--ac-space-2)); --sb-toggle-reach: calc(-1 * var(--ac-space-4)); --sb-toggle-inset: var(--ac-space-6); --sb-toggle-justify: flex-start; --sb-end-justify: flex-end; --sb-end-pad: var(--ac-space-6); }
@@ -266,10 +264,10 @@
   /* Folders are told from notes by light: both in regular weight, a folder's name in the ink, a note's one step dimmer. */
   .obsidian-sidebar .obsidian-page-button { font-weight: var(--ac-fw-regular); }
   .obsidian-sidebar .obsidian-page-row:not(.sb-tagtree-item) > .obsidian-page-button:not(.active, .sb-tag-node) { color: color-mix(in srgb, var(--ac-ink) 30%, var(--ac-muted)); }
-  /* A space's name: the note serif, quiet, close to its own rows and well clear of the space above. The box and its
+  /* A space's name (.phone-section-heading): close to its own rows and well clear of the space above. The box and its
      buttons are the 44px a finger needs; what they show sits 6px below the middle, so nothing has to reach over the
      row that follows. */
-  :root .obsidian-sidebar .sb-space-heading { font-family: var(--ac-font-serif); font-size: var(--ac-fs-ui-touch); font-weight: var(--ac-fw-regular); color: var(--ac-muted); min-height: var(--ac-tap); margin-top: var(--ac-space-5); padding-inline: var(--ac-space-6) 0; }
+  :root .obsidian-sidebar .sb-space-heading { min-height: var(--ac-tap); margin-top: var(--ac-space-5); padding-inline: var(--ac-space-6) 0; }
   :root .obsidian-sidebar .sb-space-heading--first { margin-top: calc(-1 * var(--ac-space-5)); }
   /* What ends a heading's or an empty space's row ends on the 24px line too. */
   .obsidian-sidebar .sb-space-members { justify-content: flex-end; padding-block: var(--ac-space-5) 0; }
@@ -280,18 +278,8 @@
   /* A result holds up to three lines: room above and below keeps one result from running into the next. */
   .obsidian-sidebar .obsidian-search-row > .obsidian-page-button { padding-block: var(--ac-space-4); padding-inline-start: var(--ac-space-6); }
   .obsidian-sidebar .sb-tagtree-hidden-line { padding-inline-start: var(--ac-space-6); }
-  /* The list fades out above the bottom bar instead of being cut. The page is what scrolls, so the fade is a strip
-     that stays at the bottom of the screen; it takes no tap, and the list's own end scrolls clear of it. */
-  .obsidian-sidebar:has(> .phone-page-head)::after {
-    content: "";
-    position: sticky;
-    bottom: var(--ac-mobile-dock-base);
-    flex: none;
-    height: var(--ac-space-10);
-    margin-inline: calc(-1 * var(--ac-space-4));
-    background: linear-gradient(to bottom, transparent, var(--ac-bg));
-    pointer-events: none;
-  }
+  /* The fade under the list (components/phone) runs edge to edge. */
+  .obsidian-sidebar { --ac-phone-fade-bleed: var(--ac-space-4); }
   .obsidian-sidebar .sb-space-heading__open { min-height: var(--ac-tap); min-width: var(--ac-tap); padding-block: var(--ac-space-5) 0; }
   .obsidian-sidebar .obsidian-page-button {
     position: relative;
@@ -359,7 +347,7 @@
 .sb-space-none__add:hover { color: var(--ac-ink); background: var(--ac-overlay-hover); }
 @media (pointer: coarse) { .sb-space-none__add { min-width: var(--ac-tap); min-height: var(--ac-tap); } }
 /* On a phone (where --sb-toggle-w and --sb-end-* are set) the words start where the notes' names do, and the icons end on
- * the page's 16px line, under the head's. */
+ * the line under the head's. */
 .sb-space-none { padding-inline-start: var(--sb-toggle-w, var(--ac-space-4)); }
 .sb-space-none__add, .obsidian-sidebar .sb-space-members { justify-content: var(--sb-end-justify, center); padding-inline-end: var(--sb-end-pad, var(--ac-space-2)); }
 

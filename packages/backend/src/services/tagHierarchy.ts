@@ -354,10 +354,22 @@ async function writtenSegmentTagId(workspaceId: string, parentId: string | null,
  * is created through createTag (any_space_write, TAG_CREATED) and `created`
  * lists the new ids in path order; `id` is then null only for an empty path.
  *
+ * Creating is one transaction for every level: a failure part way creates none, and leaves the request's key unspent
+ * (spine/idempotency.ts).
+ *
  *   await tagIdForWrittenName(ws, "課程/Book", { create: false }) // 課程/book's id, or null
  *   await tagIdForWrittenName(ws, "book", { create: true, actor }) // the root book, made if missing
  */
-export async function tagIdForWrittenName(
+export function tagIdForWrittenName(
+  workspaceId: string,
+  name: string,
+  options: { create: false } | { create: true; actor: ActorCtx },
+): Promise<{ id: string | null; created: string[] }> {
+  const walk = () => walkWrittenName(workspaceId, name, options);
+  return options.create ? withEventTransaction(workspaceId, walk) : walk();
+}
+
+async function walkWrittenName(
   workspaceId: string,
   name: string,
   options: { create: false } | { create: true; actor: ActorCtx },

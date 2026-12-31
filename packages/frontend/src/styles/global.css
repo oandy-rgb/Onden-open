@@ -1742,9 +1742,9 @@ pre {
     white-space: nowrap;
     cursor: pointer;
   }
-  /* The right-most drawn stroke (the ⋯ of a --omt-icon icon, 3/24 inside its box) ends on the line the brand bar's
-     avatar ends on: the bar's --ac-space-6 gutter. The shell already pads a right inset, and the button's box, wider than
-     the icon, never reaches into it. */
+  /* The last icon's 20px box ends on the page's line (--ac-phone-gutter), as the last icon of a list page's head does
+     (PhonePageHead.css): opening a note from a list moves nothing at the right. The shell already pads a right inset, and
+     the button's box, wider than the icon, never reaches into it. */
   .omt-actions {
     --omt-button: 32px;
     --omt-icon: 20px;
@@ -1752,7 +1752,7 @@ pre {
     flex: 0 1 auto;
     align-items: center;
     margin-left: auto;
-    margin-right: max(0px, var(--ac-space-6) - var(--onden-safe-right) - (var(--omt-button) - var(--omt-icon)) / 2 - var(--omt-icon) / 8);
+    margin-right: max(0px, var(--ac-phone-gutter) - var(--onden-safe-right) - (var(--omt-button) - var(--omt-icon)) / 2);
   }
   @media (pointer: coarse) { .omt-actions { --omt-button: var(--ac-tap); } }
 

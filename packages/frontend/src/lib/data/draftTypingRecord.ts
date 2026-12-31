@@ -19,6 +19,8 @@ function converge(core: TypingCore, noteId: string, editor: Editor): void {
 }
 
 function told(core: TypingCore, noteId: string, editor: Editor, outcome: TypingOutcome): void {
+  // the editor left while this was on its way: what the note shows now may lack these words, and is not said to be the server's text
+  if (core.editorOf(noteId) !== editor) return;
   if (outcome === "saved") {
     if (!editor.session || editor.session.unsent) return;
     // (a refusal stays said until the person types again)
@@ -60,7 +62,8 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   if (editor.givenBack) { await session.close(); return; }
   editor.session = session;
   editor.converge = () => converge(core, noteId, editor);
-  if (editor.shown !== editor.start) session.typed(editor.start, editor.shown);
+  // (one by one: the record may hold another text, and one change from the first to the last would also carry what lies between)
+  editor.early.splice(0).reduce((before, after) => { session.typed(before, after); return after; }, editor.start);
   await session.written();
   // (the record holds them now: the note is no longer one of those typed on text nothing holds)
   const note = core.held.get(noteId)!;
@@ -76,6 +79,9 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   // words an earlier page left, or typed while this one opened
   if (session.unsent) void deliver(core, noteId, editor);
 }
+
+/** Nothing of the note is sent until `done`: an editor of it is opening. */
+export function holdSends(noteId: string, done: Promise<unknown>): void { typingSender.editorComing(noteId, done); }
 
 /** Has the note's recorded words sent: now, or by the queue's row for them. */
 export async function sendOut(noteId: string): Promise<void> {

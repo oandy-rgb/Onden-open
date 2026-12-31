@@ -1,7 +1,7 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneTypeSizes.mjs [--shots <dir> --prefix <name> --dir <dist>]
 // A phone's text sizes (styles/global.css `.phone-*`, docs/agents/appearance-rules.md §4.2), measured in real Chromium (Pixel 5 at 390×844):
 //   title    every page in phoneScreens.json names itself at one size (16, semibold); a head of tabs, by the chosen tab
-//   unread   an article not yet read is semibold, a read one regular
+//   unread   article titles are regular, read or not (the ink tells them apart)
 //   screens  its list rows are 15 regular, dates／sources／group headings 13, tabs and secondary buttons 14; the same
 //            for search, the command palette, backlinks, the info panel, a tag page, 更多 and the settings list
 //   search   a long title among the results ends in 「…」; the first matched word in every result line, sidebar and
@@ -9,7 +9,7 @@
 //   list     note and tag rows are 15 and regular weight, with or without rows under them, and keep their 44px height
 //   arrow    ▸ and ▾ are drawn at the 16px icon size in the text colour, and keep their 44px reach
 //   selected the selected row still stands out
-//   label    a space's name is 15, in the person's own capitals
+//   label    a space's name is 13 semibold, in the person's own capitals
 //   members  「成員與權限」 is its icon alone: a 44px square nothing else overlaps, the space's long name giving way on one line
 //   large    at the largest 介面字級 all of the above scales with the setting
 //   widths   360, 390 and 768 (a tablet held upright, where a title is 17), light and dark
@@ -232,7 +232,7 @@ async function onPhone(uiSize, scale, tag, { width = 390, dark = false } = {}) {
   await shot(page, `${tag}list-first-selected`);
   await first.evaluate((e) => e.classList.remove("active"));
   const labels = await styles(page, ".obsidian-sidebar .sb-space-heading__label");
-  check(labels.length >= 3 && labels.every((l) => same(l.size, want(15)) && l.transform === "none"), `${tag}label: space names are ${want(15)}px as written`, JSON.stringify(labels));
+  check(labels.length >= 3 && labels.every((l) => same(l.size, want(13)) && l.weight === "600" && l.transform === "none"), `${tag}label: space names are ${want(13)}px semibold as written`, JSON.stringify(labels));
 
   const found = await members(page);
   check(found.length >= 2, `${tag}members: shared spaces have the button`, `${found.length}`);
@@ -282,9 +282,9 @@ for (const width of [360, 768]) {
 const ROLES = {
   title: { px: 16, weight: "600" },
   tabs: { px: 15, weight: "600" }, // a head of tabs names the page with the chosen one
-  spaces: { px: 15 }, // a space's name over its notes
+  spaces: { px: 13, weight: "600" }, // a space's name over its notes
   rows: { px: 15, weight: "400" },
-  unread: { px: 15, weight: "600" }, // an article not yet read
+  unread: { px: 15, weight: "400" }, // an article not yet read
   labels: { px: 13 },
   controls: { px: 14 },
 };

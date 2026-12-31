@@ -15,9 +15,11 @@ export class IdempotentReplay extends Error {
   }
 }
 
-// A request may perform several sequential root writes (for example, ensuring
-// the task tag then creating a task). They share one claim. A fresh request has
-// a fresh holder and must prove its key was not committed by an earlier one.
+// A key stands for the WHOLE request. A request may write more than once (one note at a time, one tag level at a time);
+// those writes share one claim, which commits with the transaction of the first. So they are all held in one transaction
+// (withEventTransaction around the operation; a savepoint for each item that may be refused on its own). Committed one by
+// one, the first would spend the key, and the retry of a request that failed half way would be answered as done with the
+// rest never carried out. A fresh request has a fresh holder and must prove its key was not committed by an earlier one.
 type IdempotencyStore = { key: string; claimed: boolean };
 const idempotency = createContextSlot<IdempotencyStore>();
 

@@ -1,6 +1,5 @@
 // R22 手機主要畫面最上面只有一排（擁有者 2026-12-29，docs/agents/appearance-rules.md「手機最上面一排」）：
-// 排是頁面的 .phone-page-head（沒有 app 頂欄）、只有一個、貼在視窗上緣；頁名不再出現第二次；第一個字在左邊 16px（筆記清單 24px），
-// 分頁之間一樣遠；
+// 排是頁面的 .phone-page-head（沒有 app 頂欄）、只有一個、貼在視窗上緣；頁名不再出現第二次；分頁之間一樣遠（左右那條線由 R30 量）；
 // 捲到最底，那一排還在視窗上緣；強調色的實心按鈕最多一個（底部列的「＋」不算）。打開一篇筆記的那一排、對話框與面板不在此列。
 export default {
   id: "R22", name: "手機最上面不是只有一排", severity: 2,
@@ -37,19 +36,10 @@ export default {
         const name = title.textContent.trim();
         for (const h of [...document.querySelectorAll("h1, h2")].filter((el) => el !== title && shown(el) && el.textContent.trim() === name)) report(h, `頁名「${name}」出現第二次`);
       }
-      const first = head.querySelector(".phone-page-head__title, [role=tab]");
-      const text = first && document.createTreeWalker(first, NodeFilter.SHOW_TEXT).nextNode();
-      if (text) {
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        const left = range.getBoundingClientRect().left;
-        const edge = head.closest(".obsidian-sidebar") ? 24 : 16;
-        if (Math.abs(left - edge) > 1) report(first, `第一個字在 ${A.num(left)}px，不是 ${edge}px`);
-      }
       // The names of the row stand equally far apart, whatever their length.
       const names = [...head.querySelectorAll("[role=tab]")].map((tab) => { const range = document.createRange(); range.selectNodeContents(tab); return range.getBoundingClientRect(); });
       const gaps = names.slice(1).map((r, i) => r.left - names[i].right);
-      if (gaps.length > 1 && Math.max(...gaps) - Math.min(...gaps) > 1) report(first, `分頁之間的距離不一樣：${gaps.map((g) => A.num(g)).join("、")}px`);
+      if (gaps.length > 1 && Math.max(...gaps) - Math.min(...gaps) > 1) report(head.querySelector("[role=tab]"), `分頁之間的距離不一樣：${gaps.map((g) => A.num(g)).join("、")}px`);
       // The accent as this screen paints it.
       const probe = document.body.appendChild(document.createElement("i"));
       probe.style.background = "var(--ac-accent)";

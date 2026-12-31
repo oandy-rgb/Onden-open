@@ -87,7 +87,7 @@ const USED_ONCE = ['"fresh_proof_used"', '"connect_request_gone"', '"peer_reques
 const ONE_WORKSPACE_ONLY = (route: string) => route.includes("/api/history/rescues/");
 const RESTORE_APPLY = "/api/backup/restore/:id/apply";
 /** #3688: routes that commit in several transactions and their key with an early one. */
-const SPENDS_KEY_EARLY = ["/api/import/obsidian", "/api/tags/resolve-path"];
+const SPENDS_KEY_EARLY = ["/api/import/obsidian"];
 const FOLDER_IMPORT = "/api/import/obsidian";
 const TAG_MERGE = "/api/tags/:sourceId/merge";
 const hashOf = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5);

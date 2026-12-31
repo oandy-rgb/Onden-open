@@ -11,7 +11,7 @@ import { nodeIndexOf } from "./nodeIndex";
 import { treeParents } from "./noteTree";
 import { shownParentId } from "./utils";
 
-export type FeatureNote = {
+type FeatureNote = {
   /** The module's id, which is also the `?view=` page that lists the note. */
   feature: string;
   /** Null: the row has no space yet (made on this device, not answered by the server). */
@@ -72,5 +72,29 @@ export function featureNotesOf({ nodes, tags, spaces }: FeatureNoteContext & { n
     }
     for (const id of passed) passedDown.set(id, answer);
     return answer;
+  };
+}
+
+/** Whether the person's note tree lists a note: the one answer. A feature's note read on its own page is not listed
+ *  (above), and neither is a note the person hid (lib/hiddenFromTree) or anything filed under one. */
+export function listedInTreeOf({ hidden, ...context }: FeatureNoteContext & { nodes: ContentNode[]; hidden: ReadonlySet<string> }): (note: ContentNode) => boolean {
+  const featureNoteOf = featureNotesOf(context);
+  const hiddenAt = hidden.size > 0 ? hiddenAncestry(context.nodes, context.tags, hidden) : () => null;
+  return (note) => featureNoteOf(note)?.listedInTree !== false && hiddenAt(note) === null;
+}
+
+/** Which hidden note keeps `note` off the tree: itself or the nearest one above it; null when none does. */
+export function hiddenAncestry(nodes: ContentNode[], tags: FeatureNoteContext["tags"], hidden: ReadonlySet<string>): (note: ContentNode) => string | null {
+  const parents = treeParents(nodes, tags);
+  const held = nodeIndexOf(nodes);
+  return (note) => {
+    const passed = new Set<string>();
+    for (let at: ContentNode | undefined = note; at && !passed.has(at.id);) {
+      if (hidden.has(at.id)) return at.id;
+      passed.add(at.id);
+      const above = shownParentId(at, parents);
+      at = above ? held.get(above) : undefined;
+    }
+    return null;
   };
 }

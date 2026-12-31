@@ -15,13 +15,15 @@ type Props = {
   /** The note's text is not on screen (another page, a board). */
   noHeadings?: boolean;
   nav: Pick<ReturnType<typeof useWorkspaceFocus>, "followLink" | "showBoardInLens">;
-  /** Open a page by mode id (the 「功能」 tab's link to the Tasks page). */
+  /** Open a page by mode id (the task sentence's link to the Schedule page). */
   setMode: (mode: string) => void;
   refresh: () => Promise<void>;
   onOpenFullRelations: (id: string) => void;
-  /** Phone Info screen: return to the note's content (a tapped heading is scrolled to there). */
-  onShowContent?: () => void;
-  /** Run a module's command on the open note (the info panel's 「功能」). */
+  /** Open a note on the other side; absent where there is no side by side. */
+  onOpenBeside?: (id: string) => void;
+  /** A phone's bottom panel over the note; the value closes it. */
+  sheet?: () => void;
+  /** Run a module's command on the open note (the info panel's ＋). */
   onRunNoteCommand?: (command: NoteCommand) => void;
 };
 
@@ -32,10 +34,10 @@ type Props = {
  * .workspace-grid col-3 sibling) — the call sites are mutually exclusive by
  * mode, so only one ever mounts.
  */
-export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadings, nav, setMode, refresh, onOpenFullRelations, onShowContent, onRunNoteCommand }: Props) {
+export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadings, nav, setMode, refresh, onOpenFullRelations, onOpenBeside, sheet, onRunNoteCommand }: Props) {
   const functionNav = useMemo(() => ({ setMode, openCanvas: nav.showBoardInLens }), [setMode, nav.showBoardInLens]);
   return (
-    <Suspense fallback={<div className="lazy-loading-pane" />}>
+    <Suspense fallback={sheet ? null : <div className="lazy-loading-pane" />}>
       <NodeInspector
         node={node}
         collapsed={collapsed}
@@ -46,7 +48,8 @@ export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadin
         onAttrRemove={propertyWriter.remove}
         onTagsChanged={refresh}
         onOpenFullRelations={onOpenFullRelations}
-        onShowContent={onShowContent}
+        onOpenBeside={onOpenBeside}
+        sheet={sheet}
         onRunNoteCommand={onRunNoteCommand}
         functionNav={functionNav}
       />

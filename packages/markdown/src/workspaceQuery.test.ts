@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FILTER_OP_NAMES } from "./sharedContract.js";
 import { parseQuerySpec } from "./queryBlocks.js";
 import {
-  parseWorkspaceQuery, queryFromQueryBlock, queryFromView, QUERY_OFFSET_MAX, QUERY_PAGE_MAX,
+  parseWorkspaceQuery, queryFromQueryBlock, QUERY_OFFSET_MAX, QUERY_PAGE_MAX,
   type QueryBlockBody, type QueryFilter, type QuerySort, type WorkspaceQuery,
 } from "./workspaceQuery.js";
 
@@ -25,30 +25,6 @@ function desugared(body: QueryBlockBody): QueryBlockBody {
   const where = body.where && Object.fromEntries(Object.entries(body.where).map(([k, v]) => [k, typeof v === "string" ? { op: "eq" as const, value: v } : v]));
   return { ...(body.tags?.length ? { tags: body.tags } : {}), ...(where && Object.keys(where).length ? { where } : {}), ...(body.sort ? { sort: body.sort } : {}), limit: body.limit ?? 50, offset: body.offset ?? 0 };
 }
-
-describe("queryFromView: a saved view's settings, without loss", () => {
-  const filters: QueryFilter[] = [
-    ...FILTER_OP_NAMES.map((op, i) => ({ field: i % 2 ? "updated_at" : "pages", op, value: `v${i}` })),
-    { field: "status", op: "empty" }, // no value at all stays no value
-  ];
-  const sorts: QuerySort[] = [{ field: "due", dir: "desc" }, { field: "title", dir: "asc" }, { field: "sort_order", dir: "desc" }];
-
-  it("a tag's view: the tag's members, every filter and sort in order, the page as asked", () => {
-    const query = queryFromView({ tagId: TAG }, { filters, sorts }, { limit: 37, offset: 74 });
-    expect(query).toEqual({ source: { kind: "tag", tagId: TAG }, filters, sorts, page: { limit: 37, offset: 74 } });
-    expect(parseWorkspaceQuery(query)).toEqual({ ok: true, query });
-  });
-
-  it("a note's view: the note's children", () => {
-    const query = queryFromView({ parentId: NOTE }, { filters: [], sorts: [] }, page);
-    expect(query.source).toEqual({ kind: "subtree", rootId: NOTE, depth: "children" });
-    expect(parseWorkspaceQuery(query).ok).toBe(true);
-  });
-
-  it("a view stored before filters or sorts existed (null) is the empty list, not an error", () => {
-    expect(queryFromView({ tagId: TAG }, { filters: null, sorts: undefined }, page)).toMatchObject({ filters: [], sorts: [] });
-  });
-});
 
 describe("queryFromQueryBlock: an onden-query block, without loss", () => {
   const bodies: QueryBlockBody[] = [

@@ -69,18 +69,10 @@ AI roles and keys in Settings and the note's 「AI 改過」 ask the feature, ne
 new workspace until the owner agrees once. `library.requires` (skills need ai) disables a switch while the
 module it needs is off; the server also reports it as off.
 
-A view module (`table`, `kanban`, `calendar`, `gallery`) carries its layout:
-`view.Layout` draws the rows and `view.param` says what adding the view asks.
-`components/collections/CollectionView` looks the layout up in `VIEW_MODULES`,
-so a new layout is a module directory (with its `Layout`) plus one line in
-`modules/index.ts` here and one in the backend's (`viewLayout: {}`); the
-text i18n keys aside, no core file lists layouts. Layouts draw with
-`components/viewLayoutKit` (grouping, row windowing, the calendar grid).
-
 A note view (`noteView`, the slides' 「簡報」) is a tab of ONE note's view row
 that a module draws from the note itself: a stored view whose `layout` is the
 module's id (backend `noteViewLayout: true`), so the module being off hides the
-tab and the server refuses to add one. Unlike a view module it makes no tag and
+tab and the server refuses to add one. It makes no tag and
 a tag's page never lists it. `OwnerViewPane` draws its lazy `Pane`; `useAddView`
 lists it in ⋯ › 檢視. Its screen strings go in `modules/<id>/i18n.zh-TW.ts`
 (`registerDictionary`, loaded with the screen, not at boot).

@@ -15,7 +15,7 @@ describe("trailing `{…}`: one rule", () => {
   it("every file with its own brace-group pattern asks isTagList", () => {
     const files = readdirSync(SRC).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
     const withPattern = files.filter((name) => BRACE_GROUP_PATTERN.test(readFileSync(join(SRC, name), "utf8")));
-    expect(withPattern.sort(), "the files this guard knows of; a new one must call isTagList and be listed here").toEqual(["blockChild.ts", "blockId.ts", "blocks.ts", "linkTargets.ts"]);
+    expect(withPattern.sort(), "the files this guard knows of; a new one must call isTagList and be listed here").toEqual(["blocks.ts"]);
     for (const name of withPattern) expect(readFileSync(join(SRC, name), "utf8"), name).toContain("isTagList(");
   });
 });

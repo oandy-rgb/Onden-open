@@ -11,7 +11,7 @@ const LABEL_MAX = 40;
 /** The marked paragraphs of text that is not saved yet (so no anchors exist) that have no back, as what they read as.
  *  Each block gets a made-up anchor at its start, which is all blockCardSides needs to cut its two sides. */
 function cardsWithoutBack(markdown: string, words: readonly string[]): string[] {
-  const blocks = parseBlocks(markdown).filter((b) => b.tags.some((tag) => words.includes(tag.toLowerCase())));
+  const blocks = parseBlocks(markdown).filter((b) => b.functions.includes("review") || b.tags.some((tag) => words.includes(tag.toLowerCase())));
   const anchors = blocks.map((b, i) => ({ id: `new${i}`, from: b.start }));
   return blocks.filter((_, i) => !blockCardSides(markdown, `new${i}`, anchors)?.back).map((b) => b.label);
 }

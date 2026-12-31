@@ -46,7 +46,7 @@ describe("phone tag page", () => {
     const tab = { mode: "notes", setMode: vi.fn(), notesView: "editor", setNotesView: vi.fn(), viewTab: null, setOverviewMobileTab: vi.fn() };
     const goBack = vi.fn();
     const { container } = render(
-      <NotesWorkspace sidebar={null} center={<div />} inspector={null} mobileTab="edit" onCloseInfo={vi.fn()} ui={tab as never}
+      <NotesWorkspace sidebar={null} center={<div />} inspector={null} mobileTab="edit" ui={tab as never}
         nav={{ goBack, canGoBack: true, setLens: vi.fn(), selectTab: vi.fn(), openBoardId: null, selectedNode: null, selectedTag: book, pageNode: null, pageTag: book }}
         panes={{ inspectorOpen: true, focusMode: false, showInspector: vi.fn() }}
         noteActions={{ exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false, inspectorToggle: { pressed: false, onToggle: vi.fn() } }}
@@ -91,14 +91,6 @@ describe("phone tag page", () => {
     unmount();
     render(<SchemaLens tag={bare} online canManage allTags={[bare]} nodes={[]} />);
     expect(screen.getByRole("button", { name: "Add field" }).textContent).toBe("Fields");
-  });
-
-  it("a table or board tab keeps the title and ⋯, without the description, fields or list", () => {
-    render(<SchemaLens headOnly tag={book} online canManage allTags={[book]} nodes={[note("Dune", {})]} />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("書籍");
-    expect(screen.getByRole("button", { name: "Tag actions" })).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "Fields" })).toBeNull();
-    expect(screen.queryByRole("listitem")).toBeNull();
   });
 
   it("lists the notes under their count, each with its values", () => {

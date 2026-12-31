@@ -17,7 +17,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 // Saved widths alone no longer open both sides of a window this narrow: 「左右側欄 → 允許同時開啟」 does.
 const profile = { ...TABLET_PROFILES[0], storage: { ...TABLET_PROFILES[0].storage, "appearance.side_panels": "both" } };
 
-const TODAY = [s.makesSpace, s.firstNoteInNewSpace, s.typesTheNote, s.handwritingNote, s.addsATask, s.searchesForIt, s.tagsTheNote, s.slidesTabAndPlay, s.tableTab, s.opensHistory];
+const TODAY = [s.makesSpace, s.firstNoteInNewSpace, s.typesTheNote, s.handwritingNote, s.addsATask, s.searchesForIt, s.tagsTheNote, s.slidesTabAndPlay, s.inkTab, s.opensHistory];
 
 const t0 = Date.now();
 const walk = await startWalk({ profile, dir, allowedProblems: [] });

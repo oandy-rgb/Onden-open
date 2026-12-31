@@ -1,11 +1,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { FileText, LayoutDashboard, Plus, Table2, type LucideIcon } from "lucide-react";
-import type { FieldDef } from "../../lib/api";
+import { FileText, LayoutDashboard, Plus, type LucideIcon } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
-import { requestTagFields } from "../../lib/tagPageRequest";
-import { CANVAS_TAB, CONTENT_TAB, defaultTabKey, keepsFirstPlace, type ViewTab } from "../../lib/viewTabs";
-import { NOTE_VIEW_MODULES, VIEW_MODULES } from "../../modules";
+import { CANVAS_TAB, defaultTabKey, keepsFirstPlace, type ViewTab } from "../../lib/viewTabs";
+import { NOTE_VIEW_MODULES } from "../../modules";
 import type { ViewOwner } from "../../lib/data";
 import { Menu, Pressable, Tab, TabList, usePopover } from "../ui";
 import { lazyWithReload } from "../../lib/lazyWithReload";
@@ -19,6 +17,7 @@ import { VIEW_NAME_MAX } from "@onden/markdown";
 import { TextField } from "../ui";
 import { elementAtPoint } from "../../lib/documentAccess";
 import { useIsMobile } from "../../hooks/useIsMobile";
+import { useCanvasImported } from "../../hooks/useModuleFilter";
 import { splitDrag } from "../../lib/splitViewStore";
 
 // The 「＋」 panel and its layout chooser load when it is first opened, not with the tab row (scripts/check-boot-bundle.mjs).
@@ -45,20 +44,17 @@ type Props = {
   canManage: boolean;
   /** The note is still of the retired board kind: it opens on its whiteboard. */
   retiredBoard?: boolean;
-  /** The fields a calendar, board or cards view could be placed by. */
-  fields: FieldDef[];
   onSelect: (key: string) => void;
 };
 
 function iconOf(tab: ViewTab): LucideIcon {
   if (tab.kind === "content") return FileText;
   if (tab.kind === "canvas") return LayoutDashboard;
-  return [...VIEW_MODULES, ...NOTE_VIEW_MODULES].find((mod) => mod.id === tab.view?.layout)?.library.Icon ?? Table2;
+  return NOTE_VIEW_MODULES.find((mod) => mod.id === tab.view?.layout)?.library.Icon ?? FileText;
 }
 
 // 「＋」 and the panel it opens.
-function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, onEditFields }: Pick<Props, "fields" | "onSelect"> & {
-  onEditFields?: () => void;
+function AddViewButton({ ownerId, tabs, actions, ownerKind, onSelect }: Pick<Props, "onSelect"> & {
   ownerId: string; tabs: readonly ViewTab[]; actions: ReturnType<typeof useViewTabActions>; ownerKind: ViewOwner["kind"];
 }) {
   const t = useT();
@@ -74,19 +70,16 @@ function AddViewButton({ ownerId, tabs, actions, fields, ownerKind, onSelect, on
       </Pressable>
       {open && <Suspense fallback={null}>
         <AddViewMenu key={ownerId} popover={pop} ownerId={ownerId} ownerKind={ownerKind} tabs={tabs}
-          actions={actions} fields={fields} onSelect={onSelect} onEditFields={onEditFields} onClose={close} />
+          actions={actions} onSelect={onSelect} onClose={close} />
       </Suspense>}
     </>
   );
 }
 
-export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWhiteboard, canManage, retiredBoard, fields, onSelect }: Props) {
+export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWhiteboard, canManage, retiredBoard, onSelect }: Props) {
   const t = useT();
   const canSplitHere = !useIsMobile();
-  const onEditFields = owner.kind === "tag" && canManage ? () => {
-    requestTagFields(owner.id);
-    if (activeKey !== CONTENT_TAB) onSelect(CONTENT_TAB);
-  } : undefined;
+  const canvasImported = useCanvasImported();
   // The owner as the views are addressed: kind and id, not the name shown.
   const ownerRef = useMemo<ViewOwner>(() => ({ kind: owner.kind, id: owner.id }), [owner.kind, owner.id]);
   const { views, status, tabs } = useOwnerTabs(ownerRef, { earnsWhiteboard, canManage, activeKey, retiredBoard });
@@ -128,13 +121,14 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
   // The open tab is gone (deleted or hidden here or elsewhere, a module turned off, an
   // old link, a tab remembered from before 「內容」 was removed): fall back to the page's
   // default tab instead of showing a page no tab names.
-  // Not before the views are known: a saved tab id is valid until they say otherwise.
+  // Not before the views are known: a saved tab id is valid until they say otherwise. A read that failed with no list
+  // kept here says nothing more will come, so the page lands on its default tab too.
   const known = tabs.some((tab) => tab.key === activeKey);
   useEffect(() => {
     if (status === "loading" || known) return;
-    if (status === "failed" && activeKey !== CANVAS_TAB) return;
+    if (status === "failed" && activeKey !== CANVAS_TAB && views.length > 0) return;
     onSelect(defaultTabKey(tabs));
-  }, [status, known, activeKey, onSelect, tabs]);
+  }, [status, known, activeKey, onSelect, tabs, views.length]);
   useEffect(() => { activeRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [activeKey, tabs.length]);
 
   // 「Remove tab」 is a view's delete or the whiteboard's or 「內容」's hide. 「內容」 moves like any tab on a note; a tag's first tab
@@ -232,8 +226,9 @@ export default function ViewTabs({ opposite = "right", owner, activeKey, earnsWh
         );
       })}
       </TabList>
-      {canManage && (
-        <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} fields={fields} ownerKind={owner.kind} onSelect={selectIfUnmoved} onEditFields={onEditFields} />
+      {/* A tag's page can only ever be given a whiteboard: with that tab there, 「＋」 has nothing to offer. */}
+      {canManage && (owner.kind === "node" || (canvasImported && !tabs.some((tab) => tab.kind === "canvas"))) && (
+        <AddViewButton ownerId={owner.id} tabs={tabs} actions={actions} ownerKind={owner.kind} onSelect={selectIfUnmoved} />
       )}
       {menuTab && (
         <Menu popover={tabMenu} label={t("Tab options")}>

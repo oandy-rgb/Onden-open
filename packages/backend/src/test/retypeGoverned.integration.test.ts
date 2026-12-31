@@ -20,7 +20,7 @@ import { q } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
 import tagsRouter from "../routes/tags.js";
-import { executeView } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
 import { restoreEvent } from "../services/eventRestore/index.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -71,11 +71,11 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
       expect(await typeOf(ids[pages], "pages")).toBe("text");
     }
     const readableIds = Object.values(ids);
-    const over100 = async () => (await executeView({
+    const over100 = async () => (await runFilteredQuery({
       workspaceId, tagId: book, sorts: [], visibleFields: ["pages"], actor, within: readableIds,
       filters: [{ field: "pages", op: "gt", value: "100" }],
     })).rows.map((r) => r.id).sort();
-    const sorted = async () => (await executeView({
+    const sorted = async () => (await runFilteredQuery({
       workspaceId, tagId: book, filters: [], visibleFields: ["pages"], actor, within: readableIds,
       sorts: [{ field: "pages", dir: "asc" }],
     })).rows.map((r) => r.id);
@@ -106,7 +106,7 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
 
     await send(`/nodes/${id}/tags/${event}`, "PUT");
     expect(await typeOf(id, "when")).toBe("date");
-    const { rows } = await executeView({
+    const { rows } = await runFilteredQuery({
       workspaceId, tagId: event, sorts: [], visibleFields: ["when"], actor, within: [id],
       filters: [{ field: "when", op: "gte", value: "2026-10-01" }],
     });
@@ -146,7 +146,7 @@ describe.skipIf(!isTestDb)("stored value types follow the governing field (D94, 
     await send(`/tags/${source}/merge`, "POST", { target_id: target });
     expect(await typeOf(member, "pages")).toBe("number");
     expect(await typeOf(subMember, "pages")).toBe("number");
-    const { rows } = await executeView({
+    const { rows } = await runFilteredQuery({
       workspaceId, tagId: target, sorts: [], visibleFields: ["pages"], actor, within: [member, subMember],
       filters: [{ field: "pages", op: "gt", value: "100" }],
     });

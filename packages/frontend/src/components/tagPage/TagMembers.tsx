@@ -17,8 +17,7 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 const QuickAddRow = lazyWithReload(loadQuickAddRow);
 
 /** The notes of the tag as a list (its saved views are tabs above the page), and after them the paragraphs that
- *  carry the tag themselves (`{…}` in a note's text): each its words and its note, opening that note.
- *  A view module's tag has no notes of its own: its page gathers the tags that use the view. */
+ *  carry the tag themselves (`{…}` in a note's text): each its words and its note, opening that note. */
 export default function TagMembers({ tag, instances, childTags, extenderTags, fieldModel, onOpenNode, onSaved }: {
   tag: Tag; instances: ContentNode[];
   /** The child tags and the tags extending this one, whose notes are included. */
@@ -48,12 +47,12 @@ export default function TagMembers({ tag, instances, childTags, extenderTags, fi
           names: extenderTags.map((other) => `#${other.name}`).join(", "),
         })}</p>
       )}
-      {/* A tag lists its members here; their table, calendar, board and cards are tabs above the page. */}
+      {/* A tag lists its members here. */}
       {instances.length === 0 ? (blocks.total === 0 && (!phone
         ? <p className="schema-lens-hint">{t("No notes use this tag yet. Open a note and add it with \"+ Tag\" under the title.")}</p>
         : <div className="tag-members-none">
             <EmptyState size="inline" title={t("No notes use this tag yet.")} />
-            {mayAdd && <Suspense fallback={null}><QuickAddRow source={{ kind: "tag", id: tag.id, name: tag.name }} openLabel={t("Add a note")} onCreated={() => onSaved?.()} /></Suspense>}
+            {mayAdd && <Suspense fallback={null}><QuickAddRow source={{ id: tag.id, name: tag.name }} openLabel={t("Add a note")} onCreated={() => onSaved?.()} /></Suspense>}
           </div>))
         // A tag with fields compares its members side by side by default.
         : <MemberList nodes={instances} fields={allFields} onOpenNode={onOpenNode} />}

@@ -9,10 +9,10 @@
 import type { Config, Field } from "@puckeditor/core";
 import { createPuckConfig } from "@onden/site/react";
 import { PART_TYPES, PATTERN_TYPES } from "@onden/site";
-import { advancedField, blockField, displayField, noteField, tagField, viewField } from "./fields";
+import { advancedField, blockField, displayField, noteField, tagField } from "./fields";
 
 export function createStudioConfig(): Config {
-  const config = createPuckConfig({ fields: { note: noteField, tag: tagField, view: viewField } }) as Config;
+  const config = createPuckConfig({ fields: { note: noteField, tag: tagField } }) as Config;
   for (const component of Object.values(config.components)) delete (component as { resolveFields?: unknown }).resolveFields;
 
   const fieldsOf = (type: string) => (config.components[type]!.fields ?? {}) as Record<string, Field>;

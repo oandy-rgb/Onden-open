@@ -53,7 +53,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function row(earnsWhiteboard = false) {
-  render(<ViewTabs owner={{ kind: "node", id: NODE, name: "n" }} activeKey="content" earnsWhiteboard={earnsWhiteboard} canManage fields={[]} onSelect={() => {}} />);
+  render(<ViewTabs owner={{ kind: "node", id: NODE, name: "n" }} activeKey="content" earnsWhiteboard={earnsWhiteboard} canManage onSelect={() => {}} />);
   await waitFor(() => screen.getByRole("tab", { name: "Ink" }));
 }
 const tab = (name: string) => screen.getByRole("tab", { name });
@@ -94,7 +94,7 @@ describe("a tab change that would make handwritten pages public asks first", () 
   });
 
   it("removing a view that stood in front of 「手寫」 says it too", async () => {
-    reply.views = [saved("t", "Shelf", "table", 0), saved("h", "Ink", "handwriting", 1), saved("c", "Content", "content", 2, { hidden: true })];
+    reply.views = [saved("t", "Shelf", "slides", 0), saved("h", "Ink", "handwriting", 1), saved("c", "Content", "content", 2, { hidden: true })];
     await row();
     await menu("Shelf", "Delete view");
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(PUBLIC), expect.anything()));
@@ -175,8 +175,8 @@ describe("a tab change that would make handwritten pages public asks first", () 
 
   // A new tab names no place: the server puts it last (backend noteTabPlacement.integration.test.ts), so there is nothing to ask.
   it("adding 「手寫」 with ＋ names no place and asks nothing", async () => {
-    reply.views = [saved("t", "Shelf", "table", 0), saved("c", "Content", "content", 1)];
-    render(<ViewTabs owner={{ kind: "node", id: NODE, name: "n" }} activeKey="content" earnsWhiteboard={false} canManage fields={[]} onSelect={() => {}} />);
+    reply.views = [saved("t", "Shelf", "slides", 0), saved("c", "Content", "content", 1)];
+    render(<ViewTabs owner={{ kind: "node", id: NODE, name: "n" }} activeKey="content" earnsWhiteboard={false} canManage onSelect={() => {}} />);
     await waitFor(() => tab("Shelf"));
     fireEvent.click(screen.getByRole("button", { name: "Add a view" }));
     const panel = await screen.findByRole("dialog", { name: "Add a view" });
@@ -197,7 +197,7 @@ describe("a tab change that would make handwritten pages public asks first", () 
   });
 
   it("no question for a move that leaves 「內容」 in front", async () => {
-    reply.views = [CONTENT, saved("t", "Shelf", "table", 1), saved("h", "Ink", "handwriting", 2)];
+    reply.views = [CONTENT, saved("t", "Shelf", "slides", 1), saved("h", "Ink", "handwriting", 2)];
     await row();
     drag("Ink", "Shelf");
     await moved();

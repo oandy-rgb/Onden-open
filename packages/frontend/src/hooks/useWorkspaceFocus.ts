@@ -21,7 +21,7 @@ import { useStableCallback } from "./useStableCallback";
 import type { useUiMode } from "./useUiMode";
 import { markHistoryStep } from "../lib/pageScrollRestore";
 import { markHistoryArrival, takeHistoryArrival } from "../lib/historyIntent";
-import { navigate, openTrailEntry, pushPageEntry, stepTrailInHistory, type AppLocation, type TrailPopDepths, type TrailPopStep } from "./useUrlLocation";
+import { navigate, openTrailEntry, stepTrailInHistory, type AppLocation, type TrailPopDepths, type TrailPopStep } from "./useUrlLocation";
 import { crossTrail, emptyTrail, endForward, followFrom, type TrailDirection, type TrailPlace } from "../lib/linkTrail";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 
@@ -37,7 +37,7 @@ function onActiveBoard(board: Canvas, nodeId: string): boolean {
 }
 
 type Options = {
-  ui: Pick<ReturnType<typeof useUiMode>, "mode" | "setMode" | "notesView" | "setNotesView" | "viewTab" | "setViewTab" | "setOverviewMobileTab" | "overviewMobileTab">;
+  ui: Pick<ReturnType<typeof useUiMode>, "mode" | "setMode" | "notesView" | "setNotesView" | "viewTab" | "setViewTab" | "setOverviewMobileTab">;
   /** The URL's node, lens and saved-view tab at boot: that node reopens there. */
   initialLocation: { nodeId: string | null; lens: NodeLens; viewTab?: string | null; tabShownByEntry?: boolean };
   /** Board reads and writes; this hook decides when, the writer owns how. */
@@ -316,8 +316,6 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
       setCanvasNavStack([]);
       runBackgroundWrite(selectCanvas(null));
     }
-    // The note's text shown over its own Info screen is the next page: its address does not change, so no sync writes it.
-    if (id === selectedId && ui.overviewMobileTab === "info") pushPageEntry();
     setSelectedId(id);
     setMode("notes");
     setOverviewMobileTab("edit");
@@ -456,7 +454,7 @@ export function useWorkspaceFocus({ ui, initialLocation, boards, canvasImported,
   const showBoardInLens = useStableCallback((canvasId: string) => {
     if (pageId !== canvasId || !boardShown) pushNav();
     setMode("notes");
-    setOverviewMobileTab("edit"); // a phone's Info screen has the button too: the board shows, not the screen it was pressed on
+    setOverviewMobileTab("edit");
     // The focused note is not asked for its own board: the one named is shown.
     autoCanvasRef.current = getSelectedId();
     setNotesView("canvas");

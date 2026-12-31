@@ -132,3 +132,40 @@ export function linksLostByRename(
   }
   return { count, names: [...needed.values()] };
 }
+
+const SENTENCE_END = /[\n。！？!?]|\.(?=\s|$)/;
+/** Markdown links, pictures and addresses; with the wikilinks, what punctuation ends no sentence inside. */
+const LINKS_AND_ADDRESSES = /!?\[[^\]\n]*\]\([^)\n]*\)|https?:\/\/[^\s)\]]+/g;
+const filler = (length: number) => "x".repeat(length);
+
+/** `text` with every link, embed and address filled in, the same length. */
+function withoutLinks(text: string): string {
+  let out = "";
+  let from = 0;
+  for (const { start, end } of scanWikilinks(text)) {
+    const embed = text[start - 1] === "!" ? 1 : 0;
+    out += text.slice(from, start - embed) + filler(end - start + embed);
+    from = end;
+  }
+  return (out + text.slice(from)).replace(LINKS_AND_ADDRESSES, (whole) => filler(whole.length));
+}
+
+/** A snippet cut down to the one sentence (or line) the link is in. */
+export function sentenceOf(snippet: BacklinkSnippet): BacklinkSnippet {
+  const { text, linkStart, linkEnd } = snippet;
+  const plain = withoutLinks(text);
+  const before = [...plain.slice(0, linkStart).matchAll(new RegExp(SENTENCE_END, "g"))].at(-1);
+  const after = SENTENCE_END.exec(plain.slice(linkEnd));
+  const start = before ? before.index + before[0].length : 0;
+  // The full stop stays with its sentence; a line break does not.
+  const end = after ? linkEnd + after.index + (after[0] === "\n" ? 0 : after[0].length) : text.length;
+  const lead = text.slice(start, linkStart).length - text.slice(start, linkStart).trimStart().length;
+  return {
+    ...snippet,
+    text: text.slice(start + lead, end).trimEnd(),
+    linkStart: linkStart - start - lead,
+    linkEnd: linkEnd - start - lead,
+    truncatedStart: !before && snippet.truncatedStart,
+    truncatedEnd: !after && snippet.truncatedEnd,
+  };
+}

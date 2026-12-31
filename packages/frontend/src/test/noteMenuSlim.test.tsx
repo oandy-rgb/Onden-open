@@ -29,7 +29,7 @@ await loadNoteFunctionModules();
 // What it shed is still somewhere else; these tests lock where:
 //   pin, colour, rename … the sidebar's context menu and ⌘K (>)
 //   image … the `/` menu · writing mode … ⌘K (and the editor toolbar)
-//   module commands … the info panel's 「功能」 section and ⌘K
+//   module commands … the info panel's ＋ and ⌘K
 //   a module's `/` text … the `/` menu (and ⌘K) · new skill … ⌘K
 
 const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
@@ -217,36 +217,35 @@ describe("the / menu", () => {
   });
 });
 
-describe("the info panel's 「功能」 tab", () => {
-  const panel = (node: ContentNode, props: Partial<React.ComponentProps<typeof NodeInspector>> = {}) =>
-    render(<NodeInspector node={node} onSelectNode={() => {}} onRunNoteCommand={vi.fn()} {...props} />);
-  const cards = () => [...document.querySelectorAll(".info-fn-card")].map((el) => el.querySelector(".info-fn-status")?.textContent);
+describe("the info panel's ＋", () => {
+  const panel = (node: ContentNode, props: Partial<React.ComponentProps<typeof NodeInspector>> = {}) => {
+    const view = render(<NodeInspector node={node} onSelectNode={() => {}} onRunNoteCommand={vi.fn()} {...props} />);
+    const add = screen.queryByRole("button", { name: "Actions for this note" });
+    if (add) fireEvent.click(add);
+    return view;
+  };
+  const offered = () => [...document.querySelectorAll(".note-margin-action-label")].map((el) => el.textContent ?? "");
 
-  it("has no card when no module has anything to do with this note; what could be used is one folded line", async () => {
+  it("offers what could be done with a note no module has anything to do with", async () => {
     const plain = mk("n1", { markdown: "just a sentence" });
     seed([plain], ["review", "skills", "slides"]);
     panel(plain);
-    // The modules' files are loaded when the panel opens.
-    const more = await screen.findByRole("button", { name: /Also usable here/ });
-    expect(cards()).toEqual([]);
-    // Playing a note as slides and turning it into a skill are offered, not tied to it.
-    await vi.waitFor(() => expect(screen.getByRole("button", { name: /Also usable here/ })).toHaveTextContent("Slides"));
-    expect(more).toHaveTextContent("Skills");
+    // The modules' files are loaded when the panel opens. Playing a note as slides and turning it into a skill are offered.
+    await vi.waitFor(() => expect(offered().join()).toMatch(/Slides/));
+    expect(offered().join()).toContain("Skills");
+    expect(document.querySelector(".note-margin-prose")!.textContent).toBe("");
   });
 
-  it("lists only the commands that apply, each as a sentence about this note; opened, with a button", async () => {
+  it("says how the note stands for the commands that apply, and runs one from the ＋", async () => {
     const body = "Q: One?\nA: Yes.\nQ: Two?\nA: No.\nQ: Three?\nA: Maybe.";
     const note = mk("n1", { markdown: body });
     seed([note], ["review", "slides"]);
     const onRun = vi.fn();
     panel(note, { onRunNoteCommand: onRun });
-    await screen.findByRole("button", { name: /Also usable here/ });
-    expect(cards()).toEqual(["3 Q&A pairs in this note"]);
-    // Not about this note: no cards under it, so no "Review"; slides can play any note, so it is offered, not a card.
-    expect(cards().join()).not.toContain("cards under");
-    expect(cards().join()).not.toContain("slides");
-    fireEvent.click(screen.getByRole("button", { name: /3 Q&A pairs/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Make cards" }));
+    await vi.waitFor(() => expect(document.querySelector(".note-margin-prose")!.textContent).toBe("3 Q&A pairs in this note."));
+    // Not about this note: no "Review".
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Make cards/ }));
     expect(onRun.mock.calls[0]![0]).toMatchObject({ id: "a-extract-cards" });
   });
 
@@ -256,10 +255,7 @@ describe("the info panel's 「功能」 tab", () => {
     seed([deck, mk("c1", { parent_id: "deck" })], ["review"]);
     const onRun = vi.fn();
     panel(deck, { onRunNoteCommand: onRun });
-    // A deck has children, but 「功能」 is the first tab and opens by itself.
-    expect(screen.getByRole("tab", { name: "Functions" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(await screen.findByRole("button", { name: /Study the cards in this note and under it/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Review/ }));
     expect(onRun).toHaveBeenCalledTimes(1);
     expect(onRun.mock.calls[0]![0]).toMatchObject({ id: "a-review-here" });
   });
@@ -269,28 +265,27 @@ describe("the info panel's 「功能」 tab", () => {
     const own = mk("own");
     seed([own], ["review"]);
     panel(own);
-    fireEvent.click(await screen.findByRole("button", { name: /Study the cards in this note and under it/ }));
-    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Review/ })).toBeInTheDocument();
     expect(asked).toHaveBeenCalledWith("/api/review/cards/own");
     cleanup();
     asked.mockResolvedValue({ card: false, node_id: "paras" } as never);
     const paragraphs = mk("paras", { markdown: "What is a register? {#複習}\n\nOther text." });
     seed([paragraphs], ["review"]);
     panel(paragraphs);
-    expect(await screen.findByRole("button", { name: /Study the cards in this note and under it/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Review/ })).toBeInTheDocument();
     cleanup();
     const plain = mk("plain", { markdown: "Nothing here {#idea}" });
     seed([plain], ["review"]);
     panel(plain);
     await act(async () => {});
-    expect(screen.queryByRole("button", { name: /Study the cards in this note and under it/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
   });
 
   it("a module that is not imported adds nothing", async () => {
     const note = mk("n1", { markdown: "Q: One?\nA: Yes." });
     seed([note], []);
     panel(note);
-    expect(cards()).toEqual([]);
+    expect(offered()).toEqual(["Full relations"]);
     expect(screen.queryByText(/Q&A pairs/)).toBeNull();
   });
 
@@ -298,7 +293,8 @@ describe("the info panel's 「功能」 tab", () => {
     const note = mk("n1", { markdown: "Q: One?\nA: Yes." });
     seed([note], ["review"]);
     panel(note, { noHeadings: true });
-    expect(document.querySelector(".info-fn")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for this note" })).toBeNull();
+    expect(document.querySelector(".note-margin")).toBeNull();
   });
 });
 

@@ -97,15 +97,6 @@ describe.skipIf(!isTestDb)("field inheritance through extends (DB)", () => {
     expect(tags.find((t) => t.id === bookId)!.effective_fields.every((f) => !f.inherited_from)).toBe(true);
   });
 
-  it("a saved view of the extending tag knows the inherited field types", async () => {
-    const view = await req(`/api/tags/${novelId}/views`, { method: "POST", json: { name: `Board ${stamp}`, layout: "kanban", group_by: "status", visible_fields: ["title", "status", "rating"] } });
-    expect(view.status).toBe(201);
-    const id = ((await view.json()) as { id: string }).id;
-    const exec = (await (await req(`/api/tags/${novelId}/views/${id}/exec`)).json()) as { view: { field_meta?: Record<string, { type: string }>; group_field_options?: string[] | null } };
-    expect(exec.view.field_meta?.rating?.type).toBe("rating");
-    expect(exec.view.group_field_options).toEqual(["reading", "done"]);
-  });
-
   it("a child tag (#書/小說, no schema of its own) gets its parent's fields", async () => {
     const leaf = await req("/api/tags/resolve-path", { method: "POST", json: { path: `書-${stamp}/短篇-${stamp}` } });
     expect(leaf.status).toBeLessThan(300);

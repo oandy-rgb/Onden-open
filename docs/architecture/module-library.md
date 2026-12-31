@@ -29,7 +29,7 @@
   migration 129 修正過舊資料。
 - 標籤擁有哪些功能由功能引用表決定（`packages/backend/src/services/functionRefs.ts`，設計見
   [功能引用表](proposals/function-references-2026-11-02.md)），不是靠延伸模組標籤。
-  使用者的標籤只帶**欄位**與**檢視**（2026-11-12 決定）；標籤頁沒有「＋ 加功能」，既有的功能引用仍顯示、可移除。
+  使用者的標籤只帶**欄位**與**檢視**（2026-11-12 決定；表格、看板、卡片、月曆四種檢視已拿掉，#4008，檢視剩白板）；標籤頁沒有「＋ 加功能」，既有的功能引用仍顯示、可移除。
 - 模組標籤節點（#複習、#月曆…）在 migration 196 移出使用者的標籤；目前仍宣告 `library.moduleTag` 的只有技能
   （收件匣的標籤由 `packages/backend/src/modules/capture/inboxTag.ts` 建立）。
 - 功能在介面上不寫成 `#`：用 `packages/frontend/src/components/FunctionChip.tsx` 的 `FunctionChip`（圖示＋翻譯後的名稱），
@@ -44,7 +44,7 @@
   互動講解（`explainers`，2026-12-24）同樣用它：業主要能跑程式的功能預設關閉（[提案](proposals/explainer-block-2026-12-24.md)）。
   第一次打開時跳出一句白話確認（`packages/frontend/src/components/ModuleImportConfirm.tsx`，內容來自模組目錄裡的 `manifest.ts`（`manifest` 與 `confirm`，只隨這個對話框載入）），
   同意記在工作區，之後關掉再開不再問；同意前它是關的，背景工作也不跑。
-- **一律開著、沒有開關**：檢視模組（有 `viewLayout`／前端 `view`），以及宣告 `library.alwaysOn` 的白板與簡報。
+- **一律開著、沒有開關**：宣告 `library.alwaysOn` 的白板與簡報。
   規則只在 `isAlwaysOn`（`packages/frontend/src/modules/index.ts`）與後端 `registerLibraryModule` 的 `alwaysOn`；設定不列、不能關（後端回 400）。
   搜尋設定時，它們的名字會找到一句「到哪裡打開」（`manifest.ts` 的 `whereToOpen`，新的常開模組缺這句話測試會紅）。
 - **相依**：`library.requires`（全部要開，前後端都讀；技能需要 AI，關著時伺服器把它列為關），

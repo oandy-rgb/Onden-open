@@ -256,7 +256,7 @@ export async function buildCandidate(workspaceId: string, opts: CandidateOpts): 
   // without a design the default. Its tag pages (and the old free-form home page, when that is the one drawn) are frozen now.
   const design = await savedDesign(workspaceId) ?? defaultDesign();
   const frozenHome = await freezeDesign({
-    workspaceId, actor: opts.actor, design,
+    workspaceId, design,
     nodes: nodes.rows as unknown as Parameters<typeof freezeDesign>[0]["nodes"],
     names: publishedNames(nodes.rows, aliases), privateText,
   });

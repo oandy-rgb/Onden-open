@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { q, getWorkspaceId } from "../db.js";
-import { executeView, placementFields, type ExecOptions } from "../services/collectionViewQuery.js";
+import { runFilteredQuery, type RunOptions } from "./helpers/runFilteredQuery.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { nativeOwnerActor } from "./helpers/persistActor.js";
@@ -42,8 +42,8 @@ describe.skipIf(!isTestDb)("collection view rows", () => {
     }
     return id;
   }
-  const run = async (over: Partial<Omit<ExecOptions, "tagId" | "parentId">> = {}) =>
-    executeView({ workspaceId: WS, tagId, filters: [], sorts: [], visibleFields: ["title"], actor: await nativeOwnerActor(WS), within: ids, ...over });
+  const run = async (over: Partial<Omit<RunOptions, "tagId" | "parentId">> = {}) =>
+    runFilteredQuery({ workspaceId: WS, tagId, filters: [], sorts: [], visibleFields: ["title"], actor: await nativeOwnerActor(WS), within: ids, ...over });
 
   beforeAll(async () => {
     await q(`INSERT INTO workspaces (name, slug) VALUES ('Test','default') ON CONFLICT (slug) DO UPDATE SET name=EXCLUDED.name`);
@@ -96,27 +96,5 @@ describe.skipIf(!isTestDb)("collection view rows", () => {
     expect(new Set(seen)).toEqual(new Set(ids));
     const all = await run({ sorts: [{ field: "title", dir: "asc" }] });
     expect(seen).toEqual(all.rows.map((r) => r.id));
-  });
-
-  it("fills the grouping field of a view that does not show it", async () => {
-    const hidden = await run({ visibleFields: ["title"], placementFields: placementFields({ group_by: "status" }) });
-    expect(hidden.rows.find((r) => r.id === byTitle.ok)!.attributes).toEqual({ title: "ok", status: "open" });
-    // Without the placement field the rows carry no value to group by.
-    const plain = await run({ visibleFields: ["title"] });
-    expect(plain.rows.find((r) => r.id === byTitle.ok)!.attributes.status).toBeUndefined();
-  });
-
-  it("fills a calendar's date field of a view that does not show it", async () => {
-    const { rows } = await run({ visibleFields: ["title"], placementFields: placementFields({ layout_config: { date_field: "due" } }) });
-    expect(rows.find((r) => r.id === byTitle.ok)!.attributes.due).toBe("2026-06-10");
-  });
-});
-
-describe("placementFields", () => {
-  it("lists the grouping, calendar date and gallery cover fields a view declares", () => {
-    expect(placementFields({ group_by: "status", layout_config: { date_field: "due", cover_field: "img" } })).toEqual(["status", "due", "img"]);
-    expect(placementFields({ group_by: null, layout_config: {} })).toEqual([]);
-    expect(placementFields({ group_by: "", layout_config: { date_field: 7 } })).toEqual([]);
-    expect(placementFields({})).toEqual([]);
   });
 });

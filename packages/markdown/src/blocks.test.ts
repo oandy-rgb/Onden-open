@@ -178,7 +178,7 @@ describe("parseLegacyBlocks (the old text marks, for the migration)", () => {
 });
 
 describe("marks (where the editor shows chips)", () => {
-  const marked = (md: string) => parseBlocks(md).map((b) => ({ tags: b.marks.tags ? md.slice(b.marks.tags.from, b.marks.tags.to) : null, ref: b.marks.ref }));
+  const marked = (md: string) => parseBlocks(md).map((b) => ({ tags: b.marks.run ? md.slice(b.marks.run.from, b.marks.run.to) : null, ref: b.marks.ref }));
 
   it("spans the {…} on the tag line, and nothing for an id", () => {
     expect(marked([
@@ -200,7 +200,7 @@ describe("marks (where the editor shows chips)", () => {
   });
 
   it("has no tag span for Obsidian's #tag ^id form", () => {
-    expect(parseLegacyBlocks("Some #重要 text ^o1").map((b) => b.marks.tags)).toEqual([null]);
+    expect(parseLegacyBlocks("Some #重要 text ^o1").map((b) => b.marks.run)).toEqual([null]);
   });
 });
 

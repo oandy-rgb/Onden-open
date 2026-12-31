@@ -1,7 +1,7 @@
 // The phone's note screen: one top bar on every tab. It only leads out (‹ Back)
 // and, at its right end, holds the note's ⊟ (Info) and ⋯ — the editor's header
 // on the content tab (OverviewEditorHost), NoteTabActions over the others. The
-// page's own tabs (内容, 白板, table…, ＋) are a row inside the page above its title (a wide screen has the
+// page's own tabs (内容, 白板, 簡報…, ＋) are a row inside the page above its title (a wide screen has the
 // title strip instead, see viewStrip.test).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -12,11 +12,13 @@ import { resetAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 
+const stored = vi.hoisted(() => ({ views: [] as unknown[] }));
+const SLIDES = { id: "v1", name: "Deck", layout: "slides", filters: [], sorts: [], group_by: null, visible_fields: ["title"], layout_config: {}, pin_order: 1 };
 vi.mock("../lib/localDb", async (original) => ({ ...await original<typeof import("../lib/localDb")>(), getPendingWrites: vi.fn(async () => []) }));
 vi.mock("../lib/api", async (original) => {
   const actual = await original<typeof import("../lib/api")>();
   return { ...actual, api: vi.fn(async (path: string) => {
-    if (path.endsWith("/views")) return { views: [] };
+    if (path.endsWith("/views")) return { views: stored.views };
     throw new Error(`unexpected ${path}`);
   }) };
 });
@@ -31,14 +33,13 @@ function BoardTitleProbe() {
   return nav ? <div data-testid="board-title">{nav.title}{nav.sheet(() => {})}</div> : null;
 }
 
-function renderWorkspace({ mobileTab = "edit", notesView = "editor", viewTab = null, selectedTag = null, probe = false, cleared = false }: { cleared?: boolean; mobileTab?: "edit" | "list" | "info"; notesView?: Lens; viewTab?: string | null; selectedTag?: Tag | null; probe?: boolean } = {}) {
+function renderWorkspace({ mobileTab = "edit", notesView = "editor", viewTab = null, selectedTag = null, probe = false, cleared = false }: { cleared?: boolean; mobileTab?: "edit" | "list"; notesView?: Lens; viewTab?: string | null; selectedTag?: Tag | null; probe?: boolean } = {}) {
   const onToggle = vi.fn();
-  const onCloseInfo = vi.fn();
   const selectTab = vi.fn();
   const ui = { mode: "notes", setMode: vi.fn(), notesView, setNotesView: vi.fn(), viewTab, setOverviewMobileTab: vi.fn() };
   const view = render(
     <NotesWorkspace
-      sidebar={null} center={probe ? <BoardTitleProbe /> : <div />} inspector={null} mobileTab={mobileTab} onCloseInfo={onCloseInfo}
+      sidebar={null} center={probe ? <BoardTitleProbe /> : <div />} inspector={null} mobileTab={mobileTab}
       ui={ui as never}
       nav={{ goBack: vi.fn(), canGoBack: false, setLens: vi.fn(), selectTab, openBoardId: null, selectedNode: selectedTag || cleared ? null : note, selectedTag, pageNode: selectedTag ? null : note, pageTag: selectedTag }}
       panes={{ inspectorOpen: true, focusMode: false, showInspector: vi.fn() }}
@@ -47,7 +48,7 @@ function renderWorkspace({ mobileTab = "edit", notesView = "editor", viewTab = n
       welcomeActions={{ refresh: async () => {}, create: async () => null, openDailyNote: async () => {} }}
     />,
   );
-  return { ...view, ui, onToggle, selectTab, onCloseInfo };
+  return { ...view, ui, onToggle, selectTab };
 }
 
 const bar = (container: HTMLElement) => within(container.querySelector(".overview-mobile-tabs") as HTMLElement);
@@ -57,6 +58,7 @@ describe("notes mobile tabs", () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note] }, online: true });
     resetOwnerViews();
+    stored.views = [];
     setPhoneLayout(true);
   });
   afterEach(() => clearPhoneLayout());
@@ -73,14 +75,19 @@ describe("notes mobile tabs", () => {
 
   it.each([
     ["whiteboard", { notesView: "canvas" as Lens, viewTab: null }],
-    ["table", { notesView: "editor" as Lens, viewTab: "v1" }],
-  ])("on the %s tab the bar is Back + ⊟ + ⋯, with no Note | Info switch", (_name, tab) => {
+    ["slides", { notesView: "editor" as Lens, viewTab: "v1" }],
+  ])("on the %s tab the bar is Back + ⊟ + ⋯, with no Note | Info switch", async (_name, tab) => {
+    stored.views = [SLIDES];
     const { container, onToggle } = renderWorkspace(tab);
     expect(bar(container).getByRole("button", { name: "Back to notes list" })).toBeInTheDocument();
     // The old 「筆記｜資訊」 switch is gone.
     expect(container.querySelector(".omt-lens")).toBeNull();
     expect(bar(container).queryByRole("button", { name: "Note" })).toBeNull();
-    const actions = within(container.querySelector(".note-tab-actions") as HTMLElement);
+    const actions = within(await vi.waitFor(() => {
+      const found = container.querySelector(".note-tab-actions");
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    }));
     expect(actions.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.getAttribute("title"))).toEqual(["Ask AI about this note", "Info", "More actions"]);
     fireEvent.click(actions.getByRole("button", { name: "Info" }));
     expect(onToggle).toHaveBeenCalledTimes(1);
@@ -95,7 +102,7 @@ describe("notes mobile tabs", () => {
     expect(row.closest(".overview-mobile-tabs")).toBeNull();
   });
 
-  it("one tap on a tab opens it; the row is on the table tab too", async () => {
+  it("one tap on a tab opens it; the row is on a view tab too", async () => {
     const { container, selectTab } = renderWorkspace({ notesView: "editor", viewTab: "v1" });
     const row = within(container.querySelector(".phone-view-tabs") as HTMLElement);
     fireEvent.click(row.getByRole("tab", { name: "Content" }));
@@ -126,20 +133,6 @@ describe("notes mobile tabs", () => {
     fireEvent.click(tabs[0]!); // the tag's first tab (its list)
     expect(selectTab).toHaveBeenCalledWith("content");
     expect(title.querySelector(".board-note-sheet__actions")).toBeNull();
-  });
-
-  it("the Info screen has no row", () => {
-    const { container } = renderWorkspace({ mobileTab: "info" });
-    expect(container.querySelector(".phone-view-tabs")).toBeNull();
-  });
-
-  it("the Info screen's bar is only ‹ Content: no switch and no ⊟ ⋯, and ‹ returns to the tab it came from", () => {
-    const { container, ui, onCloseInfo } = renderWorkspace({ mobileTab: "info", notesView: "canvas" });
-    expect(container.querySelectorAll(".overview-mobile-tabs button")).toHaveLength(1);
-    expect(container.querySelector(".note-tab-actions")).toBeNull();
-    fireEvent.click(bar(container).getByRole("button", { name: "Back to note" }));
-    expect(onCloseInfo).toHaveBeenCalledTimes(1);
-    expect(ui.setNotesView).not.toHaveBeenCalled();
   });
 
   it("a wide screen draws no phone actions: ⋯ is in the title strip", () => {

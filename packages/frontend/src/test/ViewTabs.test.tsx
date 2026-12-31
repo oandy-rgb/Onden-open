@@ -10,11 +10,9 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ViewTabs } from "../components/viewTabs";
-import { reads, tagSchemaWriter } from "../lib/data";
-import { onTagFieldsRequest } from "../lib/tagPageRequest";
+import { reads } from "../lib/data";
 import { resetAppState, setAppState } from "../lib/appStore";
 import { resetOwnerViews } from "../lib/ownerViews";
-import { takeViewSettingsRequest } from "../lib/viewSettingsRequest";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
 import { SplitDropHint } from "../components/splitView";
 import { onSplitDrop, splitDrag } from "../lib/splitViewStore";
@@ -57,7 +55,7 @@ function setModules(modules: string[] | null) {
 const onSelect = vi.fn();
 function renderTabs(props: Partial<React.ComponentProps<typeof ViewTabs>> = {}) {
   return render(<ViewTabs owner={{ kind: "node", id: NODE, name: "Reading list" }} activeKey="content"
-    earnsWhiteboard={false} canManage fields={[]} onSelect={onSelect} {...props} />);
+    earnsWhiteboard={false} canManage onSelect={onSelect} {...props} />);
 }
 const tabNames = () => screen.getAllByRole("tab").map((tab) => tab.textContent?.trim());
 const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
@@ -83,7 +81,7 @@ describe("ViewTabs", () => {
   it.each([["wide", false], ["phone", true]])("%s: a note with two views lists them and has ＋; the tab menu still works", async (_name, phone) => {
     setPhoneLayout(phone);
     try {
-      reply.views = [saved("v1", "Shelf", "table")];
+      reply.views = [saved("v1", "Shelf", "slides")];
       renderTabs();
       await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
       expect(screen.getByRole("button", { name: "Add a view" })).toBeInTheDocument();
@@ -111,7 +109,7 @@ describe("ViewTabs", () => {
   });
 
   it("views already saved on the note become tabs in order, and a click opens one", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), saved("v2", "Month", "calendar", { pin_order: 1 })];
+    reply.views = [saved("v1", "Shelf", "slides"), saved("v2", "Month", "handwriting", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf", "Month"]));
     fireEvent.click(tab("Month"));
@@ -133,7 +131,7 @@ describe("ViewTabs", () => {
   it("＋ lists every view that is turned on", async () => {
     renderTabs();
     const all = within(await openAdd()).getAllByRole("button").map((b) => b.textContent);
-    expect(all).toEqual(expect.arrayContaining(["Canvas", "Table", "Calendar"]));
+    expect(all).toEqual(expect.arrayContaining(["Canvas", "Slides", "Handwriting"]));
   });
 
   it("＋ lists every view (slides too: always on) whatever Settings has turned on, and the whiteboard only when it is on and the page has none", async () => {
@@ -142,7 +140,7 @@ describe("ViewTabs", () => {
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Canvas"]));
     const panel = await openAdd();
     // All at once: no row joins the open menu later.
-    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["Table", "Calendar", "Board", "Cards", "Slides", "Handwriting"]);
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["Slides", "Handwriting"]);
   });
 
   it.each([["a handwriting note", { ink_data: "{}", pdf_url: null }], ["a PDF", { ink_data: null, pdf_url: "/f.pdf" }]])(
@@ -182,11 +180,10 @@ describe("ViewTabs", () => {
     } finally { attributes.mockRestore(); reply.views = []; }
   });
 
-  it("adding a table creates a saved view and opens its tab", async () => {
-    renderTabs({ fields: [{ name: "mood", type: "text" }] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Table" }));
-    await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
-    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "table", visible_fields: ["title", "mood", "updated_at"] }));
+  it("adding 「簡報」 creates a saved view and opens its tab", async () => {
+    renderTabs();
+    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Slides" }));
+    await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, { name: "Slides", layout: "slides", visible_fields: [] }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
   });
 
@@ -197,143 +194,25 @@ describe("ViewTabs", () => {
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("canvas"));
   });
 
-  it("a board with no field to split by says what to add instead of a dead button", async () => {
-    renderTabs({ fields: [] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-    expect(await screen.findByRole("note")).toHaveTextContent(/needs a field to split into columns.*tag that has a Select field/);
-    expect(screen.queryByRole("button", { name: "Add view" })).toBeNull();
-  });
-
-  it("on a tag, the board hint offers the tag's field settings", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
-    renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [], activeKey: "v1" });
-    await screen.findByRole("tab", { name: /Shelf/, selected: true });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-    expect(await screen.findByRole("note")).toHaveTextContent(/Add a Select field/);
-    fireEvent.click(screen.getByRole("button", { name: "Edit fields" }));
-    expect(onSelect).toHaveBeenCalledWith("content");
-    const openFields = vi.fn();
-    // Switching views mounts the page after the request. A remount must not replay it.
-    onTagFieldsRequest(NODE, openFields)();
-    onTagFieldsRequest(NODE, openFields)();
-    expect(openFields).toHaveBeenCalledTimes(1);
-  });
-
-  // A first view is made at once from the default the chooser has already picked; the field is changed in the view's settings.
-  it("adding a calendar places it by the page's date field without asking first", async () => {
-    renderTabs({ fields: [{ name: "due", type: "date" }, { name: "mood", type: "text" }] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Calendar" }));
-    await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("combobox")).toBeNull();
-    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "calendar", layout_config: { date_field: "due" } }));
-    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
-  });
-
-  it("a calendar on a page with no date field uses the created date, and is still added at once", async () => {
-    renderTabs({ fields: [{ name: "mood", type: "text" }] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Calendar" }));
-    await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
-    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "calendar", layout_config: { date_field: "created_at" } }));
-  });
-
-  it("adding cards picks the cover itself (automatic) and asks nothing", async () => {
-    renderTabs({ fields: [{ name: "mood", type: "text" }] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Cards" }));
-    await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("combobox")).toBeNull();
-    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "gallery" }));
-  });
-
-  it("a board with a select field is added at once, split by it", async () => {
-    renderTabs({ fields: [{ name: "status", type: "select", options: ["a", "b"] }] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-    await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
-    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ layout: "kanban", group_by: "status" }));
-  });
-
-  const putTag = (own: unknown[], effective?: unknown[]) => setAppState((s) => ({ data: { ...s.data, tags: [{ id: NODE, name: "task", parent_id: null, schema_fields: own, effective_fields: effective ?? own, schema_extends: [] }] as never } }));
-
-  it("on a tag with nothing to split by, the board's explanation has a button that adds a Status field and then the board", async () => {
-    const update = vi.spyOn(tagSchemaWriter, "update").mockResolvedValue({ status: "ok" } as never);
-    try {
-      putTag([]);
-      renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [] });
-      fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-      expect(await screen.findByRole("note")).toHaveTextContent(/Add a Select field/);
-      fireEvent.click(screen.getByRole("button", { name: "Add a “Status” field" }));
-      await waitFor(() => expect(writes.create).toHaveBeenCalledTimes(1));
-      // the key is fixed (not the interface language's word); the label is the shown name
-      expect(update).toHaveBeenCalledWith(NODE, { fields: [{ name: "status", label: "Status", type: "select", options: ["To do", "In progress", "Done"] }] });
-      expect(writes.create).toHaveBeenCalledWith({ kind: "tag", id: NODE }, expect.objectContaining({ layout: "kanban", group_by: "status" }));
-    } finally { update.mockRestore(); }
-  });
-
-  it("a tag that inherits fields sends only its own list plus the new field: nothing is copied from the tags above", async () => {
-    const update = vi.spyOn(tagSchemaWriter, "update").mockResolvedValue({ status: "ok" } as never);
-    try {
-      const inherited = { name: "author", type: "text", inherited_from: "book" };
-      const own = { name: "pages", type: "number" };
-      putTag([own], [inherited, own]);
-      // A text field is on offer to split by, so the board is not stopped: ask for the field button through a tag with only a number field
-      renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [] });
-      fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Add a “Status” field" }));
-      await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-      const sent = (update.mock.calls[0]![1] as { fields: Array<{ name: string }> }).fields.map((f) => f.name);
-      expect(sent).toEqual(["pages", "status"]);
-    } finally { update.mockRestore(); }
-  });
-
-  it("the new field's key avoids the names the tag already has or inherits", async () => {
-    const update = vi.spyOn(tagSchemaWriter, "update").mockResolvedValue({ status: "ok" } as never);
-    try {
-      putTag([{ name: "status", type: "text" }]);
-      renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [] });
-      fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Add a “Status” field" }));
-      await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-      expect((update.mock.calls[0]![1] as { fields: Array<{ name: string }> }).fields.map((f) => f.name)).toEqual(["status", "status_2"]);
-    } finally { update.mockRestore(); }
-  });
-
-  it("a refused field write adds no board", async () => {
-    const update = vi.spyOn(tagSchemaWriter, "update").mockRejectedValue(new Error("refused"));
-    try {
-      putTag([]);
-      renderTabs({ owner: { kind: "tag", id: NODE, name: "task" }, fields: [] });
-      fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-      fireEvent.click(await screen.findByRole("button", { name: "Add a “Status” field" }));
-      await waitFor(() => expect(update).toHaveBeenCalled());
-      expect(writes.create).not.toHaveBeenCalled();
-    } finally { update.mockRestore(); }
-  });
-
-  it("a note's board explanation has no field button (the sub-notes' tag is not this panel's to change)", async () => {
-    renderTabs({ fields: [] });
-    fireEvent.click(within(await openAdd()).getByRole("button", { name: "Board" }));
-    await screen.findByRole("note");
-    expect(screen.queryByRole("button", { name: "Add a “Status” field" })).toBeNull();
-  });
-
   it("the keyboard menu follows current permissions and closes when its page changes", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     const { rerender } = renderTabs();
     const shelf = await screen.findByRole("tab", { name: "Shelf" });
     shelf.focus();
     fireEvent.keyDown(shelf, { key: "F10", shiftKey: true });
     await screen.findByRole("menuitem", { name: "Rename" });
     expect(screen.getByRole("menu")).toHaveFocus();
-    const props = { activeKey: "content", earnsWhiteboard: false, canManage: false, fields: [], onSelect };
+    const props = { activeKey: "content", earnsWhiteboard: false, canManage: false, onSelect };
     rerender(<ViewTabs {...props} owner={{ kind: "node", id: NODE, name: "Reading list" }} />);
     expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Open on the right" })).toBeInTheDocument();
     rerender(<ViewTabs {...props} owner={{ kind: "tag", id: NODE, name: "Books" }} />);
-    await screen.findByRole("tab", { name: "Shelf" });
+    await waitFor(() => expect(tabNames()).toEqual(["List"]));
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("renames a view from its menu", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs();
     await waitFor(() => tab("Shelf"));
     fireEvent.contextMenu(tab("Shelf"));
@@ -345,7 +224,7 @@ describe("ViewTabs", () => {
   });
 
   it("deletes a view after confirming, leaving its tab", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs({ activeKey: "v1" });
     await waitFor(() => tab("Shelf"));
     fireEvent.contextMenu(tab("Shelf"));
@@ -356,7 +235,7 @@ describe("ViewTabs", () => {
 
   it("declining the confirmation deletes nothing and stays on the tab", async () => {
     confirm.mockResolvedValueOnce(false);
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs({ activeKey: "v1" });
     await waitFor(() => tab("Shelf"));
     fireEvent.contextMenu(tab("Shelf"));
@@ -397,7 +276,7 @@ describe("ViewTabs", () => {
   });
 
   it("moves a tab with the menu, storing every changed place", async () => {
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => tab("B"));
     fireEvent.contextMenu(tab("B"));
@@ -407,39 +286,40 @@ describe("ViewTabs", () => {
     expect(writes.update).toHaveBeenCalledWith({ kind: "node", id: NODE }, "a", { pin_order: 1 });
   });
 
+  it("a tag's row has no ＋ once it has its whiteboard: there is nothing else to add", async () => {
+    reply.views = [saved("w", "Canvas", "canvas")];
+    renderTabs({ owner: { kind: "tag", id: NODE, name: "Books" } });
+    await waitFor(() => expect(tabNames()).toEqual(["List", "Canvas"]));
+    expect(screen.queryByRole("button", { name: "Add a view" })).toBeNull();
+  });
+
   it("「＋」 marks a kind the page already has, and choosing it opens that tab instead of adding", async () => {
-    reply.views = [saved("a", "Shelf", "table"), saved("b", "Plan", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "Shelf", "slides"), saved("b", "Plan", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => tab("Shelf"));
     const panel = await openAdd();
-    expect(within(panel).getByRole("button", { name: /^Table/ })).toHaveTextContent("Already here");
-    expect(within(panel).getByRole("button", { name: /^Calendar/ })).not.toHaveTextContent("Already here");
-    fireEvent.click(within(panel).getByRole("button", { name: /^Table/ }));
+    expect(within(panel).getByRole("button", { name: /^Slides/ })).toHaveTextContent("Already here");
+    expect(within(panel).getByRole("button", { name: /^Handwriting/ })).not.toHaveTextContent("Already here");
+    fireEvent.click(within(panel).getByRole("button", { name: /^Slides/ }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("a"));
     expect(writes.create).not.toHaveBeenCalled();
   });
 
-  it("「Make a variation…」 copies the view's settings into a new last tab and asks for its settings", async () => {
-    reply.views = [
-      saved("a", "Table", "table", { pin_order: 0, filters: [{ field: "status", op: "eq", value: "Open" }], visible_fields: ["title", "status"] }),
-      saved("b", "Month", "calendar", { pin_order: 1 }),
-    ];
+  it("「Make a variation…」 copies the view's settings into a new last tab", async () => {
+    reply.views = [saved("a", "Slides", "slides", { pin_order: 0 }), saved("b", "Pages", "handwriting", { pin_order: 1 })];
     renderTabs();
-    await waitFor(() => tab("Table"));
-    fireEvent.contextMenu(tab("Table"));
+    await waitFor(() => tab("Slides"));
+    fireEvent.contextMenu(tab("Slides"));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Make a variation…" }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
-    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({
-      name: "Table 2", layout: "table", filters: [{ field: "status", op: "eq", value: "Open" }], visible_fields: ["title", "status"],
-    }));
+    expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ name: "Slides 2", layout: "slides" }));
     // No place is named (the server appends) and no other tab is moved.
     expect((writes.create.mock.calls[0] as unknown[])[1]).not.toHaveProperty("pin_order");
     expect(writes.update).not.toHaveBeenCalled();
-    expect(takeViewSettingsRequest("new-id")).toBe(true);
   });
 
-  it("the whiteboard's and an inherited tab's menus have no 「Make a variation…」", async () => {
-    reply.views = [saved("c", "Canvas", "canvas"), saved("i", "Shelf", "table", { pin_order: 1, inherited_from: "t1", inherited_name: "Books" })];
+  it("the whiteboard's menu has no 「Make a variation…」", async () => {
+    reply.views = [saved("c", "Canvas", "canvas")];
     renderTabs();
     await waitFor(() => tab("Canvas"));
     fireEvent.contextMenu(tab("Canvas"));
@@ -448,7 +328,7 @@ describe("ViewTabs", () => {
   });
 
   it("dragging a tab onto another reorders them", async () => {
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => tab("B"));
     const data = { setData: vi.fn(), effectAllowed: "" };
@@ -466,7 +346,7 @@ describe("ViewTabs", () => {
     const overWindow = (x: number) => act(() => { window.dispatchEvent(new MouseEvent("dragover", { clientX: x })); });
 
     it("dragging a tab out to the right half opens that view on the right", async () => {
-      reply.views = [saved("a", "A", "table", { pin_order: 0 })];
+      reply.views = [saved("a", "A", "slides", { pin_order: 0 })];
       renderTabs();
       await waitFor(() => tab("A"));
       const data = { setData: vi.fn(), effectAllowed: "" };
@@ -479,7 +359,7 @@ describe("ViewTabs", () => {
     });
 
     it("dragging within the row still only reorders: nothing opens on the right", async () => {
-      reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+      reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
       renderTabs();
       await waitFor(() => tab("B"));
       const data = { setData: vi.fn(), effectAllowed: "" };
@@ -494,7 +374,7 @@ describe("ViewTabs", () => {
     });
 
     it("Esc during the drag cancels it", async () => {
-      reply.views = [saved("a", "A", "table")];
+      reply.views = [saved("a", "A", "slides")];
       renderTabs();
       await waitFor(() => tab("A"));
       render(<SplitDropHint />);
@@ -506,7 +386,7 @@ describe("ViewTabs", () => {
     });
 
     it("the tab's menu has 「開在右邊」 — for the content tab too, which has no other menu entry", async () => {
-      reply.views = [saved("a", "A", "table")];
+      reply.views = [saved("a", "A", "slides")];
       renderTabs();
       await waitFor(() => tab("A"));
       fireEvent.contextMenu(tab("A"));
@@ -533,7 +413,7 @@ describe("ViewTabs", () => {
     // sends that click at the finger. Send it, or it eats the next test's first click.
     afterEach(() => { window.dispatchEvent(new MouseEvent("click")); });
     async function two() {
-      reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+      reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
       renderTabs();
       await waitFor(() => tab("B"));
       layout();
@@ -630,7 +510,7 @@ describe("ViewTabs", () => {
   });
 
   it("someone who may not change the page sees the tabs and no ＋; the menu only offers 「開在右邊」 and nothing reorders", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), saved("v2", "Other", "table")];
+    reply.views = [saved("v1", "Shelf", "slides"), saved("v2", "Other", "slides")];
     renderTabs({ canManage: false });
     await waitFor(() => tab("Shelf"));
     expect(screen.queryByRole("button", { name: "Add a view" })).toBeNull();
@@ -645,13 +525,13 @@ describe("ViewTabs", () => {
   });
 
   it("an open tab that no longer exists falls back to 內容", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs({ activeKey: "gone" });
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("content"));
   });
 
   it("a saved tab id is not given up before the views are known", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs({ activeKey: "v1" });
     await waitFor(() => tab("Shelf"));
     expect(onSelect).not.toHaveBeenCalled();
@@ -676,7 +556,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   };
 
   it("an existing note (no record): 「內容」 stays first, and its menu offers 「Remove tab」, which asks once in plain words and then hides it", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
     fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
@@ -707,7 +587,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
 
   it("offline, the first removal (it makes the record) is refused before anything is asked: one sentence, nothing changes", async () => {
     resetAppState({ online: false });
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
     fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Remove tab" }));
@@ -718,7 +598,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("an existing note (no record): 「內容」 moves off the front (owner 2026-11-23); the first move makes its record, shown, at its new place", async () => {
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
     const menu = await openMenuOf("Content");
@@ -734,7 +614,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("moving another tab in front of 「內容」 also makes its record; a move behind it does not", async () => {
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
     fireEvent.click(within(await openMenuOf("B")).getByRole("menuitem", { name: "Move left" }));
@@ -751,7 +631,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("another device made the 「內容」 record after this page read the tabs: the move gives that record the place, no second record", async () => {
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
     reply.views = [...reply.views, saved("c9", "Content", "content", { pin_order: 7 })];
@@ -761,20 +641,16 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("on a tag page the list keeps its place: the next tab cannot move in front of it, and no 「內容」 record is asked for", async () => {
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("w", "Canvas", "canvas")];
     renderTabs({ owner: { kind: "tag", id: NODE, name: "Books" } });
-    await waitFor(() => expect(tabNames()).toHaveLength(3));
-    expect(within(await openMenuOf("A")).getByRole("menuitem", { name: "Move left" })).toBeDisabled();
-    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    fireEvent.click(within(await openMenuOf("B")).getByRole("menuitem", { name: "Move left" }));
-    await waitFor(() => expect(writes.update).toHaveBeenCalledTimes(2));
-    expect(writes.update).toHaveBeenCalledWith({ kind: "tag", id: NODE }, "b", { pin_order: 0 });
+    await waitFor(() => expect(tabNames()).toEqual(["List", "Canvas"]));
+    expect(within(await openMenuOf("Canvas")).getByRole("menuitem", { name: "Move left" })).toBeDisabled();
     expect(writes.create).not.toHaveBeenCalled();
   });
 
   it("offline, the first move of 「內容」 (it makes the record) is refused: one sentence, no tab moves", async () => {
     resetAppState({ online: false });
-    reply.views = [saved("a", "A", "table", { pin_order: 0 }), saved("b", "B", "table", { pin_order: 1 })];
+    reply.views = [saved("a", "A", "slides", { pin_order: 0 }), saved("b", "B", "slides", { pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "A", "B"]));
     fireEvent.click(within(await openMenuOf("Content")).getByRole("menuitem", { name: "Move right" }));
@@ -790,7 +666,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     const selected: string[] = [];
     function Page() {
       const [key, setKey] = useState("h1");
-      return <ViewTabs owner={{ kind: "node", id: NODE, name: "Reading list" }} activeKey={key} earnsWhiteboard={false} canManage fields={[]} onSelect={(next) => { selected.push(next); setKey(next); }} />;
+      return <ViewTabs owner={{ kind: "node", id: NODE, name: "Reading list" }} activeKey={key} earnsWhiteboard={false} canManage onSelect={(next) => { selected.push(next); setKey(next); }} />;
     }
     render(<Page />);
     await waitFor(() => expect(tabNames()).toEqual(["Handwriting"]));
@@ -804,7 +680,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("＋ → 「內容」: the tab is opened only once the write was accepted; a refused one opens nothing", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), hiddenRecord()];
+    reply.views = [saved("v1", "Shelf", "slides"), hiddenRecord()];
     renderTabs({ activeKey: "v1" });
     await waitFor(() => expect(tabNames()).toEqual(["Shelf"]));
     writes.update.mockRejectedValueOnce(new Error("refused"));
@@ -816,7 +692,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("declining the question changes nothing; removing the open 「內容」 moves the page to the tab it opens on", async () => {
-    reply.views = [saved("v1", "Shelf", "table")];
+    reply.views = [saved("v1", "Shelf", "slides")];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Content", "Shelf"]));
     confirm.mockResolvedValueOnce(false);
@@ -840,7 +716,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   it.each([["wide", false], ["phone", true]])("%s: read-only members get no remove and no ＋, even with 「內容」 hidden", async (_name, phone) => {
     setPhoneLayout(phone);
     try {
-      reply.views = [saved("v1", "Shelf", "table"), hiddenRecord()];
+      reply.views = [saved("v1", "Shelf", "slides"), hiddenRecord()];
       renderTabs({ canManage: false });
       await waitFor(() => expect(tabNames()).toEqual(["Shelf"]));
       expect(screen.queryByRole("button", { name: "Add a view" })).toBeNull();
@@ -851,7 +727,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("a record that says hidden leaves 「內容」 out; the first tab showing is first; 「＋」 lists 「內容」 first and choosing it shows it again, last", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), saved("v2", "Month", "calendar", { pin_order: 2 }), hiddenRecord()];
+    reply.views = [saved("v1", "Shelf", "slides"), saved("v2", "Month", "handwriting", { pin_order: 2 }), hiddenRecord()];
     renderTabs({ activeKey: "v1" });
     await waitFor(() => expect(tabNames()).toEqual(["Shelf", "Month"]));
     const panel = await openAdd();
@@ -865,7 +741,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("a note whose 「內容」 shows is not offered it in 「＋」", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), hiddenRecord({ layout_config: {}, pin_order: 1 })];
+    reply.views = [saved("v1", "Shelf", "slides"), hiddenRecord({ layout_config: {}, pin_order: 1 })];
     renderTabs();
     await waitFor(() => expect(tabNames()).toEqual(["Shelf", "Content"]));
     const panel = await openAdd();
@@ -873,7 +749,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("with a record, 「內容」 is a tab like the others: it moves, and removing it only sets the flag", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), hiddenRecord({ layout_config: {}, pin_order: 1 })];
+    reply.views = [saved("v1", "Shelf", "slides"), hiddenRecord({ layout_config: {}, pin_order: 1 })];
     renderTabs({ activeKey: "content" });
     await waitFor(() => expect(tabNames()).toEqual(["Shelf", "Content"]));
     const menu = await openMenuOf("Content");
@@ -888,7 +764,7 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
   });
 
   it("an open 「內容」 that a record hides (here or on another device) falls back to the first tab showing, not to 「內容」", async () => {
-    reply.views = [saved("v1", "Shelf", "table"), hiddenRecord()];
+    reply.views = [saved("v1", "Shelf", "slides"), hiddenRecord()];
     renderTabs({ activeKey: "content" });
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("v1"));
     expect(onSelect).not.toHaveBeenCalledWith("content");
@@ -898,9 +774,9 @@ describe("ViewTabs: removing and adding back 「內容」", () => {
     for (const phone of [false, true]) {
       setPhoneLayout(phone);
       try {
-        reply.views = [saved("v1", "Shelf", "table"), hiddenRecord()];
+        reply.views = [saved("v1", "Shelf", "slides"), hiddenRecord()];
         const { unmount } = render(<div className={phone ? "phone-view-tabs" : "center-lens-bar"}>
-          <ViewTabs owner={{ kind: "node", id: NODE, name: "Reading list" }} activeKey="v1" earnsWhiteboard={false} canManage fields={[]} onSelect={onSelect} /></div>);
+          <ViewTabs owner={{ kind: "node", id: NODE, name: "Reading list" }} activeKey="v1" earnsWhiteboard={false} canManage onSelect={onSelect} /></div>);
         await waitFor(() => expect(tabNames()).toEqual(["Shelf"]));
         expect((await openAdd())).toBeInTheDocument();
         unmount();

@@ -79,7 +79,7 @@ describe.skipIf(!isTestDb)("module library (DB)", () => {
     // Skills need ai (library.requires), so they wait for its yes too.
     expect(on).toEqual(libraryModuleIds().filter((id) => !confirmOnce().includes(id) && id !== "skills"));
     // Everything the library ships, whether or not it has been used.
-    for (const id of ["calendar", "canvas", "gallery", "kanban", "table", "review", "slides", "daily"]) {
+    for (const id of ["canvas", "review", "slides", "daily"]) {
       expect(on).toContain(id);
     }
     expect(on).not.toContain("skills");

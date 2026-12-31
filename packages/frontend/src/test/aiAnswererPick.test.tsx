@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// What is typed in the AI box lives per note for the page's life (noteChatDraft): each test starts with none.
+import { noteChatDraft } from "../components/infoAi/noteChatDraft";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ContentNode } from "../lib/api";
 
@@ -82,7 +84,7 @@ beforeEach(() => {
   rolesOf = { a: [FIRST, SECOND], b: [FIRST, SECOND], c: [FIRST, SECOND] };
   route();
 });
-afterEach(() => { cleanup(); resetAppState(); });
+afterEach(() => { cleanup(); for (const n of [noteA, noteB, noteC]) noteChatDraft(n.id).write(""); resetAppState(); });
 
 describe("who answers is remembered", () => {
   it("a choice that is not the first AI survives going to another note in the space and coming back", async () => {

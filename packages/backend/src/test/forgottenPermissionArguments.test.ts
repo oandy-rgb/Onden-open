@@ -10,22 +10,21 @@ import type { checkInviteToken } from "../services/actorInvites.js";
 import type { createToken, setTokenAccess } from "../services/agentTokens.js";
 import type { runBaseBlock } from "../services/baseBlockQuery.js";
 import type { blockQuerySql } from "../services/blockNodes.js";
-import type { executeView, runWorkspaceQuery } from "../services/collectionViewQuery.js";
+import type { runWorkspaceQuery } from "../services/collectionViewQuery.js";
 import type { refreshSuggestedLinks, semanticSearchNodes, suggestLinksForNode } from "../services/embeddings.js";
 import type { EventAudience, eventVisible } from "../services/eventVisibility.js";
 import type { runNodeQuery } from "../services/nodeQuery.js";
 import type { snapshotScope } from "../services/readPolicy.js";
 import type { moduleRetrievalHits } from "../services/retrievalSources.js";
 import type { newNoteSpace } from "../services/spaces.js";
-import type { executeTagView } from "../services/tagViews.js";
 import type { credentialKey, resolveCurrentActor } from "../spine/currentActor.js";
 import type { mutate } from "../spine/mutate.js";
 import type { spaceReadableNodeIds } from "../spine/spaceScope.js";
 
 type Doors = {
   createToken: typeof createToken; setTokenAccess: typeof setTokenAccess; resolveCurrentActor: typeof resolveCurrentActor; credentialKey: typeof credentialKey;
-  checkInviteToken: typeof checkInviteToken; eventVisible: typeof eventVisible; runWorkspaceQuery: typeof runWorkspaceQuery; executeView: typeof executeView;
-  runNodeQuery: typeof runNodeQuery; runBaseBlock: typeof runBaseBlock; executeTagView: typeof executeTagView; blockQuerySql: typeof blockQuerySql;
+  checkInviteToken: typeof checkInviteToken; eventVisible: typeof eventVisible; runWorkspaceQuery: typeof runWorkspaceQuery;
+  runNodeQuery: typeof runNodeQuery; runBaseBlock: typeof runBaseBlock; blockQuerySql: typeof blockQuerySql;
   snapshotScope: typeof snapshotScope; spaceReadableNodeIds: typeof spaceReadableNodeIds; semanticSearchNodes: typeof semanticSearchNodes;
   suggestLinksForNode: typeof suggestLinksForNode; refreshSuggestedLinks: typeof refreshSuggestedLinks; moduleRetrievalHits: typeof moduleRetrievalHits;
   buildPublishPreview: typeof buildPublishPreview; newNoteSpace: typeof newNoteSpace; mutate: typeof mutate; join: typeof collabRooms.join;
@@ -34,8 +33,8 @@ type Others = Extract<EventAudience["others"], object>;
 
 export async function neverCalled(a: ActorCtx, ws: string, any: never, doors: Doors): Promise<void> {
   const {
-    createToken, setTokenAccess, resolveCurrentActor, credentialKey, checkInviteToken, eventVisible, runWorkspaceQuery, executeView, runNodeQuery,
-    runBaseBlock, executeTagView, blockQuerySql, snapshotScope, spaceReadableNodeIds, semanticSearchNodes, suggestLinksForNode, refreshSuggestedLinks,
+    createToken, setTokenAccess, resolveCurrentActor, credentialKey, checkInviteToken, eventVisible, runWorkspaceQuery, runNodeQuery,
+    runBaseBlock, blockQuerySql, snapshotScope, spaceReadableNodeIds, semanticSearchNodes, suggestLinksForNode, refreshSuggestedLinks,
     moduleRetrievalHits, buildPublishPreview, newNoteSpace, mutate, join,
   } = doors;
   // @ts-expect-error allowedTools: the token could call every tool
@@ -71,15 +70,11 @@ export async function neverCalled(a: ActorCtx, ws: string, any: never, doors: Do
   // @ts-expect-error published: a published page would be answered as a member's own, with who changed what
   await runWorkspaceQuery(a, ws, any, { within: [] });
   // @ts-expect-error within
-  await executeView({ actor: a, workspaceId: ws, parentId: ws, filters: [], sorts: [], visibleFields: [] });
-  // @ts-expect-error within
   await runNodeQuery(a, ws, any, {});
   // @ts-expect-error within
   await runBaseBlock(a, ws, any, any, { published: true });
   // @ts-expect-error published
   await runBaseBlock(a, ws, any, any, { within: [] });
-  // @ts-expect-error within
-  await executeTagView(a, ws, ws, ws, any);
   // @ts-expect-error within
   blockQuerySql([], { actor: a });
   // @ts-expect-error ownerSeesSystem: the owner's copy would come without the workspace's settings

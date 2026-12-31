@@ -89,7 +89,7 @@ describe("a note remembers its tab", () => {
 describe("one tab row for notes and tags", () => {
   beforeEach(() => { resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [node("a")], tags: [tag] } }); resetOwnerViews(); localStorage.clear(); });
   const props = (selectedNode: ContentNode | null, selectedTag: Tag | null) => ({
-    sidebar: null, center: <div />, inspector: null, mobileTab: "edit" as const, onCloseInfo: vi.fn(),
+    sidebar: null, center: <div />, inspector: null, mobileTab: "edit" as const,
     ui: { mode: "notes", setMode: vi.fn(), notesView: "editor" as const, setNotesView: vi.fn(), viewTab: null, setOverviewMobileTab: vi.fn() },
     nav: { goBack: vi.fn(), canGoBack: false, setLens: vi.fn(), selectTab: vi.fn(), openBoardId: null, selectedNode, selectedTag, pageNode: selectedNode, pageTag: selectedTag },
     panes: { inspectorOpen: true, focusMode: false, showInspector: vi.fn() },

@@ -18,12 +18,10 @@ import { makeSpace, putInSpace } from "./helpers/spaceFixtures.js";
 import { seedClassTag } from "./helpers/seedClassTag.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { dayLens } from "../services/dayLens.js";
-import { calendarDayOf } from "@onden/markdown";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { restoreNoteViews } from "../services/noteViews.js";
-import { queryView } from "../services/agentTools/queryView.js";
 
 const database = process.env.DATABASE_URL ?? "";
 const isTestDb = /onden_test(\?|$)/.test(database) || /_test\b/.test(database);
@@ -47,10 +45,6 @@ const post = (id: string, body: unknown) => app.request(`/api/nodes/${id}/views`
 const patch = (id: string, viewId: string, body: unknown) =>
   app.request(`/api/nodes/${id}/views/${viewId}`, { method: "PATCH", headers: json, body: JSON.stringify(body) });
 const del = (id: string, viewId: string) => app.request(`/api/nodes/${id}/views/${viewId}`, { method: "DELETE" });
-const exec = (id: string, viewId: string) => app.request(`/api/nodes/${id}/views/${viewId}/exec`);
-
-type Exec = { rows: Array<{ id: string; title: string; updated_at: string; attributes: Record<string, string | null> }>; total: number;
-  view: { layout: string; field_meta: Record<string, { type: string }>; group_field_options: string[] | null } };
 
 async function note(title: string, parentId: string | null, extra: { hidden?: boolean } = {}): Promise<string> {
   return (await seedQ<{ id: string }>(
@@ -83,13 +77,13 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
   /** The editor's Shelf view on `parent`. */
   async function shelf(parent: string): Promise<string> {
     as(editor);
-    const created = await post(parent, { name: "Shelf", layout: "table", visible_fields: ["title", "stage", "updated_at"] });
+    const created = await post(parent, { name: "Shelf", layout: "slides" });
     expect(created.status).toBe(201);
     return ((await created.json()) as { id: string }).id;
   }
 
   beforeAll(async () => {
-    // The view modules (table, calendar…) must be known for the import gate.
+    // The note views (slides…) must be known for the import gate.
     registerShippedModules();
     workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('Note views',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;
     editor = await persistActor(workspaceId, editor);
@@ -103,46 +97,13 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
       fields: [{ name: "stage", type: "select", options: ["todo", "doing", "done"] }, { name: "pages", type: "number" }] })).tagId;
   });
 
-  it("an editor of the note adds a view; its rows are the shown children with the children's fields", async () => {
+  it("an editor of the note adds a view; and it is listed", async () => {
     const { parent, first, hiddenChild, grandchild, unrelated } = await family();
     const id = await shelf(parent);
     const views = ((await (await list(parent)).json()) as { views: Array<{ id: string; name: string; node_id: string }> }).views;
     expect(views).toEqual([expect.objectContaining({ id, name: "Shelf", node_id: parent })]);
 
-    const result = (await (await exec(parent, id)).json()) as Exec;
-    // Not the hidden child, not a grandchild, not an unrelated note.
-    expect(result.rows.map((r) => r.title).sort()).toEqual(["Dune", "Emma"]);
-    expect(result.rows.map((r) => r.id)).not.toContain(hiddenChild);
-    expect(result.rows.map((r) => r.id)).not.toContain(grandchild);
-    expect(result.rows.map((r) => r.id)).not.toContain(unrelated);
-    expect(result.total).toBe(2);
-    expect(result.rows.find((r) => r.id === first)?.attributes.stage).toBe("doing");
-    expect(result.view.field_meta).toMatchObject({ stage: { type: "select" }, pages: { type: "number" } });
-
-    // A board groups by the children's select field in its declared order.
-    expect((await patch(parent, id, { layout: "kanban", group_by: "stage" })).status).toBe(200);
-    const board = (await (await exec(parent, id)).json()) as Exec;
-    expect(board.view.layout).toBe("kanban");
-    expect(board.view.group_field_options).toEqual(["todo", "doing", "done"]);
-  });
-
-  it("a row's updated_at is an ISO instant the calendar's date rule places on its day", async () => {
-    // A calendar view without a date field of its own falls back to
-    // updated_at (frontend calendarGrid.pickDateField). timestamptz::text
-    // ("… 03:00:00.12+00") has an hour-only zone calendarDayOf does not read,
-    // so every row was "undated" and the grid stayed empty.
-    const { parent, first } = await family();
-    const id = await shelf(parent);
-    const result = (await (await exec(parent, id)).json()) as Exec;
-    const row = result.rows.find((r) => r.id === first)!;
-    const db = (await q<{ ms: string; day: string }>(
-      `SELECT floor(extract(epoch FROM updated_at) * 1000)::bigint::text AS ms, (updated_at AT TIME ZONE 'UTC')::date::text AS day
-         FROM content_nodes WHERE id = $1`, [first])).rows[0]!;
-    expect(row.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    expect(Date.parse(row.updated_at)).toBe(Number(db.ms));
-    expect(calendarDayOf(row.updated_at, "UTC")).toBe(db.day);
-    // The visible updated_at column carries the same value.
-    expect(row.attributes.updated_at).toBe(row.updated_at);
+    expect(((await (await list(parent)).json()) as { views: Array<{ id: string; layout: string }> }).views).toMatchObject([{ id, layout: "slides" }]);
   });
 
   it("names stay unique per note; rename and delete work", async () => {
@@ -160,16 +121,16 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
   it("the whiteboard is stored as a tab: a canvas view with its place and a hidden flag, and tabs list by place", async () => {
     const { parent } = await family();
     as(owner);
-    const table = ((await (await post(parent, { name: "Shelf", pin_order: 0 })).json()) as { id: string }).id;
+    const table = ((await (await post(parent, { name: "Shelf", layout: "slides", pin_order: 0 })).json()) as { id: string }).id;
     const board = await post(parent, { name: "Canvas", layout: "canvas", pin_order: 1 });
     expect(board.status).toBe(201);
     const boardId = ((await board.json()) as { id: string }).id;
     const read = async () => ((await (await list(parent)).json()) as { views: Array<{ id: string; layout: string; pin_order: number; layout_config: Record<string, unknown> }> }).views;
-    expect((await read()).map((v) => [v.layout, v.pin_order])).toEqual([["table", 0], ["canvas", 1]]);
+    expect((await read()).map((v) => [v.layout, v.pin_order])).toEqual([["slides", 0], ["canvas", 1]]);
     // Moving the tabs is a pin_order patch; removing the tab keeps the record, flagged hidden.
     expect((await patch(parent, boardId, { pin_order: 0 })).status).toBe(200);
     expect((await patch(parent, table, { pin_order: 1 })).status).toBe(200);
-    expect((await read()).map((v) => v.layout)).toEqual(["canvas", "table"]);
+    expect((await read()).map((v) => v.layout)).toEqual(["canvas", "slides"]);
     expect((await patch(parent, boardId, { layout_config: { hidden: true } })).status).toBe(200);
     expect((await read())[0]).toMatchObject({ layout: "canvas", layout_config: { hidden: true } });
     // Nothing runs for it: its cards live on the board, and the children are untouched.
@@ -181,18 +142,18 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     const { parent } = await family();
     as(owner);
     await seedQ(`UPDATE content_nodes SET markdown = 'still here' WHERE id = $1`, [parent]);
-    const table = ((await (await post(parent, { name: "Shelf", pin_order: 0 })).json()) as { id: string }).id;
+    const table = ((await (await post(parent, { name: "Shelf", layout: "slides", pin_order: 0 })).json()) as { id: string }).id;
     const created = await post(parent, { name: "Content", layout: "content", pin_order: 1, layout_config: { hidden: true } });
     expect(created.status).toBe(201);
     const contentId = ((await created.json()) as { id: string }).id;
     const read = async () => ((await (await list(parent)).json()) as { views: Array<{ id: string; layout: string; pin_order: number; layout_config: Record<string, unknown> }> }).views;
-    expect((await read()).map((v) => [v.layout, v.layout_config.hidden ?? null])).toEqual([["table", null], ["content", true]]);
+    expect((await read()).map((v) => [v.layout, v.layout_config.hidden ?? null])).toEqual([["slides", null], ["content", true]]);
     // Two devices change different keys of the one record: neither overwrites the other.
     expect((await patch(parent, contentId, { layout_config_patch: { opens_first: true } })).status).toBe(200);
     expect((await patch(parent, contentId, { layout_config_patch: { hidden: null }, pin_order: 0 } as never)).status).toBe(200);
     expect((await patch(parent, table, { pin_order: 1 })).status).toBe(200);
     const after = await read();
-    expect(after.map((v) => v.layout)).toEqual(["content", "table"]);
+    expect(after.map((v) => v.layout)).toEqual(["content", "slides"]);
     expect(after[0]!.layout_config).toEqual({ opens_first: true });
     expect((await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [parent])).rows[0]!.markdown).toBe("still here");
   });
@@ -205,7 +166,7 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     expect(((await again.json()) as { id: string }).id).toBe(first);
     const records = ((await (await list(parent)).json()) as { views: Array<{ layout: string }> }).views.filter((v) => v.layout === "content");
     expect(records).toHaveLength(1);
-    const table = ((await (await post(parent, { name: "Shelf", layout: "table" })).json()) as { id: string }).id;
+    const table = ((await (await post(parent, { name: "Shelf", layout: "slides" })).json()) as { id: string }).id;
     const turned = await patch(parent, table, { layout: "content" });
     expect(turned.status).toBe(422);
     expect(await turned.json()).toMatchObject({ error: "view_layout_not_changeable" });
@@ -223,7 +184,7 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
       const alone = await post(parent, { name: "Content", layout: "content", layout_config: { hidden: true } });
       expect(alone.status).toBe(201);
       expect(await hiddenFlag(parent)).toBeNull();
-      const table = ((await (await post(parent, { name: "Shelf", layout: "table" })).json()) as { id: string }).id;
+      const table = ((await (await post(parent, { name: "Shelf", layout: "slides" })).json()) as { id: string }).id;
       const contentId = (await layouts(parent)).find((v) => v.layout === "content")!.id;
       expect((await patch(parent, contentId, { layout_config_patch: { hidden: true } })).status).toBe(200);
       expect(await hiddenFlag(parent)).toBe(true);
@@ -237,10 +198,10 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
 
     it("a backup restore of a hidden 「內容」 with no other view brings it back shown; with one, hidden", async () => {
       const a = await note("Restored alone", null);
-      const b = await note("Restored with a table", null);
+      const b = await note("Restored with a second tab", null);
       const stored = (layout: string, name: string, config: Record<string, unknown>) => ({ layout, name, filters: [], sorts: [], visible_fields: [], layout_config: config, pin_order: 0 });
       await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, a, [stored("content", "Content", { hidden: true })], null));
-      await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, b, [stored("table", "Shelf", {}), stored("content", "Content", { hidden: true })], null));
+      await withEventTransaction(workspaceId, () => restoreNoteViews(workspaceId, b, [stored("slides", "Shelf", {}), stored("content", "Content", { hidden: true })], null));
       as(owner);
       expect(await hiddenFlag(a)).toBeNull();
       expect(await hiddenFlag(b)).toBe(true);
@@ -249,7 +210,7 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     it("asked to hide the record that is there, a create applies it (it is not dropped); the record takes no part in name clashes", async () => {
       const { parent } = await family();
       as(owner);
-      await post(parent, { name: "Shelf", layout: "table" });
+      await post(parent, { name: "Shelf", layout: "slides" });
       const first = ((await (await post(parent, { name: "Content", layout: "content" })).json()) as { id: string }).id;
       expect(await hiddenFlag(parent)).toBeNull();
       const again = await post(parent, { name: "Content", layout: "content", layout_config: { hidden: true } });
@@ -292,21 +253,11 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     it("another view record makes it removable; deleting the last one makes it not", async () => {
       const parent = await note("Shelf holder", null);
       as(owner);
-      const table = ((await (await post(parent, { name: "Shelf", layout: "table" })).json()) as { id: string }).id;
+      const table = ((await (await post(parent, { name: "Shelf", layout: "slides" })).json()) as { id: string }).id;
       expect(await removable(parent)).toBe(true);
       await del(parent, table);
       expect(await removable(parent)).toBe(false);
     });
-  });
-
-  it("the agent tool queryView does not run the 「內容」 record as a data view: it is not found, like any view that is not a tag's", async () => {
-    const parent = await note("Tool holder", null);
-    as(owner);
-    await post(parent, { name: "Shelf", layout: "table" });
-    const record = ((await (await list(parent)).json()) as { views: Array<{ id: string }> }).views[0]!;
-    const contentId = ((await (await post(parent, { name: "Content", layout: "content" })).json()) as { id: string }).id;
-    expect(contentId).not.toBe(record.id);
-    await expect(queryView.handler({ viewId: contentId }, { actor: owner, workspaceId } as never)).rejects.toMatchObject({ status: 404, code: "view_not_found" });
   });
 
   it("a canvas tab is accepted whatever the stored module list says: the whiteboard is always on", async () => {
@@ -342,13 +293,12 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     expect(layouts.find((v) => v.id === other)?.layout).toBe("slides");
   });
 
-  it("a space viewer sees and runs the views but may not change them", async () => {
+  it("a space viewer sees the views but may not change them", async () => {
     const { parent } = await family();
     await shelf(parent);
     as(viewer);
     const views = ((await (await list(parent)).json()) as { views: Array<{ id: string }> }).views;
     expect(views.length).toBe(1);
-    expect((await exec(parent, views[0]!.id)).status).toBe(200);
     expect((await post(parent, { name: "Mine" })).status).toBe(403);
     expect((await patch(parent, views[0]!.id, { name: "Renamed" })).status).toBe(403);
     expect((await del(parent, views[0]!.id)).status).toBe(403);
@@ -361,10 +311,19 @@ describe.skipIf(!isTestDb)("a note's views of its children (DB)", () => {
     const viewId = await shelf(parent);
     as(outsider);
     expect((await list(parent)).status).toBe(404);
-    expect((await exec(parent, viewId)).status).toBe(404);
     expect((await post(parent, { name: "Sneaky" })).status).toBe(404);
     expect((await patch(parent, viewId, { name: "Sneaky" })).status).toBe(404);
     expect((await del(parent, viewId)).status).toBe(404);
+  });
+
+  it("a stored view of a retired layout is not a tab: a hidden 「內容」 beside only that one shows", async () => {
+    const { parent } = await family();
+    as(owner);
+    expect((await post(parent, { name: "Old table", layout: "table" })).status).toBe(201);
+    expect((await post(parent, { name: "Content", layout: "content", layout_config: { hidden: true } })).status).toBe(201);
+    const body = (await (await list(parent)).json()) as { content_tab_removable: boolean; views: Array<{ layout: string; layout_config: Record<string, unknown> }> };
+    expect(body.content_tab_removable).toBe(false);
+    expect(body.views.map((v) => [v.layout, v.layout_config.hidden ?? null]).sort()).toEqual([["content", null], ["table", null]]);
   });
 
   it("a tag is not a note here, and a malformed id is a 404", async () => {

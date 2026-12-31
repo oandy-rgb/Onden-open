@@ -57,7 +57,7 @@ function groupByTopic(rows: readonly Row[]): Group[] {
   return [...byTopic.values(), ...(plain.length ? [{ topic: null, rows: plain }] : [])];
 }
 
-// The info panel's 「本篇的段落」: the paragraphs of this note that carry a topic or a task, grouped by topic and nested as
+// 「本篇的段落」 of 「有關」: the paragraphs of this note that carry a topic or a task, grouped by topic and nested as
 // they are in the text. A paragraph that stands alone as its own note is marked and opens that note; one whose place could
 // not be found again is listed apart as 「找不到的段落」 with what was kept, and can be pointed at a paragraph again.
 // Where each shows up (tree, search, backup, publishing, vectors): docs/architecture/block-nodes.md.

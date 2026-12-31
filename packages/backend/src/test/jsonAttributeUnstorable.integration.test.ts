@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
-import { executeView } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
 import { MERGED_KEYS } from "../services/attributeWrites.js";
 import { EDITOR_STORAGE_ATTR_KEYS, PDF_LINES_ATTR, PDF_TEXT_ATTR } from "@onden/markdown/contract";
 import type { ActorCtx } from "../types.js";
@@ -36,7 +36,7 @@ const SHAPES = [JSON.stringify({ a: `x${NUL}` }), JSON.stringify({ [`k${NUL}`]: 
 describe.skipIf(!isTestDb)("an unstorable character inside a JSON attribute value (DB)", () => {
   let parent = "", child = "";
   const make = async (body: Record<string, unknown>) => ((await (await send("/nodes", "POST", body)).json()) as { id: string }).id;
-  const filtered = async () => (await executeView({ workspaceId, parentId: parent, filters: [{ field: "authors", op: "eq", value: "Bob" }], sorts: [], visibleFields: ["authors"], actor, within: null })).rows.map((row) => row.id);
+  const filtered = async () => (await runFilteredQuery({ workspaceId, parentId: parent, filters: [{ field: "authors", op: "eq", value: "Bob" }], sorts: [], visibleFields: ["authors"], actor, within: null })).rows.map((row) => row.id);
 
   beforeAll(async () => {
     registerShippedModules();

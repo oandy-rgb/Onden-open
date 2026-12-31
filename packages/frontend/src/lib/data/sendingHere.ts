@@ -7,7 +7,7 @@
 // queue (a failure: then any tab's drain sends it), or died (the browser releases a dead page's locks). A drain that
 // stopped at another tab's row drains again once that lock is free.
 import { endTypingMarks } from "../typingMarks";
-import { heldLockNames, holdLockUntilReleased, whenLockFree } from "../webLock";
+import { endTabLocks, heldLockNames, holdLockUntilReleased, whenLockFree } from "../webLock";
 
 const WRITE_LOCK = "onden-write:";
 /** One entry per key this page is sending, shared by every save of that key now on its way here. Two saves of one key
@@ -40,10 +40,11 @@ export function startSendingHere(idemKey: string): Promise<void> {
 /** This page will send nothing more, though it is not closed: it goes into the back/forward cache (pageLeave.ts), where
  *  the page is frozen with what it held (lib/pageHide.ts onPageCached). Every write it was sending is let go at once —
  *  its row stays in the queue, and the next page's drain sends it under its key — and saves after this (those of the
- *  same pagehide) take no lock. A frozen page holding one would keep the next page's drain waiting on it
- *  (whenSentElsewhere), or get it thrown out of the cache. */
+ *  same pagehide) take no lock. The send lane's goes with them (webLock.ts endTabLocks). A frozen page holding one would
+ *  keep the next page's drain waiting on it (whenSentElsewhere), or get it thrown out of the cache. */
 export function stopAllSendingHere(): void {
   sendsNoMore = true;
+  endTabLocks();
   endTypingMarks();
   for (const sending of sendingHere.values()) {
     if (sending.release) sending.release();

@@ -1,5 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { blocksParsable, blockTagSlot, mayHaveBlocks, parseBlocks, taskBoxEdit, type ParsedBlock, type Span } from "@onden/markdown";
+import { functionOfWord, functionWord, type BlockFunction } from "@onden/markdown/block-functions";
+import { trailingGroups } from "@onden/markdown/block-id";
 import { appendAll } from "@onden/markdown/contract";
 import { EditorState, Facet, StateEffect, StateField, Transaction, type Extension, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, showPanel, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
@@ -15,9 +17,9 @@ import { untickedBoxEnd } from "./editorCheckboxes";
 // are block nodes. A paragraph's identity is not in the text at all (it is a row in block_anchors, lib/editorAnchors),
 // so there is nothing here to hide or protect: what the person types is what is saved.
 //
-//   - chips: the `{…}` is replaced by chips, except while the cursor is on
+//   - chips: the `{…}` is replaced by chips and each `{{function}}` by its icon, except while the cursor is on
 //     that line, where the text shows (styled) so it can be edited as text;
-//   - the tasks module's tag (`{task}` on a checkbox line) is not a text chip:
+//   - a task mark (`{{task}}`, or the older `{task}`, on a checkbox line) is not a text chip:
 //     the checkbox already says it is a task, so it shows as a faint icon at
 //     the line end. Its text shows only while the selection touches the `{…}`
 //     (not the whole line), and a Backspace/Delete that would take just one
@@ -64,7 +66,7 @@ export const blockScanField = StateField.define<BlockScan>({
         ...b,
         start: tr.changes.mapPos(b.start, 1),
         end: tr.changes.mapPos(b.end, -1),
-        marks: { tags: mapSpan(b.marks.tags, tr), ref: null },
+        marks: { run: mapSpan(b.marks.run, tr), tagSlot: mapSpan(b.marks.tagSlot, tr), ref: null },
       })),
     };
   },
@@ -92,6 +94,15 @@ export const blockTaskWords = Facet.define<readonly string[], readonly string[]>
 
 const isTaskWord = (tag: string, words: readonly string[]) => isLineWord(tag, words);
 
+/** Whether a block's marks make a line a task: `{{task}}`, or one of the workspace's `{…}` words. Never while the
+ *  tasks module is off (no words). */
+const marksTask = (marks: { tags: readonly string[]; functions: readonly BlockFunction[] }, words: readonly string[]) =>
+  words.length > 0 && (marks.functions.includes("task") || marks.tags.some((tag) => isTaskWord(tag, words)));
+
+/** `name` is the task mark, written either way (a function's braces full-width too: halfWidthFunctions writes them half). */
+const namesTask = (name: string, words: readonly string[]) =>
+  words.length > 0 && (functionOfWord(name.trim().replace(/｛/g, "{").replace(/｝/g, "}")) === "task" || isTaskWord(name.replace(/[\s{},]/g, ""), words));
+
 /** What the task tag did that the person should be told: `created` lines became tasks by one edit (reported from
  *  two up: one task is plain to see), or the tag was refused because the block is a heading or a quote. */
 type TaskNotice = { created: number } | { refused: "heading" | "quote" };
@@ -105,17 +116,17 @@ export const taskNotice = Facet.define<(notice: TaskNotice) => void, ((notice: T
  *  nothing may be written for it — a lone `{task}` there is a task that never counts — and the person is told
  *  (`tellTask`). Null when the tag can go on. */
 export function taskTagRefusal(state: EditorState, doc: string, pos: number, name: string): "heading" | "quote" | null {
-  if (!isTaskWord(name.replace(/[\s{},]/g, ""), state.facet(blockTaskWords))) return null;
+  if (!namesTask(name, state.facet(blockTaskWords))) return null;
   const edit = taskBoxEdit(doc, pos);
   return edit && "refused" in edit ? edit.refused : null;
 }
 
-/** Whether a line of text ends with a `{…}` that holds a task tag. Its checkbox came from the tag, so Enter must not
+/** Whether a line of text ends with marks that make it a task. Its checkbox came from the tag, so Enter must not
  *  hand the next line a box of its own (components/MarkdownEditor handleBlockEnter). */
 export function endsWithTaskTag(state: EditorState, lineText: string): boolean {
   const taskWords = state.facet(blockTaskWords);
-  const braces = /\{([^{}]*)\}\s*$/.exec(lineText);
-  return !!braces && taskWords.length > 0 && braces[1]!.split(/[\s,]+/).some((tag) => tag !== "" && isTaskWord(tag, taskWords));
+  return taskWords.length > 0 && trailingGroups(lineText, 0, lineText.trimEnd().length)
+    .some((g) => (g.fn ? g.fn === "task" : lineText.slice(g.from + 1, g.to - 1).split(/[\s,]+/).some((tag) => tag !== "" && isTaskWord(tag, taskWords))));
 }
 
 /** Where the checkbox line holding `pos` takes a task tag: just after its unticked box, which is inside that item
@@ -139,7 +150,8 @@ export function canBecomeTask(state: EditorState, pos: number): boolean {
   const bare = (text: string) => text.replace(/\n[ \t>]*/g, "\n");
   const item = bare(state.doc.sliceString(node.from, words.to));
   const taskWords = state.facet(blockTaskWords);
-  return !blockTagSlot(item, bare(state.doc.sliceString(node.from, box)).length)?.tags.some((tag) => isTaskWord(tag, taskWords));
+  const slot = blockTagSlot(item, bare(state.doc.sliceString(node.from, box)).length);
+  return !slot || !marksTask(slot, taskWords);
 }
 
 export function tellTask(state: EditorState, notice: TaskNotice): void {
@@ -149,13 +161,21 @@ export function tellTask(state: EditorState, notice: TaskNotice): void {
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 class TagChips extends WidgetType {
-  constructor(readonly tags: string[], readonly taskWords: readonly string[]) { super(); }
-  eq(other: TagChips) { return other.tags.join("\u0000") === this.tags.join("\u0000") && other.taskWords.join("\u0000") === this.taskWords.join("\u0000"); }
+  constructor(readonly tags: string[], readonly functions: readonly BlockFunction[], readonly taskWords: readonly string[]) { super(); }
+  eq(other: TagChips) {
+    const same = (a: readonly string[], b: readonly string[]) => a.join("\u0000") === b.join("\u0000");
+    return same(other.tags, this.tags) && same(other.functions, this.functions) && same(other.taskWords, this.taskWords);
+  }
   toDOM() {
     const wrap = document.createElement("span");
     wrap.className = "cm-block-tags";
+    for (const fn of this.functions) {
+      // with the tasks module off a `{{task}}` makes no task: it reads as written
+      wrap.append(fn === "task" && this.taskWords.length === 0 ? document.createTextNode(functionWord(fn)) : functionIcon(wrap, fn));
+    }
     for (const tag of this.tags) {
-      if (isTaskWord(tag, this.taskWords)) { wrap.append(taskIcon(wrap)); continue; }
+      // `{task}` beside `{{task}}` is one mark
+      if (isTaskWord(tag, this.taskWords)) { if (!this.functions.includes("task")) wrap.append(functionIcon(wrap, "task")); continue; }
       const chip = document.createElement("span");
       chip.className = "cm-block-tag";
       chip.textContent = tag;
@@ -166,9 +186,17 @@ class TagChips extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-/** lucide CircleCheck, 14px (a CodeMirror widget is plain DOM, not React). */
-function taskIcon(parent: HTMLElement): HTMLElement {
-  const label = t("Task");
+/** Each function's icon (lucide CircleCheck, GraduationCap: a CodeMirror widget is plain DOM, not React). */
+const FUNCTION_ICONS: Record<BlockFunction, { label: () => string; shapes: readonly (readonly [string, Record<string, string>])[] }> = {
+  task: { label: () => t("Task"), shapes: [["circle", { cx: "12", cy: "12", r: "10" }], ["path", { d: "m9 12 2 2 4-4" }]] },
+  review: { label: () => t("Review"), shapes: [
+    ["path", { d: "M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" }],
+    ["path", { d: "M22 10v6" }], ["path", { d: "M6 12.5V16a6 3 0 0 0 12 0v-3.5" }],
+  ] },
+};
+
+function functionIcon(parent: HTMLElement, fn: BlockFunction): HTMLElement {
+  const label = FUNCTION_ICONS[fn].label();
   const holder = parent.ownerDocument.createElement("span");
   holder.className = "cm-block-task-icon";
   holder.setAttribute("role", "img");
@@ -176,11 +204,11 @@ function taskIcon(parent: HTMLElement): HTMLElement {
   holder.title = label;
   const svg = parent.ownerDocument.createElementNS(SVG_NS, "svg");
   for (const [k, v] of Object.entries({ width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
-  const circle = parent.ownerDocument.createElementNS(SVG_NS, "circle");
-  for (const [k, v] of Object.entries({ cx: "12", cy: "12", r: "10" })) circle.setAttribute(k, v);
-  const check = parent.ownerDocument.createElementNS(SVG_NS, "path");
-  check.setAttribute("d", "m9 12 2 2 4-4");
-  svg.append(circle, check);
+  for (const [name, attrs] of FUNCTION_ICONS[fn].shapes) {
+    const shape = parent.ownerDocument.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, v);
+    svg.append(shape);
+  }
   holder.append(svg);
   return holder;
 }
@@ -203,14 +231,14 @@ function buildDecorations(state: EditorState): DecorationSet {
   const taskWords = state.facet(blockTaskWords);
   const ranges: Range<Decoration>[] = [];
   for (const b of blocks) {
-    const tags = b.marks.tags;
+    const tags = b.marks.run;
     if (tags && tags.from < tags.to && tags.to <= doc.length) {
-      // A task tag shows its text only while the selection touches the `{…}`;
-      // other tags show it on the whole cursor line.
-      const isTask = b.tags.some((tag) => isTaskWord(tag, taskWords));
-      const showRaw = isTask ? sel.from <= tags.to && sel.to >= tags.from : doc.lineAt(tags.from).number === cursorLine;
+      // A task mark or a function shows its text only while the selection touches the marks;
+      // tags alone show it on the whole cursor line.
+      const isMark = b.functions.length > 0 || b.tags.some((tag) => isTaskWord(tag, taskWords));
+      const showRaw = isMark ? sel.from <= tags.to && sel.to >= tags.from : doc.lineAt(tags.from).number === cursorLine;
       if (showRaw) ranges.push(Decoration.mark({ class: "cm-block-tags-raw" }).range(tags.from, tags.to));
-      else ranges.push(Decoration.replace({ widget: new TagChips(b.tags, taskWords) }).range(tags.from, tags.to));
+      else ranges.push(Decoration.replace({ widget: new TagChips(b.tags, b.functions, taskWords) }).range(tags.from, tags.to));
     }
   }
   const current = blockAt(blocks, head);
@@ -249,7 +277,7 @@ const protectTaskTag = EditorState.transactionFilter.of((tr) => {
   const hit = single as { from: number; to: number } | null;
   if (count !== 1 || !hit || hit.to - hit.from !== 1) return tr;
   const tags = tr.startState.field(blockScanField).blocks
-    .map((b) => (b.tags.some((tag) => isTaskWord(tag, taskWords)) ? b.marks.tags : null))
+    .map((b) => (marksTask(b, taskWords) ? b.marks.run : null))
     .find((m) => m && (forward ? m.from === hit.from : m.to === hit.to));
   if (!tags) return tr;
   return { selection: { anchor: tags.to, head: tags.from }, scrollIntoView: true };
@@ -271,7 +299,8 @@ const boxWithTaskTag = EditorState.transactionFilter.of((tr) => {
   if (tr.docChanged && !wasComposing) {
     tr.changes.iterChanges((_fa, _ta, _fb, toB, inserted) => {
       const text = inserted.toString();
-      if (toB > 0 && (text === "}" || (text.length <= Math.max(...taskWords.map((word) => word.length)) + 4 && isTaskWord(text.replace(/[\s{},]/g, ""), taskWords)))) spots.push(toB - 1);
+      // a full-width `｝` closes a `｛｛task｝｝` as `}` does: the filter that writes it half-width runs after this one
+      if (toB > 0 && (text === "}" || text === "｝" || (text.length <= Math.max(functionWord("task").length, ...taskWords.map((word) => word.length)) + 4 && namesTask(text, taskWords)))) spots.push(toB - 1);
     });
   } else if (wasComposing) {
     const head = tr.newSelection.main.head;
@@ -285,9 +314,9 @@ const boxWithTaskTag = EditorState.transactionFilter.of((tr) => {
   let refused: "heading" | "quote" | null = null;
   for (const pos of spots) {
     const slot = blockTagSlot(doc, pos);
-    if (!slot?.braces || pos < slot.braces.from || pos >= slot.braces.to || seen.has(slot.start)) continue;
+    if (!slot?.run || pos < slot.run.from || pos >= slot.run.to || seen.has(slot.start)) continue;
     seen.add(slot.start);
-    if (!slot.tags.some((tag) => isTaskWord(tag, taskWords))) continue;
+    if (!marksTask(slot, taskWords)) continue;
     const edit = taskBoxEdit(doc, slot.start);
     if (edit && "refused" in edit) refused = edit.refused;
     else if (edit) { appendAll(changes, edit.changes); created += edit.tasks; }
@@ -309,9 +338,9 @@ function taskTagBefore(state: EditorState, pos: number): Span | null {
   const line = state.doc.lineAt(to - 1);
   const upTo = line.text.slice(0, to - line.from);
   if (!endsWithTaskTag(state, upTo)) return null; // almost every edit ends here, before any parse
-  const from = line.from + upTo.lastIndexOf("{");
+  const from = line.from + trailingGroups(upTo, 0, upTo.length)[0]!.from;
   const slot = blockTagSlot(state.doc.toString(), from);
-  return slot?.kind === "listItem" && slot.braces?.from === from && slot.braces.to === to ? { from, to } : null;
+  return slot?.kind === "listItem" && slot.run?.from === from && slot.run.to === to ? { from, to } : null;
 }
 
 type MarkdownChange = { from: number; to: number; insert: string };
@@ -324,7 +353,7 @@ type HeldTag = Span & { broke?: boolean };
 function keepTagged(markdown: string, tag: HeldTag): MarkdownChange[] | null {
   const tagged = (text: string, at: number) => {
     const slot = blockTagSlot(text, at);
-    return slot?.kind === "listItem" && slot.braces?.from === at;
+    return slot?.kind === "listItem" && slot.run?.from === at;
   };
   if (tagged(markdown, tag.from)) return null;
   const endOfLine = (from: number) => { const nl = markdown.indexOf("\n", from); return nl === -1 ? markdown.length : nl; };
@@ -454,7 +483,33 @@ const blockTheme = EditorView.baseTheme({
   ".cm-block-too-long": { padding: "6px 10px", fontSize: "13px", color: "var(--ac-muted)", borderBottom: "1px solid var(--ac-line)" },
 });
 
+/** A full-width `｛｛task｝｝` the person typed is written `{{task}}`, so that what is saved is half-width. Waits for an
+ *  IME to finish. Each brace is one code unit, so nothing else moves. Full-width braces that are not a function stay. */
+const halfWidthFunctions = EditorState.transactionFilter.of((tr) => {
+  if (tr.annotation(Transaction.remote) || ["undo", "redo"].some((e) => tr.isUserEvent(e))) return tr;
+  const wasComposing = tr.startState.field(composingField, false) === true;
+  if (tr.state.field(composingField, false) === true || !(tr.docChanged || wasComposing)) return tr;
+  const ends: number[] = [];
+  if (wasComposing) ends.push(tr.newSelection.main.head);
+  else tr.changes.iterChanges((_fa, _ta, _fb, toB, inserted) => { if (inserted.toString().includes("｝")) ends.push(toB); });
+  const changes: { from: number; to: number; insert: string }[] = [];
+  const seen = new Set<number>();
+  for (const at of ends) {
+    const line = tr.newDoc.lineAt(at);
+    if (seen.has(line.number) || !line.text.includes("｝")) continue;
+    seen.add(line.number);
+    for (const g of trailingGroups(line.text, 0, line.text.trimEnd().length)) {
+      if (!g.fn) continue;
+      for (const i of [g.from, g.from + 1, g.to - 2, g.to - 1]) {
+        const half = line.text[i] === "｛" ? "{" : line.text[i] === "｝" ? "}" : null;
+        if (half) changes.push({ from: line.from + i, to: line.from + i + 1, insert: half });
+      }
+    }
+  }
+  return changes.length === 0 ? tr : [tr, { changes, sequential: true }];
+});
+
 /** The block-node display for the note editor. */
 export const editorBlocks: Extension = [
-  blockScanField, composingField, trackComposing, reparseAfterPause, blockDecorations, protectTaskTag, boxWithTaskTag, heldTaskTags, keepTaskTag, keepTaskLineBreak, tooLongPanel, blockTheme,
+  blockScanField, composingField, trackComposing, halfWidthFunctions, reparseAfterPause, blockDecorations, protectTaskTag, boxWithTaskTag, heldTaskTags, keepTaskTag, keepTaskLineBreak, tooLongPanel, blockTheme,
 ];

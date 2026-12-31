@@ -52,6 +52,9 @@ async function withBoards(page: Page, run: (fixture: Fixture) => Promise<void>) 
 // The old global 白板 destination with its board chooser (#734) and the
 // board's tab strip (b48f1f34) are gone, so their checks went with them.
 const card = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
+// A board's name in 「有關」's paragraph (components/NoteMargin: the right panel, or the phone's 「資訊」 panel).
+const boardName = (page: Page, board: Item) =>
+  page.locator(".info-panel .note-margin-prose").getByRole("button", { name: board.title, exact: true });
 
 for (const swapped of [false, true]) {
   test(`a related board opens in the second pane ${swapped ? "after swapping" : "before swapping"}`, async ({ page, context }, info) => {
@@ -66,12 +69,14 @@ for (const swapped of [false, true]) {
         await ready(page, `/?view=notes&node=${a.id}&right=note:${b.id}:content`);
         const paneA = page.locator("[data-pane-id=A]");
         const paneB = page.locator("[data-pane-id=B]");
-        const boards = paneB.locator(".note-relations .ov-link-row");
-        await expect(boards).toHaveCount(2);
         if (swapped) await page.locator("[data-pane-swap]").click();
         await expect.poll(async () => (await paneB.boundingBox())!.x < (await paneA.boundingBox())!.x).toBe(swapped);
+        // The right panel tells about the pane in use: B's, once its text was clicked.
+        await paneB.locator(".cm-content").click();
+        await expect(boardName(page, boardA)).toBeVisible();
+        await expect(boardName(page, boardB)).toBeVisible();
         const chosen = swapped ? boardA : boardB;
-        await boards.filter({ hasText: chosen.title }).click();
+        await boardName(page, chosen).click();
         await expect(paneB.locator(".split-pane-name")).toHaveText(chosen.title);
         await expect(paneB.locator(`.react-flow__node[data-id="${b.id}"]`)).toBeVisible();
         await expect(paneB.locator(`.react-flow__node[data-id="${a.id}"]`)).toHaveCount(swapped ? 1 : 0);
@@ -92,10 +97,11 @@ for (const phone of [false, true]) {
       expect(update.ok()).toBe(true);
       await ready(page, `/?view=notes&node=${a.id}`);
       const text = page.locator(".note-document .cm-content");
-      const board = page.locator(".note-relations .ov-link-row", { hasText: boardB.title });
       await expect(text).toContainText(`${a.title} body`);
       for (let round = 0; round < 2; round++) { // twice: the way back leaves the note as it was, to go from again
-        await board.click();
+        // A phone shows 「有關」 in the panel its header's 「資訊」 opens; a wide window in the right panel.
+        if (phone) await page.getByRole("button", { name: "Info", exact: true }).filter({ visible: true }).click();
+        await boardName(page, boardB).click();
         await expect(card(page, a.id)).toBeVisible();
         await expect(page).toHaveURL(new RegExp(`node=${boardB.id}.*lens=canvas`));
         await page.goBack();
@@ -110,26 +116,22 @@ for (const phone of [false, true]) {
   });
 }
 
-test("a board opened from the phone's Info screen shows, and Back returns to that screen", async ({ page }) => {
+test("a board opened from the phone's info sheet shows, and Back returns to the note", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await withBoards(page, async ({ a, boardA }) => {
     await ready(page, `/?view=notes&node=${a.id}`);
     await expect(page.locator(".note-document .cm-content")).toContainText(`${a.title} body`);
     await page.getByRole("button", { name: "Info", exact: true }).filter({ visible: true }).click();
-    const info = page.locator(".overview-activity");
-    const open = info.getByRole("button", { name: "Open the whiteboard" });
-    await info.getByRole("button", { name: /^Canvas/ }).click();
-    await open.click();
+    const sheet = page.locator(".note-info-sheet");
+    await sheet.getByRole("button", { name: boardA.title }).click();
     await expect(card(page, a.id)).toBeVisible();
-    await expect(info).toBeHidden();
+    await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`node=${boardA.id}.*lens=canvas`));
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`node=${a.id}`));
     await expect(page.locator(".kw-canvas-wrap")).toHaveCount(0);
-    await expect(info).toBeVisible();
-    await page.goBack();
     await expect(page.locator(".note-document .cm-content")).toContainText(`${a.title} body`);
-    await expect(info).toBeHidden();
+    await expect(sheet).toHaveCount(0);
   });
 });
 

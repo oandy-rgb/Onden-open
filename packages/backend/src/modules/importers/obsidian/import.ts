@@ -4,6 +4,7 @@
 // counts the import dialog shows; every skipped note is listed with why.
 
 import { extname } from "node:path";
+import { lineTrailerTags } from "@onden/markdown/block-id";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { getWorkspaceId, withBulkWrites } from "../../../db.js";
@@ -50,13 +51,13 @@ function storedPictures(raw: string | undefined, urlFor: (path: string) => strin
 }
 
 /** Checkbox lines (`- [ ] …`, outside code) of a note that are not Onden tasks, which carry a
- *  `{task}` mark: they import as plain checkboxes. Of those, how many hold an Obsidian Tasks date
+ *  `{{task}}` (or `{task}`) mark: they import as plain checkboxes. Of those, how many hold an Obsidian Tasks date
  *  (📅 ⏳ 🛫 ✅), which stays in the text. The import report says so instead of leaving it unsaid. */
 export function plainCheckboxLines(markdown: string): { plain: number; dated: number } {
   let plain = 0, dated = 0;
   const fence = fenceScanner({ container: true });
   for (const line of markdown.split("\n")) {
-    if (fence(line) !== "outside" || !checklistLine(line) || line.includes("{task}")) continue;
+    if (fence(line) !== "outside" || !checklistLine(line) || lineTrailerTags(line).includes("task")) continue;
     plain++;
     if (/[📅⏳🛫✅]\s*\d{4}-\d{2}-\d{2}/u.test(line)) dated++;
   }
@@ -154,8 +155,8 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
 
   // ── Phase 2.5: deep CSV/Notion database import ────────────────────────────
   // A CSV is a *database*, not a pile of notes. A CSV table becomes a real Onden collection: a typed schema (column→field
-  // type inferred), a table + kanban + calendar view, and one collection item
-  // per row — landing in the already-mounted CollectionView. Each row's Notion
+  // type inferred), and one collection item
+  // per row. Each row's Notion
   // page body (`<Title> <hash>.md`) is attached to its item, and those md files
   // are then EXCLUDED from the loose-note import below so a page doesn't land
   // twice. Runs before the md loop precisely so we know which md files were

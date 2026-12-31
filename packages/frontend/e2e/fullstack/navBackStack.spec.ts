@@ -20,11 +20,11 @@ test("following a backlink then Back returns to the source note", async ({ page 
   await expect(content).toContainText(`anchorB ${stamp}`);
 
   // The inspector backlinks list A. Reveal the inspector if collapsed.
-  let card = page.locator(".backlink-card", { hasText: tA }).first();
+  let card = page.locator(".note-margin-sentence", { hasText: `anchorA ${stamp}` }).first();
   if (!(await card.isVisible())) {
     await page.locator(".notes-inspector-toggle").first().click();
   }
-  card = page.locator(".backlink-card", { hasText: tA }).first();
+  card = page.locator(".note-margin-sentence", { hasText: `anchorA ${stamp}` }).first();
   await expect(card).toBeVisible({ timeout: 15_000 });
   await card.click(); // follow backlink → A (pushes B onto the stack)
   await expect(content).toContainText(`anchorA ${stamp}`);

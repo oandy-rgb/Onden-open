@@ -34,8 +34,7 @@ describe("frontend and backend module definitions", () => {
   });
 
   it("name a module's tag the same where both sides name it", () => {
-    // A view module's tag (#表格, #月曆…) is the server's: the shell never
-    // creates it, so only the frontend modules that declare one are compared.
+    // Only the frontend modules that declare one are compared.
     for (const [id, mod] of frontendOf) {
       const name = mod.library.moduleTag?.name;
       if (name === undefined) continue;
@@ -43,16 +42,10 @@ describe("frontend and backend module definitions", () => {
     }
   });
 
-  it("give every backend module tag a frontend card unless it is a view module", () => {
+  it("give every backend module tag a frontend card", () => {
     for (const [id, mod] of backendOf) {
-      if (!mod.library?.moduleTag || mod.viewLayout) continue;
+      if (!mod.library?.moduleTag) continue;
       expect(frontendOf.get(id)?.library.moduleTag?.name, id).toBeDefined();
     }
-  });
-
-  it("make every view module a layout on both sides", () => {
-    const frontendViews = FRONTEND.filter((m) => m.view).map((m) => m.id).sort();
-    const backendViews = BACKEND.filter((m) => m.viewLayout).map((m) => m.id).sort();
-    expect(frontendViews).toEqual(backendViews);
   });
 });

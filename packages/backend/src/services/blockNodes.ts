@@ -100,7 +100,7 @@ export async function syncBlockNodes(change: {
       WHERE b.workspace_id = $1 AND b.note_id = $2
       GROUP BY b.id`, [workspaceId, noteId],
   )).rows;
-  if (rows.length === 0 && !markdown.includes("{") && !markdown.includes("^")) return none;
+  if (rows.length === 0 && !/[{｛^]/.test(markdown)) return none;
 
   // A block with `{…}` is a block node, known by its anchor: the valid anchor of this note that starts at it. One
   // that has none gets one now (a paragraph just tagged, an import, an undo). An anchor that is `maybe` or `lost`
@@ -191,8 +191,8 @@ export async function syncBlockNodes(change: {
     const wantTags = tagsOf(b);
     const text = cutToUnits(markdown.slice(b.start, b.end), TEXT_CACHE_MAX);
     const existing = byRef.get(b.ref!);
-    const cardWord = b.tags.some(isReviewWord);
-    const taskLine = lineIsTask({ checkbox: !!b.checkbox, tags: b.tags }, [...taskWords], linesAreTasks)
+    const cardWord = b.functions.includes("review") || b.tags.some(isReviewWord);
+    const taskLine = lineIsTask({ checkbox: !!b.checkbox, tags: b.tags, functions: b.functions }, [...taskWords], linesAreTasks)
       ? (blockId: string) => taskLines.push({ blockId, ref: b.ref!, title: taskLineTitle(markdown, b), checked: b.checkbox!.checked, was: existing ? taskLineIn(existing.text_cache) : null }) : null;
     if (!existing) {
       // The row's id is derived from its anchor's (services/derivedIds.ts): two nodes that each make the row for the same anchor make the same row, so a merge sees one.
@@ -354,7 +354,7 @@ function quotedColumns(quote: string | undefined, held: string): { kind?: Parsed
 function withMarkOf(own: string, held: string): string {
   if (parseBlocks(own, [])[0]?.start === 0) return own;
   const had = parseBlocks(held, [])[0];
-  const mark = had?.marks.tags;
+  const mark = had?.marks.run;
   if (!had || !mark) return own;
   // where the grammar reads it: the end of a paragraph's last line, of any other block's first
   const nl = had.kind === "paragraph" ? -1 : own.indexOf("\n");
@@ -385,7 +385,8 @@ function taskLineTitle(markdown: string, block: ParsedBlock): string {
   const from = block.checkbox!.at + 2;
   const nl = markdown.indexOf("\n", from);
   const lineEnd = nl === -1 ? markdown.length : nl;
-  const to = block.marks.tags && block.marks.tags.from >= from && block.marks.tags.from <= lineEnd ? block.marks.tags.from : lineEnd;
+  const run = block.marks.run;
+  const to = run && run.from >= from && run.from <= lineEnd ? run.from : lineEnd;
   const line = markdown.slice(from, to);
   const id = trailingBlockId(line);
   return (id ? line.slice(0, id.start) : line).trim() || block.label;
@@ -683,7 +684,7 @@ export async function noteIdsTaggingBlocks(workspaceId: string, tagIds: readonly
  *  what it names now. Read it while the tags still have their names, for a write that keeps the text true (services/tagNameFollow.ts). */
 export async function writtenTagMeanings(workspaceId: string, noteId: string, markdown: string): Promise<Map<number, WrittenMeaning[]>> {
   const anchors = (await listNoteAnchors(workspaceId, noteId)).filter((a) => a.status === "valid");
-  const blocks = parseBlocks(markdown, anchors.map((a) => ({ id: a.anchorId, from: a.span.from }))).filter((b) => b.marks.tags);
+  const blocks = parseBlocks(markdown, anchors.map((a) => ({ id: a.anchorId, from: a.span.from }))).filter((b) => b.marks.tagSlot);
   if (!blocks.length) return new Map();
   const rows = await db.selectFrom("block_nodes as b").leftJoin("block_node_tags as t", "t.block_node_id", "b.id")
     .select(["b.block_ref", "b.text_cache", sql<TagMatch | null>`b.tags_matched`.as("tags_matched"),
@@ -714,7 +715,8 @@ export async function writtenTagMeanings(workspaceId: string, noteId: string, ma
     if (left.length === 1 || left.length === unpaired.length) {
       unpaired.forEach((name, i) => meanings.push({ name, tagId: left[left.length === 1 ? 0 : i]!, stale: true }));
     }
-    out.set(b.marks.tags!.from, meanings);
+    // by where the `{…}` itself starts, the place renameBlockTags edits: a `{{function}}` before it is not part of it
+    out.set(b.marks.tagSlot!.from, meanings);
   }
   return out;
 }

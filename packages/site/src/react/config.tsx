@@ -31,7 +31,7 @@ function fieldFor(type: string, name: string, spec: PropSpec, opts: CreatePuckCo
     case "css":
       return { type: "textarea", label };
     case "ref": {
-      const picker = name === "noteId" ? opts.fields?.note : name === "tagId" ? opts.fields?.tag : opts.fields?.view;
+      const picker = name === "noteId" ? opts.fields?.note : opts.fields?.tag;
       return picker ?? { type: "text", label };
     }
     default:
@@ -42,7 +42,8 @@ function fieldFor(type: string, name: string, spec: PropSpec, opts: CreatePuckCo
 /** The fields of a component. `slotAllow` is what its slots may hold. */
 function fieldsFor(type: string, slotAllow: readonly ComponentType[], opts: CreatePuckConfigOptions, props?: Record<string, unknown>): Fields {
   const fields: Record<string, Field> = {};
-  for (const [name, spec] of Object.entries(propSpecsOf(type))) fields[name] = fieldFor(type, name, spec, opts);
+  // `viewId` named a saved view the app no longer draws: stored designs keep it, nothing edits it.
+  for (const [name, spec] of Object.entries(propSpecsOf(type))) if (name !== "viewId") fields[name] = fieldFor(type, name, spec, opts);
   const slots = props ? usedSlots(type, props) : slotsOf(type);
   for (const name of slots) fields[name] = { type: "slot", label: FIELD_LABELS[name] ?? name, allow: [...slotAllow] };
   return fields as Fields;

@@ -1,9 +1,9 @@
 # 工作區查詢：一份規格，SQL 執行
 
 > 狀態：現行（第 1 步 2026-12-08；查詢區塊 2026-12-24）
-> 涵蓋：packages/markdown/src/workspaceQuery.ts, packages/backend/src/services/collectionViewQuery.ts, packages/backend/src/services/baseBlockQuery.ts, packages/backend/src/services/filter/matchSql.ts, packages/backend/src/services/filter/sqlClauses.ts, packages/backend/src/services/agentTools/queryView.ts
+> 涵蓋：packages/markdown/src/workspaceQuery.ts, packages/backend/src/services/collectionViewQuery.ts, packages/backend/src/services/baseBlockQuery.ts, packages/backend/src/services/filter/matchSql.ts, packages/backend/src/services/filter/sqlClauses.ts
 
-何時讀：要讓一個畫面、區塊或 AI 工具「列出符合條件的筆記」之前；改檢視的篩選、排序、分頁、日期或讀取範圍之前。
+何時讀：要讓一個畫面、區塊或 AI 工具「列出符合條件的筆記」之前；改查詢的篩選、排序、分頁、日期或讀取範圍之前。
 來由：查詢統一提案第 2 節（分支 docs/query-components-proposal；調查報告在分支 docs/search-query-unification-report，PR #2516；業主 2026-12-08「按建議」）；這份文件是第 1 步做完的契約。
 
 ## 契約
@@ -29,11 +29,12 @@ const { rows, total, next } = await runWorkspaceQuery(actor, workspaceId, query,
 - **只會縮小**：結果永遠是「規格 ∩ 這個操作者讀得到的」。`within` 只能再縮小（發布凍結只列已發布頁），不能放大。
 - **驗證**：`parseWorkspaceQuery` 拒絕不認得的鍵與值，不忽略：被忽略的鍵會讓查詢變寬（2026-10 的 `{ tag: "x" }` 列出全部筆記就是這樣來的）。
 
-### 今天的兩種形狀翻成規格
+### 查詢區塊翻成規格
+
+表格、看板、卡片、月曆四種已存檢視已拿掉（#4008）：存著的篩選與排序原樣保留，現在沒有東西執行它們。
 
 | 從哪裡來 | 函式 | 對應 |
 | --- | --- | --- |
-| 已存檢視的設定（標籤或筆記上） | `queryFromView(source, view, page)` | 標籤的檢視 → `tag`；筆記的檢視 → `subtree children`；`filters`／`sorts` 原樣 |
 | `onden-query` 區塊 | `queryFromQueryBlock(body)` | `tags` → `tagNamed`，沒寫 → `workspace`；`where` 的單一值 → `eq`；`sort: -x` → x 遞減；`limit` 預設 50 |
 
 翻譯沒有遺失伺服器讀的東西（`packages/markdown/src/workspaceQuery.test.ts` 來回對照；後端 `workspaceQuery.integration.test.ts` 對照 `runNodeQuery` 的結果）。
@@ -98,14 +99,12 @@ const { rows, total, next } = await runWorkspaceQuery(actor, workspaceId, query,
 
 ## 還沒做（之後的步驟）
 
-- AI 的 `searchNodes` 改走同一個入口（第 2 步剩下的部分：規格要先能表達全文搜尋、大小寫不分的屬性比對，以及「搜尋也找得到隱藏筆記與標籤」）。`queryView` 第 1 步就走這裡了；兩個工具的讀取範圍由 `aiQueryToolsScope.integration.test.ts` 固定。
+- AI 的 `searchNodes` 改走同一個入口（第 2 步剩下的部分：規格要先能表達全文搜尋、大小寫不分的屬性比對，以及「搜尋也找得到隱藏筆記與標籤」）。它的讀取範圍由 `aiQueryToolsScope.integration.test.ts` 固定。
 - `onden-query` 與 `onden-base` 收成一種寫法（第 3 步）；給 AI 的 `query` 工具（第 4 步）。
 - 裝置端（sql.js 鏡像、PGlite 節點化）不動。
-- 月曆版面把有時刻的屬性放在哪一天，仍用 `calendarDayOf`（不含換日時間）；篩選與版面在凌晨換日前的時段可能差一天。
 
 ## 檔案
 
 - 規格、驗證、翻譯：`packages/markdown/src/workspaceQuery.ts`；`onden-base` 的翻譯在 `packages/markdown/src/basesEval.ts`
-- 執行：`packages/backend/src/services/collectionViewQuery.ts` 的 `runWorkspaceQuery`（檔名沿用：手寫 SQL 的基準以檔案計，搬檔會被當成新增）；`executeView` 是「跑一個已存檢視」，`services/nodeQuery.ts`、`services/baseBlockQuery.ts` 是兩種區塊
+- 執行：`packages/backend/src/services/collectionViewQuery.ts` 的 `runWorkspaceQuery`（檔名沿用：手寫 SQL 的基準以檔案計，搬檔會被當成新增）；`services/nodeQuery.ts`、`services/baseBlockQuery.ts` 是兩種區塊
 - 篩選編譯：`packages/backend/src/services/filter/sqlClauses.ts`、`matchSql.ts`；工作區日：`packages/backend/src/localDay.ts`
-- AI 的檢視工具：`packages/backend/src/services/agentTools/queryView.ts`（`offset` 進，`total`／`next` 出；`count` 保留，是這一頁的列數）

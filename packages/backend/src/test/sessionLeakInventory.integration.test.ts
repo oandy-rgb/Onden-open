@@ -269,14 +269,8 @@ describe.skipIf(!isTestDatabase())("what a participant limited to space A is tol
     const binA = await trash(`zzbinA${tag}`, spaceA), binB = await trash(NAME.deletedNote, spaceB);
     PROBES["/api/history/deleted/:id"] = one((id) => `/api/history/deleted/${id}`, (t) => aOrB(t, binA, binB));
     // a saved view on a note, and on a tag
-    const noteViewA = await created(`/api/nodes/${noteA}/views`, { name: "view A" }), noteViewB = await created(`/api/nodes/${ids.note}/views`, { name: NAME.view });
-    const tagViewA = await created(`/api/tags/${idsA.tag}/views`, { name: "tag view A" }), tagViewB = await created(`/api/tags/${ids.tag}/views`, { name: NAME.view });
-    const two = (path: (a: string, b: string) => string, parts: (t: "A" | "B") => [string, string]) => (thing: "A" | "B" | "none"): Aimed => {
-      const [x, y] = thing === "none" ? [randomUUID(), randomUUID()] : parts(thing);
-      return { path: path(x, y), ids: [x, y] };
-    };
-    PROBES["/api/nodes/:id/views/:viewId/exec"] = two((n, v) => `/api/nodes/${n}/views/${v}/exec`, (t) => aOrB(t, [noteA, noteViewA], [ids.note!, noteViewB]));
-    PROBES["/api/tags/:tagId/views/:viewId/exec"] = two((n, v) => `/api/tags/${n}/views/${v}/exec`, (t) => aOrB(t, [idsA.tag!, tagViewA], [ids.tag!, tagViewB]));
+    await created(`/api/nodes/${noteA}/views`, { name: "view A" }); await created(`/api/nodes/${ids.note}/views`, { name: NAME.view });
+    await created(`/api/tags/${idsA.tag}/views`, { name: "tag view A" }); await created(`/api/tags/${ids.tag}/views`, { name: NAME.view });
     // a whiteboard
     const boardA = await created("/api/canvases", { title: "board A", space_id: spaceA }), boardB = await created("/api/canvases", { title: NAME.board, space_id: spaceB });
     PROBES["/api/canvases/:id"] = one((id) => `/api/canvases/${id}`, (t) => aOrB(t, boardA, boardB));

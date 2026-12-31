@@ -90,7 +90,7 @@ describe.each(LIBRARY.map((m) => [m.id, m] as const))("%s (library module), swit
       const spy = (kind: string) => async () => { calls.push(kind); };
       const spies = Object.fromEntries(Object.keys(mod.nodeHooks).map((kind) => [kind, kind === "attributeCommitted" ? { keys: ["k"], run: spy(kind) } : spy(kind)]));
       // Its own id, so the gate asks about the probe (off) and the real module is untouched.
-      const probe: ModuleDefinition = { ...mod, id: `probe-${mod.id}`, nodeHooks: spies, agentTools: [], outboxEffects: [], retrievalSource: undefined, viewLayout: undefined, publicSite: undefined, personalTables: [], tagFunction: false, tagFunctions: [] };
+      const probe: ModuleDefinition = { ...mod, id: `probe-${mod.id}`, nodeHooks: spies, agentTools: [], outboxEffects: [], retrievalSource: undefined, publicSite: undefined, personalTables: [], tagFunction: false, tagFunctions: [] };
       registerModuleEffects(probe);
       await nodeContentCommitted({ workspaceId: WS, nodeId: "n1", text: "x" });
       await nodeAttributeCommitted({ workspaceId: WS, nodeId: "n1", key: "k", value: null, actor });

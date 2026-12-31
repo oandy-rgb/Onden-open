@@ -1,6 +1,5 @@
 import { useT } from "../../lib/i18n";
 import { requestSplitOpen } from "../../lib/splitViewStore";
-import { requestViewSettings } from "../../lib/viewSettingsRequest";
 import { defaultTabKey, keepsFirstPlace, type ViewTab } from "../../lib/viewTabs";
 import { MenuItem, MenuSeparator } from "../ui";
 import type { useViewTabActions } from "./useViewTabActions";
@@ -29,7 +28,7 @@ export default function TabCommands({ ownerId, tab, tabs, activeKey, opposite, a
   };
   const duplicate = async () => {
     const id = await actions.duplicate(tab);
-    if (id) { requestViewSettings(id); onSelect(id); }
+    if (id) onSelect(id);
   };
   return (
     <>

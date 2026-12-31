@@ -2,8 +2,10 @@
 // through modules/index.ts and never names a module, so deleting a module's
 // directory and its line in the registry removes it whole.
 
+import type { BlockFunction as BlockFunctionName } from "@onden/markdown/block-functions";
 import type { ComponentType, LazyExoticComponent, RefObject } from "react";
 import type { EditorView } from "@codemirror/view";
+import type { NoteLine } from "../lib/noteLine";
 import type { LucideIcon } from "lucide-react";
 import type { DayItem } from "@onden/markdown";
 import type { ContentNode, NodeEdge, NodeTask, Tag } from "../lib/api";
@@ -12,7 +14,6 @@ import type { TagFunctionSpec } from "../lib/tagModules";
 import type { SettingDef } from "../lib/settingsTypes";
 import type { ModuleUseData } from "../lib/moduleUse";
 import type { ShellFeature } from "../lib/shellFeatures";
-import type { ExecResponse } from "../lib/viewExec";
 import type { SuggestionItem } from "@onden/contract";
 import type { CanvasMembership } from "@onden/contract";
 import type { TabId } from "../lib/settingsTab";
@@ -181,38 +182,40 @@ export type NoteCommandRow = {
   related?: (node: ContentNode, body: string) => boolean;
   /** i18n key: what the function would do for this note (rows with `related` false). */
   hint?: string;
+  /** `describe` says how the note stands, so it is a sentence of 「有關」 (not only what the button would do). */
+  fact?: boolean;
 };
 
-/** One row of the info panel's 「功能」 tab, whatever made it: a note command's
- *  `row` or a module's `noteFunctionRows`. The panel draws these and knows no
- *  module by name. Texts are already translated unless marked i18n key. */
+/** What one function has to do with the open note, whatever made it: a note
+ *  command's `row` or a module's `noteFunctionRows`. The panel draws these and
+ *  knows no module by name. Texts are already translated unless marked i18n key. */
 export type NoteFunctionRow = {
   id: string;
   Icon: LucideIcon;
-  /** The function's name (small text over the status). */
+  /** The function's name. */
   name: string;
-  /** Tied to this note: in the upper list. Not tied (but usable): under
-   *  「還能用在這則」, where `status` is the one-sentence description. */
+  /** Tied to this note (its `line`/`Line` is said in 「有關」). Not tied (but
+   *  usable): under the ＋, with `status` as the one-sentence description. */
   related: boolean;
   status: string;
-  /** A number badge; `alert` colours it with the theme colour (something waits for the person). */
-  badge?: { n: number; alert?: boolean };
-  /** Up to 3 lines shown when the row is open. */
-  details?: string[];
+  /** A sentence of 「有關」, with the names that can be pressed. */
+  line?: NoteLine;
+  /** The same, for a sentence the module has to read before it can say it. */
+  Line?: ComponentType<NoteHeaderActionProps>;
+  /** A button under the ＋. */
   action?: { label: string; run: () => void | Promise<void> };
-  jump?: { label: string; run: () => void };
-  /** The module draws the whole row itself (the website's publish status and
-   *  buttons); the fields above only decide where it is listed. */
+  /** The module draws its whole place under the ＋ itself (the website's
+   *  publish status and buttons); `action` is then not drawn. */
   Custom?: ComponentType<NoteHeaderActionProps>;
 };
 
-/** Where a function's jump can take the person (the workspace shell owns navigation). */
+/** Where a sentence's names can take the person (the workspace shell owns navigation). */
 export type NoteFunctionNav = {
   openNote: (id: string) => void;
   /** Open a page by mode id ("tasks"). */
   setMode: (mode: string) => void;
   openCanvas: (canvasId: string) => void;
-  /** Bring the note's text back on a screen that replaces it (the phone's Info screen). */
+  /** Bring the note's text back where the panel covers it (the phone's info sheet). */
   showContent?: () => void;
 };
 
@@ -292,23 +295,7 @@ export type OpenCommand = { id: string; label: string; keywords: string[]; group
  *  person may edit it. */
 export type NoteHeaderActionProps = { node: ContentNode; readOnly: boolean };
 
-/** A view module (docs/architecture/views-as-modules.md): a layout a tag's
- *  saved views can take — calendar, board, cards. The module id is the layout
- *  name. Adding such a view asks for one field, stored on the view: `group_by`
- *  (board) or `layout_config[key]` (calendar's date field, cards' cover). */
-export type ViewLayoutProps = {
-  exec: ExecResponse;
-  viewId: string;
-  onSelectNode?: (id: string) => void;
-  /** The view's rows changed (a card moved, a cell edited): reload them. */
-  onMutated?: () => void;
-  /** The tag whose fields the person may change (a tag's table, for someone
-   *  who may edit the tag): a column name then opens that field's settings. */
-  editFieldsOf?: string;
-};
-
-/** What a note view's pane is given (a view module's `Layout` draws a tag's
- *  rows; a note view is drawn from the note itself). */
+/** What a note view's pane is given. */
 export type NoteViewPaneProps = {
   node: ContentNode;
   /** The person may change the note (it also decides who may choose a layout). */
@@ -318,8 +305,8 @@ export type NoteViewPaneProps = {
 
 /** A way of seeing ONE NOTE, as a tab of its view row beside 「內容」 (the slides'
  *  「簡報」). The tab is a stored view whose `layout` is the module's id, so the
- *  module being off hides it (viewTabs), and the backend refuses to add one. Not a
- *  view module: it makes no tag and is not offered on a tag's page. */
+ *  module being off hides it (viewTabs), and the backend refuses to add one. It makes
+ *  no tag and is not offered on a tag's page. */
 export type NoteViewSpec = {
   Pane: LazyExoticComponent<ComponentType<NoteViewPaneProps>>;
   /** The pane is a fixed-size surface (a page book with its own scrolling) that takes the height left under the
@@ -333,27 +320,6 @@ export type BuiltInNoteViewSpec = NoteViewSpec & { title: string; Icon: LucideIc
 
 /** One way of seeing a note, whichever module draws it (what `NOTE_VIEW_MODULES` lists). */
 export type NoteViewModule = { id: string; library: { title: string; Icon: LucideIcon }; noteView: NoteViewSpec };
-
-export type ViewModuleSpec = {
-  /** Draws the view's rows (components/collections/CollectionView renders the
-   *  active view's layout by looking its module up in VIEW_MODULES). */
-  Layout: ComponentType<ViewLayoutProps>;
-  /** The setting this layout declares for its views (the `config` a view function declares, function-references
-   *  proposal §3.5): the one thing it asks when a view is added, kept in the view's `layout_config[key]` and read from
-   *  there — a field's name is never guessed at. Left out when the layout asks nothing (the table). */
-  param?: {
-    key: "date_field" | "group_by" | "cover_field";
-    /** i18n key of the question, e.g. "Date field". */
-    label: string;
-    /** Field types offered first; other fields follow unless `onlyTypes`. */
-    types: string[];
-    onlyTypes?: boolean;
-    /** Built-in columns also offered (calendar: created / updated). */
-    builtIns?: Array<{ key: string; label: string }>;
-    /** The view works without it (cards fall back to an image-looking field). */
-    optional?: boolean;
-  };
-};
 
 /** A switch for whether the note takes part in the module (「當成技能」): on, it
  *  is a row of the note's info panel; off, a command in the note's ⋯ menu and
@@ -419,8 +385,6 @@ export type FrontendModule = {
   /** Its row on a space's page, loaded when such a page opens. */
   spaceFeature?: () => Promise<{ default: SpaceFeature }>;
   tagFunction?: TagFunctionSpec | readonly TagFunctionSpec[];
-  /** A layout of a tag's saved views (a view module). */
-  view?: ViewModuleSpec;
   /** A tab of a note's view row, drawn from the note (see NoteViewSpec). Its
    *  layout name is this module's id; needs `library` (the title and icon). */
   noteView?: NoteViewSpec;
@@ -459,8 +423,8 @@ export type FrontendModule = {
     title: string;
     Icon: LucideIcon;
     /** A row of the paragraph menu's 「試試功能」 that is not a tag function (tasks: 「把這段做成任務」): it writes the
-     *  module's word (`workspace.line_words`, decided by the server; lib/lineWords) after the paragraph. `id` keys the preview example (components/functionCatalog/examples). */
-    paragraphAction?: { id: string; label: string; Icon: LucideIcon };
+     *  function (`writes`, as `{{task}}`) after the paragraph; offered where the server sends the module's line words (`workspace.line_words`). `id` keys the preview example (components/functionCatalog/examples). */
+    paragraphAction?: { id: string; label: string; Icon: LucideIcon; writes: BlockFunctionName };
     /** A module that gives tags an ability has a module tag (#複習): importing
      *  the module creates it under this name (an i18n key, sent translated),
      *  and other tags extend it to get the ability. */

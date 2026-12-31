@@ -122,7 +122,6 @@ export default defineConfig({
       "src/test/tokenAccess.integration.test.ts",
       "src/test/tokenAgentConvergence.integration.test.ts",
       "src/test/toolAuthority.test.ts",
-      "src/test/viewReadPolicy.integration.test.ts",
       "src/test/workspaceBoundary.test.ts",
       "src/test/workspaceModules.integration.test.ts",
     ],

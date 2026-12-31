@@ -109,13 +109,13 @@ describe("one note's relations (lib/noteNeighborhood)", () => {
     // components/ get their relations from noteNeighborhood/noteLinks; the graph filter is
     // the graph's own (AllCardsGraph draws every edge, it lists no note's relations).
     expectOnlyOwner(/countsAsBacklink|selectLinkAdjacency|backlinksFor|outgoingFor/, ["lib/noteNeighborhood.ts", "lib/edgeKinds.ts", "lib/edgeRoles.ts"], {
-      "components/NoteRelations.tsx": "「未連結的提及」要排除已連結的來源，只用 countsAsBacklink 判斷一條邊（反向連結清單本身來自 noteLinks）",
+      "components/NoteMargin.tsx": "「未連結的提及」要排除已連結的來源，只用 countsAsBacklink 判斷一條邊（反向連結清單本身來自 noteLinks）",
     });
   });
 });
 
-describe("buttons in the create sheet and relations tab (components/ui Button)", () => {
-  it.each(["components/CreateSheet.tsx", "components/InfoRelationsTab.tsx"])("%s has no native <button>", (path) => {
+describe("buttons in the create sheet and 「有關」 (components/ui Button)", () => {
+  it.each(["components/CreateSheet.tsx", "components/NoteMargin.tsx"])("%s has no native <button>", (path) => {
     expect(FILES.find((f) => f.path === path)!.text).not.toMatch(/<button[\s>]/);
   });
 });

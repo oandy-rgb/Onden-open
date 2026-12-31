@@ -51,8 +51,7 @@ afterEach(() => clearPhoneLayout());
 
 const onSelect = vi.fn();
 function Note({ canManage = true, id = NODE, tab = "content" }: { canManage?: boolean; id?: string; tab?: string }) {
-  return <ViewTabs owner={{ kind: "node", id, name: "Reading list" }} activeKey={tab} earnsWhiteboard={false} canManage={canManage}
-    fields={[{ name: "status", type: "select", options: ["a"] }]} onSelect={onSelect} />;
+  return <ViewTabs owner={{ kind: "node", id, name: "Reading list" }} activeKey={tab} earnsWhiteboard={false} canManage={canManage} onSelect={onSelect} />;
 }
 /** Holds the answer to the read 「手寫」 waits for; the returned function gives it. */
 function slowRead() {
@@ -82,26 +81,18 @@ it("keeps both tab rows ready without loading the choices until one ＋ opens", 
 describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, phone) => {
   beforeEach(() => { onSelect.mockClear(); setPhoneLayout(phone); });
 
-  it("lists the whiteboard first, then every built-in view, then 簡報", async () => {
+  it("lists the whiteboard first, then a note's views", async () => {
     render(<Note />);
     openMenu();
-    expect((await panel()).getAllByRole("button").map((el) => el.textContent).slice(0, 6)).toEqual(["Canvas", "Table", "Calendar", "Board", "Cards", "Slides"]);
-  });
-
-  it("a table is added at once under its own name and its tab opens", async () => {
-    render(<Note />);
-    openMenu();
-    fireEvent.click((await panel()).getByRole("button", { name: "Table" }));
-    await waitFor(() => expect(writes.create).toHaveBeenCalledWith({ kind: "node", id: NODE }, expect.objectContaining({ name: "Table", layout: "table", visible_fields: ["title", "status", "updated_at"] })));
-    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("new-id"));
+    expect((await panel()).getAllByRole("button").map((el) => el.textContent)).toEqual(["Canvas", "Slides", "Handwriting"]);
   });
 
   it("a kind the note already has opens the first such tab and adds nothing", async () => {
-    reply.views = [view("t1", "Shelf", "table"), view("t2", "Shelf 2", "table", 1)];
+    reply.views = [view("t1", "Shelf", "slides"), view("t2", "Shelf 2", "slides", 1)];
     render(<Note />);
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     openMenu();
-    fireEvent.click((await panel()).getByRole("button", { name: /^Table/ }));
+    fireEvent.click((await panel()).getByRole("button", { name: /^Slides/ }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith("t1"));
     expect(writes.create).not.toHaveBeenCalled();
   });
@@ -152,7 +143,7 @@ describe.each([["wide", false], ["phone", true]])("＋ on a note (%s)", (_name, 
   });
 
   it("choosing 手寫 then opening another tab of the same note: the view is added, that tab stays", async () => {
-    reply.views = [view("t1", "Shelf", "table")];
+    reply.views = [view("t1", "Shelf", "slides")];
     const answer = slowRead();
     const { rerender } = render(<Note />);
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));

@@ -10,7 +10,7 @@ import type { ConflictPayload } from "../hooks/useAttributeConflicts";
 import { useT, tn } from "../lib/i18n";
 import { Pressable } from "./ui";
 import ConflictItemHead from "./ConflictItemHead";
-import { fieldDisplayName } from "./viewLayoutKit";
+import { fieldDisplayName } from "../lib/builtInFieldLabels";
 import { nodeIndexOf } from "../lib/nodeIndex";
 
 type Translate = ReturnType<typeof useT>;

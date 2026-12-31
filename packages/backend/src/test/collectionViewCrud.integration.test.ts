@@ -142,21 +142,6 @@ describe.skipIf(!isTestDb)("saved-view CRUD via routes (DB)", () => {
     await del(tagId, id);
   });
 
-  it("a date column filter with a value that is not a date is saved and runs as matching nothing, not a 500", async () => {
-    // The view builder autosaves while a date is being typed ("2026-1").
-    const typing = [{ field: "updated_at", op: "gt", value: "2026-1" }];
-    const bad = [{ field: "updated_at", op: "gt", value: "2026-13-01" }];
-    const created = await post(tagId, { name: `Typing ${stamp}`, filters: typing });
-    expect(created.status).toBe(201);
-    const id = ((await created.json()) as { id: string }).id;
-    expect((await patch(tagId, id, { filters: bad })).status).toBe(200);
-    const run = await app.request(`/api/tags/${tagId}/views/${id}/exec`);
-    expect(run.status).toBe(200);
-    expect(((await run.json()) as { rows: unknown[] }).rows).toEqual([]);
-    expect((await patch(tagId, id, { filters: [{ field: "sort_order", op: "lt", value: "ten" }] })).status).toBe(200);
-    expect((await app.request(`/api/tags/${tagId}/views/${id}/exec`)).status).toBe(200);
-  });
-
   it("a tag takes no slides view (the 「簡報」 tab is a note's), refused 422 on create and on changing a view's layout", async () => {
     const refused = await post(tagId, { name: "Slides", layout: "slides" });
     expect(refused.status).toBe(422);

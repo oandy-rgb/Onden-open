@@ -15,16 +15,20 @@ async function dragDivider(page, x) {
   const divider = page.locator(".split-divider");
   await divider.waitFor();
   await page.locator(".split-pane .note-relations-children").getByText("子筆記甲", { exact: true }).waitFor();
-  // Children come from the first paint. The parent's outgoing link and
-  // the long note's two open tasks arrive with the rest of the local copy.
-  await page.locator(".split-pane .note-relations-extra").waitFor({ state: "visible" });
-  const info = page.locator(`.info-panel[data-note-id="${IDS.long}"] .info-fn`);
-  if (await info.isVisible()) await info.locator(".info-fn-count").filter({ hasText: /^2$/ }).first().waitFor();
+  // Children come from the first paint. The long note's two open tasks arrive with the rest of the local copy.
+  const info = page.locator(`.info-panel[data-note-id="${IDS.long}"] .note-margin-prose`);
+  if (await page.locator(`.info-panel[data-note-id="${IDS.long}"]`).isVisible()) await info.filter({ hasText: /2 個任務/ }).waitFor();
   const box = await divider.boundingBox();
   await page.mouse.move(box.x + box.width / 2, 160);
   await page.mouse.down();
   await page.mouse.move(x, 160, { steps: 5 });
   await page.mouse.up();
+}
+
+/** A dragged split is the one the app opens with from then on: closed again, or every later screen has two panes. */
+async function closeSplit(h) {
+  await h.page.locator(".app-topbar [data-pane-close]").click();
+  await h.page.locator(".split-pane").waitFor({ state: "detached" });
 }
 
 /** Open an address inside the app and wait until it has drawn something: the 筆記／任務 button, or what `ready` names. */
@@ -104,7 +108,7 @@ export const SCREENS = [
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
     await dragDivider(h.page, 1);
     await settle(h, 500);
-  } },
+  }, after: closeSplit },
   { id: "split-note-note-full", split: true, name: "並排：兩則筆記，滿版，右側最窄", async go(h) {
     if (h.phone) skip("手機沒有並排");
     await open(h, `${note(IDS.long)}&right=note:${IDS.parent}:content`);
@@ -115,7 +119,7 @@ export const SCREENS = [
     });
     await dragDivider(h.page, h.page.viewportSize().width - 1);
     await settle(h, 500);
-  } },
+  }, after: closeSplit },
   { id: "note-children", name: "筆記：有子筆記", go: (h) => open(h, note(IDS.parent), page => page.locator(".note-relations-children").getByText("子筆記甲", { exact: true })) },
   { id: "note-parent-picker", tablet: true, name: "筆記：打開「移到…」的上層清單（標題上方）", async go(h) {
     await open(h, note(IDS.childB));
@@ -142,9 +146,8 @@ export const SCREENS = [
     await open(h, note(IDS.parent));
     await click(h.page.getByRole("button", { name: "更多動作" }), "更多動作"); await settle(h);
   } },
-  { id: "info-features", name: "資訊欄：功能分頁", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "功能"); } },
-  { id: "info-tags", name: "資訊欄：標籤分頁", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "標籤"); } },
-  { id: "info-relations", name: "資訊欄：關係分頁", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "關係"); } },
+  { id: "info-related", name: "資訊欄：有關", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "有關"); } },
+  { id: "info-actions", name: "資訊欄：有關的＋", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "有關"); await click(h.page.getByRole("button", { name: "對這則做的事" }), "對這則做的事"); await settle(h); } },
   { id: "tree-expanded", name: "側欄筆記樹：展開、選取、長標題", async go(h) {
     await open(h, note(IDS.childB));
     await goList(h);
@@ -156,8 +159,6 @@ export const SCREENS = [
     await goList(h);
   } },
   { id: "tags-list", name: "標籤頁（列表）", async go(h) { await openTag(h); } },
-  { id: "tags-table", name: "標籤頁（表格檢視）", async go(h) { await openTag(h); await click(h.page.getByRole("button", { name: "新增檢視" }), "新增檢視"); await settle(h);
-    await click(h.page.getByText("表格", { exact: true }), "表格"); await settle(h, 1500); } },
   // The card is hidden everywhere else (env.mjs). It shows only to an account older than the build: build with
   // ONDEN_BUILT_AT_MS far in the future (see the README), or this screen has nothing to look at and says so.
   { id: "whats-new-card", name: "「這次更新」卡片（桌面）／「有新功能」小條（手機）浮在筆記上", async go(h) {
@@ -199,8 +200,8 @@ export const SCREENS = [
   { id: "slides", tablet: true, name: "簡報檢視", async go(h) {
     await open(h, note(IDS.long));
     if (h.phone) { await click(h.page.getByRole("button", { name: "資訊" }), "資訊"); await settle(h); }
-    const features = h.page.getByRole("tab", { name: "功能" }); // the info panel remembers its last tab
-    if (await features.count()) { await features.first().click(); await settle(h, 400); }
+    const add = h.page.getByRole("button", { name: "對這則做的事" });
+    if (await add.count()) { await add.first().click(); await settle(h, 400); }
     await click(h.page.getByRole("button", { name: /簡報/ }).or(h.page.getByRole("tab", { name: /簡報/ })), "簡報"); await settle(h, 1500);
   } },
   { id: "history", tablet: true, name: "歷史", async go(h) {
@@ -361,7 +362,7 @@ async function infoTab(h, name) {
   const toggle = h.page.getByRole("button", { name: "資訊", exact: true }).first();
   if (h.phone) { await click(toggle, "資訊"); await settle(h); }
   else if ((await toggle.getAttribute("aria-pressed").catch(() => null)) === "false") { await toggle.click(); await settle(h); }
-  await click(h.page.getByRole("tab", { name }).or(h.page.getByRole("button", { name, exact: true })), `資訊欄的「${name}」`);
+  await click(h.page.getByRole("tab", { name }), `資訊欄的「${name}」`);
   await settle(h);
 }
 async function openTag(h) {

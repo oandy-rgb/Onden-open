@@ -9,7 +9,7 @@
 //           the legacy shape) OR a { op, value } clause. Operators are the
 //           shared filter compiler's set: eq/ne/contains/empty/nempty plus
 //           the range ops gt/gte/lt/lte (so year>=2020 / overdue-before-today
-//           are expressible). Always the same compiler as executeView — one
+//           are expressible). Always the same compiler as runWorkspaceQuery — one
 //           operator dialect, not a 2nd.
 //   sort  — sort field; "-prefix" for descending. Built-in columns sort
 //           directly; any other field sorts by that node_attribute value

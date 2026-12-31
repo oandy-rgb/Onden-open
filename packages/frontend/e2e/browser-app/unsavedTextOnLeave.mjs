@@ -1,5 +1,5 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/unsavedTextOnLeave.mjs [chromium|mobile-chrome] [--dir dist-browser]
-// Text typed into an attribute box and a table cell, then the page is hidden and closed WITHOUT leaving the box (no
+// Text typed into an attribute box, then the page is hidden and closed WITHOUT leaving the box (no
 // blur, no Enter), is there when the app is opened again: in the box and on the server side of the browser app.
 // mobile-chrome is Chromium with Pixel 5's window, touch and pixel ratio: an emulation, not a phone.
 // Exit code 1 when a check fails; 2 when the browser cannot start.
@@ -23,8 +23,8 @@ try { browser = await playwright.chromium.launch(); } catch (error) { console.lo
 const site = await serve(resolve(here, "../..", dirArg > 0 ? process.argv[dirArg + 1] : "dist-browser"));
 const context = await browser.newContext(contextOptions(vp));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const TAG = id(7001), NOTE = id(7002), PARENT = id(7003), ROW = id(7004);
-const ATTRIBUTE_TEXT = "離開前打的屬性文字", CELL_TEXT = "離開前打的儲存格文字";
+const TAG = id(7001), NOTE = id(7002);
+const ATTRIBUTE_TEXT = "離開前打的屬性文字";
 
 const openPage = async (path) => {
   const page = await context.newPage();
@@ -49,15 +49,11 @@ const attributeValue = (page, nodeId, key) => page.evaluate(async ({ nodeId, key
 }, { nodeId, key });
 const until = async (probe, ms = 20_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await probe()) return true; await new Promise((r) => setTimeout(r, 400)); } return false; };
 
-// Setup: a tag with a text field on a note; a parent note whose table view lists a child's "price".
+// Setup: a tag with a text field on a note.
 let page = await openPage("");
 await call(page, "POST", "/api/tags", { id: TAG, name: "離開測試" });
 await call(page, "PATCH", `/api/tags/${TAG}/schema`, { fields: [{ name: "topic", type: "text" }] });
 await call(page, "POST", "/api/nodes", { id: NOTE, title: "屬性測試筆記", markdown: "內文", tag_ids: [TAG] });
-await call(page, "POST", "/api/nodes", { id: PARENT, title: "表格測試筆記", markdown: "" });
-await call(page, "POST", "/api/nodes", { id: ROW, title: "表格列", markdown: "", parent_id: PARENT });
-await call(page, "PUT", `/api/nodes/${ROW}/attributes/price`, { value: "1", value_type: "text" });
-const view = await call(page, "POST", `/api/nodes/${PARENT}/views`, { name: "表格", layout: "table", visible_fields: ["title", "price"] });
 await waitSaved(page);
 await page.close();
 
@@ -73,20 +69,6 @@ check(await box.evaluate((el) => document.activeElement === el), "the attribute 
 await leave(page);
 page = await openPage(`?view=notes&node=${NOTE}&lens=editor`);
 check(await until(async () => (await attributeValue(page, NOTE, "topic")) === ATTRIBUTE_TEXT), "the attribute text is stored after the page was closed", String(await attributeValue(page, NOTE, "topic")));
-await page.close();
-
-// 2. A table cell.
-page = await openPage(`?view=notes&node=${PARENT}&lens=editor&tab=${view.id}`);
-const cell = page.locator(".cv-table-cell-edit").first();
-await cell.waitFor({ state: "visible", timeout: 30_000 });
-await cell.click();
-const input = page.locator(".cv-table-cell-input");
-await input.fill(CELL_TEXT);
-check(await input.evaluate((el) => document.activeElement === el), "the table cell still has focus (no blur before leaving)");
-await leave(page);
-page = await openPage(`?view=notes&node=${PARENT}&lens=editor&tab=${view.id}`);
-check(await until(async () => (await attributeValue(page, ROW, "price")) === CELL_TEXT), "the table cell text is stored after the page was closed", String(await attributeValue(page, ROW, "price")));
-check(await until(async () => (await page.locator(".cv-table-cell-edit").first().innerText().catch(() => "")).includes(CELL_TEXT)), "the table shows the text when reopened");
 await page.close();
 
 await browser.close();

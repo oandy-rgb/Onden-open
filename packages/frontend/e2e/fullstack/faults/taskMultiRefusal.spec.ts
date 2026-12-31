@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { H, ready, openInfoFunctions, expectOfflineReady, expectOffline, pendingCount, expectNoPending, expectOnline } from "../helpers";
+import { H, ready, expectOfflineReady, expectOffline, pendingCount, expectNoPending, expectOnline } from "../helpers";
 import { FAULTS_TAG, setPageOffline, skipUnlessRequested } from "./faultKit";
 
 test.beforeEach(skipUnlessRequested);
@@ -18,9 +18,8 @@ test("a refused tick leaves the next queued line checked through another device'
     const box = (title: string) => page.locator(".cm-line", { hasText: title }).locator(".cm-task-box");
     await expect(box("Read")).not.toBeChecked();
     await expect(box("Write")).not.toBeChecked();
-    await openInfoFunctions(page);
-    const count = page.locator(".info-fn-head", { hasText: "Tasks" }).locator(".info-fn-count");
-    await expect(count).toHaveText("2");
+    const count = page.locator(".note-margin-prose");
+    await expect(count).toContainText("2 tasks");
     await expectOfflineReady(page);
     await expectNoPending(page);
     const start = await page.evaluate(() => performance.timeOrigin);
@@ -72,7 +71,7 @@ test("a refused tick leaves the next queued line checked through another device'
     await expect(box("Read")).toBeVisible();
     await expect(box("Read")).not.toBeChecked();
     await expect(box("Write")).toBeChecked();
-    await expect(count).toHaveText("1");
+    await expect(count).toContainText("1 task");
     await page.screenshot({ path: info.outputPath("sibling-pending.png") });
 
     await setPageOffline(page, true);
@@ -97,7 +96,7 @@ test("a refused tick leaves the next queued line checked through another device'
     await expect(box("Read")).not.toBeChecked();
     await expect(box("Write")).toBeChecked();
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
-    await expect(count).toHaveText("1");
+    await expect(count).toContainText("1 task");
     await page.screenshot({ path: info.outputPath("sibling-saved.png") });
   } finally {
     await request.delete(`/api/nodes/${note.id}`, H);

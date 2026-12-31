@@ -3,10 +3,9 @@
 // only thing that runs it (backend services/collectionViewQuery.ts
 // runWorkspaceQuery). Served from `@onden/markdown/contract`. The saved-view
 // settings and the onden-query block each produce their own shape today;
-// queryFromView / queryFromQueryBlock turn either into this one without losing
+// queryFromQueryBlock turns a query block into this one without losing
 // anything the server reads.
 //
-//   const query = queryFromView({ tagId }, view, { limit: 200, offset: 0 });
 //   const page = await runWorkspaceQuery(actor, workspaceId, query, { columns });
 //
 // Reading rules a spec can count on, whoever runs it:
@@ -173,20 +172,7 @@ function readSource(s: unknown): QuerySource | null {
   }
 }
 
-// ── the two shapes in use today ─────────────────────────────────────────────
-
-/** The query half of a saved view (its stored `filters` and `sorts`; layout, columns and grouping are the view's own). */
-export type ViewQueryConfig = { filters?: readonly QueryFilter[] | null; sorts?: readonly QuerySort[] | null };
-
-/** A saved view as a spec: a tag's view lists the tag's members, a note's view the note's children. */
-export function queryFromView(source: { tagId: string } | { parentId: string }, view: ViewQueryConfig, page: QueryPage): WorkspaceQuery {
-  return {
-    source: "tagId" in source ? { kind: "tag", tagId: source.tagId } : { kind: "subtree", rootId: source.parentId, depth: "children" },
-    filters: (view.filters ?? []).map((f) => ({ field: f.field, op: f.op, ...(f.value === undefined ? {} : { value: f.value }) })),
-    sorts: (view.sorts ?? []).map((s) => ({ field: s.field, dir: s.dir === "desc" ? "desc" : "asc" })),
-    page: { limit: page.limit, offset: page.offset },
-  };
-}
+// ── the query block's shape ─────────────────────────────────────────────────
 
 /** What an onden-query block sends (backend nodeQuerySchema; parseQuerySpec builds it from the block's text). */
 export type QueryBlockBody = {

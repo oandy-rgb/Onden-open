@@ -1,0 +1,80 @@
+/* The one-line 「add a note」 of a tag's page (QuickAddRow). */
+.cv-quickadd {
+  margin-top: var(--ac-space-2);
+}
+.cv-quickadd-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-4);
+  padding: var(--ac-space-4) var(--ac-space-5);
+  background: var(--ac-surface);
+  border: var(--ac-border-thin) dashed var(--ac-field-line);
+  border-radius: var(--ac-radius-md);
+}
+.cv-quickadd-input-wrap:focus-within {
+  border-style: solid;
+  border-color: var(--ac-accent);
+}
+/* The box wears the focus ring for the field in it (the field's own is off below). */
+.cv-quickadd-input-wrap:has(.cv-quickadd-input:focus-visible) {
+  outline: var(--ac-focus-outline);
+  outline-offset: var(--ac-focus-inset);
+}
+.cv-quickadd-icon {
+  color: var(--ac-muted);
+  flex-shrink: 0;
+}
+.cv-quickadd-input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  font: inherit;
+  font-size: var(--ac-fs-small);
+  color: var(--ac-ink);
+}
+/* Touch: the field itself is 44px tall (the box's padding is not part of what the input answers to). */
+@media (pointer: coarse) {
+  .cv-quickadd-input-wrap { padding-block: 0; }
+  .cv-quickadd-input { min-height: var(--ac-tap); }
+}
+.cv-quickadd-input::placeholder { color: var(--ac-muted); }
+.cv-quickadd-input[aria-busy="true"] { opacity: var(--ac-opacity-disabled); }
+.cv-quickadd-hint {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--onden-motion-fast) var(--onden-motion-ease);
+}
+.cv-quickadd-input-wrap:focus-within .cv-quickadd-hint { opacity: var(--ac-opacity-dim); }
+.cv-quickadd-hint kbd {
+  font-size: var(--ac-fs-xs);
+  color: var(--ac-muted);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-sm);
+  padding: 0 var(--ac-space-2);
+  background: var(--ac-raised);
+}
+.cv-quickadd-error {
+  display: block;
+  margin-top: var(--ac-space-2);
+}
+
+.cv-quickadd--slim { margin-top: 0; }
+.cv-quickadd--slim .cv-quickadd-input-wrap { border: 0; border-radius: 0; padding: 0 var(--ac-space-5); min-height: 36px; background: none; }
+.cv-quickadd-open {
+  display: flex;
+  align-items: center;
+  gap: var(--ac-space-4);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--ac-space-5);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--ac-fs-small);
+  color: var(--ac-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.cv-quickadd-open:hover { color: var(--ac-ink); }

@@ -21,7 +21,7 @@ import { letAiIn } from "./helpers/spaceFixtures.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { memberTagIds } from "../services/tagHierarchy.js";
 import { LISTED_NODE_SQL } from "../spine/reservedNodes.js";
-import { executeView } from "../services/collectionViewQuery.js";
+import { runFilteredQuery } from "./helpers/runFilteredQuery.js";
 import { searchNodes } from "../services/nodeSearch.js";
 import { gatherTag } from "../services/harness/scope.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
@@ -153,7 +153,7 @@ describe.skipIf(!isTestDb)("tag membership matches the frontend's Bases file.has
         expect(listed).not.toContain(defId);
         expect(listed).not.toContain(ids.get("course"));
       }
-      const view = await executeView({
+      const view = await runFilteredQuery({
         workspaceId, tagId: ids.get("course")!, filters: [], sorts: [], visibleFields: [], limit: 200,
         actor: await nativeOwnerActor(workspaceId), within: [defId, ...keyOf.keys()],
       });

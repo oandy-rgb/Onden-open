@@ -1,21 +1,17 @@
-// AI switched off (modules/ai): the info panel has no AI tab and never lands on it, and
+// AI switched off (modules/ai): the info panel never lands on the AI tab, and
 // the "ai" shell feature follows the workspace's module list. The census of every other entry
 // point is moduleOffNoTrace.test.ts.
 import { describe, expect, it } from "vitest";
-import { infoTabsFor, initialInfoTab } from "../lib/infoPanel";
+import { initialInfoTab } from "../lib/infoPanel";
 import { shellFeatureOnIn } from "../lib/shellFeatures";
 import { moduleFilterFor, moduleStatusFor } from "../modules";
 
-const nothingElse = { hasFunctions: false, hasTags: false, hasRelations: false };
 
 describe("AI off", () => {
-  it("the info panel has no AI tab and a saved AI pick is ignored", () => {
-    expect(infoTabsFor(true)).toContain("ai");
-    expect(infoTabsFor(false)).not.toContain("ai");
-    expect(initialInfoTab("ai", nothingElse, false)).toBe("relations");
-    expect(initialInfoTab("ai", nothingElse, true)).toBe("ai");
-    expect(initialInfoTab(null, nothingElse, true)).toBe("ai");
-    expect(initialInfoTab("tags", nothingElse, false)).toBe("tags");
+  it("a saved AI pick is ignored: 「有關」 opens", () => {
+    expect(initialInfoTab("ai", false)).toBe("related");
+    expect(initialInfoTab("ai", true)).toBe("ai");
+    expect(initialInfoTab(null, true)).toBe("related");
   });
 
   it("the ai feature is on only while the module list has it", () => {

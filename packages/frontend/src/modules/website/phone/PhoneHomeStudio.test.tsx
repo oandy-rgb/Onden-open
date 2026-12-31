@@ -200,18 +200,7 @@ describe("each action saves a valid design through the desktop studio's writer, 
     expect((chrome.legacy_home!.content[0]!.props.items as PuckComponentData[])[0]!.props.noteId).toBe("beta");
     expect(lastSaved().chrome_base).toBe("r1");
   });
-  it("swaps a tag view: the tag, then one of its views", async () => {
-    viewsList.mockImplementation(async () => ({ views: [{ id: "vw1", name: "作品牆", layout: "gallery" }] }));
-    render(<Screen />);
-    fireEvent.click(within(row("s2")).getByRole("button", { name: /換標籤檢視/ }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /作品/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "作品牆" }));
-    expect(rowTitles()[1]).toBe("標籤檢視：作品");
-    await saveNow();
-    const props = (savedValid().legacy_home!.content[1]!.props.items as PuckComponentData[])[0]!.props;
-    expect(props).toMatchObject({ tagId: "tB", viewId: "vw1", viewKind: "cards" });
-  });
-  it("a tag with no saved views is chosen at once, with its default view", async () => {
+  it("swaps a tag view: the tag is chosen at once", async () => {
     render(<Screen />);
     fireEvent.click(within(row("s2")).getByRole("button", { name: /換標籤檢視/ }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /作品/ }));

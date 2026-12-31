@@ -2552,33 +2552,6 @@
         ]
       }
     },
-    "GET /api/nodes/:id/views/:viewId/exec": {
-      "status": 200,
-      "shape": {
-        "next": "null",
-        "rows": [
-          {
-            "attributes": {},
-            "created_at": "string",
-            "id": "string",
-            "slug": "string",
-            "title": "string",
-            "updated_at": "string"
-          }
-        ],
-        "total": "number",
-        "view": {
-          "field_meta": {},
-          "group_by": "null",
-          "group_field_options": "null",
-          "layout": "string",
-          "layout_config": {},
-          "visible_fields": [
-            "unknown"
-          ]
-        }
-      }
-    },
     "GET /api/peer/devices": {
       "status": 200,
       "shape": {
@@ -4509,7 +4482,6 @@
     "GET /api/rss/opml": "xml download",
     "GET /api/site/search.idx/*": "answered 404 for the seeded ids; no success shape recorded",
     "GET /api/skills/:id/skill.md": "markdown download",
-    "GET /api/snapshot": "lines of JSON, one message a line (owner only; services/stampedSnapshotStream.ts)",
-    "GET /api/tags/:tagId/views/:viewId/exec": "answered 404 for the seeded ids; no success shape recorded"
+    "GET /api/snapshot": "lines of JSON, one message a line (owner only; services/stampedSnapshotStream.ts)"
   }
 }

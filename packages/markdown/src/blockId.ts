@@ -6,6 +6,7 @@
 // text (legacyBlockIds.ts, blocks.ts readLegacyIds) and the summaries that cut
 // them from old text — uses these, so they cannot disagree on what an id is.
 
+import { blockFunctionNamed, type BlockFunction } from "./blockFunctions.js";
 import { isTagList } from "./text.js";
 
 /** The characters of an id, as a RegExp character-class body. */
@@ -46,18 +47,98 @@ export function trailingBlockId(text: string, from = 0, to = text.length): { id:
 }
 
 // What the app writes after the words of a block, at a line's end: the `{tag}`
-// slot (`{task}`, `{考點, 複習}`; blocks.ts owns the full grammar, this is the
-// cheap string test for text shown small) and the `^id`, or either alone. A run
-// of blanks starts only at its first blank, so a long run is read once.
-const BEFORE = "(?:^|(?<![ \\t])[ \\t]+)";
-const LINE_TRAILERS = new RegExp(`(?:${BEFORE}\\{([^{}\\n]{1,200})\\}(?:[ \\t]+\\^${BLOCK_ID_PATTERN})?|${BEFORE}\\^${BLOCK_ID_PATTERN})[ \\t]*$`, "gm");
+// slot (`{考點, 複習}`; blocks.ts owns the full grammar), the `{{function}}`s
+// (blockFunctions.ts) and the `^id`.
 
-/** `text` without the `{tag}` and `^id` that end any of its lines
- *  (`買牛奶 {task} ^ffb6f7` → `買牛奶`). For text shown as prose (summaries,
+/** One group of the run that ends a line: a `{{function}}`, or (`fn` null) the one `{…}` tag slot. */
+type TrailingGroup = { from: number; to: number; fn: BlockFunction | null };
+
+const isOpen = (c: string | undefined) => c === "{" || c === "｛";
+const isClose = (c: string | undefined) => c === "}" || c === "｝";
+const isBrace = (c: string | undefined) => isOpen(c) || isClose(c);
+
+/** The `{{name}}` closing exactly at `end` (full-width braces count too), when the name is a function. */
+function functionGroup(text: string, lineStart: number, end: number): TrailingGroup | null {
+  if (!isClose(text[end - 1]) || !isClose(text[end - 2])) return null;
+  let i = end - 3;
+  while (i >= lineStart && !isBrace(text[i]) && text[i] !== "\n") i--;
+  if (i - 1 < lineStart || !isOpen(text[i]) || !isOpen(text[i - 1]) || (i - 2 >= lineStart && isOpen(text[i - 2]))) return null;
+  const fn = blockFunctionNamed(text.slice(i + 1, end - 2));
+  return fn && { from: i - 1, to: end, fn };
+}
+
+/** The `{…}` closing exactly at `end` with no brace or newline inside, when it holds tag entries. */
+function tagGroup(text: string, lineStart: number, end: number): TrailingGroup | null {
+  if (text[end - 1] !== "}") return null;
+  for (let i = end - 2; i >= lineStart; i--) {
+    const c = text[i];
+    // `{{task}` is a function half typed, not the tag `{task}` after a stray brace.
+    if (c === "{") return isTagList(text.slice(i + 1, end - 1)) && !(isOpen(text[i - 1]) && i > lineStart && blockFunctionNamed(text.slice(i + 1, end - 1)))
+      ? { from: i, to: end, fn: null } : null;
+    if (c === "}" || c === "\n") return null;
+  }
+  return null;
+}
+
+/** The `{{function}}`s and the `{…}` that end the line `[lineStart, end)`, in the order written: at most one `{…}`, any
+ *  number of functions, blanks between them allowed. Read from the end, so whatever is none of these (an unknown
+ *  `{{abc}}`, program text in braces) ends the run and stays text, with all that precedes it. Linear. */
+export function trailingGroups(text: string, lineStart: number, end: number): TrailingGroup[] {
+  const groups: TrailingGroup[] = [];
+  let at = end;
+  let tagged = false;
+  for (;;) {
+    const group: TrailingGroup | null = functionGroup(text, lineStart, at) ?? (tagged ? null : tagGroup(text, lineStart, at));
+    if (!group) return groups.reverse();
+    tagged ||= group.fn === null;
+    groups.push(group);
+    at = group.from;
+    while (at > lineStart && (text[at - 1] === " " || text[at - 1] === "\t")) at--;
+  }
+}
+
+const TAG_SLOT_MAX = 200;
+
+const isBlank = (c: string | undefined) => c === " " || c === "\t";
+
+/** One line without what ends it: the run (trailingGroups) and an `^id` after it, or an `^id` alone, each with the
+ *  blanks before. With `glued` false a run or id written against a word stays (program text, not a mark). */
+function cutLine(line: string, glued: boolean): { kept: string; groups: TrailingGroup[] } {
+  let end = line.length;
+  while (end > 0 && isBlank(line[end - 1])) end--;
+  const id = trailingBlockId(line, 0, end);
+  let at = end;
+  if (id && isBlank(line[id.start - 1] ?? " ")) {
+    at = id.start;
+    while (at > 0 && isBlank(line[at - 1])) at--;
+  }
+  const all = trailingGroups(line, 0, at);
+  // `{}` and a `{…}` longer than a tag list ever is (TAG_SLOT_MAX) are words shown as written, and so is what precedes them.
+  let kept = all.length;
+  while (kept > 0 && (all[kept - 1]!.fn || (all[kept - 1]!.to - all[kept - 1]!.from > 2 && all[kept - 1]!.to - all[kept - 1]!.from <= TAG_SLOT_MAX + 2))) kept--;
+  const groups = all.slice(kept);
+  let from = groups.length ? groups[0]!.from : at;
+  if (groups.length === 0 && at === end) return { kept: line, groups };
+  if (!glued && groups.length && from > 0 && !isBlank(line[from - 1])) return { kept: line, groups: [] };
+  while (from > 0 && isBlank(line[from - 1])) from--;
+  return { kept: line.slice(0, from), groups };
+}
+
+/** `text` without the `{tag}`, `{{function}}` and `^id` that end any of its lines
+ *  (`買牛奶 {{task}} ^ffb6f7` → `買牛奶`). For text shown as prose (summaries,
  *  snippets, backlink previews), never for editing. One pass, linear. */
 export function withoutLineTrailers(text: string): string {
   // A `{…}` that does not hold tags (program text) is words of the line: it stays.
-  return text.replace(LINE_TRAILERS, (whole, inner: string | undefined) => (inner === undefined || isTagList(inner) ? "" : whole));
+  return text.split("\n").map((line) => {
+    // a CRLF line: its marks end before the `\r`, which stays
+    const cr = line.endsWith("\r") ? "\r" : "";
+    return cutLine(cr ? line.slice(0, -1) : line, false).kept + cr;
+  }).join("\n");
+}
+
+/** withoutLineTrailers of one line that may write its marks against the last word (`考點{a}`): for a title or a label. */
+export function withoutTrailingRun(line: string): string {
+  return cutLine(line, true).kept;
 }
 
 /** The tags named between the braces of a `{…}` that isTagList accepts. */
@@ -66,7 +147,9 @@ export function splitTags(inner: string): string[] {
   return [...new Set(inner.split(",").map((t) => t.trim()).filter((t) => t && !t.includes(":")))];
 }
 
-/** The tags written in the `{…}` that end any line of `text`: a cheap string read, like withoutLineTrailers, not a parse. */
+/** The tags and functions (by their English name) written at the end of any line of `text`: a cheap string read, like
+ *  withoutLineTrailers, not a parse. */
 export function lineTrailerTags(text: string): string[] {
-  return [...text.matchAll(LINE_TRAILERS)].flatMap(([, inner]) => (inner !== undefined && isTagList(inner) ? splitTags(inner) : []));
+  return text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line)).flatMap((line) => cutLine(line, false).groups
+    .flatMap((g) => (g.fn ? [g.fn] : splitTags(line.slice(g.from + 1, g.to - 1)))));
 }

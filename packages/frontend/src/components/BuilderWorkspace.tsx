@@ -1,4 +1,5 @@
 import { confirmDialog } from "./ConfirmDialog";
+import { closeNoteInfo, openNoteInfo, useNoteInfoOpen } from "../lib/notePhoneAi";
 import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { lazyWithReload, markWorkspaceShown } from "../lib/lazyWithReload";
@@ -39,7 +40,6 @@ import { useSettingsDialog } from "../hooks/useSettingsDialog";
 import { useSidebarDrag } from "../hooks/useSidebarDrag";
 import { useStableCallback, useStableHandlers } from "../hooks/useStableCallback";
 import { useUiMode } from "../hooks/useUiMode";
-import { usePhoneInfoScreen } from "../hooks/usePhoneInfoScreen";
 import { readLocation, readRightFromUrl, setGraphFocus, useUrlSync } from "../hooks/useUrlLocation";
 import { useWorkspaceCommands } from "../hooks/useWorkspaceCommands";
 import { useWorkspaceFocus } from "../hooks/useWorkspaceFocus";
@@ -206,7 +206,11 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     ? (overviewMobileTab === "list" ? "edit" : overviewMobileTab)
     : overviewMobileTab === "edit" && notesView === "canvas" ? "edit" : "list";
 
-  const { closeInfo, setNoteFromHistory } = usePhoneInfoScreen({ phone: phoneLayout, tab: displayedMobileTab, selectedId, setTab: setOverviewMobileTab, setSelectedId });
+  // Back or Forward onto another note shows its content.
+  const setNoteFromHistory = useStableCallback((id: string | null) => {
+    if (id !== selectedId) setOverviewMobileTab("edit");
+    setSelectedId(id);
+  });
   // The address names the page (the note whose board is open), not the card picked on it: a card is no page, so picking
   // one or clicking the empty board neither changes the address nor adds a history entry, and a reload returns to the board.
   const addressedId = displayedMobileTab === "list" ? selectedId : pageId;
@@ -218,6 +222,10 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     `${mode}|${displayedMobileTab}|${displayedMobileTab === "list" ? "" : selectedId ?? selectedTag?.id ?? ""}`,
     displayedMobileTab === "list" ? null : selectedId,
   );
+
+  // The phone's info sheet belongs to the page it was opened on: going anywhere else closes it.
+  const infoOpen = useNoteInfoOpen();
+  useEffect(() => { closeNoteInfo(); }, [phoneLayout, mode, pageId, notesView, viewTab, displayedMobileTab]);
 
   // The sidebar's drag state and group expansion live here, not in the
   // sidebar: it remounts on every mode switch.
@@ -364,22 +372,34 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   const fullPage = pageLayout(mode) === "full";
   const { showsSelection } = panes;
   const inspectorShown = splitOn ? panes.inspectorVisible : !fullPage && panes.inspectorOpen && !!selectedNode && showsSelection;
+  const inspectorProps = {
+    node: inspectorNode,
+    noHeadings: activeRight ? activeRight.kind !== "note" || activeRight.tab === "canvas" : !(mode === "notes" && notesView === "editor"),
+    nav: activeRight ? { followLink: openActiveNote, showBoardInLens: (id: string) => { splitView.openRight({ kind: "note", id, tab: "canvas" }); } } : focus,
+    setMode: openActivePage,
+    refresh,
+    onOpenFullRelations: (id: string) => {
+      if (activeRight) splitView.openRight({ kind: "page", mode: "graph", nodeId: id, focusId: id });
+      else { setGraphFocus(id); setMode("graph"); }
+    },
+    onRunNoteCommand: modules.runNoteCommand,
+  };
+  // 「開在旁邊」 is the side the person is not reading.
+  const openBeside = phoneLayout ? undefined : (id: string) => {
+    if (activeRight) focus.followLink(id);
+    else splitView.openRight({ kind: "note", id, tab: "content" });
+  };
   const inspectorEl = (
     <WorkspaceInspector
-      node={inspectorNode}
+      {...inspectorProps}
       collapsed={panes.inspectorCollapsed}
-      onScreen={phoneLayout ? displayedMobileTab === "info" : inspectorShown && !panes.inspectorCollapsed}
-      noHeadings={activeRight ? activeRight.kind !== "note" || activeRight.tab === "canvas" : !(mode === "notes" && notesView === "editor")}
-      nav={activeRight ? { followLink: openActiveNote, showBoardInLens: id => { splitView.openRight({ kind: "note", id, tab: "canvas" }); } } : focus}
-      setMode={openActivePage}
-      refresh={refresh}
-      onOpenFullRelations={(id) => {
-        if (activeRight) splitView.openRight({ kind: "page", mode: "graph", nodeId: id, focusId: id });
-        else { setGraphFocus(id); setMode("graph"); }
-      }}
-      onShowContent={displayedMobileTab === "info" ? closeInfo : undefined}
-      onRunNoteCommand={modules.runNoteCommand}
+      onScreen={!phoneLayout && inspectorShown && !panes.inspectorCollapsed}
+      onOpenBeside={openBeside}
     />
+  );
+  // A phone draws the same panel as a bottom sheet over the note.
+  const infoSheet = phoneLayout && infoOpen && (
+    <WorkspaceInspector {...inspectorProps} node={inspectorNode ?? focus.pageNode} noHeadings={false} collapsed={false} sheet={closeNoteInfo} />
   );
   const sidebarEl = (
     <WorkspaceSidebar
@@ -413,10 +433,8 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // Each column's switch sits at its own side of the top bar (decisions-ui.md):
   // the info panel's is the right end, a toggle for the pane beside the note,
   // absent on a full page. Phone: the one way to Info from the note page (what
-  // the Info tab does) stays in the note header; the screen replaces the note,
-  // so the button is never "pressed" while it can be tapped.
-  const showInfo = () => { setOverviewMobileTab("info"); panes.showInspector(); };
-  const phoneInfoButton = phoneLayout ? { pressed: false, onToggle: showInfo } : undefined;
+  // the Info tab does) stays in the note header and opens and closes the sheet.
+  const phoneInfoButton = phoneLayout ? { pressed: infoOpen, onToggle: infoOpen ? closeNoteInfo : openNoteInfo } : undefined;
   const noteActionsWired = { ...noteActions, inspectorToggle: phoneInfoButton };
   // The top bar's two cells: the columns of the page in use when it has its own (lib/pageColumns), else the
   // shell's notes list and info panel.
@@ -497,10 +515,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
           <NotesWorkspace
             splitPage={splitPage}
             sidebar={sidebarEl}
-            inspector={splitOn ? null : inspectorEl}
+            inspector={splitOn || phoneLayout ? null : inspectorEl}
             mobileTab={displayedMobileTab}
             ui={uiMode}
-            onCloseInfo={closeInfo}
             nav={focus}
             panes={panes}
             welcomeActions={{ refresh, create, openDailyNote }}
@@ -555,6 +572,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             every other lens it renders here as the workspace-grid col-3 sibling.
             Mutually exclusive by mode, so the same element never double-mounts. */}
         {!splitOn && mode !== "notes" && !fullPage && showsSelection && inspectorEl}
+        {infoSheet}
         <SideDrawers
           eventsOpen={eventsOpen}
           onCloseEvents={() => setEventsOpen(false)}

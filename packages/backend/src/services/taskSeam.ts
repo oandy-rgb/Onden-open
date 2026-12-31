@@ -29,7 +29,7 @@ export type TaskSeam = {
    *  as before migration 191. Never resolved to a tag. */
   lineWords(workspaceId: string): Promise<readonly string[]>;
   /** Whether a checkbox line carrying one of those words is a task in this
-   *  workspace: false when the module is off here. The words are never resolved to a tag either way. The word written for a new task line is tasksStore.taskLineWord. */
+   *  workspace: false when the module is off here. The words are never resolved to a tag either way. A new task line is written `{{task}}`; these words are the older `{…}` form. */
   linesAreTasks(workspaceId: string): Promise<boolean>;
   /** Bring the note's line-made tasks in step with its task lines. Call in the
    *  note's write transaction, after its block nodes are synced. */

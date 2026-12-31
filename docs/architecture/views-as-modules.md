@@ -1,5 +1,9 @@
 # 視圖模組：月曆、看板、卡片也是標籤的功能（設計草案）
 
+> 2026-12-31：表格、看板、卡片、月曆四種版面已拿掉（擁有者決定，#4008），「視圖模組」這個概念不再有成員。存著的檢視紀錄
+> 一筆都不刪：伺服器照常收下與帶著（`@onden/markdown` 的 `isRetiredViewLayout` 是唯一分辨「以前有過」和「亂填」的地方），
+> 畫面不畫。下文是歷史設計。
+>
 > 狀態：已被取代（檢視改成「功能引用」，migration 188；見 [function-references-2026-11-02.md](proposals/function-references-2026-11-02.md)；現行的規則見 [module-library.md](module-library.md)）。下文的 `syncViewModuleExtends`、`pickDateField` 已不存在。
 
 > 2026-11-12（功能引用表 B2，遷移 188）：已存檢視不再放在 `content_nodes.collection_views`，改成 `function_refs` 的一列

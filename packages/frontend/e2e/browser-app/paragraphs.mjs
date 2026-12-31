@@ -47,9 +47,9 @@ try {
   for (let i = 0; i < 60; i++) { const st = await api("/api/browser-app/state"); if (!st.json.unsaved && st.json.lastSavedAt !== null) break; await page.waitForTimeout(400); }
   await page.goto(`${site.base}?view=notes&node=${id}`);
   await page.getByText("二分搜尋每次砍半").first().waitFor({ timeout: 60_000 }).catch(() => {});
-  // The panel's 「標籤」 tab holds 本篇的段落 (the first tab is 「功能」).
-  await page.locator(".info-panel-tab", { hasText: "標籤" }).first().click({ timeout: 10_000 }).catch(() => {});
-  const panel = page.locator(".info-relations-section", { has: page.locator("#info-paragraphs") });
+  // 本篇的段落 is at the bottom of 「有關」, folded.
+  await page.locator(".note-margin-fold").first().click({ timeout: 10_000 }).catch(() => {});
+  const panel = page.locator(".note-margin-paragraphs");
   const shown = await panel.waitFor({ timeout: 20_000 }).then(() => true).catch(() => false);
   check(engine === "chromium" ? "the info panel shows 本篇的段落" : "本篇的段落 on the phone-size window (reported)", engine === "chromium" ? shown : true, shown ? "visible" : "not on this layout");
   if (shown) {

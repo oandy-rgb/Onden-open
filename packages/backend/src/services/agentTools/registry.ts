@@ -21,7 +21,6 @@ import { suggestEdit } from "./suggestEdit.js";
 import { commentOnNote } from "./commentOnNote.js";
 import { applyTag } from "./applyTag.js";
 import { removeTag } from "./removeTag.js";
-import { queryView } from "./queryView.js";
 import { listChildren } from "./listChildren.js";
 import { listSpaces } from "./listSpaces.js";
 import { listSuggestions } from "./listSuggestions.js";
@@ -31,7 +30,7 @@ import { getSessionLog, listMySessions } from "./sessionMemory.js";
 import { ModuleNotImportedError } from "../workspaceModules.js";
 import { withoutAiWithheld } from "../harness/index.js";
 
-// Built-in registry. Day 4-5 adds write tools (updateNode/applyTag/queryView).
+// Built-in registry. Day 4-5 adds write tools (updateNode/applyTag).
 // Third-party tools register via `register(tool)` once the plugin API lands
 // (project_feature_plugin_api).
 
@@ -86,7 +85,6 @@ registerCore(suggestEdit as AgentTool);
 registerCore(commentOnNote as AgentTool);
 registerCore(applyTag as AgentTool);
 registerCore(removeTag as AgentTool);
-registerCore(queryView as AgentTool);
 // Browsing: the notes under a note or space, the spaces the agent reaches, and what became of its suggestions (all read-only).
 registerCore(listChildren as AgentTool);
 registerCore(listSpaces as AgentTool);

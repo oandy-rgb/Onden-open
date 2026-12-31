@@ -18,11 +18,9 @@ import { copyUrl } from "../copyUrl";
 import SitePublishDialog from "../SitePublishDialog";
 import { saveStatusKey } from "../studio/designAutosave";
 import { buildEditorMeta, referencedNoteIds } from "../studio/editorData";
-import { loadSavedViews } from "../studio/savedViews";
 import SiteImageField from "../studio/SiteImageField";
 import { SiteScope } from "../studio/SiteScope";
 import StyleChoices from "../studio/StyleChoices";
-import type { SavedViewChoice } from "../studio/studioContext";
 import type { HomeStudioState } from "../studio/useHomeStudio";
 import {
   blockRows, deleteBlock, insertPattern, moveBlock, patternSlots, swapNote, swapTagView,
@@ -80,47 +78,20 @@ function NotePicker({ site, onPick }: { site: HomeStudioState; onPick: (noteId: 
   );
 }
 
-/** A tag, then (when it has saved views) one of its views. */
+/** A tag. */
 function TagViewPicker({ site, onPick }: { site: HomeStudioState; onPick: (choice: TagViewChoice) => void }) {
   const [query, setQuery] = useState("");
-  const [tag, setTag] = useState<{ id: string; name: string } | null>(null);
-  const [views, setViews] = useState<SavedViewChoice[] | null>(null);
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return site.tags.filter((t) => needle === "" || containsTitle(needle, t.name)).slice(0, LIST_MAX);
   }, [site.tags, query]);
-
-  const chooseTag = (id: string, name: string) => {
-    setTag({ id, name }); setViews(null);
-    const load = site.online ? loadSavedViews(id) : Promise.resolve([] as SavedViewChoice[]);
-    void load.then((list) => {
-      // A tag without saved views has nothing more to ask: its default view.
-      if (list.length === 0) onPick({ tagId: id, viewId: "", viewKind: "list" });
-      else setViews(list);
-    }, () => onPick({ tagId: id, viewId: "", viewKind: "list" }));
-  };
-
-  if (tag && views) {
-    return (
-      <div>
-        <p className="ph-hint">「{tag.name}」要用哪個檢視？</p>
-        <ul className="ph-pick-list">
-          <li><Pressable type="button" className="ph-pick" onClick={() => onPick({ tagId: tag.id, viewId: "", viewKind: "list" })}>標籤預設</Pressable></li>
-          {views.map((view) => (
-            <li key={view.id}><Pressable type="button" className="ph-pick" onClick={() => onPick({ tagId: tag.id, viewId: view.id, viewKind: view.kind })}>{view.name}</Pressable></li>
-          ))}
-        </ul>
-        <Pressable type="button" className="ph-btn" onClick={() => { setTag(null); setViews(null); }}>重選標籤</Pressable>
-      </div>
-    );
-  }
   return (
     <div>
       <Search value={query} onChange={setQuery} />
-      <ul className="ph-pick-list" aria-busy={tag !== null}>
+      <ul className="ph-pick-list">
         {shown.map((t) => (
           <li key={t.id}>
-            <Pressable type="button" className="ph-pick" disabled={tag !== null} onClick={() => chooseTag(t.id, t.name)}>
+            <Pressable type="button" className="ph-pick" onClick={() => onPick({ tagId: t.id, viewId: "", viewKind: "list" })}>
               <span>{t.name}</span><span className="ph-pick__note">{t.memberCount} 篇</span>
             </Pressable>
           </li>

@@ -21,7 +21,7 @@ export const WEBKIT_SCAN: Readonly<Record<string, readonly ScanProject[]>> = {
   editorLinkFollow: EVERY_SIZE, firstRunBuildSite: EVERY_SIZE, inboxGovernance: DESKTOP,
   inkCanvas: EVERY_SIZE, inkColdStart: DESKTOP, inkFingerTools: EVERY_SIZE, inkNote: DESKTOP, inkTouch: EVERY_SIZE, pdfInk: EVERY_SIZE,
   offlineHandwriting: DESKTOP,
-  "kanban-dnd": EVERY_SIZE, mobileBackScroll: EVERY_SIZE, mobileBottomGutter: EVERY_SIZE, mobileCanvasLens: EVERY_SIZE, mobileDeleteButton: EVERY_SIZE,
+  mobileBackScroll: EVERY_SIZE, mobileBottomGutter: EVERY_SIZE, mobileCanvasLens: EVERY_SIZE, mobileDeleteButton: EVERY_SIZE,
   mobileListScroll: EVERY_SIZE, mobileNotesScroll: EVERY_SIZE, mobileTabsFlush: EVERY_SIZE, notesTagsTab: EVERY_SIZE, "note-templates": EVERY_SIZE,
   "offline-capture-sync": DESKTOP, offlineTaskTag: DESKTOP, publishing: EVERY_SIZE, smoke: EVERY_SIZE, syncStatus: DESKTOP, "table-inline-edit": EVERY_SIZE,
 };

@@ -33,20 +33,14 @@ describe("the view tab strip in a narrow column", () => {
 });
 
 describe("a panel's rules load with the panel", () => {
-  it("every cv-add-view class the chooser draws is defined in a stylesheet the chooser imports itself", () => {
-    const chooser = read("components/collections/LayoutChooser.tsx");
-    const imported = [...chooser.matchAll(/import\s+"\.\/([^"]+\.css)"/g)].map((m) => read(`components/collections/${m[1]}`)).join("\n");
-    const used = new Set([
-      ...[...chooser.matchAll(/cv-add-view[\w-]*/g)].map((m) => m[0]),
-      ...[...read("components/collections/AddViewPanel.tsx").matchAll(/cv-add-view[\w-]*/g)].map((m) => m[0]),
-    ]);
+  it("every cv-add-view class the panel draws is defined in a stylesheet the panel imports itself", () => {
+    const panel = read("components/collections/AddViewPanel.tsx");
+    const imported = [...panel.matchAll(/import\s+"\.\/([^"]+\.css)"/g)].map((m) => read(`components/collections/${m[1]}`)).join("\n");
+    const used = new Set([...panel.matchAll(/cv-add-view[\w-]*/g)].map((m) => m[0]));
     expect(used.size).toBeGreaterThan(0);
     const missing = [...used].filter((name) => !new RegExp(`\\.${name}\\b`).test(imported));
     expect(missing).toEqual([]);
     expect(rule(imported, ".cv-add-view-panel")).toMatch(/min-width:\s*220px/);
-  });
-  it("the stylesheet of a view that loads later does not also define them", () => {
-    expect(noComments(read("components/collections/CollectionView.css"))).not.toMatch(/\.cv-add-view/);
   });
 });
 

@@ -91,6 +91,10 @@
       "types": "./src/blockRename.ts",
       "default": "./dist/blockRename.js"
     },
+    "./block-functions": {
+      "types": "./src/blockFunctions.ts",
+      "default": "./dist/blockFunctions.js"
+    },
     "./block-id": {
       "types": "./src/blockId.ts",
       "default": "./dist/blockId.js"

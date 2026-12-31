@@ -27,11 +27,10 @@ import { findComponent } from "./designModel";
 import { PUCK_DICTIONARY_ZH_TW } from "./dictionary";
 import { buildEditorMeta, noteMarkdown, referencedNoteIds } from "./editorData";
 import { prefillOnAction } from "./prefill";
-import { loadSavedViews } from "./savedViews";
 import InsertMenu from "./InsertMenu";
 import { SiteScope, useDefaultSchemeMode } from "./SiteScope";
 import SiteSettingsPanel, { type SiteInfo } from "./SiteSettingsPanel";
-import { StudioDataContext, type SavedViewChoice, type StudioData } from "./studioContext";
+import { StudioDataContext, type StudioData } from "./studioContext";
 import { createStudioConfig } from "./studioConfig";
 import SuggestPanel from "./SuggestPanel";
 import { computeSuggestions, type Suggestion } from "./suggestions";
@@ -299,7 +298,6 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
   }, [blockEdit]);
 
   // ── Picker data ──
-  const viewCache = useRef(new Map<string, SavedViewChoice[]>());
   const studioData = useMemo<StudioData>(() => ({
     notes, tags,
     markdownOf: (id) => {
@@ -307,18 +305,10 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
       if (!node) return null;
       return nodeNeedsBody(node) ? site.bodies.get(id) ?? null : noteMarkdown(node);
     },
-    savedViews: async (tagId) => {
-      const cached = viewCache.current.get(tagId);
-      if (cached) return cached;
-      if (!online) return [];
-      const list = await loadSavedViews(tagId);
-      viewCache.current.set(tagId, list);
-      return list;
-    },
     openNote: onOpenNode,
     publishNote: site.publishNote,
     unpublishNote: site.unpublishNote,
-  }), [notes, tags, nodes, site.bodies, online, onOpenNode, site.publishNote, site.unpublishNote]);
+  }), [notes, tags, nodes, site.bodies, onOpenNode, site.publishNote, site.unpublishNote]);
 
   // ── The editor ──
   const initialHome = useMemo(() => design.home, [site.designVersion]); // eslint-disable-line react-hooks/exhaustive-deps -- Puck reads `data` once; a new version remounts it

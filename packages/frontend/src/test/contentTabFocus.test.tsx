@@ -37,7 +37,7 @@ vi.mock("../lib/spaces", async (original) => ({ ...await original<typeof import(
 
 const view = (id: string, layout: string, extra: Record<string, unknown> = {}): Stored =>
   ({ id, node_id: "a", name: id, layout, filters: [], sorts: [], group_by: null, visible_fields: [], layout_config: {}, pin_order: 0, ...extra });
-const REMOVED = () => [view("c1", "content", { name: "Content", layout_config: { hidden: true }, pin_order: 1 }), view("v1", "table")];
+const REMOVED = () => [view("c1", "content", { name: "Content", layout_config: { hidden: true }, pin_order: 1 }), view("v1", "slides")];
 const node = (id: string, extra: Partial<ContentNode> = {}) => ({ id, title: id, node_type: "content", parent_id: null, hidden: false, markdown: "", ...extra }) as ContentNode;
 
 function useFocus(initial: { nodeId: string | null; lens: NodeLens; viewTab?: string | null; tabShownByEntry?: boolean; mode?: string }) {
@@ -235,7 +235,7 @@ describe("the page and the jump, however it was reached", () => {
 
   it("the default follows pin_order, not creation order, before the tab row has read the views", async () => {
     // 「內容」 shows, was made first but moved after the table; the note's own row lists by creation.
-    resetAppState({ data: { ...noWorkspaceData, nodes: [node("a", { collection_views: [view("c1", "content", { name: "Content", pin_order: 2 }), view("v1", "table", { pin_order: 1 })] as never }), node("b")] } });
+    resetAppState({ data: { ...noWorkspaceData, nodes: [node("a", { collection_views: [view("c1", "content", { name: "Content", pin_order: 2 }), view("v1", "slides", { pin_order: 1 })] as never }), node("b")] } });
     setSelectedId("a");
     const { result } = renderHook(() => useFocus({ nodeId: "a", lens: "editor" }));
     await waitFor(() => expect(result.current.viewTab).toBe("v1"));
@@ -243,7 +243,7 @@ describe("the page and the jump, however it was reached", () => {
 
   it("arriving by setSelectedId alone (the palette, a history list) judges the note by its own tabs, not by the previous note's tab on screen", async () => {
     // Note p shows 「內容」; note q has had it removed, has a table and a board, and was left on the board.
-    const q = [view("c9", "content", { name: "Content", layout_config: { hidden: true }, pin_order: 2 }), view("v1", "table", { pin_order: 0 }), view("v2", "kanban", { pin_order: 1 })];
+    const q = [view("c9", "content", { name: "Content", layout_config: { hidden: true }, pin_order: 2 }), view("v1", "slides", { pin_order: 0 }), view("v2", "handwriting", { pin_order: 1 })];
     resetAppState({ data: { ...noWorkspaceData, nodes: [node("p"), node("q", { collection_views: q as never })] } });
     rememberTab("q", "v2", "v1");
     setSelectedId("p");

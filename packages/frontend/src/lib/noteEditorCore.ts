@@ -41,6 +41,7 @@ import { editorKeyboard } from "./editorKeyboard";
 import { swallowDuplicateListMarker } from "./editorListInput";
 import { tabInTable } from "./editorTables";
 import { imeEnterGuard } from "./editorComposing";
+import { trailingGroups } from "@onden/markdown/block-id";
 import { blockTaskWords, editorBlocks, endsWithTaskTag } from "./editorBlocks";
 import { editorRendered } from "./editorRendered";
 import { editorEmbeds, type EmbedContext } from "./editorEmbeds";
@@ -138,7 +139,8 @@ function blockEnter(view: EditorView, soft: boolean): boolean {
   const line = view.state.doc.lineAt(pos);
 
   // Just before a task's `{…}` (its icon) or inside it reads as the end of the line: the tag stays on this one.
-  const tagAt = /\s*\{[^{}]*\}\s*$/.exec(line.text)?.index;
+  const marks = trailingGroups(line.text, 0, line.text.trimEnd().length)[0];
+  const tagAt = marks ? line.text.slice(0, marks.from).trimEnd().length : undefined;
   if (tagAt !== undefined && endsWithTaskTag(view.state, line.text) && pos >= line.from + tagAt && pos < line.from + line.text.trimEnd().length) {
     pos = line.to;
     view.dispatch({ selection: { anchor: pos } });

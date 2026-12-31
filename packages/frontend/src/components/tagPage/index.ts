@@ -5,5 +5,3 @@
 export { default } from "./TagPage";
 export type { TagPageProps } from "./TagPage";
 export { promotableProperties } from "./promotable";
-// The field settings popover for a tag's table view (a column name opens it).
-export { default as TagFieldsHost } from "./TagFieldsHost";

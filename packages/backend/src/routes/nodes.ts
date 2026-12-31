@@ -43,10 +43,9 @@ import { previewSplit, splitNote } from "../services/noteSplit.js";
 import { recordAttributeChange } from "../services/attributeChange.js";
 import { createNote, isNoteIdTaken, NoteCreateError } from "../services/noteCreate.js";
 import { exportedSingleNoteFile } from "../services/exportZip.js";
-import { contentTabRemovable, createNoteView, newNoteViewsSchema, deleteNoteView, executeNoteView, listNoteViews, updateNoteView } from "../services/noteViews.js";
+import { contentTabRemovable, createNoteView, newNoteViewsSchema, deleteNoteView, listNoteViews, updateNoteView } from "../services/noteViews.js";
 import { viewPatchSchema, viewRequestSchema } from "../services/tagViews.js";
 import { pageQueryOf, parsePage } from "../services/paging.js";
-import { VIEW_PAGE } from "../services/collectionViewQuery.js";
 import { inkChangeValues, listInkEdits, listNoteVersions, restoreInkVersion } from "../services/history/index.js";
 import { isInkKind, type InkKind } from "@onden/markdown/ink";
 import { findBlockHome } from "../services/blockRefLookup.js";
@@ -550,15 +549,6 @@ router.patch("/:id/views/:viewId", async (c) => {
   const updated = await updateNoteView(requireActor(c.get("actor")), await getWorkspaceId(), ids.id, ids.viewId, updates);
   if (!updated) throw new StatusError(404, "not_found");
   return c.json({ updated: true });
-});
-
-router.get("/:id/views/:viewId/exec", async (c) => {
-  const ids = viewIds(c);
-  if (!ids) throw new StatusError(404, "not_found");
-  const page = parsePage(pageQueryOf(c), VIEW_PAGE);
-  const result = await executeNoteView(requireActor(c.get("actor")), await getWorkspaceId(), ids.id, ids.viewId, page);
-  if (!result) throw new StatusError(404, "not_found");
-  return c.json(result);
 });
 
 router.delete("/:id/views/:viewId", async (c) => {

@@ -8,16 +8,9 @@
 
 import { bodyAfterTitle, firstImage, isSafeImageSrc, noteSummary, slugify, isSystemAttr } from "@onden/markdown";
 import { localDayId } from "../../../localDay.js";
-import { siteViewKindOf } from "../../../services/viewLayouts.js";
-import { walkHome, type FrozenDesign, type PuckData, type SiteRow, type ViewKind } from "@onden/site";
+import { walkHome, type FrozenDesign, type PuckData, type SiteRow } from "@onden/site";
 
 export const EXCERPT_MAX = 140;
-
-/** The kind a home-page component draws a saved view as: gallery → cards,
- *  table → table, everything else (list, calendar, kanban) → list. */
-export function viewKindFor(layout: string | null | undefined): ViewKind {
-  return siteViewKindOf(layout) ?? "list";
-}
 
 /** `url` when a published page may show it as an image, else "": only
  *  `https://`, `http://` and a site-relative `/…` pass (not `//host`). */

@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { parseCsv } from "../modules/importers/csv/import.js";
 import {
-  inferColumnType, inferSchemaFields, toCollectionField, defaultViews, rowToItem, parseNotionId, cleanNotionTitle, dedupNotionCsvFiles, collectionNameFromCsvPath,
+  inferColumnType, inferSchemaFields, toCollectionField, titleFieldOf, rowToItem, parseNotionId, cleanNotionTitle, dedupNotionCsvFiles, collectionNameFromCsvPath,
 } from "../modules/importers/csv/database.js";
 import { importPath, importedImageLinks } from "../modules/importers/shared/imageLinks.js";
 import { importedNoteContent } from "../modules/importers/markdown/note.js";
@@ -49,7 +49,7 @@ describe("CSV and Notion database import", () => {
       expect(new Set(names).size).toBe(names.length); // header collisions are de-duplicated
       for (const name of names) expect(name.trim()).not.toBe("");
       fields.map(toCollectionField);
-      defaultViews(fields);
+      titleFieldOf(fields);
       for (const row of table!.rows.slice(0, 50)) {
         const item = rowToItem(fields, table!.header, row);
         expect(typeof item.title === "string" || item.title === undefined).toBe(true);

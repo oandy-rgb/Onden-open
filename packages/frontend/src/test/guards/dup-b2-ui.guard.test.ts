@@ -79,8 +79,8 @@ describe("breakpoints (item 7)", () => {
 // ── 4. One empty state: ui-level EmptyState ─────────────────────────────────────
 // `-empty` rules and `className="…-empty"` elements are the hand-made ones. They only go down;
 // each one moves to <EmptyState size="inline" title=… /> (one line) or the panel/page sizes.
-const EMPTY_CSS_BASELINE = 29;
-const EMPTY_TSX_BASELINE = 35;
+const EMPTY_CSS_BASELINE = 27;
+const EMPTY_TSX_BASELINE = 32;
 const emptyClass = /(?<![\w-])[a-z0-9]+(?:-[a-z0-9]+)*-empty(?![\w-])/;
 const handMadeEmptyCss = (rules: ReturnType<typeof cssRules>) =>
   rules.filter((r) => r.file !== "components/EmptyState.css" && r.selector.split(",").some((s) => emptyClass.test(s.replace(/\.onden-empty-state\S*/g, ""))));
@@ -226,10 +226,9 @@ describe("z-index (item 9)", () => {
 // ratchet:list CHIP_CLASSES_KEPT
 const CHIP_CLASSES_KEPT = [
   "app-colors__chip", "bases-list-badge", "canvas-back-pill", "card-node-ai-badge",
-  "cv-cal-chip", "cv-cal-chips", "cv-gallery-badge", "cv-gallery-badge-key",
-  "cv-gallery-badge-val", "cv-gallery-badges", "cv-kanban-badge", "cv-kanban-badge-key",
-  "cv-kanban-badge-val", "cv-kanban-card-badges", "cv-view-chip", "cv-view-chip--active",
-  "cv-view-chip-layout", "cv-view-chip-name", "function-chip", "inbox-filter-chip",
+  
+  
+  "function-chip", "inbox-filter-chip",
   "md-link-chip", "md-task-chip", "member-badge", "member-badge--pending",
   "nh-pill", "nh-pill--float", "note-readonly-badge", "pnl-here-badge",
   "quick-add-chip", "quick-add-chips", "rss-dest-chip",

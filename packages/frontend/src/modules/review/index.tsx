@@ -4,7 +4,7 @@
 //   • screen — the card-at-a-time study page (`?view=review`), optionally
 //     scoped to one note's subtree; lazy so the markdown renderer chunk stays
 //     out of the main bundle;
-//   • paragraphAction — a paragraph with `{review}` is a card (a note save gives it its own reference);
+//   • paragraphAction — a paragraph with `{{review}}` is a card (a note save gives it its own reference);
 //   • noteCommands — make a whole note a card or stop, review the cards under a note, extract Q:/A: blocks into cards;
 //   • HomeSection — "N notes ready to review" with the busiest decks;
 //   • openCommand — open the session.
@@ -34,8 +34,8 @@ export const reviewModule: FrontendModule = {
     title: "Review",
     Icon: GraduationCap,
     group: { id: "reading", order: 3 },
-    // Not translated on purpose: the word `{review}` in a paragraph makes it a card.
-    paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap },
+    // Not translated on purpose: `{{review}}` (or the older `{review}`) in a paragraph makes it a card.
+    paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap, writes: "review" },
   },
   screen: { label: "Review", addressOf: reviewTargetAddress, Icon: Sparkles, Component: lazyWithReload(() => import("./ReviewScreen")) },
   openCommand: { id: "a-review", label: "Go to Review", keywords: ["study", "flashcards", "spaced", "srs", "due", "複習", "到期", "卡片", "閃卡", "記憶"], group: "Navigate", hint: "place" },
@@ -78,7 +78,7 @@ export const reviewModule: FrontendModule = {
       available: (_node, body) => extractReviewCards(body).length > 0,
       // Named for what it does, so it is not the second 「複習」 of the tab (the row below is the one that starts a review).
       row: {
-        Icon: Layers, name: "Cards from Q&A", action: "Make cards",
+        Icon: Layers, name: "Cards from Q&A", action: "Make cards", fact: true,
         describe: (node, body) => {
           const all = extractReviewCards(body);
           // A question already made a card under this note is matched by its title, as the extraction itself does (extractCards).

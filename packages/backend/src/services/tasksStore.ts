@@ -274,16 +274,7 @@ export async function taskNodeIdsAmong(workspaceId: string, rawIds: string[]): P
   return new Set(r.rows.map((row) => row.id));
 }
 
-/** The word a NEW task line is written with in this workspace (`{word}`): the title of the tasks module's tag while that
- *  tag node exists (a workspace whose tag was renamed, or named `任務` because a plain `task` tag was there first); with
- *  no module tag, `task` — or `任務` when a plain `task` tag of the user's is there, whose `{task}` must stay a tag.
- *  seam.lineWords recognises the same words. Goes away with the tag node (the last PR of function-refs batch 3). */
-export async function taskLineWord(workspaceId: string): Promise<string> {
-  const { names, otherTagNamed } = await functionTagNames(workspaceId, TASK_FUNCTION_ID, TASK_TAG_NAME);
-  return names[0] ?? (otherTagNamed ? TASK_WORD_WHEN_TASK_IS_A_TAG : TASK_TAG_NAME);
-}
-
-/** The word used when the user's own tag already has the name `task` and the workspace has no tasks module tag. */
+/** The `{…}` word that also means a task when the user's own tag already has the name `task` and the workspace has no tasks module tag. */
 export const TASK_WORD_WHEN_TASK_IS_A_TAG = "任務";
 
 /** The reserved `_task_*` attributes of a new task, all optional but status. */

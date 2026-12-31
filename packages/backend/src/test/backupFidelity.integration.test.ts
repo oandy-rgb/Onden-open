@@ -30,8 +30,8 @@ import tagsRouter from "../routes/tags.js";
 import { addTaskUnderNote } from "../modules/tasks/routes.js";
 import { setModulesOn } from "./helpers/setModulesOn.js";
 import { TASK_STATUSES } from "@onden/markdown";
-import { CONTENT_LAYOUT } from "@onden/markdown/contract";
-import { noteViewLayouts, viewLayouts, WHITEBOARD_LAYOUT } from "../services/viewLayouts.js";
+import { CONTENT_LAYOUT, retiredViewLayouts } from "@onden/markdown/contract";
+import { noteViewLayouts, WHITEBOARD_LAYOUT } from "../services/viewLayouts.js";
 import { classifySystemAttr } from "../services/backupSystemAttrs.js";
 import {
   ATTRIBUTE_SOURCES, NODE_TABLES, NODE_TYPES, SOURCE_TYPES, SYSTEM_ATTRIBUTE_CLASSES, TASK_STATUSES_CONVERTED, VALUE_TYPES, VIEW_LAYOUTS_NOT_IN_A_BACKUP,
@@ -265,7 +265,7 @@ describe.skipIf(!enabled)("a restored backup holds every view layout and every t
     await setWorkspaceOwner(ws, solo.id);
     from = await makeSpace(ws, `From ${stamp}`, [{ id: solo.id, permission: "edit" }]);
     into = await makeSpace(ws, `Into ${stamp}`, [{ id: solo.id, permission: "edit" }]);
-    layouts = [...new Set([...viewLayouts(), WHITEBOARD_LAYOUT, CONTENT_LAYOUT, ...noteViewLayouts()])].filter((layout) => !(layout in VIEW_LAYOUTS_NOT_IN_A_BACKUP));
+    layouts = [...new Set([...retiredViewLayouts(), WHITEBOARD_LAYOUT, CONTENT_LAYOUT, ...noteViewLayouts()])].filter((layout) => !(layout in VIEW_LAYOUTS_NOT_IN_A_BACKUP));
 
     const made = await send(solo, "/api/nodes", "POST", { title: "Kinds", markdown: "- [ ] 行任務 {task}\n", space_id: from });
     const host = ((await made.json()) as { id: string }).id;
@@ -300,6 +300,33 @@ describe.skipIf(!enabled)("a restored backup holds every view layout and every t
     expect(viewsBefore).toHaveLength(layouts.length);
     expect(shape(viewsAfter)).toEqual(shape(viewsBefore));
     expect(report.skipped.views).toBe(0);
+  });
+
+  it("a tag's views of the retired layouts and its whiteboard: renamed, reordered, backed up, deleted and restored, all five stay", async () => {
+    const tag = await send(solo, "/api/tags/resolve-path", "POST", { path: `Five ${stamp}` });
+    const tagId = ((await tag.json()) as { leaf_id: string }).leaf_id;
+    const base = `/api/tags/${tagId}/views`;
+    const stored = async () => ((await (await send(solo, base, "GET")).json()) as { views: Array<{ id: string; name: string }> }).views;
+    for (const layout of [...retiredViewLayouts(), WHITEBOARD_LAYOUT]) {
+      expect((await send(solo, base, "POST", { name: `tag ${layout}`, layout, layout_config: { marker: layout } })).status, layout).toBe(201);
+    }
+    const board = (await stored()).find((v) => v.name === `tag ${WHITEBOARD_LAYOUT}`)!;
+    // What the tab row writes: one view at a time, never the whole list.
+    expect((await send(solo, `${base}/${board.id}`, "PATCH", { name: "Board renamed", pin_order: 0 })).status).toBe(200);
+    const kept = await stored();
+    expect(kept).toHaveLength(5);
+
+    const zip = Buffer.from(await (await app(solo).request("/api/backup/full.zip")).arrayBuffer());
+    // A restore leaves a tag that is still here as it is, so the tag goes too: the backup is then its only copy.
+    expect((await send(solo, `/api/nodes/${tagId}`, "DELETE")).status).toBe(200);
+    const fresh = await makeSpace(ws, `Five into ${stamp}`, [{ id: solo.id, permission: "edit" }]);
+    const up = await app(solo).request("/api/backup/restore/upload", { method: "POST", headers: { "content-type": "application/zip" }, body: new Uint8Array(zip) });
+    const uploadId = ((await up.json()) as { upload_id: string }).upload_id;
+    const done = await applyAndWait(app(solo), uploadId, fresh, "empty");
+    expect(done.status, await done.clone().text()).toBe(200);
+    const again = await send(solo, "/api/tags/resolve-path", "POST", { path: `Five ${stamp}` });
+    const back = ((await (await send(solo, `/api/tags/${((await again.json()) as { leaf_id: string }).leaf_id}/views`, "GET")).json()) as { views: unknown[] }).views;
+    expect(shape(back)).toEqual(shape(kept));
   });
 
   it("a task of every status, hosted and standalone, with its fields", () => {

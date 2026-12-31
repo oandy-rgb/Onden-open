@@ -211,9 +211,9 @@ describe("a switched-off module leaves no trace on any entry", () => {
     for (const row of MODULE_SETTINGS) expect(MODULES.some((m) => m.id === row.moduleId), row.moduleId).toBe(true);
   });
 
-  it("an always-on module is an explicit decision: view layouts, the whiteboard and slides only", () => {
+  it("an always-on module is an explicit decision: the whiteboard and slides only", () => {
     const alwaysOn = MODULES.filter(isAlwaysOn).map((m) => m.id).sort();
-    expect(alwaysOn).toEqual(["calendar", "canvas", "gallery", "kanban", "slides", "table"]);
+    expect(alwaysOn).toEqual(["canvas", "slides"]);
   });
 });
 

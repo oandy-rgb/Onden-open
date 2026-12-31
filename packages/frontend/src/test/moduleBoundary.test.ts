@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUILT_IN_MODULES, MODULES, MODULE_SCREENS, NOTE_COMMANDS, VIEW_MODULES, isModuleScreen, noteCommandModule } from "../modules";
+import { BUILT_IN_MODULES, MODULES, MODULE_SCREENS, NOTE_COMMANDS, isModuleScreen, noteCommandModule } from "../modules";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..");
 const backendModules = join(src, "../../backend/src/modules");
@@ -85,11 +85,10 @@ describe("module boundary", () => {
     const offenders = sourceFiles(src).flatMap((file) => {
       const rel = relative(src, file);
       if (allowed.has(rel) || /\.test\.tsx?$/.test(rel)) return [];
-      const named = rel.startsWith("components/collections/") ? ids.filter((id) => !VIEW_MODULES.some((mod) => mod.id === id)) : ids;
       return readFileSync(file, "utf8").split("\n").flatMap((line, index) => {
         const code = line.trim();
         if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return [];
-        return named.filter((id) => namesModule(line, id)).map((id) => `${rel}:${index + 1} names "${id}"`);
+        return ids.filter((id) => namesModule(line, id)).map((id) => `${rel}:${index + 1} names "${id}"`);
       });
     });
     expect(offenders).toEqual([]);

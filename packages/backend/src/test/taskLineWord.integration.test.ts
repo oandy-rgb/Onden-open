@@ -1,5 +1,5 @@
 // The word that marks a checkbox line as a task (`{task}`) follows the tasks module's tag while that tag node
-// exists (tasksStore.taskLineWord), so a workspace whose tag is not titled `task` — renamed, or named `任務` because a
+// exists (modules/tasks/seam lineWords), so a workspace whose tag is not titled `task` — renamed, or named `任務` because a
 // plain `task` tag was there first — keeps its tasks on the next save, as on main where the line was found by that tag.
 // And the word is never resolved to a tag, so a save makes no `task` tag.
 //
@@ -15,7 +15,6 @@ import { persistActor } from "./helpers/persistActor.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { searchNodes } from "../services/nodeSearch.js";
-import { taskLineWord } from "../services/tasksStore.js";
 
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 let workspaceId = "";
@@ -58,7 +57,6 @@ describe.skipIf(!isTestDb)("the task word follows the tasks module's tag", () =>
 
   it("with no tag node the word is task, and saving makes no task tag", async () => {
     await fresh();
-    expect(await taskLineWord(workspaceId)).toBe("task");
     const id = await note("- [ ] first {task}\n");
     expect(await tasksOf(id)).toHaveLength(1);
     expect((await q("SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND lower(title) = 'task'", [workspaceId])).rowCount).toBe(0);
@@ -68,7 +66,6 @@ describe.skipIf(!isTestDb)("the task word follows the tasks module's tag", () =>
     await fresh();
     const plain = await tag("task");
     const module = await tag("任務", SCHEMA("任務"));
-    expect(await taskLineWord(workspaceId)).toBe("任務");
     const id = await note("- [ ] kept {任務}\n\nplain {task}\n");
     const [made] = await tasksOf(id);
     expect(made).toBeTruthy();
@@ -97,14 +94,22 @@ describe.skipIf(!isTestDb)("the task word follows the tasks module's tag", () =>
     void module;
   });
 
-  it("a user's own task tag and no module tag: {task} stays that tag, the new-line word is 任務 and makes tasks", async () => {
+  it("a user's own task tag and no module tag: {task} stays that tag, {任務} makes tasks", async () => {
     await fresh();
     const plain = await tag("task");
-    expect(await taskLineWord(workspaceId)).toBe("任務");
     const id = await note("- [ ] by the other word {任務}\n\n- [ ] user tag {task}\n");
     expect(await tasksOf(id)).toHaveLength(1);
     expect(await blockTags(id)).toContain(plain);
     // No tag was made for the word.
     expect((await q("SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title = '任務'", [workspaceId])).rowCount).toBe(0);
+  });
+
+  it("`{{task}}` is the function whatever the tags are called: a user's own task tag does not take it, and no tag is made for it", async () => {
+    await fresh();
+    const plain = await tag("task");
+    const id = await note("- [ ] by the function {{task}}\n\n- [ ] 全形也認 ｛｛任務｝｝\n\n- [ ] user tag {task}\n\nplain {{abc}}\n");
+    expect(await tasksOf(id)).toHaveLength(2);
+    expect(await blockTags(id)).toEqual([plain]);
+    expect((await q("SELECT 1 FROM content_nodes WHERE workspace_id = $1 AND node_type = 'class_tag' AND title <> 'task'", [workspaceId])).rowCount).toBe(0);
   });
 });

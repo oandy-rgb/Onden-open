@@ -7,6 +7,8 @@ import "../components/BuilderWorkspace";
 import { _resetLocalDbForTests, addPendingWrite, getPendingWrites, startLocalDbWorker } from "../lib/localDb";
 import { _resetLocalCopyForTests } from "../lib/localCopyState";
 import { isSendingHere, startSendingHere } from "../lib/data/sendingHere";
+import { submitWrite } from "../lib/data/writeQueue";
+import { getRecoveryWrites } from "../lib/data/writeRecovery";
 import { bindAccountStorage } from "../lib/accountStorage";
 import * as api from "../lib/api";
 import * as temporary from "../lib/temporarySession";
@@ -59,6 +61,14 @@ describe("a page put into the back/forward cache", () => {
     await expect(addPendingWrite("PATCH", "/api/nodes/n1", "{}", "key-1")).rejects.toMatchObject({ code: "local_copy_unresponsive" });
     await startLocalDbWorker().catch(() => {});
     expect(SilentWorker.made).toHaveLength(1);
+    // The save made on the way out is kept for the next page. It asks for no lock: granted to a frozen page, a lock gets
+    // that page thrown out of the cache.
+    const request = vi.fn((_name: string, ...rest: unknown[]) => Promise.resolve((rest.at(-1) as (lock: object) => unknown)({})));
+    vi.stubGlobal("navigator", { onLine: true, locks: { request, query: async () => ({ held: [] }) } });
+    void submitWrite({ method: "PATCH", path: "/api/nodes/n1", body: "{}", idemKey: "key-2", init: { keepalive: true } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(request).not.toHaveBeenCalled();
+    expect(getRecoveryWrites().map((write) => write.idemKey)).toContain("key-2");
     cached("pageshow");
     expect(reload).toHaveBeenCalledTimes(1);
   });

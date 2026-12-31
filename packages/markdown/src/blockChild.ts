@@ -21,7 +21,9 @@ import { drawnWikilinks } from "./wikilinkSpans.js";
 import { frontmatterLength } from "./frontmatter.js";
 import { headingAnchors, headingSections } from "./headingAnchors.js";
 import { parserFor } from "./parsers.js";
-import { isTagList, linkNameKey } from "./text.js";
+import { linkNameKey } from "./text.js";
+import { withoutLineTrailers, withoutTrailingRun } from "./blockId.js";
+import { functionWord } from "./blockFunctions.js";
 import { plainInline, stripLineMarker } from "./plainText.js";
 import { linkSlug } from "./slug.js";
 import { NODE_REF_PREFIX } from "./nodeRef.js";
@@ -83,7 +85,7 @@ export function planBlockMove(markdown: string, ref: string, anchors: readonly N
 
   const block = parseBlocks(markdown, anchors).find((b) => b.ref === ref && b.start === start);
   const cuts: Span[] = [];
-  if (block?.tagSource === "braces" && block.marks.tags) cuts.push(block.marks.tags);
+  if (block?.tagSource === "braces" && block.marks.run) cuts.push(block.marks.run);
   const body = dedent(cutSpans(markdown, start, end, cuts), prefix.length).replace(/\s+$/, "");
 
   const innerRefs = blocks.filter((a) => a.id !== ref && a.start > start && a.start < end).map((a) => a.id);
@@ -92,7 +94,7 @@ export function planBlockMove(markdown: string, ref: string, anchors: readonly N
 
   return {
     ref, kind: anchor.kind, title: titleOf(body), body, innerRefs, headingNames, span: { from: start, to: end },
-    tags: block?.tagSource === "braces" ? block.tags : [],
+    tags: block?.tagSource === "braces" ? [...block.tags, ...block.functions.map(functionWord)] : [],
     without(embedTarget) {
       let before = markdown.slice(0, lineStart);
       let after = markdown.slice(end);
@@ -139,8 +141,7 @@ export function planSelectionMove(markdown: string, from: number, to: number, an
 
   const start = first.type === "paragraph" && from > first.start ? from : first.start;
   let end = last.type === "paragraph" && to < last.end ? to : last.end;
-  const rest = /^\s*(?:\{([^{}\n]*)\}\s*)?$/.exec(markdown.slice(end, last.end));
-  if (end < last.end && rest && (rest[1] === undefined || isTagList(rest[1]))) end = last.end;
+  if (end < last.end && withoutTrailingRun(markdown.slice(end, last.end).trim()).trim() === "") end = last.end;
 
   const lineStart = markdown.lastIndexOf("\n", start - 1) + 1;
   const midLine = !/^[ \t]*$/.test(markdown.slice(lineStart, start));
@@ -194,7 +195,7 @@ function cutSpans(text: string, start: number, end: number, cuts: Span[]): strin
 function titleOf(body: string): string {
   let line = (body.split("\n").find((l) => l.trim() !== "") ?? "").trim();
   // A selection keeps the `{tags}` it was cut with: not words of the title.
-  line = line.replace(/\s+\{([^{}\n]*)\}$/, (whole, inner: string) => (isTagList(inner) ? "" : whole));
+  line = withoutLineTrailers(line);
   line = plainInline(stripLineMarker(line).replace(/\s+#+$/, ""))
     .replace(/[[\]|#^\\=]/g, " ")
     .replace(/\s+/g, " ").trim();

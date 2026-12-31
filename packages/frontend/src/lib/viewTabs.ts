@@ -1,15 +1,15 @@
-import { byPinThenName, CONTENT_LAYOUT } from "@onden/markdown/contract";
+import { byPinThenName, CONTENT_LAYOUT, isRetiredViewLayout } from "@onden/markdown/contract";
 import { getPrefJson, PREFS, setPrefJson } from "./prefs";
 import type { SavedView } from "./ownerViews";
 import { isWhiteboardLayout, opensOnWhiteboardView, whiteboardTabIn } from "./whiteboardNote";
 
 // The row of tabs above a note or a tag: 「內容」 first, then the ways of seeing
-// it — the whiteboard, table, calendar, board, cards — then 「＋」.
+// it — the whiteboard, a note's 「簡報」 and 「手寫」 — then 「＋」.
 //
 // A tab is one of three things, named by a key:
 //   "content"  the page itself (the note's text, the tag's description and notes)
 //   "canvas"   the whiteboard
-//   <view id>  a saved view of the owner's sub-notes (or the tag's notes)
+//   <view id>  another stored view of the page (「簡報」, 「手寫」)
 // The whiteboard is kept as a saved view of layout "canvas" so that its name,
 // its place among the tabs and its removal are stored with the others. It has
 // no rows to run: its cards live on the board, keyed by the page's own id
@@ -92,7 +92,9 @@ type TabsInput = {
  *  gets the same answer), with a whiteboard that has no record first among them. */
 export function buildViewTabs(input: TabsInput): ViewTab[] {
   const { canvasImported, canManage } = input;
-  const views = [...input.views].sort(byPinThenName);
+  // A stored view of a retired layout (table, board…) is kept and never drawn: it has no tab, and a link or a
+  // remembered tab that names it lands on the page's first tab (ViewTabs).
+  const views = input.views.filter((view) => !isRetiredViewLayout(view.layout)).sort(byPinThenName);
   const contentRecord = contentTabIn(views);
   const showsContent = !contentRecord || !isTabHidden(contentRecord);
   const tabs: ViewTab[] = [];
@@ -163,25 +165,6 @@ export function locationOfTab(key: string): { lens: "editor" | "canvas"; viewTab
 export function freeViewName(base: string, taken: readonly string[]): string {
   if (!taken.includes(base)) return base;
   for (let n = 2; ; n++) if (!taken.includes(`${base} ${n}`)) return `${base} ${n}`;
-}
-
-/** What an automatic view name is made of: the kind's title and, when there is
- *  one, what sets the view apart (「表格 · 未完成」). */
-export type ViewNameParts = { title: string; qualifier: string | null };
-
-export const autoViewName = ({ title, qualifier }: ViewNameParts) => (qualifier ? `${title} · ${qualifier}` : title);
-
-/** The name a view gets when its kind or what sets it apart changes from
- *  `before` to `after`: an automatic name (the name `before` makes, the bare
- *  title, either with a number after) follows the change; a name the person
- *  typed stays (null). `otherNames` are the owner's other views, so the new
- *  name is a free one. */
-export function nameAfterViewChange(name: string, before: ViewNameParts, after: ViewNameParts, otherNames: readonly string[]): string | null {
-  const automatic = [autoViewName(before), before.title].some((base) =>
-    name === base || (name.startsWith(`${base} `) && /^\d+$/.test(name.slice(base.length + 1))));
-  if (!automatic) return null;
-  const next = freeViewName(autoViewName(after), otherNames);
-  return next === name ? null : next;
 }
 
 /** `pin_order` for every tab after `key` is dropped at `index` among all the tabs: all get their new place, so a tie never

@@ -479,7 +479,7 @@ spec 清單只有一份 `packages/frontend/e2e/webkitScanSpecs.ts`：`@critical`
   `-- --full` 對受保護檔的每一行跑（第一次盤點用，很久：實測約每個變異 2.4 秒，要分檔跑）。
   Stryker 設定在各套件的 `stryker.changedLines.config.mjs`，殺變異的測試清單在同套件的 `vitest.mutation.changedLines.config.ts`
   （只列純測試、不碰資料庫；`coverageAnalysis: perTest`，一個變異只重跑碰到它的測試）。直接 import 受保護檔的測試要列進去：
-  `packages/markdown/src/test/guards/mutationList.guard.test.ts` 漏列就紅並寫出該加在哪（要資料庫的測試命名為 `*.integration.test.ts`；太慢而不列的在守門的 `TOO_SLOW`，只准減少；經 helper 間接 import 的守門看不到，自己列）。
+  `packages/markdown/src/test/guards/mutationList.guard.test.ts` 漏列就紅並寫出該加在哪（要資料庫的測試命名為 `*.integration.test.ts`；太慢而不列的在守門的 `TOO_SLOW`，只准減少；經 helper 間接 import 的守門看不到，自己列）。同一個守門也用閘門的 `checkHotList` 查全部追蹤中的檔：受保護範圍裡沒登記的檔在開 PR 前就紅。
 - 沒有改到清單內的檔：幾秒內略過並在 job 摘要寫明。改到了：失敗訊息列出每個存活變異的檔、行、變異內容，
   以及可直接貼進例外清單的鍵。「沒有測試涵蓋」也算存活。
 - 處理存活變異：先寫一個變異版會失敗的測試。真的是等價變異（改了不改變任何行為）才進

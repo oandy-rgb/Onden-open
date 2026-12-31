@@ -110,8 +110,8 @@ try {
           let parent = null;
           for (const [i, title] of LONG_PATH.entries()) { const id = `00000000-0000-4000-8000-00000000090${i + 1}`; await call("/api/nodes", "POST", { id, title, markdown: "內文。", ...(parent ? { parent_id: parent } : {}) }); parent = id; }
           await call("/api/nodes", "POST", { id: DEEP, parent_id: parent, title: "標題很長很長很長很長很長很長很長很長很長很長很長的筆記", markdown: BODY });
-          await call("/api/nodes", "POST", { id: DATABASE, parent_id: parent, title: "資料庫檢視的筆記", markdown: BODY });
-          await call(`/api/nodes/${DATABASE}/views`, "POST", { name: "表格", layout: "table", visible_fields: ["title"] });
+          await call("/api/nodes", "POST", { id: DATABASE, parent_id: parent, title: "有簡報分頁的筆記", markdown: BODY });
+          await call(`/api/nodes/${DATABASE}/views`, "POST", { name: "簡報", layout: "slides" });
         }, { LONG_PATH, DEEP, DATABASE, BODY });
       },
     });
@@ -162,12 +162,12 @@ try {
       if (shots) await page.screenshot({ path: join(shots, `${win.id}-scrolled.png`) });
     }
 
-    // A database view tab of the note (the buttons come from NoteTabActions, not the editor).
+    // A view tab of the note (the buttons come from NoteTabActions, not the editor).
     await open(DATABASE);
-    await page.locator(".phone-view-tabs").getByRole("tab", { name: "表格", exact: true }).click();
+    await page.locator(".phone-view-tabs").getByRole("tab", { name: "簡報", exact: true }).click();
     await page.waitForTimeout(1200);
-    check(await page.locator(".phone-view-tabs").getByRole("tab", { name: "表格", exact: true }).getAttribute("aria-selected") === "true", `${win.id}: the database view is open`);
-    checkRow(`${win.id} database view`, await measure(page), { expectButtons: 3, edge });
+    check(await page.locator(".phone-view-tabs").getByRole("tab", { name: "簡報", exact: true }).getAttribute("aria-selected") === "true", `${win.id}: the view tab is open`);
+    checkRow(`${win.id} view tab`, await measure(page), { expectButtons: 3, edge });
 
     // A whiteboard is full screen: the top bar is hidden with its buttons (none left floating), and the title's sheet has them.
     await page.goto(`${site.base}?view=notes&node=${IDS.childA}&lens=canvas`);

@@ -20,7 +20,8 @@ import "./ui.css";
 // formatting row. During input, half leaves room for the note; full uses the remaining viewport.
 // Back and Esc are the caller's (hooks/useEscapeKey useDismiss):
 // the panel only draws and reports height changes. The page keeps its last lines reachable: the panel's
-// height is published as --ui-dock-clearance on the root while it shows.
+// height is published as --ui-dock-clearance on the root while it shows; an `overlay` panel is a passing look over
+// the page and publishes nothing, so the page under it does not move.
 
 
 // The docked sheet's handle: the same strip, but a drag changes the sheet's height
@@ -138,8 +139,8 @@ function useKeyboardRise(card: RefObject<HTMLElement | null>) {
   };
 }
 
-export function DockedSheet({ label, className, cardClassName, dock, children }: {
-  label: string; className?: string; cardClassName?: string; dock: SheetDock; children: ReactNode;
+export function DockedSheet({ label, className, cardClassName, dock, overlay, children }: {
+  label: string; className?: string; cardClassName?: string; dock: SheetDock; overlay?: boolean; children: ReactNode;
 }) {
   const card = useRef<HTMLElement>(null);
   const withWindow = useWithWindow(card);
@@ -173,13 +174,13 @@ export function DockedSheet({ label, className, cardClassName, dock, children }:
   // Keep the page's last lines reachable above the panel.
   useEffect(() => {
     const el = card.current;
-    if (!el) return;
+    if (!el || overlay) return;
     const root = document.documentElement;
     const publish = () => root.style.setProperty("--ui-dock-clearance", `${Math.round(el.getBoundingClientRect().height)}px`);
     publish();
     const stop = observeSize(el, publish);
     return () => { stop(); root.style.removeProperty("--ui-dock-clearance"); };
-  }, []);
+  }, [overlay]);
 
   return (
     <section ref={card} aria-label={label} data-height={dock.height} data-typing={seat.on === "keyboard" || undefined} data-on-row={seat.on === "row" || undefined}

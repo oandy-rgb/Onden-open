@@ -47,11 +47,11 @@ const goNote = async (id) => { await open(`?view=notes&node=${id}&lens=editor`);
 
 try {
   await open();
-  const note = await api("POST", "/api/nodes", { title: "只用表格的筆記", markdown: `這則筆記有字：${WORD}\n` });
-  await api("POST", `/api/nodes/${note.id}/views`, { name: "表格", layout: "table", visible_fields: ["title"] });
+  const note = await api("POST", "/api/nodes", { title: "只用簡報的筆記", markdown: `這則筆記有字：${WORD}\n` });
+  await api("POST", `/api/nodes/${note.id}/views`, { name: "簡報", layout: "slides" });
   await saved();
   await goNote(note.id);
-  check((await tabNames()).join(",") === "內容,表格", "the row has 內容 and 表格", (await tabNames()).join(","));
+  check((await tabNames()).join(",") === "內容,簡報", "the row has 內容 and 簡報", (await tabNames()).join(","));
   await shot("1-before");
 
   // 1 — remove 內容: the menu offers 「移除分頁」, the question says the text stays and where it is still used.
@@ -63,18 +63,18 @@ try {
   check(question.includes("文字還在，只是分頁看不見") && question.includes("搜尋、發布、匯出仍然包含它"), "the question says the text stays and search, publishing and export still include it", question.trim().slice(0, 80));
   await shot("2-question");
   await dialog.getByRole("button", { name: "移除" }).click();
-  check(await until(async () => (await tabNames()).join(",") === "表格"), "the row has only 表格", (await tabNames()).join(","));
-  check((await selectedTab()) === "表格", "the open page moved to 表格");
+  check(await until(async () => (await tabNames()).join(",") === "簡報"), "the row has only 簡報", (await tabNames()).join(","));
+  check((await selectedTab()) === "簡報", "the open page moved to 簡報");
   await shot("3-removed");
   await saved();
 
   // 2 — a reload lands on the tab the note opens on now.
   await goNote(note.id);
-  check((await tabNames()).join(",") === "表格" && (await selectedTab()) === "表格", "after a reload the page is on 表格 (the default), without 內容", `${(await tabNames()).join(",")} / ${await selectedTab()}`);
+  check((await tabNames()).join(",") === "簡報" && (await selectedTab()) === "簡報", "after a reload the page is on 簡報 (the default), without 內容", `${(await tabNames()).join(",")} / ${await selectedTab()}`);
   // The bare address (no note tab, no remembered one) too.
   await page.evaluate(() => localStorage.clear());
   await goNote(note.id);
-  check((await selectedTab()) === "表格", "the bare address opens on 表格");
+  check((await selectedTab()) === "簡報", "the bare address opens on 簡報");
 
   // 3 — the text is still the note's body, and search finds it.
   const body = await api("GET", `/api/nodes/${note.id}`);
@@ -89,7 +89,7 @@ try {
   check(((await panel.getByRole("button").allTextContents())[0] ?? "").trim().startsWith("內容"), "＋ lists 內容 first");
   await shot("4-add");
   await panel.getByRole("button", { name: /^內容/ }).click();
-  check(await until(async () => (await tabNames()).join(",") === "表格,內容"), "內容 is back, last", (await tabNames()).join(","));
+  check(await until(async () => (await tabNames()).join(",") === "簡報,內容"), "內容 is back, last", (await tabNames()).join(","));
   check(await until(async () => (await selectedTab()) === "內容"), "and it is the open tab");
   check(await until(async () => (await page.locator(".cm-content, .obsidian-editor, textarea").first().textContent().catch(() => "")).includes(WORD) || (await page.locator("body").textContent()).includes(WORD)), "the text shows in 內容, unchanged");
   const after = await api("GET", `/api/nodes/${note.id}`);

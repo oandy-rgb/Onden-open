@@ -1,7 +1,7 @@
 // A field whose text is saved on blur/Enter must also save it when the person leaves without a blur:
 // the component unmounts (note switch, sheet closed) or the page goes away (tab closed, app killed).
 // The save always goes to the target the text was typed on, never "the current one".
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { NodeProps } from "@xyflow/react";
 import { setAppState } from "../lib/appStore";
@@ -21,12 +21,10 @@ vi.mock("@xyflow/react", () => ({
 vi.mock("../hooks/useToday", () => ({ useToday: () => "2026-10-29" }));
 
 import { TextValueField } from "../components/attributes/TextValueField";
-import TableLayout from "../modules/table/TableLayout";
 import TagDescription from "../components/TagDescription";
 import TaskSheet from "../modules/tasks/TaskSheet";
 import { SectionNode } from "../components/SectionNode";
 import { GraphCallbacksContext } from "../components/graphCallbacks";
-import type { ExecResponse } from "../lib/viewExec";
 import type { TaskItem } from "../lib/tasks";
 
 beforeEach(() => { setAppState({ online: true }); apiMock.mockClear(); apiMock.mockResolvedValue({}); });
@@ -44,10 +42,6 @@ const leaves = [
   ["the app goes to the background", () => hiddenTab()],
 ] as const;
 
-const exec = (): ExecResponse => ({
-  rows: [{ id: "node-1", title: "Widget", slug: "widget", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", attributes: { note: "" } }],
-  total: 1, next: null, view: { layout: "table", group_by: null, visible_fields: ["title", "note"], layout_config: {} },
-});
 const task = (): TaskItem => ({
   id: "t1", title: "Write", status: "todo", source: "standalone", noteId: null, noteTitle: "",
   whenDate: null, evening: false, someday: false, deadline: null, recur: null, recurMode: "fixed", remindAt: null, hasBody: false,
@@ -60,16 +54,6 @@ it.each(leaves)("attribute text: typed text is saved when %s", (_name, leave) =>
   fireEvent.focus(input); fireEvent.change(input, { target: { value: "Typed" } });
   leave(view);
   expect(onSave).toHaveBeenCalledExactlyOnceWith("Typed", "Old");
-});
-
-it.each(leaves)("table cell: typed text is saved to its own row and column when %s", async (_name, leave) => {
-  const view = render(<TableLayout exec={exec()} />);
-  fireEvent.click(screen.getByTitle("Click to edit"));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "typed" } });
-  leave(view);
-  await waitFor(() => expect(apiMock).toHaveBeenCalledTimes(1));
-  expect(apiMock.mock.calls[0]![0]).toBe("/api/nodes/node-1/attributes/note");
-  expect(JSON.parse(apiMock.mock.calls[0]![1]!.body as string)).toMatchObject({ value: "typed" });
 });
 
 it.each(leaves)("tag description: typed text is saved when %s", (_name, leave) => {

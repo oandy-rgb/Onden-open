@@ -39,14 +39,14 @@ describe("function catalog", () => {
     // The words are the server's (workspace.line_words), not worked out from the tags here.
     const lineWords = { tasks: { words: ["task"], on: false }, review: { words: ["review", "複習"], on: true } };
     const rows = blockFunctions([], status, { canImport: true, lineWords });
-    // Both are the module's own paragraph action (not tag functions): each writes the workspace's word, with no tag to make.
+    // Both are the module's own paragraph action (not tag functions): each writes its `{{function}}`, with no tag to make.
     expect(rows.map((row) => [row.fn.id, row.tagName, row.off, row.canTurnOn])).toEqual([
-      ["review_block", "review", false, true],
-      ["tasks_line", "task", true, true],
+      ["review_block", "{{review}}", false, true],
+      ["tasks_line", "{{task}}", true, true],
     ]);
-    // The first word the server sends is the one written (a renamed tag's name, or 任務 when the user's own `task` tag holds the word).
+    // The function is written by its English name, whatever the server calls the word (a renamed tag's name, 任務 when the user's own `task` tag holds it).
     const renamed = { ...lineWords, tasks: { words: ["待辦", "task"], on: true } };
-    expect(blockFunctions([], status, { canImport: true, lineWords: renamed }).map((row) => row.tagName)).toEqual(["review", "待辦"]);
+    expect(blockFunctions([], status, { canImport: true, lineWords: renamed }).map((row) => row.tagName)).toEqual(["{{review}}", "{{task}}"]);
     // With no words from the server (an older server) the paragraph offers no word-writing action.
     expect(blockFunctions([], status, { canImport: true }).map((row) => row.fn.id)).toEqual([]);
     // A person who can't decide still sees the example (canTurnOn false).

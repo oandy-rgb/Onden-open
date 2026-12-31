@@ -48,7 +48,8 @@ import { nodeAliasesSql, wikilinkTargets } from "./wikilinkEdges.js";
 import { fullTagPath } from "./tagHierarchy.js";
 import { reviewSeam } from "./reviewSeam.js";
 import { keptOffFromNote } from "./systemAttributes.js";
-import { taskLineWord } from "./tasksStore.js";
+import { functionOfWord, functionWord } from "@onden/markdown/block-functions";
+import { taskSeam } from "./taskSeam.js";
 import { blockSpanAt, freeAnchorId, listNoteAnchors, noteAnchorRanges, rehomeAnchor, type AdoptAnchor } from "./blockAnchors/index.js";
 import { shownBlocksOf } from "./shownBody.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
@@ -269,7 +270,7 @@ async function moveToChildNote(
     // The moved text's links to other parts of this note must still reach them.
     const body = qualifyLocalLinks(plan.body, { sourceTarget: note.title, local: { ref: blockRef, innerRefs: plan.innerRefs } }).markdown;
 
-    // A task line's task stays on the block, not on the child; `{task}` is not a tag, so nothing to filter.
+    // A task line's task stays on the block, not on the child; `{{task}}` / `{task}` is not a tag, so nothing to filter.
     const childTagIds = own?.tag_ids ?? [];
 
     let childId = input.childId ?? "";
@@ -414,7 +415,7 @@ export async function expandChildNote(input: {
     // left: a child moved under another note comes back there as new text, not as that note's row.
     const standing = await db.selectFrom("block_nodes").select(["id", "block_ref", "anchor_id", sql<string | null>`${sql.raw(presentNoteIdSql("block_nodes.task_id"))}`.as("task_id"), "detached_tags"])
       .where("workspace_id", "=", workspaceId).where("note_id", "=", noteId).where("detached_note_id", "=", childId).executeTakeFirst();
-    if (standing) tags = tagsBackInBraces(tags, standing, await taskLineWord(workspaceId));
+    if (standing) tags = tagsBackInBraces(tags, standing, await taskSeam()?.lineWords(workspaceId) ?? []);
 
     const isChild = noteNamer(asNames(child));
     const embeds = wholeNoteEmbedLines(note.markdown, isChild);
@@ -477,13 +478,14 @@ export async function expandChildNote(input: {
   });
 }
 
-/** The `{…}` names to write when a standing paragraph comes back: what the child's tags say, plus the
- *  task name a task line's row still carries (its tag was kept off the child); in the order written when
- *  it left if that is still the same set. */
-function tagsBackInBraces(childTags: string[], row: { task_id: string | null; detached_tags: string[] | null }, taskWord: string): string[] {
+/** The marks to write when a standing paragraph comes back: what the child's tags say, plus `{{task}}` when its
+ *  row is a task line's (the mark was kept off the child); as written when it left (`{task}` stays `{task}`)
+ *  if that is still the same set. */
+function tagsBackInBraces(childTags: string[], row: { task_id: string | null; detached_tags: string[] | null }, taskWords: readonly string[]): string[] {
   const names = [...childTags];
-  const isTask = (name: string) => name.replace(/^#/, "").toLowerCase() === taskWord.toLowerCase();
-  if (row.task_id && !names.some(isTask)) names.push(taskWord);
-  const key = (list: readonly string[]) => [...new Set(list.map((n) => n.replace(/^#/, "").trim().toLowerCase()))].sort().join("\n");
+  const plain = (name: string) => name.replace(/^#/, "").trim().toLowerCase();
+  const isTask = (name: string) => functionOfWord(name) === "task" || taskWords.includes(plain(name));
+  if (row.task_id && !names.some(isTask)) names.push(functionWord("task"));
+  const key = (list: readonly string[]) => [...new Set(list.map((n) => (isTask(n) ? functionWord("task") : plain(n))))].sort().join("\n");
   return row.detached_tags && key(row.detached_tags) === key(names) ? row.detached_tags.map((n) => n.replace(/^#/, "")) : names;
 }

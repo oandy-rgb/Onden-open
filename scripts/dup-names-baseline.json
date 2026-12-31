@@ -49,10 +49,6 @@
       "reason": "後端是從資料庫讀出標籤包並檢查可見權限；前端是呼叫後端 API 取得後存成檔案下載。前端那個是在叫後端的同名操作。",
       "files": "^(packages/backend/src/services/tagPacks\\.ts|packages/frontend/src/components/TagsPanel\\.tsx)$"
     },
-    "fieldValue": {
-      "reason": "前端是一列筆記（內建欄位或屬性）的欄位值，空值回 null；markdown 套件是 frontmatter 條目清單裡某個鍵的第一個純量值。處理的資料不同。",
-      "files": "^(packages/frontend/src/components/viewLayoutKit/groupRows\\.ts|packages/markdown/src/frontmatter\\.ts)$"
-    },
     "installTagPack": {
       "reason": "後端是驗證並建立標籤包的領域操作；前端是用 HTTP 呼叫後端的 /api/tags/import 再整理結果。前端那個是在叫後端的同名操作。",
       "files": "^(packages/backend/src/services/tagPacks\\.ts|packages/frontend/src/lib/tagPackInstall\\.ts)$"

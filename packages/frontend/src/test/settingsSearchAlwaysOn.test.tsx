@@ -41,8 +41,8 @@ beforeEach(() => { localStorage.clear(); resetShortcuts(); resetAppState(); setP
 afterEach(() => { window.matchMedia = realMatchMedia; act(() => setLocalePref("system")); });
 
 describe("settings search finds the features that are always on", () => {
-  it("every one of the six says where to open it, in both languages", () => {
-    expect(alwaysOn.map((m) => m.id).sort()).toEqual(["calendar", "canvas", "gallery", "kanban", "slides", "table"]);
+  it("every one of them says where to open it, in both languages", () => {
+    expect(alwaysOn.map((m) => m.id).sort()).toEqual(["canvas", "slides"]);
     for (const mod of alwaysOn) {
       const sentence = moduleDeclaration(mod.id)?.whereToOpen;
       expect(sentence, mod.id).toBeTruthy();
@@ -50,7 +50,7 @@ describe("settings search finds the features that are always on", () => {
     }
   });
 
-  it.each([["白板", "canvas"], ["簡報", "slides"], ["表格", "table"], ["看板", "kanban"], ["月曆", "calendar"], ["卡片", "gallery"]])(
+  it.each([["白板", "canvas"], ["簡報", "slides"]])(
     "「%s」 lists one row with the sentence, and it is not a control", async (word, id) => {
       const user = open();
       await user.type(searchbox(), word);

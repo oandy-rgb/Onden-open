@@ -84,7 +84,7 @@ describe("where each module stands", () => {
     expect(status("rss")).toBe("ask");
     expect(status("skills")).toBe("off");
     // A view module and the whiteboard are on whether or not the list names them.
-    expect(status("kanban")).toBe("on");
+    expect(status("slides")).toBe("on");
     expect(status("canvas")).toBe("on");
   });
 

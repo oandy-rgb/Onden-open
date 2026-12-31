@@ -57,6 +57,11 @@ const viewOwnerPath = (owner: ViewOwnerKey) => `/api/${owner.kind === "tag" ? "t
 export const ownerSlot = (owner: ViewOwnerKey) => `${owner.kind}:${owner.id}`;
 const slotOwner = (slot: string): ViewOwnerKey => ({ kind: slot.startsWith("tag:") ? "tag" : "node", id: slot.slice(slot.indexOf(":") + 1) });
 
+/** Where a save keeps its value and its merge base: a note's text (PATCH), a drawing (PUT). */
+const MERGED_SAVES: Record<string, { value: string; base: string } | undefined> = {
+  PATCH: { value: "markdown", base: "base_markdown" },
+  PUT: { value: "value", base: "base_value" },
+};
 export const SPACE_NODE_TYPES = new Set(["content"]);
 
 export class SimClient {
@@ -464,6 +469,7 @@ export class SimClient {
   async flush(fate: () => Fate = () => "deliver"): Promise<void> {
     while (this.queue.length > 0) {
       const write = this.queue[0]!;
+      this.withoutRefusedBase(write);
       const reply = await this.server.send(this.name, write, fate(), this.headers);
       if (reply === "lost") return; // network error: keep it, stop, retry later with the same key
       if (reply.status >= 500) throw new Error(`server answered ${reply.status} to ${write.method} ${write.path}: ${JSON.stringify(reply.body)}`);
@@ -477,11 +483,32 @@ export class SimClient {
       this.queue.shift();
       if (reply.status >= 400) {
         this.rejected.push({ write, status: reply.status });
+        this.settleSave(write, true);
         if (write.path.endsWith("/position")) this.positions.delete(noteIdOf(write.path)!); // `rejected` puts the previous position back; the simulator keeps none, so the next refresh decides
         continue;
       }
+      this.settleSave(write, false);
       this.apply(write, reply);
     }
+  }
+
+  /** A text or a drawing the server refused is not one it holds, so no save goes with it as its merge base: the save goes with
+   *  the base the refused one had, followed back newest first (writeRecovery.withoutRefusedBase, applied where every request
+   *  leaves). One the server took later counts as held again. */
+  private refusedSaves: Array<{ path: string; value: unknown; base: unknown }> = [];
+  private withoutRefusedBase(write: PendingWrite): void {
+    const fields = MERGED_SAVES[write.method];
+    if (!fields || typeof write.body?.[fields.base] !== "string") return;
+    const base = this.refusedSaves.filter((save) => save.path === write.path)
+      .reduceRight<unknown>((text, save) => (save.value === text ? save.base : text), write.body[fields.base]);
+    write.body = { ...write.body, [fields.base]: base };
+  }
+  private settleSave(write: PendingWrite, refused: boolean): void {
+    const fields = MERGED_SAVES[write.method];
+    const value = fields && write.body?.[fields.value], base = fields && write.body?.[fields.base];
+    if (typeof value !== "string" || typeof base !== "string") return;
+    if (refused) this.refusedSaves.push({ path: write.path, value, base });
+    else this.refusedSaves = this.refusedSaves.filter((save) => save.path !== write.path || save.value !== value);
   }
 
   private apply(write: PendingWrite, reply: Reply): void {

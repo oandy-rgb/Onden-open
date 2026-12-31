@@ -46,6 +46,19 @@ export const REGRESSIONS: Record<string, Case> = {
       { kind: "delete", client: 0, note: 1, fate: "deliver" },
     ],
   },
+  "a save made on top of a refused one still says what the refused one changed": {
+    note: "Device B ticks a line, the note is deleted elsewhere and the tick is refused; B's next save, queued on top of it, lands after the note is back. "
+      + "The server never had the tick, so that save goes with the base the refused one had (writeRecovery.withoutRefusedBase) and the tick arrives with it.",
+    ops: [
+      { kind: "checkbox", client: 0, note: 1, how: "add", at: 0, fate: "deliver" },
+      { kind: "online", client: 1, fates: [] },
+      { kind: "checkbox", client: 1, note: 1, how: "tick", at: 0, fate: "lose_request" },
+      { kind: "checkbox", client: 1, note: 1, how: "add", at: 0, fate: "deliver" },
+      { kind: "delete", client: 0, note: 1, fate: "deliver" },
+      { kind: "online", client: 1, fates: ["deliver", "lose_request"] },
+      { kind: "undelete", client: 0, pick: 0, fate: "deliver" },
+    ],
+  },
 
   // PINNED SCENARIOS (not failures): the property rules the server documents, as fixed sequences.
   "a property edited offline long ago still lands (last writer wins) and the overwrite is recorded": {

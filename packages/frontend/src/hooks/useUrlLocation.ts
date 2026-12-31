@@ -38,6 +38,8 @@
 //   | filter, sort, scroll, expand, side panels                     | replace |
 //   | previous / next article inside an open detail screen          | replace |
 //   | card selection on a whiteboard, selection cleared             | replace |
+//   | the address named a card, and its whiteboard has loaded: it   | replace |
+//   |   now names the board (what is selected did not change)       |         |
 //   | automatic moves (boot canonicalization, landing note, delete  | replace |
 //   |   → neighbour, reload) — `navigate(go, { history: "replace" })`|         |
 //   | the same address again                                        | nothing |
@@ -76,7 +78,7 @@ import { isModuleScreen, isReadingSection, viewShownAs } from "../modules";
 import type { NodeLens } from "../lib/nodeLens";
 import { markHistoryStep } from "../lib/pageScrollRestore";
 import { markHistoryArrival, navigate, takeHistoryIntent, type HistoryIntent } from "../lib/historyIntent";
-import { isNoteGone } from "../lib/appStore";
+import { getSelectedId, isNoteGone } from "../lib/appStore";
 import { viewOfRetiredToday } from "../lib/retiredViews";
 import { PREFS, setPref } from "../lib/prefs";
 import { activeTabKey, locationOfTab } from "../lib/viewTabs";
@@ -320,9 +322,12 @@ export function historyKindFor(c: {
   nodeChanged: boolean;
   /** The note now shown (false = selection cleared). */
   hasNode: boolean;
+  /** The address named what is selected, and that is still selected: only the page it lies on became known. */
+  pageFound: boolean;
 }): HistoryIntent {
   if (c.fresh) return "replace";
   if (c.intent) return c.intent;
+  if (c.pageFound && !c.viewChanged) return "replace";
   if (c.viewChanged) return "push";
   if (c.nodeChanged && c.hasNode) return "push";
   return "replace";
@@ -804,6 +809,7 @@ export function useUrlSync(
       viewChanged: viewChanged || rightMove,
       nodeChanged,
       hasNode: nodeId !== null,
+      pageFound: nodeChanged && lastNode.current !== null && lastNode.current === getSelectedId(),
     });
     lastNode.current = nodeId;
     // The tab this page shows, kept in the entry itself (SHOWN_TAB_STATE); a page that is no note's has none.

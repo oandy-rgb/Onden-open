@@ -9,9 +9,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ready, seedLayout, BASE, H } from "./helpers";
 
-/** The sidebar's ＋ opens the Create sheet with Canvas among its kinds; returns the sheet. */
-async function openCreateSheet(page: Page) {
-  await page.getByRole("button", { name: "Create", exact: true }).filter({ visible: true }).first().click();
+/** The sidebar's ＋ (on a phone, 「Create」 in the list's ⋯) opens the Create sheet with Canvas among its kinds; returns the sheet. */
+async function openCreateSheet(page: Page, phone = false) {
+  if (phone) {
+    await page.locator(".obsidian-sidebar .phone-page-head").getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Create", exact: true }).click();
+  } else await page.getByRole("button", { name: "Create", exact: true }).filter({ visible: true }).first().click();
   const sheet = page.getByRole("dialog", { name: "Create", exact: true });
   await expect(sheet).toBeVisible({ timeout: 15_000 });
   await sheet.getByRole("radio", { name: "Note · Canvas", exact: true }).click();
@@ -159,10 +162,11 @@ test("CAN-01: board create / rename / delete through the UI", async ({ page, bro
   // Phone: the Create sheet is a bottom sheet over the notes list.
   const phone = await browser.newContext({ baseURL: BASE, storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pp = await phone.newPage();
-  await ready(pp, "/?view=notes");
-  const toList = pp.getByRole("button", { name: "Back to notes list", exact: true }).filter({ visible: true });
-  if (await toList.count()) await toList.first().click();
-  const psheet = await openCreateSheet(pp);
+  // It opens on the board last looked at, which fills the screen: one press of the board's own arrow is back at the list.
+  await pp.goto("/?view=notes");
+  await expect(pp.locator(".kw-canvas-wrap")).toBeVisible({ timeout: 30_000 });
+  await pp.getByRole("button", { name: "Back to notes list", exact: true }).filter({ visible: true }).click();
+  const psheet = await openCreateSheet(pp, true);
   const nb = psheet.getByRole("button", { name: "Create", exact: true });
   const box = await nb.boundingBox();
   // A phone tap target is at least 44 px (frontend/e2e/layout-audit README: 手機點擊目標) and the page does not scroll sideways.

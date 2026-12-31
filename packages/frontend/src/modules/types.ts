@@ -2,6 +2,7 @@
 // through modules/index.ts and never names a module, so deleting a module's
 // directory and its line in the registry removes it whole.
 
+import type { BlockFunction as BlockFunctionName } from "@onden/markdown/block-functions";
 import type { ComponentType, LazyExoticComponent, RefObject } from "react";
 import type { EditorView } from "@codemirror/view";
 import type { LucideIcon } from "lucide-react";
@@ -459,8 +460,8 @@ export type FrontendModule = {
     title: string;
     Icon: LucideIcon;
     /** A row of the paragraph menu's 「試試功能」 that is not a tag function (tasks: 「把這段做成任務」): it writes the
-     *  module's word (`workspace.line_words`, decided by the server; lib/lineWords) after the paragraph. `id` keys the preview example (components/functionCatalog/examples). */
-    paragraphAction?: { id: string; label: string; Icon: LucideIcon };
+     *  function (`writes`, as `{{task}}`) after the paragraph; offered where the server sends the module's line words (`workspace.line_words`). `id` keys the preview example (components/functionCatalog/examples). */
+    paragraphAction?: { id: string; label: string; Icon: LucideIcon; writes: BlockFunctionName };
     /** A module that gives tags an ability has a module tag (#複習): importing
      *  the module creates it under this name (an i18n key, sent translated),
      *  and other tags extend it to get the ability. */

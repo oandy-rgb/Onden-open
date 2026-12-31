@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// 亂按：在瀏覽器版（真 Chromium）上，每一步從畫面找出現在真的按得到的東西，隨機按一個，混著打字、貼上、復原、拖段落、換筆記、重新整理。
+// 亂按：在瀏覽器版（真 Chromium）上，先把每一種控制項各按一次（lib/pressExplore.mjs），剩下的時間從走到過的狀態挑一個接著隨機走：
+// 每一步從畫面找出現在真的按得到的東西按一個，混著打字、貼上、復原、拖段落、換筆記、重新整理。
 // 桌面與手機寬各一輪。帳本自己記：只看這支腳本打進去的字，和從存起來的內文讀到的字；不呼叫產品的合併或比對。
 //   ONDEN_PEER_TRANSPORT=0 npm run build:browser（根目錄），然後：
 //   node e2e/browser-app/pressAnything.mjs [--minutes 10] [--steps N] [--only desktop|phone] [--dir dist-browser] [--out <資料夾>]
 //   PROPS_SEED=<種子> 重播同一個種子；--replay <replay.json> 照清單重播。
+//   --shard i/n 把窮舉的清單分給 n 台，這一台做第 i 份；--explore <0–1> 窮舉最多用掉每個寬度多少時間。
+//   --history <pressed.json> 讀上次按過什麼（沒有這個檔照常跑），沒按過的先按，跑完寫回去。同一個種子加同一份清單，走法相同。
 // 存檔有時出事：頁面交給後端的寫入，照種子有一段時間會慢、送不出去、或收了但回應沒回來；查帳前先恢復並等存完。
 // 嵌入：自己放一則有兩段一樣的字的筆記，第二段嵌進同一則與另一則；嵌入框開著時，別處可能改掉或刪掉其中一段。
 // 帳本抓不到的：名稱像刪除、復原、合併、獨立出去的控制項和 Ctrl+Z，按完照存起來的重新記帳，它們自己弄丟字看不出來。
@@ -16,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
 import { contextOptions, playwright, VIEWPORTS } from "../layout-audit/env.mjs";
 import { IDS, seedFixedData } from "../layout-audit/seed.mjs";
+import { locate, look, pressOnce, shouldAnswer, watchChanges } from "./lib/pressControls.mjs";
+import { counted, explore, standby } from "./lib/pressExplore.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -26,6 +31,9 @@ const maxSteps = Number(arg("--steps", "100000"));
 const shrinkMinutes = Number(arg("--shrink-minutes", "4"));
 const only = arg("--only", null);
 const replayFile = arg("--replay", null);
+const shard = arg("--shard", "1/1").split("/").map(Number);
+const exploreShare = Number(arg("--explore", "0.7"));
+const historyFile = arg("--history", null);
 const seed = Number(process.env.PROPS_SEED || randomInt(1, 2 ** 31 - 1));
 if (!existsSync(join(dist, "worker.js"))) { console.log(`SKIP  no build at ${dist}: run ONDEN_PEER_TRANSPORT=0 npm run build:browser`); process.exit(2); }
 
@@ -42,6 +50,7 @@ const EXCLUDED = [
   [/加入我的裝置|配對|連線到伺服器/, "連到別台機器"],
   [/錄音|語音|聽寫|定位|目前位置|通知權限/, "要瀏覽器權限，無頭瀏覽器沒有裝置"],
 ];
+const excluded = (control) => EXCLUDED.find(([re]) => re.test(control.name))?.[1] ?? null;
 /** 按了之後字本來就可能變少、變多的控制項；另外的控制項按完，每一個字都要剛好還在。 */
 const MAY_CHANGE_TEXT = /刪|移除|移到垃圾|垃圾桶|復原|還原|回到這版|重做|撤|取消|剪下|合併|拆|轉成|轉為|複製|重複|套用|取代|範本|接受|拒絕|版本|歷史|確定|^是$|移出|排序段落|清掉|獨立|抽出|展開回|攤開/;
 /** 按了本來就可能什麼都不變：剪貼簿、通知、已經在那裡（今天）、已經到頭（上移下移）、畫在 canvas 上（關係圖已經是整張）、
@@ -115,54 +124,19 @@ async function recover(run) {
   await sleep(1500);
 }
 
-const CONTROLS = ".md-transclusion-body,button,[role=button],[role=tab],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=option],[role=radio],[role=checkbox],[role=switch],a[href],input,textarea,select,summary,[contenteditable=true]";
-
-/** 現在畫面上的控制項：`open` 是最上層、按得到的；`covered` 是看得到位置但被別的東西蓋住的。 */
-const look = (page) => page.evaluate((selector) => {
-  document.querySelectorAll("[data-press]").forEach((e) => e.removeAttribute("data-press"));
-  const found = [];
-  let n = 0;
-  for (const e of document.querySelectorAll(selector)) {
-    const r = e.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) continue;
-    if (e.disabled || e.getAttribute("aria-disabled") === "true" || getComputedStyle(e).visibility === "hidden") continue;
-    const top = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2)), Math.min(innerHeight - 1, Math.max(0, r.y + r.height / 2)));
-    const embed = e.matches(".md-transclusion-body");
-    const role = embed ? "embed" : e.matches(".embed-edit-text") ? "embed-text" : e.getAttribute("role") || (e.tagName === "INPUT" ? `input-${e.type}` : e.tagName.toLowerCase());
-    const name = embed ? "嵌入的內容" : (e.getAttribute("aria-label") || e.getAttribute("title") || (e.matches("input,textarea,[contenteditable=true]") ? e.getAttribute("placeholder") : e.textContent) || "")
-      .replace(/qz\d+/g, "").replace(/\d+/g, "N").replace(/\s+/g, " ").trim().slice(0, 24);
-    const href = e.getAttribute("href");
-    if (href && /^(https?:|mailto:)/.test(href) && !href.startsWith(location.origin)) continue;
-    e.setAttribute("data-press", String(n));
-    found.push({
-      at: n++, role, name, key: `${role}「${name}」`,
-      screen: e.closest("[role=dialog]")?.getAttribute("aria-label")?.replace(/[:：].*/, "") ?? (e.closest("[role=dialog],.confirm-dialog") ? "對話框" : new URLSearchParams(location.search).get("view") ?? "notes"),
-      open: !!top && (e === top || e.contains(top)),
-      chosen: ["aria-selected", "aria-current", "aria-pressed", "aria-checked"].some((a) => !["false", null].includes(e.getAttribute(a))) || /(^|\s|-)(active|selected|current)(\s|$)/.test(e.className?.toString?.() ?? ""),
-    });
-  }
-  return found;
-}, CONTROLS);
+/** 控制項名稱裡要換成代稱的字：走過程中看過的每個標題與標籤名。 */
+const names = new Set();
+async function controlsOf(run) {
+  for (const name of await run.page.evaluate(() => fetch("/api/bootstrap").then((r) => r.json()).then((b) => [...b.nodes, ...b.tags, ...(b.tasks ?? [])].map((n) => n.title ?? n.name), () => [])).catch(() => [])) if (name) names.add(name);
+  return look(run.page, [...names]);
+}
 
 async function openRun({ browser, site, viewport, video }) {
   const vp = VIEWPORTS.find((v) => v.id === viewport);
   const context = await browser.newContext({ ...contextOptions(vp), ...(video ? { recordVideo: { dir: video } } : {}) });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(site.base).origin });
   await context.route((url) => /^https?:/.test(url.protocol) && url.origin !== new URL(site.base).origin, (route) => route.abort());
-  await context.addInitScript(() => {
-    window.__changes = 0;
-    // 晚載入的樣式（<head>）和 <html> 的 lang、class 不是按下去的回應。
-    // 編輯器裡只是屬性變了也不算：按任何按鈕都會讓它失去焦點，跟著換 class 和 style。
-    const mine = (m) => !document.head?.contains(m.target) && !(m.type === "attributes" && (m.target === document.documentElement || m.target.closest?.(".cm-editor")));
-    const sign = (m) => `${m.type} ${m.target.nodeName} ${m.target.className ?? m.target.parentElement?.className ?? ""} ${m.attributeName ?? ""}`;
-    window.__idle = new Set();
-    new MutationObserver((list) => {
-      for (const m of list.filter(mine)) {
-        if (window.__pressing) { if (!window.__idle.has(sign(m))) window.__changes++; } else { window.__idle.add(sign(m)); window.__last = performance.now(); }
-      }
-    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-    addEventListener("scroll", () => { window.__changes++; }, true);
-  });
+  await context.addInitScript(watchChanges);
   await context.addInitScript(faults);
   const page = await context.newPage();
   const run = { context, page, phone: !!vp.mobile, errors: [], ledger: new Map(), notes: new Set(), events: 0, flaky: 0, faulted: false };
@@ -336,12 +310,21 @@ async function activate(run, locator) {
   else await locator.click({ timeout: 2_000 });
 }
 
-/** 做一步。回傳 false＝這一步在現在的畫面做不了。 */
-async function perform(run, action, tally) {
+/** 做一步。回傳 false＝這一步在現在的畫面做不了。`pressing` 在真的要按下控制項的那一刻叫。 */
+async function perform(run, action, tally, pressing = () => {}) {
   const { page } = run;
   if (["type", "paste", "card", "sheet", "elsewhere", "undo"].includes(action.type)) run.wrote = true;
   if (action.type === "press") {
-    const controls = (await look(page)).filter((c) => c.key === action.key);
+    // 同一種裡名稱撞到不按清單的那幾顆不碰。
+    const wanted = async () => (await controlsOf(run)).filter((c) => c.key === action.key && !excluded(c));
+    let controls = await wanted();
+    // 在畫面外、或被捲動區的邊蓋住的：捲到中間再看一次。
+    const below = controls.some((c) => c.open) ? null : controls.find((c) => c.why !== "停用");
+    if (below) {
+      await locate(page, below).evaluate((e) => e.scrollIntoView({ block: "center", inline: "nearest" }), null, { timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(100);
+      controls = await wanted();
+    }
     const control = controls.filter((c) => c.open)[action.nth] ?? controls.find((c) => c.open);
     if (!control) return false;
     const entry = tally.controls.get(control.key) ?? { pressed: 0, blocked: 0 };
@@ -350,30 +333,19 @@ async function perform(run, action, tally) {
     const changesText = MAY_CHANGE_TEXT.test(control.name);
     if (changesText) await check(run);
     const view = new URL(page.url()).searchParams.get("view") ?? "notes";
-    const press = async () => {
-      // 先移上去讓提示框自己出現，之後數到的變化才是按下去造成的。
-      await locator.hover({ timeout: 2_000 }).catch(() => {});
-      await page.waitForTimeout(250);
-      // 等畫面靜下來（通知淡出、存檔狀態換字），不然那些變化會被當成按下去的回應。
-      if (!run.flaky) await saved(run);
-      await page.evaluate(() => { window.__pressing = false; window.__idle = new Set(); window.__last = performance.now(); });
+    // 窮舉走回某個畫面時，沿路的這幾下按過也判過了：只按，不再判。
+    if (action.quick) {
+      try { await activate(run, locator); } catch { entry.blocked++; return false; }
+      await page.waitForTimeout(500);
+      if (changesText) await recount(run);
+      return true;
+    }
+    const press = () => {
       // 剛寫過字時多等一下：存檔的回音（例如「剛剛修改」那行換時間）過一兩秒才到，那不是按出來的。
       const quiet = run.wrote ? 3_000 : 1_000;
       run.wrote = false;
-      await page.waitForFunction((ms) => performance.now() - window.__last > ms, quiet, { polling: 100, timeout: quiet + 3_000 }).catch(() => {});
-      const before = await page.evaluate(() => { window.__changes = 0; window.__pressing = true; return { url: location.href, focus: document.activeElement?.outerHTML.slice(0, 200) }; });
-      const events = run.events;
-      await activate(run, locator);
-      await page.waitForTimeout(500);
-      // 有些按鈕要等瀏覽器或本機資料庫回話：還沒動靜就再等。
-      await page.waitForFunction(() => window.__changes > 0, null, { timeout: 2_000 }).catch(() => {});
-      const after = await page.evaluate(() => ({
-        url: location.href, changes: window.__changes,
-        focusElsewhere: !!document.activeElement && document.activeElement !== document.body && !document.activeElement.hasAttribute("data-press"),
-        focus: document.activeElement?.outerHTML.slice(0, 200),
-      })).catch(() => null);
-      await page.evaluate(() => { window.__pressing = false; }).catch(() => {});
-      return !after || after.changes > 0 || after.url !== before.url || (after.focusElsewhere && after.focus !== before.focus) || run.events !== events;
+      // 等畫面靜下來之前先等存完（故障開著時等不到）。
+      return pressOnce(page, locator, { activate: () => { pressing(); return activate(run, locator); }, events: () => run.events, settle: () => (run.flaky ? null : saved(run)), quiet });
     };
     // 按之前就看：按完它常常已經不在畫面上了。
     // 表單沒填好時按送出：瀏覽器自己的提示泡泡不在頁面裡，數不到。
@@ -383,8 +355,7 @@ async function perform(run, action, tally) {
       let answered = await press();
       entry.pressed++;
       tally.pages.set(view, (tally.pages.get(view) ?? 0) + 1);
-      const shouldAnswer = ["button", "tab", "menuitem", "summary"].includes(control.role) && !control.chosen && !known && !MAY_DO_NOTHING.test(control.name);
-      if (!answered && shouldAnswer && (await locator.isVisible().catch(() => false))) answered = await press();
+      if (!answered && shouldAnswer(control, { mayDoNothing: MAY_DO_NOTHING, known }) && (await locator.isVisible().catch(() => false))) answered = await press();
       else answered = true;
       if (!answered) {
         const what = await locator.evaluate((e) => `${e.outerHTML.slice(0, 200)}（在 ${e.closest("[role=dialog]")?.getAttribute("aria-label") ?? "頁面"} ${e.parentElement?.closest("[class]")?.className}）`).catch(() => "");
@@ -514,7 +485,7 @@ async function perform(run, action, tally) {
     await page.waitForTimeout(300);
     return true;
   }
-  if (action.type === "note") { await openNote(run, action.id); return true; }
+  if (action.type === "note") { await openNote(run, action.id, action.lens); return true; }
   if (action.type === "view") {
     await saved(run);
     await page.goto(`${run.base}?view=${action.view}`);
@@ -529,9 +500,10 @@ async function perform(run, action, tally) {
 
 /** 下一步做什麼。控制項從現在的畫面找，按得少的比較常被選到。 */
 async function choose(run, rng, tally, step, previous) {
-  const controls = await look(run.page);
-  const open = controls.filter((c) => c.open && !EXCLUDED.some(([re]) => re.test(c.name)));
-  for (const c of controls) if (!tally.seen.has(c.key) && !EXCLUDED.some(([re]) => re.test(c.name))) tally.seen.set(c.key, c.screen);
+  // 隨機走只挑眼前按得到的；畫面外和停用的不算看到。
+  const controls = (await controlsOf(run)).filter((c) => !c.offscreen && c.why !== "停用");
+  const open = controls.filter((c) => c.open && !excluded(c));
+  for (const c of controls) if (!tally.seen.has(c.key) && !excluded(c)) tally.seen.set(c.key, c.screen);
   for (const c of controls.filter((x) => !x.open)) {
     const entry = tally.controls.get(c.key) ?? { pressed: 0, blocked: 0 };
     entry.blocked++;
@@ -577,15 +549,15 @@ async function choose(run, rng, tally, step, previous) {
 
 const newTally = () => ({ controls: new Map(), pages: new Map(), seen: new Map(), typed: 0, landed: 0, skipped: 0, flaky: 0, sheet: 0 });
 
-/** 走一輪：照 `actions` 重播，或在時間與步數內隨機走。回 `{ red, step, actions }`。 */
+/** 走一輪：先照 `actions` 做；有 `rng` 就接著在時間與步數內隨機走。回 `{ red, step, actions }`。 */
 async function walk({ browser, site, viewport, actions = null, deadline = Infinity, rng = null, tally = newTally(), video = null }) {
   const done = [];
   let red = null;
   let run = null;
   try {
     run = await openRun({ browser, site, viewport, video });
-    for (let step = 1; actions ? step <= actions.length && Date.now() < deadline : step <= maxSteps && Date.now() < deadline; step++) {
-      const action = actions ? actions[step - 1] : await choose(run, rng, tally, step, done.at(-1));
+    for (let step = 1; step <= (rng ? maxSteps : actions.length) && Date.now() < deadline; step++) {
+      const action = actions?.[step - 1] ?? await choose(run, rng, tally, step, done.at(-1));
       done.push(action);
       if (process.env.PRESS_DEBUG) console.log(`      ${step} ${Date.now() % 1e7} ${JSON.stringify(action)}`);
       await perform(run, action, tally);
@@ -621,6 +593,104 @@ async function shrink({ browser, site, viewport, actions, kind, deadline }) {
   return best;
 }
 
+/** 窮舉的起點；別的畫面從這裡按得到。 */
+const STARTS = [
+  [{ type: "note", id: IDS.long }],
+  [{ type: "note", id: IDS.parent, lens: "canvas" }],
+  [{ type: "note", id: IDS.slidesNote, lens: "slides" }],
+  [{ type: "note", id: IDS.taskNote }],
+  [{ type: "note", id: EMBED_HOST }],
+  ...MAIN_PAGES.filter((view) => view !== "notes").map((view) => [{ type: "view", view }]),
+];
+
+/** 按一下有沒有留下資料：事件流水號、帳號偏好。變了就整個重開，不讓它影響下一顆。
+ *  只存在這台的（面板開合、上次位置）不用重開：走下一條路之前放回剛開好時的樣子。 */
+const trace = (run) => run.page.evaluate(async () => {
+  const boot = await (await fetch("/api/bootstrap")).json();
+  return JSON.stringify([boot.last_event_id, await (await fetch("/api/me/prefs")).text()]);
+}).catch(() => null);
+const settings = (run) => run.page.evaluate(() => Object.entries(localStorage)).catch(() => null);
+const putBack = (run, entries) => run.page.evaluate((list) => {
+  localStorage.clear();
+  sessionStorage.clear();
+  for (const [key, value] of list) localStorage.setItem(key, value);
+}, entries);
+
+/** 窮舉（lib/pressExplore.mjs）用的手腳：一步一步照 perform 做，紅的條件和隨機走同一套。 */
+function driver({ browser, site, viewport, tally }) {
+  let run = null;
+  let dirty = false;
+  // 開一個乾淨的要十秒上下。
+  const spares = standby(() => openRun({ browser, site, viewport }).then(async (r) => ({ r, clean: await settings(r) })));
+  let clean = null;
+  const drop = async () => { await run?.context.close().catch(() => {}); run = null; dirty = false; };
+  const close = async () => {
+    await drop();
+    const last = await spares.drain();
+    await last?.r.context.close().catch(() => {});
+  };
+  const step = async (action, pressing) => {
+    const done = await perform(run, action, tally, pressing);
+    if (run.errors.length) throw new Red("主控台有錯", run.errors.join("\n"));
+    return done;
+  };
+  const asRed = (error) => (error instanceof Red ? error : new Red("這一步做不完", String(error.stack ?? error).split("\n").slice(0, 3).join(" ")));
+  const guard = async (work) => {
+    try { return await work(); } catch (error) { throw asRed(error); }
+  };
+  return {
+    close,
+    failed: drop,
+    replay: (path) => guard(async () => {
+      if (dirty || run?.errors.length) await drop();
+      if (!run) {
+        ({ r: run, clean } = await spares.take());
+      } else {
+        await saved(run);
+        await putBack(run, clean);
+      }
+      const before = await trace(run);
+      for (const action of path) if (!(await step({ ...action, quick: true }))) { dirty = true; return false; }
+      // 起點只是開一頁；路上按過東西才可能留下什麼。
+      if (path.length > 1 && (await trace(run)) !== before) dirty = true;
+      return true;
+    }),
+    list: () => controlsOf(run),
+    press: async (key) => {
+      let touched = false;
+      try {
+        const before = await trace(run);
+        const blocked = tally.controls.get(key)?.blocked ?? 0;
+        if (!(await step({ type: "press", key, nth: 0 }, () => { touched = true; }))) return "gone";
+        if ((tally.controls.get(key)?.blocked ?? 0) > blocked) return "blocked";
+        await check(run);
+        const after = await trace(run);
+        if (!before || after !== before) dirty = true;
+        return "pressed";
+      } catch (error) {
+        if (!touched) throw asRed(error);
+        return { bad: asRed(error) };
+      }
+    },
+  };
+}
+
+/** 印一個紅的：清單寫檔、重播一次附錄影。`search` 時先把清單縮短（窮舉來的本來就是最短的路）。 */
+async function report({ browser, site, viewport, red, actions, dir, search }) {
+  mkdirSync(dir, { recursive: true });
+  const write = (list) => writeFileSync(join(dir, "replay.json"), JSON.stringify({ seed, viewport, kind: red.kind, actions: list }, null, 1));
+  write(actions);
+  const shortest = search ? await shrink({ browser, site, viewport, actions, kind: red.kind, deadline: Date.now() + shrinkMinutes * 60_000 }) : actions;
+  write(shortest);
+  const again = await walk({ browser, site, viewport, actions: shortest, video: dir, deadline: Date.now() + shrinkMinutes * 60_000 });
+  console.log(`最短重放清單（${shortest.length} 步，重播${again.red ? `仍然紅：${again.red.message}` : "這次沒有紅"}）：\n${shortest.map((a, i) => `  ${i + 1}. ${JSON.stringify(a)}`).join("\n")}`);
+  console.log(`清單與錄影：${dir}　重播：node e2e/browser-app/pressAnything.mjs --replay ${join(dir, "replay.json")}`);
+}
+
+const readHistory = () => {
+  try { return JSON.parse(readFileSync(historyFile, "utf8")); } catch { return { run: 0, pressed: {} }; }
+};
+
 mkdirSync(out, { recursive: true });
 const site = await serve(dist);
 let browser;
@@ -634,11 +704,56 @@ const rounds = replay ? [replay.viewport] : [["desktop", "1280"], ["phone", "pix
 console.log(`[seed] PROPS_SEED=${seed} (replay this run: PROPS_SEED=${seed})`);
 console.log(`不按的控制項：\n${EXCLUDED.map(([re, why]) => `  ${re}  ${why}`).join("\n")}`);
 let failed = 0;
+const history = historyFile ? readHistory() : { run: 0, pressed: {} };
+const thisRun = history.run + 1;
+const totals = { pressed: 0, known: 0 };
+const lists = {};
 for (const [index, viewport] of rounds.entries()) {
   const tally = newTally();
+  const rng = random(seed + index);
   const started = Date.now();
-  const result = await walk({ browser, site, viewport, tally, actions: replay?.actions, rng: random(seed + index), deadline: started + (minutes * 60_000) / rounds.length });
-  console.log(`\n== ${viewport}：${result.step} 步，${Math.round((Date.now() - started) / 1000)} 秒`);
+  const share = (minutes * 60_000) / rounds.length;
+  let prefix = replay?.actions;
+  if (!replay && exploreShare > 0) {
+    const hands = driver({ browser, site, viewport, tally });
+    const seen = await explore(hands, {
+      starts: STARTS, shard, deadline: started + share * exploreShare,
+      stepFor: (key) => ({ type: "press", key, nth: 0 }),
+      excluded,
+      history: new Map(Object.entries(history.pressed).filter(([k]) => k.startsWith(`${viewport}|`)).map(([k, v]) => [k.slice(viewport.length + 1), v])),
+    });
+    await hands.close();
+    const kinds = [...seen.kinds.values()];
+    // 按得到的算分母：不按的和別台按的不算。
+    const mine = counted(kinds);
+    const pressed = mine.filter((k) => k.pressed);
+    totals.pressed += pressed.length;
+    totals.known += mine.length;
+    for (const k of pressed) history.pressed[`${viewport}|${k.key}`] = thisRun;
+    const missed = kinds.filter((k) => !k.pressed && k.why !== "別台按");
+    lists[viewport] = { pressed: pressed.map((k) => k.key), never: Object.fromEntries(missed.map((k) => [k.key, k.why])) };
+    console.log(`\n== ${viewport} 窮舉（第 ${shard[0]}/${shard[1]} 台）：按到 ${pressed.length}／${mine.length} 種，${Math.round((Date.now() - started) / 1000)} 秒`);
+    console.log(`按到的：\n${pressed.map((k) => `  ${k.key}`).join("\n")}`);
+    console.log(`沒按到的與原因：\n${missed.map((k) => `  ${k.key}（${k.screen}）：${k.why}`).join("\n") || "  無"}`);
+    const told = new Set();
+    for (const { error, path } of seen.reds) {
+      const same = `${error.kind} ${path.at(-1)?.key}`;
+      if (told.has(same)) continue;
+      told.add(same);
+      failed++;
+      console.log(`FAIL  ${viewport} 窮舉 ${error.message}\n走法：${JSON.stringify(path)}`);
+      // 錄影很花時間：前幾個附，其餘上面的走法就能重播。
+      if (told.size <= 3) await report({ browser, site, viewport, red: error, actions: path, dir: join(out, `${viewport}-explore-${told.size}`), search: false });
+    }
+    // 接著隨機走：從走到過的狀態挑一個。只在前 40 個裡挑，快慢不同的機器同一個種子才挑到同一個。
+    const from = seen.visited.slice(0, 40);
+    prefix = from[Math.floor(rng() * from.length)];
+    tally.controls.clear();
+    for (const k of pressed) tally.controls.set(k.key, { pressed: 1, blocked: 0 });
+  }
+  const walked = Date.now();
+  const result = await walk({ browser, site, viewport, tally, actions: prefix, rng: replay ? null : rng, deadline: replay ? started + share : Math.max(started + share, walked + 30_000) });
+  console.log(`\n== ${viewport}：${result.step} 步，${Math.round((Date.now() - walked) / 1000)} 秒`);
   const rows = [...tally.controls].sort((a, b) => b[1].pressed - a[1].pressed);
   console.log(`按到的控制項（按到次數／看得到但被蓋住或按失敗的次數）：\n${rows.filter(([, v]) => v.pressed).map(([k, v]) => `  ${k} ${v.pressed}／${v.blocked}`).join("\n")}`);
   const never = new Map();
@@ -651,19 +766,19 @@ for (const [index, viewport] of rounds.entries()) {
   if (!replay && !result.red && result.step < 100) console.log(`沒檢查「主要頁面都按過」：只走了 ${result.step} 步（要 100 步）`);
   if (missed.length) console.log(`注意：這一輪沒輪到的主要頁面：${missed.join("、")}`);
   // 5：內文打不進去而跳過的步驟要算得出來；整輪一次都沒打進去就紅。
-  if (!replay && !result.red && result.step >= 30 && !tally.landed) { failed++; console.log(`FAIL  ${viewport} 整輪一次都沒打進內文（跳過 ${tally.skipped} 次）`); continue; }
+  if (!replay && !result.red && result.step >= 15 && !tally.landed) { failed++; console.log(`FAIL  ${viewport} 整輪一次都沒打進內文（跳過 ${tally.skipped} 次）`); continue; }
   if (!result.red) { console.log(`PASS  ${viewport}`); continue; }
   failed++;
   console.log(`FAIL  ${viewport} 第 ${result.step} 步 ${result.red.message}`);
-  const dir = join(out, viewport);
-  mkdirSync(dir, { recursive: true });
-  const write = (actions) => writeFileSync(join(dir, "replay.json"), JSON.stringify({ seed, viewport, kind: result.red.kind, actions }, null, 1));
-  write(result.actions);
-  const shortest = replay ? result.actions : await shrink({ browser, site, viewport, actions: result.actions, kind: result.red.kind, deadline: Date.now() + shrinkMinutes * 60_000 });
-  write(shortest);
-  const again = await walk({ browser, site, viewport, actions: shortest, video: dir, deadline: Date.now() + shrinkMinutes * 60_000 });
-  console.log(`最短重放清單（${shortest.length} 步，重播${again.red ? `仍然紅：${again.red.message}` : "這次沒有紅"}）：\n${shortest.map((a, i) => `  ${i + 1}. ${JSON.stringify(a)}`).join("\n")}`);
-  console.log(`清單與錄影：${dir}　重播：node e2e/browser-app/pressAnything.mjs --replay ${join(dir, "replay.json")}`);
+  await report({ browser, site, viewport, red: result.red, actions: result.actions, dir: join(out, viewport), search: !replay });
+}
+if (historyFile && !replay) {
+  mkdirSync(dirname(resolve(historyFile)), { recursive: true });
+  writeFileSync(historyFile, JSON.stringify({ run: thisRun, pressed: history.pressed }, null, 1));
+}
+if (totals.known) {
+  writeFileSync(join(out, "kinds.json"), JSON.stringify(lists, null, 1));
+  console.log(`\n窮舉共按到 ${totals.pressed}／${totals.known} 種（${Math.round((100 * totals.pressed) / totals.known)}%）；清單在 ${join(out, "kinds.json")}`);
 }
 await browser.close();
 site.close();

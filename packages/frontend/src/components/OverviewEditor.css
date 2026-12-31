@@ -408,8 +408,9 @@ body.onden-zen .note-document .md-editor-cm .cm-content { font-size: var(--onden
   body.onden-zen .note-document .obsidian-actions .editor-zen-toggle { flex-shrink: 1; min-width: var(--ac-tap); }
   body.onden-zen .note-document .editor-zen-toggle span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   body.onden-zen .note-document .obsidian-actions button:not(.editor-zen-toggle) { flex: none; }
-  /* In the top bar the path gives way first (.pnl); the save text shortens only when that is not enough. */
-  .overview-mobile-tabs .obsidian-save-state { display: inline-grid; grid-template-columns: minmax(0, max-content); padding: 0 var(--ac-space-2); }
+  /* In the top bar the path gives way first (.pnl); the save text shortens only when that is not enough.
+     The icon after it has 12px of empty box of its own, so the notice keeps no space at that end: English, 360px, large text fits. */
+  .overview-mobile-tabs .obsidian-save-state { display: inline-grid; grid-template-columns: minmax(0, max-content); padding: 0 0 0 var(--ac-space-2); margin-right: calc(-1 * var(--ac-space-2)); }
   .overview-mobile-tabs .obsidian-save-state > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* The one long sentence (words not yet in the note) wraps to two lines instead of losing its end. */
   .overview-mobile-tabs .obsidian-save-state.held > span { white-space: normal; line-height: var(--ac-lh-title); }

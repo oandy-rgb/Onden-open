@@ -30,6 +30,7 @@ import { useEditorLinkFollow } from "./useEditorLinkFollow";
 import { emptyDocHint } from "../lib/editorEmptyHint";
 import { useT } from "../lib/i18n";
 import { NO_WORDS } from "../lib/lineWords";
+import { functionWord } from "@onden/markdown/block-functions";
 import { isImeComposing, isEscapeKey } from "../lib/keys";
 import { type InsertPageKind, type SlashItem, type TagItem } from "../lib/editorCompletion";
 export type { InsertPageKind } from "../lib/editorCompletion";
@@ -304,7 +305,8 @@ function MarkdownEditor({
   // Typewriter-scroll lives in a compartment so toggling zen reconfigures the
   // running editor in place (no remount, no lost caret).
   const typewriterRef = useRef(new Compartment());
-  const taskWord = taskWords[0] ?? null;
+  // the function is what gets written; the words only say the tasks module is on
+  const taskWord = taskWords.length > 0 ? functionWord("task") : null;
   // What waits on the network (media, a new page, note or task) and lands in the note it was started in.
   const inserts = useEditorLateInserts({
     viewRef, nodeKeyRef, taskWord,

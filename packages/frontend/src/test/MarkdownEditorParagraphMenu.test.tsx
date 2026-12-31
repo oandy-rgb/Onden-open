@@ -223,7 +223,7 @@ describe("加標籤", { timeout: 30_000 }, () => {
     // The catalog's name and the block action's one line, never the raw tag.
     expect(within(picker).getByText("Make this block a review card")).toBeTruthy();
     act(() => { fireEvent.click(within(picker).getByText("Make this block a review card")); });
-    expect(s.text()).toBe("one\n\ntwo words {review}");
+    expect(s.text()).toBe("one\n\ntwo words {{review}}");
     expect(screen.queryByRole("dialog", { name: "Tag this paragraph" })).toBeNull();
   });
 
@@ -243,8 +243,8 @@ describe("加標籤", { timeout: 30_000 }, () => {
     expect(within(card).getByText("This note gets a checkbox you can tick off when it is done.")).toBeTruthy();
     expect(within(card).getByText("Book the dentist")).toBeTruthy();
     await act(async () => { fireEvent.click(within(card).getByText("Turn on and apply")); });
-    expect(onImportModuleTag).toHaveBeenCalledWith("tasks", "task");
-    expect(s.text()).toBe("one\n\ntwo words {task}");
+    expect(onImportModuleTag).toHaveBeenCalledWith("tasks", "{{task}}");
+    expect(s.text()).toBe("one\n\ntwo words {{task}}");
   });
 
   describe("「任務」 on a paragraph of several lines: one task per line", () => {
@@ -262,7 +262,7 @@ describe("加標籤", { timeout: 30_000 }, () => {
       const s = tasksSetup(THREE);
       s.caret(2);
       tapTask(s);
-      expect(s.text()).toBe("- [ ] 買牛奶 {task}\n- [ ] 交報告 {task}\n- [ ] 讀第九章 {task}");
+      expect(s.text()).toBe("- [ ] 買牛奶 {{task}}\n- [ ] 交報告 {{task}}\n- [ ] 讀第九章 {{task}}");
       expect(getAppState().toasts.map((x) => x.message)).toContain("3 tasks created");
       act(() => { undo(s.view); });
       expect(s.text()).toBe(THREE);
@@ -273,7 +273,7 @@ describe("加標籤", { timeout: 30_000 }, () => {
       const s = tasksSetup(THREE);
       s.caret(0, THREE.length);
       tapTask(s);
-      expect(s.text()).toBe("- [ ] 買牛奶 {task}\n- [ ] 交報告 {task}\n- [ ] 讀第九章 {task}");
+      expect(s.text()).toBe("- [ ] 買牛奶 {{task}}\n- [ ] 交報告 {{task}}\n- [ ] 讀第九章 {{task}}");
     });
 
     it("a heading cannot be a task: nothing is written and the person is told why", () => {

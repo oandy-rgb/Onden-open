@@ -5,6 +5,7 @@
 // popup and runs the follow-ups that need the page (a file picker, a new
 // note, the field-value input).
 
+import { blockFunctionNames, type BlockFunction } from "@onden/markdown/block-functions";
 import { syntaxTree } from "@codemirror/language";
 import { parsedTree } from "./editorSyntax";
 import type { Text, EditorState } from "@codemirror/state";
@@ -29,6 +30,7 @@ import type { TaskRef } from "./taskRefs";
 import { taskHint } from "./taskChips";
 import type { LinkTargetRow } from "./wikilinkTargets";
 import { RECENT_ROWS_IN_WIKILINK, type BlockRefRow } from "./blockRefSearch";
+import { MODULES } from "../modules";
 
 /** A page the slash menu can start from a note: the host creates it under
  *  the note and returns its title, which the editor links where `/` was. */
@@ -66,9 +68,11 @@ export type LinkItem = { id: string; title: string; ranges?: [number, number][] 
 export type TaskLinkItem = { __task: true; id: string; title: string; ranges?: [number, number][]; done: boolean; hint: string };
 /** The miss-state row of the `[[` popup: makes the typed note. */
 export type CreateItem = { __create: "note"; query: string };
-export type CompletionItem = SlashItem | LinkItem | TaskLinkItem | LinkTargetRow | BlockRefRow | TagItem | CreateItem | MentionRow | SkillRow;
+/** A `{{` suggestion: a function that is on here (@onden/markdown/block-functions). */
+export type FunctionItem = { __fn: BlockFunction; title: string; Icon: LucideIcon };
+export type CompletionItem = SlashItem | LinkItem | TaskLinkItem | LinkTargetRow | BlockRefRow | TagItem | FunctionItem | CreateItem | MentionRow | SkillRow;
 
-export type CompletionType = "slash" | "wikilink" | "blockref" | "blocktag" | "mention" | "skill";
+export type CompletionType = "slash" | "wikilink" | "blockref" | "blocktag" | "blockfn" | "mention" | "skill";
 export type Trigger = { type: CompletionType; query: string };
 
 // Insert items: an image, audio or video file lands in the text; a PDF or a handwriting page
@@ -109,7 +113,10 @@ const MENTION_SKILL_TYPED = /(?:^|[\s(（])@[\p{L}\p{N}_-]+[ \t]+\/([^\s[\]]*)$/
 /** A block tag being typed: `{` (or `{a, `) then the name so far, with no
  *  closing brace yet (docs/architecture/block-nodes.md: `{…}` at the end of
  *  a block makes it a block node). `\{` is literal text. */
-const BLOCK_TAG_TYPED = /(?:^|[^\\])\{(?:[^{}\n]*,\s*)?([^{},\n]*)$/u;
+const BLOCK_TAG_TYPED = /(?:^|[^\\{｛])\{(?:[^{}\n]*,\s*)?([^{},\n]*)$/u;
+
+/** A function being typed: `{{` (full-width `｛｛` too) and the name so far. */
+const BLOCK_FN_TYPED = /(?:^|[^\\{｛])[{｛]{2}([^{}｛｝,\n]*)$/u;
 
 /** `((` (or `!((` to embed) being typed: the words so far, with no `(` or `)`
  *  in them yet (a `)` ends it, as `]` ends a `[[`). */
@@ -171,11 +178,13 @@ export function popupBlockedAt(state: EditorState, pos: number): boolean {
 
 /** Which popup the text BEFORE the caret on its line opens, its typed query,
  *  and the marker's index within that text (0 for the line-leading slash).
- *  `{` offers tag names (block nodes). The marker of a
+ *  `{{` offers functions, `{` tag names (block nodes). The marker of a
  *  block tag is where its name starts (what a chosen name replaces).
  *  `blocked`: the caret is in code or a formula (popupBlockedAt): nothing opens. */
 export function detectPopupTrigger(text: string, blocked = false): (Trigger & { markerIndex: number }) | null {
   if (blocked) return null;
+  const fn = text.match(BLOCK_FN_TYPED);
+  if (fn) return { type: "blockfn", query: fn[1]!.trimStart(), markerIndex: text.length - fn[1]!.trimStart().length };
   const bt = text.match(BLOCK_TAG_TYPED);
   // Not before a name has started, so a lone `{` + Enter stays a newline.
   if (bt && bt[1]!.trim() && !bt[1]!.includes(":")) return { type: "blocktag", query: bt[1]!.trimStart(), markerIndex: text.length - bt[1]!.trimStart().length };
@@ -211,6 +220,8 @@ export type CompletionContext = {
   moduleItems?: readonly Extract<SlashItem, { kind: "module" }>[];
   /** `[[unknown` may offer to create the note. */
   canCreateNote: boolean;
+  /** The functions `{{` offers: those whose module is on here. */
+  functions?: readonly FunctionItem[];
   /** `[[Note#…` names a note: the rows of its headings and blocks, which
    *  replace the note list (hooks/useLinkTargets). */
   linkTargets?: readonly LinkTargetRow[];
@@ -230,6 +241,10 @@ const TASK_ROWS = 4;
 /** How many `{` rows the popup shows, and how many of them may be module tags. */
 const BLOCKTAG_ROWS = 8;
 const BLOCKTAG_MODULE_ROWS = 3;
+
+/** Whether the module's word is written as a `{{function}}` (its paragraphAction `writes` one, modules/types.ts): read
+ *  when asked, so this file need not load after the module list. */
+const writesAFunction = (moduleId: string): boolean => MODULES.some((mod) => mod.id === moduleId && !!mod.library.paragraphAction?.writes);
 
 /** The rows a popup offers for what was typed. */
 export function getCompletions(trigger: Trigger, ctx: CompletionContext): CompletionItem[] {
@@ -270,12 +285,16 @@ export function getCompletions(trigger: Trigger, ctx: CompletionContext): Comple
     const recent = (ctx.recentBlocks ?? []).slice(0, RECENT_ROWS_IN_WIKILINK);
     return create ? [...recent, ...matches, ...tasks, { __create: "note", query: query.trim() }] : [...recent, ...matches, ...tasks];
   }
+  if (trigger.type === "blockfn") {
+    return (ctx.functions ?? []).filter((item) => blockFunctionNames(item.__fn).some((name) => name.startsWith(q)) || matchTitle(query, item.title));
+  }
   if (trigger.type === "blocktag") {
     // Existing names first; a new name is just typed (the save creates it).
     // Order: the person's own tags, tags of imported modules, tags of modules
     // not imported yet (choosing one turns the function on first). A hidden
     // tag of any kind (D104) only for its full name (lib/tagSuggestions offersTag).
-    const matches = ctx.tags.filter((tg) => offersTag(tg, q));
+    // a function is written `{{…}}`: the `{` list is topics only
+    const matches = ctx.tags.filter((tg) => offersTag(tg, q) && !(tg.module && writesAFunction(tg.module.id)));
     const own = matches.filter((tg) => !tg.module);
     const shipped = matches.filter((tg) => tg.module?.state === "imported");
     const others = matches.filter((tg) => tg.module && tg.module.state !== "imported");
@@ -331,6 +350,16 @@ export function applyCompletion(view: EditorView, popup: { type: CompletionType;
     return { kind: "create-note", title: item.query.trim(), triggerStart: popup.triggerStart };
   }
   switch (popup.type) {
+    // The English name, then the closing braces that are not there yet.
+    case "blockfn": {
+      const closed = /^[}｝]{0,2}/.exec(view.state.doc.sliceString(caret, caret + 2))![0];
+      const name = (item as FunctionItem).__fn;
+      view.dispatch({
+        changes: { from: popup.triggerStart, to: caret + closed.length, insert: `${name}}}` },
+        selection: { anchor: popup.triggerStart + name.length + 2 },
+      });
+      return null;
+    }
     case "slash": {
       const si = item as SlashItem;
       if (si.kind === "attr" || si.kind === "insert" || si.kind === "module") {

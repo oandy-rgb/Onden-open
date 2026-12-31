@@ -60,8 +60,8 @@ export function taskBoxEdit(markdown: string, offset: number): TaskBoxEdit | { r
   if (!text.includes("\n")) return edited(markdown, [{ from: slot.start, to: slot.start, insert: "- [ ] " }], 1);
 
   // Several lines: the `{…}` is on the last one.
-  if (!slot.braces) return null;
-  const tagText = markdown.slice(slot.braces.from, slot.braces.to);
+  if (!slot.run) return null;
+  const tagText = markdown.slice(slot.run.from, slot.run.to);
   const lines: { from: number; to: number }[] = [];
   for (let from = slot.start; from <= end;) {
     const nl = markdown.indexOf("\n", from);
@@ -74,7 +74,7 @@ export function taskBoxEdit(markdown: string, offset: number): TaskBoxEdit | { r
   const last = lines[lines.length - 1];
   // `{task}` alone on the last line (Enter, then the tag): it is the paragraph's tag, so the lines above take it and
   // the tag line itself goes, together with the line break before it.
-  const tagLineOnly = lines.length > 1 && markdown.slice(last.from, slot.braces.from).trim() === "";
+  const tagLineOnly = lines.length > 1 && markdown.slice(last.from, slot.run.from).trim() === "";
   const tasked = tagLineOnly ? lines.slice(0, -1) : lines;
   tasked.forEach((line, i) => {
     const raw = markdown.slice(line.from, line.to);

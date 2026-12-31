@@ -4,7 +4,10 @@ import type { Extension } from "@codemirror/state";
 import { CheckSquare, Square, Plus } from "lucide-react";
 import type { ContentNode, Tag } from "../lib/api";
 import { useT } from "../lib/i18n";
-import { applyCompletion, getCompletions, type CompletionFollowUp, type CompletionItem, type CompletionType, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
+import { applyCompletion, getCompletions, type CompletionFollowUp, type CompletionItem, type CompletionType, type FunctionItem, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
+import { functionWord } from "@onden/markdown/block-functions";
+import { typedFunctions } from "../lib/tagFunctions";
+import { useLineWords } from "../lib/appStore";
 import { completionTriggerAt } from "../lib/noteEditorCore";
 import { changeOrigin } from "../lib/editorChangeOrigin";
 import { caretPoint, type CaretPoint } from "../lib/popoverPoint";
@@ -20,6 +23,9 @@ import { SnippetText } from "./SnippetText";
 import { LinkTargetRow } from "./LinkTargetRow";
 import { BlockRefRow } from "./BlockRefRow";
 import { SearchIncompleteNotice } from "./SearchOfflineNotice";
+
+/** Lists that are not drawn while they hold nothing: what was typed is then only text (`{{date}}`). */
+const HIDDEN_WHEN_EMPTY: readonly CompletionType[] = ["mention", "skill", "blockfn"];
 
 type PopupState = {
   type: CompletionType;
@@ -54,6 +60,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
 }): { extension: Extension; element: ReactNode; next: Command; previous: Command; dismiss: Command; accept: () => boolean } {
   const t = useT();
   const taskRefs = useTaskRefs();
+  const lineWords = useLineWords();
   const { mentions } = offers;
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [selIdx, setSelIdx] = useState(0);
@@ -136,6 +143,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
     canInsertPage: canInsertPageRef.current,
     moduleItems: offers.moduleItems,
     canCreateNote: offers.canCreateNote,
+    functions: typedFunctions(lineWords),
     linkTargets: linkTargets?.rows,
     blockRefs: blockRefs.rows,
     recentBlocks: blockRefs.recentForWikilink,
@@ -147,7 +155,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
   // The menus sit just under the caret and never take focus from the text being typed in
   // (their keys, Esc included, are the editor's keymap above); the popover keeps them in the window.
   const completionPop = useInlinePopover({
-    open: !!popup && ((popup.type !== "mention" && popup.type !== "skill") || popupItems.length > 0),
+    open: !!popup && (!HIDDEN_WHEN_EMPTY.includes(popup.type) || popupItems.length > 0),
     onClose: () => setPopup(null),
     at: popup ? { x: popup.x + 12, y: popup.y + 4, lineTop: popup.lineTop - 4 } : undefined,
   });
@@ -260,6 +268,18 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
         </Pressable>
       );
     }
+    if (popup?.type === "blockfn") {
+      const fn = item as FunctionItem;
+      return (
+        <Pressable key={fn.__fn} className={`slash-menu-item${active}`}
+          onMouseDown={() => applyItem(fn)}
+          onMouseEnter={() => setSelIdx(i)}>
+          <span className="slash-menu-icon"><fn.Icon size={16} aria-hidden="true" /></span>
+          <span className="slash-menu-title">{fn.title}</span>
+          <span className="slash-menu-source">{functionWord(fn.__fn)}</span>
+        </Pressable>
+      );
+    }
     if (popup?.type === "blocktag") {
       const tg = item as TagItem;
       return (
@@ -310,7 +330,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
     return null;
   }
 
-  const element = popup && ((popup.type !== "mention" && popup.type !== "skill") || popupItems.length > 0) && (
+  const element = popup && (!HIDDEN_WHEN_EMPTY.includes(popup.type) || popupItems.length > 0) && (
     <Popover popover={completionPop} label={t("Suggestions")} role="group" className="slash-menu-popup">
       {popupItems.length === 0
         ? <div className="slash-menu-empty">

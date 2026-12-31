@@ -44,13 +44,13 @@ export function paragraphStartAt(view: EditorView, pos: number): number | null {
   return blockTagSlot(view.state.doc.toString(), pos)?.start ?? null;
 }
 
-/** The words of the paragraph holding `pos`, without its trailing `{tags}` (so an AI
+/** The words of the paragraph holding `pos`, without its trailing `{tags}` and `{{functions}}` (so an AI
  *  that rewrites it can't lose them), or null where there is no paragraph or it is empty. */
 export function paragraphTextAt(view: EditorView, pos: number): string | null {
   const doc = view.state.doc.toString();
   const slot = blockTagSlot(doc, pos);
   if (!slot) return null;
-  const text = doc.slice(slot.start, slot.braces ? slot.braces.from : slot.insertAt).trimEnd();
+  const text = doc.slice(slot.start, slot.run?.from ?? slot.insertAt).trimEnd();
   return text.trim() ? text : null;
 }
 

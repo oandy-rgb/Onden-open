@@ -31,7 +31,8 @@ import { frontmatterLength } from "./frontmatter.js";
 import { cutToUnits } from "./graphemes.js";
 import { parserFor } from "./parsers.js";
 import { HASHTAG_RE, isTagList, isTagPath } from "./text.js";
-import { BLOCK_ID, splitTags, trailingBlockId } from "./blockId.js";
+import { BLOCK_ID, splitTags, trailingBlockId, trailingGroups } from "./blockId.js";
+import { functionOfWord, functionWord, type BlockFunction } from "./blockFunctions.js";
 import { stripCalloutMarker } from "./callouts.js";
 
 export type BlockKind = "paragraph" | "listItem" | "heading" | "quote";
@@ -42,6 +43,8 @@ export type ParsedBlock = {
   ref: string | null;
   /** Tag names, as written (case kept; matched case-insensitively). */
   tags: string[];
+  /** The `{{function}}`s written at the end of its tag line. Never tags. */
+  functions: BlockFunction[];
   /** `{…}` (Onden's form) or `#tag ^id` (Obsidian's, kept as written). */
   tagSource: "braces" | "hashtags";
   /** What the block reads as: a heading's text, else its first words. */
@@ -56,9 +59,11 @@ export type ParsedBlock = {
    *  quote); null when `ref` is set. Nothing writes `^id` into a note any more. */
   idAt: { offset: number; form: "inline" | "standalone"; indent?: string } | null;
   /** Where the markers are written, for the editor to show them as chips or
-   *  hide them: the `{…}` (braces included; null for `#tag` blocks) and an
-   *  old `^id` (caret included; null on a normal read: see readLegacyIds). */
-  marks: { tags: Span | null; ref: Span | null };
+   *  hide them: `run`, every `{…}` and `{{…}}` that ends the tag line together (braces included; null for `#tag`
+   *  blocks); `tagSlot`, the one `{…}` in it (null when the run is functions alone): where its tag names are, the
+   *  place a rename or merge edits (blockTags.ts renameBlockTags); and an old `^id` (caret included; null on a
+   *  normal read: see readLegacyIds). */
+  marks: { run: Span | null; tagSlot: Span | null; ref: Span | null };
   /** A task list item's box (`- [ ]` / `- [x]`): whether it is ticked and the
    *  offset of the character between the brackets. Null for anything else. */
   checkbox: { checked: boolean; at: number } | null;
@@ -258,7 +263,7 @@ export function treeAnchorTargets(
 
 /** One `{…}` tag mark the scan found: the tag names, the mark's span
  *  (braces included), the block node it tags and the container whose text
- *  holds it. The same reading as ParsedBlock's `marks.tags`, and every other
+ *  holds it. The same reading as ParsedBlock's `marks.run`, and every other
  *  `{…}` ending a line inside a quote, which is only hidden (`tags` empty). */
 export type TreeTagMark = { tags: string[]; mark: Span; target: Parent; markIn: Parent };
 
@@ -286,7 +291,7 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
   // A `{…}` block's node and the container holding its text.
   const keep = (block: ParsedBlock, target: Parent, markIn: Parent) => {
     found.push(block);
-    if (block.marks.tags) tagMarks.push({ tags: block.tags, mark: block.marks.tags, target, markIn });
+    if (block.marks.run) tagMarks.push({ tags: block.tags, mark: block.marks.run, target, markIn });
   };
   // Marks already read as a list item's or quote's, not as the paragraph's
   // they sit in.
@@ -408,10 +413,10 @@ function scanTree(tree: Root, source: string, withBlocks: boolean, withSpans = f
     const end = paragraph.position!.end.offset!;
     for (let from = paragraph.position!.start.offset!; from < end;) {
       const lineEnd = endOfLine(source, from, end);
-      const braces = tagBraces(source, paragraph, lineStartAt(source, lineEnd), trimEnd(source, from, lineEnd));
+      const run = markRun(source, paragraph, lineStartAt(source, lineEnd), trimEnd(source, from, lineEnd));
       // Numbers alone are a set in the text (`A = {1, 2}`), not tags to keep off the page: left as written.
-      if (braces && braces.tags.some((tag) => !/^\d+$/.test(tag)) && !marked.has(braces.open)) {
-        tagMarks.push({ tags: [], mark: { from: braces.open, to: braces.close + 1 }, target: paragraph, markIn: paragraph });
+      if (run && (run.functions.length > 0 || run.tags.some((tag) => !/^\d+$/.test(tag))) && !marked.has(run.from)) {
+        tagMarks.push({ tags: [], mark: { from: run.from, to: run.to }, target: paragraph, markIn: paragraph });
       }
       from = lineEnd + 1;
     }
@@ -453,7 +458,7 @@ export function mayHaveBlocks(markdown: string): boolean {
     }
     const id = trailingId(markdown, lineStart, end);
     if (id) return true;
-    if (end > lineStart && markdown[end - 1] === "}") return true;
+    if (end > lineStart && (markdown[end - 1] === "}" || markdown[end - 1] === "｝")) return true;
     if (lineStart === 0) break;
     lineEnd = lineStart - 1;
   }
@@ -483,8 +488,8 @@ export function headingTextEnd(source: string, heading: Heading): number {
   let end = trimEnd(source, lineStart, lineEnd);
   const id = trailingId(source, lineStart, end);
   if (id) end = trimEnd(source, lineStart, id.start);
-  const braces = tagBraces(source, heading, lineStart, end);
-  if (braces && source.slice(braces.open + 1, braces.close).trim()) end = trimEnd(source, lineStart, braces.open);
+  const run = markRun(source, heading, lineStart, end);
+  if (run && runSays(source, run)) end = trimEnd(source, lineStart, run.from);
   return end;
 }
 
@@ -494,16 +499,16 @@ function fromLine(source: string, host: Paragraph | Heading, lineEnd: number, ki
   let end = trimEnd(source, lineStart, lineEnd);
   const id = kind === "quote" ? null : trailingId(source, lineStart, end);
   if (id) end = trimEnd(source, lineStart, id.start);
-  const braces = tagBraces(source, host, lineStart, end);
-  if (braces) {
-    const { tags } = braces;
-    if (tags.length > 0) {
+  const run = markRun(source, host, lineStart, end);
+  if (run) {
+    const { tags, functions } = run;
+    if (tags.length > 0 || functions.length > 0) {
       return {
-        kind, ref: id?.id ?? null, tags, tagSource: "braces",
-        label: firstLine(source, host.position!.start.offset!, braces.open),
+        kind, ref: id?.id ?? null, tags, functions, tagSource: "braces",
+        label: firstLine(source, host.position!.start.offset!, run.from),
         start: host.position!.start.offset!, end: host.position!.end.offset!, parent: null,
-        idAt: id ? null : { offset: braces.close + 1, form: "inline" },
-        marks: { tags: { from: braces.open, to: braces.close + 1 }, ref: id ? idSpan(id) : null },
+        idAt: id ? null : { offset: run.to, form: "inline" },
+        marks: { run: { from: run.from, to: run.to }, tagSlot: run.tagSlot, ref: id ? idSpan(id) : null },
         checkbox: null,
       };
     }
@@ -521,9 +526,9 @@ function hashtagBlock(source: string, host: Paragraph | Heading, textEnd: number
     .map((m) => m[2]!))];
   if (tags.length === 0) return null;
   return {
-    kind, ref, tags, tagSource: "hashtags", label: firstLine(source, host.position!.start.offset!, textEnd),
+    kind, ref, tags, functions: [], tagSource: "hashtags", label: firstLine(source, host.position!.start.offset!, textEnd),
     start: host.position!.start.offset!, end: host.position!.end.offset!, parent: null, idAt: null,
-    marks: { tags: null, ref: refSpan },
+    marks: { run: null, tagSlot: null, ref: refSpan },
     checkbox: null,
   };
 }
@@ -531,17 +536,6 @@ function hashtagBlock(source: string, host: Paragraph | Heading, textEnd: number
 /** ` ^id` at the end of [lineStart, end) (blockId.ts). */
 function trailingId(source: string, lineStart: number, end: number): { id: string; start: number } | null {
   return readLegacyIds ? trailingBlockId(source, lineStart, end) : null;
-}
-
-/** A `{…}` closing exactly at `end` with no brace or newline inside. */
-function trailingBraces(source: string, lineStart: number, end: number): { open: number; close: number } | null {
-  if (source[end - 1] !== "}") return null;
-  for (let i = end - 2; i >= lineStart; i--) {
-    const c = source[i];
-    if (c === "{") return { open: i, close: end - 1 };
-    if (c === "}" || c === "\n") return null;
-  }
-  return null;
 }
 
 /** The child of `node` holding `offset`. A binary search (children are in document order): it is asked once per line of
@@ -611,17 +605,35 @@ function inFormula(source: string, offset: number): boolean {
   return low < spans.length && spans[low]!.from <= offset;
 }
 
-/** Whether this line ends in a tag `{…}`: the braces end the line, are not escaped (`\{t\}` is the author
- *  writing literal braces), sit in plain text, are not a LaTeX argument inside a formula, and hold nothing but tag entries (isTagList, text.ts). Null otherwise: then the braces are
- *  text for every reader (block nodes, the tag slot the editor writes into, a heading's label). */
-function tagBraces(source: string, host: Parent, lineStart: number, end: number): { open: number; close: number; tags: string[] } | null {
-  const braces = trailingBraces(source, lineStart, end);
-  if (!braces || source[braces.open - 1] === "\\" || source[braces.close - 1] === "\\" || !plainTextAt(host, braces.open)) return null;
-  const inner = source.slice(braces.open + 1, braces.close);
-  // Only the LaTeX form is dropped: a `$$` left open or mispaired must not take the tags and tasks below with it.
-  if (!isTagList(inner) || (latexArgument(source, host, lineStart, braces.open) && inFormula(source, braces.open))) return null;
-  return { ...braces, tags: splitTags(inner) };
+/** What ends a line as marks: the run of `{…}` and `{{function}}` (blockId.ts trailingGroups), where each group is not
+ *  escaped (`\{t\}` is the author writing literal braces), sits in plain text and is not a LaTeX argument inside a
+ *  formula. The first group that fails is text, and so is all before it. `tagSlot` is the `{…}`, or null. */
+type MarkRun = { from: number; to: number; tags: string[]; functions: BlockFunction[]; tagSlot: Span | null };
+
+function markRun(source: string, host: Parent, lineStart: number, end: number): MarkRun | null {
+  const groups = trailingGroups(source, lineStart, end);
+  let first = groups.length;
+  while (first > 0) {
+    const { from, to } = groups[first - 1]!;
+    if (source[from - 1] === "\\" || source[to - 2] === "\\" || !plainTextAt(host, from)) break;
+    // Only the LaTeX form is dropped: a `$$` left open or mispaired must not take the tags and tasks below with it.
+    if (latexArgument(source, host, lineStart, from) && inFormula(source, from)) break;
+    first--;
+  }
+  const kept = groups.slice(first);
+  if (kept.length === 0) return null;
+  const slot = kept.find((g) => g.fn === null);
+  return {
+    from: kept[0]!.from, to: end,
+    tags: slot ? splitTags(source.slice(slot.from + 1, slot.to - 1)) : [],
+    functions: [...new Set(kept.flatMap((g) => (g.fn ? [g.fn] : [])))],
+    tagSlot: slot ? { from: slot.from, to: slot.to } : null,
+  };
 }
+
+/** Whether the run says something: a function, or a `{…}` that is not blank. */
+const runSays = (source: string, run: MarkRun): boolean =>
+  run.functions.length > 0 || (!!run.tagSlot && source.slice(run.tagSlot.from + 1, run.tagSlot.to - 1).trim() !== "");
 
 function standaloneId(source: string, p: Paragraph): { id: string; span: Span } | null {
   return lineId(source, p.position!.start.offset!, p.position!.end.offset!);
@@ -724,10 +736,14 @@ export type BlockTagSlot = {
   end: number;
   /** Tags already written in its `{…}` (empty when there is none). */
   tags: string[];
+  /** Its `{{function}}`s. */
+  functions: BlockFunction[];
   /** Its `{…}`, braces included, or null. */
   braces: Span | null;
+  /** Its marks as written, `{…}` and `{{…}}` together, or null: where the words of the line end. */
+  run: Span | null;
   /** Where a new ` {…}` goes: the end of the tag line's text, before any
-   *  ` ^id`. */
+   *  `{{…}}` and ` ^id`. */
   insertAt: number;
 };
 
@@ -763,10 +779,10 @@ export type TaggedParagraphSplit = { at: number; insert: string; caret: number }
 export function splitTaggedParagraph(markdown: string, offset: number): TaggedParagraphSplit | null {
   if (offset < 0 || offset > markdown.length) return null;
   const slot = blockTagSlot(markdown, offset);
-  if (!slot || slot.kind !== "paragraph" || !slot.braces) return null;
+  if (!slot || slot.kind !== "paragraph" || !slot.run) return null;
   // Only a paragraph that starts its line at column 0: a quote's or a list item's paragraph starts after its marks or indent.
   if (markdown.lastIndexOf("\n", slot.start - 1) + 1 !== slot.start) return null;
-  const { braces } = slot;
+  const braces = slot.run;
   const lineEndOf = (from: number) => { const nl = markdown.indexOf("\n", from); return nl === -1 ? markdown.length : nl; };
   const at = offset > braces.from && offset < braces.to ? braces.to : offset >= braces.to ? lineEndOf(braces.to) : offset;
   // At the end of a line that more of the paragraph follows, the line break already there is half of the cut.
@@ -792,7 +808,7 @@ export function splitAnchorSpan(before: string, after: string): Span | null {
   const paragraphs = kids as Paragraph[];
   const owner = paragraphs.find((p) => {
     const from = p.position!.start.offset!, to = p.position!.end.offset!;
-    return tagSlotOf(after, "paragraph", p, to, from, to).braces !== null;
+    return tagSlotOf(after, "paragraph", p, to, from, to).run !== null;
   }) ?? paragraphs[0]!;
   const span = { from: owner.position!.start.offset!, to: owner.position!.end.offset! };
   return span.from === 0 && span.to === after.length ? null : span;
@@ -839,11 +855,13 @@ function tagSlotOf(source: string, kind: BlockKind, host: Paragraph | Heading, l
   let textEnd = trimEnd(source, lineStart, lineEnd);
   const id = kind === "quote" ? null : trailingId(source, lineStart, textEnd);
   if (id) textEnd = trimEnd(source, lineStart, id.start);
-  const found = tagBraces(source, host, lineStart, textEnd);
+  const run = markRun(source, host, lineStart, textEnd);
   return {
-    kind, start, end, insertAt: textEnd,
-    tags: found ? found.tags : [],
-    braces: found ? { from: found.open, to: found.close + 1 } : null,
+    kind, start, end, insertAt: run ? trimEnd(source, lineStart, run.from) : textEnd,
+    tags: run ? run.tags : [],
+    functions: run ? run.functions : [],
+    braces: run?.tagSlot ?? null,
+    run: run && { from: run.from, to: run.to },
   };
 }
 
@@ -909,12 +927,20 @@ export function blockTagSlotsIn(markdown: string, from: number, to: number): Blo
 
 /** `markdown` with `name` added to the `{…}` of the block at `offset`
  *  (written when missing), or null when there is no such block. A name it
- *  already has (any case) leaves the body as it is. */
+ *  already has (any case) leaves the body as it is. A `{{function}}` as `name`
+ *  is written as one, after the block's other marks. */
 export function addBlockTag(markdown: string, offset: number, name: string): string | null {
-  const tag = name.trim().replace(/^#/, "").replace(/[{},]/g, "");
   const slot = blockTagSlot(markdown, offset);
+  if (!slot) return null;
+  const fn = functionOfWord(name.trim());
+  if (fn) {
+    if (slot.functions.includes(fn)) return markdown;
+    const at = slot.run ? slot.run.to : slot.insertAt;
+    return `${markdown.slice(0, at)} ${functionWord(fn)}${markdown.slice(at)}`;
+  }
+  const tag = name.trim().replace(/^#/, "").replace(/[{},]/g, "");
   // A name the `{…}` grammar cannot hold (isTagPath) would be written as text, not as a tag: refuse instead.
-  if (!slot || !isTagPath(tag)) return null;
+  if (!isTagPath(tag)) return null;
   if (slot.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) return markdown;
   if (slot.braces) {
     const close = slot.braces.to - 1;

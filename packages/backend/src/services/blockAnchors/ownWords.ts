@@ -3,13 +3,15 @@
 // Pure functions of the texts, like the rest of the mover: every node places the same anchors (mapping.ts moveAnchorFacts).
 
 import { checklistLine, stripLineMarker } from "@onden/markdown";
+import { blockFunctionNamed } from "@onden/markdown/block-functions";
 import { lineTrailerTags, withoutLineTrailers } from "@onden/markdown/block-id";
 import { writtenTagName } from "../lineWordRules.js";
 import { dice, KEEP_MOVED, onlyExactLines, type Span } from "./similarity.js";
 
 const ownLine = (line: string) => stripLineMarker(withoutLineTrailers(line));
 const firstLine = (text: string) => text.split("\n", 1)[0]!;
-const tagsOf = (text: string) => lineTrailerTags(text).map((tag) => writtenTagName(tag).toLowerCase());
+// a function counts the same however it is written (`{任務}`, `{{task}}`): rewriting one is not losing it
+const tagsOf = (text: string) => lineTrailerTags(text).map((tag) => blockFunctionNamed(writtenTagName(tag)) ?? writtenTagName(tag).toLowerCase());
 /** A checkbox line that ends in tags: the lines a task is made from. */
 const isTaggedBox = (line: string) => checklistLine(line) !== null && withoutLineTrailers(line) !== line;
 

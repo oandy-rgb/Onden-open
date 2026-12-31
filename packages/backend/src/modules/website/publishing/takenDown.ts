@@ -17,16 +17,17 @@ import { enqueueSiteOutput } from "../../../services/outbox.js";
 import { recordSnapshotMedia } from "../../../services/snapshotMedia.js";
 import type { ActorCtx } from "../../../types.js";
 import { db } from "../../../dbKysely.js";
-import { pictureSourceIds, publishedNodeIds } from "./publishedSet.js";
+import { anyHidden, pictureSourceIds, publishedNodeIds } from "./publishedSet.js";
 import { latestSnapshotPayload, latestSnapshotRow } from "./latestSnapshot.js";
+import { keepShownTags } from "./redaction.js";
 import { withCurrentIds, withFormerIds } from "../../../services/idRewrites.js";
 
-/** Add to the latest snapshot's `taken_down` every note it carries that the
- *  published set no longer holds. Call in the transaction of the change. */
-export async function recordTakedowns(workspaceId: string): Promise<void> {
+/** What the latest snapshot carries that the published set no longer holds and
+ *  that is not recorded yet; null when the workspace never published. Reads only. */
+async function newlyTakenDown(workspaceId: string): Promise<{ id: string; gone: string[]; pictures: string[] } | null> {
   // A workspace never published has no record to add to, and working out the published set reads every note of it: a backup restore did that once a
   // note (versionCommitCost.integration.test.ts).
-  if (!(await sql`SELECT 1 FROM ${latestSnapshotRow(workspaceId)} p`.execute(db)).rows[0]) return;
+  if (!(await sql`SELECT 1 FROM ${latestSnapshotRow(workspaceId)} p`.execute(db)).rows[0]) return null;
   // (a snapshot made before migration 201 names a note whose id it changed by the old one: that note is still allowed, not gone)
   const allowed = [...(await withFormerIds(workspaceId, await publishedNodeIds(workspaceId)))];
   const latest = (await sql<{ id: string; gone: string[] }>`
@@ -35,20 +36,49 @@ export async function recordTakedowns(workspaceId: string): Promise<void> {
                WHERE NOT (n->>'id' = ANY(${allowed}::text[]))
                  AND NOT (coalesce(p.payload->'taken_down', '[]'::jsonb) @> to_jsonb(n->>'id'))) AS gone
        FROM ${latestSnapshotRow(workspaceId)} p`.execute(db)).rows[0];
+  if (!latest) return null;
+  // The same for the pictures of embedded drawings, in its own list (picturesTakenDownSince).
+  return { ...latest, pictures: await picturesTakenDownSince(latest.id, workspaceId) };
+}
+
+/** Add to the latest snapshot's `taken_down` every note it carries that the
+ *  published set no longer holds. Call in the transaction of the change. */
+export async function recordTakedowns(workspaceId: string): Promise<void> {
+  const latest = await newlyTakenDown(workspaceId);
   if (!latest) return;
   if (latest.gone.length > 0) {
     await sql`UPDATE publish_snapshots
                  SET payload = jsonb_set(payload, '{taken_down}', coalesce(payload->'taken_down', '[]'::jsonb) || to_jsonb(${latest.gone}::text[]))
                WHERE id = ${latest.id}`.execute(db);
   }
-  // The same for the pictures of embedded drawings, in its own list (picturesTakenDownSince).
-  const pictures = await picturesTakenDownSince(latest.id, workspaceId);
-  if (pictures.length > 0) {
-    const entries = JSON.stringify(pictures.map((id) => ({ source_node_id: id })));
+  if (latest.pictures.length > 0) {
+    const entries = JSON.stringify(latest.pictures.map((id) => ({ source_node_id: id })));
     await sql`UPDATE publish_snapshots
                  SET payload = jsonb_set(payload, '{pictures_taken_down}', coalesce(payload->'pictures_taken_down', '[]'::jsonb) || ${entries}::jsonb)
                WHERE id = ${latest.id}`.execute(db);
   }
+}
+
+/** Whether the change just written takes a page or a picture off the site that
+ *  the record does not hold yet. */
+export async function takesPagesDown(workspaceId: string): Promise<boolean> {
+  const latest = await newlyTakenDown(workspaceId);
+  return !!latest && (latest.gone.length > 0 || latest.pictures.length > 0);
+}
+
+/** Whether something of `nodeIds` may no longer be shown: one of them is hidden,
+ *  or the latest snapshot shows on one a tag the site may no longer show there
+ *  (removed, hidden, trashed: keepShownTags's own rule). */
+export async function takesVisibilityDown(workspaceId: string, nodeIds: string[]): Promise<boolean> {
+  if (await anyHidden(workspaceId, nodeIds)) return true;
+  const ids = [...await withFormerIds(workspaceId, new Set(nodeIds))];
+  const frozen = (await sql<{ id: string; tags: unknown }>`
+    SELECT n->>'id' AS id, n->'tags' AS tags
+      FROM jsonb_array_elements(coalesce(${latestSnapshotPayload(workspaceId)}->'nodes', '[]'::jsonb)) n
+     WHERE n->>'id' = ANY(${ids}::text[])`.execute(db)).rows;
+  const shown = frozen.map((n) => ({ ...n }));
+  await keepShownTags(shown);
+  return frozen.some((n, i) => Array.isArray(n.tags) && (shown[i]!.tags as unknown[]).length < n.tags.length);
 }
 
 /** The drawings whose pictures the snapshot `snapshotId` carries (its small

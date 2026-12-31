@@ -195,12 +195,20 @@ cd packages/frontend && node e2e/browser-app/bigBoardPerf.mjs
 
 ## 3c. 亂按 — `browser-app/pressAnything.mjs`
 
-同樣用瀏覽器版，桌面與手機寬各一半時間：每一步從畫面找按得到的控制項按一個，混著打字、貼上、復原、拖段落、換筆記、換頁面、
-重新整理、別處的寫入、白板卡片打字。帳本只看腳本打進去的字和存起來的內文。紅了印出種子、縮短後的重放清單，附清單檔、錄影與截圖。
-不按哪些、哪些按了本來就可以沒反應，寫在腳本開頭的清單。CI 每天在 main 上跑 10 分鐘（`ci.yml` 的 `scheduled-browser`）。
+同樣用瀏覽器版，桌面與手機寬各一半時間，每一半分兩段：
+
+1. **窮舉**（`browser-app/lib/pressExplore.mjs`，最多用掉七成時間）：從幾個起點出發，每一種控制項各按一次，按出新的控制項就排進清單，
+   每一種照看得到它的最短步驟走過去按。名稱裡的筆記標題、標籤名、任務、日期、數字換成代稱，同類算一種（規則在 `lib/pressControls.mjs` 的 `kindName`）。
+2. **亂按**：從走到過的狀態挑一個接著走，每一步找按得到的控制項按一個，混著打字、貼上、復原、拖段落、換筆記、換頁面、
+   重新整理、別處的寫入、白板卡片打字。
+
+帳本只看腳本打進去的字和存起來的內文。紅了印出種子、重放清單，附清單檔、錄影與截圖。不按哪些、哪些按了本來就可以沒反應，寫在腳本開頭的清單。
+結尾印按到幾種、沒按到哪些與原因；`--history <pressed.json>` 記住按過什麼，下一次沒按過的、最久沒按的先。
+CI 每天在 main 上分四台各跑 10 分鐘（`ci.yml` 的 `scheduled-browser`，`--shard i/4`）。
 
 ```sh
 cd packages/frontend && node e2e/browser-app/pressAnything.mjs --minutes 10
+node e2e/browser-app/pressWalk.mjs   # 走訪與名稱規則自己的測試（假頁面，不需要建置）
 ```
 
 ## 4. 按住後拖的觸控 — `browser-app/touchHold.mjs`

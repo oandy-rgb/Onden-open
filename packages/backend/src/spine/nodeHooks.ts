@@ -37,6 +37,8 @@ export type NodeAttributeCommit = {
 export type SpaceAudienceCommit = {
   workspaceId: string;
   actor: ActorCtx;
+  /** Notes were deleted for good in the same write (a received change bundle), so nothing can ask what they were. */
+  purged?: true;
 };
 
 /** Notes moved to the trash or brought back (services/nodeTrash.ts, and the
@@ -76,6 +78,13 @@ export type NodeAttributeWrite = {
 
 /** A stored snapshot of the workspace, already without the notes deleted for good. */
 export type NodeSnapshotPurge = { workspaceId: string; payload: Record<string, unknown> };
+
+/** The website's follow-up of a change that takes public content down could not be stored (modules/website/index.ts): the one hook failure that is not
+ *  contained. Not a refusal (no StatusError): the request was fine and the database failed, so whatever offers a failed write again offers this one. */
+export const TAKEDOWN_NOT_RECORDED = "site_takedown_not_recorded";
+export const takedownNotRecorded = (cause: unknown): Error =>
+  Object.assign(new Error("The public website could not be updated, so nothing was changed.", { cause }), { code: TAKEDOWN_NOT_RECORDED });
+export const isTakedownNotRecorded = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === TAKEDOWN_NOT_RECORDED;
 
 export type NodeHooks = {
   /** A permanent delete (services/purgedContent.ts forgetNodesInSnapshots) has
@@ -166,7 +175,7 @@ export async function nodeAttributeWriting(change: NodeAttributeWrite): Promise<
 // runs after commit and reads the committed state. A crash after the commit
 // therefore cannot lose it, as an after-commit callback could. Each
 // subscriber runs in its own savepoint: one that fails is logged and rolled
-// back alone, never taking the user's write with it.
+// back alone, never taking the user's write with it (but for takedownNotRecorded).
 async function runEach<K extends "siteConfigCommitted" | "spaceAudienceCommitted" | "lifecycleCommitted" | "visibilityCommitted">(
   kind: K, change: Parameters<NonNullable<NodeHooks[K]>>[0], detail: Record<string, unknown> = {}, origin: HookOrigin = {},
 ): Promise<void> {
@@ -177,28 +186,29 @@ async function runEach<K extends "siteConfigCommitted" | "spaceAudienceCommitted
 }
 
 /** One subscriber in its own savepoint inside the writing transaction (with none open there is no write of the user's to
- *  protect): a failure is logged and rolled back alone. */
+ *  protect): a failure is logged and rolled back alone. That one failure goes on to the write. */
 async function runContained(kind: keyof NodeHooks, moduleId: string, run: () => Promise<void>, detail: Record<string, unknown>): Promise<void> {
   try {
     await (inTransaction() ? withSavepoint(run) : run());
   } catch (error) {
     log.warn("nodeHooks", `${kind} hook failed`, { moduleId, ...detail, err: error });
+    if (isTakedownNotRecorded(error)) throw error;
   }
 }
 
-/** Call in the transaction of a site settings change (services/workspaceSettings.ts). Never throws. */
+/** Call in the transaction of a site settings change (services/workspaceSettings.ts). */
 export async function siteConfigCommitted(change: SiteConfigCommit): Promise<void> {
   if (change.changedKeys.length > 0) await runEach("siteConfigCommitted", change, { keys: change.changedKeys.length });
 }
 
 /** Call in the transaction that moved notes between spaces, or changed a
- *  space's switches (services/spaces.ts). Never throws. */
+ *  space's switches (services/spaces.ts). */
 export async function spaceAudienceCommitted(change: SpaceAudienceCommit, origin: HookOrigin = {}): Promise<void> {
   await runEach("spaceAudienceCommitted", change, {}, origin);
 }
 
 /** The modules' half of an attribute set or delete (services/nodeCommits.ts
- *  nodeAttributeCommitted runs the core half first). Never throws. */
+ *  nodeAttributeCommitted runs the core half first). */
 export async function modulesAttributeCommitted(change: NodeAttributeCommit, origin: HookOrigin = {}): Promise<void> {
   for (const [moduleId, h] of hooksFor(origin)) {
     const heard = h.attributeCommitted;
@@ -207,13 +217,13 @@ export async function modulesAttributeCommitted(change: NodeAttributeCommit, ori
 }
 
 /** Call in the transaction that trashed notes or brought them back
- *  (services/nodeTrash.ts and the event-history undo). Never throws. */
+ *  (services/nodeTrash.ts and the event-history undo). */
 export async function nodeLifecycleCommitted(change: NodeLifecycleCommit, origin: HookOrigin = {}): Promise<void> {
   await runEach("lifecycleCommitted", change, { change: change.change }, origin);
 }
 
 /** Call in the transaction of a change to who may see notes (mutate() does,
- *  for a mutation that declares `visibilityChanged`). Never throws. */
+ *  for a mutation that declares `visibilityChanged`). */
 export async function nodeVisibilityCommitted(change: NodeVisibilityCommit, origin: HookOrigin = {}): Promise<void> {
   await runEach("visibilityCommitted", change, { nodes: change.nodeIds.length }, origin);
 }

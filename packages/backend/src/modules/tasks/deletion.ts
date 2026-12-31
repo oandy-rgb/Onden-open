@@ -20,6 +20,7 @@
 //
 // Called by the nodes route through services/taskSeam.ts; a task that is not a line is deleted by trashNode as before.
 
+import { blockTagSlot } from "@onden/markdown";
 import { getWorkspaceId } from "../../db.js";
 import { requireActor } from "../../spine/mutate.js";
 import { assertAuthority } from "../../spine/authority.js";
@@ -42,6 +43,8 @@ const TASK_DELETE_CONTEXT = "task.delete";
  *  level (`line_after_ref`) or else what it sat first under (`line_under_ref`: the parent item or the heading), or the start. */
 type LineMeta = {
   line_note_id: string; line_ref: string; line_indent: string; line_blank_above: number; line_blank_below: number;
+  /** The `{…}` / `{{task}}` the line ended with, as written. */
+  line_marks?: string;
   line_after_ref: string | null; line_under_ref: string | null; line_at_start: boolean;
   /** The first item that was nested under the line and stayed in the note: the line goes back right before it. */
   line_before_ref: string | null;
@@ -79,7 +82,9 @@ export async function deleteTaskLine(authenticated: ActorCtx | null, id: string)
     const nearRef = near ? await ensureBlockAnchor(workspaceId, line.note_id, without, near.at, { actor }) : null;
     const child = firstNestedAfter(without, lineStart, indent.length);
     const childRef = child === null ? null : await ensureBlockAnchor(workspaceId, line.note_id, without, child, { actor });
+    const run = blockTagSlot(body, blockStart)?.run;
     const meta: LineMeta = {
+      ...(run ? { line_marks: body.slice(run.from, run.to) } : {}),
       line_before_ref: childRef,
       line_note_id: line.note_id, line_ref: line.block_ref, line_indent: indent, ...blank,
       line_after_ref: near && !near.under ? nearRef : null, line_under_ref: near?.under ? nearRef : null, line_at_start: near === null,
@@ -106,7 +111,7 @@ export async function undeleteTaskLine(authenticated: ActorCtx | null, id: strin
     const task = await taskRowById(workspaceId, id);
     if (!task) return "done";
     const tryPlace = async (place: LinePlace) => writeTaskLine({
-      workspaceId, actor, noteId: note, taskId: id, task, place, reuseRef: meta.line_ref,
+      workspaceId, actor, noteId: note, taskId: id, task, place, reuseRef: meta.line_ref, marks: meta.line_marks,
       // Events from before the counts were recorded have none: the usual spacing.
       blank: typeof meta.line_blank_above === "number" && typeof meta.line_blank_below === "number" ? { above: meta.line_blank_above, below: meta.line_blank_below } : undefined,
       event: { uiContext: "task.undelete", cascadeLabel: "task.undelete.cascade", backupPrefix: "TASK_UNDELETE" },

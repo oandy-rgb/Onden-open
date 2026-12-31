@@ -95,10 +95,10 @@ export function sampleNoteDrafts(place: LocalPlace, sampleTag: string, readingTa
       markdown: [
         "勾選的行就是任務，會出現在「日程」頁：",
         "",
-        "- [ ] 把本機版逛一圈 {task}",
-        "- [ ] 寫下第一則自己的筆記 {task}",
-        "- [ ] 下載一份備份，看看裡面是什麼 {task}",
-        "- [x] 打開 Onden 本機版 {task}",
+        "- [ ] 把本機版逛一圈 {{task}}",
+        "- [ ] 寫下第一則自己的筆記 {{task}}",
+        "- [ ] 下載一份備份，看看裡面是什麼 {{task}}",
+        "- [x] 打開 Onden 本機版 {{task}}",
       ].join("\n"),
     },
     {

@@ -55,7 +55,7 @@ describe.skipIf(!isTestDatabase())("day-timeline data (DB)", () => {
       expect(res.status).toBe(201);
       const task = await json<{ id: string; node_id: string; time: string; until: string }>(res);
       expect(task).toMatchObject({ node_id: note, time: "15:00", until: "16:00" });
-      expect(await bodyOf(note)).toBe("早安\n\n- [ ] 15:00–16:00 跟組員討論 {task}\n"); // no `^id`: the line's identity is its anchor
+      expect(await bodyOf(note)).toBe("早安\n\n- [ ] 15:00–16:00 跟組員討論 {{task}}\n"); // no `^id`: the line's identity is its anchor
       expect((await q<{ a: string | null; r: string }>(`SELECT anchor_id AS a, block_ref AS r FROM block_nodes WHERE note_id = $1 AND task_id IS NOT NULL`, [note])).rows.map((x) => x.a === x.r && x.a !== null)).toEqual([true]);
       // The save that wrote the line linked it: no second task.
       expect((await q(`SELECT 1 FROM content_nodes WHERE parent_id = $1 AND hidden`, [note])).rowCount).toBe(1);

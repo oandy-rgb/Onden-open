@@ -337,18 +337,28 @@ describe.skipIf(!isTestDb)("the count of parts a stamp carries", () => {
     const src = await openNode("parts-snapshot-src");
     open.push(src);
     const world = await buildSourceWorld(src);
-    const cap = await capture(src, world, 12_000);
-    const pageOf = new Map<string, number>();
-    let split: { origin: string; seq: number; page: number } | null = null;
-    cap.pages.forEach((page, at) => {
-      for (const i of page.items) for (const st of i.kind === "row" ? i.stamps : i.kind === "life" ? [i.stamp] : []) for (const w of [st, ...st.heads]) {
-        if (w.origin === "genesis") continue;
-        const key = `${w.origin}:${w.seq}`;
-        const first = pageOf.get(key);
-        if (first === undefined) pageOf.set(key, at);
-        else if (first < at && !split) split = { origin: w.origin, seq: w.seq, page: at };
+    // Which rows share a page follows from their random ids: where no write's stamps were cut apart, smaller pages cut one.
+    type Split = { origin: string; seq: number; page: number };
+    const firstSplit = (pages: Awaited<ReturnType<typeof capture>>["pages"]): Split | null => {
+      const pageOf = new Map<string, number>();
+      for (const [at, page] of pages.entries()) {
+        for (const i of page.items) for (const st of i.kind === "row" ? i.stamps : i.kind === "life" ? [i.stamp] : []) for (const w of [st, ...st.heads]) {
+          if (w.origin === "genesis") continue;
+          const key = `${w.origin}:${w.seq}`;
+          const first = pageOf.get(key);
+          if (first === undefined) pageOf.set(key, at);
+          else if (first < at) return { origin: w.origin, seq: w.seq, page: at };
+        }
       }
-    });
+      return null;
+    };
+    let cap = await capture(src, world, 12_000);
+    let split = firstSplit(cap.pages);
+    for (const bytes of [6_000, 3_000, 1_500]) {
+      if (split) break;
+      cap = await capture(src, world, bytes);
+      split = firstSplit(cap.pages);
+    }
     expect(split, "a write of the source world has stamps on two pages").toBeTruthy();
     const { origin, seq, page } = split!;
     const spoilt: typeof cap = structuredClone(cap);

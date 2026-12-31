@@ -49,6 +49,7 @@ import { useAiEnabled, useModuleFilter, useModuleStatus } from "../hooks/useModu
 import { blockFunctions } from "../lib/tagFunctions";
 import { BUILT_IN_MODULES, slashInsertsOf, type BuiltInModule, type NoteEditorCompanionProps } from "../modules";
 import { activeWords } from "../lib/lineWords";
+import { functionOfWord } from "@onden/markdown/block-functions";
 import { Columns2, Eye, Minimize2, PenLine, type LucideIcon } from "lucide-react";
 import EmptyState from "./EmptyState";
 import MissingNoteNotice from "./MissingNoteNotice";
@@ -304,8 +305,8 @@ export default function OverviewEditor({
     ? slashInsertsOf(isImported)
       .map(({ insert }) => ({ kind: "module" as const, title: insert.title, Icon: insert.Icon, run: () => insert.run({ node }) }))
     : undefined, [canEdit, isImported, node]);
-  // A checkbox line becomes a task by carrying the tasks module's own word `{task}` (B4), which the module's save
-  // reads; it is never a tag. The server says which words count (lib/lineWords).
+  // A checkbox line becomes a task by carrying `{{task}}` (B4; the older `{task}` words still count), which the module's
+  // save reads; it is never a tag. The server says which words count (lib/lineWords).
   const lineWords = useLineWords();
   const taskWords = activeWords(lineWords?.tasks ?? null);
   // The { menu: own tags, tags of functions that are on, and tags a function
@@ -331,7 +332,7 @@ export default function OverviewEditor({
       } catch { return false; } // the writer reported it
     };
     if (moduleStatus(moduleId) !== "ask") await run();
-    else await importer.confirm(moduleId, { target: { kind: "insert", name: `{${name}}` }, run });
+    else await importer.confirm(moduleId, { target: { kind: "insert", name: functionOfWord(name) ? name : `{${name}}` }, run });
     return written;
   };
   // Menu and dialog actions (a module's `/` insert) insert at this editor's caret.

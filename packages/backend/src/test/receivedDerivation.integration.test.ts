@@ -17,6 +17,11 @@ import { itFailsBecause } from "../../../../scripts/lib/expectedFailure.mjs";
 // The writes before each test are random: a new seed each run (PROPS_SEED replays one; it is printed).
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { scheduleAfter } from "../services/peerSchedule.js";
+import { TAKEDOWN_NOT_RECORDED } from "../spine/nodeHooks.js";
+import { readChangeBundle } from "../services/stampedBundle.js";
+import { readHave } from "../spine/stampedBundle.js";
+import { receiveChangeBundle, resumeChangeBundles } from "../spine/stampedImport.js";
 import { randomUUID } from "node:crypto";
 import { pool, q } from "../db.js";
 import { EVENT_APPEND_LOCK_SQL } from "../spine/eventLock.js";
@@ -470,6 +475,13 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     expect(await takenDown(b)).toEqual([kept]);
     await onNode(b.node, () => q(`DELETE FROM outbox WHERE workspace_id = $1 AND effect_kind = 'site_rebuild'`, [b.ws]));
     await write(a, "DELETE", `/api/nodes/${trashed}`);
+    // B cannot store the rebuild request just now: nothing of the bundle is taken, under a code the schedule retries; the same bundle then goes through
+    await onNode(b.node, () => q(`CREATE FUNCTION rebuild_full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION USING ERRCODE = '53100'; END $$;
+      CREATE TRIGGER rebuild_full BEFORE INSERT ON outbox FOR EACH ROW WHEN (NEW.effect_kind = 'site_rebuild') EXECUTE FUNCTION rebuild_full()`));
+    await expect(exchange(a, b)).rejects.toMatchObject({ code: TAKEDOWN_NOT_RECORDED });
+    expect(await onNode(b.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = $1 AND deleted_at IS NULL`, [trashed])).rowCount)).toBe(1);
+    expect(scheduleAfter({ done: false, code: "site_takedown_not_recorded" }, 0, 0).nextTryAt).not.toBeNull();
+    await onNode(b.node, () => q(`DROP TRIGGER rebuild_full ON outbox; DROP FUNCTION rebuild_full()`));
     await exchange(a, b);
     expect(await rebuilds(b)).toBe(1);
     expect(await takenDown(b)).toEqual([kept, trashed].sort());
@@ -483,6 +495,28 @@ describe.skipIf(!isTestDb)("what a node derives from a bundle it took (batch 4a)
     await write(a, "PATCH", `/api/nodes/${emptied}`, { markdown: "" });
     await exchange(a, b);
     expect(await rebuilds(b)).toBe(1);
+  }, 600_000);
+
+  it("the website, a bundle taken in segments: a takedown that cannot be stored is a failure to try again, never a refusal that gives the bundle up", async () => {
+    const { a, b } = await pair(37);
+    await write(a, "PATCH", `/api/spaces/${a.space}`, { capabilities: { publish: true } });
+    const ids = [await note(a, "Segment one"), await note(a, "Segment two"), await note(a, "Segment three")];
+    await exchange(a, b);
+    await onNode(b.node, () => q(`INSERT INTO publish_snapshots (workspace_id, title, event_cursor, payload) VALUES ($1, 'site', 0, $2::jsonb)`,
+      [b.ws, JSON.stringify({ nodes: ids.map((id) => ({ id })) })]));
+    for (const id of ids) await write(a, "DELETE", `/api/nodes/${id}`);
+    const have = await onNode(b.node, () => readHave(b.ws));
+    const pages = JSON.parse(JSON.stringify(await onNode(a.node, () => readChangeBundle(a.owner, a.ws, have, { realign: [], to: null, before: null })))) as Awaited<ReturnType<typeof readChangeBundle>>;
+    const receive = () => onNode(b.node, () => receiveChangeBundle(b.ws, pages, { limits: { rows: 2, bytes: 4 * 1024 * 1024 } }));
+    const live = () => onNode(b.node, async () => (await q(`SELECT 1 FROM content_nodes WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, [ids])).rowCount);
+    await onNode(b.node, () => q(`CREATE FUNCTION rebuild_full() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION USING ERRCODE = '53100'; END $$;
+      CREATE TRIGGER rebuild_full BEFORE INSERT ON outbox FOR EACH ROW WHEN (NEW.effect_kind = 'site_rebuild') EXECUTE FUNCTION rebuild_full()`));
+    await expect(receive()).rejects.toMatchObject({ code: TAKEDOWN_NOT_RECORDED });
+    expect(await live()).toBeGreaterThan(0);
+    await onNode(b.node, () => q(`DROP TRIGGER rebuild_full ON outbox; DROP FUNCTION rebuild_full()`));
+    // kept in the inbox, as after any database failure: the timer goes on with it
+    expect(await onNode(b.node, () => resumeChangeBundles())).toMatchObject([{ outcome: "taken" }]);
+    expect(await live()).toBe(0);
   }, 600_000);
 
   it("a permanent delete taken by bundle erases what a local one erases: the events about the note and the blobs of its versions on the node that took it; the links to it go on both", async () => {

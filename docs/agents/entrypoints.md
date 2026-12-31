@@ -13,7 +13,7 @@
 - 工作區功能命令用 `useWorkspaceModules`。由 `BuilderWorkspace` 交入作用窗格的筆記和開啟函式。設定頁可用 `requestOpenFeature` 交給同一入口，頁面自身還原位置時沿用自己的導覽。
 - 並排頁的關係圖選取由所在頁交給 `SecondaryLensOutlet`，不從全域選取推測第二頁的位置。
 - 首頁區塊用 `useHomeNoteId(paneNode)`。傳入窗格筆記時只比對該篇，省略時比對工作區選取。回傳空值時不用訂閱首頁的清單。
-- 前端讀全域 store（`lib/appStore.ts`）：新程式用 appStore 匯出的**具名** hook／selector／動作（`useNode(id)`、`getNode(id)`、捷徑的 `usePointers()`／`getPointers()`、`addToast`、`setSelectedId`…）。
+- 前端讀全域 store（`lib/appStore.ts`）：新程式用 appStore 匯出的**具名** hook／selector／動作（`useNode(id)`、`getNode(id)`、捷徑的 `usePointers()`、`addToast`、`setSelectedId`…）。
   `addToast` 的 `id`（同一個 id 取代上一則）與 `sticky`（不自動消失，按下或關掉才走）給要等使用者決定的通知用，例如改名後的別名提議。
   寬入口 `getAppState`、`useAppSelector`、`setAppState`、`setData`、`subscribeApp` 由規則 `fe-app-store-reach` 管：`lib/appStore.ts` 與 `lib/data/**`（資料寫入層，擁有 store 的寫入）以外，
   既有檔案記在 `scripts/allowlist-baseline.json`（逐檔計數，只准減不准增，與 `be-raw-sql` 同為 `RATCHET_RULES`；外觀的 14 條 CSS／圖示規則與寫在 TS 樣式物件裡的 `fe-ts-*` 也在其中，見 [appearance-rules.md](appearance-rules.md)；effect 本體裡同步呼叫 setState 的 `fe-set-state-in-effect`（2026-12-14）也是，見 [allowlist-strict.md](../decisions/allowlist-strict.md)），新檔案不能出現。

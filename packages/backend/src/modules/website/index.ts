@@ -1,11 +1,13 @@
 import type { ModuleDefinition } from "../types.js";
-import { q } from "../../db.js";
+import { q, withSavepoint } from "../../db.js";
+import { takedownNotRecorded } from "../../spine/nodeHooks.js";
+import type { ActorCtx } from "../../types.js";
 import type { AgentTool } from "../../services/agentTools/index.js";
 import { PUBLISHED_KEY } from "../../services/systemAttributes.js";
 import publishRouter from "./routes.js";
 import { pagesPushEffect, siteBundleEffect, siteRebuildEffect, requestSiteRebuild } from "./effects.js";
 import { scrubStoredSnapshot, siteShowsMedia, singleNoteExport } from "./publishing/index.js";
-import { emptiedOnSite } from "./publishing/takenDown.js";
+import { emptiedOnSite, publicEdition, takesPagesDown, takesVisibilityDown } from "./publishing/takenDown.js";
 import { liveNodeSql, tagNodeSql } from "../../spine/nodeSql.js";
 
 /** Whether any of these nodes may be something the site serves: a note in a
@@ -35,6 +37,33 @@ async function touchesSite(workspaceId: string, nodeIds: string[]): Promise<bool
     [nodeIds, PUBLISHED_KEY, workspaceId],
   );
   return (r.rowCount ?? 0) > 0;
+}
+
+// The follow-up that may not be lost (owner 2026-12-31): a change that takes
+// public content off the site, replaces it or leaves less of it fails as a whole
+// when the site's rebuild and takedown record cannot be stored, so nobody is told
+// it worked while the page stays public. Every other follow-up keeps the
+// contained rule (spine/nodeHooks.ts): the write stands, a warning.
+
+/** Request the rebuild `needed` asks for. When that fails and the change took
+ *  content down (`takesDown`, asked once the attempt is rolled back, so it reads
+ *  the change as written), the write fails. It is let through only when it is
+ *  known that there is no public site (never published, or taken down) or that
+ *  nothing went down. */
+async function rebuildSite(
+  workspaceId: string, actor: ActorCtx, takesDown: () => Promise<boolean>, needed: () => Promise<boolean> = async () => true,
+): Promise<void> {
+  try {
+    await withSavepoint(async () => { if (await needed()) await requestSiteRebuild(workspaceId, actor); });
+  } catch (error) {
+    let spared = false;
+    try {
+      spared = await publicEdition(workspaceId) === null || !(await takesDown());
+    } catch {
+      // Not answerable (the database may still be failing): taken as a takedown.
+    }
+    throw spared ? error : takedownNotRecorded(error);
+  }
 }
 
 // The published website: the publish, site and export routes; the
@@ -68,23 +97,31 @@ export const websiteModule: ModuleDefinition = {
     // Emptying a note the site shows takes it off the live site by the blank rule (publishedSet.ts); the static
     // copy must be pushed again, or it keeps the old page.
     contentCommitted: async ({ workspaceId, nodeId, markdown, actor }) => {
-      if (actor && markdown !== undefined && await emptiedOnSite(workspaceId, nodeId, markdown)) await requestSiteRebuild(workspaceId, actor);
+      if (actor && markdown !== undefined && await emptiedOnSite(workspaceId, nodeId, markdown)) await rebuildSite(workspaceId, actor, async () => true);
     },
     // A note opted in or out changes what the site serves.
-    attributeCommitted: { keys: [PUBLISHED_KEY], run: async ({ workspaceId, actor }) => { await requestSiteRebuild(workspaceId, actor); } },
-    // A served note hidden or shown, a tag shown or hidden.
+    attributeCommitted: { keys: [PUBLISHED_KEY], run: async ({ workspaceId, actor }) => {
+      await rebuildSite(workspaceId, actor, () => takesPagesDown(workspaceId));
+    } },
+    // A served note hidden or shown, a tag shown or hidden. Down: something hidden, or a tag chip gone.
     visibilityCommitted: async ({ workspaceId, actor, nodeIds }) => {
-      if (await touchesSite(workspaceId, nodeIds)) await requestSiteRebuild(workspaceId, actor);
+      const touched = () => touchesSite(workspaceId, nodeIds);
+      await rebuildSite(workspaceId, actor,
+        async () => await touched() && await takesVisibilityDown(workspaceId, nodeIds), touched);
     },
     // The address of the static copy follows the custom domain (cname.ts): set or cleared, the copy is pushed again
-    // so the CNAME, canonical links and the publish log's link agree.
+    // so the CNAME, canonical links and the publish log's link agree. The pages are the same ones: nothing goes down.
     siteConfigCommitted: async ({ workspaceId, actor, changedKeys }) => {
       if (changedKeys.includes("custom_domain")) await requestSiteRebuild(workspaceId, actor);
     },
-    spaceAudienceCommitted: async ({ workspaceId, actor }) => { await requestSiteRebuild(workspaceId, actor); },
-    // A served note or a tag trashed or brought back.
-    lifecycleCommitted: async ({ workspaceId, actor, nodeIds }) => {
-      if (await touchesSite(workspaceId, nodeIds)) await requestSiteRebuild(workspaceId, actor);
+    // `purged`: the snapshot is already without the deleted notes, the static copy is not.
+    spaceAudienceCommitted: async ({ workspaceId, actor, purged }) => {
+      await rebuildSite(workspaceId, actor, async () => purged === true || await takesPagesDown(workspaceId));
+    },
+    // A served note or a tag trashed or brought back (brought back adds nothing before the next Publish).
+    lifecycleCommitted: async ({ workspaceId, actor, nodeIds, change }) => {
+      const touched = () => touchesSite(workspaceId, nodeIds);
+      await rebuildSite(workspaceId, actor, async () => change === "trashed" && touched(), touched);
     },
   },
   // In use once the site was published or a note is marked for publishing.

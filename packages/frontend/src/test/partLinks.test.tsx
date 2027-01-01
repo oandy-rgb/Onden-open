@@ -177,7 +177,7 @@ describe("the reading view", () => {
     replaceAllAnchors([anchor()]); bind();
     const { onNavigate } = read([meal, source]);
     fireEvent.click(screen.getByRole("button", { name: WORDS }));
-    expect(onNavigate).toHaveBeenCalledWith("n1", "n1", undefined, undefined);
+    expect(onNavigate).toHaveBeenCalledWith("n1", "n1", undefined);
     expect(JSON.parse(window.sessionStorage.getItem("onden.pendingCursor.n1") ?? "null")).toEqual({ anchor: from, head: from });
   });
 
@@ -224,7 +224,7 @@ describe("the reading view", () => {
     expect(await screen.findByText("段落已不存在")).toBeTruthy();
     expect(screen.queryByText("也許是這段")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "吃飯紀錄" }));
-    expect(onNavigate).toHaveBeenCalledWith("n1", "n1", undefined, undefined);
+    expect(onNavigate).toHaveBeenCalledWith("n1", "n1", undefined);
     expect(window.sessionStorage.getItem("onden.pendingCursor.n1")).toBeNull();
     expect(document.body.textContent).not.toContain("下次少點");
   });
@@ -267,11 +267,11 @@ describe("the reading view", () => {
     expect(document.body.textContent).not.toContain("已刪除");
   });
 
-  it("the old [[筆記#^id]] still reads, as the note and the start of its paragraph", () => {
+  it("the old [[筆記#^id]] is read as written: no paragraph words, and a click opens the note", () => {
     const legacy = node("n1", "吃飯紀錄", holdAnchored("n1", "17:45 吃飯很久 ^k1\n"));
-    read([legacy, source], "[[吃飯紀錄#^k1]]");
-    expect(screen.getByRole("button", { name: "吃飯紀錄 › 17:45 吃飯很久" })).toBeTruthy();
-    expect(document.body.textContent).not.toContain("k1");
+    const { onNavigate } = read([legacy, source], "[[吃飯紀錄#^k1]]");
+    fireEvent.click(screen.getByRole("button", { name: "吃飯紀錄#^k1" }));
+    expect(onNavigate).toHaveBeenCalledWith("n1", "n1", "^k1");
   });
 });
 

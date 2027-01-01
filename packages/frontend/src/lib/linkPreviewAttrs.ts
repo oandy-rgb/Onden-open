@@ -18,11 +18,10 @@ export function footnoteRefAttrs(href: string): Record<string, string> {
   return label === undefined ? {} : { [FOOTNOTE]: footnoteKey(label) };
 }
 
-export function linkPreviewAttrs(t: { noteId: string; heading?: string; blockId?: string; at?: number | null }): Record<string, string> {
+export function linkPreviewAttrs(t: { noteId: string; heading?: string; at?: number | null }): Record<string, string> {
   return {
     [NOTE]: t.noteId,
     ...(t.heading !== undefined && { [HEADING]: t.heading }),
-    ...(t.blockId !== undefined && { [BLOCK]: t.blockId }),
     ...(t.at !== undefined && t.at !== null && { [AT]: String(t.at) }),
   };
 }

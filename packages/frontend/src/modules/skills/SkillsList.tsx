@@ -16,8 +16,8 @@ import "./skills.css";
 import { nodeIndexOf } from "../../lib/nodeIndex";
 
 // Dialogs load on the click (lib/moduleDialog shows them inside a Suspense).
-const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"));
-const NewSkillDialog = lazyWithReload(() => import("./NewSkillDialog"));
+const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"), { floats: true });
+const NewSkillDialog = lazyWithReload(() => import("./NewSkillDialog"), { floats: true });
 
 /** The AI page's 「技能」 tab: the person's skills with each one's
  *  「給 AI 用」 switch (on: the AI uses it by itself when it fits; off: only when

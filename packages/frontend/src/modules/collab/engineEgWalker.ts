@@ -3,8 +3,8 @@
 // Loaded only for a room that runs it.
 
 import { ChangeSet, StateEffect, StateField, Text, Transaction, type EditorState } from "@codemirror/state";
-import { liveEditOf, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
-import { composed, positions, type CollabClientEngine } from "./engine.js";
+import { liveEditOf, Replica, StoredWindow, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
+import { composed, positions, type CollabClientEngine, type TypingWindow } from "./engine.js";
 
 type Walked = {
   clientID: string;
@@ -52,7 +52,13 @@ function take(replica: Replica, edit: LiveEdit): EditOp[] {
   return result.ops[0]!;
 }
 
+/** The editor's record of typing starts where the room says: a stored text and the edits since (`start`), `doc` being the stored text
+ *  after the last of them. */
+const typingWindow = ({ start, doc, version }: { start: unknown; doc: string; version: number }): TypingWindow =>
+  new StoredWindow(start as ReplicaSnapshot, { version, text: doc });
+
 export const collabEngineB: CollabClientEngine = {
+  typingWindow,
   leaveGraph(state) {
     const { made, heads } = followed(state);
     return { shown: collabEngineB.unconfirmedChanges(state).map((c) => c.toJSON()), made, heads: [...heads] };

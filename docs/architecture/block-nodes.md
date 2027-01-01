@@ -1,18 +1,18 @@
 # 段落節點（選擇性升級）
 
 > 狀態：現行；**段落身分已改存錨點**（批 3，見下）。文中凡寫「系統補上隱藏的 `^id`」「行尾 `^id`」處，是切換前的做法，只作歷史說明。
-> 涵蓋：packages/markdown/src/blocks.ts, packages/backend/src/services/blockNodes.ts, packages/backend/src/services/blockChildNote.ts, packages/markdown/src/blockChild.ts, packages/markdown/src/blockCard.ts, packages/backend/src/modules/tasks/blockTasks.ts, packages/backend/src/modules/review/seam.ts, packages/backend/src/services/blockRefLookup.ts, packages/frontend/src/lib/blockRefSearch.ts, packages/backend/src/services/blockAnchors/paragraphs.ts
+> 涵蓋：packages/markdown/src/blocks.ts, packages/backend/src/services/blockNodes.ts, packages/backend/src/services/blockChildNote.ts, packages/markdown/src/blockChild.ts, packages/markdown/src/blockCard.ts, packages/backend/src/modules/tasks/blockTasks.ts, packages/backend/src/modules/review/seam.ts, packages/backend/src/services/blockLinkRewrite.ts, packages/frontend/src/lib/blockRefSearch.ts, packages/backend/src/services/blockAnchors/paragraphs.ts
 
 > **批 3 切換後（2026-11-07）**：正文不再寫任何 `^id`。帶 `{…}` 的區塊在存檔時由伺服器替它建一個錨點（`block_anchors`），
 > `block_nodes.block_ref` 就是該錨點的 id；`{…}` 仍留在正文，是段落標籤唯一的依據。伺服器先搬錨點（`applyBodyChange`），再同步區塊列。
 > 文字裡的 `^abc` 現在只是普通文字；舊讀法（`parseLegacyBlocks`、`stripLegacyIds`）只給遷移、匯入與還原舊備份用。
-> 既有筆記由系統工作 `block-marker-repair`（`services/blockIdMigration.ts`）逐篇轉換，進度在 `content_nodes.anchor_form`（遷移 180）；
+> 既有筆記由系統工作 `block-marker-repair`（`services/blockMarkerRepair.ts`）逐篇轉換，進度在 `content_nodes.anchor_form`（遷移 180、367）：每篇只看一次。
 > **2026-11-17（錨點提案第 2、3 步，migration 215）**：在節點之間（分散式同步的修改包與快照），錨點與段落列是**複製的**：寫入的那台鑄 id（錨點、段落列、任務行的任務），連同錨點的位置與狀態和內文同一筆寫入、同一個標記，收的一方原樣採用，不為收到的文字再鑄自己的；新的段落列 id 由（工作區、錨點 id）推導，新的錨點 id 是 12 個十六進位字元（舊的 6 個字元照舊）。單一伺服器上的行為不變。細節：[`stampedMerge/README.md`](../../packages/backend/src/spine/stampedMerge/README.md)「錨點與段落列跟著內文那筆寫入走」。
-> 反向：`packages/backend/scripts/revertBlockIds.ts`（同時把有綁定的段落連結寫回 `[[筆記#^id]]`）。細節與未完成項目：[批 3 盤點與切換設計](proposals/block-anchors-batch3-inventory-2026-11-07.md)。
+> 沒有反向轉換。細節與未完成項目：[批 3 盤點與切換設計](proposals/block-anchors-batch3-inventory-2026-11-07.md)。
 >
 > **批 3 收尾（2026-11-08）**：
 > - 搬成子筆記（區塊或選取範圍）時，範圍內其他區塊的錨點與區塊列（複習進度、標籤）一起搬進子筆記（`adoptAnchors` 的 `carry`）；復原時垃圾桶裡的子筆記握著的錨點，在正文回來後由同步接回（`takeBackStrandedAnchors`：文字完全相同且唯一才接）。
-> - 舊連結 `[[筆記#^id]]` 由同一個系統工作改寫成 `[[筆記/段落開頭]]`＋綁定（`services/blockLinkRewrite.ts`）：冪等、不改最近更新；找不到錨點、錨點不確定、段落在別的空間、段落沒有文字、標題不能放進連結的，原樣保留並列進報告，不猜。
+> - **段落連結只有一種**（2026-12-31 起）：`[[筆記/段落開頭]]`。舊的 `[[筆記#^id]]` 只有邊界認得（升級舊安裝、匯入資料夾、還原舊備份：`services/blockMarkerRepair.ts`），改寫成段落連結＋綁定，不改最近更新；找不到錨點、錨點不確定、段落在別的空間、段落沒有文字、標題不能放進連結的，保持原字並列進報告，不猜。App 裡打的 `[[筆記#^id]]` 是指到不存在標題的普通連結：開那篇筆記，文字不改。「Obsidian 相容」匯出與 Markdown zip 照舊寫 `^id`（給別的軟體看的格式）。
 > - 單篇匯出的段落連結三種寫法（`@onden/markdown` `partLinkExport.ts`；`export-preview` 的 `part_links`，前端兩個選單項目）：預設「筆記連結＋段落文字」、轉成腳註附原文、Obsidian 相容（連結寫回 `[[筆記#^id]]`，本篇被連的段落行尾寫 ` ^id`；指到別篇的段落要連同那篇一起匯出）。工作區 Markdown zip 把每段有效錨點寫成行尾 ` ^id`，匯入讀回同一個錨點（備份仍用旁檔）。
 > - 摘錄（引文＋來源行）一寫進筆記，伺服器就替它建錨點（`anchorExcerpts`）；匯出時用 `![[筆記/開頭]]` 嵌入的摘錄也會展開成引文與來源連結。
 > - 取消放置任務後，那行的錨點直接標為找不到（`retireAnchor`），不留指向相似段落的「可能在這裡」；兩段只差一字的相鄰段落，錨點查詢先讓留在原位的錨點佔住區塊、再依原順序查，不會對到錯的段落。
@@ -65,7 +65,7 @@
 - **合併標籤時改寫段落文字**：段落的標籤以文字為準，所以合併會把 `{舊類}`（含子標籤路徑 `{舊類/子}`）改寫成新標籤的路徑（`services/tagNameFollow.ts`，走一般筆記寫入，整批復原一起回去）。段落寫的是標籤改名前的舊名也算（`blockNodes.writtenTagMeanings`）；被改寫的那一組大括號裡其他舊名一起換成現在的名稱，否則存檔會用舊名再建一個標籤。同一組有兩個以上舊名時，它們的前後順序可能對調（哪個名稱對哪個標籤沒有記）。垃圾桶裡與操作者寫不了的筆記不改；技能筆記也不改（內文是給模型的指示，改寫等於替作者確認）。
 - 程式碼（`` `{x}` ``、程式碼區塊）和數學（`$\{a\}$`）裡的大括號不算。公式裡（以 remark-math 的判斷為準，含中間有空行、還沒收尾的 `$$`）只忽略 LaTeX 參數形式的大括號（緊接在 `\指令`、`^`、`_` 或它們的 `}` 後面，如 `\frac{a}{7}`）。前面有空格的 `{標籤}`、`{task}` 不論在哪都照讀，所以沒收尾或配錯的 `$$` 不會讓下面的任務與複習卡消失（`blocks.ts` 的 `latexArgument`、`inFormula`）。
 - 內容以逗號分隔標籤名稱，而且**每一項都必須是標籤名稱**（或名稱的路徑 `a/b`、`鍵: 值`）：有一項不是，整個 `{…}` 就是普通文字，不是標籤（2026-11-17；`@onden/markdown` `text.ts` 的 `isTagList`，名稱規則是 `sharedContract.ts` 的 `isTagNameShape`：不能有 `; ( ) [ ] = < > * | $` 與引號這類程式符號）。把 `^[ \t]+ { indent(); ECHO; }` 這種程式碼當一般段落寫，行尾的大括號因此不會變成標籤。以後段落要帶屬性也放這裡（例如 `{重要, 狀態: 草稿}`），參考 Obsidian 社群外掛 `^id [屬性]` 的方向。
-- **功能寫兩層大括號**：`{{task}}`、`{{review}}`（中文 `{{任務}}`、`{{複習}}` 同義；程式自己寫的一律用英文）。`{主題}` 是標籤，`{{功能}}` 是功能，只認得這兩個名稱，其他 `{{abc}}` 是普通文字（`blockFunctions.ts`）。行尾可以有一組 `{…}` 加任意個 `{{…}}`，前後順序不拘（`blockId.ts` `trailingGroups` 是唯一的讀法）。功能在解析結果裡是另一個欄位（`functions`），不進 `tags`，所以不建標籤、改名也不動它。全形 `｛｛task｝｝` 也認；在編輯器打字時換成半形（匯入或貼上的全形照原樣保存，一樣算數）。舊寫法 `{task}`、`{review}` 照樣有效，「工作區自己有同名的普通標籤」的例外只管舊寫法。
+- **功能寫兩層大括號**：`{{task}}`、`{{review}}`、`{{skill}}`、`{{memory}}`（中文 `{{任務}}`、`{{複習}}`、`{{技能}}`、`{{記憶}}` 同義；程式自己寫的一律用英文）。`{主題}` 是標籤，`{{功能}}` 是功能，只認得這幾個名稱，其他 `{{abc}}` 是普通文字（`blockFunctions.ts`）。行尾可以有一組 `{…}` 加任意個 `{{…}}`，前後順序不拘（`blockId.ts` `trailingGroups` 是唯一的讀法）。功能在解析結果裡是另一個欄位（`functions`），不進 `tags`，所以不建標籤、改名也不動它。全形 `｛｛task｝｝` 也認；在編輯器打字時換成半形（匯入或貼上的全形照原樣保存，一樣算數）。舊寫法 `{task}`、`{review}` 照樣有效，「工作區自己有同名的普通標籤」的例外只管舊寫法。
 - 名稱比對標籤時不分大小寫（和 #118 一致）；找不到的名稱自動建立新標籤。規則和 frontmatter `tags:`、快速捕捉的 `#a/b` 是同一套（D63，`tagHierarchy.tagIdForWrittenName`）：路徑從根層一層層找，所以單一名稱指的是**根層**那個標籤（`{book}` 不會接到 `課程/book`）；每一層先找名稱完全相同的，沒有才找不分大小寫相同的，而且只有剛好一個時才算（`Book`、`BOOK` 都在時寫 `{book}` 會另建 `book`）。
 - **標籤改名後**：正文裡的 `{舊名}` 不改寫。段落上次寫著的名稱沿用段落現在掛的標籤、不再查名字（`blockNodes.carriedTags`），之後新寫的名稱才照上面的規則解析。改名在別台做的也一樣，因為段落掛的標籤跟著同步。
   - 沿用的條件：每台各自記著「這段的名稱和標籤上次對起來時是哪些」（`block_nodes.tags_matched`，不同步、不進快照與修改包）。`{…}` 裡的名稱或掛的標籤和紀錄不同（別台改過它們），或沒有紀錄，下一次存檔整段照名字解析；只改這一段的其他字不受影響。
@@ -384,6 +384,8 @@ Obsidian 不支援連到引用、提示框、表格的**局部**，所以引用�
   有複本的段落不留到背景找回（背景沒有改前的內文）。
 
 ## 段落連結的後援：原筆記找不到時到整個工作區找（2026-10-27）
+
+> 2027-01-01 起已移除：段落連結只留 `[[筆記/段落開頭]]` 一種寫法，`[[A#^id]]`、這個後援與 `note_block_refs` 的寫入都拿掉了（表還在，不再讀寫）。以下是當時的紀錄。
 
 `[[A#^id]]`（含 `![[A#^id]]` 嵌入）維持 Obsidian 格式。搬成子筆記會改寫引用，但漏改的情形仍會發生：沒權限寫的筆記、
 手動把段落剪貼到別篇、從外面匯入。Org-mode 的 ID 連結不綁檔案；我們用「找不到時的後援」達到類似效果，**不自動改使用者的文字**。

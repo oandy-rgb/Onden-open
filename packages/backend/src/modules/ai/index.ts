@@ -7,6 +7,7 @@ import oauthRouter from "../../routes/oauth.js";
 import aiPanelChatRouter from "../../routes/aiPanelChat.js";
 import mcpRouter from "../../routes/mcp.js";
 import mcpProtocolRouter from "../../routes/mcpProtocol.js";
+import memoriesRouter from "../../routes/memories.js";
 import { q, getWorkspaceId } from "../../db.js";
 import { workspaceHasModule } from "../../services/workspaceModules.js";
 
@@ -46,7 +47,7 @@ async function aiInUse(workspaceId: string): Promise<boolean> {
 export const aiModule: ModuleDefinition = {
   id: AI_MODULE,
   gatesCoreAgentTools: true,
-  routePrefixes: ["/api/agent-sessions", "/api/ai-suggestions", "/api/ai", "/api/mcp", "/api/oauth"],
+  routePrefixes: ["/api/agent-sessions", "/api/ai-suggestions", "/api/ai", "/api/mcp", "/api/oauth", "/api/memories"],
   // Settings › AI is where the module is turned on: testing a key writes nothing, so it works first.
   openWhileOff: /^\/api\/ai\/credentials\/(test|[^/]+\/test)$/,
   registerRoutes: (app) => {
@@ -61,6 +62,7 @@ export const aiModule: ModuleDefinition = {
     app.route("/api/ai", aiRuntimeRouter);
     app.route("/api/ai/panel-chat", aiPanelChatRouter);
     app.route("/api/oauth", oauthRouter);
+    app.route("/api/memories", memoriesRouter);
     app.route("/api/mcp", mcpRouter);
     app.route("/api/mcp/protocol", mcpProtocolRouter);
   },

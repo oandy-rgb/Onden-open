@@ -1,9 +1,18 @@
-// The old part link `[[筆記#^id]]` ↔ the new one `[[筆記/段落開頭]]` (block-anchors-2026-11-01.md §0.5 item 4; batch 3 §11).
+// BOUNDARY. The old part link `[[筆記#^id]]` is read here and nowhere else in the app (block-anchors-2026-11-01.md §0.5
+// item 4): to turn it into the part link `[[筆記/段落開頭]]` when an old install is upgraded, a vault is imported or an old
+// backup is restored (backend services/blockLinkRewrite.ts, services/backupOldLinks.ts). The app itself reads `#^id` as a heading that does not exist.
 // Pure text: which link says what is the caller's (it knows the anchors, the notes and the bindings). The alias
 // `|…` is kept, links in code stay, an embed stays an embed (blockChild.ts rewriteLinks).
 
 import { rewriteLinks } from "./blockChild.js";
-import { hasLinkPath } from "./text.js";
+import { BLOCK_ID } from "./blockId.js";
+
+/** The anchor id of an old part link, given what follows its first `#` (`^id`, or `Sec#^id`); null for a heading. */
+export function oldLinkId(heading: string | null): string | null {
+  const at = heading?.lastIndexOf("#") ?? -1;
+  const last = heading?.slice(at + 1) ?? "";
+  return last.startsWith("^") && BLOCK_ID.test(last.slice(1)) ? last.slice(1) : null;
+}
 
 /** An old part link as written: the note it names ("" for `[[#^id]]`, the note it is written in), the anchor id, embed or not. */
 export type OldPartLink = { embed: boolean; note: string; id: string };
@@ -19,28 +28,17 @@ export function oldPartLinkWords(words: string): string {
 export function writePartLinks(
   markdown: string, decide: (link: OldPartLink) => { note: string; words: string } | null,
 ): { markdown: string; count: number } {
-  return rewriteLinks(markdown, ({ embed, target, anchor }) => {
-    if (anchor?.kind !== "block") return null;
-    const next = decide({ embed, note: target, id: anchor.id });
-    return next ? { target: next.note ? `${next.note}/${next.words}` : `/${next.words}`, anchor: null } : null;
+  return rewriteLinks(markdown, ({ embed, target, heading }) => {
+    const id = oldLinkId(heading);
+    if (id === null) return null;
+    const next = decide({ embed, note: target, id });
+    return next ? { target: next.note ? `${next.note}/${next.words}` : `/${next.words}`, heading: null } : null;
   });
 }
 
 /** The old ids of the old part links in the text, in order (what `decide` of writePartLinks will be asked about). */
 export function oldPartLinkIds(markdown: string): string[] {
   const ids: string[] = [];
-  rewriteLinks(markdown, ({ anchor }) => { if (anchor?.kind === "block") ids.push(anchor.id); return null; });
+  rewriteLinks(markdown, ({ heading }) => { const id = oldLinkId(heading); if (id !== null) ids.push(id); return null; });
   return ids.reverse(); // rewriteLinks reads from the end
-}
-
-/** The way back: each new part link `lookup` knows (its target as written → the note to name and the anchor id)
- *  written as `[[note#^id]]`, which the older app reads. Links that are not bound part links stay. */
-export function restorePartLinks(
-  markdown: string, lookup: (target: string) => { note: string; id: string } | null,
-): { markdown: string; count: number } {
-  return rewriteLinks(markdown, ({ target, anchor }) => {
-    if (anchor || !hasLinkPath(target)) return null;
-    const hit = lookup(target);
-    return hit ? { target: hit.note, anchor: { kind: "block", id: hit.id } } : null;
-  });
 }

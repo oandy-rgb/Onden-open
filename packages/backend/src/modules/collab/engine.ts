@@ -10,7 +10,7 @@
 import { ROOM_LIMITS } from "./limits.js";
 import type { CollabEngineKind } from "../../services/collabFlag.js";
 import { ChangeSet, Text } from "@codemirror/state";
-import { liveEditOf, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
+import { liveEditOf, Replica, StoredWindow, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
 import { grewPastCap } from "@onden/markdown/contract";
 import { bodyEditOpsAreWellFormed } from "../../spine/bodyEditOps.js";
 
@@ -36,6 +36,8 @@ export interface RoomEngine {
   readonly holdsDearSenders?: true;
   /** What someone joining needs besides the text to follow what comes next (engine B: the edits still in play). */
   history(): ReplicaSnapshot | undefined;
+  /** Engine B: where a joiner's record of its own typing begins (CollabJoin `typing.start`). The room says how far the note holds its text. */
+  readonly typing?: Pick<StoredWindow, "saved" | "kept">;
   readonly version: number;
   readonly doc: Text;
   /** What a client sent, in the order it made it, having taken in the room up to `baseVersion`. Accepted ones come back in the order the room
@@ -238,6 +240,8 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
   let doc = Text.of(initial.split("\n"));
   let replica = new Replica({ base: doc.toString(), heads: [], edits: [] });
   const log = updateLog();
+  // (the text the room opens on is the note's)
+  const typing = new StoredWindow({ base: doc.toString(), heads: [], edits: [] });
   /** How many edits of each editor the room holds: theirs are numbered from 1, without gaps. */
   const taken = new Map<string, number>();
   /** Each kept update's edit as its page sent it: the replica keeps only the parents it holds. */
@@ -248,6 +252,7 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
     follows: "eg-walker",
     holdsDearSenders: true,
     history: () => replica.snapshot(),
+    typing,
     get version() { return log.version(); },
     get doc() { return doc; },
     receive(baseVersion, clientID, sent) {
@@ -298,7 +303,7 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
       }
       doc = text;
       taken.set(clientID, have);
-      accepted.forEach((u) => log.append(u));
+      accepted.forEach((u) => { log.append(u); typing.took(log.version(), u.wire as LiveEdit); });
       return { ok: true, accepted, version: log.version() };
     },
     external(changes, writer = EXTERNAL_CLIENT) {
@@ -309,6 +314,7 @@ function createEgWalkerEngine(initial: string, { maxLength }: { maxLength: numbe
       if (!replica.add([edit]).ok) replica = new Replica({ base: doc.toString(), heads: [edit.id], edits: [] });
       const update = { clientID: EXTERNAL_CLIENT, changes, wire: edit };
       log.append(update);
+      typing.took(log.version(), edit);
       return update;
     },
     since: log.since,

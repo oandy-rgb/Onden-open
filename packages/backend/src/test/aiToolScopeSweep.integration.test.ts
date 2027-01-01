@@ -63,6 +63,7 @@ const CASES: Record<string, Case> = {
   listChildren: (t) => ({ id: t.noteId }),
   listSuggestions: (t) => ({ id: t.noteId }),
   listSpaces: () => ({}),
+  readMemory: { none: "names a space, no note; whose notes it reads is held by skillAndMemoryWords.integration.test.ts and readLeaks.property" },
 };
 
 const rejection = (p: Promise<unknown>) => p.then((v) => ({ ok: true as const, value: v }), (e: unknown) => ({ ok: false as const, error: e }));

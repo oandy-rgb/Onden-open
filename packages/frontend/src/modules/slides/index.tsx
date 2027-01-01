@@ -9,7 +9,7 @@ import { Presentation } from "lucide-react";
 import type { FrontendModule } from "../types";
 import { isNote } from "@onden/markdown/contract";
 
-const SlidesPane = lazyWithReload(() => import("./SlidesPane"));
+const SlidesPane = lazyWithReload(() => import("./SlidesPane"), { floats: false });
 
 export const slidesModule: FrontendModule = {
   id: "slides",

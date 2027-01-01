@@ -22,8 +22,8 @@ import { isEscapeKey } from "../lib/keys";
 import { useDismiss } from "../hooks/useEscapeKey";
 
 // 「換掉哪一個」 opens only when a long-pressed item is pinned to a full bar: the nav editor's code loads then.
-const NavSwapDialog = lazyWithReload(() => import("./NavLayoutEditor").then((m) => ({ default: m.NavSwapDialog })));
-const AccountSheet = lazyWithReload(loadAccountSheet);
+const NavSwapDialog = lazyWithReload(() => import("./NavLayoutEditor").then((m) => ({ default: m.NavSwapDialog })), { floats: true });
+const AccountSheet = lazyWithReload(loadAccountSheet, { floats: true });
 
 // The bottom bar: Notes, up to three pinned destinations with the central
 // Capture among them, and More (hooks/shellNavigation, lib/navLayout).

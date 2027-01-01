@@ -60,7 +60,7 @@ describe("linkPlaces", () => {
 
   it("reports the embeds the server turned into links as embeds, with the part they name", () => {
     const places = links("開頭\n\n[[目標#^k1]]\n\n另一段 [[目標]]", { isEmbed: (b) => b === "目標#^k1" });
-    expect(places[0]).toMatchObject({ kind: "embed", embed: { target: "目標", blockId: "k1" } });
+    expect(places[0]).toMatchObject({ kind: "embed", embed: { target: "目標", heading: "^k1" } });
     expect(places[1]!.kind).toBe("link");
   });
 
@@ -81,6 +81,6 @@ describe("plainText / plainExcerpt", () => {
 
 describe("plainText with links", () => {
   it("reads a wikilink as its words", () => {
-    expect(plainText("先看 [[目標|這篇]]，再看 [[別篇#^k1]]。")).toBe("先看 這篇，再看 別篇。");
+    expect(plainText("先看 [[目標|這篇]]，再看 [[別篇#^k1]]。")).toBe("先看 這篇，再看 別篇 › ^k1。");
   });
 });

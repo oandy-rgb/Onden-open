@@ -240,6 +240,15 @@ describe("engine B: the limits, at their edge", () => {
     expect(saves.map((u) => u.n)).toEqual([undefined, undefined]);
   });
 
+  it("keeps, for whoever joins, the text it opened on and every edit since, an editor's or a save from outside", () => {
+    const e = live("abc");
+    expect(e.typing?.kept()).toEqual({ base: "abc", heads: [], edits: [] });
+    const typed = edit("c1:1", [], [3, 0, "d"]);
+    e.receive(0, "c1", [typed]);
+    const outside = e.external(insert(4, 4, "e"), "w").wire;
+    expect(e.typing?.kept()).toEqual({ base: "abc", heads: [], edits: [typed, outside] });
+  });
+
   it("names and parents are taken up to their longest, and no further", () => {
     const who = (length: number) => "c".repeat(length - 2);
     expect(live("abc").receive(0, who(80), [edit(`${who(80)}:1`, [], [0, 0, "x"])]).ok).toBe(true);

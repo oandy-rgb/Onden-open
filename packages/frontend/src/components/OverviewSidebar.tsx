@@ -54,7 +54,7 @@ import { TAG_NODE_TYPE, isTag } from "@onden/markdown/contract";
 
 
 // Not on the first screen: fetched when ＋ (or 新筆記放在…) first opens it; kept for offline by lib/offlineWarmup.ts.
-const CreateSheet = lazyWithReload(() => import("./CreateSheet"));
+const CreateSheet = lazyWithReload(() => import("./CreateSheet"), { floats: true });
 // Only on an empty notes list, so not in the boot JS.
 const NewNoteChoices = lazyWithReload(() => import("./NewNoteChoices"));
 

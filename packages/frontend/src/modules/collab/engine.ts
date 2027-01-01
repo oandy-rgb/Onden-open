@@ -11,12 +11,25 @@
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@codemirror/collab";
 import { ChangeSet, type EditorState, type Extension, type Transaction } from "@codemirror/state";
 import type { CollabJoin, RoomUpdate } from "@onden/contract";
-import type { ListGraph } from "@onden/markdown/replay";
+import type { ListGraph, LiveEdit, ReplicaSnapshot } from "@onden/markdown/replay";
 
 /** The engines besides A this page can follow: said when joining. */
 export const FOLLOWED_ENGINES: readonly NonNullable<CollabJoin["engine"]>[] = ["eg-walker"];
 
+/** The room's edits since a text the note holds: what this editor's typing record starts from if the room is lost
+ *  (lib/data/typingRecord.ts). Engine B only. */
+export interface TypingWindow {
+  /** One update of the room, in its order, at `version`. */
+  took(version: number, edit: unknown): void;
+  /** The note holds `text`, the room's at `version`. */
+  saved(version: number, text: string): void;
+  /** A start that `unsent` (what `unconfirmed` gives) can be added to as well. Undefined: no record can be started from this room. */
+  snapshot(unsent: readonly LiveEdit[]): ReplicaSnapshot | undefined;
+}
+
 export interface CollabClientEngine {
+  /** Only for a join whose `doc` the note holds (CollabJoin `typing`, whose `start` this is). */
+  typingWindow?(join: { start: unknown; doc: string; version: number }): TypingWindow;
   /** What a leave record needs besides `unconfirmed` where that list is not changes of text; undefined where it is (lib/data/roomLeave.ts). */
   leaveGraph(state: EditorState): ListGraph | undefined;
   /** What the editor state needs to follow a room joined like this (the editor's text is the room's text at that version). */

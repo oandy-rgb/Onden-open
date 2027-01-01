@@ -55,7 +55,7 @@ describe("heading anchors on screen and in the TOC (shared fixture)", () => {
       </MarkdownRenderer>,
     );
     fireEvent.click(container.querySelector("button.published-inline-link")!);
-    expect(navs).toEqual([["plan", "n1", undefined, "Goals"]]);
+    expect(navs).toEqual([["plan", "n1", "Goals"]]);
     const inPage = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(inPage).toEqual(["#user-content-目標"]);
   });

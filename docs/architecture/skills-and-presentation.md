@@ -18,7 +18,7 @@
 | 地方 | 內容 | 程式 |
 | --- | --- | --- |
 | 筆記資訊欄 | 「當成技能」開關（技能功能開著才出現）；打開後展開「什麼時候用」「套用在（標籤 chips ＋）」「給 AI 用」 | `FrontendModule.noteSwitch`（`modules/types.ts`）→ `components/NoteSwitches.tsx`；欄位 `modules/skills/SkillNoteFields.tsx` |
-| 設定 › 功能 › 技能 | 「你的技能 · N」清單（含關著的）、每列一個「給 AI 用」開關；內建技能一組；「新增技能」「匯入 SKILL.md」 | `modules/skills/SkillsSettings.tsx`；清單來自 `GET /api/skills`（每列有 `aiUse`） |
+| AI 頁 › 技能 | 「你的技能 · N」清單（含關著的）、每列一個「給 AI 用」開關；內建技能一組；「新增技能」「匯入 SKILL.md」 | `modules/skills/SkillsList.tsx`；清單來自 `GET /api/skills`（每列有 `aiUse`） |
 | 套用技能的標籤 | 技能筆記的「套用在」設定（`applies_to`）；這些標籤的筆記頂端出現「交給 AI：技能名」按鈕（寫入 `@ai /[[技能]]` 並送出，同打字） | `modules/skills/SkillHandoffAction.tsx` |
 
 標籤頁沒有技能專區：標籤頁的「用到的技能」與「加技能」區塊在 2026-11-13 拿掉（擁有者 2026-11-12：使用者的標籤只有欄位與檢視）。
@@ -28,6 +28,12 @@
 - **標籤從哪都看不到**：`lib/nodeTags.ts` 的 `isTagShown` 是「標籤顯示不顯示」的唯一規則，`registerNoteSwitchModule`（`modules/index.ts` 對每個宣告
   `noteSwitch` 的模組登記）讓它對該模組的標籤永遠回 `false`，連輸入完整名稱也不供應。擁有者自己隱藏的標籤（「已隱藏」清單）不受影響。
 - 內建技能的「給 AI 用」存在帳戶設定（`aiSkillsOff`：關掉的內建技能 id，沒有就是全開；`modules/skills/aiSkillsOffPref.ts`）。
+
+## 寫字也算：`{{skill}}` 與 `{{memory}}`
+
+- 筆記任一段行尾寫 `{{skill}}`（`{{技能}}`），這則就是技能，和開關同一件事。「是不是技能」後端只有 `services/harness/noteSkills.ts` 回答（內部標籤，或內文有這個字），前端是 `lib/noteSwitch.ts`；關掉開關會把標籤和內文的字都拿掉。這個字不送進技能的說明文字。
+- 段落行尾寫 `{{memory}}`（`{{記憶}}`），AI 就記得那一段。不存別的地方：`services/noteMemories.ts` 從內文讀，給「AI」頁的「記憶」分頁、@提及與筆記旁提問的 `<memory>` 區塊、MCP 的 `readMemory`。範圍是同一個空間，最多 50 段、約 4,000 字，最近改過的優先。
+- AI 的直接寫入不能新增、拿掉或改動這兩種段落，一律變成建議（`spine/aiWrite.ts`，和站外圖片同一處判斷）。
 
 ## 技能筆記的格式
 

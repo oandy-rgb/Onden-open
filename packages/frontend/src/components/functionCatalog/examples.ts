@@ -11,6 +11,8 @@ export type FunctionExample = { result: string; sampleTitle: string; sampleDetai
 export const FUNCTION_EXAMPLES: Readonly<Record<string, FunctionExample>> = {
   review_block: { result: "This block becomes a card that comes back on a review schedule.", sampleTitle: "What is spaced repetition?", sampleDetail: "Next review: tomorrow" },
   tasks_line: { result: "This note gets a checkbox you can tick off when it is done.", sampleTitle: "Book the dentist", sampleDetail: "Not done yet" },
+  skill_block: { result: "Your AI can now use this note as a way of getting things done.", sampleTitle: "Write a weekly review", sampleDetail: "Available to your AI" },
+  memory_block: { result: "Your AI is told this paragraph when you ask it something in this space.", sampleTitle: "Hand in homework as a PDF", sampleDetail: "Remembered by your AI" },
   skills: { result: "Your AI can now use this note as a way of getting things done.", sampleTitle: "Write a weekly review", sampleDetail: "Available to your AI" },
 };
 

@@ -69,7 +69,7 @@
 ## 筆記匯出與剪貼簿
 
 - **匯出不隱含保存**：`useNoteExport().exportNote(format)` 與 `copyMarkdown()`（選單與指令面板共用，回 boolean，false 時選單／輸入保留）。
-  文件編輯器可見時用它的草稿，其他檢視用節點正文；slim 列必須補讀成功，不能匯成空文；等待期間換筆記或撤權就取消晚到的輸出。
+  文件編輯器可見時用它的草稿，其他檢視用節點正文；slim 列必須補讀成功，不能匯成空文；等待期間換筆記就取消晚到的輸出。成員檢查升起時那次嘗試作廢，檢查完用最新內容重做（`madeBetweenChecks`，白板匯出同一個）；檢查後看不到了，說一句話。
 - **排版是後端的唯讀轉換**：`POST /nodes/:id/export-preview` 沿用既有 renderer／主題／安全過濾，沒有寫入、發布或離線重播；舊後端不支援就明確失敗，不退回下載舊正文。前後端要一起部署。
 - **單篇 Markdown＝zip 裡那篇**：下載與複製都送 `format: "markdown"`，由後端 `exportedSingleNoteFile` 套 zip 的同一規則；差別只有媒體（單檔改成原伺服器的絕對網址）。
   複製用待定的 ClipboardItem 在手勢內開始寫入（`lib/clipboard`）。

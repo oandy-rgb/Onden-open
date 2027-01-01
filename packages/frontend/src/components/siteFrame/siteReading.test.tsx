@@ -43,9 +43,9 @@ describe("backlinksOf: the sentence a link sits in", () => {
     expect(backlinksOf(target, [target, source], [edge("src", "target")])[0]!.places).toHaveLength(3);
   });
 
-  it("quotes the first 34 characters of an embedded block of this note", () => {
-    const withBlock = note("target", "目標", `${"句".repeat(50)} ^k1\n\n## 小節\n\n小節的內文`);
-    const source = note("src", "來源", "[[目標#^k1]]\n\n[[目標#小節]]\n\n[[目標]]", { embeds: ["目標#^k1", "目標#小節", "目標"] });
+  it("quotes the first 34 characters of an embedded section of this note", () => {
+    const withBlock = note("target", "目標", `## 長段\n\n${"句".repeat(50)}\n\n## 小節\n\n小節的內文`);
+    const source = note("src", "來源", "[[目標#長段]]\n\n[[目標#小節]]\n\n[[目標]]", { embeds: ["目標#長段", "目標#小節", "目標"] });
     const places = backlinksOf(withBlock, [withBlock, source], [edge("src", "target")])[0]!.places;
     expect(places).toEqual([
       { kind: "embed", quote: `${"句".repeat(34)}…` },
@@ -55,8 +55,8 @@ describe("backlinksOf: the sentence a link sits in", () => {
   });
 
   it("renders the sentence with <mark>, and an embed as its own wording", () => {
-    const withBlock = note("target", "目標", "被內嵌的一句話 ^k1");
-    const source = note("src", "來源", "提到 [[目標]] 了。\n\n[[目標#^k1]]", { embeds: ["目標#^k1"] });
+    const withBlock = note("target", "目標", "## 一句\n\n被內嵌的一句話");
+    const source = note("src", "來源", "提到 [[目標]] 了。\n\n[[目標#一句]]", { embeds: ["目標#一句"] });
     const out = html(site([withBlock, source], [edge("src", "target")]), "target");
     expect(out).toContain('<p class="s-backlinks__context">提到 <mark>目標</mark> 了。</p>');
     expect(out).toContain("內嵌了這篇的一段：『被內嵌的一句話』");
@@ -175,33 +175,6 @@ describe("a note that is not on the site is never named", () => {
   it("the Linked-from list counts only notes on the site", () => {
     const stray = backlinksOf(pub, [pub, partner], [...edges, edge("gone", "pub")]);
     expect(stray.map((e) => e.node.id)).toEqual(["partner"]);
-  });
-});
-
-describe("a block link whose note no longer holds the block", () => {
-  const target = note("target", "目標", "原文已搬走");
-  const moved = note("moved", "搬家後", "被搬走的一句話 ^k1");
-
-  it("quotes the block from the published note that holds it", () => {
-    const source = note("src", "來源", "[[目標#^k1]]", { embeds: ["目標#^k1"] });
-    const places = backlinksOf(target, [target, moved, source], [edge("src", "target")])[0]!.places;
-    expect(places).toEqual([{ kind: "embed", quote: "被搬走的一句話" }]);
-  });
-
-  it("quotes nothing when the only holder is not on the site, and never names it", () => {
-    const source = note("src", "來源", "[[目標#^k1]]", { embeds: ["目標#^k1"] });
-    const places = backlinksOf(target, [target, source], [edge("src", "target")])[0]!.places;
-    expect(places).toEqual([{ kind: "embed", quote: null }]);
-    expect(JSON.stringify(places)).not.toContain("搬家後");
-  });
-
-  it("opens the holder's page from the link, and stays on the named page when it is ambiguous", async () => {
-    const { makeSiteMarkdown } = await import("./siteMarkdown");
-    const source = note("src", "來源", "看 [[目標#^k1]]");
-    const render = (nodes: PublishedNode[]) => renderToString(<>{makeSiteMarkdown(nodes)(source.markdown, "src")}</>);
-    expect(render([target, moved, source])).toContain('href="/site/moved"');
-    const twin = note("twin", "副本", "貼過來的 ^k1");
-    expect(render([target, moved, twin, source])).toContain('href="/site/target"');
   });
 });
 

@@ -4,7 +4,7 @@ import { useAllNodes, useHomeNoteId, useTagRows, useTaskRows } from "../../lib/a
 import { lazyWithReload } from "../../lib/lazyWithReload";
 
 const HomeStart = lazyWithReload(() => import("../HomeStart"));
-const OverviewEditorHost = lazyWithReload(() => import("../OverviewEditorHost"));
+const OverviewEditorHost = lazyWithReload(() => import("../OverviewEditorHost"), { floats: false });
 
 type HomeActions = Pick<ComponentProps<typeof HomeStart>,
   "onOpenNode" | "onOpenTagView" | "onOpenToday" | "onSetTodayMood" | "onOpenModule">;

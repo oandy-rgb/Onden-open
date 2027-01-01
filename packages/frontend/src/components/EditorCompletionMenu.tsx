@@ -7,6 +7,7 @@ import { useT } from "../lib/i18n";
 import { applyCompletion, getCompletions, type CompletionFollowUp, type CompletionItem, type CompletionType, type FunctionItem, type SlashItem, type TagItem, type TaskLinkItem } from "../lib/editorCompletion";
 import { functionWord } from "@onden/markdown/block-functions";
 import { typedFunctions } from "../lib/tagFunctions";
+import { useModuleFilter } from "../hooks/useModuleFilter";
 import { useLineWords } from "../lib/appStore";
 import { completionTriggerAt } from "../lib/noteEditorCore";
 import { changeOrigin } from "../lib/editorChangeOrigin";
@@ -61,6 +62,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
   const t = useT();
   const taskRefs = useTaskRefs();
   const lineWords = useLineWords();
+  const isImported = useModuleFilter();
   const { mentions } = offers;
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [selIdx, setSelIdx] = useState(0);
@@ -143,7 +145,7 @@ export function useEditorCompletion({ viewRef, nodeKey, nodes, offers, onPicked 
     canInsertPage: canInsertPageRef.current,
     moduleItems: offers.moduleItems,
     canCreateNote: offers.canCreateNote,
-    functions: typedFunctions(lineWords),
+    functions: typedFunctions(lineWords, isImported),
     linkTargets: linkTargets?.rows,
     blockRefs: blockRefs.rows,
     recentBlocks: blockRefs.recentForWikilink,

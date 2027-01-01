@@ -27,7 +27,7 @@ export { openQuickAddTask } from "./openQuickAddTask";
 export { default as TaskSheetHost } from "./TaskSheetHost";
 export { openTaskSheet } from "./openTaskSheet";
 /** The sheet's content, for the 日子 timeline's slot (given a `slot`, it plans a time too). Loaded when first drawn. */
-export const QuickAddPanel = lazyWithReload(() => import("./QuickAddPanel"));
+export const QuickAddPanel = lazyWithReload(() => import("./QuickAddPanel"), { floats: false });
 export { quickTaskFromReading } from "./quickAddTask";
 export { createQuickTask, createQuickTaskUnder } from "./createQuickTask";
 export type { QuickTaskResult, QuickTaskSaved } from "./createQuickTask";
@@ -59,6 +59,6 @@ export const tasksModule: FrontendModule = {
     title: "Tasks",
     Icon: ListChecks,
     group: { id: "time", order: 2 },
-    paragraphAction: { id: "tasks_line", label: "Make this block a task", Icon: ListChecks, writes: "task" },
+    paragraphAction: { id: "tasks_line", label: "Make this block a task", Icon: ListChecks, writes: "task", lineWords: true },
   },
 };

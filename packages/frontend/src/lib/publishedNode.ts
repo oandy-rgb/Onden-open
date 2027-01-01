@@ -28,10 +28,7 @@ export type PublishedNode = {
   /** Bodies of the `![[…]]` embeds of other published notes that the server
    *  turned into `[[…]]` links (drawingEmbeds.ts serveDrawingEmbeds). */
   embeds?: string[];
-  /** The paragraphs of this page that published links or embeds (`[[A#^id]]`) point to: anchor id and where it is in
-   *  `markdown` (the published text, which carries no `^id`). A page without them cannot show such a paragraph. */
+  /** The paragraphs of this page that a design component of the site names: anchor id and where it is in
+   *  `markdown` (the published text). A page without them cannot show such a paragraph. */
   part_anchors?: Array<{ id: string; from: number; to: number }>;
 };
-
-/** The page as `servedBlockPage` (@onden/markdown) reads it: `block_ids` are the ids of the paragraphs it holds. */
-export const withBlockIds = <N extends PublishedNode>(n: N): N & { block_ids: string[] } => ({ ...n, block_ids: (n.part_anchors ?? []).map((a) => a.id) });

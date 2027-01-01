@@ -13,8 +13,8 @@ import "./RegionErrorBoundary.css";
 // or tab) so they are not stuck on the message; they are compared by value, not used as a React `key`.
 //
 // A code-split file that did not load is not this region's to answer: rendering again cannot fetch it (a lazy component
-// keeps the failure). It goes on to AppErrorBoundary, which says "Onden was updated" or "not on this device yet"
-// and offers the reload that fixes it.
+// keeps the failure). lib/lazyWithReload answers it where the part is (components/MissingPart); one that still gets
+// here goes on to AppErrorBoundary and its reload.
 
 type Props = {
   children: ReactNode;

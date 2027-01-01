@@ -21,7 +21,7 @@ import "./LinkHoverPreview.css";
 // as a click anywhere does and closes the previews. The window hangs at a fixed point, so when what its link sits in
 // scrolls (the page for the first window, the first window for the second) the link moves away and the window closes.
 
-type OpenWikilink = (label: string, targetId: string | null, blockId?: string) => void;
+type OpenWikilink = (label: string, targetId: string | null) => void;
 /** What a reading view tells its preview, beyond what the editor does: a finger's tap and the keyboard's focus. */
 type DomHoverSink = LinkHoverSink & {
   click(link: { key: string; target: HoverTarget }): boolean;
@@ -57,7 +57,7 @@ export function useLinkHover(ctx: Context & Nesting): { sink: DomHoverSink; surf
     focus: (link) => controller.focusLink(link),
     blur: () => controller.blurLink(),
   }), [controller]);
-  const open = useMemo<OpenWikilink>(() => (label, id, block) => { controller.dismiss(); latest.current.onOpenWikilink(label, id, block); }, [controller]);
+  const open = useMemo<OpenWikilink>(() => (label, id) => { controller.dismiss(); latest.current.onOpenWikilink(label, id); }, [controller]);
   const surface = shown && (
     <LinkPreviewWindow key={`${previewKey(shown.preview)}`} target={shown} depth={depth} controller={controller} parent={parent} host={host}
       nodes={ctx.nodes} onOpenWikilink={open} />
@@ -227,7 +227,6 @@ const PART_WORDS = 24;
 const PART_TEXT = "p, li, h1, h2, h3, h4, h5, h6, td, blockquote";
 
 function findPart(box: HTMLElement, markdown: string, link: NotePreviewTarget): Element | null {
-  if (link.blockId) return box.querySelector(`[data-block-id="${CSS.escape(link.blockId)}"]`);
   if (link.heading) {
     const fragment = headingFragment(markdown, link.heading);
     const id = fragment?.split("#").pop();

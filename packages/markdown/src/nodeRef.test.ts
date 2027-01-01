@@ -17,6 +17,6 @@ describe("node reference targets", () => {
     expect(nodeRefId(wikilinkTarget(link!))).toBe(ID);
     const [embed] = embedMatches(text);
     expect(embed?.target).toBe(nodeRefTarget(ID));
-    expect(embed?.blockId).toBeNull();
+    expect(embed?.heading).toBeNull();
   });
 });

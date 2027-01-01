@@ -36,7 +36,7 @@ export function snapshotNoteForExport(node: ContentNode, draft: { title: string;
  *  the markdown parser it needs is not in the boot JS). With none, the snapshot comes back
  *  at once, so the export starts at the gesture. */
 export function withExcerptsExpanded(snapshot: NoteExportSnapshot): NoteExportSnapshot | Promise<NoteExportSnapshot> {
-  const wanted = embedMatches(snapshot.markdown).filter((m) => m.blockId || hasLinkPath(m.target));
+  const wanted = embedMatches(snapshot.markdown).filter((m) => hasLinkPath(m.target));
   if (wanted.length === 0) return snapshot;
   return import("./noteExportExcerpts").then((m) => m.expandExcerpts(snapshot, wanted));
 }

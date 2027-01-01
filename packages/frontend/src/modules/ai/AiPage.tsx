@@ -35,7 +35,7 @@ export default function AiPage({ online, onOpenNode, onOpenView }: ModuleScreenP
   const t = useT();
   const title = t(aiModule.screen!.label);
   const isImported = useModuleFilter();
-  const added = importedModules(isImported).flatMap((mod) => (mod.aiPageTab ? [{ id: mod.id, ...mod.aiPageTab }] : []));
+  const added = importedModules(isImported).flatMap((mod) => (mod.aiPageTab ? [mod.aiPageTab] : [])).sort((a, b) => a.order - b.order);
   // The tab is the page's address (`m=skills`), so a note opened from it comes Back to it; a target from elsewhere
   // is that address already (the screen's addressOf).
   const picked = useModuleAddress();

@@ -73,7 +73,7 @@ describe("ink region syntax", () => {
     // the old resolver draws a whole-note embed of a handwriting note as the drawing: no heading, no block
     expect(old.heading === null && old.blockId === null).toBe(true);
     // and the new parser agrees on everything but the label
-    expect(parseEmbed("手寫筆記|ink=page@1,2,30,40")).toMatchObject({ target: old.target, heading: null, blockId: null, label: null });
+    expect(parseEmbed("手寫筆記|ink=page@1,2,30,40")).toMatchObject({ target: old.target, heading: null, label: null });
     expect(parseEmbed("手寫筆記|我的標題")).toMatchObject({ inkRegion: null, label: "我的標題" });
   });
 

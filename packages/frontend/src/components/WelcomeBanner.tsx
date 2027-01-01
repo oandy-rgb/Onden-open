@@ -8,7 +8,7 @@ import { Button, Link, Pressable } from "./ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import type { CreateFn } from "../hooks/useNodeCreation";
 
-const CreateSheet = lazyWithReload(() => import("./CreateSheet"));
+const CreateSheet = lazyWithReload(() => import("./CreateSheet"), { floats: true });
 
 // First-run hello. A new workspace lands on a blank daily note with no
 // orientation; this one-time, dismissible card names the core loop (capture →

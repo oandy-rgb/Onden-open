@@ -31,11 +31,12 @@ export class ScopeError extends Error {
   }
 }
 
-/** An AI's direct write that would make a note fetch something from outside Onden that it did not (spine/aiWrite.ts):
+/** An AI's direct write that would make a note fetch something from outside Onden that it did not, or that adds, removes
+ *  or rewords a `{{skill}}` or `{{memory}}` block (spine/aiWrite.ts):
  *  nothing of it is saved, and a person looks first. */
 export class OutsideContentError extends ScopeError {
   constructor() {
-    super("suggest_only", "This adds a picture, video or embed from outside Onden that the note did not have, so a person has to look first and nothing of this write was saved. " +
+    super("suggest_only", "This adds a picture, video or embed from outside Onden that the note did not have, or changes a {{skill}} or {{memory}} paragraph, so a person has to look first and nothing of this write was saved. " +
       "Send a change of the body with suggestEdit (updateNode does that by itself). For a new note, create it without that content, then add it with updateNode.");
     this.name = "OutsideContentError";
   }

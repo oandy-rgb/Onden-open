@@ -6,7 +6,7 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 import { OPEN_QUICK_ADD_TASK_EVENT, type QuickAddTarget } from "./openQuickAddTask";
 import { onWindow } from "../../lib/globalEvents";
 
-const QuickAddSheet = lazyWithReload(() => import("./QuickAddSheet"));
+const QuickAddSheet = lazyWithReload(() => import("./QuickAddSheet"), { floats: true });
 
 export default function QuickAddTask() {
   const [open, setOpen] = useState(false);

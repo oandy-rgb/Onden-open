@@ -38,11 +38,6 @@ export function mentionQuery(text: string): { query: string; start: number } | n
 /** The question without the `@word` that was just turned into a chip. */
 export const withoutMention = (text: string, mention: { start: number }): string => text.slice(0, mention.start).replace(/\s+$/u, "");
 
-/** Where a source link goes: the note, and the paragraph when the answer named one that exists. */
-export const sourceTarget = (source: { node_id: string; block_id: string | null }) =>
-  ({ nodeId: source.node_id, blockId: source.block_id });
-
-
 export const turnIsOpen = (turn: Pick<ChatTurn, "status">): boolean => turn.status === "queued" || turn.status === "delivered" || turn.status === "running";
 
 /** 「提了 N 處修改」 for the places still waiting; "" when nothing waits. */

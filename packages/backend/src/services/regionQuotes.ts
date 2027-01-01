@@ -28,7 +28,7 @@ type RegionQuote = { start: number; end: number; noteId: string; page: string; t
  *  as written in that note); a target naming more than one note quotes none. One read of the lines for all the notes together.
  *    const [quotes] = await regionQuotesOf(workspaceId, readableBy(workspaceId, actor), [{ noteId: note.id, markdown: note.markdown }]); */
 export async function regionQuotesOf(workspaceId: string, mayRead: MayRead, notes: ReadonlyArray<{ noteId: string; markdown: string }>): Promise<RegionQuote[][]> {
-  const found = notes.map(({ markdown }) => embedMatches(markdown).filter((m) => m.inkRegion && m.target && !m.blockId && !m.heading));
+  const found = notes.map(({ markdown }) => embedMatches(markdown).filter((m) => m.inkRegion && m.target && !m.heading));
   if (found.every((matches) => matches.length === 0)) return notes.map(() => []);
   const named = await Promise.all(notes.map(({ noteId }, i) => (found[i]!.length === 0 ? new Map<string, string[]>()
     : wikilinkTargets(workspaceId, noteId, [...new Set(found[i]!.map((m) => m.target!))]))));

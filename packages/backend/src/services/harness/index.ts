@@ -20,6 +20,7 @@ export type { Source } from "./scope.js";
 export type { Scope } from "./scope.js";
 export { isWithheldFromAi, withoutAiWithheld } from "./aiWithheld.js";
 export type { SkillOutput } from "./noteSkills.js";
+export { skillNotesAmong } from "./noteSkills.js";
 
 export type ModelMessage = { role: "user" | "assistant"; content: string };
 export type RenderedPrompt = { system: string; messages: ModelMessage[] };

@@ -4,7 +4,7 @@ import type { ContentNode } from "../../lib/api";
 import { propertyWriter } from "../../lib/data";
 import type { useWorkspaceFocus } from "../../hooks/useWorkspaceFocus";
 
-const NodeInspector = lazyWithReload(() => import("../NodeInspector"));
+const NodeInspector = lazyWithReload(() => import("../NodeInspector"), { floats: false });
 
 type Props = {
   node: ContentNode | null;

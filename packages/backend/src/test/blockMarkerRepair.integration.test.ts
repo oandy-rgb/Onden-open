@@ -77,7 +77,7 @@ describe.skipIf(!isTestDb)("a split `{…} ^id` marker is put back (DB)", () => 
     expect(body).not.toBe(broken);
     expect(await anchorsOf(noteId)).toEqual([{ anchor_id: ref, status: "valid" }]); // the same id, now an anchor
     expect(await rowsOf(noteId)).toEqual([{ id: rowId, block_ref: ref, hidden: false }]);
-    expect(await formOf(noteId)).toBe(1);
+    expect(await formOf(noteId)).toBe(3);
     expect(await updatedAt(noteId)).toBe(stamp);
     const events = (await q<{ event_type: string; actor_type: string }>(
       `SELECT event_type, actor_type FROM domain_events WHERE target_id = $1 AND target_type = 'node' AND event_type IN ('NODE_UPDATED', 'BLOCK_NODE_RESTORED')`, [noteId])).rows;

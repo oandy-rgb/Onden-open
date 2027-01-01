@@ -1,6 +1,7 @@
 // Skill notes as skills (docs/architecture/skills-and-presentation.md): a note
 // that carries the `skills` module's inside tag (the person's 「當成技能」 switch;
-// a tag extending it also counts). Title = name, body = instructions,
+// a tag extending it also counts), or a block of it says `{{skill}}` — this is the
+// one answer to 「是不是技能」. Title = name, body = instructions (without the word),
 // frontmatter `description` / `output` / `applies_to` / `ai` say what it is for,
 // where its result goes, which tags' notes offer it and whether the AI may pick
 // it by itself.
@@ -18,7 +19,9 @@
 //   • sit in a space whose external AI switch is on (its text is sent out).
 // Every lookup applies all three; knowing an id is never enough.
 
+import { sql } from "kysely";
 import { q } from "../../db.js";
+import { db, numberedSql } from "../../dbKysely.js";
 // read when the query runs, not at load: tests that stand in for stamps.ts load this module
 import { BODY_HELD_WITH_A_TAG_REWRITE_OF_N_SQL } from "../../spine/stamps.js";
 import { readableScopeSql } from "../readPolicy.js";
@@ -27,6 +30,8 @@ import { filterToAiReachable } from "../../spine/spaceScope.js";
 import { skillHolderTagIds } from "../functionRefs.js";
 import { workspaceHasModule } from "../workspaceModules.js";
 import { fieldList, fieldValue, readFrontmatter, isUuid, type SkillAiMode } from "@onden/markdown";
+import { functionBlocks, withoutBlockFunction } from "@onden/markdown/function-blocks";
+import { functionOpeningPattern } from "../functionMarkSql.js";
 import { canSeeTag } from "../readPolicy.js";
 import type { ActorCtx } from "../../types.js";
 import { liveNodeSql, liveTagNodeSql } from "../../spine/nodeSql.js";
@@ -50,13 +55,26 @@ export type NoteSkill = {
   ai: SkillAiMode;
 };
 
-export const isNoteSkillRef = (ref: string) => isUuid(ref);
+/** Whether note `n` carries one of the skill tags ($2). */
+const TAGGED_SQL = `EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = n.id AND nt.tag_id = ANY($2::uuid[]))`;
 
-/** The tags whose members are skills here (none while the module is not imported). */
-async function skillTagIds(workspaceId: string): Promise<string[]> {
-  if (!(await workspaceHasModule(workspaceId, "skills"))) return [];
-  return skillHolderTagIds(workspaceId);
+/** 「是不是技能」: the note carries a skill tag, or a block of it says `{{skill}}`. */
+const isSkillNote = (tagged: boolean, markdown: string) => tagged || functionBlocks(markdown, "skill").length > 0;
+
+/** Those of these notes `actor` reads that are skills, or will be when the module is on. Whose they are is not asked. */
+export async function skillNotesAmong(actor: ActorCtx, workspaceId: string, noteIds: readonly string[]): Promise<Set<string>> {
+  if (!noteIds.length) return new Set();
+  const tags = await skillHolderTagIds(workspaceId);
+  const params: unknown[] = [];
+  const readable = readableScopeSql(actor, "n", params);
+  const rows = await db.selectFrom("content_nodes as n")
+    .select(["n.id", sql<string>`${sql.raw(SHOWN_MARKDOWN_OF_N)}`.as("markdown"),
+      sql<boolean>`EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = n.id AND nt.tag_id = ANY(${tags}::uuid[]))`.as("tagged")])
+    .where("n.workspace_id", "=", workspaceId).where("n.id", "in", [...noteIds]).where(numberedSql<boolean>(readable, params)).execute();
+  return new Set(rows.filter((r) => isSkillNote(r.tagged, r.markdown)).map((r) => r.id));
 }
+
+export const isNoteSkillRef = (ref: string) => isUuid(ref);
 
 export type SkillRow = { id: string; title: string; markdown: string; description: string | null; output: string | null };
 
@@ -98,20 +116,22 @@ const SAVED_BY_AUTHOR_SQL = `(WITH RECURSIVE words(id, actor_id, base_hash, rewr
 async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: string): Promise<LoadedSkills> {
   const author = actor && skillOwnerId(actor);
   if (!actor || !author) return { skills: [], ignored: [] };
-  const tags = await skillTagIds(workspaceId);
-  if (!tags.length) return { skills: [], ignored: [] };
-  const params: unknown[] = [workspaceId, tags, author];
+  // None while the module is not imported, by tag or by word.
+  if (!(await workspaceHasModule(workspaceId, "skills"))) return { skills: [], ignored: [] };
+  const tags = await skillHolderTagIds(workspaceId);
+  const params: unknown[] = [workspaceId, tags, author, functionOpeningPattern("skill")];
   const readable = readableScopeSql(actor, "n", params);
   let only = "";
   if (onlyId) { params.push(onlyId); only = ` AND n.id = $${params.length}::uuid`; }
-  const rows = (await q<SkillRow & { body_by_author: boolean }>(
+  const rows = (await q<SkillRow & { body_by_author: boolean; tagged: boolean }>(
     `SELECT n.id::text, n.title, ${SHOWN_MARKDOWN_OF_N} AS markdown,
             COALESCE((CASE WHEN ${BODY_HELD_WITH_A_TAG_REWRITE_OF_N_SQL} THEN false ELSE ${SAVED_BY_AUTHOR_SQL} END), true) AS body_by_author,
             (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'description') AS description,
-            (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'output') AS output
+            (SELECT a.value FROM node_attributes a WHERE a.node_id = n.id AND a.key = 'output') AS output,
+            ${TAGGED_SQL} AS tagged
        FROM content_nodes n
       WHERE n.workspace_id = $1 AND ${liveNodeSql("n")} AND n.node_type = 'content'
-        AND EXISTS (SELECT 1 FROM node_tags nt WHERE nt.node_id = n.id AND nt.tag_id = ANY($2::uuid[]))
+        AND (${TAGGED_SQL} OR ${SHOWN_MARKDOWN_OF_N} ~* $4)
         AND EXISTS (SELECT 1 FROM domain_events e WHERE e.workspace_id = n.workspace_id
                       AND e.event_type = 'NODE_CREATED' AND e.target_id = n.id::text AND e.actor_id = $3)
         AND ${readable}${only}
@@ -120,7 +140,8 @@ async function loadSkills(actor: ActorCtx | null, workspaceId: string, onlyId?: 
     params,
   )).rows;
   const allowed = await filterToAiReachable(actor, workspaceId, new Set(rows.map((r) => r.id)));
-  const shown = rows.filter((r) => allowed.has(r.id));
+  const shown = rows.filter((r) => allowed.has(r.id) && isSkillNote(r.tagged, r.markdown))
+    .map((r) => ({ ...r, markdown: withoutBlockFunction(r.markdown, "skill") }));
   const ignored = shown.filter((r) => !r.body_by_author).map((r) => ({ id: r.id, name: r.title }));
   const skills = shown.filter((r) => r.body_by_author).map(toSkill);
   const tagIds = await tagIdsByName(actor, workspaceId, skills.flatMap((s) => s.appliesToNames));

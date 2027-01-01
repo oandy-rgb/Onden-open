@@ -6,7 +6,6 @@ export type AnchorStatus = "valid" | "maybe" | "lost";
 /** One note that cites paragraph `block_ref` of the asked note, `uses` times. */
 export type BlockCitationRow = { block_ref: string; source_id: string; source_title: string; uses: number; /** The first such link as written in the citing note. */ link: string };
 
-export type BlockHome = { id: string; title: string; slug: string; space_id: string | null };
 
 export type NoteParagraph = {
   id: string;

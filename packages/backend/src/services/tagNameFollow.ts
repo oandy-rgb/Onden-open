@@ -23,7 +23,7 @@ import { shownMarkdownSql } from "./shownBodySql.js";
 import { saveRewrittenNote } from "./noteBodyHook.js";
 import { changeTagSchema } from "./tagWrites.js";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
-import { skillHolderTagIds } from "./functionRefs.js";
+import { skillNotesAmong } from "./harness/index.js";
 
 const FOLLOW_EVENT = { uiContext: "tag.follow", cascadeLabel: "tag.follow.cascade", backupPrefix: "NODE_UPDATED" } as const;
 
@@ -48,16 +48,6 @@ async function rewriteBody(actor: ActorCtx, workspaceId: string, noteId: string,
   await markBodyStampAsTagRewrite(workspaceId, noteId); // tells the other nodes nobody confirmed these words
 }
 
-/** Those of these notes that are skills, or will be when the module is on: the ones carrying a tag that holds the
- *  skills function (harness/noteSkills.ts). */
-async function skillNotesAmong(workspaceId: string, noteIds: readonly string[]): Promise<Set<string>> {
-  if (!noteIds.length) return new Set();
-  const skillTags = await skillHolderTagIds(workspaceId);
-  if (!skillTags.length) return new Set();
-  return new Set((await db.selectFrom("node_tags").select("node_id").where("node_id", "in", [...noteIds]).where("tag_id", "in", skillTags).execute())
-    .map((r) => r.node_id));
-}
-
 /** Read, before the change, which written names in paragraphs mean `tagId` or a tag under it, including a name the tag
  *  had before (blockNodes.writtenTagMeanings). The returned function rewrites them to the paths the tags have then;
  *  `becomes` is the tag that takes `tagId`'s paragraphs (a merge's target). A paragraph so rewritten also gets the
@@ -70,7 +60,7 @@ async function skillNotesAmong(workspaceId: string, noteIds: readonly string[]):
 export async function planParagraphTagRename(actor: ActorCtx, workspaceId: string, tagId: string): Promise<(becomes?: string) => Promise<void>> {
   const moving = new Set([tagId, ...(await descendantsOf(workspaceId, tagId))]);
   const tagged = await noteIdsTaggingBlocks(workspaceId, [...moving]);
-  const skills = await skillNotesAmong(workspaceId, tagged);
+  const skills = await skillNotesAmong(actor, workspaceId, tagged);
   const noteIds = tagged.filter((id) => !skills.has(id));
   const plans = new Map<string, Map<number, Map<string, string>>>(); // note → where the braces start → written name → its tag
   for (const [noteId, markdown] of noteIds.length ? await shownBodies(actor, noteIds) : []) {

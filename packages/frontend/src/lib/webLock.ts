@@ -8,6 +8,13 @@ const frozen = new AbortController();
  *  given one, and the next page would wait on it; a browser that sees that throws the frozen page out of its cache. */
 export function endTabLocks(): void { frozen.abort(); }
 export function tabLocksEnded(): boolean { return frozen.signal.aborted; }
+/** Calls `then` when the page's locks end, at once where they have already: for a lock held by `holdLockUntilReleased`, which endTabLocks
+ *  leaves alone so that its holder can finish writing first. Returns the undo. */
+export function onTabLocksEnded(then: () => void): () => void {
+  if (frozen.signal.aborted) then();
+  else frozen.signal.addEventListener("abort", then, { once: true });
+  return () => frozen.signal.removeEventListener("abort", then);
+}
 
 /** Run `operation` while holding the named cross-tab lock (Web Locks), so two tabs never run it at once.
  *  Where the browser has no Web Locks the operation just runs: one tab at a time is then the best we can do.

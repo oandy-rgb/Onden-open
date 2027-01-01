@@ -27,7 +27,7 @@ const loadWorkspace = () => import("./BuilderWorkspace").then(async (chunk) => {
 const BuilderWorkspace = lazyWithReload(loadWorkspace);
 const ServerSetup = lazyWithReload(() => import("./ServerSetup"));
 // The owner's answer to a scanned QR code of a computer asking to be added (lib/pairLink.ts): loaded only when such a link opened the page.
-const PairConfirmDialog = lazyWithReload(() => import("./PairConfirmDialog"));
+const PairConfirmDialog = lazyWithReload(() => import("./PairConfirmDialog"), { floats: true });
 // The consent page for an AI program that is signing in (lib/connectLink.ts): in place of the workspace until answered.
 const ConnectScreen = lazyWithReload(() => import("./ConnectScreen"));
 

@@ -29,7 +29,7 @@ import { PREFS, getPref, getPrefJson, removePref, setPrefJson } from "../prefs";
 import { keyedPref, keyedPrefIds } from "../keyedPrefs";
 import { changedSpan } from "../changedSpan";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
-import { liveEditOf, type ListGraph } from "@onden/markdown/replay";
+import { liveEditOf, type ListGraph, type LiveEdit } from "@onden/markdown/replay";
 
 export type RoomLeft = {
   noteId: string;
@@ -60,6 +60,9 @@ export type RoomLeft = {
   /** Set where the page's backend keeps its own copy of the note (CollabJoin `own_copy`). `mayBeInRoom`: something on the screen
    *  may have come through the room and not be on the device (a batch possibly on its way, or anything taken in since `base`). */
   ownCopy?: { mayBeInRoom: boolean };
+  /** Set where what is left goes as a typing record and not by this list (engine B, a room that said what its text holds): a text the
+   *  note holds, the room's edits since, and the day each writer was made. `pending` follows `edits`. */
+  typing?: { epoch: string; base: string; heads: string[]; edits: LiveEdit[]; born: Record<string, string> };
   /** When the record was last written on this device. */
   at?: number;
 };

@@ -159,7 +159,7 @@ describe("the embedded row", () => {
     const { container } = renderEmbed(`![[${nodeRefTarget(ID_A)}]]`, { onNavigate });
     await waitFor(() => expect(container.querySelector(".md-task-title")).not.toBeNull());
     fireEvent.click(container.querySelector(".md-task-title")!);
-    expect(onNavigate).toHaveBeenCalledWith("", ID_A, undefined);
+    expect(onNavigate).toHaveBeenCalledWith("", ID_A);
   });
 
   it("a link by id is a link to the task and opens it", async () => {
@@ -167,7 +167,7 @@ describe("the embedded row", () => {
     const onNavigate = vi.fn();
     const { findByText } = renderEmbed(`See [[${nodeRefTarget(ID_A)}|Pay rent]]`, { onNavigate });
     fireEvent.click(await findByText("Pay rent"));
-    expect(onNavigate).toHaveBeenCalledWith(`task-${ID_A}`, ID_A, undefined, undefined);
+    expect(onNavigate).toHaveBeenCalledWith(`task-${ID_A}`, ID_A, undefined);
   });
 });
 

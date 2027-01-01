@@ -7,6 +7,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "No network right now, so the new version can't load. Reload once you're back online.": "目前沒有網路，新版本載入不了。連上網路後再重新載入。",
   "Map": "地圖",
   "Go to Map": "前往地圖",
+  "Go to AI": "前往 AI",
   "Starting…": "啟動中…",
   "Publishing a website is not available in the local edition.": "本機版沒有發布網站的功能。",
   "Today's diary is started once this device has connected to the internet.": "連上網路後才會建今天的日記。",

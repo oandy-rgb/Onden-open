@@ -9,7 +9,9 @@ import { useSyncExternalStore } from "react";
 
 type NoteAiHeight = "bar" | "half" | "full";
 /** `dismissed`: the person took the bar away; it comes back by itself only while an answer is pending. */
-type State = { noteId: string; height: NoteAiHeight; dismissed: boolean } | null;
+/** `asked`: another page asked for this note's conversation and no info panel has shown it yet. Any later change of
+ *  the panel drops it. */
+type State = { noteId: string; height: NoteAiHeight; dismissed: boolean; asked?: number } | null;
 
 let state: State = null;
 const listeners = new Set<() => void>();
@@ -57,3 +59,20 @@ export function dismissNoteAi(noteId: string): void {
   set({ noteId, height: "bar", dismissed: true });
 }
 
+// Another page asked for a note's AI conversation. A phone shows the bottom panel above; a computer has it as a tab of
+// the info panel (components/NodeInspector), opened by the panes. Each layout reads its own half, so the caller never
+// asks how wide the window is.
+let asks = 0;
+export function openNoteAi(noteId: string): void { set({ noteId, height: "half", dismissed: false, asked: ++asks }); }
+
+/** Whether this note's conversation was asked for and its tab not yet shown. */
+export function useNoteAiTabAsked(noteId: string): boolean {
+  return useSyncExternalStore(subscribe, () => state?.noteId === noteId && !!state.asked, () => false);
+}
+export function takeNoteAiTab(): void { if (state?.asked) set({ ...state, asked: undefined }); }
+
+/** The panes' listener, called once per new request. */
+export function onNoteAiAsked(open: () => void): () => void {
+  let heard = asks;
+  return subscribe(() => { if (asks !== heard) { heard = asks; open(); } });
+}

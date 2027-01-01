@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { q, getWorkspaceId, event } from "../db.js";
+import { leaveNoFutureStamps } from "./helpers/futureStamps.js";
 import { seedQ } from "./helpers/seedQ.js";
 
 const DB = process.env.DATABASE_URL ?? "";
@@ -210,21 +211,13 @@ describe.skipIf(!isTestDb)("attribute conflicts: recorded and reverted by type (
 
   describe("a logical clock that was pushed into the future (stamps received from another node)", () => {
     const DAY = 86_400_000;
-    let clockBefore: { hlc_wall: string; hlc_counter: number } | undefined;
     const workspace = async () => await getWorkspaceId();
     beforeAll(async () => {
       const ws = await workspace();
       await q(`INSERT INTO sync_clock (workspace_id) VALUES ($1) ON CONFLICT (workspace_id) DO NOTHING`, [ws]);
-      clockBefore = (await q<{ hlc_wall: string; hlc_counter: number }>(`SELECT hlc_wall::text, hlc_counter FROM sync_clock WHERE workspace_id = $1`, [ws])).rows[0];
       await q(`UPDATE sync_clock SET hlc_wall = $2, hlc_counter = 0 WHERE workspace_id = $1`, [ws, Date.now() + DAY]);
     });
-    afterAll(async () => {
-      // (the stamps made meanwhile too: files after this one ask how far this database's own stamps are ahead)
-      for (const table of ["sync_stamps", "sync_stamp_heads"]) {
-        await q(`UPDATE ${table} SET hlc_wall = hlc_wall - $2 WHERE workspace_id = $1 AND hlc_wall > $3`, [await workspace(), DAY, Date.now() + DAY / 2]);
-      }
-      if (clockBefore) await q(`UPDATE sync_clock SET hlc_wall = GREATEST(hlc_wall - $2, $3::bigint) WHERE workspace_id = $1`, [await workspace(), DAY, clockBefore.hlc_wall]);
-    });
+    afterAll(async () => { await leaveNoFutureStamps(await workspace()); });
     const putOld = async (nodeId: string, value: string, editMadeMsBeforeSending: number) => {
       const sentAt = Date.now();
       await put(nodeId, "status", { value, value_type: "text", client_updated_at: new Date(sentAt - editMadeMsBeforeSending).toISOString() });

@@ -24,7 +24,7 @@ import { localCopy } from "./sync";
 import type { InkKind } from "@onden/markdown/ink";
 import type { PartLinkExportMode } from "@onden/markdown";
 import type { PlaceLinkResult } from "@onden/markdown/place";
-import type { NoteConflictView } from "@onden/contract";
+import type { AgentWork, NoteConflictView } from "@onden/contract";
 import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
@@ -310,6 +310,8 @@ const agentMentions = {
   /** The AIs that answer to an @handle (owner only). */
   runners: <T>() => api<{ runners: T[] }>("/api/agent-sessions/runners"),
   sessions: <T>(nodeId: string) => api<{ sessions: T[] }>(`/api/agent-sessions?node_id=${enc(nodeId)}`),
+  /** The person's own requests across notes (the AI page). */
+  work: () => api<{ sessions: AgentWork[] }>("/api/agent-sessions"),
   /** One request (a mention's, or a selection action's). */
   session: <T>(sessionId: string) => api<{ session: T }>(`/api/agent-sessions/${enc(sessionId)}`),
 };

@@ -1,10 +1,11 @@
-import { Suspense, useCallback, useContext, useEffect, useMemo } from "react";
+import { Suspense, useEffect, useMemo } from "react";
 import type { ModuleScreenProps } from "../types";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import EmptyState from "../../components/EmptyState";
 import { useT } from "../../lib/i18n";
 import { navigate } from "../../lib/historyIntent";
-import { PanePageContext, setModuleAddress, useModuleAddress } from "../../lib/moduleAddress";
+import { useModuleAddress } from "../../lib/moduleAddress";
+import { useSetModuleAddress } from "../../hooks/useSetModuleAddress";
 import { settledWithin } from "../../lib/syncedPrefStore";
 import ReviewPanel from "./ReviewPanel";
 import ReviewScopePicker from "./ReviewScopePicker";
@@ -21,12 +22,8 @@ const ALL: ReviewScope = { kind: "all" };
 
 export default function ReviewScreen({ online, target, onOpenNode, onRefresh }: ModuleScreenProps) {
   const t = useT();
-  const pane = useContext(PanePageContext);
   const address = useModuleAddress();
-  const replace = useCallback((next: string | null) => {
-    if (pane) pane.change({ ...pane.page, moduleAddress: next ?? undefined });
-    else setModuleAddress(next);
-  }, [pane]);
+  const replace = useSetModuleAddress();
   const goTo = (next: ReviewPlace | null) => {
     if (formatPlace(next) !== address) navigate(() => replace(formatPlace(next)), { history: "push" });
   };

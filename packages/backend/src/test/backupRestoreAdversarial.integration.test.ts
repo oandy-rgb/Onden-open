@@ -6,13 +6,25 @@ import { Hono } from "hono";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { q, getWorkspaceId } from "../db.js";
+import { dbDriver, pool, q, getWorkspaceId, tryHoldLock } from "../db.js";
 
 // A workspace of its own: a backup or export reads the whole workspace, so in
 // the shared default workspace its cost would grow with every other test's
 // notes (on a reused DB the export query alone took 1–2 s).
 let ownWorkspace = "";
 vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../db.js")>(), getWorkspaceId: async () => ownWorkspace }));
+/** Set to a number to lose the database connection after that many more undo steps. */
+const connection = vi.hoisted(() => ({ lostAfter: null as number | null }));
+vi.mock("../services/eventRestore/index.js", async (original) => {
+  const real = await original<typeof import("../services/eventRestore/index.js")>();
+  return {
+    ...real,
+    restoreEvent: async (...args: Parameters<typeof real.restoreEvent>) => {
+      if (connection.lostAfter !== null && connection.lostAfter-- <= 0) throw Object.assign(new Error("Connection terminated unexpectedly"), { code: "ECONNRESET" });
+      return real.restoreEvent(...args);
+    },
+  };
+});
 import { apiOnError } from "../httpError.js";
 import backupRouter from "../routes/backup.js";
 import { MEDIA_DIR } from "../services/mediaStore.js";
@@ -383,6 +395,173 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
     expect((await app(victim).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: victimSpace, mode: "merge" }) })).status).toBe(404);
   });
 
+  const leftRunning = async (uploadId: string, space: string) => {
+    const jobId = randomUUID();
+    await q(`INSERT INTO backup_restore_jobs (id, workspace_id, actor_id, upload_id, space_id, mode, status, phase) VALUES ($1, $2, $3, $4, $5, 'empty', 'running', 'queued')`,
+      [jobId, ws, mallory.id, uploadId, space]);
+    return jobId;
+  };
+  const liveNotes = async (space: string) => (await q(`SELECT 1 FROM content_nodes WHERE space_id = $1 AND deleted_at IS NULL`, [space])).rows.length;
+
+  it("a job saying it runs while nothing runs it: pressing restore again really starts it", async () => {
+    const target = await makeSpace(ws, `Stuck ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const id = await uploaded(mallory, craft([sidecar({ title: `Stuck ${stamp}` })]));
+    const jobId = await leftRunning(id, target);
+    const res = await apply(mallory, id, target, "empty");
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await getRestoreJob(mallory.id, jobId)).toEqual(expect.objectContaining({ status: "done" }));
+    expect(await liveNotes(target)).toBe(1);
+  }, 60_000);
+
+  it("such a job does not block another restore into its space", async () => {
+    const target = await makeSpace(ws, `Blocked ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const jobId = await leftRunning(randomUUID(), target);
+    const id = await uploaded(mallory, craft([sidecar({ title: `Other ${stamp}` })]));
+    const res = await apply(mallory, id, target, "empty");
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await getRestoreJob(mallory.id, jobId)).toEqual(expect.objectContaining({ status: "failed", error: "interrupted" }));
+    expect(await liveNotes(target)).toBe(1);
+  }, 60_000);
+
+  /** Takes `name` once its holder is done with it: a run that has recorded its end still holds its claim for a moment. */
+  const claimWhenFree = (name: string) => vi.waitFor(async () => (await tryHoldLock(name)) ?? Promise.reject(new Error(`${name} is held`)));
+  /** What the death of the process leaves of a finished run: its row saying running, and nobody holding it. */
+  const diedMidway = async (uploadId: string) => {
+    await (await claimWhenFree(`onden-restore:${uploadId}`))();
+    await q(`UPDATE backup_restore_jobs SET status = 'running', phase = 'notes', rolled_back = false WHERE upload_id = $1`, [uploadId]);
+  };
+  /** Holds `name` as another process would: on a connection of its own. PGlite has no other process; this one holds it. */
+  const heldElsewhere = async (name: string) => {
+    if (dbDriver === "pglite") return claimWhenFree(name);
+    const other = await pool.connect();
+    await other.query(`SELECT pg_advisory_lock(hashtext($1))`, [name]);
+    return async () => { await other.query(`SELECT pg_advisory_unlock_all()`); other.release(); };
+  };
+
+  it("a job another process is running is reported as running, never started twice", async () => {
+    const target = await makeSpace(ws, `Held ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const id = await uploaded(mallory, craft([sidecar({ title: `Held ${stamp}` })]));
+    const jobId = await leftRunning(id, target);
+    const letGo = await heldElsewhere(`onden-restore:${id}`);
+    const post = () => app(mallory).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
+    try {
+      const again = await post();
+      expect(again.status).toBe(202);
+      expect(((await again.json()) as { job: RestoreJob }).job).toEqual(expect.objectContaining({ id: jobId, status: "running" }));
+      await failInterruptedRestoreJobs();
+      expect(await getRestoreJob(mallory.id, jobId)).toEqual(expect.objectContaining({ status: "running" }));
+      expect(await liveNotes(target)).toBe(0);
+    } finally {
+      await letGo();
+    }
+    // That process died: its claim went with its connection.
+    expect((await apply(mallory, id, target, "empty")).status).toBe(200);
+    expect(await liveNotes(target)).toBe(1);
+  }, 60_000);
+
+  // What cuts off a committed job holds the claim until its undo is over, which takes minutes.
+  it("asked while its claim is held and its end is already recorded: answers at once", async () => {
+    const target = await makeSpace(ws, `Ended ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const id = await uploaded(mallory, craft([sidecar({ title: `Ended ${stamp}` })]));
+    expect((await apply(mallory, id, target, "empty")).status).toBe(200);
+    const letGo = await heldElsewhere(`onden-restore:${id}`);
+    try {
+      expect((await apply(mallory, id, target, "empty")).status).toBe(200);
+    } finally {
+      await letGo();
+    }
+  }, 20_000);
+
+  it("pressed twice at once: one run, and both presses answer with it", async () => {
+    const target = await makeSpace(ws, `Twice ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const id = await uploaded(mallory, craft([sidecar({ title: `Twice ${stamp}` })]));
+    const answers = await Promise.all([apply(mallory, id, target, "empty"), apply(mallory, id, target, "empty")]);
+    expect(answers.map((a) => a.status)).toEqual([200, 200]);
+    expect(await liveNotes(target)).toBe(1);
+  }, 60_000);
+
+  it("cut off after it had committed: pressing again undoes it, then says it failed, and the next attempt restores each note once", async () => {
+    const target = await makeSpace(ws, `Half ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const zip = craft([sidecar({ title: `Half ${stamp}` })]);
+    const id = await uploaded(mallory, zip);
+    expect((await apply(mallory, id, target, "empty")).status).toBe(200);
+    await diedMidway(id);
+    const again = await app(mallory).request(`/api/backup/restore/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: target, mode: "empty" }) });
+    // The job says what it is doing now, not the count the cut-off run stopped at.
+    expect(((await again.json()) as { job: RestoreJob }).job).toEqual(expect.objectContaining({ status: "running", phase: "undoing", done: 0, total: 0 }));
+    await undone(id);
+    const res = await apply(mallory, await uploaded(mallory, zip), target, "empty");
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await liveNotes(target)).toBe(1);
+  }, 60_000);
+
+  const jobOf = async (uploadId: string) => (await q<{ status: string; error: string | null; rolled_back: boolean }>(
+    `SELECT status, error, rolled_back FROM backup_restore_jobs WHERE upload_id = $1`, [uploadId])).rows[0]!;
+  const undone = (uploadId: string) => vi.waitFor(async () => expect(await jobOf(uploadId)).toEqual({ status: "failed", error: "interrupted", rolled_back: true }), { timeout: 30_000 });
+  const post = (actor: ActorCtx, uploadId: string, space: string, mode: "empty" | "merge") =>
+    app(actor).request(`/api/backup/restore/${uploadId}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: space, mode }) });
+  /** A finished restore of `count` notes into a new space, left as a process that died before recording its end leaves it. */
+  const cutOffRestore = async (label: string, count: number) => {
+    const target = await makeSpace(ws, `${label} ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const zip = craft(Array.from({ length: count }, (_, i) => sidecar({ title: `${label} ${i} ${stamp}` })));
+    const id = await uploaded(mallory, zip);
+    expect((await apply(mallory, id, target, "empty")).status).toBe(200);
+    await diedMidway(id);
+    return { target, zip, id };
+  };
+
+  it("a merge asked for while the cut-off restore is being undone loses no note", async () => {
+    const { target, zip, id } = await cutOffRestore("Merge", 30);
+    expect((await post(mallory, id, target, "empty")).status).toBeLessThan(300);
+    const again = await uploaded(mallory, zip);
+    // Refused while the undo runs; asked again until it is taken.
+    const res = await vi.waitFor(async () => {
+      const answer = await apply(mallory, again, target, "merge");
+      if (answer.status === 409) throw new Error("restore_running");
+      return answer;
+    }, { timeout: 30_000, interval: 20 });
+    expect(res.status, await res.clone().text()).toBe(200);
+    await undone(id);
+    expect(await liveNotes(target)).toBe(30);
+  }, 90_000);
+
+  it("an undo that loses its connection half way leaves the job running, and the next ask goes on with it", async () => {
+    const { target, id } = await cutOffRestore("Lost", 5);
+    connection.lostAfter = 2;
+    try {
+      expect((await post(mallory, id, target, "empty")).status).toBe(202);
+      // Over once the claim is free again.
+      await (await claimWhenFree(`onden-restore:${id}`))();
+    } finally {
+      connection.lostAfter = null;
+    }
+    expect(await jobOf(id)).toEqual(expect.objectContaining({ status: "running" }));
+    expect((await post(mallory, id, target, "empty")).status).toBe(202);
+    await undone(id);
+    expect(await liveNotes(target)).toBe(0);
+  }, 90_000);
+
+  it("someone who may not restore into the space does not cut off the job in it", async () => {
+    const target = await makeSpace(ws, `Theirs ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const left = randomUUID();
+    await leftRunning(left, target);
+    const id = await uploaded(victim, craft([sidecar({ title: `Theirs ${stamp}` })]));
+    expect((await post(victim, id, target, "merge")).status).toBe(403);
+    expect(await jobOf(left)).toEqual(expect.objectContaining({ status: "running" }));
+  }, 60_000);
+
+  it("a claim held with no job recorded: refused after a wait, not asked for ever", async () => {
+    const target = await makeSpace(ws, `Nobody ${stamp}`, [{ id: mallory.id, permission: "edit" }]);
+    const id = await uploaded(mallory, craft([sidecar({ title: `Nobody ${stamp}` })]));
+    const letGo = await heldElsewhere(`onden-restore:${id}`);
+    try {
+      const res = await post(mallory, id, target, "empty");
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, "restore_running"]);
+    } finally {
+      await letGo();
+    }
+  }, 20_000);
+
   it("on boot, a job left running is failed and half-written files are dropped", async () => {
     const jobId = randomUUID();
     await q(`INSERT INTO backup_restore_jobs (id, workspace_id, actor_id, upload_id, space_id, mode, status, phase) VALUES ($1, $2, $3, $4, $5, 'merge', 'running', 'notes')`,
@@ -406,8 +585,9 @@ describe.skipIf(!enabled)("restore from a crafted backup", () => {
     expect(res.status).toBe(200);
     expect((await q(`SELECT 1 FROM content_nodes WHERE space_id = $1 AND deleted_at IS NULL`, [target])).rows).toHaveLength(1);
     // The process died after the first commit: the job is still "running", with its event.
-    await q(`UPDATE backup_restore_jobs SET status = 'running', phase = 'notes', rolled_back = false WHERE upload_id = $1`, [id]);
+    await diedMidway(id);
     await failInterruptedRestoreJobs();
+    await undone(id);
     const job = (await app(mallory).request(`/api/backup/restore/jobs/${(await q<{ id: string }>(`SELECT id::text FROM backup_restore_jobs WHERE upload_id = $1`, [id])).rows[0]!.id}`));
     expect(((await job.json()) as { job: RestoreJob }).job).toEqual(expect.objectContaining({ status: "failed", error: "interrupted" }));
     // The undo goes on in the background.

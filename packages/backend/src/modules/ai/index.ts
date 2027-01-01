@@ -48,7 +48,7 @@ export const aiModule: ModuleDefinition = {
   gatesCoreAgentTools: true,
   routePrefixes: ["/api/agent-sessions", "/api/ai-suggestions", "/api/ai", "/api/mcp", "/api/oauth"],
   // Settings › AI is where the module is turned on: testing a key writes nothing, so it works first.
-  readOnlyPosts: /^\/api\/ai\/credentials\/(test|[^/]+\/test)$/,
+  openWhileOff: /^\/api\/ai\/credentials\/(test|[^/]+\/test)$/,
   registerRoutes: (app) => {
     // A runner that polls for work while the module is off is told there is none.
     app.use("/api/mcp/sessions/pending", async (c, next) => {

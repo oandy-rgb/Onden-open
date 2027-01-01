@@ -9,6 +9,7 @@ import {
 import { useHistoryEntry } from "../hooks/useHistoryEntry";
 import { setSelectedId } from "../lib/appStore";
 import type { NodeLens } from "../lib/nodeLens";
+import { getModuleAddress, setModuleAddress } from "../lib/moduleAddress";
 
 const none = { fresh: false, intent: null, viewChanged: false, nodeChanged: false, hasNode: true, pageFound: false } as const;
 
@@ -216,5 +217,37 @@ describe("a detail screen (reader article, settings level)", () => {
     await flush();
     expect(result.current.outer).toBe(true);
     expect(window.history.state).toMatchObject({ ondenArticle: 2 });
+  });
+});
+
+// `m` says where inside one function page the person is (lib/moduleAddress); another page must not read it.
+describe("a function page's address stays with that page", () => {
+  const m = () => new URLSearchParams(window.location.search).get("m");
+  beforeEach(async () => {
+    await flush();
+    setModuleAddress(null);
+    window.history.replaceState(null, "", "/?view=notes");
+  });
+
+  it.each([["ai", "skills", "review"], ["review", "status", "ai"]] as const)("%s?m=%s → %s opens without it, and Back has it", async (from, address, to) => {
+    const { result } = renderHook(() => useLocationHarness());
+    act(() => result.current.setView(from));
+    act(() => setModuleAddress(address));
+    expect(m()).toBe(address);
+    act(() => result.current.setView(to));
+    expect(getModuleAddress()).toBeNull();
+    expect(m()).toBeNull();
+    act(() => window.history.back());
+    await waitFor(() => expect(result.current.view).toBe(from));
+    expect(getModuleAddress()).toBe(address);
+    expect(m()).toBe(address);
+  });
+
+  it("keeps the address set together with the switch (a target), and the one the app was opened with", () => {
+    setModuleAddress("status");
+    const { result } = renderHook(() => useLocationHarness(false, "review"));
+    expect(m()).toBe("status");
+    act(() => { setModuleAddress("skills"); result.current.setView("ai"); });
+    expect(m()).toBe("skills");
   });
 });

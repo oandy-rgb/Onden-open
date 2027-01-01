@@ -1,7 +1,9 @@
 // A folder import (POST /api/import/obsidian, depth audit D13, moved verbatim
 // from modules/importers/routes.ts): images first, then CSV/Notion databases, folders,
-// and the loose Markdown notes, each committing on its own. Answers the
-// counts the import dialog shows; every skipped note is listed with why.
+// and the loose Markdown notes. The notes of one request are one transaction
+// (spine/idempotency.ts: a key stands for the whole request), each file its own
+// unit in it. Answers the counts the import dialog shows; every skipped note is
+// listed with why.
 
 import { extname } from "node:path";
 import { lineTrailerTags } from "@onden/markdown/block-id";
@@ -9,6 +11,8 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { getWorkspaceId, withBulkWrites } from "../../../db.js";
 import { requireActor } from "../../../spine/mutate.js";
+import { withIdempotencyClaim } from "../../../spine/idempotency.js";
+import { withEventTransaction } from "../../../spine/eventTransaction.js";
 import { assertAuthority } from "../../../spine/authority.js";
 import type { ActorCtx } from "../../../types.js";
 import { exportedLinks, importMarkdownNote, type ImportConflictReason, type ImportedDrawing } from "../markdown/note.js";
@@ -106,7 +110,7 @@ export type ObsidianImportRequest = z.infer<typeof obsidianImportSchema>;
  *  validates the request body; it runs only after the write check, so a
  *  viewer is refused before anything is parsed or written to disk. */
 export function importObsidian(authenticated: ActorCtx | null, readInput: () => Promise<ObsidianImportRequest>) {
-  // An import makes every file a note, one transaction after another (db.ts withBulkWrites).
+  // An import makes many rows (db.ts withBulkWrites).
   return withBulkWrites(() => importFiles(authenticated, readInput));
 }
 
@@ -125,12 +129,35 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   const files = input.files.map(file => "content" in file && file.content.startsWith("\uFEFF")
     ? {...file,path:importPath(file.path)!,content:file.content.slice(1),bom:true}
     : {...file,path:importPath(file.path)!});
-  if (input.relations_only) return linkRelations(actor, workspaceId, source, files);
+  if (input.relations_only) return asOneWrite(workspaceId, () => linkRelations(actor, workspaceId, source, files));
+
+  // Images first and outside the transaction: checking them is slow, and the workspace's writes wait while it is open.
+  // A stored image is no use of the key and is found again by its content when the request is sent again.
 
   const media = await prepareImportedImages({ actor, workspaceId,
     files: files.filter(file => "base64" in file || isImportedMediaPath(file.path)),
     uploaded: input.uploaded_images,
   });
+  return asOneWrite(workspaceId, () => importNotes({ actor, workspaceId, source, input, files, media }));
+}
+
+/** Every write of `fn` in one transaction, which is also where the request's key is spent (spine/idempotency.ts): a
+ *  failure leaves none of them and the key free, so sending the request again does all of it. A file that is refused
+ *  rolls back its own unit only. */
+function asOneWrite<T>(workspaceId: string, fn: () => Promise<T>): Promise<T> {
+  return withIdempotencyClaim(workspaceId, (claim) => withEventTransaction(workspaceId, async () => {
+    await claim();
+    return fn();
+  }));
+}
+
+/** The notes of one request: databases, task lists, folders, Markdown files, then the relations between them. */
+async function importNotes({ actor, workspaceId, source, input, files, media }: {
+  actor: ActorCtx; workspaceId: string; source: { id: string; name: string }; input: ObsidianImportRequest;
+  files: Array<{ path: string; content?: string; base64?: string; bom?: boolean }>;
+  media: Awaited<ReturnType<typeof prepareImportedImages>>;
+}) {
+  const { upsert } = input;
 
   // ── Unsupported files: count + remember extensions ────────────────────────
   // Markdown, media (images, PDFs, audio, video, documents) and CSV are
@@ -150,8 +177,8 @@ async function importFiles(authenticated: ActorCtx | null, readInput: () => Prom
   // ── Phase 2: markdown notes ───────────────────────────────────────────────
   const mdFiles = files.filter((f) => "content" in f && isMarkdownPath(f.path)) as Array<{ path: string; content: string; bom?: boolean }>;
 
-  // Each Markdown note commits independently. Known conflicts are reported;
-  // unknown storage errors stop this request without undoing earlier commits.
+  // Known conflicts are reported and the rest goes on; an unknown storage error
+  // stops the request, and none of its notes is kept.
 
   // ── Phase 2.5: deep CSV/Notion database import ────────────────────────────
   // A CSV is a *database*, not a pile of notes. A CSV table becomes a real Onden collection: a typed schema (column→field

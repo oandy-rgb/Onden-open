@@ -1,4 +1,4 @@
-import { Suspense, memo, useMemo, useState } from "react";
+import { Suspense, memo, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { AttrWriteHandlers } from "./NoteTagCards";
 import type { ContentNode } from "../lib/api";
@@ -9,6 +9,7 @@ import "./InfoTagsTab.css";
 import "./NoteMargin.css";
 import "./infoFunctions";
 import { useT } from "../lib/i18n";
+import { takeNoteAiTab, useNoteAiTabAsked } from "../lib/notePhoneAi";
 import { initialInfoTab, pickedInfoTab, type InfoTab } from "../lib/infoPanel";
 import { PREFS, getPref, setPref } from "../lib/prefs";
 import { classNames } from "../lib/utils";
@@ -77,6 +78,11 @@ function NodeInspector({
   // A viewer (or only a viewer of the note's space) reads the fields only.
   const canEdit = useCapabilities(online).canEdit(node);
   const [picked, setPicked] = useState<InfoTab | null>(readPickedTab);
+  const askedAi = useNoteAiTabAsked(node?.id ?? "");
+  // Asked for from another page: this note shows 「AI」, without changing the tab picked for other notes.
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  if (node && askedAi && askedFor !== node.id) setAskedFor(node.id);
+  useEffect(() => { if (askedAi) takeNoteAiTab(); }, [askedAi]);
   // 「有關」 is about the note on screen: not on a board's card.
   const marginNode = noHeadings || collapsed || !onScreen ? null : node;
   const openNote = useMemo(() => outOf(drawer, onSelectNode), [drawer, onSelectNode]);
@@ -96,10 +102,10 @@ function NodeInspector({
     );
   }
 
-  const tab = initialInfoTab(picked, aiOn);
+  const tab = aiOn && askedFor === node.id ? "ai" : initialInfoTab(picked, aiOn);
   const tabs = aiOn ? ["related", "ai"] as const : ["related"] as const;
   const tabbed = !noHeadings && !drawer;
-  const pick = (next: InfoTab) => { setPicked(next); setPref(PREFS.infoPanelTab, next); };
+  const pick = (next: InfoTab) => { setAskedFor(null); setPicked(next); setPref(PREFS.infoPanelTab, next); };
   const labels: Record<InfoTab, string> = { related: t("Related"), ai: aiLabel() };
 
   const margin = marginNode && (

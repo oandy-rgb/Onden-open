@@ -45,7 +45,16 @@ prs=$(git log --first-parent --format='%H%x1f%s%x1f%b%x1e' "$range" | awk -v RS=
   $2 ~ /\(#[0-9]+\)$/ { print "- " $2 }
 ')
 
-migrations=$(git diff --name-only --diff-filter=A ${since:+"$since"} "$until_ref" -- 'packages/backend/db/migrations/*.sql' 2>/dev/null | sort || true)
+# GitHub 的 release 內文上限是 125,000 字元：只列最新的這麼多個（第一版沒有起點，會是整段歷史）。
+max_prs=200
+prs=$(awk -v max="$max_prs" -v range="$range" '
+  NF { n++; if (n <= max) print }
+  END { if (n > max) print "- ……另外 " n - max " 個 PR（git log --first-parent " range "）" }
+' <<<"$prs")
+
+# 沒有上一個 tag 時和空的 tree 比（只給一個 ref 的 git diff 比的是工作目錄）。
+base="${since:-$(git hash-object -t tree /dev/null)}"
+migrations=$(git diff --name-only --diff-filter=A "$base" "$until_ref" -- 'packages/backend/db/migrations/*.sql' | sort)
 
 section=$(
   echo "## $version - $(date -u +%Y-%m-%d)"

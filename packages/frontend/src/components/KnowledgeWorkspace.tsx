@@ -45,7 +45,7 @@ import { t, tn } from "../lib/i18n";
 import { useCanvasTools } from "../hooks/useCanvasTools";
 import { memo, useState, useMemo, useEffect, useCallback, useRef, Suspense } from "react";
 import { lazyWithReload } from "../lib/lazyWithReload";
-import { addToast, useAllNodes, useEdges } from "../lib/appStore";
+import { addToast, getActiveCanvas, useAllNodes, useEdges } from "../lib/appStore";
 import { useBoardPane } from "../hooks/useBoardPane";
 import { PaneCommandsActive } from "../lib/paneCommands";
 import { useContext, useImperativeHandle, type Ref } from "react";
@@ -746,16 +746,20 @@ function KnowledgeWorkspace({
     runBackgroundWrite(onApplyPositions(changed));
   }
 
-  // A whole arrangement is one move, using the same batch restore as selection.
-  function runArrange(fn?: () => void) {
-    if (!fn || !activeCanvasId) return;
-    // Arrangement touches the whole stored board, even while focus/search
-    // hides some cards. The inverse must own that same complete set.
-    canvasUndo.recordPositions((canvasData?.nodes ?? []).map(n => ({ nodeId: n.nodeId, x: n.x, y: n.y })));
-    fn();
+  // A whole arrangement is one move, the same write and undo as an alignment.
+  async function runArrange(plan: BoardActions["onTidyCanvas"]) {
+    if (!activeCanvasId) return;
+    const cards = canvasData?.nodes ?? [];
+    const to = await plan();
+    // The plan may have to load its code first: the person can have opened another board by then.
+    if (!to.length || (pane?.current ?? getActiveCanvas)()?.id !== activeCanvasId) return;
+    const moving = new Set(to.map((p) => p.nodeId));
+    const from = cards.filter((n) => moving.has(n.nodeId)).map(({ nodeId, x, y }) => ({ nodeId, x, y }));
+    canvasUndo.recordPositions(from, [], { nodes: to, sections: [] });
+    await onApplyPositions(to);
   }
 
-  useImperativeHandle(commandsActive ? arrange : null, () => kind => runArrange(kind === "tidy" ? onTidyCanvas : onArrangeTree));
+  useImperativeHandle(commandsActive ? arrange : null, () => kind => runBackgroundWrite(runArrange(kind === "tidy" ? onTidyCanvas : onArrangeTree)));
 
   function handleImportFile(file: File) {
     if (onImportCanvas) void importCanvasFile(file, onImportCanvas, addToast);
@@ -865,8 +869,8 @@ function KnowledgeWorkspace({
             graphLocalMode, onGraphLocalMode: () => setGraphLocalMode((v) => !v),
             showTagEdges, onShowTagEdges: onToggleTagEdges,
             parentMode, onParentMode: () => setParentMode(!parentMode),
-            onTidy: () => runArrange(onTidyCanvas),
-            onArrangeTree: () => runArrange(onArrangeTree),
+            onTidy: () => runBackgroundWrite(runArrange(onTidyCanvas)),
+            onArrangeTree: () => runBackgroundWrite(runArrange(onArrangeTree)),
             onFit: phone ? fitBoard : undefined,
             exporting: isExporting,
             onExport: () => void exportBoard(),

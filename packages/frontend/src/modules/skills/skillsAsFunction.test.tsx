@@ -20,7 +20,7 @@ import { NOTE_COMMANDS, moduleStatusFor } from "../index";
 import NoteSwitches, { useNoteSwitchList } from "../../components/NoteSwitches";
 import TitleTagRow from "../../components/TitleTagRow";
 import SkillNoteFields from "./SkillNoteFields";
-import SkillsSettings from "./SkillsSettings";
+import SkillsList from "./SkillsList";
 
 vi.mock("../../lib/data/domainWriters", async (original) => ({
   ...await original<typeof import("../../lib/data/domainWriters")>(),
@@ -217,7 +217,7 @@ describe("Settings › Features › Skills", () => {
       row("fix", "Fix", { kind: "builtin" }),
     ] } as never);
     const openNote = vi.fn();
-    render(<SkillsSettings ctx={{ online: true, onClose: () => {}, onImportDone: () => {}, onConnect: () => {}, openNote }} />);
+    render(<SkillsList online onOpenNode={openNote} />);
     expect(await screen.findByText("你的技能 · 2")).toBeTruthy();
     expect(screen.getByText("套用在 #論文")).toBeTruthy();
     expect(screen.getByText("只在你點名時用")).toBeTruthy();

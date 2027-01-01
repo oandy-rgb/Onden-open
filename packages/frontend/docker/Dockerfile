@@ -40,9 +40,34 @@ COPY packages/backend/notices          ./packages/backend/notices
 # Node's own heap limit is a quarter of the machine's memory: 2 GB on an 8 GB server, which the build passed (exit 134).
 RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build --workspace=packages/frontend
 
+# The browser version that keeps its own copy of the notes, served at /own/ beside the server page (src/lib/deviceMode.ts;
+# docs/architecture/browser-app.md §24). It holds the backend too, so it needs every workspace. The same ONDEN_BUILD_ID as the page:
+# one image, one version of both.
+FROM node:22-alpine AS own-copy
+WORKDIR /app
+# Only so that this stage starts after the page's build: each of the two builds takes about 2.7 GB at its peak, and a host without swap
+# cannot hold both.
+COPY --from=build /app/packages/frontend/dist/client/favicon.svg /tmp/page-built
+COPY package.json package-lock.json ./
+COPY patches ./patches
+COPY packages/frontend/package.json ./packages/frontend/package.json
+COPY packages/backend/package.json ./packages/backend/package.json
+COPY packages/markdown/package.json ./packages/markdown/package.json
+COPY packages/site/package.json ./packages/site/package.json
+COPY packages/contract/package.json ./packages/contract/package.json
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --workspace=packages/frontend --workspace=packages/backend --workspace=packages/markdown --workspace=packages/site --workspace=packages/contract
+ARG ONDEN_BUILD_ID=
+ENV ONDEN_BUILD_ID=$ONDEN_BUILD_ID
+COPY scripts  ./scripts
+COPY changes  ./changes
+COPY packages ./packages
+RUN NODE_OPTIONS=--max-old-space-size=3072 node scripts/build-browser.mjs --local-node --out=dist-own
+
 FROM node:22-alpine AS runtime
 WORKDIR /app/packages/frontend
 COPY --from=build /app/packages/frontend/dist ./dist
+COPY --from=own-copy /app/packages/frontend/dist-own ./dist/client/own
 COPY --from=deps  /app/node_modules           /app/node_modules
 COPY --from=deps  /app/packages/frontend/node_modules ./node_modules
 ENV HOST=0.0.0.0

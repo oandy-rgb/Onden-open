@@ -193,6 +193,7 @@ describe("a switched-off module leaves no trace on any entry", () => {
       "NavIndicator", // follows the nav destination
       "tagFunction", "noteSwitch", "noteCommands", "screen", "readingSections", "slashInserts", "noteHeaderAction",
       "openCommand", "dialogEntry", "noteFunctionRows", "HomeSection", "dayItems", "tagPageSection", "noteView",
+      "aiPageTab", // drawn only by the AI page, from importedModules(isImported) (modules/ai/AiPage.test.tsx)
     ]);
     const used = new Set(MODULES.flatMap((m) => Object.keys(m)));
     const unknown = [...used].filter((k) => !NO_SURFACE.has(k));

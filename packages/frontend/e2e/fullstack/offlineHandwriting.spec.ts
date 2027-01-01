@@ -220,6 +220,26 @@ function notebookCanvases(page: Page, key?: string) {
   return { surface, draw, painted };
 }
 
+/** Record what a stroke at `band` of the B pane meets; the returned read says how far it got. */
+async function watchStroke(page: Page, view: ReturnType<typeof notebookCanvases>, band: number) {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { strokeEvents: string[] }).strokeEvents = seen;
+    for (const type of ["pointerdown", "pointerup", "pointercancel"]) {
+      window.addEventListener(type, (event) => {
+        const target = event.target as Element;
+        seen.push(`${type} ${target.closest("[data-pane-id]")?.getAttribute("data-pane-id") ?? "-"} ${target.tagName}.${target.getAttribute("class") ?? ""}`);
+      }, true);
+    }
+  });
+  return async () => ({
+    events: await page.evaluate(() => (window as unknown as { strokeEvents: string[] }).strokeEvents),
+    onScreen: { A: await view.painted("A", band), B: await view.painted("B", band) },
+    waitingToSync: await pendingCount(page),
+    handwritingNotices: await page.locator(".handwriting-pane [role=status]").allInnerTexts(),
+  });
+}
+
 test("split handwriting: phone width hides the offline paper and widening restores it without reload", async ({ page, context }, testInfo) => {
   const a = await splitNotebook(page, "Reading");
   const b = await splitNotebook(page, "Writing");
@@ -620,8 +640,12 @@ for (const layout of ["single", "multipage", "PDF"]) test(`merged ink on reconne
       .toEqual([[true, true], [true, true]]);
     await checkOrder(page);
     await page.screenshot({ path: info.outputPath("both-merged.png") });
+    // Should the server not get this stroke: whether the pen reached the page, and whether it was drawn, or drawn and not sent.
+    const evidence = await watchStroke(page, local, 0.4);
     await local.draw("B", 0.4);
-    await expect.poll(() => strokeIds(page)).toHaveLength(3);
+    await expect.poll(() => strokeIds(page)).toHaveLength(3).catch(async (error: Error) => {
+      throw new Error(`${error.message}\n${JSON.stringify(await evidence())}`);
+    });
     const continued = await strokeIds(page);
     expect(new Set(continued).size).toBe(3);
     expect(continued).toEqual(expect.arrayContaining(merged));

@@ -21,6 +21,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, startSite, openApp, waitSaved, VIEWPORTS } from "../layout-audit/env.mjs";
 import { IDS } from "../layout-audit/seed.mjs";
+import { enableModules, fakeAiWork } from "./helpers/aiWork.mjs";
 import { accountRow, accountSettings, listHead, listMore, moreTab } from "./helpers/phoneShell.mjs";
 
 /** Every page of the app, with what it lists (test/guards/phoneScreens.guard.test.ts: none is left out). */
@@ -337,7 +338,7 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
   const toList = async () => { await open(note); await tap(button("筆記列表")); };
 
   for (const [view, roles] of Object.entries(SCREENS.views)) {
-    if (roles.exempt) continue;
+    if (roles.exempt || view === "ai") continue; // AI: last, below
     await screen(view, async () => {
       if (view === "notes") await openList(page);
       else await open(`view=${view}`);
@@ -431,6 +432,14 @@ async function inventory(uiSize, scale, tag, { width = 390, dark = false, title 
     await tap(page.locator('.settings-list-row[data-tab="modules"]'));
     await tap(page.locator(".module-row-open", { hasText: "閱讀" }));
     await measure("settings-module", { title: [".settings-title", ".settings-module-title"], rows: [".settings-data-row-title", ".settings-row-title"] });
+  });
+  // AI is off until someone agrees to it, and on it adds controls to other screens: turned on after all of them.
+  await screen("ai", async () => {
+    await open("view=notes");
+    await enableModules(page, ["ai"]);
+    await fakeAiWork(page);
+    await open("view=ai");
+    await measure("ai", SCREENS.views.ai);
   });
   await context.close();
 }

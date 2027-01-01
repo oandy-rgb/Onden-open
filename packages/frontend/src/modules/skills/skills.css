@@ -31,6 +31,8 @@
 .skills-page-lead, .skills-page-note { margin: 0; color: var(--ac-muted); }
 .skills-page-heading { display: flex; align-items: center; gap: var(--ac-space-4); margin: var(--ac-space-5) 0 0; font-size: var(--onden-text-sm, 12px); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
 .skills-page-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+/* Words, not boxes: the first one's own padding hangs outside, so its sign starts on the page's line. */
+.skills-page-actions > .ui-btn:first-child { margin-inline-start: calc(-1 * var(--ac-space-5)); }
 .skills-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .skills-row { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 48px; border-bottom: var(--ac-border-thin) solid var(--ac-line); }
 .skills-row-main { display: flex; flex: 1; flex-direction: column; align-items: flex-start; min-width: 0; text-align: left; }

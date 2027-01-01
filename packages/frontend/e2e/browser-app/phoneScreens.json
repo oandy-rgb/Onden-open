@@ -10,6 +10,7 @@
     "graph": { "title": [".phone-page-head__title"] },
     "website": { "title": [".phone-page-head__title"] },
     "map": { "title": [".phone-page-head__title"] },
+    "ai": { "title": [".phone-page-head__title"], "rows": [".ai-work-title"], "labels": [".ai-page-heading", ".ai-work-state", ".ai-work-details"], "controls": [".ai-work-stop", ".ai-work-pending"] },
     "spacepage": { "title": [".phone-page-head__title"], "rows": [".space-page-name"], "labels": [".space-page-summary"] }
   },
   "settings": {

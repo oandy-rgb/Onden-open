@@ -34,6 +34,7 @@ function makeCaches() {
     api: {
       open,
       keys: async () => [...stores.keys()],
+      has: async (name: string) => stores.has(name),
       delete: async (name: string) => stores.delete(name),
       match: async (r: string | Req) => {
         for (const m of stores.values()) { const hit = m.get(keyOf(r)); if (hit) return hit.clone(); }
@@ -588,5 +589,28 @@ describe("pdf.js's own files", () => {
     await request(path);
     network = "down";
     expect(await (await request(path))!.text()).toBe(`body of ${path}`);
+  });
+});
+
+describe("service worker: which program an address opens", () => {
+  const open = async (path: string) => await request(path, { mode: "navigate" });
+  const sentTo = (res: Response | null) => (res?.status === 302 ? res.headers.get("location") : null);
+
+  it("a device that keeps its own copy is sent to that program, query and all, and the server page's files go", async () => {
+    await caches.api.open("onden-own-copy");
+    expect(sentTo(await open("/?capture=1"))).toBe(`${ORIGIN}/own/?capture=1`);
+    expect(await caches.api.has("onden-v5")).toBe(false);
+    expect(await caches.api.has("onden-own-copy")).toBe(true);
+  });
+
+  it("any other device is sent from the own copy's address to the server page", async () => {
+    for (const path of ["/own", "/own/", "/own/index.html"]) expect(sentTo(await open(path)), path).toBe(`${ORIGIN}/`);
+    expect(sentTo(await open("/"))).toBeNull();
+  });
+
+  it("the own copy's page is left to the network: nothing of it is kept or answered from the server page's files", async () => {
+    await caches.api.open("onden-own-copy");
+    network = "down";
+    await expect(open("/own/")).rejects.toThrow("Failed to fetch");
   });
 });

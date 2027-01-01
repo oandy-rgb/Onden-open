@@ -78,7 +78,7 @@ export function mountModules(
       const gate = moduleWriteGate(mod, moduleImported);
       for (const prefix of mod.routePrefixes ?? []) app.use(prefix, gate).use(`${prefix}/*`, gate);
     }
-    mod.registerRoutes(app);
+    mod.registerRoutes?.(app);
     registerModuleEffects(mod);
   }
 }
@@ -134,7 +134,7 @@ const importedHere: ModuleImportedCheck = async (mod) => imported(mod, await get
  *  Reads never consult the check. */
 export function moduleWriteGate(mod: ModuleDefinition, isImported: ModuleImportedCheck = importedHere): MiddlewareHandler {
   return async (c, next) => {
-    if (WRITE_METHODS.has(c.req.method) && !mod.readOnlyPosts?.test(c.req.path) && !(await isImported(mod))) {
+    if (WRITE_METHODS.has(c.req.method) && !mod.openWhileOff?.test(c.req.path) && !(await isImported(mod))) {
       return c.json({ error: "module_not_imported", module: mod.id }, 409);
     }
     await next();

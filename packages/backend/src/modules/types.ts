@@ -21,11 +21,13 @@ export type ModuleApp = Hono<{ Variables: { actor: ActorCtx | null } }>;
 export type ModuleDefinition = {
   /** Stable id; also the conventional /api/<id> route prefix. */
   id: string;
-  /** Mount the module's HTTP routes. Called once at startup by
-   *  mountModules(app). Routes obey the same rules as routes/ files:
-   *  requireActor() at the boundary, every mutation through spine mutate(),
-   *  every list read bounded by readableNodeIdSet. */
-  registerRoutes: (app: ModuleApp) => void;
+  /** Mount the module's HTTP routes; left out by a module that has none.
+   *  Called once at startup by mountModules(app). Routes obey the same rules as
+   *  routes/ files: requireActor() at the boundary, every mutation through spine
+   *  mutate(), every list read bounded by readableNodeIdSet. A module with a
+   *  switch declares every write route under `routePrefixes`
+   *  (test/moduleRouteGates.test.ts compares them with what is mounted). */
+  registerRoutes?: (app: ModuleApp) => void;
   /** MCP tools this module contributes to the agent capability surface.
    *  Registered into services/agentTools/registry — which IS the agent
    *  permission boundary, so adding a tool here is a security decision. */
@@ -83,12 +85,12 @@ export type ModuleDefinition = {
   /** The path prefixes this module's routes live under (e.g. "/api/rss").
    *  For a library module, writes there (POST/PUT/PATCH/DELETE) answer 409
    *  `module_not_imported` while the workspace hasn't imported it; reads stay
-   *  open, because removing a module keeps its data. Leave it out when the
-   *  routes share a prefix with core or public pages (the website at /api). */
+   *  open, because removing a module keeps its data. */
   routePrefixes?: string[];
-  /** POSTs under those prefixes that write nothing (asking a service whether a key works) and so stay open while the
-   *  module is off: the page that turns the module on needs them first. Full request paths. */
-  readOnlyPosts?: RegExp;
+  /** Writes under those prefixes that stay open while the module is off, as full request paths: ones that write nothing
+   *  (asking a service whether a key works, which the page turning the module on needs first) and ones that only take
+   *  content down (the website). Never one that adds or publishes anything. */
+  openWhileOff?: RegExp;
   /** Listed in the module library: a built-in function that is on in every
    *  workspace unless the owner turned it off (docs/architecture/module-library.md).
    *  `inUse` answers whether a workspace already relies on the module; for a

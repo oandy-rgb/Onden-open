@@ -7,6 +7,7 @@
 // the registration. Off hides every entry and keeps the data (roles, keys, history,
 // suggestions); skills need it (library.requires on the backend).
 import { Bot } from "lucide-react";
+import { lazyWithReload } from "../../lib/lazyWithReload";
 import type { FrontendModule } from "../types";
 import NoteAiButton from "../../components/NoteAiButton";
 
@@ -15,6 +16,8 @@ export const aiModule: FrontendModule = {
   shellFeature: "ai",
   // The phone's way to the AI conversation: a button in the note's top bar (a wide screen has the info panel's tab).
   noteHeaderAction: NoteAiButton,
+  // The 「AI」 page: what the AI is doing, across notes, and the tabs other modules add (skills).
+  screen: { label: "AI", addressOf: (target) => target.page ?? "", Icon: Bot, Component: lazyWithReload(() => import("./AiPage")) },
   // The places an AI proposed for the open note (the 「AI」 row of the info panel's 功能 tab).
   noteFunctionRows: () => import("./noteFunctionRows"),
   library: {

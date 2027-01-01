@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSelectedId } from "../lib/appStore";
+import { onNoteAiAsked } from "../lib/notePhoneAi";
 import { PREFS, usePersistedChoice, usePersistedFlag } from "../lib/prefs";
 import { useShownPageColumns } from "../lib/pageColumns";
 import { fitSplit, onPaneCollapseRequest, PANE_LIMITS, usePaneWidthState, type PaneSide } from "../lib/paneWidths";
@@ -118,6 +119,9 @@ export function useWorkspacePanes(mode: AppMode, { boardTab = false, sideBySide 
   /** The phone's Info tab IS the inspector: choosing it opens it, whatever the
    *  persisted desktop state says. */
   const showInspector = useStableCallback(() => { setLast("inspector"); setInspectorOpen(true); setInspectorCollapsed(false); });
+
+  // Another page asked for a note's AI conversation (lib/notePhoneAi): it lives in the info panel here.
+  useEffect(() => onNoteAiAsked(() => { setFocusMode(false); showInspector(); }), [showInspector, setFocusMode]);
 
   return {
     page,

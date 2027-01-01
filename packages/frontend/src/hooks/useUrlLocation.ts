@@ -664,6 +664,7 @@ export function useUrlSync(
   trailPop.current = onTrailPop;
   const lastView = useRef<AppView>(view);
   const lastNode = useRef<string | null>(nodeId);
+  const lastAddress = useRef(moduleAddress);
   const seedRef = useRef(seedDefaultScreen);
   seedRef.current = seedDefaultScreen;
 
@@ -773,7 +774,10 @@ export function useUrlSync(
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (view !== "graph") setGraphFocus(null);
-    if (!isModuleScreen(view)) setModuleAddress(null);
+    // A module page's address is its own: another page does not get it. One set together with the switch
+    // (a target, Back/forward, a pane swap) differs from the last page's and stays.
+    if (!isModuleScreen(view) || (view !== lastView.current && getModuleAddress() === lastAddress.current)) setModuleAddress(null);
+    lastAddress.current = getModuleAddress();
     const reordered = lastOrder.current !== swapped;
     lastOrder.current = swapped;
     const first = swapped && right ? right : null;

@@ -89,4 +89,40 @@ describe.skipIf(!isTestDb)("three nodes settle alike after these short histories
     expect(new Set(made.map((r) => r[0]!.t)).size).toBe(1);
     await alike();
   }, 600_000);
+
+  // Each node moves one note of each ring twice (under the next, then under the one after), so the stored parents of each ring are a loop and so are the former
+  // parents. The second ring is in another space; B puts its second note in the trash while nothing is under it there. One node takes the other two's moves one
+  // after the other, so both loops close in one bundle.
+  for (const [first, then, last] of [["A", "B", "C"], ["C", "A", "B"]] as const) {
+    it(`two loops of moves closed by one bundle: every node opens both the same way, with the same spaces and the same trash (${last} takes ${first}, then ${then})`, async () => {
+      const b = by("B");
+      const other = await onNode(b.node, async () => (await b.call("POST", "/api/spaces", { name: `other ${randomUUID().slice(0, 4)}` })).id as string);
+      // ids in a known order, so which loop is opened first does not change from run to run
+      const rings = [{ space: b.space, head: "0000000" }, { space: other, head: "fffffff" }].map((r) => ({ space: r.space, ids: [1, 2, 3].map((i) => `${r.head}${i}${randomUUID().slice(8)}`) }));
+      for (const r of rings) for (const id of r.ids) await onNode(b.node, () => b.call("POST", "/api/nodes", { id, title: id.slice(0, 8), markdown: "x", space_id: r.space }));
+      for (const p of peers) if (p !== b) await exchange(b, p);
+      for (const r of rings) {
+        for (const [i, who] of ["A", "B", "C"].entries()) {
+          const p = by(who);
+          await onNode(p.node, async () => { for (const step of [1, 2]) await p.call("PATCH", `/api/nodes/${r.ids[i]}`, { parent_id: r.ids[(i + step) % 3] }); });
+          await new Promise((done) => setTimeout(done, 5));
+        }
+      }
+      const [x, y] = rings[1]!.ids;
+      await onNode(b.node, () => b.call("DELETE", `/api/nodes/${y}`));
+      await exchange(by(first), by(last));
+      await exchange(by(then), by(last));
+      const ids = rings.flatMap((r) => r.ids);
+      // each ring is opened at the note whose move was the latest (its third), so the first is under the second and goes to the trash with it; the third stays
+      const want = rings.flatMap((r) => r.ids.map((id) => ({ id, space: r.space, with: id === x ? y : null })));
+      const held = async () => (await q<{ id: string; space: string; with: string | null }>(
+        `SELECT id::text, space_id::text AS space, trashed_with::text AS "with" FROM content_nodes WHERE id = ANY($1::uuid[])`, [ids])).rows;
+      const inOrder = (rows: Awaited<ReturnType<typeof held>>) => ids.map((id) => rows.find((row) => row.id === id));
+      // as the two loops close, before any later bundle loads more notes beside them
+      expect(inOrder(await onNode(by(last).node, held)), `${last}, as the loops close`).toEqual(want);
+      await settleOver(everyPair([by(last), by(first), by(then)]));
+      await alike();
+      for (const p of peers) expect(inOrder(await onNode(p.node, held)), p.name).toEqual(want);
+    }, 600_000);
+  }
 });

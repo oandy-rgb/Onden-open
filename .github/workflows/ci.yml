@@ -1414,6 +1414,9 @@ jobs:
           node packages/frontend/e2e/browser-app/localNodeAccount.mjs
           # live editing across the server's page, the desktop app's backend and this device, in the one room of the server
           node packages/frontend/e2e/browser-app/collabDeviceThreeWay.mjs
+          # this device at the server's own address, beside the server's page (/own/): the two Service Workers, a new deploy, both ways round
+          PUBLIC_API_BASE_URL= npm run build --workspace=packages/frontend
+          node packages/frontend/e2e/browser-app/ownCopySameAddress.mjs
 
   # The WebKit / iPhone / iPad scan (playwright.webkit-scan.config.ts, the specs in e2e/webkitScanSpecs.ts) on the same stack as
   # the full-stack E2E. "E2E" in the name: the report counts reds already in known-red-baseline.json instead of listing them.
@@ -1440,7 +1443,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: webkit-scan-failures
-          path: /tmp/pw-host-out/**/error-context.md
+          path: |
+            /tmp/pw-host-out/**/error-context.md
+            /tmp/pw-host-out/**/*.png
           if-no-files-found: ignore
           retention-days: 7
 

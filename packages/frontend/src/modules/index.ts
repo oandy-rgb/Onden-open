@@ -36,6 +36,7 @@ import { captureModule, loadQuickCapture } from "./capture";
 import { handwritingModule } from "./handwriting";
 import { collabModule } from "./collab";
 import { aiModule } from "./ai";
+export { aiModule } from "./ai";
 import { mapModule } from "./map";
 import { loadNoteFunctionFiles } from "./noteFunctionFiles";
 import { isNote } from "@onden/markdown/contract";

@@ -8,7 +8,9 @@
 // when `actor` may read it now; otherwise it is UNREADABLE_NOTE_TITLE and the prompt
 // (words copied from that note) is "". Read-only.
 import { cutToUnits, isUuid } from "@onden/markdown";
+import { sql } from "kysely";
 import { q } from "../db.js";
+import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { readableScopeSql } from "./readPolicy.js";
 import { promptFor, promptReaderOf } from "./sessionPromptReader.js";
@@ -95,6 +97,29 @@ async function suggestionCounts(sessionIds: string[]): Promise<Map<string, Sugge
   return out;
 }
 
+/** The note a logged step is about. */
+function targetOf(row: { kind: string; body: Record<string, unknown> }): string | null {
+  const v = row.kind === "read" ? row.body.node_id : row.body.target_id;
+  return typeof v === "string" && isUuid(v) ? v : null;
+}
+
+/** Each session's newest step: its kind, the tool of a call, and the note's title only when `actor` may read it. */
+export async function lastSteps(
+  actor: ActorCtx, workspaceId: string, sessionIds: string[],
+): Promise<Map<string, { kind: SessionStep["kind"]; tool: string | null; title: string | null }>> {
+  if (sessionIds.length === 0) return new Map();
+  const rows = (await sql<{ session_id: string; kind: SessionStep["kind"]; body: Record<string, unknown> }>`
+    SELECT DISTINCT ON (session_id) session_id::text, kind, body FROM agent_session_events
+     WHERE session_id = ANY(${sessionIds}::uuid[]) AND kind = ANY(${[...STEP_KINDS]}::text[])
+     ORDER BY session_id, seq DESC`.execute(db)).rows;
+  const titles = await readableTitles(actor, workspaceId, [...new Set(rows.flatMap((r) => targetOf(r) ?? []))]);
+  return new Map(rows.map((row) => [row.session_id, {
+    kind: row.kind,
+    tool: row.kind === "action" && typeof row.body.tool === "string" ? row.body.tool : null,
+    title: titles.get(targetOf(row) ?? "") ?? null,
+  }]));
+}
+
 /** The steps the sessions logged (calls, reads, searches), oldest first per session.
  *  Targets are named only when `actor` may read them. Never the model's text. */
 export async function sessionSteps(
@@ -106,10 +131,6 @@ export async function sessionSteps(
     `SELECT session_id::text, seq, kind, body, created_at FROM agent_session_events
       WHERE session_id = ANY($1::uuid[]) AND kind = ANY($2::text[])
       ORDER BY session_id, seq LIMIT ${STEPS_MAX * Math.max(1, sessionIds.length)}`, [sessionIds, kinds])).rows;
-  const targetOf = (row: (typeof rows)[number]): string | null => {
-    const v = row.kind === "read" ? row.body.node_id : row.body.target_id;
-    return typeof v === "string" && isUuid(v) ? v : null;
-  };
   const titles = await readableTitles(actor, workspaceId, [...new Set(rows.flatMap((r) => targetOf(r) ?? []))]);
   for (const row of rows) {
     const list = out.get(row.session_id) ?? [];

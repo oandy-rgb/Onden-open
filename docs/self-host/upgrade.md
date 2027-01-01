@@ -76,9 +76,10 @@ scripts/rollback.sh
   - `onden-<時間>.note.txt`：只有「升級前備份」才有，寫著從哪個版本升到哪個版本；回退就是看這個檔
 - 排程備份（`backup` 服務）每 24 小時做一次，保留最新 14 份；升級前備份用同一個資料夾，
   超過保留數量後也會被清掉，所以升級後確認一切正常，若想長期保存請另外複製出去。
-- 自己手動備份：`scripts/backup.sh`；手動還原：`scripts/restore.sh backups/onden-<時間>.sql.gz --yes`（先 `docker compose stop backend`）。
-  腳本先把整份備份檢查過，載入到一個新的資料庫，全部成功才換上去；原本的資料庫改名留著當安全複本（需要大約一份資料庫大小的空閒空間）。
-  失敗或中途中斷，現有資料完全不動。還原完會多印一行「the restored database is a new node」：
+- 自己手動備份：`scripts/backup.sh`；手動還原：先 `docker compose stop backend`，再 `scripts/restore.sh backups/onden-<時間>.sql.gz --yes`（資料庫）與
+  `scripts/restore-content.sh backups/onden-content-<時間>.tar.gz`（上傳的圖片與檔案），最後 `docker compose start backend`。
+  `restore.sh` 先把整份備份檢查過，載入到一個新的資料庫，全部成功才換上去；原本的資料庫改名留著當安全複本（需要大約一份資料庫大小的空閒空間）。
+  失敗或中途中斷，現有資料完全不動。`restore-content.sh` 則是直接覆蓋現有的檔案：失敗或中斷就重跑同一行。還原完會多印一行「the restored database is a new node」：
   還原回來的資料庫換了一個新的節點編號，之後的修改不會和備份之後原本那台寫過的修改撞號；備份裡已有的資料一筆都不改。
   較舊版本做的備份也一樣換號（腳本會先補上換號需要的函式）。只有 2026-11-12 到 11-16 之間的版本（migration 190–205）做的備份換不了號：
   腳本預設拒絕、資料庫不動，請改用更新一點的備份；真的只剩那一份時，加 `--keep-node-id` 照樣還原（腳本會說明後果：之後和其他裝置同步前，它們要重新加入）。

@@ -821,6 +821,7 @@ try {
       await openSettings(o.page);
       await o.page.getByText("資料與備份", { exact: true }).first().click();
       await o.page.getByText("筆記存在哪", { exact: true }).first().click({ timeout: 15_000 });
+      await o.page.getByText(/清除它儲存的資料就會刪除/).first().waitFor({ timeout: 15_000 }).catch(() => undefined); // the row opens after the click; the check below reports a page that never says it
       const body = await o.page.locator("body").innerText();
       const said = /這台裝置上：這個瀏覽器/.test(body) && /清除它儲存的資料就會刪除/.test(body);
       check("settings say the notes are in this browser and clearing the data erases them", said, said ? "" : JSON.stringify(body.slice(-600))); // a red run shows what the page did say

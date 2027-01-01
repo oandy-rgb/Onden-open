@@ -140,6 +140,7 @@ import { ScopeError } from "../spine/toolScope.js";
 import { BackupFileError, BackupRestoreRefusal, type BackupReader } from "./backupFile.js";
 import { HistoryLineError, ImportedHistoryError, importNoteHistory } from "./backupHistory.js";
 import { log } from "../logger.js";
+import { isTransientDbError } from "../dbErrors.js";
 import { restoreEvent } from "./eventRestore/index.js";
 import { eventChain } from "./eventChain.js";
 import { discardAbandonedRestore, restoreFinished, restoreStarted, tagDefinitionStays } from "./backupRestoreUndo.js";
@@ -799,7 +800,7 @@ async function restoreUpload(
     await continueRestore(run, onProgress);
   } catch (error) {
     restoreFinished(run.eventId);
-    throw new RestoreAbandoned(run.eventId, await undoInSteps(authenticated, workspaceId, run.eventId), error);
+    throw new RestoreAbandoned(run.eventId, await undoInSteps(authenticated, workspaceId, run.eventId).catch(() => false), error);
   } finally {
     restoreFinished(run.eventId);
   }
@@ -811,9 +812,10 @@ async function restoreUpload(
  *  cascade transaction holding the event lock for as long as the restore
  *  took to write — and then what the undo leaves behind
  *  (discardAbandonedRestore), so that a new attempt starts clean. True when
- *  all of it was undone; otherwise what is left is for History. Also the
- *  boot's way to finish a restore a restart cut off
- *  (backupRestoreJobs.ts failInterruptedRestoreJobs). */
+ *  all of it was undone; otherwise what is left is for History. Throws when
+ *  the database could not be reached (dbErrors.ts): calling again goes on from
+ *  where it stopped. Also the way to finish a restore that was cut off
+ *  (backupRestoreJobs.ts). */
 export async function undoInSteps(authenticated: ActorCtx, workspaceId: string, eventId: string): Promise<boolean> {
   try {
     const chain = await eventChain(workspaceId, eventId);
@@ -825,10 +827,12 @@ export async function undoInSteps(authenticated: ActorCtx, workspaceId: string, 
       const result = await undo(id);
       if ("code" in result && result.code !== "already_in_state" && result.code !== "unsupported" && !await tagDefinitionStays(id, result.code)) return false;
     }
-    if (!("restored" in await undo(eventId))) return false;
+    const root = await undo(eventId);
+    if (!("restored" in root) && root.code !== "already_in_state") return false;
     await discardAbandonedRestore(authenticated, workspaceId, eventId);
     return true;
-  } catch {
+  } catch (error) {
+    if (isTransientDbError(error)) throw error;
     return false;
   }
 }

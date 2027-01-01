@@ -149,9 +149,7 @@ export function moveCycleCopy(unit: U, links: Parameters<M["resolveMoveCycles"]>
   }
   const by = new Map(links.map((l) => [l.note, l])), parents = new Map(links.map((l) => [l.note, l.parent]));
   const fixes: ReturnType<M["resolveMoveCycles"]>["fixes"] = [], needsDecision: string[] = [], reverted = new Set<string>();
-  for (let guard = 0; guard <= links.length; guard++) {
-    const cycle = findCycle(parents);
-    if (!cycle) break;
+  for (let cycle = findCycle(parents); cycle && fixes.length < 2 * links.length; cycle = findCycle(parents)) {
     const edges = cycle.map((n) => by.get(n)!).sort((a, b) => unit.compareStamps(b.stamp, a.stamp));
     const undo = edges.find((e) => e.from !== undefined && !reverted.has(e.note)), cut = undo ?? edges[0]!;
     reverted.add(cut.note);

@@ -16,8 +16,8 @@ test("HIST-02: phone shows who changed a note; a failed load can be retried", as
   await moveToSpace(base.request, n.id, await defaultSpaceId(base.request)); // the agent is a member of the default space only
   await base.request.patch(`/api/nodes/${n.id}`, { ...H, data: { markdown: "y" } });
   const agentName = `H02agent ${s}`;
-  const agent = await createAgent(base.request, agentName, { reviewRule: "apply" }); // edits directly, so its edit is history
-  const edit = await pwRequest.newContext({ baseURL: BASE }).then((c) => c.post("/api/mcp/tools/updateNode", { headers: agent.headers, data: { args: { id: n.id, markdown: "agent edit", base_markdown: "y" } } }));
+  const agent = await createAgent(base.request, agentName, { reviewRule: "apply" }); // edits directly, so its edit is history. A paragraph of its own: the one a person wrote moments ago it may only suggest to change (services/typingNow.ts)
+  const edit = await pwRequest.newContext({ baseURL: BASE }).then((c) => c.post("/api/mcp/tools/updateNode", { headers: agent.headers, data: { args: { id: n.id, markdown: "y\n\nagent edit", base_markdown: "y" } } }));
   expect(edit.ok(), await edit.text()).toBe(true);
 
   const ctx = await browser.newContext({ storageState: await base.context().storageState(), viewport: { width: 390, height: 844 }, baseURL: BASE });

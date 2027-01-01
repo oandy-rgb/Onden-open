@@ -1,7 +1,7 @@
 node_modules
 packages/*/node_modules
 packages/*/dist
-packages/frontend/dist-cap
+packages/frontend/dist-*
 packages/frontend/.astro
 packages/frontend/e2e
 packages/backend/content

@@ -3,6 +3,7 @@ import { renderHook, act, cleanup, fireEvent } from "@testing-library/react";
 import { useCanvasUndo } from "../hooks/useCanvasUndo";
 
 const card = (nodeId: string, x: number, y: number) => [{ nodeId, x, y }];
+const anywhere = { nodes: [], sections: [] };
 function setup(canvasId: string | null = "c1") {
   const save = vi.fn();
   const hook = renderHook(
@@ -18,7 +19,7 @@ describe("canvas gesture undo", () => {
     const { hook, save } = setup();
     const nodes = [...card("a", 10, 20), ...card("b", 30, 40)];
     const sections = [{ id: "s1", x: 1, y: 2 }, { id: "s2", x: 3, y: 4 }];
-    act(() => hook.result.current.recordPositions(nodes, sections));
+    act(() => hook.result.current.recordPositions(nodes, sections, anywhere));
     nodes[0].x = 999; sections[0].x = 999;
     save.mockRejectedValueOnce(new Error("denied"));
     await act(async () => { await expect(hook.result.current.undo()).rejects.toThrow("denied"); });
@@ -31,8 +32,8 @@ describe("canvas gesture undo", () => {
   it("restores consecutive group moves and their original members in reverse order", async () => {
     const { hook, save } = setup();
     act(() => {
-      hook.result.current.recordPositions(card("a", 20, 30), [{ id: "s", x: 0, y: 0 }]);
-      hook.result.current.recordPositions(card("a", 120, 30), [{ id: "s", x: 100, y: 0 }]);
+      hook.result.current.recordPositions(card("a", 20, 30), [{ id: "s", x: 0, y: 0 }], anywhere);
+      hook.result.current.recordPositions(card("a", 120, 30), [{ id: "s", x: 100, y: 0 }], anywhere);
     });
     await act(async () => { await hook.result.current.undo(); });
     expect(save).toHaveBeenLastCalledWith(card("a", 120, 30), [{ id: "s", x: 100, y: 0 }]);
@@ -44,7 +45,7 @@ describe("canvas gesture undo", () => {
   it("waits, prevents duplicate submission and retains a refused inverse for retry", async () => {
     const { hook, save } = setup(); let reject!: (error: Error) => void;
     save.mockImplementationOnce(() => new Promise((_, no) => { reject = no; }));
-    act(() => hook.result.current.recordPositions([], [{ id: "s", x: 1, y: 2 }]));
+    act(() => hook.result.current.recordPositions([], [{ id: "s", x: 1, y: 2 }], anywhere));
     let pending!: Promise<boolean>;
     act(() => { pending = hook.result.current.undo(); });
     expect(hook.result.current.canUndo).toBe(false);
@@ -58,9 +59,9 @@ describe("canvas gesture undo", () => {
   it("a late accepted inverse keeps a newer gesture", async () => {
     const { hook, save } = setup(); let finish!: () => void;
     save.mockImplementationOnce(() => new Promise<void>(yes => { finish = yes; }));
-    act(() => hook.result.current.recordPositions(card("a", 1, 2)));
+    act(() => hook.result.current.recordPositions(card("a", 1, 2), [], anywhere));
     let pending!: Promise<boolean>; act(() => { pending = hook.result.current.undo(); });
-    act(() => hook.result.current.recordPositions(card("b", 3, 4)));
+    act(() => hook.result.current.recordPositions(card("b", 3, 4), [], anywhere));
     await act(async () => { finish(); await pending; });
     await act(async () => { await hook.result.current.undo(); });
     expect(save).toHaveBeenLastCalledWith(card("b", 3, 4), []);
@@ -69,10 +70,10 @@ describe("canvas gesture undo", () => {
   it("an old completion cannot clear another canvas's history", async () => {
     const { hook, save } = setup(); let finish!: () => void;
     save.mockImplementationOnce(() => new Promise<void>(yes => { finish = yes; }));
-    act(() => hook.result.current.recordPositions(card("a", 1, 2)));
+    act(() => hook.result.current.recordPositions(card("a", 1, 2), [], anywhere));
     let pending!: Promise<boolean>; act(() => { pending = hook.result.current.undo(); });
     hook.rerender({ id: "c2" });
-    act(() => hook.result.current.recordPositions(card("b", 3, 4)));
+    act(() => hook.result.current.recordPositions(card("b", 3, 4), [], anywhere));
     await act(async () => { finish(); await pending; });
     expect(hook.result.current.canUndo).toBe(true);
     await act(async () => { await hook.result.current.undo(); });
@@ -81,7 +82,7 @@ describe("canvas gesture undo", () => {
 
   it("restores a single card through the same save path, then reports an empty stack", async () => {
     const { hook, save } = setup();
-    act(() => hook.result.current.recordPositions(card("n1", 10, 20)));
+    act(() => hook.result.current.recordPositions(card("n1", 10, 20), [], anywhere));
     await act(async () => { expect(await hook.result.current.undo()).toBe(true); });
     expect(save).toHaveBeenCalledExactlyOnceWith(card("n1", 10, 20), []);
     expect(await hook.result.current.undo()).toBe(false);
@@ -89,27 +90,27 @@ describe("canvas gesture undo", () => {
 
   it("can restore an empty group without inventing card positions", async () => {
     const { hook, save } = setup();
-    act(() => hook.result.current.recordPositions([], [{ id: "s", x: 5, y: 6 }]));
+    act(() => hook.result.current.recordPositions([], [{ id: "s", x: 5, y: 6 }], anywhere));
     await act(async () => { await hook.result.current.undo(); });
     expect(save).toHaveBeenCalledExactlyOnceWith([], [{ id: "s", x: 5, y: 6 }]);
   });
 
   it("switching canvases clears the history", async () => {
     const { hook } = setup();
-    act(() => hook.result.current.recordPositions(card("n1", 10, 20)));
+    act(() => hook.result.current.recordPositions(card("n1", 10, 20), [], anywhere));
     hook.rerender({ id: "c2" });
     expect(await hook.result.current.undo()).toBe(false);
   });
 
   it("does not record an empty position set", () => {
     const { hook } = setup();
-    act(() => hook.result.current.recordPositions([], []));
+    act(() => hook.result.current.recordPositions([], [], anywhere));
     expect(hook.result.current.canUndo).toBe(false);
   });
 
   it("keeps only the most recent fifty gestures", async () => {
     const { hook, save } = setup();
-    act(() => { for (let i = 0; i < 51; i++) hook.result.current.recordPositions(card("a", i, 0)); });
+    act(() => { for (let i = 0; i < 51; i++) hook.result.current.recordPositions(card("a", i, 0), [], anywhere); });
     await act(async () => { while (await hook.result.current.undo()) { /* drain */ } });
     expect(save).toHaveBeenCalledTimes(50);
     expect(save).toHaveBeenLastCalledWith(card("a", 1, 0), []);
@@ -117,14 +118,14 @@ describe("canvas gesture undo", () => {
 
   it("Ctrl+Z undoes the card move in pen mode too: one key, one history", async () => {
     const { hook, save } = setup();
-    act(() => hook.result.current.recordPositions(card("n1", 10, 20)));
+    act(() => hook.result.current.recordPositions(card("n1", 10, 20), [], anywhere));
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true })); });
     expect(save).toHaveBeenCalledWith(card("n1", 10, 20), []);
   });
 
   it("leaves Ctrl+Z inside a text surface to that editor", async () => {
     const { hook, save } = setup();
-    act(() => hook.result.current.recordPositions(card("n1", 10, 20)));
+    act(() => hook.result.current.recordPositions(card("n1", 10, 20), [], anywhere));
     const input = document.createElement("input"); document.body.appendChild(input); input.focus();
     act(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })));
     expect(save).not.toHaveBeenCalled();
@@ -166,16 +167,6 @@ describe("undo keeps later moves (GAP-180)", () => {
     expect(save).not.toHaveBeenCalled();
     expect(onSkipped).toHaveBeenCalledWith(1);
     expect(hook.result.current.canUndo).toBe(false);
-  });
-
-  it("learns where an arrangement put things from the next layout", async () => {
-    const { hook, save, onSkipped } = withLayout({ nodes: [{ nodeId: "a", x: 0, y: 0 }] });
-    act(() => hook.result.current.recordPositions(card("a", 0, 0)));
-    hook.rerender({ layout: { nodes: [{ nodeId: "a", x: 40, y: 40 }] } });
-    hook.rerender({ layout: { nodes: [{ nodeId: "a", x: 40, y: 40 }] } });
-    await act(async () => { await hook.result.current.undo(); });
-    expect(save).toHaveBeenLastCalledWith(card("a", 0, 0), []);
-    expect(onSkipped).not.toHaveBeenCalled();
   });
 });
 
@@ -229,20 +220,6 @@ describe("canvas gesture redo", () => {
     save.mockClear();
     await act(async () => { expect(await hook.result.current.redo()).toBe(false); });
     expect(save).not.toHaveBeenCalled();
-  });
-
-  it("drops a redo that never learned where its move ended, so redo does not stay lit", async () => {
-    const { hook, save } = setup();
-    act(() => hook.result.current.recordPositions(card("a", 0, 0))); // an arrangement: no `after`, no next layout
-    await act(async () => { await hook.result.current.undo(); });
-    expect(hook.result.current.canRedo).toBe(true);
-    save.mockClear();
-    await act(async () => { expect(await hook.result.current.redo()).toBe(false); });
-    expect(save).not.toHaveBeenCalled();
-    expect(hook.result.current.canRedo).toBe(false);
-    const press = new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: true, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(press);
-    expect(press.defaultPrevented).toBe(false); // nothing to redo: the key is left to the browser
   });
 
   it("leaves ⌘Z and ⌘⇧Z alone when something closer (a PDF card's strokes) already took them", () => {

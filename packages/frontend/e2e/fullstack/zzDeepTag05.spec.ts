@@ -142,6 +142,8 @@ test("TAG-05: multi-value, relation, media, stale options, failures", async ({ p
   // F) Media: the URL is typed into a draft and saved once, on blur or Enter (MediaFieldEditor.tsx); a failed upload is reported.
   const puts: string[] = [];
   page.on("request", (r) => { if (r.method() === "PUT" && r.url().includes("/attributes/med")) puts.push(JSON.parse(r.postData() ?? "{}").value); });
+  // The click waits out the start-up membership check (the workspace is inert meanwhile and keys would go nowhere).
+  await row(page, "med").locator("input[type=url]").click();
   await row(page, "med").locator("input[type=url]").pressSequentially("https://x.io/a.png", { delay: 30 });
   expect(puts, "nothing is written while typing").toEqual([]);
   expect((await attrs(N)).med).toBeUndefined();

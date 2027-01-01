@@ -47,7 +47,7 @@ export const updateNode: AgentTool<z.infer<typeof Args>, UpdateNodeResult | Sugg
     "block-id sync, attribute dispatcher). You need edit rights in the note's space. " +
     "Where you are set to suggest edits (listSpaces says which spaces), the note is NOT changed: the edit is saved as a " +
     "suggestion the user accepts place by place, and the result says so. The same happens, wherever you are, to an edit that adds " +
-    "a picture, video or embed from outside Onden that the note did not have.",
+    "a picture, video or embed from outside Onden that the note did not have, or that adds, removes or changes a {{skill}} or {{memory}} paragraph.",
   inputSchema: Args,
   async handler(args, ctx) {
     const { actor, workspaceId, dryRun } = ctx;
@@ -80,10 +80,10 @@ export const updateNode: AgentTool<z.infer<typeof Args>, UpdateNodeResult | Sugg
       }
     } catch (error) {
       if (!(error instanceof OutsideContentError)) throw error;
-      if (oneParagraph) throw sendWhole("This adds a picture, video or embed from outside Onden, which a person looks at first.");
+      if (oneParagraph) throw sendWhole("This adds something from outside Onden or changes a {{skill}} or {{memory}} paragraph, which a person looks at first.");
       // The save rolled back whole; the same edit is filed for a person to look at.
       const filed = await suggestEdit.handler(args, ctx);
-      return { ...filed, note: "saved as a suggestion, not to the note: it adds a picture, video or embed from outside Onden that the note did not have, and a person looks first. Do not send it again." };
+      return { ...filed, note: "saved as a suggestion, not to the note: it adds a picture, video or embed from outside Onden that the note did not have, or changes a {{skill}} or {{memory}} paragraph, and a person looks first. Do not send it again." };
     }
     const { node, eventId, bodyConflicts } = saved;
     const cardNotes = args.markdown !== undefined || oneParagraph ? await cardAdvice(workspaceId, base, node.markdown as string) : [];

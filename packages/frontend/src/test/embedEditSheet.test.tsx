@@ -18,6 +18,8 @@ vi.mock("../lib/data/draftActions", async (original) => ({
   ...await original<typeof import("../lib/data/draftActions")>(), saveNoteBody, editNoteText,
 }));
 
+vi.mock("../lib/embeds", async (original) => (await import("./helpers/blockEmbeds")).withBlockEmbeds(await original()));
+
 const { reads } = await import("../lib/data");
 const { resetDrawingCache } = await import("../lib/embedSources");
 const { editorEmbeds, embedLineRanges } = await import("../lib/editorEmbeds");
@@ -332,9 +334,9 @@ describe("an embed that cannot be edited", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("a block that is not in the note says it was deleted", async () => {
+  it("a block that is not in the note says so", async () => {
     const view = await openEditor("![[Source#^nope]]");
-    await waitFor(() => expect(view.dom.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted"));
+    await waitFor(() => expect(view.dom.querySelector(".md-embed-notice")?.textContent).toBe("This block was not found"));
     expect(view.dom.textContent).not.toContain("— Source");
   });
 });

@@ -64,6 +64,27 @@ function sync(...clients: CollabEditorSim[]) {
   }
 }
 
+// A record of typing starts only at a text the note holds (@onden/markdown StoredWindow), and editors learn which from the `saved` frame.
+describe("what a saved frame says a record of typing may start at", () => {
+  beforeEach(() => { kind = "eg-walker"; collabWork.clear(); });
+
+  it("not a version a change from outside came after: the note holds that change too", async () => {
+    const note = fakeNote("one\ntwo\n");
+    const room = roomOf(note);
+    const frames: unknown[] = [];
+    const ann = room.join({ actorId: "ann", name: "ann", tokenId: undefined }, true, (f) => { if (f.kind === "saved") frames.push(f); }).member.client_id;
+    const bo = room.join({ actorId: "bo", name: "bo", tokenId: undefined }, true, () => {}).member.client_id;
+    room.submit(ann, 0, [sent(room, ann, ChangeSet.of({ from: 0, insert: "A" }, 8))]);
+    room.submit(bo, 1, [sent(room, bo, ChangeSet.of({ from: 9, insert: "B" }, 9))]);
+    await room.external(note.body = "one\nX\ntwo\n", note.saveElsewhere("one\nX\ntwo\n"));
+    // the note now holds ann's typing and the outside line, and not bo's
+    await room.external("Aone\nX\ntwo\n", note.saveElsewhere("Aone\nX\ntwo\n"));
+    expect(frames).toEqual([{ kind: "saved", version: 1 }]);
+    await room.flush();
+    expect(frames.at(-1)).toMatchObject({ start: true });
+  });
+});
+
 describe.each(["ot", "eg-walker"] as const)("room, engine %s", (of) => {
   beforeEach(() => { kind = of; });
 

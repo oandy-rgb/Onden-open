@@ -1,3 +1,4 @@
+import { noteSwitchOn } from "../../lib/noteSwitch";
 import { Sparkles } from "lucide-react";
 import { Pressable } from "../../components/ui";
 import { useMemo } from "react";
@@ -26,7 +27,7 @@ export default function SkillHandoffAction({ node, readOnly }: NoteHeaderActionP
     () => skillsFor(skills ?? [], nodeTagIds(node)),
     [skills, node]);
   const space = node.space_id ? spaces.find((candidate) => candidate.id === node.space_id) ?? null : null;
-  const keptAwayIn = nodeHasTagModule(node, tags ?? [], "skills") && space && space.has_ai === false ? space : null;
+  const keptAwayIn = (nodeHasTagModule(node, tags ?? [], "skills") || noteSwitchOn(node, "skills", tags ?? [])) && space && space.has_ai === false ? space : null;
   return <SkillHandoffView offered={readOnly ? [] : offered} offline={!online} keptAwayIn={keptAwayIn}
     onHandOff={(skill) => { if (!requestHandOff(node.id, skill.name)) addToast(t("Open the note to hand it to the AI."), "error"); }} />;
 }

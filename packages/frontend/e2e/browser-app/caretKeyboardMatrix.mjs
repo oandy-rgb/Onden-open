@@ -7,6 +7,9 @@
 // with the keyboard up x the scroll position of the note x the pause between steps (40 / 150 / 300 ms), on Android (Pixel 5 and the
 // 1204x714 touch tablet of lib/devices.mjs: the window shrinks, as under resizes-content) and on an iPhone window (only the visual
 // viewport shrinks). Emulation, not a device: no real IME, no browser-made pan.
+// A tap waits until no info notice is over its point: a person sees the notice and knows that a tap there is the notice's, not
+// the note's. The iPhone window has one on every load (Safari may clear the notes: 3 seconds, over the lower lines), so its first
+// case is a fixed one, not drawn: a line under that notice, which is held open until the tap is due.
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,8 +65,16 @@ try {
     const note = await api("/api/nodes", "POST", { title: `組合 ${Date.now()}`, markdown: Array.from({ length: 80 }, (_, i) => `第 ${i + 1} 行文字內容`).join("\n\n") });
     for (let i = 0; i < 60; i++) { const st = await api("/api/browser-app/state"); if (!st.json.unsaved && st.json.lastSavedAt !== null) break; await page.waitForTimeout(400); }
     await page.goto(`${site.base}?view=notes&node=${note.json.id}`);
+    // Caught as soon as it is there (it can come before or after the note) and held as a pointer resting on it would hold it, so
+    // the fixed case still has it when it looks; without that a slow start lets it run out first and the case checks nothing.
+    const notice = profile.name.startsWith("iphone") ? page.locator(".toast--info", { hasText: "Safari" }) : null;
+    if (notice) await notice.dispatchEvent("mouseover", {}, { timeout: 90_000 });
     await page.locator(".md-editor-cm .cm-content").first().waitFor({ timeout: 60_000 });
     await page.waitForTimeout(800);
+    const tapNote = async (x, y) => {
+      await page.waitForFunction(([px, py]) => !document.elementFromPoint(px, py)?.closest(".toast--info"), [x, y], { timeout: 30_000 });
+      await page.touchscreen.tap(x, y);
+    };
 
     const FULL = profile.device.viewport?.height ?? 727;
     const keyboardTo = async (px) => profile.resizes ? page.setViewportSize({ width: profile.device.viewport.width, height: FULL - px }) : page.evaluate((p) => window.__setKeyboard(p), px);
@@ -91,6 +102,7 @@ try {
       let c;
       if (k === "text") c = lines.filter(({ l }) => l.textContent.trim());
       else if (k === "empty line") c = lines.filter(({ l }) => !l.textContent.trim());
+      else if (k === "line under the notice") c = lines.filter(({ l, b }) => l.textContent.trim() && document.elementFromPoint(Math.min(b.left + 30, b.right - 4), b.top + b.height / 2)?.closest(".toast--info"));
       else if (k === "line under the keyboard") c = lines.filter(({ b }) => b.bottom > full - kb - 10);
       else { const last = [...document.querySelectorAll(".md-editor-cm .cm-line")].at(-1).getBoundingClientRect(); return last.bottom + 20 < innerHeight ? { x: content.left + 24, y: last.bottom + 20, text: "" , below: true } : null; }
       if (!c.length) return null;
@@ -103,8 +115,9 @@ try {
       console.log(`${ok ? "PASS" : "FAIL"}  ${label}  ${JSON.stringify(g)}${expectText === null ? "" : ` expected line ${JSON.stringify(expectText)}`}`);
     };
 
-    for (let i = 0; i < RUNS; i++) {
-      const kind = pick(TAPS), rise = pick(RISES), second = rand() < 0.5, frac = rand();
+    for (let i = notice ? -1 : 0; i < RUNS; i++) {
+      const fixed = i < 0;
+      const kind = fixed ? "line under the notice" : pick(TAPS), rise = fixed ? "instant" : pick(RISES), second = !fixed && rand() < 0.5, frac = fixed ? 0.13 : rand();
       const label = `${profile.name} #${i + 1}: tap ${kind}, keyboard ${rise}${second ? ", then a second tap" : ""}, note scrolled to ${Math.round(frac * 100)}%`;
       await page.evaluate(() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur());
       await keyboardTo(0);
@@ -112,8 +125,13 @@ try {
       await scrollTo(kind === "below the last line" ? 1 : frac);
       await page.waitForTimeout(300);
       const t = await target(kind, profile.keyboard);
-      if (!t) { console.log(`SKIP  ${label} (no such line on screen)`); continue; }
-      await page.touchscreen.tap(t.x, t.y);
+      if (!t) {
+        if (fixed) failures++;
+        console.log(`${fixed ? "FAIL" : "SKIP"}  ${label} (no such line on screen)`);
+        continue;
+      }
+      if (fixed) await notice.dispatchEvent("mouseout"); // let go: it leaves by itself shortly after
+      await tapNote(t.x, t.y);
       await page.waitForTimeout(300);
       if (rise === "instant") await keyboardTo(profile.keyboard);
       else for (const total of [150, 270, profile.keyboard]) { await keyboardTo(total); await page.waitForTimeout(pick(STEP_PAUSES_MS)); }
@@ -125,7 +143,7 @@ try {
         const inside = await page.evaluate(() => { const bar = document.querySelector(".md-mobile-toolbar")?.getBoundingClientRect(); return [...document.querySelectorAll(".md-editor-cm .cm-line")].map((l) => ({ t: l.textContent, b: l.getBoundingClientRect() })).filter(({ b }) => b.height > 0 && b.top > 130 && b.bottom <= (bar?.top ?? innerHeight) && b.bottom > (bar?.top ?? innerHeight) - 120); });
         if (inside.length) {
           const pickd = inside[Math.floor(rand() * inside.length)];
-          await page.touchscreen.tap(pickd.b.left + 30, pickd.b.top + pickd.b.height / 2);
+          await tapNote(pickd.b.left + 30, pickd.b.top + pickd.b.height / 2);
           await page.waitForTimeout(900);
           assertIn(await geometry(), pickd.t, `${label} — second tap on a line by the bar`);
         }

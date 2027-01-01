@@ -85,7 +85,7 @@ describe.skipIf(!isTestDb)("publish redaction resolves aliases (DB)", () => {
     const nodes = c.payload.nodes as Array<{ id: string; title: string; slug: string; markdown: string }>;
     const slug = (id: string) => nodes.find((n) => n.id === id)!.slug;
     expect(nodes.find((n) => n.id === code)!.markdown).toBe([
-      `[[${slug(guide)}|the manual]], [[${slug(guide)}#Setup|setup]], [[${slug(faq)}#^b1|FAQ]] and [[Questions]].`,
+      `[[${slug(guide)}|the manual]], [[${slug(guide)}#Setup|setup]], [[${slug(faq)}#^b1|FAQ#^b1]] and [[Questions]].`,
       "Inline `[[Guide]]` stays code.",
       "```",
       "[[FAQ]] in a fence",

@@ -1,4 +1,5 @@
 import { confirmDialog } from "./ConfirmDialog";
+import { MissingPartsInPlace } from "./MissingPart";
 import { closeNoteInfo, openNoteInfo, useNoteInfoOpen } from "../lib/notePhoneAi";
 import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
@@ -75,10 +76,10 @@ endPageInBackForwardCache();
 // A delete that must ask first (lib/data/nodeActions) asks with the app's own dialog.
 registerDeleteQuestion((message, confirmLabel) => confirmDialog(message, { confirmLabel, danger: true }));
 
-const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"));
+const BoardCardAudienceConfirm = lazyWithReload(() => import("./BoardCardAudienceConfirm"), { floats: true });
 // Only after the server said this account was removed: the server is there, so the screen loads on use.
-const AccessRevokedNotice = lazyWithReload(() => import("./AccessRevokedNotice"));
-const WorkspaceContextMenu = lazyWithReload(() => loadWorkspaceContextMenu());
+const AccessRevokedNotice = lazyWithReload(() => import("./AccessRevokedNotice"), { floats: true });
+const WorkspaceContextMenu = lazyWithReload(() => loadWorkspaceContextMenu(), { floats: true });
 
 // The signed-in workspace. BuilderApp (the sign-in gate) loads this module
 // lazily, so the login page does not download any of it.
@@ -414,9 +415,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   const centerOverview = {
     ...overview,
-    openWikilink: (...[label, targetId, from, blockId]: Parameters<typeof overview.openWikilink>) => {
+    openWikilink: (...[label, targetId, from]: Parameters<typeof overview.openWikilink>) => {
       const open = splitView.linkDestination("left", overview.openHere);
-      return overview.openWikilink(label, targetId, from, blockId, { openNote: open });
+      return overview.openWikilink(label, targetId, from, { openNote: open });
     },
   };
 
@@ -476,7 +477,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
     </Suspense>
   );
   return (
-    <DecisionsProvider inbox={inbox.sidebarInbox}>
+    <MissingPartsInPlace><DecisionsProvider inbox={inbox.sidebarInbox}>
     <FollowWikilink value={overview.openWikilink}>
     <main className={classNames("app-shell", isModuleScreen(mode) && modulePage.moduleImmersive && "rss-reading", !landed && "app-shell--landing")}>
       {/* Until the launch has moved to where it lands, the screen stays the boot splash: nothing is drawn that
@@ -626,6 +627,6 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       />
     </main>
     </FollowWikilink>
-    </DecisionsProvider>
+    </DecisionsProvider></MissingPartsInPlace>
   );
 }

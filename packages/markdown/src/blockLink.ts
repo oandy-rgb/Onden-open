@@ -269,30 +269,3 @@ export function blockLinkShown(read: BlockLinkRead, sourceId: string | null): st
     case "no-such-part": case "erased": case "unavailable": return null;
   }
 }
-
-// ── the old `[[筆記#^id]]` (read as before; new links are written as part links) ─────────────────────────
-
-// `Note#^id`: anchored, with a bounded id, so `.*` backs off once over the target: linear.
-const BLOCK_REF_BODY = new RegExp(`^(.*)#\\^(${BLOCK_ID_PATTERN})$`);
-
-/** A link body `Note#^id` or `Note#^id|alias` (the note part empty for the same note's `[[#^id]]`) as its parts;
- *  null when it is not an `^id` block link. */
-export function splitBlockLink(body: string): { target: string; blockId: string; alias: string | null } | null {
-  const bar = body.indexOf("|");
-  const ref = BLOCK_REF_BODY.exec(bar === -1 ? body : body.slice(0, bar));
-  return ref ? { target: ref[1]!, blockId: ref[2]!, alias: bar === -1 ? null : body.slice(bar + 1) } : null;
-}
-
-/** How many characters of a paragraph an `^id` link to it shows (`blockExcerpt`). */
-export const BLOCK_EXCERPT_MAX = 20;
-
-/** The start of the paragraph or list item that `^blockId` ends in `markdown`, as plain words (formatting, `{tags}` and the
- *  id cut), at most BLOCK_EXCERPT_MAX characters with "…" when cut. "" when the id anchors something with no such text
- *  (a heading, table, quote); null when no `^blockId` anchors anything in `markdown` (the paragraph is gone).
- *  For the old `[[Note#^id]]`; a part link is read by blockLink.ts. */
-export function blockExcerpt(markdown: string, blockId: string, anchors: ReadonlyArray<{ id: string; from: number; to: number }>): string | null {
-  if (!anchoredBlocks(markdown, anchors).some((a) => a.id === blockId)) return null;
-  const hit = listLinkTargets(markdown, anchors).find((t) => t.kind === "block" && t.ref === blockId);
-  return hit && hit.kind === "block" ? plainExcerpt(hit.text, BLOCK_EXCERPT_MAX) : "";
-}
-

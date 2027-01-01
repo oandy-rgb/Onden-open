@@ -1,9 +1,10 @@
 // One code file is lost on the way (the request dies; the server still has it), as measured in manyTabs: a screen is
 // asked for again (lib/lazyWithReload), a part nobody opened is left out, and the loading screen before React reloads
-// once and then says so (appShell/bootFailureBoot.js). No service worker, so that the page's own requests are seen.
+// once and then says so (appShell/bootFailureBoot.js). In the open workspace only the part that is missing says so
+// (components/MissingPart). No service worker, so that the page's own requests are seen.
 import { test, expect, type Page } from "@playwright/test";
 import { openSettingsFromAvatar, ready } from "../helpers";
-import { FAULTS_TAG, skipUnlessRequested } from "./faultKit";
+import { FAULTS_TAG, editor, openNote, seedNote, setPageOffline, skipUnlessRequested } from "./faultKit";
 
 test.beforeEach(skipUnlessRequested);
 test.use({ serviceWorkers: "block" });
@@ -64,6 +65,29 @@ test("the loading screen reloads once, then says so, when the app's code never a
   await page.goto("/?view=notes");
   await expect(page.locator("#app-initial-loading").getByRole("button", { name: "Reload" })).toBeVisible({ timeout: 20_000 });
   expect(opened).toBe(2);
+});
+
+// Reloaded and cut off before this device has every screen: what was not fetched yet cannot be opened. Only its own spot
+// (or a toast, for a dialog) says so; the bars and the note stay, and it opens by itself once the connection is back.
+test("offline right after a reload: a screen not on this device yet leaves the page standing", { tag: FAULTS_TAG }, async ({ page }) => {
+  await ready(page);
+  const note = await seedNote(page, "still being written");
+  await openNote(page, note);
+  test.skip(await keepsFailedImports(page), "this browser never requests a failed file again in the same page");
+  await openNote(page, note);
+  await setPageOffline(page, true);
+  let opened = 0;
+  page.on("request", (request) => { if (request.isNavigationRequest()) opened++; });
+
+  await openSettingsFromAvatar(page);
+  await expect(page.getByText("This part can't be opened right now")).toBeVisible();
+  await expect(editor(page)).toContainText("still being written");
+  await expect(page.locator(".app-topbar nav").first()).toBeVisible();
+  await expect(page.getByText("Not available offline yet")).toHaveCount(0);
+
+  await setPageOffline(page, false);
+  await expect(page.getByRole("dialog")).toBeVisible(); // Settings, asked for again without a click
+  expect(opened).toBe(0);
 });
 
 // Lost while the app is still opening (the workspace's own file): it comes up by itself, and never by reloading more than once.

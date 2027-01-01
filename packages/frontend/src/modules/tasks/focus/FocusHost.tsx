@@ -4,6 +4,7 @@
 //   FocusHost     the end of the shell: the bar above the phone's navigation, the sheets and the full screen
 //   FocusTopMark  the top of the shell: on a desktop, the little mark that brings the full screen back
 
+import OptionalPartBoundary from "../../../components/OptionalPartBoundary";
 import { Suspense, useEffect } from "react";
 import { Timer } from "lucide-react";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
@@ -16,7 +17,7 @@ import { Button } from "../../../components/ui";
 import { focusClockText, focusMinutesPref, refreshFocus, setFocusExpanded, useFocusMinutes, useFocusState } from "../../../lib/focus";
 import "./focus.css";
 
-const FocusScreens = lazyWithReload(() => import("./FocusScreens"));
+const FocusScreens = lazyWithReload(() => import("./FocusScreens"), { floats: true });
 // A break's words and rules come with the screens, not with the shell.
 const FocusBreakMark = lazyWithReload(() => import("./FocusBreakMark"));
 
@@ -42,7 +43,7 @@ export function FocusTopMark() {
   if (!tasksOn || !running || phone || expanded || ending) return null;
   // A run belongs to the record it waits on (as in FocusScreens): its round length counts, and its break shows as a break.
   const run = storedRun && storedRun.recordId === running.id ? storedRun : null;
-  if (run && run.phase !== "focus") return <Suspense fallback={null}><FocusBreakMark run={run} /></Suspense>;
+  if (run && run.phase !== "focus") return <OptionalPartBoundary part="FocusBreakMark"><Suspense fallback={null}><FocusBreakMark run={run} /></Suspense></OptionalPartBoundary>;
   return <FocusMarkButton label={t("Back to the focus screen")} startedAt={running.started_at} runMinutes={run?.minutes} />;
 }
 

@@ -1,6 +1,6 @@
 # 即時共編實驗：兩個人同時編同一則筆記
 
-> 涵蓋：packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/backend/src/services/deviceRooms.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
+> 涵蓋：packages/frontend/src/lib/data/typingRecord.ts, packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/backend/src/services/deviceRooms.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
 > 狀態：現行（最後確認 2026-12-24）。**實驗，預設關閉**（`ONDEN_REALTIME_COLLAB=1` 才開）。只做內文（Markdown）；白板、表格、手寫、評論、訪客連結都不在內。
 > 業主決定（2026-11-02，2026-11-11 說「派出去」）：用 `@codemirror/collab`（一個主持者排順序，落後的修改 rebase）；誰發起共編誰是主持者，現在只有一台伺服器，所以主持者＝伺服器上替發起人開的「房間」；
 > Markdown 仍是唯一來源，**不存第二份文件**；結果當成普通的內文修改經 `applyBodyChange` 寫入；離線很久才回來的人退回現有的合併規則；合併引擎要可以換（引擎 B＝Eg-walker 原型之後另一個 PR 接）。
@@ -51,7 +51,7 @@
 | 上 | `POST /api/collab/notes/:id/leave` | `{ client_id }`，冪等；編輯器離開房間時用 keepalive 送（直接關分頁不送，靠串流斷線，§4 第 3 點） |
 | 上 | `POST /api/collab/notes/:id/handback` | `{ client_id, version, updates:[{changes}] }`：離開房間的頁面交回房間沒確認過的修改（§9.1）→ `{ stored }`；`false` ＝這裡沒有房間知道。冪等：房間丟掉已收過的 |
 
-串流的訊框（`CollabFrame`）：`updates`（`from` 版本＋一串 `{client_id, changes}`，**客戶端一個一個套**）、`cursors`、`participants`、`saved`（版本 N 以前已存進筆記）、`closed`（原因碼，客戶端用白話講）、`heartbeat`（每 15 秒，串流一開就送一個；頁面收到就回一次 `cursor`，不帶位置）。
+串流的訊框（`CollabFrame`）：`updates`（`from` 版本＋一串 `{client_id, changes}`，**客戶端一個一個套**）、`cursors`、`participants`、`saved`（版本 N 以前已存進筆記；`start` 見 §5 的收件記號）、`closed`（原因碼，客戶端用白話講）、`heartbeat`（每 15 秒，串流一開就送一個；頁面收到就回一次 `cursor`，不帶位置）。
 
 路徑參數叫 `:nodeId`（和其他筆記路由同名，權限矩陣與掃描才填得到）。
 
@@ -85,7 +85,7 @@
 - 存檔**不持有房間的鎖**：寫的時候別人還能繼續打；寫的那一段先「封」起來，之後的字開新的一段。
 - **版本歷史**：每一段都是一次一般的 `updateNode`，所以剛好鑄一個 `note_versions`（`updated`），沒打新字的存檔不寫也不鑄；`sync_clock.version_misses` 不增（`collabRooms.integration.test.ts`）。
 - **這是誰的寫入**（[distributed-ready](proposals/distributed-ready-2026-11-12.md) 之下）：房間的存檔是**主持房間的這台伺服器節點**自己的根寫入（來源標記＝這台節點、序號照它自己的），
-- **收件記號**（引擎 B 的房間；`spine/typingMarks.ts`、migration 359）：房間存檔時把「哪個編輯器的前幾筆在這一版裡」寫在版本上，跟著版本傳到別台（只收目前版本的裝置：每一版自己的記號合起來，一則筆記只放一份在它留下的那一版；那一版已經有了就合進去，收兩次、順序對調結果一樣）。房間外的儲存若內文正好含房間還沒存的字，記號寫在那一版。超過 30 天沒更新的記號不再算，之後問到那個寫手答「不知道」，不答「沒收過」。引擎 B 的房間在有人加入前先存掉還沒存的字，回應多一個 `typing`（每個寫手筆記收了幾筆、哪天建立），`doc` 因此是筆記有過的內文；`typing` 只算已經寫進版本記號的筆（存檔沒產生版本、外面的存檔先到的字，等房間下一個版本才算），所以永遠不超過資料庫。等存檔之後、加入之前再讀一次加入者的權限（被移出的回 404、改成只能看的 `can_edit` 為否），房間在等的時候關了就換新的房間。目前沒有請求用這些記號收字；那是[離線打字提案](proposals/offline-typing-one-record-2026-12-28.md)的下一批。
+- **收件記號**（引擎 B 的房間；`spine/typingMarks.ts`、migration 359）：房間存檔時把「哪個編輯器的前幾筆在這一版裡」寫在版本上，跟著版本傳到別台（只收目前版本的裝置：每一版自己的記號合起來，一則筆記只放一份在它留下的那一版；那一版已經有了就合進去，收兩次、順序對調結果一樣）。房間外的儲存若內文正好含房間還沒存的字，記號寫在那一版。超過 30 天沒更新的記號不再算，之後問到那個寫手答「不知道」，不答「沒收過」。引擎 B 的房間在有人加入前先存掉還沒存的字，回應多一個 `typing`（每個寫手筆記收了幾筆、哪天建立），`doc` 因此是筆記有過的內文；`typing` 只算已經寫進版本記號的筆（存檔沒產生版本、外面的存檔先到的字，等房間下一個版本才算），所以永遠不超過資料庫。`typing.start` 是這位加入者打字紀錄的起點（只給能編輯的人）：一份筆記存過的內文和之後房間收下的修改。房間和頁面用同一個 `StoredWindow`（`@onden/markdown/replay`），頁面不看名單。給加入者的那份最新保留 500 筆以上（房間不收接在更舊處的修改）；頁面寫紀錄時只從「之後的修改全都建立在它上面」的最新存過內文起算，別人看不到的成員晚交修改時起點自己往回退。`saved` 訊框的 `start` 表示筆記內文就是那一版（之後沒有併進外面的修改），只有這種版本能當起點。超過 6,000 筆還沒有地方重新起算時房間不給起點，直到筆記存到最新那一版。
   事件的作者＝那一段的人（他現在的身分），`bodyChange.device` 記 `collab-room`（不是任何一台使用者的裝置：那台裝置沒有寫）。別台節點透過一般的修改包收到它，和收到其他寫入一樣。
 - 任務行同步（雙胞胎任務、`syncBlockNodes`）可能在同一次存檔裡再改一次內文：房間收到的通知用**最後存下的內文**，這時不附編輯器的 ChangeSet（它對不上），房間自己比對。
 
@@ -234,6 +234,21 @@ interface CollabClientEngine {
 
 ### 9.1 離開房間後能寫什麼（`lib/data/roomLeave.ts`，只在這裡決定）
 
+**引擎 B 的房間、加入回答帶 `typing` 時，自己沒存好的字改用打字紀錄交**（[提案](proposals/offline-typing-one-record-2026-12-28.md) §2），不走下面的清單。
+本節下面和 §9.2 講的清單，用在：引擎 A、加入回答沒帶 `typing`、有自己副本的裝置（§8.1）、只剩別人的字要等房間存、沒有 Web Locks 或打字紀錄（暫時工作階段、沒有 IndexedDB）、裝置收不下紀錄。
+
+- **紀錄**：一份筆記有過的起點、那之後房間的修改、自己還沒確認的修改、每個寫手的建立日、房間的 `epoch` 與版本；寫手就是房間給的 `clientId`。
+  起點是房間給的歷史起點；加入時沒有別人能打字就用加入時的文字。修改超過 500 筆後往前移到存好的版本，永遠留最新 500 筆（房間只收接在這些上面的修改）
+  （`engineEgWalker.ts` 的 `typingWindow`）。寫紀錄時起點要讓房間的修改**和這頁還沒送到的修改**都建立在它上面（`StoredWindow.snapshot(unsent)`）。加入回答的 `born` 帶這間房發過的每個寫手，之後才出現的寫手用自己那天（只會偏早）。
+- **寫在哪**：房間裡時是打字紀錄的「零頭」格（`typingRecord.ts` 的 `roomTypingTail`，localStorage，寫的時機和清單相同），這頁持有它的 Web Lock，別頁不送。
+  房間存好了就刪。別頁接手一份清單後自己打的字，只有清單是這頁自己做的才沿用它的寫手；接手來的另用新編號照清單留著，
+  不和原本那頁寫到同一個零頭格。
+- **離房**：這頁的編輯框用**同一個寫手**接著那份紀錄打（`openTyping` 的 `resume`），離房後打的字和房間裡的是一串。接手完成前仍由這頁持有，
+  別頁不能先送走（送走了，這頁會從伺服器沒有過的字另開一份）。之後和沒有房間的打字一樣走 `typingSender`：同一次房間還在就由房間收（帶 `room`），
+  否則照紀錄合併。關掉、當掉的頁面留下的紀錄由下一頁送。
+- **結果**：伺服器回 `typing_taken` 到最後一筆就丟掉紀錄；沒回就當作送出的那些已收。`typing_unusable` 進復原面板，並和清單放不下時一樣告訴人。
+- 和清單不同的地方：別人在別段打的字和我的字現在會合起來（清單只能另存版本）；還開著的頁面自己送自己的紀錄，不由別頁代交。
+
 頁面把自己的字用一般儲存寫回去並不安全：房間可能已經收下、甚至存過其中一部分，三方合併會把同一段字放兩次（改過的字尤其明顯：`oen` 與 `one` 都在）。
 
 **一條規則**（寫在 `roomLeave.ts` 的檔頭）：房間給每個加入的頁面一個 `clientId`，那頁的修改是它名下的一串清單。
@@ -259,6 +274,8 @@ interface CollabClientEngine {
 3. 問不到伺服器就等。這段時間筆記仍由本機握持（狀態「未儲存」、不送一般儲存），打的字照收。
 
 編輯器離開後、房間還在收尾的那幾秒打的字不進清單，房間存好後由這頁照一般儲存寫（以房間存的字為基準）。
+
+打字紀錄裡伺服器不收的字放進復原面板，並在同一個呼叫裡提示使用者（`lib/data/keptWords.ts`，離房清單收起版本也走它）：不論是不是共同筆記打的。
 
 筆記交還之後打的字由打字紀錄（`lib/data/typingRecord.ts`）接手，**但只從伺服器讀回來的那份字開始**（`LeaveVerdict` 的 `read`）：伺服器不收底稿是別的字的紀錄。
 讀不到、或只知道「房間存好了」時，內文仍由草稿自己存。沒有 IndexedDB 的瀏覽器也是草稿自己存（`typingDue.ts` 的 `RECORDS_TYPING`）。
@@ -400,6 +417,8 @@ interface CollabClientEngine {
     - 兩個引擎的復原（undo）偶爾得到不同文字（各房間內部仍一致）：引擎 B 把相鄰的刪除和插入併成一段取代，
       `@codemirror/commands` 的歷史挪這兩種形狀的方法不一樣。
     - 沒有在真瀏覽器、真手機、真輸入法上試過引擎 B（`e2e/fullstack` 的共編案例只跑引擎 A）。
+17. **斷線後別人又打字、而且伺服器重啟**（引擎 B，打字紀錄）：甲的紀錄為了接得上而帶了別人那一筆，那個人之後又打字，伺服器整份不收。
+    甲的字放進復原面板並提示，不會自己合進筆記。房間還在、分頁被關這兩種情形會合進去。
 
 ## 14. 驗證記錄
 

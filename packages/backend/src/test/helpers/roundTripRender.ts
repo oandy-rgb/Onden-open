@@ -2,6 +2,7 @@
 // person would type. Pure, so the DB-free render tests and the builders that
 // write into Postgres or into a vault share one rendering.
 
+import { blockExcerptOf, blockLinkText } from "@onden/markdown";
 import type { BlockSpec, NoteSpec, WorldSpec } from "./roundTripArb.js";
 
 /** Titles that a `[[…]]` can carry whole (services/vaultPath.ts linkableTitle). */
@@ -31,8 +32,9 @@ function renderBlock(block: BlockSpec, ctx: { notes: NoteSpec[]; ids: string[]; 
     case "embed": return linkable(ctx.notes[block.target]!.title) ? `![[${ctx.notes[block.target]!.title}]]` : "Embedded";
     case "blockLink": {
       const target = ctx.notes[block.target]!;
-      const ref = target.blocks.find((b) => b.kind === "paragraph" && b.ref)?.["ref" as never] as string | undefined;
-      return linkable(target.title) ? (ref ? `See [[${target.title}#^${ref}]]` : `See [[${target.title}]]`) : "Linked";
+      const paragraph = target.blocks.find((b) => b.kind === "paragraph" && b.ref) as { text?: string } | undefined;
+      const words = blockLinkText(blockExcerptOf(paragraph?.text ?? ""));
+      return linkable(target.title) ? (words ? `See [[${target.title}/${words}]]` : `See [[${target.title}]]`) : "Linked";
     }
   }
 }

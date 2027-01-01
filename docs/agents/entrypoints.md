@@ -20,6 +20,7 @@
   需要的讀法沒有具名入口時，在 appStore 加一個**具名**窄 hook（如 `useSelectedId()`、`useHoldsNotes(id)`、`useNoteIdMarked(key, value)`），不要在新檔案寫 `useAppSelector((s) => …)`。
   判斷筆記是否已無法開啟，導覽用 `isNoteGone(id)`，畫面用 `useWorkspaceChecked()` 確認清單已可判讀。首次讀取失敗且沒有副本時，兩者都回傳 `false`，保留原本的筆記網址。
   成員確認閘門只由 `setMembershipGated` 設定；它問 `lib/hostCapabilities.ts` 的 `hostCan("membershipCheck")`，本機版（瀏覽器版）一律不升（[browser-app.md](../architecture/browser-app.md) §19）。
+  把內容交出 app 的工作（匯出、下載、複製）遇到閘門用 `madeBetweenChecks`：等檢查完、用最新內容重做，不安靜丟掉。
   目的：之後 `data.nodes` 的形狀（例如改成 `{ byId, order }`）只改 appStore 一處。降基準：改完後跑 `npm run allowlist:baseline`。
 - 任務畫面讀 `useTasksRead` 或 `useWorkspaceTasksRead` 的狀態。資料層用 `useWaitingFacts()` 取得連線與未確認寫入，`readStatusOf` 判斷是否影響這份資料。不要直接以 `online` 判斷離線，它也用在版本不相容時暫停送出。
 - 同步路由：`packages/backend/src/routes/sync.ts`（寫入、讀取政策、復原、前端領域寫入的入口在清單的「後端」「共用邏輯」）。

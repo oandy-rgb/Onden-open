@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { oldPartLinkIds, oldPartLinkWords, restorePartLinks, writePartLinks } from "./blockLinkRewrite.js";
+import { oldLinkId, oldPartLinkIds, oldPartLinkWords, writePartLinks } from "./blockLinkRewrite.js";
 
 describe("writePartLinks", () => {
   it("writes `[[筆記#^id]]` as `[[筆記/words]]`, keeps the alias and the embed", () => {
@@ -26,11 +26,10 @@ describe("oldPartLinkIds", () => {
   });
 });
 
-describe("restorePartLinks", () => {
-  it("writes the bound part links back as `[[筆記#^id]]`, others stay", () => {
-    const bound = new Map([["算法/二分搜尋", { note: "算法", id: "ab1" }]]);
-    const out = restorePartLinks("[[算法/二分搜尋|那段]] ![[算法/二分搜尋]] [[資料夾/某篇]] [[/本篇]]", (target) => bound.get(target) ?? null);
-    expect(out).toEqual({ markdown: "[[算法#^ab1|那段]] ![[算法#^ab1]] [[資料夾/某篇]] [[/本篇]]", count: 2 });
+describe("oldLinkId", () => {
+  it("reads the anchor id of `#^id`, also behind a heading, and nothing else", () => {
+    expect(["^ab1", "Sec#^ab1"].map(oldLinkId)).toEqual(["ab1", "ab1"]);
+    expect(["Heading", "^", "^a b", "a^b", null].map(oldLinkId)).toEqual([null, null, null, null, null]);
   });
 });
 

@@ -28,7 +28,6 @@ const OUTWARD = [
 // Only shrinks (scripts/ratchetLib.mjs); a file that stops matching must be removed (checked below).
 // ratchet:list taskLineRawReads
 const RAW_READS: Record<string, string> = {
-  "modules/website/publishing/excerptEmbeds.ts": "quotes an excerpt block (a quote and its source line, @onden/markdown excerpt.ts), not a task line",
   "modules/website/publishing/publishedSet.ts": "only asks whether a note's text is blank",
   "services/agentTools/getAttachment.ts": "only checks that the text names the media asked for; no text is returned",
   "services/agentTools/readableNote.ts": "the lookup getNode and getSlides share; each shows the text through taskLinesShown",

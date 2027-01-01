@@ -13,7 +13,7 @@ export function BacklinkSnippetView({ snippet }: { snippet: BacklinkSnippet }) {
   // The excerpt is raw Markdown around the link; a reader sees its words, not `## ` / `{task}` / `[[`.
   // A link to a paragraph reads 「筆記 › 開頭」, as it does in the editor and the reading view (lib/blockLinks).
   const reading = { nodes, from: snippet.source ?? null };
-  const labelOf = (body: string) => (partLinks && (partLinks.partLinkWords(body, reading) ?? partLinks.legacyBlockWords(body, reading))) || wikilinkLabel(body);
+  const labelOf = (body: string) => (partLinks && (partLinks.partLinkWords(body, reading))) || wikilinkLabel(body);
   const plain = plainAroundSpan(snippet.text, snippet.linkStart, snippet.linkEnd, !snippet.truncatedStart, labelOf);
   return (
     <span className="backlink-card-snippet">

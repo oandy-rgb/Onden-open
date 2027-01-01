@@ -794,7 +794,8 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
   for (let attempt = 0; ; attempt++) try {
     result = await reconcileMembership({
     startEpoch: serverEpoch, reread,
-    onSetDiffers: () => { setDiffersSeen = true; setMembershipGated(true); },
+    // (an answer can arrive after the browser went offline: the gate is down for offline work, and the check runs again on reconnect)
+    onSetDiffers: () => { setDiffersSeen = true; if (backendReachable()) setMembershipGated(true); },
     // Pages of MEMBERSHIP_PAGE_LIMIT ids (an older server caps them lower),
     // only for the digest's unequal buckets when it names them.
     fetchPage: (cursor, expected, prefixes) =>
@@ -874,7 +875,7 @@ async function maybeReconcileMembership(serverEpoch: number | undefined, tasksTo
   // Throwing → sync() returns ok=false → the reconnect/cold-start gate stays
   // offline and retries; never "stale-but-trusted online".
   if (result.status === "restart-exhausted") {
-    setMembershipGated(true);
+    if (backendReachable()) setMembershipGated(true);
     throw new Error("membership reconciliation exhausted (snapshot churn) — staying gated");
   }
   reconciledRejectionRevision = rejectionRevision;

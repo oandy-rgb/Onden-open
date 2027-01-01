@@ -39,9 +39,9 @@ describe("token access levels", () => {
 
   it("the lists today (a new tool must declare its access; this shows what it changes)", () => {
     expect(toolsForAccess("read").sort()).toEqual(
-      ["getAttachment", "getNode", "getNotePage", "getQuestionFile", "getSessionLog", "getSlides", "listChildren", "listMySessions", "listSpaces", "listSuggestions", "loadSkill", "reviewQueue", "searchNodes", "semanticSearch", "suggestLinks"]);
+      ["getAttachment", "getNode", "getNotePage", "getQuestionFile", "getSessionLog", "getSlides", "listChildren", "listMySessions", "listSpaces", "listSuggestions", "loadSkill", "readMemory", "reviewQueue", "searchNodes", "semanticSearch", "suggestLinks"]);
     expect(toolsForAccess("write").sort()).toEqual(
-      ["applyTag", "commentOnNote", "createNode", "getAttachment", "getNode", "getNotePage", "getQuestionFile", "getSessionLog", "getSlides", "listChildren", "listMySessions", "listSpaces", "listSuggestions", "loadSkill", "proposeTagPack", "removeTag", "reviewQueue", "searchNodes", "semanticSearch", "setSlideLayout", "suggestEdit", "suggestLinks", "updateNode"]);
+      ["applyTag", "commentOnNote", "createNode", "getAttachment", "getNode", "getNotePage", "getQuestionFile", "getSessionLog", "getSlides", "listChildren", "listMySessions", "listSpaces", "listSuggestions", "loadSkill", "proposeTagPack", "readMemory", "removeTag", "reviewQueue", "searchNodes", "semanticSearch", "setSlideLayout", "suggestEdit", "suggestLinks", "updateNode"]);
   });
 
   it("isTokenAccess guards the route input", () => {

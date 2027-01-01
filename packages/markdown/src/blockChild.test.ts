@@ -98,36 +98,39 @@ describe("planBlockMove", () => {
 });
 
 describe("rewriteLinks", () => {
+  const move = { headingNames: ["search", "search-1"] };
+
   it("keeps the alias and leaves code, math and other notes alone", () => {
     const md = [
-      "[[Algorithms#^b1|the proof]] and ![[Algorithms#^b1|label]]",
-      "`[[Algorithms#^b1]]` and `![[Algorithms#^b1]]`",
-      "```\n[[Algorithms#^b1]]\n![[Algorithms#^b1]]\n```",
-      "[[Other#^b1]] [[Algorithms#^b2]]",
+      "[[Algorithms#Search|the proof]] and ![[Algorithms#Search|label]]",
+      "`[[Algorithms#Search]]` and `![[Algorithms#Search]]`",
+      "```\n[[Algorithms#Search]]\n![[Algorithms#Search]]\n```",
+      "[[Other#Search]] [[Algorithms#Sort]]",
     ].join("\n\n");
-    const plan = { ref: "b1", innerRefs: [], headingNames: [] };
-    const out = retargetToChild(md, { move: plan, childTarget: "Proof", isSource, sourceIsHere: false });
+    const out = retargetToChild(md, { move, childTarget: "Proof", isSource, sourceIsHere: false });
     expect(out.count).toBe(2);
-    expect(out.markdown).toBe(md.replace("[[Algorithms#^b1|the proof]]", "[[Proof|the proof]]").replace("![[Algorithms#^b1|label]]", "![[Proof|label]]"));
+    expect(out.markdown).toBe(md.replace("[[Algorithms#Search|the proof]]", "[[Proof|the proof]]").replace("![[Algorithms#Search|label]]", "![[Proof|label]]"));
   });
 
   it("reads a link by slug, alias or id as the source note", () => {
-    const md = "[[algorithms#^b1]] [[Algo#^b1]] [[onden://node/11111111-1111-4111-8111-111111111111#^b1]]";
-    const out = retargetToChild(md, { move: { ref: "b1", innerRefs: [], headingNames: [] }, childTarget: "P", isSource, sourceIsHere: false });
-    expect(out.markdown).toBe("[[P]] [[P]] [[P]]");
+    const md = "[[algorithms#Search]] [[Algo#Search]] [[onden://node/11111111-1111-4111-8111-111111111111#Search]]";
+    expect(retargetToChild(md, { move, childTarget: "P", isSource, sourceIsHere: false }).markdown).toBe("[[P]] [[P]] [[P]]");
   });
 
   it("follows same-note links inside the source note only", () => {
-    const move = { ref: "b1", innerRefs: ["a1"], headingNames: ["search", "search-1"] };
-    const md = "[[#^b1]] [[#^a1]] [[#Search]] [[#Other]]";
-    expect(retargetToChild(md, { move, childTarget: "S", isSource, sourceIsHere: true }).markdown).toBe("[[S]] [[S#^a1]] [[S]] [[#Other]]");
+    const md = "[[#Search]] [[#Other]]";
+    expect(retargetToChild(md, { move, childTarget: "S", isSource, sourceIsHere: true }).markdown).toBe("[[S]] [[#Other]]");
     expect(retargetToChild(md, { move, childTarget: "S", isSource, sourceIsHere: false }).markdown).toBe(md);
   });
 
-  it("names the source in links the moved text had to it by position", () => {
-    const body = "see [[#^other]] and [[#^a1]] and [[#Inside]]\n\n### Inside\n";
-    const out = qualifyLocalLinks(body, { sourceTarget: "Algorithms", local: { ref: "b1", innerRefs: ["a1"] } });
-    expect(out.markdown).toBe("see [[Algorithms#^other]] and [[#^a1]] and [[#Inside]]\n\n### Inside\n");
+  it("does not read the old `#^id` as a paragraph", () => {
+    const md = "[[Algorithms#^b1]] ![[Algorithms#^b1]]";
+    expect(retargetToChild(md, { move, childTarget: "S", isSource, sourceIsHere: false })).toEqual({ markdown: md, count: 0 });
+  });
+
+  it("names the source in heading links the moved text had to it by position", () => {
+    const body = "see [[#Other]] and [[#Inside]]\n\n### Inside\n";
+    expect(qualifyLocalLinks(body, { sourceTarget: "Algorithms" }).markdown).toBe("see [[Algorithms#Other]] and [[#Inside]]\n\n### Inside\n");
   });
 });
 
@@ -176,8 +179,8 @@ describe("planBlockExpand", () => {
   });
 
   it("turns links to the child back into links to the block", () => {
-    const out = retargetToParent("[[Proof]] ![[proof|x]] [[Proof#^in]] [[Other]]", { ref: "n1", sourceTarget: "Algorithms", isChild });
-    expect(out.markdown).toBe("[[Algorithms#^n1]] ![[Algorithms#^n1|x]] [[Algorithms#^in]] [[Other]]");
+    const out = retargetToParent("[[Proof]] ![[proof|x]] [[Proof#In]] [[Other]]", { whole: "Algorithms/It halves.", sourceTarget: "Algorithms", isChild });
+    expect(out.markdown).toBe("[[Algorithms/It halves.]] ![[Algorithms/It halves.|x]] [[Algorithms#In]] [[Other]]");
   });
 });
 
@@ -239,21 +242,20 @@ describe("properties", () => {
     }), { numRuns: 200 });
   });
 
-  it("no link to the moved block survives retargeting; other links are unchanged", () => {
+  it("no link to a moved heading survives retargeting; other links are unchanged", () => {
     const link = fc.record({
       embed: fc.boolean(), note: fc.constantFrom("Algorithms", "algorithms", "Algo", "Other"),
-      id: fc.constantFrom("k0", "k1", "zz"), alias: fc.option(word),
+      heading: fc.constantFrom("Search", "Sort", "^k0"), alias: fc.option(word),
     });
+    const o = { move: { headingNames: ["search"] }, childTarget: "Child", isSource, sourceIsHere: false };
     fc.assert(fc.property(fc.array(link, { maxLength: 8 }), (links) => {
-      const text = (l: (typeof links)[number]) => `${l.embed ? "!" : ""}[[${l.note}#^${l.id}${l.alias ? `|${l.alias}` : ""}]]`;
-      const md = links.map(text).join("\n\n");
-      const out = retargetToChild(md, { move: { ref: "k0", innerRefs: [], headingNames: [] }, childTarget: "Child", isSource, sourceIsHere: false });
-      const expected = links.map((l) => (l.id === "k0" && l.note !== "Other"
-        ? `${l.embed ? "!" : ""}[[Child${l.alias ? `|${l.alias}` : ""}]]` : text(l))).join("\n\n");
-      expect(out.markdown).toBe(expected);
-      expect(out.count).toBe(links.filter((l) => l.id === "k0" && l.note !== "Other").length);
+      const text = (l: (typeof links)[number]) => `${l.embed ? "!" : ""}[[${l.note}#${l.heading}${l.alias ? `|${l.alias}` : ""}]]`;
+      const moves = (l: (typeof links)[number]) => l.heading === "Search" && l.note !== "Other";
+      const out = retargetToChild(links.map(text).join("\n\n"), o);
+      expect(out.markdown).toBe(links.map((l) => (moves(l) ? `${l.embed ? "!" : ""}[[Child${l.alias ? `|${l.alias}` : ""}]]` : text(l))).join("\n\n"));
+      expect(out.count).toBe(links.filter(moves).length);
       // Rewriting twice changes nothing more.
-      expect(retargetToChild(out.markdown, { move: { ref: "k0", innerRefs: [], headingNames: [] }, childTarget: "Child", isSource, sourceIsHere: false }).count).toBe(0);
+      expect(retargetToChild(out.markdown, o).count).toBe(0);
     }), { numRuns: 200 });
   });
 });
@@ -349,11 +351,8 @@ describe("planSelectionMove", () => {
     expect(planSelectionMove("---\ntitle: x\n---\n\nbody\n", 4, 12)).toEqual({ refused: "block_not_found" });
   });
 
-  it("links to a block inside the selection follow it into the child", () => {
+  it("carries the ids of the blocks inside the selection", () => {
     const a = anchored("x\n\nsee this ^k1\n\ny\n");
-    const plan = ok(sel(a.markdown, "see this", "see this", a.anchors));
-    expect(plan.innerRefs).toEqual(["k1"]);
-    const links = retargetToChild("go [[Algorithms#^k1]]", { move: plan, childTarget: "see this", isSource, sourceIsHere: false });
-    expect(links.markdown).toBe("go [[see this#^k1]]");
+    expect(ok(sel(a.markdown, "see this", "see this", a.anchors)).innerRefs).toEqual(["k1"]);
   });
 });

@@ -752,3 +752,16 @@ describe("an unreachable server is offline, not locked", () => {
     if (mode === "down" || mode === "bad-gateway" || mode === "slow") expect(reconnectOnline).toBe(bootOnline);
   });
 });
+
+// PROPS_SEED=472339084 PROPS_RUNS=2000, run 1128: the digest's answer came after the browser had gone offline and raised the gate again.
+describe("an answer that arrives after the browser went offline", () => {
+  it("does not lock the page: the membership gate stays down for offline work", async () => {
+    const problems = await runCommands([SetServer("down", 0), Reload(), SetServer("slow", 3_000), Sync(), Advance(4_000), BrowserOffline(), Advance(1_000)], true);
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+
+  it("lets the page come online again once the connection is back", async () => {
+    const problems = await runCommands([SetServer("down", 0), Reload(), SetServer("slow", 3_000), Sync(), Advance(4_000), BrowserOffline(), Advance(1_000), SetServer("up", 0), BrowserOnline(), Advance(60_000)], true);
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+});

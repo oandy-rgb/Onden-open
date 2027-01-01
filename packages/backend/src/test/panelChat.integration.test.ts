@@ -12,7 +12,7 @@ import { finish, loadSession, markDelivered, mentionablesFor, type AgentSession 
 import { followPreview } from "../services/agentRuntime/index.js";
 import { drainOutbox } from "../services/outbox.js";
 import { IdempotentReplay, committedIdempotencyKey, withIdempotencyKey } from "../spine/idempotency.js";
-import { answerLinks, clearPanelChat, panelChatRoles, panelChatThread, startPanelChat } from "../services/panelChat.js";
+import { clearPanelChat, panelChatRoles, panelChatThread, startPanelChat } from "../services/panelChat.js";
 import { saveQuestionFile } from "../services/questionFiles.js";
 import { getQuestionFile } from "../services/agentTools/getQuestionFile.js";
 import { seedQ } from "./helpers/seedQ.js";
@@ -225,9 +225,9 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
     expect(turns).toHaveLength(1);
     expect(turns[0]).toMatchObject({ session_id: sessionId, text: "有哪些相關的筆記？", status: "completed", suggestions: { pending: 0, accepted: 0, rejected: 0 } });
     expect(turns[0]!.reply).toContain(otherTitle);
-    // the note it read through a tool is a source, with the paragraph that really exists; the open note is one too
+    // the note it read through a tool is a source; the open note is one too
     expect(turns[0]!.sources).toEqual(expect.arrayContaining([
-      { node_id: otherId, title: otherTitle, block_id: blk1 },
+      { node_id: otherId, title: otherTitle },
     ]));
     expect(turns[0]!.sources.map((s) => s.node_id)).toContain(nodeId);
     // the model saw the open note as data and the question in <request>
@@ -236,7 +236,7 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
     expect(JSON.stringify(last)).toContain("有哪些相關的筆記？");
   });
 
-  it("a made-up paragraph id or a note it never read is not shown as a source", async () => {
+  it("a note it never read is not shown as a source", async () => {
     const w = await apiWorld("chat-unverified");
     const nodeId = await w.note("開著的筆記");
     const unread = await w.note("沒讀過的筆記 {mark}");
@@ -247,7 +247,6 @@ describe.skipIf(!isTestDb)("a question in the panel", () => {
     await run(sessionId);
     const { turns } = await panelChatThread(w.ws, nodeId, { actor: w.owner });
     expect(turns[0]!.sources.map((s) => s.node_id)).not.toContain(unread);
-    expect(turns[0]!.sources.find((s) => s.node_id === nodeId)?.block_id).toBeNull();
   });
 
   it("the next question carries the earlier turns; 「清除這段對話」 starts over and the sessions stay", async () => {
@@ -465,12 +464,5 @@ describe.skipIf(!isTestDb)("who may ask, and with what", () => {
     expect(await loadSession(sessionId)).toMatchObject({ status: "completed", reply_markdown: "訂閱跑法的答案", reply_event_id: null });
     expect(await w.body(nodeId)).toBe(before);
     expect((await panelChatThread(w.ws, nodeId, { actor: w.owner })).turns[0]!.reply).toBe("訂閱跑法的答案");
-  });
-});
-
-describe("answer links", () => {
-  it("reads [[Title]] and [[Title#^id|label]] and keeps the paragraph id when any link has one", () => {
-    const links = answerLinks("見 [[甲]]、[[甲#^b1|那段]]、[[乙#^c-2]] 與 [[丙|別名]]");
-    expect([...links]).toEqual([["甲", "b1"], ["乙", "c-2"], ["丙", null]]);
   });
 });

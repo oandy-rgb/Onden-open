@@ -1041,10 +1041,25 @@ function takeOver(nodeId: string, base: string, read: boolean): void {
   if (!draft.pending && !saves.editorSaves(nodeId)) publish(draft, draftStatusFor(nodeId));
 }
 
+/** A left room's typing is on the device as a record (draftRoomHold.ts), and shows as `text`: the editor goes on with that
+ *  record, `writer`'s; a note no editor shows has it sent. `base`: a text the server has. True once the server has it (a note no editor
+ *  shows: once it is on the device, which nothing waits on). */
+async function recorded(nodeId: string, writer: string, text: string, base: string, letGo: () => void): Promise<boolean> {
+  const draft = open.get(nodeId);
+  if (!typing || !draft) { letGo(); await typing?.sendLeft(nodeId); return true; }
+  bases.set(nodeId, baseOf(nodeId, base, bases.get(nodeId)?.title ?? draft.overviewTitleDraft));
+  typing.join(nodeId, text, todayId(), true, writer);
+  void typing.opened(nodeId).then(letGo);
+  if (!draft.pending && !saves.editorSaves(nodeId)) publish(draft, draftStatusFor(nodeId));
+  // (queued on the device is not enough here: the room's settle answers for the server)
+  return (await typing.settle(nodeId)).ok && !typing.unsent(nodeId);
+}
+
 /** What draftRoomHold.ts reads and moves of this draft. Nothing else uses it. */
 export const roomSeam = {
   bases,
   takeOver,
+  recorded,
   /** The typing record holds words of the note the server has not taken. Right once the editor's record is open (`typingOpened`). */
   unsentTyping: (nodeId: string): boolean => !!typing?.unsent(nodeId),
   typingOpened: (nodeId: string): Promise<void> => typing?.opened(nodeId) ?? Promise.resolve(),

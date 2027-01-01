@@ -137,8 +137,8 @@ describe("links a split would break", () => {
   it("counts the note's own links whose place ends up in another note", () => {
     const md = "# 一\n看 [[#一]] 與 [[#二]]\n# 二\n[[#^abc]] [[/開頭]] [[書籤#一]] [[#不存在]] [[外面]]\n";
     const parts = noteSplitParts(md, { kind: "heading", level: 1 });
-    // [[#二]] (from 一), [[#^abc]], [[/開頭]], [[書籤#一]]; not [[#一]] (same part), [[#不存在]] (never there), [[外面]].
-    expect(brokenOwnLinks(md, parts, isBig, "toc")).toBe(4);
+    // [[#二]] (from 一), [[/開頭]], [[書籤#一]]; not [[#一]] (same part), [[#不存在]] and [[#^abc]] (never there), [[外面]].
+    expect(brokenOwnLinks(md, parts, isBig, "toc")).toBe(3);
   });
 
   it("negative control: a note whose links all stay findable breaks none", () => {

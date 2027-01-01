@@ -92,8 +92,7 @@ test("TAG-02: projections agree, duplicate names, offline entries, renamed task 
   const tOff = await rp(`off${stamp}`);
   await ready(page, `/?view=notes&node=${pick}`);
   // The harness has no cache of the lazily loaded screens until the idle warm-up has run (lib/offlineWarmup.ts). Offline
-  // before that, the first screen the page needs is a failed chunk load: the whole app becomes "Not available offline yet",
-  // its reconnect handler is gone and the queued removal below is never sent (a device that has used Onden online has them).
+  // before that, a screen the page needs cannot open (components/MissingPart); a device that has used Onden online has them.
   await expectOfflineReady(page);
   await context.setOffline(true);
   await applyTagFromTitle(page, `off${stamp}`);

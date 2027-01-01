@@ -193,7 +193,7 @@ export function canMoveToChild(view: EditorView, pos: number): boolean {
  *  not this note's child (a note elsewhere is not ours to take back). */
 export function childEmbedAt(view: EditorView, pos: number, hostId: string, nodes: readonly ContentNode[]): ContentNode | null {
   const ref = embedLine(view.state.doc.lineAt(pos).text);
-  if (!ref || ref.blockId || ref.heading) return null;
+  if (!ref || ref.heading) return null;
   const embed = resolveEmbed(ref.body, { id: hostId, space_id: nodeIndexOf(nodes).get(hostId)?.space_id }, nodes);
   if (embed.kind !== "note" || embed.node.parent_id !== hostId || embed.node.deleted_at) return null;
   return embed.node;

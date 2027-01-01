@@ -9,7 +9,7 @@
 //     embed of a note that is a handwriting page → its static SVG;
 //   - note:    any other note → its first lines (`![[Note]]`), or the section
 //              under a heading (`![[Note#Heading]]`), read-only, with a link;
-//   - block:   `![[note#^id]]` (the old form; `id` is the paragraph's anchor id) → that block, read-only, with a "— Note" line
+//   - block:   a paragraph named by its anchor id (a review card, a design component) → that block, read-only, with a "— Note" line
 //              that opens it. An embed inside embedded text is a link (depth 1);
 //   - task:    a task (lib/taskRefs) → a live checkbox row that completes it;
 //   - image:   not produced yet — imported `![[file.png]]` became `![](…)`
@@ -71,14 +71,13 @@ export function resolveEmbed<T extends WikilinkNode>(
   if (node && ref.inkRegion && !ref.label && nodeRefId(ref.target)) label = node.title || label; // named by id: show the note's title
   if (!node && ref.inkRegion) return { kind: "missing", ref, label };
   if (!node) {
-    // A task is no note: by id, or by a title no note has. `#anchor` / `#^id`
+    // A task is no note: by id, or by a title no note has. `#anchor`
     // parts name positions inside notes, not inside a task.
-    const task = ref.target && !ref.blockId && !ref.heading ? resolveTaskRef(ref.target, tasks) : null;
+    const task = ref.target && !ref.heading ? resolveTaskRef(ref.target, tasks) : null;
     if (task) return { kind: "task", ref, label, task };
     if (ref.target && nodeRefId(ref.target)) return { kind: "task", ref, label, task: null };
     return { kind: "missing", ref, label };
   }
-  if (ref.blockId) return { kind: "block", ref, label, node, blockId: ref.blockId };
   return { kind: EXCALIDRAW.test(ref.target) ? "drawing" : "note", ref, label, node, heading: ref.heading };
 }
 

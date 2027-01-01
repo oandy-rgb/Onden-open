@@ -63,11 +63,11 @@ describe("heading anchors: the D62 bugs", () => {
     const seen: WikilinkTarget[] = [];
     html("[[Plan#Goals]], [[Plan#^b1]], [[#目標]], [[Plan#A#B|x]] and [[Plan#]]", "published", (l) => { seen.push(l); return "#"; });
     expect(seen).toEqual([
-      { target: "Plan", blockId: null, heading: "Goals" },
-      { target: "Plan", blockId: "b1", heading: null },
-      { target: "", blockId: null, heading: "目標" },
-      { target: "Plan", blockId: null, heading: "B" },
-      { target: "Plan", blockId: null, heading: null },
+      { target: "Plan", heading: "Goals" },
+      { target: "Plan", heading: "^b1" },
+      { target: "", heading: "目標" },
+      { target: "Plan", heading: "B" },
+      { target: "Plan", heading: null },
     ]);
   });
 });

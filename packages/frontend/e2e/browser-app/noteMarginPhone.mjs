@@ -149,6 +149,11 @@ try {
     return { left: Math.round(column.left), right: Math.round(column.right), top: Math.round(column.top), bottom: Math.round(column.bottom), tabs: sheet.querySelectorAll("[role=tab]").length, reached: !!hit && close.contains(hit) };
   });
   check(half.left >= 44 && half.right === 390 && half.top === 0 && half.bottom === 844 && half.tabs === 0 && half.reached, "「資訊」 opens a column at the right edge, a finger's strip of the note beside it, its × in reach", JSON.stringify(half));
+  // it comes in from the right, whole: a card that pops in is a little smaller on the way, and so is every row a finger aims at
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const comesIn = await page.evaluate(() => getComputedStyle(document.querySelector(".ui-drawer")).animationName);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  check(comesIn === "ui-drawer-in", "the column slides in from the right", comesIn);
   await same("opened");
   const shortest = await page.evaluate(() => Math.min(...[...document.querySelectorAll(".ui-drawer .note-margin-sentence")].map((el) => Math.round(el.getBoundingClientRect().height))));
   check(shortest >= 44, "each sentence that links here is a finger tall", `shortest ${shortest} px`);

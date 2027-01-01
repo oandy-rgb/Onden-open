@@ -25,8 +25,8 @@ import { isImeComposing } from "../lib/keys";
 import { TAG_NAME_MAX } from "@onden/markdown";
 import { elementAtPoint } from "../lib/documentAccess";
 
-const TagDeleteConfirm = lazyWithReload(loadTagDeleteConfirm);
-const TagMoveConfirm = lazyWithReload(loadTagMoveConfirm);
+const TagDeleteConfirm = lazyWithReload(loadTagDeleteConfirm, { floats: true });
+const TagMoveConfirm = lazyWithReload(loadTagMoveConfirm, { floats: true });
 
 // The tag tree of the sidebar — ONE component on both layouts (tags and notes
 // are both nodes: one entry, two sides):

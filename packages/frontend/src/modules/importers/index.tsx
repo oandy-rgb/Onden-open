@@ -13,7 +13,7 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 const FolderImportSetting = lazyWithReload(() => import("./FolderImportSetting"));
 const StickerLibrarySetting = lazyWithReload(() => import("./StickerLibrarySetting"));
 /** The preview of a `.excalidrawlib` file, for the sticker panel (through modules/index). */
-export const StickerLibraryDialog = lazyWithReload(() => import("./StickerLibraryDialog"));
+export const StickerLibraryDialog = lazyWithReload(() => import("./StickerLibraryDialog"), { floats: true });
 
 export const importersModule: BuiltInModule = {
   id: "importers",

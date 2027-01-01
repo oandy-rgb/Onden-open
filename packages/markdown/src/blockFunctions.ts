@@ -3,7 +3,7 @@
 // is never a tag: parsers give it in its own field, so tag creation, renaming and chips never see it. What a program
 // writes is the English name (functionWord); a person may write either.
 
-const BLOCK_FUNCTION_NAMES = { task: ["task", "任務"], review: ["review", "複習"] } as const;
+const BLOCK_FUNCTION_NAMES = { task: ["task", "任務"], review: ["review", "複習"], skill: ["skill", "技能"], memory: ["memory", "記憶"] } as const;
 
 export type BlockFunction = keyof typeof BLOCK_FUNCTION_NAMES;
 
@@ -16,6 +16,10 @@ export function blockFunctionNamed(name: string): BlockFunction | null {
   for (const [fn, names] of Object.entries(BLOCK_FUNCTION_NAMES)) if ((names as readonly string[]).includes(wanted)) return fn as BlockFunction;
   return null;
 }
+
+/** The functions an AI's own write may not add, take away or change the text under without a person (they decide what
+ *  an AI is told: a skill's instructions, what it remembers). */
+export const AI_READ_FUNCTIONS = ["skill", "memory"] as const satisfies readonly BlockFunction[];
 
 /** How the app writes a function: `{{task}}`. */
 export const functionWord = (fn: BlockFunction): string => `{{${fn}}}`;

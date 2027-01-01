@@ -37,10 +37,10 @@ import "./BrowserAppShell.css";
 
 const loadApp = () => import("../AppRoot");
 const AppRoot = lazyWithReload(loadApp);
-const TrialNotice = lazyWithReload(() => import("./TrialNotice"));
-const TemporaryNotice = lazyWithReload(() => import("./TemporaryNotice"));
+const TrialNotice = lazyWithReload(() => import("./TrialNotice"), { floats: false });
+const TemporaryNotice = lazyWithReload(() => import("./TemporaryNotice"), { floats: false });
 // The save line of one of the owner's devices (lib/hostCapabilities.ts "localNode").
-const NodeNotice = lazyWithReload(() => import("./NodeNotice"));
+const NodeNotice = lazyWithReload(() => import("./NodeNotice"), { floats: false });
 const StartChoice = lazyWithReload(() => import("./StartChoice"));
 // Taking a file from another device: loaded only when the person chose it (browserApp/bringNotes.ts).
 const BringNotes = lazyWithReload(() => import("./BringNotes"));

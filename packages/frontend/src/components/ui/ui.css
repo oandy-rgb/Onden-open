@@ -328,7 +328,7 @@
 }
 
 /* A column from the right edge (ui/Drawer.tsx), leaving a strip of the page to tap. */
-.ui-modal.ui-drawer-layer { padding: 0; }
+.ui-modal.ui-drawer-layer { padding: 0; overflow: clip; }
 .ui-modal.ui-drawer-layer[open] { align-items: stretch; justify-content: flex-end; }
 .ui-drawer {
   display: flex;
@@ -344,7 +344,9 @@
 }
 .ui-drawer > .ui-sheet-header { flex: none; padding: var(--ac-space-4) var(--ac-space-4) 0 var(--ac-space-8); }
 @keyframes ui-drawer-in { from { transform: translateX(100%); } to { transform: none; } }
-@media (prefers-reduced-motion: no-preference) { .ui-drawer { animation: ui-drawer-in var(--ac-duration-panel) var(--onden-motion-ease); } }
+/* (the layer named too: a card of any other `.ui-modal` pops in, which shrinks it on the way) */
+.ui-modal.ui-drawer-layer > .ui-drawer { animation: ui-drawer-in var(--ac-duration-panel) var(--onden-motion-ease); }
+@media (prefers-reduced-motion: reduce) { .ui-modal.ui-drawer-layer > .ui-drawer { animation: none; } }
 
 /* Buttons (ui/Button.tsx). One shape; the variant says what it does. */
 .ui-btn {

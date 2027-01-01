@@ -24,8 +24,8 @@ import { setLocalOnlyStatus, thisPlace } from "../lib/localOnlyStatus";
 import KeptProgramLine from "./KeptProgramLine";
 import "./TrialNotice.css";
 
-const TrialHelp = lazyWithReload(() => import("./TrialHelp"));
-const BringEntry = lazyWithReload(() => import("./BringEntry"));
+const TrialHelp = lazyWithReload(() => import("./TrialHelp"), { floats: true });
+const BringEntry = lazyWithReload(() => import("./BringEntry"), { floats: true });
 
 /** "Saved a moment ago" in the person's words; the exact seconds do not matter to them. */
 function savedLine(state: BridgeSaveState | null): string {

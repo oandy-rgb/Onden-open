@@ -9,7 +9,7 @@ import { seedFrom } from "./propsConfig";
 import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, pages, records, seeded, setTabs, settle, told, rooms } from "./collabPages";
 
 /** Two or three tabs of one person, and sometimes another person, doing everything a tab can do to a shared note. */
-async function runTabs(seed: number, index: number) {
+export async function runTabs(seed: number, index: number) {
   localStorage.clear(); keptVersions.length = conflicted.length = told.length = 0; collabWork.clear();
   const next = seeded(seed * 100_003 + index);
   const pick = (n: number) => Math.floor(next() * n);

@@ -9,7 +9,7 @@ import { ScopeError } from "../../../spine/toolScope.js";
 import { withEventTransaction } from "../../../spine/eventTransaction.js";
 import { canReadNode } from "../../../services/readPolicy.js";
 import { hasPlaceAt, setImportedPlace, takePlaceEntries, withFrontmatter, type ImportedPlace } from "../shared/place.js";
-import { findImportedNotes, importedStateHashes, stampImportedNote, stampKeptOffApplied, keptOffAppliedFor, importSourceMeta } from "../shared/identity.js";
+import { findImportedNotes, importedStateHashes, stampImportedNote, stampKeptOffApplied, keptOffAppliedFor, linksConvertedFor, isAsImported, importSourceMeta } from "../shared/identity.js";
 import { KEPT_OFF_SITE, PUBLISHED_KEY } from "../../../services/systemAttributes.js";
 import { setNodeAttribute } from "../../../services/attributeWrites.js";
 import { PAGE_TEXT_ATTRIBUTE, decodePageText, emptyPageText, encodePageText } from "@onden/markdown/page-text";
@@ -153,7 +153,7 @@ export async function importMarkdownNote(options: {
         // A place the file names and the note lacks is a change too, but only to a note still as imported: one a person
         // has since taken the place off stays as they left it.
         const placeDue = !!place && !(await hasPlaceAt(existing.id, place))
-          && !!existing.baseline && (await importedStateHashes(workspaceId, existing.id)).accepted.includes(existing.baseline);
+          && (await isAsImported(workspaceId, existing.id));
         if (existing.title === title && existing.markdown === markdown && !placeDue
           && (!drawing || drawingMatches(stored, drawingShape(drawing, markdown, stored.has("ink_data"))))) {
           // A file imported before the mark was read, unchanged since: the note still lacks it (public in a space that
@@ -162,12 +162,16 @@ export async function importMarkdownNote(options: {
           if (keptOff && !(await hasPublishedFlag(existing.id)) && !(await keptOffAppliedFor(existing.id, file.content))) {
             // The baseline moves with the mark only when the note was as imported until now: a no-op re-import must not
             // approve other edits (stampImportedNote), but a note refused later only for lacking the mark would be a trap.
-            const asImported = !!existing.baseline && (await importedStateHashes(workspaceId, existing.id)).accepted.includes(existing.baseline);
+            const asImported = await isAsImported(workspaceId, existing.id);
             await setNodeAttribute({ workspaceId, actor, nodeId: existing.id, attribute: KEPT_OFF_SITE });
             if (asImported) await stampImportedNote(workspaceId, existing.id, source, file.path, file.content, file.bom);
             else await stampKeptOffApplied(workspaceId, existing.id, file.content);
             return { status: "updated", nodeId: existing.id };
           }
+          return { status: "unchanged", nodeId: existing.id };
+        }
+        // The same file as before, its old links since turned into part links, the note untouched since.
+        if (existing.title === title && (await linksConvertedFor(existing.id, file.content)) && (await isAsImported(workspaceId, existing.id))) {
           return { status: "unchanged", nodeId: existing.id };
         }
         await assertAuthority(actor, { kind: "node", nodeId: existing.id, op: "write_node" });

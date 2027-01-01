@@ -11,7 +11,7 @@ import { SheetHeader } from "./ui";
 // the top bar's avatar (components/AppTopbar), a phone from the first row of 「更多」 (components/MobileNav).
 
 // The panel (and its stylesheet) load when the sheet is first opened, and the sheet shows once they are here.
-const AccountPanel = lazyWithReload(loadAccountPanel);
+const AccountPanel = lazyWithReload(loadAccountPanel, { floats: false });
 
 type Props = {
   onClose: () => void;

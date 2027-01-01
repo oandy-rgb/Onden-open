@@ -11,7 +11,7 @@ import { loadNoteParentPicker } from "./lateShell";
 import { displayTitle } from "../lib/noteLabel";
 import "./PhoneNoteLocation.css";
 
-const NoteParentPicker = lazyWithReload(loadNoteParentPicker);
+const NoteParentPicker = lazyWithReload(loadNoteParentPicker, { floats: true });
 
 // The phone's answer to "where is this note?", in the middle of the note's top
 // bar (it replaces the line NoteBreadcrumb draws above the title on a wide

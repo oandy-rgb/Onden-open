@@ -140,7 +140,7 @@ export async function siteCarries(workspaceId: string, nodeId: string): Promise<
   if (!note) return false;
   const target: ServedPage = { id: nodeId, ...note };
   return hosts.some((host) => embedMatches(String(host.markdown)).some((m) => {
-    if (!m.target || m.blockId || m.heading) return false;
+    if (!m.target || m.heading) return false;
     const id = nodeRefId(m.target);
     return id ? id === nodeId.toLowerCase() : !!servedLinkTarget(m.target, [target], String(host.id));
   }));
@@ -166,7 +166,7 @@ export async function carryEmbeddedPictures(
   const privates: DrawingRow[] = (await readablePictureSources(workspaceId, actor, publishedIds)).map((p) => ({ ...p, published: false }));
   const byId = new Map([...published, ...privates].map((p) => [p.id.toLowerCase(), p]));
   const resolve = (m: EmbedMatch, fromId: string): DrawingRow | null => {
-    if (!m.target || m.blockId || m.heading) return null; // `![[#^id]]`, a passage: not a picture
+    if (!m.target || m.heading) return null; // `![[Note#Heading]]`, a passage: not a picture
     const id = nodeRefId(m.target);
     if (id) return byId.get(id) ?? null;
     return servedLinkTarget(m.target, published, fromId) ?? servedLinkTarget(m.target, privates, fromId);

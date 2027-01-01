@@ -25,7 +25,8 @@ export function judgeDelivery(
   const waiting = after.filter((w) => (marks.get(w)?.n ?? -1) < lastOf(record.edits, w));
   if (waiting.length) return { kind: "typing_out_of_order", waiting };
   if (!holds(record.base)) return { kind: "typing_unusable" };
-  const covered = (e: LiveEdit) => Number(e.id.slice(e.id.lastIndexOf(":") + 1)) <= (marks.get(writerOf(e))?.n ?? 0);
+  // (an outside save's edit, which a room named for its text: taken)
+  const covered = (e: LiveEdit) => writerOf(e).startsWith("stored-") || Number(e.id.slice(e.id.lastIndexOf(":") + 1)) <= (marks.get(writerOf(e))?.n ?? 0);
   const read = Replica.render(record, covered, (e) => writerOf(e) === writer);
   if (!read.ok || read.screen !== markdown || read.touchesUncovered) return { kind: "typing_unusable" };
   return {
@@ -37,7 +38,7 @@ export function judgeDelivery(
   };
 }
 
-type Typing = Parameters<typeof judgeDelivery>[2];
+type Typing = Parameters<typeof judgeDelivery>[2] & { room?: { epoch: string; version: number } };
 export type TypingAnswer = { markdown: string; typing_taken?: { writer: string; n: number }; error?: string; waiting?: string[] };
 
 /** One backend's side of recorded typing: the texts its note has had, and how far it took each writer. */
@@ -46,6 +47,23 @@ export class TypingDesk {
   private had: Set<string>;
   constructor(start: string) { this.had = new Set([start]); }
   hold(...texts: string[]): void { for (const text of texts) this.had.add(text); }
+  /** What a save marked: the room's own store, or an ordinary save of what it holds. */
+  mark(writes: readonly { writer: string; n: number }[]): void {
+    for (const { writer, n } of writes) this.marks.set(writer, { ...this.marks.get(writer), n: Math.max(n, this.marks.get(writer)?.n ?? 0) });
+  }
+  /** services/typingDelivery.ts `takenByRoom`: the room the record came out of is handed its own edits. */
+  async takenByRoom(
+    room: { madeAs: string; deliver(writer: string, version: number, edits: readonly LiveEdit[]): Promise<string> },
+    markdown: string,
+    { writer, record, after, room: from }: Typing,
+  ): Promise<{ writer: string; n: number } | null> {
+    if (from?.epoch !== room.madeAs || after.length) return null;
+    const drawn = Replica.render(record, () => true, () => false);
+    const own = record.edits.filter((e) => writerOf(e) === writer);
+    if (!drawn.ok || drawn.screen !== markdown || !own.length || await room.deliver(writer, from.version, own) !== "stored") return null;
+    const n = lastOf(record.edits, writer);
+    return (this.marks.get(writer)?.n ?? 0) >= n ? { writer, n } : null;
+  }
   /** `write` merges and saves as an ordinary save does; `now` is the note's text. */
   async take(markdown: string, typing: Typing, now: () => string, write: (text: string, base: string) => unknown): Promise<TypingAnswer> {
     const read = judgeDelivery(this.marks, markdown, typing, (base) => this.had.has(base));

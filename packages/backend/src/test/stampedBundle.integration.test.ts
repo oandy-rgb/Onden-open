@@ -637,7 +637,6 @@ describe.skipIf(!isTestDb)("what a body written on one node derives there, and w
     links: `SELECT link_lc, link_slug, stale FROM note_link_index WHERE note_id = $1`,
     // block nodes: the blocks of the text, with their kind, label and text
     blocks: `SELECT block_ref, kind, label, text_cache, ${asCompared("block_nodes", "hidden_at", "hidden_at")} AS hidden FROM block_nodes WHERE note_id = $1 ORDER BY block_ref`,
-    blockRefs: `SELECT block_ref FROM note_block_refs WHERE note_id = $1 ORDER BY block_ref`,
     // anchors: ranges and blocks other notes point at
     anchors: `SELECT anchor_id, kind, from_utf16, to_utf16, status, quote FROM block_anchors WHERE note_id = $1 ORDER BY anchor_id`,
     // task lines: `- [ ] ...` is a block node whose task is a hidden child note
@@ -676,7 +675,6 @@ describe.skipIf(!isTestDb)("what a body written on one node derives there, and w
   it("tag marks on the note: none on either node (`{#tag}` marks a block, see block tag marks)", same("tagMarks"), 300_000);
   it("[[links]] (note_link_index): the receiver derives the row from the merged body (batch 4a: services/receivedDerivation.ts, bodyDerivation.ts deriveFromBody)", same("links"), 300_000);
   it("block nodes: the receiver holds the writer's block rows for the text (they travel since migration 215; label and text as the writer derived them)", same("blocks"), 300_000);
-  it("block refs of the note: the receiver derives them from the note's anchors (batch 4a)", same("blockRefs"), 300_000);
   it("anchors: the receiver holds the writer's anchors, ids and places (they travel since migration 215)", same("anchors"), 300_000);
   it("task lines: the block that links a line to its task arrives with the task note (its `task` unit, migration 215)", same("taskLines"), 300_000);
   it("tag marks of blocks (`{#tag}`): arrive with their block rows", same("blockTagMarks"), 300_000);

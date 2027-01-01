@@ -95,6 +95,10 @@
       "types": "./src/blockFunctions.ts",
       "default": "./dist/blockFunctions.js"
     },
+    "./function-blocks": {
+      "types": "./src/functionBlocks.ts",
+      "default": "./dist/functionBlocks.js"
+    },
     "./block-id": {
       "types": "./src/blockId.ts",
       "default": "./dist/blockId.js"

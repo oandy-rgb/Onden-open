@@ -4,7 +4,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { bindAccountStorage } from "../lib/accountStorage";
 import * as api from "../lib/api";
-import { setAppState } from "../lib/appStore";
+import { getAppState, setAppState } from "../lib/appStore";
 import * as db from "../lib/localDb";
 import { openTyping } from "../lib/data/typingRecord";
 import { typingSender } from "../lib/data/typingSender";
@@ -183,4 +183,18 @@ it("is sent before a deletion of the note made after it, queued or not", async (
   await direct.close();
   expect((await submitWrite({ method: "DELETE", path: "/api/nodes/deleted-now", body: null })).status).toBe("accepted");
   expect(calls()).toEqual(["PATCH /api/nodes/deleted-now", "DELETE /api/nodes/deleted-now"]);
+});
+
+it("words the server refuses go to recovery, and the person is told", async () => {
+  const note = await typedNote("unusable");
+  // (reading the note answers; saving it is refused)
+  vi.mocked(api.api).mockImplementation(async (_path, init) => {
+    if (init?.method === "PATCH") throw new api.ApiError(409, "no");
+    return { markdown: "one\n" } as never;
+  });
+  await queueTypingDue("unusable", { andSend: true });
+  await vi.waitFor(() => expect(words()).toContain("one two\n"), { timeout: 10_000 });
+  await flushPendingWrites();
+  expect(getAppState().toasts.map((toast) => toast.message)).toContain("Some of what you typed could not be saved into the note. Nothing was overwritten: your version is kept here for you to copy.");
+  await note.close();
 });

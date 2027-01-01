@@ -23,9 +23,9 @@ import { skillsTagFunction } from "./tagFunction";
 import { isNote } from "@onden/markdown/contract";
 
 // Dialogs, fields and the page load when shown (lib/moduleDialog shows dialogs inside a Suspense).
-const SkillHandoffAction = lazyWithReload(() => import("./SkillHandoffAction"));
-const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"));
-const NewSkillDialog = lazyWithReload(() => import("./NewSkillDialog"));
+const SkillHandoffAction = lazyWithReload(() => import("./SkillHandoffAction"), { optional: true });
+const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"), { floats: true });
+const NewSkillDialog = lazyWithReload(() => import("./NewSkillDialog"), { floats: true });
 const SkillNoteFields = lazyWithReload(() => import("./SkillNoteFields"));
 const SkillsList = lazyWithReload(() => import("./SkillsList"));
 
@@ -39,14 +39,17 @@ export const skillsModule: FrontendModule = {
     requires: ["ai"],
     group: { id: "ai", order: 2 },
     moduleTag: { name: "skill" },
+    // `{{skill}}` makes the note a skill, as the switch does.
+    paragraphAction: { id: "skill_block", label: "Make this note a skill", Icon: Sparkles, writes: "skill", title: "Skill" },
   },
   tagFunction: skillsTagFunction,
   noteSwitch: {
     label: "Use as a skill",
     Fields: SkillNoteFields,
+    mark: "skill",
   },
   // The list itself is the AI page's 「技能」 tab; settings only leads there, so a search for skills finds it.
-  aiPageTab: { label: "Skills", Component: SkillsList },
+  aiPageTab: { id: "skills", order: 1, label: "Skills", Component: SkillsList },
   settings: [{
     id: "modules.skills_list",
     tab: "modules",

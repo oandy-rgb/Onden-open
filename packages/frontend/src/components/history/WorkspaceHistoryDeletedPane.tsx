@@ -56,7 +56,7 @@ function DeletedNoteBody({ note, online, busy, onRescue }: Omit<Props, "note" | 
           : <Suspense fallback={<EmptyState size="inline" title={t("Loading…")} />}>
               <OpenOnlyLinks value>
                 <OverviewPreview draft={body.value.markdown} nodes={nodes} from={from}
-                  onOpenWikilink={(label, targetId, blockId) => void followWikilink(label, targetId, from, blockId, { createMissing: false })} />
+                  onOpenWikilink={(label, targetId) => void followWikilink(label, targetId, from, { createMissing: false })} />
               </OpenOnlyLinks>
             </Suspense>)}
       </div>

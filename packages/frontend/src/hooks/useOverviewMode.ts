@@ -18,12 +18,10 @@ import { nodeNeedsBody } from "../lib/api";
 import { drafts, noteWriter } from "../lib/data";
 import { t } from "../lib/i18n";
 import { resolveWikilink, type WikilinkSource } from "../lib/wikilinks";
-import { blockLinkOutcome } from "../lib/blockHome";
-import { useCapabilities } from "../lib/capabilities";
 import { openTaskSheet } from "../modules";
 import { resolveTaskRef, taskLineRange, taskRefById, type TaskRef } from "../lib/taskRefs";
 import { setPendingCursor } from "../lib/cursorHandoff";
-import { setSelectedId, addToast, useOnline, useAllNodes, useOverviewNodes, useOverviewSelectedNode } from "../lib/appStore";
+import { setSelectedId, addToast, useAllNodes, useOverviewNodes, useOverviewSelectedNode } from "../lib/appStore";
 import { onPageHide } from "../lib/pageHide";
 
 interface UseOverviewModeOptions {
@@ -38,8 +36,6 @@ interface UseOverviewModeOptions {
 }
 
 export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: UseOverviewModeOptions) {
-  const online = useOnline();
-  const capabilities = useCapabilities(online);
   const dataNodes = useAllNodes();
   const overviewNodes = useOverviewNodes();
   const overviewSelectedNode = useOverviewSelectedNode();
@@ -103,10 +99,8 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
   // `from`: the note the link is written in (its id and space), null when there is
   // none. Never guessed from the open note: that would look up, and create, in
   // another note's space. An id alone is completed from the notes held.
-  // `blockId`: the link was `[[label#^blockId]]`; when its note no longer holds
-  // that block, the note that does opens instead (lib/blockHome).
   // `createMissing` false: only open, for text that is read and not written (a deleted note).
-  async function openWikilink(label: string, targetId: string | null | undefined, from: WikilinkSource | null, blockId?: string,
+  async function openWikilink(label: string, targetId: string | null | undefined, from: WikilinkSource | null,
     { openNote = openHere, createMissing = true }: { openNote?: (id: string) => void; createMissing?: boolean } = {}) {
     // [[title]] resolves within the linking note's space (a tag is global):
     // a same-titled note in another space is a different note (lib/wikilinks).
@@ -121,15 +115,7 @@ export function useOverviewMode({ setMode, setNotesView, onBeforeNavigate }: Use
       if (task) return openTask(task, openNote);
     }
     if (target) {
-      const outcome = blockId ? await blockLinkOutcome(target, blockId, dataNodes) : null;
-      const opened = outcome?.target ?? target;
-      openNote(opened.id);
-      // The paragraph was deleted: the note opens anyway; say so, and offer to bring it back.
-      if (outcome?.deleted && blockId) {
-        const canEdit = capabilities.canEdit(outcome.target);
-        const { text } = outcome;
-        void import("../lib/blockSafety").then(({ offerDeletedBlock }) => offerDeletedBlock(opened, blockId, text, canEdit));
-      }
+      openNote(target.id);
       return;
     }
     // `[[#heading]]` names no other note: with its heading not found there is nothing to create.

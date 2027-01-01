@@ -4,3 +4,4 @@ export { compareIdentity, mergeInOrder, TOO_COSTLY, Walker, type EditOp, type Id
 export { UNFIT } from "./sequence.js";
 export { Replica, REPLICA_LIMITS, type AddResult, type ListGraph, type LiveEdit, type RenderResult, type ReplicaSnapshot } from "./replica.js";
 export { editsOfChanges, liveEditOf } from "./changes.js";
+export { StoredWindow } from "./storedWindow.js";

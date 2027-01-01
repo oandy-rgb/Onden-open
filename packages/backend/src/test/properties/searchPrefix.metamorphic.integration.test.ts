@@ -154,14 +154,18 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
   // ── differential: pgroonga and the portable engine ──
 
   // For a typable query (a run of Han characters, or a whole Latin word), the exact set is the same, except the differences below.
-  // UNVERIFIED on this machine: pgroonga is not installed here (the test skips by name), so this table is written from
-  // portable-backend.md §4 and the searchUnicode findings, not from a run; the first real-Postgres run will say whether it is exact.
-  type Seen = { query: string; notes: SearchNote[]; pgroonga: number[]; portable: number[] };
-  const DIFFERENCES: Array<{ id: string; reason: string; explains: (seen: Seen) => boolean }> = [{
-    id: "latin-inside-a-longer-word",
+  // `finds`: the only engine that finds the note. Every note the two answers differ in must be explained by one of these.
+  const DIFFERENCES: Array<{ id: string; reason: string; finds: "pgroonga" | "portable"; explains: (query: string, text: string) => boolean }> = [{
+    id: "latin-inside-a-longer-word", finds: "portable",
     reason: "pgroonga matches whole tokens, the portable engine any substring: a Latin query inside a longer word is found by the portable engine only.",
-    explains: ({ query, notes, pgroonga, portable }) => pgroonga.every((at) => portable.includes(at))
-      && portable.filter((at) => !pgroonga.includes(at)).every((at) => /^[A-Za-z0-9]+$/.test(query) && asPgroongaReads(notes[at]!.title + "\n" + notes[at]!.body).split(NOT_WORD).every((word) => word !== query)),
+    explains: (query, text) => /^[A-Za-z0-9]+$/.test(query) && text.split(NOT_WORD).every((word) => word !== query),
+  }, {
+    id: "letters-and-digits-with-a-space-between", finds: "pgroonga",
+    reason: "pgroonga reads letters and digits that touch as separate tokens that follow each other, and a space does not part two tokens: `a7` also finds `a 7` (#4137).",
+    explains: (query, text) => {
+      const pieces = query.match(/[A-Za-z]+|[0-9]+/g) ?? [];
+      return pieces.length > 1 && pieces.join("") === query && !text.includes(query) && new RegExp(pieces.join("\\s*"), "i").test(text);
+    },
   }];
   it.skipIf(needsPgroonga)("pgroonga and the portable engine answer the same exact set for a typable query, except for DIFFERENCES", async () => {
     let compared = 0, differing = 0;
@@ -171,11 +175,15 @@ describe.skipIf(!enabled)("a shorter query finds at least what the longer one fo
       for (let length = 1; length <= input.fragment.length; length++) {
         const query = input.fragment.slice(0, length).join("");
         if (!typable(query, home)) continue;
-        const seen: Seen = { query, notes: input.notes, pgroonga: [...exactIndices(await pgroonga.search(query))].sort((a, b) => a - b), portable: [...exactIndices(await portable.search(query))].sort((a, b) => a - b) };
+        const found = { pgroonga: exactIndices(await pgroonga.search(query)), portable: exactIndices(await portable.search(query)) };
         compared++;
-        if (seen.pgroonga.join() === seen.portable.join()) continue;
+        const differs = input.notes.map((_, at) => at).filter((at) => found.pgroonga.has(at) !== found.portable.has(at));
+        if (differs.length === 0) continue;
         differing++;
-        expect(DIFFERENCES.some((difference) => difference.explains(seen)), `unlisted difference for ${spelled(query)} (${graphemesOf(query).length} graphemes): pgroonga [${seen.pgroonga}] portable [${seen.portable}] over ${JSON.stringify(input.notes.map((n) => [spelled(n.title), spelled(n.body)]))}`).toBe(true);
+        for (const at of differs) {
+          const finds = found.pgroonga.has(at) ? "pgroonga" : "portable", text = asPgroongaReads(`${input.notes[at]!.title}\n${input.notes[at]!.body}`);
+          expect(DIFFERENCES.some((difference) => difference.finds === finds && difference.explains(query, text)), `unlisted difference for ${spelled(query)} (${graphemesOf(query).length} graphemes): only ${finds} finds note ${at} of ${JSON.stringify(input.notes.map((n) => [spelled(n.title), spelled(n.body)]))}`).toBe(true);
+        }
       }
     }), { seed: PROPS_SEED, numRuns: Math.min(PROPS_RUNS, 300) });
     process.stdout.write(`[differential] pgroonga vs portable: ${compared} queries compared, ${differing} differed\n`);

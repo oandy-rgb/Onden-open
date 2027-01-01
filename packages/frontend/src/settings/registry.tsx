@@ -584,7 +584,7 @@ export const SETTINGS: SettingDef[] = [
     ownerOnly: true,
     says: Object.values(DEVICE_FILE),
     type: "custom",
-    component: lazyWithReload(() => import("./DeviceFileSetting").then((m) => ({ default: m.DeviceFileSetting }))),
+    component: lazyWithReload(() => import("./DeviceFileSetting").then((m) => ({ default: m.DeviceFileSetting })), { floats: false }),
   },
   {
     id: "data.bring_notes",

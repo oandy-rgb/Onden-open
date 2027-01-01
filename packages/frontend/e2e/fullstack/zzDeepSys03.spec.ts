@@ -60,7 +60,7 @@ test("SYS-03: dependent replay, refused create, lost response, 401", async ({ pa
   await settle(page);
   // Every screen that loads on use has to be on the device before the network goes (lib/offlineWarmup.ts): the capture box, and
   // what opening and editing a note pulls in. A fixed wait went offline before the warm-up had finished now and then; the
-  // note's next screen then failed to load, the whole app became "Not available offline yet" and the queue badge read 0.
+  // note's next screen then failed to load.
   await expectOfflineReady(page);
 
   // ── A ── offline: capture A and B, then edit A's body (a PATCH that depends on A's create).

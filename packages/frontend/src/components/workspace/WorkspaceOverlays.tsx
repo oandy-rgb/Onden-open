@@ -7,6 +7,7 @@ import type { CreateFn } from "../../hooks/useNodeCreation";
 import type { useSettingsDialog } from "../../hooks/useSettingsDialog";
 import FailedWriteRecovery from "../FailedWriteRecovery";
 import OptionalPartBoundary from "../OptionalPartBoundary";
+import { MissingPartsAsToast } from "../MissingPart";
 import { FocusHost, QuickAddTask, QuickCapture, TaskSheetHost } from "../../modules";
 import { useIncomingShare, type RawShare } from "../../lib/share";
 import { loadShortcutsCheatsheet, loadTimeZoneAsk } from "../lateShell";
@@ -15,15 +16,15 @@ import { useTextStyleSheet } from "../../lib/textStyleRequest";
 import { useStopKeepingRequest } from "../../lib/stopKeepingRequest";
 
 // Self-managed overlays nobody needs at first paint (components/lateShell.ts).
-const ShortcutsCheatsheet = lazyWithReload(loadShortcutsCheatsheet);
-const TimeZoneAsk = lazyWithReload(loadTimeZoneAsk);
-const CreateSheet = lazyWithReload(() => import("../CreateSheet"));
+const ShortcutsCheatsheet = lazyWithReload(loadShortcutsCheatsheet, { floats: true });
+const TimeZoneAsk = lazyWithReload(loadTimeZoneAsk, { floats: true });
+const CreateSheet = lazyWithReload(() => import("../CreateSheet"), { floats: true });
 import type { CreateSheetRequest } from "../CreateSheet";
-const SettingsModal = lazyWithReload(() => import("../../settings/SettingsModal"));
-const NoteTextStyleSheet = lazyWithReload(() => import("../../settings/NoteTextStyleSheet"));
-const StopKeepingDialog = lazyWithReload(() => import("../../settings/StopKeepingCopy"));
+const SettingsModal = lazyWithReload(() => import("../../settings/SettingsModal"), { floats: true });
+const NoteTextStyleSheet = lazyWithReload(() => import("../../settings/NoteTextStyleSheet"), { floats: true });
+const StopKeepingDialog = lazyWithReload(() => import("../../settings/StopKeepingCopy"), { floats: true });
 // Not on the first screen: fetched when the palette first opens (and warmed for offline by lib/offlineWarmup.ts).
-const PaletteHost = lazyWithReload(() => import("./PaletteHost"));
+const PaletteHost = lazyWithReload(() => import("./PaletteHost"), { floats: true });
 
 type Props = {
   palette: PaletteWiring;
@@ -59,7 +60,7 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
   // 「分享 → Onden」: every share opens quick capture prefilled.
   const share = useIncomingShare(sharedDraft, online);
   return (
-    <>
+    <MissingPartsAsToast>
       {/* Toast notifications — self-subscribed overlay (H4) */}
       <ToastStack />
 
@@ -115,6 +116,6 @@ export default function WorkspaceOverlays({ palette, settings, sharedDraft, open
       )}
       {/* after Settings, so it stands over it; outside it, so it stays when Settings redraws */}
       {stopKeeping.hubUrl !== null && <Suspense fallback={null}><StopKeepingDialog hubUrl={stopKeeping.hubUrl} onClose={stopKeeping.close} /></Suspense>}
-    </>
+    </MissingPartsAsToast>
   );
 }

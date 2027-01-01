@@ -5,7 +5,7 @@ import { useNoteAiPanel } from "../lib/notePhoneAi";
 
 // Mounts the phone's AI panel for the open note, and only once it was opened for this note in this visit: the
 // panel's code (components/infoAi) is loaded then, never with the note. Another note shows nothing of it.
-const PhoneAiPanel = lazyWithReload(() => import("./infoAi").then((m) => ({ default: m.PhoneAiPanel })));
+const PhoneAiPanel = lazyWithReload(() => import("./infoAi").then((m) => ({ default: m.PhoneAiPanel })), { floats: true });
 
 export default function NotePhoneAiHost({ node, onSelectNode }: { node: ContentNode; onSelectNode: (id: string) => void }) {
   const panel = useNoteAiPanel(node.id);

@@ -7,8 +7,8 @@
 //
 // 8a: the first stale chunk reloads once, after the unsaved draft was flushed;
 //     the 404s stop at the navigation (the "new deploy" is now being served).
-// 8b: the reload guard already spent (as after a recent reload) so the error
-//     screen with its Reload button shows; the draft is kept and Reload works.
+// 8b: the reload guard already spent (as after a recent reload) so the part says
+//     so, with its Reload button, where it would have opened; the draft is kept and Reload works.
 // 8d: a file that did not arrive while the page was opening is fetched again by itself (one reload).
 // 8c: a temporary error leaves the page in place, including an offline manual retry.
 import { test, expect } from "@playwright/test";
@@ -60,7 +60,7 @@ test("8a: a stale chunk reloads once and the draft survives", { tag: FAULTS_TAG 
   await expectColdConvergence(page.context(), id, [text]);
 });
 
-test("8b: with the reload guard spent, the error screen offers Reload and keeps the draft", { tag: FAULTS_TAG }, async ({ page }) => {
+test("8b: with the reload guard spent, the missing part offers Reload and keeps the draft", { tag: FAULTS_TAG }, async ({ page }) => {
   test.setTimeout(90_000);
   const text = uniqueToken("deploy");
   const id = await seedNote(page);
@@ -70,11 +70,13 @@ test("8b: with the reload guard spent, the error screen offers Reload and keeps 
   const stale = await breakChunks(page);
   await typeAndOpenLazyFeature(page, text);
 
-  const errorScreen = page.locator(".app-error-boundary");
+  const errorScreen = page.locator(".region-error-boundary");
   await expect(errorScreen).toBeVisible();
+  await expect(errorScreen).toContainText("Onden was updated");
+  await expect(page.locator(".app-error-boundary")).toHaveCount(0);
   await expect(errorScreen.getByRole("button", { name: /reload|重新載入/i })).toBeVisible();
   expect(stale()).toBeGreaterThan(0);
-  // The draft was flushed before the error screen, not left in the dead page.
+  // The draft was flushed, not left in the dead page.
   await expectServerHas(page, id, [text]);
 
   const manualReload = page.waitForEvent("load");
@@ -96,8 +98,9 @@ test("8c: a temporary outage does not announce an update or reload, even on an o
     return route.fulfill({ status: 503, body: "" });
   });
   await page.locator(".note-history-link").click();
-  const errorScreen = page.locator(".app-error-boundary");
-  await expect(errorScreen.getByText("Check your connection and try reloading the page.")).toBeVisible();
+  const errorScreen = page.locator(".region-error-boundary");
+  await expect(errorScreen.getByText("This part can't be opened right now")).toBeVisible();
+  await expect(editor(page)).toBeVisible();
   expect(methods.has("GET")).toBe(true);
   expect(methods.has("HEAD")).toBe(true);
   await page.context().setOffline(true);

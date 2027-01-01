@@ -12,7 +12,6 @@
 
 import { createElement } from "react";
 import type { Root } from "react-dom/client";
-import { blockHome } from "./blockHome";
 import { embedExcerpt, quotedArea, type EmbedExcerpt, type ResolvedEmbed } from "./embeds";
 import { drawingRegion, drawingSvg, embedSource, lastDrawingRegion } from "./embedSources";
 import { loadedOnFirstUse } from "./loadedOnFirstUse";
@@ -29,7 +28,7 @@ import "../styles/embeds.css";
 
 export type EmbedHost = {
   /** Open the embedded note (its id; the block id for a block embed). */
-  onOpen?: (nodeId: string, blockId?: string) => void;
+  onOpen?: (nodeId: string) => void;
   /** The notes and the note the embed is written in: the embedded text's own
    *  [[links]] resolve against them. */
   nodes?: readonly WikilinkNode[];
@@ -106,7 +105,7 @@ function openButton(text: string, className: string, onClick: (() => void) | und
 /** A link to the embedded note (block): the fallback when it cannot be shown. */
 function renderLink(el: HTMLElement, embed: Shown, host: EmbedHost) {
   el.replaceChildren(openButton(`↗ ${embed.ref.label ?? embed.node.title ?? embed.label}`, "md-embed-link",
-    host.onOpen && (() => host.onOpen!(embed.node.id, embed.kind === "block" ? embed.blockId : undefined))));
+    host.onOpen && (() => host.onOpen!(embed.node.id))));
   el.dataset.embedState = "link";
 }
 
@@ -169,27 +168,6 @@ function renderNotice(el: HTMLElement, text: string, state: string) {
   el.dataset.embedState = state;
 }
 
-/** `![[Note#^id]]` whose paragraph is gone from its note and from every other note the reader
- *  sees: 「這段已刪除」, plus 「救回」 when the note's history still has it and the reader may edit
- *  the note. `current` is the note's text now. `isLive` goes false when the embed is redrawn. */
-function renderDeletedBlock(el: HTMLElement, embed: Extract<Shown, { kind: "block" }>, host: EmbedHost, current: string, isLive: () => boolean) {
-  renderNotice(el, t("This paragraph was deleted"), "deleted");
-  if (!host.canRestoreBlock?.(embed.node)) return;
-  void import("./blockSafety").then(async ({ findDeletedBlock, restoreDeletedBlock }) => {
-    const block = await findDeletedBlock(embed.node.id, embed.blockId, current);
-    if (!block || !isLive()) return;
-    const line = el.querySelector(".md-embed-notice");
-    if (!line) return;
-    line.textContent = `${t("This paragraph was deleted")} · `;
-    const restore = openButton(t("Put the paragraph back"), "md-embed-restore", () => {
-      restore.disabled = true;
-      void restoreDeletedBlock(embed.node.id, block).then((ok) => { if (!ok) restore.disabled = false; });
-    });
-    line.append(restore);
-    el.dataset.embedState = "deleted-restorable";
-  });
-}
-
 /** The embedded text in a read-only MarkdownRenderer, a "Show more" toggle
  *  for a long note, and the "— Note title" line that opens the source. The
  *  renderer is loaded on first use (it imports this module). Returns the
@@ -205,8 +183,7 @@ function renderExcerpt(el: HTMLElement, excerpt: EmbedExcerpt, embed: Shown, hos
   if (host.onEdit) body.tabIndex = -1;
   const footer = document.createElement("div");
   footer.className = "md-transclusion-footer";
-  const blockId = embed.kind === "block" ? embed.blockId : undefined;
-  const open = host.onOpen && (() => host.onOpen!(embed.node.id, blockId));
+  const open = host.onOpen && (() => host.onOpen!(embed.node.id));
   const source = openButton(`— ${embed.node.title || embed.label}`, "md-embed-source", open);
   footer.append(source);
   box.append(body, footer);
@@ -349,26 +326,9 @@ export function mountEmbed(el: HTMLElement, embed: ResolvedEmbed, host: EmbedHos
       }
       const excerpt = embedExcerpt(embed, source.markdown);
       if (excerpt) unmount = renderExcerpt(el, excerpt, embed, host);
-      else if (embed.kind === "block") fromHome(embed, source.markdown);
       else if (embed.kind === "part") renderNotice(el, t("This paragraph was deleted"), "deleted");
       else renderNotice(el, unreadableText(embed, "notFound"), "notFound");
     }, () => { if (live) renderLink(el, embed, host); });
-  };
-  // `![[A#^id]]` where A lost the block: the note that holds it (lib/blockHome).
-  // Shown as that note — the "— Note" line names and opens where the text
-  // really is — and the written link is left as it is.
-  const fromHome = (block: Extract<Shown, { kind: "block" }>, current: string) => {
-    const notFound = () => renderDeletedBlock(el, block, host, current, () => live);
-    void blockHome(block.node, block.blockId, host.nodes).then(async (home) => {
-      if (!live) return;
-      if (!home) return notFound();
-      const source = await embedSource(home);
-      if (!live) return;
-      const moved = { ...block, node: home };
-      const excerpt = source.ok ? embedExcerpt(moved, source.markdown) : null;
-      if (excerpt) unmount = renderExcerpt(el, excerpt, moved, host);
-      else notFound();
-    });
   };
   // `![[drawing|ink=頁@x,y,w,h]]`: one region of one page, redrawn when the drawing is saved here.
   const region = quotedArea(embed);

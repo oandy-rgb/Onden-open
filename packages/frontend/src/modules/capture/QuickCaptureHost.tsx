@@ -8,7 +8,7 @@ import { OPEN_QUICK_CAPTURE_EVENT, type OpenQuickCapture } from "./openQuickCapt
 import type { QuickCaptureProps } from "./QuickCapture";
 import { onWindow } from "../../lib/globalEvents";
 
-const QuickCaptureBox = lazyWithReload(() => import("./QuickCapture"));
+const QuickCaptureBox = lazyWithReload(() => import("./QuickCapture"), { floats: true });
 
 export default function QuickCaptureHost(props: Omit<QuickCaptureProps, "startOpen">) {
   const [asked, setAsked] = useState(false);

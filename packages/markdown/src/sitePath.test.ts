@@ -39,7 +39,7 @@ describe("aliasLinksBySlug", () => {
     expect(rewrite("see [[My Alias]] and [[手冊]]", "a")).toBe("see [[target|My Alias]] and [[guide-d00000|手冊]]");
     expect(rewrite("[[my alias|the target]]")).toBe("[[target|the target]]");
     expect(rewrite("[[Handbook#Setup]] [[Handbook#Setup|setup]]")).toBe("[[guide-d00000#Setup|Handbook#Setup]] [[guide-d00000#Setup|setup]]");
-    expect(rewrite("[[Handbook#^b1]] [[Handbook#^b1|that block]]")).toBe("[[guide-d00000#^b1|Handbook]] [[guide-d00000#^b1|that block]]");
+    expect(rewrite("[[Handbook#^b1]] [[Handbook#^b1|that block]]")).toBe("[[guide-d00000#^b1|Handbook#^b1]] [[guide-d00000#^b1|that block]]");
   });
 
   it("leaves a link by title or slug, to no page, or in code and math, as written", () => {

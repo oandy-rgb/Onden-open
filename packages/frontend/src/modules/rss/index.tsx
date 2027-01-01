@@ -25,7 +25,7 @@ const RssDefaultsWidget = lazyWithReload(() => import("./RssDefaultsWidget"));
 const RssSourceSpaceWidget = lazyWithReload(() => import("./RssSourceSpaceWidget"));
 const ReadingPreview = lazyWithReload(() => import("./ReadingPreview"));
 // The home line is drawn only on the home page, which loads on use itself; it says nothing until the counts arrive anyway.
-const RssHomeSection = lazyWithReload(() => import("./RssHomeSection"));
+const RssHomeSection = lazyWithReload(() => import("./RssHomeSection"), { optional: true });
 
 // An excerpt with its source link, or a line, written into a note (rssQuote.ts); loaded on use.
 export const loadRssQuote = () => import("./rssQuote");

@@ -105,6 +105,7 @@ type Call = { method: string; path: string; body?: unknown };
 
 const SEES: readonly string[] = [
   "GET /api/history/at",
+  "GET /api/memories",
   "GET /api/history/at/:id",
   "GET /api/history/deleted",
   "GET /api/history/deleted/:id",
@@ -165,7 +166,7 @@ const BLIND: Readonly<Record<string, readonly string[]>> = {
     "GET /api/external-calendars", "GET /api/external-calendars/events", "GET /api/git/diff/:hash", "GET /api/history/rescues",
     "GET /api/inbox/approvals", "GET /api/inbox/failed-effects", "GET /api/map/basemap.pmtiles", "GET /api/map/places",
     "HEAD /api/map/basemap.pmtiles", "GET /api/mcp/sessions/:id", "GET /api/mcp/sessions/pending", "GET /api/nodes/:id/block-citations",
-    "GET /api/nodes/:id/block-home/:ref", "GET /api/nodes/:id/ink-change", "GET /api/nodes/:id/ink-edits", "GET /api/nodes/:id/ink-versions",
+    "GET /api/nodes/:id/ink-change", "GET /api/nodes/:id/ink-edits", "GET /api/nodes/:id/ink-versions",
     "GET /api/review/:nodeId/state", "GET /api/review/:nodeId/stopped", "GET /api/review/blocks/:blockId/state", "GET /api/review/cards/:nodeId",
     "GET /api/review/decks", "GET /api/review/groups", "GET /api/review/queue", "GET /api/review/stats", "GET /api/rss/items",
     "GET /api/rss/items/:id", "GET /api/rss/items/:id/link", "GET /api/rss/mutes", "GET /api/rss/opml", "GET /api/rss/source-space/preview",
@@ -265,7 +266,7 @@ const ALL_ROUTES: Readonly<Record<string, number>> = {
   "/api/agent-sessions": 1, "/api/agent-sessions/*": 1, "/api/ai": 1, "/api/ai-suggestions": 1, "/api/ai-suggestions/*": 1, "/api/ai/*": 1,
   "/api/boards": 1, "/api/boards/*": 1, "/api/canvases": 1, "/api/canvases/*": 1, "/api/collab/notes/:nodeId/*": 1, "/api/day": 1,
   "/api/day/*": 1, "/api/external-calendars": 1, "/api/external-calendars/*": 1, "/api/map": 1,
-  "/api/map/*": 1, "/api/mcp": 1, "/api/mcp/*": 1, "/api/mcp/protocol": 1, "/api/mcp/sessions/pending": 1,
+  "/api/map/*": 1, "/api/mcp": 1, "/api/mcp/*": 1, "/api/memories": 1, "/api/memories/*": 1, "/api/mcp/protocol": 1, "/api/mcp/sessions/pending": 1,
   "/api/nodes/:id/suggested-links": 1, "/api/nodes/:id/suggested-links/*": 1, "/api/nodes/:id/tasks": 1, "/api/nodes/:id/tasks/*": 1, "/api/oauth": 1, "/api/oauth/*": 1, "/api/peer/*": 1, "/api/preview": 1,
   "/api/preview/*": 1, "/api/publish": 1, "/api/publish/*": 1, "/api/review": 1, "/api/review/*": 1, "/api/rss": 1, "/api/rss/*": 1,
   "/api/semantic": 1, "/api/semantic/*": 1, "/api/site": 1, "/api/site/*": 1, "/api/skills": 1, "/api/skills/*": 1, "/api/snapshots": 1, "/api/snapshots/*": 1, "/api/tasks": 1,
@@ -284,6 +285,7 @@ const TOOL_ARGS: Readonly<Record<string, (t: Target) => unknown>> = {
   listSpaces: () => ({}),
   listSuggestions: (t) => ({ id: t.noteId, mine: false }),
   loadSkill: () => ({ skillId: "summarize" }),
+  readMemory: (t) => ({ space_id: t.spaceId }),
   listMySessions: () => ({}),
   getSessionLog: (t) => ({ sessionId: t.sessionId }),
   semanticSearch: (t) => ({ query: t.titleWord }),
@@ -506,7 +508,7 @@ async function addNote(key: string, space: number, o: { parent?: string; quotes?
   const text = word(`${key} body`);
   const property = word(`${key} property`);
   const quoted = (o.quotes ?? []).map((k) => noteOf(k).title);
-  const body = `${text} first paragraph${quoted.map((t) => ` [[${t}]] ![[${t}]]`).join("")}\n\n${o.extraBody ?? "second paragraph"}`;
+  const body = `${text} first paragraph${quoted.map((t) => ` [[${t}]] ![[${t}]]`).join("")}\n\n${o.extraBody ?? "second paragraph"}\n\nremember ${text} {{memory}}`;
   const space_id = spaces[space]!.id;
   const made = await must<{ id: string }>("owner", "POST", o.type ? "/api/canvases" : "/api/nodes",
     o.type ? { title, space_id } : { title, markdown: body, space_id, ...(o.parent ? { parent_id: noteOf(o.parent).id } : {}) });

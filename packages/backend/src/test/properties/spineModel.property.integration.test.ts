@@ -334,13 +334,23 @@ async function sweep(r: Real, m: Model, who: Who): Promise<void> {
 // ── Writes ──────────────────────────────────────────────────────────────────
 const spaceFor = (m: Model, id: string) => m.spaces.find((s) => s.id === id)!;
 
+/** A while after any save of a person: until then an AI's change to the paragraph they saved waits as a suggestion instead of being
+ *  written (services/typingNow.ts, aiBesideYou.integration.test.ts), which is not what this model is about. */
+async function onceNobodyTypes<T>(write: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.now() + 31_000);
+  try { return await write(); } finally { vi.useRealTimers(); }
+}
+
 async function writeEdit(r: Real, m: Model, who: Who, n: MNote, what: "body" | "title"): Promise<void> {
   const value = `${n.mark} ${what} ${++r.counter}`;
   const label = `${who} edits the ${what} of ${n.mark}`;
   const res = await traced(r, m, who, label, writable(m, who, n), "one", async () => {
     if (who === "tok") {
       const base = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [n.id])).rows[0]!.markdown;
-      return tool(r, m, who, "updateNode", what === "body" ? { id: n.id, markdown: value, base_markdown: base } : { id: n.id, title: value });
+      return what === "body"
+        ? onceNobodyTypes(() => tool(r, m, who, "updateNode", { id: n.id, markdown: value, base_markdown: base }))
+        : tool(r, m, who, "updateNode", { id: n.id, title: value });
     }
     return call(r, m, who, "PATCH", `/api/nodes/${n.id}`, what === "body" ? { markdown: value } : { title: value });
   });
@@ -707,6 +717,13 @@ describe.skipIf(!isTestDatabase())("write gate and read scope (model-based, real
   it("every write leaves the trace the gate promises, and no read path leaks a hidden note", async () => {
     await checkAsync(spineProperty(), RUN_CAP);
   }, 900_000);
+
+  // Run 2027-01-01, PROPS_SEED=1336594831: a person's save and then the token's of the same note, one right after the other.
+  it("the token writes a note a person has just saved (seed 1336594831)", async () => {
+    const { model: m, real: r } = await freshWorld();
+    await edit("owner", 0, "body").run(m, r);
+    await edit("tok", 0, "body").run(m, r);
+  }, 60_000);
 
   // Nightly 2026-11-10, PROPS_SEED=162580721 (PROPS_RUNS=5000). Invariant B broken: after B is removed from a space,
   // B's bootstrap still names a note of that space (B cannot read it). B had edit access and linked note 0 to note 1

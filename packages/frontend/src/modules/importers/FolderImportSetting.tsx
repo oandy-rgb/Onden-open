@@ -240,6 +240,7 @@ export default function FolderImportSetting({ ctx }: { ctx: SettingContext }) {
           {(result.pdfs_imported ?? 0) > 0 && <span>{tr("{count} PDFs imported", { count: result.pdfs_imported! })}</span>}
           {(result.images_reused ?? 0) > 0 && <span>{tr("{count} images reused", { count: result.images_reused! })}</span>}
           {(result.image_refs_unresolved ?? 0) > 0 && <span className="settings-import-warning">{tr("{count} image references could not be matched; original references were kept", { count: result.image_refs_unresolved! })}</span>}
+          {(result.paragraph_links_unmatched ?? 0) > 0 && <span className="settings-import-warning">{tr("{count} links to a paragraph could not be matched; they stay as written", { count: result.paragraph_links_unmatched! })}</span>}
           {(result.relations_resolved ?? 0) > 0 && <span>{tr("{count} relations linked", { count: result.relations_resolved! })}</span>}
           {!!result.unresolved_relations?.length && <details className="settings-import-conflicts">
             <summary className="settings-import-warning">{tr("{count} relations could not be matched to a note; their [[link]] text was kept", { count: result.unresolved_relations.length })}</summary>

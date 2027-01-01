@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { addToast, startWorking, getNode, getSelectedId, isMembershipGated, watchOpenNote, type WorkingNotice } from "../lib/appStore";
+import { addToast, startWorking, getNode, getOpenWorkspaceId, getSelectedId, isNoteGone, isMembershipGated, madeBetweenChecks, watchOpenNote, type WorkingNotice } from "../lib/appStore";
 import { WriteActionError, drafts, writeErrors } from "../lib/data";
 import type { NoteExportFormat, NoteExportOptions } from "../lib/noteExport";
 import { t } from "../lib/i18n";
@@ -25,7 +25,8 @@ async function copyExport(text: Promise<string>): Promise<void> {
 }
 
 /** Shared by note menu and palette. False keeps their input/menu available.
- * Waiting work is cancelled by selection/workspace/readability changes. */
+ * Waiting work is cancelled by selection/workspace/deletion changes. A membership
+ * check only delays it: the export is prepared again from what is readable afterwards. */
 export function useNoteExport(editorVisible: boolean, paneId?: string | null) {
   const currentPane = useRef(paneId);
   currentPane.current = paneId;
@@ -41,67 +42,85 @@ export function useNoteExport(editorVisible: boolean, paneId?: string | null) {
     let cancelled = false;
     const unsubscribe = watchOpenNote(() => { cancelled = true; }, paneId);
     const current = () => mounted.current && !cancelled && currentPane.current === paneId;
+    const workspaceId = getOpenWorkspaceId();
     // A file is made first (the server writes the Markdown, Word is built here, the page to print is rendered): say so, then
     // what it was called. Copy answers with its own toast.
     const notice: WorkingNotice | null = format === "copy" ? null : startWorking(t("Preparing export…"));
     running.current = true;
     setBusy(true);
-    try {
-      // The draft is read now, at the click: typing during the fetch below is not part of this export.
+    let exported = false;
+    /** The note as it is now. */
+    const prepare = async () => {
+      const latest = getNode(node.id) ?? node;
+      // The draft is read now, before the fetch below: typing during it is not part of this export.
       const draft = editorVisible ? drafts.read(node.id) : null;
-      const exportLib = loadNoteExport();
+      const lib = await loadNoteExport();
       // Quotes embedded from other notes are written out; with none, nothing waits.
-      const prepared = exportLib.then(async (lib) => lib.withExcerptsExpanded(await lib.snapshotNoteForExport(node, draft)));
-      if (format === "copy" || format === "markdown") {
-        // Copy and download write the same file: the zip's, by the server (D52).
-        const live = <T>(value: T): T => { if (!current()) throw new Error("export cancelled"); return value; };
-        const snapshot = Promise.resolve(prepared);
-        const file = Promise.all([exportLib, snapshot]).then(live).then(([lib, shot]) => lib.markdownNoteExport(shot, options.partLinks)).then(live);
-        if (format === "copy") {
-          // The byte order mark an imported file had belongs to the saved file, not to pasted text.
-          await copyExport(file.then((text) => text.replace(/^\uFEFF/, "")));
-          if (current()) addToast(t("Copied"), "success");
-        } else {
-          const text = await file;
-          const lib = await exportLib;
-          const name = lib.noteExportFilename((await snapshot).title, "md");
-          lib.downloadNoteText(text, name, "text/markdown;charset=utf-8");
-          notice?.done(await savedAs(name));
-        }
-        return true;
-      }
-      const lib = await exportLib;
-      const snapshot = await prepared;
-      if (!current()) return false;
+      return { lib, shot: await lib.withExcerptsExpanded(await lib.snapshotNoteForExport(latest, draft)) };
+    };
+    /** Copy and download write the same file: the zip's, by the server (D52). */
+    const markdownFile = async () => {
+      const { lib, shot } = await prepare();
+      if (!current()) throw new Error("export cancelled");
+      return { lib, title: shot.title, text: await lib.markdownNoteExport(shot, options.partLinks) };
+    };
+    /** Every other format, ready to hand over: all the building happens here, the returned step only delivers. */
+    const otherFile = async (): Promise<() => Promise<boolean>> => {
+      const { lib, shot } = await prepare();
       if (format === "docx") {
         const { noteExportDocx } = await import("../lib/noteExportDocx"); // Word's writer loads only when asked for
-        const file = await noteExportDocx(snapshot, { font: options.font });
-        if (!current()) return false;
-        const name = lib.noteExportFilename(snapshot.title, "docx");
-        downloadBlob(file, name);
-        notice?.done(await savedAs(name));
-        return true;
+        const file = await noteExportDocx(shot, { font: options.font });
+        return async () => {
+          const name = lib.noteExportFilename(shot.title, "docx");
+          downloadBlob(file, name);
+          notice?.done(await savedAs(name));
+          return true;
+        };
       }
-      const html = await lib.renderNoteExport(snapshot);
-      if (!current()) return false;
+      const html = await lib.renderNoteExport(shot);
       if (format === "pdf") {
         // The printed page gets the print page style; the downloaded HTML does not. Printed from a frame in this page
         // (lib/noteExportPrint says why not a new window).
         const { printInPage, withPrintStyle } = await import("../lib/noteExportPrint");
-        if (!current()) return false;
         // Said even if another note is open by now: the person asked to print and nothing will appear.
-        return await printInPage(withPrintStyle(html)).catch((error: unknown) => { writeErrors.report(error, addToast); return false; });
-      } else {
-        const name = lib.noteExportFilename(snapshot.title, "html");
+        return () => printInPage(withPrintStyle(html)).catch((error: unknown) => { writeErrors.report(error, addToast); return false; });
+      }
+      return async () => {
+        const name = lib.noteExportFilename(shot.title, "html");
         lib.downloadNoteText(html, name, "text/html;charset=utf-8");
         notice?.done(await savedAs(name));
+        return true;
+      };
+    };
+    try {
+      if (format === "copy" || format === "markdown") {
+        const file = madeBetweenChecks(markdownFile, current).then((done) => {
+          if (!done) throw new Error("export cancelled");
+          return done.made;
+        });
+        if (format === "copy") {
+          // The byte order mark an imported file had belongs to the saved file, not to pasted text.
+          await copyExport(file.then(({ text }) => text.replace(/^\uFEFF/, "")));
+          if (current()) addToast(t("Copied"), "success");
+        } else {
+          const { lib, title, text } = await file;
+          const name = lib.noteExportFilename(title, "md");
+          lib.downloadNoteText(text, name, "text/markdown;charset=utf-8");
+          notice?.done(await savedAs(name));
+        }
+        return (exported = true);
       }
-      return true;
+      const done = await madeBetweenChecks(otherFile, current);
+      return (exported = done ? await done.made() : false);
     } catch (error) {
       if (current()) writeErrors.report(error, addToast);
       return false;
     } finally {
       unsubscribe();
+      // Not merely left: the note itself is gone from this workspace.
+      if (!exported && getOpenWorkspaceId() === workspaceId && isNoteGone(node.id)) {
+        addToast(t("This note is no longer available, so nothing was exported."), "error");
+      }
       notice?.dismiss(); // still "preparing": it failed (reported below) or was cancelled
       running.current = false;
       if (mounted.current) setBusy(false);

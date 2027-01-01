@@ -16,8 +16,7 @@ type Props = {
   /** The note being previewed: its [[links]] resolve within its space. */
   from?: WikilinkSource | null;
   /** A clicked [[link]]: its label, and the target's id when it resolved. */
-  /** `blockId`: the link was `[[note#^id]]` (the target may not hold it any more: useOverviewMode.openWikilink). */
-  onOpenWikilink: (label: string, targetId: string | null, blockId?: string) => void;
+  onOpenWikilink: (label: string, targetId: string | null) => void;
   /** Present when the viewer can edit: a task box in the preview flips its source line. */
   onToggleTask?: (checkboxIndex: number) => void;
   /** Present when the viewer can edit: a click on blank space or a mouse double-click on
@@ -91,7 +90,7 @@ export default function OverviewPreview({ draft, nodes, from, onOpenWikilink, on
       {/* The app profile: the same pipeline as the published site
           (@onden/markdown), except that inline HTML renders here and shows
           as text there. mermaid lazy-loads on the first diagram. */}
-      <NotePreview nodes={nodes} from={from} onNavigate={(label, nodeId, blockId) => onOpenWikilink(label, nodeId, blockId)} onToggleTask={onToggleTask} runPrograms={runPrograms}>
+      <NotePreview nodes={nodes} from={from} onNavigate={(label, nodeId) => onOpenWikilink(label, nodeId)} onToggleTask={onToggleTask} runPrograms={runPrograms}>
         {draft}
       </NotePreview>
     </article>

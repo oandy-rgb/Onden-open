@@ -20,6 +20,8 @@ import { replaceAllAnchors, replaceAllBindings } from "../lib/blockAnchorStore";
 
 const note: ContentNode = { id: "a", title: "中文筆記", slug: "old", markdown: "saved", source_type: "manual", node_type: "content" };
 const clipboard = vi.fn();
+/** A loaded, checked workspace: only then can a note be told gone. */
+const loaded = { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" } };
 let click: ReturnType<typeof vi.spyOn>;
 const framePrint = vi.fn<() => void>();
 const exportRequest = (title: string, markdown: string) =>
@@ -44,7 +46,7 @@ beforeEach(() => {
     return added;
   } as unknown as typeof document.body.appendChild);
   __resetDraftStateForTests();
-  resetAppState({ data: { ...noWorkspaceData, nodes: [note] }, selectedId: "a", online: true });
+  resetAppState({ data: { ...loaded, nodes: [note] }, selectedId: "a", online: true, bootstrapped: true });
 });
 let frameLoads = true;
 function likeABrowser(frame: HTMLIFrameElement) {
@@ -95,7 +97,7 @@ it("does not copy an unrelated editor or a hidden stale editor over the current 
   await act(async () => { await one.result.current.copyMarkdown(); });
   expect(request).toHaveBeenLastCalledWith(...exportRequest("中文筆記", "saved"));
   resetDraftForNode(note); typeIntoDraft("a", { markdown: "stale invisible editor" });
-  setAppState({ data: { ...noWorkspaceData, nodes: [{ ...note, markdown: "new card text" }] } });
+  setAppState({ data: { ...loaded, nodes: [{ ...note, markdown: "new card text" }] } });
   const two = renderHook(() => useNoteExport(false));
   await act(async () => { await two.result.current.copyMarkdown(); });
   expect(request).toHaveBeenLastCalledWith(...exportRequest("中文筆記", "new card text"));
@@ -108,7 +110,7 @@ it("hydrates slim bodies, retaining the captured local title", async () => {
 });
 
 it.each([new ApiError(403, "forbidden"), new TypeError("offline")])("refuses a missing body instead of downloading an empty file: %s", async error => {
-  setAppState({ data: { ...noWorkspaceData, nodes: [{ ...note, markdown: "", body_len: 9 }] } });
+  setAppState({ data: { ...loaded, nodes: [{ ...note, markdown: "", body_len: 9 }] } });
   request.mockRejectedValue(error);
   const { result } = renderHook(() => useNoteExport(false));
   await act(async () => { expect(await result.current.exportNote("markdown")).toBe(false); });
@@ -163,19 +165,47 @@ it("downloads nothing when the server cannot write the file (offline)", async ()
   expect(click).not.toHaveBeenCalled(); expect(getAppState().toasts).toHaveLength(1);
 });
 
-it.each(["switch", "gate", "unmount"])("cancels late output after %s, including A → B → A", async change => {
+it.each(["switch", "unmount"])("cancels late output after %s, including A → B → A", async change => {
   const body = deferred<ContentNode>(); request.mockReturnValue(body.promise);
-  setAppState({ data: { ...noWorkspaceData, nodes: [{ ...note, markdown: "", body_len: 9 }] } });
+  setAppState({ data: { ...loaded, nodes: [{ ...note, markdown: "", body_len: 9 }] } });
   const { result, unmount } = renderHook(() => useNoteExport(false));
   let operation!: Promise<boolean>;
   act(() => { operation = result.current.exportNote("markdown"); });
   act(() => {
     if (change === "switch") { setAppState({ selectedId: "b" }); setAppState({ selectedId: "a" }); }
-    else if (change === "gate") { setAppState({ membershipGated: true }); setAppState({ membershipGated: false }); }
     else unmount();
   });
   await act(async () => { body.resolve(note); expect(await operation).toBe(false); });
   expect(click).not.toHaveBeenCalled(); expect(getAppState().toasts).toHaveLength(0);
+});
+
+it("a membership check during preparation: prepared again from the latest content, not silently dropped", async () => {
+  const body = deferred<ContentNode>(); request.mockReturnValueOnce(body.promise);
+  setAppState({ data: { ...loaded, nodes: [{ ...note, markdown: "", body_len: 9 }] } });
+  const { result } = renderHook(() => useNoteExport(false));
+  let operation!: Promise<boolean>;
+  act(() => { operation = result.current.exportNote("markdown"); });
+  act(() => setAppState({ membershipGated: true }));
+  await act(async () => { body.resolve(note); });
+  expect(click).not.toHaveBeenCalled(); // nothing leaves while the check is up
+  request.mockResolvedValue({ ...note, markdown: "after the check" });
+  request.mockResolvedValueOnce({ ...note, markdown: "after the check" }).mockResolvedValue({ markdown: "after the check" });
+  act(() => setAppState({ membershipGated: false }));
+  await act(async () => { expect(await operation).toBe(true); });
+  expect(click).toHaveBeenCalledOnce();
+});
+
+it("says so when the note can no longer be read after the check", async () => {
+  const body = deferred<ContentNode>(); request.mockReturnValue(body.promise);
+  setAppState({ data: { ...loaded, nodes: [{ ...note, markdown: "", body_len: 9 }] } });
+  const { result } = renderHook(() => useNoteExport(false));
+  let operation!: Promise<boolean>;
+  act(() => { operation = result.current.exportNote("markdown"); });
+  act(() => setAppState({ membershipGated: true, selectedId: null, data: { ...loaded, nodes: [] } }));
+  act(() => setAppState({ membershipGated: false }));
+  await act(async () => { body.resolve(note); expect(await operation).toBe(false); });
+  expect(click).not.toHaveBeenCalled();
+  expect(getAppState().toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("no longer available")]);
 });
 
 it("converts the captured draft as a read-only request and resolves media references", async () => {
@@ -303,24 +333,6 @@ it("leaves no print frame on a conversion failure", async () => {
   expect(getAppState().toasts.at(-1)?.message).toBe("HTML conversion is unavailable. Download Markdown for now.");
 });
 
-it("writes an embedded excerpt out as its quote and source link; other embeds stay as written", async () => {
-  const source = { title: "An Article", url: "https://example.com/a", feed: "Daily News" };
-  const excerpt = excerptBlock({ exact: "The quick brown fox", prefix: "See" }, source);
-  const today = { ...note, id: "t", title: "2026-10-29", markdown: `${excerpt}\n\nPlain\n` };
-  // The quote is anchor k1 and "Plain" is anchor p1: the old-form embeds below name them by anchor id.
-  const held = (id: string, from: number, to: number) => ({ anchor_id: id, note_id: "t", from, to, status: "valid" as const, candidate_from: null, candidate_to: null, quote: today.markdown.slice(from, to) });
-  replaceAllAnchors([held("k1", 0, excerpt.length), held("p1", excerpt.length + 2, excerpt.length + 7)]);
-  const mine = { ...note, markdown: "My thoughts\n\n![[2026-10-29#^k1]]\n\n![[2026-10-29#^p1]]\n\n![[Missing#^k1]]\n" };
-  setAppState({ data: { ...noWorkspaceData, nodes: [mine, today] } });
-  request.mockResolvedValue({ markdown: "file" });
-  const { result } = renderHook(() => useNoteExport(false));
-  await act(async () => { await result.current.copyMarkdown(); });
-  const sent = JSON.parse(request.mock.calls.at(-1)![1].body) as { markdown: string };
-  expect(sent.markdown).toBe(
-    "My thoughts\n\n> The quick brown fox\n>\n> — [An Article](https://example.com/a#:~:text=See-,The%20quick%20brown%20fox) · Daily News\n\n![[2026-10-29#^p1]]\n\n![[Missing#^k1]]\n",
-  );
-});
-
 it("writes an excerpt embedded by a part link (`![[筆記/開頭]]`, bound or typed by hand) out as its quote and source link", async () => {
   const source = { title: "An Article", url: "https://example.com/a", feed: "Daily News" };
   const excerpt = excerptBlock({ exact: "The quick brown fox", prefix: "See" }, source);
@@ -331,7 +343,7 @@ it("writes an excerpt embedded by a part link (`![[筆記/開頭]]`, bound or ty
   // a part that is not an excerpt and an embed inside a sentence stay.
   replaceAllBindings([{ note_id: "a", link_text: "2026-10-29/The quick brown fox", anchor_id: "k1" }]);
   const mine = { ...note, markdown: "![[2026-10-29/The quick brown fox]]\n\n![[2026-10-29/Plain words]]\n\nsee ![[2026-10-29/The quick brown fox]] here\n" };
-  setAppState({ data: { ...noWorkspaceData, nodes: [mine, today] } });
+  setAppState({ data: { ...loaded, nodes: [mine, today] } });
   request.mockResolvedValue({ markdown: "file" });
   const { result } = renderHook(() => useNoteExport(false));
   await act(async () => { await result.current.copyMarkdown(); });
@@ -350,7 +362,7 @@ it("a Markdown file download says it is preparing, then what the file is called;
   await act(async () => { slow.resolve({ markdown: "file" }); await done; });
   expect(getAppState().toasts.map((toast) => toast.message)).toEqual(['Downloaded "中文筆記.md". Keep the file somewhere safe.']);
 
-  resetAppState({ data: { ...noWorkspaceData, nodes: [note] }, selectedId: "a", online: true });
+  resetAppState({ data: { ...loaded, nodes: [note] }, selectedId: "a", online: true, bootstrapped: true });
   request.mockRejectedValueOnce(new ApiError(500, "{}"));
   await act(async () => { expect(await result.current.exportNote("markdown")).toBe(false); });
   const after = getAppState().toasts;

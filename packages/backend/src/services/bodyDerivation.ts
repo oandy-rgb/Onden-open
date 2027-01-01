@@ -5,15 +5,14 @@
 //   - a node that took the note by change bundle: services/receivedDerivation.ts calls it for every note whose body, anchors or paragraph rows the bundle
 //     changed, after the whole bundle is written (so it reads the merged rows, attributes such as `aliases` included).
 // Every input is replicated state (the stored body, the note's anchors and rows, the other notes' titles, slugs, aliases and spaces) and every output is a
-// table no stamp watches (spine/syncClasses.json: node_edges rows of origin `wikilink`, note_link_index, note_block_refs, the display columns of block_nodes),
+// table no stamp watches (spine/syncClasses.json: node_edges rows of origin `wikilink`, note_link_index, the display columns of block_nodes),
 // so the node that wrote and the node that received hold the same rows (test/receivedDerivation.integration.test.ts). It writes no unit: never a row of
 // UNIT_SOURCES, never a field the stamp triggers watch (the same test compares every unit and stamp before and after it on the receiving node).
 import { syncWikilinkEdges } from "./wikilinkEdges.js";
 import { deriveBlockRows } from "./blockNodes.js";
-import { syncNoteBlockRefs } from "./noteBlockRefs.js";
 import type { ShownAnchor } from "./shownBody.js";
 
-/** The note's `[[links]]` (its own edges out and its link index), its paragraph rows' display columns and its anchor id index, from `markdown`: the text the
+/** The note's `[[links]]` (its own edges out and its link index) and its paragraph rows' display columns, from `markdown`: the text the
  *  note shows (services/shownBody.ts; after a local write of the body, the body just stored: the write ended any other head; after one that left the body
  *  alone, a merged view still standing: bodySideEffects.ts applyBodyChange).
  *  `retagged`: paragraph rows whose own tags the caller just changed (deriveBlockRows moves their `updated_at`). `anchorsOnText`: the valid anchors where they
@@ -22,5 +21,4 @@ import type { ShownAnchor } from "./shownBody.js";
 export async function deriveFromBody(workspaceId: string, noteId: string, markdown: string, retagged: ReadonlySet<string> | undefined, anchorsOnText: readonly ShownAnchor[] | undefined): Promise<void> {
   await syncWikilinkEdges(workspaceId, noteId, markdown);
   await deriveBlockRows(workspaceId, noteId, markdown, retagged, anchorsOnText);
-  await syncNoteBlockRefs(workspaceId, noteId, anchorsOnText);
 }

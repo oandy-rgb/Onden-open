@@ -141,7 +141,7 @@ type Props = {
   taskWords?: readonly string[];
   /** Open a note an embed shows (the 「開啟手寫頁」 button under a `![[drawing]]`,
    *  lib/editorEmbeds): its title and id, as a clicked [[link]] opens it. */
-  onOpenWikilink?: (label: string, targetId: string | null, blockId?: string) => void;
+  onOpenWikilink?: (label: string, targetId: string | null) => void;
   /** May this person change the note an embed shows? The embed's editor opens
    *  read-only when not. */
   canEditEmbedSource?: (node: { space_id?: string | null }) => boolean;

@@ -1,6 +1,6 @@
 // Moving block identity out of the text (migration 180, services/blockIdMigration.ts): every `^id` an existing note
 // holds becomes an anchor of the same id and leaves the body; nothing a block had (row, tags, review progress,
-// citations) is lost, a second run does nothing, and the way back writes the marks again.
+// citations) is lost, and a second run does nothing.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
 import { apiOnError } from "../httpError.js";
 import nodesRouter from "../routes/nodes.js";
-import { repairBlockMarkers, revertBlockIdMarks } from "../services/blockMarkerRepair.js";
+import { repairBlockMarkers } from "../services/blockMarkerRepair.js";
 import type { ActorCtx } from "../types.js";
 import { feedByDay } from "../services/history/index.js";
 import { localDayId } from "../localDay.js";
@@ -70,7 +70,7 @@ describe.skipIf(!isTestDb)("block ids leave the text (DB)", () => {
     expect((await anchorsOf(noteId)).every((a) => a.status === "valid")).toBe(true);
     // The row is the one it was, now answering to its anchor.
     expect(await rowsOf(noteId)).toEqual([{ id: rowBefore, block_ref: "aa11", anchor_id: "aa11", hidden: false }]);
-    expect(await formOf(noteId)).toBe(1);
+    expect(await formOf(noteId)).toBe(3); // converted and its links looked at
     expect(await updatedAt(noteId)).toBe(stamp);
     const events = (await q<{ event_type: string; actor_type: string; ui: string | null }>(
       `SELECT event_type, actor_type, tx_meta->>'ui_context' AS ui FROM domain_events WHERE target_id = $1 AND event_type = 'NODE_UPDATED'`, [noteId])).rows;
@@ -92,7 +92,7 @@ describe.skipIf(!isTestDb)("block ids leave the text (DB)", () => {
     const noteId = await legacyNote("沒有任何標記，有 x^2 這種上標\n", []);
     const before = await eventCount();
     await repairBlockMarkers({ workspaceId });
-    expect(await formOf(noteId)).toBe(1);
+    expect(await formOf(noteId)).toBe(3); // converted and its links looked at
     expect(await bodyOf(noteId)).toBe("沒有任何標記，有 x^2 這種上標\n");
     expect(await eventCount()).toBe(before);
   });
@@ -116,32 +116,10 @@ describe.skipIf(!isTestDb)("block ids leave the text (DB)", () => {
     const report = await repairBlockMarkers({ workspaceId });
     expect(report.conversion.left).toContainEqual({ workspaceId, noteId, reason: "not_the_same_blocks" });
     expect(await bodyOf(noteId)).toBe("想法 #idea ^dd44\n");
-    expect(await formOf(noteId)).toBe(2);
+    expect(await formOf(noteId)).toBe(4); // looked at once: kept as written
   });
 
-  it("the way back writes the marks again, and converting again gives the same text and the same ids", async () => {
-    const created = await send("/nodes", "POST", { title: `Round ${randomUUID().slice(0, 6)}`, markdown: "# 章節\n\n考點 {複習}\n\n- 一\n- 二 {考點}\n" });
-    expect(created.status).toBe(201);
-    const noteId = ((await created.json()) as { id: string }).id;
-    const text = await bodyOf(noteId);
-    expect(text).not.toContain("^"); // a save no longer writes marks
-    const rows = await rowsOf(noteId);
-    expect(rows).toHaveLength(2);
-    expect(rows.every((r) => r.anchor_id === r.block_ref)).toBe(true);
-
-    const reverted = await revertBlockIdMarks({ workspaceId });
-    expect(reverted.notesReverted).toBeGreaterThanOrEqual(1);
-    const marked = await bodyOf(noteId);
-    for (const r of rows) expect(marked).toContain(`^${r.block_ref}`);
-    expect(await formOf(noteId)).toBe(0);
-
-    await repairBlockMarkers({ workspaceId });
-    expect(await bodyOf(noteId)).toBe(text);
-    expect(await rowsOf(noteId)).toEqual(rows);
-    expect((await anchorsOf(noteId)).map((a) => a.status)).toEqual(expect.arrayContaining(["valid"]));
-  });
-
-  it("a pass given a workspace leaves every other workspace's notes alone (both ways)", async () => {
+  it("a pass given a workspace leaves every other workspace's notes alone", async () => {
     const other = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('BlockIdMigrationOther',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;
     const note = async (markdown: string, form: number) => {
       const id = randomUUID();
@@ -154,8 +132,6 @@ describe.skipIf(!isTestDb)("block ids leave the text (DB)", () => {
     const linking = await note("看 [[某篇#^zz9x]]\n", 1);
     const report = await repairBlockMarkers({ workspaceId });
     expect(report.links.left.filter((l) => l.noteId === linking)).toEqual([]); // the link pass did not even read it
-    await revertBlockIdMarks({ workspaceId });
-    await repairBlockMarkers({ workspaceId });
     expect([await bodyOf(legacy), await formOf(legacy)]).toEqual(["別處 {考點} ^o1x\n", 0]);
     expect([await bodyOf(converted), await formOf(converted)]).toEqual(["別處的新筆記\n", 1]);
   });

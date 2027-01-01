@@ -6,6 +6,7 @@
     "後端"
   ],
   "entries": [
+    {"id": "made-between-checks", "need": "把內容交出 app（匯出、下載、複製）時，遇到成員檢查要等它結束再用最新內容做，不能安靜丟掉", "area": "共用邏輯", "entry": [{"file": "packages/frontend/src/lib/appStore.ts", "exports": ["madeBetweenChecks"]}], "use": "import { isNoteGone, madeBetweenChecks } from \"./lib/appStore\";\nconst done = await madeBetweenChecks(async () => () => {}, () => true); // null＝不要了\nif (done) done.made(); // 立刻交出去\nelse if (isNoteGone(\"note-id\")) { /* 說一句它看不到了 */ }", "replaces": "每個匯出自己看遮罩、升起就安靜放棄", "rules": [], "why": "遮罩升起時剛收回的內容不能流出去，但使用者按下的匯出也不能沒有下文；兩件事在一處決定。"},
     {
       "id": "dated-marks",
       "need": "帳號偏好裡每個鍵（空間、筆記）一筆（兩台各改不同鍵都留著、同一鍵後改的贏、關掉留記號）",

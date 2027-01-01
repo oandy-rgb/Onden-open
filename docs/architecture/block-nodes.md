@@ -1,18 +1,18 @@
 # 段落節點（選擇性升級）
 
 > 狀態：現行；**段落身分已改存錨點**（批 3，見下）。文中凡寫「系統補上隱藏的 `^id`」「行尾 `^id`」處，是切換前的做法，只作歷史說明。
-> 涵蓋：packages/markdown/src/blocks.ts, packages/backend/src/services/blockNodes.ts, packages/backend/src/services/blockChildNote.ts, packages/markdown/src/blockChild.ts, packages/markdown/src/blockCard.ts, packages/backend/src/modules/tasks/blockTasks.ts, packages/backend/src/modules/review/seam.ts, packages/backend/src/services/blockRefLookup.ts, packages/frontend/src/lib/blockRefSearch.ts, packages/backend/src/services/blockAnchors/paragraphs.ts
+> 涵蓋：packages/markdown/src/blocks.ts, packages/backend/src/services/blockNodes.ts, packages/backend/src/services/blockChildNote.ts, packages/markdown/src/blockChild.ts, packages/markdown/src/blockCard.ts, packages/backend/src/modules/tasks/blockTasks.ts, packages/backend/src/modules/review/seam.ts, packages/backend/src/services/blockLinkRewrite.ts, packages/frontend/src/lib/blockRefSearch.ts, packages/backend/src/services/blockAnchors/paragraphs.ts
 
 > **批 3 切換後（2026-11-07）**：正文不再寫任何 `^id`。帶 `{…}` 的區塊在存檔時由伺服器替它建一個錨點（`block_anchors`），
 > `block_nodes.block_ref` 就是該錨點的 id；`{…}` 仍留在正文，是段落標籤唯一的依據。伺服器先搬錨點（`applyBodyChange`），再同步區塊列。
 > 文字裡的 `^abc` 現在只是普通文字；舊讀法（`parseLegacyBlocks`、`stripLegacyIds`）只給遷移、匯入與還原舊備份用。
-> 既有筆記由系統工作 `block-marker-repair`（`services/blockIdMigration.ts`）逐篇轉換，進度在 `content_nodes.anchor_form`（遷移 180）；
+> 既有筆記由系統工作 `block-marker-repair`（`services/blockMarkerRepair.ts`）逐篇轉換，進度在 `content_nodes.anchor_form`（遷移 180、367）：每篇只看一次。
 > **2026-11-17（錨點提案第 2、3 步，migration 215）**：在節點之間（分散式同步的修改包與快照），錨點與段落列是**複製的**：寫入的那台鑄 id（錨點、段落列、任務行的任務），連同錨點的位置與狀態和內文同一筆寫入、同一個標記，收的一方原樣採用，不為收到的文字再鑄自己的；新的段落列 id 由（工作區、錨點 id）推導，新的錨點 id 是 12 個十六進位字元（舊的 6 個字元照舊）。單一伺服器上的行為不變。細節：[`stampedMerge/README.md`](../../packages/backend/src/spine/stampedMerge/README.md)「錨點與段落列跟著內文那筆寫入走」。
-> 反向：`packages/backend/scripts/revertBlockIds.ts`（同時把有綁定的段落連結寫回 `[[筆記#^id]]`）。細節與未完成項目：[批 3 盤點與切換設計](proposals/block-anchors-batch3-inventory-2026-11-07.md)。
+> 沒有反向轉換。細節與未完成項目：[批 3 盤點與切換設計](proposals/block-anchors-batch3-inventory-2026-11-07.md)。
 >
 > **批 3 收尾（2026-11-08）**：
 > - 搬成子筆記（區塊或選取範圍）時，範圍內其他區塊的錨點與區塊列（複習進度、標籤）一起搬進子筆記（`adoptAnchors` 的 `carry`）；復原時垃圾桶裡的子筆記握著的錨點，在正文回來後由同步接回（`takeBackStrandedAnchors`：文字完全相同且唯一才接）。
-> - 舊連結 `[[筆記#^id]]` 由同一個系統工作改寫成 `[[筆記/段落開頭]]`＋綁定（`services/blockLinkRewrite.ts`）：冪等、不改最近更新；找不到錨點、錨點不確定、段落在別的空間、段落沒有文字、標題不能放進連結的，原樣保留並列進報告，不猜。
+> - **段落連結只有一種**（2026-12-31 起）：`[[筆記/段落開頭]]`。舊的 `[[筆記#^id]]` 只有邊界認得（升級舊安裝、匯入資料夾、還原舊備份：`services/blockMarkerRepair.ts`），改寫成段落連結＋綁定，不改最近更新；找不到錨點、錨點不確定、段落在別的空間、段落沒有文字、標題不能放進連結的，保持原字並列進報告，不猜。App 裡打的 `[[筆記#^id]]` 是指到不存在標題的普通連結：開那篇筆記，文字不改。「Obsidian 相容」匯出與 Markdown zip 照舊寫 `^id`（給別的軟體看的格式）。
 > - 單篇匯出的段落連結三種寫法（`@onden/markdown` `partLinkExport.ts`；`export-preview` 的 `part_links`，前端兩個選單項目）：預設「筆記連結＋段落文字」、轉成腳註附原文、Obsidian 相容（連結寫回 `[[筆記#^id]]`，本篇被連的段落行尾寫 ` ^id`；指到別篇的段落要連同那篇一起匯出）。工作區 Markdown zip 把每段有效錨點寫成行尾 ` ^id`，匯入讀回同一個錨點（備份仍用旁檔）。
 > - 摘錄（引文＋來源行）一寫進筆記，伺服器就替它建錨點（`anchorExcerpts`）；匯出時用 `![[筆記/開頭]]` 嵌入的摘錄也會展開成引文與來源連結。
 > - 取消放置任務後，那行的錨點直接標為找不到（`retireAnchor`），不留指向相似段落的「可能在這裡」；兩段只差一字的相鄰段落，錨點查詢先讓留在原位的錨點佔住區塊、再依原順序查，不會對到錯的段落。

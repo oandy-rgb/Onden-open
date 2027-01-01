@@ -124,6 +124,13 @@ describe.skipIf(!isTestDb)("typing marks of a note and its rooms", () => {
     expect(edits.filter((e) => Number(e.split(":")[1]) > b.typing!.taken[a.client_id]!)).toEqual([`${a.client_id}:2`]);
   });
 
+  it("a joiner knows the day of every editor the room has named, one that has typed nothing too: its later typing can be recorded", async () => {
+    const id = await newNote("note");
+    const a = await enter(ann, id);
+    const b = await enter(bo, id);
+    expect(b.typing?.born[a.client_id]).toBe(day(new Date()));
+  });
+
   it("a join does not end the room over typing that can no longer be stored: the joiner gets in, without `typing`", async () => {
     const id = await newNote("note");
     const eve = await persistActor(ws, { id: "", name: `eve-${randomUUID()}`, role: "editor", type: "human" });

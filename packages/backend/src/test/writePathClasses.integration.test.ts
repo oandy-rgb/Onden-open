@@ -394,7 +394,7 @@ const RUNS: Run[] = [
     verify: async ({ side }) => ((await q<{ m: unknown }>(`SELECT modules_confirmed AS m FROM workspaces WHERE id = $1`, [side.ws])).rows[0]!.m === null ? "modules_confirmed is still empty" : null),
   },
   { // a note as the Android bug left it (test/blockMarkerRepair.integration.test.ts): a split `{…} ^id` marker, its row hidden
-    keys: ["systemJob:block-marker-repair", "job:block-marker-repair", "boot:repairBlockMarkers"],
+    keys: ["systemJob:block-marker-repair", "job:block-marker-repair", "boot:repairBlockMarkers", "browserBoot:repairBlockMarkers"],
     prepare: async ({ side }) => {
       const noteId = randomUUID(), ref = `${randomUUID().replace(/\D/g, "").slice(0, 3)}ab1`;
       await seedQ(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown, anchor_form) VALUES ($1, $2, 'manual', 'content', $3, $4, $5, 0)`,

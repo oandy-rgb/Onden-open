@@ -12,13 +12,12 @@ import type { moveAnchorsForBodyChange } from "../services/blockAnchors/index.js
 import type { moveAnchors } from "../services/blockAnchors/mapping.js";
 import type { insertAnchors } from "../services/blockAnchors/store.js";
 import type { moveBlockToChildNote } from "../services/blockChildNote.js";
-import type { convertBlockIds, revertBlockIds } from "../services/blockIdMigration.js";
+import type { convertBlockIds } from "../services/blockIdMigration.js";
 import type { rewriteOldBlockLinks } from "../services/blockLinkRewrite.js";
 import type { blockQuerySql, paragraphRowsOf, syncBlockNodes } from "../services/blockNodes.js";
 import type { deriveFromBody } from "../services/bodyDerivation.js";
 import type { readLeftOut } from "../services/exportLeftOut.js";
 import type { exportedNoteFile, exportedSingleNoteFile, rewriteLinks, writeVault } from "../services/exportZip.js";
-import type { syncNoteBlockRefs } from "../services/noteBlockRefs.js";
 import type { setChromeBlocks } from "../services/siteConfig.js";
 import type { writeZip } from "../services/zip.js";
 
@@ -26,10 +25,10 @@ type Doors = {
   syncBlockTasks: typeof syncBlockTasks; carryEmbeddedPictures: typeof carryEmbeddedPictures; publishedNames: typeof publishedNames; redactPayloadNodes: typeof redactPayloadNodes;
   buildSingleNoteHtml: typeof buildSingleNoteHtml; buildAndEnqueueSnapshot: typeof buildAndEnqueueSnapshot; buildCandidate: typeof buildCandidate; pacedArchive: typeof pacedArchive;
   buildFullBackup: typeof buildFullBackup; moveAnchorsForBodyChange: typeof moveAnchorsForBodyChange; moveAnchors: typeof moveAnchors; insertAnchors: typeof insertAnchors;
-  moveBlockToChildNote: typeof moveBlockToChildNote; convertBlockIds: typeof convertBlockIds; revertBlockIds: typeof revertBlockIds; rewriteOldBlockLinks: typeof rewriteOldBlockLinks;
+  moveBlockToChildNote: typeof moveBlockToChildNote; convertBlockIds: typeof convertBlockIds; rewriteOldBlockLinks: typeof rewriteOldBlockLinks;
   blockQuerySql: typeof blockQuerySql; paragraphRowsOf: typeof paragraphRowsOf; syncBlockNodes: typeof syncBlockNodes; deriveFromBody: typeof deriveFromBody;
   readLeftOut: typeof readLeftOut; exportedNoteFile: typeof exportedNoteFile; exportedSingleNoteFile: typeof exportedSingleNoteFile; rewriteLinks: typeof rewriteLinks;
-  writeVault: typeof writeVault; syncNoteBlockRefs: typeof syncNoteBlockRefs; setChromeBlocks: typeof setChromeBlocks; writeZip: typeof writeZip;
+  writeVault: typeof writeVault; setChromeBlocks: typeof setChromeBlocks; writeZip: typeof writeZip;
 };
 
 export async function neverCalled(any: never, ws: string, doors: Doors): Promise<void> {
@@ -99,8 +98,6 @@ export async function neverCalled(any: never, ws: string, doors: Doors): Promise
   await d.insertAnchors(ws, ws, "", [], any);
   // @ts-expect-error scope: a job asked for one workspace would rewrite all of them
   await d.convertBlockIds(any);
-  // @ts-expect-error scope
-  await d.revertBlockIds(any);
   // @ts-expect-error scope
   await d.rewriteOldBlockLinks(any);
 }

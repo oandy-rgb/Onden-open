@@ -134,18 +134,19 @@ describe("ondenMarkdown", () => {
     }
   });
 
-  it("points wikilinks where the renderer says, with block ids split off", () => {
+  it("points wikilinks where the renderer says, with headings split off", () => {
     const seen: WikilinkTarget[] = [];
     const out = html("See [[Plan#^step-2|the step]] and [[Other]].", "published", (link) => {
       seen.push(link);
-      return `/site/${link.target.toLowerCase()}/${link.blockId ? `#${link.blockId}` : ""}`;
+      return `/site/${link.target.toLowerCase()}/${link.heading ? `#${link.heading}` : ""}`;
     });
-    expect(seen).toEqual([{ target: "Plan", blockId: "step-2", heading: null }, { target: "Other", blockId: null, heading: null }]);
-    expect(out).toContain('href="/site/plan/#step-2"');
+    expect(seen).toEqual([{ target: "Plan", heading: "^step-2" }, { target: "Other", heading: null }]);
+    expect(out).toContain('href="/site/plan/#^step-2"');
     expect(out).toContain(">the step</a>");
     const plain = html("[[Plan#^step-2]] and [[#^here]]", "published", (l) => (l.target ? `/site/${l.target}/` : "#"));
-    expect(plain).toContain(">Plan</a>");
-    expect(plain).toContain(">^here</a>");
+    // an old `#^id` is not a paragraph link: it reads as written
+    expect(plain).toContain(">Plan#^step-2</a>");
+    expect(plain).toContain(">#^here</a>");
     expect(html("See [[Other]].")).toContain("[[Other]]"); // no resolver: text
   });
 

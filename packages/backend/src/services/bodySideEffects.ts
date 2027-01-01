@@ -97,7 +97,7 @@ async function showOverKeptVersions(workspaceId: string, nodeId: string): Promis
  *
  * In the transaction (commits or rolls back with the write): wikilink edges
  * (the note's own, and after a rename the ones into it), block
- * nodes (services/blockNodes.ts), the anchor id index (noteBlockRefs.ts), block anchors (services/blockAnchors), the backup intent, module content hooks (search embedding,
+ * nodes (services/blockNodes.ts), block anchors (services/blockAnchors), the backup intent, module content hooks (search embedding,
  * media ownership) and the durable cascade intent. After commit: the
  * dispatcher re-derives inline attributes and frontmatter from the new body.
  */

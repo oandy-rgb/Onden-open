@@ -1,7 +1,6 @@
 import { Eraser } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { t as translate, useT } from "../../lib/i18n";
-import { revealBlockInNote } from "../../lib/noteReveal";
 import { scrollToSuggestionBar } from "../../lib/noteChatDom";
 import { aiLabel } from "../../lib/actorLabel";
 import { waysOf, wouldOnlyWait } from "../../lib/handToAi";
@@ -73,8 +72,7 @@ export function NoteAiConversation({ node, ai, onSelectNode, onRevealNote, colla
     if (el && turn && answered) el.scrollTop = turn.offsetTop - el.offsetTop;
   }, [answered, last]);
 
-  const openSource = (source: { node_id: string; block_id: string | null }) => {
-    if (source.block_id) revealBlockInNote(source.node_id, source.block_id);
+  const openSource = (source: { node_id: string }) => {
     if (source.node_id === node.id) onRevealNote?.();
     else onSelectNode(source.node_id);
   };

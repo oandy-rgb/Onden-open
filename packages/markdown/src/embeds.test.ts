@@ -13,11 +13,11 @@ function html(markdown: string, embeds: boolean): string {
 }
 
 describe("![[…]] embeds", () => {
-  it("parses the note part, block id and label", () => {
-    expect(parseEmbed("2025-12-08 09.58.38.excalidraw")).toMatchObject({ target: "2025-12-08 09.58.38.excalidraw", blockId: null, label: null });
-    expect(parseEmbed("Note#^abc-1|see")).toMatchObject({ target: "Note", blockId: "abc-1", label: "see" });
-    expect(parseEmbed("Note#Heading")).toMatchObject({ target: "Note", blockId: null, heading: "Heading" });
-    expect(parseEmbed("Note#^b1")).toMatchObject({ target: "Note", blockId: "b1", heading: null });
+  it("parses the note part, heading and label", () => {
+    expect(parseEmbed("2025-12-08 09.58.38.excalidraw")).toMatchObject({ target: "2025-12-08 09.58.38.excalidraw", heading: null, label: null });
+    expect(parseEmbed("Note#^abc-1|see")).toMatchObject({ target: "Note", heading: "^abc-1", label: "see" });
+    expect(parseEmbed("Note#Heading")).toMatchObject({ target: "Note", heading: "Heading" });
+    expect(parseEmbed("Note#^b1")).toMatchObject({ target: "Note", heading: "^b1" });
     expect(parseEmbed("Note|label")).toMatchObject({ target: "Note", heading: null, label: "label" });
     expect(embedLabel(parseEmbed("x.excalidraw"))).toBe("x");
     expect(embedLabel(parseEmbed("x.excalidraw|My pic"))).toBe("My pic");

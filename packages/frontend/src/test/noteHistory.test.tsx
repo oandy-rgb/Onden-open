@@ -584,7 +584,7 @@ describe("the days a note changed", () => {
 
 describe("a [[link]] in the history is followed as in the note", () => {
   it.each([["to no note", null], ["to a note", "n2"]] as const)("a link %s goes to the workspace's one follow", async (_, id) => {
-    const follow = vi.fn(async (...args: unknown[]) => { (args[4] as { openNote: (opened: string) => void }).openNote("opened"); });
+    const follow = vi.fn(async (...args: unknown[]) => { (args[3] as { openNote: (opened: string) => void }).openNote("opened"); });
     const other: ContentNode = { ...node, id: "n2", title: "沒有這一篇", slug: "other" };
     const onOpenNote = vi.fn(), onClose = vi.fn();
     const body = "看 [[沒有這一篇]]";
@@ -597,7 +597,7 @@ describe("a [[link]] in the history is followed as in the note", () => {
       </FollowWikilink>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "沒有這一篇" }));
-    expect(follow).toHaveBeenCalledWith(id ? other.slug : "沒有這一篇", id, expect.objectContaining({ id: "n1" }), undefined, { openNote: expect.any(Function) });
+    expect(follow).toHaveBeenCalledWith(id ? other.slug : "沒有這一篇", id, expect.objectContaining({ id: "n1" }), { openNote: expect.any(Function) });
     expect(onOpenNote).toHaveBeenCalledExactlyOnceWith("opened");
     expect(onClose).toHaveBeenCalled();
   });

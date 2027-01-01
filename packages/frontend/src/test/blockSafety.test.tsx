@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// 段落引用的安全網: 被引用次數（編輯器的數字、刪除提示）、已刪除的救回、
-// 複製的段落連結貼上時才綁定到那一段 (lib/blockSafety).
+// 段落引用的安全網: 被引用次數（編輯器的數字、刪除提示）、複製的段落連結貼上時才綁定到那一段 (lib/blockSafety).
 
 // The screens under test load data on mount; the network is down for the whole file (helpers/offlineNetwork.ts).
 import "./helpers/offlineNetwork";
@@ -9,25 +8,20 @@ import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
-import type { ContentNode } from "../lib/api";
 
 
 vi.mock("../lib/data/onlineWrite", async (importOriginal) => ({ ...await importOriginal<typeof import("../lib/data/onlineWrite")>(), sendWrite: vi.fn() }));
 
-const { reads, noteWriter, blockLinkWriter } = await import("../lib/data");
+const { reads, blockLinkWriter } = await import("../lib/data");
 const { editorBlocks } = await import("../lib/editorBlocks");
 const { editorAnchors, setEditorAnchors } = await import("../lib/editorAnchors");
 const { replaceAllAnchors } = await import("../lib/blockAnchorStore");
 const { useBlockCitations } = await import("../hooks/useBlockCitations");
 const { editorCitations, setCitations, removedCitedCounts } = await import("../lib/blockSafety");
 const { groupCitations, citationCount } = await import("../lib/blockSafety");
-const { deletedBlockFrom, withBlockRestored, findDeletedBlock } = await import("../lib/blockSafety");
 const { pasteBlockLink } = await import("../lib/blockSafety");
 const { recentBlocksStore } = await import("../lib/recentBlocksStore");
-const { mountEmbed } = await import("../lib/embedDom");
-const { resolveEmbed } = await import("../lib/embeds");
 const { resetDrawingCache } = await import("../lib/embedSources");
-const { resetBlockHomeCache } = await import("../lib/blockHome");
 const { getAppState, resetAppState } = await import("../lib/appStore");
 const { default: BlockCitationsMenu } = await import("../components/BlockCitationsMenu");
 
@@ -39,7 +33,7 @@ const row = (block_ref: string, source_title: string, uses = 1) => ({ block_ref,
 const toasts = () => getAppState().toasts;
 
 beforeEach(() => { resetAppState(); recentBlocksStore.save([]); });
-afterEach(() => { vi.restoreAllMocks(); resetDrawingCache(); resetBlockHomeCache(); replaceAllAnchors([]); });
+afterEach(() => { vi.restoreAllMocks(); resetDrawingCache(); replaceAllAnchors([]); });
 
 describe("citation rows", () => {
   it("group by paragraph and count every citing place", () => {
@@ -159,156 +153,6 @@ describe("the citing-notes list", () => {
     expect(getByText(/Cited here 3 times/)).toBeTruthy();
     fireEvent.click(getByText(/Two/));
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ source_title: "Two" }));
-  });
-});
-
-describe("a deleted paragraph comes back from the note's history", () => {
-  const now = "# Title\n\nfirst\n\nlast\n";
-  const older = "# Title\n\nfirst\n\nthe lost words\n\nlast\n";
-  // The anchors the server holds for note a1: "first" is still valid; gone1 (the lost words) was deleted, and remembers what it said.
-  const held = (noteId = "a1") => replaceAllAnchors([
-    { anchor_id: "a1", note_id: noteId, from: 9, to: 14, status: "valid", candidate_from: null, candidate_to: null, quote: "first" },
-    { anchor_id: "gone1", note_id: noteId, from: 0, to: 0, status: "lost", candidate_from: null, candidate_to: null, quote: "the lost words" }, // a lost anchor stands nowhere
-  ]);
-
-  it("takes the newest version that had its words and puts it after the paragraph that preceded it", () => {
-    const block = deletedBlockFrom([{ markdown: now }, { markdown: older }, { markdown: "very old the lost words" }], "the lost words", now, [{ id: "a1", from: 9, to: 14 }])!;
-    expect(block).toEqual({ text: "the lost words", after: "a1", before: null });
-    expect(withBlockRestored(now, block, [{ id: "a1", from: 9, to: 14 }])).toBe(older);
-  });
-
-  describe("where it goes is read from the history version (a lost anchor has no position to read)", () => {
-    it("after the nearest paragraph before it that the note still has, found by its words, wherever it stands now", () => {
-      const grown = "# Title\n\na new paragraph above\n\nfirst\n\nlast\n";
-      const at = grown.indexOf("first");
-      const anchors = [{ id: "a1", from: at, to: at + 5 }];
-      const block = deletedBlockFrom([{ markdown: older }], "the lost words", grown, anchors)!;
-      expect(block).toMatchObject({ after: "a1", before: null });
-      expect(withBlockRestored(grown, block, anchors)).toBe("# Title\n\na new paragraph above\n\nfirst\n\nthe lost words\n\nlast\n");
-    });
-    it("every paragraph before it was rewritten or is gone: before the nearest one after it that the note still has", () => {
-      const current = "# Title\n\nfirst, rewritten\n\nlast\n";
-      const at = current.indexOf("last");
-      const anchors = [{ id: "z1", from: at, to: at + 4 }];
-      const block = deletedBlockFrom([{ markdown: older }], "the lost words", current, anchors)!;
-      expect(block).toMatchObject({ after: null, before: "z1" });
-      expect(withBlockRestored(current, block, anchors)).toBe("# Title\n\nfirst, rewritten\n\nthe lost words\n\nlast\n");
-    });
-    // The anchors are the note's paragraphs as held now; `at` finds one by its words in the text.
-    const anchorsFor = (current: string, ...words: string[]) => words.map((w, i) => ({ id: `w${i}`, from: current.indexOf(w), to: current.indexOf(w) + w.length }));
-    const goesAfter = (older: string, current: string, ...words: string[]) => deletedBlockFrom([{ markdown: older }], "the lost words", current, anchorsFor(current, ...words))!;
-
-    it("tags and ids at the end of a paragraph do not matter, on either side", () => {
-      expect(goesAfter("first {考點}\n\nthe lost words\n\nlast\n", "first\n\nlast\n", "first")).toMatchObject({ after: "w0" }); // the old text had a tag, the note's paragraph has none
-      expect(goesAfter("first\n\nthe lost words\n\nlast\n", "first {考點}\n\nlast\n", "first {考點}")).toMatchObject({ after: "w0" }); // the note's paragraph has a tag, the old text had none
-      expect(goesAfter("first ^ffb6f7\n\nthe lost words\n\nlast\n", "first\n\nlast\n", "first")).toMatchObject({ after: "w0" }); // a trailing ^id mark
-      expect(goesAfter("first\n\nthe lost words\n\nlast {考點}\n", "other\n\nlast\n", "last")).toMatchObject({ before: "w0" }); // forward, tag in the old text
-    });
-    it("headings and list items, with or without their marker in the paragraph's range", () => {
-      expect(goesAfter("# Head\n\nthe lost words\n\nlast\n", "# Head\n\nlast\n", "# Head")).toMatchObject({ after: "w0" });
-      expect(goesAfter("# Head\n\nthe lost words\n\nlast\n", "# Head\n\nlast\n", "Head")).toMatchObject({ after: "w0" });
-      // the last item of a list stands before it; the first item of a list stands after it
-      expect(goesAfter("- a\n- b\n\nthe lost words\n", "- a\n- b\n", "- b")).toMatchObject({ after: "w0" });
-      expect(goesAfter("- a\n- b\n\nthe lost words\n", "- a\n- b\n", "b")).toMatchObject({ after: "w0" });
-      expect(goesAfter("the lost words\n\n- a\n- b\n", "- a\n- b\n", "a")).toMatchObject({ before: "w0" });
-      expect(goesAfter("the lost words\n\n1. a\n2. b\n", "1. a\n2. b\n", "1. a")).toMatchObject({ before: "w0" });
-    });
-    it("line ends written \\r\\n in the old text or in the note", () => {
-      expect(goesAfter("first\r\n\r\nthe lost words\r\n\r\nlast\r\n", "first\n\nlast\n", "first")).toMatchObject({ after: "w0" });
-      expect(goesAfter("first\n\nthe lost words\n\nlast\n", "first\r\n\r\nlast\r\n", "first")).toMatchObject({ after: "w0" });
-    });
-    it("two paragraphs with the same words: the one in the same order among its twins as in the old text", () => {
-      const current = "dup\n\nmiddle\n\ndup\n\nend\n";
-      const both = (older: string) => deletedBlockFrom([{ markdown: older }], "the lost words", current, [{ id: "d1", from: 0, to: 3 }, { id: "d2", from: current.indexOf("dup", 4), to: current.indexOf("dup", 4) + 3 }])!;
-      expect(both("dup\n\nmiddle\n\ndup\n\nthe lost words\n\nend\n")).toMatchObject({ after: "d2" }); // it followed the second
-      expect(both("dup\n\nthe lost words\n\nmiddle\n\ndup\n\nend\n")).toMatchObject({ after: "d1" }); // it followed the first
-    });
-    it("nothing on either side is left: the end of the note", () => {
-      const current = "# Title\n\nfirst, rewritten\n\nlast, rewritten\n";
-      const anchors = [{ id: "a1", from: 9, to: 26 }, { id: "z1", from: 28, to: 44 }];
-      const block = deletedBlockFrom([{ markdown: older }], "the lost words", current, anchors)!;
-      expect(block).toMatchObject({ after: null, before: null });
-      expect(withBlockRestored(current, block, anchors)).toBe(`${current.trimEnd()}\n\nthe lost words\n`);
-    });
-  });
-
-  it("restores the whole paragraph even when the anchor only remembers its first words", () => {
-    const long = "the lost words and then a very long rest of the paragraph";
-    const block = deletedBlockFrom([{ markdown: `${now}\n${long}\n` }], "the lost words", now)!;
-    expect(block.text).toBe(long);
-  });
-
-  it("appends at the end when nothing before it survives, and does nothing when it is already back", () => {
-    const block = deletedBlockFrom([{ markdown: "gone words\n" }], "gone words", "other\n")!;
-    expect(block.after).toBeNull();
-    expect(withBlockRestored("other\n", block)).toBe("other\n\ngone words\n");
-    expect(withBlockRestored("gone words\n", block)).toBe("gone words\n");
-    expect(deletedBlockFrom([{ markdown: older }], "the lost words", older)).toBeNull();
-  });
-
-  it("is null with no version that had it, no words to look for, and when the history cannot be read", async () => {
-    expect(deletedBlockFrom([{ markdown: now }], "the lost words", now)).toBeNull();
-    expect(deletedBlockFrom([{ markdown: older }], "  ", now)).toBeNull();
-    held();
-    vi.spyOn(reads.notes, "rawVersions").mockRejectedValue(new Error("offline"));
-    expect(await findDeletedBlock("a1", "gone1", now)).toBeNull();
-  });
-
-  it("an anchor that is not lost (or unknown) has nothing to restore", async () => {
-    held();
-    vi.spyOn(reads.notes, "rawVersions").mockResolvedValue([{ markdown: older }] as never);
-    expect(await findDeletedBlock("a1", "a1", now)).toBeNull();
-    expect(await findDeletedBlock("a1", "nope", now)).toBeNull();
-    expect(await findDeletedBlock("a1", "gone1", now)).toEqual({ text: "the lost words", after: "a1", before: null });
-  });
-
-  const alpha = { id: "a1", title: "Alpha", slug: "alpha", markdown: now, node_type: "content" } as unknown as ContentNode;
-  const mount = (canRestore: boolean) => {
-    const el = document.createElement("div");
-    document.body.append(el);
-    mountEmbed(el, resolveEmbed("Alpha#^gone1", null, [alpha]), {
-      nodes: [alpha], canRestoreBlock: canRestore ? () => true : undefined,
-    });
-    return el;
-  };
-
-  it("an embed shows 「已刪除」, and 「救回」 only where the history has it and the reader may edit", async () => {
-    held();
-    vi.spyOn(reads.notes, "blockHome").mockResolvedValue(null);
-    const versions = vi.spyOn(reads.notes, "rawVersions").mockResolvedValue([{ markdown: older }] as never);
-    const readOnly = mount(false);
-    await waitFor(() => expect(readOnly.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted"));
-    expect(readOnly.querySelector(".md-embed-restore")).toBeNull();
-    expect(versions).not.toHaveBeenCalled();
-
-    const editable = mount(true);
-    await waitFor(() => expect(editable.querySelector(".md-embed-restore")).not.toBeNull());
-    expect(editable.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted · Put the paragraph back");
-  });
-
-  it("without any version holding it, an editor sees only 「已刪除」", async () => {
-    held();
-    vi.spyOn(reads.notes, "blockHome").mockResolvedValue(null);
-    vi.spyOn(reads.notes, "rawVersions").mockResolvedValue([{ markdown: now }] as never);
-    const editable = mount(true);
-    await waitFor(() => expect(editable.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted"));
-    await act(async () => { await Promise.resolve(); });
-    expect(editable.querySelector(".md-embed-restore")).toBeNull();
-  });
-
-  it("pressing 「救回」 writes the paragraph back to the note as an ordinary edit", async () => {
-    held();
-    vi.spyOn(reads.notes, "blockHome").mockResolvedValue(null);
-    vi.spyOn(reads.notes, "rawVersions").mockResolvedValue([{ markdown: older }] as never);
-    const patch = vi.spyOn(noteWriter, "patch").mockResolvedValue(undefined as never);
-    const { setAppState } = await import("../lib/appStore");
-    setAppState((s) => ({ data: { ...s.data, nodes: [alpha] } }));
-    const editable = mount(true);
-    await waitFor(() => expect(editable.querySelector(".md-embed-restore")).not.toBeNull());
-    fireEvent.click(editable.querySelector(".md-embed-restore")!);
-    await waitFor(() => expect(patch).toHaveBeenCalled());
-    expect(patch).toHaveBeenCalledWith("a1", { markdown: older }, { baseMarkdown: now });
-    await waitFor(() => expect(toasts().some((t) => t.message === "Restored the paragraph" && t.action?.label === "Undo")).toBe(true));
   });
 });
 

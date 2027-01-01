@@ -1,9 +1,9 @@
 import { syntaxTree } from "@codemirror/language";
 import { type Extension, type Range, StateEffect } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
-import { cutToGraphemes, blockLinkShown, scanWikilinks, splitBlockLink, splitWikilink, type BlockLinkRead } from "@onden/markdown";
+import { cutToGraphemes, blockLinkShown, scanWikilinks, splitWikilink, type BlockLinkRead } from "@onden/markdown";
 import { watchAnchors } from "./blockAnchorStore";
-import { legacyBlockWords, partLinkSlash, readPartLink, type PartLinkContext } from "./blockLinks";
+import { partLinkSlash, readPartLink, type PartLinkContext } from "./blockLinks";
 import { t } from "./i18n";
 import { loadPartLinks } from "./partLinkModule";
 import { refreshEmbeds } from "./editorEmbeds";
@@ -52,27 +52,14 @@ export function editorPartLinks(context: () => PartLinkContext): Extension {
     const ctx = context();
     const self = ctx.from?.id ?? null;
     const ranges: Range<Decoration>[] = [];
-    // The note's own text only when a `[[#^id]]` asks for it.
-    let selfText: string | undefined;
-    const reading = { ...ctx, get selfMarkdown() { return selfText ??= state.doc.toString(); } };
     for (const { from, to } of view.visibleRanges) {
       for (let pos = from; pos <= to;) {
         const line = state.doc.lineAt(pos);
         pos = line.to + 1;
-        if (!line.text.includes("[[") || !(line.text.includes("/") || line.text.includes("#^"))) continue;
+        if (!line.text.includes("[[") || !line.text.includes("/")) continue;
         for (const m of scanWikilinks(line.text)) {
           const { target, alias } = splitWikilink(m.body);
           if (alias !== null) continue;
-          // The old `[[Note#^id]]`: the `#^id` is never shown; in its place stand the start of the paragraph's words.
-          const old = splitBlockLink(m.body);
-          if (old) {
-            const at = line.from + m.start + 2 + old.target.length;
-            if (/Code/.test(syntaxTree(state).resolveInner(at, 1).name)) continue;
-            const words = legacyBlockWords(m.body, reading);
-            const tail = words !== null && old.target !== "" && words.startsWith(`${old.target} › `) ? words.slice(old.target.length + 3) : null;
-            ranges.push(Decoration.replace(tail ? { widget: new PartWords(tail, true, false) } : {}).range(at, at + 2 + old.blockId.length));
-            continue;
-          }
           if (!target.includes("/")) continue;
           const slash = partLinkSlash(target, ctx);
           if (slash < 0) continue;

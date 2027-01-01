@@ -18,9 +18,9 @@ import { visit } from "unist-util-visit";
 import { createHash } from "node:crypto";
 import {
   TRUSTED_EMBED_HOSTS, EMBED_IFRAME_ATTRS, EMBED_DEFAULT_TITLE, rehypeMediaSvgLinks, isSafeLinkHref, classifyMedia, toEmbedUrl, liteEmbedOf, liteEmbedHast, audioSpeedLabel, AUDIO_SPEED_CLASS, AUDIO_SPEED_ATTR, ga4InlineScript, isGa4Id, escapeHtml,
-  servedBlockTarget, servedPartLink, splitWikilink, sitePathFor, headingFragment, expandSteps, frozenQueryBlock, isQueryBlockLang,
+  servedLinkTarget, servedPartLink, splitWikilink, sitePathFor, headingFragment, expandSteps, frozenQueryBlock, isQueryBlockLang,
   diagramSvgTree, diagramHast, type DiagramLayout,
-  type FrozenQueryBlock, type FrozenQueryRow, type BlockServedPage, type WikilinkTarget,
+  type FrozenQueryBlock, type FrozenQueryRow, type ServedPage, type WikilinkTarget,
 } from "@onden/markdown";
 import { ondenMarkdown } from "@onden/markdown/full";
 import { siteWords } from "./siteWords.js";
@@ -227,7 +227,7 @@ function rehypeExportElements() {
 
 /** Where md2html's [[links]] point. `pages`: the served site (the snapshot
  *  minus takedowns, servedSite.ts) — a link opens the page it names there
- *  (servedBlockTarget) at the page's served address (sitePathFor), and a link
+ *  (servedLinkTarget) at the page's served address (sitePathFor), and a link
  *  naming no page of it is plain text. `[[Page#Heading]]` adds the heading's
  *  anchor on that page (headingFragment, read from the page's markdown); a
  *  same-page `[[#Heading]]` is the anchor alone. `from`: the page being rendered (its
@@ -236,7 +236,7 @@ function rehypeExportElements() {
  *  may be hosted under any base path (a GitHub Pages project site serves it
  *  under /<repo>/); otherwise the site path `/site/<slug>`. */
 export type SiteLinks = {
-  pages: readonly BlockServedPage[]; from?: string | null; relative?: boolean;
+  pages: readonly ServedPage[]; from?: string | null; relative?: boolean;
   /** The rendered note's frozen query blocks (D113); omitted, the page
    *  `from` names carries them (a page of the served site). */
   queryBlocks?: readonly FrozenQueryBlock[];
@@ -282,17 +282,13 @@ function frozenQueryHast(block: FrozenQueryBlock | null, links: SiteLinks | unde
 
 const UNRESOLVED_HREF = "#onden-unresolved-wikilink";
 
-function siteHref({ links, markdown }: SiteExport, { target, blockId, heading }: WikilinkTarget): string {
-  // `[[#Heading]]`: on the page being rendered. (A `[[#^id]]` has no id in
-  // static HTML to point at — data-block-id is not one — so it stays text.)
+function siteHref({ links, markdown }: SiteExport, { target, heading }: WikilinkTarget): string {
+  // `[[#Heading]]`: on the page being rendered.
   if (!target) return (heading && headingFragment(markdown, heading)) || UNRESOLVED_HREF;
   // `[[筆記/段落開頭]]`: the page it names, at the heading when the part is one (partLink: the site has no anchors).
   const part = links ? partLink(target, links) : null;
   if (part) return (links!.relative ? `../${part.page.slug}/` : sitePathFor(part.page.id, links!.pages)!) + (part.heading && typeof part.page.markdown === "string" ? headingFragment(part.page.markdown, part.heading) ?? "" : "");
-  const body = blockId ? `${target}#^${blockId}` : target;
-  // `[[Note#^id]]` whose note no longer holds the block opens the published
-  // note that does (servedBlockTarget); only served pages are looked in.
-  const page = links ? servedBlockTarget(body, links.pages, links.from)?.page ?? null : null;
+  const page = links ? servedLinkTarget(target, links.pages, links.from) : null;
   if (!page) return UNRESOLVED_HREF;
   const fragment = heading && typeof page.markdown === "string" ? headingFragment(page.markdown, heading) ?? "" : "";
   return (links!.relative ? `../${page.slug}/` : sitePathFor(page.id, links!.pages)!) + fragment;

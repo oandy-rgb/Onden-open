@@ -1,5 +1,5 @@
 // `![[…]]` embeds: the grammar every surface reads them with. Obsidian writes
-// `![[name]]` to show a note, a block (`![[name#^id]]`), an image or a
+// `![[name]]` to show a note, a block (`![[name#Heading]]`), an image or a
 // drawing in place. Onden renders drawings (handwriting notes, Obsidian
 // Excalidraw imports) and shows notes, headings and blocks in place (the app
 // only: the published site links them).
@@ -19,7 +19,6 @@
 // so `![[x]]` never reaches remark-wiki-link and stays text until this runs.
 
 import { INK_REGION_PLAIN_NAME, scanWikilinks } from "./text.js";
-import { BLOCK_ID_PATTERN } from "./blockId.js";
 import { parseInkRegion, type InkRegion } from "./inkRegion.js";
 import { nodeRefId } from "./nodeRef.js";
 
@@ -29,16 +28,12 @@ import { nodeRefId } from "./nodeRef.js";
  *  `![[file.png]]`) is the kind the resolver can still grow into. */
 export type EmbedKind = "drawing" | "image" | "note" | "block";
 
-/** One `![[body]]` as written: the note part, the `#^block` id or the
- *  `#Heading` (never both), and the `|label` the author gave (null when none). `inkRegion`: the `|` part named a region of a
+/** One `![[body]]` as written: the note part, the `#Heading`, and the `|label` the author gave (null when none). `inkRegion`: the `|` part named a region of a
  *  handwriting page (inkRegion.ts) instead of a label. */
-export type EmbedRef = { body: string; target: string; blockId: string | null; heading: string | null; label: string | null; inkRegion: InkRegion | null };
+export type EmbedRef = { body: string; target: string; heading: string | null; label: string | null; inkRegion: InkRegion | null };
 
 /** One embed in a text: the span from `!` to `]]` and what it names. */
 export type EmbedMatch = EmbedRef & { start: number; end: number };
-
-// The one `^id` grammar (blockId.ts); which block an embed shows is its anchor's (embedExtract.ts).
-const BLOCK_ID = new RegExp(`#\\^(${BLOCK_ID_PATTERN})$`);
 
 /** Read an embed body (the text between `![[` and `]]`). */
 export function parseEmbed(body: string): EmbedRef {
@@ -47,10 +42,9 @@ export function parseEmbed(body: string): EmbedRef {
   const written = bar === -1 ? null : body.slice(bar + 1).trim() || null;
   const inkRegion = written === null ? null : parseInkRegion(written);
   const label = inkRegion ? null : written;
-  const block = BLOCK_ID.exec(link);
-  const [name = "", ...anchor] = (block ? link.slice(0, block.index) : link).split("#");
-  const heading = block ? null : anchor.join("#").trim() || null;
-  return { body, target: name.trim(), blockId: block ? block[1]! : null, heading, label, inkRegion };
+  const [name = "", ...anchor] = link.split("#");
+  const heading = anchor.join("#").trim() || null;
+  return { body, target: name.trim(), heading, label, inkRegion };
 }
 
 /** Every `![[…]]` in `text`, in order (linear: scanWikilinks). */

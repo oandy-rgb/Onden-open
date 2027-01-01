@@ -4,15 +4,14 @@
 // rule) are what the article frame switches use. No React here.
 import { validateDesign, type FrozenDesign, type SiteDesign, type SiteRow, type SiteTagPage } from "@onden/site";
 import {
-  bodyAfterTitle, drawnWikilinks, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractBlock, extractSection, firstImage, linkPlaces, noteSummary, plainExcerpt, plainText, readingMinutes, scanWikilinks,
-  servedBlockPage, servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
+  bodyAfterTitle, drawnWikilinks, compareChildren, diagramsBySource, mermaidSources, usesSteps, fenceInfoWord, fenceScanner, openingFenceInfo, extractSection, firstImage, linkPlaces, noteSummary, plainExcerpt, plainText, readingMinutes, scanWikilinks,
+  servedLinkTarget, sitePathFor, type ContextPiece, type DiagramLayout,
 } from "@onden/markdown";
 import { dateIdAt } from "../../lib/localDate";
 import { ancestorsOf } from "../../lib/treeWalk";
 import { nodeIndexOf, nodeOf } from "../../lib/nodeIndex";
 import { firstLine, isPlaceholderTitle, placeholderName } from "../../lib/noteLabel";
 import { siteRedirectsOf } from "../../lib/siteRedirects";
-import { withBlockIds } from "../../lib/publishedNode";
 import { formatSiteDay, makeT, type PublishedEdge, type PublishedNode, type SiteChrome } from "../templates";
 import { orderedNoteTree } from "../../lib/noteTree";
 
@@ -199,14 +198,8 @@ export type Backlink = { node: PublishedNode; places: BacklinkPlace[] };
 const EMBED_QUOTE_LENGTH = 34;
 
 /** What an embed of a part of `target` shows, as the start of its plain text. */
-function embedQuote(target: PublishedNode, embed: { blockId: string | null; heading: string | null }, nodes: readonly PublishedNode[]): string | null {
-  let part: string | null = null;
-  // A block the named page lost reads from the published page that holds it.
-  if (embed.blockId) {
-    const home = servedBlockPage(withBlockIds(target), embed.blockId, nodes.map(withBlockIds));
-    part = extractBlock(home.markdown, embed.blockId, home.part_anchors ?? []);
-  }
-  else if (embed.heading) part = extractSection(target.markdown, embed.heading)?.replace(/^[^\n]*\n?/, "") ?? null;
+function embedQuote(target: PublishedNode, embed: { heading: string | null }): string | null {
+  const part = embed.heading ? extractSection(target.markdown, embed.heading)?.replace(/^[^\n]*\n?/, "") ?? null : null;
   const text = part ? plainText(part) : "";
   return text ? plainExcerpt(text, EMBED_QUOTE_LENGTH) : null;
 }
@@ -278,7 +271,7 @@ export function backlinksOf(node: PublishedNode, nodes: readonly PublishedNode[]
     const places = linkPlaces(source.markdown, {
       isTarget: (body) => servedLinkTarget(body, nodes, source.id)?.id === node.id,
       isEmbed: (body) => embedded.has(body),
-    }).map((p): BacklinkPlace => (p.kind === "link" ? p : { kind: "embed", quote: embedQuote(node, p.embed, nodes) }));
+    }).map((p): BacklinkPlace => (p.kind === "link" ? p : { kind: "embed", quote: embedQuote(node, p.embed) }));
     out.push({ node: source, places });
   }
   return out;

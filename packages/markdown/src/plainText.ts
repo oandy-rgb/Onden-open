@@ -44,7 +44,7 @@ export function stripLineMarker(line: string): string {
  *  anchor, a heading's `#` read as " › ". */
 export function wikilinkLabel(body: string): string {
   const { target, alias } = splitWikilink(body);
-  return (alias ?? target.replace(/#\^[^\s\]|]*$/, "").replace(/#/g, " › ")).replace(/[\u0001\u0002]/g, "");
+  return (alias ?? target.replace(/#/g, " › ")).replace(/[\u0001\u0002]/g, "");
 }
 
 /** Inline markup down to the words a reader sees: images dropped, links and

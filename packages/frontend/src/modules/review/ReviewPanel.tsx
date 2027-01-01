@@ -373,8 +373,8 @@ function ReviewSession({ online, onClose, onOpenNode, onGraded, scope = ALL, sco
   }, [onOpenNode, onClose]);
   const openSource = useCallback((card: Card) => openNote(card.node_id, card.block?.ref), [openNote]);
   const linkNodes = useLinkNodes();
-  const openLinked = useCallback((_slug: string, nodeId: string | null, blockId?: string) => {
-    if (nodeId) openNote(nodeId, blockId);
+  const openLinked = useCallback((_slug: string, nodeId: string | null) => {
+    if (nodeId) openNote(nodeId);
   }, [openNote]);
 
   // Both sides can show a card, but only the active side owns the window's shortcuts.

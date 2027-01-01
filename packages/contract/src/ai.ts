@@ -90,7 +90,7 @@ export type NoteSuggestion = {
 };
 
 /** A note the AI read for an answer, with the paragraph it linked, if any. */
-export type ChatSource = { node_id: string; title: string; block_id: string | null };
+export type ChatSource = { node_id: string; title: string };
 
 /** One request the reader sent to an AI, on any note: a row of the AI page (GET /api/agent-sessions). Names, state and
  *  times only; never the question, the answer or a note's text. */

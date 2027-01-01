@@ -414,9 +414,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
 
   const centerOverview = {
     ...overview,
-    openWikilink: (...[label, targetId, from, blockId]: Parameters<typeof overview.openWikilink>) => {
+    openWikilink: (...[label, targetId, from]: Parameters<typeof overview.openWikilink>) => {
       const open = splitView.linkDestination("left", overview.openHere);
-      return overview.openWikilink(label, targetId, from, blockId, { openNote: open });
+      return overview.openWikilink(label, targetId, from, { openNote: open });
     },
   };
 

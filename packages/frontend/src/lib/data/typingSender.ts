@@ -22,12 +22,13 @@ import { randomUUID } from "../uuid";
 import { withTabLock } from "../webLock";
 import type { SavedTasks } from "@onden/contract";
 import { carriedBy } from "./cardFate";
+import { keepWordsAndTell } from "./keptWords";
 import { serverTruth } from "./serverTruthLoad";
 import { withNoteText } from "./storeOps";
 import { openTyping, strandedTyping, unsentTypingNotes, type TypingSend, type TypingSession } from "./typingRecord";
 import { classifyWriteFailure, writeFailureMessage } from "./writeErrors";
 import { WRITE_ATTEMPT_DEADLINE_MS, queueTypingDue } from "./writeQueue";
-import { getRecoveryWrites, preserveDirectRejection, refreshRecoveryWrites, rememberPartlyInNote, removeRecoveryWrite, settleAcceptedSave } from "./writeRecovery";
+import { getRecoveryWrites, refreshRecoveryWrites, rememberPartlyInNote, removeRecoveryWrite, settleAcceptedSave } from "./writeRecovery";
 
 /** What became of the latest delivery of an open editor's record: "saved" (the server has all of it; `session.text` is what to build
  *  on), "queued" (not sent now, tried again), "rejected" (refused: the words are in the recovery panel). */
@@ -84,9 +85,10 @@ async function dropEarlierCards(writer: string, body: string): Promise<void> {
   for (const card of cards) if (card.body !== body && card.idemKey?.startsWith(cardKeyOf(writer))) await removeRecoveryWrite(card.id);
 }
 
-/** Puts words that will not go into the note by themselves in the recovery panel; resolves once they are kept. */
-async function keep(noteId: string, lost: { writer: string; base: string; text: string }[], noteNow: string, reason: string, error?: unknown): Promise<void> {
+/** Puts words that will not go into the note by themselves in the recovery panel and tells the person; resolves once they are kept. */
+async function keep(noteId: string, lost: { writer: string; base: string; text: string }[], noteNow: string, { reason, shared, refusal }: Parameters<typeof keepWordsAndTell>[1]): Promise<void> {
   const kept = new Set<string>();
+  const cards: { writer: string; body: string; idemKey: string }[] = [];
   for (const { writer, base, text } of lost) {
     // (records built on one another can hold the same text; a text typed back to its base has nothing to keep)
     if (text === base || kept.has(text)) continue;
@@ -98,9 +100,10 @@ async function keep(noteId: string, lost: { writer: string; base: string; text: 
       ?? cardKeyOf(writer) + randomUUID().slice(-12);
     // the card says so where the note already holds a line of these words
     if (carriedBy({ base, markdown: text }, { base, markdown: noteNow }) !== "not") rememberPartlyInNote([idemKey]);
-    await preserveDirectRejection({ method: "PATCH", path: pathOf(noteId), body, idemKey }, reason, error);
-    await dropEarlierCards(writer, body);
+    cards.push({ writer, body, idemKey });
   }
+  await keepWordsAndTell(cards.map(({ body, idemKey }) => ({ method: "PATCH", path: pathOf(noteId), body, idemKey })), { reason, shared, refusal });
+  for (const { writer, body } of cards) await dropEarlierCards(writer, body);
 }
 
 /** Gives the person everything `send` carried and what was built on it. False: the record changed meanwhile, ask again. */
@@ -109,7 +112,7 @@ async function giveUp(noteId: string, { session, show }: OpenEditor, send: Typin
   if (!answer) return false;
   // (where nothing was refused, the server may not be answering: the words are kept against their own base)
   const current = refusal.error === undefined ? send.typing.record.base : await textNow(noteId, send.typing.record.base);
-  await keep(noteId, answer.lost, current, reason, refusal.error);
+  await keep(noteId, answer.lost, current, { reason, shared: send.shared, refusal: refusal.error });
   const shown = answer.discard(current);
   if (shown === false) return false;
   if (shown !== null) show(shown);
@@ -197,7 +200,7 @@ function withRecords(noteId: string, stop?: string): Promise<void> {
     } finally { await closed.close(); }
     const stranded = await strandedTyping(noteId);
     if (!stranded.lost.length) return;
-    await keep(noteId, stranded.lost, stop === undefined ? await textNow(noteId, "") : "", stop ?? t("This change was rejected"));
+    await keep(noteId, stranded.lost, stop === undefined ? await textNow(noteId, "") : "", { reason: stop ?? t("This change was rejected") });
     stranded.kept();
   });
 }

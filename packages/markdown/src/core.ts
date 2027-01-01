@@ -167,21 +167,18 @@ export { blockCardSides, blockNeighbours, CLOZE_GAP, type BlockCardSides, type B
 export { listLinkTargets, LINK_TARGET_LABEL_MAX, type LinkTarget } from "./linkTargets.js";
 export { headingAnchors, headingAnchorLines, headingFragment, anchorHref, remarkHeadingIds, type HeadingAnchor } from "./headingAnchors.js";
 export { topBlocks, type TopBlock, type TopBlockKind } from "./slideBlocks.js";
-export { noteHasBlock } from "./blockRef.js";
 export {
-  splitBlockLink, blockExcerpt, linkPathReadings, blockLinkText, blockLinkSource, bindingKey, blockLinkWords, blockExcerptOf, matchParts, readBlockLink, blockLinkShown,
+  linkPathReadings, blockLinkText, blockLinkSource, bindingKey, blockLinkWords, blockExcerptOf, matchParts, readBlockLink, blockLinkShown,
   BLOCK_LINK_EXCERPT_MAX, BLOCK_LINK_TEXT_MAX,
   type LinkPath, type PartMatch, type AnchorFacts, type LinkNote, type BlockLinkEnv, type PartRef, type BlockLinkRead,
 } from "./blockLink.js";
 export { exportPartLinks, partLinkTargets, partPlainText, PART_LINK_EXPORT_MODES, EXPORTED_PART_MAX, type PartLinkExportMode, type ExportedPart } from "./partLinkExport.js";
-export { writePartLinks, restorePartLinks, oldPartLinkIds, oldPartLinkWords, type OldPartLink } from "./blockLinkRewrite.js";
-export { blockCitations, type BlockCitation } from "./blockCitations.js";
+export { writePartLinks, oldPartLinkIds, oldPartLinkWords, type OldPartLink } from "./blockLinkRewrite.js";
 export { servedPartLink } from "./servedPartLink.js";
-export { chooseBlockHome, servedBlockTarget, servedBlockPage, type BlockHomeCandidate, type BlockServedPage } from "./blockHome.js";
 export { extractBlock, extractSection, embedEditable, type EmbedEditable } from "./embedExtract.js";
 export {
   planBlockMove, planSelectionMove, planBlockExpand, wholeNoteEmbedLines, rewriteLinks, noteNamer, retargetToChild, retargetToParent, qualifyLocalLinks,
-  type BlockMove, type BlockMoveRefusal, type BlockExpandRefusal, type EmbedLine, type LinkAnchor, type LinkRead, type NoteNames,
+  type BlockMove, type BlockMoveRefusal, type BlockExpandRefusal, type EmbedLine, type LinkRead, type NoteNames,
 } from "./blockChild.js";
 export { BLOCK_ID, BLOCK_ID_CHARS, BLOCK_ID_MAX, BLOCK_ID_PATTERN, newBlockId, trailingBlockId } from "./blockId.js";
 export {
@@ -200,11 +197,9 @@ export {
 
 export type MarkdownProfile = "app" | "published";
 
-/** A `[[target#^block|alias]]` / `[[target#Heading]]` link as the renderer
- *  resolves it: the note it names (empty for a same-note `[[#^id]]` or
- *  `[[#Heading]]`), and the block id or the heading it points into (at most
- *  one is set; headingFragment finds the heading's anchor). */
-export type WikilinkTarget = { target: string; blockId: string | null; heading: string | null };
+/** A `[[target#Heading|alias]]` link as the renderer resolves it: the note it names (empty for a same-note
+ *  `[[#Heading]]`) and the heading it points into (headingFragment finds the heading's anchor). */
+export type WikilinkTarget = { target: string; heading: string | null };
 
 export type OndenMarkdownOptions = {
   profile: MarkdownProfile;
@@ -216,8 +211,8 @@ export type OndenMarkdownOptions = {
    *  notes through one processor passes what the links need in `file.data`
    *  rather than in a variable the processor shares (backend md2html). */
   wikilinkHref?: (link: WikilinkTarget, file: VFile) => string;
-  /** The words a `[[link]]` without an alias shows, given its body (`Note/part`, `Note#^id`); null: the usual
-   *  words (the note's name; a `^id` link reads as its note). The one hook by which a part link reads
+  /** The words a `[[link]]` without an alias shows, given its body (`Note/part`); null: the usual
+   *  words (as written). The one hook by which a part link reads
    *  「筆記 › 開頭」 — each renderer passes its own reading of it (blockLink.ts readBlockLink). */
   wikilinkLabel?: (body: string, file: VFile) => string | null;
   /** Read `![[…]]` as embeds: each becomes an image whose src is the
@@ -260,10 +255,6 @@ export type MarkdownEnhancers = {
  *  hang the renderer. (trust stays off: no \\href / \\includegraphics.) */
 export const KATEX_OPTIONS = { maxSize: 20, maxExpand: 1000 } as const;
 
-// `Note#^id` (the id grammar: blockId.ts). Anchored, with a bounded id, so
-// `.*` backs off once over the target: linear.
-const BLOCK_REF = new RegExp(`^(.*)#\\^(${BLOCK_ID_PATTERN})$`);
-
 export function ondenMarkdownCore(
   { profile, math = true, wikilinkHref, wikilinkLabel: labelOf, embeds = false, footnoteLabels, onlyFootnote, blockAnchors }: OndenMarkdownOptions,
   { highlight, katex }: MarkdownEnhancers = {},
@@ -276,7 +267,7 @@ export function ondenMarkdownCore(
   if (math) remarkPlugins.push(remarkMath);
   if (embeds) remarkPlugins.push(remarkEmbeds);
   if (wikilinkHref) {
-    remarkPlugins.push(remarkOndenWikiLink, [remarkWikilinkHrefs, wikilinkHref], [remarkBlockRefLabels, labelOf]);
+    remarkPlugins.push(remarkOndenWikiLink, [remarkWikilinkHrefs, wikilinkHref], [remarkLinkLabels, labelOf]);
   }
   remarkPlugins.push(remarkSoftBreaks);
 
@@ -313,12 +304,10 @@ export function ondenMarkdownCore(
 function linkTarget(raw: string): WikilinkTarget {
   // A lone surrogate would make every href builder's encodeURIComponent throw.
   const name = raw.replace(LONE_SURROGATE, "\ufffd");
-  const block = name.match(BLOCK_REF);
-  if (block) return { target: normalizeText(block[1]!), blockId: block[2]!, heading: null };
   const hash = name.indexOf("#");
-  if (hash === -1) return { target: normalizeText(name), blockId: null, heading: null };
+  if (hash === -1) return { target: normalizeText(name), heading: null };
   const heading = name.slice(name.lastIndexOf("#") + 1).trim();
-  return { target: normalizeText(name.slice(0, hash).trim()), blockId: null, heading: heading ? normalizeText(heading) : null };
+  return { target: normalizeText(name.slice(0, hash).trim()), heading: heading ? normalizeText(heading) : null };
 }
 
 /** Points each parsed `[[link]]` where `href` says. A transform, not
@@ -336,18 +325,15 @@ function remarkWikilinkHrefs(href: (link: WikilinkTarget, file: VFile) => string
   };
 }
 
-/** `[[Note#^abc]]` reads "Note" (`[[#^abc]]`: "^abc") instead of its raw
- *  target, or what `labelOf` says (a part link: 「Note › start」); an explicit `|alias` is kept. */
-function remarkBlockRefLabels(labelOf?: (body: string, file: VFile) => string | null) {
+/** A link without an `|alias` shows what `labelOf` says (a part link: 「Note › start」), else its target as written. */
+function remarkLinkLabels(labelOf?: (body: string, file: VFile) => string | null) {
   type WikiLink = { type: "wikiLink"; value: string; data?: { alias?: string; hChildren?: Array<{ type: string; value?: string }> } };
   return (tree: import("mdast").Root, file: VFile) => {
     visit(tree, (node) => (node as { type: string }).type === "wikiLink", (node) => {
       const link = node as unknown as WikiLink;
       if (!link.data || link.data.alias !== link.value) return;
-      const block = link.value.match(BLOCK_REF);
-      const said = labelOf?.(link.value, file) ?? null;
-      if (!block && said === null) return;
-      const label = said ?? (block![1] || `^${block![2]}`);
+      const label = labelOf?.(link.value, file) ?? null;
+      if (label === null) return;
       link.data.alias = label;
       link.data.hChildren = [{ type: "text", value: label }];
     });

@@ -60,7 +60,7 @@ describe("preview", () => {
     expect((container.querySelector(".md-drawing-picture") as HTMLElement).style.getPropertyValue("--region-w")).toBe("300");
     expect(container.textContent).not.toContain("ink=");
     fireEvent.click(await findByText("Open drawing"));
-    expect(onNavigate).toHaveBeenCalledWith("ink", "d1", undefined);
+    expect(onNavigate).toHaveBeenCalledWith("ink", "d1");
     // The handwriting view that opens takes the area once and scrolls to it.
     expect(takeInkRegionFocus("d1")).toMatchObject({ page: "page", x: 100, y: 100, w: 300, h: 200 });
     expect(takeInkRegionFocus("d1")).toBeNull();

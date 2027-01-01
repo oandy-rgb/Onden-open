@@ -7,7 +7,7 @@ describe("plainInline", () => {
     expect(plainInline("use snake_case_name and _italic_ and **bold** and ~~gone~~ `code`")).toBe("use snake_case_name and italic and bold and gone code");
   });
   it("reads links, images, wikilinks and footnotes as their words", () => {
-    expect(plainInline("![alt](a.png)see [the docs](http://x.y)[^1] and [[Note#Part|alias]] [[Note#^abc]]")).toBe(" see the docs and alias Note");
+    expect(plainInline("![alt](a.png)see [the docs](http://x.y)[^1] and [[Note#Part|alias]] [[Note#^abc]]")).toBe(" see the docs and alias Note › ^abc");
   });
   it("drops HTML tags but not a comparison", () => {
     expect(plainInline("a <b>bold</b> and 1 < 2 and 3 > 2")).toBe("a bold and 1 < 2 and 3 > 2");
@@ -33,10 +33,10 @@ describe("checklistLine", () => {
 });
 
 describe("wikilinkLabel", () => {
-  it("shows the alias, else the page without its ^block anchor and with headings as ›", () => {
+  it("shows the alias, else the page with what follows # as ›", () => {
     expect(wikilinkLabel("a|b")).toBe("b");
     expect(wikilinkLabel("Page#Heading")).toBe("Page › Heading");
-    expect(wikilinkLabel("Page#^id")).toBe("Page");
+    expect(wikilinkLabel("Page#^id")).toBe("Page › ^id");
   });
 });
 

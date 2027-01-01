@@ -68,7 +68,7 @@ it("a split link resolves in its source space and leaves the main selection alon
   const before = vi.fn();
   const pane = vi.fn();
   const overview = renderHook(() => useOverviewMode({ setMode: vi.fn(), setNotesView: vi.fn(), onBeforeNavigate: before }));
-  await act(async () => { await overview.result.current.openWikilink("Plan", null, { id: cardInB.id }, undefined, { openNote: pane }); });
+  await act(async () => { await overview.result.current.openWikilink("Plan", null, { id: cardInB.id }, { openNote: pane }); });
   expect(pane).toHaveBeenCalledWith(planB.id);
   expect(before).not.toHaveBeenCalled();
   expect(getAppState().selectedId).toBe(openInA.id);

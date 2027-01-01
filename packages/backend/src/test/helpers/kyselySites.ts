@@ -57,9 +57,6 @@ export const READ_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
   "services/blockAnchors/store.ts#takeBackStrandedAnchors": 1,
   "services/blockIdMigration.ts#convertBlockIds": 1,
   "services/blockIdMigration.ts#convertNote": 1,
-  "services/blockIdMigration.ts#revertBlockIds": 2,
-  "services/blockLinkRewrite.ts#restoreBlockLinks": 1,
-  "services/blockLinkRewrite.ts#rewriteNote": 2,
   "services/blockMarkerRepair.ts#repairBlockMarkers": 1,
   "services/blockPass.ts#walkNotes": 1,
   "services/canvasNodes.ts#updateCanvas": 1,
@@ -112,6 +109,8 @@ export const WRITE_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
 
 /** Reviewed: a typed read of a watched table that is not scoped in its own statement, and why that is fine. The count is exact: one more read in the function fails. */
 export const REVIEWED_UNSCOPED_READS: Readonly<Record<string, { count: number; why: string }>> = {
+  "services/blockLinkRewrite.ts#rewriteNote": { count: 3, why: "the upgrade job (system actor) rewriting a note's own old links: the note, the notes holding the linked paragraphs (an import's are cut by canReadNode before use), and whether any note still awaits its `^id` conversion (a yes or no)" },
+  "services/blockLinkRewrite.ts#rewriteOldBlockLinks": { count: 1, why: "the upgrade job: which workspaces have notes left to look at (ids only, nothing served)" },
   "spine/spaceScope.ts#spacesOfNotes": { count: 1, why: "which space each note a write names is in, inside that write, only to refuse an AI that does not write there directly; nothing of a note is returned to it" },
   "services/mediaOwners.ts#mediaOwner": { count: 1, why: "whether the note an upload's claim names is still here (live or in the trash): ids only, the read gate is the caller's (mediaAccess.canReadMedia asks canReadRetainedNode of the answer)" },
   "services/tasksStore.ts#occurrenceOf": { count: 1, why: "whether one occurrence of a repeating task is there and its status, inside a write of that task or its line (modules/tasks/currentLine.ts): used to move a line's pointer, nothing served" },

@@ -359,6 +359,10 @@
       "tier": "block",
       "reason": "含非同步權限判斷漏 await 的樣式（權限邊界）"
     },
+    "packages/backend/src/test/guards/oldPartLinks.guard.test.ts": {
+      "tier": "block",
+      "reason": "舊段落連結的讀寫只在邊界，App 裡打的字不會被改寫（資料可靠）"
+    },
     "packages/backend/src/test/guards/settleRounds.guard.test.ts": {
       "tier": "must-fix",
       "reason": "同步測試不寫死交換幾輪：掃文字規則，不保護資料或權限"

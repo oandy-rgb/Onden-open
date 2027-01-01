@@ -133,6 +133,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Delete tag": "刪除標籤",
   "Cancel": "取消",
   "Preparing export…": "正在準備匯出…",
+  "This note is no longer available, so nothing was exported.": "這則筆記已經看不到了，所以沒有匯出。",
 
   // ── Overview empty state ──
   "No notes yet": "還沒有筆記",

@@ -143,7 +143,7 @@ type Props = {
   online: boolean;
   nodes: ContentNode[];
   /** A clicked [[link]]: its label, and the target's id when the preview resolved it. */
-  onOpenWikilink: (label: string, targetId?: string | null, blockId?: string) => void;
+  onOpenWikilink: (label: string, targetId?: string | null) => void;
   /** Nothing open: start a note (components/NewNoteChoices — a kind of lib/createKinds and, for a note, how it starts). */
   onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   onSelectNode: (id: string) => void;

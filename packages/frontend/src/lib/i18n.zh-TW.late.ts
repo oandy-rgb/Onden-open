@@ -561,6 +561,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "The backup must belong to the current account and server": "只能還原屬於目前帳號與伺服器的備份。沒有帳號標記的舊備份會保留原檔，無法直接還原。",
   "{count} images reused": "已沿用 {count} 張圖片",
   "{count} image references could not be matched; original references were kept": "有 {count} 處圖片連結無法比對，已保留原連結，請檢查圖片路徑。",
+  "{count} links to a paragraph could not be matched; they stay as written": "有 {count} 個指到段落的連結對不到段落，保持原來的寫法。",
   "{count} relations linked": "已連回 {count} 個關聯欄位",
   "{count} relations could not be matched to a note; their [[link]] text was kept": "有 {count} 個關聯欄位找不到對應筆記，已保留原本的 [[連結]] 文字",
   // Folder import and partial outcomes
@@ -947,6 +948,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Could not read this file. Choose it again.": "無法讀取這份檔案，請重新選取。",
   "Import stopped. Some content may already have been created; check your notes before importing again. {message}": "匯入已中止，可能已有部分內容建立；請先檢查筆記，再決定是否重新匯入。{message}",
   "Some cards are unavailable. Refresh the board before exporting.": "部分卡片目前無法讀取，請重新整理白板後再匯出。",
+  "This board is no longer available, so nothing was exported.": "這張白板已經看不到了，所以沒有匯出。",
   "Import .canvas file": "匯入 .canvas 檔",
   "Align left": "靠左對齊",
   "Align horizontal centers": "水平置中對齊",

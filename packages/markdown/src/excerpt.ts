@@ -247,29 +247,27 @@ export function excerptsOfPage(markdown: string, url: string, anchors: ReadonlyA
 
 // ── Leaving the app ────────────────────────────────────────────────────────
 
-/** `markdown` with each `![[Note#^id]]` line that embeds an excerpt replaced by
+/** `markdown` with each `![[Note/words]]` line that embeds an excerpt replaced by
  *  the excerpt itself (quote and source link). `bodyOf` gives the Markdown of
  *  the note an embed names — with the note's anchors, which is what finds the quote — or null when it is not available to this reader;
  *  an embed it cannot resolve, or whose block is not an excerpt, stays as
  *  written. Only an embed alone on its line is replaced. */
 export function expandExcerptEmbeds(
   markdown: string,
-  bodyOf: (embed: EmbedMatch) => string | { markdown: string; anchors: ReadonlyArray<{ id: string; from: number; to: number }>; id?: string } | null,
+  bodyOf: (embed: EmbedMatch) => { markdown: string; anchors: ReadonlyArray<{ id: string; from: number; to: number }>; id?: string } | null,
   untitled?: string,
 ): string {
   let out = "";
   let last = 0;
   for (const embed of embedMatches(markdown)) {
-    // `![[Note#^id]]` names the excerpt by its id; `![[Note/words]]` by what the caller read it to be (`id` of bodyOf's answer).
-    if (!embed.blockId && !hasLinkPath(embed.target)) continue;
+    // `![[Note/words]]` names the excerpt by what the caller read it to be (`id` of bodyOf's answer).
+    if (!hasLinkPath(embed.target)) continue;
     const lineStart = markdown.lastIndexOf("\n", embed.start - 1) + 1;
     const lineEnd = markdown.indexOf("\n", embed.end) < 0 ? markdown.length : markdown.indexOf("\n", embed.end);
     if (markdown.slice(lineStart, embed.start).trim() !== "" || markdown.slice(embed.end, lineEnd).trim() !== "") continue;
     const body = bodyOf(embed);
     // The note's anchors say which quote is which (a block's identity is not in its text).
-    const wantedId = (typeof body === "object" && body !== null && body.id) || embed.blockId;
-    const excerpt = body === null || !wantedId ? null
-      : (typeof body === "string" ? parseExcerpts(body) : parseExcerpts(body.markdown, body.anchors)).find((e) => e.id === wantedId);
+    const excerpt = body?.id ? parseExcerpts(body.markdown, body.anchors).find((e) => e.id === body.id) : undefined;
     if (!excerpt) continue;
     out += markdown.slice(last, lineStart) + excerptPlain(excerpt, untitled);
     last = lineEnd;

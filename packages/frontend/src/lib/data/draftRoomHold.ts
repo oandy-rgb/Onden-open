@@ -4,7 +4,7 @@
 // and reload) stays in draftActions.ts, which owns the state through `roomSeam`.
 
 import { ChangeSet, Text } from "@codemirror/state";
-import { addToast, getNode, type RoomSaveStatus } from "../appStore";
+import { getNode, type RoomSaveStatus } from "../appStore";
 import { changedSpan } from "../changedSpan";
 import { nodeNeedsBody } from "../api";
 import { registerDictionary, t } from "../i18n";
@@ -12,8 +12,9 @@ import { onPageHide } from "../pageHide";
 import { randomUUID } from "../uuid";
 import { collabChannel, handBackFailure } from "./collabChannel";
 import { addToList, askAboutLeft, leftRecords, typedSince, type LeaveVerdict, type RoomLeft } from "./roomLeave";
+import { keepsRoomTyping, roomTypingTail, type RoomTyping } from "./typingRecord";
 import { registerModuleState } from "../moduleState";
-import { preserveDirectRejection } from "./writeRecovery";
+import { keepWordsAndTell } from "./keptWords";
 import { readOverviewDraft, roomSeam, saveNoteBody, typeIntoDraft } from "./draftActions";
 import { ROOM_LEFT_ZH_TW } from "./strings.zh-TW";
 
@@ -40,8 +41,10 @@ type RoomHeld = { nodeId: string; text: string; leaving?: string; edit?: (text: 
   shown?: string;
   /** This page's own typing on `shown`. */
   typed?: ChangeSet;
-  /** The record this page writes. */
-  record?: { key: string; take?: () => RoomLeft | null; timer?: ReturnType<typeof setTimeout>; text?: string } };
+  /** The record this page writes: the room's list (roomLeave.ts), or the tail of a typing record (`tail`). */
+  record?: { key: string; take?: () => RoomLeft | null; timer?: ReturnType<typeof setTimeout>; text?: string; tail?: ReturnType<typeof roomTypingTail> };
+  /** The text is in a typing record on this device: it outlives the page. */
+  recorded?: boolean };
 const holds = new Map<string, RoomHeld>();
 // (a note keeps its record after the room is gone, so the page's way out is watched here and not per room)
 onPageHide(() => holds.forEach((held) => writeNow(held)));
@@ -67,8 +70,28 @@ let signedOut = false;
  *  of theirs to bring, and others' words are their pages' to keep (askAboutLeft). */
 const useless = (left: RoomLeft) => signedOut && !left.own;
 
+/** Whether what is `left` goes as a typing record (typingRecord.ts): only words of this person own. A record of others' words alone
+ *  (their pages keep those) stays a list. */
+const asTyping = (left: RoomLeft): boolean => !!left.typing && left.own && keepsRoomTyping();
+
+/** `left` as a typing record; what was typed outside the list becomes its last edit (this page's own writer, and its to add). */
+function typingOf(left: RoomLeft): RoomTyping {
+  const all = addToList(left);
+  const { epoch, base, heads, edits, born } = all.typing!;
+  return { writer: all.clientId, base, heads, edits: [...edits, ...all.pending as RoomTyping["edits"]], born, screen: all.end, room: { epoch, version: all.version } };
+}
+
 /** Writes the record of `held` (what it would take to bring its text to the server from another page). */
 function keepRecord(held: RoomHeld, left: RoomLeft): void {
+  // (a record another page left goes on under a writer of its own, below: that page may still write where its writer does)
+  if (held.made && asTyping(left)) {
+    // (the list kept while only others' words waited gives way)
+    if (held.record && !held.record.tail) dropRecord(held);
+    const record = held.record ??= { key: left.clientId };
+    record.tail ??= roomTypingTail(held.nodeId);
+    record.text = record.tail.keep(typingOf(left)) ? left.text : undefined;
+    return;
+  }
   // (a record taken up is on the device already; this page has something of its own to keep only once it typed)
   if (useless(left) || (!held.made && left.text === held.shown)) { dropRecord(held); return; }
   const record = held.record ??= { key: held.made ? left.clientId : randomUUID() };
@@ -101,7 +124,8 @@ function dropRecord(held: RoomHeld): void {
   const record = held.record;
   if (!record) return;
   clearTimeout(record.timer);
-  leftRecords.drop(record.key);
+  if (record.tail) record.tail.drop();
+  else leftRecords.drop(record.key);
   held.record = undefined;
 }
 
@@ -151,7 +175,7 @@ roomSeam.install({
     }));
     return results.filter((r) => !r.ok || (!r.over && r.held.leaving !== undefined && r.held.leaving !== r.held.text))
       // (a record taken up and not typed on is still on the device as it was found)
-      .map((r) => ({ nodeId: r.held.nodeId, text: r.held.text, kept: r.held.record?.text === r.held.text || r.held.shown === r.held.text }));
+      .map((r) => ({ nodeId: r.held.nodeId, text: r.held.text, kept: r.held.recorded || r.held.record?.text === r.held.text || r.held.shown === r.held.text }));
   },
 });
 
@@ -219,7 +243,7 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
         mine.status = "unsaved";
         // (after a handoff, `mine.left` also has what was typed since)
         mine.left ??= left;
-        mine.settling = giveBack(mine);
+        mine.settling = asTyping(mine.left) ? toRecord(mine) : giveBack(mine);
         roomSeam.refresh(nodeId);
         return;
       }
@@ -234,6 +258,29 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
       handToOrdinarySaving(nodeId, mine.text, base, false);
     },
   };
+}
+
+/** Hands what this page's left room never confirmed to the typing record, which sends it and takes what is typed from here on.
+ *  True once the device or the server has it. A device that takes no record is brought to the server by the room's list instead. */
+async function toRecord(mine: RoomHeld): Promise<boolean> {
+  await betweenCompositions(mine.nodeId);
+  if (holds.get(mine.nodeId) !== mine) return false;
+  clearTimeout(mine.record?.timer);
+  const left = mine.left = typedSince(mine.left!, mine.text);
+  if (mine.record && !mine.record.tail) dropRecord(mine);
+  const record = mine.record ??= { key: left.clientId };
+  record.timer = undefined;
+  record.tail ??= roomTypingTail(mine.nodeId);
+  const letGo = record.tail.leave(typingOf(left));
+  if (!letGo) {
+    dropRecord(mine);
+    mine.left = { ...left, typing: undefined };
+    return giveBack(mine);
+  }
+  mine.record = undefined;
+  mine.recorded = true;
+  holds.delete(mine.nodeId);
+  return roomSeam.recorded(mine.nodeId, left.clientId, left.text, left.typing!.base, letGo);
 }
 
 /** Brings what this page's left room never confirmed to the server, by its list, and hands the note back to ordinary
@@ -273,11 +320,10 @@ function held(mine: RoomHeld): void {
 
 /** Kept as a refused save is: in the recovery panel, to be read and copied. The note keeps the server's text. */
 async function keepForPerson(nodeId: string, text: string): Promise<void> {
-  await preserveDirectRejection(
-    { method: "PATCH", path: `/api/nodes/${encodeURIComponent(nodeId)}`, body: JSON.stringify({ markdown: text }), idemKey: randomUUID() },
-    t("The shared note changed while you were away, so your version was not written over it."),
+  await keepWordsAndTell(
+    [{ method: "PATCH", path: `/api/nodes/${encodeURIComponent(nodeId)}`, body: JSON.stringify({ markdown: text }), idemKey: randomUUID() }],
+    { reason: t("The shared note changed while you were away, so your version was not written over it."), shared: true },
   );
-  addToast(t("Some of what you typed could not be matched with the shared note. Nothing was overwritten: your version is kept here for you to copy."), "info");
 }
 
 async function finish(mine: RoomHeld, verdict: Exclude<LeaveVerdict, { kind: "wait" }>): Promise<void> {

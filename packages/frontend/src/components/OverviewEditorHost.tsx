@@ -35,7 +35,7 @@ import type { CreateOptions } from "../hooks/useNodeCreation";
 
 type Props = {
   paneNode?: ContentNode;
-  onOpenWikilink: (label: string, targetId?: string | null, blockId?: string) => void;
+  onOpenWikilink: (label: string, targetId?: string | null) => void;
   /** Nothing open: start a note (OverviewEditor's empty state). */
   onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   /** Open a related note from the relations under the body (a link follow:

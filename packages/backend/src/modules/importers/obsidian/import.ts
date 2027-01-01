@@ -19,7 +19,8 @@ import { exportedLinks, importMarkdownNote, type ImportConflictReason, type Impo
 import { decodePageImages, encodePageImages } from "@onden/markdown/page-images";
 import { importPath } from "../shared/imageLinks.js";
 import { importObsidianFolders } from "./folders.js";
-import { findImportedNotes } from "../shared/identity.js";
+import { findImportedNotes, isAsImported, linksAwaited, markLinksAwaited, stampLinksFile } from "../shared/identity.js";
+import { convertIncomingLinks } from "../../../services/blockMarkerRepair.js";
 import { freeVaultBlockIds } from "./blockIds.js";
 import { folderNoteFile, parentFolderOf } from "../../../services/vaultPath.js";
 import { prepareImportedImages, isImportedMediaPath } from "../shared/images.js";
@@ -92,7 +93,8 @@ export const obsidianImportSchema = z.object({
   // import is sent as several requests.
   uploaded_images:z.record(z.string(),z.string().nullable()).refine(map => Object.keys(map).length <= 10_000).optional(),
   // Relations of a folder sent as several requests (shared/relations.ts): `relations_later` on each of them,
-  // then one pass of `relations_only` over the files their `relations_pending` named (nothing is imported).
+  // then one pass of `relations_only` over the files their `relations_pending` named (nothing is imported): it links the relations
+  // and the part links `[[Note#^id]]` whose paragraph was still to come.
   relations_later:z.boolean().optional(),relations_only:z.boolean().optional(),
 }).superRefine((input,ctx) => {
   if (input.upsert && !input.source) ctx.addIssue({code:"custom",path:["source"],message:"Choose an import source before updating notes"});
@@ -289,6 +291,12 @@ async function importNotes({ actor, workspaceId, source, input, files, media }: 
   // Relation links ([[Title]] in an Onden export) resolve once every note of
   // this request exists, so a link to a note later in the folder is found.
   const relations = await resolveImportedRelations({ actor,workspaceId,notes:written,later:input.relations_later });
+  // Old part links `[[Note#^id]]` become part links once every note of this request exists; a folder sent as several
+  // requests may still bring the paragraph: those notes' files join `relations_pending`, and the last pass
+  // (linkRelations) tries them again and counts what stays.
+  const links = await linkImportedNotes(actor, workspaceId, written, { moreComing: input.relations_later });
+  const linksWaiting = new Set(links.waiting);
+  const waitingPaths = written.filter((note) => linksWaiting.has(note.nodeId)).map((note) => note.path);
   const checkboxes = { plain: 0, dated: 0 };
   for (const { content, unchanged: same } of written) {
     if (same) continue;
@@ -315,6 +323,8 @@ async function importNotes({ actor, workspaceId, source, input, files, media }: 
     folders: folders.created,
     folders_reused: folders.reused,
     folders_skipped: folders.skipped,
+    // Links to a paragraph (`[[Note#^id]]`) no paragraph of the folder or here answers to: they stay as written.
+    paragraph_links_unmatched: links.unmatched,
     images_imported: media.imported,
     // Of the files above, how many were PDFs (linked from ![[x.pdf]]).
     pdfs_imported: media.pdfs,
@@ -327,7 +337,7 @@ async function importNotes({ actor, workspaceId, source, input, files, media }: 
     relations_unresolved: relations.unresolved.length,
     unresolved_relations: relations.unresolved,
     // The files to send again with `relations_only`, under the paths the client sent.
-    relations_pending: relations.pending.map(path => input.files.find(file => importPath(file.path) === path)!.path),
+    relations_pending: [...new Set([...relations.pending, ...waitingPaths])].map(path => input.files.find(file => importPath(file.path) === path)!.path),
     skipped_images: media.skippedFiles,
     // Pass back as `uploaded_images` in the next batch of the same import.
     image_urls: media.urls,
@@ -356,6 +366,45 @@ async function linkRelations(actor: ActorCtx, workspaceId: string, source: { id:
     if (note && (await canReadNode(actor, note.id))) notes.push({ path, nodeId: note.id, content, unchanged: true });
   }
   const relations = await resolveImportedRelations({ actor, workspaceId, notes });
+  // Part links an earlier request left waiting for a paragraph still to come: every request is in now, so what stays is
+  // counted. A note sent again only for its relations is tried too, but its batch has already counted its links.
+  const { unmatched } = await linkImportedNotes(actor, workspaceId, notes, null);
   return { source, imported: 0, skipped: 0, folders: 0, relations_resolved: relations.resolved,
-    relations_unresolved: relations.unresolved.length, unresolved_relations: relations.unresolved };
+    relations_unresolved: relations.unresolved.length, unresolved_relations: relations.unresolved, paragraph_links_unmatched: unmatched };
+}
+
+/** The old part links of imported notes, turned into part links, for a batch (`batch`) and for the last pass (`null`)
+ *  alike. A link is still waiting when the file writes it, the note still holds it and the note is as imported, whatever
+ *  the background pass has marked; a note a person has changed since is only tried while that pass still has it pending.
+ *  The import's baseline moves with each rewrite, in its transaction (shared/identity.ts). `unmatched`: a batch counts
+ *  its notes; the last pass counts only those a batch left waiting. */
+async function linkImportedNotes(actor: ActorCtx, workspaceId: string,
+  notes: Array<{ nodeId: string; content: string; unchanged?: boolean }>, batch: { moreComing?: boolean } | null) {
+  const linked = notes.filter((note) => note.content.includes("#^"));
+  // The last pass holds the files as sent, not as a batch stored them (pictures and ids rewritten): it records none.
+  if (batch) await withEventTransaction(workspaceId, async () => {
+    for (const note of linked) await stampLinksFile(workspaceId, note.nodeId, note.content);
+  });
+  // Converted together, not note by note: one conversion marks the whole workspace once.
+  const runs = new Map<string, { onlyWaiting: boolean; counted: boolean; ids: string[] }>();
+  for (const note of linked) {
+    const onlyWaiting = !(batch && !note.unchanged) && !(await isAsImported(workspaceId, note.nodeId));
+    const counted = !!batch || (await linksAwaited(note.nodeId));
+    const key = `${onlyWaiting} ${counted}`;
+    const run = runs.get(key) ?? { onlyWaiting, counted, ids: [] };
+    run.ids.push(note.nodeId);
+    runs.set(key, run);
+  }
+  let unmatched = 0;
+  const waiting: string[] = [];
+  for (const { onlyWaiting, counted, ids } of runs.values()) {
+    const links = await convertIncomingLinks(actor, workspaceId, ids, { moreComing: batch?.moreComing, onlyWaiting });
+    if (counted) unmatched += links.unmatched;
+    waiting.push(...links.waiting);
+  }
+  if (batch) for (const note of linked) {
+    const awaited = waiting.includes(note.nodeId);
+    if (awaited || (await linksAwaited(note.nodeId))) await withEventTransaction(workspaceId, () => markLinksAwaited(workspaceId, note.nodeId, awaited));
+  }
+  return { unmatched, waiting };
 }

@@ -1,4 +1,3 @@
-import { editorAnchorsOf } from "./editorAnchors";
 import { parsedTree, type SyntaxTree } from "./editorSyntax";
 import { EditorState, type Text, type Extension, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
@@ -31,7 +30,7 @@ import { setPendingCursor } from "./cursorHandoff";
 
 /** A link in the text, as its span and where it leads. */
 export type EditorLink =
-  | { kind: "wikilink"; from: number; to: number; label: string; heading?: string; blockId?: string }
+  | { kind: "wikilink"; from: number; to: number; label: string; heading?: string }
   | { kind: "url"; from: number; to: number; url: string };
 
 /** Nodes of the markdown syntax tree whose text is code, not prose. */
@@ -47,15 +46,14 @@ function insideCode(tree: SyntaxTree, pos: number): boolean {
   }
 }
 
-/** `[[Note|alias]]`, `[[Note#Heading]]`, `[[Note#^id]]`, `[[#Heading]]` → what they name.
+/** `[[Note|alias]]`, `[[Note#Heading]]`, `[[#Heading]]` → what they name.
  *  An empty `label` is a link to the note it is written in. */
-export function parseWikilinkBody(body: string): { label: string; heading?: string; blockId?: string } {
+export function parseWikilinkBody(body: string): { label: string; heading?: string } {
   const label = wikilinkTarget(body);
   const target = splitWikilink(body).target;
   const hash = target.indexOf("#");
   if (hash === -1) return { label };
   const anchor = normalizeText(target.slice(hash + 1)).trim();
-  if (anchor.startsWith("^")) return anchor.length > 1 ? { label, blockId: anchor.slice(1) } : { label };
   return anchor ? { label, heading: anchor.replace(/\s+/g, " ") } : { label };
 }
 
@@ -155,7 +153,7 @@ export type LinkFollowEnv = {
   selfId(): string | null;
   /** Preview's open: the target's id, or null for an unresolved link (which
    *  the app offers to create). */
-  openWikilink(label: string, targetId: string | null, blockId?: string): void;
+  openWikilink(label: string, targetId: string | null): void;
   /** Open a URL in a new tab. */
   openUrl?(url: string): void;
   /** Where a `[[筆記/段落]]` link leads: the note and the offset of the part in it ("closed": a part link with nowhere to go,
@@ -163,13 +161,9 @@ export type LinkFollowEnv = {
   partTarget?(label: string): { noteId: string; title: string; at: number | null } | "closed" | null;
 };
 
-/** The position of a heading (by its text) or of the paragraph with anchor id `blockId` (the old `[[#^id]]`) in the document. */
-export function anchorPosition(state: EditorState, anchor: { heading?: string; blockId?: string }): number | null {
+/** The position of a heading (by its text) in the document. */
+export function anchorPosition(state: EditorState, anchor: { heading?: string }): number | null {
   const doc = state.doc;
-  if (anchor.blockId) {
-    const at = editorAnchorsOf(state).find((a) => a.id === anchor.blockId)?.from;
-    return at === undefined || at > doc.length ? null : doc.lineAt(at).from;
-  }
   if (!anchor.heading) return null;
   const wanted = normalizeText(anchor.heading).replace(/\s+/g, " ").trim().toLowerCase();
   let found: number | null = null;
@@ -208,7 +202,7 @@ export function followLink(view: EditorView, link: EditorLink, env: LinkFollowEn
     env.openWikilink(part.title, part.noteId);
     return true;
   }
-  const anchored = link.heading !== undefined || link.blockId !== undefined;
+  const anchored = link.heading !== undefined;
   const target = link.label === "" ? null : env.resolveNote(link.label);
   const sameNote = link.label === "" || (target !== null && target.id === env.selfId());
   if (sameNote && anchored) {
@@ -218,19 +212,18 @@ export function followLink(view: EditorView, link: EditorLink, env: LinkFollowEn
     return true;
   }
   if (link.label === "") return false; // `[[#]]`: nothing to open
-  if (link.blockId !== undefined) env.openWikilink(link.label, target?.id ?? null, link.blockId);
-  else env.openWikilink(link.label, target?.id ?? null);
+  env.openWikilink(link.label, target?.id ?? null);
   return true;
 }
 
 /** What a hover preview shows: a note and where in it, or one footnote of a text (`key`: @onden/markdown's
  *  footnoteKey; `noteId`: the note the text is, null when it is not known). */
-export type NotePreviewTarget = { noteId: string; heading?: string; blockId?: string; at?: number };
+export type NotePreviewTarget = { noteId: string; heading?: string; at?: number };
 export type FootnotePreviewTarget = { noteId: string | null; footnote: string; text: string };
 export type PreviewTarget = NotePreviewTarget | FootnotePreviewTarget;
 export function previewKey(t: PreviewTarget): string {
   if ("footnote" in t) return `${t.noteId ?? ""}|^${t.footnote}`;
-  return `${t.noteId}|${t.heading ?? ""}|${t.blockId ?? ""}|${t.at ?? ""}`;
+  return `${t.noteId}|${t.heading ?? ""}|${t.at ?? ""}`;
 }
 
 /** The note a `[[link]]` shows in a hover preview: the same reading as followLink (partTarget, then
@@ -243,7 +236,7 @@ function previewTargetOf(link: EditorLink, env: LinkFollowEnv): NotePreviewTarge
   if (part) return part.noteId === env.selfId() ? null : part.at === null ? { noteId: part.noteId } : { noteId: part.noteId, at: part.at };
   const target = env.resolveNote(link.label);
   if (!target || target.id === env.selfId()) return null;
-  return { noteId: target.id, ...(link.heading !== undefined && { heading: link.heading }), ...(link.blockId !== undefined && { blockId: link.blockId }) };
+  return { noteId: target.id, ...(link.heading !== undefined && { heading: link.heading }) };
 }
 
 /** The footnote numbers of the text being edited, read once per version of it. */

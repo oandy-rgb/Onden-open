@@ -594,7 +594,17 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（170）
+## 共用邏輯（171）
+
+### 把內容交出 app（匯出、下載、複製）時，遇到成員檢查要等它結束再用最新內容做，不能安靜丟掉
+
+- 入口：`frontend/src/lib/appStore.ts`（`madeBetweenChecks`）　項目 `made-between-checks`
+- 寫法：`import { isNoteGone, madeBetweenChecks } from "./lib/appStore";
+const done = await madeBetweenChecks(async () => () => {}, () => true); // null＝不要了
+if (done) done.made(); // 立刻交出去
+else if (isNoteGone("note-id")) { /* 說一句它看不到了 */ }`
+- 取代：每個匯出自己看遮罩、升起就安靜放棄
+- 為什麼：遮罩升起時剛收回的內容不能流出去，但使用者按下的匯出也不能沒有下文；兩件事在一處決定。
 
 ### 帳號偏好裡每個鍵（空間、筆記）一筆（兩台各改不同鍵都留著、同一鍵後改的贏、關掉留記號）
 

@@ -36,8 +36,10 @@ export type CollabJoin = {
    *  making of the room. `taken`: how many of the writer's edits the note's versions record. A later one may
    *  be in the note's text already, or not be stored yet, so `taken` alone does not decide whether to send one again: a save that carries `typing`
    *  (backend services/typingDelivery.ts) leaves that to the server. `born`: the day the
-   *  writer was made (backend spine/typingMarks.ts). Absent: not to be used as the start of a record of this editor's typing. */
-  typing?: { epoch: string; taken: Record<string, number>; born: Record<string, string> };
+   *  writer was made (backend spine/typingMarks.ts). `start`: where a record of this editor's typing begins (the engine's own form, as
+   *  `history`): a text the note holds and the room's edits since, going back at least as far as the room still takes a new edit from.
+   *  Absent: not to be used as the start of a record of this editor's typing. */
+  typing?: { epoch: string; start: unknown; taken: Record<string, number>; born: Record<string, string> };
   /** The page's own backend keeps a copy of the note apart from the server whose room this is (one of the owner's joined devices,
    *  modules/collab/hubForward.ts): what the page may write into that copy after leaving is stricter (frontend lib/data/roomLeave.ts). */
   own_copy?: true;
@@ -59,8 +61,9 @@ export type CollabFrame =
   | { kind: "updates"; from: number; updates: CollabUpdate[] }
   | { kind: "cursors"; cursors: CollabCursor[] }
   | { kind: "participants"; participants: CollabParticipant[] }
-  /** The room's text up to `version` is stored in the note (the editor may say "saved" once its own edits are inside). */
-  | { kind: "saved"; version: number }
+  /** The room's text up to `version` is stored in the note (the editor may say "saved" once its own edits are inside). `start`: the note's
+   *  text is exactly the room's at that version (no change from outside came after it), so a record of typing may start there. */
+  | { kind: "saved"; version: number; start?: boolean }
   /** The room is over for this editor: carry on with ordinary saving. `reason` is a code the client words in its own language;
    *  `gone`: the note was moved to the trash, and whatever was not stored yet stays in the editor. */
   | { kind: "closed"; reason: "idle" | "removed" | "save_refused" | "replaced" | "gone" }

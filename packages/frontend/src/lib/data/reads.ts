@@ -29,7 +29,7 @@ import type { Agenda } from "./taskAgenda";
 import { viewOwnerPath, type ViewOwner } from "./viewOwner";
 import { moduleReads } from "./moduleReads";
 import { searchNotes } from "./noteSearch";
-import type { AiCredentialTestRequest, AiCredentialTestResult, BlockCitationRow, BlockHome, DayInkChange, FocusSession, InkEdit, NoteParagraph, Page, StickerImportedKeys, StickerImportState } from "@onden/contract";
+import type { AiCredentialTestRequest, AiCredentialTestResult, BlockCitationRow, DayInkChange, FocusSession, InkEdit, NoteParagraph, Page, StickerImportedKeys, StickerImportState } from "@onden/contract";
 
 export type { NoteSearchOutcome, NoteSearchRow } from "./noteSearch";
 /** `actor_kind`: who wrote it as the server words it ('session': a temporary session, sent with no name; services/authorName.ts). */
@@ -80,15 +80,8 @@ const notes = {
     if (stored !== null) return stored;
     try { return (await timely<ContentNode>(`/api/nodes/${enc(node.id)}`)).markdown ?? ""; } catch { return null; }
   },
-  /** The other note the caller reads that holds block `^ref` when note `id`
-   *  no longer does (`[[Note#^ref]]` fallback; the server picks, @onden/markdown
-   *  chooseBlockHome). Null: none, several, or the server cannot answer
-   *  (offline) — the link then opens the note it names, as before. */
-  async blockHome(id: string, ref: string): Promise<BlockHome | null> {
-    try { return (await timely<{ home: BlockHome | null }>(`/api/nodes/${enc(id)}/block-home/${enc(ref)}`)).home; } catch { return null; }
-  },
   /** Who cites the paragraphs of note `id`: paragraph links (`[[Note/first words]]`, bound to
-   *  the paragraph) and the older `#^ref` links and embeds, each place counted once. Only
+   *  the paragraph). Only
    *  notes the caller can read are listed or counted (the server cuts them in the query).
    *  Empty when none cite it; null when the server cannot answer. */
   async blockCitations(id: string): Promise<BlockCitationRow[] | null> {

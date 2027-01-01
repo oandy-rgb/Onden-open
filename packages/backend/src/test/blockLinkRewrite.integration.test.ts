@@ -1,13 +1,13 @@
 // Old part links `[[筆記#^id]]` become `[[筆記/段落開頭]]` with a binding (services/blockLinkRewrite.ts), by the same
-// system job that moves `^id` out of the text; idempotent, `updated_at` untouched, what it cannot be sure of is
-// left and counted; the way back writes `[[筆記#^id]]` again.
+// system job that moves `^id` out of the text; `updated_at` untouched, what it cannot be sure of is left and counted.
+// A note is looked at once (`anchor_form`, migration 367): what a person types afterwards is never rewritten.
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
-import { repairBlockMarkers, revertBlockIdMarks } from "../services/blockMarkerRepair.js";
+import { repairBlockMarkers } from "../services/blockMarkerRepair.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
@@ -37,7 +37,7 @@ describe.skipIf(!isTestDb)("old part links are rewritten (DB)", () => {
     workspaceId = (await q<{ id: string }>(`INSERT INTO workspaces(name,slug) VALUES('BlockLinkRewrite',$1) RETURNING id`, [randomUUID()])).rows[0]!.id;
   });
 
-  it("[[筆記#^id]] becomes [[筆記/開頭]] with its binding; alias, embed and the rest stay; again changes nothing; the way back restores", async () => {
+  it("[[筆記#^id]] becomes [[筆記/開頭]] with its binding; alias, embed and the rest stay; the note is then done", async () => {
     const tag = randomUUID().slice(0, 6);
     const target = await note(`目標-${tag}`, `二分搜尋要先排序 ^aa${tag}\n\n另一段 ^bb${tag}\n`);
     const source = await note(`來源-${tag}`, `見 [[目標-${tag}#^aa${tag}|那段]]、![[目標-${tag}#^aa${tag}]]、[[目標-${tag}#^zz${tag}]]、[[目標-${tag}#標題]]。\n`);
@@ -52,18 +52,41 @@ describe.skipIf(!isTestDb)("old part links are rewritten (DB)", () => {
     expect(report.links.left).toContainEqual({ workspaceId, noteId: source, reason: "target_not_found", links: 1 });
     expect(report.links.linksRewritten).toBeGreaterThanOrEqual(2);
 
-    // Idempotent: the rewritten links have nothing left to find; the one that could not be decided is asked about again, writes nothing.
+    // Done: the note is not looked at again, so the link left as written stays and nothing is written.
     const events = await eventCount();
     const again = await repairBlockMarkers({ workspaceId });
-    expect(again.links.linksRewritten).toBe(0);
+    expect(again.links).toEqual({ rewrittenNoteIds: [], linksRewritten: 0, left: [], waitingNoteIds: [] });
     expect(await eventCount()).toBe(events);
+  });
 
-    // The way back writes the `^id` marks and the old links again (the older app reads only those).
-    const back = await revertBlockIdMarks({ workspaceId });
-    expect(back.left).toEqual([]);
-    expect(await bodyOf(target)).toBe(`二分搜尋要先排序 ^aa${tag}\n\n另一段 ^bb${tag}\n`);
-    expect(await bodyOf(source)).toBe(`見 [[目標-${tag}#^aa${tag}|那段]]、![[目標-${tag}#^aa${tag}]]、[[目標-${tag}#^zz${tag}]]、[[目標-${tag}#標題]]。\n`);
-    expect(await updatedAt(source)).toBe(stamp);
+  it("a link typed after the note is done, and one in a new note, stay exactly as typed", async () => {
+    const tag = randomUUID().slice(0, 6);
+    await note(`段落-${tag}`, `手打的目標 ^ha${tag}\n`);
+    const old = await note(`舊-${tag}`, `還沒有連結\n`);
+    await repairBlockMarkers({ workspaceId });
+    const typed = `自己打的 [[段落-${tag}#^ha${tag}]]\n`;
+    await seedQ(`UPDATE content_nodes SET markdown = $2 WHERE id = $1`, [old, typed]);
+    const fresh = randomUUID();
+    await seedQ(`INSERT INTO content_nodes (id, workspace_id, source_type, node_type, title, slug, markdown)
+             VALUES ($1, $2, 'manual', 'content', $3, $4, $5)`, [fresh, workspaceId, `新-${tag}`, `n-${fresh.slice(0, 8)}`, typed]);
+    await repairBlockMarkers({ workspaceId });
+    expect([await bodyOf(old), await bodyOf(fresh)]).toEqual([typed, typed]);
+  });
+
+  it("a link to a paragraph whose note is in the trash is tried again once it is back", async () => {
+    const tag = randomUUID().slice(0, 6);
+    const target = await note(`垃圾-${tag}`, `回收的段落 ^ta${tag}\n`);
+    const source = await note(`指著-${tag}`, `[[垃圾-${tag}#^ta${tag}]]\n`);
+    await seedQ(`UPDATE content_nodes SET anchor_form = 0 WHERE id = $1`, [target]);
+    await seedQ(`UPDATE content_nodes SET deleted_at = now() WHERE id = $1`, [source]);
+    await repairBlockMarkers({ workspaceId });
+    await seedQ(`UPDATE content_nodes SET deleted_at = now() WHERE id = $1`, [target]);
+    await seedQ(`UPDATE content_nodes SET deleted_at = NULL WHERE id = $1`, [source]);
+    const first = await repairBlockMarkers({ workspaceId });
+    expect(first.links.left).toContainEqual({ workspaceId, noteId: source, reason: "target_in_trash", links: 1 });
+    await seedQ(`UPDATE content_nodes SET deleted_at = NULL WHERE id = $1`, [target]);
+    await repairBlockMarkers({ workspaceId });
+    expect(await bodyOf(source)).toBe(`[[垃圾-${tag}/回收的段落]]\n`);
   });
 
   it("two paragraphs that begin alike get distinct link words, each bound to its own anchor", async () => {

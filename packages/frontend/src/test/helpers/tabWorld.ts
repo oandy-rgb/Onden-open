@@ -344,6 +344,8 @@ export class World {
   writes: WriteRecord[] = [];
   /** The browser's Web Storage quota is used up: every setItem of a page throws (IndexedDB has its own switch, idb.full). */
   webStorageFull = false;
+  /** The tab whose modules are loading now: what they listen to is its own. */
+  private loading: Tab | null = null;
   private lockHeld = new Map<string, Tab>();
   private lockQueue = new Map<string, Array<{ tab: Tab; run: () => Promise<unknown>; resolve(v: unknown): void; reject(e: unknown): void }>>();
   private uuid = 0;
@@ -437,7 +439,7 @@ export class World {
       const add = target.addEventListener.bind(target);
       const remove = target.removeEventListener.bind(target);
       target.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: unknown) => {
-        const tab = tabContext.getStore();
+        const tab = tabContext.getStore() ?? this.loading;
         if (tab && TRACKED.has(type)) { tab.listeners.push({ type, fn: () => (typeof fn === "function" ? fn(new Event(type)) : fn.handleEvent(new Event(type))) }); return; }
         // Any other listener goes to the real window; it is taken off again when the run ends, or the whole tab stays reachable.
         if (tab) tab.foreign.push(() => remove(type, fn, opts as never));
@@ -568,7 +570,9 @@ export class World {
     this.tabs.push(tab);
     vi.resetModules();
     // Imported outside the tab's context: a promise that carries the context is kept alive by the module it
-    // belongs to (node keeps module wrappers), and with it the tab and its whole registry.
+    // belongs to (node keeps module wrappers), and with it the tab and its whole registry. What the modules listen to as they
+    // load is the tab's all the same (writeRecovery.ts: the page is leaving).
+    this.loading = tab;
     await import("../../lib/localDbWorker");
     tab.receive = this.sharedSelf.onmessage!;
     this.sharedSelf.onmessage = null;
@@ -597,6 +601,9 @@ export class World {
     // The same for the code of recorded typing: the queue's sender, and the editor's record (loaded as draftTyping.ts loads).
     await (await import("../../lib/data/typingSenderLoad")).loadTypingSender();
     await import("../../lib/data/draftTypingRecord");
+    // And for the board's writer, which a sync asks to drop the copies of deleted boards.
+    await (await import("../../lib/data/boardWriterDoor")).loadBoardWriter();
+    this.loading = null;
     tab.mods = { drafts, pageHide, localDb, writeQueue, writeRecovery, syncEngine, appStore, noteWriter, tagWriter, propertyWriter, api, localCopyState, connectivity, onlineWrite };
     tabContext.run(tab, () => {
       accountStorage.bindAccountStorage(account, "");

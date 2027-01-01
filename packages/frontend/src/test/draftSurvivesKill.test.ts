@@ -164,7 +164,6 @@ describe.each([["its typing record", true], ["the draft's own row", false]] as c
     await pass(500);
     page.type(2);
     page.tab.fire("pagehide");
-    window.dispatchEvent(new Event("pagehide"));
     void tabContext.run(page.tab, () => page.drafts.flushPendingSave({ keepalive: true })); // what the editor does on it
     expect(await killAndReopen(page)).toBe(2); // killed before any storage step of that save
   }, 60_000);

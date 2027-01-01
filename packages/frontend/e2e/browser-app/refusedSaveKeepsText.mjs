@@ -1,7 +1,7 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/refusedSaveKeepsText.mjs [chromium|mobile-chrome] [--dir dist-browser]
-// A title pasted over the 500-character cap makes every save of the note refused by the app itself (nothing is sent).
-// The body typed beside it must still be in the recovery panel after the page was closed and the app opened again on
-// another note; discarding the entry removes it for good, and the note on the server never received the text.
+// A title pasted over the 500-character cap is refused by the app itself (it is not sent) and is listed in the recovery panel, with
+// the reason in words, also after the page was closed and the app opened again on another note; discarding the entry removes it for
+// good. The body typed beside it is saved by itself (lib/data/typingSender.ts): on the server, with the note's title as it was.
 // mobile-chrome is Chromium with Pixel 5's window, touch and pixel ratio: an emulation, not a phone.
 // Exit code 1 when a check fails; 2 when the browser cannot start.
 import { dirname, join, resolve } from "node:path";
@@ -25,7 +25,8 @@ const site = await serve(resolve(here, "../..", dirArg > 0 ? process.argv[dirArg
 const context = await browser.newContext(contextOptions(vp));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const NOTE = id(7101), OTHER = id(7102);
-const BODY = "標題太長時打的內文，換筆記後也要還在";
+const BODY = "標題太長時打的內文，照樣存好";
+const LONG = "長".repeat(501);
 
 const openPage = async (path) => {
   const page = await context.newPage();
@@ -61,22 +62,22 @@ await page.locator(".md-editor-cm .cm-content", { hasText: "原本的內文" }).
 // The title box holds the note's own title once the editor has seeded its draft; a paste before that would be reseeded away.
 await page.waitForFunction(() => document.querySelector(".obsidian-title-input")?.value === "標題測試筆記", null, { timeout: 60_000 });
 await page.waitForLoadState("networkidle");
-await title.fill("長".repeat(501));
+await title.fill(LONG);
 check((await title.inputValue()).length === 501, "the title box holds the pasted 501 characters");
 await content.click();
 await page.keyboard.press("Control+End");
 await page.keyboard.insertText(`\n${BODY}`);
-check(await until(async () => (await panel(page).innerText().catch(() => "")).includes(BODY), 15_000), "the refused save's text is listed in the recovery panel while the note is open");
+check(await until(async () => (await panel(page).innerText().catch(() => "")).includes("長長長長"), 15_000), "the refused title is listed in the recovery panel while the note is open");
 const shown = await panel(page).innerText().catch(() => "");
 check(/500/.test(shown), "the panel says in words why it was not saved (the title cap)", shown.slice(0, 120));
 check(!/\{"|_id|uuid|[0-9a-f]{8}-[0-9a-f]{4}/.test(shown), "the panel shows no ids or JSON");
 await leave(page);
 
-// Another note, as after closing the tab: the entry is still there; the note on the server never got the text.
+// Another note, as after closing the tab: the entry is still there; the note on the server has the body and its old title.
 page = await openPage(`?view=notes&node=${OTHER}&lens=editor`);
-check(await until(async () => (await panel(page).innerText().catch(() => "")).includes(BODY)), "after reopening on another note the text is still in the recovery panel");
+check(await until(async () => (await panel(page).innerText().catch(() => "")).includes("長長長長")), "after reopening on another note the title is still in the recovery panel");
 const server = await call(page, "GET", `/api/nodes/${NOTE}`);
-check(server.markdown === "原本的內文" && server.title === "標題測試筆記", "nothing refused was sent to the server", JSON.stringify([server.title.length, server.markdown.length]));
+check(server.markdown === `原本的內文\n${BODY}` && server.title === "標題測試筆記", "the body was saved, the refused title was not", JSON.stringify([server.title.length, server.markdown.length]));
 
 // Discard removes it for good.
 await panel(page).locator(".fwr-dismiss").first().click();

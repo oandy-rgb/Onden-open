@@ -46,12 +46,11 @@ test("CAN-08: local/global graph — list, navigation, refresh, revoke, scale, r
   await page.waitForTimeout(6000);
   out.afterUndeleteNoReload = JSON.stringify(await rows(page));
 
-  // A fourth connection is still a list row (the panel never draws a graph); 「Full relations」 under the ＋ opens the graph page on this note.
+  // A fourth connection is still a list row (the panel never draws a graph); 「Full relations」, its last line, opens the graph page on this note.
   const D = await mk(`GD ${stamp}`);
   await link(N, D);
   await page.waitForTimeout(6000);
   out.fourConnections = JSON.stringify({ rows: (await rows(page)).length, canvasInTab: await page.locator("#info-panel-body canvas").count() });
-  await page.getByRole("button", { name: "Actions for this note" }).click();
   await page.getByRole("button", { name: "Full relations" }).click();
   await page.waitForTimeout(1500);
   out.fullRelations = JSON.stringify({ url: page.url().replace(BASE, ""), canvas: await page.locator(".all-cards-graph-wrap canvas").count() });

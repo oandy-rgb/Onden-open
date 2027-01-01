@@ -9,6 +9,7 @@
 | 面板標題列 | `SheetHeader`（標題＋文字動作＋×；`CloseButton` 只在這裡與 PanelHeader） | `sheetHeader.guard.test.ts` |
 | 對話框、確認框 | `Modal`（`role="alertdialog"` 也用它） | `interactionOwners.guard.test.ts` |
 | 底部面板 | `Sheet`、`SheetHandle` | `sheet.guard.test.ts` |
+| 手機從右邊打開的一欄 | `Drawer` | `allowlist.guard.test.ts`（浮起來的陰影只在這裡） |
 | 彈出選單、浮層定位 | `Popover`、`usePopover` | `ui-owners.guard.test.ts`（`position: fixed`）、`allowlist.guard.test.ts` |
 | 分頁列 | `Tabs` | `nav-ui.guard.test.ts` |
 | 搜尋／篩選輸入框 | `SearchField`（放大鏡、清除、方向鍵／Enter／Esc、輸入法安全；不用 `TextField` 自己組） | `allowlist.guard.test.ts`（`fe-search-input`） |

@@ -109,7 +109,7 @@ function openScreens(tasks: NodeTask[], nodes = [note]) {
   resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_id: "member", actor_role: "admin", actor_is_owner: true, nodes, tasks, workspace: { ...noWorkspaceData.workspace, id: "work", modules: ["tasks", "daily"] } } });
   const renders: Seen[] = [];
   const hook = renderHook(() => {
-    const row = useNoteFunctions(note, nav, vi.fn()).rows.find((row) => row.id === "tasks");
+    const row = useNoteFunctions(note, nav).rows.find((row) => row.id === "tasks");
     const read = useTasksRead({ noteId: note.id });
     const ids = read.value.map(item => item.id).sort();
     const day = useDayItems(today(), today()).items.flatMap(item => item.ref?.type === "task" ? [item.ref.id] : []).sort();
@@ -745,7 +745,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
 
   it("saving the text of a note with no task, with only the info panel open on it, re-reads nothing on the rows notices", async () => {
     resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks: [], workspace: { ...noWorkspaceData.workspace, modules: ["tasks", "daily"] } } });
-    renderHook(() => useNoteFunctions(note, nav, vi.fn()));
+    renderHook(() => useNoteFunctions(note, nav));
     await flush();
     // one autosave of the open note n1 (no task in it): its row, its lines, an attribute of it
     live.onTick?.({ kind: "rows", table: "content_nodes", op: "update", ids: ["n1"] });

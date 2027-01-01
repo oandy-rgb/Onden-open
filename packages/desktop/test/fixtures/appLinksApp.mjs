@@ -48,14 +48,15 @@ app.whenReady().then(async () => {
     contents.focus();
     for (const type of ["keyDown", "char", "keyUp"]) contents.sendInputEvent({ type, keyCode: "\r" });
   };
-  // 剛開的視窗會丟掉送進來的按鍵：先動滑鼠（不算人按的），等頁面收到了才開始按。
+  // 剛開的視窗還沒畫出頁面以前，送進來的按下、按鍵、滾輪都會被丟掉，只有滑鼠移動照樣送到：
+  // 所以用滾輪等（和滑鼠移動一樣不算人按的），頁面收到了才開始按。
   const listening = async () => {
-    await run("window.moves = 0; addEventListener('mousemove', () => { moves += 1; }); 0");
-    for (let i = 0; i < 300 && await run("moves") === 0; i++) {
-      contents.sendInputEvent({ type: "mouseMove", x: 50 + (i % 2), y: 50 });
+    await run("window.wheels = 0; addEventListener('wheel', () => { wheels += 1; }); 0");
+    for (let i = 0; i < 300 && await run("wheels") === 0; i++) {
+      contents.sendInputEvent({ type: "mouseWheel", x: 50, y: 50, deltaX: 0, deltaY: 1, canScroll: true });
       await sleep(100);
     }
-    if (await run("moves") === 0) throw new Error("視窗一直收不到滑鼠");
+    if (await run("wheels") === 0) throw new Error("視窗一直收不到滾輪");
   };
   const load = async (url = `${origin}/`) => { await window.loadURL(url); window.show(); await listening(); };
   /** 按鈕的處理換成 `body`，做 `act`，回報交給系統的網址與 `window.answers`。 */

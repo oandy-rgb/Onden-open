@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 // 「有關」 measured in a real engine (Chromium): a phone window, 390×844, and for long titles a 1440 desktop window too.
-//   1. under the note's text there is only the list of sub-notes; the header's 「資訊」 pulls up a bottom sheet at
-//      half height, with its ＋ in reach; opening, raising and closing it (×, drag, Back) leave the note where it
-//      was read, and Back leaves the sheet before the note;
-//   1b. typing in the note while the sheet is at half (keyboard emulated by a shorter window) closes the sheet, and
-//      the line typed is in sight;
-//   2. on a PDF note and a handwriting note the sheet is over the page, which keeps its size;
+//   1. under the note's text there is only the list of sub-notes; the header's 「資訊」 opens a column at the
+//      right edge over the whole height, a strip of the note beside it, with its × in reach; opening and closing it
+//      (×, a tap beside it, a swipe to the right, Back) leave the note where it was read, and Back leaves the column
+//      before the note;
+//   2. on a PDF note and a handwriting note the column is over the page, which keeps its size;
 //   3. the tag card's name in it sits on its row's centre line;
-//   3b. a link in it opens that note with the sheet gone, and Back returns to the place read; a full-screen board's
-//      「資訊」 opens the same sheet;
+//   3b. a link in it opens that note with the column gone, and Back returns to the place read; a full-screen board's
+//      「資訊」 opens the same column;
 //   4. long titles in its sentences wrap inside the column, and 「、」「。」 stay on the line their name ends on (390 and 1440);
-//   5. the desktop panel scrolled down, its ＋ still shows the list it opens, whose second lines read as secondary (1440);
-//   6. with AI on, 「有關」 and 「AI」 are two separate tabs, not one word (1440, and a touch tablet where they share the row).
+//   5. with AI on, 「有關」 and 「AI」 are two separate tabs, not one word (1440, and a touch tablet where they share the row).
 //   ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/noteMarginPhone.mjs [--dir dist-browser]
 // Back is measured on the history path (CloseWatcher removed). Emulation, not a device: a finger, the on-screen keyboard and a real phone's bars are not tested here.
 import { launch, startSite, openApp, waitSaved } from "../layout-audit/env.mjs";
@@ -70,39 +68,6 @@ async function longTitles(page, call, root, where, reveal = async () => {}) {
   check(fit.marks >= 2 && fit.lineStarts.length === 0, `${where}: no 「、」 or 「。」 starts a line`, JSON.stringify(fit));
 }
 
-/** The desktop's side panel scrolled to its foot, then its ＋ pressed: the list it opens must be on the screen. */
-async function addAfterScrolling(page, call) {
-  const node = id(990);
-  await call("POST", "/api/nodes", { id: node, title: "捲下去再按", markdown: "內容。", tag_ids: [IDS.projectTag] });
-  for (let n = 1; n <= 9; n++) await call("POST", "/api/nodes", { id: id(990 + n), title: `捲動 ${n}`, markdown: `第 ${n} 次複習 [[捲下去再按]]，這一句寫得長一點，讓右側面板排成好幾行，好讓它可以往下捲。` });
-  await waitSaved(page);
-  await page.goto(`${site.base}?view=notes&node=${node}&lens=editor`);
-  await page.locator(".info-panel .note-margin-quote").nth(4).waitFor({ timeout: 60_000 });
-  await page.locator(".info-panel .note-margin-more").click();
-  await page.waitForTimeout(800);
-  const scrolled = await page.evaluate(() => { const panel = document.querySelector(".info-panel"); panel.scrollTop = panel.scrollHeight; return Math.round(panel.scrollTop); });
-  check(scrolled >= 150, "1440: the side panel scrolls far enough for the check", `scrollTop ${scrolled}`);
-  await page.locator(".info-panel .note-margin-add").click();
-  await page.locator(".info-panel .note-margin-actions").waitFor({ state: "attached" });
-  await page.waitForTimeout(300);
-  const seen = await page.evaluate(() => {
-    const list = document.querySelector(".info-panel .note-margin-actions");
-    const buttons = [...list.querySelectorAll("button")];
-    const first = buttons[0].getBoundingClientRect();
-    const hit = document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2);
-    const box = list.getBoundingClientRect();
-    return { top: Math.round(box.top), bottom: Math.round(box.bottom), reached: !!hit && buttons[0].contains(hit) };
-  });
-  check(seen.top >= 0 && seen.bottom <= 900 && seen.reached, "1440: ＋ pressed after scrolling down shows its list on the screen", JSON.stringify(seen));
-  // The grey line under 「播放簡報」 (and its like) reads as secondary text, not as a second title.
-  const weights = await page.evaluate(() => [...document.querySelectorAll(".info-panel .note-margin-action-name")].map((line) => {
-    const label = getComputedStyle(line.parentElement), own = getComputedStyle(line);
-    return { line: line.textContent, weight: Number(own.fontWeight), color: own.color, labelColor: label.color };
-  }));
-  check(weights.length > 0 && weights.every((w) => w.weight <= 400 && w.color !== w.labelColor), "1440: an action's second line is secondary text", JSON.stringify(weights));
-  if (flag("--shot")) await page.screenshot({ path: flag("--shot") });
-}
-
 /** AI switched on: the two tabs of the panel's top row keep apart, and on touch each is a finger wide. */
 async function aiTabs(page, call, where, touch) {
   await call("PATCH", "/api/workspace/modules", { module: "ai", imported: true });
@@ -143,7 +108,7 @@ try {
     if (text) await page.getByText(text).first().waitFor({ timeout: 60_000 });
     await page.waitForTimeout(800);
   };
-  const sheet = page.locator(".note-info-sheet");
+  const sheet = page.locator(".ui-drawer");
   const info = async () => {
     await page.getByRole("button", { name: "資訊", exact: true }).filter({ visible: true }).first().click();
     await sheet.waitFor({ state: "attached", timeout: 60_000 });
@@ -172,7 +137,7 @@ try {
   await page.getByText("子筆記甲").first().waitFor({ timeout: 60_000 });
   const under = await page.evaluate(() => {
     const column = document.querySelector(".obsidian-main.note-document");
-    return { margin: column.querySelectorAll(".note-margin, .note-margin-add, .info-panel").length, none: column.textContent.includes("還沒有跟這篇有關的東西") };
+    return { margin: column.querySelectorAll(".note-margin, .info-panel").length, none: column.textContent.includes("還沒有跟這篇有關的東西") };
   });
   check(under.margin === 0 && !under.none, "under the note there is no 「有關」, only its sub-notes", JSON.stringify(under));
   await page.evaluate(() => { for (const el of [document.scrollingElement, document.querySelector(".obsidian-main.note-document")]) el.scrollTop = 300; });
@@ -183,18 +148,19 @@ try {
 
   await info();
   const half = await page.evaluate(() => {
-    const sheet = document.querySelector(".note-info-sheet"), add = sheet.querySelector(".note-margin-add");
-    const box = add.getBoundingClientRect();
+    const sheet = document.querySelector(".ui-drawer"), close = sheet.querySelector(".ui-sheet-header button");
+    const box = close.getBoundingClientRect();
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    return { height: sheet.dataset.height, top: Math.round(sheet.getBoundingClientRect().top), reached: !!hit && add.contains(hit) };
+    const column = sheet.getBoundingClientRect();
+    return { left: Math.round(column.left), right: Math.round(column.right), top: Math.round(column.top), bottom: Math.round(column.bottom), tabs: sheet.querySelectorAll("[role=tab]").length, reached: !!hit && close.contains(hit) };
   });
-  check(half.height === "half" && half.top >= 844 * 0.3 && half.reached, "「資訊」 opens the sheet at half height with its ＋ in reach", JSON.stringify(half));
+  check(half.left >= 44 && half.right === 390 && half.top === 0 && half.bottom === 844 && half.tabs === 0 && half.reached, "「資訊」 opens a column at the right edge, a finger's strip of the note beside it, its × in reach", JSON.stringify(half));
   await same("opened");
-  const shortest = await page.evaluate(() => Math.min(...[...document.querySelectorAll(".note-info-sheet .note-margin-sentence")].map((el) => Math.round(el.getBoundingClientRect().height))));
+  const shortest = await page.evaluate(() => Math.min(...[...document.querySelectorAll(".ui-drawer .note-margin-sentence")].map((el) => Math.round(el.getBoundingClientRect().height))));
   check(shortest >= 44, "each sentence that links here is a finger tall", `shortest ${shortest} px`);
   // The tag card's name on its row's centre line.
   const tagRow = await page.evaluate(() => {
-    const name = document.querySelector(".note-info-sheet .tag-card-name");
+    const name = document.querySelector(".ui-drawer .tag-card-name");
     const row = name?.parentElement;
     if (!name || !row) return null;
     const label = [...name.querySelectorAll("*")].find((el) => el.textContent?.trim() === "專案" && !el.children.length) ?? name;
@@ -202,42 +168,51 @@ try {
     return { off: Math.round(Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2)), label: Math.round(a.height), row: Math.round(b.height) };
   });
   check(!!tagRow && tagRow.off <= 2, "the tag card's name is on its row's centre line", JSON.stringify(tagRow));
-  await sheet.getByRole("button", { name: "全螢幕" }).click();
-  await page.waitForTimeout(500);
-  const raised = Math.round((await sheet.boundingBox()).y);
-  check(raised < 120, "the sheet is raised to nearly the whole screen", `top ${raised}`);
-  await same("raised");
   await sheet.getByRole("button", { name: "關閉" }).click();
   await sheet.waitFor({ state: "detached" });
   await same("closed by ×");
 
   await info();
-  const handle = await sheet.locator(".ui-sheet-handle").boundingBox();
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + handle.width / 2, handle.y + 200, { steps: 5 });
-  await page.mouse.up();
-  check(await sheet.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false), "dragged down, the sheet closes");
-  await same("closed by a drag");
+  const gone = () => sheet.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false);
+  await page.touchscreen.tap(20, 500);
+  check(await gone(), "a tap on the note beside the column closes it");
+  await same("closed by a tap beside it");
+
+  await info();
+  const touch = await page.context().newCDPSession(page);
+  const finger = (type, x) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 600 }] });
+  await finger("touchStart", 120);
+  for (const x of [160, 220, 280, 330]) await finger("touchMove", x);
+  await finger("touchEnd");
+  check(await gone(), "a swipe to the right closes the column");
+  await same("closed by a swipe");
 
   await info();
   const address = page.url();
   await page.goBack();
-  check(await sheet.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false) && page.url() === address, "Back closes the sheet and stays on the note", page.url());
+  check(await sheet.waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false) && page.url() === address, "Back closes the column and stays on the note", page.url());
   await page.waitForTimeout(500);
   await same("closed by Back");
 
-  // 3b — a link in the sheet, and Back.
+  // 3b — a link in the column, and Back.
   await info();
   await sheet.locator(".note-margin-name", { hasText: "第 1 週" }).click();
   await page.waitForURL(new RegExp(id(961)));
   await page.waitForTimeout(800);
-  check((await sheet.count()) === 0, "a followed link leaves no sheet over the next note");
+  check((await sheet.count()) === 0, "a followed link leaves no column over the next note");
   await page.goBack();
   await page.waitForURL(new RegExp(TARGET));
   await page.waitForTimeout(1500);
-  check((await sheet.count()) === 0, "Back does not bring the sheet back");
+  check((await sheet.count()) === 0, "Back does not bring the column back");
   await same("after a link and Back");
+
+  // What can be done with the note is in its ⋯, and what came of it is said at once.
+  await call("POST", "/api/nodes", { id: id(971), title: "有問答的筆記", markdown: "Q: 二分搜尋的前提？\nA: 已經排好序。" });
+  await open(id(971), "已經排好序");
+  await page.getByRole("button", { name: "更多動作" }).filter({ visible: true }).first().click();
+  await page.getByRole("menuitem", { name: "把問答做成卡片" }).click();
+  const told = await page.getByText("已抽出 1 張複習卡").waitFor({ timeout: 10_000 }).then(() => true, () => false);
+  check(told, "⋯ › 「把問答做成卡片」 says what it made");
 
   // A full-screen board has 「資訊」 in its title's sheet.
   await page.goto(`${site.base}?view=notes&node=${TARGET}&lens=canvas`);
@@ -246,13 +221,13 @@ try {
   await sheet.locator(".note-margin").waitFor({ timeout: 60_000 });
   await page.waitForTimeout(600);
   const overBoard = await page.evaluate(() => {
-    const close = document.querySelector(".note-info-sheet [data-dismiss]").getBoundingClientRect();
+    const close = document.querySelector(".ui-drawer [data-dismiss]").getBoundingClientRect();
     const hit = document.elementFromPoint(close.left + close.width / 2, close.top + close.height / 2);
-    return { titleSheet: !!document.querySelector(".board-note-sheet"), reached: !!hit?.closest(".note-info-sheet [data-dismiss]") };
+    return { titleSheet: !!document.querySelector(".board-note-sheet"), reached: !!hit?.closest(".ui-drawer [data-dismiss]") };
   });
-  check(!overBoard.titleSheet && overBoard.reached, "a full-screen board's 「資訊」 opens the same sheet over the board", JSON.stringify(overBoard));
+  check(!overBoard.titleSheet && overBoard.reached, "a full-screen board's 「資訊」 opens the same column over the board", JSON.stringify(overBoard));
 
-  // 2 — a PDF note and a handwriting note: the sheet is over the page, which keeps its size.
+  // 2 — a PDF note and a handwriting note: the column is over the page, which keeps its size.
   for (const [what, node] of [["PDF", PDF], ["handwriting", INK]]) {
     await open(node);
     await page.locator(".obsidian-main.note-document .obsidian-tiptap-wrap--media").first().waitFor({ timeout: 60_000 });
@@ -261,61 +236,13 @@ try {
     const before = await size();
     await info();
     const during = await size();
-    check(JSON.stringify(before) === JSON.stringify(during), `a ${what} note's page keeps its size under the sheet`, `${JSON.stringify(before)} → ${JSON.stringify(during)}`);
+    check(JSON.stringify(before) === JSON.stringify(during), `a ${what} note's page keeps its size under the column`, `${JSON.stringify(before)} → ${JSON.stringify(during)}`);
     await sheet.getByRole("button", { name: "關閉" }).click();
   }
-  // 1b — the sheet open at half. Scrolling the note keeps it; a line above it tapped leaves it before anything is
-  // typed, so the caret is in sight. Then the keyboard up (the window shrinks: emulated) and three lines typed.
-  await open(TARGET, "第 1 段");
-  await info();
-  const tapAt = await page.evaluate(() => {
-    const top = document.querySelector(".note-info-sheet").getBoundingClientRect().top;
-    const line = [...document.querySelectorAll(".obsidian-main.note-document .cm-content .cm-line")]
-      .map((el) => el.getBoundingClientRect()).find((r) => r.height > 0 && r.top > 120 && r.bottom < top - 10);
-    return line ? { x: Math.round(line.left + 20), y: Math.round(line.top + line.height / 2) } : null;
-  });
-  check(!!tapAt, "a line of the note shows above the half sheet", JSON.stringify(tapAt));
-  if (tapAt) {
-    await page.mouse.move(tapAt.x, tapAt.y);
-    await page.mouse.wheel(0, 60);
-    await page.waitForTimeout(400);
-    check((await sheet.count()) === 1, "scrolling the note keeps the sheet");
-    await page.mouse.wheel(0, -60);
-    await page.waitForTimeout(400);
-    const gone = () => sheet.waitFor({ state: "detached", timeout: 3_000 }).then(() => true, () => false);
-    await page.touchscreen.tap(tapAt.x, tapAt.y);
-    check(await gone(), "a tap in the note's text leaves the sheet, before anything is typed");
-    // Again, with the caret already in the note: 「資訊」, then the same tap.
-    await info();
-    await page.touchscreen.tap(tapAt.x, tapAt.y);
-    check(await gone(), "「資訊」 opened again, the next tap in the text leaves it too");
-    await info();
-    await page.locator(".obsidian-title-input").tap();
-    check(await gone(), "a tap in the title leaves the sheet");
-    await info();
-    await page.locator(".obsidian-main.note-document .cm-content .cm-line", { hasText: "第 1 週" }).tap();
-    await gone();
-    await page.waitForTimeout(400);
-    await page.setViewportSize({ width: 390, height: 544 }); // a 300 px keyboard
-    await page.waitForTimeout(400);
-    await page.keyboard.press("End");
-    for (const text of ["打字第一行", "打字第二行", "打字第三行"]) { await page.keyboard.press("Enter"); await page.keyboard.insertText(text); }
-    await page.waitForTimeout(800);
-    const typed = await page.evaluate(() => {
-      const line = [...document.querySelectorAll(".cm-content .cm-line")].find((el) => el.textContent === "打字第三行");
-      const r = line?.getBoundingClientRect();
-      const hit = r && document.elementFromPoint(r.left + 10, (r.top + r.bottom) / 2);
-      return { sheet: !!document.querySelector(".note-info-sheet"), top: r && Math.round(r.top), bottom: r && Math.round(r.bottom), height: innerHeight, seen: !!hit && line.contains(hit) };
-    });
-    check(!typed.sheet && typed.top >= 0 && typed.bottom <= typed.height && typed.seen, "typing in the note with the sheet at half: the sheet leaves and the line typed is in sight", JSON.stringify(typed));
-    await page.setViewportSize({ width: 390, height: 844 });
-  }
-
   // 4 — long titles, on the phone and in the desktop's side panel.
-  await longTitles(page, call, ".note-info-sheet", "390", info);
+  await longTitles(page, call, ".ui-drawer", "390", info);
   const desktop = await openApp(browser, site, { id: "1440", width: 1440, height: 900 });
   await longTitles(desktop.page, api(desktop.page), ".info-panel", "1440");
-  await addAfterScrolling(desktop.page, api(desktop.page));
   await aiTabs(desktop.page, api(desktop.page), "1440", false);
   errors.push(...desktop.errors);
   const tablet = await openApp(browser, site, { id: "tablet", width: 1204, height: 714, touch: true });

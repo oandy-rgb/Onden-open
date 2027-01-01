@@ -153,7 +153,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Review cards under this note": "複習這篇筆記底下的卡片",
   "reading": "閱讀中",
   "active": "進行中",
-  "Publish": "發布",
   "Notes list": "筆記列表",
   "Panels": "版面",
   "Toggle notes list": "切換筆記列表",
@@ -540,7 +539,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   // ── 內建功能預設全開（2026-10-24）：開啟／關閉、第一次用先確認 ──
   "This tag needs {modules}. Turn it on in Settings › Modules.": "這個標籤需要{modules}。請到 設定 › 功能 開啟。",
   "Turn on “{name}” in Settings › Modules first.": "請先到 設定 › 功能 開啟「{name}」。",
-  "Turn on": "開啟",
   "“{name}” is off": "「{name}」已關閉",
   "Turn it on in Settings › Modules to open it.": "請先到 設定 › 功能 開啟，才能打開。",
   "“{name}” is off in this workspace. The workspace owner can turn it on in Settings › Modules.": "這個工作區關閉了「{name}」。工作區擁有者可以到 設定 › 功能 開啟。",
@@ -555,7 +553,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "This text appears more than once in the note. Select a little more so it is clear which one you mean.": "這段文字在筆記裡出現不只一次。請多選一點，讓人看得出是哪一處。",
   "Some notes that link here can't be edited by you.": "有些連到這裡的筆記你不能編輯。",
   // ── Note … menu, 「功能」 section, ⌘K note rows ──
-  "Make cards": "做成卡片",
   "Cards from Q&A": "問答做成的卡片",
   "Review this note's cards": "複習這篇的卡片",
   "All {n} Q&A pairs are already cards": "{n} 組問答都已經做成卡片",
@@ -607,7 +604,6 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Drop to read on the left": "放在左邊",
   "Write a note first, then open it beside.": "先寫一則筆記，才能並排開。",
   "Open side by side / close the right side": "並排開啟／關掉右邊",
-  "Put this note on your public site": "把這則放上你的網站",
   "Let your AI use this note as a skill": "讓你的 AI 把這則當成技能來用",
   "Couldn't reach the AI service. Try again later.": "連不上 AI 服務，請稍後再試。",
   "The service did not accept this key.": "服務不接受這把金鑰。",

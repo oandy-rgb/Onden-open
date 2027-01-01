@@ -34,15 +34,22 @@ export function peerFailureText(error: unknown, unreachable: string): string {
   return error.status === 403 && message === serverErrorMessage(undefined, undefined) ? serverErrorMessage("forbidden", undefined) : message;
 }
 
-/** A browser the server no longer lists as a device: the sync line, and 「改回連著伺服器」's dialog. */
-export function removedBrowserSentence(): string {
-  return t("This device has been removed from your server. What you write here will not be sent there.");
+/** The browser version's words for a refusal where the server's own sentence, or the desktop's, would be wrong on it; null for any other. The sync line, and
+ *  「改回連著伺服器」's dialog. `unauthorized` proves no removal (a server put back to before the pairing answers it too), and a browser has no "My devices"
+ *  to choose in after a restore. */
+export function browserRefusalSentence(code: string): string | null {
+  if (code === "unauthorized") return t("Your server does not recognize this device. What you write here will not be sent there.");
+  // the browser version goes on being written in after its server removed it, so its sentence says where those words stay
+  if (isRemovalRefusal(code)) return t("This device has been removed from your server. What you write here will not be sent there.");
+  if (RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped.");
+  return null;
 }
 
 /** The sentence for a refusal (stopped, or waiting to go on by itself). */
 function refusalSentence(code: string | null): string {
-  // the browser version goes on being written in after its server removed it, so its sentence says where those words stay
-  if (isRemovalRefusal(code)) return hostKind() === "server" ? t("This computer was removed from your devices and no longer syncs. What is on it stays.") : removedBrowserSentence();
+  const inBrowser = code && hostKind() !== "server" ? browserRefusalSentence(code) : null;
+  if (inBrowser) return inBrowser;
+  if (isRemovalRefusal(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
   if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped.");
   if (code && JOIN_AGAIN.includes(code)) return t("This computer was away too long and has to join again to go on syncing.");
   if (code === DEVICE_ID_KEPT) return t("This computer's data was put back from a backup in a way that stops syncing. Join again to go on syncing.");

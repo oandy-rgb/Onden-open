@@ -78,7 +78,7 @@ test("FIND-04: backlinks follow saves, removal, caret handoff and phone", async 
   await expect(pp.locator(".obsidian-title-input")).toHaveValue(`Target${stamp}`);
   expect(await backlinkCount(pp), "nothing of 「有關」 under the note").toBe(0);
   await pp.getByRole("button", { name: "Info", exact: true }).filter({ visible: true }).click();
-  const sheet = pp.locator(".note-info-sheet");
+  const sheet = pp.locator(".ui-drawer");
   await expect.poll(() => backlinkCount(pp), { timeout: 15_000 }).toBe(1);
   // A phone tap target is at least 44 px and the page does not scroll sideways (frontend/e2e/layout-audit README).
   const box = await quotes(pp).first().locator(".note-margin-sentence").boundingBox();

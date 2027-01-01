@@ -22,7 +22,7 @@
 
 ## 播放
 
-- 入口只有一個：`presentNote`（`modules/slides/present.tsx`）；⌘K、功能分頁的列、簡報分頁的「播放」都呼叫它。它播出編輯器目前的文字（含未存的草稿），並用筆記的 `slides_data` 選擇。
+- 入口只有一個：`presentNote`（`modules/slides/present.tsx`）；⌘K、簡報分頁的「播放」都呼叫它（筆記的 ⋯ 不放：擁有者 2027-01-01「播放簡報能去掉了」）。它播出編輯器目前的文字（含未存的草稿），並用筆記的 `slides_data` 選擇。
 - `PresentationPlayer` 是全螢幕對話框：← → PageUp PageDown 空白鍵 Enter 換頁，Home／End 到首尾，Esc 離開；水平滑動超過 48px 換頁。
 - 每頁底部一行列出該頁引用的筆記標題；點其中一個，先離開簡報再打開那則筆記。
 - 上一頁、下一頁、關閉按鈕都至少 44px。手機直向時的處理見 decisions-slides.md 的「手機直向」一條。

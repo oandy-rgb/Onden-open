@@ -147,7 +147,6 @@ export const SCREENS = [
     await click(h.page.getByRole("button", { name: "更多動作" }), "更多動作"); await settle(h);
   } },
   { id: "info-related", name: "資訊欄：有關", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "有關"); } },
-  { id: "info-actions", name: "資訊欄：有關的＋", async go(h) { await open(h, note(IDS.long)); await infoTab(h, "有關"); await click(h.page.getByRole("button", { name: "對這則做的事" }), "對這則做的事"); await settle(h); } },
   { id: "tree-expanded", name: "側欄筆記樹：展開、選取、長標題", async go(h) {
     await open(h, note(IDS.childB));
     await goList(h);
@@ -198,11 +197,9 @@ export const SCREENS = [
     await open(h, `${note(IDS.parent, "canvas")}&right=note:${IDS.parent}:canvas`, page => page.locator(".split-pane .react-flow__node"));
   } },
   { id: "slides", tablet: true, name: "簡報檢視", async go(h) {
-    await open(h, note(IDS.long));
-    if (h.phone) { await click(h.page.getByRole("button", { name: "資訊" }), "資訊"); await settle(h); }
-    const add = h.page.getByRole("button", { name: "對這則做的事" });
-    if (await add.count()) { await add.first().click(); await settle(h, 400); }
-    await click(h.page.getByRole("button", { name: /簡報/ }).or(h.page.getByRole("tab", { name: /簡報/ })), "簡報"); await settle(h, 1500);
+    await noteWithViews(h, tabletNote(304), "播放的筆記", [["簡報", "slides"]]);
+    await click(h.page.getByRole("tab", { name: "簡報" }), "簡報分頁"); await settle(h, 1200);
+    await click(h.page.getByRole("button", { name: "播放", exact: true }), "播放"); await settle(h, 1500);
   } },
   { id: "history", tablet: true, name: "歷史", async go(h) {
     await open(h, note(IDS.long));

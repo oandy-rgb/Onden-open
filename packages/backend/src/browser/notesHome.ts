@@ -47,7 +47,7 @@ export type NotesHome = {
   durable(meta: CopyMeta): Promise<void>;
   /** From the next start on, open the other copy. This one stays as it is. Rejects when that cannot be recorded (nothing changed then). */
   useOtherCopy(): Promise<void>;
-  /** Erase this copy, its files and its log ("start over"). The other copy is not touched. */
+  /** Erase this copy, its log and its files ("start over"); rejects when any of them stays, and can then be asked again. The other copy is not touched. */
   startOver(): Promise<void>;
 };
 
@@ -288,8 +288,8 @@ export async function openNotesHome(options: NotesHomeOptions = {}): Promise<Not
     },
     async startOver() {
       await store.clear();
-      await journal?.clear().catch(() => {});
-      await media.files.clear().catch(() => {});
+      await journal?.clear();
+      await media.files.clear();
       // The next start begins afresh here, not on the other copy.
       await record.write({ place, copy: crypto.randomUUID(), saved: false }).catch(() => {});
     },
@@ -308,6 +308,6 @@ function unkept(files: MediaFiles): NotesHome {
     stamp: (journalSeq, schema) => ({ journalSeq, schema }),
     durable: async () => {},
     useOtherCopy: async () => {},
-    startOver: async () => { await files.clear().catch(() => {}); },
+    startOver: () => files.clear(),
   };
 }

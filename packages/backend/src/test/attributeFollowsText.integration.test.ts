@@ -1,7 +1,7 @@
 // An attribute a note's text gives it follows what the person chose of the text: three devices, any order of arrival, the attribute says what the shown body says and
 // holds no other version (services/bodyAttributeHeads.ts, spine/noteConflicts.ts, migration 337). One a person set by hand is listed for them to choose instead.
 // SAFETY: databases made from the migrated template (PGlite, or new databases on a `_test` server); nothing shared is touched.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { q } from "../db.js";
 import { callTool } from "../services/agentTools/index.js";
 import { awaitAllDispatchers, runDispatcherCatchup } from "../services/dispatcherQueue.js";
@@ -19,6 +19,7 @@ registerShippedModules();
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 
 const open: RealNode[] = [];
+afterEach(() => { vi.useRealTimers(); });
 afterEach(async () => { for (const n of open.splice(0)) await n.close().catch(() => undefined); });
 
 /** A note: the frontmatter `stage` (none: no frontmatter) over two paragraphs far enough apart to be changed separately. */
@@ -81,6 +82,12 @@ const aiOn = (p: Peer): Promise<ActorCtx> => onNode(p.node, async () => {
   return { ...actor, tokenScope: undefined };
 });
 const aiSave = async (p: Peer, actor: ActorCtx, id: string, markdown: string) => {
+  // Half a minute after the last person's save: sooner, the paragraph counts as being typed in and the AI's change is a suggestion.
+  // Once a test: thirty of them would put this clock further ahead than another device accepts.
+  if (!vi.isFakeTimers()) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31_000);
+  }
   const base_markdown = await loaded(p, id);
   await onNode(p.node, () => callTool("updateNode", { id, markdown, base_markdown }, { actor, workspaceId: p.ws }));
   await settled(p);

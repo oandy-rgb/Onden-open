@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ready, requireAdmin, openInfoFunctions, openPublishRow, defaultSpaceId, createPublishingSpace, H, publishRequest } from "./helpers";
+import { ready, requireAdmin, openPublishRow, defaultSpaceId, createPublishingSpace, H, publishRequest } from "./helpers";
 
 // Behaviour-driven journeys over WEBSITE PUBLISHING — a motivation-priority
 // surface, hardened here around the D9 opt-in privacy guarantee (private nodes
@@ -23,14 +23,13 @@ async function publishSite(page: Page) {
   expect(res.status()).toBe(201);
 }
 
-// 1 — A note in a space that publishes is on the site unless kept off: the info panel's 「網站」 row says where it
+// 1 — A note in a space that publishes is on the site unless kept off: 「網站發布」 of its ⋯ says where it
 //     stands, it goes public at the next Publish, 「不發布」 takes it down at once and 「放回網站」 returns it.
 test("a note in a publishing space is on the site until it is kept off", { tag: "@critical" }, async ({ page }) => {
   const stamp = Date.now();
   const node = await (await page.request.post("/api/nodes", { ...H, data: { space_id: await createPublishingSpace(page.request), title: `Toggle ${stamp}`, markdown: "body" } })).json();
   await ready(page, `/?view=notes&node=${node.id}`);
 
-  await openInfoFunctions(page);
   const { row, unpublish, putBack } = await openPublishRow(page);
   await expect(unpublish).toBeVisible();                                        // on the site by default, no step to take
   expect((await siteNodes(page)).some((n) => n.id === node.id)).toBe(false);   // but readers get it at the next publish

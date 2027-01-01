@@ -8,6 +8,8 @@ import type { NoteFunctionEnv, NoteFunctionRow } from "../types";
 export default function canvasNoteFunctionRows({ node, canvasMemberships, nav }: NoteFunctionEnv): NoteFunctionRow[] {
   const boards = canvasMemberships.filter((m) => m.node_id === node.id);
   if (boards.length === 0) return [];
+  const isParents = (board: { canvas_id: string }) => board.canvas_id === node.parent_id;
+  const others = boards.filter((board) => !isParents(board));
   return [{
     id: "canvas",
     Icon: PenTool,
@@ -15,6 +17,10 @@ export default function canvasNoteFunctionRows({ node, canvasMemberships, nav }:
     related: true,
     status: tn("On 1 whiteboard", "On {n} whiteboards", boards.length),
     // Opens the board; the card is not selected on it yet.
-    line: fillLine("Also on the whiteboard {boards}.", listLine(boards.map((board) => ({ text: displayTitle(board.canvas_title), run: () => nav.openCanvas(board.canvas_id) })))),
+    line: [
+      // 「放在 … 底下」 names the note above already: its board is not that same name a second time.
+      ...boards.filter(isParents).flatMap((board) => fillLine("Also on the {board} of the note above.", [{ text: t("Canvas"), run: () => nav.openCanvas(board.canvas_id) }])),
+      ...(others.length ? fillLine("Also on the whiteboard {boards}.", listLine(others.map((board) => ({ text: displayTitle(board.canvas_title), run: () => nav.openCanvas(board.canvas_id) })))) : []),
+    ],
   }];
 }

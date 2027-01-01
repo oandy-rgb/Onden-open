@@ -10,7 +10,7 @@ export const OPEN_QUICK_ADD_TASK_EVENT = "onden-open-quick-add-task";
 export type QuickAddTarget = { id: string; title: string; spaceId?: string | null };
 
 /** Open the quick-add task sheet (focused, ready to type). `into`: the note the
- *  tasks are written into (the info panel's 「＋ 任務」); left out, today's diary. */
+ *  tasks are written into (the note's ⋯ › 「新增任務」); left out, today's diary. */
 export function openQuickAddTask(into?: QuickAddTarget): void {
   emitWindowEvent(OPEN_QUICK_ADD_TASK_EVENT, { into: into ?? null });
 }

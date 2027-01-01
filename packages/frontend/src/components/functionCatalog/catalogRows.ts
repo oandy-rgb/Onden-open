@@ -19,7 +19,7 @@ export function catalogRows(node: ContentNode, tags: readonly Tag[], isImported:
     if (fn.switchOnly || !mod || mod.noteSwitch || !isImported(moduleId) || withRows.has(moduleId) || nodeHasTagModule(node, [...tags], fn.id)) return [];
     return [{
       id: `function:${fn.id}`, Icon: fn.Icon, name: t(fn.title), related: false, status: t(fn.description),
-      action: { label: t("Put it on"), run: () => { void setNoteSwitch(node, moduleId, true, tags); } },
+      action: { label: t("Put on {name}", { name: t(fn.title) }), run: () => { void setNoteSwitch(node, moduleId, true, tags); } },
     }];
   });
 }

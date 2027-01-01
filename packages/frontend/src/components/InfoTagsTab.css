@@ -23,8 +23,8 @@
   background: var(--ac-bg);
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
-/* The tabs take the row left of the ＋ (NodeInspector): spacing between tabs is this list's, not the row's. */
-:is(.info-panel-tabs, .note-info-sheet) .note-margin-tablist { display: flex; flex: 1 1 0; min-width: max-content; gap: var(--ac-space-8); }
+/* Spacing between the tabs is this list's, not the row's. */
+.info-panel-tabs .note-margin-tablist { display: flex; flex: 1 1 0; min-width: max-content; gap: var(--ac-space-8); }
 .info-panel-tab {
   position: relative;
   padding: var(--ac-space-4) 0;
@@ -32,7 +32,7 @@
   background: transparent;
   font: inherit;
   font-size: var(--ac-fs-small);
-  font-weight: var(--ac-fw-regular); /* on a phone the tabs stand in the sheet's heading, which is bold */
+  font-weight: var(--ac-fw-regular);
   color: var(--ac-muted);
   cursor: pointer;
 }
@@ -181,33 +181,7 @@
 .info-relations .info-relations-full { align-self: stretch; padding: var(--ac-space-4) var(--ac-space-5); background: transparent; font-size: var(--ac-fs-small); }
 .info-relations .info-relations-full:hover:not(:disabled) { background: transparent; border-color: var(--ac-accent); color: var(--ac-accent); }
 
-/* ── Functions: what modules can do with this note ─────────────────────── */
-.info-functions { margin-top: var(--ac-space-8); }
-.info-functions-title { margin: 0 0 var(--ac-space-4); font-size: var(--ac-fs-caption); font-weight: var(--ac-fw-semibold); color: var(--ac-muted); }
-.info-functions ul { display: flex; flex-direction: column; gap: var(--ac-space-2); margin: 0; padding: 0; list-style: none; }
-.info-function-row { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 36px; }
-/* A module's own row (the website's publish status): the sentence, then its buttons under it. */
-.info-publish { display: flex; align-items: flex-start; gap: var(--ac-space-5); flex: 1; min-width: 0; padding: var(--ac-space-4) 0; }
-.info-publish .info-function-icon { margin-top: var(--ac-space-1); }
-.info-publish-body { display: flex; flex-direction: column; gap: var(--ac-space-4); flex: 1; min-width: 0; }
-.info-publish-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
-.info-publish-actions a.info-function-run { text-decoration: none; }
-.info-function-icon { flex-shrink: 0; color: var(--ac-muted); }
-.info-function-text { flex: 1; min-width: 0; font-size: var(--ac-fs-small); color: var(--ac-ink); }
-.info-function-run {
-  flex-shrink: 0;
-  padding: var(--ac-space-2) var(--ac-space-5);
-  border: var(--ac-border-thin) solid var(--ac-line);
-  border-radius: var(--ac-radius-md);
-  background: transparent;
-  font: inherit;
-  font-size: var(--ac-fs-caption);
-  color: var(--ac-ink);
-  cursor: pointer;
-}
-.info-function-run:hover { background: var(--ac-overlay-hover); }
-
-/* Note switches (「當成技能」): under the tags, above 「功能」. */
+/* Note switches (「當成技能」): under the tags. */
 .info-note-switches { display: flex; flex-direction: column; gap: var(--ac-space-5); margin-top: var(--ac-space-8); }
 .info-note-switch-row { display: flex; align-items: center; gap: var(--ac-space-5); min-height: 36px; }
 .info-note-switch-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }

@@ -10,11 +10,11 @@ import { deadlineLabel } from "./taskLabels";
 import { openQuickAddTask } from "./openQuickAddTask";
 
 /** The open tasks written in this note or added under it (NodeTask.node_id): how many and the nearest day, as a
- *  sentence that opens the Schedule page. 「＋ 任務」 for this note is under the ＋ either way. */
+ *  sentence that opens the Schedule page. 「新增任務」 for this note is in its ⋯ either way. */
 export default function taskNoteFunctionRows({ node, tasks, tasksLoading, tasksUnreadable, canEdit, nav }: NoteFunctionEnv): NoteFunctionRow[] {
   const target = { id: node.id, title: displayTitle(node.title), spaceId: node.space_id };
   const mine = tasks.filter((task) => task.node_id === node.id && isOpen(task.status));
-  const add = canEdit ? { label: t("＋ Task"), run: () => openQuickAddTask(target) } : undefined;
+  const add = canEdit ? { label: t("Add task"), run: () => openQuickAddTask(target) } : undefined;
   if (mine.length === 0) {
     // While the tasks are being read (or could not be), the note is not known to have none.
     const status = tasksUnreadable ? t("Couldn't read the tasks kept on this device") : tasksLoading ? t("Loading…") : t("Add a task to this note");

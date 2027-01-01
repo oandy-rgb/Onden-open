@@ -473,6 +473,26 @@
       "why": "手機從底部升起的面板用它。它處理鍵盤彈出時的高度、拖曳收起與安全區；自己貼底的卡片會被鍵盤蓋住。"
     },
     {
+      "id": "ui-drawer",
+      "need": "要在手機從右邊打開一欄（電腦的右側面板在手機的樣子）",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/components/ui/index.ts",
+          "exports": [
+            "Drawer"
+          ]
+        }
+      ],
+      "use": "import { Drawer } from \"./components/ui\";",
+      "replaces": "自己貼在畫面右邊的一欄",
+      "rules": [
+        "fe-css-position-fixed",
+        "fe-css-surface-frame"
+      ],
+      "why": "旁邊留一條看得到的頁面可以點掉，往右滑、×、Esc、返回都會關；焦點、安全區和從右邊滑進來的動畫也在裡面。"
+    },
+    {
       "id": "ui-docked-sheet",
       "need": "要放一個不擋住頁面的手機底部面板（一列、半版、全版三種高度）",
       "area": "介面零件",
@@ -3514,7 +3534,7 @@
     },
     {
       "id": "module-slot:noteFunctionRows",
-      "need": "要在筆記資訊面板的「有關」加一句話或一個 ＋ 裡的動作（任務、白板、日記、網站…）",
+      "need": "要在筆記資訊面板的「有關」加一句話，或在筆記的 ⋯ 加一件能對這則做的事（任務、白板、日記、網站…）",
       "area": "功能模組接口",
       "entry": [
         {
@@ -3527,7 +3547,7 @@
       "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"noteFunctionRows\"];",
       "replaces": "在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）",
       "rules": [],
-      "why": "要在「有關」說一句話時用它：回傳 NoteFunctionRow（句子裡可按的名字、＋ 裡的動作、是否已有關係）；只放跟這篇內容或狀態有關的東西。"
+      "why": "要在「有關」說一句話時用它：回傳 NoteFunctionRow（句子裡可按的名字、⋯ 裡的動作、是否已有關係）；只放跟這篇內容或狀態有關的東西。"
     },
     {
       "id": "module-slot:sitePublisher",
@@ -3765,7 +3785,7 @@
       "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"noteCommands\"];",
       "replaces": "在殼層元件裡指名這個模組（殼層只經 modules/index 讀模組貢獻的東西）",
       "rules": [],
-      "why": "對筆記的動作用它：放在 ⌘K；有 row 時在資訊欄「有關」的 ＋ 顯示，有 inNoteMenu 時也在筆記選單。"
+      "why": "對筆記的動作用它：放在 ⌘K；有 row 時也在筆記的 ⋯。"
     },
     {
       "id": "module-slot:leftPublic",

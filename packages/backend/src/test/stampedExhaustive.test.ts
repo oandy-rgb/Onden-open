@@ -205,9 +205,12 @@ describe("the tree after the 4.10 cut is the one the 4.9 view reads (issue #2287
   // is a write lost on one node.
   it("control: a 4.9 view that walks the merged parents leaves c live under a in the shown tree, and the check says so", () => {
     const s = treeRun(ISSUE_2287).nodes[0]!.store;
-    const merged = new Map(treeNotes(s).map((id) => [id, parentOf(s, id)] as const)) as unknown as ShownParents;
-    const fixed = new Set(trashOrphanedChildren(treeForTrash(s), merged, new Map()).fixes.map((f) => f.note));
-    const trashed = new Set(treeNotes(s).filter((id) => isTrashed(s, id) || fixed.has(id)));
+    // rules/trash.ts refuses parents with a loop, so that view is written out here: trashed when some note up the merged parents is
+    const under = (id: string, walked = new Set<string>()): boolean => {
+      const p = parentOf(s, id);
+      return p !== null && !walked.has(p) && (isTrashed(s, p) || under(p, walked.add(p)));
+    };
+    const trashed = new Set(treeNotes(s).filter((id) => isTrashed(s, id) || under(id)));
     expect(trashAcrossCut(s, trashed)).toEqual(["b under a", "c under a"]);
   });
 

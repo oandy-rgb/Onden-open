@@ -150,7 +150,7 @@ export type RestorePreview = {
   move: RestoreMovePreview | null;
 };
 
-type RestoreJobPhase = "queued" | "reading" | "attachments" | "tags" | "notes" | "history" | "links" | "positions" | "deleted" | "done";
+type RestoreJobPhase = "queued" | "reading" | "attachments" | "tags" | "notes" | "history" | "links" | "positions" | "deleted" | "undoing" | "done";
 
 /** What GET /api/backup/restore/jobs/:id answers. */
 export type RestoreJob = {

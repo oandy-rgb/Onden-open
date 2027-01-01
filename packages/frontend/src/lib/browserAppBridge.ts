@@ -14,6 +14,7 @@ import { BROUGHT_FILE_DB } from "./broughtFile";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, type BrowserAppState } from "@onden/markdown";
 import { pageOrigin } from "../lib/api";
 import { documentBaseUrl } from "../lib/documentAccess";
+import { besideServerPage } from "./deviceMode";
 import { addToast, startWorking } from "../lib/appStore";
 import { downloadBlob } from "../lib/download";
 import { t } from "../lib/i18n";
@@ -208,6 +209,8 @@ export async function removeSampleNotes(): Promise<boolean> {
 /** Delete the page's own databases (the offline mirror of the notes), so that nothing of the erased notes is shown again. */
 export async function deletePageDatabases(): Promise<void> {
   localCopy.endBeforeErase();
+  // Beside the server page (lib/deviceMode.ts) a database that is not the browser version's may hold that page's copy and what it has not sent.
+  if (besideServerPage()) return;
   for (const db of (await indexedDB.databases?.()) ?? []) {
     // not the page's: the worker's copies of the notes, and a file brought from another device, read after the page loads again
     if (db.name && !db.name.startsWith(BROWSER_APP_DB_PREFIX) && db.name !== BROUGHT_FILE_DB) indexedDB.deleteDatabase(db.name);

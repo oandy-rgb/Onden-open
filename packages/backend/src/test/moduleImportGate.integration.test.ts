@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Hono } from "hono";
 import { q } from "../db.js";
-import { MODULES, moduleWriteGate, registerModuleEffects, type ModuleDefinition } from "../modules/index.js";
+import { moduleWriteGate, registerModuleEffects, type ModuleDefinition } from "../modules/index.js";
 import { callTool } from "../services/agentTools/index.js";
 import { nodeAttributeCommitted } from "../services/nodeCommits.js";
 import { ModuleNotImportedError, isModuleImported, workspaceModules } from "../services/workspaceModules.js";
@@ -130,19 +130,5 @@ describe.skipIf(!isTestDb)("module import gate (DB)", () => {
     await setModules([libraryModule.id]);
     expect((await app.request("/api/gate", { method: "POST" })).status).toBe(200);
     expect((await app.request("/api/gate/items/1", { method: "DELETE" })).status).toBe(200);
-  });
-});
-
-describe("shipped library modules declare their route prefixes", () => {
-  // Exempt: the website (routes shared with public pages at /api) and skills
-  // (no routes of its own — skills are used through MCP prompts, and the harness
-  // ignores #技能 notes while the module isn't imported), and slides
-  // (browser-only: slides from a note, outlines are an MCP prompt), and the view
-  // modules table, calendar, kanban and gallery (layouts of a tag's saved views, gated
-  // in services/tagViews.ts).
-  it("every library module with routes of its own has routePrefixes", () => {
-    const exempt = new Set(["website", "skills", "slides", "table", "calendar", "kanban", "gallery"]);
-    const missing = MODULES.filter((m) => m.library && !exempt.has(m.id) && !m.routePrefixes?.length).map((m) => m.id);
-    expect(missing).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import { systemLanguageTag } from "../lib/i18n";
 import { Button, Link, buttonClass } from "../components/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { documentBaseUrl } from "../lib/documentAccess";
+import { goToServerPage } from "../lib/deviceMode";
 import { onPageCached, onPageHide } from "../lib/pageHide";
 import { isTemporarySession } from "../lib/temporarySession";
 import { readUrlParams, reopenWithQuery } from "../lib/pageUrl";
@@ -251,7 +252,7 @@ export default function BrowserAppShell() {
           <p>{place}沒有答應保留 Onden 的資料，可能在空間不夠時清掉，所以這裡不當成你的裝置：只能連線使用，斷網時不能編輯。{place}裡已有的資料沒有動。</p>
           <p>怎麼改：把這個網頁安裝成 App（加到主畫面），或在網站設定裡允許保留資料，然後重新整理。</p>
           <div className="browser-app-status-actions">
-            <Link className={buttonClass("primary")} href={phase.hubUrl}>到伺服器的網頁繼續</Link>
+            <Link className={buttonClass("primary")} href={phase.hubUrl} onClick={(event) => { event.preventDefault(); void goToServerPage(phase.hubUrl); }}>到伺服器的網頁繼續</Link>
             <Button type="button" onClick={() => reloadPage()}>重新整理</Button>
           </div>
         </>

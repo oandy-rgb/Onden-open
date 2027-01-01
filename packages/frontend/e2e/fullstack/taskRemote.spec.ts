@@ -220,7 +220,6 @@ test("two offline notes keep their own tasks on replay, pane swap and reload", a
         await expect(editor(note)).not.toContainText(other.title);
         await expect(panel(note).locator(".note-margin-status")).toHaveCount(0);
         await expect(tasks(note)).toContainText("1 task");
-        if (await tasks(note).getAttribute("aria-expanded") !== "true") await tasks(note).click();
         await expect(panel(note)).not.toContainText(other.title);
         await page.screenshot({ path: info.outputPath(`${phase}-${note === a ? "a" : "b"}.png`) });
       }

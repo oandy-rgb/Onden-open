@@ -264,11 +264,11 @@ const ALL_ROUTES: Readonly<Record<string, number>> = {
   "/*": 14,
   "/api/agent-sessions": 1, "/api/agent-sessions/*": 1, "/api/ai": 1, "/api/ai-suggestions": 1, "/api/ai-suggestions/*": 1, "/api/ai/*": 1,
   "/api/boards": 1, "/api/boards/*": 1, "/api/canvases": 1, "/api/canvases/*": 1, "/api/collab/notes/:nodeId/*": 1, "/api/day": 1,
-  "/api/day/*": 1, "/api/explainers": 1, "/api/explainers/*": 1, "/api/external-calendars": 1, "/api/external-calendars/*": 1, "/api/map": 1,
+  "/api/day/*": 1, "/api/external-calendars": 1, "/api/external-calendars/*": 1, "/api/map": 1,
   "/api/map/*": 1, "/api/mcp": 1, "/api/mcp/*": 1, "/api/mcp/protocol": 1, "/api/mcp/sessions/pending": 1,
-  "/api/nodes/:id/suggested-links": 1, "/api/nodes/:id/suggested-links/*": 1, "/api/oauth": 1, "/api/oauth/*": 1, "/api/peer/*": 1, "/api/preview": 1,
+  "/api/nodes/:id/suggested-links": 1, "/api/nodes/:id/suggested-links/*": 1, "/api/nodes/:id/tasks": 1, "/api/nodes/:id/tasks/*": 1, "/api/oauth": 1, "/api/oauth/*": 1, "/api/peer/*": 1, "/api/preview": 1,
   "/api/preview/*": 1, "/api/publish": 1, "/api/publish/*": 1, "/api/review": 1, "/api/review/*": 1, "/api/rss": 1, "/api/rss/*": 1,
-  "/api/semantic": 1, "/api/semantic/*": 1, "/api/skills": 1, "/api/skills/*": 1, "/api/tasks": 1,
+  "/api/semantic": 1, "/api/semantic/*": 1, "/api/site": 1, "/api/site/*": 1, "/api/skills": 1, "/api/skills/*": 1, "/api/snapshots": 1, "/api/snapshots/*": 1, "/api/tasks": 1,
   "/api/tasks/*": 1,
 };
 

@@ -36,6 +36,13 @@ export function registerMediaServiceWorker(): Promise<ServiceWorkerRegistration 
   return container.register(new URL("media-sw.js", documentBaseUrl()), { scope: new URL("./", documentBaseUrl()).pathname, updateViaCache: "none" }).catch(() => undefined);
 }
 
+/** The page's Service Worker, when it is the browser version's. Served beside the server page (lib/deviceMode.ts), a first load is
+ *  controlled by that page's `sw.js` until `media-sw.js` takes over: it answers none of what this program asks a worker. */
+export function programController(): ServiceWorker | null {
+  const controller = serviceWorkerContainer()?.controller ?? null;
+  return controller?.scriptURL?.endsWith("/sw.js") ? null : controller;
+}
+
 /** `/api/media/<id>` (and its query) as the worker knows it, whatever folder the page is served from. */
 export function workerPathOf(url: string): string | null {
   const parsed = new URL(url);
@@ -76,7 +83,7 @@ export async function waitForMediaServing(registration: Promise<ServiceWorkerReg
   if (!(await registration)) return "failed";
   try {
     await container.ready;
-    if (!container.controller) {
+    if (!programController()) {
       await new Promise<void>((resolve) => {
         const done = () => { container.removeEventListener("controllerchange", done); resolve(); };
         container.addEventListener("controllerchange", done);
@@ -86,7 +93,7 @@ export async function waitForMediaServing(registration: Promise<ServiceWorkerReg
   } catch {
     return "failed";
   }
-  if (container.controller) {
+  if (programController()) {
     removeSession(RELOADED);
     return "serving";
   }

@@ -4,6 +4,8 @@
 //   const rig = await startPeerRig({ script: "peerNode.mjs" });           // exits 2 without that build or a browser
 //   await rig.openTab(); await rig.device("/api/peer/hub"); rig.check("what is proved", ok);
 //   await rig.finish();                                                  // closes everything and exits 1 when a check failed
+// `webDir`: serve both at the server's address, as the server image does: that folder's Astro server (packages/frontend/dist, the browser build already
+// copied to its client/own) answers everything but the API, and the browser version is at "/own/" of the same origin.
 // `centreDir`: keep the server's database in that folder instead of in memory, so a script may stop it, copy or replace the folder, and start it again.
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -22,7 +24,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn().catch(() => false)) return true; await sleep(250); } return false; };
 export const PASSWORD = "a long password for the owner";
 
-export async function startPeerRig({ centreDir, dir = "dist-browser-peer-test" } = {}) {
+export async function startPeerRig({ centreDir, dir = "dist-browser-peer-test", webDir } = {}) {
 const dist = resolve(here, "../../..", dir);
 if (!existsSync(join(dist, "worker.js"))) { console.log(`SKIP  no build at ${dist}: run node scripts/build-browser.mjs --peer-test`); process.exit(2); }
 
@@ -37,7 +39,11 @@ const authSecret = randomBytes(32).toString("hex"), secretKey = randomBytes(32).
 
 // ── the centre ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-const site = await serve(dist);
+// at one address the proxy's port is needed before the centre starts (it must trust that origin)
+const samePort = webDir ? await freePort() : 0;
+const webPort = webDir ? await freePort() : 0;
+const web = webDir ? spawn(process.execPath, [join(webDir, "server/entry.mjs")], { env: { ...process.env, HOST: "127.0.0.1", PORT: String(webPort) }, stdio: "ignore" }) : null;
+const site = webDir ? { base: `http://127.0.0.1:${samePort}/own/`, close: () => web.kill("SIGTERM") } : await serve(dist);
 const siteOrigin = new URL(site.base).origin;
 // PEER_E2E_CENTRE_PORT: a centre already running (started by hand with CORS_ORIGIN covering this page), to look into a failure without waiting for a new one
 const reuse = Number(process.env.PEER_E2E_CENTRE_PORT ?? 0);
@@ -123,6 +129,8 @@ const held = [];
 const release = (path) => { if (process.env.PEER_E2E_DEBUG) console.log(`debug: ${Date.now() % 100000} release ${path}`); faults.delete(path); for (const socket of held.splice(0)) socket.destroy(); };
 const fired = [];
 const passed = [];
+/** Calls that named a device by its credential and carried a sign-in cookie too (only possible at one address, `webDir`). */
+const deviceCallsWithCookie = [];
 const proxy = createServer((req, res) => {
   const chunks = [];
   req.on("data", (c) => chunks.push(c));
@@ -138,7 +146,8 @@ const proxy = createServer((req, res) => {
     const send = () => new Promise((ok, fail) => {
       // uncompressed, so an answer can be rewritten or cut at a byte
       const { "accept-encoding": _compressed, ...headers } = req.headers;
-      const out = httpRequest({ host: "127.0.0.1", port: centrePort, path, method: req.method, headers }, (answer) => {
+      const port = !webPort || /^\/(api\/|health$|\.well-known\/)/.test(path) ? centrePort : webPort;
+      const out = httpRequest({ host: "127.0.0.1", port, path, method: req.method, headers }, (answer) => {
         const parts = [];
         answer.on("data", (c) => parts.push(c));
         answer.on("end", () => ok({ status: answer.statusCode ?? 502, headers: answer.headers, body: Buffer.concat(parts) }));
@@ -148,6 +157,7 @@ const proxy = createServer((req, res) => {
     });
     try {
       if (req.method !== "OPTIONS") passed.push(path);
+      if (req.headers.authorization?.startsWith("Bearer ") && req.headers.cookie) deviceCallsWithCookie.push(path);
       if (process.env.PEER_E2E_DEBUG && req.method !== "OPTIONS") console.log(`debug: ${Date.now() % 100000} ${req.method} ${path} ${String(body).slice(0, 120)}`);
       if (fault?.kind === "twice") { fired.push(`twice ${path}`); await send(); }
       const answer = await send();
@@ -171,7 +181,7 @@ const proxy = createServer((req, res) => {
     } catch { req.socket.destroy(); }
   });
 });
-const proxyPort = await new Promise((ok) => proxy.listen(0, "127.0.0.1", () => ok(proxy.address().port)));
+const proxyPort = await new Promise((ok) => proxy.listen(samePort, "127.0.0.1", () => ok(proxy.address().port)));
 const hubUrl = `http://127.0.0.1:${proxyPort}`;
 
 // ── the browser version ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -239,7 +249,7 @@ const finish = async () => {
   process.exit(failed ? 1 : 0);
 };
 return {
-  check, finish, phone, hubUrl, site, newProfile, get context() { return context; }, faults, cut, release, fired, passed, device, openTab, killTab, make, onCentre, onDevice,
+  check, finish, phone, hubUrl, site, deviceCallsWithCookie, newProfile, get context() { return context; }, faults, cut, release, fired, passed, device, openTab, killTab, make, onCentre, onDevice,
   startCentre, stopCentre, get page() { return page; },
 };
 }

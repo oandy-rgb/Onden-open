@@ -311,6 +311,23 @@ describe("Settings › Your Data › full backup", () => {
     expect(screen.queryByLabelText(/restore preview/i)).not.toBeInTheDocument();
   });
 
+  it("while what a cut-off restore added is being removed, it says so; an undo that gave up says part is still there", async () => {
+    confirm.mockResolvedValue(true);
+    api.apply.mockResolvedValueOnce(jobOf({ status: "running", phase: "undoing", done: 0, total: 0, event_id: "9" }));
+    // The undo is over and could not remove everything (a note was edited meanwhile): only then does the job read failed.
+    api.job.mockResolvedValueOnce(jobOf({ status: "failed", phase: "undoing", error: "interrupted", error_status: 500, event_id: "9", rolled_back: false }));
+    const user = userEvent.setup();
+    render(<FullBackupRestore ctx={ctx} />);
+    openSteps();
+    await user.upload(screen.getByLabelText(/full backup file/i), new File(["zip"], "b.zip"));
+    await screen.findByText("New notes: 3");
+    await user.click(screen.getByRole("button", { name: /^restore$/i }));
+    expect(await screen.findByText("Removing what the interrupted restore had added…")).toBeInTheDocument();
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(alert).toHaveTextContent(/part of what it added is still there\. In History, undo the restore/);
+    expect(alert).not.toHaveTextContent(/being removed/);
+  });
+
   // Saving goes on after the refusal, so once there is room the restored notes may be stored after all: the words may not
   // promise either outcome of a reload, only what to do after looking.
   it("issue #2028: a restore the browser could not store is not said to be done, and the words promise nothing a later save would undo", async () => {

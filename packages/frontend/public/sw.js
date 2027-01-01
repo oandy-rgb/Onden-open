@@ -76,6 +76,13 @@
 // remove sw.js from the server (a 404 keeps the old worker). How, and what cannot be rescued:
 // docs/agents/decisions-core-sync.md 「壞掉的 service worker 怎麼自救」.
 
+// A device that keeps its own copy of the notes runs another program, served beside this one with a worker of its own
+// (src/lib/deviceMode.ts, which has the same two values). Its choice is that the cache OWN_COPY exists.
+const OWN_COPY = "onden-own-copy";
+const OWN_COPY_PATH = "/own/";
+// The addresses that open a program. This worker sees the second only while the other program's own worker is not installed.
+const APP_ADDRESSES = new Set(["/", "/own", OWN_COPY_PATH, "/own/index.html"]);
+
 const CACHE = "onden-v5";
 const OFFLINE_URL = "/";
 // The newest page the server sent that has not run here yet (see the top).
@@ -254,6 +261,24 @@ async function networkOrCached(cacheKey, network, waitMs = NETWORK_WAIT_MS) {
   }
 }
 
+// Navigation: the server first (never the HTTP cache's unconfirmed copy, see the top) with the offline shell as the
+// fallback. Only the app's own page refreshes the shell copy (not /site/* pages).
+function openPage(event) {
+  const { request } = event;
+  const isApp = new URL(request.url).pathname === OFFLINE_URL;
+  const network = fetch(new Request(request, { cache: "no-cache" })).then((response) => {
+    if (isApp && response.ok) {
+      const copy = response.clone();
+      event.waitUntil(keepNewPage(copy));
+    }
+    return response;
+  });
+  if (!isApp) return network.catch(() => caches.match(OFFLINE_URL).then((r) => r ?? Response.error()));
+  event.waitUntil(network.catch(() => {}));
+  return caches.match(PENDING_SHELL).then((waiting) =>
+    networkOrCached(OFFLINE_URL, network, waiting ? NEW_BUILD_WAIT_MS : NETWORK_WAIT_MS));
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -266,25 +291,22 @@ self.addEventListener("fetch", (event) => {
   // Never intercept API calls, non-GET, or other origins.
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
-  // Navigation: the server first (never the HTTP cache's unconfirmed copy, see
-  // the top) with the offline shell as the fallback. Only the app's own page
-  // refreshes the shell copy (not /site/* pages).
-  if (request.mode === "navigate") {
-    const isApp = url.pathname === OFFLINE_URL;
-    const network = fetch(new Request(request, { cache: "no-cache" })).then((response) => {
-      if (isApp && response.ok) {
-        const copy = response.clone();
-        event.waitUntil(keepNewPage(copy));
+  if (request.mode === "navigate" && APP_ADDRESSES.has(url.pathname)) {
+    event.respondWith(caches.has(OWN_COPY).then((own) => {
+      const chosen = own ? OWN_COPY_PATH : OFFLINE_URL;
+      if (url.pathname !== chosen) {
+        // The files kept for the server page are not left behind: coming back takes the server, which sends them again.
+        if (own) event.waitUntil(caches.delete(CACHE));
+        return Response.redirect(new URL(chosen + url.search, self.location.origin).href, 302);
       }
-      return response;
-    });
-    if (isApp) {
-      event.waitUntil(network.catch(() => {}));
-      event.respondWith(caches.match(PENDING_SHELL).then((waiting) =>
-        networkOrCached(OFFLINE_URL, network, waiting ? NEW_BUILD_WAIT_MS : NETWORK_WAIT_MS)));
-    } else {
-      event.respondWith(network.catch(() => caches.match(OFFLINE_URL).then((r) => r ?? Response.error())));
-    }
+      // The other program keeps its own files: nothing of it is kept or answered here.
+      return own ? fetch(request) : openPage(event);
+    }));
+    return;
+  }
+
+  if (request.mode === "navigate") {
+    event.respondWith(openPage(event));
     return;
   }
 

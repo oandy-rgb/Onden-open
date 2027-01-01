@@ -27,6 +27,16 @@
       "why": "註解與程式碼的分界照解析器讀的來算，只有一份；存著的筆記不改。"
     },
     {
+      "id": "device-mode",
+      "need": "伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、離開自己那一份回伺服器網頁",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/deviceMode.ts", "exports": ["besideServerPage", "goToServerPage"] }],
+      "use": "import { goToServerPage } from \"./lib/deviceMode\";\nvoid goToServerPage(\"https://server.example\");",
+      "replaces": "各處自己比對路徑、自己清選擇與 Service Worker",
+      "rules": [],
+      "why": "同一個網址共用瀏覽器儲存；public/sw.js 靠同一個記號轉址。"
+    },
+    {
       "id": "kept-program",
       "need": "瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）",
       "area": "共用邏輯",
@@ -5037,6 +5047,7 @@
             "withSavepoint",
             "withReadSnapshot",
             "withLeaderLock",
+            "tryHoldLock",
             "dbDriver",
             "useDatabaseSnapshot"
           ]

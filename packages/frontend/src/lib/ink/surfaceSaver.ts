@@ -105,6 +105,8 @@ export class InkSaver {
   private readonly nodes = new Map<string, NodeState>();
   private readonly keeping = new Map<string, Keeping>();
   private readonly loading = new Set<string>();
+  /** Saves made and not sent yet (`later`), by note. */
+  private readonly waiting = new Map<string, number>();
   /** The drawing the surface last left with before its first load answered, as text (saveBeforeLoad). */
   private readonly leftWith = new Map<string, string>();
   /** Pointers pressed on the page while a kept row waits for its save (KEPT_UNCLAIMED_MS). */
@@ -230,7 +232,7 @@ export class InkSaver {
    *  agreed with (null: no drawing). Undefined while anything is unsettled. */
   settledInk(nodeId: string): string | null | undefined {
     const state = this.nodes.get(nodeId);
-    if (!state || state.own === undefined || state.pending.size || state.queued.size || state.unsent.length || state.damaged || state.refused.size) return undefined;
+    if (!state || this.waiting.has(nodeId) || state.own === undefined || state.pending.size || state.queued.size || state.unsent.length || state.damaged || state.refused.size) return undefined;
     return state.own === null ? null : inkText(state.own);
   }
 
@@ -248,8 +250,24 @@ export class InkSaver {
   /** Save the surface's drawing (it arrives settled: the surface waited for its pause), made under the note's kept row
    *  when strokes were kept since the last save. */
   save(nodeId: string, next: InkSaveDoc, options?: InkSaveOptions): void {
-    const { row, sealed } = this.takeKept(nodeId);
-    this.sendNow(nodeId, next, options, row, sealed);
+    this.later(nodeId).send(next, options);
+  }
+
+  /** A save made now that goes out later, for a caller with something to ask first; call exactly one of the two. The strokes
+   *  kept so far are this save's from now on (they stay on the device however long it waits, and strokes after this keep their
+   *  own row), and until then nothing is settled (`takeRemote`): what is taken now, the drawing waiting to go would read as
+   *  removed. `drop`: it is not going out. */
+  later(nodeId: string): { send(next: InkSaveDoc, options?: InkSaveOptions): void; drop(): void } {
+    const kept = this.takeKept(nodeId);
+    this.waiting.set(nodeId, (this.waiting.get(nodeId) ?? 0) + 1);
+    const done = () => {
+      const left = this.waiting.get(nodeId)! - 1;
+      if (left) this.waiting.set(nodeId, left); else this.waiting.delete(nodeId);
+    };
+    return {
+      send: (next, options) => { done(); this.sendNow(nodeId, next, options, kept.row, kept.sealed); },
+      drop: () => { done(); dropRows(kept); },
+    };
   }
 
   saveWithBase(nodeId: string, next: InkSaveDoc, base: InkSaveBase | null, options?: InkSaveOptions): void {
@@ -269,8 +287,7 @@ export class InkSaver {
   }
 
   private discardKept(nodeId: string): void {
-    const { row, sealed } = this.takeKept(nodeId);
-    for (const kept of [...sealed, ...(row ? [row] : [])]) void kept.drop();
+    dropRows(this.takeKept(nodeId));
   }
 
   setLoading(nodeId: string, loading: boolean): void {
@@ -430,6 +447,10 @@ export class InkSaver {
     state.latest = 0;
   }
 }
+
+const dropRows = ({ row, sealed }: { row: KeptWrite | null; sealed: KeptWrite[] }): void => {
+  for (const kept of [...sealed, ...(row ? [row] : [])]) void kept.drop();
+};
 
 const inkText = (doc: InkSaveBase | null | undefined): string => (doc === null || doc === undefined ? "" : typeof doc === "string" ? doc : encodeInk(doc));
 

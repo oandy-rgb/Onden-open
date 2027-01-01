@@ -80,6 +80,37 @@ describe("GateTypingBuffer", () => {
     expect(input.value).toBe("buy milk");
   });
 
+  // Not split, the pane's wrapper makes no box of its own (SplitView.css) and measures 0×0: the note under the click was
+  // not found, and everything typed while the workspace was still being checked was dropped.
+  it("a click in the only pane keeps the typing for the note it shows", () => {
+    const view = render(<Harness gated />);
+    const pane = document.querySelector<HTMLElement>(".split-left")!;
+    pane.dataset.paneNote = "note-1";
+    pane.style.display = "contents";
+    vi.spyOn(document.querySelector(".workspace-grid")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const input = screen.getByLabelText("quick add") as HTMLInputElement;
+    fireEvent.mouseDown(screen.getByTestId("scrim"), { clientX: 40, clientY: 20 });
+    typeIntoBuffer("buy milk");
+    document.elementFromPoint = vi.fn(() => input);
+    view.rerender(<Harness gated={false} />);
+    expect(input.value).toBe("buy milk");
+  });
+
+  it("the typing is not put in another note the pane shows by then", () => {
+    const view = render(<Harness gated />);
+    const pane = document.querySelector<HTMLElement>(".split-left")!;
+    pane.dataset.paneNote = "note-1";
+    pane.style.display = "contents";
+    vi.spyOn(document.querySelector(".workspace-grid")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    const input = screen.getByLabelText("quick add") as HTMLInputElement;
+    fireEvent.mouseDown(screen.getByTestId("scrim"), { clientX: 40, clientY: 20 });
+    typeIntoBuffer("buy milk");
+    pane.dataset.paneNote = "note-2";
+    document.elementFromPoint = vi.fn(() => input);
+    view.rerender(<Harness gated={false} />);
+    expect(input.value).toBe("");
+  });
+
   it("Enter in a one-line field submits its form after the text is in", async () => {
     const onSubmit = vi.fn();
     const view = render(<Harness gated={false} onSubmit={onSubmit} />);

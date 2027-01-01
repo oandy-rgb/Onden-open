@@ -38,7 +38,7 @@ export function standaloneTaskSql(alias: string): string {
   return `(${alias}.hidden AND ${presentNoteIdSql(`${alias}.parent_id`)} IS NULL AND ${alias}.node_type = 'content' AND ${isTaskSql(alias)})`;
 }
 
-/** The live standalone tasks of `workspaceId` that `actor` may read, oldest first. */
+/** The live standalone tasks of `workspaceId` that `actor` may read, oldest first; those made in one transaction (an import) in the order they were made. */
 export async function readableStandaloneTasks(actor: ActorCtx | null, workspaceId: string): Promise<StandaloneTaskRow[]> {
   const params: unknown[] = [workspaceId];
   const scope = readableScopeSql(actor, "cn", params);
@@ -46,7 +46,7 @@ export async function readableStandaloneTasks(actor: ActorCtx | null, workspaceI
     `SELECT cn.id::text, cn.title, COALESCE(cn.markdown, '') AS markdown, cn.created_at::text, cn.updated_at::text
        FROM content_nodes cn
       WHERE cn.workspace_id = $1 AND ${standaloneTaskSql("cn")} AND ${scope}
-      ORDER BY cn.created_at, cn.id`,
+      ORDER BY cn.created_at, cn.order_key, cn.id`,
     params,
   )).rows;
   if (rows.length === 0) return [];

@@ -30,7 +30,7 @@ vi.mock("../db.js", async (original) => ({ ...await original<typeof import("../d
 const app = new Hono<{ Variables: { actor: ActorCtx | null } }>();
 app.onError(apiOnError);
 app.use("*", async (c, next) => { c.set("actor", actor); await next(); });
-mapModule.registerRoutes(app);
+mapModule.registerRoutes!(app);
 
 type Places = { places: Array<{ id: string; name: string; lat: number; lng: number; day: string; excerpt: string; spaceId: string | null }>; missing: Array<{ spaceId: string | null; month: string; count: number }>; basemap: boolean; placesCutOff: number };
 const PLACE = (name: string, lat = 25.03, lng = 121.56) => encodePlace({ name, lat, lng });

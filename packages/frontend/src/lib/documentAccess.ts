@@ -111,10 +111,17 @@ export function paneNoteOf(el: Element | null): string | null {
 }
 export function paneNoteAt(x: number, y: number): string | null {
   for (const pane of document.querySelectorAll<HTMLElement>("[data-pane-note]")) {
-    const box = pane.getBoundingClientRect();
-    if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) return pane.dataset.paneNote ?? null;
+    if (coversPoint(pane, x, y)) return pane.dataset.paneNote ?? null;
   }
   return null;
+}
+
+/** Whether `el` is drawn over a viewport point. An element that makes no box of its own (`display: contents`, the
+ *  workspace's wrapper while it is not split) measures 0×0: what it holds is what is drawn. */
+function coversPoint(el: Element, x: number, y: number): boolean {
+  if (getComputedStyle(el).display === "contents") return [...el.children].some((child) => coversPoint(child, x, y));
+  const box = el.getBoundingClientRect();
+  return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
 }
 
 export function activeElement(): Element | null {

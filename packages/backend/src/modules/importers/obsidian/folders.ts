@@ -13,7 +13,7 @@ class FolderConflict extends Error {}
 /** Resolve relative folder paths for one upload, preserving existing names,
  * bodies and parents. With reuse=false, create a separate tree. A missing map
  * entry means that folder AND its descendants must be skipped, never rooted.
- * Each folder commits independently; unknown storage failures propagate.
+ * Each folder is a unit of its own (withEventTransaction); unknown storage failures propagate.
  *
  * `folderNote(path, parentId)`: a folder with its own note (services/
  * vaultPath.ts folderNoteFile: `課程.md` beside `課程/`, how an export writes

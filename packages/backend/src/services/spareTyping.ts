@@ -1,7 +1,7 @@
 // The split of an AI's edit around the paragraphs someone is typing in (services/aiBesidePeople.ts): text in, text out.
 
 import { findParagraph, pairParagraphs, splitParagraphs } from "@onden/markdown";
-import { applyItems, decodeUnit, judgeOnNote, MAX_PARAGRAPHS, proposeItems, SuggestionTooLargeError, type ItemDraft } from "./aiSuggestionBlocks.js";
+import { applyItems, decodeUnit, judgeOnNote, MAX_ITEMS, MAX_PARAGRAPHS, proposeItems, SuggestionTooLargeError, type ItemDraft } from "./aiSuggestionBlocks.js";
 import type { BusyParagraphs } from "./typingNow.js";
 
 export type Edit = { base: string; proposed: string };
@@ -11,26 +11,39 @@ const words = (text: string): string[] => [...segmenter.segment(text.toLowerCase
 /** Words as one string a run of words can be counted in. */
 const run = (w: readonly string[]) => ` ${w.join(" ")} `;
 const times = (text: string, part: string) => { let n = 0; for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) n++; return n; };
-
-/** What a change reads before and after: as it is written, and as runs of words. */
-function sides(d: ItemDraft) {
-  const before = splitParagraphs(d.kind === "insert" ? "" : d.baseText)[0]?.body ?? "";
-  const after = splitParagraphs(d.kind === "delete" ? "" : decodeUnit(d.newText).text)[0]?.body ?? "";
-  // (sentence by sentence, without the list, heading or quote mark: a number there is no word of it)
-  const sentences = before.replace(/^\s*(?:\d+[.)]|[-*+#>]+)\s+/gm, "").split(/(?<=[.!?])\s+|[。！？\n]+/).map(words).filter((w) => w.length > 0);
-  return { before, after, sentences, had: run(words(before)), has: run(words(after)) };
+/** Without the list, heading or quote mark: a number there is no word of the text. */
+const unmarked = (text: string) => text.replace(/^\s*(?:\d+[.)]|[-*+#>]+)\s+/gm, "");
+/** The words the note has in one place only. */
+function onlyOnce(note: string): ReadonlySet<string> {
+  const count = new Map<string, number>();
+  for (const w of words(unmarked(note))) count.set(w, (count.get(w) ?? 0) + 1);
+  return new Set([...count].filter(([, n]) => n === 1).map(([w]) => w));
 }
 
-/** Whether words go from one change to the other (a paragraph split, joined or moved): two words running, or a whole sentence or
- *  paragraph of one, that `from` takes out and `to` puts in. Wrongly yes only means a person looks first. */
+/** What a change reads before and after: as it is written, and as runs of words. `once`: the words the note has in one place only. */
+function sides(d: ItemDraft, once: ReadonlySet<string>) {
+  const before = splitParagraphs(d.kind === "insert" ? "" : d.baseText)[0]?.body ?? "";
+  const after = splitParagraphs(d.kind === "delete" ? "" : decodeUnit(d.newText).text)[0]?.body ?? "";
+  // (sentence by sentence)
+  const sentences = unmarked(before).split(/(?<=[.!?])\s+|[。！？\n]+/).map(words).filter((w) => w.length > 0);
+  const lone = words(unmarked(before)).filter((w) => once.has(w));
+  return { before, after, sentences, lone, had: run(words(before)), has: run(words(after)) };
+}
+
+/** Whether words go from one change to the other (a paragraph split, joined or moved): two words running, a whole sentence or
+ *  paragraph of one, or one word the note has nowhere else (a word it has twice, "the" or 「的」, says nothing alone), that `from`
+ *  takes out and `to` puts in. Wrongly yes only means a person looks first. */
 function carries(from: ReturnType<typeof sides>, to: ReturnType<typeof sides>): boolean {
   // (what has no words, a rule or a row of marks, is the same only as it is written)
   if (from.before !== "" && from.before === to.after) return true;
   const goes = (part: string) => times(from.had, part) > times(from.has, part) && times(to.has, part) > times(to.had, part);
   const whole = words(to.after);
   if (whole.length === 1 && goes(run(whole))) return true;
+  if (from.lone.some((w) => goes(run([w])))) return true;
   return from.sentences.some((s) => s.length === 1 ? goes(run(s)) : s.slice(1).some((w, i) => goes(run([s[i]!, w]))));
 }
+
+const ONE_AT_A_TIME = "nothing was saved. Send the other changes one at a time with replace_paragraph, or try again once they have stopped";
 
 /** A note too long to cut into places is saved as sent, if that leaves every paragraph being typed in, and what stands before one
  *  that begins higher up, as the AI read them. */
@@ -50,7 +63,7 @@ export function spareTyping(edit: Edit, current: string, busy: BusyParagraphs): 
   if ([edit.base, edit.proposed].some((text) => splitParagraphs(text).length > MAX_PARAGRAPHS)) {
     if (leavesAlone(edit, current, busy)) return { save: edit, held: null };
     throw new SuggestionTooLargeError("someone is typing in a paragraph this changes, and the note is too long to save the other changes without it: "
-      + "nothing was saved. Send the other changes one at a time with replace_paragraph, or try again once they have stopped");
+      + ONE_AT_A_TIME);
   }
   const drafts = proposeItems(edit.base, edit.proposed);
   const older = splitParagraphs(edit.base);
@@ -66,7 +79,7 @@ export function spareTyping(edit: Edit, current: string, busy: BusyParagraphs): 
   }));
   // A change goes with a held one it is part of: saved alone, it would put the person's words in the note twice, or take words out
   // that are only in what waits. That is one words go to or come from, and what is added after a rewritten paragraph (the AI split it).
-  const read = drafts.map(sides);
+  const once = onlyOnce(edit.base), read = drafts.map((d) => sides(d, once));
   const samePlace = (a: ItemDraft, b: ItemDraft) => a.baseText === b.baseText && a.baseOccurrence === b.baseOccurrence;
   // (a Set being walked takes what is added to it, so what these carry along is looked at too)
   for (const h of held) {
@@ -75,6 +88,11 @@ export function spareTyping(edit: Edit, current: string, busy: BusyParagraphs): 
       const addedAfter = d.kind === "insert" && drafts[h]!.kind === "replace" && samePlace(drafts[h]!, d);
       if (addedAfter || carries(read[h]!, read[i]!) || carries(read[i]!, read[h]!)) held.add(i);
     });
+  }
+  // (filed after the save, which this takes back with it: said here, where the AI can be told what to do)
+  if (held.size > MAX_ITEMS) {
+    throw new SuggestionTooLargeError(`someone is typing in a paragraph this changes, and more than ${MAX_ITEMS} places would have to wait for them: `
+      + ONE_AT_A_TIME);
   }
   // Someone is here: even with nothing held, only the places the AI changed are written, on the note as it is. Its own blank lines
   // elsewhere would move the words being typed around them.

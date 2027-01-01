@@ -86,9 +86,6 @@ const USED_ONCE = ['"fresh_proof_used"', '"connect_request_gone"', '"peer_reques
  *  hold them, and this test needs two. */
 const ONE_WORKSPACE_ONLY = (route: string) => route.includes("/api/history/rescues/");
 const RESTORE_APPLY = "/api/backup/restore/:id/apply";
-/** #3688: routes that commit in several transactions and their key with an early one. */
-const SPENDS_KEY_EARLY = ["/api/import/obsidian"];
-const FOLDER_IMPORT = "/api/import/obsidian";
 const TAG_MERGE = "/api/tags/:sourceId/merge";
 const hashOf = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5);
 
@@ -193,8 +190,6 @@ async function faultFailures(r: MountedRoute, clean: SweepSide, side: SweepSide)
   const failures: string[] = [];
   const say = (what: string) => failures.push(`${keyOf(r)} [${kind} at write ${at}/${reference.writes}: ${run.fired}] ${what}\n  answered ${first.status} ${first.text.slice(0, 200)}\n  replay: ${replay()}`);
   const short = unlike(whole, shapeOf(before, after));
-  // #3688: a later failure spends the key on part of the write (its own case below; PROPS_INCLUDE_KNOWN=1 reports it here)
-  const knownPart = !INCLUDE_KNOWN && SPENDS_KEY_EARLY.includes(r.path) && spent !== null;
   if (first.text.includes(FAULT_MESSAGE)) say("the answer repeats the database's own words");
   if (ok(first)) {
     const onlyHookWork = hookLost && short.every((line) => line.startsWith("outbox "));
@@ -204,7 +199,6 @@ async function faultFailures(r: MountedRoute, clean: SweepSide, side: SweepSide)
   }
   const wholeUnkeyed = !short.length && (!keyed || SPENDS_KEY_AFTERWARDS.includes(r.path));
   if (changed.length && !spent && !wholeUnkeyed) say(`failed and left part of the write behind, its key unspent: ${changed.join(", ")}`);
-  if (knownPart && short.length) return { failures, fired: true };
   if (spent && short.length) say(`spent its key on part of the write: ${short.join("; ")}`);
   const retry = await send(side, r.method, r.path, req, key);
   if (!ok(retry) && !USED_ONCE.some((code) => retry.text.includes(code))) say(`the retry with the same key answered ${retry.status} ${retry.text.slice(0, 160)}`);
@@ -301,7 +295,7 @@ describe.skipIf(!enabled)("a database failure in the middle of a write (real app
     expect(failures, failures.join("\n")).toEqual([]);
   });
 
-  itFailsBecause(/expected 'running' not to be 'running'/)("KNOWN #3680: the answer to recording a restore job is lost: the job is not left running with nothing running it", async () => {
+  it("the answer to recording a restore job is lost: the job is not left running with nothing running it", async () => {
     const route = routes.find((r) => r.path === RESTORE_APPLY)!;
     const content = WRITE_CONTENT[keyOf(route)]!;
     const own = await buildSweepObjects(side, "K", fieldsUsed(content));
@@ -310,31 +304,6 @@ describe.skipIf(!enabled)("a database failure in the middle of a write (real app
     expect(run.fired).toContain("INSERT INTO backup_restore_jobs");
     const job = (await q<{ status: string }>(`SELECT status FROM backup_restore_jobs WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT 1`, [side.ws])).rows[0]!;
     expect(job.status).not.toBe("running");
-  });
-
-  itFailsBecause(/expected true to be false/)("KNOWN #3688: a folder import that fails part way does not keep its key", async () => {
-    const route = routes.find((r) => r.path === FOLDER_IMPORT)!;
-    const content = WRITE_CONTENT[keyOf(route)]!;
-    const requestOn = async (who: SweepSide) => {
-      const own = await buildSweepObjects(who, "M", fieldsUsed(content));
-      return asList(content(own, own))[0]!;
-    };
-    const counted = async (at: number, who: SweepSide, request: SweepRequest, key: string) => {
-      const before = await settledSnapshot(who.ws);
-      let writes = 0;
-      const answer = await send(who, route.method, route.path, request, key, async (run) => {
-        const under = await underFault(at, "disk_full", run);
-        writes = under.writes;
-        return under.value;
-      });
-      return { answer, writes, shape: shapeOf(before, await settledSnapshot(who.ws)) };
-    };
-    const whole = await counted(0, clean, await requestOn(clean), randomUUID());
-    const key = randomUUID();
-    const failed = await counted(whole.writes - 3, side, await requestOn(side), key);
-    expect(ok(failed.answer)).toBe(false);
-    const spent = (await committedIdempotencyKey(side.ws, key)) !== null;
-    expect(spent && unlike(whole.shape, failed.shape).length > 0).toBe(false);
   });
 
   it("a failed site rebuild request after trashing a tag is not answered as done", async () => {

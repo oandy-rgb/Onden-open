@@ -10,7 +10,7 @@ import { eraseThisBrowserCopy } from "../lib/copyEraser";
 import { letGo } from "../lib/data";
 import { tn, useT } from "../lib/i18n";
 import { ApiError, reloadPage } from "../lib/api";
-import { leaveFor } from "../lib/pageUrl";
+import { goToServerPage } from "../lib/deviceMode";
 import { isChunkLoadError } from "../lib/newVersion";
 import { browserRefusalSentence, peerFailureText } from "../lib/peerStatus";
 import { ensureWordingFor, serverErrorMessage } from "../lib/serverErrors";
@@ -84,7 +84,7 @@ export default function StopKeepingDialog({ hubUrl, onClose }: { hubUrl: string;
     setBusy(true);
     try {
       await eraseThisBrowserCopy();
-      leaveFor(hubUrl);
+      await goToServerPage(hubUrl);
     } catch { setStep({ kind: "not-erased" }); setBusy(false); }
   };
 

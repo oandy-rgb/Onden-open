@@ -18,6 +18,7 @@ import { documentBaseUrl } from "./documentAccess";
 import { registerModuleState } from "./moduleState";
 import { BUILD_ID } from "./lazyWithReload";
 import { setNewVersionAvailable } from "./newVersion";
+import { programController } from "./browserAppMedia";
 import { serviceWorkerContainer } from "./storagePersist";
 
 export type KeptProgram = {
@@ -73,12 +74,12 @@ let retry: ReturnType<typeof setTimeout> | undefined;
 
 /** Say at once when it is all here already: with no network too. */
 async function look(): Promise<void> {
-  const worker = serviceWorkerContainer()?.controller;
+  const worker = programController();
   if (worker && (await ask(worker, "status", 5_000))?.state === "ready") set({ ...now, copy: "ready", progress: undefined });
 }
 
 async function fill(): Promise<void> {
-  const worker = serviceWorkerContainer()?.controller;
+  const worker = programController();
   if (!worker || running || released) return;
   running = true;
   clearTimeout(retry);
@@ -163,13 +164,14 @@ async function startedOnAnotherBuild(controller: ServiceWorker): Promise<boolean
  *  leave the browser stuck between workers. It starts on the build it was loaded with, whose worker stays. */
 export async function switchToDownloadedProgram(waitedForAnotherTab: boolean): Promise<boolean> {
   const container = serviceWorkerContainer();
-  if (!container?.controller) return false;
+  const controller = programController();
+  if (!container || !controller) return false;
   const waiting = (await registration())?.waiting;
   // Nothing is asked of the old worker before a take-over: a question starts its idle wait over (CHANGE_MS).
-  if (!waiting) return startedOnAnotherBuild(container.controller);
+  if (!waiting) return startedOnAnotherBuild(controller);
   if (waitedForAnotherTab) {
     set({ ...now, newer: "other-tabs" });
-    return startedOnAnotherBuild(container.controller);
+    return startedOnAnotherBuild(controller);
   }
   const changed = new Promise<boolean>((resolve) => {
     container.addEventListener("controllerchange", () => resolve(true), { once: true });
@@ -178,7 +180,7 @@ export async function switchToDownloadedProgram(waitedForAnotherTab: boolean): P
   const answer = await ask(waiting, "take-over", TAKE_OVER_MS);
   if (answer?.state === "other-pages") {
     set({ ...now, newer: "other-tabs" });
-    return startedOnAnotherBuild(container.controller);
+    return startedOnAnotherBuild(controller);
   }
   // Asked and not refused: no app of this build is started while the change may still come. When it does not come in
   // time, the browser is keeping the old worker: this build starts, and nothing navigates.
@@ -197,7 +199,7 @@ export function fetchNewerProgram(): Promise<boolean> {
 let fetching: Promise<boolean> | null = null;
 
 async function newerProgram(): Promise<boolean> {
-  const controller = serviceWorkerContainer()?.controller;
+  const controller = programController();
   const found = await registration();
   if (!controller || !found || (await ask(controller, "status", 5_000))?.state !== "ready") return true;
   // Caught as it appears: one that fails to install at once is gone again before update() answers.
@@ -226,7 +228,7 @@ async function newerProgram(): Promise<boolean> {
  *  once here is only offered (the 「有新版，重新載入」 notice), never loaded by itself: text may be being typed by then
  *  (lib/buildVersion.ts). */
 export async function downloadProgramNow(): Promise<void> {
-  const controller = serviceWorkerContainer()?.controller;
+  const controller = programController();
   if (!controller) return;
   await ask(controller, "allow-download", 5_000);
   if (now.newer === "held-back") {
@@ -237,10 +239,19 @@ export async function downloadProgramNow(): Promise<void> {
   await fill();
 }
 
+/** Give back the space of the kept program, and keep no more of it from this page (lib/deviceMode.ts: this device stops being its own copy). */
+export async function releaseProgram(): Promise<void> {
+  const controller = programController();
+  if (!controller) return;
+  released = true;
+  clearTimeout(retry);
+  await ask(controller, "release", 10_000);
+}
+
 /** Only for a save the browser refused for lack of room: damage or any other failure leaves the program, which is what
  *  opens the notes with no network. `saveAgain` runs once the room is there. */
 export async function makeRoomForNotes(save: BridgeSaveState, saveAgain: () => unknown): Promise<void> {
-  const controller = serviceWorkerContainer()?.controller;
+  const controller = programController();
   if (!save.full || save.damage || released || !controller) return;
   released = true;
   clearTimeout(retry);
@@ -253,7 +264,7 @@ export async function makeRoomForNotes(save: BridgeSaveState, saveAgain: () => u
  *  the host serves the newer page whole (index, scripts, styles, and the local backend's worker and engine): this button shows when downloads fail, which is when the
  *  host may be out of reach, and a page with no copy and no host opens nowhere. Otherwise the kept build stays and says so. */
 export async function takeNewerWithoutKeeping(): Promise<void> {
-  const controller = serviceWorkerContainer()?.controller;
+  const controller = programController();
   if (!controller || !isBrowserOnline()) return;
   if ((await ask(controller, "host-serves-page", 30_000))?.state !== "serves") {
     set({ ...now, hostUnreachable: true });

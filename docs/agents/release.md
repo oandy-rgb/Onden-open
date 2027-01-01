@@ -42,7 +42,8 @@
 先備好 release notes，再選一種發布方式（兩者建出相同的映像與 tag）。
 
 1. `scripts/changelog.sh vX.Y.Z --update` 更新 `CHANGELOG.md`（上一個 tag 以來合併的 PR 標題＋新增的 migration），
-   人工補寫「需要手動處理」，經 PR 合併進 main。切的 commit 取這個 PR 合併之後的 main。
+   人工補寫「需要手動處理」，經 PR 合併進 main。PR 只列最新的 200 個（超過的只寫個數，GitHub release 內文有長度上限）；
+   還沒有任何 tag 時，migration 列全部。切的 commit 取這個 PR 合併之後的 main。
 2. **(a) GitHub Actions**：`git tag -a vX.Y.Z <commit> -m vX.Y.Z && git push origin vX.Y.Z`。
    `.github/workflows/release.yml` 依平台用原生 runner 建三個映像，合成多架構 manifest，推 `:vX.Y.Z`（穩定版再加 `:latest`），
    並用同一支 `changelog.sh` 的輸出建立 GitHub release。arm64 job 失敗不擋 amd64（manifest 只含成功的平台，要在 release 說明註明）。

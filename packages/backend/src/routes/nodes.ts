@@ -508,8 +508,8 @@ router.get("/:id/block-home/:ref", async (c) => {
   return c.json({ home });
 });
 
-// The notes (the caller can read) that cite paragraphs of note :id with
-// `[[:id#^ref]]` / `![[:id#^ref]]` (services/blockCitations.ts). An unreadable
+// The notes (the caller can read) whose links point at paragraphs of note :id,
+// part links and `[[:id#^ref]]` alike (services/blockCitations.ts). An unreadable
 // or missing note answers `[]`, as one nothing cites does.
 router.get("/:id/block-citations", async (c) => {
   const id = c.req.param("id");

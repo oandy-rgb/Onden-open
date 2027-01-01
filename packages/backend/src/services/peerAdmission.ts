@@ -340,6 +340,16 @@ export async function resolvePeerCredential(bearer: string): Promise<PeerCtx | n
   return row ? { kind: "peer", peerId: row.id, peerNode: row.peer_node, workspaceId } : null;
 }
 
+/** app.ts, for a bearer resolvePeerCredential refused: it is the credential a removed device held. Only its holder can ask this; it opens nothing. A server that
+ *  does not know a credential at all says nothing of the kind (services/peerLetGo.ts erases a copy only on this answer).
+ *    const removed = await removedPeerCredential(bearer);   // then app.ts answers `peer_revoked` */
+export async function removedPeerCredential(bearer: string): Promise<boolean> {
+  if (!bearer.startsWith(CREDENTIAL_PREFIX)) return false;
+  return !!(await db.selectFrom("sync_peers").select("id")
+    .where("removed_credential_hash", "=", sha256Hex(bearer)).where("peer_role", "=", "device").where("workspace_id", "=", await getWorkspaceId()).where("revoked_at", "is not", null)
+    .executeTakeFirst());
+}
+
 /** A route that answers only a device's credential calls this first. Nothing presented: 401. A token or a temporary session: requirePerson's refusal (403),
  *  as every route a person alone may use answers them. A signed-in person: 403 `peer_device`, a person is not a device.
  *    const peer = requirePeer(c.get("peer"), c.get("actor")) */
@@ -574,7 +584,9 @@ export async function removeMyDeviceForDevice(peer: PeerCtx, id: string, passwor
 /** Remove one device row (see the top): its credential opens nothing, and its node's bundles are refused. Under the workspace's event lock. */
 async function revokeDevice(workspaceId: string, id: string, peerNode: string): Promise<void> {
   // a hash nobody holds: the credential the device has opens nothing, even to a check that forgot revoked_at
-  await db.updateTable("sync_peers").set({ revoked_at: new Date(), credential_hash: sha256Hex(randomBytes(32).toString("base64url")) }).where("id", "=", id).execute();
+  // (the SET reads the row as it was, so removed_credential_hash keeps the hash the device presents: removedPeerCredential)
+  await db.updateTable("sync_peers").set((eb) => ({ revoked_at: new Date(), removed_credential_hash: eb.ref("credential_hash"), credential_hash: sha256Hex(randomBytes(32).toString("base64url")) }))
+    .where("id", "=", id).execute();
   await revokeSyncNode(workspaceId, peerNode);
   // a push of its still waiting for further requests would hold other devices at `peer_busy`: its next request is 401 and never reaches the push to clear it
   await dropUnfinishedPush(workspaceId, peerNode);

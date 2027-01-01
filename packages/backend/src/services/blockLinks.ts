@@ -1,6 +1,6 @@
 // `[[筆記/段落開頭]]` on the server: making the link (an anchor on the paragraph and the binding that says
-// "this link text means that anchor"), confirming a doubtful anchor, and what the sync, a backup and the
-// delete warning need to know about the bindings. docs/architecture/proposals/block-anchors-2026-11-01.md §0.5, §6, §7.
+// "this link text means that anchor"), confirming a doubtful anchor, and what the sync and a backup need
+// to know about the bindings (who points at a paragraph is blockCitations.ts). docs/architecture/proposals/block-anchors-2026-11-01.md §0.5, §6, §7.
 //
 // The words of a link and their reading are @onden/markdown blockLink.ts; this file only keeps the table
 // `block_link_bindings` beside the text. A binding belongs to the note the link is written in (it is written
@@ -13,7 +13,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { resolveCurrentActor } from "../spine/currentActor.js";
 import { assertAuthority, AuthorityError } from "../spine/authority.js";
 import { ScopeError } from "../spine/toolScope.js";
-import { canReadNode, readableScopeSql } from "./readPolicy.js";
+import { canReadNode } from "./readPolicy.js";
 import { confirmAnchorCandidate, ensureBlockAnchor, listNoteAnchors, partSpanAt, recordLinkBound } from "./blockAnchors/index.js";
 import { StatusError } from "../statusError.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
@@ -141,34 +141,6 @@ export async function bindingRowsForNotes(workspaceId: string, noteIds: string[]
   );
   return r.rows;
 }
-
-export type BlockLinkCount = { anchor_id: string; links: number };
-
-/**
- * How many links (in notes the reader can read) mean each anchor of `noteId`. Counted from the notes' text: a binding
- * whose link is no longer written anywhere does not count. The number behind "有 N 處連到這段".
- */
-export async function countBlockLinks(actor: ActorCtx, workspaceId: string, noteId: string): Promise<BlockLinkCount[]> {
-  const anchorIds = (await listNoteAnchors(workspaceId, noteId)).map((a) => a.anchorId);
-  if (anchorIds.length === 0) return [];
-  const params: unknown[] = [workspaceId, anchorIds];
-  const scope = readableScopeSql(actor, "s", params);
-  const rows = (await q<{ anchor_id: string; link_text: string; markdown: string }>(
-    `SELECT b.anchor_id, b.link_text, ${SHOWN_MARKDOWN_OF_S} AS markdown
-       FROM block_link_bindings b JOIN content_nodes s ON s.id = b.note_id
-      WHERE b.workspace_id = $1 AND b.anchor_id = ANY($2::text[]) AND ${liveNodeSql("s")} AND ${scope}
-      LIMIT 2000`, params,
-  )).rows;
-  const counts = new Map<string, number>();
-  const written = new Map<string, Set<string>>();
-  for (const row of rows) {
-    let keys = written.get(row.markdown);
-    if (!keys) written.set(row.markdown, keys = new Set(scanWikilinks(row.markdown).map((m) => bindingKey(splitWikilink(m.body).target))));
-    if (keys.has(row.link_text)) counts.set(row.anchor_id, (counts.get(row.anchor_id) ?? 0) + 1);
-  }
-  return [...counts].map(([anchor_id, links]) => ({ anchor_id, links }));
-}
-
 
 /** A note's bindings as the backup file keeps them (the anchors they name are in the same file's other notes). */
 export type BindingBackupRow = { text: string; anchor: string };

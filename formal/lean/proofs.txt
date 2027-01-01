@@ -127,3 +127,8 @@ proved Onden.ParagraphMerge.same_sides_same_order
 proved Onden.ParagraphMerge.later_move_stands
 proved Onden.ParagraphMerge.join_undone_only
 proved Onden.ParagraphMerge.moved_keeps_words
+# 重播引擎（Onden/ReplayLaws.lean、ReplaySameBase.lean）
+proved Onden.Replay.every_char_once
+proved Onden.Replay.in_text_iff_not_deleted
+proved Onden.Replay.deleted_stays
+proved Onden.Replay.same_base_same_text

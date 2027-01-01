@@ -582,6 +582,19 @@ describe("what the property found (minimal cases, fixed)", () => {
     expect(await runCommands([BrowserOffline(), Advance(1_000), SetServer("slow", 20_000), BrowserOnline(), SetServer("revoked", 0), SetServer("up", 0)], true)).toEqual([]);
   });
 
+  // Daily run 2027-01-01, PROPS_SEED=223153610. The reconnect's first question waits out its deadline on a slow server; meanwhile a refresh()
+  // reaches the server, which is then told (or not) that the account was removed. The old question's end turned the page offline in both cases.
+  const askedWhileSlow = [SetServer("slow", 20_000), BrowserOffline(), BrowserOnline(), SetServer("up", 0), Refresh()];
+  it("a reconnect still waiting for its first answer when the account is removed does not say offline (seed 223153610)", async () => {
+    expect(await runCommands([...askedWhileSlow, SetServer("revoked", 0), Advance(16_000)], true)).toEqual([]);
+  });
+  it("a reconnect whose first question runs out of time leaves the page online where another read had brought it online", async () => {
+    const online: boolean[] = [];
+    const watch = async (run: Run) => { online.push(appState(run).online); await advance(run, 16_000); online.push(appState(run).online); };
+    expect(await runCommands(askedWhileSlow, true, undefined, watch)).toEqual([]);
+    expect(online).toEqual([true, true]);
+  });
+
   // seed 3 at 500 runs, shrunk to this. Scenario: a save is queued offline; the browser comes back while the server is slow (the drain's PATCH is in
   // flight); a second save is made meanwhile. Expected: both reach the server once it answers. Actual: the second save goes to the queue behind the first,
   // the single-flight flushPendingWrites (lib/data/writeQueue.ts) has already read its list, and no retry is scheduled after a pass that succeeded:

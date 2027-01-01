@@ -1503,7 +1503,10 @@ export async function reconnect(): Promise<boolean> {
   // outcome as a pass that could not reach it.
   // Any answer, a refusal included, counts; no network, only a gateway (isServerUnreachable) or no answer in time does not.
   const answers = await readWithDeadline((signal) => api("/api/me", { signal })).then(() => true, (error: unknown) => !isServerUnreachable(error));
-  if (!answers) return stayedOffline({ ok: false, unreachable: true });
+  // Up to a whole deadline later: another request may have been told the account was removed (the notice has replaced the app,
+  // which is not "offline"), or have brought the page online, and then this old question says nothing about now.
+  if (getAppState().accessRevoked) return false;
+  if (!answers) return getAppState().online || stayedOffline({ ok: false, unreachable: true });
   // We just left offline mode, where the gate is deliberately lowered so
   // cached work remains usable. Until reconnect sync proves membership is
   // current, that cache may contain rows revoked while we were away.

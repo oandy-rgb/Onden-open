@@ -1,5 +1,5 @@
-// `[[筆記/段落開頭]]`: asking the server to anchor a part of a note and bind the link text to it, to confirm a
-// doubtful anchor, and to count the links that mean a paragraph (backend services/blockLinks.ts,
+// `[[筆記/段落開頭]]`: asking the server to anchor a part of a note and bind the link text to it, and to confirm a
+// doubtful anchor (backend services/blockLinks.ts,
 // docs/architecture/proposals/block-anchors-2026-11-01.md §6–§7).
 //
 // The link is already written in the note when `bind` runs, and it works without the binding (it is read by its
@@ -57,13 +57,5 @@ export function makeBlockLinkWriter(ctx: DataCtx) {
       }
     },
 
-    /** How many links the reader can see mean each paragraph of the note (anchor id → count); empty when unknown. */
-    async counts(noteId: string): Promise<Map<string, number>> {
-      if (!ctx.online) return new Map();
-      try {
-        const answer = await api<{ counts: Array<{ anchor_id: string; links: number }> }>(`/api/nodes/${noteId}/block-link-counts`);
-        return new Map(answer.counts.map((c) => [c.anchor_id, c.links]));
-      } catch { return new Map(); }
-    },
   };
 }

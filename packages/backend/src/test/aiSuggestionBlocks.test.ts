@@ -61,6 +61,9 @@ describe("proposeItems / applyItems", () => {
     for (const md of ["a\n\nb", "a\n\n\n\nb\n", "", "only\n", "---\ntitle: x\n---\n\nbody\n"]) {
       expect(applyItems(md, []).markdown).toBe(md);
     }
+    // a rule right above a fence reads as front matter when the two are cut on their own: only the note's gap keeps them
+    const ruled = "a\n\n---\n```\n\n---\n";
+    expect(applyItems(ruled, []).markdown).toBe(ruled);
   });
 
   it("a rewritten paragraph is the AI's text as written: `^id` is plain text now, none is kept or added (the anchor moves with the text)", () => {
@@ -252,5 +255,132 @@ describe("the person's ^id on a paragraph the proposal turns into code, a formul
 
   it("keeps the id at the end of the line after plain words", () => {
     expect(accept("const x = 2", " ^abc123")).toBe(doc("one", "const x = 2 ^abc123", "three"));
+  });
+});
+
+describe("a note with nothing in it", () => {
+  const add = (newText: string) => ({ kind: "insert" as const, baseText: "", baseOccurrence: 0, newText });
+
+  it("ends with one line break after the last paragraph added, with its own separator or a blank line between", () => {
+    expect(applyItems("", [add("one")]).markdown).toBe("one\n");
+    expect(applyItems("", [add("one\n\n")]).markdown).toBe("one\n");
+    expect(applyItems("", [add("- one\n"), add("- two")]).markdown).toBe("- one\n- two\n");
+    expect(applyItems("", [add("one"), add("two")]).markdown).toBe("one\n\ntwo\n");
+    expect(applyItems("\n\n", []).markdown).toBe("\n\n");
+  });
+});
+
+describe("added paragraphs beside a text line the note keeps lazy", () => {
+  it("does not lend that licence to a paragraph added at the start or after another one", () => {
+    const add = (baseText: string, newText: string) => ({ kind: "insert" as const, baseText, baseOccurrence: 0, newText });
+    const base = "- a\nlazy\n\n- b\n";
+    expect(applyItems(base, [add("- b", "new")]).markdown).toBe("- a\nlazy\n\n- b\n\nnew\n");
+    expect(applyItems(base, [add("", "- x\n"), add("", "new\n\n")]).markdown).toBe("- x\n\nnew\n\n- a\nlazy\n\n- b\n");
+  });
+});
+
+describe("a moved paragraph in a note the person edited since: whether its old place is still there", () => {
+  type Item = ReturnType<typeof proposeItems>[number];
+  const plan = (base: string, proposed: string) => {
+    const items = proposeItems(base, proposed).map((item, seq) => ({ ...item, seq }));
+    const of = (kind: Item["kind"]) => items.find((i) => i.kind === kind)!;
+    return { remove: of("delete"), add: of("insert"), change: of("replace") };
+  };
+  const base = doc("intro", "a ^x", "b", "c");
+  const { remove, add, change } = plan(base, doc("INTRO", "b", "c", "a ^x"));
+  type Chosen = Parameters<typeof judgeOnNote>[3];
+  /** The note after `chosen` is accepted, `done` having been accepted before. */
+  const accept = (note: string, done: Chosen, chosen: Chosen, from = base) => {
+    const judged = judgeOnNote(from, note, done, chosen);
+    if (judged.asLeft) throw new Error("the note was edited");
+    // what is handed on is settled: no move mark left to be judged a second time
+    for (const item of judged.items) if (item.kind !== "delete") expect(item.newText).not.toContain("\u2064");
+    return applyItems(note, judged.items).markdown;
+  };
+  const edited = doc("intro", "a ^x", "b", "c mine");
+
+  it("is there: the new place goes without the id", () => {
+    expect(accept(edited, [], [add])).toBe(doc("intro", "a ^x", "b", "c mine", "a"));
+  });
+
+  it("was rewritten by the person: still there", () => {
+    const note = doc("intro", "a, my words ^x", "b", "c");
+    expect(accept(note, [], [remove, add])).toBe(doc("intro", "a, my words ^x", "b", "c", "a"));
+  });
+
+  it("is taken out in the same accept, or was earlier: the new place has the id", () => {
+    expect(accept(edited, [], [remove, add])).toBe(doc("intro", "b", "c mine", "a ^x"));
+    expect(accept(doc("intro", "b", "c mine"), [remove], [add])).toBe(doc("intro", "b", "c mine", "a ^x"));
+    // the person wrote that paragraph again after it was taken out
+    expect(accept(edited, [remove], [add])).toBe(doc("intro", "a ^x", "b", "c mine", "a ^x"));
+  });
+
+  it("was removed by the person: the new place has the id", () => {
+    expect(accept(doc("intro", "b", "c", "mine"), [], [add])).toBe(doc("intro", "b", "c", "a ^x", "mine"));
+  });
+
+  it("was removed, and another paragraph with the same id is its own place: the new place has the id", () => {
+    const twice = doc("intro", "alpha words ^x", "other text ^x", "third one", "last one");
+    const moved = plan(twice, doc("INTRO", "other text ^x", "third one", "last one", "alpha words ^x"));
+    expect(accept(doc("intro", "other text ^x", "third one", "last one mine"), [], [moved.add], twice))
+      .toBe(doc("intro", "other text ^x", "third one", "last one mine", "alpha words ^x"));
+  });
+
+  it("is not looked for without a move mark: an added paragraph keeps the id it was written with", () => {
+    const written = { kind: "insert" as const, baseText: "c", baseOccurrence: 0, newText: "new ^x", seq: 9 };
+    expect(accept(doc("intro", "a, my words ^x", "b", "c"), [], [written])).toBe(doc("intro", "a, my words ^x", "b", "c", "new ^x"));
+  });
+
+  it("an accepted new place gets its id only once the old place is gone", () => {
+    const note = (old: string[]) => doc("intro", ...old, "b", "c mine", "a");
+    expect(accept(note(["a ^x"]), [add], [change])).toBe(doc("INTRO", "a ^x", "b", "c mine", "a"));
+    expect(accept(note(["a ^x"]), [add], [remove])).toBe(doc("intro", "b", "c mine", "a ^x"));
+  });
+
+  it("a paragraph added at the very start goes there", () => {
+    const insert = proposeItems(doc("one", "two"), doc("zero", "one", "two")).map((item) => ({ ...item, seq: 0 }));
+    expect(accept(doc("one", "two mine"), [], insert, doc("one", "two"))).toBe(doc("zero", "one", "two mine"));
+  });
+});
+
+describe("the gap between two paragraphs once items are made", () => {
+  const item = (kind: "insert" | "replace", baseText: string, newText: string, seq = 0) =>
+    ({ kind, baseText, baseOccurrence: 0, newText, seq });
+  const gone = (baseText: string) => ({ kind: "delete" as const, baseText, baseOccurrence: 0 });
+
+  it("is the note's own only between two untouched neighbours; otherwise a blank line, in the note's line ending", () => {
+    for (const eol of ["\n", "\r\n"]) {
+      const text = (s: string) => s.replace(/\n/g, eol);
+      // the paragraph between is gone
+      expect(applyItems(text("- a\n- b\n\npara\n"), [gone("- b")]).markdown).toBe(text("- a\n\npara\n"));
+      // the next one was rewritten
+      expect(applyItems(text("- a\n- b\n"), [item("replace", "- b", "words")]).markdown).toBe(text("- a\n\nwords\n"));
+    }
+  });
+
+  it("lets an added text line follow a list item under which the note already runs one", () => {
+    expect(applyItems("- a\nlazy\n", [item("insert", "- a", "new\n")]).markdown).toBe("- a\nnew\n\nlazy\n");
+  });
+
+  it("takes a separator brought for the note's last paragraph only after that one", () => {
+    expect(applyItems("- a\n- b\n", [item("insert", "- a", "\n\n- x")]).markdown).toBe("- a\n- x\n- b\n");
+  });
+
+  it("a paragraph whose anchor the person removed goes to the start of the note", () => {
+    const judged = judgeOnNote(doc("one", "two"), doc("two", "mine"), [], [item("insert", "one", "new")]);
+    if (judged.asLeft) throw new Error("the note was edited");
+    expect(applyItems(doc("two", "mine"), judged.items).markdown).toBe(doc("new", "two", "mine"));
+  });
+
+  it("an insert after the old place of a moved paragraph does not count as taking it out", () => {
+    const base = doc("intro", "a ^x", "b", "c");
+    const move = proposeItems(base, doc("intro", "b", "c", "a ^x")).filter((i) => i.kind === "insert").map((i) => ({ ...i, seq: 1 }));
+    const beside = item("insert", "a ^x", "beside");
+    const note = (...after: string[]) => doc("intro", "a ^x", ...after, "b", "c mine");
+    for (const [from, done, chosen] of [[note("beside"), [beside], move], [note(), [], [beside, ...move]]] as const) {
+      const judged = judgeOnNote(base, from, done, chosen);
+      if (judged.asLeft) throw new Error("the note was edited");
+      expect(applyItems(from, judged.items).markdown).toBe(doc("intro", "a ^x", "beside", "b", "c mine", "a"));
+    }
   });
 });

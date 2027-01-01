@@ -1,9 +1,9 @@
 # Lean 定理與實作測試的對照
 
 > 狀態：現行（2026-12-15）。守門：`packages/backend/src/test/guards/leanTraceability.guard.test.ts`。
-> 涵蓋：formal/lean/proofs.txt, packages/backend/src/test/stampedPartialTheorems.test.ts, packages/backend/src/test/guards/leanTraceability.guard.test.ts
+> 涵蓋：formal/lean/proofs.txt, packages/backend/src/test/replayModel.lean.test.ts, packages/backend/src/test/stampedPartialTheorems.test.ts, packages/backend/src/test/guards/leanTraceability.guard.test.ts
 
-Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒有照模型做，要靠測試在**實作**上檢查同一個性質。這份表兩個方向都列：
+Lean 證的是**模型**（[README](README.md)）；產品的合併核心與重播引擎有沒有照模型做，要靠測試在**實作**上檢查同一個性質。這份表兩個方向都列：
 
 1. `proofs.txt` 的每一條定理 → 在實作（`spine/stampedMerge` 的純函式，或資料庫）上檢查同一個性質的測試；沒有的寫「未涵蓋：原因」。
 2. 合併核心一帶的每一個隨機或窮舉測試 → 它斷言的性質對應哪條定理；模型裡沒有的寫「模型沒有：模型缺什麼」。
@@ -19,7 +19,7 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 「合併核心一帶的隨機或窮舉測試」由守門自己找（規則寫在守門檔頭）：`src/test` 底下檔名有 `stamp`、在 `permanentDeleteRef/` 裡、或用到合併核心或它的模擬器（`spine/stampedMerge/`、`helpers/stampedSim/`、`helpers/permanentDeleteRef/`、`helpers/syncSim/`、`helpers/leanDifferential`、`helpers/stampedDbVsModel`）的測試檔，
 其中用了 fast-check、種子亂數（`distSim/rng`）、窮舉器（`stampedSim/exhaustive`、`permanentDeleteRef/explore`）或模擬器的產生器的。新加這樣的測試檔而沒列在第二張表，守門會紅。
 
-統計（守門核對）：定理 103 條：實作端有測試 69 條、未涵蓋 34 條。性質測試 46 個：對應到定理 27 個、模型沒有 19 個。
+統計（守門核對）：定理 107 條：實作端有測試 73 條、未涵蓋 34 條。性質測試 46 個：對應到定理 27 個、模型沒有 19 個。
 
 ## 定理 → 實作端的測試
 
@@ -128,6 +128,10 @@ Lean 證的是**模型**（[README](README.md)）；產品的合併核心有沒�
 | `Onden.ParagraphMerge.later_move_stands` | `leanMovedParagraphs.lean.test.ts › 兩邊搬同一段、併段撞上搬移`、`leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` |  |
 | `Onden.ParagraphMerge.join_undone_only` | `leanMovedParagraphs.lean.test.ts › 兩邊搬同一段、併段撞上搬移`、`leanMovedParagraphs.lean.test.ts › 隨機的底稿與版本：併段拆法` | 比 `moveBeatsJoin` 拆出來的段落 |
 | `Onden.ParagraphMerge.moved_keeps_words` | 未涵蓋：它接的是兩半（重排的對拍、段落合併的對拍），沒有一個測試直接檢查合起來的性質 |  |
+| `Onden.Replay.every_char_once` | `replayModel.lean.test.ts › each typed character nobody deleted is in the text exactly once` | 產品的 `mergeInOrder`，每個打過的字都不同，數結果裡的字 |
+| `Onden.Replay.in_text_iff_not_deleted` | `replayModel.lean.test.ts › each typed character nobody deleted is in the text exactly once` | 同上 |
+| `Onden.Replay.deleted_stays` | `replayModel.lean.test.ts › each typed character nobody deleted is in the text exactly once` | 含兩人刪同一個字 |
+| `Onden.Replay.same_base_same_text` | `replayModel.lean.test.ts › random histories, several causal orders` | 產品與模型各算幾種先後；也涵蓋沒有證明的分岔歷史 |
 
 ## 合併核心的性質測試 → 定理
 

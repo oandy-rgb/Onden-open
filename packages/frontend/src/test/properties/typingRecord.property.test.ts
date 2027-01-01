@@ -539,6 +539,18 @@ describe("what the record still has to keep", () => {
     expect(page.typing.text).toBe("2ab\ncd1Z\n");
   });
 
+  it("keeps a line typed on the older text a line of its own, next to what an earlier page left", async () => {
+    const server = new Server();
+    server.save("S1\nB1");
+    const first = await openPage(server);
+    inPage(first, () => first.typing.typed("S1\nB1", "B5\nS1"));
+    await settle(first);
+    kill(first);
+    const page = await openPage(server);
+    inPage(page, () => page.typing.typed("S1\nB1", "S1\nB8\nB1"));
+    expect(page.typing.text).toBe("B5\nS1\nB8");
+  });
+
   it("writes again by itself after the device refused a write", async () => {
     const server = new Server();
     const page = await openPage(server);

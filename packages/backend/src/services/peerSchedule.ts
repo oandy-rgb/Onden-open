@@ -296,6 +296,16 @@ export async function unsentOf(workspaceId: string, heldHave: unknown): Promise<
   return unsentRowsOf(workspaceId, own, held);
 }
 
+/** How many positions of this node's own earlier versions (note_version_positions) lie past `held`, the number the centre holds of this node's history.
+ *  `unsentOf` counts rows only: a version can be here, its note sent, and the version not yet held (its drawing's chunks still on their way).
+ *    await versionsPast(workspaceId, centreHas[HISTORY_LABEL]?.[own] ?? 0)   // 0 */
+export async function versionsPast(workspaceId: string, held: number): Promise<number> {
+  const own = await localNodeId();
+  const row = await db.selectFrom("note_version_positions").select((eb) => eb.fn.countAll<string>().as("n"))
+    .where("workspace_id", "=", workspaceId).where("origin", "=", own).where("seq", ">", String(held)).executeTakeFirst();
+  return Number(row?.n ?? 0);
+}
+
 /** This database's write counter (sync_clock.next_seq of `workspaceId`), null before its first write. */
 export async function writeCounterOf(workspaceId: string): Promise<number | null> {
   const row = await db.selectFrom("sync_clock").select("next_seq").where("workspace_id", "=", workspaceId).executeTakeFirst();

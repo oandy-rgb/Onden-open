@@ -1,5 +1,5 @@
 // The editor's side of 「被引用 N 次」 (lib/blockCitations):
-//   - a small number at the right edge of a paragraph other notes cite; a tap
+//   - a small number at the right edge of a paragraph links point to; a tap
 //     asks the host to list them (`onOpen`, a Popover);
 //   - deleting such a paragraph says so in the undo toast ("這段有 N 處引用 ·
 //     復原") — no confirmation box; the editor's undo brings it back.
@@ -118,29 +118,6 @@ const warnOnDelete = ViewPlugin.fromClass(class {
     warnDeleted(this.view, update.state.doc, tn("This paragraph has 1 citation", "This paragraph has {n} citations", n));
   }
 });
-
-/** A paragraph that part links `[[筆記/段落]]` point to: where the server says it is, the words it had there, and how many links. */
-export type LinkedParagraph = { from: number; to: number; quote: string; links: number };
-
-/** Deleting a paragraph that part links point to says so in the same undo toast as a cited one (「有 N 處連到這段 · 復原」).
- *  Positions are the server's; a paragraph whose words are not where the server said (the note changed since) is not judged. */
-export function editorLinkedParagraphs(linked: () => readonly LinkedParagraph[]) {
-  return ViewPlugin.fromClass(class {
-    constructor(readonly view: EditorView) {}
-    update(update: ViewUpdate) {
-      if (!update.docChanged || update.transactions.some((tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo"))) return;
-      const before = update.startState.doc;
-      let n = 0;
-      for (const p of linked()) {
-        if (p.links < 1 || p.to > before.length || p.from >= p.to) continue;
-        const here = before.sliceString(p.from, Math.min(p.to, p.from + p.quote.length));
-        if (!p.quote || here !== p.quote.slice(0, here.length)) continue;
-        if (update.changes.mapPos(p.to, -1) <= update.changes.mapPos(p.from, 1)) n += p.links;
-      }
-      if (n > 0) warnDeleted(this.view, update.state.doc, tn("{n} link points to this paragraph", "{n} links point to this paragraph", n));
-    }
-  });
-}
 
 const citationTheme = EditorView.baseTheme({
   ".cm-block-cited-line": { position: "relative" },

@@ -29,7 +29,8 @@ import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import type { WirePage } from "../spine/bundlePieces.js";
 import type { ChangeBundlePage } from "../spine/snapshotSql.js";
 import type { StuckNote } from "../services/stuckBundle.js";
-import { heldOfOwn, scheduleAfter, unsentOf } from "../services/peerSchedule.js";
+import { heldOfOwn, scheduleAfter, unsentOf, versionsPast } from "../services/peerSchedule.js";
+import { HISTORY_LABEL } from "../spine/historyLayer.js";
 import { deriving, setReceivedDerivation } from "../spine/receivedDerivation.js";
 import { RealNode, onNode } from "./helpers/distSim/realNode.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -302,6 +303,35 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
     const second = await exchangeOf(w, d!);
     expectDone(second);
     expect(await unsent(heldOfOwn((second as Extract<ExchangeOutcome, { done: true }>).centreHolds, d!.id))).toBe(0);
+  }, SLOW);
+
+  // what 「改回連著伺服器」 may erase (services/peerLetGo.ts): a version made here whose content the server does not have yet is not counted as unsent
+  it("an earlier drawing the server has not been given all of: nothing is `unsent`, yet its versions are past what the server holds; given, none is", async () => {
+    const w = await world();
+    const [d] = w.devices;
+    const big = (n: number) => JSON.stringify({ v: 1, strokes: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, points: [[i, i], [i + 1, i + 2]] })) });
+    const id = randomUUID();
+    await onNode(d!.peer.node, async () => {
+      await d!.peer.call("POST", "/api/nodes", { id, title: "Sketch", markdown: "", space_id: w.space });
+      await d!.peer.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value: big(10_000) });
+      await d!.peer.call("PUT", `/api/nodes/${id}/attributes/ink_data`, { value: big(1) });
+    });
+    /** How far the centre holds this device's versions, as it says at the start of the next exchange. */
+    let centreHas = 0;
+    const listening = (hub: ReturnType<typeof transportTo>): HubTransport => ({ ...hub, have: async (ask) => { const answer = await hub.have(ask); centreHas = answer.have[HISTORY_LABEL]?.[d!.id] ?? 0; return answer; } });
+    const past = () => onNode(d!.peer.node, () => versionsPast(d!.peer.ws, centreHas));
+    /** The centre takes each give (the turn codes go on) and none of its chunks. */
+    const starved = () => { const hub = transportTo(w.centre, w.deps, d!.ctx); return { ...hub, giveChunks: (ask: Parameters<HubTransport["giveChunks"]>[0]) => hub.giveChunks({ ...ask, items: [] }) }; };
+    // the exchange goes through all the same
+    const first = await exchangeWithHub(d!.peer.ws, { hub: starved(), records: d!.records, here: stepsOf(d!.peer) });
+    expectDone(first);
+    expect(await onNode(d!.peer.node, () => unsentOf(d!.peer.ws, heldOfOwn((first as Extract<ExchangeOutcome, { done: true }>).centreHolds, d!.id)))).toBe(0);
+    expectDone(await exchangeWithHub(d!.peer.ws, { hub: listening(starved()), records: d!.records, here: stepsOf(d!.peer) }));
+    expect(await past()).toBeGreaterThan(0);
+    // the chunks get there: the exchange after hears that the centre holds every version made here
+    expectDone(await exchangeOf(w, d!));
+    expectDone(await exchangeWithHub(d!.peer.ws, { hub: listening(transportTo(w.centre, w.deps, d!.ctx)), records: d!.records, here: stepsOf(d!.peer) }));
+    expect(await past()).toBe(0);
   }, SLOW);
 
   it("with the switch off, every step on either end refuses and nothing is read or written", async () => {
@@ -1427,7 +1457,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       const [c0, d0] = [await stateOf(w.centre), await stateOf(d!.peer)];
       // over the centre's routes: its credential opens nothing any more (resolvePeerCredential: 401)
       const outcome = await overHttpOf(w, d!, credential);
-      expect(refused(outcome)).toBe("have:unauthorized");
+      expect(refused(outcome)).toBe("have:peer_revoked");
       // its bundle handed to the one way a bundle is taken: refused as an unknown sender (sync_origins says 'revoked')
       const pages = await stepsOf(d!.peer).read(await onNode(w.centre.node, () => readHave(d!.peer.ws)), []);
       expect(await onNode(w.centre.node, () => codeOf(applyChangeBundle(d!.peer.ws, bundleOf(wire(pages)))))).toBe("bundle_unknown_sender");
@@ -1474,7 +1504,7 @@ describe.skipIf(!isTestDb)("one exchange between a device and the centre (servic
       expectDone(await overHttpOf(w, rejoined, newCredential));
       expect(await titlesOf(w.centre)).toContain("Written after joining again");
       expect(await titlesOf(again)).toContain("Centre, after the removal");
-      expect(refused(await overHttpOf(w, d!, oldCredential))).toBe("have:unauthorized");
+      expect(refused(await overHttpOf(w, d!, oldCredential))).toBe("have:peer_revoked");
       expect((await onNode(w.centre.node, () => listMyDevices(w.centre.owner))).map((x) => x.standing)).toEqual(["synced"]);
       // the old node is removed: the ending settles the centre and the device as it joined again
       await endExchange([w.centre, again]);

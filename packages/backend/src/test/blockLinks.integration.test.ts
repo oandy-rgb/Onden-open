@@ -11,6 +11,7 @@ import nodesRouter from "../routes/nodes.js";
 import blockLinkRouter from "../routes/blockLinks.js";
 import { buildSyncDelta, buildBootstrap } from "../services/sync/index.js";
 import { createNote } from "../services/noteCreate.js";
+import { listBlockCitations } from "../services/blockCitations.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { listNoteAnchors } from "../services/blockAnchors/index.js";
 import { bindingBackupRowsByNote, restoreBackupBindings } from "../services/blockLinks.js";
@@ -177,7 +178,7 @@ describe.skipIf(!isTestDb)("part links (DB)", () => {
     const s = await note("來源\n", "來源八");
     const body = await bodyOf(t.id);
     const made = await (await link(t.id, { source_note_id: s.id, at: body.indexOf(A), seen_text: A })).json() as { anchor_id: string; link: string };
-    const count = async () => ((await (await send(`/nodes/${t.id}/block-link-counts`, "GET")).json()) as { counts: Array<{ anchor_id: string; links: number }> }).counts;
+    const count = async () => (await listBlockCitations(admin, workspaceId, t.id)).map((c) => ({ anchor_id: c.block_ref, links: c.uses }));
     expect(await count()).toEqual([]); // bound, not yet written into the note's text
     expect((await send(`/nodes/${s.id}`, "PATCH", { markdown: `看 [[${made.link}]] 這段\n` })).status).toBe(200);
     expect(await count()).toEqual([{ anchor_id: made.anchor_id, links: 1 }]);

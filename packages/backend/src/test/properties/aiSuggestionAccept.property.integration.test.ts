@@ -99,6 +99,17 @@ describe.skipIf(!isTestDb)("accepting a suggestion one place at a time", () => {
     expect(atOnce).toContain("my own words");
   });
 
+  // A note may repeat a `^id`: only the paragraph a moved one came from says whether the new place may carry it, not
+  // another copy accepted before it (#3822).
+  it.each([
+    ["a copy accepted before the moved one", "m\n* k\nold ^caller\n", "r ^caller\n* k\nr ^caller\n", [3, 1, 2, 0]],
+    ["the same beside a list", "-\nb |\n\nw ^caller\n", "w ^caller\n- b |\nu ^caller\n", [4, 1, 2, 3, 0]],
+  ])("keeps every paragraph's id: %s", async (_name, base, proposed, order) => {
+    const both = await endsOfBothWays("accept-ids");
+    const [atOnce, placed] = await both(base, proposed, 0, () => order);
+    expect(shape(placed!)).toBe(shape(atOnce!));
+  });
+
   // A paragraph accepting wrote may read the same as one of `base`: telling them apart must not move where a later
   // new paragraph is written.
   it.each([

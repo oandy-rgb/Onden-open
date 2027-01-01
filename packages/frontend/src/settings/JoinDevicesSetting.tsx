@@ -18,6 +18,7 @@ import { DataRow } from "./DataRow";
 import { JOIN } from "./dataSentences";
 import { PairingCode } from "./PairingCode";
 import { ServerAddressFields } from "./ServerAddressFields";
+import { StopKeepingCopy } from "./StopKeepingCopy";
 import { DutyLine, HubWayBack, RejoinDifferences } from "./HubWayBack";
 import "./JoinDevicesSetting.css";
 
@@ -181,14 +182,15 @@ function JoinedDevice({ hubUrl, sync, onSynced }: { hubUrl: string; sync: Extrac
         ? tr("Onden syncs once more before it closes; while it is closed, it does not sync. To remove a device, use My devices on your phone or on the server's page. Notes and attachments sync when this computer reconnects.")
         // one of the owner's devices lists the server's devices right below this row, and removes one there (settings/MyDevicesSetting.tsx)
         : hostCan("deviceSync")
-          ? tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. Your server's list of devices is below; a device can be removed there. Notes and attachments sync when this browser reconnects.")
-          : tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. To remove a device, use My devices on your phone or on the server's page. Notes and attachments sync when this browser reconnects.")}
+          ? tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. Your server's list of devices is below; another device can be removed there. To stop keeping this browser's own copy, use “Use the server only…” below. Notes and attachments sync when this browser reconnects.")
+          : tr("This browser syncs while Onden is open in it; what is written after it closes is sent the next time it opens. To remove another device, use My devices on your phone or on the server's page; to stop keeping this browser's own copy, use “Use the server only…” below. Notes and attachments sync when this browser reconnects.")}
       action={<Button type="button" variant="secondary" onClick={() => void syncNow()} disabled={busy}>{tr("Sync now")}</Button>}
     >
       {problem && <FieldError>{problem}</FieldError>}
       {desktop && trouble && <HubWayBack trouble={trouble} hubUrl={hubUrl} onState={onSynced} />}
       {desktop && <RejoinDifferences />}
       {desktop && <DutyLine />}
+      {!desktop && <StopKeepingCopy hubUrl={hubUrl} />}
     </DataRow>
   );
 }

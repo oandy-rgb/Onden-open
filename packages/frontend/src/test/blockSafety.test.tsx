@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { ContentNode } from "../lib/api";
 
 
@@ -18,6 +18,7 @@ const { reads, noteWriter, blockLinkWriter } = await import("../lib/data");
 const { editorBlocks } = await import("../lib/editorBlocks");
 const { editorAnchors, setEditorAnchors } = await import("../lib/editorAnchors");
 const { replaceAllAnchors } = await import("../lib/blockAnchorStore");
+const { useBlockCitations } = await import("../hooks/useBlockCitations");
 const { editorCitations, setCitations, removedCitedCounts } = await import("../lib/blockSafety");
 const { groupCitations, citationCount } = await import("../lib/blockSafety");
 const { deletedBlockFrom, withBlockRestored, findDeletedBlock } = await import("../lib/blockSafety");
@@ -34,7 +35,7 @@ const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, heigh
 Range.prototype.getClientRects = () => [rect] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 
-const row = (block_ref: string, source_title: string, uses = 1) => ({ block_ref, source_id: `id-${source_title}`, source_title, uses });
+const row = (block_ref: string, source_title: string, uses = 1) => ({ block_ref, source_id: `id-${source_title}`, source_title, uses, link: "[[x]]" });
 const toasts = () => getAppState().toasts;
 
 beforeEach(() => { resetAppState(); recentBlocksStore.save([]); });
@@ -46,6 +47,25 @@ describe("citation rows", () => {
     expect(citationCount(grouped.get("a"))).toBe(3);
     expect(citationCount(grouped.get("b"))).toBe(1);
     expect(citationCount(grouped.get("none"))).toBe(0);
+  });
+});
+
+describe("the numbers of the open note", () => {
+  it("are asked again a moment after paragraph anchors change, so a new link is warned about too", async () => {
+    vi.useFakeTimers();
+    try {
+      const ask = vi.spyOn(reads.notes, "blockCitations").mockResolvedValueOnce([]).mockResolvedValue([row("c1", "One")]);
+      const { result, unmount } = renderHook(() => useBlockCitations("n1", true));
+      await act(() => vi.advanceTimersByTimeAsync(600));
+      expect(result.current).toEqual([]);
+      await act(async () => { replaceAllAnchors([]); await vi.advanceTimersByTimeAsync(1500); });
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(result.current).toEqual([row("c1", "One")]);
+      ask.mockResolvedValue(null); // the server cannot answer: the warning keeps what it knows
+      await act(async () => { replaceAllAnchors([]); await vi.advanceTimersByTimeAsync(1500); });
+      expect(result.current).toEqual([row("c1", "One")]);
+      unmount();
+    } finally { vi.useRealTimers(); }
   });
 });
 

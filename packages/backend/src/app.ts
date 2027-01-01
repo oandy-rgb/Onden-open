@@ -59,7 +59,7 @@ import { resolveBearerActor, parseBearer } from "./services/agentTokens.js";
 import { actorForSession } from "./services/actors.js";
 import { readTemporarySessionBody, resolveTemporarySessionActor } from "./services/participantSessions.js";
 import { personWriteLimit, preSignInSizeLimit, requestSizeLimit } from "./services/requestLimits.js";
-import { peerTransportOn, resolvePeerCredential } from "./services/peerAdmission.js";
+import { peerTransportOn, removedPeerCredential, resolvePeerCredential } from "./services/peerAdmission.js";
 import { SYSTEM_EXTERNAL_ID_SQL } from "./spine/systemActor.js";
 import { isTemporarySessionActor, recordedDeviceId } from "./spine/authority.js";
 import { withRequestDevice, withRequestSession } from "./requestContext.js";
@@ -200,6 +200,7 @@ app.use("*", async (c, next) => {
     bearerPeers.set(c.req.raw, peer);
     return next();
   }
+  if (bearer && peerTransportOn() && c.req.path.startsWith(PEER_PATH) && await removedPeerCredential(bearer)) return c.json({ error: "peer_revoked" }, 401);
   const actor = bearer
     ? (await resolveBearerActor(bearer)) ?? (await resolveTemporarySessionActor(bearer, await getWorkspaceId()))
     : null;

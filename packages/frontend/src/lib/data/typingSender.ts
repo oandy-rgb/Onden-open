@@ -4,7 +4,7 @@
 //
 //   await typingSender.queueDue();                          // the queue, before a drain: every note with words not sent has its row
 //   await typingSender.send(noteId);                        // the queue, at that row. "held": a page that is still there has words
-//   const close = typingSender.editorOpened(noteId, { session, show });   // the editor: its own record is sent through it
+//   const close = typingSender.editorOpened(noteId, { session, show, pace });    // the editor: its own record is sent through it
 //   await typingSender.noteTypingDue(noteId);               // the editor, after `session.written()`
 //
 // No Idempotency-Key is sent: the server knows what it has taken by the record's own marks, and a key replayed would answer without
@@ -32,8 +32,16 @@ import { getRecoveryWrites, preserveDirectRejection, refreshRecoveryWrites, reme
 /** What became of the latest delivery of an open editor's record: "saved" (the server has all of it; `session.text` is what to build
  *  on), "queued" (not sent now, tried again), "rejected" (refused: the words are in the recovery panel). */
 export type TypingOutcome = "saved" | "queued" | "rejected";
-/** A note open in this page: its record, how to show a text the server made of it, and where its deliveries are told. */
-type OpenEditor = { session: TypingSession; show: (markdown: string) => void; told?: (outcome: TypingOutcome) => void };
+/** The editor's say in when its words go. It asks for that itself (its pause, its longest wait, an operation). */
+type TypingPace = {
+  /** It has words it has not asked to have sent: they wait for it, whoever drains the queue. False with nothing to send. */
+  holds(): boolean;
+  /** A save is about to be made. The answer is called once it has left nothing of what was asked for. */
+  taking(): () => void;
+};
+/** A note open in this page: its record, how to show a text the server made of it, and where its deliveries are told.
+ *  Without `pace` nothing waits. */
+type OpenEditor = { session: TypingSession; show: (markdown: string) => void; told?: (outcome: TypingOutcome) => void; pace?: TypingPace };
 const editors = new Map<string, Set<OpenEditor>>();
 /** Notes with a record of this page being opened or closed: its words are not where a delivery looks until that is done. */
 const coming = new Map<string, Set<Promise<unknown>>>();
@@ -131,17 +139,19 @@ async function patch(noteId: string, send: TypingSend): Promise<Answer> {
   return answer;
 }
 
-/** Sends what `editor`'s record has to send, the oldest first. What is typed while its own words are on their way waits for the editor's
- *  next pause, as any key does: sent at once, every answer would bring one more save, and what waits for the queue would wait for as
- *  long as the person types. `stop`: send nothing, give it all up. */
+/** Sends what `editor`'s record has to send, the oldest first. What the editor has not asked to have sent waits for it: a save brings a
+ *  sync, which drains the queue, so sent by any drain every save would bring one more while the person types. `stop`: send nothing,
+ *  give it all up. */
 async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promise<void> {
   let previous = "";
   let again = 0;
   let taken = false;
   for (;;) {
+    const answered = editor.pace?.taking();
     const send = await editor.session.toSend();
     // (said only after a delivery of this call: with nothing to send, the record's text may be older than the note's)
     if (!send) { if (taken) editor.told?.("saved"); return; }
+    if (stop === undefined && editor.pace?.holds()) return;
     const key = JSON.stringify(send);
     again = key === previous ? again + 1 : 0;
     previous = key;
@@ -166,6 +176,8 @@ async function deliver(noteId: string, editor: OpenEditor, stop?: string): Promi
     const grew = editor.session.grownSince(send);
     const shown = editor.session.taken(send, { markdown: answer.markdown, typing_taken: answer.typing_taken, day: (answer.updated_at ?? todayId()).split("T")[0]! });
     if (shown !== null) editor.show(shown);
+    // (the ask is answered once nothing is left of it; an earlier page's words can still be ahead of the editor's own)
+    if (grew || !editor.session.unsent) answered?.();
     if (grew) return;
   }
 }
@@ -217,6 +229,8 @@ export const typingSender = {
     // one note's failure does not stop the others; the first is thrown once all were tried
     let failed: { error: unknown } | null = null;
     for (const noteId of await unsentTypingNotes()) {
+      // (no row while the editor has them: a row would hold back the note's other writes until the editor asks)
+      if ([...editors.get(noteId) ?? []].some((editor) => editor.pace?.holds())) continue;
       try {
         if (hostCan("deviceSync")) await typingSender.send(noteId);
         else await queueTypingDue(noteId);

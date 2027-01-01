@@ -257,6 +257,11 @@ export type PeerDevice = {
   /** Set on the device that asked, when one of the owner's devices asks for the list (services/peerAdmission.ts listMyDevicesForDevice). */
   self?: true;
 };
+/** What this device still holds that the server does not, counted before its copy may be erased (backend services/peerLetGo.ts). */
+export type LetGoLeft = { unsent: number; versions: number; attachments: number; differing: number };
+/** The answer of POST /api/peer/hub/let-go (the browser version's "stop keeping a copy here"). `removed`: this device is off the server's list and its copy may
+ *  be erased; `ready`: a check without a password found nothing left; `refused`: the exchange stopped with `code` (only picks a sentence). */
+export type LetGoState = { state: "ready" } | { state: "removed" } | { state: "left"; left: LetGoLeft } | { state: "refused"; code: string };
 /** One row of Settings › My devices (backend services/myDevices.ts; GET /api/me/devices). */
 export type MyDeviceRow = {
   /** For the page's own lists only; never shown, and it holds no device id. */

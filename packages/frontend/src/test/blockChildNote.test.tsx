@@ -19,8 +19,6 @@ let answers: Array<unknown | Error> = [];
 vi.mock("../lib/api", async (original) => ({
   ...await original<typeof import("../lib/api")>(),
   api: vi.fn(async (path: string, init: RequestInit = {}) => {
-    // The editor asks, once a note opens, how many links point at its paragraphs (hooks/useLinkedParagraphs): not part of what is tested here.
-    if (path.endsWith("/block-link-counts")) return { counts: [] };
     calls.push({ path, method: init.method, body: init.body ? JSON.parse(String(init.body)) : undefined });
     const next = answers.shift();
     if (next instanceof Error) throw next;

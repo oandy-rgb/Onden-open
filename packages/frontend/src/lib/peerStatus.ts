@@ -11,6 +11,7 @@
 import { ApiError } from "./api";
 import type { HubSync } from "./data";
 import type { PeerDevice } from "@onden/markdown/contract";
+import { hostKind } from "./hostCapabilities";
 import { t } from "./i18n";
 import { displayTitle } from "./noteLabel";
 import { agoLabel, compactWhenLabel, fromNowLabel } from "./timeLabels";
@@ -33,9 +34,15 @@ export function peerFailureText(error: unknown, unreachable: string): string {
   return error.status === 403 && message === serverErrorMessage(undefined, undefined) ? serverErrorMessage("forbidden", undefined) : message;
 }
 
+/** A browser the server no longer lists as a device: the sync line, and 「改回連著伺服器」's dialog. */
+export function removedBrowserSentence(): string {
+  return t("This device has been removed from your server. What you write here will not be sent there.");
+}
+
 /** The sentence for a refusal (stopped, or waiting to go on by itself). */
 function refusalSentence(code: string | null): string {
-  if (isRemovalRefusal(code)) return t("This computer was removed from your devices and no longer syncs. What is on it stays.");
+  // the browser version goes on being written in after its server removed it, so its sentence says where those words stay
+  if (isRemovalRefusal(code)) return hostKind() === "server" ? t("This computer was removed from your devices and no longer syncs. What is on it stays.") : removedBrowserSentence();
   if (code && RESTORED.includes(code)) return t("Your server was restored from a backup, so syncing stopped.");
   if (code && JOIN_AGAIN.includes(code)) return t("This computer was away too long and has to join again to go on syncing.");
   if (code === DEVICE_ID_KEPT) return t("This computer's data was put back from a backup in a way that stops syncing. Join again to go on syncing.");

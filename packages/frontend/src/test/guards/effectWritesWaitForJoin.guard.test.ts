@@ -78,7 +78,6 @@ const EFFECT_WRITES_WITHOUT_WAIT: Record<string, string> = {
   // Called on a writer, but no write: nothing reaches the server.
   "hooks/useBoardWorkspace.ts canvasWriter.followList": "closes boards that left the canvas list; this page's state only",
   "hooks/useBoardWorkspace.ts canvasWriter.reconcileTagBoard": "redraws an open tag board from its members; nothing is saved (canvasWriter.ts)",
-  "hooks/useLinkedParagraphs.ts blockLinkWriter.counts": "a read (GET block-link-counts)",
   // Account-pref saves that only rewrite what the account already holds, so the database is no longer waiting when they run.
   "hooks/useShellNavigation.ts save": "prunes a gone module from a nav layout the account already saved (`stored` is null until one exists)",
   "hooks/useSidebarTagPrefs.ts sidebarTagsStore.save": "moves this device's pre-account pinned tags (PREFS.pinnedTagViews) once; only a device used before has them",

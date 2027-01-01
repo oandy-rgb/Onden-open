@@ -171,7 +171,16 @@ export default function BringNotes({ client, interrupted, onLeave }: { client: W
       return;
     }
     writeBringState("pending");
-    await eraseBrowserCopy(client);
+    try {
+      await eraseBrowserCopy(client);
+    } catch {
+      // saving on this page has stopped: both ways on from here reopen it. The file held for after the erase is dropped, nothing having been made room for
+      writeBringState(null);
+      await takeBroughtFile().catch(() => null);
+      working.current = false;
+      setPhase({ kind: "failed", message: t("This browser could not erase what was here, so the file was not taken. Saving on this page has stopped: reopen it."), empty: false, notesHere: false, anotherFile: false });
+      return;
+    }
     reloadPage();
   }
 

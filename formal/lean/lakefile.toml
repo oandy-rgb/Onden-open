@@ -1,6 +1,6 @@
 name = "onden"
 version = "0.1.0"
-defaultTargets = ["Onden", "onden-model"]
+defaultTargets = ["Onden", "onden-model", "onden-replay"]
 
 [[lean_lib]]
 name = "Onden"
@@ -8,3 +8,7 @@ name = "Onden"
 [[lean_exe]]
 name = "onden-model"
 root = "Main"
+
+[[lean_exe]]
+name = "onden-replay"
+root = "ReplayMain"

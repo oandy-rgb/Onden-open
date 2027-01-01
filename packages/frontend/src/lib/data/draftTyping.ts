@@ -28,7 +28,9 @@ import { onPageHide } from "../pageHide";
 import type { TypingSession } from "./typingRecord";
 import { queueTypingDue } from "./writeQueue";
 
-export type TypingStatus = "saved" | "queued" | "saving" | "unsaved" | "rejected";
+/** There is no "rejected": words the server refuses leave the record for the recovery panel (typingSender.ts), so nothing of them is
+ *  typing still to be saved, and whether the note is saved is asked of what the record still holds. */
+export type TypingStatus = "saved" | "queued" | "saving" | "unsaved";
 
 /** What this module asks of the draft. */
 type TypingSeam = {
@@ -63,12 +65,18 @@ export type Editor = {
   session: TypingSession | null;
   opening: Promise<void>;
   status: TypingStatus;
+  /** How many refusals have moved words out of its record (draftTypingRecord.ts counts them). */
+  refusals: number;
   unregister: (() => void) | null;
   /** Takes the record's text into the editor; set once the record is open. */
   converge: (() => void) | null;
   /** What keeps the typing of a page that leaves before the record is open. */
   leaving: { keep(base: string, screen: string): void; drop(): void } | null;
   debounce: ReturnType<typeof createSaveDebounce>;
+  /** How many times it has asked for its words to be sent, and how many of those a save has answered (typingSender.ts
+   *  `TypingPace`). */
+  asks: number;
+  answered: number;
   /** The draft keeps the body now (`giveBack`): nothing is opened or recorded for this one any more. */
   givenBack: boolean;
 };
@@ -174,8 +182,8 @@ export function makeDraftTyping(seam: TypingSeam) {
     const before = given ? undefined : note.left;
     const start = lines(before?.text ?? text);
     const editor: Editor = {
-      shown: start, start, early: [], session: null, opening: Promise.resolve(), status: before ? "queued" : "saved",
-      unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), givenBack: false,
+      shown: start, start, early: [], session: null, opening: Promise.resolve(), status: before ? "queued" : "saved", refusals: 0,
+      unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), asks: 0, answered: 0, givenBack: false,
     };
     note.base ??= start;
     note.editor = editor;
@@ -210,13 +218,17 @@ export function makeDraftTyping(seam: TypingSeam) {
       .then(() => { if (entry && note.left === entry) note.left = undefined; });
   }
 
-  /** Recorded, and accepted or queued. `ok` false: refused, or held by nothing that outlives the page. */
+  /** Recorded, and accepted, queued, or refused and moved to recovery. `ok` false: held by nothing that outlives the page, or
+   *  refused while this was waiting: what was asked for on those words does not go on without them. Asked again, it is settled. */
   async function settle(noteId: string): Promise<{ ok: boolean; text: string }> {
     const editor = editorOf(noteId);
     if (!editor) return { ok: true, text: "" };
+    const { refusals } = editor;
     await deliver(noteId, editor);
     // (given back, too, where the record's code did not load)
-    return editor.givenBack ? { ok: await seam.settled(noteId), text: editor.shown } : (await record()).settled(editor);
+    if (editor.givenBack) return { ok: await seam.settled(noteId), text: editor.shown };
+    const { ok, text } = await (await record()).settled(editor);
+    return { ok: ok && editor.refusals === refusals, text };
   }
 
   return {

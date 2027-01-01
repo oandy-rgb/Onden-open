@@ -9,6 +9,6 @@ import { BLOCK_SAFETY_ZH_TW } from "./strings.zh-TW";
 registerDictionary("zh-TW", BLOCK_SAFETY_ZH_TW);
 
 export { citationCount, groupCitations, NO_CITATIONS, type BlockCitationRow, type BlockCitations } from "./citations";
-export { citationOpener, editorCitations, editorLinkedParagraphs, removedCitedCounts, setCitations, type LinkedParagraph } from "./editorCitations";
+export { citationOpener, editorCitations, removedCitedCounts, setCitations } from "./editorCitations";
 export { deletedBlockFrom, findDeletedBlock, offerDeletedBlock, restoreDeletedBlock, withBlockRestored, type DeletedBlock } from "./recovery";
 export { pasteBlockLink, type PasteContext } from "./pendingLink";

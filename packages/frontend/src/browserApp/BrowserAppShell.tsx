@@ -297,6 +297,7 @@ function StartFailure({ reason, client, otherCopy }: { reason: BootFailureKind; 
   const place = thisPlaceFor(true);
   const [download, setDownload] = useState<"none" | "missing" | "unreadable" | "incomplete" | "saved">("none");
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetFailed, setResetFailed] = useState(false);
   // The second copy this browser holds: the way back to notes that open, without erasing anything (backend browser/notesHome.ts).
   const [switching, setSwitching] = useState<"no" | "confirming" | "busy" | "failed">("no");
   async function openOtherCopy() {
@@ -315,7 +316,8 @@ function StartFailure({ reason, client, otherCopy }: { reason: BootFailureKind; 
     downloadBlob(copy.file, copy.complete ? "onden-old-data.tar" : "onden-old-data-incomplete.tar");
   }
   async function startOver() {
-    await client.reset();
+    setResetFailed(false);
+    try { await client.reset(); } catch { setResetFailed(true); return; }
     reloadPage();
   }
   return (
@@ -383,6 +385,7 @@ function StartFailure({ reason, client, otherCopy }: { reason: BootFailureKind; 
       {download === "missing" && <p>找不到可以下載的舊資料。</p>}
       {download === "unreadable" && <p>存的資料讀不出來，沒辦法下載。請先別清除{place}的資料。</p>}
       {download === "incomplete" && <p>下載不完整：最近的修改讀不出來，這份是較早存的。請先別清除{place}的資料。</p>}
+      {resetFailed && <p role="alert">沒能清掉{place}裡存的資料。請重新整理後再試一次。</p>}
       {confirmingReset && (
         <>
           <p>重新開始會清掉{place}裡存的資料，清掉就找不回來。{download === "saved" || download === "incomplete" ? "" : "還沒下載的話，請先按「下載舊資料」。"}</p>

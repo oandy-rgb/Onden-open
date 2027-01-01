@@ -23,7 +23,8 @@ vi.mock("../lib/copyEraser", () => ({ eraseThisBrowserCopy: mocks.erase }));
 vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), reloadPage: mocks.reload }));
 vi.mock("../lib/pageUrl", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/pageUrl")>()), leaveFor: mocks.leaveFor }));
 
-import { StopKeepingCopy } from "../settings/StopKeepingCopy";
+import StopKeepingDialog, { StopKeepingCopy } from "../settings/StopKeepingCopy";
+import { useStopKeepingRequest } from "../lib/stopKeepingRequest";
 import { ApiError } from "../lib/api";
 import { declareHost } from "../lib/hostCapabilities";
 import { hubSyncSentence } from "../lib/peerStatus";
@@ -39,9 +40,15 @@ beforeEach(() => {
   mocks.erase.mockResolvedValue(undefined);
 });
 
+/** The page: the settings row, which may go, and the dialog the shell shows (components/workspace/WorkspaceOverlays.tsx). */
+function Screen({ row }: { row: boolean }) {
+  const asked = useStopKeepingRequest();
+  return <>{row && <StopKeepingCopy hubUrl={HUB} />}{asked.hubUrl !== null && <StopKeepingDialog hubUrl={asked.hubUrl} onClose={asked.close} />}</>;
+}
+
 async function open() {
   const user = userEvent.setup();
-  render(<StopKeepingCopy hubUrl={HUB} />);
+  render(<Screen row />);
   await user.click(screen.getByRole("button", { name: "Use the server only…" }));
   return user;
 }
@@ -79,10 +86,20 @@ describe("stop keeping a copy here", () => {
   });
 
   it("a device the server no longer lists, with text written since: says what happened, never that the person should sign in", async () => {
-    mocks.check.mockResolvedValue({ state: "refused", code: "unauthorized" });
+    mocks.check.mockResolvedValue({ state: "refused", code: "peer_revoked" });
     await open();
     expect(await screen.findByText("This device has been removed from your server. What you write here will not be sent there.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Erase this copy" })).toBeNull();
+  });
+
+  // a server put back to before the pairing does not know the device either: nothing says it was removed
+  it("a server that only does not know this device is not said to have removed it, here or on the sync line", async () => {
+    mocks.check.mockResolvedValue({ state: "refused", code: "unauthorized" });
+    await open();
+    const unknown = "Your server does not recognize this device. What you write here will not be sent there.";
+    expect(await screen.findByText(unknown)).toBeTruthy();
+    declareHost("localTrial");
+    expect(hubSyncSentence({ standing: "stopped", lastSyncAt: null, refusal: "unauthorized", nextTryAt: null, stuckOn: null, unsent: 1, waitUntil: null })).toBe(unknown);
   });
 
   it("the sync line of a browser that was removed says what is written here will not be sent", () => {
@@ -90,7 +107,7 @@ describe("stop keeping a copy here", () => {
     // nothing declared: the desktop app's page
     expect(hubSyncSentence(sync("unauthorized"))).toBe("This computer was removed from your devices and no longer syncs. What is on it stays.");
     declareHost("localTrial");
-    for (const code of ["unauthorized", "peer_unknown", "peer_revoked"]) {
+    for (const code of ["peer_unknown", "peer_revoked"]) {
       expect(hubSyncSentence(sync(code))).toBe("This device has been removed from your server. What you write here will not be sent there.");
     }
   });
@@ -98,7 +115,35 @@ describe("stop keeping a copy here", () => {
   it("a server restored from a backup is said as such, its sentence loaded first", async () => {
     mocks.check.mockResolvedValue({ state: "refused", code: "peer_hub_restored" });
     await open();
-    expect(await screen.findByText(/Your server was restored from a backup/)).toBeTruthy();
+    expect(await screen.findByText("Your server was restored from a backup, so syncing stopped.")).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/My devices/);
+  });
+
+  it("…and when the removal is what finds it: the browser version has no My devices to send the person to", async () => {
+    mocks.remove.mockRejectedValue(new ApiError(409, JSON.stringify({ error: "peer_hub_changed" })));
+    await typeAndErase(await open());
+    expect((await screen.findByRole("alert")).textContent).toBe("Your server was restored from a backup, so syncing stopped.");
+    expect(mocks.erase).not.toHaveBeenCalled();
+  });
+
+  it("a part of the app that did not load is said as such, not as a server that cannot be reached", async () => {
+    mocks.check.mockRejectedValue(new TypeError("Failed to fetch dynamically imported module: https://x/_astro/letGo.js"));
+    await open();
+    expect(await screen.findByText("Part of Onden did not load, so nothing was erased. Try again; if it still does not, reload the page.")).toBeTruthy();
+  });
+
+  // Settings draws another layout when the window narrows, and the row that was pressed goes with the old one
+  it("the dialog outlives the settings row it was opened from, an erase that fails included", async () => {
+    let refuse!: (error: Error) => void;
+    mocks.erase.mockReturnValue(new Promise<void>((_ok, no) => { refuse = no; }));
+    const user = userEvent.setup();
+    const view = render(<Screen row />);
+    await user.click(screen.getByRole("button", { name: "Use the server only…" }));
+    await typeAndErase(user);
+    await vi.waitFor(() => expect(mocks.erase).toHaveBeenCalled());
+    view.rerender(<Screen row={false} />);
+    refuse(new Error("no"));
+    expect(await screen.findByText("This device is off your server's list, but its copy has not been erased yet.")).toBeTruthy();
   });
 
   it("a wrong password keeps the dialog, says so and erases nothing", async () => {

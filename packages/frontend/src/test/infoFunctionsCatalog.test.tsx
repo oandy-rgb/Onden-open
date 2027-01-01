@@ -26,7 +26,7 @@ const nav = { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() };
 
 function start(tags: Tag[], modules: string[], current: ContentNode = note) {
   resetAppState({ data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [current], tags, workspace: { ...noWorkspaceData.workspace, modules } } });
-  return renderHook(() => useNoteFunctions(current, nav, vi.fn()));
+  return renderHook(() => useNoteFunctions(current, nav));
 }
 
 beforeEach(() => vi.mocked(tagWriter.apply).mockClear());

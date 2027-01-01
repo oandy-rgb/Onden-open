@@ -51,10 +51,14 @@ describe("the sentences that link here", () => {
     expect(onOpen).toHaveBeenCalledWith("src");
   });
 
-  it("a link with no text in the source says so", () => {
+  it("a link with no words around it is no quote: the note is named in the paragraph, and its name opens it", () => {
     seed([target, node({ id: "src", title: "Plant biology" })], [link("e1", "src", "target", "manual")]);
-    margin(target);
-    expect(sentences()[0]!.textContent).toBe("(linked from this note)");
+    const onOpen = vi.fn();
+    margin(target, { onOpen });
+    expect(sentences()).toHaveLength(0);
+    expect(document.querySelector(".note-margin-prose")!.textContent).toBe("Plant biology links to this note.");
+    fireEvent.click(screen.getByRole("button", { name: "Plant biology" }));
+    expect(onOpen).toHaveBeenCalledWith("src");
   });
 
   it("shows five, then the rest behind 「再看 N 則」", () => {

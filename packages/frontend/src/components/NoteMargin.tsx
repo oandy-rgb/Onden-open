@@ -29,7 +29,7 @@ import "./NoteMargin.css";
 // 「有關」: what the rest of the workspace says about this one note, like notes in a book's margin. The right panel
 // draws it on a wide screen, and a phone draws the same in the bottom panel its header's 「資訊」 opens. From the top: the sentences that link
 // here, a short paragraph (what each function says: hooks/useNoteFunctions; then mentions and links), the note's tags
-// and fields, and its paragraphs behind a button. This file knows no function by name.
+// and fields, its paragraphs behind a button, and the way to the graph of all its relations. This file knows no function by name.
 
 // Loaded when a note has paragraphs to list, never at boot.
 const InfoParagraphs = lazyWithReload(() => import("./InfoParagraphs"));
@@ -48,6 +48,8 @@ type NoteMarginProps = AttrWriteHandlers & {
   onOpen: (id: string) => void;
   /** Open a note on the other side, keeping this one. Absent where there is no side by side (a phone). */
   onOpenBeside?: (id: string) => void;
+  /** The graph page centred on this note. */
+  onOpenFullRelations?: (id: string) => void;
   onTagsChanged?: () => void | Promise<void>;
 };
 
@@ -87,12 +89,12 @@ function Line({ line }: { line: NoteLine }): ReactNode {
 }
 
 /** Land on the link (or the mention), selected, then open that note with `open`. */
-function openAt(source: ContentNode, snippet: BacklinkSnippet | null, open: (id: string) => void): void {
-  if (snippet) setPendingCursor(source.id, snippet.linkAbsStart, snippet.linkAbsStart + (snippet.linkEnd - snippet.linkStart));
+function openAt(source: ContentNode, snippet: BacklinkSnippet, open: (id: string) => void): void {
+  setPendingCursor(source.id, snippet.linkAbsStart, snippet.linkAbsStart + (snippet.linkEnd - snippet.linkStart));
   open(source.id);
 }
 
-export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches, onOpen, onOpenBeside, onAttrUpsert, onAttrRemove, onTagsChanged }: NoteMarginProps) {
+export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches, onOpen, onOpenBeside, onOpenFullRelations, onAttrUpsert, onAttrRemove, onTagsChanged }: NoteMarginProps) {
   const t = useT();
   const nodes = useAllNodes();
   const edges = useEdges();
@@ -106,10 +108,16 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
   const relations = useMemo(() => noteNeighborhood(node, nodes, edges, tags).relations, [node, nodes, edges, tags]);
   const { backlinks, outgoing } = useMemo(() => noteLinks(relations), [relations]);
   // The most recently edited first, so the order holds from one opening to the next.
-  const sentences = useMemo(() => [...backlinks].sort(byUpdatedDesc).map((source) => {
-    const snippet = findBacklinkSnippet(source, node);
-    return { source, snippet, sentence: snippet && sentenceOf(snippet) };
-  }), [backlinks, node]);
+  // A link with no words around it (drawn by hand, or its text is not on this device) has nothing to quote: it is named in the paragraph.
+  const { sentences, unquoted } = useMemo(() => {
+    const sentences: { source: ContentNode; snippet: BacklinkSnippet; sentence: BacklinkSnippet }[] = [], unquoted: ContentNode[] = [];
+    for (const source of [...backlinks].sort(byUpdatedDesc)) {
+      const snippet = findBacklinkSnippet(source, node);
+      if (snippet) sentences.push({ source, snippet, sentence: sentenceOf(snippet) });
+      else unquoted.push(source);
+    }
+    return { sentences, unquoted };
+  }, [backlinks, node]);
 
   // Notes that write this title as plain text without linking it. This reads every note's text, so it is keyed on a
   // deferred id: the note switch is drawn first.
@@ -133,14 +141,15 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
   const members = relations.filter((r) => r.direction === "member").length;
   const typed = relations.filter((r) => (r.direction === "in" || r.direction === "out") && !r.plainLink);
   const lines: NoteLine[] = [
+    ...(parent ? [fillLine("Under {name}.", [named(parent.node)])] : []),
     ...rows.flatMap((row) => (row.related && row.line ? [row.line] : [])),
     ...(mentions.length ? [fillLine("Mentioned without a link by {names}.", listLine(mentions.map(({ source, snippet }) => named(source, () => openAt(source, snippet, onOpen)))))] : []),
+    ...(unquoted.length ? [fillLine("{names} links to this note.", listLine(unquoted.map((other) => named(other))))] : []),
     ...(outgoing.length ? [fillLine("This note links to {names}.", listLine([...outgoing].sort(byUpdatedDesc).map((other) => named(other))))] : []),
     ...(["out", "in"] as const).flatMap((direction) => {
       const names = typed.filter((r) => r.direction === direction).map((r) => ({ ...named(r.node), text: `${displayTitle(r.node.title)} (${edgeKinds.label(r.edgeType ?? "")})` }));
       return names.length ? [fillLine(direction === "out" ? "This note also relates to {names}." : "{names} also relates to this note.", listLine(names))] : [];
     }),
-    ...(parent ? [fillLine("Under {name}.", [named(parent.node)])] : []),
     // A tag: its notes are listed in the page itself; here, how many.
     ...(members ? [[t("{n} notes have this tag.", { n: members })]] : []),
   ];
@@ -154,7 +163,8 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
   // A paragraph whose place was lost is listed there too, though the text may no longer carry any `{…}`.
   useSyncExternalStore(watchAnchors, anchorsVersion, () => 0);
   const lostParagraphs = anchorsOf(node.id).some((anchor) => anchor.status === "lost");
-  const nothing = !sentences.length && !lines.length && !statusLine && !hasShortcuts && !hasCards && !hasParagraphs && !lostParagraphs && !switches.length;
+  const openRelations = relations.length > 0 ? onOpenFullRelations : undefined;
+  const nothing = !openRelations && !sentences.length && !lines.length && !statusLine && !hasShortcuts && !hasCards && !hasParagraphs && !lostParagraphs && !switches.length;
 
   return (
     <div className="note-margin">
@@ -163,7 +173,7 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
           {sentences.filter((_, i) => opened.all || i < SENTENCES_SHOWN).map(({ source, snippet, sentence }) => (
             <div key={source.id} className="note-margin-quote">
               <Pressable type="button" className="note-margin-sentence" title={t("Open {title}", { title: displayTitle(source.title) })} onClick={() => openAt(source, snippet, onOpen)}>
-                {sentence ? <BacklinkSnippetView snippet={sentence} /> : t("(linked from this note)")}
+                <BacklinkSnippetView snippet={sentence} />
               </Pressable>
               <div className="note-margin-source">
                 <span className="note-margin-source-title">{displayTitle(source.title)}</span>
@@ -201,6 +211,9 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
           </Pressable>
           {opened.paragraphs && <Suspense fallback={null}><InfoParagraphs key={node.id} node={node} canEdit={canEdit} onOpen={onOpen} /></Suspense>}
         </section>
+      )}
+      {openRelations && (
+        <Pressable type="button" className="note-margin-more tap-target" onClick={() => openRelations(node.id)}>{t("Full relations")}</Pressable>
       )}
       {nothing && <p className="note-margin-none">{t("Nothing relates to this note yet.")}</p>}
     </div>

@@ -1353,6 +1353,47 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     });
   });
 
+  it.each(KINDS)("keeps the newer words when an editor closed before them fails to open its record later: %s", async (_kind, device) => {
+    start();
+    const note = await makeNote("start");
+    const other = await makeNote("other");
+    const page = await editorPage();
+    await asKind(device, async () => {
+      // (a page whose writes count on this device has no network between it and them)
+      const net: Fate = device ? "deliver" : "net";
+      await show(page, note);
+      await rest(page);
+      if (!device) tabContext.run(page.tab, () => page.tab.goOffline());
+      const rows = [await nodeOn(page, note), await nodeOn(page, other)];
+      const open = (row: typeof rows[0]) => tabContext.run(page.tab, () => page.drafts.resetDraftForNode(row));
+      tabContext.run(page.tab, () => page.tab.mods.appStore.setData((state) => ({ ...state, nodes: [...state.nodes.filter((n) => n.id !== note), rows[0]] })));
+      // (nothing is driven from here on: the note's first record is still closing, and the next editor waits for that)
+      open(rows[1]);
+      open(rows[0]);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      records.failing = 1000;
+      press(page, note, "w-x");
+      open(rows[1]);
+      open(rows[0]);
+      press(page, note, "w-y");
+      // the page is hidden and shown again: what the second editor has goes to the draft's own saves
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      page.tab.fire("pagehide");
+      page.tab.fire("visibilitychange");
+      press(page, note, "w-z");
+      await rest(page, net);
+      const shown = onScreen(page, note);
+      expect(["w-x", "w-y", "w-z"].map((word) => count(shown, word)), shown).toEqual([1, 1, 1]);
+      records.failing = 0;
+      if (!device) page.tab.goOnline();
+      await rest(page);
+      await flush(page);
+      const body = await bodyOf(note);
+      expect(["w-x", "w-y", "w-z"].map((word) => count(body, word)), body).toEqual([1, 1, 1]);
+      expect(await unsentCards(page)).toEqual([]);
+    });
+  });
+
   it.each(BOTH)("keeps the words when the page closes and the record fails to open %s", async (_kind, device, times) => {
     start();
     const note = await makeNote("start");

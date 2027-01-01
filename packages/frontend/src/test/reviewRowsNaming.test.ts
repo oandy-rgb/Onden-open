@@ -1,4 +1,4 @@
-// The 「功能」 tab lists two review rows for a note with Q:/A: lines: making cards and starting a review. They carry
+// The note's ⋯ offers two review actions for a note with Q:/A: lines: making cards and starting a review. They carry
 // different names (not both 「複習」), and the first says how many of the note's questions are already cards.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reviewModule } from "../modules/review";

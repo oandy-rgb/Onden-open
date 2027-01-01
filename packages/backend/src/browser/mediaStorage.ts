@@ -10,6 +10,7 @@
 //
 // Room: browsers give an origin a quota (navigator.storage.estimate). It is checked before a write, and a write the
 // browser still refuses (QuotaExceededError, or a file that stays short: accessHandle.ts) is the same MediaStorageFull — the caller keeps the person's note and says so.
+import { removeFromOpfs } from "./opfsRemove.js";
 import { MediaStorageFull, type MediaFiles, type MediaUsage } from "../services/mediaFiles.js";
 import { flushTo, writeAll, type SyncAccessHandle } from "./accessHandle.js";
 import { idbCommitted, idbRequest } from "./idb.js";
@@ -97,7 +98,7 @@ export async function createOpfsMediaFiles(): Promise<MediaFiles> {
     },
     assertRoom: assertQuota,
     async sweepIncomplete() { /* a partial file has an id nothing references; see the header */ },
-    async clear() { for (const name of await names()) await directory.removeEntry(name).catch(() => {}); },
+    async clear() { await removeFromOpfs(directory, await names()); },
   };
   return files;
 }

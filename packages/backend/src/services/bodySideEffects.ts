@@ -20,7 +20,9 @@ import { queueDispatcher, enqueueCascadeIntent } from "./dispatcherQueue.js";
 import { afterCommit } from "../spine/txHooks.js";
 import { withSavepoint } from "../db.js";
 import { log } from "../logger.js";
+import { eventActorType } from "../types.js";
 import { announceBodyCommitted } from "./bodyCommitted.js";
+import { personSaved } from "./typingNow.js";
 import { systemJobOf } from "../spine/systemJobs.js";
 import { nodeContentCommitted } from "./nodeCommits.js";
 import { assertNoteSize, type HeldNote } from "./noteSize.js";
@@ -155,7 +157,12 @@ export async function applyBodyChange(change: BodyChange): Promise<void> {
   await enqueueBackup({ workspaceId, nodeId, markdown: body, message: `${backupPrefix}: ${title}`, triggeredByEventId: eventId });
   await nodeContentCommitted({ workspaceId, nodeId, text: `${title}\n\n${shownBody}`, triggeredByEventId: eventId, actor, markdown: shownBody });
   // Whoever keeps a live copy of this body (the live-editing room, modules/collab) hears of it once this commits: the body as stored, after the task lines.
-  announceBodyCommitted({ workspaceId, nodeId, previousMarkdown: change.previousMarkdown, markdown: body, eventId, bodyChange: body === markdown ? change.bodyChange : undefined });
+  // Who is typing where, for an AI about to write beside them (services/typingNow.ts). A person: a temporary session is one too.
+  if (eventActorType(actor.type) === "user") personSaved(workspaceId, nodeId, change.previousMarkdown, body);
+  announceBodyCommitted({
+    workspaceId, nodeId, previousMarkdown: change.previousMarkdown, markdown: body, eventId, bodyChange: body === markdown ? change.bodyChange : undefined,
+    ...(actor.type === "agent" ? { byAi: { actorId: actor.id, name: actor.name } } : {}),
+  });
   // A system job (spine/systemJobs.ts) holds no authority to write attributes, and what it changes in a body
   // (block markers, services/blockMarkerRepair.ts) is not read by attribute derivation: no cascade for it.
   if (systemJobOf(actor)) return;

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { BASE, H, closeSideBySide, pendingCount, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending, openInfoFunctions, openTodo, ready, taskRow } from "./helpers";
+import { BASE, H, closeSideBySide, pendingCount, expectNoPending, expectOffline, expectOfflineReady, expectOnline, expectPending, openRelated, openTodo, ready, taskRow } from "./helpers";
 
 function taskSave(page: Page, id: string, title: string) {
   return page.waitForResponse(r => new URL(r.url()).pathname === `/api/nodes/${id}`
@@ -97,7 +97,7 @@ test("the local copy accepts the replayed task before sync and shows it after me
     const start = await page.evaluate(() => performance.timeOrigin);
     const editor = page.locator(".cm-content");
     await expect(editor).toContainText("Notes");
-    await openInfoFunctions(page);
+    await openRelated(page);
     await expect(page.locator(".note-margin")).toBeVisible();
     const tasks = page.locator(".note-margin-prose > span", { hasText: "This note has" });
     await expect(tasks).toHaveCount(0);
@@ -167,9 +167,8 @@ test("two offline notes keep their own tasks on replay, pane swap and reload", a
     const tasks = (note: typeof a) => panel(note).locator(".note-margin-prose > span", { hasText: "This note has" });
     const focus = async (note: typeof a) => {
       await editor(note).click();
-      await openInfoFunctions(page);
+      await openRelated(page);
       await expect(panel(note).locator(".note-margin")).toBeVisible();
-      // (opening the ＋ gave it the focus: back to the text)
       await editor(note).click();
     };
     await expect(editor(b)).toBeVisible();

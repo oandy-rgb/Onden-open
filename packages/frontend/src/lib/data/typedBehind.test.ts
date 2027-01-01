@@ -4,18 +4,32 @@ import { describe, expect, it } from "vitest";
 import { PROPS_RUNS, PROPS_SEED } from "../../test/helpers/propsConfig";
 import { typedBehind } from "./typedBehind";
 
-/** What the record holds after the editor went through `steps` while the record held `truth`. */
-function held(truth: string, steps: string[]): string {
+/** An editor going on from `start` while the record holds `truth`, one text at a time; `arrive` puts a line into the record. */
+function behindEditor(start: string, truth: string) {
   let behind: Parameters<typeof typedBehind>[0] = null;
+  let shown = start;
   let text = truth;
-  steps.reduce((before, after) => {
-    const moved = typedBehind(behind, before, after, text);
-    text = moved.edit.apply(Text.of(text.split("\n"))).toString();
-    behind = moved.behind;
-    expect(behind).toMatchObject({ at: after, to: text });
-    return after;
-  });
-  return text;
+  return {
+    get shown() { return shown; },
+    get record() { return text; },
+    type(next: string) {
+      const moved = typedBehind(behind, shown, next, text);
+      text = moved.edit.apply(Text.of(text.split("\n"))).toString();
+      behind = moved.behind;
+      shown = next;
+      expect(behind).toMatchObject({ at: next, to: text });
+    },
+    arrive(line: string, place: number) {
+      const lines = text ? text.split("\n") : [];
+      text = lines.toSpliced(place % (lines.length + 1), 0, line).join("\n");
+    },
+  };
+}
+/** What the record holds after the editor went through `steps` while the record held `truth`. */
+function held(truth: string, [start, ...steps]: string[]): string {
+  const editor = behindEditor(start!, truth);
+  steps.forEach((step) => editor.type(step));
+  return editor.record;
 }
 
 describe("typing on a text the record has moved on from", () => {
@@ -43,6 +57,54 @@ describe("typing on a text the record has moved on from", () => {
   });
   it("words typed in an empty note, where the record has words already, are a line of their own", () => {
     expect(held("one", ["", "a", "ab"])).toBe("one\nab");
+  });
+
+  it("words typed on an empty line the record has not got are a line of their own", () => {
+    expect(held("B", ["B1\n", "B1\n<", "B1\n<x", "B1\n<", "B1\n", "B1\ny"])).toBe("B\ny");
+    expect(held("a\nb", ["a\n\nc", "a\nx\nc"])).toBe("a\nx\nb");
+  });
+  it("several lines added at once leave every line of the record whole", () => {
+    const before = "1\n- [ ] b\nA\nA\nS1";
+    expect(held("B1\n- [ ] a\n- [ ] a\nA1", [before, "<2>\n1\n<1>\n- [ ] b\n<0>\nA\nA\nS1"])).toBe("<2>\nB1\n- [ ] a\n- [ ] a\nA1\n<1>\n<0>");
+  });
+  it("an empty record that gets a line after Enter was pressed: what is typed then is not joined to it", () => {
+    const editor = behindEditor("M1", "");
+    editor.type("M1\n");
+    editor.arrive("M2", 0);
+    editor.type("M1\n<x>");
+    expect(editor.record).toBe("<x>\nM2");
+  });
+
+  // Empty lines among them, each way a line gets typed, and lines reaching the record between the new line and its words.
+  const anyLine = fc.constantFrom("A1", "B1", "S1", "A11", "- [ ] a", "- [ ] b", "");
+  const anyText = fc.array(anyLine, { maxLength: 5 });
+  const op = fc.record({ how: fc.constantFrom("between", "empty", "many"), place: fc.nat(20), arrives: fc.option(fc.nat(9)) });
+  it("a line typed is a line of its own, and the record's lines are all there, whole", () => {
+    fc.assert(fc.property(anyText, anyText, fc.array(op, { minLength: 1, maxLength: 3 }), (before, truth, ops) => {
+      const editor = behindEditor(before.join("\n"), truth.join("\n"));
+      const typed: string[] = [], arrived: string[] = [];
+      ops.forEach(({ how, place, arrives }, n) => {
+        const lines = editor.shown.split("\n");
+        const name = `<${n}>`;
+        if (how === "many") {
+          const other = `<${n}b>`;
+          editor.type(lines.toSpliced(place % (lines.length + 1), 0, name).toSpliced((place * 7) % (lines.length + 1), 0, other).join("\n"));
+          typed.push(name, other);
+          return;
+        }
+        // "empty": an empty line there already; "between": Enter first
+        const at = how === "empty" ? lines.indexOf("") : place % (lines.length + 1);
+        if (at < 0) return;
+        if (how === "between") editor.type(lines.toSpliced(at, 0, "").join("\n"));
+        if (arrives !== null) { arrived.push(`M${n}`); editor.arrive(`M${n}`, arrives); }
+        [...name].forEach((_, i) => editor.type(editor.shown.split("\n").with(at, name.slice(0, i + 1)).join("\n")));
+        typed.push(name);
+      });
+      const got = editor.record.split("\n");
+      expect(got.filter((l) => l.startsWith("<")).toSorted()).toEqual(typed.toSorted());
+      expect(got.filter((l) => l && !/^[<M]/.test(l))).toEqual(truth.filter(Boolean));
+      expect(got.filter((l) => l.startsWith("M")).toSorted()).toEqual(arrived.toSorted());
+    }), { seed: PROPS_SEED, numRuns: Math.max(500, PROPS_RUNS) });
   });
 
   // Lines share letters and endings on purpose: that is where a difference by letters cuts a line in two.

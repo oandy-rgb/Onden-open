@@ -28,8 +28,7 @@ const sentence = (rows: readonly NoteFunctionRow[]) => (rows.find((row) => row.i
 function open(tasks: NodeTask[]) {
   resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks, workspace: { ...noWorkspaceData.workspace, id: "ws", modules: ["tasks"] } } });
   let renders = 0;
-  const run = vi.fn();
-  const hook = renderHook(() => { renders += 1; return useNoteFunctions(note, nav, run); });
+  const hook = renderHook(() => { renders += 1; return useNoteFunctions(note, nav); });
   return { ...hook, renders: () => renders };
 }
 const savingNote = { idemKey: "k-save", method: "PATCH", path: "/api/nodes/n1", body: "{}" };
@@ -46,13 +45,13 @@ describe("the panel's task list and its status", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("waits for cached rows before naming a total and nearest date, and 「＋ 任務」 stays usable", async () => {
+  it("waits for cached rows before naming a total and nearest date, and 「新增任務」 stays usable", async () => {
     const local = { ...task("write", "n1"), deadline: "2001-01-05" };
     const earlier = { ...task("read", "n1"), deadline: "2001-01-03" };
     const { result } = open([local]);
     act(() => setAppState({ cachedRelationsPending: true }));
     await waitFor(() => expect(sentence(result.current.rows)).toBe("Loading…"));
-    expect(result.current.rows.find((row) => row.id === "tasks")?.action?.label).toBe("＋ Task");
+    expect(result.current.rows.find((row) => row.id === "tasks")?.action?.label).toBe("Add task");
 
     act(() => setAppState((s) => ({ cachedRelationsPending: false, data: { ...s.data, tasks: [local, earlier] } })));
     expect(sentence(result.current.rows)).toBe("This note has 2 tasks, nearest Due 1/3.");

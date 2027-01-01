@@ -70,10 +70,10 @@ try {
     const before = { length: await historyLength(), address: await address() };
     await page.getByRole("button", { name: "資訊" }).first().click();
     await page.waitForTimeout(800);
-    check("2. the Info panel opens over the note", (await visible(".note-info-sheet")) && (await noteShown()));
+    check("2. the Info panel opens over the note", (await visible(".ui-drawer")) && (await noteShown()));
     check("2. opening it adds no history entry", (await historyLength()) === before.length);
     await closeRequest();
-    check("2. Back closes the panel", !(await visible(".note-info-sheet")));
+    check("2. Back closes the panel", !(await visible(".ui-drawer")));
     check("2. the note and its address stay", (await noteShown()) && (await address()) === before.address);
   }
 

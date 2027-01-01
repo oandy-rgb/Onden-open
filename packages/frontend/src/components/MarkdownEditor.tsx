@@ -48,6 +48,7 @@ import "../lib/editorTools.css";
 import { foldAllHeadings, revealFolded, headingFolding, unfoldAllHeadings } from "../lib/editorFold";
 import { saveFoldMarks } from "../lib/editorFoldStore";
 import { typewriterScroll } from "../lib/editorKeyboard";
+import { useFocusOnceEditable } from "../hooks/useFocusOnceEditable";
 import { noteEditorCore, setNoteEditorReadOnly, setNoteEditorTaskWords } from "../lib/noteEditorCore";
 import { editorSelectionTools } from "../lib/editorSelectionTools";
 import { bindEditorNote } from "../lib/editorParagraphActions";
@@ -574,6 +575,8 @@ function MarkdownEditor({
   useEffect(() => {
     if (viewRef.current) setNoteEditorReadOnly(viewRef.current, readOnly);
   }, [readOnly]);
+  // A click made while the notes were still opening gets its caret now.
+  useFocusOnceEditable(viewRef, readOnly, nodeKey);
 
   useEffect(() => {
     const view = viewRef.current;

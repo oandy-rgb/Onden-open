@@ -121,40 +121,43 @@ export async function renderSettled(page: Page): Promise<void> {
   });
 }
 
-// The note's publish row: under the ＋ of the info panel's 「有關」, where the website module says where the note
+// The note's publish row: what 「網站發布」 of the note's ⋯ opens, where the website module says where the note
 // stands on the site (on it, goes live with the next publish, kept off) and offers 「Keep off the site」 /
 // 「Put back」. A note in a space that publishes has it without any marking (211dda77); make one with
 // createPublishingSpace. Buttons are found by `data-action`, not by label, so the specs hold in any language.
-/** Open the ＋ of 「有關」: the panel on a wide screen, under the note's text on a phone. */
-export async function openInfoFunctions(page: Page): Promise<void> {
+/** Open the note's ⋯: what can be done with it (history, export, and what the modules offer). */
+export async function openNoteMore(page: Page): Promise<void> {
+  if (await page.getByRole("menu", { name: /^(More actions|更多動作)$/ }).isVisible()) return;
+  await page.locator(".note-actions-overflow .note-actions-more-btn").filter({ visible: true }).first().click();
+}
+
+/** 「有關」 in the info panel beside the note. Desktop widths only. */
+export async function openRelated(page: Page): Promise<void> {
   const inspector = page.locator(".notes-inspector-toggle").filter({ visible: true });
-  const add = page.locator(".note-margin-add").filter({ visible: true });
-  await expect(add.or(inspector).first()).toBeVisible();
-  if (!(await add.first().isVisible()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
+  if ((await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
   const tab = page.locator("#info-tab-related").filter({ visible: true });
-  if ((await tab.count()) && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  if ((await add.first().getAttribute("aria-expanded")) !== "true") await add.first().click();
+  await expect(tab).toBeVisible();
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
 }
 
 /** The fields of the note's tags (`.attr-panel`, InfoTagsTab), in the info panel's 「有關」. Desktop widths only. */
 export async function openInfoTags(page: Page): Promise<void> {
-  const inspector = page.locator(".notes-inspector-toggle");
-  if ((await inspector.count()) && (await inspector.getAttribute("aria-pressed")) === "false") await inspector.click();
-  const tab = page.locator(".overview-activity").getByRole("tablist", { name: /^(Info|資訊)$/ }).getByRole("tab", { name: /^(Related|有關)$/ });
-  await expect(tab).toBeVisible();
-  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  await openRelated(page);
   // (a note whose tags have no fields has an empty one, which takes no room)
   await expect(page.locator(".attr-panel")).toBeAttached();
 }
 
 export async function openPublishRow(page: Page) {
   const row = page.locator(".info-publish");
-  if (!(await row.isVisible().catch(() => false))) await openInfoFunctions(page);
+  if (!(await row.isVisible().catch(() => false))) {
+    await openNoteMore(page);
+    await page.getByRole("menuitem", { name: /^(Site publishing|網站發布)$/ }).click();
+  }
   await row.waitFor({ state: "visible", timeout: 15_000 });
   const action = (name: string) => row.locator(`[data-action='${name}']`);
   return {
     row,
-    status: row.locator(".info-function-text"),
+    status: row.locator(".info-publish-text"),
     mark: action("mark"),
     unpublish: action("unpublish"),
     putBack: action("put-back"),

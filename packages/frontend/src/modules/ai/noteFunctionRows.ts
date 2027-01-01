@@ -5,11 +5,10 @@ import { aiLabel } from "../../lib/actorLabel";
 import { scrollToSuggestionBar } from "../../lib/noteChatDom";
 
 /** AI's part of 「有關」: the places an AI proposed for this note that wait for the person (the note's suggestion bar,
- *  hooks/useAiSuggestions), and 「全部接受」 under the ＋. No waiting place, nothing. */
-export default function aiNoteFunctionRows({ suggestions, canEdit, online, nav }: NoteFunctionEnv): NoteFunctionRow[] {
+ *  hooks/useAiSuggestions; accepting them all is that bar's). No waiting place, nothing. */
+export default function aiNoteFunctionRows({ suggestions, nav }: NoteFunctionEnv): NoteFunctionRow[] {
   if (!suggestions || suggestions.pending === 0) return [];
-  const { pending, acceptAll } = suggestions;
-  const status = tn("1 place waits for your decision", "{n} places wait for your decision", pending);
+  const status = tn("1 place waits for your decision", "{n} places wait for your decision", suggestions.pending);
   return [{
     id: "ai",
     Icon: Sparkles,
@@ -17,6 +16,5 @@ export default function aiNoteFunctionRows({ suggestions, canEdit, online, nav }
     related: true,
     status,
     line: [{ text: status, run: () => { nav.showContent?.(); scrollToSuggestionBar(); } }, t(".")],
-    action: canEdit && online ? { label: t("Accept all"), run: acceptAll } : undefined,
   }];
 }

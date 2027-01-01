@@ -4,6 +4,8 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "Publish": "發布",
+  "Turn on": "開啟",
   "Some pictures cannot be shown. Reopen the file online.": "有圖顯示不出來；連上網路後重開這個檔案。",
   "On a note or a tag page, press ＋ (Add a view) in the row of tabs and choose Canvas.": "在筆記或標籤頁上方的分頁列按「＋」（新增檢視），選「白板」。",
   "On a note, press ＋ (Add a view) in the row of tabs and choose Slides.": "在筆記上方的分頁列按「＋」（新增檢視），選「簡報」。",
@@ -44,7 +46,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Import": "匯入",
   "Import a SKILL.md as a skill note.": "把 SKILL.md 匯入成技能筆記。",
   "Notes with “Use as a skill” on become skills that your AI can use through MCP.": "打開「當成技能」的筆記會變成技能，AI 可以使用。",
-  "「Slides」 in the note menu plays a note full screen.": "筆記選單的「簡報」把筆記全螢幕播放。",
+  "「Present as slides」 plays a note full screen.": "「播放簡報」把筆記全螢幕播放。",
   "「Export as slides (PPTX)」 saves a note's slides as a PowerPoint file.": "「匯出成簡報（PPTX）」把筆記的簡報存成 PowerPoint 檔。",
   "A Slides tab on a note shows its text as slides.": "筆記的「簡報」分頁把文字排成簡報。",
   "Reads the notes you play.": "讀你要播放的筆記。",
@@ -1571,7 +1573,6 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Backlinks": "反向連結",
   "No backlinks": "沒有反向連結",
   "Open {title}": "開啟 {title}",
-  "(linked from this note)": "（從這篇筆記連入）",
   "Unlinked mentions": "未連結的提及",
   "Open {title} — names this note without linking it": "開啟 {title}——提到了這篇卻沒有連結它",
   "Open this canvas": "開啟這個白板",
@@ -4557,6 +4558,8 @@ export const ZH_TW_LATE: Record<string, string> = {
   "This computer": "這台電腦",
   "Join your devices": "加入我的裝置",
   "This device has been removed from your server. What you write here will not be sent there.": "這台已經從你的伺服器移出，這裡寫的不會送過去。",
+  "Your server does not recognize this device. What you write here will not be sent there.": "你的伺服器不認得這台，這裡寫的不會送過去。",
+  "Part of Onden did not load, so nothing was erased. Try again; if it still does not, reload the page.": "Onden 有一部分程式沒載到，所以什麼都沒有清掉。請再試一次；還是不行就重新整理。",
   "The notes could not be erased. Saving on this page has stopped: reopen it.": "筆記清不掉。這一頁已經停止存檔，請重新打開。",
   "This browser could not erase what was here, so the file was not taken. Saving on this page has stopped: reopen it.": "這個瀏覽器清不掉原本的內容，所以沒有收下這個檔案。這一頁已經停止存檔，請重新打開。",
   "Use the server only": "改回連著伺服器",

@@ -69,6 +69,18 @@ describe("the browser app's file space when it is full", () => {
     expect(await storage.read(NAME)).toEqual(Buffer.from([1, 2, 3]));
   });
 
+  it("clear: a file the browser will not delete is the caller's to hear of", async () => {
+    const files = fakeStorage(10 ** 9);
+    const storage = await createOpfsMediaFiles();
+    await storage.write(NAME, Buffer.from([1]));
+    const remove = files.delete.bind(files);
+    files.delete = () => true; // answers, and the file stays
+    await expect(storage.clear()).rejects.toThrow();
+    files.delete = remove;
+    await storage.clear();
+    expect(files.size).toBe(0);
+  });
+
   it("checks the quota estimate before writing: too little room is refused up front", async () => {
     fakeStorage(10 ** 9, { usage: 990, quota: 1000 });
     const storage = await createOpfsMediaFiles();

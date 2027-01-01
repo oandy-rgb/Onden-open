@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Presentation } from "lucide-react";
-import NoteActionList from "../components/NoteActionList";
+import { act, cleanup } from "@testing-library/react";
 import { type ContentNode, type NodeEdge, type NodeTask } from "../lib/api";
 import { setLocalePref } from "../lib/i18n";
 import taskNoteFunctionRows from "../modules/tasks/noteFunctionRows";
@@ -9,7 +7,6 @@ import canvasNoteFunctionRows from "../modules/canvas/noteFunctionRows";
 import dailyNoteFunctionRows from "../modules/daily/noteFunctionRows";
 import aiNoteFunctionRows from "../modules/ai/noteFunctionRows";
 import websiteNoteFunctionRows from "../modules/website/noteFunctionRows";
-import slidesNoteFunctionRows from "../modules/slides/noteFunctionRows";
 import { reviewModule } from "../modules/review";
 import { websiteModule } from "../modules/website";
 import type { NoteFunctionEnv, NoteFunctionRow } from "../modules";
@@ -19,7 +16,7 @@ import { openQuickAddTask } from "../modules/tasks/openQuickAddTask";
 import type { SuggestionItem } from "@onden/contract";
 import type { CanvasMembership } from "@onden/contract";
 
-// What each module says about a note in 「有關」 (its sentence, with names that can be pressed) and offers under the ＋,
+// What each module says about a note in 「有關」 (its sentence, with names that can be pressed) and offers in the note's ⋯,
 // with data and without. The panel knows no module; these are plain functions of NoteFunctionEnv.
 
 const node = (id: string, extra: Partial<ContentNode> = {}): ContentNode => ({
@@ -40,7 +37,7 @@ beforeEach(() => { act(() => setLocalePref("en")); vi.clearAllMocks(); });
 afterEach(() => { cleanup(); });
 
 describe("任務", () => {
-  it("with open tasks: how many and the nearest day, opening the Schedule page; 「＋ 任務」 into this note", () => {
+  it("with open tasks: how many and the nearest day, opening the Schedule page; 「新增任務」 into this note", () => {
     const [row] = taskNoteFunctionRows(env({ tasks: [
       task("write", { when_date: "2999-01-05" }), task("book", { deadline: "2999-01-03" }), task("x", { status: "done" }), task("other", { node_id: "elsewhere" }), task("a"),
     ] }));
@@ -65,20 +62,17 @@ describe("任務", () => {
 describe("AI", () => {
   const item = (kind: SuggestionItem["kind"], base_text: string, new_text = "") => ({ kind, base_text, new_text }) as SuggestionItem;
   const items = [item("replace", "a"), item("title", "", ""), item("delete", "一段很長很長很長很長很長很長很長的文字"), item("comment", "d")];
-  const suggestions = { pending: 2, items, acceptAll: vi.fn() };
-  it("waiting places: the sentence goes to the first; accept all is under the ＋", () => {
+  const suggestions = { pending: 2, items };
+  it("waiting places: the sentence goes to the first; deciding them is the suggestion bar's, not an action here", () => {
     const [row] = aiNoteFunctionRows(env({ suggestions }));
     expect(said(row!)).toBe("2 places wait for your decision.");
-    void row!.action!.run();
-    expect(suggestions.acceptAll).toHaveBeenCalled();
+    expect(row!.action).toBeUndefined();
     names(row!)[0]!.run();
     expect(nav.showContent).toHaveBeenCalled();
   });
-  it("nothing waiting, no row; offline or read-only, no accept button", () => {
+  it("nothing waiting, no row", () => {
     expect(aiNoteFunctionRows(env())).toEqual([]);
     expect(aiNoteFunctionRows(env({ suggestions: { ...suggestions, pending: 0 } }))).toEqual([]);
-    expect(aiNoteFunctionRows(env({ suggestions, online: false }))[0]!.action).toBeUndefined();
-    expect(aiNoteFunctionRows(env({ suggestions, canEdit: false }))[0]!.action).toBeUndefined();
   });
 });
 
@@ -92,6 +86,13 @@ describe("白板", () => {
     expect(row!.action).toBeUndefined();
     names(row!)[1]!.run();
     expect(nav.openCanvas).toHaveBeenCalledWith("b2");
+  });
+  it("the board of the note it sits under is not that note's name a second time; other boards are still named", () => {
+    const under = (boards: CanvasMembership[]) => canvasNoteFunctionRows(env({ node: node("me", { parent_id: "b1" }), canvasMemberships: boards }))[0]!;
+    expect(said(under([memberships[0]!]))).toBe("Also on the Canvas of the note above.");
+    names(under([memberships[0]!]))[0]!.run();
+    expect(nav.openCanvas).toHaveBeenCalledWith("b1");
+    expect(said(under(memberships))).toBe("Also on the Canvas of the note above.Also on the whiteboard Untitled.");
   });
   it("on no board, no row", () => {
     expect(canvasNoteFunctionRows(env({ canvasMemberships: [memberships[2]!] }))).toEqual([]);
@@ -115,14 +116,7 @@ describe("日記", () => {
   });
 });
 
-describe("command rows (簡報, 引用, 複習, 網站): the same type, now with a tie or without", () => {
-  it("簡報: a note that splits into slides has a deck (page count, play); a plain note is only offered; no text, no row", () => {
-    const deck = "# A\n---\n# B\n---\n# C";
-    const [has] = slidesNoteFunctionRows(env({ body: deck }));
-    expect(has).toMatchObject({ related: true, status: "Plays as 3 slides", action: { label: "Play slides" } });
-    expect(slidesNoteFunctionRows(env({ body: "just text" }))[0]).toMatchObject({ related: false, status: "Play this note as slides" });
-    expect(slidesNoteFunctionRows(env({ body: "  " }))).toEqual([]);
-  });
+describe("command rows (複習…): the same type, now with a tie or without", () => {
   it("複習 keeps its row (about the note, no extra fields needed)", () => {
     // The two card on/off commands are palette-only (no row), like 「新增技能」; every command that has a row is well-formed.
     expect(reviewModule.noteCommands!.filter((command) => command.row).length).toBeGreaterThanOrEqual(2);
@@ -132,47 +126,12 @@ describe("command rows (簡報, 引用, 複習, 網站): the same type, now with
     }
   });
   it("網站: a note the site may show gets the site's own row, on it or kept off; a hidden note or one the reader can't edit gets none", () => {
-    const publish = websiteModule.noteCommands!.find((c) => c.id === "a-publish-note")!;
-    expect(publish.row!.related!(node("me"), "")).toBe(false);
+    // 「發布到網站」 is the palette's; in ⋯ the site has one row, whatever the note's state.
+    expect(websiteModule.noteCommands!.find((c) => c.id === "a-publish-note")!.row).toBeUndefined();
     const [row] = websiteNoteFunctionRows(env());
     expect(row).toMatchObject({ id: "website", related: true });
-    expect(row!.Custom).toBeDefined();
+    expect(row!.action!.label).toBe("Site publishing");
     expect(websiteNoteFunctionRows(env({ canEdit: false }))).toEqual([]);
     expect(websiteNoteFunctionRows(env({ node: node("me", { hidden: true }) }))).toEqual([]);
-  });
-});
-
-describe("what the ＋ opens", () => {
-  const row = (extra: Partial<NoteFunctionRow>): NoteFunctionRow => ({ id: "x", Icon: Presentation, name: "Name", related: true, status: "A sentence", ...extra });
-
-  it("a button per thing that can be done (an idle function says what it does), and 「完整關係」; a row without one is not listed", () => {
-    const run = vi.fn(); const full = vi.fn();
-    render(<NoteActionList node={node("me")} onOpenFullRelations={full} rows={[
-      row({ id: "t", name: "Tasks", related: false, status: "Add a task to this note", action: { label: "＋ Task", run } }),
-      row({ id: "c", name: "Canvas" }),
-    ]} />);
-    expect(screen.getAllByRole("button")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /＋ Task/ })).toHaveTextContent("Add a task to this note");
-    fireEvent.click(screen.getByRole("button", { name: /＋ Task/ }));
-    expect(run).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Full relations" }));
-    expect(full).toHaveBeenCalledWith("me");
-  });
-
-  it("does not repeat the function's name when the button already says it (「＋ 任務」, 「播放簡報」)", () => {
-    render(<NoteActionList node={node("me")} onOpenFullRelations={() => {}} rows={[
-      row({ id: "t", name: "任務", related: true, action: { label: "＋ 任務", run: () => {} } }),
-      row({ id: "s", name: "簡報", related: true, action: { label: "播放簡報", run: () => {} } }),
-      row({ id: "w", name: "白板", related: true, action: { label: "＋ 開一張新的", run: () => {} } }),
-    ]} />);
-    expect(screen.getByRole("button", { name: /＋ 任務/ }).textContent).toBe("＋ 任務");
-    expect(screen.getByRole("button", { name: /播放簡報/ }).textContent).toBe("播放簡報");
-    expect(screen.getByRole("button", { name: /開一張新的/ }).textContent).toBe("＋ 開一張新的白板");
-  });
-
-  it("a row the module draws itself (the site's) is shown as is", () => {
-    const Custom = () => <span>site status</span>;
-    render(<NoteActionList node={node("me")} onOpenFullRelations={() => {}} rows={[row({ id: "w", Custom })]} />);
-    expect(screen.getByText("site status")).toBeInTheDocument();
   });
 });

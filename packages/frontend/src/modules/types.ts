@@ -161,8 +161,8 @@ export type NoteCommandContext = {
   refresh: () => Promise<void> | void;
 };
 
-/** How a note command reads in the info panel's 「功能」 tab: one row, an icon,
- *  a plain sentence about THIS note and a button. Extra fields turn it into the
+/** How a note command reads in a note's function row: an icon, a plain sentence
+ *  about THIS note (said in 「有關」 when it is a `fact`) and a row of the note's ⋯. Extra fields turn it into the
  *  expandable row (see NoteFunctionRow): `details`, and `related`/`hint`
  *  for a command that can be used on the note but has no tie to it yet. */
 export type NoteCommandRow = {
@@ -172,7 +172,7 @@ export type NoteCommandRow = {
   /** The sentence, already translated, built from the note ("12 cards under
    *  this note"); never an id or a count of something the person cannot see. */
   describe: (node: ContentNode, body: string) => string;
-  /** The button's text (an i18n key): the verb alone ("Review"). */
+  /** The text of its row in ⋯ (an i18n key). It stands alone in the list, so it says what it acts on ("Review this note's cards"). */
   action: string;
   /** Up to 3 lines shown when the row is open (already translated). */
   details?: (node: ContentNode, body: string) => string[];
@@ -187,26 +187,23 @@ export type NoteCommandRow = {
 };
 
 /** What one function has to do with the open note, whatever made it: a note
- *  command's `row` or a module's `noteFunctionRows`. The panel draws these and
- *  knows no module by name. Texts are already translated unless marked i18n key. */
+ *  command's `row` or a module's `noteFunctionRows`. 「有關」 says the sentences, the
+ *  note's ⋯ lists the actions; neither knows a module by name. Texts are already translated unless marked i18n key. */
 export type NoteFunctionRow = {
   id: string;
   Icon: LucideIcon;
   /** The function's name. */
   name: string;
   /** Tied to this note (its `line`/`Line` is said in 「有關」). Not tied (but
-   *  usable): under the ＋, with `status` as the one-sentence description. */
+   *  usable): in the note's ⋯ alone, with `status` as its one-sentence hint. */
   related: boolean;
   status: string;
   /** A sentence of 「有關」, with the names that can be pressed. */
   line?: NoteLine;
   /** The same, for a sentence the module has to read before it can say it. */
   Line?: ComponentType<NoteHeaderActionProps>;
-  /** A button under the ＋. */
+  /** What can be done: a row of the note's ⋯. */
   action?: { label: string; run: () => void | Promise<void> };
-  /** The module draws its whole place under the ＋ itself (the website's
-   *  publish status and buttons); `action` is then not drawn. */
-  Custom?: ComponentType<NoteHeaderActionProps>;
 };
 
 /** Where a sentence's names can take the person (the workspace shell owns navigation). */
@@ -245,16 +242,14 @@ export type NoteFunctionEnv = {
 /** A module's rows for one note: the default export of its `noteFunctionRows` file. */
 export type NoteFunctionRowsOf = (env: NoteFunctionEnv) => NoteFunctionRow[];
 
-/** The pending AI suggestions of a note: `places` waiting, and how to decide them all. */
+/** The pending AI suggestions of a note: how many wait, and which. */
 export type AiSuggestionsSummary = {
   pending: number;
   /** The waiting places, in the order the AI filed them. */
   items: SuggestionItem[];
-  acceptAll: () => void | Promise<void>;
 };
 
-/** An action on the selected note, shown in the info panel's 「功能」 section
- *  and the command palette. `label` is an i18n key. */
+/** An action on the selected note, for the command palette and, with a `row`, the note's ⋯. `label` is an i18n key. */
 export type NoteCommand = {
   id: string;
   label: string;
@@ -368,11 +363,11 @@ export type FrontendModule = {
   /** A section on the pages of the person's own tags (skills: 用到的技能),
    *  shown while the module is imported; loaded when shown. */
   tagPageSection?: LazyExoticComponent<ComponentType<TagPageSectionProps>>;
-  /** Loads the module's rows for the info panel's 「功能」 tab (tasks, boards,
-   *  diary…) when the panel opens, so their code is not in the first load. The
+  /** Loads what the module says in 「有關」 and offers in the note's ⋯ (tasks,
+   *  boards, diary…) when one of them opens, so the code is not in the first load. The
    *  file's default export is a pure function of NoteFunctionEnv (testable on
    *  its own); a module with nothing to say returns []. The rows of its
-   *  `noteCommands` that have a `row` are added by the panel, not here. */
+   *  `noteCommands` that have a `row` are added there too, not here. */
   noteFunctionRows?: () => Promise<{ default: NoteFunctionRowsOf }>;
   /** This module publishes notes as a site (the website): the first-run
    *  "build your first site" offer imports and uses it. */

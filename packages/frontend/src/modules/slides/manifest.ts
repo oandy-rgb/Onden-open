@@ -5,7 +5,7 @@ const declaration: ModuleDeclaration = {
   whereToOpen: "On a note, press ＋ (Add a view) in the row of tabs and choose Slides.",
   manifest: {
     adds: [
-      { kind: "command", text: "「Slides」 in the note menu plays a note full screen." },
+      { kind: "command", text: "「Present as slides」 plays a note full screen." },
       { kind: "command", text: "「Export as slides (PPTX)」 saves a note's slides as a PowerPoint file." },
       { kind: "view", text: "A Slides tab on a note shows its text as slides." },
     ],

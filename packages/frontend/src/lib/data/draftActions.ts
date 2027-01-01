@@ -83,8 +83,10 @@ let releaseOverview: (() => void) | undefined;
 function publish(d: Draft, status: SaveStatus): void {
   d.saveStatus = status;
   if (open.get(d.id) !== d) return;
-  // (`d.saveStatus` is the draft's own saves; where the body is recorded typing, what is shown is the worse of the two)
-  const shown = bodyKeeper(d.id) === "record" ? worse(status, typing!.status(d.id)) : status;
+  // (`d.saveStatus` is the draft's own saves; where the body is recorded typing, what is shown is the worse of the two. Refused typing
+  // is not shown here: all of it is in recovery, the note says so itself (NoteRecoveryMark), and there is nothing here to try again)
+  const typed = bodyKeeper(d.id) === "record" ? typing!.status(d.id) : "saved";
+  const shown = typed === "rejected" ? status : worse(status, typed);
   d.snapshot = { markdown: d.overviewDraft, title: d.overviewTitleDraft, status: shown };
   if (d === overview) setAppState({ overviewDraft: d.overviewDraft, overviewTitleDraft: d.overviewTitleDraft, saveStatus: shown });
   subscribers.get(d.id)?.forEach(notify => notify());

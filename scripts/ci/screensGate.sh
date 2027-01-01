@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The screens gate (owner, 2026-12-09): a branch that changes what the app draws shows it, before and after, in one CI run.
-#   bash scripts/ci/screensGate.sh        (repository root, clean worktree, dependencies installed, Chromium available)
+#   bash scripts/ci/screensGate.sh        (repository root, clean worktree; installs the dependencies and Chromium when there is no node_modules)
 # Env: PR_BODY (the PR description, or on a push the commit message: public-push.sh carries one set of 「畫面要求／畫面腳本／畫面不變：#N」
 # lines per PR, so a merge train's PRs are judged one by one),
 # PR_CREATED_AT (set on a PR), SCREENS_OUT (default packages/frontend/e2e/screens/out), GITHUB_STEP_SUMMARY.
@@ -35,6 +35,12 @@ mapfile -t scripts < <(field 'p.scripts' | sed '/^$/d')
 if [ "$kind" != global ] && [ ${#scripts[@]} -eq 0 ]; then
   [ "$kind" = none ] && say "沒有動到畫面（scripts/uiChangeLib.mjs），不用對照。" || say "改到畫面的 PR 都是這條規則之前開的，沒有要跑的腳本。"
   exit 0
+fi
+# Installed here and not by ci.yml: only the plan above knows whether anything runs. ci.yml used to decide it from the changed files alone,
+# so a PR that changes no screen file but lists scripts was built without its dependencies (2027-01-01).
+if [ ! -d node_modules ]; then
+  { npm ci --no-audit --no-fund && (cd packages/frontend/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium); } > /tmp/screens-install.log 2>&1 \
+    || { tail -40 /tmp/screens-install.log; say "**沒過**：相依套件裝不起來"; exit 1; }
 fi
 # Per-PR judgement of "every picture unchanged": which pictures belong to which PR, and that PR's 「畫面不變：」.
 groups=$(field 'JSON.stringify(p.groups.filter((g) => g.required && (g.scripts.length || g.kind === "global")).map((g) => ({ label: g.pr, scripts: g.kind === "global" ? ["聯絡表"] : g.scripts.map((s) => s.split("/").pop().replace(/\.mjs$/, "")), unchanged: g.unchanged })))')

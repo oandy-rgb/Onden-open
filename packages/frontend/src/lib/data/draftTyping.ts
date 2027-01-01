@@ -69,6 +69,10 @@ export type Editor = {
   /** What keeps the typing of a page that leaves before the record is open. */
   leaving: { keep(base: string, screen: string): void; drop(): void } | null;
   debounce: ReturnType<typeof createSaveDebounce>;
+  /** How many times it has asked for its words to be sent, and how many of those a save has answered (typingSender.ts
+   *  `TypingPace`). */
+  asks: number;
+  answered: number;
   /** The draft keeps the body now (`giveBack`): nothing is opened or recorded for this one any more. */
   givenBack: boolean;
 };
@@ -175,7 +179,7 @@ export function makeDraftTyping(seam: TypingSeam) {
     const start = lines(before?.text ?? text);
     const editor: Editor = {
       shown: start, start, early: [], session: null, opening: Promise.resolve(), status: before ? "queued" : "saved",
-      unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), givenBack: false,
+      unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), asks: 0, answered: 0, givenBack: false,
     };
     note.base ??= start;
     note.editor = editor;

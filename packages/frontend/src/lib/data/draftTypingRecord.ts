@@ -74,7 +74,13 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   editor.leaving?.drop();
   // the editor left while the record opened: what was typed is in it now, and closing it is `leave`'s
   if (core.editorOf(noteId) !== editor) return;
-  editor.unregister = typingSender.editorOpened(noteId, { session, show: editor.converge, told: (outcome) => told(core, noteId, editor, outcome) });
+  editor.unregister = typingSender.editorOpened(noteId, {
+    session, show: editor.converge, told: (outcome) => told(core, noteId, editor, outcome),
+    pace: {
+      holds: () => editor.asks === editor.answered && session.unsent,
+      taking: () => { const asks = editor.asks; return () => { editor.answered = asks; }; },
+    },
+  });
   // (the open editor's record shows the note: what a closed one had is not shown from here any more)
   note.left = undefined;
   editor.converge();
@@ -92,6 +98,7 @@ export async function sendOut(noteId: string): Promise<void> {
 }
 
 export async function deliver(core: TypingCore, noteId: string, editor: Editor): Promise<void> {
+  editor.asks += 1;
   await editor.opening;
   const { session } = editor;
   if (!session || editor.givenBack) return;

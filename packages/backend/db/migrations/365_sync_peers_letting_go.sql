@@ -1,0 +1,17 @@
+-- 365: a device that asked its server to take it off the list, so that its own copy may be erased (the browser version's 「改回連著伺服器」;
+-- src/services/peerLetGo.ts; docs/architecture/proposals/device-mode-choice-2026-12-24.md §3).
+--
+-- WHAT THIS ADDS
+--   sync_peers.letting_go_at  timestamptz, null by default. On a device's `hub` row only: when this device last asked its server to remove it, everything having
+--                             been seen on the server just before. Set before the server is asked (its answer can be lost); called off by an exchange that goes
+--                             through (still on the list), by the server being another node than the one paired with (restored: peer_hub_changed,
+--                             peer_hub_restored), by a refusal that leaves the device on the list, and by a write made here since.
+--
+-- WHY A COLUMN OF ITS OWN: the mark used to be kept in last_refusal_code, where it wrote over the real reason an exchange was refused (the status line then
+-- asked to press again when the server had been restored). The refusal now stays what the server said, and the mark says only what the owner asked.
+--
+-- sync_peers is node-local (spine/syncClasses.json) and travels in no bundle. No existing row changes value.
+--
+-- Rolling back: restore the pre-upgrade backup (migrations only go forward). In place, nothing else depends on it:
+--   ALTER TABLE sync_peers DROP COLUMN IF EXISTS letting_go_at;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS letting_go_at timestamptz;

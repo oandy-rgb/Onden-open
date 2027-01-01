@@ -136,7 +136,7 @@
       "packages/backend/src/services/blockChildNote.ts": ["BlockChildCode", "UnwritablePolicy"],
       "packages/backend/src/services/blockIdMigration.ts": ["LeftAlone"],
       "packages/backend/src/services/blockLinkRewrite.ts": ["LinkLeftReason", "LinkRewriteLeft"],
-      "packages/backend/src/services/blockLinks.ts": ["BlockLinkCount", "BlockLinkError", "CreatedBlockLink"],
+      "packages/backend/src/services/blockLinks.ts": ["BlockLinkError", "CreatedBlockLink"],
       "packages/backend/src/services/blockMarkerRepair.ts": ["MarkerRepairReport", "SkippedMarker"],
       "packages/backend/src/services/blockNodes.ts": ["TagBlockRow"],
       "packages/backend/src/services/boardStore.ts": ["SurfacePosition", "clearSurface"],

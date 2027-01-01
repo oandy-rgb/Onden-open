@@ -14,7 +14,8 @@ import { getApiBase, reloadPage } from "../lib/api";
 import { deviceSignedOut, forgetDeviceSignedOut, verifiedAccountFor } from "../lib/accountStorage";
 import { canHoldTabLock, holdTabLock } from "../lib/webLock";
 import { beginFirstRunLanding, finishFirstRunLanding, markSampleNotesMade } from "../lib/firstRunLanding";
-import { installFetchBridge, onEditAttemptWhileOpening, switchBrowserCopy } from "../lib/browserAppBridge";
+import { eraseBrowserCopy, installFetchBridge, onEditAttemptWhileOpening, switchBrowserCopy } from "../lib/browserAppBridge";
+import { registerCopyEraser } from "../lib/copyEraser";
 import { localPlace, thisPlaceFor, setLocalHostOpening } from "../lib/localOnlyStatus";
 import { declareHost, declareStorageKept } from "../lib/hostCapabilities";
 import { browserHostKind, pageFor } from "./hostKind";
@@ -143,6 +144,7 @@ export default function BrowserAppShell() {
       liveClient = client;
       const bridge = () => {
         installFetchBridge(client);
+        registerCopyEraser(() => eraseBrowserCopy(client));
         // Before the app mounts: no accounts, members or membership gate here (lib/hostCapabilities.ts). A build that may be a
         // device declares once the worker is ready (below).
         if (!LOCAL_NODE || temporary) declareHost("localTrial");
@@ -258,7 +260,7 @@ export default function BrowserAppShell() {
         <>
           <h1>你已登出</h1>
           <p>這台的筆記還留在{place}裡，沒有刪掉；這一頁開著時也照常和你的伺服器同步。</p>
-          <p>登出不是上鎖：用{place}的任何人按下面的按鈕，都能再打開這些筆記，不用密碼。在別人也會用的電腦上，目前還沒有辦法把筆記從這台拿掉。</p>
+          <p>登出不是上鎖：用{place}的任何人按下面的按鈕，都能再打開這些筆記，不用密碼。在別人也會用的電腦上，要把筆記從這台拿掉：回到筆記，在設定的「資料與備份」按「改回連著伺服器」。這只清掉現在打開的這一份；{place}裡若還有另一份筆記（以前換過的那一份），它不會一起清掉。</p>
           <div className="browser-app-status-actions">
             <Button type="button" onClick={phase.signIn}>回到筆記</Button>
           </div>

@@ -79,6 +79,8 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
   const [busy, setBusy] = useState(false);
   const [help, setHelp] = useState(false);
   const [bringOpen, setBringOpen] = useState(false);
+  /** "Start over" could not erase: this page's saving has stopped, so it says so and only reopens. */
+  const [eraseFailed, setEraseFailed] = useState(false);
   const [habit, setHabit] = useState<BackupHabit>(readBackupHabit);
   const [storage, setStorage] = useState<StorageStatus>(storageNotYetKnown);
   const [folder, setFolder] = useState<string | null>(null);
@@ -211,7 +213,15 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
     const ok = await confirmDialog(t("Erase all notes in {place} and start again with the sample notes? This cannot be undone.", { place: thisPlace() }), { confirmLabel: t("Erase and start over"), danger: true });
     if (!ok) return;
     setBusy(true);
-    await eraseBrowserCopy(client);
+    try {
+      await eraseBrowserCopy(client);
+    } catch {
+      setBusy(false);
+      setOpen(false);
+      setDamageNotice(false);
+      setEraseFailed(true);
+      return;
+    }
     reloadPage();
   }
 
@@ -251,6 +261,14 @@ export default function TrialNotice({ client, recovered, upgraded, media, notesL
               <Button type="button" onClick={() => { setLostNotice(false); openSettings("data"); }}>{t("Restore from a backup")}</Button>
               <Button type="button" variant="secondary" onClick={() => setLostNotice(false)}>{t("Not now")}</Button>
             </div>
+          </div>
+        </Modal>
+      )}
+      {eraseFailed && (
+        <Modal label={t("Start over")} busy onClose={() => {}}>
+          <div className="trial-dialog ui-surface--modal">
+            <p role="status">{t("The notes could not be erased. Saving on this page has stopped: reopen it.")}</p>
+            <div className="trial-dialog-actions"><Button type="button" onClick={reloadPage}>{t("Reopen")}</Button></div>
           </div>
         </Modal>
       )}

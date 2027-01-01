@@ -1,0 +1,16 @@
+-- 366: what a removed device presented, so that it alone can be told it was removed (src/services/peerAdmission.ts removedPeerCredential).
+--
+-- WHAT THIS ADDS
+--   sync_peers.removed_credential_hash  text, null by default. On a removed `device` row only: the hash of the credential the device held when it was removed.
+--                                       It opens nothing (credential_hash is a hash nobody holds, and revoked_at is set); the door under /api/peer/ answers
+--                                       the holder of that credential 401 `peer_revoked` instead of the 401 `unauthorized` any unknown credential gets.
+--
+-- WHY: a device whose request to be removed lost its answer erases its own copy only when the server says it removed it. A server that merely does not know
+-- the credential (put back to before the pairing) says nothing about what it holds.
+--
+-- Devices removed before this have no hash and are answered `unauthorized`: such a device erases nothing. sync_peers is node-local
+-- (spine/syncClasses.json) and travels in no bundle. No existing row changes value.
+--
+-- Rolling back: restore the pre-upgrade backup (migrations only go forward). In place, nothing else depends on it:
+--   ALTER TABLE sync_peers DROP COLUMN IF EXISTS removed_credential_hash;
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS removed_credential_hash text;

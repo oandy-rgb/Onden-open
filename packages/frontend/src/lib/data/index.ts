@@ -56,7 +56,7 @@ export { NOTE_ACTION_PALETTE_LABELS, NOTE_HEADER_ACTIONS, noteActionList, noteAc
 export type { NoteAction, NoteActionContext, NoteActionFacts, NoteActionId, NoteActionView } from "./noteActionList";
 export { noteMarkActions } from "./noteMarkActions";
 export { notePurge } from "./notePurge";
-export { lazyNoteRescues as noteRescues } from "./onlineWriters";
+export { lazyLetGo as letGo, lazyNoteRescues as noteRescues } from "./onlineWriters";
 export { noteConflicts, useNoteConflicts } from "./noteConflicts";
 export { useHasTwoVersions } from "./noteConflictMarks";
 export { useMoveNotes } from "./moveNotes";

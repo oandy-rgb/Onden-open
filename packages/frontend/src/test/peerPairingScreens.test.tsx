@@ -261,7 +261,7 @@ describe("the desktop app once it joined (transport batch 10)", () => {
     {
       mocks.hubState.mockResolvedValue(joined({ standing: "stopped", refusal: "peer_revoked", lastSyncAt: minutesAgo(5) }));
       const { container } = render(<JoinDevicesSetting />);
-      expect(await screen.findByText(/removed from your devices/)).toBeTruthy();
+      expect(await screen.findByText(/removed from your server\. What you write here will not be sent there/)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Sync now" })).toBeTruthy();
       expect(container.textContent).toMatch(/syncs while Onden is open in it/);
       expect(container.textContent).not.toMatch(/syncs once more before it closes/);

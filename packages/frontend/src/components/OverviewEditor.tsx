@@ -881,7 +881,13 @@ export default function OverviewEditor({
             <Suspense fallback={null}>
               <BlockCitationsMenu rows={blockCitations.filter((row) => row.block_ref === citeMenu.blockId)} anchor={citeMenu.anchor}
                 onClose={() => setCiteMenu(null)}
-                onPick={(row) => { setPendingFind(row.source_id, `#^${citeMenu.blockId}`); onOpenWikilink(row.source_title, row.source_id); }} />
+                onPick={(row) => {
+                  // This note's own row changes neither the note nor its text, so pending words would wait for the next keystroke:
+                  // the editor on screen scrolls now. From the preview, the editor about to mount takes them.
+                  if (row.source_id === node.id && view === "edit") { editorRef.current?.revealWords(row.link); return; }
+                  setPendingFind(row.source_id, row.link);
+                  if (row.source_id === node.id) setView("edit"); else onOpenWikilink(row.source_title, row.source_id);
+                }} />
             </Suspense>
           )}
           {relations}

@@ -79,7 +79,7 @@ const GATED = {
   "services/boardStore.ts": /readableScopeSql/,  // board cards and graph positions filtered to readable notes
   "services/readPolicy.ts": /readableScopeSql/,  // readableAmong: the live readable subset of given ids, filtered by the read rule itself
   "services/blockRefLookup.ts": /readableScopeSql/,       // [[A#^id]] fallback: the named note and every candidate are cut by the caller's read scope in SQL
-  "services/blockLinks.ts": /canReadNode[\s\S]*readableScopeSql/, // 段落連結: the target is read only after canReadNode (a hidden note answers like a missing one); the link count is cut by the reader's scope in SQL
+  "services/blockLinks.ts": /canReadNode/, // 段落連結: the target is read only after canReadNode (a hidden note answers like a missing one)
   "services/blockCitations.ts": /readableScopeSql/,        // 被引用 N 次: the asked note and every citing note are cut by the caller's read scope in SQL
   "modules/rss/savedNotes.ts": /readableAmong/,           // the reader's saved note of an article: candidates are the notes carrying the article's identity, and only those readableAmong / canReadRetainedNode lets the reader see are named; savedByAnyoneSql is a count/exists for the sweep and unsubscribe, not served
   "modules/rss/items.ts": /canReadSource/,                // gateItem: one staging item, gated through its source
@@ -323,7 +323,7 @@ const NOTE_DATA_COVERED = {
   "services/dispatcherQueue.ts": "the text the replayed trigger event saved, by the hash in that event (of this note, by this actor); the values in it are written under the actor's write check, nothing is served",
   "services/backupRestore.ts": "attributes only of notes the restore found readable and live (`readable` in planRestore); the media-reference lookup returns the newest creation time of a file, nothing else",
   "services/blockChildNote.ts": "write path of a block's child note: counts the attributes a child holds before it is folded back; serves a number",
-  "services/blockCitations.ts": "arrows are joined to the source note inside the statement's read scope",
+  "services/blockCitations.ts": "arrows only pick source notes inside the statement that cuts them by the read scope",
   "services/blockNodes.ts": "write path of block nodes: after a write, finds which dropped tag notes carry only a marker attribute and no members, to remove them; serves nothing",
   "services/collectionViewQuery.ts": "attribute values for the ids of the page the scoped statement returned, and the sort subqueries correlated to its rows",
   "services/embeddings.ts": "arrows appear only as an exclusion inside the related-notes statement, whose candidate ids are the read set applied before LIMIT, and in the suggestion cleanup; no arrow is served",

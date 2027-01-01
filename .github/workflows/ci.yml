@@ -1404,6 +1404,8 @@ jobs:
         run: |
           node scripts/build-browser.mjs --peer-test
           node packages/frontend/e2e/browser-app/peerNode.mjs
+          # 「改回連著伺服器」 pressed in Settings until the copy is erased (or not), on the same build
+          node packages/frontend/e2e/browser-app/stopKeepingForReal.mjs
       # The same device with accounts and members and no copy of its own (lib/hostCapabilities.ts "localNode", build switch --local-node), on a phone's window
       - name: Browser version as a device with accounts (phone window, no sql.js, save line, offline)
         if: matrix.part == 'device' && (success() || failure())

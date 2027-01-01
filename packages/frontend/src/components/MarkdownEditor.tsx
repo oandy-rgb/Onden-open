@@ -17,7 +17,7 @@ import { lineTasks } from "../lib/editorCheckboxes";
 import { lineTasksOf } from "../lib/taskLineBoxes";
 import { editorAnchors, setEditorAnchors } from "../lib/editorAnchors";
 import { anchorSpansOf, anchorsVersion, watchAnchors } from "../lib/blockAnchorStore";
-import { editorCitations, editorLinkedParagraphs, setCitations } from "../lib/blockSafety";
+import { editorCitations, setCitations } from "../lib/blockSafety";
 import { editorPartLinks } from "../lib/editorPartLinks";
 import { refreshEmbeds, type EmbedContext, type EmbedEditRequest } from "../lib/editorEmbeds";
 import { mentionCardsExtension, setMentionCards } from "../lib/editorMentions";
@@ -37,13 +37,12 @@ export type { InsertPageKind } from "../lib/editorCompletion";
 import { storageType } from "@onden/markdown";
 import { type CaretPoint } from "../lib/popoverPoint";
 import { Popover, useInlinePopover, TextField } from "./ui";
-import { useLinkedParagraphs } from "../hooks/useLinkedParagraphs";
 import type { HandToAi } from "../hooks/useHandToAi";
 import type { BlockFunction } from "../lib/tagFunctions";
 import { lazyWithReload } from "../lib/lazyWithReload";
 
 const HandToAiPreview = lazyWithReload(() => import("./HandToAiPreview"));
-import { editorFind, openFind } from "../lib/editorFind";
+import { editorFind, openFind, revealFirstMatch } from "../lib/editorFind";
 import "../lib/editorFind.css";
 import "../lib/editorTools.css";
 import { foldAllHeadings, revealFolded, headingFolding, unfoldAllHeadings } from "../lib/editorFold";
@@ -171,6 +170,8 @@ export type MarkdownEditorHandle = {
   insertText: (text: string, options?: { endIfNoCaret?: boolean }) => void;
   /** Open 「在本篇找字」, pre-filled with the last searched words. */
   openFind: () => void;
+  /** Scroll to the first place `words` stand in the text and mark them for a moment; caret and focus stay. */
+  revealWords: (words: string) => void;
   /** 「全部收起」／「全部展開」 for the headings of this note. */
   foldAll: () => void;
   unfoldAll: () => void;
@@ -356,8 +357,6 @@ function MarkdownEditor({
     return { nodes: notes, from: self ? { id: self.id, space_id: self.space_id } : null };
   }));
   // Deleting a paragraph that part links in other notes point to says so (lib/blockSafety).
-  const linkedParagraphs = useLinkedParagraphs(nodeKey);
-  const [linkedParagraphsExtension] = useState(() => editorLinkedParagraphs(() => linkedParagraphs.current));
   const [embedContext] = useState(() => (): EmbedContext => {
     const notes = nodesRef.current;
     const self = notes.find((n) => n.id === nodeKeyRef.current);
@@ -440,7 +439,6 @@ function MarkdownEditor({
             lineTasksRef.current.of(lineTasks.of(noteLineTasksRef.current)),
             editorCitations((blockId, anchor) => openCitationsRef.current?.(blockId, anchor)),
             partLinksExtension,
-            linkedParagraphsExtension,
             mentionCards,
             suggestionPlaces,
             moveMarks,
@@ -489,6 +487,7 @@ function MarkdownEditor({
   });
 
   useImperativeHandle(ref, () => ({ insertMediaFile: insertMediaAtCaret, insertText: insertTextAtCaret, openFind: () => { const v = viewRef.current; if (v) openFind(v); },
+    revealWords: (words) => { const v = viewRef.current; if (v) revealFirstMatch(v, words); },
     foldAll: () => { const v = viewRef.current; if (v) foldAllHeadings(v); },
     unfoldAll: () => { const v = viewRef.current; if (v) unfoldAllHeadings(v); },
     scrollToLine: (line) => {

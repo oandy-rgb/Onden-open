@@ -16,6 +16,4 @@ export const BLOCK_SAFETY_ZH_TW: Record<string, string> = {
   "Restored the paragraph": "已救回這段",
   "Couldn't restore the paragraph": "無法救回這段",
   "The paragraph was already put back": "這段已經在筆記裡了",
-  "{n} link points to this paragraph": "有 {n} 處連到這段",
-  "{n} links point to this paragraph": "有 {n} 處連到這段",
 };

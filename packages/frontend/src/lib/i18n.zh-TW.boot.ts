@@ -20,6 +20,10 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Putting a task into a note needs a connection": "把任務放進筆記需要連線",
   "Taking a task out of a note needs a connection": "把任務從筆記拿出來需要連線",
   "Make this block a review card": "把這段做成複習卡",
+  "Make this note a skill": "把這則筆記當成技能",
+  "Have the AI remember this paragraph": "讓 AI 記得這一段",
+  "Memory": "記憶",
+  "Skill": "技能",
   "Make this note a review card": "把這篇筆記做成複習卡",
   "Stop using this note as a review card": "這篇筆記不再當複習卡",
   "This note": "這篇筆記",
@@ -133,6 +137,7 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "Delete tag": "刪除標籤",
   "Cancel": "取消",
   "Preparing export…": "正在準備匯出…",
+  "This note is no longer available, so nothing was exported.": "這則筆記已經看不到了，所以沒有匯出。",
 
   // ── Overview empty state ──
   "No notes yet": "還沒有筆記",
@@ -284,6 +289,8 @@ export const ZH_TW_BOOT: Record<string, string> = {
   "The app hit an unexpected error. Your notes are safe — changes are persisted as you work. Reloading usually fixes it.":
     "應用發生未預期的錯誤。你的筆記是安全的——所有變更都會即時儲存。重新載入通常就能解決。",
   "Couldn't load this part of Onden": "暫時無法載入這部分的 Onden",
+  "This part can't be opened right now": "這一塊現在打不開",
+  "It opens by itself when you're back online. Your notes are safe.": "連線回來後它會自己打開。你的筆記沒有事。",
   "Check your connection and try reloading the page.": "請檢查網路連線，再試著重新載入頁面。",
   "The whiteboard didn't load. {why}": "白板沒有載到。{why}",
   "The server needs an update": "伺服器需要更新",

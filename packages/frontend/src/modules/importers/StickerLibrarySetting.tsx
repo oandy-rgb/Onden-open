@@ -7,7 +7,7 @@ import { Button, FileInput } from "../../components/ui";
 import { DataRow } from "../../settings/DataRow";
 import "./StickerLibraryDialog.css";
 
-const StickerLibraryDialog = lazyWithReload(() => import("./StickerLibraryDialog"));
+const StickerLibraryDialog = lazyWithReload(() => import("./StickerLibraryDialog"), { floats: true });
 
 export default function StickerLibrarySetting() {
   const t = useT();

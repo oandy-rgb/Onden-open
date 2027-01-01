@@ -10,6 +10,7 @@
 //   • openCommand — open the session.
 // There is no tag to switch on: a card is a note or a paragraph with its own function reference (migration 195).
 
+import OptionalPartBoundary from "../../components/OptionalPartBoundary";
 import { Suspense } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { GraduationCap, Sparkles } from "lucide-react";
@@ -22,10 +23,10 @@ import { noteStructure } from "../../lib/data";
 export { useReviewStats, type ReviewStats } from "./useReviewStats";
 
 // The home line is drawn only on the home page, which loads on use itself; it says nothing until the counts arrive anyway.
-const ReviewHomeSection = lazyWithReload(() => import("./ReviewHomeSection"));
+const ReviewHomeSection = lazyWithReload(() => import("./ReviewHomeSection"), { optional: true });
 const NoteCardPrefetch = lazyWithReload(() => import("./NoteCardPrefetch"));
 const ReviewSettingsNote = lazyWithReload(() => import("./ReviewSettingsNote"));
-const NoteCardPrefetchAction = (props: NoteHeaderActionProps) => <Suspense fallback={null}><NoteCardPrefetch {...props} /></Suspense>;
+const NoteCardPrefetchAction = (props: NoteHeaderActionProps) => <OptionalPartBoundary part="NoteCardPrefetch"><Suspense fallback={null}><NoteCardPrefetch {...props} /></Suspense></OptionalPartBoundary>;
 
 export const reviewModule: FrontendModule = {
   id: "review",
@@ -34,7 +35,7 @@ export const reviewModule: FrontendModule = {
     Icon: GraduationCap,
     group: { id: "reading", order: 3 },
     // Not translated on purpose: `{{review}}` (or the older `{review}`) in a paragraph makes it a card.
-    paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap, writes: "review" },
+    paragraphAction: { id: "review_block", label: "Make this block a review card", Icon: GraduationCap, writes: "review", lineWords: true },
   },
   screen: { label: "Review", addressOf: reviewTargetAddress, Icon: Sparkles, Component: lazyWithReload(() => import("./ReviewScreen")) },
   openCommand: { id: "a-review", label: "Go to Review", keywords: ["study", "flashcards", "spaced", "srs", "due", "複習", "到期", "卡片", "閃卡", "記憶"], group: "Navigate", hint: "place" },

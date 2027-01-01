@@ -111,7 +111,7 @@ export function aliasLinksBySlug(served: readonly ServedPage[]): (markdown: stri
       const { target, alias } = splitWikilink(link.body);
       const hash = target.indexOf("#");
       const fragment = hash === -1 ? "" : target.slice(hash);
-      const shown = alias ?? (fragment.startsWith("#^") ? target.slice(0, hash) : link.body);
+      const shown = alias ?? link.body;
       const name = [page.slug, page.title].find((n) =>
         !LINK_SYNTAX.test(n) && servedLinkTarget(n + fragment, bare, fromId)?.id === page.id);
       if (name === undefined) continue;

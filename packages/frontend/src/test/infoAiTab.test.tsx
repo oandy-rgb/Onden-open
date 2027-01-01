@@ -18,7 +18,7 @@ const { setLocalePref } = await import("../lib/i18n");
 const { drafts } = await import("../lib/data");
 const { registerNoteEditor } = await import("../lib/editorInsert");
 const { onSuggestionsChanged } = await import("../lib/aiSuggestionsBus");
-const { pendingReveal, clearReveal } = await import("../lib/noteReveal");
+const { clearReveal } = await import("../lib/noteReveal");
 import { spaceFilterStore } from "../lib/settingsRequest";
 const { refreshSpaces } = await import("../lib/spaces");
 const { default: InfoAiTab } = await import("../components/infoAi/InfoAiTab");
@@ -35,7 +35,7 @@ const ROLES = { roles: [{
 const turn = (extra: Record<string, unknown> = {}) => ({
   session_id: "s1", text: "有哪些相關的筆記？", status: "completed", fail_code: null, reply: "看 [[專案計畫#^b1]] 那一段", runtime: "api",
   agent_name: "小助手", answerer_seen_at: null, created_at: "2026-10-31T10:00:00Z", scope: { notes: [], tags: [] },
-  sources: [{ node_id: "proj", title: "專案計畫", block_id: "b1" }], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [], ...extra,
+  sources: [{ node_id: "proj", title: "專案計畫" }], suggestions: { pending: 0, accepted: 0, rejected: 0 }, pending: [], ...extra,
 });
 
 class FakeEventSource {
@@ -86,7 +86,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); noteChatDraft("open").write(""); vi.unstubAllGlobals(); vi.restoreAllMocks(); resetAppState(); });
 
 describe("the conversation comes back with the note", () => {
-  it("shows the earlier question, answer and sources after a reopen, and a source opens its note at the paragraph", async () => {
+  it("shows the earlier question, answer and sources after a reopen, and a source opens its note", async () => {
     turns = [turn()];
     const onSelectNode = vi.fn();
     mount({ onSelectNode });
@@ -95,7 +95,6 @@ describe("the conversation comes back with the note", () => {
     expect(document.querySelector(".note-ai-text")?.textContent).not.toContain("[[");
     fireEvent.click(within(screen.getByLabelText("Sources")).getByRole("button", { name: /專案計畫/ }));
     expect(onSelectNode).toHaveBeenCalledWith("proj");
-    expect(pendingReveal("proj")).toBe("b1");
   });
 
   it("an answer still being written is followed from where the stream is, with what the AI is doing", async () => {

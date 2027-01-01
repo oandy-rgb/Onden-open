@@ -173,6 +173,7 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
       space_id: ids.defaultSpace, title: "Contract note", markdown: "# Heading\n\nSee [[Contract other]] and #contract-label.\n\n- [ ] a checklist line\n",
     })).id;
     ids.child = (await write("owner", "POST", "/api/nodes", "/api/nodes", { parent_id: ids.note, title: "Contract child", markdown: "child body" })).id;
+    await write("owner", "POST", "/api/nodes", "/api/nodes", { space_id: ids.defaultSpace, title: "Contract memory", markdown: "remember this {{memory}}" });
     await write("owner", "POST", "/api/nodes", "/api/nodes", { space_id: ids.sharedSpace, title: "Contract shared note", markdown: "view-only for the member" });
     await write("owner", "PATCH", `/api/nodes/${ids.note}`, "/api/nodes/:id", { title: "Contract note (edited)", markdown: "# Heading\n\nSee [[Contract other]].\n" });
     await write("owner", "PUT", `/api/nodes/${ids.note}/attributes/status`, "/api/nodes/:id/attributes/:key", { value: "open", value_type: "text" });
@@ -250,7 +251,6 @@ describe.skipIf(!isTestDb)("API contract: recorded response shapes (real app, DB
           if (path.startsWith("/api/canvases") || path.startsWith("/api/boards")) return ids.canvas;
           if (path.startsWith("/api/actors")) return ids.member;
           return ids.note;
-        case "ref": return "nosuchref"; // /api/nodes/:id/block-home/:ref
         case "tagId": case "sourceId": return ids.classTag;
         case "nodeId": return ids.note;
         case "date": return "2030-01-02";

@@ -275,10 +275,8 @@ function EmbedBlock({ body, from, nodes, onNavigate }: {
         nodes: nodesRef.current,
         from: fromRef.current,
         setTaskDone: setEmbeddedTaskDone,
-        onOpen: navigate.current && ((nodeId, blockId) => {
-          // The note opened is not always the one the embed names: a block that
-          // moved opens the note that holds it (lib/blockHome).
-          navigate.current?.(nodesRef.current?.find((n) => n.id === nodeId)?.slug ?? "", nodeId, blockId);
+        onOpen: navigate.current && ((nodeId) => {
+          navigate.current?.(nodesRef.current?.find((n) => n.id === nodeId)?.slug ?? "", nodeId);
         }),
       });
     });
@@ -295,11 +293,10 @@ export type MarkdownRendererProps = {
   from?: WikilinkSource | null;
   // Called when a [[wikilink]] is clicked: (target's slug, target's id) when
   // it resolved, (the link's label, null) when it did not.
-  // Optional blockId (W2 P2) is provided when the source was [[note#^id]],
-  // heading when it was [[note#Heading]] (as written: the host finds it in
-  // the target's text with headingFragment); consumers can use them to
-  // scroll to that place in the target node.
-  onNavigate?: (slug: string, nodeId: string | null, blockId?: string, heading?: string) => void;
+  // `heading` is provided when the source was [[note#Heading]] (as written: the
+  // host finds it in the target's text with headingFragment); consumers can use
+  // it to scroll to that place in the target node.
+  onNavigate?: (slug: string, nodeId: string | null, heading?: string) => void;
   // Optional image URL resolver (e.g. for relative media paths in published site)
   resolveImage?: (src: string) => string;
   /** Which surface this is (see @onden/markdown): "app" parses a note's
@@ -360,7 +357,7 @@ export type MarkdownRendererProps = {
    *  instead of buttons that call `onNavigate`. Gets the resolved target and
    *  returns its address; null (an unresolved link) draws plain text. Keep it
    *  referentially stable — it is a render dependency. */
-  linkHref?: (target: { id: string; slug: string }, blockId?: string, heading?: string) => string | null;
+  linkHref?: (target: { id: string; slug: string }, heading?: string) => string | null;
   // When provided, rendered GFM task checkboxes become interactive: toggling
   // one calls back with the checkbox's 0-based document-order index, so the
   // caller can flip the source `[ ]`↔`[x]` line (see lib/taskCheckbox) and save
@@ -603,17 +600,16 @@ export default function MarkdownRenderer({
     // UNRESOLVED link still links — to its label, styled un-`known` — so a
     // click can CREATE the note, the Obsidian beat. A RESOLVED link carries
     // the target's id, not its slug: slugs are unique per space only. A
-    // `?bid=` query carries a `#^block` reference, `?h=` a `#Heading` (a `#`
-    // would be taken by the browser). A same-note `[[#Heading]]` is a plain
+    // `?h=` query carries a `#Heading` (a `#` would be taken by the browser). A same-note `[[#Heading]]` is a plain
     // in-page link to the heading's anchor.
     wikilinkLabel: linksOn && profile === "app"
       ? (body) => {
           const ctx = { nodes, from: { id: fromId, space_id: fromSpace } };
-          return partLinks ? partLinks.partLinkWords(body, ctx) ?? partLinks.legacyBlockWords(body, { ...ctx, selfMarkdown: text.current }) : null;
+          return partLinks?.partLinkWords(body, ctx) ?? null;
         }
       : undefined,
     wikilinkHref: linksOn
-      ? ({ target, blockId, heading }) => {
+      ? ({ target, heading }) => {
           if (target === "" && heading) {
             const fragment = headingFragment(text.current, heading);
             if (fragment) return fragment;
@@ -622,11 +618,11 @@ export default function MarkdownRenderer({
           const read = partLinks?.readPartLink(target, { nodes, from: { id: fromId, space_id: fromSpace } });
           const part = partLinks && read ? partLinks.partLinkHref(read) : null;
           if (part) return part;
-          // Empty target is a same-note `[[#^id]]` (the old form; `id` is the paragraph's anchor id).
+          // Empty target: a same-note `[[#Heading]]` whose heading was not found.
           const found = target === "" ? null : resolveWikilink(target, { id: fromId, space_id: fromSpace }, nodes)
             ?? resolveTaskRef(target, tasks);
           const base = found ? found.id : target;
-          return blockId ? `#wl:${base}?bid=${blockId}` : heading ? `#wl:${base}?h=${encodeURIComponent(heading)}` : `#wl:${base}`;
+          return heading ? `#wl:${base}?h=${encodeURIComponent(heading)}` : `#wl:${base}`;
         }
       : undefined,
   }), [profile, math, blockAnchors, onlyFootnote, nodes, tasks, fromId, fromSpace, linksOn, locale, partLinks]); // eslint-disable-line react-hooks/exhaustive-deps -- t() reads the current locale
@@ -648,18 +644,15 @@ export default function MarkdownRenderer({
       // A same-note [[#Heading]] keeps the plugin's class but is an in-page
       // `#fragment` (below).
       if ((isWiki || (clsStr.includes("internal") && !(href ?? "").startsWith("#"))) && onNavigate) {
-        // Strip the sentinel, then decode an optional `?bid=` block-reference
-        // (W2 P2) or `?h=` heading suffix. The base is the resolved target's
-        // id, or the label of an unresolved link; the block id / heading is
-        // forwarded to onNavigate so the caller can scroll-to-anchor.
+        // Strip the sentinel, then decode an optional `?h=` heading suffix. The base is the resolved target's
+        // id, or the label of an unresolved link; the heading is forwarded to
+        // onNavigate so the caller can scroll to it.
         const rawPayload = isWiki ? (href ?? "").slice("#wl:".length) : (href ?? "");
         // `?at=` (a part link): where in the note the part is; opening it puts the caret there.
         const tail = (isWiki && partLinks?.partLinkTail(rawPayload)) || { base: rawPayload, at: null, maybe: null, lost: null };
         const payload = tail.base;
-        const bidIdx = payload.indexOf("?bid=");
-        const hIdx = bidIdx >= 0 ? -1 : payload.indexOf("?h=");
-        const base = bidIdx >= 0 ? payload.slice(0, bidIdx) : hIdx >= 0 ? payload.slice(0, hIdx) : payload;
-        const blockId = bidIdx >= 0 ? payload.slice(bidIdx + "?bid=".length) : undefined;
+        const hIdx = payload.indexOf("?h=");
+        const base = hIdx >= 0 ? payload.slice(0, hIdx) : payload;
         const heading = hIdx >= 0 ? decodeHeading(payload.slice(hIdx + "?h=".length)) : undefined;
         // Opened by id: no second lookup by slug that could land on another
         // space's same-slug note.
@@ -673,7 +666,7 @@ export default function MarkdownRenderer({
         const slugOnly = node ? node.slug : task ? task.slug : base;
         const known = !nodes || node !== null || task !== null;
         if (linkStyle === "published" && linkHref) {
-          const to = node ? linkHref(node, blockId, heading) : null;
+          const to = node ? linkHref(node, heading) : null;
           // data-note: which note the link opens — what the site's link preview keys on.
           return to && node ? <Link className="published-inline-link" href={to} data-note={node.id}>{ch}</Link> : <span className="published-inline-link">{ch}</span>;
         }
@@ -681,7 +674,7 @@ export default function MarkdownRenderer({
           return (
             <Pressable
               className="published-inline-link"
-              onClick={() => onNavigate(slugOnly, node?.id ?? null, blockId, heading)}
+              onClick={() => onNavigate(slugOnly, node?.id ?? null, heading)}
               disabled={!!nodes && !node}
             >
               {ch}
@@ -692,11 +685,11 @@ export default function MarkdownRenderer({
         const open = () => {
           // A guess (`lost` with a best guess) is not followed: the link opens the note, the person decides about the guess.
           if (tail.at !== null && node && !tail.lost) setPendingCursor(node.id, tail.at, tail.at);
-          onNavigate(slugOnly, node?.id ?? task?.id ?? null, blockId, heading);
+          onNavigate(slugOnly, node?.id ?? task?.id ?? null, heading);
         };
         return (
           <>
-            <Pressable className={classNames("wikilink-token", known && "known")} onClick={open} {...(node && !tail.lost ? linkPreviewAttrs({ noteId: node.id, heading, blockId, at: tail.at }) : undefined)}>
+            <Pressable className={classNames("wikilink-token", known && "known")} onClick={open} {...(node && !tail.lost ? linkPreviewAttrs({ noteId: node.id, heading, at: tail.at }) : undefined)}>
               {ch}
             </Pressable>
             {(tail.maybe || tail.lost) && node && (

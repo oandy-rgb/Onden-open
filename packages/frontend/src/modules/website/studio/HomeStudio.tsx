@@ -7,7 +7,7 @@
 import "@puckeditor/core/no-external.css"; // not puck.css: that @imports a font from another host
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Puck, Render, createUsePuck, type Config, type PuckAction } from "@puckeditor/core";
-import { embedLabel, parseEmbed } from "@onden/markdown";
+import { embedLabel } from "@onden/markdown";
 import { expandPattern, validateDesignV2, withImplicitStacks, type PuckComponentData, type SchemeMode, type SiteDesignV2, type SiteStyle } from "@onden/site";
 import { CloudUpload } from "lucide-react";
 import { Link, Pressable, Tab, TabList, TabPanel } from "../../../components/ui";
@@ -38,7 +38,7 @@ import type { HomeStudioState } from "./useHomeStudio";
 import "./HomeStudio.css";
 import { nodeIndexOf } from "../../../lib/nodeIndex";
 
-const EmbedEditSheet = lazyWithReload(() => import("../../../components/EmbedEditSheet"));
+const EmbedEditSheet = lazyWithReload(() => import("../../../components/EmbedEditSheet"), { floats: true });
 const usePuck = createUsePuck();
 
 const VIEWPORTS = [
@@ -293,7 +293,7 @@ export default function HomeStudio({ site, onOpenNode, onBack }: { site: HomeStu
   };
   const embed = useMemo(() => {
     if (!blockEdit) return null;
-    const ref = parseEmbed(`${blockEdit.node.title}#^${blockEdit.blockId}`);
+    const ref = { body: "", target: blockEdit.node.title, heading: null, label: null, inkRegion: null };
     return { kind: "block" as const, ref, label: embedLabel(ref), node: blockEdit.node, blockId: blockEdit.blockId };
   }, [blockEdit]);
 

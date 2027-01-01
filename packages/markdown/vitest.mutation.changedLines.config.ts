@@ -13,6 +13,7 @@ export default defineConfig({
     include: [
       "src/orderKey.test.ts",
       "src/childOrder.test.ts",
+      "src/functionBlocks.test.ts",
       // jsonMerge.ts (mergeById, mergePagedItems, revertPagedConflicts) is reached through the page formats' merges
       "src/ink.test.ts",
       "src/inkChange.test.ts",

@@ -11,6 +11,8 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { ApiError, type ContentNode } from "../lib/api";
 
+vi.mock("../lib/embeds", async (original) => (await import("./helpers/blockEmbeds")).withBlockEmbeds(await original()));
+
 const { reads } = await import("../lib/data");
 const { embedExcerpt, resolveEmbed, flattenEmbeds } = await import("../lib/embeds");
 /** How many lines of a whole note an embed shows (@onden/markdown/note-cuts). */
@@ -76,7 +78,7 @@ describe("preview", () => {
     expect(container.querySelector(".md-transclusion-body")?.textContent).not.toContain("^key");
     expect(container.textContent).not.toContain("![[");
     fireEvent.click(await findByText("— Source"));
-    expect(onNavigate).toHaveBeenCalledWith("source", "s1", "key");
+    expect(onNavigate).toHaveBeenCalledWith("source", "s1");
   });
 
   it("shows a heading's section and a whole note's lines with Show more", async () => {
@@ -101,18 +103,18 @@ describe("preview", () => {
     rerender(<MarkdownRenderer nodes={[edited]} onNavigate={() => {}}>{BLOCK}</MarkdownRenderer>);
     await waitFor(() => expect(container.textContent).toContain("The key idea, better."));
     expect(container.textContent).not.toContain("The key idea.");
-    // The block is gone from the source (and from every other note): a quiet line saying it was deleted.
+    // The block is gone from the source: a quiet line saying so.
     rerender(<MarkdownRenderer nodes={[{ ...source, markdown: "nothing here" } as ContentNode]} onNavigate={() => {}}>{BLOCK}</MarkdownRenderer>);
-    await waitFor(() => expect(container.querySelector(".md-embed-notice")?.textContent).toBe("This paragraph was deleted"));
+    await waitFor(() => expect(container.querySelector(".md-embed-notice")?.textContent).toBe("This block was not found"));
   });
 
-  it("a block the note doesn't have says it was deleted; a note the reader cannot read says so, quietly", async () => {
+  it("a block the note doesn't have says so; a note the reader cannot read says so, quietly", async () => {
     const slim = note({ id: "p1", title: "Private", markdown: "", body_len: 40 } as never);
     const read = vi.spyOn(reads.notes, "full").mockRejectedValue(new ApiError(403, "{}"));
     const { container } = render(
       <MarkdownRenderer nodes={[source, slim]} onNavigate={() => {}}>{"![[Source#^missing]]\n\n![[Private#^k]]"}</MarkdownRenderer>,
     );
-    await waitFor(() => expect([...container.querySelectorAll(".md-embed-notice")].map((n) => n.textContent)).toEqual(["This paragraph was deleted", "Content you cannot access"]));
+    await waitFor(() => expect([...container.querySelectorAll(".md-embed-notice")].map((n) => n.textContent)).toEqual(["This block was not found", "Content you cannot access"]));
     expect(read).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
@@ -134,8 +136,8 @@ describe("preview", () => {
     const { container } = render(<MarkdownRenderer nodes={[a, b]} onNavigate={() => {}}>{"![[A#^aa]]"}</MarkdownRenderer>);
     await waitFor(() => expect(container.querySelector(".md-transclusion-body")?.textContent).toContain("Outer"));
     expect(container.querySelectorAll(".md-transclusion")).toHaveLength(1);
-    // The inner `![[B#^bb]]` became the link `[[B#^bb]]`, read as 「B › start of its paragraph」 (lib/blockLinks legacyBlockWords), not drawn as a second embed.
-    await waitFor(() => expect(container.querySelector(".md-transclusion-body")?.textContent).toContain("Outer B › Inner text"));
+    // The inner embed became a link, not a second embed.
+    await waitFor(() => expect(container.querySelector(".md-transclusion-body")?.textContent).toContain("Outer B#^bb"));
     expect(container.querySelectorAll(".md-transclusion-body")).toHaveLength(1);
   });
 });
@@ -187,7 +189,7 @@ describe("editor", () => {
       return el as HTMLElement;
     });
     fireEvent.click(line);
-    expect(onOpen).toHaveBeenCalledWith("s1", "key");
+    expect(onOpen).toHaveBeenCalledWith("s1");
     expect(view.dom.querySelector(".cm-embed")).not.toBeNull();
   });
 

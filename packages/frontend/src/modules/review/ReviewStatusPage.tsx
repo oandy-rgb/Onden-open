@@ -29,7 +29,7 @@ import "./ReviewStatusPage.css";
 // (with a way back), and their own daily limit. Every number comes from
 // GET /api/review/status; this page only lays them out.
 
-const ReviewEditSheet = lazyWithReload(() => import("./ReviewEditSheet"));
+const ReviewEditSheet = lazyWithReload(() => import("./ReviewEditSheet"), { floats: true });
 
 type Props = { online: boolean; scope?: ReviewScope; onBack: () => void; onOpenNode: (id: string) => void; onChanged?: () => void; onPractise?: (place: ReviewPlace) => void };
 

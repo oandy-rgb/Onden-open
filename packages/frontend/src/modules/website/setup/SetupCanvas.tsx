@@ -12,7 +12,7 @@ import { putInSlot, type BoxTarget, type Candidate } from "./boxEdit";
 import { withDesign } from "./previewSite";
 import { siteWord } from "./siteWords";
 
-const ReplacePicker = lazyWithReload(() => import("./ReplacePicker"));
+const ReplacePicker = lazyWithReload(() => import("./ReplacePicker"), { floats: false });
 
 /** The slot under a click: the widget or empty box carrying `data-box` / `data-index`, or a list box's 「＋加一格」. */
 export function boxSlotAt(element: Element | null): { target: BoxTarget; element: HTMLElement } | null {

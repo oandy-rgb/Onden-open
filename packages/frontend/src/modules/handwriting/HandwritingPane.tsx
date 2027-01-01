@@ -32,7 +32,7 @@ const NO_PICTURES_HERE = "Pictures can't be added to this tab, because this note
 
 const InkNodeView = lazyWithReload(() => import("../../components/InkNodeView"));
 const NotePagesBook = lazyWithReload(() => import("./NotePagesBook"));
-const AddPageSheet = lazyWithReload(() => import("./AddPageSheet"));
+const AddPageSheet = lazyWithReload(() => import("./AddPageSheet"), { floats: true });
 
 type Loaded = {
   book: OpenBook;

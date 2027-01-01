@@ -86,9 +86,9 @@ export function NoteHistory({ node, versions: initialVersions = NO_VERSIONS, ini
   const [askTitle, setAskTitle] = useState<{ versionId: string; label: string; titleThen: string } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const followWikilink = useContext(FollowWikilink);
-  const openLink = (label: string, targetId: string | null, blockId?: string) => {
+  const openLink = (label: string, targetId: string | null) => {
     if (busy.current) return;
-    void followWikilink(label, targetId, node, blockId, { openNote: (id) => { onOpenNote(id); onClose?.(); } });
+    void followWikilink(label, targetId, node, { openNote: (id) => { onOpenNote(id); onClose?.(); } });
   };
 
   // Read the list again: the dialog may open on the list from when the note was

@@ -1,7 +1,7 @@
 // Scenario: words shared in the address (`/?capture=1&title=&text=`, an older installed manifest's share) while the
 // page reloads before the capture box has them. They must still arrive, once.
 // 9a: a file of the opening page does not arrive, so the app reloads itself.
-// 9b: the capture box's own file does not arrive; the error screen's Reload brings the words back.
+// 9b: the capture box's own file does not arrive; the notice's Reload brings the words back.
 // 9c: the person reloads while the page is still opening.
 // 9d: the person reloads after the box has them: still in its draft, once.
 import { test, expect, type Page } from "@playwright/test";
@@ -42,7 +42,7 @@ test("9b: the capture box's file lost, then Reload, keeps the shared words", { t
   const words = uniqueToken("shared");
   await loseUntilReload(page, "QuickCapture.");
   await page.goto(share(words));
-  await page.locator(".app-error-boundary").getByRole("button", { name: /reload|重新載入/i }).click();
+  await page.locator(".toast-action").filter({ hasText: /reload|重新載入/i }).click();
   await expect(box(page)).toHaveValue(`Shared\n${words}`, { timeout: 30_000 });
 });
 

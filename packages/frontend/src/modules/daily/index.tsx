@@ -29,7 +29,7 @@ function openJournalPanel(): void {
 const DayNoteParentSetting = lazyWithReload(() => import("./DayNoteParentSetting"));
 const WeekPreview = lazyWithReload(() => import("./WeekPreview"));
 /** The 日程 page's calendar: 行事曆｜日記 on a phone, the time grid and the month on a wide screen. */
-export const TaskCalendar = lazyWithReload(() => import("./day/DayPane"));
+export const TaskCalendar = lazyWithReload(() => import("./day/DayPane"), { floats: false });
 
 export const dailyModule: FrontendModule = {
   id: "daily",

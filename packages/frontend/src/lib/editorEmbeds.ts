@@ -39,7 +39,7 @@ export type EmbedContext = {
   nodes: readonly WikilinkNode[];
   /** The note being edited: its links resolve within its space. */
   from: WikilinkSource | null;
-  onOpen?: (nodeId: string, blockId?: string) => void;
+  onOpen?: (nodeId: string) => void;
   /** A tap on a block / section / note embed: edit its source in place. */
   onEdit?: (edit: EmbedEditRequest) => void;
   /** May the reader change this note? A deleted paragraph's embed then offers 「救回」. */

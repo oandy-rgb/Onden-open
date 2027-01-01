@@ -137,8 +137,6 @@ describe.skipIf(!isTestDb)("permission matrix (real app, DB)", () => {
         // GET /api/me/prefs/:key (#467) — an unknown key → clean 404 for
         // the person, 401 anonymous.
         case "key": return "nosuchpref";
-        // GET /api/nodes/:id/block-home/:ref ([[A#^id]] fallback) — no note holds it → { home: null }.
-        case "ref": return "nosuchref";
         // GET /api/peer/pair/:requestId (adding a device): a request that is waiting — the owner's page; 401 anonymous, 403 for anyone else
         case "requestId": return peerRequestId;
         default:

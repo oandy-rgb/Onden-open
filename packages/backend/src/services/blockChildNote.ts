@@ -33,7 +33,7 @@ import { sql } from "kysely";
 import { db } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import {
-  noteNamer, planBlockExpand, planBlockMove, planSelectionMove, qualifyLocalLinks, retargetToChild, retargetToParent, wholeNoteEmbedLines,
+  blockExcerptOf, blockLinkText, noteNamer, planBlockExpand, planBlockMove, planSelectionMove, qualifyLocalLinks, retargetToChild, retargetToParent, wholeNoteEmbedLines,
   clampNoteTitle, anchoredBlocks, blockSpans, type BlockExpandRefusal, type BlockMoveRefusal,
 } from "@onden/markdown";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -51,6 +51,7 @@ import { keptOffFromNote } from "./systemAttributes.js";
 import { functionOfWord, functionWord } from "@onden/markdown/block-functions";
 import { taskSeam } from "./taskSeam.js";
 import { blockSpanAt, freeAnchorId, listNoteAnchors, noteAnchorRanges, rehomeAnchor, type AdoptAnchor } from "./blockAnchors/index.js";
+import { bindingsOfNote, pickPartLink, saveBinding } from "./blockLinks.js";
 import { shownBlocksOf } from "./shownBody.js";
 import { liveNodeSql } from "../spine/nodeSql.js";
 import { presentNoteIdSql } from "../spine/taskIdentity.js";
@@ -258,7 +259,7 @@ async function moveToChildNote(
     const namesNote = noteNamer(asNames(note));
     const retarget = (markdown: string, sourceIsHere: boolean) =>
       retargetToChild(markdown, { move: plan, childTarget: title, isSource: namesNote, sourceIsHere });
-    const needles = [...refs.map((id) => `#^${id}`), ...plan.headingNames.map((h) => `#${h}`)];
+    const needles = plan.headingNames.map((h) => `#${h}`);
     const candidates = needles.length ? await candidateNotes(workspaceId, note.space_id, [noteId], needles) : [];
     const rewrites = rewritesOf(candidates, (markdown) => retarget(markdown, false));
     const { writable, blocked } = await splitWritable(actor, rewrites);
@@ -268,7 +269,7 @@ async function moveToChildNote(
     const replaced = plan.without(title);
     const newMarkdown = retarget(replaced, true).markdown;
     // The moved text's links to other parts of this note must still reach them.
-    const body = qualifyLocalLinks(plan.body, { sourceTarget: note.title, local: { ref: blockRef, innerRefs: plan.innerRefs } }).markdown;
+    const body = qualifyLocalLinks(plan.body, { sourceTarget: note.title }).markdown;
 
     // A task line's task stays on the block, not on the child; `{{task}}` / `{task}` is not a tag, so nothing to filter.
     const childTagIds = own?.tag_ids ?? [];
@@ -435,14 +436,30 @@ export async function expandChildNote(input: {
     const adoptAnchors = standing?.anchor_id ? [{ anchorId: standing.anchor_id, text: blockText, kind: "return" as const }]
       : newAnchor ? [{ anchorId: newAnchor, text: blockText, at: plan.blockStart, kind: leftBehind.length === 1 ? "return" as const : "new" as const }] : undefined;
 
-    // References to the child become references to the block.
-    const retarget = (markdown: string) => retargetToParent(markdown, { ref: standing?.block_ref ?? newAnchor ?? "", sourceTarget: note.title, isChild });
+    // Links to the child become part links to the paragraph it goes back to (`[[Source/words]]`, bound to its
+    // anchor); a paragraph with no words to name it by is linked as its note.
+    const anchorId = standing?.anchor_id ?? newAnchor;
+    const words = anchorId ? blockLinkText(blockExcerptOf(blockText)) : "";
+    const bindings = new Map<string, string>(); // note the link is written in → the binding's key
+    const retargetFor = async (writerId: string, markdown: string) => {
+      const notePart = writerId === noteId ? "" : note.title;
+      const picked = words ? pickPartLink(await bindingsOfNote(workspaceId, writerId), notePart, words, anchorId!) : null;
+      const whole = picked ? `${notePart}/${picked.text}` : note.title;
+      const out = retargetToParent(markdown, { whole, sourceTarget: note.title, isChild });
+      if (picked && out.markdown.includes(`[[${whole}`)) bindings.set(writerId, picked.key);
+      return out;
+    };
     const candidates = await candidateNotes(workspaceId, note.space_id, [noteId, childId], [child.title, ...child.aliases, child.slug, childId]);
-    const rewrites = rewritesOf(candidates, (markdown) => retarget(markdown));
+    const rewrites: Rewrite[] = [];
+    for (const c of candidates) {
+      const out = await retargetFor(c.id, c.markdown);
+      if (out.count > 0) rewrites.push({ id: c.id, title: c.title, before: c.markdown, after: out.markdown });
+    }
+    const expanded = (await retargetFor(noteId, plan.markdown)).markdown;
     const { writable, blocked } = await splitWritable(actor, rewrites);
     if (blocked.length) throw new BlockChildError("references_unwritable", 409, await unwritableDetail(actor, blocked));
 
-    const saved = writtenSave(await updateNode(workspaceId, noteId, { markdown: retarget(plan.markdown).markdown }, {
+    const saved = writtenSave(await updateNode(workspaceId, noteId, { markdown: expanded }, {
       actor, baseMarkdown: note.markdown, adoptAnchors,
       event: {
         uiContext: "block.expand_child", txMeta: { child_id: childId, ...(standing ? { block_ref: standing.block_ref } : {}) },
@@ -450,6 +467,7 @@ export async function expandChildNote(input: {
       },
       within: async () => {
         for (const rewrite of writable) await saveRewrite(workspaceId, actor, rewrite, "block.expand_child.reference");
+        for (const [writerId, key] of bindings) await saveBinding(workspaceId, writerId, key, anchorId!, noteId, actor);
         await trashNode(actor, workspaceId, childId, { uiContext: "block.expand_child.child" });
       },
     }));

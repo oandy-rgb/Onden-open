@@ -11,7 +11,7 @@ import "./NoteSplitHint.css";
 // at the top of a note over NOTE_SPLIT_SUGGEST_CHARS. Never a limit: writing goes on as before, the line only
 // offers the split (its preview is NoteSplitDialog, loaded when opened) or to stop asking about this note.
 
-const NoteSplitDialog = lazyWithReload(() => import("./NoteSplitDialog"));
+const NoteSplitDialog = lazyWithReload(() => import("./NoteSplitDialog"), { floats: true });
 
 /** About how many characters, written short in the reader's language (「59萬」, "590K"). */
 function aboutSize(chars: number): string {

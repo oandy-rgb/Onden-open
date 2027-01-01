@@ -6,7 +6,7 @@ import { act, render } from "@testing-library/react";
 import { loadPartLinks, loadedPartLinks, usePartLinks } from "../lib/partLinkModule";
 
 function Probe({ name }: { name: string }) {
-  const links = usePartLinks("[[A#^aa]]");
+  const links = usePartLinks("[[A/aa]]");
   return <span data-testid={name}>{links ? "here" : "waiting"}</span>;
 }
 

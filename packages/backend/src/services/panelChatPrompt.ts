@@ -12,6 +12,7 @@ import { prompt as renderPrompt, tagMemberNoteIds } from "./harness/index.js";
 import { renderPreviousRuns } from "./agentSessionMemory.js";
 import { questionFilesText } from "./questionFileReads.js";
 import { noteFunctionWords, withNoteFunctions } from "./noteFunctionsPrompt.js";
+import { memoryBlock } from "./noteMemories.js";
 
 /** Earlier answered turns the model is shown again. */
 export const HISTORY_TURNS = 8;
@@ -63,7 +64,7 @@ export async function renderPanelChatPrompt(
   const notes = base.messages.map((m) => m.content).join("\n\n");
   const image = await db.selectFrom("agent_sessions").select("question_jpeg").where("id", "=", session.id)
     .where("workspace_id", "=", session.workspace_id).where("node_id", "=", session.node_id).where("initiator_id", "=", session.initiator_id).executeTakeFirst();
-  const request = [notes, previousRuns, await questionFilesText(session), `<request>\n${session.prompt}\n</request>`].filter(Boolean).join("\n\n===\n\n");
+  const request = [notes, previousRuns, await memoryBlock(sessionActor, session.workspace_id, session.node_id), await questionFilesText(session), `<request>\n${session.prompt}\n</request>`].filter(Boolean).join("\n\n===\n\n");
   return {
     system: withNoteFunctions(base.system, await noteFunctionWords(session.workspace_id)),
     messages: [

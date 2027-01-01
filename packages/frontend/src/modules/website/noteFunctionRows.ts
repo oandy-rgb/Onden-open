@@ -7,7 +7,7 @@ import type { NoteFunctionEnv, NoteFunctionRow } from "../types";
 import { publishBlocker } from "./publishBlocker";
 import { isNote } from "@onden/markdown/contract";
 
-const PublishNoteDialog = lazyWithReload(() => import("./PublishNoteDialog"));
+const PublishNoteDialog = lazyWithReload(() => import("./PublishNoteDialog"), { floats: true });
 const PublishedRow = lazyWithReload(() => import("./PublishedRow"));
 
 /** The website's part of 「有關」: for a note in a space that publishes (it is on the site, or kept off and can be

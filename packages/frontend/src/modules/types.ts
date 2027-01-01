@@ -303,6 +303,8 @@ export type NoteViewModule = { id: string; library: { title: string; Icon: Lucid
  *  (`library.moduleTag`), which no list, chip or picker ever shows
  *  (lib/nodeTags isNoteSwitchTag). `label` is an i18n key. */
 export type NoteSwitchSpec = {
+  /** A `{{function}}` in the note that turns the switch on too (`{{skill}}`); turning it off takes it out. */
+  mark?: BlockFunctionName;
   label: string;
   /** The module's fields for this note, drawn under the switch while it is on
    *  (loaded when shown). */
@@ -365,8 +367,8 @@ export type FrontendModule = {
    *  layout name is this module's id; needs `library` (the title and icon). */
   noteView?: NoteViewSpec;
   screen?: ModuleScreen;
-  /** A tab the module adds to the AI page (modules/ai), after 「工作」. */
-  aiPageTab?: { label: string; Component: LazyExoticComponent<ComponentType<AiPageTabProps>> };
+  /** A tab the module adds to the AI page (modules/ai), after 「工作」, smaller `order` first; `id` is its address. */
+  aiPageTab?: { id: string; order: number; label: string; Component: LazyExoticComponent<ComponentType<AiPageTabProps>> };
   /** Sections the module adds to the reading hub (閱讀). */
   readingSections?: ReadingSection[];
   /** A small mark after the module's navigation entries (RSS: a dot when
@@ -401,8 +403,10 @@ export type FrontendModule = {
     title: string;
     Icon: LucideIcon;
     /** A row of the paragraph menu's 「試試功能」 that is not a tag function (tasks: 「把這段做成任務」): it writes the
-     *  function (`writes`, as `{{task}}`) after the paragraph; offered where the server sends the module's line words (`workspace.line_words`). `id` keys the preview example (components/functionCatalog/examples). */
-    paragraphAction?: { id: string; label: string; Icon: LucideIcon; writes: BlockFunctionName };
+     *  function (`writes`, as `{{task}}`) after the paragraph. `lineWords`: offered where the server sends the module's line
+     *  words (`workspace.line_words`); else wherever the module is on. `title` when the row is not named after the module.
+     *  `id` keys the preview example (components/functionCatalog/examples). */
+    paragraphAction?: { id: string; label: string; Icon: LucideIcon; writes: BlockFunctionName; lineWords?: true; title?: string };
     /** A module that gives tags an ability has a module tag (#複習): importing
      *  the module creates it under this name (an i18n key, sent translated),
      *  and other tags extend it to get the ability. */

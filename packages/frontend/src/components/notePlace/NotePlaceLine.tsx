@@ -11,7 +11,7 @@ import { lazyWithReload } from "../../lib/lazyWithReload";
 import { classNames } from "../../lib/utils";
 import { Link, Pressable } from "../ui";
 
-const NotePlaceDialog = lazyWithReload(() => import("./NotePlaceDialog"));
+const NotePlaceDialog = lazyWithReload(() => import("./NotePlaceDialog"), { floats: true });
 
 export default function NotePlaceLine({ node, canEdit }: { node: ContentNode; canEdit: boolean }) {
   const t = useT();

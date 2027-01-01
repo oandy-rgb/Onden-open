@@ -37,15 +37,12 @@ describe("link detection at a position", () => {
     expect(linkOn("[[Project Plan#Goals]]", "Goals")).toMatchObject({ kind: "wikilink", label: "Project Plan", heading: "Goals" });
   });
 
-  it("a ^block anchor", () => {
-    const link = linkOn("[[Project Plan#^abc-12]]", "abc");
-    expect(link).toMatchObject({ kind: "wikilink", label: "Project Plan", blockId: "abc-12" });
-    expect(link).not.toHaveProperty("heading");
+  it("the old `#^id` is a heading that does not exist, not a paragraph", () => {
+    expect(linkOn("[[Project Plan#^abc-12]]", "abc")).toMatchObject({ kind: "wikilink", label: "Project Plan", heading: "^abc-12" });
   });
 
   it("a same-note anchor has an empty label", () => {
     expect(linkOn("[[#Goals]]", "Goals")).toMatchObject({ label: "", heading: "Goals" });
-    expect(linkOn("[[#^b1]]", "b1")).toMatchObject({ label: "", blockId: "b1" });
   });
 
   it("an https URL, bare or in [text](url)", () => {
@@ -91,7 +88,7 @@ describe("link detection at a position", () => {
   it("parseWikilinkBody drops the alias and splits the anchor", () => {
     expect(parseWikilinkBody("A|b#c")).toEqual({ label: "A" });
     expect(parseWikilinkBody("A#H  two")).toEqual({ label: "A", heading: "H two" });
-    expect(parseWikilinkBody("A#^")).toEqual({ label: "A" });
+    expect(parseWikilinkBody("A#^")).toEqual({ label: "A", heading: "^" });
   });
 });
 
@@ -225,14 +222,14 @@ describe("following", () => {
     expect(env.openWikilink).not.toHaveBeenCalled();
   });
 
-  it("a same-note heading / old ^block target (the anchor's id) scrolls the editor instead of opening", () => {
-    const doc = "[[#Goals]] [[Self#^b2]]\n\n# Goals\n\nsome text\n";
+  it("a same-note heading scrolls the editor instead of opening; an old `[[#^id]]` goes nowhere", () => {
+    const doc = "[[#Goals]] [[#^b2]]\n\n# Goals\n\nsome text\n";
     const { view, env } = setup(doc, "self", [{ id: "b2", from: doc.indexOf("some text"), to: doc.length - 1 }]);
     view.scrollDOM.scrollTop = 0;
     expect(followLink(view, linkAt(view.state, 3)!, env)).toBe(true);
     expect(view.state.selection.main.head).toBe(doc.indexOf("# Goals"));
-    expect(followLink(view, linkAt(view.state, doc.indexOf("Self"))!, env)).toBe(true);
-    expect(view.state.selection.main.head).toBe(doc.indexOf("some text"));
+    expect(followLink(view, linkAt(view.state, doc.indexOf("#^b2"))!, env)).toBe(false);
+    expect(view.state.selection.main.head).toBe(doc.indexOf("# Goals"));
     expect(env.openWikilink).not.toHaveBeenCalled();
   });
 
@@ -243,13 +240,12 @@ describe("following", () => {
     expect(env.openWikilink).toHaveBeenCalledWith("Other", "other");
   });
 
-  it("anchorPosition finds ATX and setext headings and anchored paragraphs, and ignores a prefix of an id", () => {
+  it("anchorPosition finds ATX and setext headings", () => {
     const doc = "Title\n=====\n\n## A  b ##\n\npara one\npara two\n";
-    const state = stateOf(doc, 0, [{ id: "x1", from: doc.indexOf("para one"), to: doc.indexOf("para one") + 8 }, { id: "x", from: doc.indexOf("para two"), to: doc.length - 1 }]);
+    const state = stateOf(doc, 0);
     expect(anchorPosition(state, { heading: "title" })).toBe(0);
     expect(anchorPosition(state, { heading: "a b" })).toBe(state.doc.toString().indexOf("## A"));
-    expect(anchorPosition(state, { blockId: "x" })).toBe(state.doc.toString().indexOf("para two"));
-    expect(anchorPosition(state, { blockId: "x2" })).toBeNull();
+    expect(anchorPosition(state, { heading: "nope" })).toBeNull();
   });
 });
 

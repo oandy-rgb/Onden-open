@@ -79,6 +79,8 @@ export type ImportResult = Partial<DrawingReport> & {
   pdfs_imported?: number;
   images_reused?: number;
   image_refs_unresolved?: number;
+  /** Links to a paragraph (`[[Note#^id]]`) that matched no paragraph: they stay as written. */
+  paragraph_links_unmatched?: number;
   images_skipped?: number;
   skipped_images?: Array<{ path: string; reason: "too_large" | "unreadable" }>;
   image_urls?: Record<string, string | null>;
@@ -212,7 +214,7 @@ export function planImportBatches(files: FolderImportFile[], targetBytes = BATCH
 }
 
 const COUNTS = ["imported", "updated", "unchanged", "skipped", "folders", "folders_reused", "folders_skipped",
-  "images_imported", "pdfs_imported", "images_reused", "image_refs_unresolved", "images_skipped", "collections_imported",
+  "images_imported", "pdfs_imported", "images_reused", "image_refs_unresolved", "paragraph_links_unmatched", "images_skipped", "collections_imported",
   "collection_rows_imported", "collection_rows_skipped", "collection_bodies_attached", "unsupported_files",
   "checkboxes_not_tasks", "checkboxes_with_dates", "relations_resolved", "relations_unresolved"] as const;
 

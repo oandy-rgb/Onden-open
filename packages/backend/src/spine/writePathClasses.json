@@ -1393,6 +1393,17 @@
   }
  },
  "browserBoot": {
+  "repairBlockMarkers": {
+   "class": "event+stamp",
+   "seen": "derived",
+   "note": "called by the periodic job block-marker-repair (browser/worker.ts), not at start: ordinary note writes (systemJobs block-marker-repair). Not run here; read from services/blockMarkerRepair.ts"
+  },
+  "runOnHost": {
+   "class": "none",
+   "seen": "static",
+   "note": "runs one database step of a pass through the worker's queue; writes nothing itself",
+   "notRun": "nothing to run: a read, a check, a constant or a handle; it writes nothing"
+  },
   "mayBeSaidDone": {
    "class": "none",
    "seen": "static",

@@ -29,11 +29,13 @@ export function writesDirectlyIn(actor: ActorCtx, spaceId: string | null): boole
   return !scope || (spaceId !== null && (scope.directSpaceIds?.includes(spaceId) ?? false));
 }
 
-/** One write's memory between its two asks: what the written notes fetched from outside before it. */
-type HeldOutside = { workspaceId: string; had: Set<string> };
-/** What the notes `noteIds` make a browser fetch from outside Onden, one entry per note and address. Spine does not read
- *  what a note shows or its properties: services/outsideContentRead.ts answers, and registers itself here. */
-type OutsideContentReader = (workspaceId: string, noteIds: readonly string[]) => Promise<string[]>;
+/** One write's memory between its two asks: what the written notes held before it that a person must look at. */
+type HeldOutside = { workspaceId: string; had: Set<string>; marked?: string };
+/** What the notes `noteIds` hold that an AI's direct write may not bring about: `fetched`, what they make a browser fetch
+ *  from outside Onden (may only shrink), one entry per note and address; `marked`, their `{{skill}}` and `{{memory}}` blocks
+ *  (may not change at all), one entry per block. Spine does not read what a note shows or its properties:
+ *  services/outsideContentRead.ts answers, and registers itself here. */
+type OutsideContentReader = (workspaceId: string, noteIds: readonly string[]) => Promise<{ fetched: string[]; marked: string[] }>;
 let outsideContent: OutsideContentReader | null = null;
 export function registerOutsideContentReader(reader: OutsideContentReader): void {
   outsideContent = reader;
@@ -70,7 +72,7 @@ async function written(authority: Authority, target: WrittenTarget): Promise<{ n
 /** Throws `suggest_only` unless every space this write touches is one the AI writes directly. `done`: the change is made, so a
  *  write that names no space at all is refused now. Call inside the write's transaction, after assertWriteModeAllows.
  *  `held`, the same for the two asks of one write: after it, anything the notes fetch from outside that they did not
- *  before throws OutsideContentError. */
+ *  before, or a `{{skill}}` or `{{memory}}` block added, removed or reworded, throws OutsideContentError. */
 export async function assertWritesDirectly(actor: ActorCtx, authority: Authority, target: WrittenTarget, done: boolean, held?: HeldOutside): Promise<void> {
   if (!aiScope(actor) || SUGGEST_MODE_EVENTS.includes(target.eventType)) return;
   // A tag is in no space. Making one from a note's text belongs to that note's write, which is checked here itself.
@@ -83,7 +85,10 @@ export async function assertWritesDirectly(actor: ActorCtx, authority: Authority
   if (!held) return;
   if (!outsideContent) throw new Error("no outside-content reader is registered (services/outsideContentRead.ts)");
   const ids = [...new Set(notes.filter((id) => isUuid(id)))];
-  const now = ids.length ? await outsideContent(held.workspaceId, ids) : [];
-  if (!done) for (const item of now) held.had.add(item);
-  else if (now.some((item) => !held.had.has(item))) throw new OutsideContentError();
+  const now = ids.length ? await outsideContent(held.workspaceId, ids) : { fetched: [], marked: [] };
+  const marked = JSON.stringify([...now.marked].sort());
+  if (!done) {
+    for (const item of now.fetched) held.had.add(item);
+    held.marked = marked;
+  } else if (now.fetched.some((item) => !held.had.has(item)) || marked !== held.marked) throw new OutsideContentError();
 }

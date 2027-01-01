@@ -89,22 +89,36 @@ export async function createBlockLink(input: {
 
     const words = blockLinkText(input.suggestedText ?? blockExcerptOf(target.markdown.slice(start)) ) || blockLinkText(target.title);
     const prefix = targetNoteId === sourceNoteId ? "" : target.title;
-    let text = words;
-    for (let n = 2; n < 50; n++) {
-      const key = bindingKey(`${prefix}/${text}`);
-      const taken = (await q<{ anchor_id: string }>(
-        `SELECT anchor_id FROM block_link_bindings WHERE workspace_id = $1 AND note_id = $2 AND link_text = $3`, [workspaceId, sourceNoteId, key],
-      )).rows[0];
-      if (!taken) {
-        await q(`INSERT INTO block_link_bindings (workspace_id, note_id, link_text, anchor_id) VALUES ($1, $2, $3, $4)`, [workspaceId, sourceNoteId, key, anchorId]);
-        break;
-      }
-      if (taken.anchor_id === anchorId) break;
-      text = `${words} ${n}`;
-    }
-    await recordLinkBound(workspaceId, sourceNoteId, anchorId, targetNoteId, actor);
-    return { anchorId, link: `${prefix}/${text}`, linkText: text };
+    const picked = pickPartLink(await bindingsOfNote(workspaceId, sourceNoteId), prefix, words, anchorId);
+    if (!picked) throw new BlockLinkError(422, "nothing to link at that place");
+    await saveBinding(workspaceId, sourceNoteId, picked.key, anchorId, targetNoteId, actor);
+    return { anchorId, link: `${prefix}/${picked.text}`, linkText: picked.text };
   });
+}
+
+/** The bindings of the links written in `noteId`: link text (as a key) to the anchor it means. */
+export async function bindingsOfNote(workspaceId: string, noteId: string): Promise<Map<string, string>> {
+  return new Map((await bindingRowsForNotes(workspaceId, [noteId])).map((b) => [b.link_text, b.anchor_id]));
+}
+
+/** The words a link `[[notePart/words]]` to `anchorId` takes in a note whose bindings are `taken`: `words`, numbered
+ *  when they already mean another paragraph there. Null when no such text is free. The caller adds `key` to `taken`
+ *  when it picks several links before saving them. */
+export function pickPartLink(taken: ReadonlyMap<string, string>, notePart: string, words: string, anchorId: string): { text: string; key: string } | null {
+  for (let n = 1; n < 50; n++) {
+    const text = n === 1 ? words : `${words} ${n}`;
+    const key = bindingKey(`${notePart}/${text}`);
+    const have = taken.get(key);
+    if (have === undefined || have === anchorId) return { text, key };
+  }
+  return null;
+}
+
+/** Saves the binding of a link written in `sourceNoteId` (one already there is left) and records it. */
+export async function saveBinding(workspaceId: string, sourceNoteId: string, key: string, anchorId: string, targetNoteId: string, actor: ActorCtx): Promise<void> {
+  await q(`INSERT INTO block_link_bindings (workspace_id, note_id, link_text, anchor_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+    [workspaceId, sourceNoteId, key, anchorId]);
+  await recordLinkBound(workspaceId, sourceNoteId, anchorId, targetNoteId, actor);
 }
 
 /** The valid anchor already on the part starting at `start`, if any. */

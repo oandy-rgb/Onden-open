@@ -16,7 +16,7 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 import { readerHtmlAsOneBlock } from "../lib/readerHtml";
 import type { WikilinkNode, WikilinkSource } from "../lib/wikilinks";
 
-type OpenLink = (slug: string, nodeId: string | null, blockId?: string, heading?: string) => void;
+type OpenLink = (slug: string, nodeId: string | null, heading?: string) => void;
 
 /** A note's text, read in the app: its [[links]] and ![[embeds]] resolve among
  *  `nodes` (a link to no note is dimmed) from the note `from`, a click goes to
@@ -84,7 +84,7 @@ export function ReaderArticle({ children, resolveImage }: { children: string; re
  *  siteFrame/siteMarkdown. */
 export function makeMarkdownRenderer(
   nodes: Array<WikilinkNode & { query_blocks?: readonly FrozenQueryBlock[] }>,
-  navigateTo: (id: string, blockId?: string, heading?: string) => void,
+  navigateTo: (id: string, heading?: string) => void,
   resolveImage?: (src: string) => string,
 ): (markdown: string, fromId?: string | null) => ReactNode {
   // A body that names no page finds a block's frozen result on any page that
@@ -98,9 +98,8 @@ export function makeMarkdownRenderer(
       nodes={nodes}
       // The page's own frozen query results (D113).
       queryBlocks={fromId ? nodeIndexOf(nodes).get(fromId)?.query_blocks ?? [] : everyBlock}
-      // Forward the optional `^block-id` (W2 P2) / heading so the host can
-      // scroll to it.
-      onNavigate={(slug, nodeId, blockId, heading) => { if (nodeId) navigateTo(nodeId, blockId, heading); }}
+      // Forward the heading so the host can scroll to it.
+      onNavigate={(slug, nodeId, heading) => { if (nodeId) navigateTo(nodeId, heading); }}
       resolveImage={resolveImage}
       profile="published"
       linkStyle="published"

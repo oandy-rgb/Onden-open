@@ -78,6 +78,8 @@ export type Editor = {
    *  `TypingPace`). */
   asks: number;
   answered: number;
+  /** The writer of the record this editor goes on with (a left room's, on the device and unsent before the record is open). */
+  resume: string | undefined;
   /** The draft keeps the body now (`giveBack`): nothing is opened or recorded for this one any more. */
   givenBack: boolean;
 };
@@ -154,7 +156,7 @@ export function makeDraftTyping(seam: TypingSeam) {
 
   /** A send of the note waits for `done`: the words are not on the device yet. */
   const holdSends = (noteId: string, done: Promise<unknown>) => void record().then((m) => m.holdSends(noteId, done), () => {});
-  const unsentOf = (editor: Editor) => (editor.session ? editor.session.unsent : editor.shown !== editor.start);
+  const unsentOf = (editor: Editor) => (editor.session ? editor.session.unsent : !!editor.resume || editor.shown !== editor.start);
 
   function mark(noteId: string, editor: Editor, status: TypingStatus): void {
     if (editor.status === status || editorOf(noteId) !== editor) return;
@@ -178,15 +180,16 @@ export function makeDraftTyping(seam: TypingSeam) {
     await record().then((m) => m.deliver(core, noteId, editor)).catch(warn("typing not sent"));
   }
 
-  /** `given`: `text` is what to build on, whatever a closed editor of the note showed. */
-  function join(noteId: string, text: string, day = todayId(), given = false): void {
+  /** `given`: `text` is what to build on, whatever a closed editor of the note showed. `resume`: `text` is what this record of the
+   *  device draws, which goes on in this editor. */
+  function join(noteId: string, text: string, day = todayId(), given = false, resume?: string): void {
     if (editorOf(noteId)) return;
     const note = of(noteId);
     const before = given ? undefined : note.left;
     const start = lines(before?.text ?? text);
     const editor: Editor = {
-      shown: start, start, early: [], session: null, opening: Promise.resolve(), status: before ? "queued" : "saved", refusals: 0,
-      unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), asks: 0, answered: 0, givenBack: false,
+      shown: start, start, early: [], session: null, opening: Promise.resolve(), status: resume ? "unsaved" : before ? "queued" : "saved", refusals: 0,
+      unregister: null, converge: null, leaving: null, debounce: createSaveDebounce(SAVE_DEBOUNCE_MS.overview), asks: 0, answered: 0, givenBack: false, resume,
     };
     note.base ??= start;
     note.editor = editor;
@@ -258,6 +261,8 @@ export function makeDraftTyping(seam: TypingSeam) {
 
     join,
     leave,
+    /** Words were left on the device for a note no editor shows: sent now, or by the queue's row for them. */
+    sendLeft: (noteId: string): Promise<void> => record().then((m) => m.sendOut(noteId)).catch(warn("typing not sent")),
     /** The draft keeps the body of a closed note now: its unsent words are not shown from here any more. */
     forget(noteId: string): void {
       const note = held.get(noteId);

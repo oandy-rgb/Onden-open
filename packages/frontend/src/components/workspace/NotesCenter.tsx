@@ -59,7 +59,7 @@ export default function NotesCenter({
         <PaneEditor
           home={{ onOpenNode: openNote, onOpenTagView: openTag, onOpenModule: openModule,
             onOpenToday: () => void openDailyNote(), onSetTodayMood: setTodayMood }}
-          onOpenWikilink={(label, targetId, blockId) => void overview.openWikilink(label, targetId, overview.overviewSelectedNode, blockId)}
+          onOpenWikilink={(label, targetId) => void overview.openWikilink(label, targetId, overview.overviewSelectedNode)}
           onCreateFirst={create}
           onFollowLink={focus.followLink}
           nodeVersions={nodeVersions}

@@ -13,7 +13,8 @@ import backupRouter from "../routes/backup.js";
 import nodesRouter from "../routes/nodes.js";
 import { openBackupUpload, type BackupReader } from "../services/backupFile.js";
 import { withFreeBlockIds } from "../services/backupBlockIds.js";
-import { applyRestore, RestoreAbandoned } from "../services/backupRestore.js";
+import { applyRestore, previewBackupRestore, RestoreAbandoned } from "../services/backupRestore.js";
+import { repairBlockMarkers } from "../services/blockMarkerRepair.js";
 import { ensureBlockAnchor } from "../services/blockAnchors/index.js";
 import { importObsidian } from "../modules/importers/obsidian/import.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
@@ -106,8 +107,10 @@ describe.skipIf(!isTestDatabase())("the same paragraph id twice", () => {
     const [one, two, three, index] = await Promise.all(["One", "Two", "Three", "Index"].map((t) => read(place, t, space)));
     const ids = [idOn(one!, "first words"), idOn(two!, "second words"), idOn(three!, "third words")];
     expect(new Set(ids).size).toBe(3);
-    expect(two!.markdown).toContain(`see [[#^${ids[1]}]]`);
-    expect(index!.markdown.trim()).toBe(`[[One#^${ids[0]}]] [[Two#^${ids[1]}]] [[Three#^${ids[2]}|3]] \`[[Two#^eapply]]\``);
+    // The restore turns the old links into part links bound to the renamed anchors; one in code stays.
+    expect(two!.markdown).toContain("see [[/second words]]");
+    expect(index!.markdown.trim()).toBe("[[One/first words]] [[Two/second words]] [[Three/third words|3]] `[[Two#^eapply]]`");
+    expect((await binding(index!.id)).sort()).toEqual([...ids].sort());
   }
 
   it("moving to another workspace keeps all three paragraphs, and the links follow", async () => {
@@ -256,7 +259,7 @@ describe.skipIf(!isTestDatabase())("the same paragraph id twice", () => {
       await restore(place, zip, "merge");
       const came = await read(place, citingToo ? "Citing（" : "Citing");
       expect(idOn(await read(place, "Target（"), "a paragraph")).not.toBe(x);
-      expect(came.markdown).toContain(`[[Target#^${x}]]`);
+      expect(came.markdown).toContain("[[Target/a paragraph]] see [[Target/a paragraph]]");
       expect(await binding(came.id)).toEqual([x]);
     });
   }
@@ -286,7 +289,7 @@ describe.skipIf(!isTestDatabase())("the same paragraph id twice", () => {
     expect(next).not.toBe("eapply");
     const id = came.id;
     expect((await read(target, "Index")).markdown.trim()).toBe(
-      `[[two-words#^${next}]] [[deux#^${next}]] [[onden://node/${id}#^${next}]] [t](onden://node/${id}#^${next}) \`[t](onden://node/${id}#^eapply)\``);
+      `[[two-words/second words]] [[deux/second words]] [[onden://node/${id}/second words]] [t](onden://node/${id}#^${next}) \`[t](onden://node/${id}#^eapply)\``);
   });
 
   it("a folder whose files share an id keeps every paragraph, and importing it again changes nothing", async () => {
@@ -303,12 +306,138 @@ describe.skipIf(!isTestDatabase())("the same paragraph id twice", () => {
       const [one, two, index] = await Promise.all(["One", "Two", "Index"].map((t) => read(target, t)));
       const ids = [idOn(one!, "first words"), idOn(two!, "second words")];
       expect(ids[1]).not.toBe(ids[0]);
-      expect(two!.markdown).toContain(`see [[#^${ids[1]}]]`);
-      expect(index!.markdown.trim()).toBe(`[[One#^${ids[0]}]] [[Two#^${ids[1]}]]`);
+      expect(two!.markdown).toContain("see [[/second words]]");
+      expect(index!.markdown.trim()).toBe("[[One/first words]] [[Two/second words]]");
       return ids;
     };
     const first = await check();
     expect(await run()).toMatchObject({ imported: 0, updated: 0, unchanged: 3 });
     expect(await check()).toEqual(first);
+  });
+  it("a folder sent as several requests: a link whose paragraph comes later is converted by the last pass and counted there only", async () => {
+    const target = await newWorkspace();
+    const source = { id: randomUUID(), name: "vault" };
+    type Files = Array<{ path: string; content: string }>;
+    const send = async (files: Files, extra: { relations_later?: boolean; relations_only?: boolean } = {}) =>
+      (await importObsidian(target.owner, async () => ({ files, source, upsert: true, ...extra }))) as { paragraph_links_unmatched?: number; relations_pending?: string[]; updated?: number; unchanged?: number };
+    const index = { path: "v/Index.md", content: "[[Far#^zz9]] [[Nowhere#^nn1]]\n" };
+    const far = { path: "v/Far.md", content: "far words ^zz9\n" };
+    const first = await send([index], { relations_later: true });
+    expect(first.paragraph_links_unmatched).toBe(0);
+    expect(first.relations_pending).toEqual(["v/Index.md"]);
+    await send([far], { relations_later: true });
+    const last = await send([index], { relations_only: true });
+    expect(last.paragraph_links_unmatched).toBe(1);
+    expect((await read(target, "Index")).markdown.trim()).toBe("[[Far/far words]] [[Nowhere#^nn1]]");
+    // the file again is unchanged: the last pass moved the import's baseline to the converted note
+    expect(await send([index, far])).toMatchObject({ updated: 0, unchanged: 2 });
+  });
+  type Answer = { relations_pending?: string[]; paragraph_links_unmatched?: number; conflicts?: Array<{ reason: string }>; updated?: number; unchanged?: number };
+  const vault = (target: Place) => {
+    const source = { id: randomUUID(), name: "vault" };
+    return async (files: Array<{ path: string; content: string }>, extra: { relations_later?: boolean; relations_only?: boolean } = {}) =>
+      (await importObsidian(target.owner, async () => ({ files, source, upsert: true, ...extra }))) as Answer;
+  };
+  const index = { path: "v/Index.md", content: "[[Far#^zz9]] [[Nowhere#^nn1]]\n" };
+  const far = { path: "v/Far.md", content: "far words ^zz9\n" };
+
+  it("words typed into a note between two batches of a folder stay when the folder is imported again", async () => {
+    const target = await newWorkspace();
+    const send = vault(target);
+    await send([index], { relations_later: true });
+    const { id, markdown } = await read(target, "Index");
+    const res = await app(target.owner).request(`/api/nodes/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markdown: `${markdown}my own words\n` }) });
+    expect(res.status, await res.clone().text()).toBe(200);
+    await send([far], { relations_later: true });
+    await send([index], { relations_only: true });
+    const again = await send([{ ...index, content: `${index.content}a new line in the file\n` }, far]);
+    expect(again.conflicts).toEqual([expect.objectContaining({ reason: "local_changes" })]);
+    expect((await read(target, "Index")).markdown).toContain("my own words");
+  });
+
+  it("a folder imported again after the background pass looked at a half-imported note converts its link and counts the rest", async () => {
+    const target = await newWorkspace();
+    const send = vault(target);
+    await send([index], { relations_later: true });
+    await repairBlockMarkers({ workspaceId: target.ws });
+    expect((await send([index, far])).paragraph_links_unmatched).toBe(1);
+    expect((await read(target, "Index")).markdown.trim()).toBe("[[Far/far words]] [[Nowhere#^nn1]]");
+    expect(await send([index, far])).toMatchObject({ updated: 0, unchanged: 2, paragraph_links_unmatched: 1 });
+  });
+
+  it("the background pass between two batches does not make the last pass skip a waiting note", async () => {
+    const target = await newWorkspace();
+    const send = vault(target);
+    await send([index], { relations_later: true });
+    await repairBlockMarkers({ workspaceId: target.ws });
+    await send([far], { relations_later: true });
+    expect((await send([index], { relations_only: true })).paragraph_links_unmatched).toBe(1);
+    expect((await read(target, "Index")).markdown.trim()).toBe("[[Far/far words]] [[Nowhere#^nn1]]");
+    expect(await send([index, far])).toMatchObject({ updated: 0, unchanged: 2 });
+  });
+
+  it("a note the background pass rewrote on its own still follows its folder: the last pass counts what stays and a changed file comes in", async () => {
+    const target = await newWorkspace();
+    const send = vault(target);
+    await send([index], { relations_later: true });
+    await send([far], { relations_later: true });
+    await repairBlockMarkers({ workspaceId: target.ws });
+    expect((await send([index], { relations_only: true })).paragraph_links_unmatched).toBe(1);
+    expect(await send([index, far])).toMatchObject({ updated: 0, unchanged: 2 });
+    const again = await send([{ ...index, content: `${index.content}a new line in the file\n` }, far]);
+    expect(again).toMatchObject({ updated: 1, conflicts: [] });
+    expect((await read(target, "Index")).markdown).toContain("a new line in the file");
+  });
+
+  it("a file put back to an earlier version, after one with no old link, comes in again", async () => {
+    const target = await newWorkspace();
+    const send = vault(target);
+    const first = { ...index, content: "[[Far#^zz9]]\nold line\n" };
+    await send([first, far]);
+    expect(await send([{ ...index, content: "new text, no link\n" }, far])).toMatchObject({ updated: 1, unchanged: 1 });
+    expect(await send([first, far])).toMatchObject({ updated: 1, unchanged: 1, conflicts: [] });
+    expect((await read(target, "Index")).markdown).toContain("old line");
+    expect(await send([first, far])).toMatchObject({ updated: 0, unchanged: 2 });
+  });
+
+  it("a link a batch already counted as unmatched is not counted again by the last pass of a note with a relation to link", async () => {
+    const target = await newWorkspace();
+    const send = vault(target);
+    const words = { path: "v/Far.md", content: "- [ ] ^zz9\n" };
+    const related = { path: "v/Index.md", content: "---\nid: 11111111-1111-4111-8111-111111111111\nupdated_at: 2026-01-01 00:00:00\nrelated: \"[[Later]]\"\n---\n[[Far#^zz9]]\n" };
+    const first = await send([words, related], { relations_later: true });
+    expect(first).toMatchObject({ paragraph_links_unmatched: 1, relations_pending: ["v/Index.md"] });
+    expect((await send([related], { relations_only: true })).paragraph_links_unmatched).toBe(0);
+  });
+
+  it("the background pass gives the host one step per note, so a waiting request is served between notes", async () => {
+    const place = await newWorkspace();
+    for (let i = 0; i < 3; i++) {
+      const id = await note(place, `Step ${i}`, "words\n");
+      await seedQ(`UPDATE content_nodes SET markdown = $2, anchor_form = 0 WHERE id = $1`, [id, `words ^st${i}\n\n[[#^st${i}]]\n`]);
+    }
+    let steps = 0;
+    const report = await repairBlockMarkers({ workspaceId: place.ws, step: (job) => { steps++; return job(); } });
+    expect(report.links.linksRewritten).toBe(3);
+    expect(steps).toBeGreaterThanOrEqual(6); // three notes, converted and then their links rewritten
+  });
+
+  it("merging an old backup into the notes it was taken from reads the backup a fixed number of times per note", async () => {
+    const place = await newWorkspace();
+    const count = 12;
+    // notes as an install before the upgrade holds them: `^id` marks in the text, old links, not converted yet
+    for (let i = 0; i < count; i++) {
+      const id = await note(place, `Old ${i}`, `words of ${i}\n`);
+      await seedQ(`UPDATE content_nodes SET markdown = $2, anchor_form = 0 WHERE id = $1`, [id, `words of ${i} ^old${i}\n\nsee [[Old ${(i + 1) % count}#^old${(i + 1) % count}]]\n`]);
+    }
+    const zip = await download(place);
+    // the upgrade job then converts every note here: each one's text now differs from the backup's
+    await repairBlockMarkers({ workspaceId: place.ws });
+    const opened = await openBackupUpload(place.owner.id, await upload(place, zip));
+    let reads = 0;
+    const counting: BackupReader = { ...opened, readNote: (id) => { reads++; return opened.readNote(id); } };
+    const preview = await previewBackupRestore(place.owner, place.ws, counting, "merge", place.personal, null);
+    expect(preview.counts.notes_unchanged).toBe(count);
+    expect(reads).toBeLessThan(8 * count);
   });
 });

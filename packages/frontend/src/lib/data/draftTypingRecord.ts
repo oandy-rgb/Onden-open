@@ -58,7 +58,7 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   }
   await after;
   if (editor.givenBack) return;
-  const attempt = () => openTyping(noteId, { text, day });
+  const attempt = () => openTyping(noteId, { text, day, resume: editor.resume });
   const session = await attempt().catch(attempt);
   if (editor.givenBack) { await session.close(); return; }
   editor.session = session;

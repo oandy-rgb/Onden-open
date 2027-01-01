@@ -42,6 +42,11 @@ vi.mock("../../lib/localDb", () => ({
 }));
 
 const NOTE = "n";
+/** The text of the typing record a room's editor keeps on the device (typingRecord.ts `roomTypingTail`), or null. */
+const roomTail = (writer: string): string | null => {
+  const key = Object.keys(localStorage).find((k) => k.includes("onden.typing.tail:") && k.includes(writer));
+  return key ? (JSON.parse(localStorage.getItem(key)!) as { record?: { screen: string } }).record?.screen ?? null : null;
+};
 export const row = (markdown: string) => ({ id: NOTE, title: "T", slug: "t", markdown, source_type: "manual" as const, node_type: "content" as const });
 const offline = () => Object.assign(new TypeError("offline"), { collab: "offline" as const });
 
@@ -65,13 +70,18 @@ export class NoteServer {
     vi.stubGlobal("IDBKeyRange", IDBKeyRange);
     locks();
   }
-  private store: RoomStore = { write: async ({ base, text }) => ({ markdown: this.save(text, base), eventId: String(++this.event) }) };
+  private store: RoomStore = { write: async ({ base, text, typing }) => {
+    const markdown = this.save(text, base);
+    this.typing.mark(typing ?? []);
+    return { markdown, eventId: String(++this.event) };
+  } };
 
   save(text: string, base: string): string {
     const { merged, conflicts } = mergeBody(base, text, this.body);
     // lines both changed: the real save keeps the writer's and puts the other's in the inbox, where the person is asked
     for (const c of conflicts) conflicted.push({ markdown: c.current });
     this.typing.hold(base, text, merged);
+    this.typing.mark(this.room?.writesIn(text) ?? []);
     return (this.body = merged);
   }
   /** An ordinary PATCH from a page: the room hears of it, as announceBodyCommitted tells it. */
@@ -82,14 +92,28 @@ export class NoteServer {
     return this.body;
   }
   /** A save of recorded typing (services/typingDelivery.ts). */
-  takeTyping(markdown: string, typing: Parameters<TypingDesk["take"]>[1]): Promise<TypingAnswer> {
-    return this.typing.take(markdown, typing, () => this.body, (text, base) => this.patch(text, base));
+  async takeTyping(markdown: string, typing: Parameters<TypingDesk["take"]>[1]): Promise<TypingAnswer> {
+    this.deliveries++;
+    const room = this.room && !this.room.isClosed ? this.room : null;
+    if (room) {
+      for (const writer of typing.after) await room.seal(writer);
+      await room.flush();
+      const taken = await this.typing.takenByRoom(room, markdown, typing);
+      if (taken) return { markdown: this.body, typing_taken: taken };
+    }
+    const answer = await this.typing.take(markdown, typing, () => this.body, (text, base) => this.patch(text, base));
+    if (room && !answer.error) await room.seal(typing.writer);
+    return answer;
   }
+  /** How many saves of recorded typing reached this server, and how many lists were handed back to its rooms. */
+  deliveries = 0;
+  handBacks = 0;
   open(): Room {
     if (!this.room || this.room.isClosed) this.room = new Room(NOTE, this.body, String(this.event), this.store, this.timing, undefined, createRoomEngine(rooms.kind, this.body, { maxLength: 1e7 }));
     return this.room;
   }
   async handBack(clientId: string, version: number, changes: unknown[]): Promise<boolean> {
+    this.handBacks++;
     const room = this.room?.authorOf(clientId) ? this.room : this.retired.find((r) => r.authorOf(clientId));
     if (!room) return false;
     const stored = await room.handBack(clientId, version, changes);
@@ -238,6 +262,8 @@ export class Page {
   online = true;
   /** The server answers every save of recorded typing with an error of its own (503); joining the room still works. */
   typingDown = false;
+  /** Every send to the room fails while its frames still arrive. */
+  sendDown = false;
   /** The sign-in ran out (or another tab signed in as someone else): every request is answered 401, and an ordinary save waits
    *  in the queue until the person signs in again (`reconnect`). */
   signedOut = false;
@@ -419,13 +445,14 @@ export class Page {
           room = this.server.open();
           const joined = room.join({ actorId: this.name, name: this.name, tokenId: undefined }, true, () => {});
           if (this.device && joined.doc !== this.device.body) { room.leave(joined.member.client_id); throw Object.assign(new Error("closed"), { collab: "behind" }); }
-          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history) } : {}) };
+          return { ...(this.device ? { own_copy: true as const } : {}), client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: true, participants: joined.participants, ...(room.engine.follows ? { engine: room.engine.follows, history: structuredClone(joined.history), ...(joined.typing ? { typing: joined.typing } : {}) } : {}) };
         });
         await this.meanwhile("join");
         return answer;
       },
       send: (_n, clientId, version, changes, key) => gate(() => {
-        this.sent.push({ text: this.view.state.doc.toString(), record: m.leave.leftRecords.entries().find(([, r]) => r.clientId === clientId)?.[1].text ?? null });
+        if (this.sendDown) throw offline();
+        this.sent.push({ text: this.view.state.doc.toString(), record: m.leave.leftRecords.entries().find(([, r]) => r.clientId === clientId)?.[1].text ?? roomTail(clientId) });
         if (room.isClosed) throw Object.assign(new Error("closed"), { collab: "behind" });
         const r = room.submit(clientId, version, changes, key);
         if (!r.ok) throw Object.assign(new Error(r.reason), { collab: "behind" });
@@ -532,7 +559,7 @@ export class Page {
   disconnect(): void { this.online = false; this.run(() => this.down?.()); this.frames = null; }
 
   async reconnect(): Promise<void> {
-    this.online = true; this.cut = "none"; this.signedOut = false;
+    this.online = true; this.cut = "none"; this.signedOut = false; this.sendDown = false;
     if (this.device) { this.device.linked = true; await this.device.exchange(); }
     this.sendTypingSoon();
     for (const save of this.queue.splice(0)) await this.server.patch(save.text, save.base);
@@ -675,8 +702,8 @@ export async function settle(server: NoteServer, all: Page[]): Promise<void> {
 
 export const times = (text: string, line: string) => text.split(line).length - 1;
 
-/** The sentence a page shows when it keeps a version in the recovery panel instead of writing it (draftRoomHold finish). */
-const KEPT_NOTICE = "Some of what you typed could not be matched with the shared note. Nothing was overwritten: your version is kept here for you to copy.";
+/** What a page says when it keeps a version in the recovery panel instead of writing it (lib/data/keptWords.ts). */
+const KEPT_NOTICE = /^Some of what you typed could not be (matched with the shared note|saved into the note)\. Nothing was overwritten: your version is kept here for you to copy\.$/;
 
 /** A tab killed without a page event loses what it typed in its last moments: the device keeps typing a short while after the
  *  key (draftRoomHold WRITE_EVERY_MS, as draftJournal does for the ordinary save), not on every key. Lines typed that close to a
@@ -693,7 +720,7 @@ export function checkLines(server: NoteServer, all: Page[], typed: string[], lab
     // in the recovery panel, and the person was told so
     if (keptVersions.some((k) => k.markdown.includes(line))) {
       inKept++;
-      expect(told, `${label}: "${line}" was kept but nobody was told`).toContain(KEPT_NOTICE);
+      expect(told, `${label}: "${line}" was kept but nobody was told`).toContainEqual(expect.stringMatching(KEPT_NOTICE));
       continue;
     }
     // two writers changed the same line: the save asks the person about the other version (the merge's own way, not this change's)
@@ -715,7 +742,10 @@ export const once = (server: NoteServer, ...lines: string[]) => {
 export const onceOnly = (server: NoteServer, ...lines: string[]) => {
   for (const line of lines) expect(times(server.body, line) + (keptVersions.some((k) => k.markdown.includes(line)) ? 1 : 0), `${line} in ${JSON.stringify(server.body)} kept ${JSON.stringify(keptVersions)}`).toBe(1);
 };
-export const records = (user = "") => Object.keys(localStorage).filter((key) => key.includes("onden.collab.left:") && key.includes(user && `user-${user}`)).map((key) => localStorage.getItem(key) ?? "").join("");
+export const records = (user = "") => Object.keys(localStorage).filter((key) => /onden\.(collab\.left|typing\.tail):/.test(key) && key.includes(user && `user-${user}`)).map((key) => localStorage.getItem(key) ?? "").join("");
+
+/** Whether what leaves a room goes as a typing record (lib/data/draftRoomHold.ts), not as the list (roomLeave.ts). */
+export const asRecords = () => RECORDS_TYPING && rooms.kind === "eg-walker";
 
 /** Tabs of one person share its storage; the test's browser has no Web Locks, as on a plain http address. */
 export async function tabs(...names: string[]) {

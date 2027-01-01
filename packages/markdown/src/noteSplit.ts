@@ -182,7 +182,7 @@ export function splitBlocked(b: SplitBlockers): boolean {
   return b.links.notes.length + b.links.hidden_count + b.own_links + b.paragraphs > 0 || b.pages;
 }
 
-type LinkSeen = { target: string; heading: string | null; blockId: string | null };
+type LinkSeen = { target: string; heading: string | null };
 
 /** The `[[…]]` / `![[…]]` of `text` outside fenced code, read as target and anchor. */
 function linksOf(text: string): LinkSeen[] {
@@ -195,7 +195,7 @@ function linksOf(text: string): LinkSeen[] {
     if (fence(line) === "outside" && line.includes("[[")) {
       for (const m of scanWikilinks(line)) {
         const ref = parseEmbed(m.body);
-        out.push({ target: ref.target, heading: ref.heading, blockId: ref.blockId });
+        out.push({ target: ref.target, heading: ref.heading });
       }
     }
     if (nl === -1) break;
@@ -208,7 +208,7 @@ function linksOf(text: string): LinkSeen[] {
  *  paragraph anchor after `#`, or a part after `/` (`[[筆記/開頭幾個字]]`). Those are what a split moves away. */
 function reachesInto(link: LinkSeen, isNote: (target: string) => boolean): boolean {
   if (link.target === "") return false;
-  if (isNote(link.target)) return link.heading !== null || link.blockId !== null;
+  if (isNote(link.target)) return link.heading !== null;
   return hasLinkPath(link.target) && linkPathReadings(link.target).some((r) => r.note !== "" && isNote(r.note));
 }
 
@@ -216,7 +216,7 @@ function reachesInto(link: LinkSeen, isNote: (target: string) => boolean): boole
  *  heading that stays in the note (`kept`: the first part's headings when it is kept) is still found there. */
 export function linksIntoNote(text: string, isNote: (target: string) => boolean, kept: readonly string[] = []): number {
   const stays = new Set(kept);
-  return linksOf(text).filter((l) => reachesInto(l, isNote) && !(l.blockId === null && l.heading !== null && stays.has(headingKey(l.heading)))).length;
+  return linksOf(text).filter((l) => reachesInto(l, isNote) && !(l.heading !== null && stays.has(headingKey(l.heading)))).length;
 }
 
 /** How many links written in the note itself would point at nothing after the split: a local `[[#Heading]]` whose
@@ -231,14 +231,13 @@ export function brokenOwnLinks(markdown: string, parts: readonly NoteSplitPart[]
     const elsewhere = (heading: string) => { const key = headingKey(heading); return !own.has(key) && parts.some((p) => p !== part && p.headings.includes(key)); };
     for (const link of linksOf(markdown.slice(part.from, part.to))) {
       if (link.target === "") {
-        if (link.blockId !== null) broken++;
         // A heading the note does not have was not found before the split either: not one the split breaks.
-        else if (link.heading !== null && elsewhere(link.heading)) broken++;
+        if (link.heading !== null && elsewhere(link.heading)) broken++;
       } else if (link.target.startsWith("/") && hasLinkPath(link.target)) {
         broken++;
       } else if (reachesInto(link, isNote)) {
         // `[[ThisNote#Heading]]` from a part that stays, to a heading that stays, still finds it.
-        const staysHere = !moved.has(part) && link.blockId === null && link.heading !== null && keptHeadings.includes(headingKey(link.heading));
+        const staysHere = !moved.has(part) && link.heading !== null && keptHeadings.includes(headingKey(link.heading));
         if (!staysHere) broken++;
       }
     }

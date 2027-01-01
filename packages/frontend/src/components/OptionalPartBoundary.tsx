@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportRenderError } from "../lib/reportRenderError";
-import { chunkFailureNotice, isChunkLoadError } from "../lib/lazyWithReload";
+import { MissingPartContext, chunkFailureNotice, isChunkLoadError, onMissingPartsRetry } from "../lib/lazyWithReload";
 
 // A small part of the always-on shell that loads on use (the device notices' wording, the open ⋯ of a note) and that
 // the app can do without. When its file is not on this device (offline before lib/offlineWarmup fetched it, or an
@@ -25,6 +25,11 @@ type State = { missing: boolean; error: Error | null };
 
 export default class OptionalPartBoundary extends Component<Props, State> {
   state: State = { missing: false, error: null };
+  private stop?: () => void;
+
+  componentDidMount() { this.stop = onMissingPartsRetry(() => this.setState({ missing: false })); }
+
+  componentWillUnmount() { this.stop?.(); }
 
   static getDerivedStateFromError(error: Error): State {
     return isChunkLoadError(error) ? { missing: true, error: null } : { missing: false, error };
@@ -38,7 +43,9 @@ export default class OptionalPartBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.error) throw this.state.error;
-    return this.state.missing ? this.props.fallback ?? null : this.props.children;
+    if (this.state.missing) return this.props.fallback ?? null;
+    // No stand-in underneath: the failure comes up to this boundary, which answers it.
+    return <MissingPartContext.Provider value={null}>{this.props.children}</MissingPartContext.Provider>;
   }
 }
 

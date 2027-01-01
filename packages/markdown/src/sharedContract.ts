@@ -723,3 +723,7 @@ export const HIDDEN_FROM_TREE_MAX = 1000;
 export const START_WAY_MAX = 40;
 export const START_VALUE_MAX = 2000;
 export const START_PROJECT_MAX = 500;
+
+/** The most of one `{{memory}}` paragraph a list and a prompt carry; longer words are cut there, so a reader that looks
+ *  the paragraph up again in the note compares this much of it. */
+export const MEMORY_ITEM_CHARS = 600;

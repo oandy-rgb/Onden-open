@@ -18,9 +18,9 @@ const watchLoaded = (onChange: () => void) => { arrived.add(onChange); return ()
 
 export const loadPartLinks = (): Promise<void> => loading ??= import("./blockLinks").then((m) => { loaded = m; arrived.forEach((tell) => tell()); });
 
-// A `[[…]]` and a `/` (a part link `[[Note/words]]`, its embed `![[…]]`) or a `#^` (an old `[[Note#^id]]`) in the text: a cheap guess,
+// A `[[…]]` and a `/` (a part link `[[Note/words]]`, its embed `![[…]]`) in the text: a cheap guess,
 // which only decides whether the module is fetched (once; it is kept), never what a link means.
-export const mayHavePartLinks = (markdown: string): boolean => markdown.includes("[[") && (markdown.includes("/") || markdown.includes("#^"));
+export const mayHavePartLinks = (markdown: string): boolean => markdown.includes("[[") && markdown.includes("/");
 
 /** The part-link reading for a screen that draws `markdown`, or null while it loads / when the text has no such link.
  *  Also redraws when an anchor or binding arrives. */

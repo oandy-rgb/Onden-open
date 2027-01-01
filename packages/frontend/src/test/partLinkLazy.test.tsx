@@ -32,11 +32,11 @@ describe("the part-link module loads on use", () => {
     expect(mod.loadedPartLinks()).not.toBeNull();
   });
 
-  it("what may hold a link is a cheap guess from the text: [[ ]] with a / or a #^ somewhere", async () => {
+  it("what may hold a link is a cheap guess from the text: [[ ]] with a / somewhere", async () => {
     const { mod } = await fresh();
     expect(mod.mayHavePartLinks("see [[a/b]]")).toBe(true);
     expect(mod.mayHavePartLinks("see ![[a/b]]")).toBe(true);
-    expect(mod.mayHavePartLinks("see [[a#^k1]]")).toBe(true);
+    expect(mod.mayHavePartLinks("see [[a#^k1]]")).toBe(false); // the old form is no paragraph link
     expect(mod.mayHavePartLinks("see [[a]] and plain words")).toBe(false);
     expect(mod.mayHavePartLinks("no links, a/b")).toBe(false);
   });

@@ -11,8 +11,8 @@ import type { PlaceSurface } from "../../lib/ink";
 import { Pressable } from "../ui";
 import type { LandingSize, PlaceSticker } from "./StickerPanel";
 
-const StickerPanel = lazyWithReload(() => import("./StickerPanel"));
-const StickerRenameDialog = lazyWithReload(() => import("./StickerRenameDialog"));
+const StickerPanel = lazyWithReload(() => import("./StickerPanel"), { floats: true });
+const StickerRenameDialog = lazyWithReload(() => import("./StickerRenameDialog"), { floats: true });
 
 type Props = { surface: PlaceSurface; onPlace: PlaceSticker; landingSize?: LandingSize; className?: string };
 

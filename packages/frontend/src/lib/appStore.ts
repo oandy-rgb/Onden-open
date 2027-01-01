@@ -642,7 +642,8 @@ export const useCanvases = (): CanvasMeta[] => useAppSelector(selectCanvases);
 export const useTagsById = (): ReturnType<typeof selectTagsById> => useAppSelector(selectTagsById);
 
 /** Calls `onLeft` on every store change after which work started on the open note should be dropped: another note is
- *  selected, the workspace changed, the gate closed, or the note is gone or deleted. Returns the unsubscribe.
+ *  selected, the workspace changed, or the note is gone or deleted. Returns the unsubscribe.
+ *  A membership check is not leaving: work that hands content out waits for it (madeBetweenChecks).
  *  `paneNoteId`: the note a side-by-side page shows; the selection moving then does not end the work. */
 export function watchOpenNote(onLeft: () => void, paneNoteId?: string | null): () => void {
   const startSelectedId = state.selectedId;
@@ -650,8 +651,32 @@ export function watchOpenNote(onLeft: () => void, paneNoteId?: string | null): (
   const watched = paneNoteId === undefined ? startSelectedId : paneNoteId;
   return subscribeApp(() => {
     const live = getNode(watched);
-    if ((paneNoteId === undefined && state.selectedId !== startSelectedId) || state.data.workspace.id !== startWorkspaceId || state.membershipGated || !live || !!live.deleted_at) onLeft();
+    if ((paneNoteId === undefined && state.selectedId !== startSelectedId) || state.data.workspace.id !== startWorkspaceId || !live || !!live.deleted_at) onLeft();
   });
+}
+
+/** What `make` returns, from content no membership check interrupted, so nothing just taken back leaves the app: an
+ *  attempt the gate rose during is dropped (its result or its error) and made again from the start once the check is
+ *  over, so `make` reads the latest content itself. `null` when `wanted` says no after a check. Act on the result at
+ *  once: the gate is down when this returns, not necessarily after another await. */
+export async function madeBetweenChecks<T>(make: () => Promise<T>, wanted: () => boolean): Promise<{ made: T } | null> {
+  for (;;) {
+    // No await when no check is up: the first attempt reads what was there at the click.
+    if (state.membershipGated) {
+      await new Promise<void>((resolve) => {
+        const stop = subscribeApp(() => { if (!state.membershipGated) { stop(); resolve(); } });
+      });
+    }
+    if (!wanted()) return null;
+    let checked = false;
+    const stop = subscribeApp(() => { if (state.membershipGated) checked = true; });
+    try {
+      const made = await make();
+      if (!checked) return wanted() ? { made } : null;
+    } catch (error) {
+      if (!checked) throw error;
+    } finally { stop(); }
+  }
 }
 
 // Workspace rows

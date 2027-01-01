@@ -202,7 +202,9 @@
 //     added on this side into a space switched off on its side.
 // 55 (functions written on a block, no migration). `{{task}}` and `{{review}}` at the end of a line are functions, not text (@onden/markdown
 //     blockFunctions.ts): a node of version 54 reads such a line as not a task and puts the task it made in the trash, so the two do not exchange.
-export const SYNC_DATA_SHAPE_VERSION = 55;
+// 56 (two more functions, no migration). `{{skill}}` and `{{memory}}`: a node of version 55 reads them as words of the line, so a `{…}` before one is no
+//     longer the line's tags there, and it would take away the block rows this version derived.
+export const SYNC_DATA_SHAPE_VERSION = 56;
 
 /** The body merge rule (services/eventLog/bodyMerge.ts CURRENT_BODY_MERGE_RULE) that every node of a data shape at or above the one named computes shown
  *  bodies with: { rule: the first shape whose every build had it }. A shown body is each node's own view of a note's heads (stampedMerge/body.ts,

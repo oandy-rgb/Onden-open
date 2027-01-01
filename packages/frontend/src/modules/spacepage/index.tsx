@@ -17,6 +17,6 @@ export const spacePageModule: BuiltInModule = {
   screen: {
     label: "Space page", Icon: Layers, inNav: false,
     addressOf: (target) => target.page ?? "",
-    Component: lazyWithReload(loadSpacePage),
+    Component: lazyWithReload(loadSpacePage, { floats: false }),
   },
 };

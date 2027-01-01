@@ -97,7 +97,6 @@ async function nodeLocalOf(p: Peer) {
     derived: {
       edges: (await q(`SELECT source_node_id::text, target_node_id::text, status FROM node_edges WHERE workspace_id = $1 AND origin = 'wikilink' ORDER BY 1, 2`, [p.ws])).rows,
       linkIndex: (await q(`SELECT note_id::text, link_lc, link_slug, stale FROM note_link_index WHERE workspace_id = $1 ORDER BY 1, 2, 3`, [p.ws])).rows,
-      blockRefs: (await q(`SELECT note_id::text, block_ref FROM note_block_refs WHERE workspace_id = $1 ORDER BY 1, 2`, [p.ws])).rows,
       blockDisplay: (await q(`SELECT id::text, block_ref, kind, label, text_cache, parent_block_id::text, hidden_at IS NOT NULL AS hidden FROM block_nodes WHERE workspace_id = $1 ORDER BY 1`, [p.ws])).rows,
       // this node's own work a received change queues (the backup of a changed text, the hooks), each once
       outbox: (await q(`SELECT effect_kind, dedup_key, payload::text FROM outbox WHERE workspace_id = $1 ORDER BY 1, 2, 3`, [p.ws])).rows,

@@ -13389,4 +13389,9 @@ INSERT INTO schema_migrations (version) VALUES ('365_sync_peers_letting_go') ON 
 ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS removed_credential_hash text;
 INSERT INTO schema_migrations (version) VALUES ('366_sync_peers_removed_credential') ON CONFLICT (version) DO NOTHING;
 
+-- 367: old part links are looked at once per install: a note made from now on is born done (db/migrations/367_old_part_links_once.sql)
+ALTER TABLE public.content_nodes ALTER COLUMN anchor_form SET DEFAULT 3;
+CREATE INDEX IF NOT EXISTS content_nodes_old_links_idx ON public.content_nodes (workspace_id) WHERE anchor_form IN (1, 2);
+INSERT INTO schema_migrations (version) VALUES ('367_old_part_links_once') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

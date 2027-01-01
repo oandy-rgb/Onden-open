@@ -20,7 +20,7 @@ import { Button, Chip, Pressable } from "../ui";
 
 export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, onPut, onDecide, onJumpToSuggestions, onStop }: {
   turn: ChatTurn; live: LiveAnswer | null; canEdit: boolean; online: boolean;
-  onOpenSource: (source: { node_id: string; block_id: string | null }) => void;
+  onOpenSource: (source: { node_id: string }) => void;
   onPut: (text: string) => void;
   onDecide: (decision: "accept" | "reject") => void;
   onJumpToSuggestions: () => void;
@@ -42,8 +42,8 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
   // changes, and a rebuilt paragraph drops the text the person had selected in it (the copy bar closed by itself, tablet 2026-11-16).
   const openSource = useRef(onOpenSource);
   useEffect(() => { openSource.current = onOpenSource; });
-  const navigate = useCallback((_slug: string, nodeId: string | null, blockId?: string) => {
-    if (nodeId) openSource.current({ node_id: nodeId, block_id: blockId ?? null });
+  const navigate = useCallback((_slug: string, nodeId: string | null) => {
+    if (nodeId) openSource.current({ node_id: nodeId });
   }, []);
 
   return (
@@ -77,7 +77,7 @@ export default function AnswerCard({ turn, live, canEdit, online, onOpenSource, 
                 {turn.sources.map((source) => (
                   <li key={source.node_id}>
                     <Pressable className="note-ai-source" onClick={() => onOpenSource(source)}>
-                      {displayTitle(source.title)}{source.block_id ? <span className="note-ai-source-block">{t("paragraph")}</span> : null}
+                      {displayTitle(source.title)}
                     </Pressable>
                   </li>
                 ))}

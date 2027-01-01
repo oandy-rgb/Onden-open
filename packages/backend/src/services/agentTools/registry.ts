@@ -25,6 +25,7 @@ import { listChildren } from "./listChildren.js";
 import { listSpaces } from "./listSpaces.js";
 import { listSuggestions } from "./listSuggestions.js";
 import { loadSkill } from "./loadSkill.js";
+import { readMemory } from "./readMemory.js";
 import { proposeTagPack } from "./proposeTagPack.js";
 import { getSessionLog, listMySessions } from "./sessionMemory.js";
 import { ModuleNotImportedError } from "../workspaceModules.js";
@@ -90,6 +91,7 @@ registerCore(listChildren as AgentTool);
 registerCore(listSpaces as AgentTool);
 registerCore(listSuggestions as AgentTool);
 registerCore(loadSkill as AgentTool);
+registerCore(readMemory as AgentTool);
 // The agent's own session history (metadata only, read-only): continue or undo with context.
 registerCore(listMySessions as AgentTool);
 registerCore(getSessionLog as AgentTool);

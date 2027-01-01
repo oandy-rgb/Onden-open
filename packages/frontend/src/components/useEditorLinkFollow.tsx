@@ -12,13 +12,13 @@ import { nodeIndexOf } from "../lib/nodeIndex";
 
 /** Link following for a MarkdownEditor (lib/editorLinkFollow; read-only comes from the editor state): the extension
  *  to put in the editor's extensions, and the "Open" chip to render inside its
- *  wrapper. Links open as in Preview: `onOpenWikilink(label, targetId, blockId?)`. */
+ *  wrapper. Links open as in Preview: `onOpenWikilink(label, targetId)`. */
 export function useEditorLinkFollow(args: {
   viewRef: RefObject<EditorView | null>;
   nodes: readonly ContentNode[];
   /** The note being edited (its space scopes `[[title]]` lookups). */
   nodeKey: string | undefined;
-  onOpenWikilink?: (label: string, targetId: string | null, blockId?: string) => void;
+  onOpenWikilink?: (label: string, targetId: string | null) => void;
 }): { extension: Extension; chip: ReactNode } {
   const latest = useRef(args);
   useEffect(() => { latest.current = args; });
@@ -43,12 +43,12 @@ export function useEditorLinkFollow(args: {
         case "erased": case "unavailable": return "closed";
       }
     },
-    openWikilink: (label, targetId, blockId) => latest.current.onOpenWikilink?.(label, targetId, blockId),
+    openWikilink: (label, targetId) => latest.current.onOpenWikilink?.(label, targetId),
   }));
   // Mouse or pen over a link to another note: a read-only preview of it (lib/editorLinkHover, components/LinkHoverPreview).
   const hover = useLinkHover({
     nodes: args.nodes,
-    onOpenWikilink: (label, id, block) => latest.current.onOpenWikilink?.(label, id, block),
+    onOpenWikilink: (label, id) => latest.current.onOpenWikilink?.(label, id),
   });
   const sinkRef = useRef(hover.sink);
   useEffect(() => { sinkRef.current = hover.sink; });

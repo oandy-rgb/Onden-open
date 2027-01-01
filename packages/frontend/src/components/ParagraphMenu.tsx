@@ -28,7 +28,7 @@ import type { ToolSpecs } from "./ToolbarRow";
 import { TOOL_ICONS } from "./toolbarIcons";
 import "./ParagraphMenu.css";
 
-const HandToAiMenu = lazyWithReload(() => import("./HandToAiMenu"));
+const HandToAiMenu = lazyWithReload(() => import("./HandToAiMenu"), { floats: true });
 
 // "Things you do to this paragraph", from ONE list of actions (PARAGRAPH_TOOLS):
 // 加標籤 (what the paragraph becomes: a function or a tag), 交給 AI, 複製段落連結,

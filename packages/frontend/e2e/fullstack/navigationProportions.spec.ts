@@ -471,6 +471,7 @@ const setLarge = (page: Page, large: boolean) => page.evaluate((on) => {
 }, large);
 
 /** Refuses the note's writes, as a server that rejects a save does. */
+// (「重試儲存」 is for a title: refused words of the body go to the recovery panel, and nothing is left to try again)
 const refuseWrites = (page: Page) => page.route("**/api/nodes/**", (route) =>
   route.request().method() === "PATCH" ? route.fulfill({ status: 422, json: { error: "refused by the test" } }) : route.fallback());
 
@@ -497,10 +498,12 @@ for (const locale of ["zh-TW", "en"]) {
             const notice = bar.locator(state === "retry" ? ".obsidian-save-button" : ".obsidian-save-state");
             if (state === "retry") await refuseWrites(page);
             else await context.setOffline(true);
-            await content.click();
+            const typedIn = state === "retry" ? page.locator(".obsidian-title-input").first() : content;
+            await typedIn.click();
+            await page.keyboard.press("End");
             await page.keyboard.insertText(" x");
             await expect(notice).toBeVisible({ timeout: 20_000 });
-            await content.blur();
+            await typedIn.blur();
             // Typing scrolled to the caret: measure from the top first, then with the title in the bar.
             await page.evaluate(() => scrollTo(0, 0));
             await expect(bar.locator(".pnl-title")).toHaveCount(0);
@@ -559,10 +562,12 @@ for (const locale of ["zh-TW", "en"]) {
           if (state !== "no notice") {
             if (state === "retry") await refuseWrites(page);
             else await context.setOffline(true);
-            await content.click();
+            const typedIn = state === "retry" ? page.locator(".obsidian-title-input").first() : content;
+            await typedIn.click();
+            await page.keyboard.press("End");
             await page.keyboard.insertText(" x");
             await expect(notice).toBeVisible({ timeout: 20_000 });
-            await content.blur();
+            await typedIn.blur();
           }
           await page.evaluate(() => scrollTo(0, 0));
           await expect(bar.locator(".pnl-far")).toHaveCount(1);

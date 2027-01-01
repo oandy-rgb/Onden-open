@@ -950,7 +950,7 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     expect(await recovery(page)).toEqual([]);
   });
 
-  it("says rejected and gives the words to the person when the note is gone", async () => {
+  it("gives the words to the person when the note is gone, and offers no retry: nothing of them is left to send", async () => {
     start();
     const note = await makeNote("start");
     const page = await editorPage();
@@ -959,7 +959,7 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     press(page, note, "w-gone");
     expect(await settle(page, note)).toBe(false);
     await rest(page);
-    expect(status(page)).toBe("rejected");
+    expect(status(page)).toBe("saved");
     expect((await recovery(page)).some((card) => card.body?.includes("w-gone"))).toBe(true);
   });
 

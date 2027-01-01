@@ -172,11 +172,14 @@ export class OpenBook {
 
   /** The drawing of this book, edited. Strokes drawn on pages of a PDF another device replaced are for the old file: they are kept
    *  for the person, not saved. While the book is owed a read it asks first, so a save made after the PDF was replaced does not
-   *  reach the new file; when it cannot be asked (offline) the save goes on as it always did and the book stays owed. */
+   *  reach the new file; that read takes nothing while the save waits (InkSaver.later), so the book stays owed and takes it at
+   *  the next delta, answer or reconnect. When it cannot be asked (offline) the save goes on as it always did. */
   save(doc: NonNullable<ReturnType<typeof noteDoc>>, options?: InkSaveOptions) {
+    const save = this.saver.later(this.nodeId);
     const send = () => {
-      if (this.list?.replacedPdf()) keepReplacedPdfInk(this.nodeId, doc, t("The PDF was replaced. These strokes were not sent to the new PDF."));
-      else this.saver.save(this.nodeId, doc, options);
+      if (!this.list?.replacedPdf()) return save.send(doc, options);
+      save.drop();
+      keepReplacedPdfInk(this.nodeId, doc, t("The PDF was replaced. These strokes were not sent to the new PDF."));
     };
     if (this.owed && this.list && !this.list.replacedPdf()) void this.catchUp().then(send);
     else send();

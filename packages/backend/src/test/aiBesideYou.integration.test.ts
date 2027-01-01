@@ -9,6 +9,7 @@ import { ChangeSet } from "@codemirror/state";
 import type { CollabFrame } from "@onden/contract";
 import { pool, q } from "../db.js";
 import { createToken, resolveBearerActor } from "../services/agentTokens.js";
+import { rejectSuggestionItems } from "../services/aiSuggestions.js";
 import { callTool, InMemoryRateLimiter, setRateLimiter } from "../services/agentTools/index.js";
 import { patchRole } from "../services/aiRoles.js";
 import { updateNode } from "../services/nodeUpdate.js";
@@ -80,6 +81,23 @@ describe.skipIf(!isTestDb)("an AI writing beside a person", () => {
     await collabRooms.reactionsSettled();
     expect(await w.body(id)).toBe(read);
     expect(answer.held_back?.places).toBe(2);
+  });
+
+  it.each([
+    ["out of it to the next", "Apples are sweet", "bread is fresh", "Apples are sweet\n\ntoday bread is fresh\n", "first"],
+    ["into it from elsewhere", "然後天黑了", "我們先吃飯再回家", "天黑了\n\n我們然後先吃飯再回家\n", "second"],
+  ])("keeps one word it moves %s where it was, also once the suggestion is turned down", async (_name, first, second, proposed, typed) => {
+    const w = await world("by-one-word");
+    // the person has just typed the end of one of the two paragraphs
+    const before = `${first}\n\n${second}\n`;
+    const read = typed === "first" ? `${first} today\n\n${second}\n` : `${first}\n\n${second}了\n`;
+    const id = await w.note(before);
+    await w.person(id, before, read);
+    const answer = await w.write({ id, markdown: typed === "first" ? proposed : proposed.replace("回家", "回家了"), base_markdown: read });
+    expect(answer.held_back?.places).toBe(2);
+    const [suggestion] = (await q<{ id: string }>("SELECT id FROM ai_edit_suggestions WHERE node_id = $1", [id])).rows;
+    await rejectSuggestionItems(w.ws, { actor: w.owner, suggestionId: suggestion!.id, itemIds: "all" });
+    expect(await w.body(id)).toBe(read);
   });
 
   it("does not remove it, and a rewrite of the whole note leaves it standing", async () => {

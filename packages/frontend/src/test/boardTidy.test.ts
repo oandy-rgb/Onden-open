@@ -112,44 +112,34 @@ describe("tidy up", () => {
   });
 });
 
-// One tidy-up is one write: the board's history records the positions once before it runs
-// (KnowledgeWorkspace.runArrange), so a single undo puts every card back.
-import { vi } from "vitest";
+// A tidy-up only says where cards go; the board writes them once, as it does a moved
+// selection (KnowledgeWorkspace.runArrange, boardArrangeUndo.test).
 import { useCanvasActions } from "../hooks/useCanvasActions";
 import type { Bootstrap, Canvas } from "../lib/api";
 
 describe("tidy up as an action", () => {
-  const useActions = (saveCanvasData: (id: string, data: unknown) => void, board: Canvas, notes: ContentNode[], foldedSubNotes?: ReadonlyMap<string, number>) => useCanvasActions({
+  const useActions = (board: Canvas, notes: ContentNode[], foldedSubNotes?: ReadonlyMap<string, number>) => useCanvasActions({
     data: { nodes: notes } as unknown as Bootstrap, online: true, selectedId: null, activeCanvas: board,
-    saveCanvasData, placeCanvasNode: async () => {}, placeExistingNote: async () => true,
+    saveCanvasData: async () => { throw new Error("tidy writes nothing itself"); }, placeCanvasNode: async () => {}, placeExistingNote: async () => true,
     selectCanvas: () => {}, createCanvas: async () => null, setCanvasNavStack: () => {}, display: {}, foldedSubNotes,
   });
 
-  it("saves the whole new arrangement once, keeping sizes and other fields", async () => {
-    const save = vi.fn();
+  it("says where each moved card goes and writes nothing itself", async () => {
     const board = { id: "b", title: "b", created_at: "", updated_at: "", data: { nodes: [card("r", 500, 500, { width: 300, color: "red" }), card("k", 0, 0), card("x", 9, 9)] } } as Canvas;
-    await useActions(save, board, [note("r"), note("k", "r"), note("x")]).tidyActiveCanvas();
-    expect(save).toHaveBeenCalledTimes(1);
-    const saved = save.mock.calls[0]![1] as { nodes: CanvasNodeEntry[] };
-    expect(saved.nodes.map((n) => n.nodeId)).toEqual(["r", "k", "x"]);
-    expect(saved.nodes[0]).toMatchObject({ width: 300, color: "red" });
-    expect(saved.nodes[1]!.x).toBeGreaterThan(saved.nodes[0]!.x);
+    const to = await useActions(board, [note("r"), note("k", "r"), note("x")]).tidiedPositions();
+    expect(to.map((p) => p.nodeId)).toEqual(["r", "k", "x"]);
+    expect(to[1]!.x).toBeGreaterThan(to[0]!.x);
   });
 
   it("counts the sub-notes the tree folds into \"+N\" when it decides to wrap", async () => {
     const kids = Array.from({ length: 8 }, (_, i) => `w${i}`);
     const notes = [note("r"), ...Array.from({ length: 12 }, (_, i) => note(`w${i}`, "r", String(i).padStart(3, "0")))];
     const board = { id: "b", title: "b", created_at: "", updated_at: "", data: { nodes: [card("r", 0, 0), ...kids.map((id, i) => card(id, 300, i * 140))] } } as Canvas;
-    const columnsAfter = async (save: ReturnType<typeof vi.fn>, tidy: () => Promise<void>) => {
-      await tidy();
-      const saved = save.mock.calls[0]![1] as { nodes: CanvasNodeEntry[] };
-      return new Set(saved.nodes.filter((n) => n.nodeId !== "r").map((n) => n.x)).size;
+    const columnsAfter = async (actions: ReturnType<typeof useActions>) => {
+      const to = new Map((await actions.tidiedPositions()).map((p) => [p.nodeId, p.x]));
+      return new Set(board.data.nodes.filter((n) => n.nodeId !== "r").map((n) => to.get(n.nodeId) ?? n.x)).size;
     };
-    const plain = vi.fn();
-    const asTree = vi.fn();
-    const plainActions = useActions(plain, board, notes);
-    const treeActions = useActions(asTree, board, notes, new Map([["r", 4]]));
-    expect(await columnsAfter(plain, plainActions.tidyActiveCanvas)).toBe(1);
-    expect(await columnsAfter(asTree, treeActions.tidyActiveCanvas)).toBeGreaterThan(1);
+    expect(await columnsAfter(useActions(board, notes))).toBe(1);
+    expect(await columnsAfter(useActions(board, notes, new Map([["r", 4]])))).toBeGreaterThan(1);
   });
 });

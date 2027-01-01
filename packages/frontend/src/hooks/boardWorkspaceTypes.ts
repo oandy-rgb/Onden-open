@@ -1,6 +1,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import type React from "react";
-import type { CanvasData, NodeEdge } from "../lib/api";
+import type { CanvasData, GraphPosition, NodeEdge } from "../lib/api";
 import type { TreeDepth } from "../lib/boardTree";
 import type { TreeMode } from "../lib/boardTreeSettings";
 import type { CardDisplaySettings } from "../lib/cardDisplay";
@@ -67,9 +67,10 @@ export type BoardActions = {
   onApplyPositions: (updates: Array<{ nodeId: string; x: number; y: number }>, sections?: CardPosition[]) => Promise<unknown> | void;
   /** ⑦ JSON Canvas (.canvas, jsoncanvas.org) interchange. */
   onImportCanvas: (title: string, raw: unknown) => Promise<string | null> | void;
-  /** ⑦ auto-arrange (existed palette-only): grid tidy + tree layout. */
-  onTidyCanvas: () => void;
-  onArrangeTree: () => void;
+  /** ⑦ auto-arrange (grid tidy + tree layout): where the cards that move would go.
+   *  Nothing is written; the board applies them with `onApplyPositions`. */
+  onTidyCanvas: () => Promise<GraphPosition[]>;
+  onArrangeTree: () => Promise<GraphPosition[]>;
   /** ⑦ 群組框: frame the multi-selection with a new section. */
   onGroupSelection: (cardIds: string[]) => void;
   /** ⑨ colour the whole selection at once (the align bar's swatches). */

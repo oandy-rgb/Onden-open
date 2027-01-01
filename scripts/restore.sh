@@ -75,11 +75,10 @@ database that has one) is refused, unless:
 Recommended sequence:
   docker compose stop backend
   scripts/restore.sh backups/onden-<ts>.sql.gz --yes
+  scripts/restore-content.sh backups/onden-content-<ts>.tar.gz
   docker compose start backend
 
-Media/content volume: restore the matching onden-content-<ts>.tar.gz with
-  gunzip -c backups/onden-content-<ts>.tar.gz | \
-    docker compose exec -T backend tar -xzf - -C /app/packages/backend
+The third step puts the uploads (media/content volume) of the same time back.
 EOF
 }
 

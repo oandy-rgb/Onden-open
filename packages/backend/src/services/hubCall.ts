@@ -83,7 +83,8 @@ export async function callHub(hubUrl: string, path: string, init: { method: "GET
   let response: Response;
   try {
     response = await fetch(`${hubAddress(hubUrl)}${path}`, {
-      method: init.method, headers, redirect: "manual", signal: init.signal ?? AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      // No cookie: the device is known by its credential. The browser version served at the server's own address would otherwise send the server page's sign-in.
+      method: init.method, headers, credentials: "omit", redirect: "manual", signal: init.signal ?? AbortSignal.timeout(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : init.body !== undefined ? { body: init.body } : {}),
     });
   } catch (e) {

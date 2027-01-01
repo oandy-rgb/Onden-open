@@ -14,7 +14,14 @@ import { reads } from "../lib/data";
 import { saveInk } from "../lib/data/inkWriter";
 import * as recovery from "../lib/data/writeRecovery";
 
-vi.mock("../lib/data/inkWriter", async (original) => ({ ...await original<typeof import("../lib/data/inkWriter")>(), saveInk: vi.fn() }));
+const dropped = vi.fn();
+vi.mock("../lib/data/inkWriter", async (original) => ({
+  ...await original<typeof import("../lib/data/inkWriter")>(),
+  saveInk: vi.fn(),
+  keepUnsentInk: (_node: string, doc: unknown, _base: unknown, options: { into?: object }) => ({
+    kept: options.into ?? { first: doc, drop: async () => dropped(), release: () => {} }, written: Promise.resolve(true),
+  }),
+}));
 
 const engineWith = (doc: InkDocument | null = null, paint = vi.fn()) => {
   const engine = new InkEngine({
@@ -318,6 +325,63 @@ describe("a book that lists PDF pages", () => {
     answer({ pages: encodeNotePages(list), ink: base });
     await vi.waitFor(() => expect(v.read).toHaveBeenCalledTimes(2));
     v.close();
+  });
+
+  // A book owed a read asks before it saves (the PDF may have been replaced). The drawing on its way was made without what
+  // that read finds: taking it then would put an undone stroke back on screen and send the other device's one as deleted.
+  it("a save that waits for the read keeps the strokes that read finds, and what it takes away stays away", async () => {
+    const two = plus(original, "undone");
+    const base = stored(list, two);
+    let answer: { pages: string; ink: string } | null = null;
+    const v = open("waiting", base, null);
+    v.read.mockImplementation(async () => answer);
+    // A delta nobody could read yet: the book stays owed.
+    sync("waiting", { note_ink: stored(list, plus(two, "remote")) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const theirs = stored(list, plus(two, "remote"));
+    for (const engine of [v.a, v.b]) engine.load(two);
+    answer = { pages: encodeNotePages(list), ink: theirs };
+    // The person takes one of their strokes back.
+    v.a.load(original); v.b.load(original);
+    const without = pagesToStore(v.notebook.edit((pages) => withPageDoc(pages, key, original))!, buildNoteBook(list, v.book.pages, { [file]: shape }));
+    const write = vi.mocked(saveInk).mockClear().mockImplementation(async (_node, doc, from) => {
+      const text = typeof doc === "string" ? doc : encodeInk(doc);
+      const baseText = typeof from === "string" ? from : from ? encodeInk(from) : null;
+      const merged = mergeInk(baseText, theirs, text).value;
+      answer = { pages: encodeNotePages(list), ink: merged };
+      return { status: "synced", sent: text, stored: merged };
+    });
+    v.book.save(noteDoc(without)!);
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    const result = await write.mock.results[0]!.value as { stored: string };
+    const decodedResult = decodeInk(result.stored);
+    const onServer = buildNoteBook(list, notePages(decodedResult.kind === "page" ? decodedResult.doc : null), { [file]: shape }).pages.pages[key]!.doc;
+    expect(ids(onServer), "their stroke stays, the one taken back is gone").toEqual(["existing", "remote"]);
+    await vi.waitFor(() => expect(ids(v.a.serialize()).sort()).toEqual(["existing", "remote"]));
+    v.close();
+  });
+
+  it("the strokes kept at pen-up stay the waiting save's however long the read takes, and later ones keep their own row", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer!: (server: null) => void;
+      const v = open("slow", stored(list, original), new Promise((resolve) => { answer = resolve; }));
+      sync("slow", { note_ink: stored(list, added) });
+      const write = vi.mocked(saveInk).mockClear().mockResolvedValue({ status: "rejected" });
+      dropped.mockClear();
+      v.book.saver.keepAdded("slow", withStroke("first"));
+      v.book.save(noteDoc(notePages(null))!);
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(dropped, "the kept copy is not let go while its save waits").not.toHaveBeenCalled();
+      v.book.saver.keepAdded("slow", withStroke("second"));
+      answer(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(JSON.stringify((write.mock.calls[0]![3] as unknown as { kept: { first: unknown } }).kept.first)).toContain('\\"first\\"');
+      expect(JSON.stringify((write.mock.calls[0]![3] as unknown as { kept: { first: unknown } }).kept.first)).not.toContain("second");
+      v.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each(["book closed", "version put back", "import began", "workspace left", "pen down"])("a late answer is ignored after: %s", async (scenario) => {

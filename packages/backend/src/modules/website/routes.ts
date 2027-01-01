@@ -195,7 +195,7 @@ router.get("/git/diff/:hash", async (c) => {
 // The public site there is now (null = none), asked before the website is turned off. Signed-in only, like /site/url.
 router.get("/site/up", async (c) => c.json({ edition: await publicEdition(await getWorkspaceId()) }));
 
-// Not under /api/publish: taking content down never depends on the module's switch.
+// Open while the module is off because index.ts names it in `openWhileOff`: taking content down never depends on the switch.
 router.post("/site/take-down", async (c) => {
   const workspaceId = await getWorkspaceId();
   const actor = await siteAdmin(c.get("actor"), workspaceId);

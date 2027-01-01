@@ -162,7 +162,7 @@
 
 ## 網站開關要擋到伺服器，但不能讓公開的網站下線（2026-11-14）
 
-- 以前網站模組沒有 `routePrefixes`，所以「網站」關閉（或從沒同意過）時，`POST /api/publish`、`/api/publish/include`、`/api/publish/preview`、`/api/preview` 照樣能用。現在 `routePrefixes: ["/api/publish", "/api/preview"]`，這幾條寫入在模組關閉時回 409 `module_not_imported`，與其他模組一樣。
+- 以前網站模組沒有 `routePrefixes`，所以「網站」關閉（或從沒同意過）時，`POST /api/publish`、`/api/publish/include`、`/api/publish/preview`、`/api/preview` 照樣能用。現在 `routePrefixes` 是 `/api/publish`、`/api/preview`、`/api/site`、`/api/snapshots`，底下的寫入在模組關閉時回 409 `module_not_imported`，與其他模組一樣；只有只會撤下頁面的兩條（`POST /api/site/take-down`、`POST /api/snapshots/:snapshotId/remove`）由 `openWhileOff` 點名照開。
 - **不擋的**：所有讀取——`GET /api/site*`、`/api/snapshots`、`/api/export-static`、`/api/git/diff/:hash`——因為「關掉模組只是收起功能，資料保留」，而且已經公開的網站不能因為這次部署就停止提供。公開網站的服務與靜態副本照舊。
 - **撤下一律可用**：把筆記標為「不發布」、移到垃圾桶、改空間發布開關，都走核心的筆記／屬性寫入，不經網站路由；它們觸發的 `site_rebuild` 重推原本被 `hooksWhenImported` 擋掉（模組關閉就不排）。網站模組現在宣告 `nodeHooksWhenOff: true`：它的 hook 只會「請求以最新快照減去撤下項目重推」（`republishSite` 不新增任何東西，也不會發布從沒發布過的網站），以及清掉被永久刪除筆記的快照內容，所以關閉時照跑。這個旗標只給「只會移除」的 hook；會新增或對外送出內容的 hook 不得使用。
 - **撤下要嘛整個成功、要嘛整個不算**（業主 2026-12-31）：hook 各在自己的 savepoint 裡，失敗只記警告、使用者的寫入照舊；唯一例外是 `takedownNotRecorded`（`spine/nodeHooks.ts`）：網站模組在這次改動讓公開網站少了東西（丟垃圾桶、合併標籤、不發布、隱藏、拿掉標籤、搬到不公開的空間、關掉空間發布、清空公開內文），而重建要求寫不進去時丟它，整個回滾，回 500 `site_takedown_not_recorded`（佇列當一般失敗重試；同步時也列為可重試）。只新增或只改網址的照舊；沒有公開中的網站也照舊。分類只在 `modules/website/index.ts` 一處。

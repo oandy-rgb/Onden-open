@@ -6,8 +6,5 @@ import type { ModuleDefinition } from "../types.js";
 // in every workspace until the owner agrees (docs/architecture/proposals/explainer-block-2026-12-24.md).
 export const explainersModule: ModuleDefinition = {
   id: "explainers",
-  // It has no routes; the prefix is what the module gate would close if it ever got one.
-  routePrefixes: ["/api/explainers"],
-  registerRoutes: () => {},
   library: { confirmOnce: true },
 };

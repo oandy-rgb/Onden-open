@@ -7,6 +7,5 @@ import type { ModuleDefinition } from "../types.js";
 // it is how the pen is used on every note, as it already was on the whiteboard and in handwriting notes.
 export const handwritingModule: ModuleDefinition = {
   id: "handwriting",
-  registerRoutes: () => {},
   noteViewLayout: true,
 };

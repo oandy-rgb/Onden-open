@@ -2920,7 +2920,7 @@ export const ZH_TW_LATE: Record<string, string> = {
   "These spaces had other members, who are not moved. Invite them again: {names}": "這些空間原本有其他成員，成員不會跟著搬。請重新邀請：{names}",
   "Not moved: version history, AI keys (add them again in Settings), notification subscriptions (turn them on again on each device) and feed reading marks.": "沒有搬的：版本歷史、AI 金鑰（到設定重新加入）、通知訂閱（在每台裝置重新開啟）、資訊來源的已讀記號。",
   "The restore did not finish. What it had added was removed, so your notes are as they were. Choose the backup file again to try again; that is safe.": "還原沒有完成。這次加入的內容都已移除，筆記和還原前一樣。重新選擇備份檔再試一次是安全的。",
-  "The server restarted before the restore finished. What it had added is being removed; choose the backup file again in a moment to try again.": "伺服器重新啟動，還原沒有完成。已加入的內容正在移除，稍後重新選擇備份檔再試一次。",
+  "Removing what the interrupted restore had added…": "正在移除中斷的那次還原已加入的內容…",
   "The restore did not finish, and part of what it added is still there. In History, undo the restore with the changes it caused, then choose the backup file again.": "還原沒有完成，這次已加入的一部分內容還留著。請先到「歷史」連同它造成的變更復原這次還原，再重新選擇備份檔。",
   "The restore was interrupted by a server restart. Nothing was restored; try again.": "伺服器重新啟動，還原被中斷了。沒有還原任何東西，請再試一次。",
   "Lost track of the restore ({reason}). It may still be running: check History in a moment.": "無法取得還原進度（{reason}）。它可能還在執行，稍後請到「歷史」查看。",

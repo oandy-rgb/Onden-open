@@ -32,3 +32,33 @@ test("typing while the connection comes back stays where the caret was", async (
   await expect.poll(() => page.evaluate(() => (window as unknown as { gateTookKeys: number }).gateTookKeys)).toBeGreaterThan(0);
   await expect(editor(page)).toHaveText(`First line${words}`, { timeout: 15_000 });
 });
+
+// The check when the app opens: a person clicks the text and types before it is done. The click lands on the cover, so the
+// note is found by where it is drawn; on both widths, as the workspace's wrapper has no box of its own while not split.
+for (const width of [1280, 390]) {
+  test(`typing after a click while the app is still opening goes into the note, ${width} wide`, async ({ page, request }) => {
+    const res = await request.post("/api/nodes", { ...H, data: { title: `Opening ${randomUUID().slice(0, 8)}`, markdown: "First line" } });
+    expect(res.ok(), `create: ${res.status()}`).toBeTruthy();
+    const id = (await res.json() as { id: string }).id;
+    await page.setViewportSize({ width, height: 800 });
+    await ready(page, `/?view=notes&node=${id}`);
+    await expect(editor(page)).toHaveText("First line");
+    // a device that has its copy: one that fills it on this opening has nothing to check, and no cover
+    await expectOfflineReady(page);
+    // the check of who may read what waits for this answer, so the cover is up long enough to click and type
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    await page.route("**/api/sync/membership/digest**", async (route) => { await held; await route.continue(); });
+    await page.reload({ waitUntil: "commit" });
+    await expect(page.locator(".membership-gate")).toBeVisible();
+    await expect(editor(page)).toHaveText("First line");
+    const line = (await editor(page).locator(".cm-line").first().boundingBox())!;
+    await page.mouse.click(line.x + line.width - 4, line.y + line.height / 2);
+    await expect(page.locator(".gate-typing-buffer")).toBeFocused();
+    await page.keyboard.type(" kept");
+    release();
+    await expect(page.locator(".membership-gate")).toBeHidden();
+    await expect(editor(page)).toHaveText("First line kept");
+    await expect.poll(async () => (await (await request.get(`/api/nodes/${id}`, H)).json() as { markdown: string }).markdown).toContain("First line kept");
+  });
+}

@@ -22,10 +22,11 @@ type Arrange = (kind: "tidy" | "tree") => void;
 const boardOf = (id: string, cards: Array<{ nodeId: string; x: number; y: number }>) =>
   ({ id, title: id, created_at: "", updated_at: "", data: { nodes: cards } }) as unknown as Canvas;
 
-function side(canvas: Canvas, active: boolean, arrange: React.RefObject<Arrange | null>) {
+function side(canvas: Canvas, active: boolean, arrange: React.RefObject<Arrange | null>, reuse?: ComponentProps<typeof KnowledgeWorkspace>["actions"]) {
   const unused = vi.fn();
-  const actions = {
-    onApplyPositions: vi.fn(async () => {}), onTidyCanvas: vi.fn(), onArrangeTree: vi.fn(),
+  const actions = reuse ?? {
+    onApplyPositions: vi.fn(async () => {}), onTidyCanvas: vi.fn(async () => canvas.data.nodes.map(({ nodeId }) => ({ nodeId, x: 900, y: 900 }))),
+    onArrangeTree: vi.fn(async () => []),
     onSelectNode: unused, onImportCanvas: unused, onAddToCanvas: unused, onGroupSelection: unused, onSetNodesColor: unused,
     onGraphDrop: unused, onInsertImages: async () => {}, onToggleTagEdges: unused, onNodeUpdate: unused, onNodeResized: unused,
     onSectionResized: unused, onRemoveSections: async () => null, onSectionTitleChange: unused, onNodeTitleChange: unused,
@@ -64,7 +65,7 @@ it("the palette's tidy and tree arrange only the board in the pane taking comman
   const a = side(left, false, arrange), b = side(right, true, arrange);
   const view = render(<>{a.element}{b.element}</>);
 
-  act(() => arrange.current?.("tidy"));
+  await act(async () => { arrange.current?.("tidy"); });
   expect(b.actions.onTidyCanvas).toHaveBeenCalledOnce();
   expect(a.actions.onTidyCanvas).not.toHaveBeenCalled();
   act(() => arrange.current?.("tree"));
@@ -73,6 +74,9 @@ it("the palette's tidy and tree arrange only the board in the pane taking comman
 
   // The arrangement was recorded on the right board only: its undo puts the stored positions back.
   expect(within(view.getByTestId("left")).getByRole("button", { name: "Undo" })).toHaveProperty("disabled", true);
+  expect(b.actions.onApplyPositions).toHaveBeenLastCalledWith(right.data.nodes.map(({ nodeId }) => ({ nodeId, x: 900, y: 900 })));
+  // The write lands: the right board now shows the arrangement.
+  view.rerender(<>{a.element}{side(boardOf("right", right.data.nodes.map(({ nodeId }) => ({ nodeId, x: 900, y: 900 }))), true, arrange, b.actions).element}</>);
   const undo = within(view.getByTestId("right")).getByRole("button", { name: "Undo" });
   expect(undo).toHaveProperty("disabled", false);
   await act(async () => { undo.click(); });

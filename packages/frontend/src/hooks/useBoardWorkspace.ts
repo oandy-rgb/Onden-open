@@ -391,10 +391,10 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     onInsertImages,
     onAddToCanvas: actions.addToActiveCanvas,
     onApplyPositions: actions.applyCanvasPositions,
-    onTidyCanvas: () => runBackgroundWrite(actions.tidyActiveCanvas()),
+    onTidyCanvas: actions.tidiedPositions,
     onGroupSelection: (ids: string[]) => runBackgroundWrite(actions.groupCardsIntoSection(ids)),
     onSetNodesColor: (ids: string[], color: string | null) => runBackgroundWrite(actions.handleSetNodesColor(ids, color)),
-    onArrangeTree: () => runBackgroundWrite(actions.autoArrangeCanvasAsTree()),
+    onArrangeTree: actions.treePositions,
     onImportCanvas,
     onToggleTagEdges,
     onNodeUpdate: saveCardBody,
@@ -454,8 +454,6 @@ export function useBoardWorkspace({ ui, focus, menus, createNodeRaw, assignToGro
     centerBoardOn: tree.auto ? tree.centerOn : undefined,
     removeCanvasCard,
     createCardAt,
-    tidyActiveCanvas: actions.tidyActiveCanvas,
-    autoArrangeCanvasAsTree: actions.autoArrangeCanvasAsTree,
     setNodeColor: actions.handleSetNodeColor,
   };
 }

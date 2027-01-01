@@ -13,7 +13,7 @@
 |  | 公開路徑 | `app.ts` 的 `PUBLIC_PATHS` 之外，自己節點傳輸開著時（2026-12-19 起預設開，只有 `ONDEN_PEER_TRANSPORT=0` 或 `off` 才關）另有 `/api/peer/pair/request`、`/pair/collect`、`/api/peer/node` 不需登入（`peerTransportOn()` 才算公開；營運者須知：[deploy.md](../agents/deploy.md)「環境」）。 |
 | Node 開機 | `src/server.ts` | 遷移、背景工作、`serve()`。`npm start`／`dev`、Dockerfile、persona 腳本改指它；測試改 import `app.ts`。 |
 | 資料庫 | `src/db.ts`＋`src/dbPglite.ts`（`be-db`） | `db.ts` 仍是唯一 import `pg` 的檔（守門規則 `be-pg-driver`）。`ONDEN_DB_DRIVER=pglite` 時 `pool` 換成 `PglitePool`；`q()`、`withTransaction`、`withSavepoint`、`withReadSnapshot` 不變。 |
-| 跨實例鎖 | `db.ts` `withLeaderLock` | 原本 `backgroundJobs`、`outbox`、`tasks/scheduler` 各寫一份「pool.connect＋pg_try_advisory_lock」，收成一個。PGlite 只有一個程序，直接執行。 |
+| 跨實例鎖 | `db.ts` `withLeaderLock` | 原本 `backgroundJobs`、`outbox`、`tasks/scheduler` 各寫一份「pool.connect＋pg_try_advisory_lock」，收成一個。PGlite 只有一個程序，直接執行。要在請求結束後繼續握著的鎖用 `tryHoldLock`（全部放在一條專用連線上；PGlite 只記在程序內）。 |
 | 遷移來源 | `src/dbMigrations.ts`（`be-migration-source`） | 預設讀 `db/migrations`；沒有檔案系統的環境用 `useMigrationSource()` 注入。`portableMigrationSql` 拿掉 PGlite 沒有的 `age`、`pgroonga`、`pg_stat_statements`，其餘 SQL 與正式版逐字相同。 |
 | 請求上下文 | `src/requestContext.ts`（`be-request-context`） | 見 §3。 |
 | Node 內建模組 | `src/nodeBuiltins.ts`（`be-node-builtin`） | `process.getBuiltinModule` 呼叫時才找；瀏覽器打包不必 alias。 |

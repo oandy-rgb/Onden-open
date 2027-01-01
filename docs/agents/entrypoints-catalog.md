@@ -594,7 +594,7 @@ export const dialog = ReconfirmDialog;`
 - 取代：用登入一次來驗密碼，或自己寫一個「再輸入密碼」的對話框
 - 為什麼：給一個要做的事的說明句，成功時拿到憑證（lib/data/freshProof.ts → POST /api/fresh-proof）；呼叫者帶著它（X-Onden-Fresh-Proof）去要資料。拒絕只顯示伺服器代碼對應的白話，不顯示英文 detail。
 
-## 共用邏輯（169）
+## 共用邏輯（170）
 
 ### 帳號偏好裡每個鍵（空間、筆記）一筆（兩台各改不同鍵都留著、同一鍵後改的贏、關掉留記號）
 
@@ -612,6 +612,14 @@ const next = marks.put(null, "space", { on: true });`
 const shown = readerMarkdown("a <!-- b -->\nk:: v");`
 - 取代：各個出口自己用正則刪註解或屬性行
 - 為什麼：註解與程式碼的分界照解析器讀的來算，只有一份；存著的筆記不改。
+
+### 伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、離開自己那一份回伺服器網頁
+
+- 入口：`frontend/src/lib/deviceMode.ts`（`besideServerPage`、`goToServerPage`）　項目 `device-mode`
+- 寫法：`import { goToServerPage } from "./lib/deviceMode";
+void goToServerPage("https://server.example");`
+- 取代：各處自己比對路徑、自己清選擇與 Service Worker
+- 為什麼：同一個網址共用瀏覽器儲存；public/sw.js 靠同一個記號轉址。
 
 ### 瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）
 
@@ -2530,7 +2538,7 @@ await slot.run({ id: "tx-1" }, async () => slot.getStore()); // 裡面任何 awa
 
 ### 要查資料庫、開交易、搶跨實例的鎖，或知道目前是真 Postgres 還是 PGlite
 
-- 入口：`backend/src/db.ts`（`pool`、`q`、`withTransaction`、`withSavepoint`、`withReadSnapshot`、`withLeaderLock`、`dbDriver`、`useDatabaseSnapshot`）；`backend/src/dbPglite.ts`（`PglitePool`）　項目 `be-db`
+- 入口：`backend/src/db.ts`（`pool`、`q`、`withTransaction`、`withSavepoint`、`withReadSnapshot`、`withLeaderLock`、`tryHoldLock`、`dbDriver`、`useDatabaseSnapshot`）；`backend/src/dbPglite.ts`（`PglitePool`）　項目 `be-db`
 - 寫法：`import { withLeaderLock } from "./db.js";
 await withLeaderLock({ key: 4_242_044_044 }, async () => { /* 同時只有一個實例跑的工作 */ });`
 - 取代：import pg、自己 pool.connect() 搶 pg_try_advisory_lock

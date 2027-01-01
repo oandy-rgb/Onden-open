@@ -11,7 +11,6 @@ import { getSlides, setSlideLayout } from "./deckTools.js";
 // view's choices are the note attribute slides_data).
 export const slidesModule: ModuleDefinition = {
   id: "slides",
-  registerRoutes: () => {},
   noteViewLayout: true,
   // The agent reads a note's pages and sets their layouts (deckTools.ts); only where the module is imported.
   agentTools: [getSlides as AgentTool, setSlideLayout as AgentTool],

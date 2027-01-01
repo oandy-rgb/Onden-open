@@ -1,6 +1,6 @@
 import { makeReviewCard } from "./reviewFixtures";
 import { test, expect, type Page } from "@playwright/test";
-import { createAgent, ready, openNoteDecisions, openInfoFunctions, openPublishRow, defaultSpaceId, createPublishingSpace, seedLayout, publishSite, H } from "./helpers";
+import { createAgent, ready, openNoteDecisions, openPublishRow, defaultSpaceId, createPublishingSpace, seedLayout, publishSite, H } from "./helpers";
 
 // PERSONA INTENT journeys — the same primitives the feature specs cover, but
 // chained the way a given OCCUPATION actually works, asserting the FELT end
@@ -73,8 +73,7 @@ test("writer: a drafted post with a wikilink publishes and is publicly readable"
   const post = await mkNote(page, `Field notes ${stamp}`, `# Field notes\n\n${marker} — see [[About ${stamp}]] for who I am.`, site);
 
   await settled(page, `/?view=notes&node=${post.id}`);
-  // 功能 › 網站: the row says the note goes live with the next site publish.
-  await openInfoFunctions(page);
+  // ⋯ › 網站發布: the dialog says the note goes live with the next site publish.
   const { unpublish, status } = await openPublishRow(page);
   await expect(unpublish).toBeVisible({ timeout: 10_000 });
   await expect(status).toHaveText(/^Goes (on the site|live with the next site publish)$/);

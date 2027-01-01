@@ -12,12 +12,11 @@
 
 import { Suspense } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import { GraduationCap, Sparkles, Layers } from "lucide-react";
+import { GraduationCap, Sparkles } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
 import { reviewTargetAddress } from "./reviewAddress";
 import { extractReviewCards } from "./reviewExtract";
 import { noteHasReviewCards, noteIsReviewCard } from "./noteCardStatus";
-import { t } from "../../lib/i18n";
 import { noteStructure } from "../../lib/data";
 
 export { useReviewStats, type ReviewStats } from "./useReviewStats";
@@ -76,19 +75,8 @@ export const reviewModule: FrontendModule = {
       label: "Extract review cards (Q:/A:)",
       keywords: ["flashcards", "study", "spaced", "review"],
       available: (_node, body) => extractReviewCards(body).length > 0,
-      // Named for what it does, so it is not the second 「複習」 of the tab (the row below is the one that starts a review).
-      row: {
-        Icon: Layers, name: "Cards from Q&A", action: "Make cards", fact: true,
-        describe: (node, body) => {
-          const all = extractReviewCards(body);
-          // A question already made a card under this note is matched by its title, as the extraction itself does (extractCards).
-          const titles = new Set(noteStructure.children(node.id).map((child) => (child.title ?? "").trim()));
-          const done = all.filter((card) => titles.has(card.question)).length;
-          if (done === 0) return t("{n} Q&A pairs in this note", { n: all.length });
-          if (done >= all.length) return t("All {n} Q&A pairs are already cards", { n: all.length });
-          return t("{n} Q&A pairs in this note, {done} already cards", { n: all.length, done });
-        },
-      },
+      // Named for what it does, so it is not a second 「複習」 (the row below is the one that starts a review).
+      row: { action: "Make cards from Q&A" },
       // The extraction (writers, placement) loads when the button is pressed, not with the app (scripts/check-boot-bundle.mjs).
       run: async ({ node, refresh }) => { if (await (await import("./extractCards")).extractCardsFromNote(node) > 0) await refresh(); },
     },
@@ -100,7 +88,7 @@ export const reviewModule: FrontendModule = {
       // Offered where there is something to review here: notes under it, the note itself is a card, or a paragraph of it
       // carries the review word (then opening it also offers back the paragraph cards that were stopped, StoppedInNote).
       available: (node, body) => noteHasReviewCards(node, body, noteStructure.children(node.id).length),
-      row: { Icon: GraduationCap, name: "Review this note's cards", action: "Review", describe: () => t("Study the cards in this note and under it") },
+      row: { action: "Review this note's cards" },
       run: ({ node, open }) => open({ rootId: node.id, rootTitle: node.title || "" }),
     },
   ],

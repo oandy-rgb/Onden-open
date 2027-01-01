@@ -27,6 +27,7 @@
 //     "image", written in the same transaction as the tombstone.
 
 import { flushTo, writeAll, type SyncAccessHandle } from "./accessHandle.js";
+import { removeFromOpfs } from "./opfsRemove.js";
 import { idbCommitted, idbRequest } from "./idb.js";
 import { crc32, decodeChanges, decodeOne, encodeChange, type ChangeRecord, type FileChange } from "./fileFormats.js";
 import type { DatabaseImage } from "./databaseFiles.js";
@@ -63,7 +64,7 @@ export type SnapshotStore = {
   /** Append a change to the saved database. Resolves with the bytes written once durable. A failure marks the store broken. */
   appendChange(change: FileChange, meta: CopyMeta): Promise<number>;
   sizes(): StoredSizes;
-  /** Forget everything ("start over"). */
+  /** Forget everything ("start over"). Rejects when something stays: it is then safe to call again. */
   clear(): Promise<void>;
 };
 
@@ -304,8 +305,11 @@ export async function createOpfsStore(directory?: StoreDirectory): Promise<Snaps
     },
     sizes: () => ({ image: current ? current.pointer.bytes : null, records: recordsEnd, broken }),
     async clear() {
-      // The tombstone goes last: until then an older app still refuses what is left.
-      for (const name of [...POINTERS, LEGACY_KEPT, ...SLOTS, ...Object.values(RECORDS), LEGACY_POINTER]) await dir.removeEntry(name).catch(() => {});
+      // The notes first, then what names them, then the tombstone, each only once what is before it is gone: a file that stays is still
+      // named (the next start shows it or says it is damaged, never "nothing saved" beside it) and an older app still refuses it.
+      await removeFromOpfs(dir, [...SLOTS, ...Object.values(RECORDS)]);
+      await removeFromOpfs(dir, [...POINTERS, LEGACY_KEPT]);
+      await removeFromOpfs(dir, [LEGACY_POINTER]);
       current = undefined;
       legacy = undefined;
       tombstoned = false;

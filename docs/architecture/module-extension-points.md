@@ -245,7 +245,7 @@ RSS 與複習的畫面散在核心：`BuilderApp` 有各自的模式、狀態與
 | `screen` | 全頁模式 `?view=<id>`；桌面導覽全部列出，手機依 `mobile` 放底列或「更多」 |
 | `openCommand`／`dialogEntry` | 指令面板動作（開啟該頁／開啟模組自己的新增對話框）；`dialogEntry` 另在該模組的標籤頁（#論文、#技能）放一顆按鈕，不放進「+」清單 |
 | `HomeSection` | 首頁一行（收件匣只放待審核的項目，沒有模組區塊，2026-10-18） |
-| `noteCommands` | 資訊欄「有關」的 ＋ 與指令面板共用的筆記動作（`row` 給圖示、一句話、按鈕字；不在筆記 ⋯ 選單） |
+| `noteCommands` | 筆記 ⋯ 與指令面板共用的筆記動作（有 `row` 的才在 ⋯；`row` 給圖示、一句話、按鈕字） |
 | `slashInserts` | 內文 `/` 選單的插入項目（引用） |
 | `settings` | 併入設定頁的 `SettingDef` |
 | `tagFunction.panel`／`members` | 標籤頁的功能面板；成員排序與標題 |

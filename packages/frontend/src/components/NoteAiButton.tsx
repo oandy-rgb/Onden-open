@@ -1,6 +1,6 @@
 import { Sparkles } from "lucide-react";
 import { useT } from "../lib/i18n";
-import { toggleNoteAi, useNoteAiPanel, useNoteInfoOpen } from "../lib/notePhoneAi";
+import { toggleNoteAi, useNoteAiPanel } from "../lib/notePhoneAi";
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { ContentNode } from "../lib/api";
 import { Pressable } from "./ui";
@@ -13,9 +13,8 @@ export default function NoteAiButton({ node }: { node: ContentNode; readOnly?: b
   const t = useT();
   const phone = useIsMobile();
   const panel = useNoteAiPanel(node.id);
-  const infoOpen = useNoteInfoOpen();
   if (!phone) return null;
-  const open = !infoOpen && !!panel && !panel.dismissed && panel.height !== "bar";
+  const open = !!panel && !panel.dismissed && panel.height !== "bar";
   return (
     <Pressable type="button" className="note-actions-more-btn note-actions-ai-btn tap-target" aria-pressed={open}
       aria-label={t("Ask AI about this note")} title={t("Ask AI about this note")} onClick={() => toggleNoteAi(node.id)}>

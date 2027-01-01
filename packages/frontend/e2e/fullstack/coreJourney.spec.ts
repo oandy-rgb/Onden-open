@@ -55,7 +55,7 @@ test("core journey: capture → read/excerpt → organize → review → publish
       e.source_node_id === note!.id && e.target_node_id === source.id);
   }, { timeout: 15_000 }).toBe(true);
 
-  // ── 3. 發布 — the header Share popover's "Publish to site" toggle, like a user ─────
+  // ── 3. 發布 — 「網站發布」 of the note's ⋯, like a user ─────
   // A capture lives in the personal space, which publishes
   // only once its owner switches publishing on (spaces.md); switch it on for
   // this journey and back off at the end.
@@ -64,8 +64,8 @@ test("core journey: capture → read/excerpt → organize → review → publish
   expect((await setPublish(true)).ok()).toBe(true);
   try {
   await ready(page, `/?view=notes&node=${note!.id}`);
-  // The personal space now publishes, so the note is on the site by default (no mark to set): the info panel's
-  // 「網站」 row offers 「不發布」, and the note is not served until the owner's next publish.
+  // The personal space now publishes, so the note is on the site by default (no mark to set): 「網站發布」
+  // of its ⋯ offers 「不發布」, and the note is not served until the owner's next publish.
   const { unpublish } = await openPublishRow(page);
   await expect(unpublish).toBeVisible({ timeout: 10_000 });
   // The site shows what was last PUBLISHED (snapshot model B,

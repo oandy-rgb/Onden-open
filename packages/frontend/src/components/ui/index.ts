@@ -1,4 +1,4 @@
-// The UI primitives' one entry: Button, CloseButton, fields (TextField, SearchField, Select, ...), Link, Img, DatePicker, TimeField, MonthGrid, Modal, Sheet, Popover/Menu, Tabs, Segmented, FilterChips and usePopover.
+// The UI primitives' one entry: Button, CloseButton, fields (TextField, SearchField, Select, ...), Link, Img, DatePicker, TimeField, MonthGrid, Modal, Sheet, Drawer, Popover/Menu, Tabs, Segmented, FilterChips and usePopover.
 // Files inside import each other directly.
 
 export { Button, buttonClass } from "./Button";
@@ -10,6 +10,7 @@ export { TimeField, type TimeFieldProps } from "./TimeField";
 export { MonthGrid, MonthDayCell, MONDAY_FIRST_WEEKDAYS, type DayContent, type MonthGridProps } from "./MonthGrid";
 export { Modal } from "./Modal";
 export { Sheet } from "./Sheet";
+export { Drawer } from "./Drawer";
 export { DockedSheet, SheetDockSizeButton, type SheetDockHeight } from "./SheetDock";
 export { SheetHeader } from "./SheetHeader";
 export { default as PaneResizer } from "./PaneResizer";

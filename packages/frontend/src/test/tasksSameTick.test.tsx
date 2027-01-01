@@ -97,19 +97,18 @@ const nav = { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() };
 const today = () => todayId();
 const task = (id: string, extra: Partial<NodeTask> = {}): NodeTask => ({ id, node_id: "n1", title: id, status: "todo", when_date: today(), time: "23:58", ...extra } as NodeTask);
 
-/** How many tasks the panel's sentence names; undefined when it names none. */
+/** How many tasks the panel's row names; undefined when it names none. */
 const countSaid = (row: NoteFunctionRow | undefined): number | undefined => {
-  const said = (row?.line ?? []).map((part) => (typeof part === "string" ? part : part.text)).join("");
-  const found = /has (\d+) tasks?/.exec(said);
+  const found = /^(\d+) tasks?/.exec(row?.related?.entries[0]?.text ?? "");
   return found ? Number(found[1]) : undefined;
 };
 type Seen = { panel: number | undefined; ids: string[]; board: string[]; planned: boolean; day: string[]; timeline: string[]; next: string | null };
-/** Every render of each place that shows tasks (the panel sentence, the task read, the Tasks page, the day, the timeline, Next up), side by side. */
+/** Every render of each place that shows tasks (the panel row, the task read, the Tasks page, the day, the timeline, Next up), side by side. */
 function openScreens(tasks: NodeTask[], nodes = [note]) {
   resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_id: "member", actor_role: "admin", actor_is_owner: true, nodes, tasks, workspace: { ...noWorkspaceData.workspace, id: "work", modules: ["tasks", "daily"] } } });
   const renders: Seen[] = [];
   const hook = renderHook(() => {
-    const row = useNoteFunctions(note, nav, vi.fn()).rows.find((row) => row.id === "tasks");
+    const row = useNoteFunctions(note, nav).rows.find((row) => row.id === "tasks");
     const read = useTasksRead({ noteId: note.id });
     const ids = read.value.map(item => item.id).sort();
     const day = useDayItems(today(), today()).items.flatMap(item => item.ref?.type === "task" ? [item.ref.id] : []).sort();
@@ -745,7 +744,7 @@ describe("tasks: every screen agrees as soon as the save is committed", () => {
 
   it("saving the text of a note with no task, with only the info panel open on it, re-reads nothing on the rows notices", async () => {
     resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks: [], workspace: { ...noWorkspaceData.workspace, modules: ["tasks", "daily"] } } });
-    renderHook(() => useNoteFunctions(note, nav, vi.fn()));
+    renderHook(() => useNoteFunctions(note, nav));
     await flush();
     // one autosave of the open note n1 (no task in it): its row, its lines, an attribute of it
     live.onTick?.({ kind: "rows", table: "content_nodes", op: "update", ids: ["n1"] });

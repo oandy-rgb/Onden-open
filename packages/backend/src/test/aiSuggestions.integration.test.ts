@@ -517,7 +517,9 @@ describe.skipIf(!isTestDb)("an @ai session of an agent set to suggest", () => {
     const { nodeId, session, runner } = await runningSession(w, `@${w.handle} what is two plus two?\n\nlater`);
     const { session: done } = await finish(session.id, { actor: runner, status: "completed", markdown: "Four." });
 
-    const minute = Math.ceil(Date.now() / 60_000) * 60_000 + 3_600_000; // an hour on: not the minute the agent answered in
+    // An hour back: not the minute the agent answered in, and no stamp ahead of the real time is left in the shared test database
+    // (its clock never goes back: peerClockWait.integration.test.ts then reads the hour as this device's own).
+    const minute = Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000;
     vi.useFakeTimers({ toFake: ["Date"], now: minute - 1 });
     try {
       const first = await insertReplyAsSuggestion(session.id, { actor: w.owner });

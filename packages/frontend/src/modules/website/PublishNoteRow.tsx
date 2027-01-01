@@ -13,17 +13,16 @@ import { siteSettingsFromConfig } from "../../lib/siteSettings";
 import { useSpaces } from "../../lib/spaces";
 import type { NoteHeaderActionProps } from "../types";
 import { PUBLISHED_ATTR, PUBLISHED_FLAG, siteStanding } from "./publishBlocker";
-import { sitePublished } from "./PublishedLine";
+import { sitePublished } from "./PublishedRow";
 import PublishPreviewDialog from "./PublishPreviewDialog";
 import { homePublishBody, usePublishReview } from "./usePublishReview";
 import { makeWebsiteWriter } from "./websiteWriter";
 import { Button, Link, Pressable } from "../../components/ui";
 import { subtreeIdsOf } from "../../lib/treeWalk";
 
-// The website module's place under the info panel's ＋
-// (FrontendModule.noteFunctionRows): where this note stands on the site, in
+// What the website module's row of the note's ⋯ opens (PublishNoteDialog): where this note stands on the site, in
 // words, and what can be done about it — publish, update, copy the link, keep
-// it off. The panel shows it only while the website module is imported, the
+// it off. The row is offered only while the website module is imported, the
 // note is editable and in a space that publishes (noteFunctionRows.ts): every
 // note there is on the site unless kept off (publishBlocker.siteStanding), so
 // the row says which, and a note the site leaves out for good (hidden, or in a
@@ -130,16 +129,16 @@ export default function PublishNoteRow({ node, readOnly }: NoteHeaderActionProps
     : siteState === "not_on_site" ? t("Goes live with the next site publish")
     : t("Goes on the site");
   const canPublishSite = isOwner && online && !review.loading && !review.publishing;
-  const action = "info-function-run tap-target";
+  const action = "info-publish-run tap-target";
 
   return (
     <div className="info-publish">
-      <Globe size={16} aria-hidden="true" className="info-function-icon" />
+      <Globe size={16} aria-hidden="true" className="info-publish-icon" />
       <div className="info-publish-body">
-        <span className="info-function-text" role="status">{statusText}</span>
-        {!standing.on && below > 0 && <span className="info-function-text">{t("{n} notes under it are still on the site", { n: below })}</span>}
+        <span className="info-publish-text" role="status">{statusText}</span>
+        {!standing.on && below > 0 && <span className="info-publish-text">{t("{n} notes under it are still on the site", { n: below })}</span>}
         {!onSite && (standing.reason === "kept_off" || standing.reason === "kept_off_by_parent") && (
-          <span className="info-function-text">{t("Putting it back returns it to the site with your next publish.")}</span>
+          <span className="info-publish-text">{t("Putting it back returns it to the site with your next publish.")}</span>
         )}
         {asking && (
           <div className="publish-left-out-confirm" role="group" aria-label={t("Notes under this one")}>

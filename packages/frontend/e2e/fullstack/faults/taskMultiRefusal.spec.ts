@@ -18,7 +18,7 @@ test("a refused tick leaves the next queued line checked through another device'
     const box = (title: string) => page.locator(".cm-line", { hasText: title }).locator(".cm-task-box");
     await expect(box("Read")).not.toBeChecked();
     await expect(box("Write")).not.toBeChecked();
-    const count = page.locator(".note-margin-prose");
+    const count = page.locator(".note-margin-row[title=Tasks]");
     await expect(count).toContainText("2 tasks");
     await expectOfflineReady(page);
     await expectNoPending(page);

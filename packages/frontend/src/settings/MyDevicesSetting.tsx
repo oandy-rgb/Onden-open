@@ -15,6 +15,7 @@ import { ensureWordingFor, serverErrorMessage } from "../lib/serverErrors";
 import { deviceSentence, peerFailureText } from "../lib/peerStatus";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { Button, FieldError, Modal, Pressable, TextField } from "../components/ui";
+import { ServerPasswordField } from "./ServerPasswordField";
 import { DataRow } from "./DataRow";
 import "./JoinDevicesSetting.css";
 
@@ -187,11 +188,7 @@ function DeviceList({ inline }: { inline: boolean }) {
           <div className="join-devices ui-surface--modal">
             <h3 className="join-devices-title">{tr("Remove this device?")}</h3>
             <p>{tr("Type your password of your server to remove “{name}” there.", { name: removing.name })}</p>
-            <label className="join-devices-field">
-              <span>{tr("Password")}</span>
-              <TextField type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-            </label>
-            {problem && <FieldError>{problem}</FieldError>}
+            <ServerPasswordField label={tr("Password")} value={password} onValue={setPassword} problem={problem} />
             <div className="join-devices-actions">
               <Button type="button" variant="danger" onClick={() => void removeOnServer()} disabled={busy || password.length === 0}>{tr("Remove")}</Button>
               <Button type="button" variant="secondary" onClick={() => { setRemoving(null); setPassword(""); }} disabled={busy}>{tr("Cancel")}</Button>

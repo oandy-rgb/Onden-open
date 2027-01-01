@@ -6,6 +6,7 @@
 //   typing.type(noteId, markdown)          // every change of the editor's
 //   await typing.settle(noteId)            // before an operation or leaving: recorded, and sent or queued
 //   typing.status(noteId) / unsent(noteId)
+//   await typing.opened(noteId)            // from here `unsent` also counts what earlier pages left
 //   typing.rowsChanged()                   // the store's rows changed: unsent words are laid on them again
 //
 // Words not sent are also laid on the note's row in the store, so a list or a card reads them, as it reads a queued save. Only the
@@ -241,6 +242,9 @@ export function makeDraftTyping(seam: TypingSeam) {
       const editor = editorOf(noteId);
       return editor ? unsentOf(editor) : !!held.get(noteId)?.left;
     },
+
+    /** Resolves once the editor's record is open, or given up on: `unsent` does not know of an earlier page's words before. */
+    opened: (noteId: string): Promise<void> => editorOf(noteId)?.opening.catch(() => {}) ?? Promise.resolve(),
 
     /** `unsent`, asked of the device: words of an earlier page another page has sent since are not unsent any more. */
     async unsentNow(noteId: string): Promise<boolean> {

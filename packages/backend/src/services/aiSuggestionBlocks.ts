@@ -34,7 +34,7 @@
 
 import { CodedStatusError } from "../statusError.js";
 import { alignParagraphs, findParagraph, paragraphOccurrence, splitParagraphs, type Alignment, type Paragraph } from "@onden/markdown";
-import { alignLines } from "@onden/markdown/line-align";
+import { alignLines, linesInOrder } from "@onden/markdown/line-align";
 
 export type ItemDraft =
   | { kind: "replace"; baseText: string; baseOccurrence: number; newText: string }
@@ -336,14 +336,14 @@ function itemsOnNote(
   const atOf = (item: ItemChange) => found.get(item)
     ?? found.set(item, item.kind === "insert" && item.baseText === "" ? -1 : findParagraph(older, item.baseText, item.baseOccurrence)).get(item)!;
   /** The document order every place has: what is inserted at the start, then each paragraph and what is inserted after it. */
-  type Slot = { at: number; seq: number; text: string | null; chosen?: number; /** accepting wrote this text */ written?: true };
+  type Slot = { at: number; seq: number; text: string | null; chosen?: number; /** accepting wrote this text */ written?: true; /** a moved paragraph as it reads without its `^id` */ bare?: string | undefined };
   const changed = new Map(done.flatMap((d) => (d.kind === "insert" ? [] : [[atOf(d), d] as const])));
   const slots: Slot[] = older.map((p, i) => {
     const own = changed.get(i);
     return { at: i, seq: -1, text: !own ? p.text : own.kind === "replace" ? decodeUnit(own.newText).text : null, ...(own ? { written: true as const } : {}) };
   });
-  // A moved paragraph whose old place is not taken yet is in the note without its `^id` (applyItems), unless the
-  // person had already removed the old one.
+  // A moved paragraph was written without its `^id` while its old place was there (settleMove), with it once that place
+  // was removed or rewritten: where the note reads either way, what is settled below is which of the two its copy is.
   const inNote = new Set(now.map((p) => p.text));
   const oldPlaceOf = (id: string, nth: number) => older.flatMap((p, i) => (p.blockId === id ? [i] : []))[nth - 1];
   for (const d of done) {
@@ -352,13 +352,24 @@ function itemsOnNote(
     const id = moved > 0 ? splitParagraphs(text)[0]?.blockId : undefined;
     const old = id ? oldPlaceOf(id, moved) : undefined;
     const body = old !== undefined && changed.get(old)?.kind !== "delete" ? splitParagraphs(text)[0]!.body : undefined;
-    slots.push({ at: atOf(d), seq: d.seq, text: body !== undefined && inNote.has(body) ? body : text, written: true });
+    slots.push({ at: atOf(d), seq: d.seq, text, bare: inNote.has(body!) ? body : undefined, written: true });
   }
   chosen.forEach((c, index) => { if (c.kind === "insert") slots.push({ at: atOf(c), seq: c.seq, text: null, chosen: index }); });
   /** Each paragraph of `base`, and each accepted insert, by where it stands. */
   const paragraphSlot = slots.slice(0, older.length);
   const insertSlot = new Map(slots.slice(older.length).flatMap((slot) => (slot.chosen === undefined ? [[slot.seq, slot] as const] : [])));
   slots.sort((a, b) => a.at - b.at || a.seq - b.seq);
+  // A copy is read the way that keeps more of the note's paragraphs in order. Another paragraph may read like it without
+  // the id (a note repeats paragraphs), so that it is there says nothing.
+  const noteTexts = now.map((p) => p.text);
+  const inOrder = () => linesInOrder(slots.map((slot) => slot.text!), noteTexts).length; // a place taken out (null) matches nothing
+  for (const slot of slots) {
+    if (slot.bare === undefined) continue;
+    const full = slot.text!;
+    const kept = inOrder();
+    slot.text = slot.bare;
+    if (inOrder() < kept) slot.text = full;
+  }
 
   const present = slots.flatMap((slot) => (slot.text === null ? [] : [{ slot, text: slot.text }]));
   const { from } = alignLines(present.map((s) => s.text), now.map((p) => p.text));
@@ -406,13 +417,15 @@ function itemsOnNote(
   const missing: number[] = [];
   /** The paragraphs of `base` that are taken out, earlier or now (filled below, before it is asked). */
   const deleted = new Set<number>();
-  /** Whether the note still has the paragraph of `base` that a moved one came from (the `nth` with `id`): as it was, or
-   *  rewritten by the person. Only this says whether the new place may carry the id: a note may repeat an id, so another
-   *  paragraph having it says nothing. */
+  /** Whether the note still has, with its `^id`, the paragraph of `base` that a moved one came from (the `nth` with
+   *  `id`): as it was, or rewritten by the person. Only this says whether the new place may carry the id: a note may repeat
+   *  an id, so another paragraph having it says nothing. A place the person took the id off leaves the new one with it. */
   const oldPlaceStays = (id: string, nth: number) => {
     const old = oldPlaceOf(id, nth);
     if (old === undefined || deleted.has(old)) return false;
-    return noteAt.has(paragraphSlot[old]!) || now.some((p, m) => p.blockId === id && !taken.has(m));
+    const slot = paragraphSlot[old]!;
+    const m = claimed.has(slot) ? undefined : noteAt.get(slot); // claimed: that paragraph is the written one
+    return (m !== undefined && now[m]!.blockId === id) || now.some((p, k) => p.blockId === id && !taken.has(k));
   };
   const at = chosen.map((): number | null => null);
   chosen.forEach((item, index) => {
@@ -448,7 +461,8 @@ function itemsOnNote(
     const { moved, text } = decodeUnit(d.newText);
     const id = moved > 0 && !now[m]!.blockId ? splitParagraphs(text)[0]?.blockId : undefined;
     if (id && oldPlaceStays(id, moved)) continue; // the old place still has the id
-    items.push({ kind: "replace", ...placeOf(m), newText: keepingId(d.newText.slice(moved), slot.text!, m) });
+    // No id on the note's copy here means settleMove left it out, not the person.
+    items.push({ kind: "replace", ...placeOf(m), newText: keepingId(d.newText.slice(moved), id ? splitParagraphs(slot.text!)[0]!.body : slot.text!, m) });
   }
   return { items, missing, at };
 }

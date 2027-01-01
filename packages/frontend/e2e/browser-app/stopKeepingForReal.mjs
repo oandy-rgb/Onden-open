@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { clickIntoEditor } from "./helpers/editorFocus.mjs";
 import { backendDir, PASSWORD, sleep, startPeerRig, until } from "./helpers/peerRig.mjs";
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -156,7 +157,7 @@ try {
   await synced();
   await page().reload();
   await page().getByText("剛打完字", { exact: true }).first().click();
-  await page().locator(".cm-content").first().click();
+  await clickIntoEditor(page().locator(".cm-content").first());
   await page().keyboard.press("Control+End");
   const justTyped = `typed-${Date.now()}`;
   await page().keyboard.type(`\n${justTyped}`);

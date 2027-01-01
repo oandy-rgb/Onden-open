@@ -90,16 +90,11 @@
   .view-tab::after { transition: none; }
 }
 
-/* A saved-view tab's page: it starts where the content tab's column starts (--view-start in global.css) and takes the rest of the width, so a
-   table grows to the right and nothing jumps when the tabs switch. The title looks like the
-   content tab's (.schema-lens-title). */
+/* A saved-view tab's page: it starts where the content tab's column starts (--view-start in global.css) and takes the rest of the width, so
+   nothing jumps when the tabs switch. */
 .view-pane {
   width: 100%; box-sizing: border-box; min-width: 0;
   padding: var(--ac-space-4) var(--ac-page-gutter) var(--ac-space-9) var(--view-start);
-}
-.view-pane-title {
-  margin: 0 0 var(--ac-space-5); overflow-wrap: anywhere; color: var(--ac-ink);
-  font-family: var(--onden-font-display, serif); font-weight: var(--ac-fw-semibold); font-size: var(--ac-fs-title); letter-spacing: var(--onden-tracking-tight);
 }
 /* A pane that fills the note area (the 「手寫」 tab): the note column is a flex column under the tab strip, so the section
    takes what is left and the pane inside takes the section — no guessed subtraction from the viewport. */
@@ -107,7 +102,7 @@
    --view-start like a table does, which put the handwriting page ~110 px further from the left edge than from the right: owner's Tab S9, 2026-11-20.) */
 .view-pane-fill { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; padding-inline: var(--ac-page-gutter); padding-bottom: var(--ac-space-4); }
 .view-pane-fill > * { flex: 1 1 auto; min-height: 0; }
-@media (max-width: 900px) { .view-pane { padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-9); } .view-pane-title { font-size: var(--ac-fs-title-sm); } }
+@media (max-width: 900px) { .view-pane { padding: var(--ac-space-4) var(--ac-space-6) var(--ac-space-9); } }
 /* On a phone the note column is not a viewport-high flex column (the page scrolls under a fixed bottom bar), so a fill
    pane gets the height by making the workspace one screen high above the bar's clearance (MobileNav.css) and dropping the
    scroll room the page otherwise reserves for the bar. */

@@ -172,7 +172,7 @@ export type NoteCommandRow = {
   /** The sentence, already translated, built from the note ("12 cards under
    *  this note"); never an id or a count of something the person cannot see. */
   describe: (node: ContentNode, body: string) => string;
-  /** The button's text (an i18n key): the verb alone ("Review"). */
+  /** The button's text (an i18n key). It stands alone in the list, so it says what it acts on ("Review this note's cards"). */
   action: string;
   /** Up to 3 lines shown when the row is open (already translated). */
   details?: (node: ContentNode, body: string) => string[];

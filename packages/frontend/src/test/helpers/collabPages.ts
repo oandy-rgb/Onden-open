@@ -236,6 +236,8 @@ export class Page {
   /** Counts the tabs this page has been: up by one each time it closes. */
   life = 0;
   online = true;
+  /** The server answers every save of recorded typing with an error of its own (503); joining the room still works. */
+  typingDown = false;
   /** The sign-in ran out (or another tab signed in as someone else): every request is answered 401, and an ordinary save waits
    *  in the queue until the person signs in again (`reconnect`). */
   signedOut = false;
@@ -389,6 +391,7 @@ export class Page {
     // the ordinary save: offline it waits in the queue, which the page counts as kept
     if (body.markdown === undefined) return row(this.server.body);
     if (typing) return through(async () => {
+      if (this.typingDown) throw new m.api.ApiError(503, JSON.stringify({ error: "unavailable" }));
       const answer = answered(await this.server.takeTyping(body.markdown!, typing));
       await this.meanwhile("save");
       return answer;

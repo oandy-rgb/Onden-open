@@ -11,12 +11,6 @@ import "./NoteMargin.css";
 // own place (the website's status and buttons) is shown as it draws it. Drawn in the page, not floating, so that a
 // dialog opened from it is not closed by the press inside it.
 
-/** The grey line under an action: the function's name, unless the label already says it (「＋ 任務」, 「播放簡報」), then its state. */
-function actionNote(label: string, row: NoteFunctionRow): string {
-  const name = label.includes(row.name) ? "" : row.name;
-  return row.related ? name : [name, row.status].filter(Boolean).join(" · ");
-}
-
 type Props = { node: ContentNode; rows: readonly NoteFunctionRow[]; onOpenFullRelations: (id: string) => void };
 
 export default function NoteActionList({ node, rows, onOpenFullRelations }: Props) {
@@ -27,16 +21,16 @@ export default function NoteActionList({ node, rows, onOpenFullRelations }: Prop
         <li key={row.id}><Suspense fallback={null}><row.Custom node={node} readOnly={false} /></Suspense></li>
       ) : row.action ? (
         <li key={row.id}>
-          <Button variant="ghost" size="sm" className="note-margin-action" onClick={() => void row.action!.run()}>
+          <Button variant="ghost" size="sm" className="note-margin-action" title={row.related ? undefined : row.status} onClick={() => void row.action!.run()}>
             <row.Icon size={16} aria-hidden="true" />
-            <span className="note-margin-action-label">{row.action.label}{actionNote(row.action.label, row) && <span className="note-margin-action-name">{actionNote(row.action.label, row)}</span>}</span>
+            <span>{row.action.label}</span>
           </Button>
         </li>
       ) : null))}
       <li>
         <Button variant="ghost" size="sm" className="note-margin-action" onClick={() => onOpenFullRelations(node.id)}>
           <Maximize2 size={16} aria-hidden="true" />
-          <span className="note-margin-action-label">{t("Full relations")}</span>
+          <span>{t("Full relations")}</span>
         </Button>
       </li>
     </ul>

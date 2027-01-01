@@ -24,6 +24,9 @@ export const drafts = {
   get saveBody() { return actions.saveNoteBody; },
   /** Send the pending save now; resolves false if it could not be saved. */
   get flush() { return actions.flushPendingSave; },
+  /** Typed words of `nodeId` the server has not taken: no room takes the note meanwhile. Right after `typingOpened` and `flush`. */
+  get unsentTyping() { return actions.roomSeam.unsentTyping; },
+  get typingOpened() { return actions.roomSeam.typingOpened; },
   /** Before reading the server's copy of the note `nodeId`: its edits are sent and answered; false when one was refused. */
   get settle() { return actions.settleNoteSaves; },
   /** Before deleting the note `nodeId`: its unsent edits enter the write order now, ahead of the delete (no waiting). */

@@ -224,15 +224,15 @@ describe("the info panel's ＋", () => {
     if (add) fireEvent.click(add);
     return view;
   };
-  const offered = () => [...document.querySelectorAll(".note-margin-action-label")].map((el) => el.textContent ?? "");
+  const offered = () => [...document.querySelectorAll(".note-margin-action")].map((el) => el.textContent ?? "");
 
   it("offers what could be done with a note no module has anything to do with", async () => {
     const plain = mk("n1", { markdown: "just a sentence" });
     seed([plain], ["review", "skills", "slides"]);
     panel(plain);
     // The modules' files are loaded when the panel opens. Playing a note as slides and turning it into a skill are offered.
-    await vi.waitFor(() => expect(offered().join()).toMatch(/Slides/));
-    expect(offered().join()).toContain("Skills");
+    await vi.waitFor(() => expect(offered().join()).toContain("Play slides"));
+    expect(offered().join()).toContain("Use as a skill");
     expect(document.querySelector(".note-margin-prose")!.textContent).toBe("");
   });
 

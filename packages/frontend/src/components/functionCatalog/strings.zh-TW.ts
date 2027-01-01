@@ -1,6 +1,6 @@
 export const FUNCTION_CATALOG_ZH_TW: Record<string, string> = {
   // Words the catalog's surfaces share (tag page picker, info panel, paragraph tools).
-  "Put it on": "加上",
+  "Put on {name}": "加上{name}",
   "Not on yet": "還沒開",
   // Functions added with the catalog.
   "Lets your AI use these notes as ways of getting things done.": "讓你的 AI 把這些筆記當成做事的方法",

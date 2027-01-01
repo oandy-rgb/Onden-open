@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
+import { clickIntoEditor } from "./helpers/editorFocus.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -89,7 +90,7 @@ try {
   // 2 — paste it into another note: the area shows there.
   await goNote(target.id, page.locator(".cm-content", { hasText: "引用一塊" }));
   const editor = page.locator(".cm-content").first();
-  await editor.click();
+  await clickIntoEditor(editor);
   await page.keyboard.press("Control+End");
   await page.evaluate((t) => navigator.clipboard.writeText(t), text);
   await page.keyboard.press("Control+V");

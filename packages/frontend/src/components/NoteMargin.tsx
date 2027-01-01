@@ -87,8 +87,8 @@ function Line({ line }: { line: NoteLine }): ReactNode {
 }
 
 /** Land on the link (or the mention), selected, then open that note with `open`. */
-function openAt(source: ContentNode, snippet: BacklinkSnippet | null, open: (id: string) => void): void {
-  if (snippet) setPendingCursor(source.id, snippet.linkAbsStart, snippet.linkAbsStart + (snippet.linkEnd - snippet.linkStart));
+function openAt(source: ContentNode, snippet: BacklinkSnippet, open: (id: string) => void): void {
+  setPendingCursor(source.id, snippet.linkAbsStart, snippet.linkAbsStart + (snippet.linkEnd - snippet.linkStart));
   open(source.id);
 }
 
@@ -106,10 +106,16 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
   const relations = useMemo(() => noteNeighborhood(node, nodes, edges, tags).relations, [node, nodes, edges, tags]);
   const { backlinks, outgoing } = useMemo(() => noteLinks(relations), [relations]);
   // The most recently edited first, so the order holds from one opening to the next.
-  const sentences = useMemo(() => [...backlinks].sort(byUpdatedDesc).map((source) => {
-    const snippet = findBacklinkSnippet(source, node);
-    return { source, snippet, sentence: snippet && sentenceOf(snippet) };
-  }), [backlinks, node]);
+  // A link with no words around it (drawn by hand, or its text is not on this device) has nothing to quote: it is named in the paragraph.
+  const { sentences, unquoted } = useMemo(() => {
+    const sentences: { source: ContentNode; snippet: BacklinkSnippet; sentence: BacklinkSnippet }[] = [], unquoted: ContentNode[] = [];
+    for (const source of [...backlinks].sort(byUpdatedDesc)) {
+      const snippet = findBacklinkSnippet(source, node);
+      if (snippet) sentences.push({ source, snippet, sentence: sentenceOf(snippet) });
+      else unquoted.push(source);
+    }
+    return { sentences, unquoted };
+  }, [backlinks, node]);
 
   // Notes that write this title as plain text without linking it. This reads every note's text, so it is keyed on a
   // deferred id: the note switch is drawn first.
@@ -133,14 +139,15 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
   const members = relations.filter((r) => r.direction === "member").length;
   const typed = relations.filter((r) => (r.direction === "in" || r.direction === "out") && !r.plainLink);
   const lines: NoteLine[] = [
+    ...(parent ? [fillLine("Under {name}.", [named(parent.node)])] : []),
     ...rows.flatMap((row) => (row.related && row.line ? [row.line] : [])),
     ...(mentions.length ? [fillLine("Mentioned without a link by {names}.", listLine(mentions.map(({ source, snippet }) => named(source, () => openAt(source, snippet, onOpen)))))] : []),
+    ...(unquoted.length ? [fillLine("{names} links to this note.", listLine(unquoted.map((other) => named(other))))] : []),
     ...(outgoing.length ? [fillLine("This note links to {names}.", listLine([...outgoing].sort(byUpdatedDesc).map((other) => named(other))))] : []),
     ...(["out", "in"] as const).flatMap((direction) => {
       const names = typed.filter((r) => r.direction === direction).map((r) => ({ ...named(r.node), text: `${displayTitle(r.node.title)} (${edgeKinds.label(r.edgeType ?? "")})` }));
       return names.length ? [fillLine(direction === "out" ? "This note also relates to {names}." : "{names} also relates to this note.", listLine(names))] : [];
     }),
-    ...(parent ? [fillLine("Under {name}.", [named(parent.node)])] : []),
     // A tag: its notes are listed in the page itself; here, how many.
     ...(members ? [[t("{n} notes have this tag.", { n: members })]] : []),
   ];
@@ -163,7 +170,7 @@ export default function NoteMargin({ node, canEdit, rows, tasksStatus, switches,
           {sentences.filter((_, i) => opened.all || i < SENTENCES_SHOWN).map(({ source, snippet, sentence }) => (
             <div key={source.id} className="note-margin-quote">
               <Pressable type="button" className="note-margin-sentence" title={t("Open {title}", { title: displayTitle(source.title) })} onClick={() => openAt(source, snippet, onOpen)}>
-                {sentence ? <BacklinkSnippetView snippet={sentence} /> : t("(linked from this note)")}
+                <BacklinkSnippetView snippet={sentence} />
               </Pressable>
               <div className="note-margin-source">
                 <span className="note-margin-source-title">{displayTitle(source.title)}</span>

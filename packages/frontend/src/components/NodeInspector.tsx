@@ -16,13 +16,11 @@ import { classNames } from "../lib/utils";
 import InfoTagsTab from "./InfoTagsTab";
 import NoteMargin from "./NoteMargin";
 import NoteActionList from "./NoteActionList";
-import NoteInfoSheet from "./NoteInfoSheet";
 import { useNoteFunctions } from "../hooks/useNoteFunctions";
 import { useAiEnabled } from "../hooks/useModuleFilter";
-import { useIsMobile } from "../hooks/useIsMobile";
 import { useNoteSwitchList } from "./NoteSwitches";
 import type { NoteCommand, NoteFunctionNav } from "../modules";
-import { PaneResizer, Pressable, Tab, TabList } from "./ui";
+import { Drawer, PaneResizer, Pressable, Tab, TabList } from "./ui";
 import EmptyState from "./EmptyState";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { aiLabel } from "../lib/actorLabel";
@@ -31,8 +29,8 @@ import { aiLabel } from "../lib/actorLabel";
 const InfoAiTab = lazyWithReload(() => import("./infoAi"));
 
 // The right panel of the notes page: 「有關」 (NoteMargin: what the workspace says about this note; its ＋ is what can
-// be done with it) and 「AI」 (ask about the note: components/infoAi). A phone draws the same panel as a bottom sheet
-// over the note (`sheet`, opened by the header's 「資訊」).
+// be done with it) and 「AI」 (ask about the note: components/infoAi). A phone draws 「有關」 alone, as a column from the
+// right edge (`drawer`, opened by the header's 「資訊」): its AI is the header's own button (NotePhoneAiHost).
 // Store data is self-sourced and BuilderApp's callbacks are identity-stable, so
 // the memoized inspector skips renders for unrelated BuilderApp state (palette
 // typing, dialogs, context menus).
@@ -57,8 +55,8 @@ type Props = AttrWriteHandlers & {
   onRunNoteCommand?: (command: NoteCommand) => void;
   /** Where a sentence's names lead (the Schedule page, a whiteboard). */
   functionNav?: Omit<NoteFunctionNav, "openNote" | "showContent">;
-  /** Drawn as a phone's bottom sheet over the note; the value closes it (×, dragged down, Back, a followed link). */
-  sheet?: () => void;
+  /** Drawn as a phone's column from the right edge; the value closes it (×, a tap beside it, Back, a followed link). */
+  drawer?: () => void;
 };
 
 const NO_RUN = () => {};
@@ -74,12 +72,10 @@ function NodeInspector({
   noHeadings = false,
   onRunNoteCommand,
   functionNav = NO_NAV,
-  sheet,
+  drawer,
 }: Props) {
   const t = useT();
-  // On a phone only the sheet shows the panel; its AI tab is beside the header's own AI panel (NotePhoneAiHost).
-  const phone = useIsMobile();
-  const aiOn = useAiEnabled() && (!phone || !!sheet);
+  const aiOn = useAiEnabled() && !drawer;
   const online = useOnline();
   // A viewer (or only a viewer of the note's space) reads the fields only.
   const canEdit = useCapabilities(online).canEdit(node);
@@ -87,10 +83,10 @@ function NodeInspector({
   const [addingFor, setAddingFor] = useState<string | null>(null);
   // 「有關」 is about the note on screen: not on a board's card.
   const marginNode = noHeadings || collapsed || !onScreen ? null : node;
-  // A followed link leaves the sheet first: it belongs to the note it was opened on. At once (flushSync), so that
-  // where Back is a history entry (hooks/useEscapeKey) the sheet's is already leaving when the link adds the next page.
-  const openNote = useMemo(() => (sheet ? (id: string) => { flushSync(sheet); onSelectNode(id); } : onSelectNode), [sheet, onSelectNode]);
-  const nav = useMemo<NoteFunctionNav>(() => ({ ...functionNav, openNote, showContent: sheet }), [functionNav, openNote, sheet]);
+  // A followed link leaves the drawer first: it belongs to the note it was opened on. At once (flushSync), so that
+  // where Back is a history entry (hooks/useEscapeKey) the drawer's is already leaving when the link adds the next page.
+  const openNote = useMemo(() => (drawer ? (id: string) => { flushSync(drawer); onSelectNode(id); } : onSelectNode), [drawer, onSelectNode]);
+  const nav = useMemo<NoteFunctionNav>(() => ({ ...functionNav, openNote, showContent: drawer }), [functionNav, openNote, drawer]);
   const { rows, tasksStatus } = useNoteFunctions(marginNode, nav, onRunNoteCommand ?? NO_RUN);
   const switches = useNoteSwitchList(marginNode, canEdit);
 
@@ -98,7 +94,7 @@ function NodeInspector({
   if (collapsed) return null;
 
   if (!node) {
-    return sheet ? null : (
+    return drawer ? null : (
       <aside className="overview-activity">
         <PaneResizer side="inspector" />
         <EmptyState size="inline" className="ov-panel-empty--center" title={t("Select a node to see details")} />
@@ -108,13 +104,14 @@ function NodeInspector({
 
   const tab = initialInfoTab(picked, aiOn);
   const tabs = aiOn ? ["related", "ai"] as const : ["related"] as const;
-  // On a phone the sheet's header holds the tabs and the ＋; with one tab it only says its name.
-  const tabbed = !noHeadings && (!sheet || tabs.length > 1);
-  const adding = addingFor === node.id;
+  const tabbed = !noHeadings && !drawer;
+  // The ＋ belongs to 「有關」: what can be done with the note has nothing to do with the AI tab.
+  const related = !noHeadings && tab === "related";
+  const adding = related && addingFor === node.id;
   const pick = (next: InfoTab) => { setPicked(next); setPref(PREFS.infoPanelTab, next); };
   const labels: Record<InfoTab, string> = { related: t("Related"), ai: aiLabel() };
 
-  const add = (
+  const add = related && (
     <Pressable type="button" className="note-margin-add tap-target" aria-expanded={adding} aria-label={t("Actions for this note")} title={t("Actions for this note")} onClick={() => setAddingFor(adding ? null : node.id)}>
       <Plus size={16} aria-hidden="true" />
     </Pressable>
@@ -142,10 +139,10 @@ function NodeInspector({
   );
   const content = (
     <>
-      {((tabbed && !sheet) || actions) && (
+      {(tabbed || actions) && (
         <div className="info-panel-tabs note-margin-bar">
-          {!sheet && tabList}
-          {!sheet && add}
+          {tabList}
+          {tabbed && add}
           {/* In the stuck row, so the list is on screen wherever the panel is scrolled to when ＋ is pressed. */}
           {actions}
         </div>
@@ -162,7 +159,7 @@ function NodeInspector({
   );
   const panelClass = classNames("info-panel", tab === "ai" && !noHeadings && "info-panel--ai");
 
-  if (sheet) return <NoteInfoSheet noteId={node.id} className={panelClass} onClose={sheet} title={tabList || t("Related")} actions={noHeadings ? undefined : add}>{content}</NoteInfoSheet>;
+  if (drawer) return <Drawer label={t("Info")} title={labels.related} actions={add} onClose={drawer}><div data-note-id={node.id} className={panelClass}>{content}</div></Drawer>;
 
   return (
     <aside data-note-id={node.id} className={classNames("overview-activity", panelClass)}>

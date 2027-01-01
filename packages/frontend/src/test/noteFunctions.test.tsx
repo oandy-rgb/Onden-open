@@ -93,6 +93,13 @@ describe("白板", () => {
     names(row!)[1]!.run();
     expect(nav.openCanvas).toHaveBeenCalledWith("b2");
   });
+  it("the board of the note it sits under is not that note's name a second time; other boards are still named", () => {
+    const under = (boards: CanvasMembership[]) => canvasNoteFunctionRows(env({ node: node("me", { parent_id: "b1" }), canvasMemberships: boards }))[0]!;
+    expect(said(under([memberships[0]!]))).toBe("Also on the Canvas of the note above.");
+    names(under([memberships[0]!]))[0]!.run();
+    expect(nav.openCanvas).toHaveBeenCalledWith("b1");
+    expect(said(under(memberships))).toBe("Also on the Canvas of the note above.Also on the whiteboard Untitled.");
+  });
   it("on no board, no row", () => {
     expect(canvasNoteFunctionRows(env({ canvasMemberships: [memberships[2]!] }))).toEqual([]);
   });
@@ -145,29 +152,17 @@ describe("command rows (簡報, 引用, 複習, 網站): the same type, now with
 describe("what the ＋ opens", () => {
   const row = (extra: Partial<NoteFunctionRow>): NoteFunctionRow => ({ id: "x", Icon: Presentation, name: "Name", related: true, status: "A sentence", ...extra });
 
-  it("a button per thing that can be done (an idle function says what it does), and 「完整關係」; a row without one is not listed", () => {
+  it("a button per thing that can be done, one line each, and 「完整關係」; a row without one is not listed", () => {
     const run = vi.fn(); const full = vi.fn();
     render(<NoteActionList node={node("me")} onOpenFullRelations={full} rows={[
       row({ id: "t", name: "Tasks", related: false, status: "Add a task to this note", action: { label: "＋ Task", run } }),
       row({ id: "c", name: "Canvas" }),
     ]} />);
     expect(screen.getAllByRole("button")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /＋ Task/ })).toHaveTextContent("Add a task to this note");
-    fireEvent.click(screen.getByRole("button", { name: /＋ Task/ }));
+    fireEvent.click(screen.getByRole("button", { name: "＋ Task" }));
     expect(run).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Full relations" }));
     expect(full).toHaveBeenCalledWith("me");
-  });
-
-  it("does not repeat the function's name when the button already says it (「＋ 任務」, 「播放簡報」)", () => {
-    render(<NoteActionList node={node("me")} onOpenFullRelations={() => {}} rows={[
-      row({ id: "t", name: "任務", related: true, action: { label: "＋ 任務", run: () => {} } }),
-      row({ id: "s", name: "簡報", related: true, action: { label: "播放簡報", run: () => {} } }),
-      row({ id: "w", name: "白板", related: true, action: { label: "＋ 開一張新的", run: () => {} } }),
-    ]} />);
-    expect(screen.getByRole("button", { name: /＋ 任務/ }).textContent).toBe("＋ 任務");
-    expect(screen.getByRole("button", { name: /播放簡報/ }).textContent).toBe("播放簡報");
-    expect(screen.getByRole("button", { name: /開一張新的/ }).textContent).toBe("＋ 開一張新的白板");
   });
 
   it("a row the module draws itself (the site's) is shown as is", () => {

@@ -11,7 +11,7 @@
 - 「守門」：`fe-`／`be-` 開頭是白名單規則（現況違規次數記在 `scripts/allowlist-baseline.json`，只准減少）；`guard:名稱` 是 `src/test/guards/名稱.guard.test.ts`。
 - 「為什麼」只在有人寫了才顯示：為什麼只能有一個、什麼時候用。
 
-## 介面零件（72）
+## 介面零件（73）
 
 ### 手機版面的頁面標題、清單列名、小標、分頁與次要按鈕要用的字級
 
@@ -108,6 +108,14 @@ const controlText = "phone-control-text"; // 分頁與次要按鈕`
 - 取代：自己貼在畫面底邊的卡片
 - 守門：`fe-css-position-fixed`、`fe-css-surface-frame`、`guard:sheet`
 - 為什麼：手機從底部升起的面板用它。它處理鍵盤彈出時的高度、拖曳收起與安全區；自己貼底的卡片會被鍵盤蓋住。
+
+### 要在手機從右邊打開一欄（電腦的右側面板在手機的樣子）
+
+- 入口：`frontend/src/components/ui/index.ts`（`Drawer`）　項目 `ui-drawer`
+- 寫法：`import { Drawer } from "./components/ui";`
+- 取代：自己貼在畫面右邊的一欄
+- 守門：`fe-css-position-fixed`、`fe-css-surface-frame`
+- 為什麼：旁邊留一條看得到的頁面可以點掉，往右滑、×、Esc、返回都會關；焦點、安全區和從右邊滑進來的動畫也在裡面。
 
 ### 要放一個不擋住頁面的手機底部面板（一列、半版、全版三種高度）
 

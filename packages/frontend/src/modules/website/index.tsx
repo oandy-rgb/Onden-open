@@ -48,7 +48,7 @@ export const websiteModule: FrontendModule = {
     label: "Publish to the site",
     keywords: ["publish", "site", "website", "網站", "發布"],
     row: {
-      Icon: Globe, action: "Publish",
+      Icon: Globe, action: "Publish to the site",
       describe: () => t("Put this note on your public site"),
       related: () => false,
       hint: "Put this note on your public site",

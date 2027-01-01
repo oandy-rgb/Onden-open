@@ -86,7 +86,7 @@ function PaneNote({ target, home, openModule, board, swapped, openWikilink, open
         <PaneEditor key={node.id} paneNode={node}
           home={{ ...home, onOpenNode: follow, onOpenTagView: follow, onOpenModule: openModule }}
           noteActions={noteActions} nodeVersions={versions} onCreateFirst={() => {}} onFollowLink={follow}
-          onOpenWikilink={(label, targetId, blockId) => void openWikilink(label, targetId, node, blockId, { openNote: destination() })} />
+          onOpenWikilink={(label, targetId) => void openWikilink(label, targetId, node, { openNote: destination() })} />
       </div>
     );
   }

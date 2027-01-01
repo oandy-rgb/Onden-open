@@ -83,7 +83,7 @@ type DialogProps = { request: Request; onDone: (done: boolean) => void };
 const LoadedDialog = lazyWithReload(async () => {
   const { moduleDeclaration } = await loadModuleDeclarations();
   return { default: (props: DialogProps) => <ModuleImportDialog {...props} declaration={moduleDeclaration(props.request.moduleId)} /> };
-});
+}, { floats: true });
 
 function ModuleImportDialog({ request, onDone, declaration }: DialogProps & { declaration: ModuleDeclaration | undefined }) {
   const t = useT();

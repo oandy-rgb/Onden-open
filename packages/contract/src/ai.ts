@@ -90,7 +90,7 @@ export type NoteSuggestion = {
 };
 
 /** A note the AI read for an answer, with the paragraph it linked, if any. */
-export type ChatSource = { node_id: string; title: string; block_id: string | null };
+export type ChatSource = { node_id: string; title: string };
 
 /** One request the reader sent to an AI, on any note: a row of the AI page (GET /api/agent-sessions). Names, state and
  *  times only; never the question, the answer or a note's text. */
@@ -155,3 +155,18 @@ export type SkillSummary = {
   /** The 「給 AI 用」 switch: the AI may pick this skill itself. Off, it is used only when named. */
   aiUse: boolean;
 };
+
+/** One paragraph a note marks `{{memory}}` (GET /api/memories), the most recently changed notes first. */
+export type NoteMemory = {
+  note_id: string;
+  title: string;
+  space_id: string;
+  /** The anchor of the paragraph, to jump to it; null before a save has given it one. */
+  block_id: string | null;
+  /** What the paragraph reads as. */
+  text: string;
+  /** Whether an AI asked in that space is told it. */
+  carried: boolean;
+};
+
+export type NoteMemories = { memories: NoteMemory[]; limits: { items: number; chars: number } };

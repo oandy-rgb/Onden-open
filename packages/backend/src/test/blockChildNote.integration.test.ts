@@ -88,9 +88,8 @@ describe.skipIf(!isTestDb)("block ↔ child note (DB)", () => {
     const w = `搜尋${randomUUID().slice(0, 6)}`, NOTES = notes(w);
     const source = await note(title, NOTES);
     const s1 = await refByLabel(source, w);
-    const a2 = await anchorAt(source, "邊界要用"); // an untagged item inside the section, linked to by id
     const other = await note(`複習-${randomUUID().slice(0, 6)}`,
-      `見 [[${title}#^${s1}]]、![[${title}#^${s1}|摘錄]]、[[${title}#^${a2}]]、[[${title}#${w}]]、[[${title}#排序]]。\n\n\`[[${title}#^${s1}]]\`\n`);
+      `見 [[${title}#${w}]]、![[${title}#${w}|摘錄]]、[[${title}#排序]]。\n\n\`[[${title}#${w}]]\`\n`);
     const bystander = await note(`無關-${randomUUID().slice(0, 6)}`, "沒有引用。\n");
 
     const res = await post(`/nodes/${source}/block-to-child`, { block_ref: s1 });
@@ -105,11 +104,10 @@ describe.skipIf(!isTestDb)("block ↔ child note (DB)", () => {
     // {考點} became the child's tag; the anchor of the item inside travelled with its text.
     expect(await tagsOf(done.child_id)).toEqual(["考點"]);
 
-    // References followed — links, embeds with their label, ids that travelled,
-    // the heading by its text; code and other headings stayed.
+    // Links to the moved heading followed, embeds with their label; code and other headings stayed.
     expect(done.rewritten.map((n) => n.id)).toEqual([other]);
     expect((await row(other)).markdown).toBe(
-      `見 [[${w}]]、![[${w}|摘錄]]、[[${w}#^${a2}]]、[[${w}]]、[[${title}#排序]]。\n\n\`[[${title}#^${s1}]]\`\n`);
+      `見 [[${w}]]、![[${w}|摘錄]]、[[${title}#排序]]。\n\n\`[[${title}#${w}]]\`\n`);
     expect((await row(bystander)).markdown).toBe("沒有引用。\n");
 
     // One undo, all of it.
@@ -117,17 +115,16 @@ describe.skipIf(!isTestDb)("block ↔ child note (DB)", () => {
     expect(undone).toMatchObject({ restored: true });
     expect((await row(source)).markdown).toBe(NOTES);
     expect((await row(done.child_id)).deleted_at).not.toBeNull();
-    expect((await row(other)).markdown).toContain(`[[${title}#^${s1}]]、![[${title}#^${s1}|摘錄]]`);
+    expect((await row(other)).markdown).toContain(`[[${title}#${w}]]、![[${title}#${w}|摘錄]]`);
   });
 
-  it("moves a selection across paragraphs and half of one: references follow, one restore undoes it", async () => {
+  it("moves a selection across paragraphs and half of one: anchors follow, one restore undoes it", async () => {
     const title = `算法-${randomUUID().slice(0, 6)}`;
-    // `^h3` mid-line is plain text, not an id; the anchors are rows: h1 on a paragraph the selection only half takes,
+    // The anchors are rows: h1 on a paragraph the selection only half takes,
     // h2 on one it takes whole.
     const NOTES = "前文\n\n第一段開頭 選到的一半\n\n第二段全選。\n\n第三段 ^h3 的後半留下\n\n後文\n";
     const source = await note(title, NOTES);
     const h1 = await anchorAt(source, "第一段開頭"), h2 = await anchorAt(source, "第二段全選");
-    const other = await note(`複習-${randomUUID().slice(0, 6)}`, `見 [[${title}#^${h1}]]、[[${title}#^${h2}]] 與 [[${title}#^h3]]。\n`);
     const from = NOTES.indexOf("選到的一半"), to = NOTES.indexOf("的後半留下") - 1;
     const text = NOTES.slice(from, to);
 
@@ -144,15 +141,13 @@ describe.skipIf(!isTestDb)("block ↔ child note (DB)", () => {
     expect(child).toMatchObject({ parent_id: source, deleted_at: null });
     expect(child.markdown).toBe("選到的一半\n\n第二段全選。\n\n第三段 ^h3");
     expect(done.note.markdown).toBe(`前文\n\n第一段開頭\n\n![[${child.title}]]\n\n的後半留下\n\n後文\n`);
-    // h2 starts inside the selection, so its anchor travelled: its link reaches the child now. h1 starts before it,
-    // so it stays with its paragraph. `^h3` sat mid-line — plain text, not an id — so its link is left as it was.
+    // h2 starts inside the selection, so its anchor travelled; h1 starts before it and stays with its paragraph.
     expect(await anchorHolder(h1)).toMatchObject({ note_id: source });
-    expect((await row(other)).markdown).toBe(`見 [[${title}#^${h1}]]、[[${child.title}#^${h2}]] 與 [[${title}#^h3]]。\n`);
+    expect(await anchorHolder(h2)).toMatchObject({ note_id: done.child_id });
 
     expect(await restoreEvent(done.event_id, { actor, workspaceId, cascade: true })).toMatchObject({ restored: true });
     expect((await row(source)).markdown).toBe(NOTES);
     expect((await row(done.child_id)).deleted_at).not.toBeNull();
-    expect((await row(other)).markdown).toBe(`見 [[${title}#^${h1}]]、[[${title}#^${h2}]] 與 [[${title}#^h3]]。\n`);
   });
 
   it("an anchor inside the moved text goes with it (the child holds it, a link to it still resolves), and comes back with the undo", async () => {
@@ -205,7 +200,12 @@ describe.skipIf(!isTestDb)("block ↔ child note (DB)", () => {
     // (the section's old row stays hidden beside it: a plain move hides its source row, see 搬成子筆記)
     const ref = (await q<{ block_ref: string }>(`SELECT block_ref FROM block_nodes WHERE note_id = $1 AND label = $2 AND hidden_at IS NULL`, [source, w])).rows[0]?.block_ref;
     expect(ref).toBeTruthy();
-    expect((await row(other)).markdown).toBe(`看 [[${title}#^${ref}]] 與 ![[${title}#^${ref}|摘錄]]。\n`);
+    const back = (await row(other)).markdown;
+    const words = back.slice(back.indexOf(`${title}/`) + title.length + 1, back.indexOf("]]"));
+    expect(back).toBe(`看 [[${title}/${words}]] 與 ![[${title}/${words}|摘錄]]。\n`);
+    // …bound to the paragraph's anchor, so the link is that paragraph and no other.
+    expect((await q(`SELECT b.anchor_id FROM block_link_bindings b JOIN block_nodes n ON n.anchor_id = b.anchor_id AND n.note_id = $2
+      WHERE b.note_id = $1 AND n.block_ref = $3`, [other, source, ref])).rows).toHaveLength(1);
 
     // And the expand is one event too.
     expect(await restoreEvent(done.event_id, { actor, workspaceId, cascade: true })).toMatchObject({ restored: true });
@@ -277,22 +277,22 @@ describe.skipIf(!isTestDb)("block ↔ child note (DB)", () => {
 
   it("refuses to rewrite where the person may not write: by default nothing happens, 'leave' goes on", async () => {
     const title = `算法-${randomUUID().slice(0, 6)}`;
-    const source = await note(title, "一段\n\n另一段\n");
-    const p1 = await anchorAt(source, "一段");
-    const locked = await note(`鎖住-${randomUUID().slice(0, 6)}`, `參照 [[${title}#^${p1}]]\n`);
-    const open = await note(`可寫-${randomUUID().slice(0, 6)}`, `參照 [[${title}#^${p1}]]\n`);
+    const source = await note(title, "## 一段\n\n內文\n\n## 另一段\n");
+    const p1 = await anchorAt(source, "## 一段");
+    const locked = await note(`鎖住-${randomUUID().slice(0, 6)}`, `參照 [[${title}#一段]]\n`);
+    const open = await note(`可寫-${randomUUID().slice(0, 6)}`, `參照 [[${title}#一段]]\n`);
     denied.add(locked);
     try {
       const refused = await post(`/nodes/${source}/block-to-child`, { block_ref: p1 });
       expect(refused.status).toBe(409);
       expect(await refused.json()).toMatchObject({ error: "references_unwritable", notes: [{ id: locked }], hidden_count: 0 });
-      expect((await row(source)).markdown).toBe("一段\n\n另一段\n");
-      expect((await row(open)).markdown).toBe(`參照 [[${title}#^${p1}]]\n`);
+      expect((await row(source)).markdown).toBe("## 一段\n\n內文\n\n## 另一段\n");
+      expect((await row(open)).markdown).toBe(`參照 [[${title}#一段]]\n`);
 
       const done = await (await post(`/nodes/${source}/block-to-child`, { block_ref: p1, unwritable: "leave" })).json() as Done;
       expect(done.left.map((n) => n.id)).toEqual([locked]);
       expect(done.rewritten.map((n) => n.id)).toEqual([open]);
-      expect((await row(locked)).markdown).toBe(`參照 [[${title}#^${p1}]]\n`);
+      expect((await row(locked)).markdown).toBe(`參照 [[${title}#一段]]\n`);
       expect((await row(open)).markdown).toBe("參照 [[一段]]\n");
 
       // Expanding never leaves a reference behind: the child note is going away.

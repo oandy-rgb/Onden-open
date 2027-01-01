@@ -55,10 +55,23 @@ test("import .canvas → board with cards/group/edge; export round-trips", async
   expect((saved.data.sections as Array<{ color?: string }>)[0].color).toBe("#22c55e");
 
   // export: toolbar download produces a valid JSON Canvas with the same shape
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    boardMoreItem(page, "Export board (.canvas)").then((b) => b.click()),
-  ]);
+  // A membership check during preparation only delays the download. Should it still not arrive, say what happened:
+  // whether the check screen came up, which reads went out, and what the page said.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector(".membership-gate")) document.body.dataset.checkSeen = "yes";
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const reads: string[] = [];
+  page.on("request", (request) => { reads.push(new URL(request.url()).pathname); });
+  const exportItem = await boardMoreItem(page, "Export board (.canvas)");
+  const arriving = page.waitForEvent("download");
+  await exportItem.click();
+  const download = await arriving.catch(async (error: Error) => {
+    const seen = await page.evaluate(() => document.body.dataset.checkSeen ?? "no");
+    const said = await page.getByRole("status").allInnerTexts();
+    throw new Error(`no download. check screen seen: ${seen}; requests since the click: ${reads.join(" ") || "none"}; page said: ${said.join(" | ") || "nothing"}`, { cause: error });
+  });
   const path = await download.path();
   const exported = JSON.parse(require("node:fs").readFileSync(path!, "utf8"));
   const types = (exported.nodes as Array<{ type: string }>).map((n) => n.type).sort();

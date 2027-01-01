@@ -21,7 +21,7 @@ import { useCanvasImported } from "../../hooks/useModuleFilter";
 import { splitDrag } from "../../lib/splitViewStore";
 
 // The 「＋」 panel and its layout chooser load when it is first opened, not with the tab row (scripts/check-boot-bundle.mjs).
-const AddViewMenu = lazyWithReload(loadAddViewMenu);
+const AddViewMenu = lazyWithReload(loadAddViewMenu, { floats: true });
 const TabCommands = lazyWithReload(() => import("./TabCommands"));
 
 // The row of tabs at the left of a page's title strip (ViewStrip): 「內容」 first, then the

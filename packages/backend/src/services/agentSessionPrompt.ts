@@ -7,6 +7,7 @@ import type { AgentSession } from "./agentSessionStore.js";
 import { renderPreviousRuns } from "./agentSessionMemory.js";
 import { renderPanelChatPrompt } from "./panelChatPrompt.js";
 import { noteFunctionWords, withNoteFunctions } from "./noteFunctionsPrompt.js";
+import { memoryBlock } from "./noteMemories.js";
 
 /** The most characters the skill list takes in a prompt (the lines past it are left out). */
 export const AVAILABLE_SKILLS_CHARS = 4_000;
@@ -68,6 +69,7 @@ export async function renderSessionPrompt(
   const previousRuns = await renderPreviousRuns(sessionActor, session.workspace_id, session.node_id);
   const request = [
     previousRuns,
+    await memoryBlock(sessionActor, session.workspace_id, session.node_id),
     await availableSkillsBlock(session, sessionActor),
     session.lead_in ? `Text before the @mention in the same block:\n${session.lead_in}\n` : "",
     `<request>\n${session.prompt || (session.skill_node_id ? "(no extra text: follow the skill on this note)" : "(the @mention has no text after it: respond to the text before it)")}\n</request>`,

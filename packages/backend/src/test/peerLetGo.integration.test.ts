@@ -9,6 +9,7 @@ import { getWorkspaceId, q } from "../db.js";
 import type { ActorCtx } from "../types.js";
 import { createNote } from "../services/noteCreate.js";
 import { HISTORY_LABEL } from "../spine/historyLayer.js";
+import { CARRIED_LABELS } from "../spine/stampedMerge/index.js";
 import { localNodeId } from "../spine/stamps.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { persistActor } from "./helpers/persistActor.js";
@@ -110,12 +111,14 @@ afterEach(async () => {
 
 async function sent(): Promise<void> {
   const own = await localNodeId();
-  const labels = (await q<{ table_name: string; seq: string }>(`SELECT table_name, max(seq)::text AS seq FROM (
-    SELECT table_name, seq FROM sync_stamps WHERE workspace_id = $1 AND origin = $2 UNION ALL SELECT table_name, seq FROM sync_stamp_heads WHERE workspace_id = $1 AND origin = $2) s GROUP BY 1`, [ws, own])).rows;
+  // as an exchange that went through leaves it: every label a bundle carries held up to this node's last write (other tests of this database may have left
+  // stamps of a label no bundle carries, `content_nodes.collection_views`)
+  const cut = Number((await q<{ seq: string }>(`SELECT COALESCE(max(seq), 0)::text AS seq FROM (
+    SELECT seq FROM sync_stamps WHERE workspace_id = $1 AND origin = $2 UNION ALL SELECT seq FROM sync_stamp_heads WHERE workspace_id = $1 AND origin = $2) s`, [ws, own])).rows[0]!.seq);
   // (the earlier versions too, those other tests of this database left among them)
   const versions = (await q<{ seq: string }>(`SELECT COALESCE(max(seq), 0)::text AS seq FROM note_version_positions WHERE workspace_id = $1 AND origin = $2`, [ws, own])).rows[0]!;
   world.centreHas = { [HISTORY_LABEL]: { [own]: Number(versions.seq) } };
-  await q(`UPDATE sync_peers SET last_peer_have = $1 WHERE peer_role = 'hub'`, [JSON.stringify(Object.fromEntries(labels.map((l) => [l.table_name, { [own]: Number(l.seq) }])))]);
+  await q(`UPDATE sync_peers SET last_peer_have = $1 WHERE peer_role = 'hub'`, [JSON.stringify(Object.fromEntries(CARRIED_LABELS.map((label) => [label, { [own]: cut }])))]);
 }
 /** A write made here after the last exchange. */
 const write = () => q(`INSERT INTO spaces (workspace_id, name, kind) VALUES ($1, $2, 'shared')`, [ws, `let go ${randomUUID()}`]);

@@ -23,8 +23,8 @@ import { requestSplitOpen, splitDrag } from "../lib/splitViewStore";
 
 // 「接下來」 is a hint that may show a moment after the app: it and the day
 // timeline it reads load on use, outside the boot JS (check-boot-bundle).
-const NextUpTag = lazyWithReload(() => import("./NextUpTag"));
-const AccountSheet = lazyWithReload(loadAccountSheet);
+const NextUpTag = lazyWithReload(() => import("./NextUpTag"), { optional: true });
+const AccountSheet = lazyWithReload(loadAccountSheet, { floats: true });
 /** Tasks is a core destination, so it opens through the active pane's setMode. */
 const NEXT_UP_TARGET = "tasks";
 

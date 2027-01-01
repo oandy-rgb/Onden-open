@@ -185,6 +185,8 @@ const top = (run: Run): Screen => run.entries[run.index]!;
 
 async function mount(run: Run): Promise<void> {
   run.m = await loadMods();
+  // What useSplitView registers once mounted: a deleted note's right pane is handed to a neighbour (or closed) by the product's own rule.
+  (await import("../../lib/historyIntent")).onPaneDelete(run.m.split.handOffDeletedPane);
   const { store, url, split, api } = run.m;
   store.resetAppState({ online: true, bootstrapped: true, data: { ...api.noWorkspaceData, workspace: { ...api.noWorkspaceData.workspace, id: "ws" }, nodes: run.nodes.map(row) as never, tags: [] } });
   const initial = url.readLocation({ view: "notes", nodeId: null, lens: "editor" });
@@ -388,7 +390,7 @@ const DeleteOpen = cmd(() => "delete the open note", async (run) => {
   if (!free(run) || id === null || shell(run).ui.mode !== "notes" || run.nodes.length <= 1) return;
   const nodes = run.m.store.getAppState().data.nodes;
   const neighbour = run.phone ? null : run.m.childOrder.neighborAfterDelete(nodes, id);
-  // KNOWN (split-pane-names-a-removed-note): useSplitView closes a right pane whose note is gone; this shell does not run it, so an entry's pane may name the note.
+  // KNOWN (split-pane-names-a-removed-note): the handoff only changes the open page's pane; another history entry's pane may still name the note.
   if (!run.includeKnown && run.entries.some((e, at) => at !== run.index && e.right?.includes(`:${id}:`))) return;
   const actions = run.m.nodeActions.makeNodeActions(
     { get data() { return run.m.store.getAppState().data; } },
@@ -413,7 +415,7 @@ const DeleteOpen = cmd(() => "delete the open note", async (run) => {
 const RemovedBySync = cmd((i: number) => `note #${i} is removed by a sync`, async (run, i) => {
   if (run.nodes.length <= 1) return;
   const id = pick(run, i);
-  // KNOWN (split-pane-names-a-removed-note): as above.
+  // KNOWN (split-pane-names-a-removed-note): a sync removal is not a delete, so the pane handoff does not run and an entry's pane may name the note.
   const named = run.entries.some((e) => e.right?.includes(`:${id}:`)) || selectedNote(run) === id;
   if (!run.includeKnown && named) return;
   run.nodes = run.nodes.filter((n) => n.id !== id);
@@ -725,5 +727,14 @@ describe("what the nightly run found on 2026-11-30 (fixed by #2122)", () => {
   });
   it("nightly 2026-11-30 seed 144158410 (phone): removing the content tab, deleting the open note, Back, Forward, then a link leaves the stack out of step", async () => {
     expect(await runCommands(true, [OpenNote(1), FollowLink(0), RemoveContentTab(0), DeleteOpen(), Back(), Forward(), FollowLink(0)])).toEqual([]);
+  });
+});
+
+// 隨機測試每晚新發現（2027-01-01，種子 1450878567）：不是產品錯誤，是測試外殼漏接一段。
+// 產品刪除筆記時會先把右側換到鄰近的筆記（useSplitView 登記 handOffDeletedPane），外殼沒登記，刪完右側還指著已刪的筆記。
+// 外殼現在登記 onPaneDelete(handOffDeletedPane)；這串動作改為一般測試。
+describe("deleting an open note with a right pane (nightly 2027-01-01)", () => {
+  it("nightly 2027-01-01 seed 1450878567 (desktop): deleting two open notes, Back, Forward keeps the stack in step", async () => {
+    expect(await runCommands(false, [OpenNote(2), OpenSplit(3), DeleteOpen(), DeleteOpen(), Back(), Forward(), OpenMenu()])).toEqual([]);
   });
 });

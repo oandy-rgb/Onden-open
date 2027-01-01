@@ -8,7 +8,7 @@ import { loadNoteParentPicker } from "./lateShell";
 import { displayTitle } from "../lib/noteLabel";
 import "./NoteBreadcrumb.css";
 
-const NoteParentPicker = lazyWithReload(loadNoteParentPicker);
+const NoteParentPicker = lazyWithReload(loadNoteParentPicker, { floats: true });
 
 // Where the open note sits, at the left of the note's top row: the ancestors
 // only (each opens that note; the note itself is the title right below), then

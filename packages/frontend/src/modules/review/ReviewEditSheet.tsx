@@ -27,7 +27,7 @@ export default function ReviewEditSheet({ nodeId, noteTitle, blockRef, online, o
   const node = getNode(nodeId);
   const embed = useMemo((): EditableEmbed => {
     const source = node ?? { id: nodeId, title: noteTitle, slug: "" };
-    const ref = { body: "", target: source.title, blockId: blockRef, heading: null, label: null, inkRegion: null };
+    const ref = { body: "", target: source.title, heading: null, label: null, inkRegion: null };
     return blockRef
       ? { kind: "block", ref, label: source.title, node: source, blockId: blockRef }
       : { kind: "note", ref, label: source.title, node: source, heading: null };

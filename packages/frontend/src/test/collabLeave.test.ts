@@ -11,7 +11,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { collabWork } from "../../../backend/src/modules/collab/room";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
-import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
+import { NoteServer, Page, UNKEPT_BEFORE_KILL_MS, asRecords, checkLines, conflicted, eachTestStartsClean, keptVersions, once, onceOnly, pages, peopleOnNote, records, seeded, settle, tabs, times, told, rooms } from "./helpers/collabPages";
 
 eachTestStartsClean();
 
@@ -81,9 +81,13 @@ describe("cut off from a shared note and typing on", () => {
     await ann!.reconnect();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(times(server.body, "‹a›")).toBe(1);
-    expect(times(server.body, "‹a2›")).toBe(0);
-    expect(keptVersions).toHaveLength(1);
-    expect(keptVersions[0]!.markdown).toContain("‹a2›");
+    // (a typing record says which words the note has: the other line is merged, where a list could only be kept)
+    if (asRecords()) { once(server, "‹a2›", "‹b›"); expect(keptVersions).toHaveLength(0); }
+    else {
+      expect(times(server.body, "‹a2›")).toBe(0);
+      expect(keptVersions).toHaveLength(1);
+      expect(keptVersions[0]!.markdown).toContain("‹a2›");
+    }
     expect(ann!.text).toBe(server.body);
   });
 });
@@ -244,7 +248,8 @@ describe("two tabs of one person, both open", () => {
     await two!.takeUpLeft();
     if (where === "back online") {
       await two!.reconnect(); await vi.advanceTimersByTimeAsync(10_000);
-      expect(server.body, "the takeover happened").toContain("‹c›");
+      // (a page that is still there delivers its own typing record; a list any page may hand over)
+      if (!asRecords()) expect(server.body, "the takeover happened").toContain("‹c›");
       await two!.open(); two!.type("‹e›", 9); await vi.advanceTimersByTimeAsync(5000);
       await one!.reconnect();
     }
@@ -278,7 +283,8 @@ describe("a record taken up twice", () => {
     await three!.load(); three!.online = false; await three!.takeUpLeft();
     three!.type("‹u›", 2); // right after ‹b›, which the note does not have await vi.advanceTimersByTimeAsync(400);
     await three!.reconnect(); await vi.advanceTimersByTimeAsync(20_000);
-    expect(server.body, "the third tab's own words, and nothing another page typed").toBe("start\n‹u›\n‹a›\n");
+    // (a closed tab's typing record is delivered by the next one, its line with it; a list is placed by a room or kept)
+    expect(server.body, "the third tab's own words, and nothing another page typed").toBe(asRecords() ? "start\n‹b›\n‹u›\n‹a›\n" : "start\n‹u›\n‹a›\n");
     two!.wake(); await two!.reconnect(); await vi.advanceTimersByTimeAsync(20_000);
     await server.room?.flush();
     once(server, "‹a›", "‹b›", "‹t›", "‹u›");
@@ -327,7 +333,7 @@ describe("many records left of one note", () => {
       window.dispatchEvent(new Event("pagehide"));
       await p.close();
     }
-    expect(Object.keys(localStorage).filter((key) => key.includes("onden.collab.left:"))).toHaveLength(3);
+    expect(Object.keys(localStorage).filter((key) => /onden\.(collab\.left|typing\.tail):/.test(key))).toHaveLength(3);
     await four.load(); await four.open();
     await vi.advanceTimersByTimeAsync(20_000);
     await server.room?.flush();
@@ -348,7 +354,7 @@ describe("a closed tab's record handed over while this browser's storage is full
     await vi.advanceTimersByTimeAsync(11_000);
     window.dispatchEvent(new Event("pagehide"));
     await one!.close();
-    expect(records()).toContain("‹b›");
+    if (!asRecords()) expect(records()).toContain("‹b›");
     await two!.load();
     two!.online = false;
     // (only the record is refused: the other small writes of a page taking it up still fit)
@@ -359,10 +365,11 @@ describe("a closed tab's record handed over while this browser's storage is full
     });
     try {
       await two!.takeUpLeft(); await vi.advanceTimersByTimeAsync(2000);
-      expect(two!.text, "taken up").toContain("‹b›");
+      // (a typing record is taken up by the editor that opens the note, below, and moves to the browser's database)
+      if (!asRecords()) expect(two!.text, "taken up").toContain("‹b›");
     }
     finally { full.mockRestore(); }
-    expect(records(), "the only copy on disk").toContain("‹b›");
+    if (!asRecords()) expect(records(), "the only copy on disk").toContain("‹b›");
     await two!.reconnect(); await two!.open();
     await vi.advanceTimersByTimeAsync(20_000);
     await server.room?.flush();

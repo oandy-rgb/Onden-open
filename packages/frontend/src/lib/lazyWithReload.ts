@@ -15,7 +15,10 @@
 // per build of the app, and none within RELOAD_WINDOW_MS of the previous one.
 // When the page is not reloading (the file is still served in a shown workspace, the guard says no, the draft could
 // not be saved), the file is asked for once more, so one lost request does not leave a screen failed for the life of
-// the page; if that fails too, the import error reaches the error boundary, with its 重新載入 button.
+// the page; if that fails too, the part is missing. What that looks like is the surrounding screen's choice
+// (MissingPartContext, components/MissingPart): inside the workspace only that part says it cannot be opened, or a
+// toast does, and it is asked for again when the connection or the person comes back. Where nobody chose (the app
+// is still opening, or is not there yet) the import error reaches the error boundary, with its 重新載入 button.
 //
 // Every code-split component goes through lazyWithReload (raw `lazy(` is
 // forbidden elsewhere: src/test/lazyWithReload.test.tsx).
@@ -26,7 +29,11 @@ import { onAppResume } from "./appResume";
 import { connectionForRead } from "./browserNetwork";
 import { isChunkLoadError, pageNeedsUpdate, setNewVersionAvailable } from "./newVersion";
 export { isChunkLoadError };
-import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import {
+  Component, createContext, createElement, lazy, startTransition, useContext,
+  type ComponentType, type ErrorInfo, type LazyExoticComponent, type ReactNode,
+} from "react";
+import { reportRenderError } from "./reportRenderError";
 import type { ReloadGate } from "./data";
 import { SESSION_KEYS, readSession, removeSession, sessionAvailable, writeSession } from "./sessionPrefs";
 
@@ -320,14 +327,74 @@ export function takeUnwarmedScreens(): LazyFactory[] {
   return taken;
 }
 
+/** What is drawn where a screen's file did not arrive: `place` for a part of the page, `layer` for one that floats
+ *  over it (a menu, a bottom panel, a dialog). null leaves the failure to the boundary outside. */
+type MissingStandIns = { place: ComponentType; layer: ComponentType };
+export const MissingPartContext = createContext<MissingStandIns | null>(null);
+
+// The screens that failed for good, each able to be asked for anew: React.lazy keeps a failure for life.
+const lostParts = new Set<() => void>();
+const retryListeners = new Set<() => void>();
+let stopRetryOnResume: (() => void) | null = null;
+
+/** Told when the missing screens can be tried again (the connection or the person came back). */
+export function onMissingPartsRetry(listener: () => void): () => void {
+  retryListeners.add(listener);
+  return () => { retryListeners.delete(listener); };
+}
+
+function retryLostParts(): void {
+  if (lostParts.size === 0) return;
+  for (const renew of [...lostParts]) renew();
+  // A transition keeps what is on screen until the file is here.
+  startTransition(() => { for (const listener of [...retryListeners]) listener(); });
+}
+
+type PartProps = { standIn: ComponentType | null; optional: boolean; onGone: () => void; children: ReactNode };
+
+class MissingPartGuard extends Component<PartProps, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  private stop?: () => void;
+
+  static getDerivedStateFromError(error: Error) { return { error }; }
+
+  componentDidMount() { this.stop = onMissingPartsRetry(() => this.setState({ error: null })); }
+
+  componentWillUnmount() {
+    this.stop?.();
+    // Closed while missing: the next opening asks again. (Only here, never while mounting: a fresh import per
+    // mount attempt would suspend, fail and mount again without end.)
+    if (this.state.error) this.props.onGone();
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    if ((this.props.standIn || this.props.optional) && isChunkLoadError(error)) reportRenderError("MissingPart", error, info);
+  }
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    if (!isChunkLoadError(error)) throw error;
+    if (this.props.optional) return null;
+    if (!this.props.standIn) throw error;
+    return createElement(this.props.standIn);
+  }
+}
+
 /** React.lazy that survives a deploy: a chunk-load failure reloads the page
- *  once (see above) and keeps the Suspense fallback up meanwhile.
+ *  once (see above) and keeps the Suspense fallback up meanwhile. A file that
+ *  stays missing is this part's alone (MissingPartContext).
  *  `warm: false` keeps a large, rarely opened screen out of the offline warm-up:
- *  it is fetched when first opened. */
+ *  it is fetched when first opened.
+ *  `floats`: the part is itself a menu, a bottom panel or a dialog, so it has no place in the page to speak from
+ *  when missing. A file that has not arrived cannot say what it would have drawn: the declaration does
+ *  (src/test/guards/floatingParts.guard.test.ts).
+ *  `optional`: a part the app can do without that usually draws nothing; when missing it is left out, here and
+ *  outside the workspace, and nothing around it moves. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint as React.lazy
 export function lazyWithReload<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
-  { warm = true }: { warm?: boolean } = {},
+  { warm = true, floats = false, optional = false }: { warm?: boolean; floats?: boolean; optional?: boolean } = {},
 ): LazyExoticComponent<T> {
   if (warm) unwarmed.add(factory);
   const load = async () => {
@@ -335,7 +402,7 @@ export function lazyWithReload<T extends ComponentType<any>>(
     const [mod] = await Promise.all([factory(), dictionariesReady()]);
     return mod;
   };
-  return lazy(async () => {
+  const attempt = async () => {
     let failure: unknown;
     try {
       await restoreLostStyles();
@@ -354,8 +421,25 @@ export function lazyWithReload<T extends ComponentType<any>>(
       if (!isChunkLoadError(error)) throw error;
     }
     if (await reloading) return NEVER;
+    lostParts.add(renew);
+    stopRetryOnResume ??= onAppResume(retryLostParts);
     throw failure;
-  });
+  };
+  let current = lazy(attempt);
+  function renew() {
+    lostParts.delete(renew);
+    current = lazy(attempt);
+  }
+  const onGone = () => { if (lostParts.has(renew)) renew(); };
+  // Reads `current` when it mounts, so a renewed part is the one asked for.
+  const Current = (props: object) => createElement(current as unknown as ComponentType<object>, props);
+  function Part(props: object) {
+    const standIns = useContext(MissingPartContext);
+    const standIn = standIns?.[floats ? "layer" : "place"] ?? null;
+    return createElement(MissingPartGuard, { standIn, optional, onGone } as PartProps, createElement(Current, props));
+  }
+  // Used only as a component, which this is.
+  return Part as unknown as LazyExoticComponent<T>;
 }
 
 /** Vite's own signal for a failed chunk or CSS preload (and, in Vite 7, a
@@ -391,5 +475,9 @@ export function resetChunkReloadForTests(): void {
   reloading = null;
   lostStyles.clear();
   restoring.clear();
+  lostParts.clear();
+  retryListeners.clear();
+  stopRetryOnResume?.();
+  stopRetryOnResume = null;
   beforeReload = async () => SAFE;
 }

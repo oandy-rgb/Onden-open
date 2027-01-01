@@ -217,7 +217,9 @@ function visible(run: Run, tab: Tab): string[] {
 }
 const pickAt = <T,>(list: T[], n: number): T | undefined => (list.length ? list[n % list.length] : undefined);
 
-/** Drive until `promise` settles: storage requests complete, the wire is answered with `fate`, time moves when nothing else can. */
+/** Drive until `promise` settles: storage requests complete, the wire is answered with `fate`, time moves when nothing else can.
+ *  `limit`: the steps allowed after the last answer, so a long queue of saves that goes out one by one is not taken for a stuck one
+ *  (one that sends for ever ends at RUN_LIMIT_MS). */
 async function drive<T>(promise: Promise<T>, fate: Fate | null = "deliver", limit = 3000): Promise<T> {
   let settled = false;
   let idle = 0;
@@ -230,12 +232,12 @@ async function drive<T>(promise: Promise<T>, fate: Fate | null = "deliver", limi
     if (settled) return promise;
     if (w.idb.io.length) continue;
     const open = w.backend.inflight[0];
-    if (open && fate) { await w.backend.respond(open, fate); idle = 0; continue; }
+    if (open && fate) { await w.backend.respond(open, fate); idle = 0; i = 0; continue; }
     if (++idle < 4) { await realDelay(1); continue; }
     idle = 0;
     await vi.advanceTimersByTimeAsync(1000);
   }
-  throw new Error("drive: the operation never finished");
+  throw new Error(`drive: nothing was answered for ${limit} steps and the operation has not finished`);
 }
 
 function begin(run: Run, tab: Tab, fn: () => Promise<unknown>, write = false): void {

@@ -21,7 +21,7 @@ import { useNowMs } from "../hooks/useNowMs";
 import { Pressable } from "./ui";
 import "./CourseSlots.css";
 
-const CourseSlotEditor = lazyWithReload(() => import("./CourseSlotEditor"));
+const CourseSlotEditor = lazyWithReload(() => import("./CourseSlotEditor"), { floats: true });
 
 export default function CourseSlotLine({ node, canEdit, onOpenNote }: {
   node: ContentNode;

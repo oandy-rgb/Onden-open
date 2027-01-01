@@ -48,7 +48,6 @@ import { viewPatchSchema, viewRequestSchema } from "../services/tagViews.js";
 import { pageQueryOf, parsePage } from "../services/paging.js";
 import { inkChangeValues, listInkEdits, listNoteVersions, restoreInkVersion } from "../services/history/index.js";
 import { isInkKind, type InkKind } from "@onden/markdown/ink";
-import { findBlockHome } from "../services/blockRefLookup.js";
 import { listBlockCitations } from "../services/blockCitations.js";
 import { CLIENT_NOW_HEADER, editAgeMs } from "../services/clientClock.js";
 
@@ -498,18 +497,8 @@ router.get("/:id", async (c) => {
   return c.json(row);
 });
 
-// Where `[[:id#^ref]]` points when note :id no longer holds block ^ref: the one
-// other note the caller may read that does (services/blockRefLookup.ts).
-// `home: null` = none, several, or :id unreadable — all answer alike.
-router.get("/:id/block-home/:ref", async (c) => {
-  const id = c.req.param("id");
-  if (!isUuid(id)) return c.json({ home: null });
-  const home = await findBlockHome(requireActor(c.get("actor")), await getWorkspaceId(), id, c.req.param("ref"));
-  return c.json({ home });
-});
-
 // The notes (the caller can read) whose links point at paragraphs of note :id,
-// part links and `[[:id#^ref]]` alike (services/blockCitations.ts). An unreadable
+// part links (services/blockCitations.ts). An unreadable
 // or missing note answers `[]`, as one nothing cites does.
 router.get("/:id/block-citations", async (c) => {
   const id = c.req.param("id");

@@ -26,6 +26,10 @@ const board: Canvas = {
 };
 const relation = (id: string, source: string, target: string, edge_type: NodeEdge["edge_type"] = "knowledge_link"): NodeEdge =>
   ({ id, source_node_id: source, target_node_id: target, edge_type, status: "active" });
+/** The board's own note: it leaves the workspace when the board can no longer be read. */
+/** A loaded, checked workspace: only then can a note be told gone. */
+const loaded = { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "ws" } };
+const canvasNote = note("board", { node_type: "canvas", title: "完整 白板" });
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -34,8 +38,9 @@ const deferred = <T,>() => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api).mockReset(); // tests run shuffled: a queued "once" answer must not reach the next one
   setLocalePref("en");
-  resetAppState({ activeCanvas: board, data: { ...noWorkspaceData, nodes: [note("a"), note("b")] } });
+  resetAppState({ bootstrapped: true, activeCanvas: board, data: { ...loaded, nodes: [canvasNote, note("a"), note("b")] } });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -125,7 +130,7 @@ function downloadSpies() {
 it("allows one pending download, exposes waiting state, and downloads only after all bodies arrive", async () => {
   const download = downloadSpies();
   const read = deferred<ContentNode>();
-  setAppState({ data: { ...noWorkspaceData, nodes: [note("a")] } });
+  setAppState({ data: { ...loaded, nodes: [canvasNote, note("a")] } });
   vi.mocked(api).mockReturnValue(read.promise);
   const { result } = renderHook(useCanvasExport);
   let pending!: Promise<void>;
@@ -145,7 +150,7 @@ it("allows one pending download, exposes waiting state, and downloads only after
 
 it("reports a failed preparation once, creates no file, and permits retry", async () => {
   const download = downloadSpies();
-  setAppState({ data: { ...noWorkspaceData, nodes: [note("a")] } });
+  setAppState({ data: { ...loaded, nodes: [canvasNote, note("a")] } });
   vi.mocked(api).mockRejectedValueOnce(new ApiError(403, '{}')).mockResolvedValueOnce(note("b"));
   const { result } = renderHook(useCanvasExport);
   await act(async () => result.current.exportBoard());
@@ -157,9 +162,9 @@ it("reports a failed preparation once, creates no file, and permits retry", asyn
   expect(download.click).toHaveBeenCalledTimes(1);
 });
 
-it.each(["board", "workspace", "gate", "unmount"])("discards a late export after changing %s", async change => {
+it.each(["board", "workspace", "unmount"])("discards a late export after changing %s", async change => {
   const download = downloadSpies();
-  setAppState({ data: { ...noWorkspaceData, nodes: [note("a")] } });
+  setAppState({ data: { ...loaded, nodes: [canvasNote, note("a")] } });
   const read = deferred<ContentNode>();
   vi.mocked(api).mockReturnValue(read.promise);
   const { result, unmount } = renderHook(useCanvasExport);
@@ -167,8 +172,7 @@ it.each(["board", "workspace", "gate", "unmount"])("discards a late export after
   act(() => { pending = result.current.exportBoard(); });
   act(() => {
     if (change === "board") setAppState({ activeCanvas: { ...board, id: "other" } });
-    if (change === "workspace") setAppState({ data: { ...noWorkspaceData, workspace: { ...noWorkspaceData.workspace, id: "other" } } });
-    if (change === "gate") setAppState({ membershipGated: true });
+    if (change === "workspace") setAppState({ data: { ...loaded, workspace: { ...loaded.workspace, id: "other" } } });
     if (change === "unmount") unmount();
   });
   await act(async () => { read.resolve(note("b")); await pending; });
@@ -178,7 +182,7 @@ it.each(["board", "workspace", "gate", "unmount"])("discards a late export after
 
 it("a late failure cannot report against another board or clear its pending export", async () => {
   const download = downloadSpies();
-  setAppState({ data: { ...noWorkspaceData, nodes: [note("a")] } });
+  setAppState({ data: { ...loaded, nodes: [canvasNote, note("a")] } });
   const old = deferred<ContentNode>(), next = deferred<ContentNode>();
   vi.mocked(api).mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
   const { result } = renderHook(useCanvasExport);
@@ -192,4 +196,55 @@ it("a late failure cannot report against another board or clear its pending expo
   await act(async () => { next.resolve(note("b")); await second; });
   expect(download.click).toHaveBeenCalledTimes(1);
   expect((download.click.mock.instances[0] as HTMLAnchorElement).download).toBe("Other.canvas");
+});
+
+const gate = (membershipGated: boolean) => act(() => setAppState({ membershipGated }));
+/** Starts an export whose one body read is still outstanding. */
+function startExport() {
+  const download = downloadSpies();
+  const blobs: Blob[] = [];
+  download.create.mockImplementation(((blob: Blob) => { blobs.push(blob); return "blob:canvas-test"; }) as () => string);
+  setAppState({ data: { ...loaded, nodes: [canvasNote, note("a")] } });
+  const read = deferred<ContentNode>();
+  vi.mocked(api).mockReturnValueOnce(read.promise);
+  const { result } = renderHook(useCanvasExport);
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.exportBoard(); });
+  return { download, blobs, read, result, pending };
+}
+
+it("a check that goes up and down during preparation: prepared again from the latest content, then downloaded once", async () => {
+  const { download, blobs, read, result, pending } = startExport();
+  gate(true);
+  gate(false);
+  vi.mocked(api).mockResolvedValue(note("b", { markdown: "after the check" }));
+  await act(async () => { read.resolve(note("b", { markdown: "before the check" })); await pending; });
+  expect(download.click).toHaveBeenCalledTimes(1);
+  expect(await blobs[0].text()).toContain("after the check");
+  expect(await blobs[0].text()).not.toContain("before the check");
+  expect(result.current.isExporting).toBe(false);
+});
+
+it("downloads nothing while the check is still up, and downloads once it ends", async () => {
+  const { download, read, result, pending } = startExport();
+  gate(true);
+  vi.mocked(api).mockResolvedValue(note("b"));
+  await act(async () => { read.resolve(note("b")); });
+  expect(download.click).not.toHaveBeenCalled();
+  expect(result.current.isExporting).toBe(true);
+  gate(false);
+  await act(async () => { await pending; });
+  expect(download.click).toHaveBeenCalledTimes(1);
+});
+
+it("says so when the board can no longer be read after the check", async () => {
+  const { download, read, result, pending } = startExport();
+  gate(true);
+  act(() => setAppState({ activeCanvas: null, data: { ...loaded, nodes: [note("a")] } }));
+  gate(false);
+  await act(async () => { read.resolve(note("b")); await pending; });
+  expect(download.click).not.toHaveBeenCalled();
+  expect(getAppState().toasts).toHaveLength(1);
+  expect(getAppState().toasts[0].message).toContain("no longer available");
+  expect(result.current.isExporting).toBe(false);
 });

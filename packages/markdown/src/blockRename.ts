@@ -3,6 +3,7 @@
 import { codeRanges, wikilinkSpans } from "./blockChild.js";
 import { BLOCK_ID_PATTERN } from "./blockId.js";
 import { legacyBlockAnchors } from "./blocks.js";
+import { oldLinkId } from "./blockLinkRewrite.js";
 import { parseEmbed } from "./embeds.js";
 import { NODE_REF_PREFIX, nodeRefId, nodeRefTarget } from "./nodeRef.js";
 import { linkSlug } from "./slug.js";
@@ -54,7 +55,8 @@ export function renameBlockIds(
   };
   if (own.size > 0) for (const { id, mark } of legacyBlockAnchors(markdown)) edit(mark.from, mark.to, "^", id, own.get(id));
   for (const link of markdown.includes("#^") ? wikilinkSpans(markdown) : []) {
-    const { target, blockId } = parseEmbed(link.body);
+    const { target, heading } = parseEmbed(link.body);
+    const blockId = oldLinkId(heading);
     // the address stands before the first `|`; the shown text after it may spell the same `#^id`
     const bar = markdown.slice(link.start, link.end).indexOf("|");
     if (blockId) edit(link.start, bar === -1 ? link.end : link.start + bar, "#^", blockId, (target ? linked(target) : own)?.get(blockId));

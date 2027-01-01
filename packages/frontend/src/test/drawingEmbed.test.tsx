@@ -51,7 +51,6 @@ describe("embed resolution", () => {
     const noAlias = { ...drawing, attrs: {} } as ContentNode;
     expect(resolveEmbed("2025-12-08 09.58.38.excalidraw", null, [noAlias])).toMatchObject({ kind: "drawing", node: { id: "d1" } });
     expect(resolveEmbed("2025-12-08 09.58.38", null, nodes)).toMatchObject({ kind: "note", node: { id: "d1" } });
-    expect(resolveEmbed("Plain note#^b1", null, nodes)).toMatchObject({ kind: "block", blockId: "b1" });
     expect(resolveEmbed("Nothing.excalidraw", null, nodes).kind).toBe("missing");
   });
 
@@ -82,7 +81,7 @@ describe("preview", () => {
     await waitFor(() => expect(container.querySelector(".md-drawing-picture svg")).not.toBeNull());
     expect(container.textContent).not.toContain("![[");
     fireEvent.click(await findByText("Open drawing"));
-    expect(onNavigate).toHaveBeenCalledWith("2025-12-08-0958-38", "d1", undefined);
+    expect(onNavigate).toHaveBeenCalledWith("2025-12-08-0958-38", "d1");
   });
 
   it("an embed of an ordinary (empty) note is its source line, linking to it; one naming nothing stays as written", async () => {

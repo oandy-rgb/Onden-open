@@ -196,23 +196,18 @@ describe("in-app markdown renderer parity", () => {
     });
   }
 
-  // W2 P2 block references: a `[[Note#^id]]` link carries the block id all the
-  // way to onNavigate (so the host can scroll to it).
-  it("a [[Note#^block]] reference forwards the block id", () => {
+  // The old `[[Note#^id]]` is no paragraph link: it reads as written and goes to the note.
+  it("a [[Note#^block]] link is a plain link to the note", () => {
     const navs: Array<[string, string | null, string | undefined]> = [];
     const { container } = render(
-      <MarkdownRenderer
-        nodes={oneNode}
-        linkStyle="published"
-        onNavigate={(slug, id, blockId) => navs.push([slug, id, blockId])}
-      >
+      <MarkdownRenderer nodes={oneNode} linkStyle="published" onNavigate={(slug, id, heading) => navs.push([slug, id, heading])}>
         {"See [[Known Note#^abc123]] for details."}
       </MarkdownRenderer>,
     );
-    const btn = container.querySelector("button.published-inline-link");
-    expect(btn).not.toBeNull();
-    fireEvent.click(btn!);
-    expect(navs[0]).toEqual(["known-note", "n1", "abc123"]);
+    const link = container.querySelector("button.published-inline-link")!;
+    expect(link.textContent).toBe("Known Note#^abc123");
+    fireEvent.click(link);
+    expect(navs).toEqual([[expect.any(String), expect.any(String), "^abc123"]]);
   });
 
   // D42 option 3: the snapshot rewrites `[[alias]]` to `[[<served slug>|alias]]`

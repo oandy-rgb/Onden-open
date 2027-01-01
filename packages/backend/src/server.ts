@@ -158,7 +158,7 @@ if (!isTest()) {
   // module's D8 time-trigger that rolls unattended recurring tasks forward).
   startModuleBackground();
   // Puts back a tagged paragraph's row when typed-under text left its `{…} ^id` mid-paragraph, then moves every
-  // remaining `^id` out of the notes' text into anchors (services/blockMarkerRepair.ts, blockIdMigration.ts).
+  // remaining `^id` out of the notes' text into anchors and rewrites old `#^id` links, once per note (services/blockMarkerRepair.ts).
   // First run soon after boot: until a note is converted its marks show as text.
   startPeriodicJob({ name: "block-marker-repair", everyMs: 6 * 60 * 60 * 1000, runFirstAfterMs: 5_000, exclusive: true }, async () => { await repairBlockMarkers(); });
   // A desktop exchanges with the centre it joined by itself (services/peerSchedule.ts): at start, after its writes, every two minutes, with a backoff when the

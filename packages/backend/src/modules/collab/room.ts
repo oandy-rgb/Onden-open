@@ -211,14 +211,17 @@ export class Room {
     const view = this.describe(member);
     this.broadcast({ kind: "participants", participants: this.participants() }, clientId);
     const history = this.engine.history();
-    const typing = history && this.typingState(clientId, history.edits.map((e) => e.id));
+    const typing = canEdit ? this.typingState() : undefined;
     return { member: view, version: this.engine.version, doc: this.text, participants: this.participants(), ...(history ? { history } : {}), ...(typing ? { typing } : {}) };
   }
 
   /** What a joiner is told of the typing behind its text; undefined while that text is not one the note holds (rooms.ts stores first). */
-  private typingState(joiner: string, editIds: readonly string[]): CollabJoin["typing"] {
+  private typingState(): CollabJoin["typing"] {
     if (this.segments.length > 0 || this.text !== this.savedText) return undefined;
-    const writers = new Set([joiner, ...editIds.map((id) => id.slice(0, id.lastIndexOf(":")))]);
+    const start = this.engine.typing?.kept();
+    if (!start) return undefined;
+    // (every editor this room has named, the joiner with them: one that types later than the joiner's history still has its day known to it)
+    const writers = this.authors.keys();
     const taken: Record<string, number> = {}, born: Record<string, string> = {};
     for (const writer of writers) {
       const day = this.born.get(writer);
@@ -226,7 +229,7 @@ export class Room {
       born[writer] = day;
       taken[writer] = this.noted.get(writer)?.marked ?? 0;
     }
-    return { epoch: this.epoch, taken, born };
+    return { epoch: this.epoch, start, taken, born };
   }
 
   /** A link that drops and a page that joins again leaves the old editor holding a place (its leave did not get through). When a person needs a
@@ -638,7 +641,10 @@ export class Room {
    *  outside change adds a version no stretch ends at). An editor takes nothing as saved that it was not told of here. */
   private tellStored(upTo = this.savedVersion): void {
     this.savedVersion = this.segments.length === 0 ? this.engine.version : upTo;
-    this.broadcast({ kind: "saved", version: this.savedVersion });
+    // The note's text is the room's at that version unless a change from outside came after it: only then may a record start there.
+    const start = this.engine.typing && this.engine.since(this.savedVersion)?.every((u) => u.clientID !== EXTERNAL_CLIENT) === true;
+    if (start) this.engine.typing!.saved(this.savedVersion, this.savedText);
+    this.broadcast({ kind: "saved", version: this.savedVersion, ...(start ? { start } : {}) });
   }
 
   private armTimers(): void {

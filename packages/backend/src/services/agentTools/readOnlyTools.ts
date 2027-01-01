@@ -14,6 +14,7 @@ export const READ_ONLY_TOOL_NAMES: readonly string[] = [
   "listSuggestions",
   "getSlides",
   "loadSkill",
+  "readMemory",
   "semanticSearch",
   "suggestLinks",
   "listMySessions",

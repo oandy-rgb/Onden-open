@@ -11,8 +11,7 @@
 //   panelChatThread(ws, nodeId, { actor })   → the turns, with sources and suggestion counts
 //   panelChatRoles(ws, nodeId, { actor })    → who can answer and how (the same roles 「交給 AI」 lists)
 //   clearPanelChat(ws, nodeId, { actor })    → 「清除這段對話」 (the sessions stay, for cost and history)
-import { BLOCK_ID, isUuid, splitWikilink, wikilinkBodies, wikilinkTarget } from "@onden/markdown";
-import { noteHoldsBlock } from "./blockRefLookup.js";
+import { isUuid } from "@onden/markdown";
 import { withTransaction } from "../db.js";
 import { db, numberedSql } from "../dbKysely.js";
 import { sql } from "kysely";
@@ -103,20 +102,6 @@ export async function startPanelChat(
 
 const READ_TOOLS = (): Set<string> => new Set(listTools().filter((tool) => tool.access === "read").map((tool) => tool.name));
 
-/** `[[Title#^id]]` links in an answer, by title. Only a reading of what the AI wrote: the caller keeps
- *  a link only when the note really is one the session read and really has that paragraph id. */
-export function answerLinks(reply: string): Map<string, string | null> {
-  const out = new Map<string, string | null>();
-  for (const body of wikilinkBodies(reply)) {
-    const title = wikilinkTarget(body);
-    if (!title) continue;
-    const id = splitWikilink(body).target.split("#^")[1]?.trim() ?? "";
-    const block = BLOCK_ID.test(id) ? id : null;
-    if (!out.has(title) || (block && !out.get(title))) out.set(title, block);
-  }
-  return out;
-}
-
 export async function panelChatThread(workspaceId: string, nodeId: string, { actor }: { actor: ActorCtx }): Promise<{ turns: ChatTurn[] }> {
   if (actor.tokenScope || !(await canReadNode(actor, nodeId))) throw new AgentSessionError("not_found", "note not found", 404);
   // The newest THREAD_TURNS turns, shown oldest first.
@@ -183,12 +168,7 @@ export async function panelChatThread(workspaceId: string, nodeId: string, { act
 
   return {
     turns: await Promise.all(rows.map(async (r): Promise<ChatTurn> => {
-      const links = r.reply_markdown ? answerLinks(r.reply_markdown) : new Map<string, string | null>();
-      const sources = await Promise.all((readNotes.get(r.id) ?? []).map(async (s): Promise<ChatSource> => {
-        const block = links.get(s.title) ?? null;
-        const real = block !== null && await noteHoldsBlock(workspaceId, s.node_id, block);
-        return { node_id: s.node_id, title: s.title, block_id: real ? block : null };
-      }));
+      const sources: ChatSource[] = readNotes.get(r.id) ?? [];
       const c = { pending: 0, accepted: 0, rejected: 0 };
       for (const row of counts) if (row.session_id === r.id) c[row.status as keyof typeof c] = row.n;
       return {

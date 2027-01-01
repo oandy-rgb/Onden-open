@@ -23,7 +23,7 @@ import { displayTitle } from "../../lib/noteLabel";
 import EmptyState from "../EmptyState";
 import type { DeletedNote, DeletedNotesPage } from "@onden/contract";
 
-const PurgeDeletedModal = lazyWithReload(() => import("../PurgeDeletedModal"));
+const PurgeDeletedModal = lazyWithReload(() => import("../PurgeDeletedModal"), { floats: true });
 
 /** A long list shows this many rows and then 「顯示更多」. */
 const PAGE = 50;

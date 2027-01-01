@@ -99,8 +99,6 @@ const DERIVED: Record<string, string> = {
   edges: `SELECT source_node_id::text, target_node_id::text, status FROM node_edges WHERE workspace_id = $1 AND origin = 'wikilink' AND (source_node_id = ANY($2::uuid[]) OR target_node_id = ANY($2::uuid[])) ORDER BY 1, 2`,
   // what each note links to (note_link_index), the index relinkTarget reads
   linkIndex: `SELECT note_id::text, link_lc, link_slug, stale FROM note_link_index WHERE workspace_id = $1 AND note_id = ANY($2::uuid[]) ORDER BY 1`,
-  // the anchor id index of the block-link fallback (note_block_refs)
-  blockRefs: `SELECT note_id::text, block_ref FROM note_block_refs WHERE workspace_id = $1 AND note_id = ANY($2::uuid[]) ORDER BY 1, 2`,
   // the display columns of the paragraph rows (no unit: dbUnits.ts fields of block_nodes); hidden_at as the one list compares it (only whether it is set)
   blockDisplay: `SELECT id::text, block_ref, kind, label, text_cache, parent_block_id::text, ${asCompared("block_nodes", "hidden_at", "hidden_at")} AS hidden FROM block_nodes WHERE workspace_id = $1 AND note_id = ANY($2::uuid[]) ORDER BY 1`,
   // slug and the space a note is in (derived from the tree, migration 218)

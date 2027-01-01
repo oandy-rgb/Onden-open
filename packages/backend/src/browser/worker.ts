@@ -8,7 +8,7 @@
 import { BROWSER_APP_HAD_NOTES_PARAM, BROWSER_APP_PLACE_PARAM, parseLocalPlace } from "@onden/markdown/contract";
 import "./env.js";
 import { hostQueue, workerQueue as queue } from "./hostSetup.js";
-import { nextTurn, useJobRunner } from "../backgroundJobs.js";
+import { nextTurn, runOnHost, startPeriodicJob, useJobRunner } from "../backgroundJobs.js";
 import type { BridgeRequest, BridgeSaveState, FromWorker, ToWorker } from "@onden/markdown";
 import { DEVICE_FILE_EMPTY_PARAM, DEVICE_FILE_PATH } from "@onden/markdown/contract";
 import { BROWSER_APP_CLEAR_SAMPLES_PATH, BROWSER_APP_STATE_PATH, BROWSER_APP_TEMP_PARAM, BROWSER_APP_LANG_PARAM } from "@onden/markdown";
@@ -21,6 +21,7 @@ import { loadWorkspaceClock, startWorkspaceClockReload } from "../services/works
 import { forwardToHub } from "../modules/collab/index.js";
 import { MODULES, backfillModuleImports, startModuleBackground } from "../modules/index.js";
 import { deriveStaleNoteLinks } from "../services/wikilinkEdges.js";
+import { repairBlockMarkers } from "../services/blockMarkerRepair.js";
 import { startDispatcherCatchup } from "../services/dispatcherQueue.js";
 import { startRowChangeListener } from "../services/rowsChanged.js";
 import { log } from "../logger.js";
@@ -268,6 +269,11 @@ async function boot() {
   // The tasks module's own loop (recurring tasks roll forward); the RSS and reminder loops need a server and are not started.
   startModuleBackground(MODULES.filter((module) => module.id === "tasks"));
   void queue.run(() => deriveStaleNoteLinks()).catch((err) => log.warn("wikilink", `note link backfill failed: ${String(err)}`));
+  // Notes written the old way (`^id` marks, `[[筆記#^id]]` links), upgraded or imported, are converted only by this pass.
+  // Each note is its own turn of the queue (`ownSteps`): a first pass over many notes does not keep the page waiting.
+  startPeriodicJob({ name: "block-marker-repair", everyMs: 6 * 60 * 60 * 1000, runFirstAfterMs: 5_000, exclusive: true, ownSteps: true }, async () => {
+    await repairBlockMarkers({ step: async (job) => { await nextTurn(); return runOnHost(job); } });
+  });
   // One of the owner's devices, when the build switched the transport on (browser/peerNode.ts): its schedule, and what a closed tab left
   startPeerNode({ saveLoop, answerRoom: forwardToHub });
 

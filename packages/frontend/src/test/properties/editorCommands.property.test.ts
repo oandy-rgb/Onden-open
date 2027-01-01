@@ -287,7 +287,6 @@ describe("editorLinkFollow", () => {
       const r = parseWikilinkBody(body);
       expect(typeof r.label).toBe("string");
       expect(r.heading === undefined || r.heading.length > 0).toBe(true);
-      expect(r.blockId === undefined || r.blockId.length > 0).toBe(true);
     }), params);
   }, TIMEOUT);
 

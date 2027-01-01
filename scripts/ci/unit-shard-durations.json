@@ -358,6 +358,7 @@
   "src/test/guards/notAnEditFields.guard.test.ts": 1,
   "src/test/guards/noteLinkWriters.guard.test.ts": 1,
   "src/test/guards/noteTouchIsStamped.guard.test.ts": 1,
+  "src/test/guards/oldPartLinks.guard.test.ts": 1,
   "src/test/guards/oneGraphemeSearch.guard.test.ts": 1,
   "src/test/guards/orderKeyWriters.guard.test.ts": 1,
   "src/test/guards/orderStampSet.guard.test.ts": 1,

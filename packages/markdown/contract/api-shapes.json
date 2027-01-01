@@ -379,7 +379,16 @@
           }
         ],
         "note_anchors": [
-          "unknown"
+          {
+            "anchor_id": "string",
+            "candidate_from": "null",
+            "candidate_to": "null",
+            "from": "number",
+            "note_id": "string",
+            "quote": "string",
+            "status": "string",
+            "to": "number"
+          }
         ],
         "note_link_bindings": [
           "unknown"
@@ -697,7 +706,16 @@
           }
         ],
         "note_anchors": [
-          "unknown"
+          {
+            "anchor_id": "string",
+            "candidate_from": "null",
+            "candidate_to": "null",
+            "from": "number",
+            "note_id": "string",
+            "quote": "string",
+            "status": "string",
+            "to": "number"
+          }
         ],
         "note_link_bindings": [
           "unknown"
@@ -1014,7 +1032,16 @@
           }
         ],
         "note_anchors": [
-          "unknown"
+          {
+            "anchor_id": "string",
+            "candidate_from": "null",
+            "candidate_to": "null",
+            "from": "number",
+            "note_id": "string",
+            "quote": "string",
+            "status": "string",
+            "to": "number"
+          }
         ],
         "note_link_bindings": [
           "unknown"
@@ -1333,7 +1360,16 @@
           }
         ],
         "note_anchors": [
-          "unknown"
+          {
+            "anchor_id": "string",
+            "candidate_from": "null",
+            "candidate_to": "null",
+            "from": "number",
+            "note_id": "string",
+            "quote": "string",
+            "status": "string",
+            "to": "number"
+          }
         ],
         "note_link_bindings": [
           "unknown"
@@ -1650,7 +1686,16 @@
           }
         ],
         "note_anchors": [
-          "unknown"
+          {
+            "anchor_id": "string",
+            "candidate_from": "null",
+            "candidate_to": "null",
+            "from": "number",
+            "note_id": "string",
+            "quote": "string",
+            "status": "string",
+            "to": "number"
+          }
         ],
         "note_link_bindings": [
           "unknown"
@@ -2331,6 +2376,25 @@
         }
       }
     },
+    "GET /api/memories": {
+      "status": 200,
+      "shape": {
+        "limits": {
+          "chars": "number",
+          "items": "number"
+        },
+        "memories": [
+          {
+            "block_id": "string",
+            "carried": "boolean",
+            "note_id": "string",
+            "space_id": "string",
+            "text": "string",
+            "title": "string"
+          }
+        ]
+      }
+    },
     "GET /api/nodes/:id": {
       "status": 200,
       "shape": {
@@ -2412,12 +2476,6 @@
         "citations": [
           "unknown"
         ]
-      }
-    },
-    "GET /api/nodes/:id/block-home/:ref": {
-      "status": 200,
-      "shape": {
-        "home": "null"
       }
     },
     "GET /api/nodes/:id/history": {
@@ -3127,7 +3185,16 @@
             "string"
           ],
           "upsert": [
-            "unknown"
+            {
+              "anchor_id": "string",
+              "candidate_from": "null",
+              "candidate_to": "null",
+              "from": "number",
+              "note_id": "string",
+              "quote": "string",
+              "status": "string",
+              "to": "number"
+            }
           ]
         },
         "note_conflicts": [
@@ -4098,7 +4165,16 @@
             "string"
           ],
           "upsert": [
-            "unknown"
+            {
+              "anchor_id": "string",
+              "candidate_from": "null",
+              "candidate_to": "null",
+              "from": "number",
+              "note_id": "string",
+              "quote": "string",
+              "status": "string",
+              "to": "number"
+            }
           ]
         },
         "note_conflicts": [

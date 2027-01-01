@@ -6,12 +6,15 @@ import { sql } from "kysely";
 import { IMPORT_BOM_KEY } from "../../../services/systemAttributes.js";
 
 const KEPT_OFF_STAMP_KEY = "_import_kept_off";
+const LINKS_STAMP_KEY = "_import_links_file";
+const LINKS_AWAITED_KEY = "_import_links_waiting";
 
 import { readableScopeSql } from "../../../services/readPolicy.js";
 import { isPersonAuthored } from "../../../spine/attributeSource.js";
 import type { ActorCtx } from "../../../types.js";
 import type { ImportSource } from "@onden/contract";
 import { liveNodeSql } from "../../../spine/nodeSql.js";
+import { followLinkRewrites } from "../../../services/blockLinkRewrite.js";
 
 export type ImportedNode = {
   id: string; title: string; markdown: string; slug: string;
@@ -72,9 +75,44 @@ export async function stampImportedNote(workspaceId: string, nodeId: string, sou
   if (bom) await stamp(workspaceId,nodeId,IMPORT_BOM_KEY,"true");
   else await db.deleteFrom("node_attributes").where("node_id", "=", nodeId).where("key", "=", IMPORT_BOM_KEY).execute();
   await stampSource(workspaceId,nodeId,source);
+  // An earlier file's link marks would answer "unchanged" for a file put back to that version; the batch records them
+  // again when the new file has old links.
+  await db.deleteFrom("node_attributes").where("node_id", "=", nodeId).where("key", "in", [LINKS_STAMP_KEY, LINKS_AWAITED_KEY]).execute();
   await stamp(workspaceId,nodeId,"_import_baseline",await importedStateHash(workspaceId,nodeId));
   // The pre-repair types only reproduced the old stamp, now replaced.
   await q(`DELETE FROM node_attributes WHERE node_id=$1 AND key='_import_retyped'`, [nodeId]);
+}
+
+/** The note still equals what the import recorded, apart from `[[…#^id]]` links about to be turned into part links: the
+ *  baseline moves to the note as it is after. Only for a note `isAsImported` answered yes to before that rewrite, in the
+ *  same transaction. */
+async function moveImportBaseline(workspaceId: string, nodeId: string) {
+  await stamp(workspaceId, nodeId, "_import_baseline", await importedStateHash(workspaceId, nodeId));
+}
+/** The file version a batch brought in (`fileText`, as it stored it), so the same file again is "unchanged" once the
+ *  note's old links are part links, whoever turned them. Only read together with `isAsImported`. */
+export async function stampLinksFile(workspaceId: string, nodeId: string, fileText: string) {
+  await stamp(workspaceId, nodeId, LINKS_STAMP_KEY, sha256Hex(fileText));
+}
+/** Whether the note still equals what the import last recorded of it: nobody has changed it since. */
+export async function isAsImported(workspaceId: string, nodeId: string): Promise<boolean> {
+  const baseline = (await storedAttribute(nodeId, "_import_baseline"))?.value;
+  return !!baseline && (await importedStateHashes(workspaceId, nodeId)).accepted.includes(baseline);
+}
+// Whoever turns a note's old links into part links (a batch, the last pass, the background pass), a note as imported
+// stays as imported.
+followLinkRewrites(async (workspaceId, nodeId) =>
+  (await isAsImported(workspaceId, nodeId)) ? () => moveImportBaseline(workspaceId, nodeId) : null);
+
+/** Whether the batch that wrote the note left its part links for the last pass to count (`false`: it counted them). */
+export async function markLinksAwaited(workspaceId: string, nodeId: string, awaited: boolean) {
+  await stamp(workspaceId, nodeId, LINKS_AWAITED_KEY, String(awaited));
+}
+export async function linksAwaited(nodeId: string): Promise<boolean> {
+  return (await storedAttribute(nodeId, LINKS_AWAITED_KEY))?.value === "true";
+}
+export async function linksConvertedFor(nodeId: string, fileText: string): Promise<boolean> {
+  return (await storedAttribute(nodeId, LINKS_STAMP_KEY))?.value === sha256Hex(fileText);
 }
 
 /** An import that read `publish: false` marks the note 「不發布」 once per file version: a person who later puts the note

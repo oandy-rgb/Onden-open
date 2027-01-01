@@ -193,21 +193,18 @@ describe("Text Fragment range ends", () => {
 
 describe("expandExcerptEmbeds", () => {
   const n = note("Intro", { id: "id1", block: excerptBlock({ exact: "The fox", prefix: "See" }, SOURCE) }, "Other");
-  const bodyOf = (m: { target: string }) => (m.target === "Today" ? n.markdown : null);
 
-  const withAnchors = (m: { target: string }) => (m.target === "Today" ? n : null);
   const expanded = "> The fox\n>\n> — [An Article](https://example.com/a#:~:text=See-,The%20fox) · Daily News";
 
-  it("replaces an embed alone on its line with the quote and its source link: by its id (`Note#^id`)…", () => {
-    expect(expandExcerptEmbeds("before\n\n![[Today#^id1]]\n\nafter", withAnchors)).toBe(`before\n\n${expanded}\n\nafter`);
-  });
+  const read = (m: { target: string }) => (m.target === "Today/The fox" ? { ...n, id: "id1" } : null);
 
-  it("…or by what the caller read the part link to be (`Note/words`: bodyOf says which anchor)", () => {
-    const read = (m: { target: string }) => (m.target === "Today/The fox" ? { ...n, id: "id1" } : null);
+  it("replaces an embed alone on its line with the quote and its source link, by what the caller read the part link to be", () => {
+    expect(expandExcerptEmbeds("before\n\n![[Today/The fox]]\n\nafter", read)).toBe(`before\n\n${expanded}\n\nafter`);
     expect(expandExcerptEmbeds("![[Today/The fox]]\n\n![[Today/Other]]", read)).toBe(`${expanded}\n\n![[Today/Other]]`);
-    // a part that is not an excerpt, and an embed inside a sentence, stay
-    expect(expandExcerptEmbeds("![[Today/The fox]]", (m) => ({ ...n, id: "plain" }))).toBe("![[Today/The fox]]");
+    // a part that is not an excerpt, an embed inside a sentence, and the old `#^id`, stay
+    expect(expandExcerptEmbeds("![[Today/The fox]]", () => ({ ...n, id: "plain" }))).toBe("![[Today/The fox]]");
     expect(expandExcerptEmbeds("see ![[Today/The fox]] here", read)).toBe("see ![[Today/The fox]] here");
+    expect(expandExcerptEmbeds("![[Today#^id1]]", () => ({ ...n, id: "id1" }))).toBe("![[Today#^id1]]");
   });
 
   it("excerptBlockSpans finds the excerpt-shaped quotes, anchored or not, and no other quote", () => {
@@ -222,8 +219,8 @@ describe("expandExcerptEmbeds", () => {
   });
 
   it("leaves embeds it cannot expand: another block, another note, or one inside a sentence", () => {
-    const md = "![[Today#^plain]]\n\n![[Gone#^id1]]\n\nsee ![[Today#^id1]] here\n\n![[Today]]";
-    expect(expandExcerptEmbeds(md, bodyOf)).toBe(md);
+    const md = "![[Today/Other]]\n\n![[Gone/The fox]]\n\nsee ![[Today/The fox]] here\n\n![[Today]]";
+    expect(expandExcerptEmbeds(md, read)).toBe(md);
   });
 });
 

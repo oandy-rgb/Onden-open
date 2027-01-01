@@ -6,7 +6,7 @@ import { openModuleDialog } from "../../lib/moduleDialog";
 import { displayTitle } from "../../lib/noteLabel";
 import { slidesDataOf } from "./slidesDataOf";
 
-const PresentationPlayer = lazyWithReload(() => import("./PresentationPlayer"));
+const PresentationPlayer = lazyWithReload(() => import("./PresentationPlayer"), { floats: true });
 
 /** 「開始播放」的唯一入口（⌘K、功能分頁、簡報分頁都走這裡）：播出筆記目前的文字，
  *  用使用者在簡報分頁選的版型與主題（`slides_data`），從第 `startAt` 頁開始。 */

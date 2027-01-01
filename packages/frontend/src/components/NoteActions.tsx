@@ -95,7 +95,7 @@ export type NoteActionsProps = {
 
 // What the open ⋯ holds (its rows, the export choices, the counts) loads on the first opening, with what
 // the modules offer, so no row comes in under the finger. Without the latter the rest of the menu still opens.
-const NoteActionsMenu = lazyWithReload(async () => (await Promise.all([import("./NoteActionsMenu"), loadNoteFunctionFiles().catch(() => null)]))[0]);
+const NoteActionsMenu = lazyWithReload(async () => (await Promise.all([import("./NoteActionsMenu"), loadNoteFunctionFiles().catch(() => null)]))[0], { floats: true });
 
 export default function NoteActions(props: NoteActionsProps) {
   const t = useT();

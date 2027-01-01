@@ -5,7 +5,7 @@ import type { Tag, Workspace } from "./api";
 import { t } from "./i18n";
 import { getPrefJson, setPrefJson, PREFS } from "./prefs";
 import { functionModule, moduleTagOf, type TagFunctionSpec } from "./tagModules";
-import { MODULES, TAG_FUNCTIONS, type ModuleStatusOf } from "../modules";
+import { MODULES, TAG_FUNCTIONS, type ModuleFilter, type ModuleStatusOf } from "../modules";
 
 // The function catalog: every function a tag can have, from the modules'
 // `tagFunction` registrations (modules/index.ts TAG_FUNCTIONS) — the one list
@@ -71,23 +71,24 @@ export function blockFunctions(
     const off = status(moduleId) !== "on";
     return [{ fn, title: t(mod.library.title), description: t(fn.blockAction.label), Icon: fn.blockAction.Icon, tagName, off, canTurnOn: canImport, order }];
   });
-  // A module's own paragraph action (tasks): not a tag function, so it needs no tag; it writes the module's function.
+  // A module's own paragraph action (tasks, memory): not a tag function, so it needs no tag; it writes the module's function.
   const own = MODULES.flatMap((mod, at): Array<BlockFunction & { order: number }> => {
     const action = mod.library.paragraphAction;
-    const word = action && lineWords?.[mod.id]?.words[0];
-    if (!action || !word) return [];
-    return [{ fn: { id: action.id, module: mod.id }, title: t(mod.library.title), description: t(action.label), Icon: action.Icon, tagName: functionWord(action.writes), off: status(mod.id) !== "on", canTurnOn: canImport, order: TAG_FUNCTIONS.length + at }];
+    // One with no line words (skill, memory) is not offered while its module is off: nothing asks to turn AI on from here.
+    if (!action || (action.lineWords ? !lineWords?.[mod.id]?.words[0] : status(mod.id) !== "on")) return [];
+    return [{ fn: { id: action.id, module: mod.id }, title: t(action.title ?? mod.library.title), description: t(action.label), Icon: action.Icon, tagName: functionWord(action.writes), off: status(mod.id) !== "on", canTurnOn: canImport, order: TAG_FUNCTIONS.length + at }];
   });
   rows.push(...own);
   return rows.sort((a, b) => Number(used.includes(a.fn.id)) - Number(used.includes(b.fn.id)) || a.order - b.order);
 }
 
-/** What `{{` offers: the functions whose module is on here, as the server says (`workspace.line_words`). */
-export function typedFunctions(lineWords: Workspace["line_words"]): FunctionItem[] {
+/** What `{{` offers: the functions whose module is on here (for those with line words, as the server says). */
+export function typedFunctions(lineWords: Workspace["line_words"], isImported: ModuleFilter): FunctionItem[] {
   return MODULES.flatMap((mod) => {
     const action = mod.library.paragraphAction;
-    return action && lineWords?.[mod.id]?.on ? [{ __fn: action.writes, title: t(mod.library.title), Icon: action.Icon }] : [];
-  }).sort((a, b) => b.__fn.localeCompare(a.__fn)); // task before review
+    const on = action && (action.lineWords ? lineWords?.[mod.id]?.on : isImported(mod.id));
+    return action && on ? [{ __fn: action.writes, title: t(action.title ?? mod.library.title), Icon: action.Icon }] : [];
+  }).sort((a, b) => b.__fn.localeCompare(a.__fn)); // task first
 }
 
 /** The functions (ids) this account has put on a paragraph, oldest first. */

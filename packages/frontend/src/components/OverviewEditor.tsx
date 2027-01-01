@@ -88,12 +88,12 @@ import { onWindow } from "../lib/globalEvents";
 import { randomUUID } from "../lib/uuid";
 import { nodeIndexOf } from "../lib/nodeIndex";
 const OverviewPreview = lazyWithReload(() => import("./OverviewPreview"));
-const BlockCitationsMenu = lazyWithReload(() => import("./BlockCitationsMenu"));
+const BlockCitationsMenu = lazyWithReload(() => import("./BlockCitationsMenu"), { floats: true });
 // Only a very large note shows it (NOTE_SPLIT_SUGGEST_CHARS): its code waits until one does.
-const NoteSplitHint = lazyWithReload(() => import("./NoteSplitHint"));
+const NoteSplitHint = lazyWithReload(() => import("./NoteSplitHint"), { optional: true });
 const PdfNodeView = lazyWithReload(() => import("./PdfNodeView"));
 const InkNodeView = lazyWithReload(() => import("./InkNodeView"));
-const NoteEdgeOutline = lazyWithReload(() => import("./NoteEdgeOutline"));
+const NoteEdgeOutline = lazyWithReload(() => import("./NoteEdgeOutline"), { optional: true });
 // Only on a pane with no note open, so not in the boot JS.
 const NewNoteChoices = lazyWithReload(() => import("./NewNoteChoices"));
 
@@ -143,7 +143,7 @@ type Props = {
   online: boolean;
   nodes: ContentNode[];
   /** A clicked [[link]]: its label, and the target's id when the preview resolved it. */
-  onOpenWikilink: (label: string, targetId?: string | null, blockId?: string) => void;
+  onOpenWikilink: (label: string, targetId?: string | null) => void;
   /** Nothing open: start a note (components/NewNoteChoices — a kind of lib/createKinds and, for a note, how it starts). */
   onCreateFirst: (kind: string, options?: CreateOptions) => unknown;
   onSelectNode: (id: string) => void;
@@ -909,5 +909,5 @@ export default function OverviewEditor({
  *  from state the app already holds); only a wanted one is rendered, so only then is its code downloaded. */
 function EditorCompanion({ companion, noteId, editorRef }: { companion: NonNullable<BuiltInModule["noteEditorCompanion"]> } & NoteEditorCompanionProps) {
   if (!companion.useActive()) return null;
-  return <Suspense fallback={null}><companion.Component noteId={noteId} editorRef={editorRef} /></Suspense>;
+  return <OptionalPartBoundary part="editor-companion"><Suspense fallback={null}><companion.Component noteId={noteId} editorRef={editorRef} /></Suspense></OptionalPartBoundary>;
 }

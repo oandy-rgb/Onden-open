@@ -1,10 +1,10 @@
-import { cutToGraphemes, blockExcerpt, blockLinkShown, linkPathReadings, splitBlockLink, readBlockLink, splitWikilink, type BlockLinkEnv, type BlockLinkRead, type LinkNote } from "@onden/markdown";
+import { cutToGraphemes, blockLinkShown, linkPathReadings, readBlockLink, splitWikilink, type BlockLinkEnv, type BlockLinkRead, type LinkNote } from "@onden/markdown";
 import { t } from "./i18n";
 import { nodeNeedsBody, type ContentNode } from "./api";
 import { isBrowserOnline } from "./browserNetwork";
 import { loadHydrateNodes } from "./data";
 import { registerModuleState } from "./moduleState";
-import { anchorsVersion, anchorSpansOf, heldAnchors, heldBindings, type NoteAnchor } from "./blockAnchorStore";
+import { anchorsVersion, heldAnchors, heldBindings, type NoteAnchor } from "./blockAnchorStore";
 import { resolveWikilink, type WikilinkNode, type WikilinkSource } from "./wikilinks";
 import { nodeIndexOf } from "./nodeIndex";
 
@@ -150,40 +150,6 @@ export function partLinkSlash(target: string, ctx: PartLinkContext): number {
   const env = partLinkEnv(ctx);
   const known = readings.find((r) => r.note !== "" && env.findNote(r.note));
   return known ? target.indexOf(known.note) + known.note.length : target.indexOf("/");
-}
-
-// ── the old `[[筆記#^id]]` (read as before; new links are written as part links) ──────────────────────────
-
-/** What the old `[[Note#^id]]` shows: the note and the start of the paragraph the anchor `id` names (「筆記 › 開頭」), never the id.
- *  The text of old notes no longer carries the `^id`; the link keeps reading because the migration kept each id as the anchor's.
- *  A note whose text is not downloaded yet reads as its name only (never as deleted); a `[[#^id]]` to a heading, table or
- *  quote reads 「這篇筆記」. Null when `body` is not such a link, or has an alias (the alias is what shows). */
-export function legacyBlockWords(body: string, ctx: PartLinkContext & { selfMarkdown?: string }): string | null {
-  const link = splitBlockLink(body);
-  if (!link || link.alias?.trim()) return null;
-  let markdown: string | null;
-  let noteId: string | undefined;
-  let title: string | null;
-  if (link.target === "") {
-    if (ctx.selfMarkdown === undefined) return t("This note");
-    markdown = ctx.selfMarkdown;
-    noteId = ctx.from?.id;
-    title = null;
-  } else {
-    const note = resolveWikilink(link.target, ctx.from, ctx.nodes);
-    if (!note) return link.target;
-    markdown = nodeNeedsBody(note) ? null : note.markdown ?? "";
-    noteId = note.id;
-    title = link.target;
-  }
-  if (markdown === null) {
-    if (noteId) wantBody(noteId);
-    return title;
-  }
-  const excerpt = blockExcerpt(markdown, link.blockId, noteId ? anchorSpansOf(noteId, markdown) : []);
-  if (excerpt === null) return title === null ? t("Deleted paragraph") : `${title} › ${t("Deleted paragraph")}`;
-  if (excerpt === "") return title ?? t("This note");
-  return title === null ? excerpt : `${title} › ${excerpt}`;
 }
 
 // ── `![[筆記/段落]]` (lib/embeds reads these once this module is loaded) ───────────────────────────────

@@ -183,9 +183,13 @@ test("TAG-04: field types through API, featured cells, inspector and phone", asy
   // Everything is still there after a reload.
   await ready(page, `/?view=notes&node=${fNote}`);
   await expect(ff(page, "f_num")).toBeVisible();
-  const shown = Object.fromEntries(await Promise.all(["f_num", "f_text", "f_rate", "f_bool", "f_date", "f_sel"].map(async (k) => [k, (await ff(page, k).innerText()).replace(/\n/g, " ")])));
-  expect(shown).toMatchObject({ f_num: "f_num Empty", f_text: "f_text typed", f_rate: "f_rate Empty", f_bool: "f_bool ○", f_sel: "f_sel Empty" });
-  expect(shown.f_date, "the saved day is shown, not 「Empty」").toMatch(/^f_date (?!Empty).+/);
+  // The row is drawn before the saved values have been read, and every field is 「Empty」 until they are: a field with a value is waited
+  // for first (they come in together), and only then does 「Empty」 say something.
+  const cells: Record<string, RegExp> = {
+    f_text: /^f_text\s+typed$/, f_num: /^f_num\s+Empty$/, f_rate: /^f_rate\s+Empty$/, f_bool: /^f_bool\s+○$/, f_sel: /^f_sel\s+Empty$/,
+    f_date: /^f_date\s+(?!Empty).+/, // the saved day, not 「Empty」
+  };
+  for (const [key, shown] of Object.entries(cells)) await expect.poll(() => ff(page, key).innerText(), { message: key }).toMatch(shown);
   expect(await stored(fNote, "f_date")).toBe(`${tomorrow}|date`);
 
   // C) Inspector (Properties panel).
@@ -197,7 +201,13 @@ test("TAG-04: field types through API, featured cells, inspector and phone", asy
   const row = (name: string) => panel.locator(".attr-row", { has: page.locator(".attr-key", { hasText: new RegExp(`\\b${name}$`) }) });
   // Text and number boxes write on Enter or on leaving the box, and only when the text changed — not while typing (TextValueField.tsx header).
   puts.length = 0;
-  await row("f_num").locator("input").pressSequentially("120", { delay: 120 });
+  // (the page just opened: while membership is checked, keys do not reach the box)
+  await expect(async () => {
+    const box = row("f_num").locator("input");
+    await box.fill("");
+    await box.pressSequentially("120", { delay: 120 });
+    await expect(box).toHaveValue("120", { timeout: 500 });
+  }).toPass({ timeout: 20_000 });
   await noWrite();
   expect(await stored(iNote, "f_num")).toBeUndefined();
   await row("f_num").locator("input").press("Enter");

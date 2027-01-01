@@ -144,6 +144,7 @@ describe("AI page", () => {
     modules(["ai"]);
     open();
     await screen.findByText("No AI is working now");
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Skills" })).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toContain("Memory");
   });
 });

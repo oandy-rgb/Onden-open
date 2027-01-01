@@ -91,6 +91,7 @@
 import { noteAnchorRanges, restoreBackupAnchors, type AdoptAnchor } from "./blockAnchors/index.js";
 import { withFreeBlockIds } from "./backupBlockIds.js";
 import { restoreBackupBindings } from "./blockLinks.js";
+import { withPartLinks } from "./backupOldLinks.js";
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "../utils.js";
 import { attributeValues, encodeValues, isCalendarDay, clampNoteTitle, NODE_TITLE_MAX, TASK_STATUSES, isListValue, isMediaId, mediaUrl, isUuid, isSystemAttr, UUID_SOURCE, HANDWRITING_LAYOUT, hasLegacyIds, stripLegacyIds, legacyIdShift } from "@onden/markdown";
@@ -421,13 +422,13 @@ async function planRestore(actor: ActorCtx, workspaceId: string, reader: BackupR
 
   // The backup as it would be stored for the notes it has here: restoring takes `^id` marks out of the text, and an
   // earlier merge of it may have given a paragraph another id, which links to it then spell. Made once, and only when
-  // some note's text differs.
+  // some note's text differs (the paragraph table withPartLinks builds reads the whole backup: once, not per note).
   let asHere: Promise<BackupReader> | undefined;
   const sameRenamed = async (id: string, current: string): Promise<boolean> => {
     asHere ??= withFreeBlockIds(workspaceId, reader, (noteId) => {
       const here = taken.get(noteId);
       return here?.readable && !here.deleted ? { here: noteId } : { as: "new" };
-    });
+    }).then((renamed) => withPartLinks(renamed, reader).reader);
     const n = await (await asHere).readNote(id);
     return contentFingerprint(n.title, restoredBody(n.markdown, n.anchors).markdown, n.attributes) === current;
   };
@@ -1084,13 +1085,16 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
     });
   }
 
-  run.reader = await withFreeBlockIds(run.workspaceId, run.reader, (id) => {
+  const renamed = await withFreeBlockIds(run.workspaceId, run.reader, (id) => {
     const action = run.plan.notes.get(id);
     if (action?.kind === "create") return { as: "new" };
     if (action?.kind === "copy") return { as: "copy" };
     if (action?.kind === "supersede") return { onto: action.currentId };
     return action?.kind === "unchanged" ? { here: action.currentId } : undefined;
   });
+  // Old part links become part links once the paragraph ids are the ones they will have here (backupOldLinks.ts).
+  const { reader: linked, unmatched } = withPartLinks(renamed, run.reader);
+  run.reader = linked;
 
   // ── Notes, parents first ──
   // A version 2 archive has an integer order, not keys: its notes are made in that order, each last among its siblings.
@@ -1245,6 +1249,9 @@ async function continueRestore(run: RestoreRun, onProgress: (progress: RestorePr
       await settleWikilinkEdges(run.workspaceId, links, madeIds);
     });
   }
+
+  // Old links that named no paragraph of the backup stay as written, and count with the links not made again.
+  for (const id of run.createdIds.keys()) run.report.skipped.links += unmatched(id);
 
   // ── A move: what no note holds (review progress, subscriptions, settings, the site) ──
   const moved = run.moved;

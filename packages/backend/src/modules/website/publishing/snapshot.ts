@@ -4,7 +4,7 @@
 // shared by POST /api/publish and the unpublish-triggered re-deploy
 // (routes/nodes.ts) and the outbox reconciler.
 
-import { BLOCK_ID_CHARS, PUBLISHED_EDGE_TYPES, stripLegacyIds, writeLegacyIds } from "@onden/markdown";
+import { PUBLISHED_EDGE_TYPES, stripLegacyIds, writeLegacyIds } from "@onden/markdown";
 import { validAnchorRangesByNote } from "../../../services/blockAnchors/index.js";
 import { q } from "../../../db.js";
 import type { ActorCtx } from "../../../types.js";
@@ -29,7 +29,6 @@ import { siteHomeFor } from "./siteHome.js";
 import { scrubNavLinks } from "./siteRows.js";
 import { freezeQueryBlocks } from "./queryBlocks.js";
 import { snapshotRedirects } from "./siteRedirects.js";
-import { expandPublishedExcerpts } from "./excerptEmbeds.js";
 import { siteState } from "./takenDown.js";
 import { cleanAppLook, defaultDesign } from "@onden/site";
 import { freezeDesign, savedDesign, type UnpublishedRef } from "./frozenDesign.js";
@@ -88,17 +87,21 @@ export class PublishPreviewStale extends CodedStatusError {
   constructor() { super(409, "preview_stale", "The site changed after the preview. Check the new preview, then publish."); this.name = "PublishPreviewStale"; }
 }
 
-/** The ids a published page's links and embeds name (`#^id`), over-collected: a superset is harmless. */
-const BLOCK_REFERENCE = new RegExp(`#\\^([${BLOCK_ID_CHARS}]{1,64})`, "g");
-
-/** Writes, into each published note's text, the marks of the anchors some published page refers to; returns the notes
- *  it did that for. Mutates `rows`. */
-async function markReferencedBlocks(workspaceId: string, rows: Array<{ id?: unknown; markdown?: unknown }>): Promise<Set<string>> {
-  const referenced = new Set<string>();
-  for (const n of rows) {
-    if (typeof n.markdown !== "string" || !n.markdown.includes("#^")) continue;
-    for (const m of n.markdown.matchAll(BLOCK_REFERENCE)) referenced.add(m[1]!);
+/** The paragraphs the site's design shows by themselves (a note component's `blockId`), by anchor id. */
+function designBlockIds(value: unknown, into = new Set<string>()): Set<string> {
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "blockId" && typeof child === "string" && child !== "") into.add(child);
+      else designBlockIds(child, into);
+    }
   }
+  return into;
+}
+
+/** Writes, into each published note's text, the marks of the anchors the site's design names; returns the notes it did
+ *  that for. Mutates `rows`. */
+async function markReferencedBlocks(workspaceId: string, rows: Array<{ id?: unknown; markdown?: unknown }>): Promise<Set<string>> {
+  const referenced = designBlockIds(await savedDesign(workspaceId) ?? defaultDesign());
   const marked = new Set<string>();
   if (referenced.size === 0) return marked;
   const ranges = await validAnchorRangesByNote(workspaceId, rows.map((n) => String(n.id)));
@@ -124,8 +127,6 @@ function unmarkReferencedBlocks(rows: Array<{ id?: unknown; markdown?: unknown; 
     if ("refused" in out) continue;
     n.markdown = out.markdown;
     n.part_anchors = out.anchors.filter((a) => !a.repeat).map((a) => ({ id: a.id, from: a.from, to: a.to }));
-    // The same ids, flat: what the served-page fallback ranks pages by (servedBlockPage).
-    (n as { block_ids?: string[] }).block_ids = out.anchors.filter((a) => !a.repeat).map((a) => a.id);
   }
 }
 
@@ -172,16 +173,12 @@ async function frozenPublishedNodes(
   // nodes.rows IS the published set, so it is the allowlist for inerting links
   // that point out of it.
   const privateLinks: Candidate["privateLinks"] = [];
-  // The paragraphs the published pages link to or embed (`[[A#^id]]`, `![[A#^id]]`) are named by their anchors, which
-  // are not in the text; the redaction and rewriting below work on text. So those anchors are written into the text as
+  // The paragraphs the design shows are named by their anchors, which are not in the text; the redaction and rewriting below work on text. So those anchors are written into the text as
   // marks for the length of this function and read back out at the end (publishedBlockMarks), leaving the page's text
   // without them and the anchors' places in the text as it is published.
   const marked = await markReferencedBlocks(workspaceId, nodes.rows);
   // Before anything reads the text for what travels with it: a commented-out embed or query block takes nothing along.
   for (const node of nodes.rows as Array<{ markdown?: unknown }>) keepReaderText(node);
-  // ![[note#^id]] of an excerpt becomes the excerpt (quote + source link) —
-  // before redaction, which would make an embed of an unpublished note inert.
-  await expandPublishedExcerpts(workspaceId, nodes.rows, actor);
   // ![[drawing]] embeds: the picture of what is embedded travels with the note
   // that embeds it, even from a space that does not publish — before
   // redaction, which would make such an embed inert (drawingEmbeds.ts).

@@ -217,7 +217,7 @@ export function wholeNoteEmbedLines(markdown: string, isChild: (target: string) 
   const code = linkCodeRanges(markdown);
   const lines: EmbedLine[] = [];
   for (const m of embedMatches(markdown)) {
-    if (m.blockId || m.heading || !isChild(m.target) || inRanges(code, m.start)) continue;
+    if (m.heading || !isChild(m.target) || inRanges(code, m.start)) continue;
     const lineStart = markdown.lastIndexOf("\n", m.start - 1) + 1;
     const lineEnd = markdown.indexOf("\n", m.end) === -1 ? markdown.length : markdown.indexOf("\n", m.end);
     const before = markdown.slice(lineStart, m.start), after = markdown.slice(m.end, lineEnd);
@@ -269,8 +269,8 @@ function oneBlock(body: string): boolean {
 // ── References ──────────────────────────────────────────────────────────────
 
 /** What a link points into, as written after `#`. */
-export type LinkAnchor = { kind: "block"; id: string } | { kind: "heading"; text: string } | null;
-export type LinkRead = { embed: boolean; target: string; anchor: LinkAnchor };
+/** A link or embed as written: the note it names and what follows `#` (null without one). */
+export type LinkRead = { embed: boolean; target: string; heading: string | null };
 
 /** The links and embeds of `markdown` that are text (not in code or math), last first: where each starts and ends
  *  (an embed's `start` is its `!`) and what is between `[[` and `]]`. */
@@ -283,31 +283,26 @@ export function wikilinkSpans(markdown: string): Array<{ start: number; end: num
   ].sort((a, b) => b.start - a.start);
 }
 
-/** `change(link)` is where it should point instead — a note name and an
- *  anchor — or null to leave it. The `|alias` / `|label` is kept. Links and
+/** `change(link)` is where it should point instead — a note name (or `note/words`) and a
+ *  heading — or null to leave it. The `|alias` / `|label` is kept. Links and
  *  embeds in code and math are text and stay. Returns the new text and how
  *  many links changed. */
 export function rewriteLinks(
-  markdown: string, change: (link: LinkRead) => { target: string; anchor: LinkAnchor } | null,
+  markdown: string, change: (link: LinkRead) => { target: string; heading: string | null } | null,
 ): { markdown: string; count: number } {
   const found = wikilinkSpans(markdown);
   let out = markdown, count = 0;
   for (const link of found) {
     const ref = parseEmbed(link.body);
-    const anchor: LinkAnchor = ref.blockId ? { kind: "block", id: ref.blockId } : ref.heading ? { kind: "heading", text: ref.heading } : null;
-    const next = change({ embed: link.embed, target: ref.target, anchor });
+    const next = change({ embed: link.embed, target: ref.target, heading: ref.heading });
     if (!next) continue;
     const bar = link.body.indexOf("|");
-    const body = next.target + anchorText(next.anchor) + (bar === -1 ? "" : link.body.slice(bar));
+    const body = next.target + (next.heading === null ? "" : `#${next.heading}`) + (bar === -1 ? "" : link.body.slice(bar));
     if (body === link.body) continue;
     out = out.slice(0, link.start) + (link.embed ? "![[" : "[[") + body + "]]" + out.slice(link.end);
     count++;
   }
   return { markdown: out, count };
-}
-
-function anchorText(anchor: LinkAnchor): string {
-  return !anchor ? "" : anchor.kind === "block" ? `#^${anchor.id}` : `#${anchor.text}`;
 }
 
 /** Whether a link target names a note: its title, slug, an alias or its id. */
@@ -321,53 +316,43 @@ export function noteNamer(note: NoteNames): (target: string) => boolean {
 }
 
 /** The links of a note — the moved block's source or any other — after the
- *  block moved into the child `childTarget`: `[[Source#^id]]` (and the
- *  embed) becomes `[[child]]`, so does a link to the heading by its text;
- *  `[[Source#^inner]]` for an id that travelled becomes `[[child#^inner]]`.
+ *  block moved into the child `childTarget`: a link to a heading that moved
+ *  (by its text) becomes `[[child]]`. Part links follow their paragraph by its
+ *  anchor, so they are not rewritten.
  *  `isSource`: which targets name the source note; `sourceIsHere`: this text
- *  is the source note (`[[#^id]]` means it there). */
+ *  is the source note (`[[#Heading]]` means it there). */
 export function retargetToChild(
   markdown: string,
-  o: { move: Pick<BlockMove, "ref" | "innerRefs" | "headingNames">; childTarget: string; isSource: (target: string) => boolean; sourceIsHere: boolean },
+  o: { move: Pick<BlockMove, "headingNames">; childTarget: string; isSource: (target: string) => boolean; sourceIsHere: boolean },
 ): { markdown: string; count: number } {
-  const inner = new Set(o.move.innerRefs);
-  return rewriteLinks(markdown, ({ target, anchor }) => {
-    if (!anchor || !(target === "" ? o.sourceIsHere : o.isSource(target))) return null;
-    if (anchor.kind === "block") {
-      if (anchor.id === o.move.ref) return { target: o.childTarget, anchor: null };
-      return inner.has(anchor.id) ? { target: o.childTarget, anchor } : null;
-    }
-    const key = normalizeText(anchor.text).replace(/\s+/g, " ").trim();
+  return rewriteLinks(markdown, ({ target, heading }) => {
+    if (heading === null || !(target === "" ? o.sourceIsHere : o.isSource(target))) return null;
+    const key = normalizeText(heading).replace(/\s+/g, " ").trim();
     return o.move.headingNames.includes(key.toLowerCase()) || o.move.headingNames.includes(key)
-      ? { target: o.childTarget, anchor: null } : null;
+      ? { target: o.childTarget, heading: null } : null;
   });
 }
 
 /** The child's text on its way into the source note: a link written there to
- *  a place in the source note without naming it (`[[#^other]]`) must now name
- *  it, or it would look inside the child. Those inside the moved text
- *  (`inner` ids, headings in the body) stay local. */
-export function qualifyLocalLinks(
-  body: string, o: { sourceTarget: string; local: { ref: string | null; innerRefs: readonly string[] } },
-): { markdown: string; count: number } {
-  const here = new Set([...(o.local.ref ? [o.local.ref] : []), ...o.local.innerRefs]);
+ *  a heading of the source note without naming it (`[[#Other]]`) must now name
+ *  it, or it would look inside the child. Headings in the moved text stay local. */
+export function qualifyLocalLinks(body: string, o: { sourceTarget: string }): { markdown: string; count: number } {
   const headings = new Set(headingAnchors(body).map((h) => h.text.toLowerCase()));
-  return rewriteLinks(body, ({ target, anchor }) => {
-    if (target !== "" || !anchor) return null;
-    if (anchor.kind === "block" ? here.has(anchor.id) : headings.has(anchor.text.toLowerCase())) return null;
-    return { target: o.sourceTarget, anchor };
+  return rewriteLinks(body, ({ target, heading }) => {
+    if (target !== "" || heading === null || headings.has(heading.toLowerCase())) return null;
+    return { target: o.sourceTarget, heading };
   });
 }
 
-/** The links after the child note is put back as `^ref` of the source note
- *  `sourceTarget`: `[[child]]` becomes `[[Source#^ref]]`, `[[child#anchor]]`
- *  keeps its anchor under the source note. */
+/** The links after the child note is put back as a paragraph of the source note:
+ *  `[[child]]` becomes `whole` (the part link the caller chose, `Source/words`),
+ *  `[[child#Heading]]` keeps its heading under `sourceTarget`. */
 export function retargetToParent(
   markdown: string,
-  o: { ref: string; sourceTarget: string; isChild: (target: string) => boolean },
+  o: { whole: string; sourceTarget: string; isChild: (target: string) => boolean },
 ): { markdown: string; count: number } {
-  return rewriteLinks(markdown, ({ target, anchor }) =>
-    target !== "" && o.isChild(target) ? { target: o.sourceTarget, anchor: anchor ?? { kind: "block", id: o.ref } } : null);
+  return rewriteLinks(markdown, ({ target, heading }) =>
+    target === "" || !o.isChild(target) ? null : heading === null ? { target: o.whole, heading: null } : { target: o.sourceTarget, heading });
 }
 
 // ── Code ────────────────────────────────────────────────────────────────────

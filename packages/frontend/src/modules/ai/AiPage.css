@@ -46,3 +46,5 @@
 /* Words, not boxes: their own padding hangs outside, so they end and start on the page's lines. */
 .ai-work-stop { margin-inline-end: calc(-1 * var(--ac-space-5)); color: var(--ac-muted); }
 .ai-work-pending { grid-column: 1 / -1; justify-self: start; margin-inline-start: calc(-1 * var(--ac-space-5)); color: var(--ac-accent); }
+/* A remembered paragraph: its words, at most three lines. */
+.ai-memory-text { display: -webkit-box; overflow: hidden; font-size: var(--ac-fs-ui); line-height: var(--ac-lh-ui); overflow-wrap: anywhere; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }

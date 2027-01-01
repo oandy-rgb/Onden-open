@@ -42,7 +42,7 @@ type Props = {
  * so every handler is wrapped once here and each group object changes only
  * when a value in it does.
  */
-const MoveToSpaceConfirm = lazyWithReload(loadMoveToSpaceConfirm);
+const MoveToSpaceConfirm = lazyWithReload(loadMoveToSpaceConfirm, { floats: true });
 
 export default function WorkspaceSidebar({ activeId, drag, rename, lifecycle, creation, nav, onCreateTag }: Props) {
   const t = useT();

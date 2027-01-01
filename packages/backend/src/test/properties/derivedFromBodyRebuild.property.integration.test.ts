@@ -15,7 +15,7 @@
 //   box     （獨立）可見任務行在正文裡的核取方塊 ＝ 它的任務狀態（done 打勾）
 //   cards   （產品對產品）每個可見段落「是不是複習卡」等於基準
 //   links   （產品對產品）note_link_index 的連結目標（小寫、依字母排序）與連結邊的目標標題等於基準
-//   refs    （獨立）note_block_refs ＝ 有效錨點的編號；每個可見段落列的錨點是有效錨點
+//   refs    （獨立）每個可見段落列的錨點是有效錨點
 //   links-body    （獨立）連結目標 ＝ `@onden/markdown` 的 `wikilinkBodies` 從正文讀到的連結（基準和被測者一起壞時，只有它抓得到）
 //   model-tasks   （獨立）活著的任務 ＝ 模型裡「有任務字、有核取方塊」的行
 //   model-cards   （獨立）複習卡 ＝ 模型裡有複習字的行
@@ -233,11 +233,9 @@ const stats = { compared: 0, pendingSkipped: 0 };
  *  本來就可能和重新算的不同，那是等人確認的狀態。隨機跑時略過它（`skip`，並計數）；`compare` 讓釘住的已知失敗案例照比。 */
 async function verify(noteId: string, where: string, pending: "skip" | "compare" = "skip", model?: Model): Promise<Violation[]> {
   const body = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [noteId])).rows[0]!.markdown;
-  // 自己的不變條件，和基準無關：錨點編號索引等於有效錨點的編號；每個可見段落列的錨點是這則筆記的有效錨點
+  // 自己的不變條件，和基準無關：每個可見段落列的錨點是這則筆記的有效錨點
   const validAnchors = (await q<{ anchor_id: string }>(`SELECT anchor_id FROM block_anchors WHERE note_id = $1 AND status = 'valid' ORDER BY anchor_id`, [noteId])).rows.map((r) => r.anchor_id);
-  const indexed = (await q<{ block_ref: string }>(`SELECT block_ref FROM note_block_refs WHERE note_id = $1 ORDER BY block_ref`, [noteId])).rows.map((r) => r.block_ref);
   const early: Violation[] = [];
-  if (JSON.stringify(validAnchors) !== JSON.stringify(indexed)) early.push({ rule: "refs", detail: `${where}\n  note_block_refs ${JSON.stringify(indexed)} ≠ 有效錨點 ${JSON.stringify(validAnchors)}` });
   const strays = (await q<{ block_ref: string }>(`SELECT block_ref FROM block_nodes WHERE note_id = $1 AND hidden_at IS NULL AND detached_note_id IS NULL AND block_ref <> ALL($2::text[])`, [noteId, validAnchors])).rows;
   if (strays.length) early.push({ rule: "refs", detail: `${where}\n  可見的段落列沒有對應的有效錨點: ${JSON.stringify(strays.map((r) => r.block_ref))}` });
   const waiting = (await q(`SELECT 1 FROM block_anchors WHERE note_id = $1 AND status <> 'valid' LIMIT 1`, [noteId])).rowCount ?? 0;

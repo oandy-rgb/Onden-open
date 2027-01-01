@@ -128,20 +128,29 @@ export function matchesAccountStorageServer(serverUrl: string): boolean {
 // account_changed) and they are never replayed as that account.
 const VERIFIED_ACCOUNT_KEY = "onden_verified_account";
 
+// Beside the server page (lib/deviceMode.ts) the record is that page's. The browser version there that has not joined the server is its own
+// trial person: writing that one would make the server page open it offline, and reading the server page's would bind this page to an account
+// its backend does not sign in.
+let besideServer = false;
+/** The way in says so, before anything is mounted. */
+export function leaveServerPagesAccountAlone(): void { besideServer = true; }
+const recordIsTheServerPages = () => besideServer && hostHubUrl() === null;
+
 export function rememberVerifiedAccount(userId: string, serverUrl: string): void {
-  if (!userId) return;
+  if (!userId || recordIsTheServerPages()) return;
   try { localStorage.setItem(VERIFIED_ACCOUNT_KEY, JSON.stringify({ server: accountServer(serverUrl), userId })); }
   catch { /* storage unavailable: offline start stays locked */ }
 }
 
 /** The PDFs kept for viewing (lib/keptPdfSpace) go with it; a caller that reloads the page right after awaits that. */
 export function forgetVerifiedAccount(): Promise<boolean> {
-  try { localStorage.removeItem(VERIFIED_ACCOUNT_KEY); } catch { /* nothing stored */ }
+  try { if (!recordIsTheServerPages()) localStorage.removeItem(VERIFIED_ACCOUNT_KEY); } catch { /* nothing stored */ }
   return dropKeptPdfs();
 }
 
 /** The account last verified against this server, or null. */
 export function verifiedAccountFor(serverUrl: string): string | null {
+  if (recordIsTheServerPages()) return null;
   try {
     const saved = JSON.parse(localStorage.getItem(VERIFIED_ACCOUNT_KEY) ?? "null") as { server?: string; userId?: string } | null;
     return saved?.userId && saved.server === accountServer(serverUrl) ? saved.userId : null;

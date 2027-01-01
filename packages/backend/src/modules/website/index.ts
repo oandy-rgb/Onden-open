@@ -79,10 +79,10 @@ export const websiteModule: ModuleDefinition = {
   registerRoutes: (app) => { app.route("/api", publishRouter); },
   outboxEffects: [pagesPushEffect, siteBundleEffect, siteRebuildEffect],
   publicSite: { showsMedia: siteShowsMedia, singleNoteExport },
-  // Writes that put content out (publish, include, preview) answer 409 while the
-  // module is off. Reads are never gated, so a live site keeps being served.
-  // /api/site*, /api/snapshots and /api/export-static are reads and stay open.
-  routePrefixes: ["/api/publish", "/api/preview"],
+  // Writes answer 409 while the module is off, except the two that only take a
+  // page down. Reads are never gated, so a live site keeps being served.
+  routePrefixes: ["/api/publish", "/api/preview", "/api/site", "/api/snapshots"],
+  openWhileOff: /^\/api\/(site\/take-down|snapshots\/[^/]+\/remove)$/,
   // The hooks below only request a re-push of the latest snapshot minus takedowns
   // (republishSite adds nothing), so they also run with the module off: taking
   // content down must never depend on the switch.

@@ -19,6 +19,7 @@ import { withEventTransaction } from "../spine/eventTransaction.js";
 import { createNote } from "../services/noteCreate.js";
 import { ensureOwnNodeId, forgetNodeId } from "../browser/nodeIdentity.js";
 import { persistActor } from "./helpers/persistActor.js";
+import { leaveNoFutureStamps } from "./helpers/futureStamps.js";
 import { makeSpace } from "./helpers/spaceFixtures.js";
 import { seedQ } from "./helpers/seedQ.js";
 import { zipEntries } from "./helpers/zipEntries.js";
@@ -78,10 +79,8 @@ describe.skipIf(!isTestDb)("write stamps on content_nodes", () => {
     spaceB = await makeSpace(ws, `stamp B ${Date.now()}`, [{ id: owner.id, permission: "edit" }]);
   });
   afterAll(async () => {
-    // Three cases here set this shared workspace's clock ahead of the machine's (up to two hours). Left there, a file
-    // that runs later in the same database dates every edit from that clock: attributeConflictRevert's "an edit made
-    // an hour before it was sent" then reads as newer than the stored value and records no conflict.
-    await seedQ(`UPDATE sync_clock SET hlc_wall = $1, hlc_counter = 0 WHERE workspace_id = $2 AND hlc_wall > $1`, [Date.now(), ws]);
+    // Three cases here set this shared workspace's clock ahead of the machine's (up to two hours).
+    await leaveNoFutureStamps(ws);
     await pool.end();
   });
 

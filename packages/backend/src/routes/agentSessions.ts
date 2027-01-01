@@ -5,7 +5,7 @@ import type { ActorCtx } from "../types.js";
 import { requireActor } from "../spine/actor.js";
 import { parseBody } from "./params.js";
 import {
-  cancel, configureRunner, insertReplyAsSuggestion, listRunners, revertSession, sessionsForNode, sessionView, setRunnerEnabled, startSession,
+  cancel, configureRunner, insertReplyAsSuggestion, listRunners, revertSession, myWork, sessionsForNode, sessionView, setRunnerEnabled, startSession,
 } from "../services/agentSessions.js";
 
 // The person's side of agent sessions (proposal §1, §3): send a mention, read
@@ -41,9 +41,12 @@ router.post("/", async (c) => {
 });
 
 // GET /api/agent-sessions?node_id= — the newest session of each mention in a note.
+// Without node_id — the reader's own requests across notes (the AI page).
 router.get("/", async (c) => {
-  const nodeId = UUID.parse(c.req.query("node_id"));
-  return c.json({ sessions: await sessionsForNode(await getWorkspaceId(), nodeId, { actor: requireActor(c.get("actor")) }) });
+  const actor = requireActor(c.get("actor"));
+  const given = c.req.query("node_id");
+  if (given === undefined) return c.json({ sessions: await myWork(await getWorkspaceId(), { actor }) });
+  return c.json({ sessions: await sessionsForNode(await getWorkspaceId(), UUID.parse(given), { actor }) });
 });
 
 // ── runners: which agent answers to which @handle (owner only) ──────────────

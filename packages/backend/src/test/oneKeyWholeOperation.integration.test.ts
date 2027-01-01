@@ -15,13 +15,16 @@ import { updateNode } from "../services/nodeUpdate.js";
 import { redoAgentRun, rewindWorkspace, undoAgentRun, undoRewind } from "../services/history/index.js";
 import { reviewEvents } from "../services/eventReview.js";
 import { resolveOrCreateTagPath } from "../services/tagHierarchy.js";
+import { importObsidian, obsidianImportSchema } from "../modules/importers/obsidian/import.js";
 import { createSuggestions } from "../services/aiSuggestions.js";
 import { finish, markDelivered, revertSession, startSession } from "../services/agentSessions.js";
 import { agentWorld, sessionActor } from "./helpers/agentSessionFixture.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { setAiWrite } from "./helpers/setAiWrite.js";
 import { installStatementFaults, underFault } from "./helpers/statementFaults.js";
+import { registerShippedModules } from "./helpers/registerShippedModules.js";
 
+registerShippedModules();
 await installStatementFaults();
 const isTestDb = /_test\b/.test(process.env.DATABASE_URL ?? "");
 afterAll(async () => { await pool.end(); });
@@ -90,6 +93,33 @@ async function changedSince() {
   const rewind = () => rewindWorkspace(w.ws, { at, restoreIds: ids, undeleteIds: [], deleteIds: [] }, { actor: w.owner });
   const state = async () => ({ bodies: await bodies(w, ids), saves: await eventsOn(ids, "NODE_UPDATED") });
   return { w, ids, rewind, state };
+}
+
+/** A folder with a database, a parent folder and two notes in it, one with a tag. `again` is the shape the app's own
+ *  import sends (a named source, upsert); without it every run of the request would make new notes. */
+async function folderImport(again: boolean) {
+  const w = await agentWorld("imp");
+  const request = obsidianImportSchema.parse({
+    ...(again ? { source: { id: randomUUID(), name: "vault" }, upsert: true } : {}),
+    files: [
+      { path: `課${w.stamp}/甲 ${w.stamp}.md`, content: `---\ntags: [t${w.stamp}]\n---\nfirst\n` },
+      { path: `課${w.stamp}/乙 ${w.stamp}.md`, content: "second\n" },
+      // a database as well, once: its rows are the same in either shape
+      ...(again ? [{ path: `書${w.stamp}.csv`, content: "Name,Pages\nA,1\nB,2\n" }] : []),
+    ],
+  });
+  const mine = `%${w.stamp}%`;
+  const state = async () => ({
+    notes: (await q(
+      `SELECT replace(c.title, $2, '') AS title, c.node_type, replace(p.title, $2, '') AS parent,
+              (SELECT count(*) FROM node_tags t WHERE t.node_id = c.id) AS tags,
+              (SELECT count(*) FROM node_attributes a WHERE a.node_id = c.id AND a.key = 'Pages') AS pages
+         FROM content_nodes c LEFT JOIN content_nodes p ON p.id = c.parent_id
+        WHERE c.workspace_id = $1 AND c.deleted_at IS NULL
+          AND (c.title LIKE $3 OR p.title LIKE $3 OR c.id IN (SELECT node_id FROM node_tags nt JOIN content_nodes tg ON tg.id = nt.tag_id WHERE tg.title LIKE $3))
+        ORDER BY 1, 2, 3, 4, 5`, [w.ws, w.stamp, mine])).rows,
+  });
+  return { run: () => importObsidian(w.owner, async () => request), state };
 }
 
 describe.skipIf(!isTestDb)("a key is spent only when the whole operation is done", { timeout: 600_000 }, () => {
@@ -177,4 +207,8 @@ describe.skipIf(!isTestDb)("a key is spent only when the whole operation is done
       };
     });
   });
+
+  it("importing a folder", async () => { await everyFailureRetries(() => folderImport(true)); });
+
+  it("importing files that name no source", async () => { await everyFailureRetries(() => folderImport(false)); });
 });

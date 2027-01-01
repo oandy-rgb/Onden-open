@@ -27,6 +27,16 @@
       "why": "註解與程式碼的分界照解析器讀的來算，只有一份；存著的筆記不改。"
     },
     {
+      "id": "device-mode",
+      "need": "伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、離開自己那一份回伺服器網頁",
+      "area": "共用邏輯",
+      "entry": [{ "file": "packages/frontend/src/lib/deviceMode.ts", "exports": ["besideServerPage", "goToServerPage"] }],
+      "use": "import { goToServerPage } from \"./lib/deviceMode\";\nvoid goToServerPage(\"https://server.example\");",
+      "replaces": "各處自己比對路徑、自己清選擇與 Service Worker",
+      "rules": [],
+      "why": "同一個網址共用瀏覽器儲存；public/sw.js 靠同一個記號轉址。"
+    },
+    {
       "id": "kept-program",
       "need": "瀏覽器版：程式存在裝置上、沒有網路也能打開（下載、換版、讓出空間給筆記）",
       "area": "共用邏輯",
@@ -3635,6 +3645,23 @@
       "why": "讓標籤擁有某種能力（複習、任務、論文、技能）時用它；能力是組合上去的，不靠標籤的繼承。名稱、說明、範例與「把這段做成複習卡」這類段落動作都登記在 TagFunctionSpec，標籤頁、段落工具、資訊欄共用同一份（lib/tagFunctions）。"
     },
     {
+      "id": "module-slot:aiPageTab",
+      "need": "要在「AI」頁多一個分頁（技能）",
+      "area": "功能模組接口",
+      "entry": [
+        {
+          "file": "packages/frontend/src/modules/types.ts",
+          "exports": [
+            "FrontendModule"
+          ]
+        }
+      ],
+      "use": "import type { FrontendModule } from \"./modules/types\"; export type Slot = FrontendModule[\"aiPageTab\"];",
+      "replaces": "在 AI 頁裡指名別的模組（AI 頁只經 modules/index 讀分頁）",
+      "rules": [],
+      "why": "模組的清單或設定屬於 AI 的一部分時用它；模組關掉分頁就不出現。"
+    },
+    {
       "id": "module-slot:screen",
       "need": "要新增一個整頁畫面（?view=模組id）",
       "area": "功能模組接口",
@@ -5037,6 +5064,7 @@
             "withSavepoint",
             "withReadSnapshot",
             "withLeaderLock",
+            "tryHoldLock",
             "dbDriver",
             "useDatabaseSnapshot"
           ]

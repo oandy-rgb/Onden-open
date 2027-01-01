@@ -1,0 +1,48 @@
+/* The AI page: one narrow centered column (the same on a computer), rows apart by space, not boxes. */
+.ai-page {
+  grid-column: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ac-space-4);
+  width: min(640px, 100%);
+  margin-inline: auto;
+  padding: var(--ac-space-8) var(--ac-space-6);
+}
+/* Under a phone's head: the page's line (the head stands on it), and the first row close to it. */
+.phone-page-head ~ .ai-page { width: 100%; padding: var(--ac-space-4) var(--ac-phone-gutter) var(--ac-space-8); --ac-phone-fade-bleed: var(--ac-phone-gutter); }
+.ai-page > .panel-header { padding-inline: 0; }
+.phone-page-head + .ai-page > .panel-header,
+.phone-page-head + .ai-page > .ai-page-tabs { display: none; }
+.ai-page-tabs { display: flex; gap: var(--ac-space-6); }
+.ai-page-tab {
+  padding: var(--ac-space-4) 0;
+  border: 0;
+  border-bottom: var(--ac-border-thick) solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--ac-muted);
+  font: inherit;
+  font-weight: var(--ac-fw-semibold);
+  cursor: pointer;
+}
+.ai-page-tab[aria-selected="true"] { border-bottom-color: var(--ac-accent); color: var(--ac-ink); }
+.ai-page-heading { margin: var(--ac-space-4) 0; color: var(--ac-muted); font-size: var(--ac-fs-xs); font-weight: var(--ac-fw-semibold); }
+.ai-page-quiet { margin: 0; color: var(--ac-muted); font-size: var(--ac-fs-small); }
+/* A row reads like one of the note list: its title in regular type, what it says under it, who and when last.
+   A phone's text sizes are the shared `.phone-*` classes (styles/global.css); these are a computer's. */
+.ai-work-list { display: flex; flex-direction: column; gap: var(--ac-space-4); margin: 0; padding: 0; list-style: none; }
+.ai-work-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--ac-space-4); }
+.ai-work-main { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--ac-space-2); min-width: 0; min-height: var(--ac-tap); text-align: left; }
+.ai-work-title { max-width: 100%; overflow: hidden; font-size: var(--ac-fs-ui); line-height: var(--ac-lh-title); text-overflow: ellipsis; white-space: nowrap; }
+.ai-work-state { display: inline-flex; align-items: center; gap: var(--ac-space-2); color: var(--ac-muted); font-size: var(--ac-fs-small); line-height: var(--ac-lh-ui); }
+.ai-work-state[data-state="working"] { color: var(--ac-ink); }
+.ai-work-state[data-state="failed"] { color: var(--ac-danger); }
+/* The same mark, beating the same way, as the note's own AI bar while it answers (infoAi/NoteAiConversation.css). */
+.ai-work-state > svg { flex: none; animation: ai-work-beat 1.4s ease-in-out infinite; }
+@keyframes ai-work-beat { 50% { opacity: var(--ac-opacity-disabled); } }
+@media (prefers-reduced-motion: reduce) { .ai-work-state > svg { animation: none; } }
+.ai-work-details { color: var(--ac-muted); font-size: var(--ac-fs-xs); }
+/* Words, not boxes: their own padding hangs outside, so they end and start on the page's lines. */
+.ai-work-stop { margin-inline-end: calc(-1 * var(--ac-space-5)); color: var(--ac-muted); }
+.ai-work-pending { grid-column: 1 / -1; justify-self: start; margin-inline-start: calc(-1 * var(--ac-space-5)); color: var(--ac-accent); }

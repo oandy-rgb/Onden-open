@@ -92,6 +92,30 @@ export type NoteSuggestion = {
 /** A note the AI read for an answer, with the paragraph it linked, if any. */
 export type ChatSource = { node_id: string; title: string; block_id: string | null };
 
+/** One request the reader sent to an AI, on any note: a row of the AI page (GET /api/agent-sessions). Names, state and
+ *  times only; never the question, the answer or a note's text. */
+export type AgentWork = {
+  session_id: string;
+  node_id: string;
+  title: string;
+  /** "mention" (in the note) or "panel_chat" (asked beside the note). */
+  kind: string;
+  /** The paragraph a mention sits in; null for a question beside the note. */
+  block_id: string | null;
+  status: SessionStatus;
+  runtime: string;
+  fail_code: string | null;
+  agent_name: string | null;
+  /** When an answerer last polled for this AI (null: never). */
+  answerer_seen_at: string | null;
+  created_at: string;
+  finished_at: string | null;
+  /** The last thing it did (open requests only); `title` is null for a note the reader cannot read. */
+  step: { what: "read" | "search" | "write"; title: string | null } | null;
+  /** Proposed changes nobody has decided, and the note they are on. */
+  pending: { count: number; node_id: string } | null;
+};
+
 /** One question to the AI in a note's chat panel and where its answer stands (GET /api/ai/chat). */
 export type ChatTurn = {
   session_id: string;

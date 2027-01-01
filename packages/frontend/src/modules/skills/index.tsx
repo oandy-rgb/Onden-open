@@ -4,8 +4,8 @@
 //     menu and ⌘K. A skill is a feature, not
 //     a tag: the switch adds and removes the module's inside tag (moduleTag
 //     "skill"), which no list shows (lib/nodeTags isNoteSwitchTag);
-//   • settings — Settings › Features › Skills: the skill list with each one's
-//     「給 AI 用」 switch, new skill and SKILL.md import;
+//   • aiPageTab — the AI page's 「技能」 tab: the skill list with each one's
+//     「給 AI 用」 switch, new skill and SKILL.md import (Settings only links to it);
 //   • the catalogue (GET /api/skills) and SKILL.md import.
 // Onden runs no model: a skill is used by an AI through MCP prompts, by an
 // @ai mention in a note (`@ai /[[skill]]`), or — when 「給 AI 用」 is on — picked
@@ -16,7 +16,7 @@
 import { Suspense } from "react";
 import { Sparkles } from "lucide-react";
 import type { FrontendModule, NoteHeaderActionProps } from "../types";
-import type { SettingContext } from "../../lib/settingsTypes";
+import { requestOpenFeature } from "../../lib/featureRequest";
 import { openModuleDialog } from "../../lib/moduleDialog";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { skillsTagFunction } from "./tagFunction";
@@ -27,10 +27,9 @@ const SkillHandoffAction = lazyWithReload(() => import("./SkillHandoffAction"));
 const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"));
 const NewSkillDialog = lazyWithReload(() => import("./NewSkillDialog"));
 const SkillNoteFields = lazyWithReload(() => import("./SkillNoteFields"));
-const SkillsSettings = lazyWithReload(() => import("./SkillsSettings"));
+const SkillsList = lazyWithReload(() => import("./SkillsList"));
 
 const SkillHandoffHeaderAction = (props: NoteHeaderActionProps) => <Suspense fallback={null}><SkillHandoffAction {...props} /></Suspense>;
-const SkillsSettingsWidget = ({ ctx }: { ctx: SettingContext }) => <Suspense fallback={null}><SkillsSettings ctx={ctx} /></Suspense>;
 
 export const skillsModule: FrontendModule = {
   id: "skills",
@@ -46,14 +45,15 @@ export const skillsModule: FrontendModule = {
     label: "Use as a skill",
     Fields: SkillNoteFields,
   },
+  // The list itself is the AI page's 「技能」 tab; settings only leads there, so a search for skills finds it.
+  aiPageTab: { label: "Skills", Component: SkillsList },
   settings: [{
     id: "modules.skills_list",
     tab: "modules",
-    // The widget titles its own blocks.
-    label: "",
-    keywords: ["skills", "ai", "skill.md", "技能", "給 AI 用", "匯入", "新增技能"],
-    type: "custom",
-    component: SkillsSettingsWidget,
+    label: "Skills",
+    keywords: ["skill.md", "匯入"],
+    type: "action",
+    buttons: [{ label: "Go to AI", run: (ctx) => { ctx.onClose(); requestOpenFeature("ai", { page: "skills" }); } }],
   }],
   // A SKILL.md written elsewhere is imported from the skills page or the palette.
   dialogEntry: {

@@ -126,6 +126,10 @@ export function toolsAllowedFor(actor: ActorCtx | null, workspaceId: string): Pr
   return toolsOfferedIn(workspaceId, listTools().filter((tool) => !actor || isToolAllowed(actor, tool.name)));
 }
 
+/** What a call of this tool is to the person watching: a change, a search, or reading. */
+export const stepWhat = (name: string): "read" | "search" | "write" =>
+  getTool(name)?.access === "write" ? "write" : /^(search|query)/i.test(name) ? "search" : "read";
+
 export function getTool(name: string): AgentTool | undefined {
   return TOOLS.get(name);
 }

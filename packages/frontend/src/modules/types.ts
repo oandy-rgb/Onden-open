@@ -51,6 +51,8 @@ export type ModuleScreenProps = {
   inTab?: boolean;
 };
 
+export type AiPageTabProps = { online: boolean; onOpenNode: (id: string) => void };
+
 /** A feature's row on a space's own page (modules/spacepage), and where it opens narrowed to that space. */
 export type SpaceFeature = {
   order: number;
@@ -363,6 +365,8 @@ export type FrontendModule = {
    *  layout name is this module's id; needs `library` (the title and icon). */
   noteView?: NoteViewSpec;
   screen?: ModuleScreen;
+  /** A tab the module adds to the AI page (modules/ai), after 「工作」. */
+  aiPageTab?: { label: string; Component: LazyExoticComponent<ComponentType<AiPageTabProps>> };
   /** Sections the module adds to the reading hub (閱讀). */
   readingSections?: ReadingSection[];
   /** A small mark after the module's navigation entries (RSS: a dot when

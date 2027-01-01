@@ -38,17 +38,17 @@ import { isWaitingForAChoice } from "../spine/unitInConflict.js";
 import { replyBlock, replyBlockId } from "./agentReplyBlock.js";
 export { replyBlockId };
 import { randomUUID } from "node:crypto";
-import { AI_MENTION_ALIAS, findMentions, isMentionHandle, normalizeText, parseMention, type Mention, type MentionTarget, cutToUnits } from "@onden/markdown";
+import { AI_MENTION_ALIAS, findMentions, isMentionHandle, isUuid, normalizeText, parseMention, type Mention, type MentionTarget, cutToUnits } from "@onden/markdown";
 import { ensureBlockAnchor, noteAnchorRanges } from "./blockAnchors/index.js";
 import { shownBlocksOf } from "./shownBody.js";
 import { sql } from "kysely";
 import { getWorkspaceId, withSavepoint } from "../db.js";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
 import type { ActorCtx } from "../types.js";
 import { config } from "../config.js";
-import { AuthorityError, isWorkspaceOwner, reviewAuthority } from "../spine/authority.js";
-import { getTool } from "./agentTools/index.js";
-import { readableTitles } from "./agentSessionMemory.js";
+import { AuthorityError, isWorkspaceOwner, requirePerson, reviewAuthority } from "../spine/authority.js";
+import { stepWhat } from "./agentTools/index.js";
+import { lastSteps, readableTitles } from "./agentSessionMemory.js";
 import { mutate, runCascade, UnauthorizedError } from "../spine/mutate.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { IdempotentReplay } from "../spine/idempotency.js";
@@ -58,7 +58,8 @@ import { prompt as renderPrompt, skills as skillCatalogue } from "./harness/inde
 import { ScopeError } from "../spine/toolScope.js";
 import { NodeUpdateError, updateNode } from "./nodeUpdate.js";
 import { eventChain } from "./eventChain.js";
-import { canReadNode, readableNodeIdSet } from "./readPolicy.js";
+import { canReadNode, readableNodeIdSet, readableScopeSql } from "./readPolicy.js";
+import { localDayId, sqlDayStart } from "../localDay.js";
 import { eventAudience, eventVisible } from "./eventVisibility.js";
 import { reviewEvents, type ReviewOutcome } from "./eventReview.js";
 import { AUDIT_EVENT_TYPES } from "./inboxQueue.js";
@@ -66,7 +67,7 @@ import { AgentSessionError } from "./agentSessionError.js";
 import { createSuggestions, rejectSuggestionItems } from "./aiSuggestions.js";
 import { undoAgentRun } from "./history/index.js";
 import { CodedStatusError } from "../statusError.js";
-import { chooseRuntime, ensureLive, pushPreview, pushStep, restartPreview, runtimeFor, runtimeAvailability } from "./agentRuntime/index.js";
+import { chooseRuntime, ensureLive, pushPreview, pushStep, restartPreview, runtimeFor, runtimeAvailability, type LiveStep } from "./agentRuntime/index.js";
 import { deliverSelectionResult } from "./selectionDelivery.js";
 
 export { AgentSessionError };
@@ -75,7 +76,7 @@ import {
   type AgentRunner, type AgentSession,
 } from "./agentSessionStore.js";
 import { renderSessionPrompt } from "./agentSessionPrompt.js";
-import type { SessionStatus } from "@onden/contract";
+import type { AgentWork, SessionStatus } from "@onden/contract";
 import { liveNodeSql } from "../spine/nodeSql.js";
 
 export { SESSION_STATUSES, LOG_TEXT_MAX, endSession, loadRunner, loadSession, runnerAvailable, renderSessionPrompt };
@@ -435,8 +436,7 @@ export async function appendEvent(
       const tool = cutToUnits(entry.tool ?? "", 100);
       const targetId = cutToUnits(entry.targetId ?? "", 100);
       const title = targetId ? (await readableTitles(entry.actor, session.workspace_id, [targetId]).catch(() => new Map<string, string>())).get(targetId) ?? null : null;
-      const access = getTool(tool)?.access;
-      pushStep(sessionId, { what: access === "write" ? "write" : /^(search|query)/i.test(tool) ? "search" : "read", title });
+      pushStep(sessionId, { what: stepWhat(tool), title });
     } else if (entry.kind === "message" && entry.text) {
       ensureLive(sessionId);
       if (entry.replaces) restartPreview(sessionId);
@@ -806,6 +806,55 @@ export async function sessionsForNode(workspaceId: string, nodeId: string, { act
       WHERE s.workspace_id = ${workspaceId} AND s.node_id = ${nodeId} AND (${owner}::boolean OR s.initiator_id = ${actor.id})
       ORDER BY s.anchor_block_id, s.revision DESC`.execute(db);
   return rows.rows;
+}
+
+/** The most rows the AI page lists. */
+const WORK_MAX = 50;
+
+/** The requests `actor` sent themselves (@mentions and questions beside a note), across notes: those still open,
+ *  then those that completed or failed since the workspace day began. Only on notes `actor` may read now; nobody
+ *  else's, not even the owner's view of them (that is per note, sessionsForNode). */
+export async function myWork(workspaceId: string, { actor }: { actor: ActorCtx }): Promise<AgentWork[]> {
+  requirePerson(actor, "agent_session");
+  const params: unknown[] = [workspaceId, actor.id, OPEN, localDayId(), WORK_MAX];
+  const scope = readableScopeSql(actor, "n", params);
+  const rows = (await numberedSql<Omit<AgentWork, "step" | "pending">>(
+    `SELECT s.id::text AS session_id, s.node_id::text, n.title, s.kind, s.anchor_block_id AS block_id, s.status, s.runtime, s.fail_code, a.name AS agent_name,
+            r.runner_seen_at AS answerer_seen_at, s.created_at, s.finished_at
+       FROM agent_sessions s
+       JOIN content_nodes n ON n.id = s.node_id AND n.workspace_id = s.workspace_id AND ${scope}
+       LEFT JOIN agent_runners r ON r.actor_id = s.agent_actor_id
+       LEFT JOIN actors a ON a.id = s.agent_actor_id
+      WHERE s.workspace_id = $1 AND s.initiator_id = $2 AND s.kind IN ('mention', 'panel_chat') AND s.chat_cleared_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM agent_sessions newer WHERE newer.node_id = s.node_id AND newer.anchor_block_id = s.anchor_block_id
+                                                             AND newer.workspace_id = s.workspace_id AND newer.initiator_id = s.initiator_id
+                                                             AND newer.revision > s.revision)
+        AND (s.status = ANY($3::text[]) OR (s.status IN ('completed', 'failed') AND s.finished_at >= ${sqlDayStart("$4::date")}))
+      ORDER BY s.status = ANY($3::text[]) DESC, COALESCE(s.finished_at, s.created_at) DESC, s.id
+      LIMIT $5`, params).execute(db)).rows;
+  const latest = await lastSteps(actor, workspaceId, rows.filter((row) => sessionIsOpen(row.status)).map((row) => row.session_id));
+  const pending = await pendingChanges(actor, workspaceId, rows.map((row) => row.session_id));
+  return rows.map((row) => {
+    const last = latest.get(row.session_id);
+    const step: LiveStep | null = last ? { what: last.kind === "action" ? stepWhat(last.tool ?? "") : last.kind, title: last.title } : null;
+    return { ...row, step, pending: pending.get(row.session_id) ?? null };
+  });
+}
+
+/** Per session: the note (one `actor` may read) with the most proposed places still waiting, and how many wait there. */
+async function pendingChanges(actor: ActorCtx, workspaceId: string, sessionIds: string[]): Promise<Map<string, { count: number; node_id: string }>> {
+  if (sessionIds.length === 0) return new Map();
+  const params: unknown[] = [workspaceId, sessionIds];
+  const scope = readableScopeSql(actor, "n", params);
+  const rows = (await numberedSql<{ session_id: string; count: number; node_id: string }>(
+    `SELECT DISTINCT ON (es.session_id) es.session_id::text, count(*)::int AS count, es.node_id::text AS node_id
+       FROM ai_edit_suggestions es
+       JOIN ai_edit_suggestion_items i ON i.suggestion_id = es.id AND i.status = 'pending'
+       JOIN content_nodes n ON n.id = es.node_id AND n.workspace_id = $1 AND ${scope}
+      WHERE es.session_id = ANY($2::uuid[])
+      GROUP BY es.session_id, es.node_id
+      ORDER BY es.session_id, count(*) DESC, es.node_id`, params).execute(db)).rows;
+  return new Map(rows.map(({ session_id, ...rest }) => [session_id, rest]));
 }
 
 /** `available`: a request can be sent. `answering`: something is there now to answer it on the AI's default way. */

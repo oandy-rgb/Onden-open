@@ -4,6 +4,8 @@
 # that matter: a failed backup changes nothing, the backup runs before the
 # image pull and restart, rollback needs a typed "yes", rollback switches the
 # version before it restores, and a refused restore puts the version back.
+# The uploads are the exception to "only records": `tar` in the backend is the
+# real one, run on a folder of its own, on the archive scripts/backup.sh made.
 #   scripts/upgrade-selftest.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,7 +16,15 @@ CALLS="$T/calls"
 cat > "$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "docker $* | version=$(sed -n 's/^ONDEN_VERSION=//p' "$ENV_FILE")" >> "$CALLS"
+# /app/packages/backend of the backend container is $FAKE_APP; like compose, `exec` fails on a stopped service and `run` does not
+in_backend() { bash -c "${1//\/app\/packages\/backend/$FAKE_APP}"; exit; }
 case "$*" in
+  *" stop "*backend*) touch "$CALLS.stopped"; exit 0 ;;
+  *" start backend"|*" up -d"*) rm -f "$CALLS.stopped"; exit 0 ;;
+  *" exec -T backend tar "*)
+    [[ -f "$CALLS.stopped" ]] && { echo 'service "backend" is not running' >&2; exit 1; }
+    while [[ "$1" != tar ]]; do shift; done
+    in_backend "$*" ;;
   *"compose version"*) exit 0 ;;
   *" ps --status running --services"*) echo postgres; echo backend; exit 0 ;;
   *" config --services"*) printf 'postgres\nbackend\nfrontend\nnginx\n'; exit 0 ;;
@@ -38,16 +48,18 @@ case "$*" in
   *" exec -T postgres psql "*"pg_database_size"*) echo 1000; exit 0 ;;
   *" exec -T postgres sh -c "*"df -Pk"*) echo "overlay 100000000 1 99999999 1% /"; exit 0 ;;
   *" exec -T postgres psql "*) cat >/dev/null; exit 0 ;;
-  *" run "*" backend "*) cat >/dev/null; [[ "${FAKE_CONTENT_FAIL:-0}" == 1 ]] && exit 1; exit 0 ;;
+  *" run "*" backend -c "*) [[ "${FAKE_CONTENT_FAIL:-0}" == 1 ]] && { cat >/dev/null; exit 1; }
+    in_backend "${@: -1}" ;;
   *) exit 0 ;;
 esac
 STUB
 chmod +x "$T/bin/docker"
 export PATH="$T/bin:$PATH" CALLS ENV_FILE="$T/env" ONDEN_BACKUP_DIR="$T/backups" HEALTH_TIMEOUT_S=3
+export FAKE_APP="$T/app"
 
 fail=0
 check() { if "$@"; then echo "  ✓ $DESC"; else echo "  ✗ $DESC"; fail=1; fi; }
-fresh() { : > "$CALLS"; rm -f "$CALLS.swapped"; printf 'ONDEN_VERSION=v1\nPOSTGRES_PASSWORD=x\n' > "$ENV_FILE"; }
+fresh() { : > "$CALLS"; rm -f "$CALLS.swapped" "$CALLS.stopped"; printf 'ONDEN_VERSION=v1\nPOSTGRES_PASSWORD=x\n' > "$ENV_FILE"; }
 called() { grep -q -- "$1" "$CALLS"; }
 line_of() { grep -n -- "$1" "$CALLS" | head -n 1 | cut -d: -f1; }
 
@@ -76,13 +88,21 @@ DESC="no restart"; check bash -c "! grep -q ' up ' '$CALLS'"
 echo "rollback"
 printf 'pre-upgrade from=v1 to=v2\n' > "$T/backups/onden-20260101T000000Z.note.txt"
 printf 'SELECT 1;\n--\n-- PostgreSQL database dump complete\n--\n' | gzip > "$T/backups/onden-20260101T000000Z.sql.gz"
-: | gzip > "$T/backups/onden-content-20260101T000000Z.tar.gz"
+# the uploads archive is the one scripts/backup.sh makes
+mkdir -p "$FAKE_APP/content/media"; echo "the upload" > "$FAKE_APP/content/media/a.bin"
+: > "$CALLS"; DATABASE_URL= BACKUP_DIR="$T/backups" "$ROOT/scripts/backup.sh" >/dev/null 2>&1 || { echo "backup.sh failed"; exit 1; }
+mv "$T"/backups/onden-content-*.tar.gz "$T/backups/onden-content-20260101T000000Z.tar.gz"
+find "$T/backups" -name 'onden-*.sql.gz' ! -name 'onden-20260101T000000Z.sql.gz' -delete
+lose_uploads() { rm -rf "$FAKE_APP/content/media"; }
+uploads_back() { grep -qx "the upload" "$FAKE_APP/content/media/a.bin" 2>/dev/null; }
 fresh; printf 'ONDEN_VERSION=v2\n' > "$ENV_FILE"
 echo no | "$ROOT/scripts/rollback.sh" >/dev/null 2>&1 && rc=0 || rc=$?
 DESC="answer 'no' cancels"; check test "$rc" -ne 0
 DESC="nothing stopped or restored"; check bash -c "! grep -qE ' (stop|up) |psql' '$CALLS'"
+lose_uploads
 echo yes | "$ROOT/scripts/rollback.sh" >/dev/null 2>&1 && rc=0 || rc=$?
 DESC="answer 'yes' succeeds"; check test "$rc" -eq 0
+DESC="the uploads are back"; check uploads_back
 DESC="services stopped, postgres kept"; check bash -c "grep -q ' stop backend frontend nginx' '$CALLS'"
 DESC="database restored"; check called psql
 DESC=".env back to v1"; check grep -qx 'ONDEN_VERSION=v1' "$ENV_FILE"
@@ -126,5 +146,24 @@ DESC="exit non-zero"; check test "$rc" -ne 0
 DESC=".env on v1 (the database is v1's)"; check grep -qx 'ONDEN_VERSION=v1' "$ENV_FILE"
 DESC="services not started"; check bash -c "! grep -q ' up -d | version=v1' '$CALLS'"
 DESC="says what to run and not to roll back again"; check grep -q "不要再跑一次回退" "$T/content.out"
+# the command it printed, run as printed
+lose_uploads
+retry="$(grep 'onden-content-20260101T000000Z' "$T/content.out" | grep -v '^回退' | tail -n 1)"
+bash -c "set -o pipefail; $retry" >/dev/null 2>&1 && rc=0 || rc=$?
+DESC="the printed command works"; check test "$rc" -eq 0
+DESC="the uploads are back"; check uploads_back
+
+echo "restore.sh --help: the recommended sequence, run line by line"
+fresh; lose_uploads
+mkdir -p "$T/work"; ln -sfn "$ROOT/scripts" "$T/work/scripts"; ln -sfn "$T/backups" "$T/work/backups"
+# from the "Recommended sequence:" heading to the end; commands are the indented lines, "\" continuations joined
+"$ROOT/scripts/restore.sh" --help | sed -n '/^Recommended sequence:/,$p' | sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' \
+  | sed -n 's/^  *\(docker \|scripts\/\|gunzip \)/\1/p' | sed 's/<ts>/20260101T000000Z/g' > "$T/steps"
+DESC="has steps"; check test "$(wc -l < "$T/steps")" -ge 3
+while IFS= read -r step; do
+  (cd "$T/work" && ONDEN_ENV_FILE="$ENV_FILE" bash -c "set -o pipefail; docker() { command docker \"\$@\"; }; $step" </dev/null) >"$T/step.out" 2>&1 && rc=0 || rc=$?
+  DESC="$step"; check test "$rc" -eq 0
+done < "$T/steps"
+DESC="the uploads are back"; check uploads_back
 
 [[ $fail == 0 ]] && echo "通過" || { echo "失敗"; exit 1; }

@@ -3,7 +3,7 @@
 // a token, and the per-actor rate limiter tool calls go through.
 // Token tool scope and ScopeError live in spine/toolScope.ts so the spine
 // can refuse a token without loading this registry.
-export { registerTool, gateCoreAgentTools, listTools, toolsAllowedFor, toolsOfferedIn, getTool, callTool, callPrompt, auditedToolArgs } from "./registry.js";
+export { registerTool, gateCoreAgentTools, listTools, toolsAllowedFor, toolsOfferedIn, getTool, stepWhat, callTool, callPrompt, auditedToolArgs } from "./registry.js";
 export type { AgentTool, ToolAccess } from "./types.js";
 export { TOKEN_ACCESS_LEVELS, isTokenAccess, toolsForAccess } from "./templates.js";
 export { RateLimitError, InMemoryRateLimiter, PgRateLimiter, setRateLimiter, checkRateLimit } from "./rateLimit.js";

@@ -29,7 +29,7 @@ const { Pool } = pg;
 export type DbDriver = "postgres" | "pglite";
 export const dbDriver: DbDriver = config.is("ONDEN_DB_DRIVER", "pglite") ? "pglite" : "postgres";
 
-function createPostgresPool(max: number): pg.Pool {
+function createPostgresPool(max: number, extra: pg.PoolConfig = {}): pg.Pool {
   return new Pool({
     connectionString:
       config.str("DATABASE_URL") ??
@@ -59,6 +59,7 @@ function createPostgresPool(max: number): pg.Pool {
     // turning transient back-pressure into a wedge. 10s lets a real burst drain
     // while still surfacing an error if something is actually stuck.
     connectionTimeoutMillis: config.int("PG_CONNECT_TIMEOUT_MS", 10_000),
+    ...extra,
   });
 }
 
@@ -117,6 +118,9 @@ export const pool: pg.Pool & { separate?: pg.Pool } = pglite ? asPgPool(pglite) 
  *  a connection of `pool` would wait exactly when the statements it is meant to stop hold them all. Cancels queue on it;
  *  each takes about a millisecond. */
 const cancelPool = pglite ? undefined : createPostgresPool(1);
+/** One connection of its own that holds every tryHoldLock lock: a lock lasts as long as its holder's work (minutes), so
+ *  a connection of `pool` per lock could take them all. Never closed for being idle: that would drop the locks. */
+const claimPool = pglite ? undefined : createPostgresPool(1, { idleTimeoutMillis: 0 });
 /** Connections of their own for queryOnSeparateConnection. Its callers already hold a connection of `pool`, their
  *  transaction's, so taking a second one from `pool` is a deadlock once every connection is held that way: saves of one
  *  workspace held all of them waiting for its write lock, the save that had the lock waited for a connection to store its
@@ -131,7 +135,7 @@ let ending: Promise<void> | null = null;
 /** The stops of the listeners listenToChannel opened: a listening Postgres connection is outside the pool, and ending the pool ends it too. */
 const listening = new Set<() => Promise<void>>();
 pool.end = (() => {
-  ending ??= Promise.all([...[...listening].map((stop) => stop()), cancelPool?.end(), pool.separate?.end()]).then(() => closeDatabase(endPool));
+  ending ??= Promise.all([...[...listening].map((stop) => stop()), cancelPool?.end(), claimPool?.end(), pool.separate?.end()]).then(() => closeDatabase(endPool));
   return ending;
 }) as typeof pool.end;
 
@@ -141,7 +145,7 @@ pool.end = (() => {
 // exits (GAP-253). The pool has already discarded the broken client and the
 // next query opens a fresh connection, so logging is all that is needed;
 // queries issued during the outage still fail and surface as request errors.
-for (const each of [pool, cancelPool, pool.separate]) {
+for (const each of [pool, cancelPool, claimPool, pool.separate]) {
   each?.on("error", (err) => {
     log.error("db", "idle connection lost; the pool will reconnect", { err });
   });
@@ -155,7 +159,7 @@ for (const each of [pool, cancelPool, pool.separate]) {
 // client the pool makes gets its own listener: the query in flight still
 // rejects, and on release the pool sees the client is no longer queryable and
 // discards it.
-for (const each of [pool, pool.separate]) {
+for (const each of [pool, claimPool, pool.separate]) {
   each?.on("connect", (client) => {
     client.on("error", (err) => {
       log.warn("db", "a database connection was lost; its query fails and the pool will reconnect", { err });
@@ -774,6 +778,36 @@ export async function withLeaderLock<T>(lock: { key: number } | { name: string }
   } finally {
     lockClient.release(unlockFailed);
   }
+}
+
+/** The names this process holds with tryHoldLock: a session advisory lock is taken again by the session that has it. */
+const heldLocks = new Set<string>();
+
+/** Take the named cross-instance lock and keep it until the returned function is called, which may be long after the
+ *  request that took it; null while anyone, this process included, holds it. The lock of a process that dies goes with
+ *  its connection. For work that ends where it was started, use withLeaderLock.
+ *
+ *    const release = await tryHoldLock(`restore:${id}`);
+ *    if (release) startAfterRequest(() => restore(id).finally(release)); */
+export async function tryHoldLock(name: string): Promise<(() => Promise<void>) | null> {
+  if (heldLocks.has(name)) return null;
+  heldLocks.add(name);
+  const unlock = async () => {
+    // An unlock that cannot be sent has lost its connection, and the lock with it.
+    await claimPool?.query("SELECT pg_advisory_unlock(hashtext($1))", [name])
+      .catch((err) => log.warn("db", "releasing a lock failed", { err, lock: name }));
+    heldLocks.delete(name);
+  };
+  try {
+    if (claimPool && !(await claimPool.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", [name])).rows[0]?.locked) {
+      heldLocks.delete(name);
+      return null;
+    }
+  } catch (error) {
+    heldLocks.delete(name);
+    throw error;
+  }
+  return unlock;
 }
 
 /**

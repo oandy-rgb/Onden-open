@@ -37,7 +37,7 @@ const labels = () => within(screen.getByRole("navigation", { name: "Primary" }))
 
 describe("desktop primary navigation", () => {
   it.each(["all", "off", "on"])("shows the core pages in order, then the imported modules' pages (map: %s)", (map) => {
-    const extra = map === "off" ? [] : ["Map"];
+    const extra = [...(map === "all" ? ["AI"] : []), ...(map === "off" ? [] : ["Map"])];
     if (map !== "all") withModules(map === "on" ? [...IN_USE, "map"] : IN_USE);
     renderNavigation();
     // The whiteboard is in use too, and still has no entry: boards are notes. 日記 neither: with 任務 on it is the
@@ -162,7 +162,7 @@ describe("desktop overflow", () => {
   });
 
   it.each(["all", "off", "on"])("moves the trailing entries into 更多 ▾ when the bar runs out of width (map: %s)", (map) => {
-    const extra = map === "off" ? [] : ["Map"];
+    const extra = [...(map === "all" ? ["AI"] : []), ...(map === "off" ? [] : ["Map"])];
     if (map !== "all") withModules(map === "on" ? [...IN_USE, "map"] : IN_USE);
     // A 700px left group with a 100px sibling; every button 100px, no gaps.
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {

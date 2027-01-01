@@ -132,6 +132,7 @@ function phaseLabel(tr: ReturnType<typeof useT>, job: RestoreJob): string {
     case "links": return tr("Restoring links…");
     case "positions": return tr("Restoring board positions…");
     case "deleted": return tr("Putting deleted notes back in History…");
+    case "undoing": return tr("Removing what the interrupted restore had added…");
     case "done": return tr("Restoring the backup…");
   }
 }
@@ -143,9 +144,6 @@ function jobFailure(tr: ReturnType<typeof useT>, job: RestoreJob): { message: st
   // After a commit the upload is gone: trying again means choosing the file again.
   if (job.event_id && job.rolled_back) {
     return { message: tr("The restore did not finish. What it had added was removed, so your notes are as they were. Choose the backup file again to try again; that is safe."), retry: false };
-  }
-  if (job.event_id && job.error === "interrupted") {
-    return { message: tr("The server restarted before the restore finished. What it had added is being removed; choose the backup file again in a moment to try again."), retry: false };
   }
   if (job.event_id) {
     return { message: tr("The restore did not finish, and part of what it added is still there. In History, undo the restore with the changes it caused, then choose the backup file again."), retry: false };

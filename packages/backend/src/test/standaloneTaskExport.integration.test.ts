@@ -133,6 +133,14 @@ describe.skipIf(!enabled)("the standalone task list in a Markdown export", () =>
     expect((await snapshotWorkspace(ws)).tasks.filter((t) => t.host === null)).toHaveLength(4);
   }, 60_000);
 
+  it("keeps its order through an import and an export (the whole import is one transaction, so all its tasks have one creation time)", async () => {
+    const { ws, actor } = await freshWorkspace("task-order");
+    const names = Array.from({ length: 10 }, (_, i) => `step${i}`);
+    const report = await importFiles(ws, actor, [{ path: "任務/任務.md", content: ["---", "onden_export: tasks", "---", "", ...names.map((n) => `- [ ] ${n}`)].join("\n") }]);
+    expect(report.tasks_imported).toBe(10);
+    expect(listOf(await exportMarkdown(ws, actor)).map((t) => t.title || t.titleWithLink)).toEqual(names);
+  }, 60_000);
+
   it("reads a list edited by hand in Obsidian: a new line, a moved line, a line with no reference", async () => {
     const { ws, actor } = await freshWorkspace("task-hand");
     const list = [

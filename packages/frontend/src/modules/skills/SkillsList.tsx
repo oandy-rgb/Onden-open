@@ -1,8 +1,8 @@
 import { useEffect, useMemo } from "react";
 import { FileUp, Plus, Sparkles } from "lucide-react";
 import { readSkillSettings } from "@onden/markdown";
-import type { SettingContext } from "../../lib/settingsTypes";
-import { useOnline, useTagRows, useAllNodes } from "../../lib/appStore";
+import type { AiPageTabProps } from "../types";
+import { useTagRows, useAllNodes } from "../../lib/appStore";
 import { useT } from "../../lib/i18n";
 import { invalidateQueries } from "../../lib/data";
 import { openModuleDialog } from "../../lib/moduleDialog";
@@ -19,14 +19,13 @@ import { nodeIndexOf } from "../../lib/nodeIndex";
 const ImportSkillDialog = lazyWithReload(() => import("./ImportSkillDialog"));
 const NewSkillDialog = lazyWithReload(() => import("./NewSkillDialog"));
 
-/** Settings › Features › Skills: the person's skills with each one's
+/** The AI page's 「技能」 tab: the person's skills with each one's
  *  「給 AI 用」 switch (on: the AI uses it by itself when it fits; off: only when
  *  named), the built-in ones, and the two ways to make a skill. The list is the
  *  skill catalogue the server serves; a note skill's switch is read from the
  *  note itself, so a change shows at once. */
-export default function SkillsSettings({ ctx }: { ctx: SettingContext }) {
+export default function SkillsList({ online, onOpenNode }: AiPageTabProps) {
   const t = useT();
-  const online = useOnline();
   const nodes = useAllNodes();
   const tags = useTagRows();
   const { catalogue, refresh } = useNoteSkills({ autoload: true, online });
@@ -53,20 +52,19 @@ export default function SkillsSettings({ ctx }: { ctx: SettingContext }) {
     if (skill.kind === "builtin") { saveOff(withBuiltinAi(off, skill.id, on)); return; }
     void changeSkill(skill.id, { ai: on ? "auto" : "manual" });
   };
-  const open = ctx.openNote;
   const text = (skill: CatalogueSkill) => skill.kind === "builtin" ? BUILTIN_SKILL_TEXT[skill.id] : undefined;
 
   const row = (skill: CatalogueSkill) => (
     <li key={skill.id} className="skills-row">
-      {skill.kind === "note" && open ? (
-        <Button variant="ghost" className="skills-row-main" onClick={() => open(skill.id)}>
-          <span className="skills-row-name">{skill.name}</span>
-          <span className="skills-row-sub">{subtitle(skill)}</span>
+      {skill.kind === "note" ? (
+        <Button variant="ghost" className="skills-row-main" onClick={() => onOpenNode(skill.id)}>
+          <span className="skills-row-name phone-list-text">{skill.name}</span>
+          <span className="skills-row-sub phone-small-label">{subtitle(skill)}</span>
         </Button>
       ) : (
         <span className="skills-row-main">
-          <span className="skills-row-name">{text(skill)?.name() ?? skill.name}</span>
-          <span className="skills-row-sub">{subtitle(skill)}</span>
+          <span className="skills-row-name phone-list-text">{text(skill)?.name() ?? skill.name}</span>
+          <span className="skills-row-sub phone-small-label">{subtitle(skill)}</span>
         </span>
       )}
       <Switch on={aiUse(skill)} label={t("Let the AI use {name}", { name: text(skill)?.name() ?? skill.name })} onChange={(on) => flip(skill, on)} />
@@ -77,22 +75,22 @@ export default function SkillsSettings({ ctx }: { ctx: SettingContext }) {
     <div className="skills-page">
       <p className="skills-page-lead">{t("The AI uses the ones that are on by itself, when it fits.")}</p>
       {catalogue === null && <p className="skills-page-note">{t("Can't load your skills right now. Try again when you're online.")}</p>}
-      <h5 className="skills-page-heading">{t("Your skills · {n}", { n: mine.length })}</h5>
+      <h5 className="skills-page-heading phone-section-heading">{t("Your skills · {n}", { n: mine.length })}</h5>
       {mine.length === 0 && catalogue !== null && <p className="skills-page-note">{t("You have no skills yet. Make one, or choose “Use as a skill” in a note's menu.")}</p>}
       {mine.length > 0 && <ul className="skills-list">{mine.map(row)}</ul>}
       <div className="skills-page-actions">
-        <Button variant="secondary" size="sm" disabled={!online}
-          onClick={() => openModuleDialog((close) => <NewSkillDialog onClose={() => { close(); invalidateQueries("/api/skills"); void refresh(); }} onOpenNode={(id) => open?.(id)} />)}>
+        <Button variant="ghost" size="sm" disabled={!online}
+          onClick={() => openModuleDialog((close) => <NewSkillDialog onClose={() => { close(); invalidateQueries("/api/skills"); void refresh(); }} onOpenNode={onOpenNode} />)}>
           <Plus size={16} aria-hidden="true" /> {t("New skill")}
         </Button>
-        <Button variant="secondary" size="sm" disabled={!online}
-          onClick={() => openModuleDialog((close) => <ImportSkillDialog onClose={() => { close(); invalidateQueries("/api/skills"); void refresh(); }} onOpenNode={(id) => open?.(id)} />)}>
+        <Button variant="ghost" size="sm" disabled={!online}
+          onClick={() => openModuleDialog((close) => <ImportSkillDialog onClose={() => { close(); invalidateQueries("/api/skills"); void refresh(); }} onOpenNode={onOpenNode} />)}>
           <FileUp size={16} aria-hidden="true" /> {t("Import SKILL.md")}
         </Button>
       </div>
       {builtin.length > 0 && (
         <>
-          <h5 className="skills-page-heading"><Sparkles size={16} aria-hidden="true" /> {t("Built in")}</h5>
+          <h5 className="skills-page-heading phone-section-heading"><Sparkles size={16} aria-hidden="true" /> {t("Built in")}</h5>
           <ul className="skills-list">{builtin.map(row)}</ul>
         </>
       )}

@@ -1,6 +1,6 @@
 import { randomUUID } from "../lib/uuid";
 import type { Dispatch, DragEvent, SetStateAction } from "react";
-import { type Bootstrap, type Canvas, type CanvasData } from "../lib/api";
+import { type Bootstrap, type Canvas, type CanvasData, type GraphPosition } from "../lib/api";
 import { graphPositionWriter, noteWriter, runBackgroundWrite, WriteActionError, uploadMedia, writersFor, quietRelationWriter as importRelations, writeErrors } from "../lib/data";
 import { addToast } from "../lib/appStore";
 import { nodeActions } from "../lib/data";
@@ -185,6 +185,18 @@ export function useCanvasActions({
     await nodeActions.rename(nodeId, title);
   }
 
+  // The two arrangements only work out positions: the board moves the cards the
+  // way it moves a selection (KnowledgeWorkspace.runArrange), so its undo is told
+  // where they went. Cards that stay where they are, are left out.
+  function moved(placed: ReadonlyMap<string, { x: number; y: number }>): GraphPosition[] {
+    return (activeCanvas?.data.nodes ?? []).flatMap(({ nodeId, x, y }) => {
+      const at = placed.get(nodeId);
+      if (!at) return [];
+      const to = { nodeId, x: Math.round(at.x), y: Math.round(at.y) };
+      return to.x === x && to.y === y ? [] : [to];
+    });
+  }
+
   // Auto-arrange the active canvas as a horizontal tree (mindmap layout).
   // Heptabase / Miro / Mindvas convention: one-shot, user-triggered. After
   // running, the user can drag freely and the result sticks; tapping the
@@ -193,30 +205,23 @@ export function useCanvasActions({
   // Cards not part of the rooted subtree are left where they are so the
   // user doesn't lose loose annotations / notes that happen to sit on the
   // same board.
-  async function autoArrangeCanvasAsTree() {
-    if (!activeCanvas || activeCanvas.data.nodes.length === 0) return;
+  async function treePositions(): Promise<GraphPosition[]> {
+    if (!activeCanvas || activeCanvas.data.nodes.length === 0) return [];
     const rootId = selectedId && activeCanvas.data.nodes.some((cn) => cn.nodeId === selectedId)
       ? selectedId
       : activeCanvas.data.nodes[0].nodeId;
     const positions = computeTreeLayout(rootId, data.nodes);
-    const repositioned = activeCanvas.data.nodes.map((cn) => {
-      const pos = positions.get(cn.nodeId);
-      return pos ? { ...cn, x: Math.round(pos.x + 80), y: Math.round(pos.y + 80) } : cn;
-    });
-    await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
+    return moved(new Map([...positions].map(([id, at]) => [id, { x: at.x + 80, y: at.y + 80 }])));
   }
 
   // Tidy up the active canvas: cards whose notes are parent and sub-note (own place
   // or shortcut) are laid out in layers from left to right, the others a grid below
-  // them (lib/boardTidy). One saveCanvasData call, so it is one write and one step
-  // of undo. Cards inside a section stay in it. The layout code loads on first use,
-  // not with the app.
-  async function tidyActiveCanvas() {
-    if (!activeCanvas) return;
+  // them (lib/boardTidy). Cards inside a section stay in it. The layout code loads
+  // on first use, not with the app.
+  async function tidiedPositions(): Promise<GraphPosition[]> {
+    if (!activeCanvas) return [];
     const { tidyPositions } = await import("../lib/boardTidy");
-    const placed = tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, pointers: data.pointers, display, sections: activeCanvas.data.sections, folded: foldedSubNotes });
-    const repositioned = activeCanvas.data.nodes.map((cn) => { const at = placed.get(cn.nodeId); return at ? { ...cn, ...at } : cn; });
-    await saveCanvasData(activeCanvas.id, { ...activeCanvas.data, nodes: repositioned });
+    return moved(tidyPositions({ cards: activeCanvas.data.nodes, notes: data.nodes, pointers: data.pointers, display, sections: activeCanvas.data.sections, folded: foldedSubNotes }));
   }
 
   // Where should a freshly added card land on the active canvas? When the
@@ -383,8 +388,8 @@ export function useCanvasActions({
     handleSetNodeColor,
     handleSetNodesColor,
     handleNodeTitleChange,
-    autoArrangeCanvasAsTree,
-    tidyActiveCanvas,
+    treePositions,
+    tidiedPositions,
     addToActiveCanvas,
     applyCanvasPositions,
     importJsonCanvas,

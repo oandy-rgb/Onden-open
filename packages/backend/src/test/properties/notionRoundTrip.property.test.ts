@@ -147,6 +147,27 @@ describe.skipIf(!enabled)("Notion database CSV + pages → import", () => {
     expect(databaseConflicts(again)).toEqual([{ path: "Books.csv", reason: "database_unavailable" }]);
   }, 120_000);
 
+  // The row is already in when its page body is refused: the file then lands as a note of its own, and the import goes on.
+  it("a refused row page body does not stop the import", async () => {
+    const w = await freshWorkspace("rt-notion-body");
+    await q("CREATE SEQUENCE refuse_body_once");
+    await q(`CREATE FUNCTION refuse_body() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.markdown LIKE '%refused-body%' AND nextval('refuse_body_once') = 1 THEN RAISE EXCEPTION USING ERRCODE = '23505'; END IF;
+      RETURN NEW; END $$`);
+    await q("CREATE TRIGGER refuse_body BEFORE UPDATE ON content_nodes FOR EACH ROW EXECUTE FUNCTION refuse_body()");
+    try {
+      await importFiles(w.ws, w.actor, [{ path: "Books.csv", content: "Name,Status\nDune,s1\n" }, { path: "Books/Dune.md", content: "refused-body\n" }]);
+    } finally {
+      await q("DROP TRIGGER refuse_body ON content_nodes");
+      await q("DROP FUNCTION refuse_body()");
+      await q("DROP SEQUENCE refuse_body_once");
+    }
+    const notes = (await q<{ markdown: string }>(
+      `SELECT COALESCE(markdown, '') AS markdown FROM content_nodes WHERE workspace_id = $1 AND node_type = 'content' AND deleted_at IS NULL AND NOT hidden`, [w.ws])).rows;
+    // the row without a body, the folder of the page, and the page itself
+    expect(notes.map((n) => n.markdown.trim()).sort()).toEqual(["", "", "refused-body"]);
+  }, 120_000);
+
   // A Notion import, then the app's own Markdown export: out and in twice. The pages carry awkward blocks and the database a
   // column of values YAML could read as something else.
   it("an imported Notion export goes out and in twice, and the second trip changes nothing", async () => {

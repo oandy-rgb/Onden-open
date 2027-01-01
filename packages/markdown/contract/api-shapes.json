@@ -107,6 +107,14 @@
         "unknown"
       ]
     },
+    "GET /api/agent-sessions": {
+      "status": 200,
+      "shape": {
+        "sessions": [
+          "unknown"
+        ]
+      }
+    },
     "GET /api/agent-sessions/runners": {
       "status": 200,
       "shape": {
@@ -4439,7 +4447,6 @@
     }
   },
   "unexercised": {
-    "GET /api/agent-sessions": "answered 400 for the seeded ids; no success shape recorded",
     "GET /api/agent-sessions/:id": "answered 404 for the seeded ids; no success shape recorded",
     "GET /api/ai-suggestions": "answered 400 for the seeded ids; no success shape recorded",
     "GET /api/ai/credentials/:id/models": "answered 403 for the seeded ids; no success shape recorded",

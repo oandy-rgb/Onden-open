@@ -31,7 +31,7 @@ import { runSelectionAction } from "./selectionAction.js";
 import { beginLive, endLive, pushPreview, pushStep, restartPreview } from "./liveRun.js";
 import { chatNoteIds } from "../../panelChatPrompt.js";
 import { readableTitles } from "../../agentSessionMemory.js";
-import { getTool } from "../../agentTools/index.js";
+import { stepWhat } from "../../agentTools/index.js";
 import { aiReadable } from "../../harness/index.js";
 import type { ActorCtx } from "../../../types.js";
 
@@ -106,8 +106,7 @@ async function runClaimed(session: AgentSession, signal: AbortSignal): Promise<v
 /** Tell the person what the AI is about to do (in-memory only, never saved): the note's name only where they may read it. */
 async function announce(session: AgentSession, actor: ActorCtx, tool: string, targetId: string): Promise<void> {
   const title = targetId ? (await readableTitles(actor, session.workspace_id, [targetId]).catch(() => new Map<string, string>())).get(targetId) ?? null : null;
-  const access = getTool(tool)?.access;
-  pushStep(session.id, { what: access === "write" ? "write" : /^(search|query)/i.test(tool) ? "search" : "read", title });
+  pushStep(session.id, { what: stepWhat(tool), title });
 }
 
 /** Between turns: is the session still wanted, the key still valid, the cap not passed? */

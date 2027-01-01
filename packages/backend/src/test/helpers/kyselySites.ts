@@ -95,7 +95,6 @@ export const WRITE_SITES_NOT_YET_REVIEWED: Readonly<Record<string, number>> = {
   "services/backupExtras.ts#importExtras": 7,
   "services/backupExtras.ts#importFunctionRefs": 1,
   "services/backupLinks.ts#settleWikilinkEdges": 3,
-  "services/backupRestoreJobs.ts#rollBackInterrupted": 1,
   "services/blockAnchors/blockNodeLink.ts#linkBlockNodeAnchors": 1,
   "services/blockAnchors/store.ts#carryBlockRow": 1,
   "services/blockAnchors/store.ts#rehomeAnchor": 1,

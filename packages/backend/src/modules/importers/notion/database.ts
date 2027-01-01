@@ -11,6 +11,7 @@
 import { recordVersion } from "../../../spine/noteVersions.js";
 import { q } from "../../../db.js";
 import { mutate } from "../../../spine/mutate.js";
+import { withEventTransaction } from "../../../spine/eventTransaction.js";
 import { putBlob } from "../../../services/blobs.js";
 import { applyBodyChange } from "../../../services/bodySideEffects.js";
 import { makeInversePatch } from "../../../services/eventLog/index.js";
@@ -241,7 +242,8 @@ export async function importNotionDatabases(
     const titleField = titleFieldOf(fields);
     const slug = slugify(name, "collection");
     try {
-      const schema = await mutate<{ id: string }>({
+      // A unit of its own: a refusal the catch below skips rolls back this write, not the whole import.
+      const schema = await withEventTransaction(workspaceId, () => mutate<{ id: string }>({
         actor,
         workspaceId,
         authority: { kind: "any_space_write" },
@@ -264,7 +266,7 @@ export async function importNotionDatabases(
           });
           return { id };
         },
-      });
+      }));
       schemaId = schema.id; // the class_tag node id
     } catch (error) {
       // A refused schema (permission, name collision) skips this database and
@@ -330,7 +332,7 @@ export async function importNotionDatabases(
             // The row is already in: a refused body leaves the file unconsumed (it
             // then lands as its own note) and the row is not also counted skipped.
             try {
-              await attachBody(workspaceId, created.id, cleaned, actor, place);
+              await withEventTransaction(workspaceId, () => attachBody(workspaceId, created.id, cleaned, actor, place));
               result.bodiesAttached++;
               usedBodies.add(body.path);
               result.consumedMdPaths.add(body.path);

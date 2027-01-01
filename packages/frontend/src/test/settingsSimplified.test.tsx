@@ -126,7 +126,7 @@ const SETTINGS_BEFORE = [
   "modules.rss_show_counts|boolean||false",
   "modules.rss_source_space|custom||",
   "modules.semantic_index|custom||",
-  "modules.skills_list|custom||",
+  "modules.skills_list|action||",
   "navigation.layout|custom||",
   "note.fluid_text|boolean||true",
   "note.font|custom||",

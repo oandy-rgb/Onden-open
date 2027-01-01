@@ -4,6 +4,15 @@ import { render, waitFor } from "@testing-library/react";
 import BuilderWorkspace from "../../components/BuilderWorkspace";
 import { noWorkspaceData } from "../../lib/api";
 import { resetAppState } from "../../lib/appStore";
+// What the workspace loads when it first draws two panes. Loaded with this file: else the first test of a file pays for all of it
+// inside its own five seconds (2 s on a fast machine, over 5 s on a busy one).
+import "../../components/BoardController";
+import "../../components/MarkdownEditor";
+import "../../components/NodeInspector";
+import "../../components/NoteMargin";
+import "../../components/OverviewEditorHost";
+import "../../components/splitView/SplitControls";
+import "../../components/splitView/SplitPages";
 
 // jsdom has no layout; CodeMirror's measure pass needs these on Range.
 Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null }) as unknown as DOMRectList;

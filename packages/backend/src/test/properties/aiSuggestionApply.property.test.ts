@@ -19,7 +19,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { splitParagraphs, type Paragraph } from "@onden/markdown";
-import { applyItems, proposeItems, type ItemDraft } from "../../services/aiSuggestionBlocks.js";
+import { applyItems, judgeOnNote, proposeItems, type ItemDraft } from "../../services/aiSuggestionBlocks.js";
 import { check } from "../helpers/propsConfig.js";
 
 import { pair, doc, render } from "../helpers/markdownDocPairs.js";
@@ -91,6 +91,49 @@ describe("AI suggestion items", () => {
         }
       });
     }));
+  });
+
+  // A note that repeats paragraphs, one of them moved, and the person rewrote it where it was (ids not repeated: #4054).
+  it("one place at a time ends like all at once when the person rewrote a moved paragraph", () => {
+    const words = fc.constantFrom("y", "y", "a", "> q");
+    const note = fc.record({
+      blocks: fc.array(words, { minLength: 1, maxLength: 4 }),
+      gaps: fc.array(fc.constantFrom("\n", "\n\n"), { minLength: 5, maxLength: 5 }),
+      at: fc.nat(4),
+    }).map(({ blocks, gaps, at }) => {
+      const all: string[] = [...blocks];
+      all.splice(at % (blocks.length + 1), 0, "y ^aa");
+      return all.map((b, i) => b + (i < all.length - 1 ? gaps[i] : "\n")).join("");
+    });
+    let moves = 0;
+    check(fc.property(note, fc.nat(4), fc.constantFrom("\n", "\n\n"), fc.boolean(), fc.boolean(), (base, to, gap, keepId, deleteFirst) => {
+      const paragraphs = splitParagraphs(base);
+      const order = paragraphs.map((p) => p.text);
+      order.splice(to % paragraphs.length, 0, ...order.splice(order.findIndex((text) => text.endsWith("^aa")), 1));
+      const items = proposeItems(base, order.join(gap) + "\n").map((item, seq) => ({ ...item, seq }));
+      const remove = items.find((i) => i.kind === "delete");
+      const add = items.find((i) => i.kind === "insert");
+      if (items.length !== 2 || !remove || !add) return;
+      moves++;
+      const old = paragraphs.flatMap((p) => (p.text === remove.baseText ? [p] : []))[remove.baseOccurrence]!;
+      const mine = base.slice(0, old.start) + "mine" + (keepId && old.blockId ? ` ^${old.blockId}` : "") + base.slice(old.end);
+
+      let one = mine;
+      const done: typeof items = [];
+      for (const item of deleteFirst ? [remove, add] : [add, remove]) {
+        const judged = judgeOnNote(base, one, done, [item]);
+        const missing = !judged.asLeft && judged.missing.length > 0;
+        expect(missing).toBe(item === remove);
+        if (missing) continue;
+        one = judged.asLeft ? applyItems(base, [item]).markdown : applyItems(one, judged.items).markdown;
+        done.push(item);
+      }
+      const whole = judgeOnNote(base, mine, [], items);
+      const all = applyItems(whole.asLeft ? base : mine, whole.asLeft ? items : whole.items).markdown;
+      const bodies = (text: string) => splitParagraphs(text).map((p) => p.body).sort();
+      expect(bodies(one)).toEqual(bodies(all));
+    }));
+    expect(moves).toBeGreaterThan(0);
   });
 
   it("an item for each paragraph that changed, none when nothing the reader sees differs", () => {

@@ -58,7 +58,7 @@ for (const engine of WINDOWS) run(`print ${engine}`, "printNote.mjs", [engine, .
 run("type by hand chromium", "typeByHand.mjs", dirArgs);
 // A note whose pages are listed in note_pages (blank pages and the pages of a PDF): shown in order, drawn on, kept across a reload; the notes made before look as they did.
 for (const engine of WINDOWS) run(`note pages ${engine}`, "notePages.mjs", [engine, ...dirArgs]);
-// A phone's 「有關」 under the note: 「資訊」 lands with its ＋ in reach, a PDF or handwriting page keeps the column, the tag card's name is centred.
+// A phone's 「有關」 under the note: 「資訊」 opens with its × in reach, a PDF or handwriting page keeps the column, the tag card's name is centred.
 run("note margin phone", "noteMarginPhone.mjs", dirArgs);
 // In such a note's 「手寫」 tab: a blank page added after the page on screen, a page deleted and brought back with 「復原」,
 // and pages picked from two PDFs (notePagesAddDelete.mjs; Chromium and its phone window).

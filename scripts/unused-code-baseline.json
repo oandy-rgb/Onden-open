@@ -119,7 +119,7 @@
       "packages/backend/src/services/aiCredentials.ts": ["loadApiKey"],
       "packages/backend/src/services/aiRoles.ts": ["RolePatch", "RuntimeInput"],
       "packages/backend/src/services/aiSessionStart.ts": ["SessionRow"],
-      "packages/backend/src/services/aiSuggestionBlocks.ts": ["MAX_PARAGRAPHS", "SuggestionTooLargeError", "encodeUnit"],
+      "packages/backend/src/services/aiSuggestionBlocks.ts": ["encodeUnit"],
       "packages/backend/src/services/aiSuggestions.ts": ["CreateInput", "CreateResult", "OLDER_AFTER_DAYS", "RejectResult"],
       "packages/backend/src/services/attributeChange.ts": ["AttributeChange", "AttributeChangeResult"],
       "packages/backend/src/services/attributeWrites.ts": ["AttributeConflict", "MERGED_KEYS"],

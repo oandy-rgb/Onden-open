@@ -292,6 +292,9 @@ try {
     const toldOpening = await until(page, () => page.getByText("還在開啟，等一下就能改").first().isVisible().catch(() => false), 3_500);
     check("before the worker is ready the note cannot be changed, and the page says it is still opening", toldOpening && !(await editorHasTyped()) && readyAt === 0,
       `told ${toldOpening}, typed text in the note ${await editorHasTyped()}, worker ready ${readyAt > 0}`);
+    // The click made while it was opening is not lost: once the note can be edited the editor has focus by itself.
+    const focusCame = await until(page, () => page.evaluate(() => !!document.activeElement?.matches(".cm-content[contenteditable='true']")), 60_000);
+    check("a click made while it was opening puts the caret in the note once it can be edited", focusCame);
     const ready = await until(page, async () => readyAt > 0, 60_000);
     const editable = ready && await until(page, () => page.locator(".cm-content[contenteditable='true']", { hasText: body }).count().then((n) => n > 0), 20_000);
     if (editable) {

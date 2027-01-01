@@ -10,14 +10,13 @@ import { hostCan } from "../lib/hostCapabilities";
 import { functionModule, moduleTagOf, tagHasModule, type TagAbilities, type TagFunctionSpec } from "../lib/tagModules";
 import { sortDayItems, type DayItem } from "@onden/markdown";
 import type { BuiltInModule, NoteViewModule, DayItemsContext, DialogEntry, FrontendModule, NoteSwitchSpec, TagPageSectionProps, ModuleScreen, NoteCommand, ReadingSection, SitePublisher, SpaceFeature } from "./types";
-import { Sparkles, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { Tag } from "../lib/api";
 import type { SettingDef } from "../lib/settingsTypes";
 import { tagUsed, type ModuleUseData } from "../lib/moduleUse";
 import { registerShellFeature } from "../lib/shellFeatures";
 import { nodeHasTag, registerAppliedByAppModule, registerNoteSwitchModule } from "../lib/nodeTags";
 import { getWorkspaceModules, getTags } from "../lib/appStore";
-import { t } from "../lib/i18n";
 import { reviewModule } from "./review";
 import { rssModule, useRssSourceCount } from "./rss";
 import { externalCalendarsModule } from "./external_calendars";
@@ -38,9 +37,11 @@ import { handwritingModule } from "./handwriting";
 import { collabModule } from "./collab";
 import { aiModule } from "./ai";
 import { mapModule } from "./map";
+import { loadNoteFunctionFiles } from "./noteFunctionFiles";
 import { isNote } from "@onden/markdown/contract";
 
 export type * from "./types";
+export { loadNoteFunctionFiles, noteFunctionFiles } from "./noteFunctionFiles";
 /** Every library module's words (manifests.ts), fetched when first asked for. The settings screens, which load on use, import them directly. */
 export const loadModuleDeclarations = () => import("./manifests");
 // The Graph place's screen (core reaches it here, not in modules/graph).
@@ -100,8 +101,8 @@ export type { BuiltInModule, NoteEditorCompanionProps, NoteEditorHandle } from "
  *  same file the module's lazyWithReload loads). */
 export async function loadOfflineModuleScreens(): Promise<void> {
   await loadQuickCapture();
-  // Each module's rows on the info panel's 功能 tab (hooks/useNoteFunctions loads them when the panel opens).
-  await Promise.all(MODULES.map((mod) => mod.noteFunctionRows?.()));
+  // What the modules say in 「有關」 and offer in the note's ⋯.
+  await loadNoteFunctionFiles();
   await loadQuickAddSheet();
   // The space pages and every row on them.
   await Promise.all([loadSpacePage(), loadSpaceFeatures()]);
@@ -290,12 +291,7 @@ function switchOnCommand(moduleId: string, spec: NoteSwitchSpec): NoteCommand {
     id: `switch-${moduleId}`,
     label: spec.label,
     keywords: [moduleId],
-    row: {
-      Icon: Sparkles, action: "Turn on",
-      describe: () => t(spec.label),
-      related: () => false,
-      hint: "Let your AI use this note as a skill",
-    },
+    row: { action: spec.label, hint: "Let your AI use this note as a skill" },
     available: (node) => {
       const tag = isNote(node) ? moduleTagOf(getTags(), moduleId) : undefined;
       return isNote(node) && !(tag && nodeHasTag(node, tag.id));

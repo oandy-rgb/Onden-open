@@ -1,7 +1,7 @@
 // ONDEN_PEER_TRANSPORT=0 npm run build:browser (repo root), then: node e2e/browser-app/phoneViewTabs.mjs [--shots <dir>]
 // A phone's note and tag pages draw their view tabs (内容, 表格, 月曆…, ＋) as one row inside the page, above the
 // title (docs/agents/decisions-ui.md, 筆記與標籤頁的視角分頁), in real Chromium with real touch events (Pixel 5, 390×844):
-//   row      the row is above the title on 內容 and on a table tab, at the same place; one tap switches; with only 內容 it is there with ＋
+//   row      the row is above the title on 內容 and on a slides tab, at the same place; one tap switches; with only 內容 it is there with ＋
 //   scroll   scrolling down takes the row off screen with the title (it is not fixed)
 //   bar      the top bar has no 「內容 ⌄」 button and no tab sheet
 //   swipe    with many tabs the row scrolls sideways; a swipe opens no menu, the row does not move the page; a hold opens the menu
@@ -34,7 +34,7 @@ const call = (method, path, body) => page.evaluate(async ({ method, path, body }
 }, { method, path, body });
 await call("POST", "/api/nodes", { id: PLAIN, title: "只有內容的筆記", markdown: LONG_BODY });
 await call("POST", "/api/nodes", { id: MANY, title: "分頁很多的筆記", markdown: LONG_BODY });
-for (const [i, layout] of Array(6).fill("table").entries()) {
+for (const [i, layout] of Array(6).fill("slides").entries()) {
   await call("POST", `/api/nodes/${MANY}/views`, { name: `第${i + 1}個檢視分頁`, layout, visible_fields: ["title"] });
 }
 // The tag page needs more notes than fit, and one row with field values, to scroll it and to line the rows up.
@@ -87,10 +87,10 @@ await page.locator(".phone-view-tabs").getByRole("tab", { name: /第6個檢視�
   await page.waitForTimeout(800);
   check(new URL(page.url()).searchParams.get("tab") !== null, "row: one tap on a view tab opens it", page.url());
   const y1 = (await rect(".phone-view-tabs")).top;
-  check(Math.abs(y1 - y0) < 1, "row: the row stays in the same place on the table tab", `${y0} → ${y1}`);
-  const heading = await rect(".view-pane-title");
-  check(heading && (await rect(".phone-view-tabs")).bottom <= heading.top + 1, "row: on a table tab the row is above the page title");
-  await shot("phone-table-tab");
+  check(Math.abs(y1 - y0) < 1, "row: the row stays in the same place on a slides tab", `${y0} → ${y1}`);
+  const heading = await rect(".sp-title");
+  check(heading && (await rect(".phone-view-tabs")).bottom <= heading.top + 1, "row: on a slides tab the row is above the page title", JSON.stringify(heading));
+  await shot("phone-slides-tab");
   await page.locator(".phone-view-tabs").getByRole("tab", { name: "內容" }).tap();
   await page.waitForSelector(".obsidian-title-input");
   // swipe: finger moves sideways along the row

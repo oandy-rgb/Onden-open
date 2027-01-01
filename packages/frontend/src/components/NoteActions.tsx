@@ -9,6 +9,8 @@ import { Pressable, usePopover } from "./ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { addToast } from "../lib/appStore";
 import OptionalPartBoundary, { missingPartMessage } from "./OptionalPartBoundary";
+import { loadNoteFunctionFiles } from "../modules";
+import type { NoteFunctionItemsProps } from "./NoteFunctionItems";
 import "./NoteActions.css";
 
 // Per-note header actions (surface [per-note-actions-menu]). The imported
@@ -21,8 +23,8 @@ import "./NoteActions.css";
 // Which actions exist is decided by lib/data noteActionList (D112), the same
 // list the context menu and the ⌘K palette render from; this menu shows the
 // NOTE_HEADER_ACTIONS of it. Pin, colour, split, merge, sending a checklist
-// and rename are in the sidebar's context menu and ⌘K; module commands are in
-// the info panel's 「功能」 section.
+// and rename are in the sidebar's context menu and ⌘K. What the modules offer on
+// the note (add a task, play it as slides, publish it…) is a group of its own.
 //
 // Two forms of one menu, drawn with the shared ui/Menu: a popover at the ⋯ on
 // a wide screen; on a phone a bottom sheet — a row of big tiles (find,
@@ -55,12 +57,14 @@ export type NoteActionsProps = {
    *  top bar holds the switch (AppTopbar). */
   inspectorToggle?: { pressed: boolean; onToggle: () => void };
   /** What this note offers, for this person (lib/data noteActionList): the
-   *  menu shows the header ones of these. The modules' commands are not here:
-   *  they are in the info panel's 「功能」 tab. */
+   *  menu shows the header ones of these. */
   actions: NoteActionView;
   /** The note's text and creation day, for the counts at the top of the menu. The text is
    *  read when the menu opens (it is not subscribed, so a keystroke does not redo the count). */
   stats?: { nodeId: string; body: () => string; createdAt?: string | null };
+
+  /** The note, and where what the modules offer on it leads (NoteFunctionItems). */
+  functions?: NoteFunctionItemsProps;
 
   /** The note and its space, for what a space offers on its notes (StartElsewhereMenuItem). */
   place?: { nodeId: string; spaceId: string };
@@ -89,8 +93,9 @@ export type NoteActionsProps = {
   onDelete: () => void;
 };
 
-// What the open ⋯ holds (its rows, the export choices, the counts) loads on the first opening.
-const NoteActionsMenu = lazyWithReload(() => import("./NoteActionsMenu"));
+// What the open ⋯ holds (its rows, the export choices, the counts) loads on the first opening, with what
+// the modules offer, so no row comes in under the finger. Without the latter the rest of the menu still opens.
+const NoteActionsMenu = lazyWithReload(async () => (await Promise.all([import("./NoteActionsMenu"), loadNoteFunctionFiles().catch(() => null)]))[0]);
 
 export default function NoteActions(props: NoteActionsProps) {
   const t = useT();

@@ -23,13 +23,12 @@ const nav = { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() };
 const task = (id: string, node_id: string): NodeTask => ({ id, node_id, title: id, status: "todo" });
 const noRow = [] as never[];
 const margin = (rows: readonly NoteFunctionRow[], tasksStatus: ReadStatus) => <NoteMargin node={note} canEdit rows={rows} tasksStatus={tasksStatus} switches={[]} onOpen={() => {}} />;
-const sentence = (rows: readonly NoteFunctionRow[]) => (rows.find((row) => row.id === "tasks")?.line ?? []).map((part) => (typeof part === "string" ? part : part.text)).join("");
+const counted = (rows: readonly NoteFunctionRow[]) => rows.find((row) => row.id === "tasks")?.related?.entries[0]?.text;
 
 function open(tasks: NodeTask[]) {
   resetAppState({ bootstrapped: true, online: true, data: { ...noWorkspaceData, actor_role: "admin", actor_is_owner: true, nodes: [note], tasks, workspace: { ...noWorkspaceData.workspace, id: "ws", modules: ["tasks"] } } });
   let renders = 0;
-  const run = vi.fn();
-  const hook = renderHook(() => { renders += 1; return useNoteFunctions(note, nav, run); });
+  const hook = renderHook(() => { renders += 1; return useNoteFunctions(note, nav); });
   return { ...hook, renders: () => renders };
 }
 const savingNote = { idemKey: "k-save", method: "PATCH", path: "/api/nodes/n1", body: "{}" };
@@ -40,37 +39,37 @@ afterEach(() => { act(() => settleUnconfirmed("k-save")); cleanup(); });
 describe("the panel's task list and its status", () => {
   it("shows the note's confirmed tasks, with no status line while current", async () => {
     const { result } = open([task("write", "n1"), task("elsewhere", "n2")]);
-    await waitFor(() => expect(sentence(result.current.rows)).toBe("This note has 1 task."));
+    await waitFor(() => expect(counted(result.current.rows)).toBe("1 task"));
     expect(result.current.tasksStatus).toBe("current");
     render(margin(result.current.rows, result.current.tasksStatus));
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("waits for cached rows before naming a total and nearest date, and 「＋ 任務」 stays usable", async () => {
+  it("waits for cached rows before naming a total and nearest date, and 「新增任務」 stays usable", async () => {
     const local = { ...task("write", "n1"), deadline: "2001-01-05" };
     const earlier = { ...task("read", "n1"), deadline: "2001-01-03" };
     const { result } = open([local]);
     act(() => setAppState({ cachedRelationsPending: true }));
-    await waitFor(() => expect(sentence(result.current.rows)).toBe("Loading…"));
-    expect(result.current.rows.find((row) => row.id === "tasks")?.action?.label).toBe("＋ Task");
+    await waitFor(() => expect(counted(result.current.rows)).toBe("Loading…"));
+    expect(result.current.rows.find((row) => row.id === "tasks")?.action?.label).toBe("Add task");
 
     act(() => setAppState((s) => ({ cachedRelationsPending: false, data: { ...s.data, tasks: [local, earlier] } })));
-    expect(sentence(result.current.rows)).toBe("This note has 2 tasks, nearest Due 1/3.");
+    expect(counted(result.current.rows)).toBe("2 tasks, nearest Due 1/3");
   });
 
   it("confirms the count when reading finishes even if no extra rows arrived", async () => {
     const { result } = open([task("write", "n1")]);
     act(() => setAppState({ cachedRelationsPending: true }));
-    await waitFor(() => expect(sentence(result.current.rows)).toBe("Loading…"));
+    await waitFor(() => expect(counted(result.current.rows)).toBe("Loading…"));
     act(() => setAppState({ cachedRelationsPending: false }));
-    expect(sentence(result.current.rows)).toBe("This note has 1 task.");
+    expect(counted(result.current.rows)).toBe("1 task");
   });
 
   it("says once that it is still saving, and the count stays the server's", async () => {
     const { result } = open([task("write", "n1")]);
     await waitFor(() => expect(result.current.rows.length).toBeGreaterThan(0));
     act(() => noteUnconfirmed(savingNote));
-    expect(sentence(result.current.rows)).toBe("This note has 1 task.");
+    expect(counted(result.current.rows)).toBe("1 task");
     const { rerender } = render(margin(result.current.rows, "pending"));
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.getByRole("status").textContent).toBe("Still saving…");

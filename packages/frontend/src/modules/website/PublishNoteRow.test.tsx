@@ -3,8 +3,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { noWorkspaceData, type ContentNode } from "../../lib/api";
 import { resetAppState } from "../../lib/appStore";
 
-// The website module's row in the info panel's 「功能」 section
-// (FrontendModule.noteFunctionRow): the single publish control — where the note
+// What the website module's row of the note's ⋯ opens: the single publish control — where the note
 // stands on the site in words (a note in a space that publishes is on it unless
 // kept off), the public link, keeping it off (「不發布」) and putting it back.
 
@@ -152,9 +151,8 @@ describe("PublishNoteRow", () => {
     expect(graph.set).toHaveBeenCalledWith("page", "_published", "true", { value_type: "bool", is_inheritable: false });
   });
 
-  it("the 功能 tab's 「發布到網站」 is offered for a note the site keeps off, and brings it on", async () => {
+  it("the palette's 「發布到網站」 is offered for a note the site keeps off, and brings it on", async () => {
     const publish = websiteModule.noteCommands!.find((c) => c.id === "a-publish-note")!;
-    expect(publish.row?.related?.(note("page"), "")).toBe(false); // listed under 「還能用在這則」 in the 功能 tab
     const env = { online: true };
     withNodes([]);
     expect(publish.available!(note("page"), "", env)).toBe(true); // blank

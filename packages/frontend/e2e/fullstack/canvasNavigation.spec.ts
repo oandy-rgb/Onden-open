@@ -52,9 +52,9 @@ async function withBoards(page: Page, run: (fixture: Fixture) => Promise<void>) 
 // The old global 白板 destination with its board chooser (#734) and the
 // board's tab strip (b48f1f34) are gone, so their checks went with them.
 const card = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`);
-// A board's name in 「有關」's paragraph (components/NoteMargin: the right panel, or the phone's 「資訊」 panel).
+// A board's row in 「有關」 (components/NoteMargin: the right panel, or the phone's 「資訊」 panel).
 const boardName = (page: Page, board: Item) =>
-  page.locator(".info-panel .note-margin-prose").getByRole("button", { name: board.title, exact: true });
+  page.locator(".info-panel .note-margin-list").getByRole("button", { name: board.title, exact: true });
 
 for (const swapped of [false, true]) {
   test(`a related board opens in the second pane ${swapped ? "after swapping" : "before swapping"}`, async ({ page, context }, info) => {
@@ -122,7 +122,7 @@ test("a board opened from the phone's info sheet shows, and Back returns to the 
     await ready(page, `/?view=notes&node=${a.id}`);
     await expect(page.locator(".note-document .cm-content")).toContainText(`${a.title} body`);
     await page.getByRole("button", { name: "Info", exact: true }).filter({ visible: true }).click();
-    const sheet = page.locator(".note-info-sheet");
+    const sheet = page.locator(".ui-drawer");
     await sheet.getByRole("button", { name: boardA.title }).click();
     await expect(card(page, a.id)).toBeVisible();
     await expect(sheet).toHaveCount(0);

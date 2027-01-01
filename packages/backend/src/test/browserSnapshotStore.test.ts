@@ -388,3 +388,51 @@ describe("an image that is not a database", () => {
     }
   });
 });
+
+// "Start over" and 「改回連著伺服器」 clear a copy that may sit on a shared computer: a file that stays is the caller's to hear of.
+describe("clearing a copy the browser will not delete", () => {
+  /** A saved copy in OPFS, and a directory over it whose removals of `stuck` files fail (or, `quietly`, answer and remove nothing). */
+  async function saved(stuck: (name: string) => boolean, quietly = false) {
+    const disk = new CrashingDisk();
+    const directory = disk.directory(rng);
+    let refusing = true;
+    const guarded: StoreDirectory = { ...directory, removeEntry: async (name) => {
+      if (refusing && stuck(name)) { if (quietly) return; throw new DOMException("refused by this test", "NoModificationAllowedError"); }
+      return directory.removeEntry(name);
+    } };
+    const store = await createOpfsStore(guarded);
+    await store.writeImage(image(tree([["/a", bytes(3)]])), meta(1));
+    return { disk, store, mend: () => { refusing = false; } };
+  }
+  const left = async (disk: CrashingDisk) => {
+    const directory = disk.directory(rng);
+    const found: string[] = [];
+    for (const name of ["pointer-a", "pointer-b", "slot-a", "slot-b", "changes-a", "changes-b", "current", "current-before"]) {
+      if (await directory.getFileHandle(name).then(() => true, () => false)) found.push(name);
+    }
+    return found;
+  };
+
+  it.each([
+    ["a removal that fails", false],
+    ["a removal that answers and removes nothing", true],
+  ])("%s: clear says so, the copy still opens, and clears once it can", async (_name, quietly) => {
+    const { disk, store, mend } = await saved(() => true, quietly);
+    await expect(store.clear()).rejects.toThrow();
+    const reopened = await createOpfsStore(disk.directory(rng));
+    expect(await reopened.read()).toBeDefined();
+    mend();
+    await store.clear();
+    expect(await left(disk)).toEqual([]);
+  });
+
+  it("one file that stays: every other file of the notes goes, and what names it and keeps an older app out stays", async () => {
+    const { disk, store, mend } = await saved((name) => name === "slot-a");
+    await expect(store.clear()).rejects.toThrow();
+    expect(await left(disk)).toEqual(expect.arrayContaining(["slot-a", "current"]));
+    expect(await left(disk)).not.toContain("changes-a");
+    mend();
+    await store.clear();
+    expect(await left(disk)).toEqual([]);
+  });
+});

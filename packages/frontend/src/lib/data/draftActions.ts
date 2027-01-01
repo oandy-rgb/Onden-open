@@ -1045,6 +1045,9 @@ function takeOver(nodeId: string, base: string, read: boolean): void {
 export const roomSeam = {
   bases,
   takeOver,
+  /** The typing record holds words of the note the server has not taken. Right once the editor's record is open (`typingOpened`). */
+  unsentTyping: (nodeId: string): boolean => !!typing?.unsent(nodeId),
+  typingOpened: (nodeId: string): Promise<void> => typing?.opened(nodeId) ?? Promise.resolve(),
   /** A room takes the note's body: the record closes, and what it has not sent goes as a gone page's does. */
   handOver(nodeId: string): void { typing?.leave(nodeId); },
   /** Sends what is typed and unsent now; resolves when that save (or the one already under way) has its answer. */

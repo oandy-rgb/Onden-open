@@ -38,3 +38,18 @@ it("two changes made before the record opened go onto an earlier page's line one
   typing.type("n", "Xone twoY\n");
   await vi.waitFor(() => expect(shown).toEqual(["Xone 1twoY\n"]));
 });
+
+it("says what an earlier page left unsent once the record is open", async () => {
+  const saved = "one two\n";
+  const earlier = await openTyping("m", { text: saved, day: "2026-12-31" });
+  earlier.typed(saved, "one two left\n");
+  await earlier.close();
+  const typing = makeDraftTyping({
+    composing: () => null, show: () => {}, changed: () => {}, stored: () => {}, online: () => false, lay: () => {},
+    differs: () => false, keep: async () => true, settled: async () => true,
+  });
+  typing.join("m", saved);
+  expect(typing.unsent("m")).toBe(false);
+  await typing.opened("m");
+  expect(typing.unsent("m")).toBe(true);
+});

@@ -138,7 +138,6 @@ export function useWorkspaceCommands({
     exportNote: noteExport.exportNote,
     copyMarkdown: noteExport.copyMarkdown,
     exportBusy: noteExport.busy,
-    runNoteCommand: modules.runNoteCommand,
   };
 
   return { palette: { state: paletteState, options: paletteOptions }, openPalette, noteActions };

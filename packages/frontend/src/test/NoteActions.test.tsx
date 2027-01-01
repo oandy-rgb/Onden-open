@@ -4,6 +4,7 @@ import NoteActions from "../components/NoteActions";
 import { NOTE_HEADER_ACTIONS, noteActionList, noteActionView, type NoteActionContext } from "../lib/data";
 import type { NoteCommand } from "../modules/types";
 import { clearPhoneLayout, setPhoneLayout } from "./phoneMedia";
+import "./helpers/offlineNetwork";
 import { setAppState } from "../lib/appStore";
 import { noWorkspaceData } from "../lib/api";
 import { loadNoteActionsMenu } from "./helpers/lazyShellParts";
@@ -52,17 +53,22 @@ describe("wide ⋯ menu", () => {
     expect(document.querySelector(".ui-menu--sheet")).toBeNull();
   });
 
-  it("has no module commands (they are in the info panel's 功能 tab), even when the list offers some", () => {
-    const skill: NoteCommand = { id: "switch-skills", label: "Use as a skill", keywords: [], run: vi.fn() };
-    render(<NoteActions {...baseProps()} actions={actionsFor({ commands: [skill] })} />);
-    openMenu();
-    expect(rows()).toEqual(["History of this note", "Duplicate", "Export as", "Text style…", "Delete"]);
-    expect(screen.queryByRole("menuitem", { name: "Use as a skill" })).toBeNull();
+  it("what the modules offer is a group of its own before Delete, on a wide screen and a phone", () => {
+    const node = { ...NOTE, title: "n1", slug: "n1", source_type: "manual", markdown: "Body" } as never;
+    const functions = { node, nav: { openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() }, run: vi.fn() };
+    setAppState({ online: true, data: { ...noWorkspaceData, nodes: [node], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: ["tasks", "slides"] } } });
+    for (const phone of [false, true]) {
+      setPhoneLayout(phone);
+      const view = render(<NoteActions {...baseProps()} functions={functions} />);
+      openMenu();
+      expect(rows().slice(-3)).toEqual([phone ? "Duplicate" : "Text style…", "Add task", "Delete"]);
+      view.unmount();
+    }
   });
 
   it("starts with the note's length, then its paragraphs, tasks and creation day", async () => {
     const body = vi.fn(() => "one two three\n\n- [ ] four\n- [x] five\n\nsix seven");
-    // The tasks are the note's in the store (the 「功能」 tab's 任務 row counts the same), not its checkbox lines.
+    // The tasks are the note's in the store (「有關」 counts the same), not its checkbox lines.
     setAppState({ data: { ...noWorkspaceData, tasks: [{ id: "t1", node_id: "n1" }, { id: "t2", node_id: "n1" }, { id: "t3", node_id: "other" }] as never } });
     render(<NoteActions {...baseProps()} stats={{ nodeId: "n1", body, createdAt: "2026-10-24T08:00:00Z" }} />);
     expect(body).not.toHaveBeenCalled(); // counted when the menu opens, not on every render

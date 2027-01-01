@@ -4,11 +4,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { ready, BASE, H } from "./helpers";
 
-// The sentences that link here, at the top of 「有關」 (components/NoteMargin): the right panel on a wide window, the
-// 「資訊」 panel on a phone. Unlinked mentions are not among them; they are named in the paragraph below.
-const quotes = (page: Page) => page.locator(".info-panel .note-margin-quote").filter({ visible: true });
+// The sentences that name this note, at the top of 「有關」 (components/NoteMargin): the right panel on a wide window, the
+// 「資訊」 column on a phone. A name written there without a link comes after the linked ones, marked as not linked.
+const quotes = (page: Page) => page.locator(".info-panel .note-margin-quote:not(.is-unlinked)").filter({ visible: true });
 const backlinkCount = (page: Page) => quotes(page).count();
-const unlinkedLine = (page: Page) => page.locator(".info-panel .note-margin-prose", { hasText: "Mentioned without a link by" });
+const unlinked = (page: Page) => page.locator(".info-panel .note-margin-quote.is-unlinked");
 
 test("FIND-04: backlinks follow saves, removal, caret handoff and phone", async ({ page, browser }) => {
   test.setTimeout(150_000);
@@ -57,17 +57,17 @@ test("FIND-04: backlinks follow saves, removal, caret handoff and phone", async 
   await expect(page.locator(".obsidian-title-input")).toHaveValue(`Target${stamp}`);
   await expect.poll(() => backlinkCount(page), { timeout: 20_000 }).toBe(0);
 
-  // Unlinked mention: plain title text is named in 「有關」's paragraph.
+  // Unlinked mention: plain title text is a sentence of its own kind in 「有關」.
   await page.request.patch(`/api/nodes/${src.id}`, { ...H, data: { markdown: `mentions Target${stamp} without brackets` } });
   await ready(page, `/?view=notes&node=${target.id}`);
   // (lib/backlinks.ts findMentionSnippet: the title as plain text at a word boundary, not inside a [[link]].)
-  await expect.poll(() => unlinkedLine(page).count(), { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => unlinked(page).count(), { timeout: 15_000 }).toBe(1);
   // Same with a title made of words (no digits glued to letters).
   const worded = await (await page.request.post("/api/nodes", { ...H, data: { title: `Quantum Garden ${stamp % 1000}`, markdown: "w" } })).json();
   await page.request.post("/api/nodes", { ...H, data: { title: `Mentioner ${stamp}`, markdown: `I read about Quantum Garden ${stamp % 1000} today` } });
   await ready(page, `/?view=notes&node=${worded.id}`);
-  await expect.poll(() => unlinkedLine(page).count(), { timeout: 15_000 }).toBe(1);
-  await expect(unlinkedLine(page).getByRole("button", { name: `Mentioner ${stamp}` })).toBeVisible();
+  await expect.poll(() => unlinked(page).count(), { timeout: 15_000 }).toBe(1);
+  await expect(unlinked(page).locator(".note-margin-source-title")).toHaveText(`Mentioner ${stamp}`);
 
   // Phone: Info tab shows backlinks for a linked note.
   await page.request.patch(`/api/nodes/${src.id}`, { ...H, data: { markdown: `again [[Target${stamp}]]` } });
@@ -78,7 +78,7 @@ test("FIND-04: backlinks follow saves, removal, caret handoff and phone", async 
   await expect(pp.locator(".obsidian-title-input")).toHaveValue(`Target${stamp}`);
   expect(await backlinkCount(pp), "nothing of 「有關」 under the note").toBe(0);
   await pp.getByRole("button", { name: "Info", exact: true }).filter({ visible: true }).click();
-  const sheet = pp.locator(".note-info-sheet");
+  const sheet = pp.locator(".ui-drawer");
   await expect.poll(() => backlinkCount(pp), { timeout: 15_000 }).toBe(1);
   // A phone tap target is at least 44 px and the page does not scroll sideways (frontend/e2e/layout-audit README).
   const box = await quotes(pp).first().locator(".note-margin-sentence").boundingBox();

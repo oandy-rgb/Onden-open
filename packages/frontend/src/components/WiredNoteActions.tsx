@@ -6,7 +6,8 @@ import { drafts, nodeActions, noteActionsFor } from "../lib/data";
 import { FIND_IN_NOTE_EVENT } from "../lib/findInNote";
 import { setOverviewView, setSelectedId, useOnline, useTagRows, useOverviewView } from "../lib/appStore";
 import { useCapabilities } from "../lib/capabilities";
-import { importedModules, type NoteCommand } from "../modules";
+import { importedModules } from "../modules";
+import type { NoteFunctionItemsProps } from "./NoteFunctionItems";
 import { useModuleFilter } from "../hooks/useModuleFilter";
 import { useIsMobile } from "../hooks/useIsMobile";
 import type { ContentNode } from "../lib/api";
@@ -25,8 +26,8 @@ export type NoteActionsWiring = {
   exportBusy: boolean;
   /** The Info button beside ⋯: a toggle on a wide screen, the info sheet on a phone. */
   inspectorToggle?: { pressed: boolean; onToggle: () => void };
-  /** Runs a module's note command (the 「功能」 tab's buttons, the palette). */
-  runNoteCommand?: (command: NoteCommand) => void;
+  /** What the modules offer on the note: how it runs and where it leads. */
+  functions?: Omit<NoteFunctionItemsProps, "node">;
 };
 
 type Props = {
@@ -50,7 +51,7 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
   const headerActions = importedModules(isImported).flatMap(({ id, noteHeaderAction: Action }) =>
     Action ? [<Action key={id} node={node} readOnly={!canEdit} />] : []);
   // The same list the context menu, the ⌘K palette and the sidebar render from (lib/data noteActionList, D112);
-  // module commands are in the info panel's 「功能」 tab, not here.
+  // what the modules offer is `functions`.
   const actions = noteActionsFor(node, { canEdit, isOwner: caps.isOwner, online, tags: allTags, hasVersions: !!onVersionHistory, isImported, hiddenFromTree });
   return (
     <NoteActions
@@ -60,6 +61,7 @@ export function WiredNoteActions({ node, wiring, onVersionHistory, editor }: Pro
       actions={actions}
       place={node.space_id ? { nodeId: node.id, spaceId: node.space_id } : undefined}
       displayRows={editor?.displayRows}
+      functions={wiring.functions && { node, ...wiring.functions }}
       onDuplicate={() => { void nodeActions.duplicate(node.id); }}
       onPutBack={() => putBackOnTree(node.id)}
       onExport={wiring.exportNote}

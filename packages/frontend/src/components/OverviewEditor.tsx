@@ -26,7 +26,7 @@ import { useModuleImportConfirm } from "./ModuleImportConfirm";
 import { t, tn, useT } from "../lib/i18n";
 import { spaceLabel } from "../lib/spaces";
 import { loadedSpaces } from "../lib/spacesState";
-import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo, type FocusEvent } from "react";
+import { Suspense, useContext, useRef, useCallback, useState, useEffect, useMemo } from "react";
 import { toggleTaskLine } from "../lib/taskCheckbox";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import OptionalPartBoundary from "./OptionalPartBoundary";
@@ -82,7 +82,7 @@ import { ellipsize } from "@onden/markdown";
 import { NOTE_SPLIT_SUGGEST_CHARS } from "@onden/markdown/contract";
 import { Segmented, Pressable, layerClass } from "./ui";
 import { isImeComposing } from "../lib/keys";
-import { leaveNoteInfoForCaret, yieldNoteAiToEdit } from "../lib/notePhoneAi";
+import { yieldNoteAiToEdit } from "../lib/notePhoneAi";
 import { queryElement } from "../lib/documentAccess";
 import { onWindow } from "../lib/globalEvents";
 import { randomUUID } from "../lib/uuid";
@@ -674,10 +674,6 @@ export default function OverviewEditor({
   // ⋯ › 顯示… (wide screens): the ways to show this note. The note's PDF and
   // handwriting surfaces fill the page already, so they have no width or split.
   const showsText = !pdfUrl && !inkActive;
-  // The title or the body text itself, not a button or a field beside them, and only where it can be typed in.
-  const leaveInfoForCaret = (event: FocusEvent<HTMLElement>) => {
-    if (node && canEdit && event.target.matches(".obsidian-title-input, .cm-content")) leaveNoteInfoForCaret(node.id);
-  };
   const setMode = (next: NoteMode) => {
     if (next === "split" && node) requestSplitOpen({ kind: "note", id: node.id, tab: CONTENT_TAB }, "right");
     setView(next === "preview" ? "preview" : "edit");
@@ -733,7 +729,7 @@ export default function OverviewEditor({
           </div>
 
           {/* Focus leaving the heading ends a title edit. The title itself is saved as typed (drafts), not here. */}
-          <div className="note-heading" onBlur={titleRename.settled} onFocus={leaveInfoForCaret}>
+          <div className="note-heading" onBlur={titleRename.settled}>
             <NoteTitleField
               fieldRef={titleInputRef}
               noteId={node?.id}
@@ -780,7 +776,7 @@ export default function OverviewEditor({
             onStep={stepSuggestion}
           />}
 
-          <div className="obsidian-tiptap-wrap" onFocus={leaveInfoForCaret}>
+          <div className="obsidian-tiptap-wrap">
             {uploadError && <div className="editor-upload-error">{uploadError}</div>}
             {uploadCount > 0 && <div className="editor-upload-progress ui-surface--float">{uploadCount > 1 ? t("Uploading {count} files…", { count: uploadCount }) : t("Uploading file…")}</div>}
 

@@ -6,7 +6,7 @@ import "./infoFunctions";
 
 /** The top of the note's ⋯ menu: how long the note is, and under it its paragraphs, tasks and the day it
  *  was made. The text is counted once when the menu opens; the tasks are the ones in this note
- *  (NodeTask.node_id), as the 「功能」 tab's 任務 row counts them. */
+ *  (NodeTask.node_id), as the task sentence of 「有關」 counts them. */
 export default function NoteStatsBlock({ nodeId, body, createdAt }: { nodeId: string; body: () => string; createdAt?: string | null }) {
   const t = useT();
   const stats = noteMenuStats(body());

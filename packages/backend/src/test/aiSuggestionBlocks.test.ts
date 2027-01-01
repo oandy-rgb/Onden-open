@@ -384,3 +384,98 @@ describe("the gap between two paragraphs once items are made", () => {
     }
   });
 });
+
+// Issue #4054: a note with two paragraphs that read the same once one has no `^id`.
+describe("the old place of a moved paragraph after the person changed it", () => {
+  const base = doc("y", "> q", "y ^aa");
+  const [remove, add] = proposeItems(base, doc("y ^aa", "y", "> q")).map((item, seq) => ({ ...item, seq }));
+  type Item = NonNullable<typeof add>;
+  /** Accepts one place after another, as the card does. */
+  const accept = (from: string, items: readonly Item[]) => {
+    let note = from;
+    const done: Item[] = [];
+    const missing: string[] = [];
+    for (const item of items) {
+      const judged = judgeOnNote(base, note, done, [item]);
+      if (!judged.asLeft && judged.missing.length > 0) { missing.push(item.kind); continue; }
+      note = judged.asLeft ? applyItems(base, [...done, item].sort((a, b) => a.seq - b.seq)).markdown : applyItems(note, judged.items).markdown;
+      done.push(item);
+    }
+    return { note, missing };
+  };
+
+  it.each(["mine", "mine ^aa", ""])("deleting it (rewritten as %j) does not take out the paragraph just moved", (mine) => {
+    const from = mine === "" ? doc("y", "> q") : doc("y", "> q", mine);
+    const moved = mine === "mine ^aa" ? "y" : "y ^aa"; // an id names one block
+    const expected = mine === "" ? doc(moved, "y", "> q") : doc(moved, "y", "> q", mine);
+    for (const order of [[add!, remove!], [remove!, add!]]) {
+      expect(accept(from, order)).toEqual({ note: expected, missing: ["delete"] });
+    }
+  });
+
+  // The note reads the same either way round here; only its order says which paragraph is the copy.
+  it("the other paragraph that reads like the copy was removed: the old place is still found", () => {
+    const from = doc("y", "y ^aa");
+    const [gone, moved] = proposeItems(from, doc("y ^aa", "y")).map((item, seq) => ({ ...item, seq }));
+    let note = doc("y ^aa"); // the person removed the first "y"
+    const inserted = judgeOnNote(from, note, [], [moved!]);
+    note = inserted.asLeft ? note : applyItems(note, inserted.items).markdown;
+    const removed = judgeOnNote(from, note, [moved!], [gone!]);
+    expect(removed).toMatchObject({ missing: [] });
+    expect(removed.asLeft ? note : applyItems(note, removed.items).markdown).toBe(doc("y ^aa"));
+  });
+
+  it("the person removed the old place: the new one has the id and deleting is not done through it", () => {
+    const from = doc("a", "y ^aa");
+    const [gone, moved] = proposeItems(from, doc("y ^aa", "a")).map((item, seq) => ({ ...item, seq }));
+    const inserted = judgeOnNote(from, doc("a"), [], [moved!]);
+    const note = inserted.asLeft ? "" : applyItems(doc("a"), inserted.items).markdown;
+    expect(note).toBe(doc("y ^aa", "a"));
+    expect(judgeOnNote(from, note, [moved!], [gone!])).toMatchObject({ items: expect.not.arrayContaining([expect.objectContaining({ kind: "delete" })]), missing: [0] });
+  });
+
+  it("an added paragraph is not taken out for one the person removed that read the same", () => {
+    const from = doc("a", "y", "y", "a");
+    const [gone, added] = proposeItems(from, doc("a", "y", "a", "y")).map((item, seq) => ({ ...item, seq }));
+    const inserted = judgeOnNote(from, doc("> q"), [], [added!]);
+    const note = inserted.asLeft ? "" : applyItems(doc("> q"), inserted.items).markdown;
+    expect(note).toBe(doc("> q", "a"));
+    expect(judgeOnNote(from, note, [added!], [gone!])).toMatchObject({ missing: [0] });
+  });
+
+  it("an ^id the person took off an added paragraph that had not moved stays off", () => {
+    const [rewrite, added] = proposeItems(doc("p"), doc("P2", "z ^k")).map((item, seq) => ({ ...item, seq }));
+    const judged = judgeOnNote(doc("p"), doc("p", "z"), [added!], [rewrite!]);
+    expect(judged.asLeft ? "" : applyItems(doc("p", "z"), judged.items).markdown).toBe(doc("P2", "z"));
+  });
+
+  /** Accepts the suggestion's items one by one into a note the person changed first. */
+  const acceptInto = (from: string, proposed: string, mine: string, order: readonly number[]) => {
+    const items = proposeItems(from, proposed).map((item, seq) => ({ ...item, seq }));
+    let note = mine;
+    const done: typeof items = [];
+    for (const k of order) {
+      const judged = judgeOnNote(from, note, done, [items[k]!]);
+      if (!judged.asLeft && judged.missing.length > 0) continue;
+      note = judged.asLeft ? applyItems(from, [...done, items[k]!].sort((a, b) => a.seq - b.seq)).markdown : applyItems(note, judged.items).markdown;
+      done.push(items[k]!);
+    }
+    return note;
+  };
+
+  it("a copy the note has nowhere without its ^id is not read that way", () => {
+    expect(acceptInto("## h\ny ^aa\n", "y ^aa\n## h\n", "\n", [1, 0])).toBe("y ^aa\n");
+  });
+
+  it("a copy whose old place is taken out keeps its ^id, beside one that reads like it without", () => {
+    const from = doc("z ^aa", "## h", "z ^aa");
+    const proposed = doc("z ^aa", "z ^aa", "- k", "## h");
+    expect(acceptInto(from, proposed, doc("z", "## h", "z ^aa"), [0, 1, 2])).toBe(doc("z", "z ^aa", "- k", "## h"));
+  });
+
+  it("the person took its ^id off: the new place keeps it", () => {
+    const from = doc("y", "> q", "y");
+    expect(accept(from, [add!]).note).toBe(doc("y ^aa", "y", "> q", "y"));
+    expect(accept(from, [add!, remove!])).toEqual({ note: doc("y ^aa", "y", "> q"), missing: [] });
+  });
+});

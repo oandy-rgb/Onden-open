@@ -1,0 +1,21 @@
+.publish-note-title { margin: 0 0 var(--ac-space-5); font-size: var(--ac-fs-ui); font-weight: var(--ac-fw-semibold); color: var(--ac-ink); overflow-wrap: anywhere; }
+/* Where the note stands on the site: the sentence, then its buttons under it (PublishNoteRow, in PublishNoteDialog). */
+.info-publish { display: flex; align-items: flex-start; gap: var(--ac-space-5); flex: 1; min-width: 0; }
+.info-publish .info-publish-icon { margin-top: var(--ac-space-1); }
+.info-publish-body { display: flex; flex-direction: column; gap: var(--ac-space-4); flex: 1; min-width: 0; }
+.info-publish-actions { display: flex; flex-wrap: wrap; gap: var(--ac-space-4); }
+.info-publish-actions a.info-publish-run { text-decoration: none; }
+.info-publish-icon { flex-shrink: 0; color: var(--ac-muted); }
+.info-publish-text { flex: 1; min-width: 0; font-size: var(--ac-fs-small); color: var(--ac-ink); }
+.info-publish-run {
+  flex-shrink: 0;
+  padding: var(--ac-space-2) var(--ac-space-5);
+  border: var(--ac-border-thin) solid var(--ac-line);
+  border-radius: var(--ac-radius-md);
+  background: transparent;
+  font: inherit;
+  font-size: var(--ac-fs-caption);
+  color: var(--ac-ink);
+  cursor: pointer;
+}
+.info-publish-run:hover { background: var(--ac-overlay-hover); }

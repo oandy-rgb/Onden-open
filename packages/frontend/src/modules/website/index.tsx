@@ -18,7 +18,6 @@ import { Globe } from "lucide-react";
 import type { FrontendModule } from "../types";
 import { PUBLISHED_ATTR, siteStanding } from "./publishBlocker";
 import { loadedSpaces } from "../../lib/spaces";
-import { t } from "../../lib/i18n";
 import { hasChildNote } from "../../lib/appStore";
 import { isNote } from "@onden/markdown/contract";
 
@@ -40,19 +39,13 @@ export const websiteModule: FrontendModule = {
   },
   openCommand: { id: "a-website", label: "Go to Website", keywords: ["publish", "site", "blog", "website", "網站", "發布", "部落格", "分享"], group: "Navigate", hint: "place" },
   // A note in a space that publishes is on the site; the command below brings
-  // one the site keeps off back on (its own 「不發布」, blank, a saved article),
+  // one the site keeps off back on (its own 「不發布」, blank, a saved article) from the palette,
   // and PublishNoteRow says where the note stands and keeps it off.
   noteFunctionRows: () => import("./noteFunctionRows"),
   noteCommands: [{
     id: "a-publish-note",
     label: "Publish to the site",
     keywords: ["publish", "site", "website", "網站", "發布"],
-    row: {
-      Icon: Globe, action: "Publish",
-      describe: () => t("Put this note on your public site"),
-      related: () => false,
-      hint: "Put this note on your public site",
-    },
     available: (node) => {
       const standing = siteStanding(node, loadedSpaces(), hasChildNote(node.id));
       return isNote(node) && !standing.on && standing.reason !== "hidden" && standing.reason !== "space";

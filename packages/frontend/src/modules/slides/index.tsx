@@ -20,14 +20,13 @@ export const slidesModule: FrontendModule = {
     alwaysOn: true,
   },
   noteView: { Pane: SlidesPane },
-  noteFunctionRows: () => import("./noteFunctionRows"),
   noteCommands: [
     {
       id: "a-present",
       label: "Present as slides",
       keywords: ["slides", "present", "presentation", "deck", "簡報", "投影片"],
       available: (node, body) => isNote(node) && !!body.trim(),
-      // Its 功能-tab row (a deck's page count, or an offer to play any note) is in noteFunctionRows.
+      // No `row`: the palette and the 「簡報」 tab's 「播放」 are where a note is played, not its ⋯ (owner, 2027-01-01).
       run: async ({ node, openNode }) => (await import("./present")).presentNote(node, openNode),
     },
     {

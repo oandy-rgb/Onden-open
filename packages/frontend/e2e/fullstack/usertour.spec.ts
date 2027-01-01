@@ -194,8 +194,8 @@ test("user flow: tag style → canvas+agent → graph → timeline rollback → 
   await expect(page.locator(".schema-lens-section").first()).toBeVisible(); // schema lens rendered
   await shot(page, "14-tag-access");
 
-  // ── Leg 5 — 發布成網站: publish the conclusion note via the info panel's
-  //    publish row, let the AGENT request the site build, approve it in
+  // ── Leg 5 — 發布成網站: publish the conclusion note via 「網站發布」
+  //    of its ⋯, let the AGENT request the site build, approve it in
   //    Inbox, then visit the public page.
   await ready(page, `/?view=notes&node=${draft.id}`);
   const { mark, unpublish } = await openPublishRow(page);

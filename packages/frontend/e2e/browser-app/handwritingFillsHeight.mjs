@@ -44,7 +44,7 @@ const measure = (page) => page.evaluate(() => {
     // The area's bottom: the screen, or the bottom navigation / the side pane's body when those are what ends it.
     areaBottom: splitBody ? splitBody.getBoundingClientRect().bottom - parseFloat(getComputedStyle(splitBody).paddingBottom) : shown(nav) ? nav.getBoundingClientRect().top : innerHeight,
     column: box(splitBody ?? document.querySelector(".notes-center-wrap")), sides: ((el, col) => el && col ? { left: el.getBoundingClientRect().left - col.getBoundingClientRect().left, right: col.getBoundingClientRect().right - el.getBoundingClientRect().right } : null)(document.querySelector(".ink-note-toolbar"), splitBody ?? document.querySelector(".notes-center-wrap")),
-    pane: box(pane), toolbar: box(document.querySelector(".ink-note-toolbar")), tabs: box(tabs), title: box(document.querySelector(".obsidian-title-input, .view-pane-title, .split-pane-name")),
+    pane: box(pane), toolbar: box(document.querySelector(".ink-note-toolbar")), tabs: box(tabs), title: box(document.querySelector(".obsidian-title-input, .split-pane-name")),
   };
 });
 

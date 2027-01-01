@@ -15,7 +15,7 @@ import { changedSpan } from "../../lib/changedSpan";
 import { EditorView, type ViewUpdate } from "@codemirror/view";
 import type { CollabFrame, CollabJoin, CollabParticipant } from "@onden/contract";
 import { composingEnded, composingField, trackComposing } from "../../lib/editorComposing";
-import { clientEngineFor, FOLLOWED_ENGINES, type CollabClientEngine } from "./engine";
+import { clientEngineFor, FOLLOWED_ENGINES, type CollabClientEngine, type TypingWindow } from "./engine";
 import { registerModuleState } from "../../lib/moduleState";
 import { cursorDecorations, remoteCursors, setRemoteCursors, type RemoteCursor } from "./cursors";
 
@@ -91,6 +91,8 @@ export class CollabSession {
   /** The room's engine, known from the join on. */
   private engine!: CollabClientEngine;
   private hold: CollabHold | null = null;
+  /** Set where what is left goes as a typing record (RoomLeft `typing`). */
+  private typing: { window: TypingWindow; epoch: string; born: Record<string, string> } | null = null;
   private participants = new Map<string, CollabParticipant>();
   private stamps = new Map<string, number>();
   private queue: CollabFrame[] = [];
@@ -156,6 +158,11 @@ export class CollabSession {
     this.ownCopy = joined.own_copy === true;
     this.engine = engine;
     this.synced = Text.of(joined.doc.split("\n"));
+    // (not for a page with its own copy of the note: what may be written into that copy is roomLeave.ts's to say)
+    if (joined.typing && !this.ownCopy && engine.typingWindow) {
+      const alone = !joined.participants.some((p) => p.client_id !== joined.client_id && p.can_edit);
+      this.typing = { window: engine.typingWindow({ history: joined.history, doc: joined.doc, version: joined.version }, alone), epoch: joined.typing.epoch, born: joined.typing.born };
+    }
     for (const p of joined.participants) this.participants.set(p.client_id, p);
     this.phase = "live";
     // The room's text becomes the editor's: only the span that differs, so the caret and the scroll stay where they were. It is
@@ -270,6 +277,7 @@ export class CollabSession {
             if (version + 1 > this.savedVersion) this.recovery ??= { base: this.synced, pending: [] };
             this.recovery?.pending.push({ version: version + 1, changes, own });
             this.synced = changes.apply(this.synced);
+            this.typing?.window.took(version + 1, u.changes, this.synced);
             confirmed++;
           });
         } catch {
@@ -435,6 +443,7 @@ export class CollabSession {
   private acknowledgeSave(version: number): void {
     if (version <= this.savedVersion) return;
     this.savedVersion = version;
+    this.typing?.window.saved(version);
     const recovery = this.recovery;
     if (!recovery) return;
     const first = recovery.pending.findIndex(edit => edit.version > version);
@@ -467,8 +476,19 @@ export class CollabSession {
       others: (this.recovery?.pending ?? []).reduce((upTo, e, i) => (e.own ? upTo : i + 1), 0),
       base: (this.recovery?.base ?? this.synced).toString(), steps: this.recovery?.pending.map((e) => e.changes.toJSON()) ?? [],
       pending: [...pending ?? []], end: text, since: null, text, graph: this.engine.leaveGraph(view.state),
+      ...this.recordedAs(pending ?? []),
       ...(this.ownCopy ? { ownCopy: { mayBeInRoom: (!!pending && this.batchOut) || !!this.recovery?.pending.length } } : {}),
     };
+  }
+
+  private recordedAs(pending: readonly unknown[]): Pick<RoomLeft, "typing"> {
+    if (!this.typing) return {};
+    const { window, epoch, born } = this.typing;
+    const snapshot = window.snapshot();
+    const days: Record<string, string> = { ...born };
+    // (a writer the join did not name came after this one, so it was made no earlier)
+    for (const { id } of [...snapshot.edits, ...pending as readonly { id: string }[]]) days[id.slice(0, id.lastIndexOf(":"))] ??= born[this.clientId]!;
+    return { typing: { epoch, ...snapshot, born: days } };
   }
 
   private release(stored: boolean, left: RoomLeft | null = null): void {

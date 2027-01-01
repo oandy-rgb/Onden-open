@@ -315,6 +315,7 @@ try {
   const readyC = await call(pageC, "GET", "/api/snapshot/readiness");
   check(readyC.code === "join_history_missing", "C is not waiting any more: it has no earlier versions", JSON.stringify(readyC).slice(0, 80));
   await openSettingsData(pageC);
+  await pageC.getByText(/這台沒有筆記的舊版本/).first().waitFor({ timeout: 15_000 }).catch(() => undefined); // the row asks the server first; the check below reports a page that never says it
   const rowC = await pageC.locator("body").innerText();
   check(/這台沒有筆記的舊版本，所以還不能替另一台裝置做檔案/.test(rowC), "C's Settings row says it has no earlier versions, before anything is tried");
   const refusedC = await makeFile(pageC, "C-early");

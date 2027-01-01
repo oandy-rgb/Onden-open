@@ -4,7 +4,8 @@
 // checked here with no new test (`describe.each` over the shipped registry).
 //
 //   • routes: a write under each of its route prefixes answers 409 module_not_imported
-//     (reads stay open: removing a module keeps its data);
+//     (reads stay open: removing a module keeps its data; that every write route is under
+//     one is moduleRouteGates.test.ts);
 //   • MCP / api tool lists: its agent tools are not offered, and calling one refuses;
 //   • node hooks do not fire; the retrieval source returns nothing;
 //   • on: the same gates let everything through (so "off" cannot pass vacuously).
@@ -35,26 +36,12 @@ const actor = { id: "a1", name: "Owner", role: "admin", type: "human" } as Actor
 const LIBRARY = MODULES.filter((m) => m.library);
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** Library modules whose routes are not behind `routePrefixes`, and why (each is
- *  gated another way, tested elsewhere). A new module is NOT added here to make
- *  this test pass: declare `routePrefixes`, or gate the routes and say where. */
-const ROUTES_GATED_ELSEWHERE: Record<string, string> = {
-  canvas: "always on (library.alwaysOn): no switch",
-  table: "view layout, always on", kanban: "view layout, always on", calendar: "view layout, always on", gallery: "view layout, always on",
-  slides: "no routes of its own: the player is frontend only",
-  website: "routes share the /api prefix with core and public pages: moduleImportGate / website tests",
-};
-
 beforeEach(() => { on = () => false; });
 
 describe.each(LIBRARY.map((m) => [m.id, m] as const))("%s (library module), switched off", (id, mod) => {
   it("refuses writes under each route prefix, and serves them when on", async () => {
-    if (!mod.routePrefixes?.length) {
-      expect(ROUTES_GATED_ELSEWHERE, `${id} has no routePrefixes: gate its routes or list why`).toHaveProperty(id);
-      return;
-    }
     const gate = moduleWriteGate(mod, async () => on(id));
-    for (const prefix of mod.routePrefixes) {
+    for (const prefix of mod.routePrefixes ?? []) {
       const app = new Hono();
       app.use("*", gate);
       app.all("*", (c) => c.json({ reached: true }));

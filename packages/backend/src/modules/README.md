@@ -23,7 +23,11 @@ Register it in `modules/index.ts` (`MODULES` array). `index.ts` calls
 
 ## What a module MAY own
 
-- **HTTP routes** under `/api/<id>` (mounted via `registerRoutes`).
+- **HTTP routes** under `/api/<id>` (mounted via `registerRoutes`; a module with
+  none leaves it out). A module with a switch has every write route under one of
+  its `routePrefixes`, so it answers 409 while off; writes that stay open are
+  named in `openWhileOff`. `test/moduleRouteGates.test.ts` compares this with
+  the routes actually mounted.
 - **Agent tools** (`agentTools[]`) — fed into `services/agentTools/registry`,
   which is the agent permission boundary. Adding one widens what agents can
   do; treat it as a security decision. Prefer read-only, scope-bounded tools

@@ -49,11 +49,15 @@ export function trashOrphanedChildren(notes: readonly TreeNote[], parents: Shown
   const fixes: TrashFix[] = [], notices: Notice[] = [];
   for (const n of [...notes].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (n.deleted) continue;
-    // the nearest deleted ancestor (the shown tree has no loop; `seen` only guards a caller's parents that are not a cut)
+    // the nearest deleted ancestor (the shown tree has no loop; `seen` turns a caller's parents that are not a cut into an error instead of an endless walk)
     const seen = new Set<string>([n.id]);
     let p = up(n.id);
-    while (p && !seen.has(p.id) && !p.deleted) { seen.add(p.id); p = up(p.id); }
-    if (!p?.deleted || seen.has(p.id)) continue;
+    while (p && !p.deleted) {
+      if (seen.has(p.id)) throw new Error("the shown tree has a loop");
+      seen.add(p.id);
+      p = up(p.id);
+    }
+    if (!p?.deleted) continue;
     fixes.push({ note: n.id, trashedWith: p.id });
     // told: the person whose write (its creation, else the move) put this note there, when the deleter had not seen that write
     const unseen = !hadSeen(p.deleted, n.created) ? n.created : n.placed && !hadSeen(p.deleted, n.placed) ? n.placed : null;

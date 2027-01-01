@@ -1,9 +1,9 @@
 import type { ModuleDefinition } from "../types.js";
-import { getWorkspaceId } from "../../db.js";
 import tasksRouter, { addTaskUnderNote } from "./routes.js";
+// Installs the task seam core calls (a note's `{task}` lines); nothing here names it.
+import "./seam.js";
 import { startTaskScheduler } from "./scheduler.js";
 import { startPushReminders } from "./pushReminders.js";
-import { tasksOn } from "./seam.js";
 import { K } from "../../spine/taskIdentity.js";
 import { moveLineOn, takeLineBack } from "./currentLine.js";
 import { reminderStatusOpen } from "@onden/markdown";
@@ -28,14 +28,11 @@ import { reminderStatusOpen } from "@onden/markdown";
 // (modules/daily) and the status → line hook (services/taskLineHook).
 export const tasksModule: ModuleDefinition = {
   id: "tasks",
-  routePrefixes: ["/api/tasks"],
+  // A task added under a note lives at the note's path, so it is a prefix of its own.
+  routePrefixes: ["/api/tasks", "/api/nodes/:id/tasks"],
   registerRoutes: (app) => {
     app.route("/api/tasks", tasksRouter);
-    // A task added under a note lives at the note's path, outside the prefix.
-    app.post("/api/nodes/:id/tasks", async (c, next) => {
-      if (!(await tasksOn(await getWorkspaceId()))) return c.json({ error: "module_not_imported", module: "tasks" }, 409);
-      await next();
-    }, addTaskUnderNote);
+    app.post("/api/nodes/:id/tasks", addTaskUnderNote);
   },
   // D8 time-trigger: roll unattended recurring tasks forward (break-or-make),
   // in the workspaces where the module is on.

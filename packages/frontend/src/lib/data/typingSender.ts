@@ -12,10 +12,11 @@
 
 import { ApiError, api } from "../api";
 import { getAccountStorageScope } from "../accountStorage";
-import { getAppState, setData } from "../appStore";
+import { addToast, getAppState, setData } from "../appStore";
 import { hostCan } from "../hostCapabilities";
 import { noteLocalWrite } from "../liveInvalidation";
-import { t } from "../i18n";
+import { registerDictionary, t } from "../i18n";
+import { ROOM_LEFT_ZH_TW } from "./strings.zh-TW";
 import { todayId } from "../localDate";
 import { registerModuleState } from "../moduleState";
 import { randomUUID } from "../uuid";
@@ -42,6 +43,9 @@ type TypingPace = {
 /** A note open in this page: its record, how to show a text the server made of it, and where its deliveries are told.
  *  Without `pace` nothing waits. */
 type OpenEditor = { session: TypingSession; show: (markdown: string) => void; told?: (outcome: TypingOutcome) => void; pace?: TypingPace };
+// (a record out of a room may be sent by a page that never loaded live editing)
+registerDictionary("zh-TW", ROOM_LEFT_ZH_TW);
+
 const editors = new Map<string, Set<OpenEditor>>();
 /** Notes with a record of this page being opened or closed: its words are not where a delivery looks until that is done. */
 const coming = new Map<string, Set<Promise<unknown>>>();
@@ -84,8 +88,8 @@ async function dropEarlierCards(writer: string, body: string): Promise<void> {
   for (const card of cards) if (card.body !== body && card.idemKey?.startsWith(cardKeyOf(writer))) await removeRecoveryWrite(card.id);
 }
 
-/** Puts words that will not go into the note by themselves in the recovery panel; resolves once they are kept. */
-async function keep(noteId: string, lost: { writer: string; base: string; text: string }[], noteNow: string, reason: string, error?: unknown): Promise<void> {
+/** Puts words that will not go into the note by themselves in the recovery panel; resolves once they are kept. How many. */
+async function keep(noteId: string, lost: { writer: string; base: string; text: string }[], noteNow: string, reason: string, error?: unknown): Promise<number> {
   const kept = new Set<string>();
   for (const { writer, base, text } of lost) {
     // (records built on one another can hold the same text; a text typed back to its base has nothing to keep)
@@ -101,6 +105,7 @@ async function keep(noteId: string, lost: { writer: string; base: string; text: 
     await preserveDirectRejection({ method: "PATCH", path: pathOf(noteId), body, idemKey }, reason, error);
     await dropEarlierCards(writer, body);
   }
+  return kept.size;
 }
 
 /** Gives the person everything `send` carried and what was built on it. False: the record changed meanwhile, ask again. */
@@ -109,7 +114,10 @@ async function giveUp(noteId: string, { session, show }: OpenEditor, send: Typin
   if (!answer) return false;
   // (where nothing was refused, the server may not be answering: the words are kept against their own base)
   const current = refusal.error === undefined ? send.typing.record.base : await textNow(noteId, send.typing.record.base);
-  await keep(noteId, answer.lost, current, reason, refusal.error);
+  // (words out of a shared note: the person is told, as when a left room's list cannot be placed)
+  if (await keep(noteId, answer.lost, current, reason, refusal.error) && send.shared) {
+    addToast(t("Some of what you typed could not be matched with the shared note. Nothing was overwritten: your version is kept here for you to copy."), "info");
+  }
   const shown = answer.discard(current);
   if (shown === false) return false;
   if (shown !== null) show(shown);

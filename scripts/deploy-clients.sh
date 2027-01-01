@@ -70,8 +70,9 @@ browser() {
   "routes": [{ "pattern": "${SITE#https://}", "custom_domain": true }] }
 JSON
   (cd "$out" && npx --yes wrangler@4 deploy > "$WORK/.clients-wrangler.log" 2>&1) || { tail -20 "$WORK/.clients-wrangler.log"; die "upload of the browser version failed (npx wrangler login?)"; }
-  # The edge can take over half a minute to serve the new build.json (seen 2026-11-13: the check failed, the next read was right).
-  for _ in $(seq 24); do [ "$(live_build)" = "$sha" ] && break; sleep 5; done
+  # The edge can take minutes to serve the new build.json (2026-11-13 over half a minute, 2027-01-01 over two: the check
+  # failed, the next read was right).
+  for _ in $(seq 60); do [ "$(live_build)" = "$sha" ] && break; sleep 5; done
   [ "$(live_build)" = "$sha" ] || die "$SITE/build.json is '$(live_build)', want $sha"
   echo "browser version: $SITE is on ${sha:0:8}"
 }

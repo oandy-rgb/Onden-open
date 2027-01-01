@@ -18,6 +18,8 @@ function random(seed: number) {
 
 const WORDS = ["課程", "讀書", "A very long folder name indeed", "資料結構與演算法整理", "WWWWWWWW", "x", "📚 書單", ""];
 
+const linked = (links: readonly Link[]) => new Set(links.flatMap((l) => l.tag ? [] : [l.source, l.target]));
+
 /** A random folder structure: `folders` top folders (some nested), loose notes, links. */
 function workspace(seed: number, folders: number, perFolder: number) {
   const rand = random(seed);
@@ -83,8 +85,8 @@ describe("the workspace graph's pages", () => {
       const more = page.blobs.find((b) => b.id === MORE_GROUP)!;
       expect(page.memory.blobs!.merged!.length).toBeGreaterThan(0);
       expect(page.blobs.length - 1 + page.memory.blobs!.merged!.length).toBe(levelOf(buildTree(w.notes), null).blobs.length);
-      // Every note is still a dot of exactly one blob.
-      expect(page.dots.map((d) => d.id).sort()).toEqual(w.notes.map((n) => n.id).sort());
+      // Every linked note is a dot of exactly one blob, and no other is drawn.
+      expect(page.dots.map((d) => d.id).sort()).toEqual([...linked(w.links)].sort());
       expect(more.noteIds.length).toBeGreaterThan(0);
       const inner = draw(w, area, null, undefined, page.memory.blobs!.merged);
       expectClear(inner, area, seed);
@@ -140,7 +142,7 @@ describe("the workspace graph's pages", () => {
         const top = w.pick(before.blobs.filter((b) => b.id !== LOOSE_GROUP));
         const victim = w.pick(w.notes.filter((n) => n.parentId && !w.notes.some((c) => c.parentId === n.id)));
         const changes = {
-          add: { ...w, notes: [...w.notes, { id: "zz-new", parentId: top.id, createdAt: "999999" }] },
+          add: { ...w, notes: [...w.notes, { id: "zz-new", parentId: top.id, createdAt: "999999" }], links: [...w.links, { source: "zz-new", target: top.noteIds[0] ?? top.id }] },
           delete: { ...w, notes: w.notes.filter((n) => n.id !== victim.id), links: w.links.filter((l) => l.source !== victim.id && l.target !== victim.id) },
           link: { ...w, links: [...w.links, { source: w.pick(w.notes).id, target: w.pick(w.notes).id }] },
         };
@@ -162,15 +164,19 @@ describe("the workspace graph's pages", () => {
               || old.box.x + now.box.w / 2 > area.width - 4 || old.box.y + now.box.h / 2 > area.height - 4;
             expect(crowded, `seed ${seed} ${what} ${old.id}`).toBe(true);
           }
-          if (what === "link") expect(moved, `seed ${seed}`).toEqual([]);
-          // Points keep their place within their blob.
-          for (const dot of before.dots) {
-            const now = after.dots.find((d) => d.id === dot.id);
-            const was = before.blobs.find((b) => b.noteIds.includes(dot.id))!;
-            const is = after.blobs.find((b) => b.noteIds.includes(dot.id));
-            // A folder that lost its last note is a loose note: that one point changed groups.
-            if (!now || !is || is.id !== was.id) continue;
-            expect(now.x - is.box.x, `seed ${seed} ${what}`).toBeCloseTo(dot.x - was.box.x, 6);
+          // A group none of whose notes or links changed has its points exactly where they were in it.
+          const inside = (page: Page, ids: readonly string[], links: readonly Link[]) => ({
+            dots: page.dots.filter((d) => ids.includes(d.id)).map((d) => d.id).sort(),
+            links: links.filter((l) => ids.includes(l.source) && ids.includes(l.target)).map((l) => `${l.source} ${l.target}`).sort(),
+          });
+          for (const old of before.blobs) {
+            const now = after.blobs.find((b) => b.id === old.id);
+            if (!now || JSON.stringify(inside(before, old.noteIds, w.links)) !== JSON.stringify(inside(after, now.noteIds, changed.links))) continue;
+            for (const dot of before.dots.filter((d) => old.noteIds.includes(d.id))) {
+              const at = after.dots.find((d) => d.id === dot.id)!;
+              expect([at.x - now.x, at.y - now.y].map((v) => v / after.spacing), `seed ${seed} ${what} ${dot.id}`)
+                .toEqual([expect.closeTo(0 + (dot.x - old.x) / before.spacing, 6), expect.closeTo((dot.y - old.y) / before.spacing, 6)]);
+            }
           }
         }
       }
@@ -185,7 +191,7 @@ describe("the workspace graph's pages", () => {
     const links: Link[] = [{ source: "a1", target: "b1" }, { source: "b1", target: "a2" }, { source: "a1", target: "a2" }];
     const tree = buildTree(notes);
     const whole = drawPage({ tree, links, nameOf: (id) => id, key: null, area: SCREENS[1], px: 14 });
-    expect(whole.lines.filter((l) => l.kind === "bundle")).toEqual([{ a: "A", b: "B", kind: "bundle", count: 2 }]);
+    expect(whole.lines.filter((l) => l.kind === "cross")).toEqual([{ a: "a1", b: "b1", kind: "cross" }, { a: "b1", b: "a2", kind: "cross" }]);
     const folder = drawPage({ tree, links, nameOf: (id) => id, key: "A", area: SCREENS[1], px: 14 });
     expect(folder.portals.map((p) => [p.id, p.count])).toEqual([["B", 2]]);
     expect(folder.names.map((n) => n.id).sort()).toEqual(["a1", "a2"]);
@@ -199,7 +205,7 @@ describe("the workspace graph's pages", () => {
         const before = draw(w, area, folder);
         const grown = { ...w, notes: [...w.notes, { id: "zz-new", parentId: folder, createdAt: "999999" }] };
         const after = draw(grown, area, folder, before.memory);
-        for (const dot of before.dots.filter((d) => d.own && !d.links)) {
+        for (const dot of before.dots.filter((d) => d.own)) {
           const now = after.dots.find((d) => d.id === dot.id)!;
           expect(Math.hypot(now.x - dot.x, now.y - dot.y), `seed ${seed} ${dot.id}`).toBeLessThan(0.5);
         }
@@ -297,7 +303,9 @@ describe("the workspace graph's pages", () => {
     const area = { width: 1440, height: 780 };
     let share = 0;
     for (const seed of SEEDS) {
-      const w = workspace(seed, 5, 3);
+      // Every note linked, so that every one is drawn and counts towards its group's size.
+      const some = workspace(seed, 5, 3);
+      const w = { ...some, links: some.notes.slice(1).map((n, i) => ({ source: some.notes[i].id, target: n.id })) };
       const page = draw(w, area);
       expectClear(page, area, seed);
       const ys = page.blobs.map((b) => b.box.y);

@@ -47,9 +47,9 @@ try {
   for (let i = 0; i < 60; i++) { const st = await api("/api/browser-app/state"); if (!st.json.unsaved && st.json.lastSavedAt !== null) break; await page.waitForTimeout(400); }
   await page.goto(`${site.base}?view=notes&node=${id}`);
   await page.getByText("二分搜尋每次砍半").first().waitFor({ timeout: 60_000 }).catch(() => {});
-  // 本篇的段落 is at the bottom of 「有關」, folded.
-  await page.locator(".note-margin-fold").first().click({ timeout: 10_000 }).catch(() => {});
-  const panel = page.locator(".note-margin-paragraphs");
+  // 段落 is a row near the bottom of 「有關」, folded.
+  await page.locator(".note-margin-row[title=段落], .note-margin-row", { hasText: /^段落$/ }).first().click({ timeout: 10_000 }).catch(() => {});
+  const panel = page.locator(".note-margin-list .info-paragraphs");
   const shown = await panel.waitFor({ timeout: 20_000 }).then(() => true).catch(() => false);
   check(engine === "chromium" ? "the info panel shows 本篇的段落" : "本篇的段落 on the phone-size window (reported)", engine === "chromium" ? shown : true, shown ? "visible" : "not on this layout");
   if (shown) {

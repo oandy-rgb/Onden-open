@@ -17,6 +17,8 @@ export type BodyCommit = {
   markdown: string;
   /** The domain event that wrote it. Event ids grow in commit order, so a listener can tell which of two notices is newer. */
   eventId: string;
+  /** The AI that wrote it, when one did: a live room shows it (modules/collab). */
+  byAi?: { actorId: string; name: string };
   /** The editor's own ChangeSet, when the writer sent one (unverified, see blockAnchors/changes.ts). */
   bodyChange?: EditorBodyChange;
 };

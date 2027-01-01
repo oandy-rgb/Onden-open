@@ -2,19 +2,16 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { AttrWriteHandlers } from "./NoteTagCards";
 import type { ContentNode, NodeAttribute, Tag } from "../lib/api";
 import { addToast, useTagRows, useAllNodes } from "../lib/appStore";
-import { propertyWriter, tagSchemaWriter } from "../lib/data";
+import { propertyWriter, tagPath, tagSchemaWriter } from "../lib/data";
 import { useT } from "../lib/i18n";
-import { agoLabel } from "../lib/timeLabels";
 import { appliedNoteTags, hiddenTags, nodeHasTag, tagMembers } from "../lib/nodeTags";
 import { isSystemTag } from "../lib/systemNodes";
 import { tagFields } from "../lib/tagFields";
 import { namesTakenAround } from "../lib/tagFieldEdits";
 import { withPromotedField } from "../lib/tagFieldEdits";
-import { requestTagFields } from "../lib/tagPageRequest";
 import { capabilitiesFor, useIsOwner } from "../lib/capabilities";
 import { useLocalHostOpening } from "../lib/localOnlyStatus";
 import NodeAttributesPanel from "./NodeAttributesPanel";
-import TagCardTop from "./TagCardTop";
 import "./NoteTagCards.css";
 import "./InfoTagsTab.css";
 import { byUpdatedDesc } from "../lib/noteOrder";
@@ -22,9 +19,9 @@ import { displayTitle } from "../lib/noteLabel";
 import { Pressable } from "./ui";
 import { TAG_NODE_TYPE } from "@onden/markdown/contract";
 
-// The info panel's 「標籤」 tab: one card per tag the note carries — its fields
-// (values only; a tag's structure is edited on its page), the functions it
-// brings and the other notes with the tag. The cards of function/module tags
+// The info panel's 「標籤」 tab: one card per tag the note carries — its name and
+// count (they open its page, where everything else about the tag is), its
+// fields (values only) and a few other notes with the tag. The cards of function/module tags
 // (schema_module) are left out, as in the sidebar tag tree. Properties no tag
 // has a field for show once below the cards, each with a way to make it a
 // field of one of the note's tags. NodeAttributesPanel draws the fields.
@@ -71,36 +68,24 @@ export default function InfoTagsTab({ node, canEdit, onOpen, onAttrUpsert = prop
     return out;
   }, [cardTags, tags, nodes, node.id]);
 
+  // Its name and how many notes have it: everything else about the tag is on its page.
   const head = (tag: Tag) => (
-    <>
-      <TagCardTop tag={tag} onOpenTag={onOpen} />
-      {canEditTags && (
-        <Pressable type="button" className="info-tag-edit tap-target" onClick={() => { requestTagFields(tag.id); onOpen(tag.id); }}>
-          {t("Edit the fields of #{name} →", { name: tag.name })}
-        </Pressable>
-      )}
-    </>
+    <Pressable type="button" className="info-tag-head phone-list-text" title={t("Open tag settings")} onClick={() => onOpen(tag.id)}>
+      <span className="info-tag-name">#{tagPath(tags, tag.id) || tag.name}</span>
+      <span className="info-tag-muted">{near.get(tag.id)?.total}</span>
+    </Pressable>
   );
 
   const foot = (tag: Tag) => {
-    const sameTag = near.get(tag.id);
-    return sameTag && sameTag.latest.length > 0 ? (
-      <div className="info-tag-near">
-        <h3 className="info-tag-near-title phone-small-label">{t("Notes with this tag")}</h3>
-        <ul>
-          {sameTag.latest.map((other) => (
-            <li key={other.id}>
-              <Pressable type="button" className="info-tag-near-note tap-target" onClick={() => onOpen(other.id)}>
-                <span className="info-tag-near-name phone-list-text">{displayTitle(other.title)}</span>
-                <span className="info-tag-muted phone-small-label">{agoLabel(other.updated_at)}</span>
-              </Pressable>
-            </li>
-          ))}
-        </ul>
-        <Pressable type="button" className="info-tag-all tap-target" onClick={() => onOpen(tag.id)}>
-          {t("See all {n} →", { n: sameTag.total })}
-        </Pressable>
-      </div>
+    const latest = near.get(tag.id)?.latest ?? [];
+    return latest.length > 0 ? (
+      <ul className="info-tag-near" aria-label={t("Notes with this tag")}>
+        {latest.map((other) => (
+          <li key={other.id}>
+            <Pressable type="button" className="info-tag-near-note phone-list-text" onClick={() => onOpen(other.id)}>{displayTitle(other.title)}</Pressable>
+          </li>
+        ))}
+      </ul>
     ) : null;
   };
 

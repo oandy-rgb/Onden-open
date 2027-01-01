@@ -14,14 +14,13 @@
 
 .workspace-graph-blob { fill: color-mix(in srgb, var(--ac-ink) 7%, var(--ac-bg)); }
 .workspace-graph-blob.is-lit { fill: color-mix(in srgb, var(--ac-accent) 16%, var(--ac-bg)); }
-.workspace-graph-dot { fill: color-mix(in srgb, var(--ac-faint) 60%, var(--ac-bg)); }
 .workspace-graph-dot.is-linked { fill: var(--ac-ink); }
 .workspace-graph-dot.is-tag { fill: var(--ac-info); }
 .workspace-graph-dot.is-open, .workspace-graph-dot.is-lit { fill: var(--ac-accent); }
 .workspace-graph-dot.is-dim { fill: color-mix(in srgb, var(--ac-ink) 22%, var(--ac-bg)); }
 
 .workspace-graph-line { fill: none; stroke: color-mix(in srgb, var(--ac-faint) 55%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.workspace-graph-line.is-bundle { stroke: color-mix(in srgb, var(--ac-accent) 55%, transparent); }
+.workspace-graph-line.is-cross, .workspace-graph-line.is-bundle { stroke: color-mix(in srgb, var(--ac-accent) 55%, transparent); }
 .workspace-graph-line.is-tag { stroke: var(--ac-info); stroke-dasharray: 2 4; stroke-linecap: round; }
 .workspace-graph-line.is-folder { stroke: color-mix(in srgb, var(--ac-muted) 45%, transparent); }
 .workspace-graph-line.is-lit { stroke: var(--ac-accent); stroke-width: 1.6; }
@@ -73,6 +72,8 @@
 }
 
 .workspace-graph-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--ac-space-8) var(--ac-space-8); }
+/* The list in the picture's place. */
+.workspace-graph-canvas > .workspace-graph-list { position: absolute; inset: 0; }
 .workspace-graph-group-name {
   margin: var(--ac-space-8) 0 0;
   color: var(--ac-muted);

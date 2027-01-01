@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-li
 import { EditorView } from "@codemirror/view";
 import ContextMenu from "../components/ContextMenu";
 import NodeInspector from "../components/NodeInspector";
+import { NoteFunctionItems } from "../components/NoteFunctionItems";
 import MarkdownEditor from "../components/MarkdownEditor";
 import { useCommandPalette } from "../hooks/useCommandPalette";
 import { usePaletteState } from "../hooks/usePaletteState";
@@ -18,6 +19,7 @@ import { getCompletions, applyCompletion, type SlashItem } from "../lib/editorCo
 import { setLocalePref } from "../lib/i18n";
 import { ALL_MODULES, SLASH_INSERTS, NOTE_COMMANDS } from "../modules";
 import { Quote } from "lucide-react";
+import { noteIsReviewCard } from "../modules/review/noteCardStatus";
 import { skillsModule } from "../modules/skills";
 import { ownerData } from "./ownerData";
 import type { Space } from "../lib/spaces";
@@ -29,7 +31,7 @@ await loadNoteFunctionModules();
 // What it shed is still somewhere else; these tests lock where:
 //   pin, colour, rename … the sidebar's context menu and ⌘K (>)
 //   image … the `/` menu · writing mode … ⌘K (and the editor toolbar)
-//   module commands … the info panel's ＋ and ⌘K
+//   module commands … a group of their own in ⋯ (NoteFunctionItems) and ⌘K
 //   a module's `/` text … the `/` menu (and ⌘K) · new skill … ⌘K
 
 const rect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) };
@@ -168,7 +170,7 @@ describe("still in ⌘K (>)", () => {
   });
 });
 
-describe("New skill is a ⌘K command, not a row of the info panel", () => {
+describe("New skill is a ⌘K command, not a row of the note's ⋯", () => {
   it("is a note command without a row, so only the palette lists it", () => {
     const command = skillsModule.noteCommands!.find((c) => c.label === "New skill")!;
     expect(command.row).toBeUndefined();
@@ -217,35 +219,34 @@ describe("the / menu", () => {
   });
 });
 
-describe("the info panel's ＋", () => {
-  const panel = (node: ContentNode, props: Partial<React.ComponentProps<typeof NodeInspector>> = {}) => {
-    const view = render(<NodeInspector node={node} onSelectNode={() => {}} onRunNoteCommand={vi.fn()} {...props} />);
-    const add = screen.queryByRole("button", { name: "Actions for this note" });
-    if (add) fireEvent.click(add);
-    return view;
-  };
-  const offered = () => [...document.querySelectorAll(".note-margin-action-label")].map((el) => el.textContent ?? "");
+describe("what the modules offer on a note (its ⋯), and what 「有關」 says", () => {
+  const panel = (node: ContentNode, { onRun = vi.fn(), onFull = vi.fn() } = {}) => render(<>
+    <NodeInspector node={node} onSelectNode={() => {}} onOpenFullRelations={onFull} />
+    <NoteFunctionItems node={node} nav={{ openNote: vi.fn(), setMode: vi.fn(), openCanvas: vi.fn() }} run={onRun} />
+  </>);
+  const offered = () => screen.getAllByRole("menuitem").map((el) => el.textContent ?? "");
 
   it("offers what could be done with a note no module has anything to do with", async () => {
     const plain = mk("n1", { markdown: "just a sentence" });
     seed([plain], ["review", "skills", "slides"]);
     panel(plain);
-    // The modules' files are loaded when the panel opens. Playing a note as slides and turning it into a skill are offered.
-    await vi.waitFor(() => expect(offered().join()).toMatch(/Slides/));
-    expect(offered().join()).toContain("Skills");
-    expect(document.querySelector(".note-margin-prose")!.textContent).toBe("");
+    // A note is played from its 「簡報」 tab and the palette, not from here (owner, 2027-01-01).
+    expect(offered().join()).not.toMatch(/slides/i);
+    expect(offered()).toContain("Use as a skill");
+    expect(document.querySelector(".note-margin-list")!.textContent).toBe("");
   });
 
-  it("says how the note stands for the commands that apply, and runs one from the ＋", async () => {
+  it("offers the commands that apply, says nothing of them in 「有關」, and runs one", async () => {
     const body = "Q: One?\nA: Yes.\nQ: Two?\nA: No.\nQ: Three?\nA: Maybe.";
     const note = mk("n1", { markdown: body });
     seed([note], ["review", "slides"]);
     const onRun = vi.fn();
-    panel(note, { onRunNoteCommand: onRun });
-    await vi.waitFor(() => expect(document.querySelector(".note-margin-prose")!.textContent).toBe("3 Q&A pairs in this note."));
+    panel(note, { onRun });
+    await screen.findByRole("menuitem", { name: /Make cards/ });
+    expect(document.querySelector(".note-margin-list")!.textContent).toBe("");
     // Not about this note: no "Review".
-    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Make cards/ }));
+    expect(screen.queryByRole("menuitem", { name: /^Review/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Make cards/ }));
     expect(onRun.mock.calls[0]![0]).toMatchObject({ id: "a-extract-cards" });
   });
 
@@ -254,8 +255,8 @@ describe("the info panel's ＋", () => {
     const deck = mk("deck", { markdown: "" });
     seed([deck, mk("c1", { parent_id: "deck" })], ["review"]);
     const onRun = vi.fn();
-    panel(deck, { onRunNoteCommand: onRun });
-    fireEvent.click(await screen.findByRole("button", { name: /^Review/ }));
+    panel(deck, { onRun });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Review/ }));
     expect(onRun).toHaveBeenCalledTimes(1);
     expect(onRun.mock.calls[0]![0]).toMatchObject({ id: "a-review-here" });
   });
@@ -264,46 +265,64 @@ describe("the info panel's ＋", () => {
     const asked = vi.spyOn(reads.modules.review, "resource").mockResolvedValue({ card: true, node_id: "own" } as never);
     const own = mk("own");
     seed([own], ["review"]);
-    panel(own);
-    expect(await screen.findByRole("button", { name: /^Review/ })).toBeInTheDocument();
+    // The note's header asks as the note opens (NoteCardPrefetch): the answer is there by the time ⋯ is.
+    noteIsReviewCard("own");
+    await vi.waitFor(() => expect(noteIsReviewCard("own")).toBe(true));
     expect(asked).toHaveBeenCalledWith("/api/review/cards/own");
+    panel(own);
+    expect(screen.getByRole("menuitem", { name: /^Review/ })).toBeInTheDocument();
     cleanup();
     asked.mockResolvedValue({ card: false, node_id: "paras" } as never);
     const paragraphs = mk("paras", { markdown: "What is a register? {#複習}\n\nOther text." });
     seed([paragraphs], ["review"]);
     panel(paragraphs);
-    expect(await screen.findByRole("button", { name: /^Review/ })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: /^Review/ })).toBeInTheDocument();
     cleanup();
     const plain = mk("plain", { markdown: "Nothing here {#idea}" });
     seed([plain], ["review"]);
     panel(plain);
     await act(async () => {});
-    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Review/ })).toBeNull();
   });
 
-  it("a module that is not imported adds nothing", async () => {
+  it("a module that is not imported adds nothing", () => {
     const note = mk("n1", { markdown: "Q: One?\nA: Yes." });
     seed([note], []);
     panel(note);
-    expect(offered()).toEqual(["Full relations"]);
+    expect(screen.queryAllByRole("menuitem")).toEqual([]);
+    expect(screen.queryAllByRole("separator").filter((el) => !el.closest(".overview-activity"))).toEqual([]);
     expect(screen.queryByText(/Q&A pairs/)).toBeNull();
   });
 
-  it("shows nothing for a board's card (the note's text is not on screen)", () => {
+  it("「完整關係」 is the last row of 「有關」, for a note that has relations", () => {
+    const note = mk("n1", { markdown: "Body" });
+    const onFull = vi.fn();
+    seed([note], []);
+    panel(note, { onFull });
+    expect(screen.queryByRole("button", { name: "Full relations" })).toBeNull();
+    cleanup();
+    seed([note, mk("under", { parent_id: "n1" })], []);
+    panel(note, { onFull });
+    const link = screen.getByRole("button", { name: "Full relations" });
+    expect([...document.querySelectorAll(".note-margin button")].at(-1)).toBe(link);
+    expect(screen.queryByText("Nothing relates to this note yet.")).toBeNull();
+    fireEvent.click(link);
+    expect(onFull).toHaveBeenCalledWith("n1");
+  });
+
+  it("「有關」 shows nothing for a board's card (the note's text is not on screen)", () => {
     const note = mk("n1", { markdown: "Q: One?\nA: Yes." });
     seed([note], ["review"]);
-    panel(note, { noHeadings: true });
-    expect(screen.queryByRole("button", { name: "Actions for this note" })).toBeNull();
+    render(<NodeInspector node={note} onSelectNode={() => {}} noHeadings />);
     expect(document.querySelector(".note-margin")).toBeNull();
   });
 });
 
 describe("one module list for everyone", () => {
-  it("every note command with a row has a verb and a sentence", () => {
+  it("every note command with a row has a verb", () => {
     for (const { command } of NOTE_COMMANDS) {
       if (!command.row) continue;
       expect(command.row.action).toBeTruthy();
-      expect(typeof command.row.describe(mk("n"), "")).toBe("string");
     }
     expect(ALL_MODULES("review")).toBe(true);
   });

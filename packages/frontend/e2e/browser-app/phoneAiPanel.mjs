@@ -239,10 +239,10 @@ try {
 
   // System Back (the browser's close request, which Playwright cannot send) is covered in src/test/phoneAiPanel.test.tsx.
 
-  // The Info button opens the info sheet, with its 「有關｜AI」 tabs; it takes the AI bar's place while open.
+  // The Info button opens the column 「有關」 from the right edge, over the AI bar. The AI has one way in on the phone: its own button.
   await page.getByRole("button", { name: "資訊" }).first().tap();
-  await page.locator(".note-info-sheet").waitFor({ timeout: 15_000 });
-  check("the info sheet has the AI tab and covers the AI bar", (await page.getByRole("tab", { name: "AI" }).count()) === 1 && (await page.locator(".phone-ai").count()) === 0);
+  await page.locator(".ui-drawer").waitFor({ timeout: 15_000 });
+  check("the info column has no AI in it", (await page.locator(".ui-drawer").getByRole("tab").count()) === 0 && (await page.locator(".ui-drawer").getByRole("textbox", { name: "問 AI" }).count()) === 0);
   await shot("7-info");
   check("no page errors (400px)", errors.length === 0, errors.join(" | "));
   await context.close();

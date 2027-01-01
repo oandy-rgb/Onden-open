@@ -104,8 +104,7 @@ describe("「當成技能」: off in the ⋯ menu, on in the info panel", () => 
     const { container } = render(<Switches note={note} />);
     expect(container.textContent).toBe("");
     const command = NOTE_COMMANDS.find(({ command }) => command.id === "switch-skills")!.command;
-    // Off, it is a row under 「還能用在這則」 in the 功能 tab (no tie to the note yet), not a ⋯ menu item.
-    expect(command.row?.related?.(note, "")).toBe(false);
+    expect(command.row).toEqual({ action: "Use as a skill", hint: "Let your AI use this note as a skill" });
     expect(command.available!(note, note.markdown ?? "", { online: true })).toBe(true);
     await command.run({ node: note, open: vi.fn(), openNode: vi.fn(), refresh: vi.fn() });
     await waitFor(() => expect(tagWriter.apply).toHaveBeenCalledWith("n1", SKILL_TAG.id));

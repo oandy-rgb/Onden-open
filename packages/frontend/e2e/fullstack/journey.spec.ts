@@ -53,7 +53,7 @@ test("journey captures", async ({ page }) => {
     await page.keyboard.press("Escape");
   }
 
-  // j4 — publish from the info panel's publish row: is "Publish" readable as a button?
+  // j4 — publish from 「網站發布」 of the note's ⋯: is "Publish" readable as a button?
   if (await page.locator(".notes-inspector-toggle").count()) {
     const { mark, unpublish } = await openPublishRow(page);
     await mark.scrollIntoViewIfNeeded();

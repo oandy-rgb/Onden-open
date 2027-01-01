@@ -587,6 +587,8 @@ const SERVER_SENTENCE_MESSAGES: Record<string, string> = {
  *  a malformed request can trigger (a missing or misshapen field). */
 const SERVER_SENTENCE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^Failed to fetch feed:/, "Couldn't read a subscription at that address. Check that it is an RSS or Atom address."],
+  // Said to an AI whose tool call wrote one paragraph (services/agentTools/updateNode.ts, paragraphEdit.ts): what to send instead.
+  [/^replace_paragraph:|Send the whole note with markdown and base_markdown: it is saved as a suggestion\.$/, INVALID],
   [/^Failed to load the page:/, "Couldn't load that page."],
   [/^unknown module:/, "That feature doesn't exist."],
   [/^module cannot be turned off:/, "That feature can't be turned off."],

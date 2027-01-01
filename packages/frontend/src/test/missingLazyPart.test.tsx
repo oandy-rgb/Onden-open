@@ -1,7 +1,7 @@
 // A part of the boot shell that loads on use (the device notices' wording, the open ⋯ of a note) may not be on this
 // device yet: offline before the warm-up fetched it. Missing, it must leave the rest of the app where it is, not hand
 // the failure to the app-wide error screen.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const { missing } = vi.hoisted(() => ({
@@ -16,12 +16,15 @@ import DeviceNotices from "../components/DeviceNotices";
 import NoteActions from "../components/NoteActions";
 import { resetAppState, useAppSelector } from "../lib/appStore";
 import { noteActionList, noteActionView } from "../lib/data";
+import { loadNoteFunctionModules } from "./helpers/noteFunctionModules";
 
 function Toasts() {
   const toasts = useAppSelector((s) => s.toasts);
   return <ul>{toasts.map((toast) => <li key={toast.id} data-testid="toast">{toast.message}</li>)}</ul>;
 }
 
+// (the ⋯ loads them beside its own file)
+beforeAll(loadNoteFunctionModules);
 afterEach(() => { cleanup(); resetAppState(); vi.restoreAllMocks(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });

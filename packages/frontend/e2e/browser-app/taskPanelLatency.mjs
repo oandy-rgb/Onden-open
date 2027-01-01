@@ -51,7 +51,7 @@ try {
     await page.locator(".note-margin").first().waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1_000);
     // The panel says nothing about tasks until the note has a task.
-    const countOf = () => page.evaluate(() => /(\d+) 個任務/.exec(document.querySelector(".note-margin-prose")?.textContent ?? "")?.[1] ?? null);
+    const countOf = () => page.evaluate(() => /(\d+) 個任務/.exec(document.querySelector(".note-margin-list")?.textContent ?? "")?.[1] ?? null);
     if ((await countOf()) !== null) throw new Error("the note already shows a task count");
     // Watch for the count from inside the page, so the time is the page's own and not a polling interval.
     await page.evaluate(({ id, holdSync }) => {
@@ -82,7 +82,7 @@ try {
       window.__lastKeyAt = 0; window.__countAt = 0;
       addEventListener("keydown", () => { window.__lastKeyAt = performance.now(); }, true);
       const seen = () => {
-        if (!window.__countAt && /(^|\D)1 個任務/.test(document.querySelector(".note-margin-prose")?.textContent ?? "")) {
+        if (!window.__countAt && /(^|\D)1 個任務/.test(document.querySelector(".note-margin-list")?.textContent ?? "")) {
           window.__countAt = performance.now();
           window.__releaseSync();
         }

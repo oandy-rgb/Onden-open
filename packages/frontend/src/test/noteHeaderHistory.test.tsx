@@ -27,7 +27,6 @@ const node: ContentNode = { id: "a", title: "Note", slug: "a", markdown: "Saved"
 const versions = [{ id: "v1", title: "Note", markdown: "Older body", changed_at: minutesAgo(30), actor_name: "Ada", actor_type: "user", saves: 2 }];
 const noteActions = {
   exportNote: async () => true, copyMarkdown: async () => true, exportBusy: false,
-  runNoteCommand: () => {},
 };
 
 function host(nodeVersions = versions) {

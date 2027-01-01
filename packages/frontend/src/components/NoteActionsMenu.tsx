@@ -8,6 +8,7 @@ import { addToast } from "../lib/appStore";
 import { Menu, MenuItem, MenuSeparator, type PopoverState } from "./ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import type { NoteActionsProps } from "./NoteActions";
+import { NoteFunctionItems } from "./NoteFunctionItems";
 import { StartElsewhereMenuItem } from "./StartElsewhereMenuItem";
 
 // The note's counts pull in the Markdown parser, so the block is loaded when the menu opens.
@@ -122,6 +123,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
                 <MenuItem onSelect={props.onDuplicate}>{t(actions.label("duplicate"))}</MenuItem>
               </div>
             )}
+            {props.functions && <NoteFunctionItems sheet {...props.functions} />}
             {showDelete && (
               <div className="note-sheet-group">
                 <MenuItem danger onSelect={props.onDelete}>{t(actions.label("delete"))}</MenuItem>
@@ -172,6 +174,7 @@ export default function NoteActionsMenu({ popover: actionMenu, phone, onClose, .
               </div>
             )}
             {showTextStyle && <MenuItem onSelect={() => openTextStyle(actionMenu.anchor.current)}>{t(actions.label("text-style"))}</MenuItem>}
+            {props.functions && <NoteFunctionItems {...props.functions} />}
             {showDelete && (
               <>
                 <MenuSeparator />

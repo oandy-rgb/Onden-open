@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { clickIntoEditor } from "./helpers/editorFocus.mjs";
 import { backendDir, PASSWORD, sleep, startPeerRig, until } from "./helpers/peerRig.mjs";
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -156,10 +157,16 @@ try {
   await synced();
   await page().reload();
   await page().getByText("剛打完字", { exact: true }).first().click();
-  await page().locator(".cm-content").first().click();
-  await page().keyboard.press("Control+End");
+  const editor = page().locator(".cm-content").first();
   const justTyped = `typed-${Date.now()}`;
-  await page().keyboard.type(`\n${justTyped}`);
+  // press only once the editor shows the words
+  await until(async () => {
+    if ((await editor.innerText()).includes(justTyped)) return true;
+    await clickIntoEditor(editor);
+    await page().keyboard.press("Control+End");
+    await page().keyboard.type(`\n${justTyped}`);
+    return (await editor.innerText()).includes(justTyped);
+  }, 30_000);
   const answer = await press();
   const onServer = markdownOf(await phone.call(`/api/nodes/${typed.id}`))?.includes(justTyped) === true;
   console.log(`      it answered: ${answer}; the server has the typed words when it answered: ${onServer}`);
@@ -299,6 +306,7 @@ try {
     const got = await press();
     console.log(`      press ${time}: ${await said()}`);
     check(`put back to before the pairing, press ${time}: not erasable`, got === "blocked" && (await dialog().getByRole("button", { name: "清掉這台的那份" }).count()) === 0);
+    check(`…and it says the server does not know this device, not that it removed it`, (await said()).includes("你的伺服器不認得這台") && !(await said()).includes("移出"), await said());
     await close();
   }
   check("the words are still here", await deviceHasNote(only));
@@ -307,28 +315,33 @@ try {
 }
 
 // ── off the list and the erase refused by the browser: what the reopened page says, in a browser profile of its own ──
-cut(null);
-try {
-  console.log("\n── the server's list removed this browser, the erase is refused, the page is reopened");
+// Both places the copy can be kept: OPFS (the usual one) and IndexedDB (a browser without it).
+const refuseErasing = {
+  opfs: () => { FileSystemDirectoryHandle.prototype.removeEntry = () => Promise.reject(new DOMException("refused by this test", "NoModificationAllowedError")); },
+  indexeddb: () => { IDBObjectStore.prototype.clear = () => { throw new DOMException("refused by this test", "UnknownError"); }; },
+};
+for (const [store, query] of [["opfs", ""], ["indexeddb", "?store=indexeddb"]]) try {
+  cut(null);
+  console.log(`\n── the server's list removed this browser, the erase is refused (${store}), the page is reopened`);
   await rig.context.close().catch(() => undefined);
   await rig.newProfile();
-  // without OPFS the copy is in IndexedDB, where an erase the browser refuses is reported (the OPFS store drops such errors)
-  await join_("?store=indexeddb");
+  await join_(query);
   const before = await listed();
   const kept = await note("device", "清不掉之前寫的");
   await synced();
   check("the password is asked", (await press()) === "password", await said());
-  // the browser refuses every removal of a saved file or database row inside the worker, as a broken storage would
-  // the browser refuses to clear any store inside the worker, as a broken storage would
-  for (const worker of page().workers()) {
-    await worker.evaluate(() => {
-      IDBObjectStore.prototype.clear = () => { throw new DOMException("refused by this test", "UnknownError"); };
-    });
-  }
+  // the browser refuses every removal inside the worker, as a broken storage would
+  for (const worker of page().workers()) await worker.evaluate(refuseErasing[store]);
   await eraseWith(PASSWORD);
   await dialog().getByText("已經移出清單，但這台的資料還沒清掉。").waitFor({ timeout: 90_000 });
   console.log(`      it says: ${await said()}`);
   check("refused erase: off the list, the copy still here", (await listed()) === before - 1 && (await storageHolding(kept.word)).length > 0);
+  // a narrower window draws Settings as another screen: the dialog stands outside it
+  const wide = page().viewportSize();
+  await page().setViewportSize({ width: 390, height: 780 });
+  await sleep(500);
+  check("the window narrows: the dialog is still there", await dialog().getByRole("button", { name: "重新打開" }).isVisible());
+  await page().setViewportSize(wide);
   await dialog().getByRole("button", { name: "重新打開" }).click();
   await until(async () => (await device("/api/peer/hub")).json?.state === "joined", 120_000);
   check("reopened: the words are here", await deviceHasNote(kept));
@@ -344,7 +357,6 @@ try {
   check("…nothing erased, the server never got it", (await deviceHasNote(since)) && !(await onCentre(since.id)));
 } catch (error) {
   check("the run finished", false, String(error?.stack ?? error).slice(0, 800));
-} finally {
-  rmSync(folder, { recursive: true, force: true });
-  await rig.finish();
 }
+rmSync(folder, { recursive: true, force: true });
+await rig.finish();

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Globe } from "lucide-react";
+import { NoteMarginRow } from "../../components/NoteMarginRow";
 import { hasChildNote, useOnline } from "../../lib/appStore";
 import { reads } from "../../lib/data";
 import { useT } from "../../lib/i18n";
@@ -7,11 +9,11 @@ import type { NoteHeaderActionProps } from "../types";
 import { siteStanding } from "./publishBlocker";
 
 const listeners = new Set<() => void>();
-/** The site was just published from here: the sentence asks again (the note itself did not change). */
+/** The site was just published from here: the row asks again (the note itself did not change). */
 export const sitePublished = () => { for (const listener of listeners) listener(); };
 
-/** 「已發布到網站。」 in 「有關」, only once the site really serves the note (asked, so nothing while offline). */
-export default function PublishedLine({ node }: NoteHeaderActionProps) {
+/** 「已發布到網站」 in 「有關」, only once the site really serves the note (asked, so nothing while offline). */
+export default function PublishedRow({ node }: NoteHeaderActionProps) {
   const t = useT();
   const online = useOnline();
   const { spaces } = useSpaces(online);
@@ -32,5 +34,5 @@ export default function PublishedLine({ node }: NoteHeaderActionProps) {
     );
     return () => { current = false; };
   }, [onSite, online, node.id, node.updated_at, publishes]);
-  return onSite && online && published === node.id ? <span>{t("Published to the website.")}</span> : null;
+  return onSite && online && published === node.id ? <NoteMarginRow Icon={Globe} name={t("Website")} text={t("Published to the website")} /> : null;
 }

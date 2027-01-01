@@ -16,7 +16,7 @@ describe("resolveBodyConflict", () => {
 
   it("finds the kept text by its neighbours after edits elsewhere", () => {
     const body = "新的開頭\n買豆漿\n\n清單\n買豆漿\n結束\n另一行";
-    expect(findKeptText(body, region)).toBe(body.indexOf("清單\n買豆漿") + "清單\n".length);
+    expect(findKeptText(body, region)?.from).toBe(body.indexOf("清單\n買豆漿") + "清單\n".length);
   });
 
   it("falls back to a single occurrence when a neighbour changed, and gives up when it is gone or ambiguous", () => {

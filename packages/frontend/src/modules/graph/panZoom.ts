@@ -24,17 +24,24 @@ export function zoomAt(view: View, factor: number, from: Spot, to: Spot, area: A
   return clampView({ z, x: to.x - (from.x - view.x) * k, y: to.y - (from.y - view.y) * k }, area);
 }
 
-/** `onTap` gets the tapped place in the picture, `twice` when it follows another tap there; `onHover` where the
+/** Something taken hold of in the picture: told where the finger is, and when it lets go. */
+export type Hold = { move(to: Spot): void; release(): void };
+
+/** `onGrab` is asked once a drag starts, for what was under the finger then (null: the drag moves the picture).
+ *  `onTap` gets the tapped place in the picture, `twice` when it follows another tap there; `onHover` where the
  *  mouse rests (null when it leaves). `ref` goes on the element, so the wheel can be kept from scrolling the page. */
 export function usePanZoom(
   area: Area, view: View, onView: (view: View) => void,
   onTap: (at: Spot, view: View, twice: boolean, mouse: boolean) => void,
   onHover: (at: Spot | null, zoom: number) => void,
+  onGrab: (at: Spot, zoom: number, mouse: boolean) => Hold | null,
 ) {
   const [element, setElement] = useState<Element | null>(null);
   const pointers = useRef(new Map<number, Spot>());
   const [moved] = useState(() => ({ current: false }));
   const start = useRef<Spot>({ x: 0, y: 0 });
+  const held = useRef<Hold | null>(null);
+  const letGo = () => { held.current?.release(); held.current = null; };
   const lastTap = useRef<{ time: number; at: Spot }>({ time: -DOUBLE_TAP_MS, at: { x: 0, y: 0 } });
   const live = useRef(view);
   live.current = view;
@@ -67,7 +74,10 @@ export function usePanZoom(
       if (pointers.current.size === 0) {
         moved.current = e.button === 1;
         start.current = local(e);
-      } else moved.current = true;
+      } else {
+        moved.current = true;
+        letGo();
+      }
       pointers.current.set(e.pointerId, local(e));
     },
     onPointerMove(e: PointerEvent) {
@@ -85,12 +95,18 @@ export function usePanZoom(
         set(zoomAt(live.current, apart(now) / apart(before), middle(before), middle(now), area));
         return;
       }
-      if (!moved.current && Math.hypot(now.x - start.current.x, now.y - start.current.y) <= DRAG_SLOP_PX) return;
-      moved.current = true;
+      if (!moved.current) {
+        if (Math.hypot(now.x - start.current.x, now.y - start.current.y) <= DRAG_SLOP_PX) return;
+        moved.current = true;
+        held.current = onGrab(inPicture(start.current), live.current.z, e.pointerType === "mouse");
+      }
+      if (held.current) return held.current.move(inPicture(now));
       set(clampView({ ...live.current, x: live.current.x + now.x - before.x, y: live.current.y + now.y - before.y }, area));
     },
     onPointerUp(e: PointerEvent) {
-      if (!pointers.current.delete(e.pointerId) || moved.current) return;
+      if (!pointers.current.delete(e.pointerId)) return;
+      letGo();
+      if (moved.current) return;
       const at = local(e);
       const twice = e.timeStamp - lastTap.current.time < DOUBLE_TAP_MS
         && Math.hypot(at.x - lastTap.current.at.x, at.y - lastTap.current.at.y) < 30;
@@ -98,7 +114,7 @@ export function usePanZoom(
       onTap(inPicture(at), live.current, twice, e.pointerType === "mouse");
     },
     onPointerCancel(e: PointerEvent) {
-      pointers.current.delete(e.pointerId);
+      if (pointers.current.delete(e.pointerId)) letGo();
     },
   };
 }

@@ -88,11 +88,14 @@ export function packBoxes(items: readonly Item[], area: Area, fixed: readonly Bo
   return { at, missing };
 }
 
+/** As far as a lone group is pushed from the middle: past this the screen's edge stops it first. */
+const MOST_SPREAD = 8;
+
 /** A fresh cluster around the middle, pushed outwards to use the screen's shape. Scaling every centre
  *  away from the middle by the same factor (at least 1) cannot make two boxes meet. */
 function spread(items: readonly Item[], at: Map<string, Spot>, area: Area): Map<string, Spot> {
   const middle = { x: area.width / 2, y: area.height / 2 };
-  const factor = (axis: "x" | "y", size: "w" | "h", length: number) => Math.max(1, Math.min(2.6, ...items.flatMap((item) => {
+  const factor = (axis: "x" | "y", size: "w" | "h", length: number) => Math.max(1, Math.min(MOST_SPREAD, ...items.flatMap((item) => {
     const off = Math.abs((at.get(item.id)?.[axis] ?? middle[axis]) - middle[axis]);
     return off > 1 ? [(length / 2 - EDGE - item[size] / 2) / off] : [];
   })));
@@ -110,50 +113,30 @@ export function textWidth(text: string, px: number): number {
   return ems * px;
 }
 
+const NOT_FIRST = /^[)\]}）］｝」』】》〉〕,.!?:;%，。、！？：；％…]/;
+
+/** `name` on one line, or on two when it does not fit one; only what two lines cannot hold is cut. */
+export function wrapName(name: string, px: number, max: number): string[] {
+  if (textWidth(name, px) <= max) return [name];
+  const letters = graphemes(name);
+  let end = 1;
+  while (end < letters.length - 1 && textWidth(letters.slice(0, end + 1).join(""), px) <= max) end++;
+  const rest = (at: number) => letters.slice(at).join("").trimStart();
+  /** The second line neither starts with punctuation that closes what is before it, nor is one letter. */
+  const reads = (at: number) => !NOT_FIRST.test(rest(at)) && graphemes(rest(at)).length > 1;
+  // Between words where the first line has a space to break at; else one letter or more is taken down with the rest.
+  const space = letters.slice(0, end + 1).lastIndexOf(" ");
+  let cut = space > 0 && reads(space) ? space : end;
+  while (cut > 1 && !reads(cut)) cut--;
+  return [letters.slice(0, cut).join("").trimEnd(), fitText(rest(cut), px, max)];
+}
+
 /** `text`, cut with 「…」 to fit `max`. */
 export function fitText(text: string, px: number, max: number): string {
   if (textWidth(text, px) <= max) return text;
   const letters = graphemes(text);
   while (letters.length > 1 && textWidth(`${letters.join("")}…`, px) > max) letters.pop();
   return `${letters.join("")}…`;
-}
-
-// ── Points inside a blob ─────────────────────────────────────────────────────
-
-const GOLDEN = 2.39996;
-
-/** A number for each id that it keeps while others come and go (`ids` oldest first). The numbers are
- *  given out again only when more than half of them have been left empty. */
-export function assignSlots(ids: readonly string[], was: Readonly<Record<string, number>> = {}): Map<string, number> {
-  const out = new Map<string, number>();
-  const used = new Set<number>();
-  for (const id of ids) {
-    const slot = was[id];
-    if (slot === undefined || used.has(slot)) continue;
-    out.set(id, slot);
-    used.add(slot);
-  }
-  let next = 0;
-  for (const id of ids) {
-    if (out.has(id)) continue;
-    while (used.has(next)) next++;
-    out.set(id, next);
-    used.add(next);
-  }
-  if (numberSpan(out.values()) > 2 * ids.length + 8) return new Map(ids.map((id, i) => [id, i]));
-  return out;
-}
-
-export function numberSpan(slots: Iterable<number>): number {
-  let span = 0;
-  for (const slot of slots) span = Math.max(span, slot + 1);
-  return span;
-}
-
-/** Where slot `slot` sits from the middle of its blob: the same whatever else the blob holds. */
-export function dotOffset(slot: number, spacing: number): Spot {
-  const radius = spacing * Math.sqrt(slot + 0.5);
-  return { x: radius * Math.cos(slot * GOLDEN), y: radius * Math.sin(slot * GOLDEN) };
 }
 
 // ── Blobs ────────────────────────────────────────────────────────────────────
@@ -170,7 +153,7 @@ const PAD = 8;
 const BLOB_NAME_EMS = 7;
 
 export type Blob = { id: string; name: string; span: number };
-type PlacedBlob = Spot & { r: number; name: string; box: Box };
+type PlacedBlob = Spot & { r: number; lines: string[]; box: Box };
 
 export type BlobMemory = { spacing: number; at: Record<string, [number, number, number]>; merged?: string[] };
 
@@ -197,12 +180,15 @@ type BlobLayout = {
   memory: BlobMemory;
 };
 
+/** A blob's radius: `span` is the number of points drawn in it; with none it is a small disc. */
 const radiusOf = (span: number, spacing: number) => spacing * Math.sqrt(span) + RIM;
+/** Height of one line of a name, in ems. */
+export const LINE_EMS = 1.4;
 
 function boxOf(blob: Blob, spacing: number, px: number) {
   const r = radiusOf(blob.span, spacing);
-  const name = fitText(blob.name, px, BLOB_NAME_EMS * px);
-  return { r, name, w: Math.max(2 * r, textWidth(name, px)) + PAD, h: 2 * r + px * 1.4 + PAD };
+  const lines = wrapName(blob.name, px, BLOB_NAME_EMS * px);
+  return { r, lines, w: Math.max(2 * r, ...lines.map((l) => textWidth(l, px))) + PAD, h: 2 * r + px * LINE_EMS * lines.length + PAD };
 }
 
 function tryBlobs(blobs: readonly Blob[], area: Area, spacing: number, px: number, was: BlobMemory["at"], fixed: readonly Box[], yielding = false) {
@@ -223,9 +209,9 @@ function tryBlobs(blobs: readonly Blob[], area: Area, spacing: number, px: numbe
   if (placed.missing.length) return null;
   const at = items.some((i) => i.was) || fixed.length ? placed.at : spread(items, placed.at, area);
   return new Map(order.map((b) => {
-    const { r, name, w, h } = boxes.get(b.id)!;
+    const { r, lines, w, h } = boxes.get(b.id)!;
     const c = at.get(b.id)!;
-    return [b.id, { x: c.x, y: c.y - h / 2 + PAD / 2 + r, r, name, box: { x: c.x, y: c.y, w, h } }] as const;
+    return [b.id, { x: c.x, y: c.y - h / 2 + PAD / 2 + r, r, lines, box: { x: c.x, y: c.y, w, h } }] as const;
   }));
 }
 

@@ -115,69 +115,52 @@ describe("which tab opens", () => {
   });
 });
 
-describe("the ＋ of 「有關」", () => {
-  it("opens what can be done with the note, with 「完整關係」, and closes again", async () => {
-    const plain = mk("plain", { markdown: "## Intro\n" });
-    seed([plain], [book]);
-    const onOpenFullRelations = vi.fn();
-    panel(plain, { onRunNoteCommand: () => {}, onOpenFullRelations });
-    expect(screen.queryByRole("button", { name: /＋ Task/ })).toBeNull();
-    const add = screen.getByRole("button", { name: "Actions for this note" });
-    fireEvent.click(add);
-    expect(await screen.findByRole("button", { name: /＋ Task/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Full relations" }));
-    expect(onOpenFullRelations).toHaveBeenCalledWith("plain");
-    fireEvent.click(add);
-    expect(screen.queryByRole("button", { name: "Full relations" })).toBeNull();
-  });
-  it("is not there for a note shown on a board's card (no text on screen)", () => {
-    seed([dune], [book, novel, review]);
-    panel(dune, { noHeadings: true, onRunNoteCommand: () => {} });
-    expect(screen.queryByRole("button", { name: "Actions for this note" })).toBeNull();
-  });
-});
-
 describe("where 「有關」 is drawn", () => {
   it("off screen, nothing is worked out", () => {
     seed([dune], [book, novel, review]);
     panel(dune, { onScreen: false });
     expect(document.querySelector(".note-margin")).toBeNull();
   });
-  it("in a phone's bottom sheet its header holds the tabs and the ＋, and ×, Back and a followed link close it", () => {
+  const column = () => screen.getByRole("dialog", { name: "Info" });
+  it("on a phone it is a column with 「有關」 alone, AI on or off: no tabs, its name in the header, and nothing to do with the note there (that is its ⋯); ×, a tap beside it and Esc close it", () => {
+    for (const modules of [["ai"], []]) {
+      resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules } }, online: true });
+      const close = vi.fn();
+      const view = panel(dune, { drawer: close });
+      const header = column().querySelector<HTMLElement>(".ui-sheet-header")!;
+      expect(within(header).getByText("Related")).toBeInTheDocument();
+      expect(within(column()).queryByRole("tab")).toBeNull();
+      expect(within(column()).queryByRole("tabpanel")).toBeNull();
+      expect(column().querySelector(".note-margin")).not.toBeNull();
+      expect(within(header).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Close"]);
+      fireEvent.click(within(header).getByRole("button", { name: "Close" }));
+      expect(close).toHaveBeenCalledTimes(1);
+      fireEvent.pointerDown(column());
+      fireEvent.click(column());
+      expect(close).toHaveBeenCalledTimes(2);
+      fireEvent(column(), new Event("cancel", { cancelable: true })); // Esc, and Back where the browser sends it to a dialog
+      expect(close).toHaveBeenCalledTimes(3);
+      view.unmount();
+    }
+  });
+  it("a swipe to the right closes the column; to the left, or up and down, does not", () => {
     seed([dune], [book, novel, review]);
     const close = vi.fn();
-    const onSelectNode = vi.fn();
-    panel(dune, { sheet: close, onSelectNode });
-    const sheet = screen.getByRole("region", { name: "Info" });
-    expect(sheet).toHaveAttribute("data-height", "half");
-    const header = sheet.querySelector<HTMLElement>(".ui-sheet-header")!;
-    expect(within(header).getByRole("tab", { name: "Related" })).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: "Actions for this note" })).toBeInTheDocument();
-    expect(sheet.querySelector(".note-margin-bar")).toBeNull();
-    expect(sheet.querySelector(".note-margin")).not.toBeNull();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    panel(dune, { drawer: close });
+    const card = column().querySelector<HTMLElement>(".ui-drawer")!;
+    card.getBoundingClientRect = () => ({ left: 55, right: 390, top: 0, bottom: 844, width: 335, height: 844, x: 55, y: 0, toJSON: () => ({}) });
+    const swipe = (from: [number, number], to: [number, number]) => {
+      const inside = card.querySelector(".note-margin")!;
+      const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY });
+      fireEvent.touchStart(inside, { touches: [at(from)] });
+      fireEvent.touchMove(inside, { touches: [at(to)] });
+      fireEvent.touchEnd(inside, { changedTouches: [at(to)] });
+    };
+    swipe([300, 300], [150, 305]);
+    swipe([150, 300], [160, 500]);
+    expect(close).not.toHaveBeenCalled();
+    swipe([150, 300], [300, 305]);
     expect(close).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(close).toHaveBeenCalledTimes(2);
-  });
-  it("with AI off the sheet's header says 「有關」 and has no tabs: the ＋ sits in the header and still opens the list", () => {
-    resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: [] } }, online: true });
-    panel(dune, { sheet: () => {} });
-    const sheet = screen.getByRole("region", { name: "Info" });
-    expect(within(sheet).queryByRole("tablist")).toBeNull();
-    expect(within(sheet).queryByRole("tabpanel")).toBeNull();
-    expect(within(sheet).getByText("Related")).toBeInTheDocument();
-    expect(sheet.querySelector(".note-margin-bar")).toBeNull();
-    const add = within(sheet).getByRole("button", { name: "Actions for this note" });
-    expect(add.closest(".ui-sheet-header__actions")).not.toBeNull();
-    fireEvent.click(add);
-    expect(within(sheet).getByRole("list", { name: "Actions for this note" })).toBeInTheDocument();
-    expect(sheet.querySelector(".note-margin")).not.toBeNull();
-  });
-  it("the sheet is an overlay: it asks the page under it for no room", () => {
-    seed([dune], [book, novel, review]);
-    panel(dune, { sheet: () => {} });
-    expect(document.documentElement.style.getPropertyValue("--ui-dock-clearance")).toBe("");
   });
 });
 
@@ -204,19 +187,7 @@ describe("the note's tags and fields", () => {
     const card = await screen.findByRole("region", { name: "#小說" });
     await waitFor(() => expect(within(card).getAllByPlaceholderText(/^加/).length).toBeGreaterThan(0));
   });
-  it("the owner gets 「編輯 #X 的欄位 →」; a non-owner does not", async () => {
-    seed([dune], [book, novel, review], true);
-    const onSelectNode = vi.fn();
-    const first = panel(dune, { onSelectNode });
-    fireEvent.click(await screen.findByRole("button", { name: "Edit the fields of #小說 →" }));
-    expect(onSelectNode).toHaveBeenCalledWith("t-novel");
-    first.unmount();
-    seed([dune], [book, novel, review], false);
-    panel(dune);
-    await screen.findByRole("region", { name: "#小說" });
-    expect(screen.queryByRole("button", { name: /Edit the fields of/ })).toBeNull();
-  });
-  it("shows the 3 most recently changed other notes with the tag, then 「看全部 N 篇」", async () => {
+  it("shows the 3 most recently changed other notes with the tag; its name and count open its page", async () => {
     const others = [1, 2, 3, 4].map((n) => mk(`n${n}`, { title: `Note ${n}`, class_tag_ids: ["t-novel"], updated_at: `2026-10-0${n}T00:00:00Z` }));
     seed([dune, ...others], [book, novel, review]);
     const onSelectNode = vi.fn();
@@ -227,26 +198,22 @@ describe("the note's tags and fields", () => {
     expect(within(card).queryByText(/^Dune/)).toBeNull(); // not this note
     fireEvent.click(rows[0]);
     expect(onSelectNode).toHaveBeenCalledWith("n4");
-    fireEvent.click(within(card).getByRole("button", { name: "See all 5 →" }));
+    fireEvent.click(within(card).getByRole("button", { name: "#書/小說 5" }));
     expect(onSelectNode).toHaveBeenLastCalledWith("t-novel");
   });
   it("a tag with only this note has no list of others", async () => {
     seed([dune], [book, novel, review]);
     panel(dune);
     const card = await screen.findByRole("region", { name: "#小說" });
-    expect(within(card).queryByText("Notes with this tag")).toBeNull();
-    expect(within(card).queryByRole("button", { name: /See all/ })).toBeNull();
+    await within(card).findByRole("button", { name: "#書/小說 1" });
+    expect(card.querySelector(".info-tag-near")).toBeNull();
   });
-  it("shows the functions the tag brings, and nothing when it brings none", async () => {
-    const reviewing: Tag = { ...novel, effective_modules: ["skills"], schema_behaviour: { modules: { skills: { enabled: true } } } };
-    seed([dune], [book, reviewing, review]);
+  it("a tag says only its name and count: no line about what it does, no way to its settings (its page has both)", async () => {
+    seed([dune], [book, novel, review], true);
     panel(dune);
     const card = await screen.findByRole("region", { name: "#小說" });
-    expect(card).toHaveTextContent("Skills");
-    const plain = mk("plain2", { class_tag_ids: ["t-meeting"] });
-    seed([plain], [meeting]);
-    panel(plain);
-    expect(within(await screen.findByRole("region", { name: "#meeting" })).queryByText("Skills")).toBeNull();
+    expect(within(card).getAllByRole("button")[0]!.textContent).toBe("#書/小說1");
+    expect(card.textContent).not.toMatch(/Only sorts|get:|Edit the fields|Tag page/);
   });
   it("has no hint and no suggested tags on a note without tags", () => {
     const bare = mk("bare", { markdown: "# Title\n" });

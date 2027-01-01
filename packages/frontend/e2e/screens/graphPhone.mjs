@@ -10,6 +10,23 @@ const call = (page, path, method, body) => page.evaluate(async ({ path, method, 
   return r.status === 204 ? null : r.json();
 }, { path, method, body });
 
+/** Press on `from` and drag by `(dx, dy)`, still holding. */
+async function drag(page, from, dx, dy) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 12 });
+  await page.waitForTimeout(700);
+}
+const middle = async (locator) => {
+  const box = await locator.boundingBox();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+const letGo = async (page) => {
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(2500);
+};
+
 /** A finger's tap (the pages here have a mouse): the graph tells them apart. */
 const touch = (page, x, y) => page.locator(".workspace-graph-canvas svg").evaluate((svg, { x, y }) => {
   for (const type of ["pointerdown", "pointerup"]) {
@@ -22,7 +39,7 @@ export default {
   open: "?view=notes",
   steps: [
     ["打開關係圖", async (page, { base }) => {
-      const folders = { 課程: ["作業系統概論", "資料結構", "演算法", "計算機網路", "線性代數", "機率", "資料庫系統", "編譯器"], 讀書: ["原子習慣", "快思慢想", "卡片盒筆記", "重構", "寫作風格"], 專題: ["需求訪談", "版面草圖", "測試紀錄"] };
+      const folders = { 課程: ["作業系統概論", "資料結構", "演算法", "計算機網路", "線性代數", "機率", "資料庫系統", "編譯器"], 讀書: ["原子習慣", "快思慢想", "卡片盒筆記", "重構", "寫作風格"], 專題: ["需求訪談", "版面草圖", "測試紀錄"], "大三上的各種課程（試用）": ["課表", "期中考範圍"] };
       for (const [folder, notes] of Object.entries(folders)) {
         const top = await call(page, "/api/nodes", "POST", { title: folder });
         let last = "";
@@ -31,17 +48,27 @@ export default {
           last = title;
         }
       }
+      await call(page, "/api/nodes", "POST", { title: "跨資料夾的筆記本", markdown: "[[作業系統概論]] [[重構]] [[版面草圖]]" });
       await page.goto(`${base}?view=graph`);
       await picture(page);
       await settle(page);
     }],
+    ["拖著一群", async (page) => {
+      const box = await page.locator("circle.workspace-graph-blob").first().boundingBox();
+      await drag(page, { x: box.x + box.width / 2, y: box.y + 3 }, 60, 70);
+    }],
+    ["放開之後", letGo],
     ["指到或點一下「課程」那一群，線散開", async (page, { phone }) => {
       // A blob has no element of its own to name: it is found by the name written under it.
-      const box = await page.locator(".workspace-graph-name.is-folder", { hasText: "課程" }).boundingBox();
+      const box = await page.locator(".workspace-graph-name.is-folder", { hasText: /^課程$/ }).boundingBox();
       if (phone) await touch(page, box.x + box.width / 2, box.y - 12);
       else await page.mouse.move(box.x + box.width / 2, box.y - 12);
     }],
     ["打開「課程」", (page) => listed(page, /^資料夾課程/)],
+    ["拖著一個點", async (page) => {
+      await drag(page, await middle(page.locator(".workspace-graph-canvas circle.workspace-graph-dot.is-linked").first()), 70, 90);
+    }],
+    ["放開這個點", letGo],
     ["點亮一篇", async (page, { phone }) => {
       const box = await page.locator(".workspace-graph-canvas circle.workspace-graph-dot.is-linked").first().boundingBox();
       if (phone) await touch(page, box.x + box.width / 2, box.y + box.height / 2);

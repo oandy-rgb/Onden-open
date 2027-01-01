@@ -564,7 +564,11 @@ describe.skipIf(!isTestDatabase())("pairing a device (transport batch 8)", () =>
       const id = (await q<{ id: string }>(`SELECT id::text FROM sync_peers WHERE peer_node = $1`, [device.node])).rows[0]!.id;
       const removed = await call(`/api/peer/devices/${id}`, owner(), { method: "DELETE" });
       expect([removed.status, removed.json], removed.text).toEqual([200, { removed: true }]);
-      expect((await call("/api/peer/snapshot", { bearer: device.credential })).status).toBe(401);
+      // the removed device's own credential is told it was removed; any other unknown one learns only that it is not taken
+      const told = await call("/api/peer/snapshot", { bearer: device.credential });
+      expect([told.status, told.json.error]).toEqual([401, "peer_revoked"]);
+      const other = await call("/api/peer/snapshot", { bearer: `ondp_${randomBytes(32).toString("base64url")}` });
+      expect([other.status, other.json.error]).toEqual([401, "unauthorized"]);
 
       // the same node asks to be added again: refused at the request (this centre knows the node) or, if a request slipped in, at the owner's confirmation
       const before = await pairingState();

@@ -15,6 +15,7 @@ import { createNote } from "../services/noteCreate.js";
 import { updateNode } from "../services/nodeUpdate.js";
 import { listBlockCitations } from "../services/blockCitations.js";
 import { ensureBlockAnchor } from "../services/blockAnchors/index.js";
+import { createBlockLink } from "../services/blockLinks.js";
 import type { ActorCtx } from "../types.js";
 import { persistActor } from "./helpers/persistActor.js";
 import { adminOnlySpace, joinDefaultSpace, putInSpace } from "./helpers/spaceFixtures.js";
@@ -106,6 +107,41 @@ describe.skipIf(!isTestDb)("block citations (DB)", () => {
     expect(await citations(randomUUID())).toEqual([]);
   });
 
+  /** Binds a part link `[[target/開頭]]` from `source` to the paragraph of `target` that contains `needle`. */
+  const partLink = async (source: string, target: string, needle: string) => {
+    const markdown = (await q<{ markdown: string }>(`SELECT markdown FROM content_nodes WHERE id = $1`, [target])).rows[0]!.markdown;
+    return createBlockLink({ workspaceId, actor: owner, targetNoteId: target, sourceNoteId: source, at: markdown.indexOf(needle), seenText: needle });
+  };
+  const write = (id: string, markdown: string) => updateNode(workspaceId, id, { markdown }, { actor: owner });
+
+  it("counts part links by the paragraph their binding names, beside the old spelling, no link twice", async () => {
+    const t = tag();
+    const target = await note(`Target-${t}`, "蘋果段落\n\n香蕉段落\n");
+    const source = await note(`Src-${t}`, "x\n");
+    expect(await citations(target)).toEqual([]);
+    const a = await partLink(source, target, "蘋果段落");
+    expect(await citations(target)).toEqual([]); // bound, not yet written into the text
+    const b = await anchorOf(target, "香蕉段落");
+    await write(source, `[[${a.link}]] 和 ![[${a.link}]]\n\n[[Target-${t}#^${a.anchorId}]] [[Target-${t}#^${b}]]\n`);
+    expect(await citations(target)).toEqual([`${a.anchorId}:Src-${t}:3`, `${b}:Src-${t}:1`].sort());
+    expect((await listBlockCitations(owner, workspaceId, target)).find((r) => r.block_ref === a.anchorId)?.link).toBe(`[[${a.link}]]`);
+    await write(source, "刪掉了\n");
+    expect(await citations(target)).toEqual([]);
+  });
+
+  it("counts a part link written in the note itself, and hides one in a note the reader cannot read", async () => {
+    const t = tag();
+    const target = await note(`Target-${t}`, "蘋果段落\n");
+    const own = await partLink(target, target, "蘋果段落");
+    await write(target, `蘋果段落\n\n看 [[${own.link}]]\n`);
+    const secret = await note(`Secret-${t}`, "x\n");
+    const hidden = await partLink(secret, target, "蘋果段落");
+    await write(secret, `[[${hidden.link}]]\n`);
+    await putInSpace(secret, privateSpace);
+    expect(await citations(target, owner)).toEqual([`${own.anchorId}:Secret-${t}:1`, `${own.anchorId}:Target-${t}:1`]);
+    expect(await citations(target, outsider)).toEqual([`${own.anchorId}:Target-${t}:1`]);
+  });
+
   it("the route answers { citations } and an empty list for a malformed id", async () => {
     const t = tag();
     const target = await note(`Target-${t}`, "段\n");
@@ -114,7 +150,7 @@ describe.skipIf(!isTestDb)("block citations (DB)", () => {
     reader = owner;
     const res = await app.request(`/nodes/${target}/block-citations`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ citations: [{ block_ref: p1, source_id: expect.any(String), source_title: `Src-${t}`, uses: 1 }] });
+    expect(await res.json()).toEqual({ citations: [{ block_ref: p1, source_id: expect.any(String), source_title: `Src-${t}`, uses: 1, link: `[[Target-${t}#^${p1}]]` }] });
     expect(await (await app.request(`/nodes/not-a-uuid/block-citations`)).json()).toEqual({ citations: [] });
   });
 });

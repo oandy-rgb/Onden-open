@@ -964,6 +964,58 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     await rest(page);
     expect(status(page)).toBe("saved");
     expect((await recovery(page)).some((card) => card.body?.includes("w-gone"))).toBe(true);
+    // (only the call that learned of the refusal answers no)
+    expect(await settle(page, note)).toBe(true);
+  });
+
+  /** A note whose typed words the server refused (too long): they are in recovery, and the editor shows the server's text. */
+  const refusedBody = async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    press(page, note, `w-refused;${"x".repeat(NODE_MARKDOWN_MAX)}`);
+    await rest(page);
+    expect(onScreen(page, note)).toBe("start");
+    expect(await hasCard(page)).toBe(true);
+    return { note, page };
+  };
+  const hasCard = async (page: Page) => (await recovery(page)).some((card) => card.body?.includes("w-refused;"));
+
+  it("signs out once refused words are in recovery, and the card is there after signing out", async () => {
+    const { page } = await refusedBody();
+    const { signOutOfAccount, pageLifecycle } = await import("../../lib/signOut");
+    const { authClient } = await import("../../lib/auth-client");
+    vi.spyOn(authClient, "signOut").mockResolvedValue({ data: null, error: null });
+    const reload = vi.spyOn(pageLifecycle, "reload").mockImplementation(() => {});
+    await run(page, async () => signOutOfAccount());
+    expect(reload).toHaveBeenCalled();
+    kill(page);
+    expect(await hasCard(await editorPage())).toBe(true);
+  });
+
+  it("restores a version once refused words are in recovery", async () => {
+    const { note, page } = await refusedBody();
+    const restore = vi.fn(async () => {});
+    expect(await run(page, () => page.drafts.restoreOverviewDraft(note, restore))).toBe(true);
+    expect(restore).toHaveBeenCalled();
+    expect(await hasCard(page)).toBe(true);
+  });
+
+  it("is safe to reload once refused words are in recovery", async () => {
+    const { page } = await refusedBody();
+    expect((await run(page, () => page.drafts.prepareEditorForReload())).kind).toBe("safe");
+  });
+
+  it("still stops sign-out for a refused title, which is not all in recovery", async () => {
+    start();
+    const note = await makeNote("start");
+    const page = await editorPage();
+    await show(page, note);
+    tabContext.run(page.tab, () => page.drafts.typeIntoDraft(note, { title: "t".repeat(501) }));
+    await rest(page);
+    expect(status(page)).toBe("rejected");
+    expect(await run(page, () => page.drafts.prepareEditorForExit())).toBe(false);
   });
 
   it("is safe to reload and to sign out offline, and the words come back", async () => {
@@ -1459,7 +1511,7 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     });
 
   it.each(KINDS)("in any order of leaving, a room coming and going, offline, reloads, another device, composition and a rewrite, every word is there once: %s", async (_kind, device) => {
-    const tally = { typed: 0, rooms: 0, switches: 0, reloads: 0, offline: 0, composed: 0, rewrites: 0, others: 0, failures: 0 };
+    const tally = { typed: 0, rooms: 0, switches: 0, reloads: 0, offline: 0, composed: 0, rewrites: 0, others: 0, failures: 0, left: 0 };
     const paragraphs = ["p1;", "p2;", "p3;", "p4;"];
     for (let round = 0; round < Math.ceil(RUNS / 2); round++) {
       const seed = PROPS_SEED + round;
@@ -1574,6 +1626,29 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
             await new Promise<void>((resolve) => setImmediate(resolve));
             // (and shown again)
             page.tab.fire("visibilitychange");
+          } else if ((act === 13 || (act === 7 && !room)) && shown && !offline && !composing && !records.failing) {
+            // the same note in a second page: it types and goes before its pause, while this one sits idle
+            await rest(page);
+            const word = `w${round}x${++words};`;
+            trace.push(`second page types ${word} and goes`);
+            const gone = await editorPage();
+            await show(gone, note);
+            press(gone, note, word);
+            // (long enough for the record to be on the device, too short for the pause that sends it)
+            await drive(inPage(gone, () => new Promise<void>((resolve) => setTimeout(resolve, 700))), null);
+            kill(gone);
+            typed.push(word);
+            tally.typed++;
+            tally.left++;
+            // (what a sync does here: drains the queue; the words are on the server soon after, not only some day)
+            await flush(page);
+            await rest(page);
+            expect(count(await bodyOf(note), word), `${word} not sent\n${trace.join("\n")}`).toBe(1);
+            const row = await nodeOn(page, note);
+            await run(page, async () => {
+              page.tab.mods.appStore.setData((data) => ({ ...data, nodes: data.nodes.map((n) => (n.id === note ? row : n)) }));
+              page.drafts.applyRemoteNode(row);
+            });
           } else if (act === 14) {
             const times = [1, 2, 1000][below(3)]!;
             records.failing = records.failing > 0 ? 0 : times;

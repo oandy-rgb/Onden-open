@@ -549,7 +549,14 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
     started?.watch?.stop();
     await started?.saveLoop.stop();
     // A start that could not reach the notes has nothing it may erase.
-    await (await homeReady.catch(() => undefined))?.startOver();
+    // an erase the browser refused is said as such: the page must not go on as if the notes were gone
+    try {
+      await (await homeReady.catch(() => undefined))?.startOver();
+    } catch (error) {
+      log.warn("browser", `the saved copy could not be erased: ${String(error)}`);
+      post({ t: "done", id: message.id, failed: true });
+      return;
+    }
     await (await marksReady).clear().catch(() => {});
     post({ t: "done", id: message.id });
     return;

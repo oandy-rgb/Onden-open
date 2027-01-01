@@ -13381,4 +13381,12 @@ DELETE FROM space_members m USING actors a, spaces s
    AND s.capabilities->>'external_ai' IS DISTINCT FROM 'true';
 INSERT INTO schema_migrations (version) VALUES ('364_ai_reads_as_member') ON CONFLICT (version) DO NOTHING;
 
+-- 365: a device that asked its server to take it off the list (db/migrations/365_sync_peers_letting_go.sql)
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS letting_go_at timestamptz;
+INSERT INTO schema_migrations (version) VALUES ('365_sync_peers_letting_go') ON CONFLICT (version) DO NOTHING;
+
+-- 366: the credential a removed device held, so that it alone is told it was removed (db/migrations/366_sync_peers_removed_credential.sql)
+ALTER TABLE sync_peers ADD COLUMN IF NOT EXISTS removed_credential_hash text;
+INSERT INTO schema_migrations (version) VALUES ('366_sync_peers_removed_credential') ON CONFLICT (version) DO NOTHING;
+
 COMMIT;

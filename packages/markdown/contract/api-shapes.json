@@ -2412,14 +2412,6 @@
         "home": "null"
       }
     },
-    "GET /api/nodes/:id/block-link-counts": {
-      "status": 200,
-      "shape": {
-        "counts": [
-          "unknown"
-        ]
-      }
-    },
     "GET /api/nodes/:id/history": {
       "status": 200,
       "shape": [

@@ -1203,11 +1203,13 @@ export interface SyncPeers {
   last_refusal_at: Timestamp | null;
   last_refusal_code: string | null;
   last_success_at: Timestamp | null;
+  letting_go_at: Timestamp | null;
   name: string;
   next_try_at: Timestamp | null;
   own_node_at_pairing: string;
   peer_node: string;
   peer_role: string;
+  removed_credential_hash: string | null;
   revoked_at: Timestamp | null;
   scope: Generated<string>;
   served_cut: Int8 | null;

@@ -33,7 +33,7 @@ import { log } from "../logger.js";
 import { requireOwnerPerson } from "../spine/authority.js";
 import { withEventTransaction } from "../spine/eventTransaction.js";
 import { localNodeId } from "../spine/stamps.js";
-import { readUnsendable } from "../spine/stampedBundle.js";
+import { readUnsendable, type Have } from "../spine/stampedBundle.js";
 import { CodedStatusError, type RefusalStatus } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
 import { sha256Hex } from "../utils.js";
@@ -69,7 +69,7 @@ const SNAPSHOT_TIMEOUT_MS = 60 * 60 * 1000;
  *  comes back empty after the centre recorded its join can never join again), and once the join is recorded here (the screen does not go back to "added"). The
  *  join screen's requests are not in the browser version's journal (browser/journal.ts isJournaled), so these are what outlive a closed tab. A write it could
  *  not keep refuses with `peer_copy_not_kept`. */
-let keepWrites: () => Promise<void> = async () => {};
+export let keepWrites: () => Promise<void> = async () => {};
 /** browser/peerNode.ts, once its save loop runs. */
 export function useDurableWrites(keep: () => Promise<void>): void {
   keepWrites = keep;
@@ -77,7 +77,7 @@ export function useDurableWrites(keep: () => Promise<void>): void {
 
 /** This device's centre, as the exchange uses it. `joinedCut`: the cut this database joined the centre at, null until `joined`; `joined`: the centre recorded
  *  that cut. */
-type HubLink = { hubUrl: string; credential: string; hubNode: string; workspaceId: string; joinedCut: number | null; joined: boolean };
+export type HubLink = { hubUrl: string; credential: string; hubNode: string; workspaceId: string; joinedCut: number | null; joined: boolean };
 
 type JoinScreenState =
   | { state: "none" }
@@ -91,7 +91,7 @@ let pending: Pending | null = null;
 
 /** This device's `hub` row, or null before a credential was collected. Changes nothing.
  *    const link = await readHubLink(); if (link) await callHub(link.hubUrl, "/api/peer/have", { method: "GET", credential: link.credential }) */
-async function readHubLink(): Promise<HubLink | null> {
+export async function readHubLink(): Promise<HubLink | null> {
   const row = await db.selectFrom("sync_peers").select(["hub_url", "credential", "peer_node", "workspace_id", "joined_cut", "joined_from"])
     .where("peer_role", "=", "hub").executeTakeFirst();
   return row ? {
@@ -131,7 +131,7 @@ export async function joinScreenState(actor: ActorCtx): Promise<JoinScreenState>
 }
 
 /** The refusals after which this computer's server is another node than the one it paired with (§3.6): it was restored from a backup (or replaced). */
-const HUB_RESTORED_CODES = new Set(["peer_hub_changed", "peer_hub_restored"]);
+export const HUB_RESTORED_CODES = new Set(["peer_hub_changed", "peer_hub_restored"]);
 
 /** The codes with which a snapshot's history part stops without anything being refused (services/stampedSnapshotStream.ts): the stream was cut short, or the
  *  centre gave up half way. Any other `historyRefused` is a refusal of what the centre sent. */
@@ -229,7 +229,7 @@ export async function collectOnce(actor: ActorCtx): Promise<JoinScreenState> {
       await db.updateTable("sync_peers").set({
         workspace_id: workspaceId, peer_node: hubNode, own_node_at_pairing: ownNode, name, kind: "server", hub_url: asked.hubUrl, credential, joined_cut: "0", joined_from: hubNode,
         turn: null, turn_pending: null, last_success_at: null, last_attempt_at: null, last_refusal_code: null, last_refusal_at: null, last_peer_have: null,
-        next_try_at: null, failures: 0, duty_taken_at: null, centre_exchange: null, stuck_bundle: null,
+        next_try_at: null, failures: 0, duty_taken_at: null, letting_go_at: null, centre_exchange: null, stuck_bundle: null,
       }).where("peer_role", "=", "hub").execute();
       return;
     }
@@ -389,11 +389,14 @@ async function noteOnHubRow(workspaceId: string, outcome: ExchangeOutcome | null
     if (!row) return;
     const now = new Date();
     const next = scheduleAfter(outcome, row.failures, now.getTime());
+    // the owner's request to be removed (services/peerLetGo.ts letting_go_at) is called off by an exchange that goes through (still on the list) and by a
+    // server restored since pairing (what it holds says nothing of what was sent); any other failure leaves it, the refusal kept as the server said it
+    const callsOffLettingGo = outcome !== null && (outcome.done || HUB_RESTORED_CODES.has(outcome.code));
     // a success keeps how far the centre now holds this device's own writes (for what is not sent yet: services/peerSchedule.ts unsentOf)
     const result = outcome?.done
       ? { last_success_at: now, last_peer_have: JSON.stringify(heldOfOwn(outcome.centreHolds, await localNodeId())) }
       : { last_refusal_code: outcome ? keptRefusalCode(outcome) : "peer_unreachable", last_refusal_at: now };
-    await db.updateTable("sync_peers").set({ last_attempt_at: now, ...result, next_try_at: next.nextTryAt, failures: next.failures }).where("peer_role", "=", "hub").execute();
+    await db.updateTable("sync_peers").set({ last_attempt_at: now, ...result, ...(callsOffLettingGo ? { letting_go_at: null } : {}), next_try_at: next.nextTryAt, failures: next.failures }).where("peer_role", "=", "hub").execute();
   });
 }
 
@@ -446,10 +449,10 @@ function reportOf(outcome: ExchangeOutcome | null): ExchangeReport {
 /** One exchange of this device with its centre, by hand or by the schedule; null when this device has not joined. Its outcome is kept on the `hub` row
  *  (hubRowRecords.note), and a refusal is logged with its detail (the log only). `run`: how its database steps run (StepRunner); the calls to the centre run
  *  between them, outside it. */
-async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> {
+async function runHubExchange(run: StepRunner, heard?: (centreHas: Have) => void): Promise<ExchangeOutcome | null> {
   const link = await run(readHubLink);
   if (!link?.joined) return null;
-  const outcome = await exchangeOver(link, run);
+  const outcome = await exchangeOver(link, run, heard);
   if (outcome.done) {
     try {
       await syncMediaWithHub(link.workspaceId, link.hubUrl, link.credential);
@@ -463,9 +466,19 @@ async function runHubExchange(run: StepRunner): Promise<ExchangeOutcome | null> 
   return outcome;
 }
 
-function exchangeOver(link: HubLink, run: StepRunner): Promise<ExchangeOutcome> {
-  const exchange: ExchangeLink = { hub: hubTransportOf(link), records: eachThrough(hubRowRecords, run), here: deviceThrough(link.workspaceId, run) };
+function exchangeOver(link: HubLink, run: StepRunner, heard?: (centreHas: Have) => void): Promise<ExchangeOutcome> {
+  const hub = hubTransportOf(link);
+  const exchange: ExchangeLink = { hub: { ...hub, have: async (ask) => { const answer = await hub.have(ask); heard?.(answer.have); return answer; } }, records: eachThrough(hubRowRecords, run), here: deviceThrough(link.workspaceId, run) };
   return exchangeWithHub(link.workspaceId, exchange);
+}
+
+/** One exchange of this device with its centre, and what the centre said it held as that exchange began (null when it was not this call's own link that asked:
+ *  exchanges asked for together share one). Null outcome: not joined.
+ *    const { outcome, centreHas } = await exchangeHearingCentre(runOnHost) */
+export async function exchangeHearingCentre(run: StepRunner): Promise<{ outcome: ExchangeOutcome | null; centreHas: Have | null }> {
+  let centreHas: Have | null = null;
+  const outcome = await runHubExchange(run, (has) => { centreHas = has; });
+  return { outcome, centreHas };
 }
 
 /** How long the first read waits to hear whether the server's rooms are open: it holds up the page's opening once. */

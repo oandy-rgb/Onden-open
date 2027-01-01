@@ -119,7 +119,7 @@ export async function runScript(api) {
     await call("A 寫入段落連結", "PATCH", `/api/nodes/${A}`, { json: { markdown: `第一段 plan overview 改過\n\n參考 [[${bl.body.link}]]。` } });
   }
   await get("B 的段落", `/api/nodes/${B}/paragraphs`);
-  await get("B 的段落連結計數", `/api/nodes/${B}/block-link-counts`);
+  await get("B 的段落引用", `/api/nodes/${B}/block-citations`);
 
   // ── 搜尋（中文與英文）───────────────────────────────────────────────────
   await get("搜尋英文詞 zebra", `/api/nodes/search?q=${encodeURIComponent("zebra")}`, { project: api.projectSearch });

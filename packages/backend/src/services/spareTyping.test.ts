@@ -58,6 +58,8 @@ describe("spareTyping", () => {
     ["joins it to the one below", `${typed}\n\n${long}`, `${typed} ${long}`, 0],
     ["joins the one above into it", `${long}\n\n${typed}`, `${typed} ${long}`, 1],
     ["moves a few of its words up", `Shopping today.\n\nRemember milk, eggs. Then go home by the river.`, `Shopping today. Milk, eggs.\n\nRemember. Then go home by the river.`, 1],
+    ["moves one of its words down", `Apples are sweet today\n\nbread is fresh`, `Apples are sweet\n\ntoday bread is fresh`, 0],
+    ["moves one word from elsewhere into it", `然後天黑了\n\n我們先吃飯再回家`, `天黑了\n\n我們然後先吃飯再回家`, 1],
   ])("saves nothing of an edit that %s where someone is typing", (_name, base, proposed, at) => {
     const { save, held } = spareTyping({ base, proposed }, base, { typed: new Set([at]), joinedAbove: new Set() });
     expect(save.proposed).toBe(base);
@@ -65,8 +67,8 @@ describe("spareTyping", () => {
   });
 
   // Every paragraph is its own numbered words; the AI only moves them about and adds its own, on the note it read or an older one.
-  type Move = "keep" | "splitFront" | "splitEnd" | "joinUp" | "joinDown" | "toEnd" | "add";
-  const move = fc.constantFrom<Move>("keep", "keep", "splitFront", "splitEnd", "joinUp", "joinDown", "toEnd", "add");
+  type Move = "keep" | "splitFront" | "splitEnd" | "joinUp" | "joinDown" | "toEnd" | "add" | "wordUp" | "wordDown";
+  const move = fc.constantFrom<Move>("keep", "keep", "splitFront", "splitEnd", "joinUp", "joinDown", "toEnd", "add", "wordUp", "wordDown");
   it("has every word once in what is saved, and once when what waits is accepted too", () => {
     const six = <T,>(a: fc.Arbitrary<T>) => fc.array(a, { minLength: 6, maxLength: 6 });
     fc.assert(fc.property(fc.integer({ min: 2, max: 6 }), six(move), six(fc.boolean()), fc.boolean(), (n, moves, typing, stale) => {
@@ -75,11 +77,16 @@ describe("spareTyping", () => {
       const base = join(ps.map((w) => `${w.slice(0, 3).join(" ")}. ${w.slice(3).join(" ")}.`));
       const out: string[] = [], last: string[] = [], added: string[] = [];
       let carried = "";
-      ps.forEach((w, i) => {
+      const left = ps.map((w) => [...w]);
+      left.forEach((w, i) => {
         const a = `${w.slice(0, 3).join(" ")}.`, b = `${w.slice(3).join(" ")}.`, whole = `${a} ${b}`;
         const at = (text: string) => { out.push(carried ? `${carried} ${text}` : text); carried = ""; };
         const m = moves[i]!;
-        if (m === "splitFront" || m === "splitEnd") { at(a); out.push(b); }
+        // One numbered word alone: this paragraph's last goes to the start of the next, or the next one's first comes up to here.
+        const up = m === "wordUp" && i < n - 1 && !carried, down = m === "wordDown" && i < n - 1 && !carried;
+        if (up) { at(`${whole} ${left[i + 1]!.shift()!}`); }
+        else if (down) { at(`${a} ${w.slice(3, -1).join(" ")}.`); carried = w.at(-1)!; }
+        else if (m === "splitFront" || m === "splitEnd") { at(a); out.push(b); }
         else if (m === "joinUp" && out.length && !carried) out[out.length - 1] += ` ${whole}`;
         else if (m === "joinDown" && i < n - 1) carried = carried ? `${carried} ${whole}` : whole;
         else if (m === "toEnd") last.push(whole);
@@ -106,6 +113,19 @@ describe("spareTyping", () => {
       const accepted = applyItems(saved, judged.asLeft ? items : judged.items).markdown;
       for (const w of [...ps.flat(), ...added]) expect(count(accepted, w), `${w} accepted`).toBe(1);
     }), { numRuns: 3_000 });
+  });
+
+  it("does not take a word the note has twice or more for one that moved", () => {
+    const base = "the cat sat on the mat\n\nthe dog ran";
+    const { save } = spareTyping({ base, proposed: "a cat sat on the mat\n\nthe dog ran to the door" }, base, { typed: new Set([0]), joinedAbove: new Set() });
+    expect(save.proposed).toBe("the cat sat on the mat\n\nthe dog ran to the door");
+  });
+
+  it("says why nothing is saved when more would have to wait than one suggestion holds", () => {
+    const base = join(Array.from({ length: 210 }, (_, i) => `- item ${i}`));
+    const proposed = join(Array.from({ length: 210 }, (_, i) => `- changed ${i}`));
+    const busy = { typed: new Set(Array.from({ length: 210 }, (_, i) => i)), joinedAbove: new Set<number>() };
+    expect(() => spareTyping({ base, proposed }, base, busy)).toThrow(/someone is typing/);
   });
 
   it("saves a change elsewhere in a note too long to cut into places, and says why it cannot where someone is typing", () => {

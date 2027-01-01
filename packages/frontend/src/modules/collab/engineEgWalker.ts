@@ -3,8 +3,8 @@
 // Loaded only for a room that runs it.
 
 import { ChangeSet, StateEffect, StateField, Text, Transaction, type EditorState } from "@codemirror/state";
-import { liveEditOf, Replica, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
-import { composed, positions, type CollabClientEngine } from "./engine.js";
+import { liveEditOf, Replica, REPLICA_LIMITS, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
+import { composed, positions, type CollabClientEngine, type TypingWindow } from "./engine.js";
 
 type Walked = {
   clientID: string;
@@ -52,7 +52,54 @@ function take(replica: Replica, edit: LiveEdit): EditOp[] {
   return result.ops[0]!;
 }
 
+/** What the next edit would be made on after `edits`, made on `heads`. */
+function frontier(heads: readonly string[], edits: readonly LiveEdit[]): string[] {
+  const out = new Set(heads);
+  for (const edit of edits) { for (const parent of edit.parents) out.delete(parent); out.add(edit.id); }
+  return [...out];
+}
+
+/** Whether every one of `later` was made after all of `heads`: the window may then start there. */
+function allAfter(heads: readonly string[], later: readonly LiveEdit[]): boolean {
+  const after = new Set<string>();
+  return later.every((edit) => {
+    const ok = edit.parents.some((p) => after.has(p)) || heads.every((h) => edit.parents.includes(h));
+    if (ok) after.add(edit.id);
+    return ok;
+  });
+}
+
+function typingWindow({ history, doc, version }: { history: unknown; doc: string; version: number }, alone: boolean): TypingWindow {
+  const start = history as ReplicaSnapshot;
+  let base = start.base;
+  let heads = start.heads;
+  let entries: { version: number; edit: LiveEdit; text: Text | null }[] = [];
+  // With no one else typing, nothing on its way was made on less than the joined text: the window starts there.
+  if (alone) { base = doc; heads = frontier(start.heads, start.edits); }
+  else entries = start.edits.map((edit) => ({ version, edit, text: null }));
+  const stored = new Set<number>();
+  /** The start moves up to a stored text, keeping the `recent` newest edits: the room takes no edit made further back than that. */
+  const trim = () => {
+    for (let k = entries.length - REPLICA_LIMITS.recent; k > 0; k--) {
+      const at = entries[k - 1]!;
+      if (!at.text || !stored.has(at.version)) continue;
+      const cut = frontier(heads, entries.slice(0, k).map((e) => e.edit));
+      if (!allAfter(cut, entries.slice(k).map((e) => e.edit))) continue;
+      base = at.text.toString();
+      heads = cut;
+      entries = entries.slice(k);
+      return;
+    }
+  };
+  return {
+    took(v, edit, text) { entries.push({ version: v, edit: edit as LiveEdit, text }); },
+    saved(v) { stored.add(v); if (entries.length > REPLICA_LIMITS.recent) trim(); },
+    snapshot: () => ({ base, heads: [...heads], edits: entries.map((e) => e.edit) }),
+  };
+}
+
 export const collabEngineB: CollabClientEngine = {
+  typingWindow,
   leaveGraph(state) {
     const { made, heads } = followed(state);
     return { shown: collabEngineB.unconfirmedChanges(state).map((c) => c.toJSON()), made, heads: [...heads] };

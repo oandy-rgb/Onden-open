@@ -18,7 +18,7 @@ import { mergeDuplicateRefs } from "../spine/stampedMerge/rules/functionRefs.js"
 import { placedSort } from "../spine/stampedMerge/rules/place.js";
 import { tagsMadeTwice } from "../spine/stampedMerge/rules/tagMadeTwice.js";
 import { pairsOf } from "../spine/stampedMerge/rules/twins.js";
-import { INCLUDE_KNOWN, check } from "./helpers/propsConfig.js";
+import { check } from "./helpers/propsConfig.js";
 
 const T0 = 1_700_000_000_000;
 const st = (origin: string, seq: number, wall = T0 + seq, author: string | null = null, counter = 0): Stamp => ({ origin, seq, wall, counter, author, device: null });
@@ -675,18 +675,18 @@ const ringLinks = (names: readonly [string, string, string], wall: number): Pare
 ];
 
 describe("moves that make a loop, on random trees (4.10)", () => {
-  // Issue #3568: a loop can be left in the tree. Two things bring it about, both pinned below, and the random round leaves both out
-  // unless INCLUDE_KNOWN: a former parent equal to the parent (one transaction moved the note away and back; four notes are enough),
-  // and two rings whose former parents are rings too (six notes; a uniform draw hardly ever makes it, so it is drawn directly).
-  // No note is its own parent or former parent: a local write refuses it.
+  // No note is its own parent or former parent: a local write refuses it. A former parent equal to the parent (one transaction moved
+  // the note away and back) is drawn too. Two rings whose former parents are rings too are drawn directly: a uniform draw hardly ever makes them.
   const link = (ids: string[], self: string) => fc.record({ parent: fc.option(fc.constantFrom(...ids), { nil: null }), from: fc.option(fc.option(fc.constantFrom(...ids), { nil: null }), { nil: undefined }), stamp: anyStamp })
-    .filter((l) => l.parent !== self && l.from !== self && (INCLUDE_KNOWN || l.from === undefined || l.from !== l.parent));
-  const twoRings = shuffled([1, 2, 3, 4, 5, 6]).chain((walls) => {
-    const rows = [...ringLinks(["a1", "a2", "a3"], 1), ...ringLinks(["b1", "b2", "b3"], 4)].map(({ note, ...l }, i) => ({ ...l, id: note, stamp: st("o", walls[i]!, T0 + walls[i]!, "u") }));
-    return shuffled(rows).map((b) => ({ a: rows as unknown[], b: b as unknown[] }));
+    .filter((l) => l.parent !== self && l.from !== self);
+  const manyRings = fc.integer({ min: 2, max: 4 }).chain((n) => {
+    const names = Array.from({ length: n }, (_, r) => [`r${r}a`, `r${r}b`, `r${r}c`] as const);
+    return shuffled(Array.from({ length: n * 3 }, (_, i) => i + 1)).chain((walls) => {
+      const rows = names.flatMap((ring) => ringLinks(ring, 1)).map(({ note, ...l }, i) => ({ ...l, id: note, stamp: st("o", walls[i]!, T0 + walls[i]!, "u") }));
+      return shuffled(rows).map((b) => ({ a: rows as unknown[], b: b as unknown[] }));
+    });
   });
-  const anyTree = twoOrders(link, 1, 5);
-  const trees: fc.Arbitrary<{ a: unknown[]; b: unknown[] }> = INCLUDE_KNOWN ? fc.oneof(anyTree, twoRings) : anyTree;
+  const trees: fc.Arbitrary<{ a: unknown[]; b: unknown[] }> = fc.oneof(twoOrders(link, 1, 8), manyRings);
   it("no loop is left, a note is only ever put back where it came from, and the order of the rows changes nothing", () => {
     check(fc.property(trees, ({ a, b }) => {
       const of = (rows: unknown[]) => (rows as { id: string; parent: string | null; from?: string | null; stamp: Stamp }[]).map(({ id, ...r }) => ({ note: id, ...r }) as ParentLink);
@@ -699,6 +699,20 @@ describe("moves that make a loop, on random trees (4.10)", () => {
         const nowhereBack = f.parent === null && r.needsDecision.includes(f.note); // every move of the loop undone or none to undo
         if (!nowhereBack) expect(f.parent).toBe(links.find((l) => l.note === f.note)!.from);
       }
+    }));
+  });
+  it("the spaces on the shown tree do not change with the other notes that are loaded, or with the order", () => {
+    check(fc.property(trees, ({ a, b }) => {
+      const spacesOf = (rows: unknown[], extra: number) => {
+        const links = new Map((rows as ({ id: string } & Omit<ParentLink, "note">)[]).map(({ id, ...l }) => [id, { note: id, ...l }] as const));
+        const tree = new Map<string, SpaceTreeRow>([...links].map(([id, l]) => [id, { parent: l.parent, written: `s-${id}`, tag: false }]));
+        // unrelated chains that sort after every note of the links
+        for (let i = 0; i < extra; i++) tree.set(`~${i}`, { parent: i ? `~${i - 1}` : null, written: null, tag: false });
+        const linkOf = (id: string): ParentLink => links.get(id) ?? { note: id, parent: null, stamp: st("n", 0) };
+        const spaces = spacesOfTree(tree, cutParents(tree, linkOf).parents, "f");
+        return [...links.keys()].sort().map((id) => [id, spaces.get(id)]);
+      };
+      expect(spacesOf(b, 30)).toEqual(spacesOf(a, 0));
     }));
   });
   it("a note under a loop, moved later than every note in it, is not the one put back", () => {
@@ -718,12 +732,12 @@ describe("moves that make a loop, on random trees (4.10)", () => {
     expect(other).toEqual(one);
     expect(one.fixes.map((f) => f.note)).toEqual(["a"]);
   });
-  itFailsBecause(/expected \[[^\]]+\] to deeply equal \[\]/)("FINDING (#3568): four notes, each moved away and back in one transaction: a loop is left", () => {
+  it("four notes, each moved away and back in one transaction: no loop is left", () => {
     const moved = (note: string, other: string, wall: number): ParentLink => ({ note, parent: other, from: other, stamp: st("o", wall, T0 + wall, "u") });
     const r = resolveMoveCycles([moved("n0", "n2", 433), moved("n1", "n3", 958), moved("n2", "n0", 725), moved("n3", "n1", 149)]);
     expect(onEndlessPath(r.parents).sort()).toEqual([]);
   });
-  itFailsBecause(/expected \[ 'b1', 'b2', 'b3' \] to deeply equal \[\]/)("FINDING (#3568): two rings of three whose former parents are rings too: the second ring is left a loop", () => {
+  it("two rings of three whose former parents are rings too: both are opened", () => {
     const r = resolveMoveCycles([...ringLinks(["a1", "a2", "a3"], 1), ...ringLinks(["b1", "b2", "b3"], 4)]);
     expect(onEndlessPath(r.parents).sort()).toEqual([]);
   });
@@ -751,6 +765,11 @@ describe("the space a note is in, on random trees", () => {
       expect(spacesOfTree(other, cutParents(other, creation).parents, "fallback")).toEqual(spaces);
     }));
   });
+  it("handed a tree with a loop, the space is not picked by how many notes are loaded: it stops and says so", () => {
+    const rows = rowsOf([{ id: "a", parent: "b", written: "s1" }, { id: "b", parent: "a", written: "s2" }]);
+    const looped = new Map([["a", "b"], ["b", "a"]]) as unknown as ShownParents;
+    expect(() => spacesOfTree(rows, looped, "f")).toThrow("the shown tree has a loop");
+  });
   it("a tag has no space, and a note under a tag is at the top", () => {
     const rows = new Map<string, SpaceTreeRow>([["t", { parent: null, written: "s1", tag: true }], ["n", { parent: "t", written: "s2", tag: false }]]);
     expect(spacesOfTree(rows, cutParents(rows, creation).parents, "f")).toEqual(new Map([["t", null], ["n", "s2"]]));
@@ -767,7 +786,7 @@ describe("the space a note is in, on random trees", () => {
     expect(r.missing).toEqual(["x", "y"]);
     expect([r.parents.get("a"), r.parents.get("c")]).toEqual([null, null]);
   });
-  itFailsBecause(/expected 's-b3' to be 's-b1'/)("FINDING (#3568): the space of a ring that is left a loop changes with how many other notes are loaded", () => {
+  it("the space of a ring does not change with how many other notes are loaded", () => {
     const links = [...ringLinks(["a1", "a2", "a3"], 1), ...ringLinks(["b1", "b2", "b3"], 4)];
     const linkOf = (id: string) => links.find((l) => l.note === id) ?? creation("n0");
     const loaded = new Map(links.map((l) => [l.note, { parent: l.parent, written: `s-${l.note}`, tag: false } as SpaceTreeRow]));
@@ -794,12 +813,12 @@ describe("the trash and what hangs on a deleted note (4.9)", () => {
   it("an edit nobody made (the app's own write) tells nobody", () => {
     expect(noticesForEditedDeletes([{ id: "n", deleted: gone("me", {}), edits: [st("x", 1, T0, null)] }])).toEqual([]);
   });
-  it("a note hanging under a loop the cut left (#3568) does not hang the view: it ends, with nothing to trash", () => {
+  it("handed a tree with a loop (only a bug can make one), the view stops and says so instead of hanging or answering", () => {
     const parents = new Map([["child", "b1"], ["b1", "b3"], ["b3", "b2"], ["b2", "b1"]]);
     let asked = 0; // a walk that does not end is synchronous, which no test timeout can stop: count the steps
     const counted = { get: (id: string) => { if (++asked > 100) throw new Error("the walk up does not end"); return parents.get(id); } } as unknown as ShownParents;
     const notes: TreeNote[] = [...parents.keys()].map((id, i) => ({ id, created: st("x", i + 1), deleted: null }));
-    expect(trashOrphanedChildren(notes, counted, new Map())).toEqual({ fixes: [], notices: [] });
+    expect(() => trashOrphanedChildren(notes, counted, new Map())).toThrow("the shown tree has a loop");
   });
   it("a child whose move the deleter had seen goes to the trash, and nobody is told", () => {
     const notes: TreeNote[] = [{ id: "p", created: st("x", 1, T0, "me"), deleted: gone("me", { x: 9 }) }, { id: "c", created: st("x", 2, T0, "them"), placed: st("x", 3, T0, "them"), deleted: null }];

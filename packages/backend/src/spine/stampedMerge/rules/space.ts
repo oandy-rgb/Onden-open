@@ -85,7 +85,9 @@ export function spacesOfTree(rows: ReadonlyMap<string, SpaceTreeRow>, parents: S
       if (out.has(n)) break;
       path.push(n);
       const p = parents.get(n) ?? null;
-      if (p === null || rows.get(p)?.tag || path.length > rows.size) break;
+      if (p === null || rows.get(p)?.tag) break;
+      // answering from such a tree would pick a space by how many notes are loaded
+      if (path.length > rows.size) throw new Error("the shown tree has a loop");
       n = p;
     }
     // the top of the path (or the first note already known) decides for every note on it

@@ -1,6 +1,6 @@
 # 即時共編實驗：兩個人同時編同一則筆記
 
-> 涵蓋：packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/backend/src/services/deviceRooms.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
+> 涵蓋：packages/frontend/src/lib/data/typingRecord.ts, packages/backend/src/modules/collab/**, packages/backend/src/services/bodyCommitted.ts, packages/backend/src/services/collabFlag.ts, packages/backend/src/services/deviceRooms.ts, packages/markdown/src/replay/**, packages/contract/src/collab.ts, packages/frontend/src/modules/collab/**, packages/frontend/src/lib/data/collabChannel.ts, packages/frontend/src/lib/data/draftRoomHold.ts, packages/frontend/src/lib/data/roomLeave.ts
 > 狀態：現行（最後確認 2026-12-24）。**實驗，預設關閉**（`ONDEN_REALTIME_COLLAB=1` 才開）。只做內文（Markdown）；白板、表格、手寫、評論、訪客連結都不在內。
 > 業主決定（2026-11-02，2026-11-11 說「派出去」）：用 `@codemirror/collab`（一個主持者排順序，落後的修改 rebase）；誰發起共編誰是主持者，現在只有一台伺服器，所以主持者＝伺服器上替發起人開的「房間」；
 > Markdown 仍是唯一來源，**不存第二份文件**；結果當成普通的內文修改經 `applyBodyChange` 寫入；離線很久才回來的人退回現有的合併規則；合併引擎要可以換（引擎 B＝Eg-walker 原型之後另一個 PR 接）。
@@ -233,6 +233,20 @@ interface CollabClientEngine {
 別條路徑的修改讓房間沒有待存的字時，房間也送一次 `saved`。
 
 ### 9.1 離開房間後能寫什麼（`lib/data/roomLeave.ts`，只在這裡決定）
+
+**引擎 B 的房間、加入回答帶 `typing` 時，自己沒存好的字改用打字紀錄交**（[提案](proposals/offline-typing-one-record-2026-12-28.md) §2），不走下面的清單。
+本節下面和 §9.2 講的清單，用在：引擎 A、加入回答沒帶 `typing`、有自己副本的裝置（§8.1）、只剩別人的字要等房間存、沒有 Web Locks 或打字紀錄（暫時工作階段、沒有 IndexedDB）、裝置收不下紀錄。
+
+- **紀錄**：一份筆記有過的起點、那之後房間的修改、自己還沒確認的修改、每個寫手的建立日、房間的 `epoch` 與版本；寫手就是房間給的 `clientId`。
+  起點是房間給的歷史起點；加入時沒有別人能打字就用加入時的文字。修改超過 500 筆後往前移到存好的版本，永遠留最新 500 筆（房間只收接在這些上面的修改）
+  （`engineEgWalker.ts` 的 `typingWindow`）。加入回答的 `born` 帶這間房發過的每個寫手，之後才出現的寫手用自己那天（只會偏早）。
+- **寫在哪**：房間裡時是打字紀錄的「零頭」格（`typingRecord.ts` 的 `roomTypingTail`，localStorage，寫的時機和清單相同），這頁持有它的 Web Lock，別頁不送。
+  房間存好了就刪。
+- **離房**：這頁的編輯框用**同一個寫手**接著那份紀錄打（`openTyping` 的 `resume`），離房後打的字和房間裡的是一串。接手完成前仍由這頁持有，
+  別頁不能先送走（送走了，這頁會從伺服器沒有過的字另開一份）。之後和沒有房間的打字一樣走 `typingSender`：同一次房間還在就由房間收（帶 `room`），
+  否則照紀錄合併。關掉、當掉的頁面留下的紀錄由下一頁送。
+- **結果**：伺服器回 `typing_taken` 到最後一筆就丟掉紀錄；沒回就當作送出的那些已收。`typing_unusable` 進復原面板，並和清單放不下時一樣告訴人。
+- 和清單不同的地方：別人在別段打的字和我的字現在會合起來（清單只能另存版本）；還開著的頁面自己送自己的紀錄，不由別頁代交。
 
 頁面把自己的字用一般儲存寫回去並不安全：房間可能已經收下、甚至存過其中一部分，三方合併會把同一段字放兩次（改過的字尤其明顯：`oen` 與 `one` 都在）。
 

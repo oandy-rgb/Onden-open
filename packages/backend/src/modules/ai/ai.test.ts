@@ -36,7 +36,7 @@ describe("ai module switched off", () => {
 
   it("tells a runner polling for work there is none, and lets it through when on", async () => {
     const guarded = new Hono();
-    aiModule.registerRoutes(guarded as never);
+    aiModule.registerRoutes!(guarded as never);
     const res = await guarded.request("/api/mcp/sessions/pending");
     expect(await res.json()).toEqual({ sessions: [] });
     on = (id) => id === "ai";

@@ -218,7 +218,8 @@ export class Room {
   /** What a joiner is told of the typing behind its text; undefined while that text is not one the note holds (rooms.ts stores first). */
   private typingState(joiner: string, editIds: readonly string[]): CollabJoin["typing"] {
     if (this.segments.length > 0 || this.text !== this.savedText) return undefined;
-    const writers = new Set([joiner, ...editIds.map((id) => id.slice(0, id.lastIndexOf(":")))]);
+    // (every editor this room has named: one that types later than the joiner's history still has its day known to it)
+    const writers = new Set([joiner, ...this.authors.keys(), ...editIds.map((id) => id.slice(0, id.lastIndexOf(":")))]);
     const taken: Record<string, number> = {}, born: Record<string, string> = {};
     for (const writer of writers) {
       const day = this.born.get(writer);

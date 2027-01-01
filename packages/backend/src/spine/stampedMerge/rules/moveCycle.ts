@@ -20,14 +20,18 @@ function findCycle(parents: Map<string, string | null>): string[] | null {
   return null;
 }
 
+/**
+ * Every loop opened: the parents returned have none. While there is a loop, the latest move in it that has not been undone goes back where it was; when every move in it
+ * has been (or there is none), the latest is cut to no parent and listed in `needsDecision`. Why it ends: each step either undoes a note not undone before, or cuts one,
+ * and a cut note has no parent, so it is on no loop again. At most two steps per note (an undo that changes nothing, `from` equal to the parent, is still one of them).
+ */
 export function resolveMoveCycles(links: readonly ParentLink[]): CycleResolution {
   const by = new Map(links.map((l) => [l.note, l]));
   const parents = new Map(links.map((l) => [l.note, l.parent]));
   const fixes: CycleFix[] = [], needsDecision: string[] = [];
   const reverted = new Set<string>();
-  for (let guard = 0; guard <= links.length; guard++) {
-    const cycle = findCycle(parents);
-    if (!cycle) break;
+  for (let cycle = findCycle(parents); cycle; cycle = findCycle(parents)) {
+    if (fixes.length >= 2 * links.length) throw new Error("the move loops cannot be opened");
     const edges = cycle.map((n) => by.get(n)!).sort((a, b) => compareStamps(b.stamp, a.stamp));
     // The latest move that can be undone: never one made where the note was created, and never the same one twice.
     const undo = edges.find((e) => e.from !== undefined && !reverted.has(e.note));

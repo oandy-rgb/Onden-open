@@ -227,17 +227,21 @@ EOF2
     n=$(compose exec -T postgres psql -U onden -d postgres -X -At -c "SELECT count(*) FROM pg_database WHERE datname = 'onden_before_restore_$rstamp'" 2>/dev/null) || return 2
     [[ $n == 1 ]] && return 0; [[ $n == 0 ]] && return 1; return 2
   }
+  local content="$dir/onden-content-$stamp.tar.gz"
+  local files_step; files_step="$(printf 'ONDEN_ENV_FILE=%q %q %q' "$ENV_FILE" "$SCRIPT_DIR/restore-content.sh" "$content")" # the one line every stop below prints
   undo_version() { # <why>
     trap - INT TERM
     local state=0; restored || state=$?
     if [[ $state == 0 ]]; then
-      say "（$1：資料庫已經還原成 $stamp，版本維持 $from。上傳檔案還沒還原：照 docs/self-host/upgrade.md「回退」的步驟 5、6 做完，再 docker compose up -d。）"
+      say "（$1：資料庫已經還原成 $stamp，版本維持 $from。上傳檔案還沒還原，服務停著。跑這一行：
+    $files_step
+  然後 docker compose up -d。不要再跑一次回退。）"
       exit 1
     fi
     if [[ $state == 2 ]]; then
       printf '錯誤：%s，而且問不到資料庫是否已經還原。.env 留在 %s、服務停著，沒有再動任何東西。\n' "$1" "$from" >&2
       printf '  確認：docker compose exec postgres psql -U onden -d postgres -c "SELECT datname FROM pg_database WHERE datname = '"'"'onden_before_restore_%s'"'"'"\n' "$rstamp" >&2
-      printf '  有這個資料庫＝已還原：還原上傳檔案再啟動。沒有＝沒還原：把 .env 的 %s 改回 %s 再 docker compose up -d。\n' "$VERSION_VAR" "${current:-原本的版本}" >&2
+      printf '  有這個資料庫＝已還原：跑 %s ，再 docker compose up -d。\n  沒有＝沒還原：把 .env 的 %s 改回 %s 再 docker compose up -d。\n' "$files_step" "$VERSION_VAR" "${current:-原本的版本}" >&2
       exit 1
     fi
     [[ -z "$current" ]] || env_set "$VERSION_VAR" "$current"
@@ -261,10 +265,9 @@ EOF2
   trap - INT TERM
 
   say "步驟 5/6：還原上傳檔案…"
-  if ! gunzip -c "$dir/onden-content-$stamp.tar.gz" \
-    | compose run --rm --no-deps -T --entrypoint sh backend -c 'tar -xzf - -C /app/packages/backend'; then
+  if ! ONDEN_ENV_FILE="$ENV_FILE" "$SCRIPT_DIR/restore-content.sh" "$content"; then
     die "資料庫已經還原成 $stamp（版本 $from），但上傳檔案沒有還原完成，服務停著。排除原因（磁碟空間？）後再跑一次這一步：
-    gunzip -c $dir/onden-content-$stamp.tar.gz | docker compose run --rm --no-deps -T --entrypoint sh backend -c 'tar -xzf - -C /app/packages/backend'
+    $files_step
   然後 docker compose up -d。不要再跑一次回退（那會再還原一次資料庫）。"
   fi
 

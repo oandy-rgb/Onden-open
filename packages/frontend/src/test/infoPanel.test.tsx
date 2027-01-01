@@ -143,41 +143,56 @@ describe("where 「有關」 is drawn", () => {
     panel(dune, { onScreen: false });
     expect(document.querySelector(".note-margin")).toBeNull();
   });
-  it("in a phone's bottom sheet its header holds the tabs and the ＋, and ×, Back and a followed link close it", () => {
+  const column = () => screen.getByRole("dialog", { name: "Info" });
+  it("on a phone it is a column with 「有關」 alone, AI on or off: no tabs, its name and the ＋ in the header; ×, a tap beside it and Esc close it", () => {
+    for (const modules of [["ai"], []]) {
+      resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules } }, online: true });
+      const close = vi.fn();
+      const view = panel(dune, { drawer: close });
+      const header = column().querySelector<HTMLElement>(".ui-sheet-header")!;
+      expect(within(header).getByText("Related")).toBeInTheDocument();
+      expect(within(column()).queryByRole("tab")).toBeNull();
+      expect(within(column()).queryByRole("tabpanel")).toBeNull();
+      expect(column().querySelector(".note-margin")).not.toBeNull();
+      fireEvent.click(within(header).getByRole("button", { name: "Actions for this note" }));
+      expect(within(column()).getByRole("list", { name: "Actions for this note" })).toBeInTheDocument();
+      fireEvent.click(within(header).getByRole("button", { name: "Close" }));
+      expect(close).toHaveBeenCalledTimes(1);
+      fireEvent.pointerDown(column());
+      fireEvent.click(column());
+      expect(close).toHaveBeenCalledTimes(2);
+      fireEvent(column(), new Event("cancel", { cancelable: true })); // Esc, and Back where the browser sends it to a dialog
+      expect(close).toHaveBeenCalledTimes(3);
+      view.unmount();
+    }
+  });
+  it("a swipe to the right closes the column; to the left, or up and down, does not", () => {
     seed([dune], [book, novel, review]);
     const close = vi.fn();
-    const onSelectNode = vi.fn();
-    panel(dune, { sheet: close, onSelectNode });
-    const sheet = screen.getByRole("region", { name: "Info" });
-    expect(sheet).toHaveAttribute("data-height", "half");
-    const header = sheet.querySelector<HTMLElement>(".ui-sheet-header")!;
-    expect(within(header).getByRole("tab", { name: "Related" })).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: "Actions for this note" })).toBeInTheDocument();
-    expect(sheet.querySelector(".note-margin-bar")).toBeNull();
-    expect(sheet.querySelector(".note-margin")).not.toBeNull();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    panel(dune, { drawer: close });
+    const card = column().querySelector<HTMLElement>(".ui-drawer")!;
+    card.getBoundingClientRect = () => ({ left: 55, right: 390, top: 0, bottom: 844, width: 335, height: 844, x: 55, y: 0, toJSON: () => ({}) });
+    const swipe = (from: [number, number], to: [number, number]) => {
+      const inside = card.querySelector(".note-margin")!;
+      const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY });
+      fireEvent.touchStart(inside, { touches: [at(from)] });
+      fireEvent.touchMove(inside, { touches: [at(to)] });
+      fireEvent.touchEnd(inside, { changedTouches: [at(to)] });
+    };
+    swipe([300, 300], [150, 305]);
+    swipe([150, 300], [160, 500]);
+    expect(close).not.toHaveBeenCalled();
+    swipe([150, 300], [300, 305]);
     expect(close).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(close).toHaveBeenCalledTimes(2);
   });
-  it("with AI off the sheet's header says 「有關」 and has no tabs: the ＋ sits in the header and still opens the list", () => {
-    resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: [] } }, online: true });
-    panel(dune, { sheet: () => {} });
-    const sheet = screen.getByRole("region", { name: "Info" });
-    expect(within(sheet).queryByRole("tablist")).toBeNull();
-    expect(within(sheet).queryByRole("tabpanel")).toBeNull();
-    expect(within(sheet).getByText("Related")).toBeInTheDocument();
-    expect(sheet.querySelector(".note-margin-bar")).toBeNull();
-    const add = within(sheet).getByRole("button", { name: "Actions for this note" });
-    expect(add.closest(".ui-sheet-header__actions")).not.toBeNull();
-    fireEvent.click(add);
-    expect(within(sheet).getByRole("list", { name: "Actions for this note" })).toBeInTheDocument();
-    expect(sheet.querySelector(".note-margin")).not.toBeNull();
-  });
-  it("the sheet is an overlay: it asks the page under it for no room", () => {
-    seed([dune], [book, novel, review]);
-    panel(dune, { sheet: () => {} });
-    expect(document.documentElement.style.getPropertyValue("--ui-dock-clearance")).toBe("");
+  it("the ＋ belongs to 「有關」: on the AI tab neither it nor its open list is there", async () => {
+    resetAppState({ data: { ...noWorkspaceData, nodes: [dune], tags: [book, novel, review], actor_is_owner: true, workspace: { ...noWorkspaceData.workspace, modules: ["ai"] } }, online: true });
+    panel(dune);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for this note" }));
+    fireEvent.click(screen.getByRole("tab", { name: "AI" }));
+    expect(screen.queryByRole("button", { name: "Actions for this note" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Actions for this note" })).toBeNull();
+    await act(async () => { await vi.dynamicImportSettled(); });
   });
 });
 

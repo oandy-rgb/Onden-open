@@ -1,6 +1,6 @@
 import type { ContentNode } from "../../lib/api";
 import { t } from "../../lib/i18n";
-import { addToast, getNodes, getBoardMembershipRows, getWorkspaceModules } from "../../lib/appStore";
+import { addToast, getNodes, getBoardMembershipRows, getWorkspaceModules, type ToastKind } from "../../lib/appStore";
 import { reads, taskWriter, canvasWriter, drafts, noteStructure, getTasks } from "../../lib/data";
 import { extractReviewCards, cardBody, planCardPlacements } from "./reviewExtract";
 import { makeReviewCards } from "./reviewCard";
@@ -8,6 +8,9 @@ import { todayId } from "../../lib/localDate";
 import { shellFeatureOnIn } from "../../lib/shellFeatures";
 
 import { cutToUnits } from "@onden/markdown";
+/** What came of it. On a phone it is asked for in the 「有關」 column, a dialog: said there, not after it closes. */
+const say = (text: string, kind: ToastKind) => addToast(text, kind, undefined, { inDialog: true });
+
 // 抓題 (⑥ composite learning flow): extract the focused 講義's Q:/A: blocks
 // into CHILD notes that are review cards — they enter the FSRS queue and live
 // under the lecture in the tree (立體化: cards grow in the structure, not a
@@ -22,7 +25,7 @@ export async function extractCardsFromNote(node: ContentNode): Promise<number> {
   const { body } = rewrite;
   const all = extractReviewCards(body);
   if (all.length === 0) {
-    addToast(t("No Q:/A: blocks found — write questions as `Q:` lines with `A:` answers"), "info");
+    say(t("No Q:/A: blocks found — write questions as `Q:` lines with `A:` answers"), "info");
     return 0;
   }
   const existingChildren = getNodes().filter((n) => n.parent_id === node.id);
@@ -37,9 +40,9 @@ export async function extractCardsFromNote(node: ContentNode): Promise<number> {
   }))));
   if (!createdIds) return 0;
   const { changed, failed } = await makeReviewCards([...createdIds, ...earlier.map((n) => n.id)]);
-  if (failed > 0) addToast(t("{n} cards could not be made review cards yet. Run it again when you are online.", { n: failed }), "error");
+  if (failed > 0) say(t("{n} cards could not be made review cards yet. Run it again when you are online.", { n: failed }), "error");
   if (fresh.length === 0) {
-    if (failed === 0) addToast(changed > 0 ? t("Made {n} existing notes review cards", { n: changed }) : t("All {n} cards already extracted", { n: all.length }), changed > 0 ? "success" : "info");
+    if (failed === 0) say(changed > 0 ? t("Made {n} existing notes review cards", { n: changed }) : t("All {n} cards already extracted", { n: all.length }), changed > 0 ? "success" : "info");
     return changed;
   }
   // 講義 task+due (⑥ front of the flow): the freshly-made deck is something
@@ -80,12 +83,12 @@ export async function extractCardsFromNote(node: ContentNode): Promise<number> {
       for (const { nodeId, ...at } of additions) {
         await canvasWriter.place(membership.canvas_id, nodeId, at);
       }
-      addToast(t("Extracted {n} review cards — placed on “{board}”", { n: fresh.length, board: membership.canvas_title }), "success");
+      say(t("Extracted {n} review cards — placed on “{board}”", { n: fresh.length, board: membership.canvas_title }), "success");
       return fresh.length;
     } catch {
       // fall through to the plain toast
     }
   }
-  addToast(t("Extracted {n} review cards", { n: fresh.length }), "success");
+  say(t("Extracted {n} review cards", { n: fresh.length }), "success");
   return fresh.length;
 }

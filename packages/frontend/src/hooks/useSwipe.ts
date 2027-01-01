@@ -29,8 +29,8 @@ export function useSwipe(onSwipe: (direction: -1 | 1) => void) {
       const box = e.currentTarget.getBoundingClientRect();
       const taken = !first || e.touches.length > 1
         || first.clientX < box.left + EDGE_PX || first.clientX > box.right - EDGE_PX
-        // A sheet opened from the surface is not the surface (its events still bubble here).
-        || target.closest("dialog") || scrollsSideways(target, e.currentTarget);
+        // A dialog opened from the surface is not the surface (its events still bubble here).
+        || target.closest("dialog") !== e.currentTarget.closest("dialog") || scrollsSideways(target, e.currentTarget);
       touch.current = taken ? null : { x: first.clientX, y: first.clientY, t: e.timeStamp, moved: false };
     },
     onTouchMove(e: TouchEvent) {

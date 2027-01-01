@@ -179,9 +179,10 @@ export type RoomHold = {
   release(how: { stored: boolean; base?: string; left?: RoomLeft | null }): void;
 };
 
-/** Hand the note's body to a room. Null when the editor does not show the note or a room already holds it. */
+/** Hand the note's body to a room. Null when the editor does not show the note, a room already holds it, or typed words are still
+ *  to be sent: the room's text does not have them, and would replace them on the screen (the caller asks again once they are sent). */
 export function holdNoteForRoom(nodeId: string): RoomHold | null {
-  if (!shows(nodeId) || holds.has(nodeId)) return null;
+  if (!shows(nodeId) || holds.has(nodeId) || roomSeam.unsentTyping(nodeId)) return null;
   signedOut = false;
   const mine: RoomHeld = { nodeId, status: "saved", made: true, text: readOverviewDraft(nodeId)?.markdown ?? "" };
   holds.set(nodeId, mine);

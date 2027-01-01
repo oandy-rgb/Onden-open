@@ -21,8 +21,8 @@ type Props = {
   onOpenFullRelations: (id: string) => void;
   /** Open a note on the other side; absent where there is no side by side. */
   onOpenBeside?: (id: string) => void;
-  /** A phone's bottom panel over the note; the value closes it. */
-  sheet?: () => void;
+  /** A phone's column from the right edge; the value closes it. */
+  drawer?: () => void;
   /** Run a module's command on the open note (the info panel's ＋). */
   onRunNoteCommand?: (command: NoteCommand) => void;
 };
@@ -34,10 +34,10 @@ type Props = {
  * .workspace-grid col-3 sibling) — the call sites are mutually exclusive by
  * mode, so only one ever mounts.
  */
-export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadings, nav, setMode, refresh, onOpenFullRelations, onOpenBeside, sheet, onRunNoteCommand }: Props) {
+export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadings, nav, setMode, refresh, onOpenFullRelations, onOpenBeside, drawer, onRunNoteCommand }: Props) {
   const functionNav = useMemo(() => ({ setMode, openCanvas: nav.showBoardInLens }), [setMode, nav.showBoardInLens]);
   return (
-    <Suspense fallback={sheet ? null : <div className="lazy-loading-pane" />}>
+    <Suspense fallback={drawer ? null : <div className="lazy-loading-pane" />}>
       <NodeInspector
         node={node}
         collapsed={collapsed}
@@ -49,7 +49,7 @@ export default function WorkspaceInspector({ node, collapsed, onScreen, noHeadin
         onTagsChanged={refresh}
         onOpenFullRelations={onOpenFullRelations}
         onOpenBeside={onOpenBeside}
-        sheet={sheet}
+        drawer={drawer}
         onRunNoteCommand={onRunNoteCommand}
         functionNav={functionNav}
       />

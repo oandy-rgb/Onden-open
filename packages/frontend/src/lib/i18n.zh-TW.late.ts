@@ -4,6 +4,8 @@
 // 開機 JS 用到的字串不可放這裡：建置時 scripts/bootReportPlugin.mjs 會檢查並指出是哪一條。
 
 export const ZH_TW_LATE: Record<string, string> = {
+  "Publish": "發布",
+  "Turn on": "開啟",
   "Some pictures cannot be shown. Reopen the file online.": "有圖顯示不出來；連上網路後重開這個檔案。",
   "On a note or a tag page, press ＋ (Add a view) in the row of tabs and choose Canvas.": "在筆記或標籤頁上方的分頁列按「＋」（新增檢視），選「白板」。",
   "On a note, press ＋ (Add a view) in the row of tabs and choose Slides.": "在筆記上方的分頁列按「＋」（新增檢視），選「簡報」。",
@@ -1571,7 +1573,6 @@ export const ZH_TW_LATE: Record<string, string> = {
   "Backlinks": "反向連結",
   "No backlinks": "沒有反向連結",
   "Open {title}": "開啟 {title}",
-  "(linked from this note)": "（從這篇筆記連入）",
   "Unlinked mentions": "未連結的提及",
   "Open {title} — names this note without linking it": "開啟 {title}——提到了這篇卻沒有連結它",
   "Open this canvas": "開啟這個白板",

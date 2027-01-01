@@ -4,8 +4,8 @@
 //   const { edit, behind } = typedBehind(null, before, after, truth);   // the editor went from `before` to `after`; the record holds `truth`
 //   const next = typedBehind(behind, after, later, truthNow);           // the next key, while the editor still shows its own text
 //
-// What was typed inside a line goes where that line is now. A line typed between two others stays one line: it never lands in the
-// middle of another. To see lines as lines, the last one is given its line break too while the change is worked out, and the edit
+// What was typed inside a line goes where that line is now. A line typed between two others, or on an empty line, stays one line of
+// its own: it never lands in the middle of another. To see lines as lines, the last one is given its line break too while the change is worked out, and the edit
 // that comes back is one on `truth` as it is.
 
 import { ChangeSet, Text } from "@codemirror/state";
@@ -20,8 +20,9 @@ type Spec = { from: number; to: number; insert: string };
 
 const textOf = (value: string) => Text.of(value.split("\n"));
 
-/** The way from one text to another, line by line: what both have stays, and is not taken for typed again. */
-function lineSpecs(from: string, to: string, start = 0): Spec[] {
+/** The way from one text to another, line by line: what both have stays, and is not taken for typed again. A line that differs is
+ *  changed inside (`within`) or written over from its start. */
+function lineSpecs(from: string, to: string, start = 0, within = true): Spec[] {
   const split = (text: string) => text.split(/(?<=\n)/);
   const a = split(from), b = split(to);
   const specs: Spec[] = [];
@@ -29,7 +30,7 @@ function lineSpecs(from: string, to: string, start = 0): Spec[] {
   for (const [nextI, nextJ] of [...linesInOrder(a, b), [a.length, b.length] as const]) {
     const gone = a.slice(i, nextI).join(""), came = b.slice(j, nextJ).join("");
     if (gone !== came) {
-      const span = changedSpan(gone, came);
+      const span = within ? changedSpan(gone, came) : { from: 0, to: gone.length, insert: came };
       specs.push({ from: at + span.from, to: at + span.to, insert: span.insert });
     }
     at += gone.length + (a[nextI]?.length ?? 0);
@@ -48,20 +49,34 @@ const specsOf = (changes: ChangeSet): Spec[] => {
 const allLines = (text: string): string => text && `${text}\n`;
 const startsLine = (text: string, at: number): boolean => at === 0 || text[at - 1] === "\n";
 
-/** `by`, where it takes every whole line `change` adds to between two lines of `to`. Where it would take one into a line (several
- *  lines were written over in one piece), it is made again from the parts before and after each added line. */
-function betweenLines(by: ChangeSet, change: ChangeSet, from: string, to: string): ChangeSet {
-  const added = specsOf(change).filter((s) => s.from === s.to && s.insert.endsWith("\n") && startsLine(from, s.from)).map((s) => s.from);
-  const lands = added.map((at) => specsOf(ChangeSet.of({ from: at, insert: "\n" }, from.length).map(by))[0]!.from);
-  if (lands.every((at) => startsLine(to, at))) return by;
-  const specs: Spec[] = [];
-  let a = 0, b = 0;
-  added.forEach((at, i) => {
-    const land = startsLine(to, lands[i]!) ? lands[i]! : to.indexOf("\n", lands[i]!) + 1;
-    specs.push(...lineSpecs(from.slice(a, at), to.slice(b, land), a));
-    a = at; b = land;
-  });
-  return ChangeSet.of([...specs, ...lineSpecs(from.slice(a), to.slice(b), a)], from.length);
+/** `by`, where it takes every line `change` starts to a line of its own in `to`: whole lines added go between two lines, and words
+ *  typed on an empty line go to an empty one. `back` is what `to` needs first, and `by` then leads to its result: the line break of
+ *  each such empty line that `to` has not got. Where `by` does not do that (several lines were written over in one piece), it is
+ *  made again from the parts before and after each of those places. */
+function betweenLines(by: ChangeSet, change: ChangeSet, from: string, to: string): { by: ChangeSet; back: ChangeSet } {
+  const places = specsOf(change)
+    .filter((s) => s.from === s.to && startsLine(from, s.from) && (s.insert.endsWith("\n") || from[s.from] === "\n"))
+    .map((s) => ({ at: s.from, onEmpty: !s.insert.endsWith("\n") }));
+  const lands = (way: ChangeSet) => places.map(({ at }) => specsOf(ChangeSet.of({ from: at, insert: "\n" }, from.length).map(way))[0]!.from);
+  const fits = (land: number, onEmpty: boolean, text: string) => startsLine(text, land) && (!onEmpty || text[land] === "\n");
+  const first = lands(by);
+  if (first.every((land, i) => fits(land, places[i]!.onEmpty, to))) return { by, back: ChangeSet.empty(to.length) };
+  const remade = (within: boolean) => {
+    const specs: Spec[] = [], back: Spec[] = [];
+    let a = 0, b = 0;
+    places.forEach(({ at, onEmpty }, i) => {
+      const land = startsLine(to, first[i]!) ? first[i]! : to.indexOf("\n", first[i]!) + 1;
+      specs.push(...lineSpecs(from.slice(a, at), to.slice(b, land), a, within));
+      a = at; b = land;
+      // (the editor's own line break is left where it is: the words typed go before it)
+      if (onEmpty && !fits(first[i]!, onEmpty, to)) { back.push({ from: land, to: land, insert: "\n" }); a++; }
+    });
+    specs.push(...lineSpecs(from.slice(a), to.slice(b), a, within));
+    return { by: ChangeSet.of(specs, from.length), back: ChangeSet.of(back, to.length) };
+  };
+  const parts = remade(true);
+  // Changed inside, a line can still end in the middle of another. Written over from their starts, none does.
+  return lands(parts.by).every((land) => startsLine(parts.back.apply(textOf(to)).toString(), land)) ? parts : remade(false);
 }
 
 /** `changes` of `allLines(text)`, as changes of `text` that make the text their result is `allLines` of. */
@@ -81,11 +96,11 @@ export function typedBehind(behind: Behind | null, before: string, after: string
   const carried = behind?.at !== before ? way(from, to)
     : behind.to === truth ? behind.by
     : behind.by.compose(way(allLines(behind.to), to));
-  const by = betweenLines(carried, change, from, to);
+  const { by, back } = betweenLines(carried, change, from, to);
   const moved = change.map(by);
-  const made = moved.apply(textOf(to)).toString();
+  const made = moved.apply(back.apply(textOf(to))).toString();
   const text = made.endsWith("\n") ? made.slice(0, -1) : made;
   // (the last line deleted here and written on there leaves no line break after what was written; one empty line is an empty text)
   const ending = way(made, allLines(text));
-  return { edit: onText(moved.compose(ending), truth), behind: { at: after, to: text, by: by.map(change, true).compose(ending) } };
+  return { edit: onText(back.compose(moved).compose(ending), truth), behind: { at: after, to: text, by: by.map(change, true).compose(ending) } };
 }

@@ -473,6 +473,26 @@
       "why": "手機從底部升起的面板用它。它處理鍵盤彈出時的高度、拖曳收起與安全區；自己貼底的卡片會被鍵盤蓋住。"
     },
     {
+      "id": "ui-drawer",
+      "need": "要在手機從右邊打開一欄（電腦的右側面板在手機的樣子）",
+      "area": "介面零件",
+      "entry": [
+        {
+          "file": "packages/frontend/src/components/ui/index.ts",
+          "exports": [
+            "Drawer"
+          ]
+        }
+      ],
+      "use": "import { Drawer } from \"./components/ui\";",
+      "replaces": "自己貼在畫面右邊的一欄",
+      "rules": [
+        "fe-css-position-fixed",
+        "fe-css-surface-frame"
+      ],
+      "why": "旁邊留一條看得到的頁面可以點掉，往右滑、×、Esc、返回都會關；焦點、安全區和從右邊滑進來的動畫也在裡面。"
+    },
+    {
       "id": "ui-docked-sheet",
       "need": "要放一個不擋住頁面的手機底部面板（一列、半版、全版三種高度）",
       "area": "介面零件",

@@ -291,7 +291,7 @@ function switchOnCommand(moduleId: string, spec: NoteSwitchSpec): NoteCommand {
     label: spec.label,
     keywords: [moduleId],
     row: {
-      Icon: Sparkles, action: "Turn on",
+      Icon: Sparkles, action: spec.label,
       describe: () => t(spec.label),
       related: () => false,
       hint: "Let your AI use this note as a skill",

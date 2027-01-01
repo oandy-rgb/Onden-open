@@ -78,7 +78,7 @@ export const reviewModule: FrontendModule = {
       available: (_node, body) => extractReviewCards(body).length > 0,
       // Named for what it does, so it is not the second 「複習」 of the tab (the row below is the one that starts a review).
       row: {
-        Icon: Layers, name: "Cards from Q&A", action: "Make cards", fact: true,
+        Icon: Layers, name: "Cards from Q&A", action: "Make cards from Q&A", fact: true,
         describe: (node, body) => {
           const all = extractReviewCards(body);
           // A question already made a card under this note is matched by its title, as the extraction itself does (extractCards).
@@ -100,7 +100,7 @@ export const reviewModule: FrontendModule = {
       // Offered where there is something to review here: notes under it, the note itself is a card, or a paragraph of it
       // carries the review word (then opening it also offers back the paragraph cards that were stopped, StoppedInNote).
       available: (node, body) => noteHasReviewCards(node, body, noteStructure.children(node.id).length),
-      row: { Icon: GraduationCap, name: "Review this note's cards", action: "Review", describe: () => t("Study the cards in this note and under it") },
+      row: { Icon: GraduationCap, name: "Review this note's cards", action: "Review this note's cards", describe: () => t("Study the cards in this note and under it") },
       run: ({ node, open }) => open({ rootId: node.id, rootTitle: node.title || "" }),
     },
   ],

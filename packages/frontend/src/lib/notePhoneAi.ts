@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// The phone's bottom panels over the open note: the info panel (「有關｜AI」) and the AI panel, never both on screen.
+// The phone's two panels of the open note: the info column from the right (「有關」) and the AI panel from the bottom.
 // Where the phone's AI panel stands for the open note (docs/agents/decisions-ai-collaboration.md, 手機的 AI 面板).
 // The panel is a bottom panel over the note with three heights; this is the only place that knows which one.
 // It is tiny on purpose: the top bar's button and the host that mounts the panel load with the note, the panel
@@ -16,7 +16,7 @@ const listeners = new Set<() => void>();
 const set = (next: State) => { state = next; listeners.forEach((l) => l()); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-/** The info panel is open (components/NodeInspector `sheet`). It covers the AI panel, which comes back as it was. */
+/** The info column is open (components/NodeInspector `drawer`). It is modal: the note and the AI panel behind it stay as they were. */
 let infoOpen = false;
 function setNoteInfo(open: boolean): void {
   if (infoOpen === open) return;
@@ -35,31 +35,17 @@ export function useNoteAiPanel(noteId: string): { height: NoteAiHeight; dismisse
   return now && now.noteId === noteId ? now : null;
 }
 
-/** The top bar's button: nothing or the bar opens half height; an open panel goes down to the bar. Over the info
- *  panel it takes that panel's place. */
+/** The top bar's button: nothing or the bar opens half height; an open panel goes down to the bar. */
 export function toggleNoteAi(noteId: string): void {
   const now = state && state.noteId === noteId ? state : null;
-  const covered = infoOpen;
-  infoOpen = false;
-  if (covered || !now || now.dismissed || now.height === "bar") set({ noteId, height: "half", dismissed: false });
+  if (!now || now.dismissed || now.height === "bar") set({ noteId, height: "half", dismissed: false });
   else set({ noteId, height: "bar", dismissed: false });
 }
 
-/** The title or the body taking the caret is the person leaving the info panel: it closes before the first key, so the
- *  caret is in sight. A half AI panel it covered goes down to the bar with it. Without an info panel over the note this
- *  does nothing; an AI panel yields only to typing. */
-export function leaveNoteInfoForCaret(noteId: string): void {
-  if (infoOpen) yieldNoteAiToEdit(noteId);
-}
-
-/** Typing in the note (its title or body) is the person leaving the panels over it, so the info panel closes and the
- *  half AI panel goes down to the bar; otherwise they would hide the lines being typed (the info panel is an overlay and
- *  tells the editor nothing). Scrolling and a full-height AI panel are deliberate and stay. */
+/** Typing in the note (its title or body) is the person leaving the half AI panel over it: it goes down to the bar,
+ *  otherwise it would hide the lines being typed. Scrolling and a full-height AI panel are deliberate and stay. */
 export function yieldNoteAiToEdit(noteId: string): void {
-  const aiYields = state?.noteId === noteId && state.height === "half";
-  if (!aiYields) { closeNoteInfo(); return; }
-  infoOpen = false; // one notification below, so the AI panel the info panel covered does not come back at half first
-  setNoteAiHeight(noteId, "bar");
+  if (state?.noteId === noteId && state.height === "half") setNoteAiHeight(noteId, "bar");
 }
 
 export function setNoteAiHeight(noteId: string, height: NoteAiHeight): void {

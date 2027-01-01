@@ -7,7 +7,7 @@
 //
 // SAFETY: skips entirely unless DATABASE_URL points at a *_test database.
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import { apiOnError } from "../httpError.js";
 import { getWorkspaceId, pool, q } from "../db.js";
@@ -72,6 +72,13 @@ describe.skipIf(!isTestDb)("agent updateNode sends its base (D87)", () => {
   // The user's autosave: the editor sends the body it started from.
   const userSaves = (id: string, markdown: string, base: string) =>
     updateNode(ws, id, { markdown }, { actor: owner, baseMarkdown: base });
+  // A paragraph saved within the last half minute counts as being typed in, and the agent's change to it is a suggestion
+  // (aiBesideYou.integration.test.ts). What these tests are about comes after that.
+  const halfAMinutePasses = () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 31_000);
+  };
+  afterEach(() => { vi.useRealTimers(); });
 
   it("keeps a line the user added after the agent read the note", async () => {
     const id = await note("merge", "A\n\nB\n");
@@ -129,6 +136,7 @@ describe.skipIf(!isTestDb)("agent updateNode sends its base (D87)", () => {
     const id = await note("conflict", "A old\n\nB\n");
     const seen = await read(id);
     await userSaves(id, "A user\n\nB\n", "A old\n\nB\n");
+    halfAMinutePasses();
 
     const saved = await callTool("updateNode", { id, markdown: "A agent\n\nB\n", base_markdown: seen },
       { actor: agent, workspaceId: ws }) as Saved;
@@ -146,6 +154,7 @@ describe.skipIf(!isTestDb)("agent updateNode sends its base (D87)", () => {
     const id = await note("both-add", "A\n\nB\n");
     const seen = await read(id);
     await userSaves(id, "A-user\n\nB\n", "A\n\nB\n");
+    halfAMinutePasses();
     const saved = await callTool("updateNode", { id, markdown: "A-agent\n\nB\n", base_markdown: seen },
       { actor: agent, workspaceId: ws }) as Saved;
     expect(await body(id)).toBe("A-agent\n\nB\n");

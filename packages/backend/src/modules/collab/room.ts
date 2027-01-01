@@ -13,6 +13,8 @@ import type { CollabCursor, CollabFrame, CollabJoin, CollabParticipant } from "@
 import { StatusError } from "../../statusError.js";
 import { deriveChangeSet, verifiedEditorChanges } from "../../services/blockAnchors/index.js";
 import { ROOM_LIMITS } from "./limits.js";
+import { paragraphsChanged, type TypingAt } from "../../services/typingNow.js";
+import { splitParagraphs } from "@onden/markdown";
 import { onBeforePoolEnd } from "../../dbClose.js";
 import { storedWriter, typingDay, type TypingWrite } from "../../spine/typingMarks.js";
 import { createCollabEngine, EXTERNAL_CLIENT, sectionsOf, type ReceiveResult, type RoomEngine } from "./engine.js";
@@ -108,6 +110,9 @@ type Member = {
   window: { startedAt: number; updates: number; cursor: number };
 };
 
+/** An AI whose save the room just took: shown among the participants, its caret where it wrote, until it writes nothing for a while. */
+type Writer = { clientId: string; name: string; slot: number; at: number; timer: ReturnType<typeof setTimeout> };
+
 /** Every room not closed yet: what closing the database waits for. */
 const openRooms = new Set<Room>();
 /** Closing the database (dbClose.ts): a room's timers store its typing through updateNode, so what the open rooms hold is stored
@@ -127,6 +132,7 @@ export class Room {
   private savedVersion = 0;
   private segments: Segment[] = [];
   private members = new Map<string, Member>();
+  private writers = new Map<string, Writer>();
   /** Every client id this room issued, and whose: an editor that has left may still hand back what it had (`handBack`). */
   private authors = new Map<string, Person>();
   private flushing: Promise<void> | null = null;
@@ -289,7 +295,45 @@ export class Room {
 
   /** The people here, as the others are told of them. */
   participants(): CollabParticipant[] {
-    return this.shownMembers().map((m) => this.describe(m));
+    return [...this.shownMembers().map((m) => this.describe(m)), ...[...this.writers.values()].map((w) => ({ client_id: w.clientId, name: w.name, slot: w.slot, can_edit: true }))];
+  }
+
+  /** The AI `actorId` wrote at `at` in the room's text: it is shown there for `forMs` from its latest write. */
+  private showWriter(actor: { actorId: string; name: string }, at: number, forMs: number): void {
+    const before = this.writers.get(actor.actorId);
+    if (before) clearTimeout(before.timer);
+    const used = new Set([...this.members.values(), ...this.writers.values()].map((m) => m.slot));
+    let slot = 0;
+    while (used.has(slot) && slot < ROOM_LIMITS.colours - 1) slot++;
+    const timer = setTimeout(() => {
+      if (!this.writers.delete(actor.actorId) || this.closed) return;
+      this.broadcast({ kind: "participants", participants: this.participants() });
+      this.broadcast({ kind: "cursors", cursors: this.cursors() });
+    }, forMs);
+    timer.unref?.();
+    this.writers.set(actor.actorId, { clientId: before?.clientId ?? `ai${this.nextClient++}`, name: actor.name, slot: before?.slot ?? slot, at, timer });
+    this.broadcast({ kind: "participants", participants: this.participants() });
+    this.broadcast({ kind: "cursors", cursors: this.cursors() });
+  }
+
+  /** Where people are typing, for an AI about to write the note (services/typingNow.ts), as paragraphs of the text the note holds: those a
+   *  shown editor's caret is in and those typed and not stored yet. The room knows exactly how its text came from the stored one, so nothing
+   *  here is guessed: a paragraph of the room's that typing made of two stored ones is both. */
+  typing(): TypingAt[] {
+    const stored = this.savedText;
+    const typed = this.segments.reduce((all, seg) => all.compose(seg.changes), ChangeSet.empty(stored.length));
+    const carets = this.shownMembers().flatMap((m) => (m.canEdit && !m.dropped && m.cursor ? [m.cursor] : []));
+    const here: [from: number, to: number][] = carets.map((c) => [Math.min(c.anchor, c.head), Math.max(c.anchor, c.head)]);
+    typed.iterChangedRanges((_a, _b, from, to) => { here.push([from, to]); });
+    if (here.length === 0) return [];
+    const back = typed.invertedDesc, paragraphs = splitParagraphs(this.text), held = splitParagraphs(stored);
+    // each place widened to the room's whole paragraphs, then taken back to the stored text
+    const ranges = paragraphs.filter((p) => here.some(([from, to]) => from <= p.end && to >= p.start))
+      .map((p) => [back.mapPos(p.start, -1), back.mapPos(p.end, 1)] as const);
+    const joinedAbove = held.flatMap((p, i) => { const at = typed.mapPos(p.start, 1); return paragraphs.some((q) => q.start < at && at <= q.end && this.text.slice(q.start, at).includes("\n")) ? [i] : []; });
+    const within = held.flatMap((p, i) => (ranges.some(([from, to]) => p.start < to && p.end > from) ? [i] : []));
+    // (words joined onto a paragraph from above stand between it and the one before: a change to that one would take their line breaks)
+    return [{ text: stored, paragraphs: [...new Set([...within, ...joinedAbove.filter((i) => i > 0).map((i) => i - 1)])], joinedAbove }];
   }
 
   private shownMembers(): Member[] {
@@ -405,7 +449,7 @@ export class Room {
     const last = result.accepted.at(-1)!;
     this.record(person, whole, result.version, last.n === undefined ? undefined : [clientId, last.n]);
     // Every member's caret moves over what was typed (the sender's own too: it sends its next one after this).
-    for (const other of this.members.values()) if (other.cursor) other.cursor = mapCursor(other.cursor, whole);
+    this.moveCarets(whole);
     this.broadcast({ kind: "updates", from: result.version - result.accepted.length, updates: result.accepted.map((u) => ({ client_id: u.clientID, changes: u.wire })) });
     if (!this.closed) this.armTimers();
     return result;
@@ -456,7 +500,16 @@ export class Room {
   }
 
   cursors(): CollabCursor[] {
-    return this.shownMembers().filter((m) => m.cursor).map((m) => ({ client_id: m.clientId, version: this.engine.version, anchor: m.cursor!.anchor, head: m.cursor!.head }));
+    const version = this.engine.version;
+    return [
+      ...this.shownMembers().filter((m) => m.cursor).map((m) => ({ client_id: m.clientId, version, anchor: m.cursor!.anchor, head: m.cursor!.head })),
+      ...[...this.writers.values()].map((w) => ({ client_id: w.clientId, version, anchor: w.at, head: w.at })),
+    ];
+  }
+
+  private moveCarets(changes: ChangeSet): void {
+    for (const m of this.members.values()) if (m.cursor) m.cursor = mapCursor(m.cursor, changes);
+    for (const w of this.writers.values()) w.at = changes.mapPos(w.at, -1);
   }
 
   // ── a save from another path ─────────────────────────────────────────────
@@ -466,15 +519,27 @@ export class Room {
    * It becomes one more update in the room, moved over what people typed since the last store, and the stored text
    * the next store starts from. A save the room already knows (its own, or one inside a store's merge) is ignored.
    */
-  async external(markdown: string, eventId: string, changes?: { json: unknown; before: string }): Promise<void> {
+  async external(markdown: string, eventId: string, changes?: { json: unknown; before: string }, ai?: { actorId: string; name: string; showMs: number; before: string | null }): Promise<void> {
     if (this.closed) return;
     // A store in flight reads the note itself; wait for it so its answer and this one are taken in commit order. Another
     // store may start as this one ends: wait until none is running, and take the change in the same turn that sees none.
     while (this.flushing) await this.flushing.catch(() => {});
     if (this.closed) return;
-    if (this.savedEventId !== null && BigInt(eventId) <= BigInt(this.savedEventId)) return;
-    this.savedEventId = eventId;
-    this.takeStored(markdown, changes);
+    // (a store of the room's own may have read this save already: it is still shown who wrote)
+    if (this.savedEventId === null || BigInt(eventId) > BigInt(this.savedEventId)) {
+      this.savedEventId = eventId;
+      this.takeStored(markdown, changes);
+    }
+    if (ai && !this.closed) this.showWriter(ai, this.whereWritten(ai.before, markdown), ai.showMs);
+  }
+
+  /** Where in the room's text the save that turned `before` into `markdown` wrote: the end of the last paragraph it changed, else the end. */
+  private whereWritten(before: string | null, markdown: string): number {
+    const paragraphs = splitParagraphs(markdown);
+    const last = before === null ? undefined : paragraphs[paragraphsChanged(before, markdown).at(-1) ?? -1];
+    const text = this.text;
+    const found = last ? text.indexOf(last.body) : -1;
+    return found < 0 ? text.length : found + last!.body.length;
   }
 
   /** The marks of `segments`' typing and of the edits the note holds unmarked, as spine/typingMarks.ts writes them (one a writer, its highest). */
@@ -551,15 +616,18 @@ export class Room {
     let outside = given ?? deriveChangeSet(before, markdown, { joinNear: false });
     // `outside` starts from the stored text; each pending segment starts from the text the one before it left.
     // Moving them over each other one at a time ends with `outside` ready to apply to the room's current text.
+    // Where both add at one place, typed words stay with the paragraph they were typed in: before what is added after a line (it begins
+    // with a newline: a paragraph appended to the note must not come between a person and their words), after what is put before one.
+    const typedFirst = addsOnlyAfterLines(outside);
     for (const seg of this.segments) {
       const typed = seg.changes;
-      seg.changes = typed.map(outside, false);
-      outside = outside.map(typed, true);
+      seg.changes = typed.map(outside, typedFirst);
+      outside = outside.map(typed, !typedFirst);
     }
     this.savedText = markdown;
     const update = this.engine.external(outside, storedWriter(this.epoch, markdown));
     this.broadcast({ kind: "updates", from: this.engine.version - 1, updates: [{ client_id: update.clientID, changes: update.wire }] });
-    for (const m of this.members.values()) if (m.cursor) m.cursor = mapCursor(m.cursor, update.changes);
+    this.moveCarets(update.changes);
     // Nothing pending and the text is the same as the room's: the room's text is stored.
     if (this.segments.length === 0) this.tellStored();
   }
@@ -673,6 +741,8 @@ export class Room {
     this.closed = reason;
     openRooms.delete(this);
     this.clearTimers();
+    for (const w of this.writers.values()) clearTimeout(w.timer);
+    this.writers.clear();
     for (const m of this.members.values()) { try { m.push({ kind: "closed", reason }); } catch { /* gone */ } }
     this.members.clear();
     this.onClosed(reason);
@@ -703,6 +773,13 @@ class RoomFullError extends StatusError {
 /** Asking a room that has ended (409 room_closed): the editor goes back to ordinary saving. */
 export class RoomClosedError extends StatusError {
   constructor(readonly reason: CloseReason) { super(409, "room_closed"); }
+}
+
+/** Whether every place `changes` only adds text begins that text on a new line (and there is such a place). */
+function addsOnlyAfterLines(changes: ChangeSet): boolean {
+  const added: boolean[] = [];
+  changes.iterChanges((from, to, _a, _b, inserted) => { if (from === to) added.push(inserted.lines > 1 && inserted.line(1).length === 0); });
+  return added.length > 0 && added.every(Boolean);
 }
 
 /** Where a caret goes when `changes` are made around it: it stays on the same character. */

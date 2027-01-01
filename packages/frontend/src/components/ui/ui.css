@@ -327,6 +327,25 @@
   .ui-sheet-dock, .ui-modal.ui-sheet-layer > .ui-sheet { transition: none; }
 }
 
+/* A column from the right edge (ui/Drawer.tsx), leaving a strip of the page to tap. */
+.ui-modal.ui-drawer-layer { padding: 0; }
+.ui-modal.ui-drawer-layer[open] { align-items: stretch; justify-content: flex-end; }
+.ui-drawer {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 86%;
+  max-width: var(--ac-width-md);
+  height: 100%;
+  padding: var(--onden-safe-top) var(--onden-safe-right) var(--onden-safe-bottom) 0;
+  background: var(--ac-elevated);
+  color: var(--ac-ink);
+  box-shadow: var(--ac-shadow-modal);
+}
+.ui-drawer > .ui-sheet-header { flex: none; padding: var(--ac-space-4) var(--ac-space-4) 0 var(--ac-space-8); }
+@keyframes ui-drawer-in { from { transform: translateX(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: no-preference) { .ui-drawer { animation: ui-drawer-in var(--ac-duration-panel) var(--onden-motion-ease); } }
+
 /* Buttons (ui/Button.tsx). One shape; the variant says what it does. */
 .ui-btn {
   display: inline-flex;

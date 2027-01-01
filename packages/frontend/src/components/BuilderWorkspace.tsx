@@ -397,9 +397,9 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
       onOpenBeside={openBeside}
     />
   );
-  // A phone draws the same panel as a bottom sheet over the note.
-  const infoSheet = phoneLayout && infoOpen && (
-    <WorkspaceInspector {...inspectorProps} node={inspectorNode ?? focus.pageNode} noHeadings={false} collapsed={false} sheet={closeNoteInfo} />
+  // A phone draws the same panel as a column from the right edge, over the note.
+  const infoDrawer = phoneLayout && infoOpen && (
+    <WorkspaceInspector {...inspectorProps} node={inspectorNode ?? focus.pageNode} noHeadings={false} collapsed={false} drawer={closeNoteInfo} />
   );
   const sidebarEl = (
     <WorkspaceSidebar
@@ -433,7 +433,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
   // Each column's switch sits at its own side of the top bar (decisions-ui.md):
   // the info panel's is the right end, a toggle for the pane beside the note,
   // absent on a full page. Phone: the one way to Info from the note page (what
-  // the Info tab does) stays in the note header and opens and closes the sheet.
+  // the Info tab does) stays in the note header and opens the same column.
   const phoneInfoButton = phoneLayout ? { pressed: infoOpen, onToggle: infoOpen ? closeNoteInfo : openNoteInfo } : undefined;
   const noteActionsWired = { ...noteActions, inspectorToggle: phoneInfoButton };
   // The top bar's two cells: the columns of the page in use when it has its own (lib/pageColumns), else the
@@ -572,7 +572,7 @@ export default function BuilderWorkspace({ sharedDraft = null, openCapture = fal
             every other lens it renders here as the workspace-grid col-3 sibling.
             Mutually exclusive by mode, so the same element never double-mounts. */}
         {!splitOn && mode !== "notes" && !fullPage && showsSelection && inspectorEl}
-        {infoSheet}
+        {infoDrawer}
         <SideDrawers
           eventsOpen={eventsOpen}
           onCloseEvents={() => setEventsOpen(false)}

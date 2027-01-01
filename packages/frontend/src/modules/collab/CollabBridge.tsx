@@ -28,11 +28,13 @@ function endedNotice(reason: EndReason, t: (key: string) => string): string | nu
 }
 
 /** One note's visit: what the bridge knows between effects. */
-type Visit = { session: CollabSession | null; starting: boolean; leaving: boolean; /** The room ended on its own: not started again for this note until it is opened again. */ gaveUp: boolean };
+type Visit = { session: CollabSession | null; starting: boolean; leaving: boolean; /** The room ended on its own: not started again for this note until it is opened again. */ gaveUp: boolean;
+  /** Typed words were still to be sent: joins once they are. */ waiting: boolean };
 
 export default function CollabBridge({ noteId, editorRef }: Props) {
   const t = useT();
   const online = useOnline();
+  const saveStatus = drafts.useSnapshot(noteId)?.status;
   const [others, setOthers] = useState<{ name: string; slot: number }[]>([]);
   const visit = useRef<Visit | null>(null);
 
@@ -58,9 +60,14 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
       const transport: CollabTransport = { ...collabChannel, failure: collabFailure };
       // A person who typed while joining has text the room was not built from: start over, a few times, then stay in ordinary editing.
       for (let attempt = 0; attempt < 3 && !v.leaving; attempt++) {
+        // (before the record is open it says nothing of the words an earlier page left)
+        await drafts.typingOpened(id);
         // What is waiting to be saved goes first: the room starts from the note as the server holds it.
-        if (!(await drafts.flush())) return;
+        if (!(await drafts.flush())) { v.waiting = drafts.unsentTyping(id); return; }
         if (v.leaving) return;
+        // words the server has not taken go first: the room's text would replace them on the screen
+        v.waiting = drafts.unsentTyping(id);
+        if (v.waiting) return;
         const session = new CollabSession({
           noteId: id, host, transport,
           hold: holdNoteForRoom,
@@ -76,7 +83,9 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
         const result = await session.start();
         if (result === "joined") return;
         v.session = null;
-        if (result !== "raced") return;
+        // (words may have become unsent while joining, which is then why it did not go in: asked for again once they are sent)
+        v.waiting = drafts.unsentTyping(id);
+        if (v.waiting || result !== "raced") return;
       }
     } finally {
       v.starting = false;
@@ -87,7 +96,7 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
   // being offline only keeps it from starting.
   useEffect(() => {
     if (!noteId) return;
-    const v: Visit = { session: null, starting: false, leaving: false, gaveUp: false };
+    const v: Visit = { session: null, starting: false, leaving: false, gaveUp: false, waiting: false };
     visit.current = v;
     if (isBrowserOnline()) void begin(noteId, v);
     // (offline too: the text a lost room left on this device is shown, not only sent)
@@ -110,6 +119,12 @@ export default function CollabBridge({ noteId, editorRef }: Props) {
     const v = visit.current;
     if (online && noteId && v && !v.session && !v.starting && !v.leaving && !v.gaveUp) void begin(noteId, v);
   }, [online, noteId, begin]);
+
+  // The words that kept this page out of the room have been sent.
+  useEffect(() => {
+    const v = visit.current;
+    if (saveStatus === "saved" && noteId && v?.waiting && !v.starting && !v.leaving) void begin(noteId, v);
+  }, [saveStatus, noteId, begin]);
 
   if (others.length === 0) return null;
   // The strip names at most three people; the rest are counted.

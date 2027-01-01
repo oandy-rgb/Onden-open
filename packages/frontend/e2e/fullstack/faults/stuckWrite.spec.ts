@@ -18,7 +18,9 @@ test("4: one write failing with 500 must not trap the others", { tag: FAULTS_TAG
   const attempts: string[] = [];
   await page.route(`**/api/nodes/${stuckId}`, async (route) => {
     if (route.request().method() !== "PATCH") return route.continue();
-    attempts.push(await route.request().headerValue("Idempotency-Key") ?? "");
+    // (recorded typing carries no Idempotency-Key: the server knows it by the record's writer, resent or not)
+    const { typing } = JSON.parse(route.request().postData() ?? "{}") as { typing?: { writer: string } };
+    attempts.push(await route.request().headerValue("Idempotency-Key") ?? typing?.writer ?? "");
     return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
   });
 

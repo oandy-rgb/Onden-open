@@ -1,9 +1,9 @@
 // The store transforms behind optimistic edits and sync answers: an edit changes only what it says, an answer that carries
 // anything is applied, and a field whose edit is still waiting keeps what the person typed.
 import { describe, expect, it } from "vitest";
-import { noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
+import { nodeNeedsBody, noWorkspaceData, type Bootstrap, type ContentNode } from "../lib/api";
 import type { SyncDelta } from "../lib/localDb";
-import { addNodeTag, dropNode, dropNodeAttr, dropNodeTag, isEmptyDelta, patchNode, serverCopyOver, setNodeAttr, tagPlace } from "../lib/data/storeOps";
+import { addNodeTag, dropNode, dropNodeAttr, dropNodeTag, isEmptyDelta, patchNode, serverCopyOver, setNodeAttr, tagPlace, withNoteText } from "../lib/data/storeOps";
 import { optimisticFields } from "../lib/data/optimisticFields";
 import { bodyVersionOf } from "../lib/data/bodyVersions";
 import { tagFromNode } from "../lib/tagProjection";
@@ -30,6 +30,11 @@ describe("an edit changes only what it says", () => {
     const next = patchNode(two(), "t1", { title: "renamed" });
     expect(next.tags?.map(t => t.name)).toEqual(["renamed", "two"]);
     expect(next.tags?.[1]?.name).toBe("two");
+  });
+
+  it("a note emptied is an empty note, not one whose text is still to be fetched", () => {
+    const next = withNoteText(state([node("n", { markdown: "words", body_len: 5 }), node("slim", { body_len: 7 })]), "n", "");
+    expect(next.nodes.map((n) => [n.id, n.markdown, nodeNeedsBody(n)])).toEqual([["n", "", false], ["slim", "", true]]);
   });
 
   it("hiding a tag hides that tag only", () => {

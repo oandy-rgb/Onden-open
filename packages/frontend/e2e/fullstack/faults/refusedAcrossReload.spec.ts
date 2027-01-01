@@ -2,12 +2,13 @@
 // (fix/save-in-flight-across-reload; saveTiming "type, reload, type, request #0 refused (422): #S4" and "seed 7").
 //
 // The person types, the page reloads before the save's answer arrives, and the server refuses that save with a 422 —
-// the old page's request and the new page's resend alike (one Idempotency-Key, one decision). After the reload the
+// the old page's request and the new page's resend alike (one save, one decision). After the reload the
 // person types again (11a) or renames the note (11c). What must hold:
 //   - every word typed is on the server or in the recovery panel (nothing is only "in the editor");
 //   - no save after the reload carries the refused text as its merge base: the server did not keep that text, so a
 //     base made of it makes the server merge "with another writer" although nobody else wrote;
-//   - the editor ends equal to the server, and the last typing is on the server.
+//   - the editor ends equal to the server, and what is typed once the refusal has been told is on the server. (Words typed while it is
+//     still on its way stand on the refused ones, in one record with them: they are refused together, in the recovery panel.)
 // 11b is the same reload with the save accepted: the text is on the server once.
 // No waits on time: every step waits on a request, a response or the server's copy.
 import { test, expect, type Page, type Request, type Route } from "@playwright/test";
@@ -20,8 +21,9 @@ test.beforeEach(skipUnlessRequested);
 type Sent = { key: string | null; markdown?: string; base?: string; title?: string };
 
 const bodyOf = (request: Request): Sent => {
-  const body = JSON.parse(request.postData() ?? "{}") as { markdown?: string; base_markdown?: string; title?: string };
-  return { key: request.headers()["idempotency-key"] ?? null, markdown: body.markdown, base: body.base_markdown, title: body.title };
+  const body = JSON.parse(request.postData() ?? "{}") as { markdown?: string; base_markdown?: string; title?: string; typing?: { writer: string } };
+  // (recorded typing carries no Idempotency-Key: the page that typed it is what the server knows it by, resent or not)
+  return { key: request.headers()["idempotency-key"] ?? body.typing?.writer ?? null, markdown: body.markdown, base: body.base_markdown, title: body.title };
 };
 
 /** Every PATCH of the note, and (when `refuse` is set) the server's 422 for the first save that carries `refuse`,
@@ -86,6 +88,7 @@ for (const variant of [
       test.setTimeout(150_000);
       const first = uniqueToken("before");
       const second = uniqueToken("after");
+      const third = uniqueToken("later");
       const id = await seedNote(page);
       await openNote(page, id);
       const { sent, refusedKey } = await routeSaves(page, id, first);
@@ -93,13 +96,13 @@ for (const variant of [
       await typeThenReload(page, id, first);
       await expect.poll(refusedKey, { timeout: 45_000, message: "the save of the text typed before the reload must be sent (and refused)" }).not.toBeNull();
 
-      const later = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/api/nodes/${id}`) && r.ok()
-        && (bodyOf(r.request()).markdown ?? "").includes(second), { timeout: 45_000 });
       await typeInNote(page, "end", ` ${second}`);
-      await later;
-
       await expectKept(page, id, [first, second]);
-      expect(await serverMarkdown(page, id), "the typing after the reload is on the server").toContain(second);
+      await expectEditorIsServer(page, id); // the refusal is over: the editor shows the note again
+
+      await typeInNote(page, "end", ` ${third}`);
+      await expect.poll(() => serverMarkdown(page, id), { timeout: 45_000, message: "the typing after the refusal is on the server" }).toContain(third);
+      await expectKept(page, id, [first, second]);
       const refused = sent.find((s) => s.key === refusedKey())!.markdown!;
       const builtOnRefused = sent.filter((s) => s.key !== refusedKey() && s.base === refused);
       expect(builtOnRefused, "no save after the reload uses the refused text as its merge base").toEqual([]);

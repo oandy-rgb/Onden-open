@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { test } from "./siteFixture";
 import { hostDefaultDesign } from "./hostContract";
-import { BASE, phoneNotesHome, publishSite, ready, saveSiteDesign } from "./helpers";
+import { BASE, phoneNotesHome, publishSite, ready, saveSiteDesign, scrollToSidebarRow } from "./helpers";
 import { readOfflineSite } from "./siteArchive";
 
 test.use({ hasTouch: true, singlePublishingSpace: true });
@@ -45,13 +45,14 @@ test("space trees match sidebar title indents through depth eight and keep deepe
     else await ready(page, `/?view=notes&node=${leaf.id}`);
     const xs = [];
     for (const note of notes) {
-      const row = page.locator(`.obsidian-sidebar [data-sb-id="${note.id}"]`);
+      // (the list draws only the rows near the screen, and other tests' notes are in it)
+      const row = await scrollToSidebarRow(page, note.id);
       const label = row.locator(".sb-item-title").first();
       await expect(label).toHaveText(note.title);
       if (await row.getAttribute("data-sb-expanded") === "false") await row.locator(".obsidian-group-toggle").first().tap();
       xs.push(await column(label));
     }
-    await page.locator(`.obsidian-sidebar [data-sb-id="${notes[0].id}"]`).evaluate(row => row.scrollIntoView({ block: "start" }));
+    await (await scrollToSidebarRow(page, notes[0].id)).evaluate(row => row.scrollIntoView({ block: "start" }));
     return record(page, "app", xs);
   };
   const desktop = await app(1280);
@@ -105,18 +106,17 @@ test("space tree type distinguishes branches from leaves even on the current art
     const style = getComputedStyle(el);
     return { size: parseFloat(style.fontSize), weight: style.fontWeight, current: !!el.closest('.active, [aria-current="page"]') };
   });
-  const row = (id: string) => page.locator(`.obsidian-sidebar [data-sb-id="${id}"]`);
   const measureApp = async (id: string, width: number) => {
     await page.setViewportSize({ width, height: 920 });
     if (width === 390) await phoneNotesHome(page);
     else {
       await ready(page, `/?view=notes&node=${id}`);
-      await expect(row(id).locator(".obsidian-page-button").first()).toHaveClass(/\bactive\b/);
+      await expect((await scrollToSidebarRow(page, id)).locator(".obsidian-page-button").first()).toHaveClass(/\bactive\b/);
     }
-    const group = row(branch.id);
+    const group = await scrollToSidebarRow(page, branch.id);
     await expect(group).toBeVisible();
     if (await group.getAttribute("data-sb-expanded") === "false") await group.locator(".obsidian-group-toggle").first().tap();
-    const child = row(leaf.id).locator(".sb-item-title");
+    const child = (await scrollToSidebarRow(page, leaf.id)).locator(".sb-item-title");
     await expect(child).toBeVisible();
     const metrics = [await titleStyle(group.locator(".sb-item-title").first()), await titleStyle(child)];
     const file = width === 390 ? "app-390" : "app-1280-" + (id === branch.id ? "branch" : "leaf");

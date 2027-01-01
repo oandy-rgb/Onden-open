@@ -21,6 +21,7 @@ vi.mock("../../lib/data", async (importOriginal) => {
 
 import ReadingScreen from "../../components/ReadingScreen";
 import type { ModuleScreenProps, ReadingSection } from "../types";
+import RssNavIndicator from "./RssNavIndicator";
 import { rssModule } from ".";
 import { forgetRssPrefs } from "./rssPrefs";
 import RssReaderPanel from "./RssReaderPanel";
@@ -59,7 +60,8 @@ describe("RSS lives in Reading, not the inbox", () => {
   it("the module has no inbox section; its reading tab and nav entries carry its mark", () => {
     expect(rssModule).not.toHaveProperty("InboxSection");
     expect(rssModule.readingSections?.find((s) => s.id === "rss")?.Badge).toBeTruthy();
-    expect(rssModule.NavIndicator).toBeTruthy();
+    // Drawn with the navigation, outside every load boundary: a file of its own that fails to arrive would take the app down.
+    expect(rssModule.NavIndicator).toBe(RssNavIndicator);
   });
 
   it("the RSS tab shows a dot for new articles by default, a number with 「顯示未讀數字」, and nothing at zero", async () => {

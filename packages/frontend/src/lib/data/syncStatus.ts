@@ -6,8 +6,9 @@
 
 import { useSyncExternalStore } from "react";
 import type { AutosaveStatus } from "./autosave";
-import { getOldestPendingWriteAt, getPendingWrites, type PendingWrite } from "../localDb";
+import { getOldestPendingWriteAt, type PendingWrite } from "../localDb";
 import { targetIds, targetsEntity, writeTargets, type TargetedWrite } from "../pendingWriteTargets";
+import { queueRows } from "./queueRows";
 import { isSendingHere } from "./sendingHere";
 import { refusedWriteOwed } from "./storageSteps";
 
@@ -29,7 +30,7 @@ export type SendRetry = { reason: SendFailureReason; attempts: number };
 /** The queue as "waiting to sync": every pending row but those this page is sending itself (sendingHere.ts): a save on
  *  its way is not "waiting", so the counter, the stuck notice and "sync pending changes first" leave it out. */
 export async function waitingWrites(): Promise<PendingWrite[]> {
-  return (await getPendingWrites()).filter((write) => !isSendingHere(write.idem_key) && !refusedWriteOwed(write.idem_key));
+  return (await queueRows()).filter((write) => !isSendingHere(write.idem_key) && !refusedWriteOwed(write.idem_key));
 }
 
 /** Every write this device has recorded and the server has not yet confirmed, as what each acts on: rows waiting in the
@@ -134,7 +135,7 @@ export function setPending(n: number): void {
 export async function refreshPendingCount(sendFailure?: SendFailureReason | null): Promise<void> {
   if (sendFailure !== undefined) noteSendFailure(sendFailure);
   try {
-    const rows = await getPendingWrites();
+    const rows = await queueRows();
     const writes = rows.filter((write) => !isSendingHere(write.idem_key) && !refusedWriteOwed(write.idem_key));
     reseedUnconfirmed(rows);
     waitingRows = writes;

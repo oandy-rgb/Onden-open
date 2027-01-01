@@ -13,7 +13,7 @@ import { createRoomEngine } from "../../../../backend/src/modules/collab/engine"
 import type { CollabEngineKind } from "../../../../backend/src/services/collabFlag";
 import { HANDBACK_MAX_UPDATES } from "@onden/markdown/contract";
 import type { RoomLeft } from "../../lib/data/roomLeave";
-import { SENDS_TYPING } from "../../lib/data/typingDue";
+import { RECORDS_TYPING } from "../../lib/data/typingDue";
 import { TypingDesk, type TypingAnswer } from "./typingServer";
 
 /** Versions kept in the recovery panel (a refused or unmatched save). */
@@ -25,7 +25,7 @@ export const told: string[] = [];
 // A file that sets the flag (the *.typing.test.ts twins) runs the same tests with recorded typing sent.
 vi.mock("../../lib/data/typingDue", async (original) => {
   const real = await original<typeof import("../../lib/data/typingDue")>();
-  return { ...real, SENDS_TYPING: (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping === true || real.SENDS_TYPING };
+  return { ...real, RECORDS_TYPING: (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping === true || real.RECORDS_TYPING };
 });
 // (plain functions, not vi.fn: the runner keeps every mock with the promises it returned, and each of those holds the tab
 // that asked, with its whole module registry)
@@ -60,7 +60,7 @@ export class NoteServer {
   // What recorded typing needs of the browser, only where it is sent. A new server is a new run: the one before may have
   // ended with timers cleared, and the fake database's work runs on timers, so it would never answer again.
   constructor() {
-    if (!SENDS_TYPING) return;
+    if (!RECORDS_TYPING) return;
     vi.stubGlobal("indexedDB", new IDBFactory());
     vi.stubGlobal("IDBKeyRange", IDBKeyRange);
     locks();
@@ -283,7 +283,7 @@ export class Page {
    *  which run on while a browser waits. */
   private async waited<T>(work: () => Promise<T>): Promise<T | "gets nowhere"> {
     const answer = running.run(this, work);
-    if (!SENDS_TYPING) return answer;
+    if (!RECORDS_TYPING) return answer;
     let done = false;
     const over = () => { done = true; };
     void answer.then(over, over);
@@ -291,12 +291,23 @@ export class Page {
     return done ? answer : "gets nowhere";
   }
   /** Has what is typed saved; a send that gets nowhere is waited for no longer. */
-  private async flush(): Promise<void> { await this.waited(() => this.m.draft.flushPendingSave()); }
+  private async flush(): Promise<void> {
+    await this.waited(async () => {
+      await this.m.draft.flushPendingSave();
+      // (draftTyping.settle waits for the queue's round, and the queue here is not the real one: its round is this send)
+      if (RECORDS_TYPING && this.online && !this.dead) await this.m.sender.typingSender.send(NOTE).catch(() => {});
+    });
+  }
+
+  /** What the ordinary editor holds is on the device already (lib/data/draftJournal.ts): here, sent or in the queue. Asked again
+   *  after each: words typed on a left room's text become the draft's own only once that text is handed over. */
+  private async keepDraft(): Promise<void> {
+    for (let tries = 0; tries < 5 && !this.session && !["saved", "queued"].includes(this.status); tries++) await this.flush();
+  }
 
   async freeze(): Promise<void> {
     if (this.frozen) return;
-    // (what the ordinary editor holds is on the device already, lib/data/draftJournal.ts)
-    if (!this.session && !["saved", "queued"].includes(this.m.store.getAppState().saveStatus)) await this.flush();
+    await this.keepDraft();
     this.frozen = true;
   }
 
@@ -526,7 +537,7 @@ export class Page {
 
   /** The queue's turn for the row that says there is typing to send. */
   sendTypingSoon(): void {
-    if (!this.m.typingDue.SENDS_TYPING) return;
+    if (!this.m.typingDue.RECORDS_TYPING) return;
     this.run(() => { setTimeout(() => { if (this.online && !this.dead) void this.m.sender.typingSender.send(NOTE).catch(() => {}); }, 0); });
   }
 
@@ -541,9 +552,7 @@ export class Page {
   async end(killed: boolean): Promise<void> {
     await vi.advanceTimersByTimeAsync(20);
     if (!killed) window.dispatchEvent(new Event("pagehide"));
-    // what the draft had not handed to a save yet is on this device too (lib/data/draftJournal.ts): it is in the queue
-    const draft = this.m.store.getAppState();
-    if (!this.frozen && !this.session && !["saved", "queued"].includes(draft.saveStatus)) await this.flush();
+    if (!this.frozen) await this.keepDraft();
     await this.close();
   }
 

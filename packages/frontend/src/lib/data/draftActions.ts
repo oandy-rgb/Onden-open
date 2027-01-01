@@ -25,8 +25,9 @@ import { WriteActionError, WriteStorageError, classifyWriteFailure } from "./wri
 import { type WriteRequest } from "./writeQueue";
 import { draftJournal } from "./draftJournal";
 import { createNoteSaves } from "./noteSaves";
-import { SENDS_TYPING } from "./typingDue";
+import { RECORDS_TYPING } from "./typingDue";
 import { makeDraftTyping, type TypingStatus } from "./draftTyping";
+import { withNoteText } from "./storeOps";
 import { noteSizeProblem } from "@onden/markdown";
 import { todayId } from "../localDate";
 import { getRecoveryWrites, recoveryHolding, wasCarried, subscribeRecovery, getQueuedToRecoveryRevision, onNoteSaveTaken } from "./writeRecovery";
@@ -91,9 +92,9 @@ function publish(d: Draft, status: SaveStatus): void {
 const STATUS_ORDER: SaveStatus[] = ["saved", "queued", "held", "saving", "unsaved", "rejected"];
 const worse = (a: SaveStatus, b: TypingStatus): SaveStatus => (STATUS_ORDER.indexOf(b) > STATUS_ORDER.indexOf(a) ? b : a);
 
-// The one place the switch of recorded typing is read for the editor: on, a note in no live-editing room keeps its body in this
-// device's typing record (draftTyping.ts) and the draft's saves carry the title only; off, `typing` is null and nothing differs.
-const typing = SENDS_TYPING ? makeDraftTyping({
+// A note in no live-editing room keeps its body in this device's typing record (draftTyping.ts), and the draft's saves carry the title
+// only. Null on a page with no place for such a record: there the draft's saves carry both.
+const typing = RECORDS_TYPING ? makeDraftTyping({
   show(nodeId, markdown) {
     const d = open.get(nodeId);
     if (!d || bodyKeeper(nodeId) === "room") return;
@@ -111,14 +112,14 @@ const typing = SENDS_TYPING ? makeDraftTyping({
     failedTexts.delete(nodeId);
     // (the server's answer to the delivery: newer than a row skipped while the words were unsent)
     remoteSkipped.delete(nodeId);
-    setData((current) => ({ ...current, nodes: current.nodes.map((n) => n.id === nodeId ? { ...n, markdown } : n) }));
+    setData((current) => withNoteText(current, nodeId, markdown));
   },
   online: () => getAppState().online,
   lay(nodeId, markdown) {
     const node = getNode(nodeId);
     // (a kept body is in the draft's saves, which are newer than any record's words)
     if (!node || nodeNeedsBody(node) || node.markdown === markdown || bodyKeeper(nodeId) === "kept") return;
-    setData((current) => ({ ...current, nodes: current.nodes.map((n) => n.id === nodeId ? { ...n, markdown } : n) }));
+    setData((current) => withNoteText(current, nodeId, markdown));
   },
   differs(nodeId, markdown) {
     const node = getNode(nodeId);
@@ -718,10 +719,7 @@ function flushOne(d: Draft, opts: FlushOptions = {}): Promise<boolean> {
       d.overviewDraft = merged;
       publish(d, d.saveStatus);
       bases.set(nodeId, baseOf(nodeId, merged, pending.title));
-      setData((current) => ({
-        ...current,
-        nodes: current.nodes.map((n) => n.id === nodeId ? { ...n, markdown: merged } : n),
-      }));
+      setData((current) => withNoteText(current, nodeId, merged));
       // P0-4 conflict UX: the server replayed our edit onto ANOTHER
       // writer's copy — say so instead of silently morphing the text.
       addToast(t("This note also changed somewhere else while you were typing. Both changes are kept; please check the result."), "info");
@@ -1104,9 +1102,15 @@ export function applyRemoteNode(node: ContentNode | null): void {
   if (!node || !state || !base) return;
   const title = node.title ?? "";
   const markdown = refusedBody(node.id, node.markdown ?? "", title);
-  if (state.pending || state.composing.size || saves.busy(node.id) || typing?.unsent(node.id) || nodeNeedsBody(node)) {
+  const busy = state.pending || state.composing.size || saves.busy(node.id) || nodeNeedsBody(node);
+  if (busy || typing?.unsent(node.id)) {
     if (!nodeNeedsBody(node) && (markdown !== base.markdown || title !== base.title)) remoteSkipped.add(node.id);
     else remoteSkipped.delete(node.id);
+    // held back by typing alone: another page may have sent those words meanwhile (it took the queue's row), and nothing here
+    // would say so. Asked of the device, and offered again once nothing is unsent.
+    if (!busy && remoteSkipped.has(node.id)) {
+      void typing!.unsentNow(node.id).then((still) => { if (!still && remoteSkipped.has(node.id)) applyRemoteNode(getNode(node.id) ?? null); }, () => {});
+    }
     return;
   }
   remoteSkipped.delete(node.id);

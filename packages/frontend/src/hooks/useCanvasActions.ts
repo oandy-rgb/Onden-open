@@ -1,10 +1,10 @@
 import { randomUUID } from "../lib/uuid";
 import type { Dispatch, DragEvent, SetStateAction } from "react";
 import { type Bootstrap, type Canvas, type CanvasData } from "../lib/api";
-import { graphPositionWriter, noteWriter, runBackgroundWrite, WriteActionError, uploadMedia, writersFor, writeErrors } from "../lib/data";
+import { graphPositionWriter, noteWriter, runBackgroundWrite, WriteActionError, uploadMedia, writersFor, quietRelationWriter as importRelations, writeErrors } from "../lib/data";
 import { addToast } from "../lib/appStore";
 import { nodeActions } from "../lib/data";
-import { boardSpaceId } from "../lib/boardLayout";
+import { boardSpaceId } from "../lib/whiteboardNote";
 import { computeTreeLayout } from "../lib/treeLayout";
 import type { CardDisplaySettings } from "../lib/cardDisplay";
 import { boundingSectionRect, type CardPosition, type CanvasBounds } from "../lib/sectionCarry";
@@ -15,7 +15,6 @@ import { DEFAULT_CARD_W } from "../lib/cardGeometry";
 
 const importWriters = writersFor({ notify: () => {} });
 const importNotes = importWriters.note;
-const importRelations = importWriters.relation;
 
 // Canvas geometry and graph actions. Layout writes share the canvas writer's
 // acceptance/rollback contract; note creation places cards through that writer

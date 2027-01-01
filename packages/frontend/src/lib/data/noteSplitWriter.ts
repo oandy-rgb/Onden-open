@@ -12,6 +12,7 @@ import { submitWrite } from "./writeQueue";
 import { reportWriteFailure, requestFailureMessage } from "./writeErrors";
 import { t } from "../i18n";
 import type { DataCtx } from "./types";
+import { withNoteText } from "./storeOps";
 
 export type SplitChoice = { by: NoteSplitBy; keep: NoteSplitKeep };
 
@@ -74,7 +75,7 @@ export function makeNoteSplitWriter(ctx: DataCtx) {
         const result = await submitWrite<Answer>({ method: "POST", path: `/api/nodes/${noteId}/split`, body: payload, online: ctx.online });
         if (result.status === "queued") return { kind: "queued" };
         const answer = result.value;
-        ctx.setData((state) => ({ ...state, nodes: state.nodes.map((n) => (n.id === noteId ? { ...n, markdown: answer.note.markdown } : n)) }));
+        ctx.setData((state) => withNoteText(state, noteId, answer.note.markdown));
         // The children arrive with the refreshed projection.
         await ctx.refresh().catch(() => ctx.addToast(t("The change is saved. Refresh to load the latest details."), "info"));
         return { kind: "done", childIds: answer.child_ids, eventId: answer.event_id, noteMarkdown: answer.note.markdown };

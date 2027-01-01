@@ -7,6 +7,7 @@ import { api, ApiError, type ContentNode } from "../api";
 import { t } from "../i18n";
 import { webCryptoSha256 } from "../hex";
 import { makeOnlineOperation } from "./onlineWrite";
+import { withNoteText } from "./storeOps";
 import type { DataCtx } from "./types";
 
 /** The notes whose links could not be rewritten, for the person to decide on.
@@ -44,7 +45,7 @@ export function makeBlockChildWriter(ctx: DataCtx) {
       if (answer === null) { await ctx.refresh().catch(() => {}); return { kind: "refused" }; }
       // The note reads as the server saved it at once; the other notes and the
       // child arrive with the refreshed projection.
-      ctx.setData((state) => ({ ...state, nodes: state.nodes.map((n) => (n.id === noteId ? { ...n, markdown: answer.note.markdown } : n)) }));
+      ctx.setData((state) => withNoteText(state, noteId, answer.note.markdown));
       await ctx.refresh().catch(() => ctx.addToast(t("The change is saved. Refresh to load the latest details."), "info"));
       return { kind: "done", noteMarkdown: answer.note.markdown, childId: answer.child_id, eventId: answer.event_id, rewritten: answer.rewritten.length, left: answer.left.length };
     } catch (error) {
@@ -92,7 +93,7 @@ export function makeBlockChildWriter(ctx: DataCtx) {
         await operation(`block-child:${noteId}`, t("Undoing needs a connection."), (submit) =>
           submit(`/api/events/${eventId}/restore`, JSON.stringify({ cascade: true })));
         const restored = await api<ContentNode>(`/api/nodes/${noteId}`);
-        ctx.setData((state) => ({ ...state, nodes: state.nodes.map((n) => (n.id === noteId ? { ...n, markdown: restored.markdown } : n)) }));
+        ctx.setData((state) => withNoteText(state, noteId, restored.markdown));
         await ctx.refresh().catch(() => {});
         return restored;
       } catch { return null; }

@@ -5,8 +5,8 @@ import { isTag } from "@onden/markdown/contract";
 import { nodeIndexOf } from "./nodeIndex";
 
 // One note's 1-hop neighbourhood — the relations the graph draws (drawsInGraph),
-// its parent and its children. The one source for the info panel's 「關係」 tab,
-// the 「完整關係」 graph and the lists under the note body (NoteRelations, via
+// its parent and its children. The one source for the info panel's 「有關」,
+// the 「完整關係」 graph and the sub-notes under the note body (NoteSubNotes, via
 // noteLinks). Hidden notes never show; system notes follow the same rules as
 // the rest of the graph.
 //

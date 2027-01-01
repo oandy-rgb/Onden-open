@@ -3,7 +3,6 @@ import type { BoardCardPatch, BoardSectionPatch } from "@onden/contract";
 import type { CanvasData, CanvasNodeEntry, CanvasSection, ContentNode } from "./api";
 import { nodeHasTag, listsAsNote } from "./nodeTags";
 import { APPEND_GRID, DEFAULT_CARD_H, DEFAULT_CARD_W } from "./cardGeometry";
-import { nodeIndexOf } from "./nodeIndex";
 
 // A board is the card layout of a canvas node or of a tag (the tag's canvas
 // lens). Saves send what changed between two layouts, never the whole board,
@@ -143,11 +142,4 @@ export function materializeTagBoard(stored: CanvasData, memberIds: string[]): Ca
     y: Math.round(below + Math.floor(i / APPEND_GRID.cols) * (DEFAULT_CARD_H + APPEND_GRID.gapY)),
   }));
   return { ...stored, nodes: [...kept, ...added] };
-}
-
-/** The space a board lives in: what a note made on it must be created in, so everybody who sees the
- *  board can see its new cards (an existing note placed on it goes through lib/boardCardAudience).
- *  Null for a tag's board and when unknown: the usual default applies. */
-export function boardSpaceId(nodes: readonly ContentNode[], boardId: string | null | undefined): string | null {
-  return (boardId ? nodeIndexOf(nodes).get(boardId)?.space_id : null) ?? null;
 }

@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 let WS = "";
 let USER: { id: string; email: string; name: string } | null = null;
 const ORIGIN = "http://localhost";
-vi.mock("../../lib/data/typingDue", async (original) => ({ ...await original<typeof import("../../lib/data/typingDue")>(), SENDS_TYPING: true }));
+/** Whether a page opened now keeps typing records: one of the version before them did not. */
+const build = vi.hoisted(() => ({ records: true }));
+vi.mock("../../lib/data/typingDue", async (original) => ({ ...await original<typeof import("../../lib/data/typingDue")>(), get RECORDS_TYPING() { return build.records; } }));
 vi.mock("../../../../backend/src/db", async (original) => ({ ...await original<Record<string, unknown>>(), getWorkspaceId: async () => WS }));
 vi.mock("../../../../backend/src/auth", () => ({
   auth: {
@@ -91,7 +93,7 @@ beforeAll(async () => {
 // (each test's world counts its keys from the start again, and the database would answer a key it has seen with the old answer)
 // Only those counted keys (tabWorld randomUUID): other files run on the same database at the same time and need theirs.
 const forgetKeys = async () => { await q(`DELETE FROM idempotency_keys WHERE key::text LIKE '00000000-0000-4000-8000-%'`); };
-afterEach(async () => { records.failing = 0; records.hanging = false; if (w) w.uninstall(); if (enabled) await forgetKeys(); });
+afterEach(async () => { build.records = true; records.failing = 0; records.hanging = false; if (w) w.uninstall(); if (enabled) await forgetKeys(); });
 afterAll(async () => { if (enabled && app) await (await backend<{ pool: { end(): Promise<void> } }>("db")).pool.end().catch(() => {}); });
 
 /** A request of the same account that does not go through a page: set-up, and the other device. */
@@ -811,6 +813,56 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     expect(await queued(page)).toEqual([]);
   });
 
+  /** The note opened from what the device has of it: its row, with the waiting saves drawn on it. */
+  const showStored = async (page: EditorPage, note: string) => {
+    const row = await run(page, async () => page.tab.mods.appStore.getNode(note));
+    if (!row) throw new Error("the device does not have the note");
+    await run(page, async () => { page.drafts.resetDraftForNode(row); });
+  };
+  it.each([
+    ["the saves go through", "deliver"],
+    ["the answer of the first save is lost", "lose"],
+  ] as const)("holds every word once when the page before did not keep records and left its saves in the queue: %s", async (_what, first) => {
+    start();
+    const note = await makeNote("start");
+    build.records = false;
+    let page = await editorPage();
+    await show(page, note);
+    tabContext.run(page.tab, () => page.tab.goOffline());
+    for (const word of ["w-saved", "w-again"]) {
+      press(page, note, word);
+      await rest(page, "net");
+    }
+    press(page, note, "w-typing"); // (its save is not made yet: only the row of typed text has it)
+    await vi.advanceTimersByTimeAsync(400);
+    expect((await queued(page)).length).toBe(3);
+    kill(page);
+    // (what the earlier build leaves: saves of the whole text, no row that asks a record)
+    build.records = true;
+    page = await editorPage({ offline: true });
+    const left = await queued(page);
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.every((row) => (row.body ?? "").includes("base_markdown"))).toBe(true);
+    await direct("PATCH", `/api/nodes/${note}`, { markdown: "w-other\n\nstart", base_markdown: "start" });
+    for (const word of ["w-new", "w-last"]) {
+      await showStored(page, note);
+      expect(onScreen(page, note)).toContain("w-typing");
+      press(page, note, word);
+      await rest(page, "net");
+      kill(page);
+      page = await editorPage({ offline: true });
+    }
+    page.tab.goOnline();
+    await rest(page, first);
+    await rest(page);
+    await flush(page);
+    const body = await bodyOf(note);
+    for (const word of ["w-saved", "w-again", "w-typing", "w-new", "w-last", "w-other", "start"]) expect([word, count(body, word)]).toEqual([word, 1]);
+    expect(await unsent(page)).toEqual([]);
+    expect(await recovery(page)).toEqual([]);
+    expect(await queued(page)).toEqual([]);
+  });
+
   it("holds the words once when the answer is lost and the page reloads and types on", async () => {
     start();
     const note = await makeNote("start");
@@ -828,6 +880,39 @@ describe.runIf(enabled)("the editor with recorded typing", () => {
     const body = await bodyOf(note);
     expect([count(body, "w-lost"), count(body, "w-after")]).toEqual([1, 1]);
     expect(await recovery(page)).toEqual([]);
+  });
+
+  it("follows the server again once another tab sent the words an earlier page of this one left", async () => {
+    start();
+    const note = await makeNote("start");
+    const first = await editorPage();
+    await show(first, note);
+    tabContext.run(first.tab, () => first.tab.goOffline());
+    press(first, note, "w-one");
+    await rest(first, "net");
+    kill(first);
+    // the tab reloads offline: it shows the words of the page before, and sends nothing
+    const reloaded = await editorPage({ offline: true });
+    await show(reloaded, note);
+    await rest(reloaded, "net");
+    expect(onScreen(reloaded, note)).toContain("w-one");
+    // the tab beside it sends them, and types on
+    const other = await editorPage();
+    await show(other, note);
+    await rest(other);
+    press(other, note, "w-two");
+    await rest(other);
+    const body = await bodyOf(note);
+    expect([count(body, "w-one"), count(body, "w-two")]).toEqual([1, 1]);
+    // back online, the reloaded tab only looks: it shows what the server has
+    reloaded.tab.goOnline();
+    await rest(reloaded);
+    await run(reloaded, () => reloaded.tab.mods.syncEngine.sync());
+    // (what the editor's host does when the note's row changes: OverviewEditorHost)
+    await run(reloaded, async () => reloaded.drafts.applyRemoteNode(reloaded.tab.mods.appStore.getNode(note) ?? null));
+    await rest(reloaded);
+    expect(onScreen(reloaded, note)).toBe(body);
+    expect(await recovery(reloaded)).toEqual([]);
   });
 
   it("records what is typed before the record is open", async () => {

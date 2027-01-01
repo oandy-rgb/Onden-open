@@ -48,6 +48,12 @@ async function twoTabs(context: BrowserContext, holdBSync: boolean, phone = fals
   const id = await seedNote(pageA);
   await openNote(pageA, id);
   const pageB = await context.newPage();
+  // B's sync is held for as long as A needs to compact (15 s after its last record, unless something else saves sooner). B gives
+  // a read up after 15 s (lib/api.ts readWithDeadline) and would then sync again on its own: here it waits longer.
+  if (holdBSync) await pageB.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...args: unknown[]) => later(run, ms === 15_000 ? 90_000 : ms, ...args)) as typeof window.setTimeout;
+  });
   let bSynced = false;
   pageB.on("response", (response) => { if (isSync(response.request())) bSynced = true; });
   await openNote(pageB, id);

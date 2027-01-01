@@ -12,7 +12,9 @@
 - 並排時不能輪流呼叫 `select`（會撤掉另一側），也不另建 writer（會分裂未確認布局與拒絕回復）。`const leave = canvasWriter.observeBoard(id, show)` 訂閱該板，卸載 `leave()`；同板共用布局、寫入順序與重連核對。每個 `KnowledgeWorkspace` 各有自己的選取、鏡頭與操作歷史，交換只改排列。
 
 - **寫入走 canvas writer。** 卡片的加入、位置、移除與開啟白板的核對由 `lib/data/canvasWriter.ts` 擁有（`place`、`save`、`refreshOpenCanvas`）；
-  UI 只表達意圖，不自己讀 store 拼布局。追加用 `placeCanvasNode(canvasId, nodeId, position?)`：呼叫者保留開始時的白板 ID，writer 判重（已有擺放保持原幾何）、
+  UI 只表達意圖，不自己讀 store 拼布局。
+  寫入器的程式跟著白板畫面載，不在開機那段：`lib/data` 的 `canvasWriter` 是只有轉接的門（`lib/data/boardWriterDoor.ts`，還沒載到就先載、照呼叫順序執行），
+  組裝在 `lib/boardWriter.ts`；會搬卡片的畫面匯入它（同步的方法只有那些畫面能叫），離線預熱另有 `loadBoardWriter`。追加用 `placeCanvasNode(canvasId, nodeId, position?)`：呼叫者保留開始時的白板 ID，writer 判重（已有擺放保持原幾何）、
   算預設位置、讀最新布局；同一追加進行中共用同一個 Promise。
 - **同步等核對。** `syncEngine` 等 `refreshOpenCanvas()` 完成才解除本次畫面核對；不假定增量已含布局。
 - **等結果的操作回傳 Promise。** 加入、移除、改名、復原都等伺服器或離線佇列接受才關閉或收尾，拒絕時保留輸入並走 `reportWriteFailure`，不用 `backgroundWrite`；

@@ -24,7 +24,7 @@
   border-bottom: var(--ac-border-thin) solid var(--ac-line);
 }
 /* The tabs take the row left of the ＋ (NodeInspector): spacing between tabs is this list's, not the row's. */
-.info-panel-tabs .note-margin-tablist { display: flex; flex: 1 1 0; min-width: max-content; gap: var(--ac-space-8); }
+:is(.info-panel-tabs, .note-info-sheet) .note-margin-tablist { display: flex; flex: 1 1 0; min-width: max-content; gap: var(--ac-space-8); }
 .info-panel-tab {
   position: relative;
   padding: var(--ac-space-4) 0;
@@ -32,6 +32,7 @@
   background: transparent;
   font: inherit;
   font-size: var(--ac-fs-small);
+  font-weight: var(--ac-fw-regular); /* on a phone the tabs stand in the sheet's heading, which is bold */
   color: var(--ac-muted);
   cursor: pointer;
 }
@@ -49,7 +50,7 @@
 /* Touch: the strip is stuck to the top of its scroll box, so a centred hit area
    would be cut off above; it reaches down into the margin below instead. */
 @media (pointer: coarse) {
-  .info-panel-tabs .info-panel-tab::after { top: 0; height: var(--onden-tap, 44px); transform: translateX(-50%); }
+  .note-margin-tablist .info-panel-tab::after { top: 0; height: var(--onden-tap, 44px); transform: translateX(-50%); }
   .info-panel-tabs .info-panel-tab { min-width: var(--onden-tap, 44px); }
 }
 /* Touch, side-pane layout only: the info pane has its resize strip (ui/PaneResizer draws it only beside the note;

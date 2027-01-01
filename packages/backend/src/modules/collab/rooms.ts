@@ -21,6 +21,7 @@ import { workspaceHead } from "../../services/sync/index.js";
 import { getLiveNodeRow } from "../../services/nodeReads.js";
 import { isTag } from "@onden/markdown/contract";
 import { onBodyCommitted, type BodyCommit } from "../../services/bodyCommitted.js";
+import { registerTypingSource } from "../../services/typingNow.js";
 import { subscribeRealtime } from "../../services/realtime.js";
 import type { ActorCtx } from "../../types.js";
 import { ROOM_LIMITS } from "./limits.js";
@@ -48,6 +49,8 @@ const collabTiming = {
   silentMs: 40_000,
   /** Members are checked against the note's permissions at most this often when text is pushed. */
   recheckMs: 2_000,
+  /** An AI is shown in a room this long after its latest write (stopped, cut off and idle all end the same way). */
+  writerShownMs: 20_000,
   flush: ROOM_TIMING as RoomTiming,
 };
 
@@ -591,6 +594,7 @@ async function reactionsSettled(): Promise<void> {
 /** Started once when the routes are mounted (only with the experiment on). */
 function listenForBodyCommits(): void {
   listenForMembershipChanges();
+  registerTypingSource(roomTyping);
   stopRevocations ??= onDeviceRevoked(removeDeviceEditors);
   if (stopListening) return;
   stopListening = onBodyCommitted((commit: BodyCommit) => {
@@ -598,12 +602,14 @@ function listenForBodyCommits(): void {
     if (!entry || entry.room.isClosed) return;
     const hint = commit.bodyChange && commit.previousMarkdown !== null ? { json: commit.bodyChange.changes, before: commit.previousMarkdown } : undefined;
     // the members are checked before the text is pushed to them, as before typing is: the save may follow a permission change by no time at all
-    reacting(recheckMembers(entry, commit.nodeId).then(() => entry.room.external(commit.markdown, commit.eventId, hint)).catch((error) => {
+    reacting(recheckMembers(entry, commit.nodeId).then(() => entry.room.external(commit.markdown, commit.eventId, hint, commit.byAi && { ...commit.byAi, showMs: collabTiming.writerShownMs, before: commit.previousMarkdown })).catch((error) => {
       log.error("collab", "a save made outside the room could not be taken into it", { err: error });
       entry.room.close("replaced");
     }));
   });
 }
+
+const roomTyping = (workspaceId: string, noteId: string) => entries.get(keyOf(workspaceId, noteId))?.room.typing() ?? [];
 
 function stopListeningForBodyCommits(): void {
   stopListening?.(); stopListening = null;

@@ -27,7 +27,10 @@
 //   startPeerNode({ saveLoop, answerRoom })                              // browser/worker.ts boot(), once the save loop runs
 //   const answered = await answerOutsideQueue(method, path);             // browser/worker.ts answer(): a Response, or null for the queue as usual
 
-import { Hono, type Context } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { z } from "zod";
+import { parseBody } from "../routes/params.js";
+import { checkLetGo, letCopyGo } from "../services/peerLetGo.js";
 import { runOnHost } from "../backgroundJobs.js";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import { ownerOf } from "../services/receivedDerivation.js";
@@ -54,6 +57,9 @@ type OutsideEnv = { Variables: { actor: ActorCtx | null } };
 const outsideQueue = new Hono<OutsideEnv>();
 outsideQueue.onError(apiOnError);
 outsideQueue.post(EXCHANGE_PATH, async (c) => c.json(await exchangeFromOwnPage()));
+/** 「改回連著伺服器」 (services/peerLetGo.ts; frontend lib/data/letGo.ts): without a password a check only. It waits for the server, so outside the queue too. */
+const LET_GO_PATH = "/api/peer/hub/let-go";
+const letGoBody = z.object({ password: z.string().min(1).max(1024).optional() }).strict();
 
 /** Answers one request of a note's live-editing channel, or null when there is no such room. The collab module's `forwardToHub`, handed in by browser/worker.ts:
  *  nothing outside modules/ and the entry files imports a module (test/importCycles.test.ts). */
@@ -63,12 +69,19 @@ let roomAnswer: AnswerRoom = async () => null;
 /** The note's live-editing channel: the server's room (modules/collab/hubForward.ts, the same as the desktop app's), which waits on the server and holds a
  *  stream open, so never in the queue. The one caller is the owner's own page (browser/localSession.ts), as for 「現在同步」. */
 const ROOM_PATHS = "/api/collab/notes/:nodeId/*";
-outsideQueue.use(ROOM_PATHS, async (c, next) => {
+const asOwner: MiddlewareHandler<OutsideEnv> = async (c, next) => {
   c.set("actor", await runOnHost(async () => {
     const workspaceId = await getWorkspaceId();
     return resolveCurrentActor({ id: (await ownerOf(workspaceId)).id, tokenScope: undefined }, workspaceId);
   }));
   await next();
+};
+outsideQueue.use(ROOM_PATHS, asOwner);
+outsideQueue.use(LET_GO_PATH, asOwner);
+outsideQueue.post(LET_GO_PATH, async (c) => {
+  const { password } = await parseBody(c, letGoBody);
+  const actor = c.get("actor")!;
+  return c.json(password === undefined ? await checkLetGo(actor, runOnHost) : await letCopyGo(actor, password, runOnHost));
 });
 outsideQueue.all(ROOM_PATHS, async (c) => (await roomAnswer(c, runOnHost)) ?? c.notFound());
 
@@ -120,6 +133,6 @@ export function startPeerNode({ saveLoop, answerRoom }: { saveLoop: SaveLoop; an
 export async function answerOutsideQueue(method: string, path: string, request: () => Request): Promise<Response | null> {
   if (!on) return null;
   if (path === "/api/bootstrap") await learnServerRooms(runOnHost);
-  const exchanging = method.toUpperCase() === "POST" && path === EXCHANGE_PATH;
+  const exchanging = method.toUpperCase() === "POST" && (path === EXCHANGE_PATH || path === LET_GO_PATH);
   return exchanging || path.startsWith("/api/collab/") ? outsideQueue.fetch(request()) : null;
 }

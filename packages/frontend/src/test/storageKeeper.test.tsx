@@ -7,12 +7,14 @@ import type { BridgeSaveState } from "@onden/markdown";
 import type { WorkerClient } from "../lib/browserAppWorker";
 import type { LocalOnlyStatus } from "../lib/localOnlyStatus";
 
-const mocks = vi.hoisted(() => ({ platform: "web", status: null as LocalOnlyStatus | null }));
+const mocks = vi.hoisted(() => ({ platform: "web", status: null as LocalOnlyStatus | null, erase: vi.fn(), reload: vi.fn() }));
 
 vi.mock("../lib/browserAppBridge", () => ({
-  announceDownload: vi.fn(), eraseBrowserCopy: vi.fn(), removeSampleNotes: vi.fn(),
+  announceDownload: vi.fn(), eraseBrowserCopy: mocks.erase, removeSampleNotes: vi.fn(),
   readBrowserAppState: vi.fn(async () => ({ sampleNotes: 0, media: null })),
 }));
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: async () => true }));
+vi.mock("../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/api")>()), reloadPage: mocks.reload }));
 vi.mock("../lib/localOnlyStatus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/localOnlyStatus")>()),
   setLocalOnlyStatus: (next: LocalOnlyStatus | null) => { mocks.status = next; },
@@ -83,6 +85,20 @@ describe("the trial dialog", () => {
     expect(text).toMatch(/The browser has not agreed to keep this site's data/);
     expect(text).not.toMatch(/kept in this app/);
     expect(screen.getByRole("button", { name: "Ask the browser to keep my notes" })).toBeTruthy();
+  });
+});
+
+describe("starting over", () => {
+  it("an erase the browser refused is said, and the only way on reopens the page (its saving has stopped)", async () => {
+    mocks.erase.mockRejectedValue(new Error("no"));
+    await openTrialDialog();
+    await act(async () => { screen.getByRole("button", { name: "Start over" }).click(); });
+    expect(await screen.findByText(/The notes could not be erased/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    const reopen = screen.getByRole("button", { name: "Reopen" });
+    expect((reopen as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { reopen.click(); });
+    expect(mocks.reload).toHaveBeenCalledOnce();
   });
 });
 

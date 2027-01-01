@@ -152,7 +152,7 @@ const BLIND: Readonly<Record<string, readonly string[]>> = {
     "GET /api/ai/credentials", "GET /api/ai/credentials/:id/models", "GET /api/ai/hand-to-ai", "GET /api/ai/panel-chat/:nodeId/roles",
     "GET /api/ai/roles", "GET /api/ai/status", "GET /api/auth/providers", "GET /api/backup/history-size", "GET /api/backup/restore/limit",
     "GET /api/backup/size", "GET /api/edges/manifest", "GET /api/history/activity", "GET /api/import/sources", "GET /api/me/devices",
-    "GET /api/me/prefs/:key", "GET /api/nodes/:id/block-link-counts", "GET /api/oauth/authorize", "GET /api/push/key",
+    "GET /api/me/prefs/:key", "GET /api/oauth/authorize", "GET /api/push/key",
     "GET /api/review/settings/:tagId", "GET /api/review/status", "GET /api/semantic/status", "GET /api/skills", "GET /api/spaces",
     "GET /api/spaces/:id/candidates", "GET /api/spaces/:id/members", "GET /api/spaces/overview", "GET /api/spaces/sessions",
     "GET /api/tags", "GET /api/tags/tree", "GET /api/tags/:tagId/path", "GET /api/tags/:tagId/descendants",

@@ -21,12 +21,13 @@ function converge(core: TypingCore, noteId: string, editor: Editor): void {
 function told(core: TypingCore, noteId: string, editor: Editor, outcome: TypingOutcome): void {
   // the editor left while this was on its way: what the note shows now may lack these words, and is not said to be the server's text
   if (core.editorOf(noteId) !== editor) return;
-  if (outcome === "saved") {
-    if (!editor.session || editor.session.unsent) return;
-    // (a refusal stays said until the person types again)
-    if (editor.status !== "rejected") core.mark(noteId, editor, "saved");
-    core.seam.stored(noteId, editor.session.text);
-  } else core.mark(noteId, editor, outcome);
+  if (outcome === "queued") return core.mark(noteId, editor, "queued");
+  if (outcome === "rejected") editor.refusals++;
+  // (words still unsent, typed here on another record than a refused one, keep the status they have until they are sent)
+  if (!editor.session || editor.session.unsent) return;
+  core.mark(noteId, editor, "saved");
+  // (a refusal is not the server taking anything: only the card has those words)
+  if (outcome === "saved") core.seam.stored(noteId, editor.session.text);
 }
 
 /** Lays what the records of gone pages hold unsent, and forgets the notes that have nothing unsent any more. */
@@ -74,7 +75,13 @@ export async function openRecord(core: TypingCore, noteId: string, editor: Edito
   editor.leaving?.drop();
   // the editor left while the record opened: what was typed is in it now, and closing it is `leave`'s
   if (core.editorOf(noteId) !== editor) return;
-  editor.unregister = typingSender.editorOpened(noteId, { session, show: editor.converge, told: (outcome) => told(core, noteId, editor, outcome) });
+  editor.unregister = typingSender.editorOpened(noteId, {
+    session, show: editor.converge, told: (outcome) => told(core, noteId, editor, outcome),
+    pace: {
+      holds: () => editor.asks === editor.answered && session.unsent,
+      taking: () => { const asks = editor.asks; return () => { editor.answered = asks; }; },
+    },
+  });
   // (the open editor's record shows the note: what a closed one had is not shown from here any more)
   note.left = undefined;
   editor.converge();
@@ -92,11 +99,12 @@ export async function sendOut(noteId: string): Promise<void> {
 }
 
 export async function deliver(core: TypingCore, noteId: string, editor: Editor): Promise<void> {
+  editor.asks += 1;
   await editor.opening;
   const { session } = editor;
   if (!session || editor.givenBack) return;
   await session.written();
-  if (!session.unsent) { if (editor.status !== "rejected") core.mark(noteId, editor, "saved"); return; }
+  if (!session.unsent) { core.mark(noteId, editor, "saved"); return; }
   core.mark(noteId, editor, !session.onDevice ? "unsaved" : core.seam.online() ? "saving" : "queued");
   if (session.onDevice && core.editorOf(noteId) === editor) core.lay(noteId, editor.shown);
   await sendOut(noteId);
@@ -117,8 +125,8 @@ export async function closeRecord(editor: Editor): Promise<boolean> {
 export async function settled(editor: Editor): Promise<{ ok: boolean; text: string }> {
   // (with a queue, the row's turn comes after the writes made before it: wait for that round)
   if (!hostCan("deviceSync")) await flushPendingWrites().catch(() => {});
-  const { session, shown, status } = editor;
+  const { session, shown } = editor;
   if (!session) return { ok: shown === editor.start, text: shown };
   const kept = session.onDevice && !hostCan("deviceSync");
-  return { ok: status !== "rejected" && (!session.unsent || kept), text: shown };
+  return { ok: !session.unsent || kept, text: shown };
 }

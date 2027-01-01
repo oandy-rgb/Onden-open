@@ -46,6 +46,7 @@ beforeEach(() => {
   mocks.confirm.mockResolvedValue(true);
   mocks.tryFile.mockResolvedValue(taken());
   mocks.keep.mockResolvedValue(undefined);
+  mocks.erase.mockResolvedValue(undefined);
   mocks.take.mockResolvedValue(null);
   writeBringState(null);
 });
@@ -202,6 +203,19 @@ describe("taking the file in", () => {
     const again = result.ok || result.error !== "join_data_shape" ? "Try again" : "Choose another file";
     expect(screen.getByRole("button", { name: again })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Use this device on its own" })).toBeTruthy();
+  });
+
+  it("an erase the browser refused is said, no button is left busy, and the ways on both reopen the page", async () => {
+    join.mockResolvedValue(refused("join_not_empty", "this database already holds content of its own (own_notes)"));
+    mocks.readiness.mockResolvedValue(HOLDING);
+    mocks.erase.mockRejectedValue(new Error("no"));
+    const user = userEvent.setup();
+    render(<BringNotes client={client} interrupted={false} onLeave={() => {}} />);
+    await choose(user);
+    expect(await screen.findByText(/This browser could not erase what was here, so the file was not taken/)).toBeTruthy();
+    expect(readBringState()).not.toBe("pending");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.reload).toHaveBeenCalledOnce();
   });
 
   it("a copy with content of its own is refused: the backend is asked what it holds and the screen says it in counts, and nothing is erased without asking", async () => {

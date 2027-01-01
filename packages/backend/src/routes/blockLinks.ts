@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getWorkspaceId } from "../services/workspaceId.js";
 import { requireActor } from "../spine/mutate.js";
 import { parseBody, uuidParam } from "./params.js";
-import { confirmBlockAnchor, countBlockLinks, createBlockLink } from "../services/blockLinks.js";
+import { confirmBlockAnchor, createBlockLink } from "../services/blockLinks.js";
 import type { ActorCtx } from "../types.js";
 
 const router = new Hono<{ Variables: { actor: ActorCtx | null } }>();
@@ -34,11 +34,6 @@ router.post("/:id/block-anchors/:anchorId/confirm", async (c) => {
     noteId: uuidParam(c, "id"), anchorId: z.string().regex(BLOCK_ID).parse(c.req.param("anchorId")),
   });
   return c.json({ confirmed });
-});
-
-// How many links the reader can see mean each anchor of note :id (the number in "有 N 處連到這段").
-router.get("/:id/block-link-counts", async (c) => {
-  return c.json({ counts: await countBlockLinks(requireActor(c.get("actor")), await getWorkspaceId(), uuidParam(c, "id")) });
 });
 
 export default router;

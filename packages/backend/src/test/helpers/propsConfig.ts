@@ -28,11 +28,21 @@ export function check<T>(property: fc.IProperty<T>, maxRuns = Infinity, seed = P
   }
 }
 
+/** What failed, with the two values of an `expect` in full (its message cuts long ones short). */
+function failureText(error: unknown): string {
+  const { expected, actual } = (error ?? {}) as { expected?: unknown; actual?: unknown };
+  return expected === undefined && actual === undefined ? String(error) : `${String(error)}\nexpected: ${fc.stringify(expected)}\nactual:   ${fc.stringify(actual)}`;
+}
+
 /** `check` for async properties; `maxRuns` caps slow (database) properties. */
 export async function checkAsync<T>(property: fc.IAsyncProperty<T>, maxRuns = Infinity, seed = PROPS_SEED): Promise<void> {
   const runs = Math.min(PROPS_RUNS, maxRuns);
   try {
-    await fc.assert(property, { seed, numRuns: runs });
+    // The first failing case is printed before it is made smaller: that can take longer than the test may, and a test that runs out of time says nothing.
+    const first = await fc.check(property, { seed, numRuns: runs, endOnFailure: true });
+    if (!first.failed) return;
+    console.error(`first failing case, not yet made smaller (PROPS_SEED=${seed}, path ${first.counterexamplePath}):\n${fc.stringify(first.counterexample)}\n${failureText(first.errorInstance)}`);
+    await fc.assert(property, { seed, numRuns: runs, path: first.counterexamplePath! });
   } catch (error) {
     throw withReplay(error, runs, seed);
   }

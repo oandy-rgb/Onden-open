@@ -68,7 +68,7 @@
     "services/blockAnchors/store.ts": 9,
     "services/blockChildNote.ts": 8,
     "services/blockCitations.ts": 2,
-    "services/blockLinks.ts": 6,
+    "services/blockLinks.ts": 5,
     "services/blockNodes.ts": 9,
     "services/blockRefLookup.ts": 3,
     "services/boardStore.ts": 1,

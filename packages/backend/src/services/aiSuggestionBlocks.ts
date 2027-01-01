@@ -92,6 +92,16 @@ export function decodeUnit(stored: string): { lead: string; leadLazy: boolean; m
   return { lead, leadLazy, moved, text: afterLazy ? text.slice(0, -1) : text, after: at === undefined ? "" : rest.slice(at), afterLazy };
 }
 
+/** An added paragraph as it is written, its move settled: one that moved with its `^id` goes without it while the
+ *  place it came from stays (`oldPlaceStays`: the `nth` of the proposal's base paragraphs with that id), since an id
+ *  names one block. */
+function settleMove(stored: string, oldPlaceStays: (id: string, nth: number) => boolean): string {
+  const { moved, text } = decodeUnit(stored);
+  const written = stored.slice(moved);
+  const first = moved > 0 ? splitParagraphs(text)[0] : undefined;
+  return first?.blockId && oldPlaceStays(first.blockId, moved) ? written.replace(text, () => first.body) : written;
+}
+
 /** The separator after paragraph i, as the text has it; the last one has none, so it
  *  is what a note would most likely put there (a list item a newline, others a blank line). */
 const defaultAfter = (p: Paragraph) => (p.kind === "listItem" ? "\n" : "\n\n");
@@ -224,32 +234,30 @@ function keepApart(before: string, gap: string, after: string, trusted: boolean,
  *  anchor (it moves with the text, services/blockAnchors). Each paragraph
  *  keeps the separator that followed it where it came from: an untouched one
  *  the base's, a replaced or new one the proposal's (see the header). A paragraph
- *  added that carries the `^id` of an unchanged one still in the note (it was moved and only
- *  its new place was accepted) is written without the id: an id names one block. */
+ *  that moved, its new place accepted and not its old one, is written without its `^id` (settleMove). */
 export function applyItems(base: string, items: readonly ItemChange[]): { markdown: string; missing: number[] } {
   const paragraphs = splitParagraphs(base);
   const missing: number[] = [];
   type Unit = ReturnType<typeof decodeUnit>;
   const replaced = new Map<number, Unit>();
   const deleted = new Set<number>();
-  const insertsAfter = new Map<number, Unit[]>();
+  const added = new Map<number, string[]>();
   items.forEach((item, index) => {
     const atStart = item.kind === "insert" && item.baseText === "";
     const i = atStart ? -1 : findParagraph(paragraphs, item.baseText, item.baseOccurrence);
     if (i === -1 && !atStart) { missing.push(index); return; }
     if (item.kind === "replace") replaced.set(i, decodeUnit(item.newText));
     else if (item.kind === "delete") deleted.add(i);
-    else (insertsAfter.get(i) ?? insertsAfter.set(i, []).get(i)!).push(decodeUnit(item.newText));
+    else (added.get(i) ?? added.set(i, []).get(i)!).push(item.newText);
   });
-  // A moved paragraph carries its id along, unless its old place was not taken: then that one stays with the id, and the new one goes without.
-  for (const u of [...insertsAfter.values()].flat()) {
-    const id = splitParagraphs(u.text)[0]?.blockId;
-    const oldPlace = paragraphs.flatMap((p, i) => (p.blockId === id ? [i] : []))[u.moved - 1];
-    if (oldPlace === undefined || deleted.has(oldPlace)) u.moved = 0;
-  }
+  const stays = (id: string, nth: number) => {
+    const old = paragraphs.flatMap((p, i) => (p.blockId === id ? [i] : []))[nth - 1];
+    return old !== undefined && !deleted.has(old);
+  };
+  const insertsAfter = new Map([...added].map(([i, stored]) => [i, stored.map((u) => decodeUnit(settleMove(u, stays)))] as const));
   if (paragraphs.length === 0) {
-    const added = insertsAfter.get(-1) ?? [];
-    return { markdown: added.length ? added.map((u, k) => u.text + (k < added.length - 1 ? u.after || "\n\n" : "\n")).join("") : base, missing };
+    const all = insertsAfter.get(-1) ?? [];
+    return { markdown: all.length ? all.map((u, k) => u.text + (k < all.length - 1 ? u.after || "\n\n" : "\n")).join("") : base, missing };
   }
   const lead = base.slice(0, paragraphs[0]!.start);
   const tail = base.slice(paragraphs[paragraphs.length - 1]!.end);
@@ -257,14 +265,14 @@ export function applyItems(base: string, items: readonly ItemChange[]): { markdo
   /** baseIndex: the paragraph of the note this is (-1: added). */
   /** trust: whose adjacency `gap` is. base: the note's (holds while the next paragraph of the note still follows);
    *  none: checked against the neighbour it gets. lazyOk: the proposal or the note runs a text line right under this one. */
-  type Entry = { text: string; gap: string; baseIndex: number; trust: "base" | "none"; /** goes without its id: the paragraph it moved from is still in the note */ moved?: true; /** the note lets a text line follow this paragraph right under it */ lazyOk?: true; untouched?: true };
+  type Entry = { text: string; gap: string; baseIndex: number; trust: "base" | "none"; /** the note lets a text line follow this paragraph right under it */ lazyOk?: true; untouched?: true };
   const entries: Entry[] = [];
   const first = paragraphs[0]!;
   // Added at the very start go after a note's front matter, which must stay first, unless they are front matter themselves.
   const atStart = insertsAfter.get(-1) ?? [];
   const aboveFrontMatter = first.kind === "frontmatter" ? atStart.filter((u) => splitParagraphs(u.text)[0]?.kind === "frontmatter") : atStart;
   const belowFrontMatter = first.kind === "frontmatter" ? atStart.filter((u) => !aboveFrontMatter.includes(u)) : [];
-  for (const u of aboveFrontMatter) entries.push({ text: u.text, gap: u.after || defaultAfter(first), baseIndex: -1, trust: "none", ...(u.afterLazy ? { lazyOk: true as const } : {}), ...(u.moved ? { moved: true as const } : {}) });
+  for (const u of aboveFrontMatter) entries.push({ text: u.text, gap: u.after || defaultAfter(first), baseIndex: -1, trust: "none", ...(u.afterLazy ? { lazyOk: true as const } : {}) });
   paragraphs.forEach((p, i) => {
     const own = replaced.get(i);
     if (!deleted.has(i)) {
@@ -281,10 +289,9 @@ export function applyItems(base: string, items: readonly ItemChange[]): { markdo
         if (i === paragraphs.length - 1 && u.lead) { anchorEntry.gap = u.lead; anchorEntry.trust = "none"; }
         if (u.leadLazy && !hasBlankLine(anchorEntry.gap)) anchorEntry.lazyOk = true;
       }
-      entries.push({ text: u.text, gap: u.after || gapAfter(i), baseIndex: -1, trust: "none", ...(u.afterLazy ? { lazyOk: true as const } : {}), ...(u.moved ? { moved: true as const } : {}) });
+      entries.push({ text: u.text, gap: u.after || gapAfter(i), baseIndex: -1, trust: "none", ...(u.afterLazy ? { lazyOk: true as const } : {}) });
     });
   });
-  for (const e of entries) if (e.moved) e.text = splitParagraphs(e.text)[0]!.body;
   // A text line the note itself keeps right under a list item or quote may keep that place under another one.
   const lazyAttached = new Set(paragraphs.flatMap((p, j) => (j > 0 && isLazy(paragraphs[j - 1]!, p, gapAfter(j - 1)) ? [j] : [])));
   const body = entries.map((e, i) => {
@@ -398,6 +405,16 @@ function itemsOnNote(
 
   const items: ItemChange[] = [];
   const missing: number[] = [];
+  /** The paragraphs of `base` that are taken out, earlier or now (filled below, before it is asked). */
+  const deleted = new Set<number>();
+  /** Whether the note still has the paragraph of `base` that a moved one came from (the `nth` with `id`): as it was, or
+   *  rewritten by the person. Only this says whether the new place may carry the id: a note may repeat an id, so another
+   *  paragraph having it says nothing. */
+  const oldPlaceStays = (id: string, nth: number) => {
+    const old = oldPlaceOf(id, nth);
+    if (old === undefined || deleted.has(old)) return false;
+    return noteAt.has(paragraphSlot[old]!) || now.some((p, m) => p.blockId === id && !taken.has(m));
+  };
   const at = chosen.map((): number | null => null);
   chosen.forEach((item, index) => {
     if (item.kind === "insert") return;
@@ -407,6 +424,8 @@ function itemsOnNote(
     at[index] = m;
     items.push(item.kind === "replace" ? { ...item, ...placeOf(m), newText: keepingId(item.newText, slot.text!, m) } : { ...item, ...placeOf(m) });
   });
+  for (const d of done) if (d.kind === "delete") deleted.add(atOf(d));
+  chosen.forEach((c, i) => { if (c.kind === "delete" && !missing.includes(i)) deleted.add(atOf(c)); });
   /** The last place the note still has, and whether the person rewrote one since. */
   let last = -1;
   let rewritten = false;
@@ -417,14 +436,11 @@ function itemsOnNote(
     let after = last;
     while (rewritten && after + 1 < now.length && !taken.has(after + 1)) after++;
     at[slot.chosen] = after;
-    items.push({ ...chosen[slot.chosen]!, ...(after === -1 ? { baseText: "", baseOccurrence: 0 } : placeOf(after)) });
+    const insert = chosen[slot.chosen] as Extract<ItemChange, { kind: "insert" }>;
+    items.push({ ...insert, newText: settleMove(insert.newText, oldPlaceStays), ...(after === -1 ? { baseText: "", baseOccurrence: 0 } : placeOf(after)) });
   }
   // What was accepted before is written again where the note still has it, so it takes the proposal's separator now
   // that its neighbours changed, and a moved paragraph its `^id` once the old place is gone.
-  const gone = new Set(chosen.flatMap((c, i) => (c.kind === "delete" && !missing.includes(i) ? [noteAt.get(paragraphSlot[atOf(c)]!)] : [])));
-  /** The paragraphs of `base` that are taken out, earlier or now, and the ids still in the note after this. */
-  const deleted = new Set([...done, ...chosen.filter((_, i) => !missing.includes(i))].flatMap((d) => (d.kind === "delete" ? [atOf(d)] : [])));
-  const ids = new Set(now.flatMap((p, m) => (p.blockId && !gone.has(m) ? [p.blockId] : [])));
   for (const d of done) {
     if (d.kind === "delete") continue;
     const slot = (d.kind === "insert" ? insertSlot.get(d.seq) : paragraphSlot[atOf(d)])!;
@@ -433,7 +449,7 @@ function itemsOnNote(
     const { moved, text } = decodeUnit(d.newText);
     const id = moved > 0 && !now[m]!.blockId ? splitParagraphs(text)[0]?.blockId : undefined;
     const old = id ? oldPlaceOf(id, moved) : undefined;
-    if (old !== undefined && !deleted.has(old) && ids.has(id!)) continue; // the old place still has the id
+    if (old !== undefined && oldPlaceStays(id!, moved)) continue; // the old place still has the id
     items.push({ kind: "replace", ...placeOf(m), newText: keepingId(d.newText.slice(moved), slot.text!, m) });
   }
   return { items, missing, at };

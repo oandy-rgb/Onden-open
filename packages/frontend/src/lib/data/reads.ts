@@ -87,12 +87,12 @@ const notes = {
   async blockHome(id: string, ref: string): Promise<BlockHome | null> {
     try { return (await timely<{ home: BlockHome | null }>(`/api/nodes/${enc(id)}/block-home/${enc(ref)}`)).home; } catch { return null; }
   },
-  /** Who cites the paragraphs of note `id` (`[[Note#^ref]]`, `![[Note#^ref]]`): only
+  /** Who cites the paragraphs of note `id`: paragraph links (`[[Note/first words]]`, bound to
+   *  the paragraph) and the older `#^ref` links and embeds, each place counted once. Only
    *  notes the caller can read are listed or counted (the server cuts them in the query).
-   *  Empty when none cite it, or the server cannot answer (offline) — the number beside a
-   *  paragraph is then simply not shown. */
-  async blockCitations(id: string): Promise<BlockCitationRow[]> {
-    try { return (await timely<{ citations: BlockCitationRow[] }>(`/api/nodes/${enc(id)}/block-citations`)).citations; } catch { return []; }
+   *  Empty when none cite it; null when the server cannot answer. */
+  async blockCitations(id: string): Promise<BlockCitationRow[] | null> {
+    try { return (await timely<{ citations: BlockCitationRow[] }>(`/api/nodes/${enc(id)}/block-citations`)).citations; } catch { return null; }
   },
   /** A stored media file with its type (Word export and printing put pictures inside the document); null when the
    *  server does not have it or cannot answer. */

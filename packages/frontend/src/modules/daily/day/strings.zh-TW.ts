@@ -19,6 +19,10 @@ export const DAY_BLOCK_DRAG_ZH_TW: Record<string, string> = {
 
 // 日程頁的行事曆（DayPane、TimeGrid、MonthBoard）。
 export const TASK_CALENDAR_ZH_TW: Record<string, string> = {
+  "Add a time in words": "打字加一段時間",
+  "Tomorrow 19:00-20:30": "明天 7 點到 8 點半",
+  "No day or time in that": "看不出哪一天或幾點",
+  "Delete this time": "刪除這一段",
   "Calendar and filters": "月曆與篩選",
   "Task calendar": "任務行事曆",
   "One day": "一天",

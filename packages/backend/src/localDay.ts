@@ -26,6 +26,7 @@
 // Day arithmetic is the markdown package's (pure UTC calendar math); it is
 // re-exported here so server code asks the clock module for every day question.
 import { addDays, canonicalZoneName } from "@onden/markdown";
+import { type SpanNow } from "@onden/markdown/task-spans";
 import { config } from "./config.js";
 export { addDays, daysBetween } from "@onden/markdown";
 
@@ -132,6 +133,11 @@ export function localDayId(at: Date = new Date(), clockOverride?: DayClock): str
 export function localDateTimeId(at: Date = new Date()): string {
   const part = parts(formatters.minute, at);
   return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}`;
+}
+
+/** The moment "now" as a task's several times are judged (@onden/markdown taskSpans). */
+export function spanNow(at: Date = new Date()): SpanNow {
+  return { day: localDayId(at), clock: localDateTimeId(at).slice(11, 16), dayStartHour: clock.dayStartHour };
 }
 
 // ── SQL ─────────────────────────────────────────────────────────────────────

@@ -44,6 +44,7 @@ import { isTestDatabase } from "./helpers/testDatabase.js";
 import { __setPageFetchForTests } from "../modules/rss/fetch.js";
 import { registerShippedModules } from "./helpers/registerShippedModules.js";
 import { seedQ } from "./helpers/seedQ.js";
+import { FOLLOWS } from "./helpers/engineTyping.js";
 
 registerShippedModules();
 
@@ -374,7 +375,7 @@ const BODY_FILL: Record<string, BodyFill> = {
   "PUT /api/spaces/:id/members/:actorId": json(() => ({ permission: "edit" })),
   "PUT /api/tags/:id/extends": json((g) => ({ extends: [g.tag2] })),
   // Live editing: a client id nobody was given; the permission is answered before the room is looked at.
-  "POST /api/collab/notes/:nodeId/join": none,
+  "POST /api/collab/notes/:nodeId/join": json(() => ({ engines: FOLLOWS })),
   "POST /api/collab/notes/:nodeId/updates": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
   "POST /api/collab/notes/:nodeId/handback": json(() => ({ client_id: "c0-none", version: 0, updates: [{ changes: [0] }] })),
   "POST /api/collab/notes/:nodeId/cursor": json(() => ({ client_id: "c0-none", version: 0, anchor: 0, head: 0 })),

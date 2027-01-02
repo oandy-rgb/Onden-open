@@ -8,6 +8,8 @@ import { useLocalCopyUnavailable } from "../lib/localCopyStatus";
 import { useLocalOnlyStatus } from "../lib/localOnlyStatus";
 import { agoLabel } from "../lib/timeLabels";
 import { useT , tn } from "../lib/i18n";
+import { hostKind } from "../lib/hostCapabilities";
+import { inDesktopShell } from "../lib/desktopBridge";
 import { classNames } from "../lib/utils";
 import "./SyncStatus.css";
 import { Button, Pressable } from "./ui";
@@ -76,6 +78,8 @@ function useSyncState(): SyncState {
     stuck: { noteId: stuck.noteId, ago: stuck.oldestAt === null ? "" : agoLabel(new Date(stuck.oldestAt).toISOString()) },
   };
   if (copyUnavailable) return state("error", offline ? t("Offline — this device's local copy cannot be saved") : t("This device's local copy cannot be saved"), waiting);
+  // a page that only connects to its server says so (the other kind of device has its own line, browserApp/nodeLine.ts)
+  if (offline && pending === 0 && hostKind() === "server" && !inDesktopShell()) return state("offline", t("Can't reach your server. This device only connects to it."), t("Offline — changes save locally"));
   if (offline) return state("offline", pending > 0 ? tn("Offline — 1 change will sync on reconnect", "Offline — {n} changes will sync on reconnect", pending) : t("Offline — changes save locally"));
   if (refused > 0) return state("error", t("Recovery inputs ({n})", { n: refused }), waiting);
   if (update) return state("pending", update, waiting);

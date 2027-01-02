@@ -4,6 +4,7 @@
 // ‹ month › row is the only one: the grid follows `date`, and PageUp / PageDown into another month
 // tell the page through `onShowMonth`, so the title and the grid never name different months.
 
+import { blockKey } from "./dayItemText";
 import { useState } from "react";
 import { type DayContent, MonthGrid } from "../../../components/ui";
 import { useWorkspaceTasksRead } from "../../../lib/data";
@@ -48,7 +49,7 @@ export default function MonthBoard({ date, today, onPickDay, onShowMonth, onDrop
       label: t("Due: {titles}", { titles: due.map((item) => displayTitle(item.title)).join(t(", ")) }),
       node: (
         <>
-          {due.filter((_, index) => index < MONTH_CELL_LINES).map((item) => <span key={item.ref!.id} className="month-board-line">{displayTitle(item.title)}</span>)}
+          {due.filter((_, index) => index < MONTH_CELL_LINES).map((item) => <span key={blockKey(item)} className="month-board-line">{displayTitle(item.title)}</span>)}
           {more > 0 && <span className="month-board-more">+{more}</span>}
         </>
       ),

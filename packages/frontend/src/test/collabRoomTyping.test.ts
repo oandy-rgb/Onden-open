@@ -2,28 +2,32 @@
 // What a page still had when it left a live-editing room (engine B) goes to the server as a typing record (lib/data/typingRecord.ts),
 // not as the room's list (roomLeave.ts). Real tabs, a real room (helpers/collabPages.ts); the server's side of a delivery is
 // helpers/typingServer.ts.
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => { (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping = true; });
 import { REPLICA_LIMITS } from "@onden/markdown/replay";
 import { collabWork, Room } from "../../../backend/src/modules/collab/room";
-import { eachTestStartsClean, keptVersions, once, pages, Page, peopleOnNote, records, rooms, told, type NoteServer } from "./helpers/collabPages";
+import { eachTestStartsClean, keptVersions, once, pages, Page, peopleOnNote, records, rooms, stays, told, type NoteServer } from "./helpers/collabPages";
 
 eachTestStartsClean();
 rooms.kind = "eg-walker";
 
+// Each case twice: a page cut off for a short while stays in its room; one that cannot be kept there ends its session and goes by its record.
+describe.each([["stays in the room", true], ["ends its session", false]])("a cut page that %s", (_mode, staying) => {
+beforeEach(() => { rooms.stays = staying; });
+afterAll(() => { rooms.stays = true; });
+
 const lists = () => Object.keys(localStorage).filter((key) => key.includes("onden.collab.left:"));
 
-/** Ann is cut off with one line in the room and one the room never had, until her session gives up. */
+/** Ann is cut off with one line in the room and one the room never had, for longer than the server keeps her in it. */
 async function cutOff(server: NoteServer, ann: Page) {
   ann.type("‹in the room›", 1);
   await vi.advanceTimersByTimeAsync(150);
   ann.disconnect();
   ann.type("‹offline›", 1);
-  await vi.advanceTimersByTimeAsync(11_000);
+  await vi.advanceTimersByTimeAsync(22_000);
   ann.type("‹after›", 1);
   await vi.advanceTimersByTimeAsync(2000);
-  expect(ann.inRoom).toBe(false);
   return server;
 }
 
@@ -112,8 +116,7 @@ describe("two tabs of one person on one left room", () => {
       bo!.type("‹bo›", 9);
       await vi.advanceTimersByTimeAsync(300);
       ann!.disconnect();
-      await vi.advanceTimersByTimeAsync(11_000);
-      expect(ann!.inRoom).toBe(false);
+      await vi.advanceTimersByTimeAsync(21_000);
       const second = new Page("ann2", server, "ann");
       pages.push(second);
       second.online = false;
@@ -148,7 +151,7 @@ describe("words a joiner has not got to the room", () => {
         ann!.disconnect();
         ann!.type("‹offline›", 1);
         await vi.advanceTimersByTimeAsync(11_000);
-        expect(ann!.inRoom).toBe(false);
+        expect(ann!.inRoom).toBe(stays());
         await vi.advanceTimersByTimeAsync(8000);
         if (meanwhile === "the server restarts") await server.restart(true);
         if (meanwhile === "the server crashes") await server.restart(false);
@@ -261,4 +264,5 @@ describe("where the record of a joiner starts", () => {
     once(server, "‹typed›");
     expect(ann!.status).toBe("saved");
   });
+});
 });

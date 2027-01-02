@@ -117,6 +117,8 @@ export const TASK_ATTR = {
   until: "_task_until",
   /** ISO instant the status last became done; absent while it is not done. */
   doneAt: "_task_done_at",
+  /** The list of times of a task planned more than once (taskSpans.ts). */
+  times: "_task_times",
 } as const;
 
 /** The reserved attribute a note keeps its place under: `{"name","lat","lng","url"?}` as JSON (place.ts reads and
@@ -169,6 +171,8 @@ export const REWIND_MAX_NOTES = 2000;
  *  confirmed): the server reads no more (backend modules/collab/routes.ts), and the page reads the note itself instead of
  *  asking with more (frontend lib/data/roomLeave.ts). */
 export const HANDBACK_MAX_UPDATES = 2000;
+/** The most updates one request of typing in a live-editing room may carry. */
+export const TYPING_MAX_UPDATES = 200;
 /** How many earlier writers one delivery of typing may name as taken over from (`typing.after`). */
 export const TYPING_AFTER_MAX = 64;
 
@@ -284,6 +288,9 @@ export type MyDevices = {
   addable: boolean;
   /** Why the server's joined devices could not be asked for (a code for lib/serverErrors.ts, never shown); null when they were. */
   problem: string | null;
+  /** On the server's page, where the transport is on: whether this person's browser may start keeping its own copy. `owner_only`: only the workspace's owner
+   *  may; `members`: someone else is in the workspace, so a copy could not be synced. Absent: not offered. */
+  ownCopy?: "ready" | "owner_only" | "members";
 };
 /** Where the jobs with outside effects run (feeds, outside calendars, push reminders, the task scheduler; backend services/dutyNode.ts dutyState). On a desktop:
  *  `here` (it took them over) or `server`, with how many whole days its server has been out of reach (`serverAwayDays`, null while it is reachable). On a

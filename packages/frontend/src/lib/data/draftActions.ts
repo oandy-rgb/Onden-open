@@ -465,9 +465,10 @@ const refusedWritesTo = (nodeId: string) => getRecoveryWrites()
  *  recovery when the draft was queued (its input is then in recovery, not on
  *  the server). A drained queue alone never means saved. "rejected" sticks: dismissing the
  *  recovery copy later does not turn it into "saved". */
-export function queuedDraftOutcome(nodeId: string): "saved" | "rejected" {
+export function queuedDraftOutcome(nodeId: string): "saved" | "rejected" | "queued" {
   const queuedDraft = queuedDrafts.get(nodeId);
-  if (!queuedDraft) return "rejected";
+  // (what a live-editing room waits with is in no queue)
+  if (!queuedDraft) return rooms?.get(nodeId)?.status === "queued" ? "queued" : "rejected";
   if (queuedDraft.refused) return "rejected";
   const cards = refusedWritesTo(nodeId).filter((id) => !queuedDraft.earlier.has(id));
   if (getQueuedToRecoveryRevision() !== queuedDraft.recovered && cards.length) {

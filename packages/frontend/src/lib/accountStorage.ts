@@ -142,10 +142,11 @@ export function rememberVerifiedAccount(userId: string, serverUrl: string): void
   catch { /* storage unavailable: offline start stays locked */ }
 }
 
-/** The PDFs kept for viewing (lib/keptPdfSpace) go with it; a caller that reloads the page right after awaits that. */
+/** The PDFs kept for viewing (lib/keptPdfSpace) go with it (not beside the server page); a caller that reloads the page right after awaits that. */
 export function forgetVerifiedAccount(): Promise<boolean> {
   try { if (!recordIsTheServerPages()) localStorage.removeItem(VERIFIED_ACCOUNT_KEY); } catch { /* nothing stored */ }
-  return dropKeptPdfs();
+  // beside the server page the kept PDFs are that page's too: they stay
+  return besideServer ? Promise.resolve(true) : dropKeptPdfs();
 }
 
 /** The account last verified against this server, or null. */

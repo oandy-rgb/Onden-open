@@ -25,7 +25,10 @@ export function planTodayChanges(task: TaskItem, today: string): PlannedChange {
   return {
     id: task.id,
     changes: whenChanges({ kind: "today" }, today),
-    undo: { when_date: task.whenDate, evening: task.evening, someday: task.someday },
+    // A listed task gets its list back (`from` is what the change made of it, filled in once written): the day alone would add a time.
+    undo: task.spans
+      ? { times: { from: task.spans, to: task.spans }, evening: task.evening, someday: task.someday }
+      : { when_date: task.whenDate, evening: task.evening, someday: task.someday },
   };
 }
 

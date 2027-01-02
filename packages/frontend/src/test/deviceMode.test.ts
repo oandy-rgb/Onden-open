@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { forgetVerifiedAccount, rememberVerifiedAccount, verifiedAccountFor } from "../lib/accountStorage";
 import { deletePageDatabases } from "../lib/browserAppBridge";
 import { programController } from "../lib/browserAppMedia";
-import { besideServerPage, enterOwnCopy, goToServerPage } from "../lib/deviceMode";
+import { besideServerPage, enterOwnCopy, goToServerPage, isSettingUpOwnCopy } from "../lib/deviceMode";
 
 const source = (path: string) => readFileSync(resolve(__dirname, "../..", path), "utf8");
 const constant = (path: string, name: string) => new RegExp(`const ${name} = "([^"]+)";`).exec(source(path))?.[1];
@@ -100,7 +100,28 @@ it("the server page's worker is not taken for the browser version's", () => {
 });
 
 it("the server page's worker reads the same choice at the same path", () => {
-  for (const name of ["OWN_COPY_CHOICE", "OWN_COPY_PATH"]) expect(constant("src/lib/deviceMode.ts", name), name).toBeDefined();
+  expect(constant("src/lib/deviceMode.ts", "OWN_COPY_CHOICE")).toBeDefined();
+  expect(constant("src/lib/ownCopyHandoff.ts", "OWN_COPY_PATH")).toBeDefined();
   expect(constant("public/sw.js", "OWN_COPY")).toBe(constant("src/lib/deviceMode.ts", "OWN_COPY_CHOICE"));
-  expect(constant("public/sw.js", "OWN_COPY_PATH")).toBe(constant("src/lib/deviceMode.ts", "OWN_COPY_PATH"));
+  expect(constant("public/sw.js", "OWN_COPY_PATH")).toBe(constant("src/lib/ownCopyHandoff.ts", "OWN_COPY_PATH"));
+  expect(constant("public/sw.js", "KEEP_PARAM")).toBe(constant("src/lib/deviceMode.ts", "KEEP_PARAM"));
+});
+
+it("beside the server page, ?keep=1 goes in without the choice, to set the copy up", async () => {
+  at("/own/?keep=1");
+  vi.stubGlobal("caches", { has: async () => false });
+  window.history.replaceState(null, "", "/?keep=1");
+  expect(await enterOwnCopy()).toBe(true);
+  expect(isSettingUpOwnCopy()).toBe(true);
+  window.history.replaceState(null, "", "/");
+  expect(seen).toEqual([]);
+});
+
+it("…and once chosen, the same address is the own copy as usual", async () => {
+  at("/own/?keep=1");
+  vi.stubGlobal("caches", { has: async () => true });
+  window.history.replaceState(null, "", "/?keep=1");
+  expect(await enterOwnCopy()).toBe(true);
+  expect(isSettingUpOwnCopy()).toBe(false);
+  window.history.replaceState(null, "", "/");
 });

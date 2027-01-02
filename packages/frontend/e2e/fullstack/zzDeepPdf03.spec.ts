@@ -42,6 +42,38 @@ function recordSaves(log: string[], p: Page, label: string): void {
   });
   p.on("load", () => { firstOf.clear(); log.push(`${label} +${Date.now() - started}ms page loaded`); });
 }
+/** Opens the page after a killed one and says, step by step, how far its load got: once in a while it never loads (#4157), and the cause is not known. The
+ *  navigation has its own limit, well inside the test's, and on running out also asks whether the server answers, and whether a page of another context of
+ *  this browser (none of the killed page's service worker or storage) loads. */
+async function readyAfterKill(p: Page, browser: Browser, log: string[], label: string): Promise<void> {
+  const started = Date.now();
+  const say = (what: string) => log.push(`${label} +${Date.now() - started}ms ${what}`);
+  p.on("request", (r) => { if (r.isNavigationRequest()) say("document requested"); });
+  p.on("response", (r) => { if (r.request().isNavigationRequest()) say(`document answered ${r.status()}${r.fromServiceWorker() ? " by the service worker" : ""}`); });
+  p.on("requestfinished", (r) => { if (r.isNavigationRequest()) say("document received whole"); });
+  p.on("requestfailed", (r) => { if (r.isNavigationRequest()) say(`document failed ${r.failure()?.errorText ?? ""}`); });
+  p.on("framenavigated", (f) => { if (f === p.mainFrame()) say("navigated"); });
+  p.on("domcontentloaded", () => say("document parsed"));
+  p.setDefaultNavigationTimeout(60_000);
+  try {
+    await ready(p, "/?view=tasks");
+  } catch (error) {
+    // Tells a worker that is not running from one that runs and waits on the Cache Storage it opens every page with (public/sw.js).
+    const within = <T>(work: Promise<T>) => Promise.race([work, new Promise<string>((done) => setTimeout(done, 5_000, "no answer in 5 s"))]).catch((e: Error) => e.message.split("\n")[0]);
+    say(`service workers of the context: ${p.context().serviceWorkers().length}`);
+    for (const worker of p.context().serviceWorkers()) {
+      say(`the service worker, asked to run a line: ${await within(worker.evaluate(() => "runs"))}`);
+      say(`the service worker, asked for the cached page: ${await within(worker.evaluate(async () => (await (self as unknown as { caches: CacheStorage }).caches.match("/")) ? "has it" : "has none"))}`);
+    }
+    say(`the server, asked without the browser: ${await p.request.get("/", { timeout: 10_000 }).then((r) => String(r.status()), () => "no answer")}`);
+    const other = await browser.newContext({ serviceWorkers: "block" });
+    try {
+      say(`a page of another context: ${await (await other.newPage()).goto("/", { timeout: 20_000 }).then(() => "loads", () => "does not load either")}`);
+    } finally { await other.close(); }
+    throw error;
+  }
+}
+
 /** What this device holds for the note's drawing, read from the page: the queue rows in the local journal
  *  (lib/localDbJournal: a pw.put per row, a pw.del when sent) and the entries a page left in recovery on its way out
  *  (localStorage, taken into the queue by the next page's boot). Tells "not sent yet" from "nothing to send". The rows
@@ -344,7 +376,7 @@ async function survives(page: Page, context: BrowserContext, browser: Browser, s
     await victim.close().catch(() => {});
     victim = await crashed.newPage();
     recordSaves(saves, victim, `${label}, next page`);
-    await ready(victim, "/?view=tasks"); // the next page sends what the killed one kept
+    await readyAfterKill(victim, browser, saves, `${label}, next page`); // the next page sends what the killed one kept
     saves.push(`${label}, next page: ${await heldOnDevice(victim, id)}`);
     await expect.poll(() => strokesOn(s, id), { timeout: 20_000, message: `${label}: the stroke survives the page being killed` }).toBe(1);
     await crashed.close();

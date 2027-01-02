@@ -17,7 +17,7 @@ export function judgeDelivery(
   holds: (base: string) => boolean,
 ): TypingRefusal | { base: string; incoming: string; last: number; commit(): void } {
   const last = lastOf(record.edits, writer);
-  for (const w of new Set([writer, ...after, ...record.edits.map(writerOf)])) {
+  for (const w of [writer, ...after]) {
     if ((marks.get(w)?.n ?? 0) > lastOf(record.edits, w) && !(w === writer && carry && room && !lastOf(record.edits, w))) return { kind: "typing_unusable" };
   }
   const own = marks.get(writer);

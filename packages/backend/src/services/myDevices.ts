@@ -16,7 +16,8 @@ import { currentDeviceId } from "../requestContext.js";
 import { isPerson, isWorkspaceOwner, requirePerson } from "../spine/authority.js";
 import { StatusError } from "../statusError.js";
 import type { ActorCtx } from "../types.js";
-import { listMyDevices } from "./peerAdmission.js";
+import { getWorkspaceId } from "./workspaceId.js";
+import { isOnlyPerson, listMyDevices } from "./peerAdmission.js";
 import { deviceKind, hubDevices, joinedHubUrl } from "./peerJoin.js";
 import { peerTransportOn } from "./peerTransportSwitch.js";
 import { userAgentSummary } from "./pushSubscriptions.js";
@@ -75,7 +76,8 @@ export async function myDevices(actor: ActorCtx, userAgent: string | null): Prom
 async function listOnServer(actor: ActorCtx, asking: AskingDevice): Promise<MyDevices> {
   const addable = peerTransportOn() && await isWorkspaceOwner(actor);
   const joined = addable ? await listMyDevices(actor) : [];
-  return { page: "server", rows: [serverRow(null), ...connectedRows(actor.id, asking), ...joined.map(joinedRow)], addable, problem: null };
+  const ownCopy = !peerTransportOn() ? undefined : !addable ? "owner_only" as const : await isOnlyPerson(await getWorkspaceId(), actor) ? "ready" as const : "members" as const;
+  return { page: "server", rows: [serverRow(null), ...connectedRows(actor.id, asking), ...joined.map(joinedRow)], addable, problem: null, ownCopy };
 }
 
 /** On a device that keeps its own copy: its server and the server's devices. Before it joined (the browser's trial) there is no server, so no rows. */

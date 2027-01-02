@@ -623,9 +623,9 @@ const shown = readerMarkdown("a <!-- b -->\nk:: v");`
 - 取代：各個出口自己用正則刪註解或屬性行
 - 為什麼：註解與程式碼的分界照解析器讀的來算，只有一份；存著的筆記不改。
 
-### 伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、離開自己那一份回伺服器網頁
+### 伺服器網頁和同網址的瀏覽器版（/own/）：現在是哪一個、改成自己存一份、離開自己那一份回伺服器網頁
 
-- 入口：`frontend/src/lib/deviceMode.ts`（`besideServerPage`、`goToServerPage`）　項目 `device-mode`
+- 入口：`frontend/src/lib/deviceMode.ts`（`besideServerPage`、`goToServerPage`、`startOwnCopy`、`chooseOwnCopy`）　項目 `device-mode`
 - 寫法：`import { goToServerPage } from "./lib/deviceMode";
 void goToServerPage("https://server.example");`
 - 取代：各處自己比對路徑、自己清選擇與 Service Worker

@@ -33,13 +33,16 @@ export function todayCandidates(tasks: readonly TaskItem[], today: string, keep:
  *  the calendar. One whose day has passed is not: it is offered for today, or (waiting on someone, so neither
  *  late nor to be offered) listed under 隨時, so no open task drops out of every list.
  *  隨時 is the tasks with no day, then those, then a later day's with no time, by day (業主 2026-12-13
- *  「直接放到隨時」): on the calendar those are only a count in that day's 「這天要做」. */
+ *  「直接放到隨時」): on the calendar those are only a count in that day's 「這天要做」. A task planned for several times
+ *  is listed there too, once, with its next time: its sheet is where the times are arranged. */
 export function todoGroups(tasks: readonly TaskItem[], today: string, keep: ReadonlySet<string> = new Set(), waited: ReadonlySet<string> = new Set()) {
   const buckets = bucketTasks(tasks, today, keep);
   const candidates = todayCandidates(tasks, today, keep, waited);
   const offered = new Set(candidates.map((task) => task.id));
   const passed = [...buckets.today.today, ...buckets.today.evening].filter((task) => task.whenDate !== today);
-  const later = buckets.upcoming.flatMap((day) => day.items.filter((task) => !task.time));
+  const several = (task: TaskItem) => (task.spans?.length ?? 0) > 1;
+  const later = [...buckets.today.today, ...buckets.today.evening].filter((task) => task.whenDate === today && several(task))
+    .concat(buckets.upcoming.flatMap((day) => day.items.filter((task) => !task.time || several(task))));
   return {
     candidates,
     anytime: [...buckets.anytime, ...passed, ...later].filter((task) => !offered.has(task.id)),

@@ -4,6 +4,7 @@
 import { Button, TimeField } from "../../components/ui";
 import { useT } from "../../lib/i18n";
 import { classNames } from "../../lib/utils";
+import { taskShown } from "../../lib/taskShown";
 import { clockPlus, dayLabel, durationLabel } from "./quickAddTask";
 import type { SlotTaskChoice } from "./slotTasks";
 
@@ -62,7 +63,7 @@ export function SlotTaskList({ choices, today, typed, busy, onPick }: {
           <li key={task.id}>
             <Button variant="ghost" className="quick-add-slot-task" disabled={busy} onClick={() => onPick({ task, bucket })}>
               <span className="quick-add-slot-task-title">{task.title}</span>
-              <span className="quick-add-slot-task-when">{whenLabel(task.when_date ?? task.due_date ?? null, bucket, today, t)}</span>
+              <span className="quick-add-slot-task-when">{whenLabel(taskShown(task).when, bucket, today, t)}</span>
             </Button>
           </li>
         ))}

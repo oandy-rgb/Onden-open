@@ -154,9 +154,11 @@ export function judgeTyping(delivery: TypingDelivery, screen: string, by: string
   const known = (w: string): TakenMark | null => marks.get(w) as TakenMark | null;
   // a room's record starts on a stored text that holds every earlier edit of its editor: one with none of theirs after it lacks nothing of them
   const earlierInBase = (w: string): boolean => w === writer && !!delivery.carry && room !== undefined && lastOfWriter(record.edits, w) === 0;
+  // `past`: the note holds words of this page, or of one it took over from, that the record does not say it has: this page may have put them in again
+  // as its own. Another editor's are only words this page never saw: they were never on its screen, or the record would not draw it.
+  const past = (w: string, read: TakenMark): boolean => (w === writer || after.includes(w)) && read.n > lastOfWriter(record.edits, w) && !earlierInBase(w);
   for (const [w, read] of marks) {
-    // `past`: the note holds words this record does not say it has, and they may be on its screen
-    if (read === "unknown" || read?.end === "stopped" || (read !== null && read.n > lastOfWriter(record.edits, w) && !earlierInBase(w))) return unusable;
+    if (read === "unknown" || read?.end === "stopped" || (read !== null && past(w, read))) return unusable;
   }
   if (anothersTyping(delivery, by, mark)) return unusable;
   const own = known(writer);

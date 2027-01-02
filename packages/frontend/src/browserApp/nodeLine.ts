@@ -29,6 +29,8 @@ export function nodeLine(save: BridgeSaveState | null, send: DeviceSendState, ke
   // without the promise what is not sent may be cleared by the browser: always trouble
   const unsent = (trouble: string | null): NodeLine => ({ label: notSent, trouble: keptHere ? trouble : trouble ?? notSent, sent: false });
   if (!sync) return unsent(null);
+  // the server cannot be reached and nothing waits to be counted: what is written stays here (only where the browser promised to keep it)
+  if (sync.standing === "retrying" && sync.refusal === "peer_unreachable" && keptHere && counted === 0) return unsent(t("Can't reach your server. What you write is kept on this device."));
   if (sync.standing === "retrying" || sync.standing === "stopped" || sync.standing === "waiting") return unsent(`${notSent} ${hubSyncSentence(sync, now)}`);
   if (sync.standing === "never" || deviceHasUnsent(send) || save?.unsaved) return unsent(null);
   const sent = keptHere ? t("Kept on this device and sent to your server.") : t("Sent to your server; this browser has not promised to keep its own copy.");

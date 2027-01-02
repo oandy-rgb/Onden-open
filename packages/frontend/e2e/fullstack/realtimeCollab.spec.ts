@@ -46,6 +46,7 @@ async function cuttableNetwork() {
     const upstream = forward({ host: url.hostname, port: url.port, method: req.method, path: url.pathname + url.search, headers: req.headers }, (up) => {
       res.writeHead(up.statusCode!, up.headers);
       up.pipe(res);
+      up.on("error", () => res.destroy());
     });
     upstream.on("error", () => res.destroy());
     res.on("close", () => upstream.destroy());
@@ -404,6 +405,76 @@ test.describe("live editing together", () => {
       } finally {
         await bo.context.close();
         net.close();
+      }
+    });
+  }
+
+  test("cut off for longer than a moment: still in the room when the connection is back, with no notice", async ({ page, request, browser }) => {
+    test.setTimeout(120_000);
+    const id = await newNote(request, "Start");
+    const net = await cuttableNetwork();
+    const bo = await secondPerson(browser, request, randomUUID(), net.proxy);
+    try {
+      await bothIn(page, bo, id);
+      let joins = 0;
+      bo.page.on("request", (r) => { if (r.url().endsWith("/join")) joins++; });
+      net.cut();
+      await typeAtEnd(bo.page, " away");
+      await bo.page.waitForTimeout(12_000); // past the time a break is taken for one, before the room gives the place up
+      await expect(bo.page.locator(".obsidian-save-state")).toHaveText("Waiting to sync");
+      net.restore();
+      await expect(editor(page)).toContainText("away", { timeout: 15_000 });
+      await expect(bo.page.locator(".collab-strip")).toContainText("E2E", { timeout: 15_000 });
+      await expect(bo.page.getByText("Lost the connection to the shared note")).toHaveCount(0);
+      expect(joins).toBe(0);
+      await typeAtEnd(bo.page, " back");
+      await expect.poll(() => stored(request, id), { timeout: 20_000 }).toBe("Start away back");
+    } finally {
+      await bo.context.close();
+      net.close();
+    }
+  });
+
+  // Every deployment does this to people who are typing.
+  for (const [where, text, whole, asks] of [
+    ["in two lines", "Start\n\nEnd", "mine mine2 mine3 mine4 / Start\n\nEnd one two three four five six", false],
+    ["in the same line", "Start", null, true],
+  ] as const) {
+    test(`the server restarts while both type ${where}: ${asks ? "one question, with the words of both" : "all of it is in the note once"}`, async ({ page, request, browser }) => {
+      test.setTimeout(240_000);
+      test.skip(!process.env.E2E_STACK_PID, "only a stack started by cloud-stack.mjs can restart its server");
+      const id = await newNote(request, text);
+      const bo = await secondPerson(browser, request, randomUUID());
+      try {
+        await bothIn(page, bo, id);
+        await typeAtEnd(bo.page, " one");
+        await expect(editor(page)).toContainText("one", { timeout: 15_000 });
+        await editor(page).click();
+        await page.keyboard.press("Control+Home");
+        // both go on typing from before the server goes until after it has gone
+        const typing = [page.keyboard.type("mine mine2 mine3 mine4 / ", { delay: 150 }), bo.page.keyboard.type(" two three four five six", { delay: 150 })];
+        await page.waitForTimeout(1000);
+        process.kill(Number(process.env.E2E_STACK_PID), "SIGUSR2");
+        await Promise.all(typing);
+        if (whole !== null) await expect.poll(() => stored(request, id).catch(() => null), { timeout: 90_000 }).toBe(whole);
+        else await expect(bo.page.getByText("1 thing waits for your decision")).toBeVisible({ timeout: 90_000 });
+        await expect(page.locator(".collab-strip")).toContainText(bo.name, { timeout: 60_000 });
+        await expect(bo.page.locator(".collab-strip")).toContainText("E2E", { timeout: 60_000 });
+        await page.waitForTimeout(6000);
+        const end = await stored(request, id);
+        if (whole !== null) expect(end).toBe(whole);
+        else {
+          await bo.page.getByText("1 thing waits for your decision").click();
+          await shot(bo.page, "restart-same-line");
+          const shown = end + await bo.page.locator("body").innerText();
+          for (const word of ["mine4", "six"]) expect(shown).toContain(word);
+        }
+        for (const p of [page, bo.page]) {
+          await expect(p.locator(".failed-write-recovery").filter({ visible: true })).toHaveCount(0);
+          await expect.poll(async () => (await editor(p).innerText()).replace(/\s+/g, " ").trim(), { timeout: 15_000 }).toBe(end.replace(/\s+/g, " ").trim());
+        }
+      } finally {
+        await bo.context.close();
       }
     });
   }

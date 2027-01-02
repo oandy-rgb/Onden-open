@@ -15,7 +15,7 @@ export const TIMELINE_KINDS: readonly DayItemKind[] = ["task", "focus"];
 export const onTimeline = (item: Pick<DayItem, "kind">): boolean => TIMELINE_KINDS.includes(item.kind);
 
 /** 點項目要去哪裡：一篇筆記，或一個任務（任務的筆記就是它自己）。 */
-export type DayItemRef = { type: "note" | "task"; id: string };
+export type DayItemRef = { type: "note" | "task"; id: string; /** Which of a task's several times this block is. */ span?: string };
 
 export type DayItem = {
   /** 開始時刻（ISO）；沒有＝不限時間。 */

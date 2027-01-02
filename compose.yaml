@@ -60,7 +60,7 @@ services:
       ONDEN_REALTIME_COLLAB: ${ONDEN_REALTIME_COLLAB:-}
       # Lets the owner's own devices join those rooms with their device credential (/api/peer/collab). Off unless 1.
       ONDEN_PEER_COLLAB: ${ONDEN_PEER_COLLAB:-}
-      # Which co-editing engine (unset: the default one; eg-walker: the newer one).
+      # Which co-editing engine (unset: Eg-walker; ot: the older one).
       ONDEN_COLLAB_ENGINE: ${ONDEN_COLLAB_ENGINE:-}
       # Semantic search: local (the model the owner downloads) or stub.
       EMBEDDING_MODE: ${EMBEDDING_MODE:-local}

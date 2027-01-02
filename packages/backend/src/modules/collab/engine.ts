@@ -3,9 +3,9 @@
 // that did to the room's text (a ChangeSet, for saving and carets) and what to tell the others. The browser has the mirror image
 // (frontend modules/collab/engine.ts), and the two sides of one engine agree on what travels; nothing else reads it.
 //
-// Engine A (the default) is @codemirror/collab: the room puts the updates in one order and an update made against an older version is rebased over
-// those accepted since. Engine B (ONDEN_COLLAB_ENGINE=eg-walker, experiment) is Eg-walker: an edit says which edits it was made on and the room
-// only checks, forwards and keeps it; every copy merges the same edits into the same text (@onden/markdown/replay).
+// Engine A (ONDEN_COLLAB_ENGINE=ot) is @codemirror/collab: the room puts the updates in one order and an update made against an older version is
+// rebased over those accepted since. Engine B (the default) is Eg-walker: an edit says which edits it was made on and the room only checks,
+// forwards and keeps it; every copy merges the same edits into the same text (@onden/markdown/replay).
 
 import { ROOM_LIMITS } from "./limits.js";
 import type { CollabEngineKind } from "../../services/collabFlag.js";

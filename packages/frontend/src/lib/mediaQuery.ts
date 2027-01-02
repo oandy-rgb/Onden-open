@@ -39,6 +39,12 @@ export function hasAnyCoarsePointer(): boolean { return matchesMedia(ANY_COARSE_
 /** The app was opened from the Home Screen / as an installed app, not in a browser tab. */
 export function runsStandalone(): boolean { return matchesMedia("(display-mode: standalone)"); }
 
+/** A phone, by its screen rather than its window: a finger, and a short side narrower than the phone breakpoint. A desktop
+ *  window made narrow and a phone turned sideways answer the same as before. */
+export function isPhoneScreen(): boolean {
+  return isCoarsePointer() && typeof screen !== "undefined" && Math.min(screen.width, screen.height) < BREAKPOINT_PX.phone;
+}
+
 /** The query's live MediaQueryList (to listen for changes), or null where matchMedia is missing (SSR, jsdom). */
 export function mediaQueryList(query: string): MediaQueryList | null {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query) : null;

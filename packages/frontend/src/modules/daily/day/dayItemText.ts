@@ -19,3 +19,11 @@ export function itemTimeText(item: DayItem): string {
   if (!item.at) return "";
   return item.until ? `${clockLabel(item.at)}–${clockLabel(item.until)}` : clockLabel(item.at);
 }
+
+/** What one block on the grid is: its note or task, and which of its times when a task has several. */
+export const blockKey = (item: DayItem): string | undefined => item.ref ? (item.ref.span ? `${item.ref.id}#${item.ref.span}` : item.ref.id) : undefined;
+/** A block's key, or a plain task id, as its task and time. */
+export const taskOfBlock = (key: string): { id: string; span: string | null } => {
+  const [id = key, span = null] = key.split("#");
+  return { id, span };
+};

@@ -7,7 +7,7 @@ import { q, getWorkspaceId } from "../../db.js";
 import { db, numberedSql } from "../../dbKysely.js";
 import { readableScopeSql } from "../../services/readPolicy.js";
 import { awaitsItsDay } from "./lineBox.js";
-import { dayClock, localDayId } from "../../localDay.js";
+import { dayClock, localDayId, spanNow } from "../../localDay.js";
 import { recordAttributeChange } from "../../services/attributeChange.js";
 import { mutate, requireActor } from "../../spine/mutate.js";
 import { spendIdempotencyKey } from "../../spine/idempotency.js";
@@ -22,11 +22,16 @@ import { taskLineChanged } from "../../services/taskLineHook.js";
 import { TaskUpdateRefusal } from "../../services/taskSeam.js";
 import type { ActorCtx } from "../../types.js";
 import { TASK_STATUSES, type TaskStatus } from "@onden/markdown";
+import { editTaskSpans } from "@onden/markdown/task-spans-edit";
+import { encodeTaskSpans, isTaskSpanList, repeatBase, taskSpans, TASK_SPANS_MAX, type PlannedSpan } from "@onden/markdown/task-spans";
 import { reminderAfterMove } from "@onden/markdown/contract";
 import { nextOccurrence, taskDayFromLegacyDue } from "./recurrence.js";
 import { deadlineField, dueDateField, recurField, recurModeField, remindAtField, sameDay, SAME_DAY_MESSAGE, timeField, UNTIL_MESSAGE, untilAfterTime, whenDateField } from "./fields.js";
 import { TASK_TITLE_MAX } from "@onden/markdown";
 import { namingNotesFollow } from "../../services/spaces.js";
+
+// Twice the cap: a device that holds a full list and sends one more gets `task_times_full` from editTaskSpans.
+const spanList = z.custom<PlannedSpan[]>((v) => isTaskSpanList(v, 2 * TASK_SPANS_MAX), "times must be a list of {id, date, start?, end?}");
 
 /** The fields a task PATCH may carry. `null` clears a field (a flag cleared
  *  is off). `due_date` is the older name of `when_date`, which older clients
@@ -45,10 +50,14 @@ export const taskPatchSchema = z.object({
     /** HH:MM it starts, written on its line; `null` clears it (and its end). */
     time: timeField.nullable().optional(),
     until: timeField.nullable().optional(),
+    /** Its several times: the list as the writer had it and as they left it, merged by id into what is stored
+     *  (@onden/markdown taskSpans). Not sent with the single day and time. */
+    times: z.object({ from: spanList, to: spanList }).optional(),
     title: z.string().min(1).max(TASK_TITLE_MAX).optional(),
     /** The tick was pressed on the box drawn on the task's note line, not in Tasks or the agenda (lineBox.ts). */
     line_box: z.boolean().optional(),
-}).refine(sameDay, SAME_DAY_MESSAGE).refine(untilAfterTime, UNTIL_MESSAGE);
+}).refine(sameDay, SAME_DAY_MESSAGE).refine(untilAfterTime, UNTIL_MESSAGE)
+  .refine((p) => !p.times || [p.when_date, p.due_date, p.time, p.until].every((v) => v === undefined), "send times, or a day and time, not both");
 export type TaskPatch = z.infer<typeof taskPatchSchema>;
 
 /** The patch as the fields it changes: older names folded into current ones.
@@ -58,6 +67,7 @@ type Changes = {
   when?: string | null; evening?: boolean; someday?: boolean; deadline?: string | null;
   recur?: string | null; recurMode?: RecurMode | null; remindAt?: string | null;
   time?: string | null; until?: string | null;
+  times?: { from: PlannedSpan[]; to: PlannedSpan[] };
 };
 
 export function changesOf(input: TaskPatch): Changes {
@@ -75,6 +85,7 @@ export function changesOf(input: TaskPatch): Changes {
     remindAt: input.remind_at !== undefined ? input.remind_at : legacy?.remindAt ?? undefined,
     time: input.time,
     until: input.until,
+    times: input.times,
   };
 }
 
@@ -134,7 +145,7 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
     await assertAuthority(actor, { kind: "node", nodeId: id, op: "read" });
     const operations = new Set<"write_node" | "set_attribute" | "delete_attribute">();
     if (next.title !== undefined) operations.add("write_node");
-    for (const value of [next.status, next.when, next.evening, next.someday, next.deadline, next.recur, next.recurMode, next.remindAt, next.time, next.until]) {
+    for (const value of [next.status, next.when, next.evening, next.someday, next.deadline, next.recur, next.recurMode, next.remindAt, next.time, next.until, next.times]) {
       if (value !== undefined) operations.add(value === null || value === false ? "delete_attribute" : "set_attribute");
     }
     for (const op of operations) await assertAuthority(actor, { kind: "node", nodeId: id, op });
@@ -182,22 +193,39 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
     const setFlag = async (key: string, value: boolean | undefined, before: boolean, ui: string) => {
       if (value !== undefined && value !== before) await attrPatch(key, value ? "true" : null, ui);
     };
+    // A task planned more than once (or given its second time now): what the change says goes into the list, and the day
+    // and time are written from it (@onden/markdown taskSpans). Any other task's fields are written as sent.
+    const listed = next.times !== undefined || prev.times !== null;
+    const edited = listed ? editTaskSpans(
+      { when: prev.when_date, time: prev.time, until: prev.until, times: prev.times, remindAt: prev.remind_at },
+      { times: next.times, when: next.when, time: next.time, until: next.until }, spanNow(),
+    ) : null;
+    if (edited?.full) throw new TaskUpdateRefusal(409, "task_times_full");
+    const spans = edited;
     // The end only means something after a start: no start, no end; a start moved
     // to or past the end drops it.
-    const timeAfter = next.time !== undefined ? next.time : prev.time;
+    let timeAfter = next.time !== undefined ? next.time : prev.time;
     let untilAfter = timeAfter === null ? null : next.until !== undefined ? next.until : prev.until;
     if (untilAfter !== null && timeAfter !== null && untilAfter <= timeAfter) {
       if (next.until !== undefined && next.until !== null) throw new TaskUpdateRefusal(400, UNTIL_MESSAGE);
       untilAfter = null;
     }
+    let whenAfter = next.when;
+    if (spans) [whenAfter, timeAfter, untilAfter] = [spans.when, spans.time, spans.until];
     const timeChanged = timeAfter !== prev.time || untilAfter !== prev.until;
     // A reminder on the wall clock moves with its task's day and time; one set to an exact moment stays
     // (@onden/markdown reminderAfterMove). Only when this change names no reminder of its own.
     const remindAtAfter = next.remindAt !== undefined ? next.remindAt
+      : spans ? spans.remindAt
       : reminderAfterMove(prev.remind_at, { when: prev.when_date, time: prev.time }, {
         when: next.when !== undefined ? next.when : prev.when_date, time: timeAfter,
       }, dayClock().dayStartHour);
-    await setText(K.when, next.when, prev.when_date, "task.when");
+    // A list that starts is written twice, the one time first: undoing the added time then leaves that one, whatever day
+    // the fields were moved to.
+    const alone = spans?.started ? encodeTaskSpans(taskSpans({ when: prev.when_date, time: prev.time, until: prev.until })) : prev.times;
+    if (spans?.started && alone !== "[]") await setText(K.times, alone!, prev.times, "task.times");
+    if (spans) await setText(K.times, spans.times, alone === "[]" ? prev.times : alone, "task.times");
+    await setText(K.when, whenAfter, prev.when_date, "task.when");
     await setFlag(K.evening, next.evening, prev.evening, "task.evening");
     await setFlag(K.someday, next.someday, prev.someday, "task.someday");
     await setText(K.deadline, next.deadline, prev.deadline, "task.deadline");
@@ -227,11 +255,13 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
         if (!completing || !recur) return;
         if (await taskMintedNextOccurrence(workspaceId, id)) return; // finished again after a reopen: nothing new is made
         const mode: RecurMode = next.recurMode !== undefined ? next.recurMode ?? "fixed" : prev.recur_mode;
+        // Planned more than once: the next one repeats only the time it was planned with.
+        const base = repeatBase({ when: (whenAfter !== undefined ? whenAfter : prev.when_date) ?? null, time: timeAfter ?? null, until: untilAfter ?? null, times: spans?.times, remindAt: remindAtAfter ?? null }, dayClock().dayStartHour);
         const occurrence = nextOccurrence({
-          when: next.when !== undefined ? next.when : prev.when_date,
+          when: base.when,
           evening: next.evening ?? prev.evening,
           deadline: next.deadline !== undefined ? next.deadline : prev.deadline,
-          remindAt: remindAtAfter,
+          remindAt: base.remindAt,
           recur, recurMode: mode,
         }, localDayId());
         if (!occurrence) return;
@@ -250,8 +280,8 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
           remindAt: occurrence.remindAt,
           recur,
           recurMode: mode === "fixed" ? null : mode,
-          time: timeAfter,
-          until: untilAfter,
+          time: base.time,
+          until: base.until,
           markdown: await taskBodyMarkdown(id),
           finishBody: finishNewNote,
           payloadExtra: { rolled_from: id },
@@ -272,8 +302,14 @@ export async function updateTask(authenticated: ActorCtx | null, id: string, inp
     // Its line follows (B4): the box ticked when done and open otherwise, the
     // time as written at the start of the text.
     const statusMoved = next.status !== undefined && next.status !== liveStatus;
-    if (!fromLine && (statusMoved || timeChanged)) {
-      await taskLineChanged({ workspaceId, taskId: id, actor, ...(statusMoved ? { status: next.status } : {}), ...(timeChanged ? { time: { time: timeAfter, until: untilAfter } } : {}) });
+    // A task with one time that does not repeat has it on its line: blockTasks.ts reads a line put back without one as the
+    // time taken off. Planned more than once, it comes off as the list starts; the next of such a repeat is made without.
+    // So it is written again when either ends.
+    const onLineAgain = (!!spans && !spans.times && prev.times !== null) || (!!prev.recur && next.recur === null);
+    const lineTime = !spans?.times ? (timeChanged || onLineAgain ? { time: timeAfter, until: untilAfter } : undefined)
+      : spans.started ? { time: null, until: null } : undefined;
+    if (!fromLine && (statusMoved || lineTime)) {
+      await taskLineChanged({ workspaceId, taskId: id, actor, ...(statusMoved ? { status: next.status } : {}), ...(lineTime ? { time: lineTime } : {}) });
     }
     // A PATCH that changed nothing (same values) wrote nothing and claimed no key: spend it, or its retry after a lost reply
     // would apply the old values over a newer change from another device.

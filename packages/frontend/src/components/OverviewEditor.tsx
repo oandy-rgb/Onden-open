@@ -828,6 +828,7 @@ export default function OverviewEditor({
                 onOpenNoteHistory={onOpenVersion}
                 blockFunctions={paragraphFunctions}
                 taskWords={taskWords}
+                cardsOff={lineWords?.review?.on === false}
                 ref={editorRef}
                 value={draft}
                 onChange={(value) => {

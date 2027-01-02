@@ -20,7 +20,7 @@ import { sql } from "kysely";
 import { db } from "../../dbKysely.js";
 import { hashesOf } from "../inkChunks.js";
 import { pool } from "../../db.js";
-import { BLOB_REFERENCED_SQL, INK_MANIFEST_REFERENCED_SQL, orphanMediaReport, type OrphanMediaReport } from "../contentReferences.js";
+import { BLOB_UNREFERENCED_SQL, INK_MANIFEST_UNREFERENCED_SQL, orphanMediaReport, type OrphanMediaReport } from "../contentReferences.js";
 
 /** Delete every blob nothing references and nobody put within
  *  BLOB_GC_GRACE. Idempotent. Returns how many went and their bytes. A drawing stored as chunks (inkChunks.ts) is
@@ -33,7 +33,7 @@ export async function collectOrphanBlobs(): Promise<{
     `WITH orphans AS (
        DELETE FROM blobs b
        WHERE b.created_at < now() - interval '${BLOB_GC_GRACE}'
-         AND NOT ${BLOB_REFERENCED_SQL}
+         AND ${BLOB_UNREFERENCED_SQL}
        RETURNING size_bytes
      )
      SELECT COUNT(*)::text AS count, COALESCE(SUM(size_bytes), 0)::text AS freed_bytes
@@ -44,7 +44,7 @@ export async function collectOrphanBlobs(): Promise<{
   const goneManifests = await sql<{ node_id: string }>`
     DELETE FROM ink_manifests m
      WHERE m.created_at < now() - ${BLOB_GC_GRACE}::interval
-       AND NOT ${sql.raw(INK_MANIFEST_REFERENCED_SQL)}
+       AND ${sql.raw(INK_MANIFEST_UNREFERENCED_SQL)}
     RETURNING m.node_id`.execute(db);
   let inkChunks = 0, inkChunkBytesFreed = 0;
   for (const nodeId of new Set(goneManifests.rows.map((r) => r.node_id))) {

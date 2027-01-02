@@ -112,7 +112,10 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KiB`;
 // parts only screens loaded on use need, sharing a file with something the shell reads, each moved to its own file (the
 // writers only those screens call, lib/data/screenWriters; space, tag-field, tag-pack, share, keyboard-recognition,
 // title-focus and focus-report code). The budget stays.
-export const BOOT_BUDGET_GZIP = 312_252;
+//
+// Lowered to 307_779 on 2027-01-02 (measured 302_659 B, 311_399 B before; -8.5 KiB): the build minifies with terser and a
+// second compress pass instead of esbuild (astro.config.mjs). No code moved, so nothing loads in a new order.
+export const BOOT_BUDGET_GZIP = 307_779;
 /** Growth over this much (bytes, gzip) needs a reason in the PR description. */
 export const BOOT_GROWTH_NOTE = 1_024;
 // Libraries only a screen needs, which must never be in the boot JS: a value

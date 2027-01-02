@@ -35,7 +35,7 @@ const { resetAppState, getAppState, setData } = await import("../lib/appStore");
 const { bindAccountStorage } = await import("../lib/accountStorage");
 const { setPending, getPendingCount, STUCK_AFTER_ATTEMPTS } = await import("../lib/data/syncStatus");
 const { enqueue, flushPendingWrites, moveStuckWritesToRecovery, stopWriteRetry, getReplayRejectionRevision } = await import("../lib/data/writeQueue");
-const { getRecoveryWrites, refreshRecoveryWrites, getQueuedToRecoveryRevision, removeRecoveryWrite, settleAcceptedSave, partlyInNote, wasCarried, withoutRefusedBase, preserveDirectRejection, subscribeRecovery, rememberPartlyInNote } = await import("../lib/data/writeRecovery");
+const { getRecoveryWrites, refreshRecoveryWrites, getQueuedToRecoveryRevision, removeRecoveryWrite, settleAcceptedSave, partlyInNote, wasCarried, withoutRefusedBase, preserveDirectRejection, subscribeRecovery, rememberPartlyInNote, onNoteSaveTaken } = await import("../lib/data/writeRecovery");
 const { applyRemoteNode, resetDraftForNode, queuedDraftOutcome, saveDraft, flushPendingSave, typeIntoDraft, readOverviewDraft, __resetDraftStateForTests } = await import("../lib/data/draftActions");
 
 const other = { id: "z", title: "Z", slug: "z", markdown: "z", source_type: "manual" as const, node_type: "content" as const };
@@ -410,6 +410,17 @@ describe("the recovery card follows its words", () => {
     expect(getRecoveryWrites()).toHaveLength(2);
     await settleAcceptedSave(save("befor", "befor"), { ...note, markdown: "before" });
     expect(JSON.parse(withoutRefusedBase(save("before", "before again")).body!).base_markdown).toBe("before");
+  });
+
+  // What a listener does with an answer it takes for the note's row is show its text (sentNoteRow.ts).
+  it("hands on the answer only where it is the note's own row", async () => {
+    const told: [string, unknown][] = [];
+    onNoteSaveTaken((id, row) => { told.push([id, row]); });
+    const row = { ...note, markdown: "stored" };
+    for (const answer of [row, { ...row, id: "z" }, { deduped: true }, null]) {
+      await settleAcceptedSave({ method: "PATCH", path: "/api/nodes/a", body: JSON.stringify({ markdown: "stored" }) }, answer);
+    }
+    expect(told).toEqual([["a", row], ["a", null], ["a", null], ["a", null]]);
   });
 
   it("deleting a letter that was refused twice ends with the text typed", async () => {

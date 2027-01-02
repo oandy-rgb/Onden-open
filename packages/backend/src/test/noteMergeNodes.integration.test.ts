@@ -16,7 +16,7 @@ import { stopKeepingEarlierVersions } from "./helpers/noteMergeWorld.js";
 import { isTestDatabase } from "./helpers/testDatabase.js";
 import { capture, fillHistoryFrom } from "./helpers/stampedWorld.js";
 import { beginHistoryRefill, readJoinProgress } from "../spine/stampedImport.js";
-import { BLOB_REFERENCED_SQL } from "../services/contentReferences.js";
+import { BLOB_UNREFERENCED_SQL } from "../services/contentReferences.js";
 
 registerShippedModules();
 
@@ -173,7 +173,7 @@ describe.skipIf(!isTestDatabase())("the paragraph merge switched on", () => {
         await on(c, () => receiveChangeBundle(c.ws, pages));
       };
       const unnamed = async (texts: string[]) => on(c, async () => (await q<{ text: string }>(
-        `SELECT b.content AS text FROM blobs b WHERE b.content = ANY($1::text[]) AND NOT ${BLOB_REFERENCED_SQL}`, [texts])).rows.map((r) => r.text));
+        `SELECT b.content AS text FROM blobs b WHERE b.content = ANY($1::text[]) AND ${BLOB_UNREFERENCED_SQL}`, [texts])).rows.map((r) => r.text));
       const written: string[] = [];
       for (let i = 1; i <= 4; i++) { await savedFrom(a, id, (t) => t.replace("First paragraph.", `First paragraph. a${i}x`)); written.push(await loaded(a, id)); }
       await receiveOnC(a);

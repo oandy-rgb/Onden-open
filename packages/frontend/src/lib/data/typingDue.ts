@@ -10,6 +10,9 @@ import { isTemporarySession } from "../temporarySession";
  *  saves keep the words otherwise. */
 export const RECORDS_TYPING: boolean = typeof indexedDB !== "undefined" && !isTemporarySession();
 
+/** A note's text as an editor counts it: "\n" line breaks. Every typing record and its editors compare text this way. */
+export const lines = (text: string): string => text.replaceAll("\r\n", "\n");
+
 // (a PATCH naming no field of the note: a build that does not know the row sends it, the server changes nothing, and the record
 // stays on the device until a page that does know it marks the note again)
 const BODY = '{"typing_due":true}';

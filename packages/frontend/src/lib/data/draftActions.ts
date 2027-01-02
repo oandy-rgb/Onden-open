@@ -140,11 +140,16 @@ function bodyKeeper(nodeId: string): "room" | "record" | "kept" | "draft" {
  *  not be opened, or left by a room with a text the server may never have had. */
 const kept = new Set<string>();
 
-/** The draft's own saves take over `text`, typed on `base`, which no record holds (draftTyping.ts). */
+/** The draft's own saves take over `text`, typed on `base`, which no record holds (draftTyping.ts). True also where the save was
+ *  refused and recovery has the words: a leaving page has nothing more to keep of them, and would send the older text again. */
 function keepInDraft(nodeId: string, base: string, text: string, leaving: boolean): Promise<boolean> {
-  // A room has the note now: its text is not replaced by the draft's older one. The older words are saved on their own, and the
-  // room takes them in as anyone else's save.
-  if (bodyKeeper(nodeId) === "room") return text === base ? Promise.resolve(true) : saveNoteBody(nodeId, text, base, { keepalive: leaving }).then(() => true, () => false);
+  return saveTaken(nodeId, base, text, leaving).then((saved) => saved || !!recoveryHolding(nodeId, { markdown: text }));
+}
+
+function saveTaken(nodeId: string, base: string, text: string, leaving: boolean): Promise<boolean> {
+  // A room has the note now, or the draft keeps the body already: what either shows is not replaced by this older text. The
+  // older words are saved on their own, and are taken in as anyone else's save.
+  if (kept.has(nodeId) || bodyKeeper(nodeId) === "room") return text === base ? Promise.resolve(true) : saveNoteBody(nodeId, text, base, { keepalive: leaving }).then(() => true, () => false);
   kept.add(nodeId);
   const shown = open.get(nodeId);
   const node = getNode(nodeId) ?? shown?.node;
@@ -267,6 +272,7 @@ export function typeIntoDraft(nodeId: string, change: { markdown?: string; title
     if (change.title === undefined) { publish(d, d.saveStatus); return; }
     change = { title: change.title };
   }
+  if (change.markdown !== undefined && bodyKeeper(nodeId) === "kept") typing?.draftTyped(nodeId, change.markdown);
   d.overviewDraft = change.markdown ?? d.overviewDraft;
   d.overviewTitleDraft = change.title ?? d.overviewTitleDraft;
   snapshot(d, node);
@@ -1061,7 +1067,7 @@ export const roomSeam = {
   takeOver,
   recorded,
   /** The typing record holds words of the note the server has not taken. Right once the editor's record is open (`typingOpened`). */
-  unsentTyping: (nodeId: string): boolean => !!typing?.unsent(nodeId),
+  unsentTyping: (nodeId: string): boolean => !!typing?.unsentRecorded(nodeId),
   typingOpened: (nodeId: string): Promise<void> => typing?.opened(nodeId) ?? Promise.resolve(),
   /** A room takes the note's body: the record closes, and what it has not sent goes as a gone page's does. */
   handOver(nodeId: string): void { typing?.leave(nodeId); },

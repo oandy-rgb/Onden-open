@@ -45,7 +45,7 @@ RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build --workspace=packages/fr
 # one image, one version of both.
 FROM node:22-alpine AS own-copy
 WORKDIR /app
-# Only so that this stage starts after the page's build: each of the two builds takes about 2.7 GB at its peak, and a host without swap
+# Only so that this stage starts after the page's build: each of the two builds takes about 3 GB at its peak, and a host without swap
 # cannot hold both.
 COPY --from=build /app/packages/frontend/dist/client/favicon.svg /tmp/page-built
 COPY package.json package-lock.json ./

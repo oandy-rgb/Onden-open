@@ -239,7 +239,7 @@ describe("the Tasks page as a calendar, wide screen", () => {
   it("week is the same grid with seven columns; a task dropped on a column at 14:00 gets that day and time", async () => {
     seed([taskRow("loose", null, { due_date: null })]);
     const { container } = renderTasks();
-    await userEvent.click(screen.getByRole("radio", { name: "Week" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Week" }));
     const columns = container.querySelectorAll("[data-grid-day]");
     expect(columns).toHaveLength(7);
     const day = columns[3]!.getAttribute("data-grid-day")!;
@@ -257,7 +257,7 @@ describe("the Tasks page as a calendar, wide screen", () => {
   it("a day's heading on the week opens that day alone, and 「今天」 returns", async () => {
     seed([]);
     const { container } = renderTasks();
-    await userEvent.click(screen.getByRole("radio", { name: "3 days" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "3 days" }));
     const later = addDays(today, 2);
     await userEvent.click(container.querySelectorAll<HTMLElement>(".tg-day-name")[2]!);
     expect([...container.querySelectorAll("[data-grid-day]")].map((el) => el.getAttribute("data-grid-day"))).toEqual([later]);
@@ -274,7 +274,7 @@ describe("the Tasks page as a calendar, wide screen", () => {
       taskRow("loose", null, { due_date: null }),
     ]);
     const { container } = renderTasks();
-    await userEvent.click(screen.getByRole("radio", { name: "Month" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Month" }));
     const cell = container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!;
     expect([...cell.querySelectorAll(".month-board-line")].map((el) => el.textContent)).toEqual(["r1", "r2"]);
     expect(cell.querySelector(".month-board-more")!.textContent).toBe("+1");
@@ -289,7 +289,7 @@ describe("the Tasks page as a calendar, wide screen", () => {
     const day = dayInMonth(3);
     seed([taskRow("dated", today, { time: "10:00" }), taskRow("finished", today, { status: "done" })]);
     const { container } = renderTasks();
-    await userEvent.click(screen.getByRole("radio", { name: "Month" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Month" }));
     const cell = container.querySelector<HTMLElement>(`.month-board [data-day="${day}"]`)!;
     dropOn(cell, "finished");
     dropOn(cell, "dated");

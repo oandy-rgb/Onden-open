@@ -104,7 +104,7 @@ describe("what still names stored content is said once", () => {
       .map((f) => readFileSync(join(SRC, f), "utf8")).join("\n");
     // one SQL clause per source: a source added to the list without its clause (or the other way round) fails here
     const blobClauses = ["'body_hash'", "'value_ref'", "'prev_field_values'->>'value_ref'", "'incoming_value_ref'", "'overridden_value_ref'",
-      "'submitted_value_ref'", "FROM note_versions v WHERE v.content_hash = b.hash", "FROM ${BODY_BASES_SQL} bb WHERE bb.hash = b.hash", "FROM ${SHOWN_BODY_HASHES_SQL} sb WHERE sb.hash = b.hash"];
+      "'submitted_value_ref'", 'from: "note_versions v", hash: "v.content_hash"', 'from: `${BODY_BASES_SQL} bb`, hash: "bb.hash"', 'from: `${SHOWN_BODY_HASHES_SQL} sb`, hash: "sb.hash"'];
     expect(blobClauses).toHaveLength(BLOB_REFERENCE_SOURCES.length);
     for (const clause of blobClauses) expect(text, clause).toContain(clause);
     const mediaClauses = ["strpos(lower(coalesce(n.markdown, ''))", "lower(coalesce(${sql.raw(SHOWN_MARKDOWN_OF_N)}", "strpos(lower(n.title)", "n.presentation::text",

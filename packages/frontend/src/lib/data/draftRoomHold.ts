@@ -35,6 +35,8 @@ type RoomHeld = { nodeId: string; text: string; leaving?: string; edit?: (text: 
   settling?: Promise<boolean>;
   /** After the editor left the room: what this device would have to bring to the server. */
   left?: RoomLeft;
+  /** Set at release: the record may bring others' words in (RoomHold.release). */
+  carry?: boolean;
   /** The room's editor was this page's, so its list is this page's to add to (roomLeave.ts). Not so for a record taken up:
    *  `shown` is the text it came with, and what is typed here is this page's own, outside that list. */
   made: boolean;
@@ -74,11 +76,15 @@ const useless = (left: RoomLeft) => signedOut && !left.own;
  *  (their pages keep those) stays a list. */
 const asTyping = (left: RoomLeft): boolean => !!left.typing && left.own && keepsRoomTyping();
 
-/** `left` as a typing record; what was typed outside the list becomes its last edit (this page's own writer, and its to add). */
-function typingOf(left: RoomLeft): RoomTyping {
+/** `left` as a typing record, under the writer its room knows, so that the room can still be handed it; what was typed outside the list
+ *  becomes its last edit (this page's own writer, and its to add), numbered on from the edits that writer had made. */
+function typingOf(left: RoomLeft, carry = false): RoomTyping {
   const all = addToList(left);
-  const { epoch, base, heads, edits, born } = all.typing!;
-  return { writer: all.clientId, base, heads, edits: [...edits, ...all.pending as RoomTyping["edits"]], born, screen: all.end, room: { epoch, version: all.version } };
+  const { epoch, base, heads, edits: since, born } = all.typing!;
+  return {
+    writer: all.clientId, base, heads, edits: [...since, ...all.pending as RoomTyping["edits"]], born, screen: all.end,
+    room: { epoch, version: all.version }, numbered: all.graph!.made, ...(all.own ? {} : { theirs: true }), ...(carry ? { carry } : {}),
+  };
 }
 
 /** Writes the record of `held` (what it would take to bring its text to the server from another page). */
@@ -199,8 +205,10 @@ export type RoomHold = {
    *  text goes back to ordinary saving, merged onto `base`: the text before its first unpersisted edit.
    *  Without one the row the store holds is used, which the sync may have moved past what this editor has.
    *  `left`: changes of its own the room never said it stored. The note stays held until the server has them or it is
-   *  known that they cannot be placed (roomLeave.ts); nothing is saved the ordinary way before that. */
-  release(how: { stored: boolean; base?: string; left?: RoomLeft | null }): void;
+   *  known that they cannot be placed (roomLeave.ts); nothing is saved the ordinary way before that.
+   *  `carry`: others' words on the screen that the note lacks may be saved with this person's, under their own writers
+   *  (spine/typingMarks.ts `carry`), so that their writers' own delivery adds nothing. */
+  release(how: { stored: boolean; base?: string; left?: RoomLeft | null; carry?: boolean }): void;
 };
 
 /** Hand the note's body to a room. Null when the editor does not show the note, a room already holds it, or typed words are still
@@ -235,7 +243,7 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
       else dropRecord(mine);
     },
     keepNow() { writeNow(mine, true); },
-    release({ stored, base: known, left }) {
+    release({ stored, base: known, left, carry }) {
       if (holds.get(nodeId) !== mine) return;
       if (!stored && left) {
         mine.edit = undefined;
@@ -243,7 +251,8 @@ export function holdNoteForRoom(nodeId: string): RoomHold | null {
         mine.status = "unsaved";
         // (after a handoff, `mine.left` also has what was typed since)
         mine.left ??= left;
-        mine.settling = asTyping(mine.left) ? toRecord(mine) : giveBack(mine);
+        mine.carry = !!carry && !!mine.left.typing && keepsRoomTyping();
+        mine.settling = mine.carry || asTyping(mine.left) ? toRecord(mine) : giveBack(mine);
         roomSeam.refresh(nodeId);
         return;
       }
@@ -271,7 +280,8 @@ async function toRecord(mine: RoomHeld): Promise<boolean> {
   const record = mine.record ??= { key: left.clientId };
   record.timer = undefined;
   record.tail ??= roomTypingTail(mine.nodeId);
-  const letGo = record.tail.leave(typingOf(left));
+  const typing = typingOf(left, mine.carry);
+  const letGo = record.tail.leave(typing);
   if (!letGo) {
     dropRecord(mine);
     mine.left = { ...left, typing: undefined };
@@ -280,7 +290,7 @@ async function toRecord(mine: RoomHeld): Promise<boolean> {
   mine.record = undefined;
   mine.recorded = true;
   holds.delete(mine.nodeId);
-  return roomSeam.recorded(mine.nodeId, left.clientId, left.text, left.typing!.base, letGo);
+  return roomSeam.recorded(mine.nodeId, typing.writer, left.text, left.typing!.base, letGo);
 }
 
 /** Brings what this page's left room never confirmed to the server, by its list, and hands the note back to ordinary
@@ -391,8 +401,14 @@ export async function resumeLeftRooms(nodeId?: string): Promise<void> {
   const byNote = new Map<string, [string, RoomLeft][]>();
   const found = leftRecords.entries().filter(([key]) => !writing.has(key) && !bringing.has(key)).sort(([, a], [, b]) => (a.at ?? 0) - (b.at ?? 0));
   for (const entry of found) byNote.set(entry[1].noteId, [...byNote.get(entry[1].noteId) ?? [], entry]);
-  for (const [noteId, records] of byNote) {
-    for (const [key] of records) bringing.add(key);
+  for (const [noteId, all] of byNote) {
+    for (const [key] of all) bringing.add(key);
+    // A record with no words of this person's is no text of theirs to go on from: what they typed on it would be in no list, and could
+    // only be kept for them. The note stays as this page has it, and the sync brings what the record gives the server.
+    const others = all.filter(([, left]) => !left.own);
+    if (others.length) void takeUp(others, null);
+    const records = all.filter(([, left]) => left.own);
+    if (!records.length) continue;
     // showing a record's text replaces the draft's, so it waits like any outside text (and only then, so that a second
     // call still finds the hold at once)
     if (roomSeam.composing(noteId)) await betweenCompositions(noteId);

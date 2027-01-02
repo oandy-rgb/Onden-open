@@ -12,7 +12,7 @@
 
 import { mediaUrl } from "@onden/markdown";
 import { sql, type RawBuilder } from "kysely";
-import { db } from "../dbKysely.js";
+import { db, numberedSql } from "../dbKysely.js";
 import { mediaFiles } from "./mediaFiles.js";
 import { SHOWN_BODY_HASHES_SQL } from "./shownBodySql.js";
 import { BODY_BASES_SQL } from "../spine/stampedMerge/index.js";
@@ -43,22 +43,32 @@ const EVENT_VALUE_REFS_SQL = `ARRAY[
 /** Every blob hash an event about anything names, over events aliased `e`: `unnest(EVENT_BLOB_REFS_SQL)`. */
 export const EVENT_BLOB_REFS_SQL = EVENT_VALUE_REFS_SQL;
 
-/** SQL true when the blob `b.hash` is referenced (the places listed above, in order). */
-export const BLOB_REFERENCED_SQL = `(
-  EXISTS (SELECT 1 FROM domain_events e WHERE b.hash = ANY(${EVENT_VALUE_REFS_SQL}))
-  -- a version: received from another node, or a root's baseline, has no event here (migration 220)
-  OR EXISTS (SELECT 1 FROM note_versions v WHERE v.content_hash = b.hash)
-  -- a body's base: the winner (a lone writer too) and every other head of a note's text name the text they were made from, and another
-  -- node may still need it (spine/stampedMerge/dbUnits.ts BODY_BASES_SQL)
-  OR EXISTS (SELECT 1 FROM ${BODY_BASES_SQL} bb WHERE bb.hash = b.hash)
-  -- the text a note shows now: a person's next write over it names it as its base (services/shownBody.ts refreshShownBodies stores it)
-  OR EXISTS (SELECT 1 FROM ${SHOWN_BODY_HASHES_SQL} sb WHERE sb.hash = b.hash))`;
+/** Each place that can name a blob (listed above, in order): what to read, and which of its columns is the hash. */
+const BLOB_NAMED_IN: readonly { from: string; hash: string }[] = [
+  { from: `domain_events e, unnest(${EVENT_VALUE_REFS_SQL}) AS named(hash)`, hash: "named.hash" },
+  // a version: received from another node, or a root's baseline, has no event here (migration 220)
+  { from: "note_versions v", hash: "v.content_hash" },
+  // a body's base: the winner (a lone writer too) and every other head of a note's text name the text they were made from, and another
+  // node may still need it (spine/stampedMerge/dbUnits.ts BODY_BASES_SQL)
+  { from: `${BODY_BASES_SQL} bb`, hash: "bb.hash" },
+  // the text a note shows now: a person's next write over it names it as its base (services/shownBody.ts refreshShownBodies stores it)
+  { from: `${SHOWN_BODY_HASHES_SQL} sb`, hash: "sb.hash" },
+];
 
-/** SQL true when the big drawing value `m.hash` of note `m.node_id` (ink_manifests aliased `m`) is referenced: an event names it,
- *  or a version of that note does. */
-export const INK_MANIFEST_REFERENCED_SQL = `(
-  EXISTS (SELECT 1 FROM domain_events e WHERE m.hash = ANY(${EVENT_VALUE_REFS_SQL}))
-  OR EXISTS (SELECT 1 FROM note_versions v WHERE v.note_id = m.node_id AND v.content_hash = m.hash))`;
+// Both questions below read each place ONCE, however many blobs are asked about. One condition "named here OR here OR …" per blob reads
+// all events again for every blob: a sweep, or the delete of a note with many versions, then runs into the statement's time limit.
+
+/** SQL true when nothing references the blob `b.hash`: for a sweep over the blobs themselves. */
+export const BLOB_UNREFERENCED_SQL = `(${BLOB_NAMED_IN.map(({ from, hash }) => `NOT EXISTS (SELECT 1 FROM ${from} WHERE ${hash} = b.hash)`).join("\n  AND ")})`;
+
+/** Of the hashes in `$1` (text[]), those still referenced, as rows `hash`: for a list of hashes in hand. */
+const BLOBS_REFERENCED_OF_SQL = BLOB_NAMED_IN.map(({ from, hash }) => `SELECT ${hash} AS hash FROM ${from} WHERE ${hash} = ANY($1::text[])`).join("\n  UNION ");
+
+/** SQL true when nothing names the big drawing value `m.hash` of note `m.node_id` (ink_manifests aliased `m`): no event, and no
+ *  version of that note. Each place a condition of its own, as in BLOB_UNREFERENCED_SQL. */
+export const INK_MANIFEST_UNREFERENCED_SQL = `(
+  NOT EXISTS (SELECT 1 FROM domain_events e, unnest(${EVENT_VALUE_REFS_SQL}) AS named(hash) WHERE named.hash = m.hash)
+  AND NOT EXISTS (SELECT 1 FROM note_versions v WHERE v.note_id = m.node_id AND v.content_hash = m.hash))`;
 
 /** SQL true when the media file named by `file` is referenced in `workspaceId` (the places listed above, in order), leaving out
  *  the notes and blobs in `except` — what a permanent delete is about to erase. */
@@ -86,11 +96,10 @@ function mediaReferencedSql(file: RawBuilder<string>, workspaceId: string, excep
                 WHERE ps.workspace_id = ${workspaceId} AND sm.filename = lower(${file}) AND sm.owner_id <> ALL(${except.notes}::text[])))`;
 }
 
-/** Of `hashes`, the blobs still referenced (BLOB_REFERENCED_SQL). */
+/** Of `hashes`, the blobs still referenced. */
 export async function referencedBlobs(hashes: readonly string[]): Promise<Set<string>> {
   if (hashes.length === 0) return new Set();
-  const r = await sql<{ hash: string }>`
-    SELECT b.hash FROM unnest(${[...hashes]}::text[]) AS b(hash) WHERE ${sql.raw(BLOB_REFERENCED_SQL)}`.execute(db);
+  const r = await numberedSql<{ hash: string }>(BLOBS_REFERENCED_OF_SQL, [[...hashes]]).execute(db);
   return new Set(r.rows.map((row) => row.hash));
 }
 

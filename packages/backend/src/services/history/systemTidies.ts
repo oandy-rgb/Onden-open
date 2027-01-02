@@ -1,5 +1,6 @@
-// 「系統整理」: what the system did to notes' text that no person edited — today the block-id migration
-// (services/blockIdMigration.ts) moving old `^id` marks out of the text, and its way back. Each pass writes one ordinary
+// 「系統整理」: what the system did to notes' text that no person edited — the block-id migration
+// (services/blockIdMigration.ts) moving old `^id` marks out of the text, its way back, and `{task}` written anew
+// (services/functionWordRewrite.ts). Each pass writes one ordinary
 // NODE_UPDATED per note, which is right for the note's own version list (the text did change) but would fill a day of
 // History with a "note edited" row per note. History shows one row per pass instead —
 // 「系統整理了 N 篇筆記的段落標記」 — and the day's own edit lists leave these saves out (bodyEvents.ts editEventSql).
@@ -16,6 +17,8 @@ import type { DayTidy } from "@onden/contract";
 import { SYSTEM_TIDY_CONTEXTS, bodyEventSql } from "./bodyEvents.js";
 
 import { liveNodeSql } from "../../spine/nodeSql.js";
+
+const TIDY_KINDS: Record<string, DayTidy["kind"]> = { "system.block_id_revert": "marks_written_back", "system.function_word_rewrite": "functions_rewritten" };
 
 /** The tidy passes between two instants, newest first, each with the notes `actor` may read (a pass with none is not
  *  listed). Which day a pass belongs to is the caller's: it cuts days on the workspace clock. */
@@ -39,7 +42,7 @@ export async function systemTidiesBetween(
     const key = `${r.context}:${r.batch ?? r.at.toISOString()}`;
     let pass = passes.get(key);
     if (!pass) {
-      pass = { batch: r.batch ?? "", at: r.at.toISOString(), atDate: r.at, kind: r.context === "system.block_id_revert" ? "marks_written_back" : "marks_moved_out", notes: [] };
+      pass = { batch: r.batch ?? "", at: r.at.toISOString(), atDate: r.at, kind: TIDY_KINDS[r.context] ?? "marks_moved_out", notes: [] };
       passes.set(key, pass);
     }
     if (!pass.notes.some((n) => n.id === r.node_id)) pass.notes.push({ id: r.node_id, title: r.title, space_id: r.space_id });

@@ -3839,6 +3839,8 @@ export const ZH_TW_LATE: Record<string, string> = {
   "The drawing could not be pasted here. Pick the pen once on this board, then paste again.": "這裡還貼不上手寫內容。在這張白板選一次筆，再貼上一次。",
   "The system wrote the paragraph marks back into {n} notes": "系統把 {n} 篇筆記的段落標記寫回了文字",
   "The system tidied the paragraph marks in {n} notes": "系統整理了 {n} 篇筆記的段落標記",
+  "The system rewrote the task and review marks in {n} notes": "系統把 {n} 篇筆記的任務、複習記號換成新寫法",
+  "Your words did not change: the marks are written with double braces now.": "你寫的字沒有改：只是記號現在用兩層大括號。",
   "System tidy-up": "系統整理",
   "Nothing you wrote changed: only how the paragraphs are kept behind the scenes.": "你寫的內容沒有變，只是系統在後台換了記住段落的方式。",
   "Hide the notes": "收起筆記",

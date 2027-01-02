@@ -7,6 +7,7 @@
 //
 // SAFETY: only runs against a *_test database; skips otherwise.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChangeSet } from "@codemirror/state";
 import { Hono } from "hono";
 import { randomUUID } from "node:crypto";
 import { q } from "../db.js";
@@ -92,6 +93,72 @@ describe.skipIf(!isTestDb)("task lines (B4)", () => {
       expect((await save(noteId, `${typed}\n\n${lines}`)).status).toBe(200);
       expect(await tasksOf(noteId)).toEqual(before);
     }
+  });
+
+  // The words kept of a line that was without its tag for a save have no tag, and the time is over half of a short line.
+  describe.each(["tel", "買牛奶"])("a short title, %s, whose tag was taken off and put back", (title) => {
+    const TIMED = `- [ ] 15:00–16:00 ${title} {task}\n`;
+    const PLAIN = `- [ ] ${title} {task}\n`;
+    const taggedAgain = async (body: string) => {
+      const res = await send("/nodes", "POST", { title: randomUUID(), markdown: body });
+      expect(res.status).toBe(201);
+      noteId = (await res.json() as { id: string }).id;
+      for (const text of [body.replace(" {task}", ""), body]) expect((await save(noteId, text)).status).toBe(200);
+      const live = (await tasksOf(noteId)).filter((row) => !row.deleted);
+      expect(live.map((row) => row.title)).toEqual([title]);
+      return live[0]!.id;
+    };
+    const expectSame = async (id: string, body: string) => {
+      expect(await bodyOf(noteId)).toBe(body);
+      expect((await tasksOf(noteId)).filter((row) => !row.deleted).map((row) => row.id)).toEqual([id]);
+    };
+
+    it.each([
+      ["gets a time in the app", PLAIN, { time: "15:00", until: "16:00" }, TIMED],
+      ["loses its time in the app", TIMED, { time: null }, PLAIN],
+    ])("stays the same task when it %s", async (_, from, change, to) => {
+      const id = await taggedAgain(from);
+      expect((await send(`/tasks/${id}`, "PATCH", change)).status).toBe(200);
+      await expectSame(id, to);
+    });
+
+    it("stays the same task when its time is typed or deleted on the line", async () => {
+      const id = await taggedAgain(TIMED);
+      expect((await save(noteId, PLAIN)).status).toBe(200);
+      await expectSame(id, PLAIN);
+      expect((await save(noteId, TIMED)).status).toBe(200);
+      await expectSame(id, TIMED);
+    });
+  });
+
+  describe("a title selected and typed over in the editor", () => {
+    const newNote = async (markdown: string) => {
+      const res = await send("/nodes", "POST", { title: randomUUID(), markdown });
+      expect(res.status).toBe(201);
+      noteId = (await res.json() as { id: string }).id;
+      return (await tasksOf(noteId)).map((row) => row.id);
+    };
+    const edit = async (body: string, change: { from: number; to: number; insert: string }) => {
+      const markdown = body.slice(0, change.from) + change.insert + body.slice(change.to);
+      const res = await send(`/nodes/${noteId}`, "PATCH", { markdown, base_markdown: body, body_change: { changes: ChangeSet.of(change, body.length).toJSON(), device: "test" } });
+      expect(res.status).toBe(200);
+      return (await tasksOf(noteId)).map((row) => [row.id, row.title, row.deleted]);
+    };
+
+    it.each([["寫下三個想培養的習慣", "打電話給房東"], ["Write three habits I want", "Call the landlord"]])("keeps the task of %s, now %s", async (was, now) => {
+      const body = `- [ ] ${was} {task}\n`;
+      const [id] = await newNote(body);
+      expect(await edit(body, { from: 6, to: 6 + was.length, insert: now })).toEqual([[id, now, false]]);
+    });
+
+    it("does not give a deleted line's task to the one written in its place", async () => {
+      const line = "- [ ] 寫下三個想培養的習慣 {task}\n";
+      const body = `${line}- [ ] 別的事 {task}\n`;
+      const [gone, other] = await newNote(body);
+      const rows = await edit(body, { from: 0, to: line.length, insert: "- [ ] 打電話給房東 {task}\n" });
+      expect(rows.find(([id]) => id === gone)).toEqual([gone, "寫下三個想培養的習慣", true]);
+      expect(rows.find(([id]) => id === other)).toEqual([other, "別的事", false]);
+    });
   });
 
   it("keeps the ordinary create response when there is no initial body", async () => {

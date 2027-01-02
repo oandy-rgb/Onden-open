@@ -92,6 +92,10 @@ export const blockTaskWords = Facet.define<readonly string[], readonly string[]>
   combine: (values) => values.find((v) => v.length > 0) ?? NO_WORDS,
 });
 
+/** True while the review module is off: `{{review}}` makes no card, so it reads as written (a `{{task}}` does the same
+ *  with no task words). */
+export const blockCardsOff = Facet.define<boolean, boolean>({ combine: (values) => values.includes(true) });
+
 const isTaskWord = (tag: string, words: readonly string[]) => isLineWord(tag, words);
 
 /** Whether a block's marks make a line a task: `{{task}}`, or one of the workspace's `{…}` words. Never while the
@@ -161,17 +165,18 @@ export function tellTask(state: EditorState, notice: TaskNotice): void {
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 class TagChips extends WidgetType {
-  constructor(readonly tags: string[], readonly functions: readonly BlockFunction[], readonly taskWords: readonly string[]) { super(); }
+  constructor(readonly tags: string[], readonly functions: readonly BlockFunction[], readonly taskWords: readonly string[],
+    readonly off: Partial<Record<BlockFunction, boolean>>) { super(); }
   eq(other: TagChips) {
     const same = (a: readonly string[], b: readonly string[]) => a.join("\u0000") === b.join("\u0000");
-    return same(other.tags, this.tags) && same(other.functions, this.functions) && same(other.taskWords, this.taskWords);
+    return same(other.tags, this.tags) && same(other.functions, this.functions) && same(other.taskWords, this.taskWords) && this.functions.every((fn) => other.off[fn] === this.off[fn]);
   }
   toDOM() {
     const wrap = document.createElement("span");
     wrap.className = "cm-block-tags";
     for (const fn of this.functions) {
-      // with the tasks module off a `{{task}}` makes no task: it reads as written
-      wrap.append(fn === "task" && this.taskWords.length === 0 ? document.createTextNode(functionWord(fn)) : functionIcon(wrap, fn));
+      // with its module off a `{{task}}` or `{{review}}` does nothing: it reads as written
+      wrap.append(this.off[fn] ? document.createTextNode(functionWord(fn)) : functionIcon(wrap, fn));
     }
     for (const tag of this.tags) {
       // `{task}` beside `{{task}}` is one mark
@@ -232,6 +237,7 @@ function buildDecorations(state: EditorState): DecorationSet {
   const head = sel.head;
   const cursorLine = doc.lineAt(head).number;
   const taskWords = state.facet(blockTaskWords);
+  const off = { task: taskWords.length === 0, review: state.facet(blockCardsOff) };
   const ranges: Range<Decoration>[] = [];
   for (const b of blocks) {
     const tags = b.marks.run;
@@ -241,7 +247,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       const isMark = b.functions.length > 0 || b.tags.some((tag) => isTaskWord(tag, taskWords));
       const showRaw = isMark ? sel.from <= tags.to && sel.to >= tags.from : doc.lineAt(tags.from).number === cursorLine;
       if (showRaw) ranges.push(Decoration.mark({ class: "cm-block-tags-raw" }).range(tags.from, tags.to));
-      else ranges.push(Decoration.replace({ widget: new TagChips(b.tags, b.functions, taskWords) }).range(tags.from, tags.to));
+      else ranges.push(Decoration.replace({ widget: new TagChips(b.tags, b.functions, taskWords, off) }).range(tags.from, tags.to));
     }
   }
   const current = blockAt(blocks, head);
@@ -261,7 +267,8 @@ function buildDecorations(state: EditorState): DecorationSet {
 const blockDecorations = StateField.define<DecorationSet>({
   create: buildDecorations,
   update(deco, tr) {
-    if (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(rescan))) return buildDecorations(tr.state);
+    const switched = tr.startState.facet(blockTaskWords) !== tr.state.facet(blockTaskWords) || tr.startState.facet(blockCardsOff) !== tr.state.facet(blockCardsOff);
+    if (switched || tr.docChanged || tr.selection || tr.effects.some((e) => e.is(rescan))) return buildDecorations(tr.state);
     return deco;
   },
   provide: (f) => EditorView.decorations.from(f),

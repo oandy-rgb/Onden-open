@@ -1,7 +1,7 @@
 # 技能（筆記變成 AI 技能）
 
 > 狀態：現行
-> 涵蓋：packages/markdown/src/skillFile.ts, packages/backend/src/services/harness/noteSkills.ts, packages/backend/src/modules/skills/index.ts, packages/frontend/src/modules/skills/**, packages/frontend/src/lib/createSkillNote.ts, packages/frontend/src/lib/editorFrontmatter.ts
+> 涵蓋：packages/markdown/src/skillFile.ts, packages/backend/src/services/skillNotes.ts, packages/backend/src/services/harness/noteSkills.ts, packages/backend/src/modules/skills/index.ts, packages/frontend/src/modules/skills/**, packages/frontend/src/lib/createSkillNote.ts, packages/frontend/src/lib/editorFrontmatter.ts
 
 何時讀：改技能筆記的格式、技能的開關與清單、建立或匯入技能時。檔名保留是因為別處連到這裡；簡報（切頁、播放）的現行規則已獨立成 [presentation.md](presentation.md)，
 簡報視角在 [decisions-slides.md](../agents/decisions-slides.md)。這份文件原本還包含內建 AI 時期的設計比較、「用技能…」流程與「AI 心得」，
@@ -31,7 +31,7 @@
 
 ## 寫字也算：`{{skill}}` 與 `{{memory}}`
 
-- 筆記任一段行尾寫 `{{skill}}`（`{{技能}}`），這則就是技能，和開關同一件事。「是不是技能」後端只有 `services/harness/noteSkills.ts` 回答（內部標籤，或內文有這個字），前端是 `lib/noteSwitch.ts`；關掉開關會把標籤和內文的字都拿掉。這個字不送進技能的說明文字。
+- 筆記任一段行尾寫 `{{skill}}`（`{{技能}}`），這則就是技能，和開關同一件事。「是不是技能」後端只有 `services/skillNotes.ts` 回答（內部標籤，或內文有這個字），前端是 `lib/noteSwitch.ts`；關掉開關會把標籤和內文的字都拿掉。這個字不送進技能的說明文字。
 - 段落行尾寫 `{{memory}}`（`{{記憶}}`），AI 就記得那一段。不存別的地方：`services/noteMemories.ts` 從內文讀，給「AI」頁的「記憶」分頁、@提及與筆記旁提問的 `<memory>` 區塊、MCP 的 `readMemory`。範圍是同一個空間，最多 50 段、約 4,000 字，最近改過的優先。
 - AI 的直接寫入不能新增、拿掉或改動這兩種段落，一律變成建議（`spine/aiWrite.ts`，和站外圖片同一處判斷）。
 

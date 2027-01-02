@@ -28,8 +28,8 @@ export interface TypingWindow {
 }
 
 export interface CollabClientEngine {
-  /** Only for a join whose `doc` the note holds (CollabJoin `typing`, whose `start` this is). */
-  typingWindow?(join: { start: unknown; doc: string; version: number }): TypingWindow;
+  /** `start` is the join's (CollabJoin `typing`, `typing_unstored`); `stored` is given only where the note holds the join's `doc`. */
+  typingWindow?(join: { start: unknown; stored?: { text: string; version: number } }): TypingWindow;
   /** What a leave record needs besides `unconfirmed` where that list is not changes of text; undefined where it is (lib/data/roomLeave.ts). */
   leaveGraph(state: EditorState): ListGraph | undefined;
   /** What the editor state needs to follow a room joined like this (the editor's text is the room's text at that version). */

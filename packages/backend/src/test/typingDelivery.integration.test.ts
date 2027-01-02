@@ -203,6 +203,31 @@ describe.skipIf(!isTestDb)("a save that carries typing", () => {
     expect(await bodyOf(id)).toBe("note mine changed");
   });
 
+  it("a record that carries another editor's words saves and marks them: their writer's own delivery adds nothing", async () => {
+    const id = await newNote("note");
+    const theirs = typed("w1", [[4, 0, " theirs"]]);
+    const mine = typed("w2", [[11, 0, " mine"]], ["w1:1"]);
+    const record = offline("w2", "note", [...theirs, ...mine]);
+    record.record.born.w1 = today();
+    await deliver(id, { ...record, carry: true }, "note theirs mine", bo);
+    expect(await bodyOf(id)).toBe("note theirs mine");
+    // another login than the one that carried them in
+    await deliver(id, offline("w1", "note", theirs), "note theirs");
+    expect(await bodyOf(id)).toBe("note theirs mine");
+  });
+
+  it("a room's record whose editor typed nothing after its stored text saves the words it carries", async () => {
+    const id = await newNote("note");
+    // w2's own first edit is in the text the record starts on; the record holds only what another typed since
+    await deliver(id, offline("w2", "note", typed("w2", [[4, 0, " mine"]])), "note mine");
+    const theirs = typed("w1", [[9, 0, " theirs"]]);
+    const record = offline("w2", "note mine", theirs);
+    record.record.born.w1 = today();
+    const room = { epoch: "gone", version: 1 };
+    await deliver(id, { ...record, carry: true, room }, "note mine theirs");
+    expect(await bodyOf(id)).toBe("note mine theirs");
+  });
+
   it("a record that takes over another login's writer is refused", async () => {
     const id = await newNote("note");
     await deliver(id, offline("wA", "note", typed("wA", [[4, 0, " mine"]])), "note mine");

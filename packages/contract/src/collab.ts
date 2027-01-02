@@ -39,11 +39,17 @@ export type CollabJoin = {
    *  writer was made (backend spine/typingMarks.ts). `start`: where a record of this editor's typing begins (the engine's own form, as
    *  `history`): a text the note holds and the room's edits since, going back at least as far as the room still takes a new edit from.
    *  Absent: not to be used as the start of a record of this editor's typing. */
-  typing?: { epoch: string; start: unknown; taken: Record<string, number>; born: Record<string, string> };
+  typing?: CollabTypingStart;
+  /** Engine B: the same where `doc` is NOT yet a text the note holds (typing waits to be stored). `start` still begins at one, so a page that
+   *  loses this room can record the words it was given under the writers who typed them. A field of its own: a page that takes `typing`
+   *  takes `doc` for stored. */
+  typing_unstored?: CollabTypingStart;
   /** The page's own backend keeps a copy of the note apart from the server whose room this is (one of the owner's joined devices,
    *  modules/collab/hubForward.ts): what the page may write into that copy after leaving is stricter (frontend lib/data/roomLeave.ts). */
   own_copy?: true;
 };
+
+type CollabTypingStart = { epoch: string; start: unknown; taken: Record<string, number>; born: Record<string, string> };
 
 export type CollabSubmit = {
   client_id: string;

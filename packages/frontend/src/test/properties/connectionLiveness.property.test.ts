@@ -35,6 +35,7 @@
 //          (fast-check prints the seed, path and the shrunk command list; PROPS_TRACE=1 appends the
 //          server's timeline to a failure.)
 
+import { setTimeout as realDelay } from "node:timers/promises";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 
@@ -351,6 +352,8 @@ const Sync = cmd(() => "sync()", async (run) => { begin(run, () => run.tab.mods.
 const Advance = cmd((ms: number) => `advance(${ms}ms)`, async (run, ms) => { await advance(run, ms); });
 /** The account loses the note on the server (its membership epoch moves). */
 const ChangeMembership = cmd(() => "membership changes (note lost)", async (run) => { net.epoch += 1; net.readable = []; run.disturbedAt = net.clock; });
+/** The live stream announces a permission change (fixed cases only: not in `commandArbs`, so recorded seeds replay). */
+const MembershipTick = cmd(() => "permission change announced", async (run) => { begin(run, async () => run.tab.mods.syncEngine.membershipChanged()); });
 const Write = cmd(() => "save a note", async (run) => {
   const tab = run.tab;
   if (tab.display("n0" as never) < 0) return;
@@ -661,6 +664,11 @@ describe("what the property found (minimal cases, fixed)", () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((entry) => entry.gated)).toBe(true);
   });
+
+  // seed 1385916680: reconnect() read /api/me and sent the queue while the browser went offline again, and then still said online.
+  it("a reconnect whose answers come after the browser went offline again stays offline", async () => {
+    expect(await runCommands([SetServer("slow", 3_000), BrowserOffline(), BrowserOnline(), Advance(1_000), Sync(), BrowserOffline()], true)).toEqual([]);
+  });
 });
 
 
@@ -670,6 +678,13 @@ describe("what the property found (minimal cases, fixed)", () => {
 async function pass(run: Run, ms: number): Promise<void> {
   for (let left = ms; left > 0; left -= 1_000) { await advance(run, Math.min(left, 1_000)); await settleStorage(); }
 }
+
+/** Time goes on until `done`, for at most 20 real seconds. The membership check's digest is hashed off the thread, in real time:
+ *  on a busy machine any stretch of the fake clock can be over before the hash is. */
+async function passUntil(run: Run, done: () => boolean): Promise<void> {
+  for (const end = performance.now() + 20_000; !done() && performance.now() < end;) { await realDelay(10); await pass(run, 1_000); }
+}
+
 type Outcome = { online: boolean; gated: boolean; revoked: boolean; noteShown: boolean };
 const outcomeOf = (run: Run): Outcome => {
   const s = appState(run);
@@ -763,5 +778,52 @@ describe("an answer that arrives after the browser went offline", () => {
   it("lets the page come online again once the connection is back", async () => {
     const problems = await runCommands([SetServer("down", 0), Reload(), SetServer("slow", 3_000), Sync(), Advance(4_000), BrowserOffline(), Advance(1_000), SetServer("up", 0), BrowserOnline(), Advance(60_000)], true);
     expect(problems, problems.join("\n")).toEqual([]);
+  });
+});
+
+// A permission change announced while a pass runs makes that pass raise the gate again as it ends, which can be after
+// the browser went offline: nothing would lower it until the connection is back.
+describe("a permission change announced just before the browser goes offline", () => {
+  const cut = () => [Advance(1_000), SetServer("slow", 3_000), Sync(), MembershipTick(), Advance(1_000), BrowserOffline(), Advance(30_000)];
+
+  it("does not lock the page: the membership gate stays down for offline work", async () => {
+    let seen: Outcome | null = null;
+    const problems = await runCommands(cut(), true, undefined, async (run) => { seen = outcomeOf(run); });
+    expect(problems, problems.join("\n")).toEqual([]);
+    expect(seen).toEqual({ online: false, gated: false, revoked: false, noteShown: true });
+  });
+
+  it("is checked once the connection is back: gated while the server has not answered, the lost note then removed", async () => {
+    let seen: Outcome | null = null;
+    const gates: boolean[] = [];
+    const problems = await runCommands([Advance(1_000), ChangeMembership(), ...cut().slice(1), SetServer("up", 0)], true, () => {
+      net.beforeAnswer = (path, tab) => { if (tab && path.startsWith("/api/sync/membership?")) gates.push(tab.mods.appStore.getAppState().membershipGated); };
+    }, async (run) => {
+      gates.length = 0;
+      run.tab.online = true; net.browserOnline = true;
+      run.win.fire("online");
+      await passUntil(run, () => gates.length > 0 && !outcomeOf(run).gated && !outcomeOf(run).noteShown);
+      seen = outcomeOf(run);
+    });
+    expect(problems.filter((p) => !p.startsWith("liveness"))).toEqual([]);
+    expect(gates.length).toBeGreaterThan(0);
+    expect(gates.every(Boolean)).toBe(true);
+    expect(seen).toEqual({ online: true, gated: false, revoked: false, noteShown: false });
+  }, 60_000);
+
+  it("does not lock either where the check gives up on a set that never settles after the browser went offline", async () => {
+    let seen: Outcome | null = null;
+    let asked = 0;
+    const problems = await runCommands([Advance(1_000), ChangeMembership(), Sync(), Advance(30_000)], true, () => {
+      net.beforeAnswer = (path, tab) => {
+        if (!tab || !path.startsWith("/api/sync/membership")) return;
+        net.epoch += 1;
+        // The last answer of the sixth and last attempt: the browser says offline while that answer, already on the way, still arrives.
+        if (++asked === 12) { tab.online = false; windows.get(tab)?.fire("offline"); queueMicrotask(() => { net.browserOnline = false; }); }
+      };
+    }, async (run) => { seen = outcomeOf(run); });
+    expect(problems.filter((p) => !p.startsWith("liveness"))).toEqual([]);
+    expect(asked).toBeGreaterThanOrEqual(12);
+    expect(seen).toMatchObject({ gated: false });
   });
 });

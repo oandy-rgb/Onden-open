@@ -4,7 +4,11 @@ import { forwardToHub } from "./hubForward.js";
 import peerCollabRouter from "./peerRoutes.js";
 import { collabEnabled, peerCollabEnabled } from "../../services/collabFlag.js";
 import { collabRooms } from "./rooms.js";
+import { leaveOpenNotes } from "../../services/functionWordRewrite.js";
 import { deviceKind } from "../../services/deviceKind.js";
+
+// A note with a live room is being edited: the pass that rewrites old `{task}` words comes back to it.
+leaveOpenNotes((workspaceId, noteId) => collabRooms.roomOf(workspaceId, noteId) !== null);
 
 /** For the browser version, which answers its rooms outside its queue (browser/peerNode.ts). */
 export { forwardToHub };

@@ -40,6 +40,7 @@ const deliverySchema = z.object({
   }),
   after: z.array(writer).max(TYPING_AFTER_MAX),
   room: z.object({ epoch: z.string().max(32), version: z.number().int().min(0) }).optional(),
+  carry: z.boolean().optional(),
 });
 
 const malformed = () => new CodedStatusError(400, "typing_malformed", "typing_malformed");

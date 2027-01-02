@@ -4,7 +4,7 @@
 import "./helpers/offlineNetwork";
 import { createRef } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({ save: vi.fn(), views: [{ id: "tab", layout: "canvas", name: "Canvas", layout_config: {}, pin_order: 0 }] }));
 vi.mock("@xyflow/react", async (original) => ({ ...await original<typeof import("@xyflow/react")>(), ReactFlow: () => <div /> }));
@@ -76,6 +76,8 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+// (loaded on first use in the app: a first load that outlasts a test's short wait would write into the next one's board)
+beforeAll(() => import("../lib/boardTidy"));
 
 it.each(["tidy", "tree"] as const)("%s: a same-content update before the arrangement lands does not lose the undo", async (kind) => {
   const arrange = mount();

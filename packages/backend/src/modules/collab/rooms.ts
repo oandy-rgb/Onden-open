@@ -305,7 +305,7 @@ async function enterRoom(
   scheduleLeave(entry, joined.member.client_id);
   return {
     client_id: joined.member.client_id, version: joined.version, doc: joined.doc, can_edit: access === "edit", participants: joined.participants,
-    ...(needed ? { engine: needed, history: joined.history, ...(joined.typing ? { typing: joined.typing } : {}) } : {}),
+    ...(needed ? { engine: needed, history: joined.history, ...(joined.typing ? { typing: joined.typing } : {}), ...(joined.typing_unstored ? { typing_unstored: joined.typing_unstored } : {}) } : {}),
   };
 }
 

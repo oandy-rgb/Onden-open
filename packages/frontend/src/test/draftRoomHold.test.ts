@@ -221,7 +221,11 @@ it.each(["refusal", "leave timeout", "disconnect", "reopen", "reopen timeout", "
       return;
     }
     if (reason === "refusal" || reason === "note edit") handlers.frame({ kind: "closed", reason: "save_refused" });
-    else if (reason === "disconnect") handlers.down();
+    else if (reason === "disconnect") {
+      // one break is stayed through: the session gives up when every stream opened anew breaks too
+      for (let broke = 0; broke < 4; broke++) { [...room.streams.values()][0]!.handlers.down(); await vi.advanceTimersByTimeAsync(110); }
+      expect(room.leaves).toHaveLength(1);
+    }
     else session.stop();
     await vi.advanceTimersByTimeAsync(150);
     await flushPendingSave();

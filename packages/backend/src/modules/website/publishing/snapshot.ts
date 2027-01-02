@@ -4,7 +4,7 @@
 // shared by POST /api/publish and the unpublish-triggered re-deploy
 // (routes/nodes.ts) and the outbox reconciler.
 
-import { PUBLISHED_EDGE_TYPES, stripLegacyIds, writeLegacyIds } from "@onden/markdown";
+import { frontmatterLength, PUBLISHED_EDGE_TYPES, stripLegacyIds, writeLegacyIds } from "@onden/markdown";
 import { validAnchorRangesByNote } from "../../../services/blockAnchors/index.js";
 import { q } from "../../../db.js";
 import type { ActorCtx } from "../../../types.js";
@@ -107,7 +107,9 @@ async function markReferencedBlocks(workspaceId: string, rows: Array<{ id?: unkn
   const ranges = await validAnchorRangesByNote(workspaceId, rows.map((n) => String(n.id)));
   for (const n of rows) {
     if (typeof n.markdown !== "string" || n.markdown === "") continue;
-    const mine = (ranges.get(String(n.id)) ?? []).filter((a) => referenced.has(a.id));
+    // (a mark inside the property block would break its fence, and readerView would then keep the block as text)
+    const blockEnd = frontmatterLength(n.markdown);
+    const mine = (ranges.get(String(n.id)) ?? []).filter((a) => referenced.has(a.id) && a.from >= blockEnd);
     if (mine.length === 0) continue;
     const written = writeLegacyIds(n.markdown, mine);
     if (written.written.length === 0) continue;

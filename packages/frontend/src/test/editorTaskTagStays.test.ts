@@ -59,6 +59,30 @@ describe("a task line stays a task", () => {
       expect(e.tasks()).toHaveLength(1);
     });
 
+  // 「先選 {{task}} 再打標題」: the line has no words yet, and the blank after its box (or bullet) is what makes it one.
+  it.each(["- [ ] {{task}}", "- [ ] {task}", "  - [ ] {{task}}", "1. [ ] {{task}}", "- {{task}}", "- [ ] {{task}} "])("a title typed after the tag of an empty item keeps the marks' blank: %j", (doc) => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const view = new EditorView({ parent, state: EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [lang(), editorBlocks, blockTaskWords.of(["task"])] }) });
+    views.push(view);
+    for (const ch of " 買 牛奶".trimStart()) {
+      const from = view.state.selection.main.head;
+      view.dispatch({ changes: { from, insert: ch }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+    }
+    const tag = doc.trim().endsWith("{{task}}") ? "{{task}}" : "{task}";
+    const lead = doc.slice(0, doc.indexOf(tag));
+    expect(view.state.doc.toString()).toBe(`${lead}買 牛奶 ${tag}`);
+    expect(view.state.selection.main.head).toBe(`${lead}買 牛奶`.length);
+    expect(parseBlocks(view.state.doc.toString()).filter((b) => b.functions.includes("task") || b.tags.includes("task"))).toHaveLength(1);
+  });
+
+  it("a space typed first is not doubled", () => {
+    const e = open("- [ ] {task}");
+    e.type(" 買牛奶");
+    expect(e.text()).toBe("- [ ] 買牛奶 {task}");
+    expect(e.tasks()).toHaveLength(1);
+  });
+
   it("a description is set apart by a blank line", () => {
     const e = open(LINE);
     e.type("\n記得附上封面");

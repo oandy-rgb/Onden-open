@@ -1,4 +1,4 @@
-// What a batch costs engine B, measured in work done and not in time: V8 counts how often every block of the merge code ran, which does not
+// What a batch costs Eg-walker, measured in work done and not in time: V8 counts how often every block of the merge code ran, which does not
 // depend on the walker's own counter. So a loop or a list the counter forgot shows up here, on shapes nobody thought of.
 
 import { Session } from "node:inspector";
@@ -51,7 +51,7 @@ const BLOCKS_PER_UNIT = 30, BLOCKS_ANYWAY = 500_000;
 const edit = (id: string, parents: string[], ...ops: EditOp[]): LiveEdit => ({ id, parents, ops });
 
 function room(text: string) {
-  const e = createRoomEngine("eg-walker", text, { maxLength: 10_000_000 });
+  const e = createRoomEngine(text, { maxLength: 10_000_000 });
   const made = new Map<string, number>(), ids: string[] = [];
   let dearest = 0, mostCounted = 0, perUnit = 0, refused = 0;
   return {
@@ -86,7 +86,7 @@ function bounded(r: ReturnType<typeof room>, shape = "") {
   expect(r.perUnit, shape).toBeLessThan(BLOCKS_PER_UNIT);
 }
 
-describe("engine B: what one batch can cost, in work done", () => {
+describe("Eg-walker: what one batch can cost, in work done", () => {
   it("counts the blocks of the merge code at all", async () => {
     const r = room("x\n");
     await r.send("c1", [edit("c1:1", [], [0, 0, "abc"])]);

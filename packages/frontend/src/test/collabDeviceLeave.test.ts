@@ -4,10 +4,10 @@
 // helpers/collabPages JoinedDevice: the last rows of the proposal's table (§3.3), then anything at random.
 //
 //   COLLAB_DEVICE_SEED=<the seed a red test names> repeats it (first of the eight); COLLAB_DEVICE_RUNS=200 runs more of each.
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { JoinedDevice, NoteServer, Page, UNKEPT_BEFORE_KILL_MS, conflicted, eachTestStartsClean, keptVersions, records, rooms, seeded, setTabs, settle, times } from "./helpers/collabPages";
+import { describe, expect, it, vi } from "vitest";
+import { JoinedDevice, NoteServer, Page, UNKEPT_BEFORE_KILL_MS, conflicted, eachTestStartsClean, keptVersions, records, seeded, setTabs, settle, times } from "./helpers/collabPages";
 import { seedFrom } from "./helpers/propsConfig";
-import { askAboutLeft, type RoomLeft } from "../lib/data/roomLeave";
+import { addToList, askAboutLeft, typedSince, type RoomLeft } from "../lib/data/roomLeave";
 
 eachTestStartsClean();
 
@@ -55,9 +55,7 @@ describe("whether the text a left room ends on is said to be the note's", () => 
   });
 });
 
-describe.each(["ot", "eg-walker"] as const)("engine %s", (of) => {
-  beforeEach(() => { rooms.kind = of; });
-
+describe("a device's page cut off from its server", () => {
   it("cut off with words the room took: they are not written into the device's note, and the screen says so", async () => {
     const { server, device, page } = await onDevice();
     server.timing.idleFlushMs = server.timing.maxFlushMs = 600_000;
@@ -139,7 +137,6 @@ describe("a device's page at random", () => {
   for (const seed of SEEDS) {
     it(`seed ${seed}, ${RUNS} runs: every line once, both notes the same`, async () => {
       for (let run = 0; run < RUNS; run++) {
-        rooms.kind = run % 2 ? "eg-walker" : "ot";
         const random = seeded(seed * 1000 + run);
         const int = (n: number) => Math.floor(random() * n);
         keptVersions.length = conflicted.length = 0;
@@ -184,4 +181,22 @@ describe("a device's page at random", () => {
       }
     }, 600_000);
   }
+});
+
+// A record a device still holds from before the room's lists were edits: plain changes of text, no `graph`, no `typing`.
+describe("a stored record whose list is changes of text", () => {
+  // "start\n" → "start\nmine", as ChangeSet JSON
+  const left: RoomLeft = { noteId: "n", clientId: "c", version: 1, own: true, base: "start\n", steps: [], others: 0, pending: [[6, [0, "mine"]]], end: "start\nmine", since: null, text: "start\nmine" };
+  const server = (current: string) => ({ handBack: async () => false, current: async () => current, failure: () => "refused" as const });
+  it("no room has it: the note itself answers", async () => {
+    expect(await askAboutLeft(left, server("start\nmine"), true)).toMatchObject({ kind: "stored" });
+    expect(await askAboutLeft(left, server("start\n"), true)).toMatchObject({ kind: "save", base: "start\n" });
+    expect(await askAboutLeft(left, server("someone else's\n"), true)).toMatchObject({ kind: "keep" });
+  });
+  it("what is typed after joins the list in the same form", () => {
+    const more = addToList(typedSince(left, "start\nmine!"));
+    expect(more.pending).toHaveLength(2);
+    expect(more.graph).toBeUndefined();
+    expect(more.end).toBe("start\nmine!");
+  });
 });

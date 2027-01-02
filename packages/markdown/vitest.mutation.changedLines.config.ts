@@ -39,6 +39,7 @@ export default defineConfig({
       "src/textPatch.test.ts",
       "src/taskParse.test.ts",
       "src/taskParseRanges.test.ts",
+      "src/taskParseWhole.test.ts",
       "src/taskParseLimits.test.ts",
       "src/taskTime.test.ts",
       "src/test/properties/taskTitle.property.test.ts",

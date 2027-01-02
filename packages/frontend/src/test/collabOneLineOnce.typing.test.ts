@@ -4,13 +4,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => { (globalThis as { ondenSendsTyping?: boolean }).ondenSendsTyping = true; });
-import { eachTestStartsClean, keptVersions, NoteServer, once, Page, records, rooms, setTabs, stays, times, told } from "./helpers/collabPages";
+import { CUTS, eachTestStartsClean, keptVersions, NoteServer, once, Page, records, rooms, setTabs, stays, times, told } from "./helpers/collabPages";
 
 eachTestStartsClean();
-rooms.kind = "eg-walker";
 
 // Each case twice: a page cut off for a short while stays in its room; one that cannot be kept there ends its session and goes by its record.
-describe.each([["stays in the room", true], ["ends its session", false]])("a cut page that %s", (_mode, staying) => {
+describe.each(CUTS)("a cut page that %s", (_mode, staying) => {
 beforeEach(() => { rooms.stays = staying; });
 afterAll(() => { rooms.stays = true; });
 

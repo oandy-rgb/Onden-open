@@ -20,6 +20,7 @@ import { compareText, compareTitles } from "@onden/markdown";
 import { compareOrdered, longestIncreasing } from "@onden/markdown/contract";
 import { sha256Hex } from "../../../utils.js";
 import type { PreviewNote } from "@onden/contract";
+import { readerMarkdown } from "@onden/markdown/reader";
 
 export type PayloadNode = {
   previous_releases?: string[];
@@ -64,11 +65,12 @@ const previewNote = (n: PayloadNode): PreviewNote => ({ id: n.id, title: n.title
 /** One note as its reader sees it. `parent`: null when the parent isn't on
  *  the site. `links`: the published edges it is an end of, in the payload's
  *  order (the order Related lists them), as direction:type:other note. */
-function readerView(node: PayloadNode, publishedIds: ReadonlySet<string>, edges: readonly PayloadEdge[]) {
+function comparedNote(node: PayloadNode, publishedIds: ReadonlySet<string>, edges: readonly PayloadEdge[]) {
   return {
     title: node.title ?? "",
     slug: node.slug ?? "",
-    markdown: node.markdown ?? "",
+    // as a reader has it: an older snapshot that stored what is now cut is not a changed note
+    markdown: readerMarkdown(node.markdown ?? ""),
     // Only when there is one, so a site without embedded drawings hashes as before.
     // What readers see of an embedded picture is its drawing, not which note lent it.
     ...(node.pictures?.length ? { pictures: node.pictures.map((p) => [p.key, p.svg]) } : {}),
@@ -86,7 +88,7 @@ function readerView(node: PayloadNode, publishedIds: ReadonlySet<string>, edges:
       : e.target_node_id === node.id ? [`in:${e.edge_type}:${e.source_node_id}`] : []),
   };
 }
-type ReaderView = ReturnType<typeof readerView>;
+type ComparedNote = ReturnType<typeof comparedNote>;
 
 /** Whether a publish would change what readers see of one note: its text,
  *  address, parent, tags, frozen lists and links, compared as siteDiff does
@@ -96,7 +98,7 @@ export function noteViewChanged(
   was: { node: PayloadNode; ids: ReadonlySet<string>; edges: readonly PayloadEdge[] },
   now: { node: PayloadNode; ids: ReadonlySet<string>; edges: readonly PayloadEdge[] },
 ): boolean {
-  return !same(readerView(was.node, was.ids, was.edges), readerView(now.node, now.ids, now.edges));
+  return !same(comparedNote(was.node, was.ids, was.edges), comparedNote(now.node, now.ids, now.edges));
 }
 
 /** The whole site as readers see it: each note's view, and each parent's
@@ -107,7 +109,7 @@ function readerSite(payload: Payload) {
   const nodes = nodesOf(payload);
   const ids = new Set(nodes.map((n) => n.id));
   const edges = edgesOf(payload);
-  const views = new Map<string, ReaderView>(nodes.map((n) => [n.id, readerView(n, ids, edges)]));
+  const views = new Map<string, ComparedNote>(nodes.map((n) => [n.id, comparedNote(n, ids, edges)]));
   const ordered = nodes.some((n) => n.sort_order !== undefined && n.sort_order !== null);
   const keyed = nodes.some((n) => n.order_key);
   const children = new Map<string, PayloadNode[]>();

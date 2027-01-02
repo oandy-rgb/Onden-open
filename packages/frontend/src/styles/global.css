@@ -254,12 +254,17 @@ button:disabled {
   background: transparent;
   animation: membership-gate-cover 0.2s ease-out 1.5s forwards;
 }
+/* A pen stroke on the scrim is kept (GatePenBuffer), so the browser must not take it to scroll. */
+.membership-gate:not(.access-revoked) { touch-action: none; }
 .membership-gate > .membership-gate-card {
   visibility: hidden;
   opacity: 0;
   animation: membership-gate-card 0.2s ease-out 1.5s forwards;
 }
 @keyframes membership-gate-cover { to { background: var(--ac-bg); } }
+/* Held pen strokes reached their limit (lib/gateStrokes): show the gate now. */
+.membership-gate.membership-gate--shown,
+.membership-gate.membership-gate--shown > .membership-gate-card { animation-delay: 0s; }
 /* GateTypingBuffer: holds typing while the workspace is inert. Invisible but
    on screen (not display:none), so it can take focus and an IME can compose. */
 .gate-typing-buffer {

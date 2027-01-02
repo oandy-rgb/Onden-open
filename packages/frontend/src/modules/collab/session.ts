@@ -7,8 +7,8 @@
 //  - the room's updates are taken one at a time and, while an IME is composing, not at all: they wait, and are taken the moment
 //    the composition ends, so a remote edit never breaks a phrase half-typed;
 //  - the editor never goes on alone after a break it cannot mend: a refusal, a version the room cannot place, or a closed room ends
-//    the session and the text goes back to ordinary saving and merging. A lost connection is not such a break where the engine
-//    stays through it: the room is asked again until it answers (`reconnect`). Otherwise a few seconds without it ends the session;
+//    the session and the text goes back to ordinary saving and merging. A lost connection is not such a break: the room is asked again until it
+//    answers (`reconnect`). Only a device with its own copy of the note ends the session after a few seconds without it;
 //  - leaving does not strand typing: what the room has not stored is waited for, and only if that fails is it saved the ordinary way.
 
 import { ChangeSet, type Extension, Text, Transaction } from "@codemirror/state";
@@ -84,7 +84,7 @@ const SEND_RETRY_MS = [500, 1000, 2000, 2000];
 const FRUITLESS_TRIES = 3;
 
 /** What one request carries of a list of updates, from `from` on. */
-const batchAt = (updates: readonly unknown[], from = 0, size = TYPING_MAX_UPDATES): unknown[] => updates.slice(from, from + size);
+const batchAt = (updates: readonly unknown[], from = 0): unknown[] => updates.slice(from, from + TYPING_MAX_UPDATES);
 
 const endFor = (why: "behind" | "refused" | "gone"): "behind" | "refused" => (why === "behind" ? "behind" : "refused");
 
@@ -188,7 +188,7 @@ export class CollabSession {
     // (not for a page with its own copy of the note: what may be written into that copy is roomLeave.ts's to say)
     // (no `start`: a server from before it told one)
     const typing = joined.typing ?? joined.typing_unstored;
-    if (typing?.start && !this.ownCopy && engine.typingWindow) {
+    if (typing?.start && !this.ownCopy) {
       // (only `typing` says the note holds `doc`)
       this.typing = { window: engine.typingWindow({ start: typing.start, ...(joined.typing ? { stored: { text: joined.doc, version: joined.version } } : {}) }), epoch: typing.epoch, born: typing.born };
     }
@@ -322,7 +322,7 @@ export class CollabSession {
       }
       case "cursors": {
         const confirmed = this.engine.confirmedVersion(view.state);
-        // A caret is a hint. Where this editor's unsent edits no longer replay on the room's (engine B), these are not drawn; the room's next
+        // A caret is a hint. Where this editor's unsent edits no longer replay on the room's, these are not drawn; the room's next
         // update is what ends the session if it really cannot go on.
         let at: (pos: number) => number | null;
         try { at = this.engine.fromRoom(view.state); } catch { return; }
@@ -568,7 +568,7 @@ export class CollabSession {
 
   // ── trouble ──────────────────────────────────────────────────────────────
 
-  /** No room for troubleMs in a row: asked for again (`reconnect`), or, where the engine or this page cannot wait, the session ends and
+  /** No room for troubleMs in a row: asked for again (`reconnect`), or, on a device with its own copy of the note, the session ends and
    *  the text goes back to ordinary saving, which can queue it offline. */
   private updateTrouble(): void {
     if (this.phase !== "live") return;
@@ -581,7 +581,7 @@ export class CollabSession {
       this.troubleTimer = setTimeout(() => {
         this.troubleTimer = null;
         // (a device with its own copy of the note writes what is typed there, which only ordinary saving does)
-        if (!this.engine.staysThroughBreaks || this.ownCopy) { this.end("connection"); return; }
+        if (this.ownCopy) { this.end("connection"); return; }
         void this.reconnect();
       }, this.timing.troubleMs);
     }
@@ -616,7 +616,7 @@ export class CollabSession {
 
   /** A new stream in place of one that broke or went silent. False: none has brought anything in too long, and the session has ended. */
   private reopenStream(): boolean {
-    if (this.engine.staysThroughBreaks && this.reopened++ >= FRUITLESS_TRIES) { this.end("connection"); return false; }
+    if (this.reopened++ >= FRUITLESS_TRIES) { this.end("connection"); return false; }
     this.openStream(this.engine.confirmedVersion(this.view!.state));
     this.lastFrameAt = Date.now();
     return true;
@@ -665,18 +665,15 @@ export class CollabSession {
     // Frames the editor had not taken yet (an IME was composing) may carry its own confirmation.
     for (const frame of this.queue.splice(0)) this.handoffFrame(frame);
     if (this.phase !== "handoff") return;
-    // (a change that does not say what it was made on is placed by what came before it in its request: not split, a list too long is refused
-    // and its words saved the ordinary way)
-    const perRequest = this.engine.splits ? TYPING_MAX_UPDATES : last?.changes.length ?? 0;
     let base = last?.base ?? 0;
-    for (let from = 0; last && from < last.changes.length; from += perRequest) {
+    for (let from = 0; last && from < last.changes.length; from += TYPING_MAX_UPDATES) {
       let reached = false;
       const key = t.newBatchKey();
       for (let attempt = 0; attempt <= SEND_RETRY_MS.length && !reached; attempt++) {
         if (this.phase !== "handoff") return;
         try {
           // A delayed echo may cover only an earlier batch. Wait for the version containing the whole final submission.
-          const result = await t.send(this.o.noteId, this.clientId, base, batchAt(last.changes, from, perRequest), key, { keepalive: true });
+          const result = await t.send(this.o.noteId, this.clientId, base, batchAt(last.changes, from), key, { keepalive: true });
           // (the room may not keep its updates since `last.base` until the last request)
           base = result.version;
           this.leavingVersion = Math.max(this.leavingVersion, result.version);

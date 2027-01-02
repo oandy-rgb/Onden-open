@@ -1,10 +1,10 @@
-// Engine B of the editor's side (engine.ts has the interface): Eg-walker. Each change goes up as an edit that says which edits it was made
+// The editor's side of the merge engine (engine.ts has the interface): Eg-walker. Each change goes up as an edit that says which edits it was made
 // on, the room forwards it, and every copy merges the same edits into the same text (@onden/markdown/replay, the same code the server runs).
-// Loaded only for a room that runs it.
+// Loaded only when a room is joined.
 
 import { ChangeSet, StateEffect, StateField, Text, Transaction, type EditorState } from "@codemirror/state";
 import { liveEditOf, Replica, StoredWindow, type EditOp, type LiveEdit, type ReplicaSnapshot } from "@onden/markdown/replay";
-import { composed, positions, type CollabClientEngine, type TypingWindow } from "./engine.js";
+import type { CollabClientEngine, TypingWindow } from "./engine.js";
 
 type Walked = {
   clientID: string;
@@ -57,13 +57,14 @@ function take(replica: Replica, edit: LiveEdit): EditOp[] {
 const typingWindow = ({ start, stored }: { start: unknown; stored?: { text: string; version: number } }): TypingWindow =>
   new StoredWindow(start as ReplicaSnapshot, stored);
 
-export const collabEngineB: CollabClientEngine = {
-  staysThroughBreaks: true,
-  splits: true,
+const positions = (mine: ChangeSet | null, length: number) => (pos: number) => (pos > length ? null : mine ? mine.mapPos(pos, -1) : pos);
+const composed = (changes: readonly ChangeSet[]) => (changes.length === 0 ? null : changes.reduce((all, c) => all.compose(c)));
+
+export const collabEngine: CollabClientEngine = {
   typingWindow,
   leaveGraph(state) {
     const { made, heads } = followed(state);
-    return { shown: collabEngineB.unconfirmedChanges(state).map((c) => c.toJSON()), made, heads: [...heads] };
+    return { shown: collabEngine.unconfirmedChanges(state).map((c) => c.toJSON()), made, heads: [...heads] };
   },
   extension: ({ version, clientID, history }) =>
     walked.init((state) => {
@@ -78,7 +79,7 @@ export const collabEngineB: CollabClientEngine = {
   unconfirmedChanges(state) {
     const { room, pending, length } = followed(state);
     if (pending.length === 0) return [];
-    // What the pending edits do on top of the room's text is the replica's to say: moving the typed changes over the room's (engine A's way)
+    // What the pending edits do on top of the room's text is the replica's to say: moving the typed changes over the room's
     // would not place two inserts at one point as the replica does.
     const copy = new Replica(room.snapshot(), { follower: true, moves: false });
     let at = length;
@@ -89,7 +90,7 @@ export const collabEngineB: CollabClientEngine = {
     });
   },
   fromRoom(state) {
-    return positions(composed(collabEngineB.unconfirmedChanges(state)), followed(state).length);
+    return positions(composed(collabEngine.unconfirmedChanges(state)), followed(state).length);
   },
   receive(state, update) {
     const value = followed(state);

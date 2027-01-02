@@ -483,7 +483,7 @@ GAP-06 的重現、領域入口與故障驗證見 [外層回滾與冪等修復](
 - **草稿握持**（`lib/data/draftRoomHold.ts` 的 `holdNoteForRoom`，跟著共編才載入；草稿這一邊在 `draftActions.ts`）：房間握持一則筆記時，草稿只顯示房間的字；不自動存內文、`applyRemoteNode` 略過、標題照存；
   離開時 `release({ stored })`：房間已存＝放手，否則走既有的三方合併路徑。重新載入與登出閘（`prepareEditorForReload`／`prepareEditorForExit`）會等房間存完。
   **「已儲存」只能來自房間的 `saved` 訊框**（伺服器接受並寫入），不是本機更新。
-- **不用 `rebaseUpdates`**：伺服器逐筆 rebase、瀏覽器逐筆 `receive`（`modules/collab/engine.ts` 開頭說明原因，隨機測試抓到過）。
+- **引擎只有 Eg-walker**（舊的 `@codemirror/collab` 2027-01-02 刪除）：瀏覽器逐筆 `receive` 房間的修改（`modules/collab/engine.ts`）。
 - **作者歸屬**：房間按作者分段，每段以那個人現在的身分走 `updateNode`（每段剛好一個版本）；作者存檔前失去權限時不替他存、房間結束、字留在編輯器。
 - **筆記進垃圾桶就關房間**：`modules/collab` 的 `lifecycleCommitted` 節點 hook（提交後、也收別台的修改包）；新的刪除路徑只要走 `nodeLifecycleCommitted` 就會關。
 - **只在伺服器網頁**：`hostCapabilities` 的 `liveEditing`；試用頁與節點頁不載入。

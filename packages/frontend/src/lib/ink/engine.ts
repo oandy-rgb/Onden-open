@@ -49,6 +49,7 @@ import {
   type InkTransform,
 } from "./types";
 import { capturePointer } from "../pointerDrag";
+import { registerInkSurface } from "../inkSurfaces";
 import { vibrate } from "../haptics";
 import { randomUUID } from "../uuid";
 
@@ -637,6 +638,16 @@ export class InkEngine {
     const leave = (e: PointerEvent) => hover.pointerLeave(pointerKind(e.pointerType));
 
     const withdrawColors = registerColorSource({ element: el, colorAt: (x, y) => this.colorAt(el, x, y) });
+    const withdrawSurface = registerInkSurface({
+      element: el,
+      policy: () => this.input.fresh(),
+      inArea: (x, y) => this.startsOnPage({ clientX: x, clientY: y }, el),
+      place: () => {
+        const rect = el.getBoundingClientRect();
+        const [x, y] = this.offsetCss();
+        return { x: rect.left + x, y: rect.top + y, scale: this.scale() };
+      },
+    });
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointerleave", leave);
     el.addEventListener("touchmove", touchMove, { passive: false });
@@ -647,6 +658,7 @@ export class InkEngine {
     el.addEventListener("contextmenu", contextMenu);
     return () => {
       withdrawColors();
+      withdrawSurface();
       if (this.touchEl === el) this.touchEl = null;
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointerleave", leave);
@@ -695,7 +707,7 @@ export class InkEngine {
   /** Page hosts: a stroke may start within the page width at any depth (the
    *  page grows to fit, see maybeGrow); left/right of the paper or above it
    *  does not take a stroke. Boards and PDF pages accept every point. */
-  private startsOnPage(e: PointerEvent, el: HTMLElement): boolean {
+  private startsOnPage(e: Pick<PointerEvent, "clientX" | "clientY">, el: HTMLElement): boolean {
     if (!this.growsPage()) return true;
     const rect = el.getBoundingClientRect();
     const [x, y] = this.toDoc(e.clientX - rect.left, e.clientY - rect.top);

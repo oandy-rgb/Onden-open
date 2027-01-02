@@ -15,7 +15,8 @@ import { addToList, askAboutLeft, leftRecords, typedSince, type LeaveVerdict, ty
 import { keepsRoomTyping, roomTypingTail, type RoomTyping } from "./typingRecord";
 import { registerModuleState } from "../moduleState";
 import { keepWordsAndTell } from "./keptWords";
-import { readOverviewDraft, roomSeam, saveNoteBody, typeIntoDraft } from "./draftActions";
+import { recoveryHolding } from "./writeRecovery";
+import { readOverviewDraft, roomSeam, saveNoteBody, settleNoteSaves, typeIntoDraft } from "./draftActions";
 import { ROOM_LEFT_ZH_TW } from "./strings.zh-TW";
 
 // (taken up at boot, before or without live editing's own wording: the notices below bring theirs)
@@ -102,6 +103,22 @@ function keepRecord(held: RoomHeld, left: RoomLeft): void {
   if (useless(left) || (!held.made && left.text === held.shown)) { dropRecord(held); return; }
   const record = held.record ??= { key: held.made ? left.clientId : randomUUID() };
   record.text = leftRecords.put(record.key, left) ? left.text : undefined;
+}
+
+/** Rewrites the record of `held`, of either form, as a list-less one that holds `text` for the person: no page may place what this
+ *  one is about to save the ordinary way. A device that does not take that keeps the record as it was. Returns the key the record
+ *  goes by until `drop`, which takes all of it off the device; null where there is none. */
+function keepForSaving(held: RoomHeld, text: string, base: string): { key: string; drop(): void } | null {
+  const { record, left } = held;
+  if (!record || !left) return null;
+  clearTimeout(record.timer);
+  held.record = undefined;
+  const { key, tail } = record;
+  if (!leftRecords.put(key, { ...left, pending: [], typing: undefined, since: null, base, end: base, text })) {
+    return { key, drop: () => tail ? tail.drop() : leftRecords.drop(key) };
+  }
+  tail?.drop();
+  return { key, drop: () => leftRecords.drop(key) };
 }
 
 function writeNow(held: RoomHeld, always = false): void {
@@ -346,13 +363,9 @@ async function finish(mine: RoomHeld, verdict: Exclude<LeaveVerdict, { kind: "wa
       if (kept !== mine.text) await keepForPerson(nodeId, kept = mine.text);
     }
   }
-  const text = mine.text;
+  if (verdict.kind === "save") return saveOrdinarily(mine, mine.text, verdict.base, verdict.read);
   dropRecord(mine);
   holds.delete(nodeId);
-  if (verdict.kind === "save") {
-    handToOrdinarySaving(nodeId, text, verdict.base, verdict.read);
-    return;
-  }
   if (shows(nodeId)) roomSeam.adopt(nodeId, verdict.current, verdict.read);
 }
 
@@ -374,6 +387,21 @@ async function handOver(key: string, found: RoomLeft, waiting: () => void): Prom
     leftRecords.drop(key, found);
     return { current, read: verdict.read };
   }
+}
+
+/** Lets a hold go with `text` still to be saved. Ordinary saving has it on this device only a while later, so the record stays until
+ *  it does: a page killed first leaves the words to the next one, which keeps them for the person. Where the server refuses them and
+ *  recovery has them, the record goes too, so that no later page keeps them a second time. */
+function saveOrdinarily(mine: RoomHeld, text: string, base: string, read: boolean): void {
+  const { nodeId } = mine;
+  const record = keepForSaving(mine, text, base);
+  // (not for this page to take up while it is saving it)
+  if (record) bringing.add(record.key);
+  holds.delete(nodeId);
+  handToOrdinarySaving(nodeId, text, base, read);
+  if (record) void settleNoteSaves(nodeId).then((saved) => {
+    if (saved || recoveryHolding(nodeId, { markdown: text })) record.drop();
+  }).finally(() => bringing.delete(record.key));
 }
 
 /** The note's text goes back to ordinary saving, merged onto `base` (`read`: LeaveVerdict's). */
@@ -445,15 +473,17 @@ async function takeUp(records: [string, RoomLeft][], mine: RoomHeld | null, earl
     if (holds.get(mine.nodeId) !== mine) return true;
     const { nodeId, text, shown, typed } = mine;
     const { current, read } = note!;
-    dropRecord(mine);
-    holds.delete(nodeId);
     // What was typed here is this page's own: its changes, moved onto the note as it reads, saved onto that. Never onto the
     // shown text: it may have words the note does not, typed by another page, and a merge could carry them in.
     if (typed && text !== shown) {
       const moved = typed.map(ChangeSet.of(changedSpan(shown!, current), shown!.length)).apply(Text.of(current.split("\n"))).toString();
       if (shows(nodeId)) roomSeam.show(nodeId, moved);
-      handToOrdinarySaving(nodeId, moved, current, read);
-    } else if (shows(nodeId)) roomSeam.adopt(nodeId, current, read);
+      saveOrdinarily(mine, moved, current, read);
+      return true;
+    }
+    dropRecord(mine);
+    holds.delete(nodeId);
+    if (shows(nodeId)) roomSeam.adopt(nodeId, current, read);
     return true;
   } catch (error) {
     console.warn("[collab] the text kept from a left room could not be handed over", error);

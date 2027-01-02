@@ -90,7 +90,7 @@ const MARKDOWN_SLASH_ITEMS: SlashItem[] = [
   { title: "Heading 3",     Icon: Heading3,      text: "### " },
   { title: "Bullet List",   Icon: List,          text: "- " },
   { title: "Numbered List", Icon: ListOrdered,   text: "1. " },
-  { title: "Task List",     Icon: ListChecks,    text: "- [ ] " },
+  { title: "Checklist",     Icon: ListChecks,    text: "- [ ] " },
   { title: "Quote",         Icon: Quote,         text: "> " },
   { title: "Callout",       Icon: Info,          text: "> [!note]\n> " },
   { title: "Warning",       Icon: AlertTriangle, text: "> [!warning]\n> " },

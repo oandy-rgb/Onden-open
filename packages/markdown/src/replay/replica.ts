@@ -1,6 +1,6 @@
 // One copy of a text that several writers edit at once: each edit says which edits it was made on, and every copy that holds the same edits holds the
 // same text, whatever order they reached it in (Eg-walker; same-place inserts in the order of docs/decisions/body-insert-order.md). The live-editing
-// room's engine B and the browser's (modules/collab on both sides) are this class and nothing else of the merge.
+// room's engine and the browser's (modules/collab on both sides) are this class and nothing else of the merge.
 //
 //   const replica = new Replica({ base: "ab", heads: [], edits: [] });
 //   replica.add([{ id: "c1:1", parents: [], ops: [[1, 0, "X"]] }]);   // → { ok: true, ops: [[[1, 0, "X"]]] }: what each did to this copy's text

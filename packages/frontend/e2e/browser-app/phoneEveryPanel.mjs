@@ -120,6 +120,8 @@ async function go(query) {
 }
 const tap = (locator) => locator.first().tap({ timeout: 10_000 });
 const button = (name, root = page) => root.getByRole("button", { name, exact: true });
+// The date choices of the task sheet are folded into its 「截止」 row: opening the row is what gives the sheet another height.
+const deadlineRow = () => page.locator("dialog[open] .tk-sheet-rows").getByRole("button", { name: /^截止/ });
 const settled = () => page.waitForTimeout(450);
 const list = async () => { await tap(page.getByRole("button", { name: "筆記列表" })); await settled(); };
 const tasksDay = async () => { await go("?view=tasks"); await showSpan(page, "天"); await settled(); };
@@ -167,7 +169,7 @@ const PANELS = [
     open: () => tap(button("新增任務")), field: ".quick-add-input" },
   { id: "task", name: "任務面板", card: sheet("tk-sheet"), base: todoRow,
     open: () => tap(page.locator(".cal-todo .tk-row .tk-main, .cal-todo .tk-row")), field: ".tk-sheet-title",
-    change: () => tap(button("選日期…", page.locator("dialog[open]"))) },
+    change: () => tap(deadlineRow()) },
   // A question that must be answered, as a sheet: a second focus while one runs.
   { id: "confirm", name: "確認框（先結束目前的專注？）", card: sheet("focus-sheet"), base: focusRunning,
     open: () => tap(page.locator(".cal-todo").getByRole("button", { name: /^開始專注/ }).nth(1)) },
@@ -252,6 +254,8 @@ async function focusSwitch() {
   await todoRow();
   await tap(page.locator(".cal-todo .tk-row .tk-main, .cal-todo .tk-row"));
   await page.locator(".tk-sheet-title").waitFor();
+  await settled();
+  await tap(deadlineRow());
   await settled();
   await tap(button("選日期…", page.locator("dialog[open]")));
   const date = page.locator("dialog[open] .ui-datepicker-input").first();
